@@ -493,6 +493,8 @@ host, pins the image, and runs `dashboard setup` from that image with
 | `scripts/setup apply [--yes] [--token-file FILE]` | the [Cloudflare apply](#setup-apply-scriptssetup-apply): prints the plan, then creates the missing Cloudflare pieces once you confirm. Runs as root with the `host --yes` capabilities and network, the deploy directory mounted read-write, and the token file read-only. Needs `host --yes` first |
 | `scripts/setup discord [--dry-run \| --yes]`, `scripts/setup discord connect` | the [Discord setup](#discord-setup-scriptssetup-discord): checks the client ID, secret and bot token with Discord and stores them, then sets the first owner and the notification webhook from one Discord consent. Runs as root with network; the deploy directory is writable only with `--yes` and for `connect`. Needs `host --yes` first |
 | `scripts/setup install-units [--enable-updates]` | installs the updater service, rendered for this checkout's path, and its timer. It does not turn on automatic updates unless you pass `--enable-updates` or answer yes |
+| `scripts/setup export [--out FILE] [--to-recipient age1…]` | writes the install's host files into one encrypted bundle, to [move to another machine](#move-to-another-machine-scriptssetup-export-and-import). The deploy directory is mounted read-only, with only `DAC_READ_SEARCH` and no network |
+| `scripts/setup import FILE [--dry-run]` | checks a bundle and writes it into a fresh checkout's deploy directory. It runs with the `host --yes` capabilities and no network; `--dry-run` mounts read-only |
 
 `host` takes the values for the env files as flags: `--app-url`,
 `--backup-hostname`, `--discord-client-id`, `--owner-discord-id`, `--owner-name`
@@ -630,6 +632,89 @@ recreates the services whose files changed
 dashboard makes that Discord account the owner while it has no owner
 (`BOOTSTRAP_OWNER_DISCORD_ID`; see
 [ownership and recovery](roles-and-permissions.md#dashboard-ownership-and-recovery)).
+
+## Move to another machine (`scripts/setup export` and `import`)
+
+For the steps in order, see [Move to another machine](deploy/upgrade-existing.md#move-to-another-machine).
+
+**What a bundle holds.** It holds `.env`, `dashboard.env`, `backup.env`,
+`prod-image.env`, `setup-state.json`, and every file and directory under `secrets/`.
+That includes `secrets/admin/`, set-aside copies and their notes. A manifest records
+each one's path, size, SHA-256, mode and owner, with the dashboard version and the
+source `APP_URL`. A file under `secrets/` that setup's layout does not know is
+carried and flagged, both in the manifest and in the output. A `*_FILE` setting that
+names a file outside `secrets/` gets a warning to copy that file by hand.
+
+The Google client secret (`GOOGLE_OAUTH_CLIENT_SECRET_FILE`) also seals the Google
+tokens the dashboard stores. A bundle therefore always carries it, and export stops
+if the setting names a file it cannot carry. Changing that secret breaks every
+Google connection.
+
+**What it never holds:**
+- the backup age private key. Export stops if a file under the deploy directory looks
+  like an age identity (an `AGE-SECRET-KEY-1…` or plugin identity, or a `.agekey`
+  file); `node_modules` is not searched.
+- the database, which moves by backup and restore.
+- registry credentials.
+- the Cloudflare setup token (`CLOUDFLARE_SETUP_TOKEN_FILE`, or a file named
+  `cloudflare-setup-token…`), listed as left out.
+- the updater's lock and state files.
+
+**Encryption.** A bundle is one age file. By default it is encrypted to a passphrase
+that export generates: 28 characters of Crockford base32, which is 140 bits. Export
+shows it once, on the terminal, and never saves it. A passphrase you choose is not
+accepted. Typing it back, case, spaces and dashes do not matter. With
+`--to-recipient age1…`, the bundle is encrypted to that public key instead, such as
+the club's offline backup key, and no passphrase is shown. Import then reads the
+identity from `--identity FILE`, which must not be in the deploy directory, or asks
+for it hidden.
+
+The bundle file is created new with mode 0600; an existing file is never replaced,
+and a path inside the deploy directory is refused. The launcher creates the file and
+hands it to the container as standard output, so the ciphertext never passes
+through the launcher, and the passphrase goes straight to your terminal.
+
+**Plaintext stays in memory.** The plaintext archive is built in the setup
+process's memory, encrypted from there, and zeroed afterwards. It is never written
+to a file, a temporary file or a pipe. The container has a read-only root filesystem
+and no tmpfs. The launcher runs it with `--memory 1g --memory-swap 1g`, which turns
+swap off for the container, so no page of it reaches the disk. (Docker warns if the
+kernel lacks swap accounting.) On import, the only files written are the
+destination files themselves, each created with its final mode before any byte is
+written.
+
+**Import** checks everything before it writes anything:
+- the bundle must decrypt;
+- the manifest must be valid;
+- every archive entry must be a regular file at a clean relative path inside the
+  layout (the files above, or under `secrets/`) and at most 1 MiB;
+- every entry must match its manifest size and SHA-256, and no listed file may be
+  missing.
+
+It refuses path traversal, absolute paths, symlinks, hard links, devices, set-ID or
+world-writable modes, and an age identity inside the bundle.
+
+It then applies the adopt rule. A missing file or directory is created with the
+recorded owner and mode, through the same atomic, never-replacing writes as
+`scripts/setup host`. An identical file is left alone, with its bytes, mode, owner
+and mtime unchanged. If anything here differs, nothing is written, not even the
+missing files. That covers different content, a setting that differs (only its name
+is shown), a symlink or another type in the way, or another dashboard's `.env`. Run
+over an install that already holds the bundle, import prints that there is nothing
+to do.
+
+**The two-hosts guard.** The bundle holds the tunnel token. Before import writes it,
+it needs your confirmation that the old host is stopped. It prints the tunnel's ID
+and the two checks: the tunnel in the Cloudflare dashboard, and `docker compose ps`
+on the old host. You confirm by typing `stopped <hostname>` at the terminal. Without
+a terminal, pass `--old-host-stopped <hostname>`; without either, import writes
+nothing. Import never runs `migrate`, never starts or restarts a service, and has no
+network. It ends with the remaining steps, in order: restore the database, start the
+stack, check it, rotate the tunnel token (by hand; setup does not rotate it), and
+delete the bundle.
+
+**Output** shows paths, sizes, modes, owners and counts, never a secret value or a
+file's content. The one exception is the passphrase, shown once by export.
 
 ## Owner integration setup
 

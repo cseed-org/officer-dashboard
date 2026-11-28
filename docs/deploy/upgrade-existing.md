@@ -64,7 +64,100 @@ executable hook receiving the ciphertext filename as one argument. Migrate pre-e
 plaintext backups off-box; the script neither sends nor silently deletes them. See [systemd setup](other-setups.md#pi-under-systemd-without-docker)
 for that alternative deployment.
 
+## Move to another machine
+
+`scripts/setup export` and `scripts/setup import` carry an install's host files to a
+new host: the three env files, `prod-image.env`, and every file under `secrets/` with
+its owner and mode ([what the bundle holds](../configuration.md#move-to-another-machine-scriptssetup-export-and-import)).
+The database is not in the bundle; it moves by backup and restore. Neither is the
+backup age private key, which stays on the offline recovery media. Never run two
+hosts with the same tunnel token: Cloudflare would split the traffic between them,
+and writes would land in two databases.
+
+Run each block from the install's `server/deploy`, as root, with
+`dc="docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml"`.
+
+1. **On the old host, freeze writes and take a last backup.** Stop the app and the
+   tunnel first, so nothing writes after the snapshot. Then back up and stop the rest.
+
+   ```sh
+   $dc stop cloudflared dashboard
+   $dc run --rm --no-deps backup backup
+   $dc stop
+   ```
+
+2. **Export.** Write the bundle outside the checkout:
+
+   ```sh
+   scripts/setup export --out /root/club-move.age
+   ```
+
+   Export generates the passphrase and shows it once. Write it down: it is saved
+   nowhere, and you cannot choose your own. The output ends with the import command
+   for the new host, including the `--image` pin. To use the club's offline backup key
+   instead of a passphrase, add `--to-recipient age1…`.
+
+3. **Copy the bundle** to the new host, for example with `scp`. Carry the passphrase
+   separately, not in the same message or medium.
+
+4. **On the new host, import.** Install Docker Engine with the Compose plugin, and
+   check out this repository at any path. Do not run `scripts/setup host` first: it
+   would write its own files, and import only fills a deploy directory that is empty
+   or holds the same files. Log in to the image registry (`docker login`), because
+   its credentials are not in the bundle. Then preview and import:
+
+   ```sh
+   scripts/setup import /root/club-move.age --image <pin from step 2> --dry-run
+   scripts/setup import /root/club-move.age --image <pin from step 2>
+   ```
+
+   Import checks the whole bundle before it writes anything. If a file here already
+   differs from the bundle, it lists the differences and writes nothing. Before it
+   writes the tunnel token, it asks you to type `stopped <hostname>`. Check first
+   that the old host is stopped:
+   - Cloudflare → **Zero Trust** → **Networking** → **Tunnels** → your tunnel: it is
+     not Healthy and lists no connectors.
+   - `$dc ps` on the old host lists no running container.
+
+   Without a terminal, pass `--old-host-stopped <hostname>` instead. For a bundle
+   exported with `--to-recipient`, pass `--identity <file on the offline media>`.
+
+5. **Restore the database.** On the recovery workstation, restore the last snapshot
+   as in the [restore drill](#monthly-restore-drill)
+   (`scripts/restore-from-d1 --snapshot latest --identity … --output restored.db`).
+   Copy `restored.db` to the new host, outside the checkout. Then pull the image and
+   copy the database into the new data volume. Run this once only, before anything
+   starts. Do **not** run `migrate`, because that would start an empty database.
+
+   ```sh
+   $dc pull
+   chown 10001:10001 /root/restored.db && chmod 0600 /root/restored.db
+   $dc run --rm --no-deps -v /root/restored.db:/restore/dashboard.db:ro --entrypoint /bin/sh dashboard \
+     -c 'umask 077; test ! -e /data/dashboard.db && cp /restore/dashboard.db /data/dashboard.db'
+   rm /root/restored.db
+   ```
+
+6. **Start** the stack: `$dc up -d`, then `$dc ps`. On a systemd host, run
+   `scripts/setup install-units` to install the updater units for this checkout's path.
+
+7. **Verify.** Run `$dc exec dashboard /app/dashboard healthcheck`. Sign in at
+   `APP_URL`, open `/setup` as the owner, and check the Google connections. The
+   bundle carried the Google client secret unchanged; it also seals the stored Google
+   tokens, so changing it breaks every Google connection. Trigger a backup:
+   `$dc run --rm --no-deps backup backup`.
+
+8. **Rotate the tunnel token** now that only the new host runs the tunnel. Setup does
+   not rotate it. Open the tunnel → **Overview** → **Refresh token**. Put the new
+   token in `secrets/tunnel-token`, keeping owner 65532:65532 and mode 0400. Then run
+   `$dc up -d --force-recreate cloudflared`. The old token stops working, so the old
+   host can no longer join the tunnel.
+
+9. **Delete the bundle** from the new host, the old host and anywhere you copied it.
+   Once the new host is verified, remove the old host's `server/deploy/secrets/` and
+   env files, and disable its update timer.
+
 ## Interrupted update recovery
+
 
 `scripts/update` durably writes `update-recovery-required.json` before attempting a stop.
 If the host or rollback fails, every later poll refuses to update, including `--retry`.
