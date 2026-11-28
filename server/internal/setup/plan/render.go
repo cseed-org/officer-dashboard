@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 )
 
@@ -36,9 +37,9 @@ func (r Report) WriteText(w io.Writer) error {
 			fmt.Fprintf(&b, "  %-10s  %-*s    - %s\n", "", res, "", d)
 		}
 	}
-	if r.DryRun {
+	if items := AttentionFrom(r.Actions, true); r.DryRun && len(items) > 0 {
 		b.WriteByte('\n')
-		WriteAttention(&b, AttentionFrom(r.Actions, true))
+		WriteAttention(&b, items)
 	}
 	s := Summary(r.Actions)
 	parts := make([]string, 0, len(Kinds))
@@ -54,9 +55,12 @@ func (r Report) WriteText(w io.Writer) error {
 // line with its details, which say what was found, what was expected and what to do; or a
 // blocker, a manual step or a secret missing on the host.
 type Attention struct {
+	ID     string // the plan line's ID, when the item is one
 	Kind   string
 	Title  string
 	Detail []string
+	// Info marks an item that needs nothing; it is listed under "For information".
+	Info bool
 }
 
 // AttentionFrom lists the drift, unknowable and manual lines of a plan, in plan order.
@@ -79,21 +83,62 @@ func AttentionOf(a Action) Attention {
 	if a.ExistingID != "" {
 		title += " [" + a.ExistingID + "]"
 	}
-	return Attention{Kind: string(a.Kind), Title: title, Detail: a.Detail}
+	return Attention{ID: a.ID, Kind: string(a.Kind), Title: title, Detail: a.Detail, Info: a.Info}
+}
+
+// Without drops the items for plan lines whose own manual step is already listed.
+func Without(items []Attention, covered []string) []Attention {
+	var out []Attention
+	for _, it := range items {
+		if it.ID == "" || !slices.Contains(covered, it.ID) {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// Actionable counts the items that need the admin.
+func Actionable(items []Attention) int {
+	n := 0
+	for _, it := range items {
+		if !it.Info {
+			n++
+		}
+	}
+	return n
 }
 
 // WriteAttention prints the one "Needs your attention" section that closes a dry run or
-// an apply, just before its final status line.
+// an apply, just before its final status line: only the items the admin can act on, each
+// with its steps. It is left out when there are none. Items that need nothing follow,
+// one line each, under "For information".
 func WriteAttention(w io.Writer, items []Attention) {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Needs your attention (%d):\n", len(items))
-	if len(items) == 0 {
-		b.WriteString("  nothing\n")
+	if n := Actionable(items); n > 0 {
+		fmt.Fprintf(&b, "Needs your attention (%d):\n", n)
+		for _, it := range items {
+			if it.Info {
+				continue
+			}
+			fmt.Fprintf(&b, "  - %s: %s\n", it.Kind, it.Title)
+			for _, d := range it.Detail {
+				fmt.Fprintf(&b, "      %s\n", d)
+			}
+		}
 	}
-	for _, it := range items {
-		fmt.Fprintf(&b, "  - %s: %s\n", it.Kind, it.Title)
-		for _, d := range it.Detail {
-			fmt.Fprintf(&b, "      %s\n", d)
+	if n := len(items) - Actionable(items); n > 0 {
+		if b.Len() > 0 {
+			b.WriteByte('\n')
+		}
+		fmt.Fprintf(&b, "For information (%d; nothing to do):\n", n)
+		for _, it := range items {
+			if it.Info {
+				line := it.Title
+				if len(it.Detail) > 0 {
+					line += ": " + it.Detail[0]
+				}
+				fmt.Fprintf(&b, "  - %s\n", line)
+			}
 		}
 	}
 	_, _ = io.WriteString(w, b.String())

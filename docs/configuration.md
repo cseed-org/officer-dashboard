@@ -385,14 +385,22 @@ the client ID from, and exits 1 until the file is there.
 
 At the end it prints what it created, with IDs; where each secret is (paths
 only); a reminder to check the cache rule (it must say **Bypass cache**) and Bot
-Fight Mode in the Cloudflare dashboard; and, just before the closing line, one
-**Needs your attention** section listing every `blocker`, `manual`, `drift`,
-`unknowable` and `missing` item. Each item says what setup found, what it
-expected, why setup will not change it, and ends with **What to do:** and one or
-two ways forward (the Wrangler command or dashboard path, or a fresh install
-beside it with `--name-prefix` or `--backup-hostname`). The preview prints the
-same section before it asks for confirmation, and `--dry-run` prints it before
-its summary line. It says to start the
+Fight Mode in the Cloudflare dashboard; and, just before the closing line, a
+**Needs your attention** section listing every item you can act on: each
+`blocker`, `manual`, `drift` and `missing` item, and each `unknowable` one that
+has something to do. A plan line whose own manual step is listed appears once.
+Each item says what setup found, what it expected, why setup will not change it,
+and ends with **What to do:** and the ways forward, the one that changes least
+first. Every Wrangler command says where to run it and what to set first (the
+`database_id` placeholder in `server/deploy/backup-sink/wrangler.toml`). A step
+that deletes or rebinds something says it is permanent, how to check first what
+would be lost, and what stops working meanwhile; it is never the first way
+forward. `--name-prefix` is offered only as a separate install, which does not
+fix this one's backups. Lines that need nothing (a secret Cloudflare never
+returns, a revision only a label shows) follow, one line each, under **For
+information**. A complete, healthy install prints no Needs your attention
+section. The preview prints the same lists before it asks for confirmation, and
+`--dry-run` prints them before its summary line. It says to start the
 stack only when no `drift` or `unknowable` line concerns Access or the
 hostname. It exits 0 only when every step was created and read back `ok` (or
 there was nothing to create) and no secret file is missing; 1 when it stopped,
@@ -432,10 +440,15 @@ other path) and which setup also uploads as the plain-text binding
   migrations apply` later finds nothing to do. A database that has tables is never
   altered: `ok` only when every table and the `reserve` trigger are there with the
   migration's own definitions (the `sql` column of `sqlite_master`, compared with
-  case, spacing, quotes and comments ignored) and `d1_migrations` records the
-  migration; `drift` otherwise, naming what is missing or which table has another
-  shape, with the steps to finish or replace it. A table the Worker does not use
-  is a note. A dry run cannot send that query, so it shows the line as
+  case, spacing, identifier quotes and comments ignored outside string literals,
+  which must match exactly) and `d1_migrations` records the migration; `drift`
+  otherwise, naming what is missing or which table has another shape, with the
+  steps to finish or replace it. A row D1 returns without its definition makes the
+  line `unknowable`, not `drift`. Either way the first step leaves the database
+  alone: if its tables are the Worker's, deploy the Worker yourself
+  ([fresh-install step 4](deploy/fresh-install.md#4-prepare-encrypted-backups),
+  items 5 and 6) and run setup again, which adopts it and continues. A table the
+  Worker does not use is a note. A dry run cannot send that query, so it shows the line as
   `unknowable`; the apply's preview decides it.
 - **The Worker** is uploaded only when no Worker of that name exists, bound to the
   database, with the bearer from `secrets/backup/bearer` as `BACKUP_BEARER_SECRET`

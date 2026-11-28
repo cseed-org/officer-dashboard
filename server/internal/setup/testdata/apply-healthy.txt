@@ -1,0 +1,76 @@
+Cloudflare setup for officers.example.org (preview)
+
+  ok          Zone                                 example.org  [zone-1]
+  ok          Setup token                          active
+                                                     - expires 2026-12-04T00:00:00Z; revoke it when setup is done
+  ok          Zero Trust organization              club.cloudflareaccess.com
+  ok          Global session duration              730h (1 month)
+  ok          Tunnel                               officer-dashboard  [00000017-0000-4000-8000-000000000017]
+                                                     - inactive: no cloudflared connector is running
+  ok          Tunnel route                         officers.example.org → http://dashboard:8090
+  ok          DNS record                           officers.example.org  [dns-25]
+  ok          Identity provider                    One-time PIN  [idp-2]
+  ok          Access group                         Officers  [g-3]
+                                                     - membership is never compared or changed
+  ok          Access group                         Launchpad  [g-4]
+                                                     - membership is never compared or changed
+  ok          Service token                        officer-dashboard services  [st-5]
+                                                     - expires 2126-11-27T00:00:00Z
+  unknowable  Service token secret                 officer-dashboard services  [st-5]
+                                                     - Cloudflare never returns the client secret, and the preview cannot see the host's secret files: an apply reports whether secrets/admin/services-access-client-secret holds it. If it is lost, rotate it: Zero Trust → Access controls → Service credentials → Service Tokens → officer-dashboard services → Rotate
+  ok          Service token                        dashboard-backups-host  [st-7]
+                                                     - expires 2126-11-27T00:00:00Z
+  unknowable  Service token secret                 dashboard-backups-host  [st-7]
+                                                     - Cloudflare never returns the client secret, and the preview cannot see the host's secret files: an apply reports whether secrets/backup/access-client-secret holds it. If it is lost, rotate it: Zero Trust → Access controls → Service credentials → Service Tokens → dashboard-backups-host → Rotate
+  ok          Access application                   Officer Dashboard  [app-10]
+  ok          Access application                   Officer Dashboard: agents (bypass)  [app-12]
+  ok          Access application                   Officer Dashboard: services (service token)  [app-14]
+  ok          Access application                   Dashboard backups (service token)  [app-16]
+  ok          Rule (http_request_firewall_custom)  Agents and services: skip bot checks  [r-18]
+  ok          Rule (http_request_cache_settings)   Agents and services: bypass cache  [r-19]
+  ok          Rule (http_config_settings)          Consent page: no rewriting  [r-21]
+  ok          Bot Fight Mode                       off
+  ok          D1 database                          dashboard-backups  [00000016-0000-4000-8000-000000000016]
+  ok          D1 migrations                        dashboard-backups
+  ok          Worker                               dashboard-backup-sink  [dashboard-backup-sink]
+  ok          Worker version                       revision 2
+  ok          workers.dev and preview URLs         off
+  unknowable  Worker secret                        BACKUP_BEARER_SECRET
+                                                     - set, but Cloudflare never returns its value, and the preview cannot see the host's secret files
+                                                     - What to do: nothing while backups work. If the backup service is refused (401), the Worker's value is not the one in secrets/backup/bearer: set it with `npx wrangler secret put BACKUP_BEARER_SECRET` in server/deploy/backup-sink and paste that file's value (docs/deploy/fresh-install.md step 4.5).
+  ok          Worker custom domain                 backups.example.org  [wd-26]
+
+26 ok, 0 create, 0 drift, 3 unknowable, 0 manual
+
+Cloudflare apply plan for officers.example.org
+
+  Nothing to create.
+
+Created in Cloudflare:
+  nothing
+
+Secrets kept on the host (paths only):
+  - tunnel token: secrets/tunnel-token (already on the host, left as it was)
+  - services token client secret: secrets/admin/services-access-client-secret (already on the host, left as it was)
+  - backup token client secret: secrets/backup/access-client-secret (already on the host, left as it was)
+  - backup bearer: secrets/backup/bearer (written by setup host; setup only reads it)
+
+Check these in the Cloudflare dashboard; setup cannot read them back:
+  - the cache rule "Agents and services: bypass cache" (your domain → Caching → Cache Rules) must say Bypass cache.
+    Setup sends cache: false, which no run against real Cloudflare has confirmed yet.
+  - Bot Fight Mode (your domain → Security → Settings → Bot traffic) must be Off, or bots and agents are challenged
+    (docs/deploy/cloudflare.md step 6.1). It is zone-wide, so setup leaves it unless --allow-bot-fight-mode-off is given.
+
+Backup settings in backup.env (an existing value is kept, never replaced):
+  exists  backup.env BACKUP_SINK_URL
+  exists  backup.env BACKUP_BEARER_SECRET_FILE
+  exists  backup.env BACKUP_ACCESS_CLIENT_ID_FILE
+  exists  backup.env BACKUP_ACCESS_CLIENT_SECRET_FILE
+Host files: nothing to do, 4 exists.
+Backups stay off until BACKUP_AGE_RECIPIENT is set in backup.env: the backup service cannot encrypt a snapshot without it, so it fails and alerts every hour. Setup does not write it here; make the age key on the recovery workstation and set it (docs/deploy/fresh-install.md step 4.1, or `scripts/setup host --age-recipient age1…`).
+
+For information (1; nothing to do):
+  - Worker secret BACKUP_BEARER_SECRET: set, but Cloudflare never returns its value, and the preview cannot see the host's secret files
+
+Cloudflare is set up for officers.example.org: every step read back ok.
+Next: check the two items above in the dashboard, run `scripts/setup host --dry-run`, then start the stack (docs/deploy/fresh-install.md).

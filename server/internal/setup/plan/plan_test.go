@@ -273,7 +273,23 @@ func TestDiffTable(t *testing.T) {
 		{"D1 trigger of another shape", func(o *Observed) {
 			o.D1Tables.Definitions["reserve"] = "create trigger reserve before insert on snapshots begin select 1;end"
 		}, "d1.migrations", Drift, "trigger reserve is defined as"},
-		{"D1 table without a definition", func(o *Observed) { delete(o.D1Tables.Definitions, "chunks") }, "d1.migrations", Drift, `table chunks is defined as "(none)"`},
+		// Review G-2 of #129 (second pass): no definition is not a wrong one.
+		{"D1 table without a definition", func(o *Observed) { delete(o.D1Tables.Definitions, "chunks") }, "d1.migrations", Unknowable, "D1 did not return the definition of table chunks"},
+		{"D1 unknowable offers leaving the database alone", func(o *Observed) { delete(o.D1Tables.Definitions, "chunks") }, "d1.migrations", Unknowable, "deploy the Worker yourself (docs/deploy/fresh-install.md step 4, items 5 and 6) and run setup again: it adopts the Worker and continues"},
+		{"D1 drift offers leaving the database alone", func(o *Observed) { o.D1Tables.Triggers = nil }, "d1.migrations", Drift, "if the tables are the Worker's, leave the database as it is"},
+		// Review G-3, G-5, G-6: destructive steps say what they cost, commands say where.
+		{"D1 delete step is permanent", func(o *Observed) { o.D1Tables.Triggers = nil }, "d1.migrations", Drift, "Deleting a database is permanent: every backup in it is lost"},
+		{"D1 delete step gives the check", func(o *Observed) { o.D1Tables.Triggers = nil }, "d1.migrations", Drift, `--command "SELECT count(*) FROM snapshots"`},
+		{"D1 delete step says the Worker stops", func(o *Observed) { o.D1Tables.Triggers = nil }, "d1.migrations", Drift, "a Worker bound to it stops working"},
+		{"D1 commands say where to run", func(o *Observed) { o.D1Tables.Triggers = nil }, "d1.migrations", Drift, "in server/deploy/backup-sink, after setting database_id in its wrangler.toml to d1-uuid"},
+		{"D1 shape drift means a rebuild", func(o *Observed) {
+			o.D1Tables.Definitions["budgets"] = "create table budgets(day text primary key,writes integer)"
+		}, "d1.migrations", Drift, "can only be rebuilt, which means exporting its data first"},
+		{"D1 name prefix does not fix it", func(o *Observed) { o.D1Tables.Triggers = nil }, "d1.migrations", Drift, "does not fix this install's backups"},
+		{"Worker on another database keeps its backups", func(o *Observed) { o.Worker.D1BindingID = "d1-old" }, "worker", Drift,
+			"your existing backups are in D1 database d1-old; keep that binding unless you mean to start the backups over"},
+		{"Worker delete says the domain detaches", func(o *Observed) { o.Worker.HasModules = no() }, "worker", Drift, "Deleting a Worker is permanent: it detaches the custom domain backups.example.org"},
+		{"Worker redeploy says where", func(o *Observed) { o.Worker.HasModules = no() }, "worker", Drift, "in this release's server/deploy/backup-sink, set database_id in wrangler.toml to d1-uuid, run npm ci, then npx wrangler deploy"},
 		{"D1 extra table is a note", func(o *Observed) { o.D1Tables.Names = append(o.D1Tables.Names, "members") }, "d1.migrations", OK, "tables the Worker does not use (members)"},
 		// Review F-2 of #129: a migration applied only in part is never ok.
 		{"D1 without the budget trigger", func(o *Observed) { o.D1Tables.Triggers = nil }, "d1.migrations", Drift, "lacks triggers reserve"},
@@ -298,6 +314,7 @@ func TestDiffTable(t *testing.T) {
 		{"Worker without nodejs_compat", func(o *Observed) { o.Worker.CompatibilityFlags = []string{} }, "worker", Drift, "found compatibility flags (none); expected nodejs_compat"},
 		{"service-worker script", func(o *Observed) { o.Worker.HasModules = no() }, "worker", Drift, "found a service-worker script; expected an ES module Worker with main module worker.js"},
 		{"Worker drift says what to do", func(o *Observed) { o.Worker.HasModules = no() }, "worker", Drift, "What to do: setup never changes an existing Worker"},
+		{"Worker delete is never the first step", func(o *Observed) { o.Worker.HasModules = no() }, "worker", Drift, "What to do: setup never changes an existing Worker, because an upload replaces its whole script, bindings and secrets. Redeploy it"},
 		{"Worker fields Cloudflare does not show are not compared", func(o *Observed) {
 			o.Worker.CompatibilityDate, o.Worker.CompatibilityFlags, o.Worker.HasModules = "", nil, nil
 		}, "worker", OK, ""},
@@ -368,5 +385,39 @@ func TestNormalizeDestination(t *testing.T) {
 		if got := NormalizeDestination(in); got != want {
 			t.Errorf("%q → %q, want %q", in, got, want)
 		}
+	}
+}
+
+// Review G-4 of #129 (second pass): a complete, healthy install needs nothing, so it has
+// no "Needs your attention" items; the lines that need nothing are information.
+func TestCompleteInstallNeedsNoAttention(t *testing.T) {
+	d := desired(t)
+	o := complete(d)
+	o.D1Tables = Tables{}  // a dry run cannot list them
+	o.Worker.Revision = "" // deployed with Wrangler
+	acts := Diff(d, o)
+	var info int
+	for _, a := range AttentionFrom(acts, true) {
+		if !a.Info {
+			t.Errorf("actionable: %s %s %v", a.Kind, a.Title, a.Detail)
+		}
+		info++
+	}
+	if info == 0 {
+		t.Fatal("the lines that need nothing are not listed as information")
+	}
+	var b strings.Builder
+	WriteAttention(&b, AttentionFrom(acts, true))
+	if strings.Contains(b.String(), "Needs your attention") || !strings.Contains(b.String(), "For information") {
+		t.Errorf("%s", b.String())
+	}
+}
+
+// A manual step and its own drift line are one item.
+func TestAttentionDropsCoveredLines(t *testing.T) {
+	acts := []Action{{ID: "zone.bot_fight_mode", Kind: Drift, Resource: "Bot Fight Mode", Name: "off"}, {ID: "x", Kind: Drift, Resource: "X", Name: "y"}}
+	items := Without(AttentionFrom(acts, false), []string{"zone.bot_fight_mode"})
+	if len(items) != 1 || items[0].Title != "X y" {
+		t.Fatalf("%+v", items)
 	}
 }

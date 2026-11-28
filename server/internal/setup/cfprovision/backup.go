@@ -323,7 +323,8 @@ func (e *Engine) workerAbsent(ctx context.Context, s Step, script string) error 
 	case cfapi.IsNotFound(err) && cfapi.HasCode(err, workerNotFound):
 		return nil
 	}
-	return fmt.Errorf("%s: setup could not confirm that no Worker named %s exists (%v), so it does not upload one: an upload would replace an existing Worker whole",
+	return fmt.Errorf("%s: setup could not confirm that no Worker named %s exists (%v), so it does not upload one: an upload would replace an existing Worker whole. "+
+		"What to do: deploy the Worker yourself with Wrangler (docs/deploy/fresh-install.md step 4, items 5 and 6) and run setup again; it adopts the Worker and continues",
 		s.Title, e.d.Worker.Script, err)
 }
 

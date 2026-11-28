@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -180,7 +181,7 @@ func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 			items = append(items, plan.Attention{Kind: "manual", Title: m})
 		}
 		fmt.Fprintln(deps.Stdout)
-		plan.WriteAttention(deps.Stdout, append(items, plan.AttentionFrom(reviewed.Actions, false)...))
+		plan.WriteAttention(deps.Stdout, append(items, plan.Without(plan.AttentionFrom(reviewed.Actions, false), reviewed.Plan.Covers)...))
 	}
 	if len(reviewed.Plan.Blockers) > 0 {
 		for _, b := range reviewed.Plan.Blockers {
@@ -223,8 +224,7 @@ func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 	out, err := eng.ApplyReviewed(actx, reviewed)
 	left := writeApplyReport(deps.Stdout, out, reviewed, sink)
 	if err != nil {
-		fmt.Fprintln(deps.Stdout)
-		plan.WriteAttention(deps.Stdout, left.attention)
+		writeAttention(deps.Stdout, left.attention)
 		code := stopped(err)
 		fmt.Fprintln(deps.Stderr, "setup: Setup stopped. Do not start cloudflared yet: fix the cause above and run setup again; it reads the account first and continues where it stopped.")
 		return code
@@ -276,14 +276,13 @@ func backupHostValues(deps Deps, dir string, owner hostfiles.Owner, d plan.Desir
 // and returns its exit code: 1 while a kept secret lacks a file, else 0. It tells the
 // admin to start the stack only when nothing left concerns Access or the hostname.
 func finish(deps Deps, hostname string, left leftover, sink *hostSecretSink) int {
-	fmt.Fprintln(deps.Stdout)
-	plan.WriteAttention(deps.Stdout, left.attention)
+	writeAttention(deps.Stdout, left.attention)
 	if len(sink.missing) > 0 {
 		fmt.Fprintf(deps.Stderr, "setup: a secret is only partly on the host (the \"missing\" line above); setup exits 1 until the file is there\n")
 		return 1
 	}
 	except := ""
-	if len(left.attention) > 0 {
+	if plan.Actionable(left.attention) > 0 {
 		except = ", except the items under Needs your attention above"
 	}
 	fmt.Fprintf(deps.Stdout, "\nCloudflare is set up for %s: every step read back ok%s.\n", hostname, except)
@@ -294,6 +293,15 @@ func finish(deps Deps, hostname string, left leftover, sink *hostSecretSink) int
 	}
 	fmt.Fprintln(deps.Stdout, "Next: check the two items above in the dashboard, run `scripts/setup host --dry-run`, then start the stack (docs/deploy/fresh-install.md).")
 	return 0
+}
+
+// writeAttention prints the closing "Needs your attention" and "For information" lists,
+// after a blank line, when there is anything to list.
+func writeAttention(w io.Writer, items []plan.Attention) {
+	if len(items) > 0 {
+		fmt.Fprintln(w)
+		plan.WriteAttention(w, items)
+	}
 }
 
 // leftover is what a run leaves for the admin: the items of its "Needs your attention"
@@ -401,9 +409,11 @@ func writeApplyReport(w io.Writer, out cfprovision.Outputs, reviewed cfprovision
 			(a.ID == "worker.secret" && out.UploadedWorker) {
 			continue
 		}
-		left.attention = append(left.attention, plan.AttentionOf(a))
 		if guardsTheHostname(a.ID) {
 			left.blocking = append(left.blocking, fmt.Sprintf("%s %s %s", a.Kind, a.Resource, a.Name))
+		}
+		if !slices.Contains(reviewed.Plan.Covers, a.ID) { // its manual step is listed already
+			left.attention = append(left.attention, plan.AttentionOf(a))
 		}
 	}
 	b.WriteString("\nCheck these in the Cloudflare dashboard; setup cannot read them back:\n" +

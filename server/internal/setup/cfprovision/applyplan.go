@@ -89,6 +89,8 @@ type ApplyPlan struct {
 	Warnings []string
 	// Manual are steps a person must do.
 	Manual []string
+	// Covers are the plan lines a Manual step stands for, so a report lists each once.
+	Covers []string `json:"-"`
 }
 
 // Facts are what PlanApply needs beyond the plan: things the engine reads from the host
@@ -284,6 +286,7 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 			add(Step{Kind: StepWorkerSubdomain, ActionID: "worker.subdomain", Title: "turn off the workers.dev and preview URLs of Worker " + d.Worker.Script + " (an earlier run left them on)"})
 		}
 		if creating("worker.secret") {
+			p.Covers = append(p.Covers, "worker.secret")
 			p.Manual = append(p.Manual, fmt.Sprintf("Worker %s has no %s. Setup sends the bearer only in the upload that creates the Worker, so set it yourself "+
 				"to the value in secrets/backup/bearer: in server/deploy/backup-sink, npx wrangler secret put %s (docs/deploy/fresh-install.md step 4.5)", d.Worker.Script, d.Worker.Secret, d.Worker.Secret))
 		}
@@ -334,6 +337,7 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 			}
 			p.Warnings = append(p.Warnings, "Bot Fight Mode is zone-wide: turning it off also affects the zone's other hostnames: "+others)
 		} else {
+			p.Covers = append(p.Covers, "zone.bot_fight_mode")
 			p.Manual = append(p.Manual, "Bot Fight Mode is on for the whole zone. Setup leaves it, because it also affects the zone's other hostnames. "+
 				"In the Cloudflare dashboard, open the domain → Security → Settings → filter Bot traffic → Bot Fight Mode → Off (docs/deploy/cloudflare.md step 6.1)")
 		}
@@ -385,14 +389,17 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 
 	for _, a := range actions {
 		if a.Kind == plan.Manual && !(a.ID == "zero_trust.session" && sessionStep) && a.ID != "worker.domain" {
+			p.Covers = append(p.Covers, a.ID)
 			p.Manual = append(p.Manual, a.Resource+" "+a.Name+firstDetail(a))
 		}
 	}
 	if kind(tokenID+".secret") == plan.Unknowable && kind(tokenID) == plan.OK && !f.ServicesSecretKept {
+		p.Covers = append(p.Covers, tokenID+".secret")
 		p.Manual = append(p.Manual, "the host has no client secret for service token "+nameOf(d, plan.TokenServices)+
 			"; if the bots lost it, rotate it: Zero Trust → Access controls → Service credentials → Service Tokens → "+nameOf(d, plan.TokenServices)+" → Rotate")
 	}
 	if kind(backupTokenID+".secret") == plan.Unknowable && kind(backupTokenID) == plan.OK && !f.BackupsSecretKept {
+		p.Covers = append(p.Covers, backupTokenID+".secret")
 		p.Manual = append(p.Manual, "the host has no client secret for service token "+nameOf(d, plan.TokenBackups)+" in secrets/backup/access-client-secret; "+
 			"if it is lost, rotate it: Zero Trust → Access controls → Service credentials → Service Tokens → "+nameOf(d, plan.TokenBackups)+
 			" → Rotate, then write the new secret and its Client ID to secrets/backup/access-client-secret and secrets/backup/access-client-id (owner 10001, mode 0400)")

@@ -98,10 +98,11 @@ func TestLiveAccountKeepsItsWorkerAndDatabase(t *testing.T) {
 		}
 	}
 	// The Worker was not uploaded by this run, so its secret stays unknowable (mutant B18).
-	if !strings.Contains(res.stdout, "unknowable: Worker secret BACKUP_BEARER_SECRET") {
+	info := res.stdout[strings.LastIndex(res.stdout, "For information ("):]
+	if !strings.Contains(info, "  - Worker secret BACKUP_BEARER_SECRET: set, but") {
 		t.Errorf("the Wrangler-made Worker's secret line is hidden:\n%s", res.stdout)
 	}
-	if !strings.Contains(res.stdout, "unknowable: Worker version revision 2") {
+	if !strings.Contains(info, "  - Worker version revision 2: Cloudflare shows no SINK_REVISION binding") {
 		t.Errorf("the Wrangler-made Worker's revision is not reported unknowable:\n%s", res.stdout)
 	}
 }
@@ -329,7 +330,8 @@ func TestPreviewOfMismatchedBackupPieces(t *testing.T) {
 		`table budgets is defined as "create table budgets(day text primary key,writes integer)"`,
 		"found BACKUPS bound to D1 database d1-old; expected dashboard-backups (d1-backups)",
 		"found compatibility date 2025-01-01; expected 2026-07-30",
-		"What to do: setup never changes an existing Worker",
+		"your existing backups are in D1 database d1-old; keep that binding unless you mean to start the backups over",
+		"Or: setup never changes an existing Worker",
 		"--name-prefix",
 	} {
 		if !strings.Contains(att, want) {
@@ -340,4 +342,74 @@ func TestPreviewOfMismatchedBackupPieces(t *testing.T) {
 		t.Errorf("an unconfirmed preview wrote: %v", r.acct.Writes())
 	}
 	golden(t, "apply-preview-mismatched.txt", strings.ReplaceAll(res.stdout, r.dir, "<deploy-dir>"))
+}
+
+// Review G-2 of #129 (second pass), the reviewer's reproduction: the database is migrated,
+// but D1 sends its rows without their definitions, and no Worker exists yet. The line is
+// unknowable, not drift; the upload waits; the steps say how to go on without touching the
+// database. Once the admin deploys the Worker by hand, setup adopts it and finishes.
+func TestDefinitionsNotReturnedThenAWorkerDeployedByHandLetsTheRunFinish(t *testing.T) {
+	routes := cffake.Live()
+	routes[cffake.D1SQLKey("d1-backups")] = cffake.Response{Result: map[string]any{}}
+	worker := map[string]cffake.Response{}
+	for _, p := range []string{"/workers/scripts", "/workers/scripts/dashboard-backup-sink/settings",
+		"/workers/scripts/dashboard-backup-sink/secrets", "/workers/scripts/dashboard-backup-sink/subdomain"} {
+		worker[acctPath+p] = routes[acctPath+p]
+		delete(routes, acctPath+p)
+	}
+	routes[acctPath+"/workers/scripts"] = cffake.Response{Result: []any{}}
+	routes[acctPath+"/workers/domains"] = cffake.Response{Result: []any{}}
+	r := newApplyRig(t, routes)
+
+	res := r.run(append([]string{"--yes"}, groupArgs...)...)
+	if res.code == 0 || r.writes() != 0 {
+		t.Fatalf("exit %d, %d writes\n%s", res.code, r.writes(), res.stdout)
+	}
+	for _, want := range []string{
+		"unknowable  D1 migrations",
+		"D1 did not return the definition of table budgets",
+		"upload Worker",
+		"deploy the Worker yourself (docs/deploy/fresh-install.md step 4, items 5 and 6) and run setup again: it adopts the Worker and continues",
+	} {
+		if !strings.Contains(res.stdout, want) {
+			t.Errorf("first run lacks %q:\n%s", want, res.stdout)
+		}
+	}
+
+	for p, resp := range worker { // the admin deploys the Worker with Wrangler
+		r.acct.Set(p, resp)
+	}
+	res = r.run(append([]string{"--yes"}, groupArgs...)...)
+	if res.code != 0 {
+		t.Fatalf("after the Worker was deployed: exit %d\n%s\n%s", res.code, res.stdout, res.stderr)
+	}
+	attached := false
+	for _, w := range r.acct.Writes() {
+		if strings.Contains(w.Path, "/d1/") || strings.Contains(w.Path, "/workers/scripts") {
+			t.Errorf("touched the database or the Worker: %s %s", w.Method, w.Path)
+		}
+		attached = attached || strings.HasSuffix(w.Path, "/workers/domains")
+	}
+	if !attached {
+		t.Errorf("the custom domain was not attached to the adopted Worker:\n%s", res.stdout)
+	}
+}
+
+// Review G-4 of #129 (second pass): a complete, healthy install (made by setup, with the
+// session duration set) closes with no "Needs your attention" section, and its closing
+// line does not point at one.
+func TestHealthyInstallNeedsNoAttention(t *testing.T) {
+	r := newApplyRig(t, cffake.Fresh())
+	if res := r.run(append([]string{"--yes", "--allow-org-session-write"}, groupArgs...)...); res.code != 0 {
+		t.Fatalf("first run: exit %d\n%s\n%s", res.code, res.stdout, res.stderr)
+	}
+	res := r.run(append([]string{"--yes"}, groupArgs...)...)
+	if res.code != 0 {
+		t.Fatalf("exit %d\n%s\n%s", res.code, res.stdout, res.stderr)
+	}
+	if strings.Contains(res.stdout, "Needs your attention") || strings.Contains(res.stdout, "except the items") ||
+		!strings.Contains(res.stdout, "every step read back ok.\n") {
+		t.Errorf("a healthy install is told it needs attention:\n%s", res.stdout)
+	}
+	golden(t, "apply-healthy.txt", strings.ReplaceAll(res.stdout, r.dir, "<deploy-dir>"))
 }
