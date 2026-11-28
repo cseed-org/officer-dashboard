@@ -116,6 +116,9 @@ func Run(ctx context.Context, args []string, deps Deps) int {
 	if len(args) > 0 && args[0] == "discord" {
 		return runDiscord(ctx, args[1:], deps)
 	}
+	if len(args) > 0 && (args[0] == "export" || args[0] == "import") {
+		return runBundle(ctx, args, deps)
+	}
 	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
 	fs.SetOutput(deps.Stderr)
 	fs.Usage = func() {
