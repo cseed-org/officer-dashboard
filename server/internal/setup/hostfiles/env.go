@@ -63,6 +63,20 @@ func (f *EnvFile) Get(key string) (string, bool) {
 	return decodeValue(raw), true
 }
 
+// Keys lists the keys that have an active line, each once, in the order they first
+// appear.
+func (f *EnvFile) Keys() []string {
+	var keys []string
+	seen := map[string]bool{}
+	for _, l := range f.lines {
+		if k, _, ok := splitAssignment(l.text); ok && !seen[k] {
+			seen[k] = true
+			keys = append(keys, k)
+		}
+	}
+	return keys
+}
+
 // Has reports whether key has an active (not commented-out) line.
 func (f *EnvFile) Has(key string) bool { return f.active(key) >= 0 }
 

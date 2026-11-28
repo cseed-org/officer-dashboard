@@ -89,3 +89,24 @@ func pathless(err error) error {
 	}
 	return err
 }
+
+// CreateFile creates path holding data, with mode and owner ids, and checks both with
+// stat. It never replaces: an existing path (even one that appears meanwhile) fails with
+// an error wrapping fs.ErrExist and is left as it is. The content is never readable more
+// widely than mode while it is written. Errors name the path, never the content.
+func CreateFile(path string, data []byte, mode os.FileMode, ids IDs, o Owner) error {
+	p := &Plan{owner: o}
+	return p.apply(step{kind: stepSecret, path: path, data: data, create: true, mode: mode, ids: ids})
+}
+
+// CreateDir creates the directory path with mode and owner ids: it is built under a
+// temporary name and renamed into place, so a failure never leaves a directory with the
+// wrong mode or owner. An existing path is an error and is left alone.
+func CreateDir(path string, mode os.FileMode, ids IDs, o Owner) error {
+	p := &Plan{owner: o}
+	return p.apply(step{kind: stepDir, path: path, mode: mode, ids: ids})
+}
+
+// NoSymlinkAbove refuses rel (relative to root) when a directory between root and rel
+// is a symlink or not a directory; a directory that does not exist yet is fine.
+func NoSymlinkAbove(root, rel string) error { return noSymlinkAbove(root, rel) }
