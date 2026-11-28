@@ -427,3 +427,29 @@ func TestClosingSectionListsAManualStepOnce(t *testing.T) {
 		t.Errorf("Bot Fight Mode is not listed once, as its manual step: %s", att)
 	}
 }
+
+// Merging #128: `setup discord connect` writes DISCORD_WEBHOOK_URL_FILE into backup.env
+// (hostfiles' backup-discord-webhook-url entry). The apply's backup.env writes, under the
+// adopt rule, leave that key and its value as they are.
+func TestApplyKeepsTheDiscordWebhookKeyInBackupEnv(t *testing.T) {
+	r := newApplyRig(t, cffake.Fresh())
+	path := filepath.Join(r.dir, "backup.env")
+	const line = "DISCORD_WEBHOOK_URL_FILE=/run/secrets/backup/discord-webhook-url"
+	raw := r.file("backup.env")
+	if !strings.Contains(raw, line) {
+		raw = strings.TrimRight(raw, "\n") + "\n" + line + "\n"
+	}
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if res := r.run(append([]string{"--yes"}, groupArgs...)...); res.code != 0 {
+		t.Fatalf("exit %d\n%s\n%s", res.code, res.stdout, res.stderr)
+	}
+	after := r.file("backup.env")
+	if strings.Count(after, "DISCORD_WEBHOOK_URL_FILE=") != 1 || !strings.Contains(after, line) {
+		t.Errorf("the Discord webhook key changed:\n%s", after)
+	}
+	if !strings.Contains(after, "BACKUP_SINK_URL=https://"+cffake.Backup) {
+		t.Errorf("the backup sink URL was not written:\n%s", after)
+	}
+}
