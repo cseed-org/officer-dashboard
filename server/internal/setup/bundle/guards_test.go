@@ -443,6 +443,7 @@ func TestExportStopsWhenItCannotCarryTheGoogleSecret(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	files["dashboard.env"] = fakeFile{strings.ReplaceAll(files["dashboard.env"].data, "/run/secrets/app/google-oauth-client-secret", "/etc/google-secret"), 0o600, root}
+	dir = checkout(t)
 	populate(t, dir, o, files)
 	if _, err := Collect(dir, o, Options{}); err == nil {
 		t.Fatal("a Google secret outside secrets/ was not refused")
