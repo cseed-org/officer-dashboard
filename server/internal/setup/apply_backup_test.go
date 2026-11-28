@@ -413,3 +413,17 @@ func TestHealthyInstallNeedsNoAttention(t *testing.T) {
 	}
 	golden(t, "apply-healthy.txt", strings.ReplaceAll(res.stdout, r.dir, "<deploy-dir>"))
 }
+
+// Review G-4 of #129 (second pass): an apply's closing section lists a manual step and its
+// own drift line once (Bot Fight Mode on the live zone is both).
+func TestClosingSectionListsAManualStepOnce(t *testing.T) {
+	r := newApplyRig(t, cffake.Live())
+	res := r.run(append([]string{"--yes"}, groupArgs...)...)
+	if res.code != 0 {
+		t.Fatalf("exit %d\n%s\n%s", res.code, res.stdout, res.stderr)
+	}
+	att := res.stdout[strings.LastIndex(res.stdout, "Needs your attention ("):]
+	if !strings.Contains(att, "  - manual: Bot Fight Mode is on") || strings.Contains(att, "  - drift: Bot Fight Mode") {
+		t.Errorf("Bot Fight Mode is not listed once, as its manual step: %s", att)
+	}
+}

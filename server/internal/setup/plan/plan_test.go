@@ -276,6 +276,7 @@ func TestDiffTable(t *testing.T) {
 		// Review G-2 of #129 (second pass): no definition is not a wrong one.
 		{"D1 table without a definition", func(o *Observed) { delete(o.D1Tables.Definitions, "chunks") }, "d1.migrations", Unknowable, "D1 did not return the definition of table chunks"},
 		{"D1 unknowable offers leaving the database alone", func(o *Observed) { delete(o.D1Tables.Definitions, "chunks") }, "d1.migrations", Unknowable, "deploy the Worker yourself (docs/deploy/fresh-install.md step 4, items 5 and 6) and run setup again: it adopts the Worker and continues"},
+		{"D1 unreadable listing offers leaving the database alone", func(o *Observed) { o.D1Tables = Tables{Unknown: "the D1 query was refused"} }, "d1.migrations", Unknowable, "if the tables are the Worker's, leave the database as it is"},
 		{"D1 drift offers leaving the database alone", func(o *Observed) { o.D1Tables.Triggers = nil }, "d1.migrations", Drift, "if the tables are the Worker's, leave the database as it is"},
 		// Review G-3, G-5, G-6: destructive steps say what they cost, commands say where.
 		{"D1 delete step is permanent", func(o *Observed) { o.D1Tables.Triggers = nil }, "d1.migrations", Drift, "Deleting a database is permanent: every backup in it is lost"},
