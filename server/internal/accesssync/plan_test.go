@@ -1,0 +1,377 @@
+package accesssync
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"math/rand"
+	"strings"
+	"testing"
+
+	"officerdashboard/internal/store"
+)
+
+// planInput is a started sync whose group holds five emails, all the dashboard's, all wanted,
+// with a@x.org the owner's. Each scenario changes one thing.
+func planInput(extra ...string) *Input {
+	emails := []string{"a@x.org", "b@x.org", "c@x.org", "d@x.org", "e@x.org"}
+	rules := []string{}
+	for _, e := range emails {
+		rules = append(rules, string(EmailRule(e)))
+	}
+	rules = append(rules, extra...)
+	g, err := ParseGroup([]byte(`{"id":"` + testGroup + `","name":"G","include":[` + strings.Join(rules, ",") + `],"exclude":[]}`))
+	if err != nil {
+		panic(err)
+	}
+	gid, fp := testGroup, g.Fingerprint()
+	in := &Input{Wanted: map[string]Person{}, Members: map[string]store.AccessMember{}, OwnerEmails: map[string]bool{"a@x.org": true},
+		ActiveUsers: 5, ActiveOwners: 1, GroupID: testGroup, Group: g, State: store.AccessSyncState{GroupID: &gid, GroupFingerprint: &fp}}
+	for _, e := range emails {
+		in.Wanted[e] = Person{Email: e, Name: e, Source: SourceAccount}
+		in.Members[e] = store.AccessMember{Email: e, State: StateAdded}
+	}
+	return in
+}
+
+func emailsOf(items []Item) []string {
+	out := []string{}
+	for _, it := range items {
+		out = append(out, it.Email)
+	}
+	return out
+}
+
+func holdsOf(p *Plan) []string {
+	out := []string{}
+	for _, h := range p.Holds {
+		out = append(out, h.Guard)
+	}
+	return out
+}
+
+func has(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// Each scenario returns an error when its guard did not do its job. The tests below call
+// them; mutation_test.go calls them again with each guard replaced, and expects an error.
+var scenarios = map[string]func() error{
+	"G1": func() error {
+		in := planInput(string(EmailRule("hand@x.org")), `{"email_domain":{"domain":"x.org"}}`)
+		p := Build(in)
+		if has(emailsOf(p.Removes), "hand@x.org") {
+			return errors.New("G1: removed an email the dashboard never added")
+		}
+		if !has(p.Unrecorded, "hand@x.org") {
+			return errors.New("G1: the unrecorded email isn't listed")
+		}
+		return nil
+	},
+	"G2": func() error {
+		in := planInput()
+		delete(in.Wanted, "a@x.org") // the owner turned off, or a database that says so
+		p := Build(in)
+		if has(emailsOf(p.Removes), "a@x.org") || !has(emailsOf(p.Kept), "a@x.org") {
+			return errors.New("G2: planned to remove an owner's email")
+		}
+		return nil
+	},
+	"G3": func() error {
+		in := planInput()
+		for _, e := range []string{"b@x.org", "c@x.org"} { // 2 of 5: over a quarter
+			delete(in.Wanted, e)
+		}
+		if !has(holdsOf(Build(in)), "G3") {
+			return errors.New("G3: removing 2 of 5 wasn't held")
+		}
+		in = planInput()
+		for i := 0; i < 11; i++ {
+			e := fmt.Sprintf("n%d@x.org", i)
+			in.Wanted[e] = Person{Email: e, Source: SourceInvite}
+		}
+		if !has(holdsOf(Build(in)), "G3") {
+			return errors.New("G3: 11 additions weren't held")
+		}
+		in = planInput()
+		for i := 0; i < 16; i++ {
+			e := fmt.Sprintf("m%d@x.org", i)
+			in.Wanted[e], in.Members[e] = Person{Email: e}, store.AccessMember{Email: e, State: StateAdded}
+		}
+		in.Group, _ = ParseGroup(in.Group.WithInclude(in.Group.Change(emailsOfWanted(in, "m"), nil)))
+		for i := 0; i < 4; i++ { // 4 of 21: under a quarter, but over 3
+			delete(in.Wanted, fmt.Sprintf("m%d@x.org", i))
+		}
+		if !has(holdsOf(Build(in)), "G3") {
+			return errors.New("G3: 4 removals weren't held")
+		}
+		return nil
+	},
+	"G4": func() error {
+		in := planInput()
+		in.ActiveOwners = 0
+		in.Wanted["new@x.org"] = Person{Email: "new@x.org"}
+		if !has(holdsOf(Build(in)), "G4") {
+			return errors.New("G4: a database with no active owner wasn't held")
+		}
+		in = planInput()
+		in.ActiveUsers, in.ActiveOwners = 0, 0
+		in.Wanted = map[string]Person{}
+		p := Build(in)
+		if !has(holdsOf(p), "G4") {
+			return errors.New("G4: emptying the group from an empty database wasn't held")
+		}
+		return nil
+	},
+	"G5": func() error {
+		in := planInput()
+		other := "changed-by-hand"
+		in.State.GroupFingerprint = &other
+		delete(in.Wanted, "e@x.org")
+		in.Wanted["new@x.org"] = Person{Email: "new@x.org"}
+		p := Build(in)
+		if !p.Drift || !has(holdsOf(p), "G5") {
+			return errors.New("G5: a removal after drift wasn't held")
+		}
+		add, remove, _ := p.Decide(nil)
+		if len(remove) != 0 || !has(add, "new@x.org") {
+			return errors.New("G5: should hold the removal and let the addition through")
+		}
+		return nil
+	},
+	"G6": func() error {
+		in := planInput()
+		in.Group, _ = ParseGroup(in.Group.WithInclude(in.Group.Change(nil, []string{"c@x.org"})))
+		p := Build(in)
+		if has(emailsOf(p.Adds), "c@x.org") || !has(emailsOf(p.Missing), "c@x.org") {
+			return errors.New("G6: planned to put back an email removed by hand")
+		}
+		in.Members["c@x.org"] = store.AccessMember{Email: "c@x.org", State: StateMissing}
+		if has(emailsOf(Build(in).Adds), "c@x.org") {
+			return errors.New("G6: planned to put back an email already flagged missing")
+		}
+		return nil
+	},
+	"G7": func() error {
+		in := planInput()
+		in.State.GroupID = nil
+		in.Wanted["new@x.org"] = Person{Email: "new@x.org"}
+		p := Build(in)
+		if add, _, _ := p.Decide(nil); !p.Preview || !has(holdsOf(p), "G7") || len(add) != 0 {
+			return errors.New("G7: the first pass wasn't a held preview")
+		}
+		other := "aaaaaaaa-0000-4000-8000-000000000099"
+		in.State.GroupID = &other
+		if !has(holdsOf(Build(in)), "G7") {
+			return errors.New("G7: a newly configured group wasn't a preview")
+		}
+		return nil
+	},
+	"limit": func() error {
+		in := planInput()
+		rules := []string{}
+		for i := 0; i < MaxRules-5; i++ {
+			rules = append(rules, fmt.Sprintf(`{"ip":{"ip":"10.0.%d.%d/32"}}`, i/250, i%250))
+		}
+		in = planInput(rules...)
+		in.Wanted["new@x.org"] = Person{Email: "new@x.org"}
+		if p := Build(in); !has(holdsOf(p), "limit") || p.Holds[0].Approvable {
+			return errors.New("limit: going past 900 rules wasn't refused")
+		}
+		return nil
+	},
+}
+
+func emailsOfWanted(in *Input, prefix string) []string {
+	out := []string{}
+	for e := range in.Wanted {
+		if strings.HasPrefix(e, prefix) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func TestEachGuardDoesItsJob(t *testing.T) {
+	for name, run := range scenarios {
+		if err := run(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, run := range serviceScenarios {
+		if err := run(t); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestOrdinaryChangesAreNotHeld(t *testing.T) {
+	in := planInput()
+	delete(in.Wanted, "e@x.org")
+	in.Wanted["new@x.org"] = Person{Email: "new@x.org"}
+	p := Build(in)
+	add, remove, held := p.Decide(nil)
+	if len(held) != 0 || !has(add, "new@x.org") || !has(remove, "e@x.org") {
+		t.Fatalf("held=%v add=%v remove=%v", held, add, remove)
+	}
+}
+
+func TestApprovalLiftsOnlyThatPlanAndNeverTheLimit(t *testing.T) {
+	in := planInput()
+	for _, e := range []string{"b@x.org", "c@x.org"} {
+		delete(in.Wanted, e)
+	}
+	p := Build(in)
+	if _, rm, _ := p.Decide(&p.Fingerprint); len(rm) != 2 {
+		t.Fatal("approval didn't lift G3")
+	}
+	stale := "not-this-plan"
+	if _, rm, _ := p.Decide(&stale); len(rm) != 0 {
+		t.Fatal("another plan's approval lifted this one")
+	}
+	p.Holds = append(p.Holds, Hold{Guard: "limit", Scope: "all"})
+	if add, rm, _ := p.Decide(&p.Fingerprint); len(add)+len(rm) != 0 {
+		t.Fatal("approval lifted the size limit")
+	}
+}
+
+func TestPreviewFlagsInvitesAliasesAndHandAddedPeople(t *testing.T) {
+	in := planInput(string(EmailRule("byhand@x.org")))
+	in.State.GroupID = nil
+	in.Wanted["byhand@x.org"] = Person{Email: "byhand@x.org", Source: SourceAccount}
+	in.Wanted["s.am+club@x.org"] = Person{Email: "s.am+club@x.org", Source: SourceInvite, InviteID: "inv-9", InvitedByName: "Dana"}
+	in.Wanted["sam@x.org"] = Person{Email: "sam@x.org", Source: SourceExpiredInvite}
+	p := Build(in)
+	byEmail := map[string]Item{}
+	for _, it := range p.Adds {
+		byEmail[it.Email] = it
+	}
+	if it := byEmail["s.am+club@x.org"]; it.Source != SourceInvite || it.InviteID != "inv-9" || it.InvitedBy != "Dana" || !has(it.AliasOf, "sam@x.org") {
+		t.Errorf("invite item = %+v", it)
+	}
+	if it := byEmail["sam@x.org"]; it.Source != SourceExpiredInvite || !has(it.AliasOf, "s.am+club@x.org") {
+		t.Errorf("carried item = %+v", it)
+	}
+	if !has(p.ByHand, "byhand@x.org") || has(emailsOf(p.Adds), "byhand@x.org") {
+		t.Errorf("hand-added person: byHand=%v", p.ByHand)
+	}
+}
+
+// For random databases and groups, a pass never removes an email the dashboard didn't add,
+// never removes an owner's email, never puts back a hand-removed one, and sends every other
+// rule back byte for byte.
+func TestPlanPropertiesOnRandomDatabases(t *testing.T) {
+	r := rand.New(rand.NewSource(7))
+	states := []string{"", StateAdding, StateAdded, StateRemoving, StateMissing}
+	for round := 0; round < 3000; round++ {
+		in := &Input{Wanted: map[string]Person{}, Members: map[string]store.AccessMember{}, OwnerEmails: map[string]bool{},
+			ActiveUsers: r.Intn(3), ActiveOwners: r.Intn(2), GroupID: testGroup}
+		rules := []string{}
+		for i := 0; i < 12; i++ {
+			e := fmt.Sprintf("p%d@x.org", i)
+			if r.Intn(2) == 0 {
+				rules = append(rules, string(EmailRule(e)))
+			}
+			if r.Intn(2) == 0 {
+				in.Wanted[e] = Person{Email: e}
+			}
+			if s := states[r.Intn(len(states))]; s != "" {
+				in.Members[e] = store.AccessMember{Email: e, State: s}
+			}
+			if r.Intn(5) == 0 {
+				in.OwnerEmails[e] = true
+			}
+			if r.Intn(4) == 0 {
+				rules = append(rules, fmt.Sprintf(`{"other_%d": {"v": [%d, "p%d@x.org"]}}`, i, i, i))
+			}
+		}
+		g, err := ParseGroup([]byte(`{"name":"G","include":[` + strings.Join(rules, " , ") + `],"x":{"a":1}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		in.Group = g
+		gid := testGroup
+		if r.Intn(4) > 0 {
+			in.State.GroupID = &gid
+		}
+		fp := g.Fingerprint()
+		if r.Intn(3) > 0 {
+			in.State.GroupFingerprint = &fp
+		}
+		p := Build(in)
+		add, remove, _ := p.Decide(&p.Fingerprint) // even with every approvable hold lifted
+		for _, e := range remove {
+			m, ok := in.Members[e]
+			if !ok || m.State == StateMissing {
+				t.Fatalf("round %d: removes %s, which the dashboard never recorded as its own (%+v)", round, e, m)
+			}
+			if in.OwnerEmails[e] {
+				t.Fatalf("round %d: removes the owner's %s", round, e)
+			}
+		}
+		for _, e := range add {
+			if m, ok := in.Members[e]; ok && (m.State == StateAdded || m.State == StateMissing) {
+				t.Fatalf("round %d: puts back %s, removed by hand", round, e)
+			}
+		}
+		body := g.WithInclude(g.Change(add, remove))
+		for _, rule := range rules {
+			if emailOf([]byte(rule)) == "" && !bytes.Contains(body, []byte(rule)) {
+				t.Fatalf("round %d: rule %s changed", round, rule)
+			}
+		}
+		if !bytes.HasSuffix(body, []byte(`],"x":{"a":1}}`)) {
+			t.Fatalf("round %d: the other fields changed: %s", round, body)
+		}
+	}
+}
+
+// Service-level guards: G8 (verify after every write) and G9 (a paused sync calls nothing).
+var serviceScenarios = map[string]func(t *testing.T) error{
+	"G8": func(t *testing.T) error {
+		e := newEnv(t)
+		e.started(five)
+		e.fake.DropOnPut = "require"
+		e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+		_ = e.pass()
+		if st := e.state(); !st.Paused || st.PausedReason == nil || *st.PausedReason != "verify" {
+			return errors.New("G8: a write that dropped a field was accepted")
+		}
+		if len(e.fake.Revoked()) != 0 {
+			return errors.New("G8: revoked after an unverified write")
+		}
+		return nil
+	},
+	"G9": func(t *testing.T) error {
+		e := newEnv(t)
+		e.started(five)
+		e.exec(`UPDATE access_sync_state SET paused=1, paused_reason='owner'`)
+		e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+		_ = e.svc.RunPass(context.Background())
+		if len(e.fake.Calls()) != 0 {
+			return errors.New("G9: a paused sync called Cloudflare")
+		}
+		return nil
+	},
+}
+
+// G4's "would leave the group empty" check, on its own. In a full plan G3's quarter rule
+// always holds such a pass first (removing every email is more than a quarter of them), so
+// this calls the check directly: it must hold even if the size thresholds change.
+func TestG4HoldsAPassThatWouldEmptyTheGroup(t *testing.T) {
+	in := planInput()
+	p := &Plan{Removes: []Item{{Email: "a@x.org"}}, RulesAfter: 0}
+	if h := g4Empty(in, p); h == nil || h.Guard != "G4" || h.Scope != "all" {
+		t.Fatalf("emptying the group wasn't held: %+v", h)
+	}
+	p.RulesAfter = 1
+	if h := g4Empty(in, p); h != nil {
+		t.Fatalf("held a pass that leaves a rule: %+v", h)
+	}
+}

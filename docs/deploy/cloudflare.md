@@ -104,9 +104,9 @@ ends (up to a month). So also turn the person off in the dashboard (**Officers**
 **Invites** tab): the dashboard checks its own accounts on every request.
 
 The officer invite and the person's **Manage** tab have a **Cloudflare sign-in email** field.
-Fill it in with the email you add here. For now the dashboard only stores it: it does not
-change the group, so keep adding and removing people by hand as described above. A later
-release can keep the group up to date from that field, once you turn that on.
+Fill it in with the email you add here. On its own the dashboard only stores it, so keep adding
+and removing people by hand as described above. To have the dashboard do this for officers, set
+up [step 11](#11-optional-let-the-dashboard-manage-officers).
 
 ## 3. Protect the whole site with an Access application
 
@@ -338,3 +338,120 @@ Then connect an agent as an officer, for example with Claude Code:
 sign-in, then the dashboard's sign-in, then **Allow** ([MCP agents](../mcp.md#connecting)).
 
 [Return to installation verification](fresh-install.md#8-verify-the-installation).
+
+## 11. Optional: let the dashboard manage officers
+
+Off unless you set it up. Once on, inviting, adding, turning off or removing an officer, or
+changing their **Cloudflare sign-in email**, updates Cloudflare by itself: the email goes into, or
+out of, an Access group of the dashboard's own, and someone turned off also has their open
+Cloudflare session ended. It is for officers only. It never reads or changes the `Officers` or
+`Launchpad` groups or any other.
+
+How it stays safe:
+
+- It writes **one group**, named by its ID in `CLOUDFLARE_ACCESS_SYNC_GROUP_ID`, and only removes
+  emails it added itself. Your own email stays in `Officers` by hand, so the dashboard can't lock
+  you out.
+- A change bigger than a few people (over 3 removals, over a quarter of the dashboard's emails, or
+  over 10 additions), a database with no active owner, a change that would empty the group, and
+  any removal after the group was edited outside the dashboard (or the database was restored from
+  a backup) are **held** until an owner approves them on the Officers page.
+- Every write is read back. Anything unexpected **pauses** the sync and sends an alert; it never
+  writes a second time to fix a surprise.
+- Someone you remove from the group by hand stays removed and is flagged on the Officers page. A
+  director can press **Restore access**.
+
+### Create the group and add it to the policy
+
+1. **Access controls** → **Policies** → **Rule groups** → **Add a group**. Name it
+   `Officers (dashboard)`. Leave **Include** empty for now: the dashboard fills it. **Save**.
+2. Open the group again and copy its **ID** from the page address (the part after `groups/`, a
+   UUID such as `3f2c1a9e-…`).
+3. **Access controls** → **Applications** → `Officer Dashboard` → **Policies** →
+   `Officers and Launchpad` → add one more **Include** → **Rule group** →
+   `Officers (dashboard)` → **Save**. Include rules are alternatives, so `Officers` keeps working.
+
+Keep everyone you already have in `Officers` for now. When the sync is running you can take
+officers out of `Officers` by hand so the dashboard fully controls them. Keep yourself and the
+other owners in `Officers`.
+
+### Create its token
+
+**My Profile** → **API Tokens** → **Create Token** → **Create Custom Token**
+([docs](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)):
+
+- **Token name:** `officer-dashboard access sync`.
+- **Permissions:** **Account** → **Access: Groups** → **Edit**, plus the narrowest permission that
+  can end sessions. Cloudflare's reference lists **Access: Organizations Write** for that
+  ([revoke a user](https://developers.cloudflare.com/api/resources/zero_trust/subresources/organizations/methods/revoke_users/)),
+  which can also change Zero Trust organization settings. If you leave it out, the dashboard
+  still adds and removes people, but can't end the session of someone it removes: the Officers
+  page warns each time, and their session lasts until it expires (up to a month). The dashboard
+  never asks for more than you give it.
+- **Account Resources:** **Include** → your account only.
+- **Client IP Address Filtering:** your server's public address, if it has a fixed one.
+- **TTL:** one year. The Officers page warns 30 days before it ends.
+
+Use a new token for this. Never reuse `CLOUDFLARE_API_TOKEN` (analytics) or setup's token: the
+dashboard refuses to start if the two are the same.
+
+Put the token in a file beside the other app secrets, readable only by the app user:
+
+```sh
+cd <install-dir>/server/deploy
+read -rs TOKEN && printf '%s' "$TOKEN" > secrets/app/cloudflare-access-sync-token && unset TOKEN
+sudo chown 10001:10001 secrets/app/cloudflare-access-sync-token
+sudo chmod 0400 secrets/app/cloudflare-access-sync-token
+```
+
+### Turn it on
+
+Add three lines to `dashboard.env` (all three, or none: a partial set stops startup):
+
+```sh
+CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE=/run/secrets/app/cloudflare-access-sync-token
+CLOUDFLARE_ACCESS_SYNC_GROUP_ID=<the group ID from above>
+CLOUDFLARE_ACCOUNT_ID=<your account ID>
+```
+
+`CLOUDFLARE_ACCOUNT_ID` may already be there for analytics. The token is read from the file only;
+`CLOUDFLARE_ACCESS_SYNC_TOKEN` set directly stops startup.
+
+Restart the dashboard, then check the token from the server:
+
+```sh
+docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml exec dashboard   /app/dashboard access-sync check
+```
+
+It prints whether the token is active and when it expires, whether it can read the group, and
+whether it may end sessions (it asks Cloudflare to end the session of
+`access-sync-check@example.invalid`, an address that can't exist). `revoke: REFUSED (HTTP 403)`
+means removed officers keep an open session until it expires, as described above.
+
+`dashboard access-sync plan` prints what the next pass would add, remove and hold. It sends GET
+requests only and changes nothing.
+
+### Start syncing
+
+Fill in **Cloudflare sign-in emails** on the Officers page first: the **Cloudflare access** panel
+there counts who still has none. People with no email are left alone, and Cloudflare stays managed
+by hand for them.
+
+The first pass after you turn it on is a preview. As an owner, open **Cloudflare access** on the
+Officers page, check who it would add (emails from invites, and addresses that look like another
+person's alias, are marked), and press **Start syncing**. While the sync is on, inviting someone
+needs their sign-in email.
+
+### Pause, roll the token, turn it off
+
+- **Pause:** an owner presses **Pause sync** on the Officers page. Nothing reaches Cloudflare
+  until an owner resumes it, across restarts too.
+- **Roll the token** (a leak, or the expiry warning): **API Tokens** → the token → **Roll**,
+  write the new value to the file as above, restart the dashboard.
+- **Turn it off:** remove the three lines and restart. Nothing in Cloudflare is undone; the
+  dashboard's group just stops changing. Remove the group from the policy if you no longer want
+  it to let anyone in.
+
+What the token could do if it leaked: add any email to any Access group in the account, empty a
+group, or end anyone's session. It still doesn't get anyone past the dashboard's own Discord
+sign-in. Keep it to one account, add the IP filter where you can, and roll it if in doubt.

@@ -17,6 +17,9 @@
 //	dashboard setup host [--dry-run|--yes]
 //	                       plan the deployment's env and secret files; write them only with --yes
 //	                       (scripts/setup runs it from the pinned image)
+//	dashboard access-sync plan|check
+//	                       print what the Cloudflare Access sync would change (GET requests only), or
+//	                       check its token, group and revoke permission (CLOUDFLARE_ACCESS_SYNC_*)
 //	dashboard version
 package main
 
@@ -39,6 +42,7 @@ import (
 	"syscall"
 	"time"
 
+	"officerdashboard/internal/accesssync"
 	"officerdashboard/internal/api"
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/calendar"
@@ -92,10 +96,12 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		return mcpCheckCmd(args, getenv, stdout, stderr)
 	case "drive-backup":
 		err = driveBackupCmd(args, getenv, stdout)
+	case "access-sync":
+		return accessSyncCmd(args, getenv, stdout, stderr, accesssync.DefaultBaseURL)
 	case "version":
 		fmt.Fprintln(stdout, version)
 	default:
-		fmt.Fprintf(stderr, "unknown command %q\n\nusage: dashboard [serve|seed|migrate|provision-leadership|healthcheck|mcp-check|drive-backup|setup|version]\n", cmd)
+		fmt.Fprintf(stderr, "unknown command %q\n\nusage: dashboard [serve|seed|migrate|provision-leadership|healthcheck|mcp-check|drive-backup|access-sync|setup|version]\n", cmd)
 		return 2
 	}
 	if err != nil {
@@ -327,6 +333,10 @@ func serve(args []string, getenv func(string) string, log *slog.Logger) error {
 	if err := checkExposure(s, api.DevBuild); err != nil {
 		return err
 	}
+	accessCfg, accessOn, err := accessSyncSettings(getenv)
+	if err != nil {
+		return err
+	}
 	db, err := openDB(s.DBPath)
 	if err != nil {
 		return err
@@ -335,6 +345,12 @@ func serve(args []string, getenv func(string) string, log *slog.Logger) error {
 	srv, err := buildServer(s, db, log)
 	if err != nil {
 		return err
+	}
+	if accessOn {
+		// Off unless configured: without the three settings no Access code path exists.
+		worker := accesssync.New(accessCfg, db, log, srv.Alerts())
+		srv.SetAccessSync(worker)
+		log.Info("Cloudflare Access sync is on", "group_id", accessCfg.GroupID)
 	}
 	httpSrv := &http.Server{
 		Addr: s.Addr, Handler: api.AccessLog(srv.Handler(), log),
@@ -369,6 +385,7 @@ func serve(args []string, getenv func(string) string, log *slog.Logger) error {
 	srv.ResumeCalendar()
 	go calendarRetry(ctx, srv)
 	go srv.CloudflareDaily(ctx)
+	srv.StartAccessSync(ctx)
 	// Upload the sidecar's encrypted daily snapshots to Drive (Backups/daily plus a monthly
 	// copy). The service resolves the current Drive each pass and idles while the outbox is
 	// empty or Drive is not connected. Like the exporter, it stops within ShutdownBudget.

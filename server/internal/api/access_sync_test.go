@@ -1,0 +1,255 @@
+package api
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+
+	"officerdashboard/internal/accesssync"
+	"officerdashboard/internal/accesssync/accessfake"
+)
+
+const apiSyncGroup = "3f2c1a9e-0000-4000-8000-00000000abcd"
+
+// apiSyncAccount is a made-up 32-character account ID, built at run time so no
+// secret-looking literal sits in the repository.
+var apiSyncAccount = strings.Repeat("0123456789abcdef", 2)
+
+type refuseTransport struct {
+	t    *testing.T
+	mu   sync.Mutex
+	seen []string
+}
+
+func (r *refuseTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.mu.Lock()
+	r.seen = append(r.seen, req.Method+" "+req.URL.Host+req.URL.Path)
+	r.mu.Unlock()
+	r.t.Errorf("an outbound request was attempted with the Access sync off: %s %s", req.Method, req.URL.Host)
+	return nil, http.ErrHandlerTimeout
+}
+
+// Off means off: without the settings there is no worker, and every flow that changes who
+// should have access (set, change and clear an access email, invite, turn off and on) makes
+// no outbound request at all. The status says so and the owner actions refuse.
+func TestAccessSyncOffMakesNoRequestAndChangesNothing(t *testing.T) {
+	rt := &refuseTransport{t: t}
+	old := http.DefaultTransport
+	http.DefaultTransport = rt
+	defer func() { http.DefaultTransport = old }()
+	e := newEnv(t)
+	if e.srv.cfg.AccessSync != nil {
+		t.Fatal("a server without settings has an Access sync")
+	}
+	d, owner := e.director(), e.as("user-leadership")
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": "priya@example.org"}, d))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": "priya.new@example.org"}, d))
+	e.mustOK(e.post("/api/invites", map[string]any{"name": "Sam Lee", "discordId": "100000000000000777", "subteamId": "team-events", "accessEmail": "sam@example.org"}, d))
+	e.mustOK(e.post("/api/invites", map[string]any{"name": "No Email", "discordId": "100000000000000778", "subteamId": "team-events"}, d))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"active": false}, d))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"active": true}, d))
+	e.srv.kickAccessSync()
+	e.srv.StartAccessSync(context.Background())
+	st := e.mustOK(e.get("/api/admin/access-sync", d))
+	if st.at("configured") != false || st.at("plan") != nil || st.at("held") != nil {
+		t.Fatalf("status = %s", st.Raw)
+	}
+	for _, path := range []string{"approve", "pause", "resume"} {
+		r := e.post("/api/admin/access-sync/"+path, map[string]any{"fingerprint": "x"}, owner)
+		if r.Status != 409 || r.str("error", "code") != "not_configured" {
+			t.Errorf("%s: %d %s", path, r.Status, r.Raw)
+		}
+	}
+	list := e.mustOK(e.get("/api/officers", d))
+	if !strings.Contains(string(list.Raw), `"state":"sync_off"`) || strings.Contains(string(list.Raw), `"state":"has_access"`) {
+		t.Fatalf("officers: %s", list.Raw)
+	}
+	if n := e.scalar(`SELECT count(*) FROM access_sync_members`); n != int64(0) {
+		t.Fatal("records written with the sync off")
+	}
+	if n := e.scalar(`SELECT count(*) FROM audit_log WHERE action LIKE 'access.%'`); n != int64(0) {
+		t.Fatal("sync audit rows with the sync off")
+	}
+	if len(rt.seen) != 0 {
+		t.Fatalf("requests: %v", rt.seen)
+	}
+}
+
+type syncEnv struct {
+	*testEnv
+	fake *accessfake.Fake
+	svc  *accesssync.Service
+}
+
+func newSyncEnv(t *testing.T) *syncEnv {
+	b := make([]byte, 20)
+	_, _ = rand.Read(b)
+	tok := "cfat_" + hex.EncodeToString(b)
+	fake := accessfake.New(apiSyncAccount, apiSyncGroup, tok)
+	t.Cleanup(fake.Close)
+	var svc *accesssync.Service
+	e := newEnv(t, func(c *Config) {
+		svc = accesssync.New(accesssync.Config{Token: tok, AccountID: apiSyncAccount, GroupID: apiSyncGroup}, c.DB, c.Log, nil)
+		svc.Client.BaseURL = fake.URL
+		c.AccessSync = svc
+	})
+	svc.Now = e.cfg.Now
+	return &syncEnv{testEnv: e, fake: fake, svc: svc}
+}
+
+func (s *syncEnv) pass() {
+	s.t.Helper()
+	_ = s.svc.RunPass(context.Background())
+}
+
+func TestAccessSyncThroughTheAPI(t *testing.T) {
+	s := newSyncEnv(t)
+	d, owner, officer := s.director(), s.as("user-leadership"), s.officer()
+	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "owner@example.org"}, owner))
+	for id, email := range map[string]string{"user-priya": "priya@example.org", "user-ava": "ava@example.org", "user-riley": "riley@example.org", "user-marcus": "marcus@example.org"} {
+		s.mustOK(s.do("PATCH", "/api/admin/users/"+id, map[string]any{"accessEmail": email}, d))
+	}
+	s.pass()
+
+	// The switch-on preview: directors see it, only an owner may start it.
+	st := s.mustOK(s.get("/api/admin/access-sync", d))
+	if st.at("configured") != true || st.at("canManage") != false || st.str("held", "holds", 0, "guard") != "G7" || st.at("started") != false {
+		t.Fatalf("director status = %s", st.Raw)
+	}
+	fp := st.str("held", "fingerprint")
+	refused(t, "director approves", s.post("/api/admin/access-sync/approve", map[string]any{"fingerprint": fp}, d), "Requires dashboard owner")
+	refused(t, "officer reads status", s.get("/api/admin/access-sync", officer), "director role")
+	if r := s.post("/api/admin/access-sync/approve", map[string]any{"fingerprint": "stale"}, owner); r.Status != 409 {
+		t.Fatalf("a stale fingerprint: %d %s", r.Status, r.Raw)
+	}
+	s.mustOK(s.post("/api/admin/access-sync/approve", map[string]any{"fingerprint": fp}, owner))
+	s.pass()
+	if got := s.fake.Emails(); len(got) != 5 {
+		t.Fatalf("group after start = %v", got)
+	}
+	if s.scalar(`SELECT count(*) FROM audit_log WHERE action='access.approved' AND actor_user_id='user-leadership'`) != int64(1) {
+		t.Fatal("approval not audited with the owner")
+	}
+
+	// Directors see each officer's state; officers see no access field at all.
+	list := s.mustOK(s.get("/api/officers", d))
+	if !strings.Contains(string(list.Raw), `"access":{"email":"priya@example.org","state":"has_access"}`) {
+		t.Fatalf("officers (director): %s", list.Raw)
+	}
+	if raw := string(s.mustOK(s.get("/api/officers", officer)).Raw); strings.Contains(raw, `"access"`) || strings.Contains(raw, "@example.org\",\"state") {
+		t.Fatalf("officers (officer) carries access state: %s", raw)
+	}
+
+	// While the sync is on, an invite needs the email; with it, the invitee gets access,
+	// audited as an invite grant.
+	if r := s.post("/api/invites", map[string]any{"name": "No Email", "discordId": "100000000000000778", "subteamId": "team-events"}, d); r.Status != 400 || !strings.Contains(string(r.Raw), "accessEmail") {
+		t.Fatalf("invite without an email: %d %s", r.Status, r.Raw)
+	}
+	inv := s.mustOK(s.post("/api/invites", map[string]any{"name": "Sam Lee", "discordId": "100000000000000777", "subteamId": "team-events", "accessEmail": "sam@example.org"}, d))
+	s.pass()
+	if !strings.Contains(strings.Join(s.fake.Emails(), ","), "sam@example.org") {
+		t.Fatalf("invite email not granted: %v", s.fake.Emails())
+	}
+	grant := s.scalar(`SELECT after_json FROM audit_log WHERE action='access.added' AND entity_id='sam@example.org'`).(string)
+	if !strings.Contains(grant, `"source":"invite"`) || !strings.Contains(grant, inv.str("invite", "id")) || !strings.Contains(grant, `"invitedBy":"user-director"`) {
+		t.Fatalf("invite grant audit = %s", grant)
+	}
+	invites := s.mustOK(s.get("/api/invites", d))
+	if !strings.Contains(string(invites.Raw), `"access":{"email":"sam@example.org","state":"has_access"}`) || invites.at("accessSync") != true {
+		t.Fatalf("invites: %s", invites.Raw)
+	}
+
+	// Revoking the invite removes it and ends the session.
+	s.mustOK(s.do("DELETE", "/api/invites/"+inv.str("invite", "id"), nil, d))
+	s.pass()
+	if strings.Contains(strings.Join(s.fake.Emails(), ","), "sam@example.org") || !strings.Contains(strings.Join(s.fake.Revoked(), ","), "sam@example.org") {
+		t.Fatalf("revoked invite: group %v revoked %v", s.fake.Emails(), s.fake.Revoked())
+	}
+
+	// Pause stops every call, survives in the database, and only an owner can do it.
+	refused(t, "director pauses", s.post("/api/admin/access-sync/pause", nil, d), "Requires dashboard owner")
+	s.mustOK(s.post("/api/admin/access-sync/pause", nil, owner))
+	s.fake.Reset()
+	s.mustOK(s.do("PATCH", "/api/admin/users/user-priya", map[string]any{"active": false}, d))
+	s.pass()
+	if len(s.fake.Calls()) != 0 {
+		t.Fatalf("a paused sync called Cloudflare: %v", s.fake.Calls())
+	}
+	if !strings.Contains(string(s.mustOK(s.get("/api/officers", d)).Raw), `"state":"paused"`) {
+		t.Fatal("no paused state")
+	}
+	s.mustOK(s.post("/api/admin/access-sync/resume", nil, owner))
+	s.pass()
+	if strings.Contains(strings.Join(s.fake.Emails(), ","), "priya@example.org") {
+		t.Fatal("resume didn't catch up")
+	}
+
+	// Removed by hand in Cloudflare: flagged, left removed, and back only on Restore access.
+	s.fake.HandRemove("ava@example.org")
+	s.pass()
+	if !strings.Contains(string(s.mustOK(s.get("/api/officers/user-ava", d)).Raw), `"state":"removed_by_hand"`) {
+		t.Fatal("hand removal not shown")
+	}
+	refused(t, "officer restores", s.post("/api/admin/access-sync/restore", map[string]any{"accessEmail": "ava@example.org"}, s.as("user-riley")), "director role")
+	if r := s.post("/api/admin/access-sync/restore", map[string]any{"accessEmail": "riley@example.org"}, d); r.Status != 409 {
+		t.Fatalf("restoring someone not removed by hand: %d", r.Status)
+	}
+	s.mustOK(s.post("/api/admin/access-sync/restore", map[string]any{"accessEmail": "ava@example.org"}, d))
+	s.pass()
+	if !strings.Contains(strings.Join(s.fake.Emails(), ","), "ava@example.org") {
+		t.Fatalf("not restored: %v", s.fake.Emails())
+	}
+	// The owner's own email can't be restored by a director (same rule as setting it).
+	s.fake.HandRemove("owner@example.org")
+	s.pass()
+	refused(t, "director restores the owner", s.post("/api/admin/access-sync/restore", map[string]any{"accessEmail": "owner@example.org"}, d), "Requires dashboard owner")
+
+	// The status never carries the token.
+	raw := string(s.mustOK(s.get("/api/admin/access-sync", owner)).Raw)
+	if strings.Contains(raw, s.fake.Token) {
+		t.Fatal("the token is in the status")
+	}
+}
+
+// Add account grants access at once; turning off an owner (by another owner) removes theirs
+// and ends the session, because they stop being an owner in the same transaction.
+func TestAccessSyncAddAccountAndOwnerTurnedOffByAnotherOwner(t *testing.T) {
+	s := newSyncEnv(t)
+	d, owner := s.director(), s.as("user-leadership")
+	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "owner@example.org"}, owner))
+	s.mustOK(s.do("PATCH", "/api/admin/users/user-director", map[string]any{"role": "leadership"}, owner))
+	s.mustOK(s.post("/api/admin/owners/user-director", nil, owner))
+	s.mustOK(s.do("PATCH", "/api/admin/users/user-director", map[string]any{"accessEmail": "second.owner@example.org"}, owner))
+	for id, email := range map[string]string{"user-priya": "priya@example.org", "user-ava": "ava@example.org", "user-riley": "riley@example.org"} {
+		s.mustOK(s.do("PATCH", "/api/admin/users/"+id, map[string]any{"accessEmail": email}, owner))
+	}
+	s.pass()
+	st := s.mustOK(s.get("/api/admin/access-sync", owner))
+	s.mustOK(s.post("/api/admin/access-sync/approve", map[string]any{"fingerprint": st.str("held", "fingerprint")}, owner))
+	s.pass()
+	if len(s.fake.Emails()) != 5 {
+		t.Fatalf("group = %v", s.fake.Emails())
+	}
+
+	created := s.mustOK(s.post("/api/admin/users", map[string]any{"discordId": "100000000000000901", "name": "Noor Ali", "subteamId": "team-events", "accessEmail": "noor@example.org"}, d))
+	s.pass()
+	if !strings.Contains(strings.Join(s.fake.Emails(), ","), "noor@example.org") {
+		t.Fatalf("add account didn't grant access: %v", s.fake.Emails())
+	}
+	if a := s.scalar(`SELECT after_json FROM audit_log WHERE action='access.added' AND entity_id='noor@example.org'`).(string); !strings.Contains(a, `"source":"account"`) || !strings.Contains(a, created.str("user", "id")) {
+		t.Fatalf("audit = %s", a)
+	}
+
+	s.mustOK(s.do("PATCH", "/api/admin/users/user-director", map[string]any{"active": false}, owner))
+	s.pass()
+	if strings.Contains(strings.Join(s.fake.Emails(), ","), "second.owner@example.org") || !strings.Contains(strings.Join(s.fake.Revoked(), ","), "second.owner@example.org") {
+		t.Fatalf("turned-off owner: group %v revoked %v", s.fake.Emails(), s.fake.Revoked())
+	}
+	if !strings.Contains(strings.Join(s.fake.Emails(), ","), "owner@example.org") {
+		t.Fatal("the remaining owner lost access")
+	}
+}

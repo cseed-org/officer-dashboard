@@ -65,6 +65,7 @@ Each is off until set; the log says "not configured" at startup for each one tha
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | – | SMTP sign-in |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | – | the membership mirror and analytics widgets, from Cloudflare's API. Only for these widgets: backups don't use them |
 | `CLOUDFLARE_ZONE_ID` | – | limits analytics to one domain |
+| `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE`, `CLOUDFLARE_ACCESS_SYNC_GROUP_ID` | – | the officer Cloudflare Access sync: the dashboard keeps its own Access group (by ID) in step with officers' Cloudflare sign-in emails ([setup](deploy/cloudflare.md#11-optional-let-the-dashboard-manage-officers)). Needs both plus `CLOUDFLARE_ACCOUNT_ID`; setting only some of them stops startup, and `CLOUDFLARE_ACCOUNT_ID` alone never turns it on. The token (Access: Groups Edit, plus a permission that can revoke sessions if you want them ended) is accepted **only** as a file, never shared with `CLOUDFLARE_API_TOKEN`, never logged, and not in backups (they hold the database only) |
 | `D1_DATABASE_ID` | – | the existing membership D1 database, separate from backups. Sync reads it; director-authorized member edits update its `People` rows. The dashboard does not create this database. Use a token with D1 Edit permission when enabling member edits |
 | `AGENT_SETTLEMENT_TOLERANCE_PERCENT`, `AGENT_SETTLEMENT_TOLERANCE_CENTS` | `10`, `2500` | the purchasing agent's hold ceiling: the larger of estimate × 1.10 and estimate + $25 |
 | `STATIC_DIR` (`-static`) | the built-in front end | serve the front end from this folder instead. Only release builds (`embedweb`, as in the image) have one built in |
@@ -223,9 +224,11 @@ in memory under both systemd and Docker,
 without exporting their contents. Supported app entrypoint keys are
 `DISCORD_CLIENT_SECRET_FILE`, `DISCORD_WEBHOOK_URL_FILE`, `DISCORD_BOT_TOKEN_FILE`,
 `SMTP_USERNAME_FILE`, `SMTP_PASSWORD_FILE`, `GOOGLE_OAUTH_CLIENT_SECRET_FILE`,
-`GOOGLE_SERVICE_ACCOUNT_JSON_FILE`, `CLOUDFLARE_API_TOKEN_FILE` and `DEV_AUTH_KEY_FILE`.
-`GOOGLE_SERVICE_ACCOUNT_JSON` is file-only: a private key pasted into the environment
-leaks through process listings and compose files, so a direct value stops startup.
+`GOOGLE_SERVICE_ACCOUNT_JSON_FILE`, `CLOUDFLARE_API_TOKEN_FILE`, `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE`
+and `DEV_AUTH_KEY_FILE`.
+`GOOGLE_SERVICE_ACCOUNT_JSON` and `CLOUDFLARE_ACCESS_SYNC_TOKEN` are file-only: a private key or
+a token that edits who gets past Cloudflare, pasted into the environment, leaks through process
+listings and compose files, so a direct value stops startup.
 The app reads its own values at startup; backup values and their paths are stripped before
 app execution. The backup helper reads `BACKUP_BEARER_SECRET_FILE`,
 `BACKUP_ACCESS_CLIENT_ID_FILE`, `BACKUP_ACCESS_CLIENT_SECRET_FILE`,

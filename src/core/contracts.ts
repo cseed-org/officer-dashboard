@@ -873,11 +873,53 @@ export type ChartOfAccountsResponse = z.infer<typeof ChartOfAccountsResponse>;
 // ───────────────────────────── Admin: users ─────────────────────────────
 
 /**
- * Where Cloudflare Access will send this person's sign-in PIN once the Access sync is on
- * (a later release; until then it is only stored). Director-set, stored trimmed and
+ * Where Cloudflare Access sends this person's sign-in PIN. Director-set, stored trimmed and
  * lower-case, unique across accounts and pending invites. Never shown to officers or agents.
+ * While the Access sync is configured, the dashboard keeps its own Access group in step with
+ * these emails; without it the email is only stored.
  */
 export const AccessEmail = z.email().max(254);
+
+/** A person's Cloudflare access as directors see it (Officers page chip). */
+export const AccessStateName = z.enum(['sync_off', 'no_email', 'paused', 'not_started', 'has_access', 'adding', 'removing', 'waiting', 'held', 'removed_by_hand', 'by_hand', 'none']);
+export type AccessStateName = z.infer<typeof AccessStateName>;
+export const AccessState = z.object({ email: z.string().nullable(), state: AccessStateName, detail: z.string().optional() });
+export type AccessState = z.infer<typeof AccessState>;
+/** Where a wanted email comes from: invite emails grant access before anyone signs in. */
+export const AccessSource = z.enum(['account', 'invite', 'expired_invite']);
+export const AccessSyncItem = z.object({
+  email: z.string(), name: z.string().optional(), source: AccessSource.optional(), inviteId: z.string().optional(), invitedBy: z.string().optional(),
+  /** Other people's emails this one is a plus-address or dot variant of. */
+  aliasOf: z.array(z.string()).optional(),
+  note: z.string().optional(),
+});
+export type AccessSyncItem = z.infer<typeof AccessSyncItem>;
+export const AccessSyncHold = z.object({ guard: z.string(), reason: z.string(), scope: z.enum(['all', 'removals']), approvable: z.boolean() });
+export type AccessSyncHold = z.infer<typeof AccessSyncHold>;
+export const AccessSyncPlan = z.object({
+  adds: z.array(AccessSyncItem), removes: z.array(AccessSyncItem), kept: z.array(AccessSyncItem), missing: z.array(AccessSyncItem),
+  byHand: z.array(z.string()), unrecorded: z.array(z.string()), holds: z.array(AccessSyncHold),
+  drift: z.boolean(), preview: z.boolean(), rulesBefore: z.number().int(), rulesAfter: z.number().int(), groupFingerprint: z.string(), fingerprint: z.string(),
+});
+export type AccessSyncPlan = z.infer<typeof AccessSyncPlan>;
+/** GET /api/admin/access-sync — directors read; canManage says the viewer is an owner. */
+export const AccessSyncStatus = z.object({
+  configured: z.boolean(), groupId: z.string().nullable(), groupName: z.string().nullable(), started: z.boolean(),
+  paused: z.boolean(), pausedReason: z.string().nullable(), lastSuccessAt: IsoDateTime.nullable(), lastError: z.string().nullable(),
+  failures: z.number().int(), failingSince: IsoDateTime.nullable(), failing: z.boolean(), drift: z.boolean(),
+  plan: AccessSyncPlan.nullable(), plannedAt: IsoDateTime.nullable(),
+  held: z.object({ plan: AccessSyncPlan, holds: z.array(AccessSyncHold), fingerprint: z.string(), approvable: z.boolean(), heldAt: IsoDateTime.nullable() }).nullable(),
+  revocations: z.array(z.object({ email: z.string(), attempts: z.number().int(), lastError: z.string().nullable() })),
+  revokeRefusedAt: IsoDateTime.nullable(),
+  token: z.object({ status: z.string(), expiresOn: IsoDateTime.nullable(), expiringSoon: z.boolean(), error: z.string().nullable() }).nullable(),
+  noAccessEmail: z.number().int(), inviteGrants: z.array(AccessSyncItem), canManage: z.boolean(),
+});
+export type AccessSyncStatus = z.infer<typeof AccessSyncStatus>;
+/** POST /api/admin/access-sync/approve — owners; names the held plan they reviewed (409 if it changed). */
+export const AccessSyncApproveRequest = z.object({ fingerprint: z.string().min(1).max(128) });
+/** POST /api/admin/access-sync/restore — put back an email someone removed in Cloudflare by hand. */
+export const AccessSyncRestoreRequest = z.object({ accessEmail: AccessEmail });
+export const AccessSyncOkResponse = z.object({ ok: z.literal(true), paused: z.boolean().optional() });
 export const AdminUser = CurrentUser.extend({
   email: z.string().nullable(),
   accessEmail: z.string().nullable(),
@@ -1116,6 +1158,8 @@ export const Invite = z.object({
   acceptedAt: IsoDateTime.nullable(), onboardedAt: IsoDateTime.nullable(), userId: Id.nullable(),
   /** Copied to the account when the invite is accepted. */
   accessEmail: z.string().nullable(),
+  /** Its Cloudflare access state, on GET /api/invites for invites not yet accepted. */
+  access: AccessState.optional(),
 });
 export type Invite = z.infer<typeof Invite>;
 export const DMResult = z.object({ status: z.enum(['sent', 'failed', 'not_configured', 'skipped']), sentAt: IsoDateTime.nullable(), message: z.string().nullable() });
@@ -1123,7 +1167,8 @@ export type DMResult = z.infer<typeof DMResult>;
 /** `link` is always returned so a failed or unconfigured DM can fall back to copy-link. */
 export const InviteResponse = z.object({ invite: Invite, token: z.string(), link: z.url(), reinvited: z.boolean(), dm: DMResult });
 export type InviteResponse = z.infer<typeof InviteResponse>;
-export const InvitesResponse = z.object({ invites: z.array(Invite), dmConfigured: z.boolean() });
+/** accessSync: the Cloudflare Access sync is configured, so a new invite needs accessEmail (400 without). */
+export const InvitesResponse = z.object({ invites: z.array(Invite), dmConfigured: z.boolean(), accessSync: z.boolean() });
 /** PATCH /api/invites/:id — fix the details of an invite that hasn't finished onboarding. */
 /** accessEmail can change only before the invite is accepted (409 after). */
 export const InviteUpdateRequest = z.object({ name: z.string().trim().min(1).max(100).optional(), subteamId: Id.optional(), accessEmail: AccessEmail.nullable().optional() });
@@ -1142,6 +1187,8 @@ export const Officer = UserSummary.extend({
   lastLoginAt: IsoDateTime.nullable().optional(),
   /** Director+ in the browser only, and only when set; never for officers or agents. */
   accessEmail: z.string().optional(),
+  /** Their Cloudflare access state, under the same rule as accessEmail. */
+  access: AccessState.optional(),
 });
 export type Officer = z.infer<typeof Officer>;
 export const OfficersResponse = z.object({ officers: z.array(Officer), subteams: z.array(Subteam), canManage: z.boolean(), canChangeRoles: z.boolean() });
@@ -1799,6 +1846,11 @@ export const ENDPOINTS = {
   adminTokenCreate: { method: 'POST', path: '/api/admin/tokens', auth: 'director', body: ServiceTokenCreateRequest, response: ServiceTokenCreateResponse },
   adminTokenRevoke: { method: 'DELETE', path: '/api/admin/tokens/:id', auth: 'director', response: OkResponse },
   adminAudit: { method: 'GET', path: '/api/admin/audit', auth: 'director', query: AuditLogQuery, response: AuditLogResponse },
+  accessSyncStatus: { method: 'GET', path: '/api/admin/access-sync', auth: 'director', response: AccessSyncStatus },
+  accessSyncApprove: { method: 'POST', path: '/api/admin/access-sync/approve', auth: 'owner', body: AccessSyncApproveRequest, response: AccessSyncOkResponse },
+  accessSyncPause: { method: 'POST', path: '/api/admin/access-sync/pause', auth: 'owner', response: AccessSyncOkResponse },
+  accessSyncResume: { method: 'POST', path: '/api/admin/access-sync/resume', auth: 'owner', response: AccessSyncOkResponse },
+  accessSyncRestore: { method: 'POST', path: '/api/admin/access-sync/restore', auth: 'director', body: AccessSyncRestoreRequest, response: AccessSyncOkResponse },
   agentsList: { method: 'GET', path: '/api/me/agents', auth: 'officer', response: ConnectedAgentsResponse },
   agentDisconnect: { method: 'DELETE', path: '/api/me/agents/:id', auth: 'officer', response: OkResponse },
 

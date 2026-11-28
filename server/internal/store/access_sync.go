@@ -1,0 +1,311 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+)
+
+// The Cloudflare Access sync's tables (migrations 0039 and 0040). The rules live in
+// internal/accesssync; these are only its reads and writes.
+
+// AccessPerson is an account with an access email.
+type AccessPerson struct {
+	UserID, Name, Email string
+	Active, IsOwner     bool
+	// FromExpiredInvite: the account was added over an expired invite and kept the email a
+	// director had typed on that invite (user.created recorded accessEmailFrom).
+	FromExpiredInvite bool
+}
+
+// AccessInvite is a not-yet-accepted invite with an access email (expired ones included).
+type AccessInvite struct {
+	InviteID, Name, Email, InvitedBy string
+	InvitedByName                    *string
+	ExpiresAt                        *int64
+}
+
+// AccessMember is an access_sync_members row: an email the dashboard put in its group.
+type AccessMember struct {
+	Email     string
+	State     string // adding | added | removing | missing
+	AddedAt   *int64
+	ChangedAt int64
+	Note      *string
+}
+
+// AccessRevocation is a session revoke still to send.
+type AccessRevocation struct {
+	Email         string
+	QueuedAt      int64
+	Attempts      int
+	NextAttemptAt int64
+	LastError     *string
+}
+
+// AccessSyncState is the single access_sync_state row.
+type AccessSyncState struct {
+	Generation          int64
+	Paused              bool
+	PausedReason        *string
+	GroupID             *string // the group an owner started syncing (the switch-on preview was approved)
+	GroupName           *string
+	GroupUpdatedAt      *string
+	GroupFingerprint    *string
+	PendingFingerprint  *string
+	DriftAt             *int64
+	LastSuccessAt       *int64
+	LastError           *string
+	Failures            int
+	FailingSince        *int64
+	HeldPlan            *string
+	HeldReason          *string
+	HeldAt              *int64
+	ApprovedFingerprint *string
+	RevokeRefusedAt     *int64
+}
+
+// AccessSnapshot is everything the planner reads from the database, from one read transaction.
+type AccessSnapshot struct {
+	People                    []AccessPerson
+	Invites                   []AccessInvite
+	Members                   []AccessMember
+	ActiveUsers, ActiveOwners int
+	State                     AccessSyncState
+}
+
+const accessStateCols = `generation,paused,paused_reason,group_id,group_name,group_updated_at,group_fingerprint,pending_fingerprint,drift_at,last_success_at,last_error,failures,failing_since,held_plan,held_reason,held_at,approved_fingerprint,revoke_refused_at`
+
+func scanAccessState(s interface{ Scan(...any) error }) (AccessSyncState, error) {
+	var st AccessSyncState
+	err := s.Scan(&st.Generation, &st.Paused, &st.PausedReason, &st.GroupID, &st.GroupName, &st.GroupUpdatedAt, &st.GroupFingerprint, &st.PendingFingerprint, &st.DriftAt,
+		&st.LastSuccessAt, &st.LastError, &st.Failures, &st.FailingSince, &st.HeldPlan, &st.HeldReason, &st.HeldAt, &st.ApprovedFingerprint, &st.RevokeRefusedAt)
+	return st, err
+}
+
+// AccessSyncState reads the state row (0040 inserts it).
+func (q *Queries) AccessSyncState(ctx context.Context) (AccessSyncState, error) {
+	st, err := scanAccessState(q.q.QueryRowContext(ctx, `SELECT `+accessStateCols+` FROM access_sync_state WHERE id=1`))
+	return st, notFound(err)
+}
+
+// AccessSnapshot reads the people, invites, members, counts and state the planner needs.
+// Run it inside ReadTx so every part comes from the same snapshot.
+func (q *Queries) AccessSnapshot(ctx context.Context) (*AccessSnapshot, error) {
+	out := &AccessSnapshot{People: []AccessPerson{}, Invites: []AccessInvite{}, Members: []AccessMember{}}
+	rows, err := q.q.QueryContext(ctx, `SELECT u.id, u.name, u.access_email, u.active, u.is_owner,
+ EXISTS(SELECT 1 FROM audit_log a WHERE a.action='user.created' AND a.entity_id=u.id
+  AND json_extract(a.after_json,'$.accessEmailFrom')='expired invite' AND json_extract(a.after_json,'$.accessEmail')=u.access_email)
+ FROM users u WHERE u.access_email IS NOT NULL ORDER BY u.rowid`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var p AccessPerson
+		if err := rows.Scan(&p.UserID, &p.Name, &p.Email, &p.Active, &p.IsOwner, &p.FromExpiredInvite); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out.People = append(out.People, p)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows, err = q.q.QueryContext(ctx, `SELECT i.id, i.name, i.access_email, i.invited_by, u.name, i.expires_at FROM invites i LEFT JOIN users u ON u.id=i.invited_by
+ WHERE i.accepted_at IS NULL AND i.access_email IS NOT NULL ORDER BY i.created_at, i.id`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var i AccessInvite
+		var exp *Ms
+		if err := rows.Scan(&i.InviteID, &i.Name, &i.Email, &i.InvitedBy, &i.InvitedByName, &exp); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		i.ExpiresAt = msPtr(exp)
+		out.Invites = append(out.Invites, i)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if out.Members, err = q.AccessMembers(ctx); err != nil {
+		return nil, err
+	}
+	if err := q.q.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(is_owner),0) FROM users WHERE active=1`).Scan(&out.ActiveUsers, &out.ActiveOwners); err != nil {
+		return nil, err
+	}
+	if out.State, err = q.AccessSyncState(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// AccessMembers lists every email the dashboard recorded as its own.
+func (q *Queries) AccessMembers(ctx context.Context) ([]AccessMember, error) {
+	rows, err := q.q.QueryContext(ctx, `SELECT email,state,added_at,changed_at,note FROM access_sync_members ORDER BY email`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AccessMember{}
+	for rows.Next() {
+		var m AccessMember
+		if err := rows.Scan(&m.Email, &m.State, &m.AddedAt, &m.ChangedAt, &m.Note); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// SetAccessMember records an email's state. addedAt is kept when nil.
+func (q *Queries) SetAccessMember(ctx context.Context, email, state string, addedAt *int64, note *string, now int64) error {
+	_, err := q.q.ExecContext(ctx, `INSERT INTO access_sync_members(email,state,added_at,changed_at,note) VALUES(?,?,?,?,?)
+ ON CONFLICT(email) DO UPDATE SET state=excluded.state, added_at=coalesce(excluded.added_at, access_sync_members.added_at), changed_at=excluded.changed_at, note=excluded.note`,
+		email, state, addedAt, now, note)
+	return err
+}
+
+// DeleteAccessMember forgets an email (it left the group, or was never there).
+func (q *Queries) DeleteAccessMember(ctx context.Context, email string) error {
+	_, err := q.q.ExecContext(ctx, `DELETE FROM access_sync_members WHERE email=?`, email)
+	return err
+}
+
+// DeleteMissingAccessMember forgets an email marked removed-by-hand, so the next pass may add
+// it again ("Restore access"). It reports whether such a row existed.
+func (q *Queries) DeleteMissingAccessMember(ctx context.Context, email string) (bool, error) {
+	res, err := q.q.ExecContext(ctx, `DELETE FROM access_sync_members WHERE email=? AND state='missing'`, email)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// QueueAccessRevocation queues a session revoke for an email the dashboard removed.
+func (q *Queries) QueueAccessRevocation(ctx context.Context, email string, now int64) error {
+	_, err := q.q.ExecContext(ctx, `INSERT INTO access_sync_revocations(email,queued_at) VALUES(?,?)
+ ON CONFLICT(email) DO UPDATE SET queued_at=excluded.queued_at, attempts=0, next_attempt_at=0, last_error=NULL`, email, now)
+	return err
+}
+
+// AccessRevocations lists the queued revokes, oldest first.
+func (q *Queries) AccessRevocations(ctx context.Context) ([]AccessRevocation, error) {
+	rows, err := q.q.QueryContext(ctx, `SELECT email,queued_at,attempts,next_attempt_at,last_error FROM access_sync_revocations ORDER BY queued_at, email`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AccessRevocation{}
+	for rows.Next() {
+		var r AccessRevocation
+		if err := rows.Scan(&r.Email, &r.QueuedAt, &r.Attempts, &r.NextAttemptAt, &r.LastError); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// DeleteAccessRevocation drops a revoke that was sent, skipped or cancelled.
+func (q *Queries) DeleteAccessRevocation(ctx context.Context, email string) error {
+	_, err := q.q.ExecContext(ctx, `DELETE FROM access_sync_revocations WHERE email=?`, email)
+	return err
+}
+
+// AccessRevocationFailed records a failed attempt and when to try again. lastError carries
+// no email or token: an HTTP status and a short reason only.
+func (q *Queries) AccessRevocationFailed(ctx context.Context, email string, next int64, lastError string) error {
+	_, err := q.q.ExecContext(ctx, `UPDATE access_sync_revocations SET attempts=attempts+1, next_attempt_at=?, last_error=? WHERE email=?`, next, lastError, email)
+	return err
+}
+
+// AccessStatePatch sets the given state columns; a nil field is left alone and a Clear
+// field is set to NULL.
+type AccessStatePatch struct {
+	Paused                                                      *bool
+	PausedReason, GroupID, GroupName, GroupUpdatedAt            Opt[string]
+	GroupFingerprint, PendingFingerprint, LastError, HeldPlan   Opt[string]
+	HeldReason, ApprovedFingerprint                             Opt[string]
+	DriftAt, LastSuccessAt, FailingSince, HeldAt, RevokeRefused Opt[int64]
+	Failures                                                    *int
+}
+
+// PatchAccessSyncState applies a patch to the state row.
+func (q *Queries) PatchAccessSyncState(ctx context.Context, p AccessStatePatch) error {
+	sets, args := []string{}, []any{}
+	str := func(col string, o Opt[string]) {
+		if o.Set {
+			sets = append(sets, col+"=?")
+			args = append(args, o.val())
+		}
+	}
+	num := func(col string, o Opt[int64]) {
+		if o.Set {
+			sets = append(sets, col+"=?")
+			args = append(args, o.val())
+		}
+	}
+	if p.Paused != nil {
+		sets = append(sets, "paused=?")
+		args = append(args, *p.Paused)
+	}
+	if p.Failures != nil {
+		sets = append(sets, "failures=?")
+		args = append(args, *p.Failures)
+	}
+	str("paused_reason", p.PausedReason)
+	str("group_id", p.GroupID)
+	str("group_name", p.GroupName)
+	str("group_updated_at", p.GroupUpdatedAt)
+	str("group_fingerprint", p.GroupFingerprint)
+	str("pending_fingerprint", p.PendingFingerprint)
+	str("last_error", p.LastError)
+	str("held_plan", p.HeldPlan)
+	str("held_reason", p.HeldReason)
+	str("approved_fingerprint", p.ApprovedFingerprint)
+	num("drift_at", p.DriftAt)
+	num("last_success_at", p.LastSuccessAt)
+	num("failing_since", p.FailingSince)
+	num("held_at", p.HeldAt)
+	num("revoke_refused_at", p.RevokeRefused)
+	if len(sets) == 0 {
+		return nil
+	}
+	query := `UPDATE access_sync_state SET `
+	for i, s := range sets {
+		if i > 0 {
+			query += ","
+		}
+		query += s
+	}
+	res, err := q.q.ExecContext(ctx, query+` WHERE id=1`, args...)
+	return oneRow(res, err)
+}
+
+// Set and Clear build patch values.
+func Set[T any](v T) Opt[T] { return Opt[T]{V: v, Set: true} }
+func Clear[T any]() Opt[T]  { return Opt[T]{Set: true, Null: true} }
+
+// AccessSyncGeneration is the roster change counter.
+func (q *Queries) AccessSyncGeneration(ctx context.Context) (int64, error) {
+	var g int64
+	err := q.q.QueryRowContext(ctx, `SELECT generation FROM access_sync_state WHERE id=1`).Scan(&g)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	return g, err
+}
+
+// ResetAccessMembers forgets every recorded email and queued revoke: the sync was started
+// for a different group, so the old records say nothing about the new one.
+func (q *Queries) ResetAccessMembers(ctx context.Context) error {
+	if _, err := q.q.ExecContext(ctx, `DELETE FROM access_sync_members`); err != nil {
+		return err
+	}
+	_, err := q.q.ExecContext(ctx, `DELETE FROM access_sync_revocations`)
+	return err
+}

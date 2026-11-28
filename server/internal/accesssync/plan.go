@@ -1,0 +1,370 @@
+package accesssync
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"sort"
+	"strings"
+
+	"officerdashboard/internal/store"
+)
+
+// Where an email in the wanted set comes from. Invite emails grant Cloudflare access before
+// anyone has signed in with the invited Discord account, so they are marked wherever they
+// are shown, audited when granted, and count toward the additions hold (PR 1 review, F-5).
+const (
+	SourceAccount       = "account"
+	SourceInvite        = "invite"
+	SourceExpiredInvite = "expired_invite" // an account added over an expired invite kept its email
+)
+
+// Member states (access_sync_members.state).
+const (
+	StateAdding   = "adding"
+	StateAdded    = "added"
+	StateRemoving = "removing"
+	StateMissing  = "missing" // the dashboard added it and someone removed it by hand
+)
+
+// Limits and thresholds (plan §5 and §7, Q-6).
+const (
+	MaxRules       = 900 // Cloudflare allows 1,000 rules per group; refuse to go past 900
+	HoldRemovals   = 3   // more removals than this in one pass are held
+	HoldAdditions  = 10  // more additions than this in one pass are held
+	HoldQuarterDen = 4   // more than a quarter of the dashboard's emails removed is held
+)
+
+// Person is one email that should be in the group.
+type Person struct {
+	Email, Name, Source      string
+	UserID, InviteID         string
+	InvitedBy, InvitedByName string
+	Owner                    bool
+}
+
+// Input is everything one plan is made from.
+type Input struct {
+	Wanted       map[string]Person
+	Members      map[string]store.AccessMember
+	OwnerEmails  map[string]bool // access emails of every owner account, active or not
+	ActiveUsers  int
+	ActiveOwners int
+	State        store.AccessSyncState
+	GroupID      string // configured
+	Group        *Group
+}
+
+// Item is one email in a plan, as the status panel and the CLI show it.
+type Item struct {
+	Email     string   `json:"email"`
+	Name      string   `json:"name,omitempty"`
+	Source    string   `json:"source,omitempty"`
+	InviteID  string   `json:"inviteId,omitempty"`
+	InvitedBy string   `json:"invitedBy,omitempty"`
+	AliasOf   []string `json:"aliasOf,omitempty"`
+	Note      string   `json:"note,omitempty"`
+}
+
+// Hold is a guard that stopped (part of) a pass.
+type Hold struct {
+	Guard  string `json:"guard"`
+	Reason string `json:"reason"`
+	// Scope is "all" (nothing is written) or "removals" (additions still go through).
+	Scope string `json:"scope"`
+	// Approvable: an owner can approve this exact plan. The size limit can't be approved.
+	Approvable bool `json:"approvable"`
+}
+
+// Plan is what one pass would do.
+type Plan struct {
+	Adds    []Item `json:"adds"`
+	Removes []Item `json:"removes"`
+	// Kept are removals G2 refused (an owner's email).
+	Kept []Item `json:"kept"`
+	// Missing are wanted emails someone removed by hand; G6 never puts them back.
+	Missing []Item `json:"missing"`
+	// NewMissing are the emails this pass found removed by hand for the first time.
+	NewMissing []string `json:"-"`
+	// Claims are in the group and wanted, and become "added" (a write that landed, or a
+	// removed-by-hand email someone put back).
+	Claims []string `json:"-"`
+	// Finalize are removals that already landed: forget the row and queue the revoke.
+	Finalize []string `json:"-"`
+	// Forget are rows for emails neither wanted nor in the group: dropped with no Cloudflare call.
+	Forget []string `json:"-"`
+	// ByHand are wanted and in the group, but the dashboard didn't put them there.
+	ByHand []string `json:"byHand"`
+	// Unrecorded are in the group but not recorded as the dashboard's: never touched (G1).
+	Unrecorded []string `json:"unrecorded"`
+	Holds      []Hold   `json:"holds"`
+	// Drift: the group changed since the dashboard's last write (or a restored database).
+	Drift bool `json:"drift"`
+	// Preview: the sync hasn't been started for this group yet (G7).
+	Preview          bool   `json:"preview"`
+	RulesBefore      int    `json:"rulesBefore"`
+	RulesAfter       int    `json:"rulesAfter"`
+	GroupFingerprint string `json:"groupFingerprint"`
+	// Fingerprint names this exact plan; an owner's approval quotes it.
+	Fingerprint string `json:"fingerprint"`
+}
+
+// The guards. Each is its own function so a test can prove it matters by replacing it with
+// one that always allows (mutation_test.go). Filters (G1, G2, G6) decide per email; holds
+// (G3, G4, G5, G7, size) return a Hold or nil.
+var (
+	// G1: only an email the dashboard recorded as its own may be removed.
+	g1Ours = func(m store.AccessMember, recorded bool) bool {
+		return recorded && (m.State == StateAdded || m.State == StateAdding || m.State == StateRemoving)
+	}
+	// G2: never remove an owner's access email, whatever else the database says.
+	g2Owner = func(in *Input, email string) bool { return in.OwnerEmails[email] }
+	// G6: never put back an email the dashboard added and someone removed by hand.
+	g6RemovedByHand = func(m store.AccessMember, recorded bool) bool {
+		return recorded && (m.State == StateAdded || m.State == StateMissing)
+	}
+	// G3: hold a pass with many changes.
+	g3Size = func(in *Input, p *Plan, managed int) *Hold {
+		r, a := len(p.Removes), len(p.Adds)
+		if r > HoldRemovals || (r > 0 && r*HoldQuarterDen > managed) || a > HoldAdditions {
+			return &Hold{Guard: "G3", Scope: "all", Approvable: true,
+				Reason: "This pass would add " + itoa(a) + " and remove " + itoa(r) + " emails, more than the sync makes on its own (over 3 removals, over a quarter of the dashboard's emails, or over 10 additions)."}
+		}
+		return nil
+	}
+	// G4: hold a pass that would empty the group, or runs on a database with no active owner or account.
+	g4Empty = func(in *Input, p *Plan) *Hold {
+		if len(p.Removes) > 0 && p.RulesAfter == 0 {
+			return &Hold{Guard: "G4", Scope: "all", Approvable: true, Reason: "This pass would leave the dashboard's Access group empty."}
+		}
+		if len(p.Adds)+len(p.Removes) > 0 && (in.ActiveOwners == 0 || in.ActiveUsers == 0) {
+			return &Hold{Guard: "G4", Scope: "all", Approvable: true, Reason: "The database has no active owner or no active accounts, so it may be empty or wrong."}
+		}
+		return nil
+	}
+	// G5: hold removals while the group has changed behind the dashboard's back.
+	g5Drift = func(in *Input, p *Plan) *Hold {
+		if p.Drift && len(p.Removes) > 0 {
+			return &Hold{Guard: "G5", Scope: "removals", Approvable: true,
+				Reason: "The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for an owner; additions still go through."}
+		}
+		return nil
+	}
+	// G7: the first pass for a group is a preview an owner starts.
+	g7Preview = func(in *Input, p *Plan) *Hold {
+		if p.Preview {
+			return &Hold{Guard: "G7", Scope: "all", Approvable: true, Reason: "The sync hasn't been started for this group yet. Review who it would add, then press Start syncing."}
+		}
+		return nil
+	}
+	// Size: never take the group past MaxRules.
+	gLimit = func(in *Input, p *Plan) *Hold {
+		if p.RulesAfter > MaxRules && len(p.Adds) > 0 {
+			return &Hold{Guard: "limit", Scope: "all", Approvable: false,
+				Reason: "This would take the Access group past " + itoa(MaxRules) + " rules (Cloudflare's limit is 1,000). Remove rules by hand first."}
+		}
+		return nil
+	}
+)
+
+// Build makes the plan. It reads nothing and writes nothing.
+func Build(in *Input) *Plan {
+	p := &Plan{Adds: []Item{}, Removes: []Item{}, Kept: []Item{}, Missing: []Item{}, Unrecorded: []string{}, ByHand: []string{}, Holds: []Hold{}}
+	present := in.Group.Emails()
+	p.GroupFingerprint = in.Group.Fingerprint()
+	p.RulesBefore = len(in.Group.Include)
+	p.Preview = in.State.GroupID == nil || *in.State.GroupID != in.GroupID
+	st := in.State
+	p.Drift = !p.Preview && (st.DriftAt != nil || st.GroupFingerprint != nil && *st.GroupFingerprint != p.GroupFingerprint &&
+		(st.PendingFingerprint == nil || *st.PendingFingerprint != p.GroupFingerprint))
+	aliases := aliasIndex(in.Wanted)
+	item := func(email string) Item {
+		w, ok := in.Wanted[email]
+		if !ok {
+			return Item{Email: email}
+		}
+		it := Item{Email: email, Name: w.Name, Source: w.Source, InviteID: w.InviteID, InvitedBy: w.InvitedByName}
+		for _, other := range aliases[aliasKey(email)] {
+			if other != email {
+				it.AliasOf = append(it.AliasOf, other)
+			}
+		}
+		return it
+	}
+
+	for _, email := range sortedKeys(in.Wanted) {
+		m, recorded := in.Members[email]
+		switch {
+		case present[email] && !recorded:
+			// In the group but not by the dashboard's hand: someone added it there, or a
+			// newer database did. It stays the hand's (G1 never removes it).
+			p.ByHand = append(p.ByHand, email)
+		case present[email]:
+			if m.State != StateAdded {
+				p.Claims = append(p.Claims, email)
+			}
+		case g6RemovedByHand(m, recorded):
+			it := item(email)
+			it.Note = "Removed in Cloudflare by hand. A director can press Restore access."
+			p.Missing = append(p.Missing, it)
+			if m.State == StateAdded {
+				p.NewMissing = append(p.NewMissing, email)
+			}
+		default:
+			p.Adds = append(p.Adds, item(email))
+		}
+	}
+	managed := 0
+	for _, email := range sortedSet(present) {
+		m, recorded := in.Members[email]
+		if g1Ours(m, recorded) {
+			managed++
+		}
+		if _, wanted := in.Wanted[email]; wanted {
+			continue
+		}
+		switch {
+		case !g1Ours(m, recorded):
+			p.Unrecorded = append(p.Unrecorded, email)
+		case g2Owner(in, email):
+			it := item(email)
+			it.Note = "An owner's email: the sync never removes it. Remove it by hand if you mean to."
+			p.Kept = append(p.Kept, it)
+		default:
+			p.Removes = append(p.Removes, item(email))
+		}
+	}
+	for _, email := range sortedMembers(in.Members) {
+		if present[email] {
+			continue
+		}
+		if _, wanted := in.Wanted[email]; wanted {
+			continue
+		}
+		if in.Members[email].State == StateRemoving {
+			p.Finalize = append(p.Finalize, email)
+		} else {
+			p.Forget = append(p.Forget, email)
+		}
+	}
+	removed := 0
+	drop := map[string]bool{}
+	for _, it := range p.Removes {
+		drop[it.Email] = true
+	}
+	for _, r := range in.Group.Include {
+		if r.Email != "" && drop[r.Email] {
+			removed++
+		}
+	}
+	p.RulesAfter = p.RulesBefore - removed + len(p.Adds)
+
+	for _, h := range []*Hold{gLimit(in, p), g3Size(in, p, managed), g4Empty(in, p), g5Drift(in, p), g7Preview(in, p)} {
+		if h != nil {
+			p.Holds = append(p.Holds, *h)
+		}
+	}
+	p.Fingerprint = planFingerprint(p)
+	return p
+}
+
+// Decide applies the holds an owner hasn't approved: what this pass may write.
+func (p *Plan) Decide(approved *string) (add, remove []string, held []Hold) {
+	lifted := approved != nil && *approved == p.Fingerprint
+	all, removals := false, false
+	for _, h := range p.Holds {
+		if lifted && h.Approvable {
+			continue
+		}
+		held = append(held, h)
+		if h.Scope == "removals" {
+			removals = true
+		} else {
+			all = true
+		}
+	}
+	if !all {
+		for _, it := range p.Adds {
+			add = append(add, it.Email)
+		}
+		if !removals {
+			for _, it := range p.Removes {
+				remove = append(remove, it.Email)
+			}
+		}
+	}
+	return add, remove, held
+}
+
+func planFingerprint(p *Plan) string {
+	var adds, removes []string
+	for _, it := range p.Adds {
+		adds = append(adds, it.Email)
+	}
+	for _, it := range p.Removes {
+		removes = append(removes, it.Email)
+	}
+	raw, _ := json.Marshal(map[string]any{"add": adds, "remove": removes, "group": p.GroupFingerprint, "preview": p.Preview})
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:16])
+}
+
+// aliasKey folds the address variants one inbox can receive: a +suffix, and dots in the
+// local part. Cloudflare treats them as different identities, so they are only flagged.
+func aliasKey(email string) string {
+	local, domain, ok := strings.Cut(email, "@")
+	if !ok {
+		return email
+	}
+	if i := strings.IndexByte(local, '+'); i >= 0 {
+		local = local[:i]
+	}
+	return strings.ReplaceAll(local, ".", "") + "@" + domain
+}
+
+// aliasIndex groups wanted emails that are variants of one another, for different people.
+func aliasIndex(wanted map[string]Person) map[string][]string {
+	byKey := map[string][]string{}
+	for _, email := range sortedKeys(wanted) {
+		k := aliasKey(email)
+		byKey[k] = append(byKey[k], email)
+	}
+	for k, list := range byKey {
+		if len(list) < 2 {
+			delete(byKey, k)
+		}
+	}
+	return byKey
+}
+
+func sortedKeys(m map[string]Person) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func sortedSet(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func sortedMembers(m map[string]store.AccessMember) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func itoa(n int) string {
+	b, _ := json.Marshal(n)
+	return string(b)
+}

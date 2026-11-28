@@ -146,6 +146,11 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | POST | `/api/admin/tokens` | director | — | `ServiceTokenCreateRequest` | `ServiceTokenCreateResponse` |
 | DELETE | `/api/admin/tokens/:id` | director | — | — | `OkResponse` |
 | GET | `/api/admin/audit` | director | `AuditLogQuery` | — | `AuditLogResponse` |
+| GET | `/api/admin/access-sync` | director | — | — | `AccessSyncStatus` |
+| POST | `/api/admin/access-sync/approve` | owner | — | `AccessSyncApproveRequest` | `AccessSyncOkResponse` |
+| POST | `/api/admin/access-sync/pause` | owner | — | — | `AccessSyncOkResponse` |
+| POST | `/api/admin/access-sync/resume` | owner | — | — | `AccessSyncOkResponse` |
+| POST | `/api/admin/access-sync/restore` | director | — | `AccessSyncRestoreRequest` | `AccessSyncOkResponse` |
 | GET | `/api/me/agents` | officer | — | — | `ConnectedAgentsResponse` |
 | DELETE | `/api/me/agents/:id` | officer | — | — | `OkResponse` |
 | GET | `/api/agent/jobs` | token:agent:jobs | `AgentJobsQuery` | — | `AgentJobsResponse` |
@@ -472,10 +477,11 @@ SHA-256 is stored. Invites expire after 7 days.
   must share a server with the invitee. Without the token, `dm.status` is
   `not_configured`.
 
-**Access email (Cloudflare sign-in email).** `accessEmail` is where Cloudflare Access will
-send a person's sign-in PIN once the dashboard manages the Access group, a later release.
-Until then it is only stored: setting it changes nothing in Cloudflare, so people are still
-added to the `Officers` group by hand ([Cloudflare setup](deploy/cloudflare.md#adding-someone-later)).
+**Access email (Cloudflare sign-in email).** `accessEmail` is where Cloudflare Access sends
+a person's sign-in PIN. Without the Access sync configured it is only stored: setting it
+changes nothing in Cloudflare, so people are still added to the `Officers` group by hand
+([Cloudflare setup](deploy/cloudflare.md#adding-someone-later)). With the sync on, see
+**Cloudflare Access sync** below.
 
 - Set on POST `/api/admin/users`, PATCH `/api/admin/users/:id`, POST `/api/invites` and
   PATCH `/api/invites/:id` (`null` clears it). Stored trimmed and lower-case. A re-invite
@@ -507,6 +513,62 @@ added to the `Officers` group by hand ([Cloudflare setup](deploy/cloudflare.md#a
   (`owner.added`, `owner.removed`, `owner.transferred`) carry it too, in their account
   snapshots. Like all audit entries, they are readable only on the director+
   `/api/admin/audit`.
+
+**Cloudflare Access sync** (optional, [setup](deploy/cloudflare.md#11-optional-let-the-dashboard-manage-officers)).
+With `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE`, `CLOUDFLARE_ACCESS_SYNC_GROUP_ID` and
+`CLOUDFLARE_ACCOUNT_ID` set, one background worker (`internal/accesssync`) keeps the dashboard's
+own Access group in step with the database. Without them no worker starts and no Cloudflare
+call is made.
+
+- **Who is in the group:** the `accessEmail` of every active account, and of every pending,
+  unexpired invite. Turning someone off, revoking or expiring an invite, or changing the email
+  takes it out; after the removal is written and read back, the worker ends that email's
+  Cloudflare sessions (`revoke_user`). Role and owner changes change nothing. Officers only:
+  Launchpad and builders are never involved.
+- **Order:** the dashboard change commits first, exactly as without the sync (the dashboard's own
+  checks lock a turned-off person out at once). The worker plans from the database and one read
+  of the group, records what it is about to add or remove, writes the group, reads it back, then
+  records the result and sends the revokes. A write is never retried to fix a result it doesn't
+  understand: the sync pauses instead.
+- **What it touches:** only the group named by ID, only plain email rules, and only emails it
+  recorded as added itself. Every other rule and field goes back exactly as received. An owner's
+  email is never removed. An email someone removed in Cloudflare by hand stays removed and shows
+  `removed_by_hand`; POST `/api/admin/access-sync/restore` (`accessEmail`, the same people who may
+  set that person's email) lets the next pass put it back.
+- **Held for an owner** (`held` in the status, with each guard's reason): the first pass for a
+  group (a preview; approving it is "Start syncing"), more than 3 removals or a quarter of the
+  dashboard's emails, more than 10 additions, a pass that would empty the group or runs on a
+  database with no active owner or account, and removals while the group has changed outside the
+  dashboard (additions still go through). POST `/approve` names the held plan's `fingerprint`;
+  409 if it changed since. Taking the group past 900 rules can't be approved.
+- **Pause:** POST `/pause` and `/resume` (owners) switch every Cloudflare call off and on, and
+  survive restarts. The worker pauses itself when a write doesn't read back as planned, the
+  group is gone (404), or Cloudflare refuses a write as malformed (400).
+- **Failures:** retried after 1, 5 and 15 minutes, then hourly; a 429 waits for `retry-after`; a
+  401 or 403 retries hourly and alerts. A revoke refused with 403 is skipped with a warning
+  (`revokeRefusedAt`, `access.revoke_skipped`): the token can't end sessions, and the dashboard
+  never asks for a broader permission.
+- **Status:** GET `/api/admin/access-sync` (directors; `canManage` is true for an owner) shows
+  the last plan, what is held, sessions still to end, failures and the token's expiry. Directors
+  see each officer's `access` (`{email, state, detail}`) on `Officer` and pending invites'
+  on `Invite`, under the same rule as `accessEmail`; officers and agents never do. While the sync
+  is on, POST `/api/invites` needs `accessEmail` (400 without), and `InvitesResponse.accessSync` is
+  true.
+- **Invite emails grant access** before anyone has signed in with the invited Discord account.
+  They are marked `invite` (or `expired_invite`, for an account that kept an expired invite's
+  email) in the plan and status, count toward the additions hold, and each grant is audited in
+  `access.added` with the invite and who sent it. The plan also flags an email that is a
+  plus-address or dot variant of another person's (`aliasOf`).
+- **Audit** (`entity_type` `access_sync`, readable on `/api/admin/audit`): `access.added`,
+  `access.removed`, `access.revoked`, `access.revoke_skipped`, `access.revoke_failed`,
+  `access.revoke_cancelled`, `access.held`, `access.approved`, `access.paused`,
+  `access.resumed`, `access.drift`, `access.readded_by_hand`, `access.restore_requested`,
+  `access.failing` and `access.recovered` (on change only). Alerts go through the failure
+  webhook at most hourly per key. Logs carry counts and HTTP statuses, never an email or the
+  token.
+- **CLI:** `dashboard access-sync plan` prints the plan (GET requests only; changes nothing);
+  `dashboard access-sync check` verifies the token, reads the group and tests the revoke
+  permission on `access-sync-check@example.invalid`.
 
 **Accepting.** Signing in with Discord as an account that has no user row but a pending,
 unexpired invite creates an active officer named as invited, marks the invite accepted,

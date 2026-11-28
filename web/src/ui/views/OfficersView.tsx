@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import type { Contact, CurrentUser, DMResult, Invite, InviteResponse, Officer, OfficerActivityResponse, ProfileResponse, Subteam } from '../../lib/contracts';
-import { ACCESS_EMAIL_HINT, ACCESS_EMAIL_LABEL, canSetAccessEmail, normalizeAccessEmail } from '../../lib/accessEmail';
+import { ACCESS_EMAIL_LABEL, accessEmailHint, canSetAccessEmail, normalizeAccessEmail } from '../../lib/accessEmail';
+import { AccessChip, AccessSyncBanner, AccessSyncPanel } from './AccessSyncPanel';
 import { ROLE_HUE, type Hue } from '../../lib/colors';
 import { setParams } from '../../lib/nav';
 import { ActivityList, PersonDrawer, PersonFacts, PersonSection, useCopied, usePersonParam, type PersonTab } from '../components/PersonDrawer';
@@ -70,6 +71,12 @@ function OfficerRow({ o, onOpen }: { o: Officer; onOpen: () => void }) {
       <td>{o.subteam?.name ?? <span class="muted">—</span>}</td>
       <td data-cell="chip">
         <RoleChip o={o} />
+        {o.access && !['has_access', 'none', 'sync_off', 'no_email'].includes(o.access.state) && (
+          <>
+            {' '}
+            <AccessChip access={o.access} />
+          </>
+        )}
       </td>
       <td class="muted">{o.startTerm ?? '—'}</td>
       <td>
@@ -181,6 +188,7 @@ function InviteDialog({
   dmConfigured,
   prefill,
   onSent,
+  syncOn,
 }: {
   open: boolean;
   onClose: () => void;
@@ -188,6 +196,7 @@ function InviteDialog({
   dmConfigured: boolean | null;
   prefill: { name: string; discordId: string; subteamId: string; accessEmail: string | null } | null;
   onSent: () => void;
+  syncOn: boolean;
 }) {
   const [name, setName] = useState('');
   const [discordId, setDiscordId] = useState('');
@@ -223,6 +232,8 @@ function InviteDialog({
     if (!/^\d{17,20}$/.test(discordId.trim())) errs.discordId = 'Discord IDs are 17–20 digits';
     if (!subteamId) errs.subteamId = 'Choose a subteam';
     if (accessEmail.trim() && !EMAIL_RE.test(accessEmail.trim())) errs.accessEmail = 'That isn’t an email address';
+    // While the sync is on the email is how they reach the invite link (a re-invite keeps the one it has).
+    else if (syncOn && !accessEmail.trim() && !prefill?.accessEmail) errs.accessEmail = 'Required while the Cloudflare access sync is on: it’s where they get their sign-in code';
     if (!dm && !link) errs.method = 'Choose one or both';
     setErrors(errs);
     setError(null);
@@ -300,7 +311,7 @@ function InviteDialog({
         </div>
         <div class="field">
           <label class="field-label" for="inv-access">
-            {ACCESS_EMAIL_LABEL} <span class="muted">(optional)</span>
+            {ACCESS_EMAIL_LABEL} <span class="muted">{syncOn ? '(required)' : '(optional)'}</span>
           </label>
           <input
             class="input"
@@ -315,7 +326,7 @@ function InviteDialog({
             data-invite-access-email
           />
           <p class="field-hint" id="inv-access-hint">
-            {ACCESS_EMAIL_HINT}
+            {accessEmailHint(syncOn)}
           </p>
           {fe('accessEmail')}
         </div>
@@ -353,7 +364,7 @@ function InviteDialog({
             {result.reinvited && <p class="notice">They already had a pending invite. It now has these details and a new link; the old link stopped working.</p>}
             {result.reinvited && !accessEmail.trim() && result.invite.accessEmail && (
               <p class="small muted" data-invite-access-kept>
-                Their {ACCESS_EMAIL_LABEL.toLowerCase()} stays {result.invite.accessEmail}. To remove it, use Edit details on the invite.
+                Their Cloudflare sign-in email stays {result.invite.accessEmail}. To remove it, use Edit details on the invite.
               </p>
             )}
             <DMStatus dm={result.dm} />
@@ -385,7 +396,7 @@ function InviteDialog({
 // ─────────────────────────── edit invite details ───────────────────────────
 
 /** Fix the name or subteam of an invite before setup is finished (an invitee's correction). */
-function InviteEditDialog({ invite, subteams, onClose, onSaved }: { invite: Invite | null; subteams: Subteam[]; onClose: () => void; onSaved: (i: Invite) => void }) {
+function InviteEditDialog({ invite, subteams, onClose, onSaved, syncOn }: { invite: Invite | null; subteams: Subteam[]; onClose: () => void; onSaved: (i: Invite) => void; syncOn: boolean }) {
   const [name, setName] = useState('');
   const [subteamId, setSubteamId] = useState('');
   const [accessEmail, setAccessEmail] = useState('');
@@ -419,7 +430,11 @@ function InviteEditDialog({ invite, subteams, onClose, onSaved }: { invite: Invi
     setError(null);
     setBusy(true);
     try {
-      const r = await api('inviteUpdate', { params: { id: invite.id }, body: { name: name.trim(), subteamId, ...(emailLocked ? {} : { accessEmail: normalizeAccessEmail(accessEmail) }) } });
+      // The email is sent only when it changed, so saving a name never puts back an email
+      // another director changed since this list loaded.
+      const nextEmail = normalizeAccessEmail(accessEmail);
+      const emailChanged = !emailLocked && nextEmail !== (invite.accessEmail ?? null);
+      const r = await api('inviteUpdate', { params: { id: invite.id }, body: { name: name.trim(), subteamId, ...(emailChanged ? { accessEmail: nextEmail } : {}) } });
       onSaved(r.invite);
     } catch (err) {
       const fe = fieldErrors(err);
@@ -483,7 +498,7 @@ function InviteEditDialog({ invite, subteams, onClose, onSaved }: { invite: Invi
             data-invite-edit-access-email
           />
           <p class="field-hint" id="inv-edit-access-hint">
-            {emailLocked ? 'They’ve accepted, so this is on their account now. Change it from their page in the directory.' : `${ACCESS_EMAIL_HINT} Clear the field and save to remove it.`}
+            {emailLocked ? 'They’ve accepted, so this is on their account now. Change it from their page in the directory.' : `${accessEmailHint(syncOn)} Clear the field and save to remove it.`}
           </p>
           {fe('accessEmail')}
         </div>
@@ -534,6 +549,7 @@ function InvitesSection({
   onResend,
   confirm,
   subteams,
+  syncOn,
 }: {
   invites: Invite[];
   dmConfigured: boolean;
@@ -541,6 +557,7 @@ function InvitesSection({
   onResend: (i: Invite) => void;
   confirm: (c: Confirm) => void;
   subteams: Subteam[];
+  syncOn: boolean;
 }) {
   const [note, setNote] = useState<string | null>(null);
   const [editing, setEditing] = useState<Invite | null>(null);
@@ -613,6 +630,12 @@ function InvitesSection({
                       {i.accessEmail && (
                         <span class="cell-sub" data-invite-access-email>
                           {ACCESS_EMAIL_LABEL}: {i.accessEmail}
+                        </span>
+                      )}
+                      {i.access && i.access.state !== 'sync_off' && (
+                        <span class="cell-sub" data-invite-access-state={i.access.state}>
+                          <AccessChip access={i.access} />
+                          {i.access.state === 'has_access' || i.access.state === 'adding' ? <span class="muted small"> Granted by this invite, before anyone has signed in</span> : null}
                         </span>
                       )}
                     </span>
@@ -697,6 +720,7 @@ function InvitesSection({
       <InviteEditDialog
         invite={editing}
         subteams={subteams}
+        syncOn={syncOn}
         onClose={() => setEditing(null)}
         onSaved={(i) => {
           setEditing(null);
@@ -720,6 +744,7 @@ function OfficerDrawer({
   onChanged,
   confirm,
   onEditMine,
+  syncOn,
 }: {
   officer: Officer | null;
   me: CurrentUser;
@@ -730,6 +755,7 @@ function OfficerDrawer({
   onChanged: () => void;
   confirm: (c: Confirm) => void;
   onEditMine: () => void;
+  syncOn: boolean;
 }) {
   const [role, setRole] = useState('');
   const [team, setTeam] = useState('');
@@ -786,10 +812,34 @@ function OfficerDrawer({
     setAccessNote(null);
     try {
       await api('adminUserUpdate', { params: { id: o.id }, body: { accessEmail: next } });
-      setAccessNote({ ok: true, text: next ? 'Saved ✓ Nothing changed in Cloudflare.' : 'Removed ✓ Nothing changed in Cloudflare.' });
+      setAccessNote({
+        ok: true,
+        text: syncOn
+          ? next
+            ? 'Saved ✓ The dashboard updates Cloudflare in a few seconds.'
+            : 'Removed ✓ The dashboard takes it out of Cloudflare in a few seconds.'
+          : next
+            ? 'Saved ✓ Nothing changed in Cloudflare.'
+            : 'Removed ✓ Nothing changed in Cloudflare.',
+      });
       onChanged();
     } catch (e) {
       setAccessNote({ ok: false, text: errText(e, 'Could not save.') });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const restoreAccess = async () => {
+    if (!o?.accessEmail) return;
+    setBusy(true);
+    setAccessNote(null);
+    try {
+      await api('accessSyncRestore', { body: { accessEmail: o.accessEmail } });
+      setAccessNote({ ok: true, text: 'Restoring ✓ The dashboard puts the email back in its Cloudflare group in a few seconds.' });
+      onChanged();
+    } catch (e) {
+      setAccessNote({ ok: false, text: errText(e, 'Could not restore access.') });
     } finally {
       setBusy(false);
     }
@@ -911,6 +961,21 @@ function OfficerDrawer({
           {canEditAccess && (
             <section class="stack" data-access-email>
               <h3>{ACCESS_EMAIL_LABEL}</h3>
+              {o.access && o.access.state !== 'sync_off' && (
+                <div class="stack" data-access-drawer-state={o.access.state}>
+                  <p class="small">
+                    Cloudflare access: <AccessChip access={o.access} />
+                  </p>
+                  {o.access.detail && <p class="small muted">{o.access.detail}</p>}
+                  {o.access.state === 'removed_by_hand' && (
+                    <div class="action-row">
+                      <button class="btn" onClick={restoreAccess} disabled={busy} data-access-restore>
+                        Restore access
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
               <div class="field">
                 <label class="field-label" for="pd-access">
                   Email
@@ -926,7 +991,7 @@ function OfficerDrawer({
                   onInput={(e) => setAccessEmail((e.target as HTMLInputElement).value)}
                 />
                 <p class="field-hint" id="pd-access-hint">
-                  {ACCESS_EMAIL_HINT}
+                  {accessEmailHint(syncOn)}
                 </p>
               </div>
               <div class="action-row">
@@ -1189,6 +1254,9 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
   const list = useApi('officersList');
   const isDirector = me.role !== 'officer';
   const invitesState = useApi('invitesList', {}, null, isDirector);
+  const syncState = useApi('accessSyncStatus', {}, null, isDirector);
+  const sync = syncState.status === 'ready' ? syncState.data : null;
+  const syncOn = !!sync?.configured;
   const invites = invitesState.status === 'ready' ? invitesState.data : null;
   const loadInvites = invitesState.reload;
   const [q, setQ] = useState('');
@@ -1232,6 +1300,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
   const refresh = () => {
     list.reload();
     loadInvites();
+    if (isDirector) syncState.reload();
   };
   const openMine = () => setMine(true);
 
@@ -1259,6 +1328,8 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
           )}
         </div>
       </div>
+      {isDirector && section === 'directory' && <AccessSyncBanner s={sync} />}
+      {isDirector && section === 'directory' && sync && <AccessSyncPanel s={sync} onChanged={refresh} />}
       {section === 'directory' && (
         <PeopleCard label="Board Members directory" data="officers">
           <div class="people-tools">
@@ -1343,6 +1414,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
           onChanged={refresh}
           confirm={setConfirm}
           subteams={subteams}
+          syncOn={syncOn}
           onResend={(i) => {
             setPrefill({ name: i.name, discordId: i.discordId, subteamId: i.subteam?.id ?? '', accessEmail: i.accessEmail });
             setInviteOpen(true);
@@ -1360,9 +1432,10 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
           canManage={canManage}
           canChangeRoles={canChangeRoles}
           onClose={person.close}
-          onChanged={list.reload}
+          onChanged={refresh}
           confirm={setConfirm}
           onEditMine={openMine}
+          syncOn={syncOn}
         />
       )}
       {canManage && (
@@ -1373,6 +1446,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
           dmConfigured={invites?.dmConfigured ?? null}
           prefill={prefill}
           onSent={refresh}
+          syncOn={syncOn}
         />
       )}
       <MyProfileDrawer
