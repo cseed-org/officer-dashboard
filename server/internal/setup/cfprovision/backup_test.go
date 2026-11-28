@@ -579,8 +579,14 @@ func TestUploadNeedsWorkerNotFoundFromItsSettings(t *testing.T) {
 				in.Status = 0
 			}
 			r.acct.Inject(in)
-			if _, err := r.apply(context.Background()); err == nil || len(r.acct.Uploads()) != 0 {
+			_, err := r.apply(context.Background())
+			if err == nil || len(r.acct.Uploads()) != 0 {
 				t.Fatalf("err = %v, %d uploads", err, len(r.acct.Uploads()))
+			}
+			// Review H-3 of #129: when the absence cannot be confirmed, the error gives the way forward.
+			const way = "What to do: deploy the Worker yourself with Wrangler (docs/deploy/fresh-install.md step 4, items 5 and 6) and run setup again"
+			if in.Result == nil && !strings.Contains(err.Error(), way) {
+				t.Errorf("the error does not say what to do:\n%v", err)
 			}
 		})
 	}
