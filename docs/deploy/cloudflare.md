@@ -4,6 +4,13 @@ Use this alongside [Fresh install](fresh-install.md). Complete steps 0-8 before
 starting the dashboard; step 10 verifies the running site. Backup storage and its
 separate protected hostname are covered in [backup setup](fresh-install.md#4-prepare-encrypted-backups).
 
+**This page is the manual reference.** The normal way to do steps 1–8 is [`scripts/setup`](fresh-install.md#install-with-scriptssetup):
+`scripts/setup preview` reads your account and compares it with these steps, and
+`scripts/setup apply` creates what is missing (steps C and D of the install guide).
+Each step below says what the tool does for it. Use the steps here to understand
+what it did, to finish a part it stopped on, or instead of it. Step 0 has no API
+and stays manual.
+
 - **Tunnel:** an outgoing connection from `cloudflared` to your dashboard container.
 - **Access:** a sign-in layer in front of the dashboard, allowing the emails you list.
 - **Policy:** a rule specifying who can access an application or path.
@@ -14,6 +21,8 @@ Replace `<your-hostname>` with the dashboard address (for example
 `example.org`. Provider menus can change; each section links the official reference.
 
 ## 0. Put your domain on Cloudflare and open Zero Trust
+
+*Manual in every case: Cloudflare has no API for moving nameservers or opening Zero Trust. `scripts/setup preview` reports when either is missing.*
 
 The tunnel and the sign-in only work for a domain whose DNS (the internet's address book for your
 domain) Cloudflare runs. That is why the domain's nameservers move to Cloudflare. Skip items 1 and
@@ -41,6 +50,8 @@ domain) Cloudflare runs. That is why the domain's nameservers move to Cloudflare
 You should see the domain as **Active** under **Domains**, and the Zero Trust home page.
 
 ## 1. Create the tunnel
+
+*Automated by [`scripts/setup`](fresh-install.md#install-with-scriptssetup) apply: it creates the tunnel `officer-dashboard`, writes its token to `secrets/tunnel-token`, then adds the route and the DNS record, keeping every other route. An existing tunnel is adopted, never replaced.*
 
 ([docs](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel/))
 
@@ -77,6 +88,8 @@ and recreate cloudflared with
 
 ## 2. Turn on one-time PIN and create the groups
 
+*Automated by [`scripts/setup`](fresh-install.md#install-with-scriptssetup) apply: it adds the One-time PIN identity provider and creates the groups with the emails given by `--officers-email` and `--launchpad-email`. It never changes the members of a group that exists.*
+
 1. **One-time PIN** ([docs](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/)):
    **Zero Trust** → **Integrations** → **Identity providers** → **Add new identity provider** →
    **One-time PIN**. There is nothing to fill in. A PIN works once and expires after 10 minutes.
@@ -110,6 +123,8 @@ release can keep the group up to date from that field, once you turn that on.
 
 ## 3. Protect the whole site with an Access application
 
+*Automated by [`scripts/setup`](fresh-install.md#install-with-scriptssetup) apply, except the global session duration, which it sets only with `--allow-org-session-write` and only while it is unset. It never edits an application that exists.*
+
 ([docs](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/))
 
 **Access controls** → **Applications** → **Create new application** → **Self-hosted and
@@ -137,6 +152,8 @@ You should see `Officer Dashboard` in the applications list. Officers will type 
 month, then sign in with Discord.
 
 ## 4. Let AI agents through on their own paths
+
+*Automated by [`scripts/setup`](fresh-install.md#install-with-scriptssetup) apply. It creates this application before the tunnel route and DNS record that publish the hostname.*
 
 Officers can connect their own AI agents (Claude, ChatGPT, Cursor) to the dashboard at
 `https://<your-hostname>/mcp`, using MCP, a standard way for agents to use an app.
@@ -178,6 +195,8 @@ Access. The dashboard receives no webhooks.
 | everything else, including `/oauth/authorize`, `/launchpad/…`, `/auth/…` | people's browsers | **PIN sign-in** (step 3) |
 
 ## 5. Create a service token for bots
+
+*Automated by [`scripts/setup`](fresh-install.md#install-with-scriptssetup) apply: it creates the token, writes its Client ID and Client Secret to `secrets/admin/` (only root can read them), and creates the application with the 401 setting on. The AUD values for the optional origin assertion are not written for you.*
 
 Three club programs call the dashboard automatically: the Discord check-in bot (records Buildspace
 check-ins), the Luma import (guest lists from Luma, the events site) and the purchasing agent. They
@@ -237,6 +256,8 @@ bots.
 
 ## 6. Turn off bot checks for agents
 
+*Partly automated by [`scripts/setup`](fresh-install.md#install-with-scriptssetup) apply: it adds the skip rule (6.2) first in its phase. Bot Fight Mode (6.1) is zone-wide, so it turns it off only with `--allow-bot-fight-mode-off`; Under Attack Mode (6.3) and AI bot settings (6.4) stay manual, and so does ticking **All rate limiting rules**, which it prints when the zone has such rules.*
+
 Agents and bots can't solve Cloudflare's "are you human?" challenges. A challenge shows up in
 Claude.ai or ChatGPT as a vague "couldn't connect". These settings are on your domain, not in Zero
 Trust: in the Cloudflare dashboard, open your domain first.
@@ -270,6 +291,8 @@ You should see the skip rule first in the list. Access still checks the service 
 
 ## 7. Never cache the agent paths
 
+*Automated by [`scripts/setup`](fresh-install.md#install-with-scriptssetup) apply. It cannot read back whether the rule says **Bypass cache**: check it in the dashboard.*
+
 ([docs](https://developers.cloudflare.com/cache/how-to/cache-rules/create-dashboard/))
 
 Cloudflare doesn't cache these answers by default, and the dashboard marks them `no-store`. This
@@ -284,6 +307,8 @@ Rules** → **Create rule**:
 You should see the rule at the bottom of the cache rules.
 
 ## 8. Turn off Rocket Loader and Email Obfuscation
+
+*Automated by [`scripts/setup`](fresh-install.md#install-with-scriptssetup) apply.*
 
 Both change the page's HTML on the way through. The consent page (`/oauth/authorize`) allows no
 outside scripts and has hidden form fields that must arrive unchanged. Add this rule
@@ -305,6 +330,8 @@ Email Address Obfuscation under **Security** → **Settings**, filter **Client-s
 ([docs](https://developers.cloudflare.com/waf/tools/scrape-shield/email-address-obfuscation/)).
 
 ## 10. Check it from outside
+
+*`scripts/setup verify` runs these checks in-process, with the services token from `secrets/admin/`, together with the backup store and host checks ([step H](fresh-install.md#h-check-the-whole-install-verify)). The command below remains the way to run them alone.*
 
 Run this after [installation verification](fresh-install.md#8-verify-the-installation).
 It needs the dashboard running.

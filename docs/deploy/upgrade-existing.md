@@ -5,6 +5,59 @@ and verify an off-host restore before enabling automatic updates. Host Compose c
 run from `server/deploy`; every production Compose command needs
 `--env-file .env --env-file prod-image.env -f compose.cloudflare.yml`.
 
+## Run `scripts/setup` on an install that already exists
+
+An install made by hand, or by an earlier version of setup, can use `scripts/setup`
+too: to check it, to fill a gap, or to get the recovery kit. Setup was built for
+this: it **adopts** what exists and changes none of it. Its Cloudflare and Discord
+steps have so far run only against simulations
+([What setup has and has not been tested against](setup-testing.md)), so on a live
+install go one read-only step at a time.
+
+**Read first, in this order.** None of these writes anything:
+
+```sh
+<install-dir>/scripts/setup host --dry-run
+<install-dir>/scripts/setup preview --token-file /root/setup/cloudflare-token
+<install-dir>/scripts/setup kit --only-list
+<install-dir>/scripts/setup verify
+```
+
+`preview` needs a Cloudflare API token; a read-only one is enough for it
+([Fresh install, step C](fresh-install.md#c-preview-cloudflare-preview) lists the
+permissions an apply needs). `verify` needs none.
+
+**What "adopt" means.** Setup finds each piece the docs describe, by what
+identifies it: the zone by `APP_URL`; the tunnel by the ID in the host's tunnel
+token, then the hostname's DNS record, then its name; Access applications by
+hostname and paths, then name; rules by phase and description, then expression;
+the backup database and Worker by name. A piece it finds is `ok` and is used as it
+is, or `drift` when it differs from the docs, with what was found, what was
+expected and what to do. Two pieces that both match stop the run, naming both.
+Only `create` lines are ever written, and only by `scripts/setup apply` after you
+confirm.
+
+**What setup never changes**, on any install:
+
+- anything in Cloudflare that exists: Access applications and their policies, the
+  members of a group, rules, DNS records, tunnel routes, the backup Worker (it is
+  never uploaded again) and what is in the backup database;
+- the global session length, unless it is unset and you pass
+  `--allow-org-session-write`, and Bot Fight Mode, unless you pass
+  `--allow-bot-fight-mode-off`;
+- any value already in `.env`, `dashboard.env` or `backup.env`, any secret file
+  (only `--rotate <name>` replaces one, on purpose), the image pin in
+  `prod-image.env`, the Compose project name and the tunnel subnet;
+- `BACKUP_AGE_RECIPIENT`, in any spelling: the kit shows it and makes no new key.
+
+Setup never deletes, and never starts or restarts a service.
+
+**Then, only if a line needs it:** `scripts/setup host --yes` to add a missing file
+or setting, `scripts/setup apply` to create a missing Cloudflare piece (it prints
+the plan again and waits for you to type the hostname), and `scripts/setup kit`
+to see the recovery kit's values. Fix a `drift` or `conflict` line by hand as it
+says; setup leaves it to you. Run `scripts/setup verify` again at the end.
+
 ## Approved updates and rollback
 
 Every five minutes `scripts/update` compares `:prod` to `prod-image.env`. On change it
