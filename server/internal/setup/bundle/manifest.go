@@ -24,6 +24,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"officerdashboard/internal/setup/hostfiles"
@@ -148,9 +149,23 @@ func checkPath(rel string) error {
 }
 
 var (
-	modeRE = regexp.MustCompile(`^0[0-7]{3}$`)
-	sumRE  = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	modeRE    = regexp.MustCompile(`^0[0-7]{3}$`)
+	sumRE     = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	versionRE = regexp.MustCompile(`^[0-9A-Za-z.+_-]{1,64}$`)
+	hostRE    = regexp.MustCompile(`^[a-z0-9.-]{1,253}$`)
+	// tempName is a temporary file or directory hostfiles writes before it renames or
+	// links it into place (os.CreateTemp and os.MkdirTemp with ".<name>.tmp-*"). One left
+	// behind by an interrupted write may hold a secret.
+	tempName = regexp.MustCompile(`^\..+\.tmp-[0-9]+$`)
 )
+
+// plainVersion is v when it is a plain version string, else "unknown".
+func plainVersion(v string) string {
+	if versionRE.MatchString(v) {
+		return v
+	}
+	return "unknown"
+}
 
 func formatMode(m fs.FileMode) string { return fmt.Sprintf("%04o", m.Perm()) }
 
@@ -182,8 +197,15 @@ func checkManifest(m *Manifest) error {
 	if m.Format != FormatVersion {
 		return fmt.Errorf("it is bundle format %d; this setup reads format %d (import it with the dashboard version that made it, %q)", m.Format, FormatVersion, m.Version)
 	}
-	if m.Hostname == "" || hostname(m.AppURL) != m.Hostname {
+	if m.Hostname == "" || hostname(m.AppURL) != m.Hostname || !hostRE.MatchString(m.Hostname) {
 		return errors.New("its manifest has no source APP_URL and host name that agree")
+	}
+	// Text from the manifest reaches the terminal, so it must be plain.
+	if !versionRE.MatchString(m.Version) {
+		return errors.New("its manifest's dashboard version is not a plain version string")
+	}
+	if ts, err := time.Parse(time.RFC3339, m.Created); err != nil || ts.UTC().Format(time.RFC3339) != m.Created {
+		return errors.New("its manifest's creation time is not an RFC 3339 UTC time")
 	}
 	if len(m.Entries) == 0 || len(m.Entries) > maxEntries {
 		return fmt.Errorf("its manifest lists %d entries", len(m.Entries))

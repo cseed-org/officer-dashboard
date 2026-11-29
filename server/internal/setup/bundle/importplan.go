@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -27,15 +28,29 @@ type Action struct {
 type ImportPlan struct {
 	Root    string
 	Actions []Action
-	// TunnelToken is the tunnel token file this plan creates ("" when it creates none):
-	// writing it means this host can run the tunnel, so the old host must be stopped first.
-	TunnelToken string
+	// TunnelTokens are the tunnel token files this plan creates: the layout's
+	// secrets/tunnel-token, the file .env's TUNNEL_TOKEN_FILE names, and any file whose
+	// content is a tunnel token. Writing one means this host can run the tunnel, so the
+	// old host must be stopped first.
+	TunnelTokens []TunnelToken
 	// OtherInstall is the host name of a different dashboard whose .env is already in
 	// Root, or "".
 	OtherInstall string
 	steps        []importStep
 	owner        hostfiles.Owner
 }
+
+// TunnelToken is one tunnel token file a plan creates, with the owner and mode it gets
+// and the tunnel ID in it ("" when the content does not decode).
+type TunnelToken struct {
+	Path, Mode string
+	UID, GID   int
+	ID         string
+}
+
+// Leftover marks a temporary file an interrupted write left in the deploy directory. It
+// is reported, never written over, and does not stop the import.
+const Leftover hostfiles.Kind = "leftover"
 
 type importStep struct {
 	rel  string
@@ -79,6 +94,7 @@ func PlanImport(root string, b *Bundle, o hostfiles.Owner) (*ImportPlan, error) 
 		p.Actions = append(p.Actions, Action{Kind: kind, Path: rel, Detail: detail})
 	}
 	tunnel := b.TunnelTokenPath()
+	layoutTunnel, _ := hostfiles.LookupSecret("tunnel-token")
 	for _, e := range b.Manifest.Entries {
 		full := filepath.Join(root, filepath.FromSlash(e.Path))
 		want := fmt.Sprintf("mode %s, owner %d:%d", e.Mode, e.UID, e.GID)
@@ -94,8 +110,14 @@ func PlanImport(root string, b *Bundle, o hostfiles.Owner) (*ImportPlan, error) 
 			} else {
 				s.data = b.files[e.Path]
 				add(hostfiles.Create, e.Path, fmt.Sprintf("%d bytes, %s (%s)", e.Size, want, e.Role))
-				if e.Path == tunnel {
-					p.TunnelToken = e.Path
+				id, decodes := TunnelID(s.data)
+				if e.Path == tunnel || e.Path == layoutTunnel.Path || decodes {
+					t := TunnelToken{Path: e.Path, Mode: e.Mode, UID: e.UID, GID: e.GID, ID: id}
+					if e.Path == tunnel { // the file cloudflared reads comes first
+						p.TunnelTokens = append([]TunnelToken{t}, p.TunnelTokens...)
+					} else {
+						p.TunnelTokens = append(p.TunnelTokens, t)
+					}
 				}
 			}
 			p.steps = append(p.steps, s)
@@ -129,6 +151,29 @@ func PlanImport(root string, b *Bundle, o hostfiles.Owner) (*ImportPlan, error) 
 				detail = same(detail)
 			}
 			add(kind, e.Path, detail)
+		}
+	}
+	// Temporary files from an interrupted write, in the directories import writes into.
+	dirs := []string{"."}
+	for _, e := range b.Manifest.Entries {
+		if e.Type == "dir" {
+			dirs = append(dirs, e.Path)
+		}
+	}
+	for _, rel := range dirs {
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		if info, err := os.Lstat(full); err != nil || !info.IsDir() || hostfiles.NoSymlinkAbove(root, rel) != nil {
+			continue
+		}
+		entries, err := os.ReadDir(full)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", rel, pathless(err))
+		}
+		for _, d := range entries {
+			if tempName.MatchString(d.Name()) {
+				left := path.Join(rel, d.Name())
+				add(Leftover, left, "a temporary file left by an interrupted write; it may hold a secret value: delete it (rm -r "+left+")")
+			}
 		}
 	}
 	if raw, err := os.ReadFile(filepath.Join(root, ".env")); err == nil {
@@ -217,7 +262,7 @@ func (p *ImportPlan) WriteText(w io.Writer) error {
 		return err
 	}
 	var parts []string
-	for _, k := range []hostfiles.Kind{hostfiles.Create, hostfiles.Exists, hostfiles.Conflict} {
+	for _, k := range []hostfiles.Kind{hostfiles.Create, hostfiles.Exists, hostfiles.Conflict, Leftover} {
 		if n := p.Count(k); n > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", n, k))
 		}

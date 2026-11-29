@@ -159,7 +159,7 @@ func (r *bundleRun) run(t *testing.T, args ...string) *bundleRun {
 func export(t *testing.T, src string, o *memOwner) (string, string, *bundleRun) {
 	t.Helper()
 	out := filepath.Join(t.TempDir(), "club.bundle")
-	r := (&bundleRun{owner: o}).run(t, "export", "--deploy-dir", src, "--out", out, "--terminal-checked")
+	r := (&bundleRun{owner: o}).run(t, "export", "--deploy-dir", src, "--out", out, "--launcher-checked-stderr-tty")
 	if r.code != 0 {
 		t.Fatalf("export: exit %d\n%s\n%s", r.code, r.out, r.err)
 	}
@@ -237,7 +237,7 @@ func TestExportNeverOverwritesAFile(t *testing.T) {
 	src := installedDeployDir(t, so)
 	out := filepath.Join(t.TempDir(), "existing")
 	os.WriteFile(out, []byte("keep me"), 0o644)
-	r := (&bundleRun{owner: so}).run(t, "export", "--deploy-dir", src, "--out", out, "--terminal-checked")
+	r := (&bundleRun{owner: so}).run(t, "export", "--deploy-dir", src, "--out", out, "--launcher-checked-stderr-tty")
 	if r.code != 1 {
 		t.Fatalf("exit %d", r.code)
 	}
@@ -265,7 +265,7 @@ func TestExportShowsThePassphraseOnlyOnATerminal(t *testing.T) {
 func TestExportToStandardOutput(t *testing.T) {
 	so := &memOwner{}
 	src := installedDeployDir(t, so)
-	r := (&bundleRun{owner: so}).run(t, "export", "--deploy-dir", src, "--out", "-", "--terminal-checked")
+	r := (&bundleRun{owner: so}).run(t, "export", "--deploy-dir", src, "--out", "-", "--launcher-checked-stderr-tty")
 	if r.code != 0 {
 		t.Fatalf("exit %d\n%s", r.code, r.err)
 	}
@@ -281,7 +281,7 @@ func TestExportToStandardOutput(t *testing.T) {
 func TestExportOutputInsideTheDeployDirectoryIsRefused(t *testing.T) {
 	so := &memOwner{}
 	src := installedDeployDir(t, so)
-	r := (&bundleRun{owner: so}).run(t, "export", "--deploy-dir", src, "--out", filepath.Join(src, "b.age"), "--terminal-checked")
+	r := (&bundleRun{owner: so}).run(t, "export", "--deploy-dir", src, "--out", filepath.Join(src, "b.age"), "--launcher-checked-stderr-tty")
 	if r.code == 0 {
 		t.Fatal("a bundle was written into the deploy directory")
 	}

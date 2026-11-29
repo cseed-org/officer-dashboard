@@ -82,13 +82,23 @@ func PassphraseRecipient(passphrase string) (*age.ScryptRecipient, error) {
 	return age.NewScryptRecipient(p)
 }
 
+// maxWorkFactor is the highest scrypt work factor import accepts: one step above age's
+// default of 18, which export writes. A higher one would need 1 GiB or more, which the
+// import container does not have.
+var maxWorkFactor = 19
+
 // PassphraseIdentity opens a bundle made with PassphraseRecipient.
 func PassphraseIdentity(passphrase string) (*age.ScryptIdentity, error) {
 	p, err := NormalizePassphrase(passphrase)
 	if err != nil {
 		return nil, err
 	}
-	return age.NewScryptIdentity(p)
+	id, err := age.NewScryptIdentity(p)
+	if err != nil {
+		return nil, err
+	}
+	id.SetMaxWorkFactor(maxWorkFactor)
+	return id, nil
 }
 
 // Seal writes the bundle to w, encrypted with age to recipients. The plaintext archive is
@@ -163,6 +173,9 @@ func damaged(format string, a ...any) error { return &DamagedError{Reason: fmt.S
 func Open(r io.Reader, identities ...age.Identity) (*Bundle, error) {
 	dec, err := age.Decrypt(r, identities...)
 	if err != nil {
+		if strings.Contains(err.Error(), "work factor too large") {
+			return nil, damaged("it asks for an scrypt work factor above %d, more than `setup export` ever writes, so it was not made by export", maxWorkFactor)
+		}
 		var none *age.NoIdentityMatchError
 		if errors.As(err, &none) {
 			return nil, ErrWrongKey
@@ -186,7 +199,8 @@ func Open(r io.Reader, identities ...age.Identity) (*Bundle, error) {
 }
 
 func (b *Bundle) readArchive(plain []byte) error {
-	tr := tar.NewReader(bytes.NewReader(plain))
+	src := bytes.NewReader(plain)
+	tr := tar.NewReader(src)
 	hdr, err := tr.Next()
 	if err != nil || hdr.Name != manifestName || !regular(hdr) || hdr.Size > MaxFileSize {
 		return damaged("its first entry is not the manifest")
@@ -200,6 +214,9 @@ func (b *Bundle) readArchive(plain []byte) error {
 	if err := dec.Decode(&b.Manifest); err != nil {
 		return damaged("the manifest is not valid (%v)", err)
 	}
+	if len(bytes.TrimSpace(raw[dec.InputOffset():])) != 0 {
+		return damaged("the manifest has bytes after its JSON object")
+	}
 	if err := checkManifest(&b.Manifest); err != nil {
 		return damaged("%v", err)
 	}
@@ -210,6 +227,9 @@ func (b *Bundle) readArchive(plain []byte) error {
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
+			if src.Len() != 0 {
+				return damaged("it has %d bytes after the archive's end", src.Len())
+			}
 			break
 		}
 		if err != nil {
@@ -256,7 +276,7 @@ func (b *Bundle) readArchive(plain []byte) error {
 			return damaged("%s holds an age identity (a private key); setup never imports one", rel)
 		}
 	}
-	refs, _ := references(envFiles(b.files))
+	refs, _ := references(envFiles(b.files), b.files)
 	classify(b.Manifest.Entries, refs)
 	return nil
 }

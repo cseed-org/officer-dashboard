@@ -137,6 +137,10 @@ func Collect(root string, o hostfiles.Owner, opt Options) (*Bundle, error) {
 				clear(data)
 				return fmt.Errorf("the files come to more than the %d bytes a bundle carries", MaxArchive)
 			}
+			if identityRE.Match(data) {
+				clear(data)
+				return &IdentityError{Paths: []string{rel}}
+			}
 			sum := sha256.Sum256(data)
 			e.Type, e.Size, e.SHA256 = "file", int64(len(data)), hex.EncodeToString(sum[:])
 			b.files[rel] = data
@@ -168,7 +172,7 @@ func Collect(root string, o hostfiles.Owner, opt Options) (*Bundle, error) {
 	if host == "" {
 		return nil, errors.New(".env has no https APP_URL: this deploy directory holds no set-up install to export")
 	}
-	b.Manifest = Manifest{Format: FormatVersion, Version: opt.Version, Created: now().UTC().Format(time.RFC3339),
+	b.Manifest = Manifest{Format: FormatVersion, Version: plainVersion(opt.Version), Created: now().UTC().Format(time.RFC3339),
 		AppURL: appURL, Hostname: host, Entries: b.Manifest.Entries}
 
 	// The Cloudflare setup token is a short-lived credential for setup only; it is left out
@@ -194,6 +198,13 @@ func Collect(root string, o hostfiles.Owner, opt Options) (*Bundle, error) {
 			info, err := os.Lstat(p)
 			if err != nil {
 				return fmt.Errorf("%s: %w", rel, pathless(err))
+			}
+			if tempName.MatchString(d.Name()) && rel != hostfiles.SecretsDir {
+				b.Manifest.Excluded = append(b.Manifest.Excluded, Excluded{rel, "a temporary file left by an interrupted write; it may hold a secret value: delete it"})
+				if info.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
 			}
 			if err := checkPath(rel); err != nil {
 				return fmt.Errorf("cannot carry %w", err)
@@ -222,7 +233,7 @@ func Collect(root string, o hostfiles.Owner, opt Options) (*Bundle, error) {
 	}
 	sort.Slice(b.Manifest.Entries, func(i, j int) bool { return b.Manifest.Entries[i].Path < b.Manifest.Entries[j].Path })
 
-	refs, warnings := references(settings)
+	refs, warnings := references(settings, b.files)
 	b.Warnings = append(b.Warnings, warnings...)
 	for rel, key := range refs {
 		if _, have := b.files[rel]; !have {
@@ -255,9 +266,39 @@ func envFiles(files map[string][]byte) map[string]*hostfiles.EnvFile {
 	return out
 }
 
+// hostFile is the bundled host file that a *_FILE value in envFile names: HostPath's
+// mapping, or, for an absolute path in .env (Compose accepts one as a bind-mount source),
+// the bundled file under secrets/ that the path ends with. absolute reports the latter.
+func hostFile(envFile, value string, files map[string][]byte) (rel string, absolute, ok bool) {
+	if rel, ok := hostfiles.HostPath(envFile, value); ok {
+		return rel, false, true
+	}
+	clean := path.Clean(filepath.ToSlash(strings.TrimSpace(value)))
+	if envFile != ".env" || !path.IsAbs(clean) {
+		return "", false, false
+	}
+	for i := strings.Index(clean, "/"+hostfiles.SecretsDir+"/"); i >= 0; {
+		if cand := clean[i+1:]; files[cand] != nil {
+			return cand, true, true
+		}
+		next := strings.Index(clean[i+1:], "/"+hostfiles.SecretsDir+"/")
+		if next < 0 {
+			break
+		}
+		i += 1 + next
+	}
+	return "", true, false
+}
+
+// handCopiedTunnel says what a tunnel token outside the bundle means for the two-hosts
+// guard, with the two checks.
+const handCopiedTunnel = "A tunnel token copied by hand bypasses import's check that the old host is stopped, so check it yourself " +
+	"before the new host starts: Cloudflare dashboard → Zero Trust → Networking → Tunnels → your tunnel lists no connectors, " +
+	"and `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml ps` on the old host lists no running container"
+
 // references maps each host file a *_FILE setting names to that setting, and lists the
-// settings whose file lies outside secrets/ (which no bundle carries).
-func references(settings map[string]*hostfiles.EnvFile) (map[string]string, []string) {
+// settings whose file is outside the bundle or named in a way the new host may not match.
+func references(settings map[string]*hostfiles.EnvFile, files map[string][]byte) (map[string]string, []string) {
 	refs := map[string]string{}
 	var outside []string
 	for _, name := range hostfiles.EnvFiles {
@@ -270,10 +311,20 @@ func references(settings map[string]*hostfiles.EnvFile) (map[string]string, []st
 			if strings.TrimSpace(v) == "" {
 				continue
 			}
-			if rel, ok := hostfiles.HostPath(name, v); ok {
+			rel, absolute, ok := hostFile(name, v, files)
+			switch {
+			case ok && absolute:
 				refs[rel] = key
-			} else {
-				outside = append(outside, fmt.Sprintf("%s in %s names %s, outside secrets/: that file is not in the bundle; copy it to the new host by hand", key, name, v))
+				outside = append(outside, fmt.Sprintf("%s in %s names %s by its absolute path. It is carried as %s, but the new host's %s keeps that path: "+
+					"if the new install's deploy directory is somewhere else, set %s=./%s there before starting", key, name, v, rel, name, key, rel))
+			case ok:
+				refs[rel] = key
+			default:
+				w := fmt.Sprintf("%s in %s names %s, outside secrets/: that file is not in the bundle; copy it to the new host by hand", key, name, v)
+				if key == "TUNNEL_TOKEN_FILE" {
+					w += ". " + handCopiedTunnel
+				}
+				outside = append(outside, w)
 			}
 		}
 	}
@@ -284,7 +335,7 @@ func references(settings map[string]*hostfiles.EnvFile) (map[string]string, []st
 // documented secrets/tunnel-token when it names none inside secrets/).
 func (b *Bundle) TunnelTokenPath() string {
 	v, _ := envFiles(b.files)[".env"].Get("TUNNEL_TOKEN_FILE")
-	if rel, ok := hostfiles.HostPath(".env", v); ok {
+	if rel, _, ok := hostFile(".env", v, b.files); ok {
 		return rel
 	}
 	spec, _ := hostfiles.LookupSecret("tunnel-token")

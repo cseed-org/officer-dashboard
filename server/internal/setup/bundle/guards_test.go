@@ -113,9 +113,18 @@ func reseal(t *testing.T, ct []byte, edit func(m *Manifest, entries *[]rawEntry)
 
 func craft(t *testing.T, m Manifest, entries []rawEntry) []byte {
 	t.Helper()
+	return encrypt(t, archiveOf(t, m, entries))
+}
+
+// manifestTail is appended to the manifest's JSON by archiveOf (for trailing-byte tests).
+var manifestTail []byte
+
+func archiveOf(t *testing.T, m Manifest, entries []rawEntry) []byte {
+	t.Helper()
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
 	raw, _ := json.Marshal(m)
+	raw = append(raw, manifestTail...)
 	tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: manifestName, Mode: 0o600, Size: int64(len(raw))})
 	tw.Write(raw)
 	for _, e := range entries {
@@ -129,6 +138,11 @@ func craft(t *testing.T, m Manifest, entries []rawEntry) []byte {
 		tw.Write(e.data)
 	}
 	tw.Close()
+	return buf.Bytes()
+}
+
+func encrypt(t *testing.T, plain []byte) []byte {
+	t.Helper()
 	r, _ := PassphraseRecipient(testPassphrase)
 	r.SetWorkFactor(10)
 	var out bytes.Buffer
@@ -136,7 +150,7 @@ func craft(t *testing.T, m Manifest, entries []rawEntry) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.Write(buf.Bytes())
+	w.Write(plain)
 	w.Close()
 	return out.Bytes()
 }
@@ -175,6 +189,14 @@ func TestTamperedManifestInAValidBundleIsRefused(t *testing.T) {
 				}
 			}
 			m.Entries = kept
+		},
+		"a file listed twice": func(m *Manifest, _ *[]rawEntry) {
+			for _, e := range m.Entries {
+				if e.Path == "secrets/backup/bearer" {
+					m.Entries = append(m.Entries, e)
+					break
+				}
+			}
 		},
 		"a file whose directory is not listed": func(m *Manifest, _ *[]rawEntry) {
 			var kept []Entry
@@ -263,7 +285,7 @@ func TestImportOverAnIdenticalInstallIsANoOp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Changes() != 0 || p.Conflicts() != 0 || p.TunnelToken != "" {
+	if p.Changes() != 0 || p.Conflicts() != 0 || len(p.TunnelTokens) != 0 {
 		t.Fatalf("plan over an identical install: %+v", p.Actions)
 	}
 	if err := p.Apply(); err != nil {
