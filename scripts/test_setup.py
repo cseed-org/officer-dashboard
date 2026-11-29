@@ -1061,6 +1061,76 @@ class KitTests(LauncherCase):
         self.assertEqual(self.docker.containers, [])
 
 
+class VerifyTests(LauncherCase):
+    """scripts/setup verify: reads only, with the stack's state handed to the container."""
+
+    PS = '{"Service":"dashboard","State":"running","Health":"healthy"}'
+
+    def setUp(self):
+        super().setUp()
+        self.pin()
+        self.compose_ps = []
+        self.ps_fails = False
+        run = self.docker.run
+
+        def fake_run(args, env=None):
+            if args[:2] == ['docker', 'compose'] and 'ps' in args:
+                self.docker.calls.append(list(args))
+                self.compose_ps.append(list(args))
+                if self.ps_fails:
+                    raise subprocess.CalledProcessError(14, args)
+                return self.PS
+            return run(args, env)
+        self.docker.run = fake_run
+
+    def files(self):
+        return {p: p.read_bytes() for p in self.install.rglob('*') if p.is_file()}
+
+    def test_reads_only_with_network_and_the_stack_state_on_stdin(self):
+        before = self.files()
+        self.assertEqual(self.launch('verify'), 0, self.err)
+        args, stdin = self.container()
+        self.assertEqual(json.loads(stdin), {'ps': self.PS})
+        self.assertEqual(args[args.index('--network') + 1], 'bridge')
+        self.assertEqual(args[args.index('--user') + 1], '0:0')
+        self.assertEqual([args[i + 1] for i, a in enumerate(args) if a == '--cap-add'], setup.READ_CAPS)
+        mounts = [mount_fields(args[i + 1]) for i, a in enumerate(args) if a == '--mount']
+        self.assertEqual(len(mounts), 1, 'only the deploy directory: no token, nothing else')
+        self.assertEqual((mounts[0]['source'], mounts[0]['target']), (str(self.deploy), '/deploy'))
+        self.assertTrue(mounts[0].get('readonly'))
+        self.assertNotIn('-e', args)
+        self.assertEqual(args[args.index('--entrypoint'):],
+                         ['--entrypoint', '/app/dashboard', PIN, 'setup', 'verify', '--deploy-dir', '/deploy', '--services-stdin'])
+        self.assertEqual(self.files(), before)
+        # Compose reads this deploy directory's files, whatever the current directory.
+        ps = self.compose_ps[0]
+        self.assertEqual(ps[ps.index('-f') + 1], str(self.deploy / 'compose.cloudflare.yml'))
+        self.assertEqual([ps[i + 1] for i, a in enumerate(ps) if a == '--env-file'],
+                         [str(self.deploy / '.env'), str(self.deploy / 'prod-image.env')])
+        self.assertEqual(ps[-4:], ['ps', '--all', '--format', 'json'])
+
+    def test_a_compose_failure_is_passed_on_not_fatal(self):
+        self.ps_fails = True
+        self.assertEqual(self.launch('verify'), 0, self.err)
+        _, stdin = self.container()
+        self.assertEqual(json.loads(stdin), {'error': 'docker compose ps exited with code 14'})
+
+    def test_exit_code_is_verifys(self):
+        for code in (1, 3):
+            self.docker.containers.clear()
+            self.docker.exit = code
+            self.assertEqual(self.launch('verify'), code)
+
+    def test_takes_no_arguments_and_needs_a_pin(self):
+        with self.assertRaises(SystemExit):
+            self.launch('verify', '--token-file', 'x')
+        self.assertEqual(self.docker.containers, [])
+        (self.deploy / 'prod-image.env').unlink()
+        self.assertEqual(self.launch('verify'), 1)
+        self.assertIn('scripts/setup host --yes', self.err)
+        self.assertEqual(self.docker.containers, [])
+
+
 class BytecodeTests(unittest.TestCase):
     def test_update_and_setup_write_no_bytecode_beside_themselves(self):
         # Review N-3: the updater runs as root from the production checkout every five

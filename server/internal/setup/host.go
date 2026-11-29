@@ -131,6 +131,75 @@ func runHost(_ context.Context, args []string, deps Deps) int {
 		}
 	}
 
+	p, generatedBearer, err := planHost(deps, hostInputs{dir: dir, appURL: appURL, backupHost: backupHost, clientID: clientID, ownerID: ownerID,
+		ownerName: ownerName, age: age, project: project, tunnelNet: tunnelNet, installExists: installExists, secrets: secrets, rotate: rotate})
+	var ue usageError
+	if errors.As(err, &ue) {
+		return usageErr("%s", ue.msg)
+	}
+	if err != nil {
+		fmt.Fprintln(deps.Stderr, "setup host:", err)
+		return 1
+	}
+	fmt.Fprintf(deps.Stdout, "Host files in %s:\n", dir)
+	if err := p.WriteText(deps.Stdout); err != nil {
+		return 1
+	}
+	switch {
+	case p.Changes() == 0:
+	case dryRun:
+		fmt.Fprintln(deps.Stdout, "Dry run: nothing was written.")
+	case !yes:
+		fmt.Fprintln(deps.Stdout, "Nothing was written. Run again with --yes to carry out the create and update lines; conflict and missing lines are left for you.")
+	default:
+		if err := p.Apply(); err != nil {
+			fmt.Fprintln(deps.Stderr, "setup host:", err)
+			return 1
+		}
+		fmt.Fprintf(deps.Stdout, "Wrote %d changes.\n", p.Changes())
+		if generatedBearer && wrote(p, "secrets/backup/bearer") {
+			fmt.Fprintln(deps.Stdout, "The backup bearer secret is new: give the backup Worker the same value from secrets/backup/bearer\n"+
+				"(npx wrangler secret put BACKUP_BEARER_SECRET, fresh-install.md step 4.5), or it refuses the backups.")
+		}
+	}
+	return 0
+}
+
+// wrote reports whether the applied plan created or replaced the file at rel.
+func wrote(p *hostfiles.Plan, rel string) bool {
+	for _, a := range p.Actions {
+		if a.Path == rel && a.Key == "" && (a.Kind == hostfiles.Create || a.Kind == hostfiles.Update) {
+			return true
+		}
+	}
+	return false
+}
+
+// hostInputs are what `setup host` plans from: the flag values, the secrets read from
+// standard input and the secrets to rotate. noBearer leaves a missing backup bearer
+// missing instead of generating one (verify, which writes nothing).
+type hostInputs struct {
+	dir, appURL, backupHost, clientID, ownerID, ownerName, age, project, tunnelNet string
+	installExists, noBearer                                                        bool
+	secrets                                                                        map[string][]byte
+	rotate                                                                         map[string]bool
+}
+
+// usageError is a planning error caused by what was given (exit code 2).
+type usageError struct{ msg string }
+
+func (e usageError) Error() string { return e.msg }
+
+func usagef(format string, a ...any) error { return usageError{fmt.Sprintf(format, a...)} }
+
+// planHost plans the host files from in. It reads the deploy directory and writes
+// nothing; generatedBearer says the plan holds a backup bearer made now.
+func planHost(deps Deps, in hostInputs) (p *hostfiles.Plan, generatedBearer bool, err error) {
+	dir, appURL, backupHost, clientID, ownerID, ownerName, age := in.dir, in.appURL, in.backupHost, in.clientID, in.ownerID, in.ownerName, in.age
+	project, tunnelNet, installExists, secrets, rotate := in.project, in.tunnelNet, in.installExists, in.secrets, in.rotate
+	if secrets == nil {
+		secrets = map[string][]byte{}
+	}
 	// Values already in the files count as given, so a second run needs no flags.
 	current := func(file, key string) string { return realValue(dir, file, key) }
 	appFromFlag := appURL != ""
@@ -146,9 +215,9 @@ func runHost(_ context.Context, args []string, deps Deps) int {
 		d, err := plan.NewDesired(plan.Inputs{AppURL: appURL, BackupHostname: host})
 		if err != nil {
 			if !appFromFlag {
-				return usageErr("APP_URL in .env: %v", err)
+				return nil, false, usagef("APP_URL in .env: %v", err)
 			}
-			return usageErr("%v", err)
+			return nil, false, usagef("%v", err)
 		}
 		if appFromFlag {
 			appURL = "https://" + d.Hostname
@@ -163,23 +232,22 @@ func runHost(_ context.Context, args []string, deps Deps) int {
 	if random == nil {
 		random = rand.Reader
 	}
-	generatedBearer := false
+	generatedBearer = false
 	if spec, _ := hostfiles.LookupSecret("backup-bearer"); rotate[spec.Name] || !exists(filepath.Join(dir, spec.Path)) {
-		if _, given := secrets[spec.Name]; !given {
+		if _, given := secrets[spec.Name]; !given && !in.noBearer {
 			generatedBearer = true
 			// backup.env.example: "Bearer secret must be at least 32 bytes; generate 32 random
 			// bytes and encode them."
 			b := make([]byte, 32)
 			if _, err := io.ReadFull(random, b); err != nil {
-				fmt.Fprintln(deps.Stderr, "setup host: generating the backup bearer failed:", err)
-				return 1
+				return nil, false, fmt.Errorf("generating the backup bearer failed: %v", err)
 			}
 			secrets[spec.Name] = []byte(hex.EncodeToString(b))
 		}
 	}
 	for name := range rotate {
 		if secrets[name] == nil {
-			return usageErr("--rotate %s needs its new value on --secrets-stdin", name)
+			return nil, false, usagef("--rotate %s needs its new value on --secrets-stdin", name)
 		}
 	}
 
@@ -293,43 +361,8 @@ func runHost(_ context.Context, args []string, deps Deps) int {
 	for _, s := range planned {
 		pl.Secret(s)
 	}
-	p, err := pl.Plan()
-	if err != nil {
-		fmt.Fprintln(deps.Stderr, "setup host:", err)
-		return 1
-	}
-	fmt.Fprintf(deps.Stdout, "Host files in %s:\n", dir)
-	if err := p.WriteText(deps.Stdout); err != nil {
-		return 1
-	}
-	switch {
-	case p.Changes() == 0:
-	case dryRun:
-		fmt.Fprintln(deps.Stdout, "Dry run: nothing was written.")
-	case !yes:
-		fmt.Fprintln(deps.Stdout, "Nothing was written. Run again with --yes to carry out the create and update lines; conflict and missing lines are left for you.")
-	default:
-		if err := p.Apply(); err != nil {
-			fmt.Fprintln(deps.Stderr, "setup host:", err)
-			return 1
-		}
-		fmt.Fprintf(deps.Stdout, "Wrote %d changes.\n", p.Changes())
-		if generatedBearer && wrote(p, "secrets/backup/bearer") {
-			fmt.Fprintln(deps.Stdout, "The backup bearer secret is new: give the backup Worker the same value from secrets/backup/bearer\n"+
-				"(npx wrangler secret put BACKUP_BEARER_SECRET, fresh-install.md step 4.5), or it refuses the backups.")
-		}
-	}
-	return 0
-}
-
-// wrote reports whether the applied plan created or replaced the file at rel.
-func wrote(p *hostfiles.Plan, rel string) bool {
-	for _, a := range p.Actions {
-		if a.Path == rel && a.Key == "" && (a.Kind == hostfiles.Create || a.Kind == hostfiles.Update) {
-			return true
-		}
-	}
-	return false
+	p, err = pl.Plan()
+	return p, generatedBearer, err
 }
 
 // readSecrets reads {"name": "value", ...} from r. Only names setup knows are accepted,

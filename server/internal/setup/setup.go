@@ -35,6 +35,7 @@ import (
 	"officerdashboard/internal/setup/hostfiles"
 	"officerdashboard/internal/setup/plan"
 	"officerdashboard/internal/setup/sinkbundle"
+	"officerdashboard/internal/setup/verify"
 )
 
 // TokenFileEnv names the file holding the Cloudflare API token used by setup.
@@ -45,6 +46,7 @@ const usage = `usage: dashboard setup --dry-run [flags]
        dashboard setup host [--dry-run | --yes] [flags]   (see dashboard setup host -h)
        dashboard setup discord [connect] [flags]          (see dashboard setup discord -h)
        dashboard setup kit [--age-recipient R | --only-list] (see dashboard setup kit -h)
+       dashboard setup verify [--deploy-dir DIR]          (see dashboard setup verify -h)
 
 With --dry-run, reads your Cloudflare account and prints what the dashboard still
 needs. Nothing is changed. Run it first.
@@ -91,6 +93,9 @@ type Deps struct {
 	// FlushInput discards input waiting on the terminal before the owner question (nil:
 	// tcflush on Linux).
 	FlushInput func(fd int) error
+	// HTTPClient makes `setup verify`'s requests to the dashboard and the backup store (nil:
+	// one with a 15 s timeout). It never follows a redirect.
+	HTTPClient *verify.HTTPClient
 }
 
 // Main runs the command with the real process environment and terminal.
@@ -119,6 +124,9 @@ func Run(ctx context.Context, args []string, deps Deps) int {
 	}
 	if len(args) > 0 && args[0] == "kit" {
 		return runKit(ctx, args[1:], deps)
+	}
+	if len(args) > 0 && args[0] == "verify" {
+		return runVerify(ctx, args[1:], deps)
 	}
 	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
 	fs.SetOutput(deps.Stderr)

@@ -9,12 +9,13 @@
   scripts/setup discord connect [--dry-run]
   scripts/setup kit [--age-recipient age1...] [--only-list]
   scripts/setup install-units [--enable-updates | --no-enable-updates]
+  scripts/setup verify
 
 `host`, `preview`, `apply` and `discord` run `dashboard setup` from the pinned image; for
 the first three, flags this launcher does not know are passed on to it (listed in `scripts/setup host -h`,
 `scripts/setup apply -h` and docs/configuration.md, "Host files"). The order is host
---yes, preview, apply, discord, then (with the stack up) discord connect; this launcher
-never starts or restarts a service. Run as root.
+--yes, preview, apply, discord, then (with the stack up) discord connect and verify; this
+launcher never starts or restarts a service. Run as root.
 Works from any directory: the deploy directory defaults to the one beside this script
 (--deploy-dir to choose another).
 """
@@ -594,6 +595,33 @@ def cmd_kit(deploy, opts, rest):
                      mounts=[(deploy, CONTAINER_DEPLOY, not writes)], tty=stdin_is_tty() and stdout_is_tty(), log=False)
 
 
+def compose_ps(deploy):
+    """The stack's state for verify: what `docker compose ps --all --format json` prints for
+    this deploy directory's project, or why it could not run. Nothing in it is secret."""
+    files = ['--env-file', str(deploy / '.env'), '--env-file', str(deploy / 'prod-image.env'),
+             '-f', str(deploy / 'compose.cloudflare.yml')]
+    try:
+        return {'ps': run(['docker', 'compose', *files, 'ps', '--all', '--format', 'json'])}
+    except subprocess.CalledProcessError as error:
+        return {'error': f'docker compose ps exited with code {error.returncode}'}
+
+
+def cmd_verify(deploy, opts):
+    """Check the finished install, changing nothing. The container reads the deploy
+    directory on a read-only mount as root with DAC_READ_SEARCH only (to read the secret
+    files it probes with), has network for the dashboard, the backup store and Discord,
+    and gets the stack's state on stdin, since it cannot run Compose. It needs no
+    Cloudflare token. Its exit code is verify's: 0 all ok, 1 a problem, 3 something could
+    not be checked."""
+    check(deploy)
+    if not (deploy / 'prod-image.env').exists():
+        raise SetupError('No image pin yet (prod-image.env). Run `scripts/setup host --yes` first (docs/deploy/fresh-install.md).')
+    image, _ = image_pin(deploy, None)
+    stdin = json.dumps(compose_ps(deploy))
+    return container(image, ['verify', '--deploy-dir', CONTAINER_DEPLOY, '--services-stdin'], user='0:0', caps=READ_CAPS,
+                     network=True, mounts=[(deploy, CONTAINER_DEPLOY, True)], stdin=stdin)
+
+
 def check_unit_path(install):
     if not install.startswith('/'):
         raise SetupError(f'the install directory must be an absolute path, not {install!r}')
@@ -728,6 +756,12 @@ def parser():
     quiet_errors(k)
     k.add_argument('--age-recipient', metavar='age1...', help='the public recipient of a key you made with age-keygen (recommended)')
     k.add_argument('--only-list', action='store_true', help='print what the kit holds and where, without any value')
+    sub.add_parser('verify', allow_abbrev=False, help='check that the finished install works; changes nothing',
+                   epilog='Run it once the stack is up and `discord connect` is done. It reads the host files, the '
+                          "stack's state (docker compose ps), the dashboard and Cloudflare Access through the public "
+                          "hostname, the backup store and the last backup, the service tokens' expiry dates and the "
+                          'Discord credentials, and prints what needs your attention. It needs no Cloudflare token. '
+                          'Exit codes: 0 all ok, 1 a problem, 3 no problem but something could not be checked.')
     u = sub.add_parser('install-units', allow_abbrev=False, help='install the systemd updater units')
     u.add_argument('--unit-dir', default='/etc/systemd/system')
     u.add_argument('--install-dir', help='the checkout the units run from (default: two levels above --deploy-dir)')
@@ -760,6 +794,8 @@ def main(argv=None):
             return cmd_discord(deploy, opts, rest)
         if opts.command == 'kit':
             return cmd_kit(deploy, opts, rest)
+        if opts.command == 'verify':
+            return cmd_verify(deploy, opts)
         return cmd_install_units(deploy, opts)
     except SetupError as error:
         print('setup: ' + str(error), file=sys.stderr)

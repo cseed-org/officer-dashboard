@@ -1,0 +1,318 @@
+package setup
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"officerdashboard/internal/setup/discord"
+	"officerdashboard/internal/setup/discord/discordfake"
+	"officerdashboard/internal/setup/kit"
+	"officerdashboard/internal/setup/verify/verifytest"
+)
+
+const (
+	verifyAppHost  = "dash.club.example" // freshArgs' --app-url
+	verifySinkHost = "backups.club.example"
+)
+
+var verifyNow = time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+
+// verifyInstall is a finished install as setup leaves it, and the world it talks to.
+type verifyInstall struct {
+	t        *testing.T
+	dir      string
+	owner    *memOwner
+	world    *verifytest.World
+	discord  *discordfake.Server
+	ps       string // what `docker compose ps --format json` printed; "-" for no --services-stdin
+	secrets  []string
+	services struct{ id, secret string }
+	bearer   string
+}
+
+func healthyServices() string {
+	return `{"Service":"dashboard","State":"running","Health":"healthy","ExitCode":0}` + "\n" +
+		`{"Service":"backup","State":"running","Health":"","ExitCode":0}` + "\n" +
+		`{"Service":"cloudflared","State":"running","Health":"","ExitCode":0}` + "\n"
+}
+
+func newVerifyInstall(t *testing.T) *verifyInstall {
+	t.Helper()
+	v := &verifyInstall{t: t, dir: deployDir(t), owner: &memOwner{}, ps: healthyServices()}
+	v.discord = discordfake.New()
+	t.Cleanup(v.discord.Close)
+	secrets, _ := json.Marshal(map[string]string{
+		"discord-client-secret": v.discord.ClientSecret, "tunnel-token": tunnelToken,
+		"backup-access-client-id": accessID, "backup-access-client-secret": accessSecret,
+	})
+	args := append([]string{"--yes", "--deploy-dir", v.dir, "--secrets-stdin", "--age-recipient", recipientOf(t).Recipient()}, freshArgs...)
+	args[len(args)-len(freshArgs)+3] = v.discord.ClientID // --discord-client-id
+	if r := hostCmd(t, v.owner, string(secrets), args...); r.code != 0 {
+		t.Fatalf("host: %d %s", r.code, r.stderr)
+	}
+	raw, err := os.ReadFile(filepath.Join(v.dir, "secrets/backup/bearer"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.bearer = strings.TrimSpace(string(raw))
+	v.services.id, v.services.secret = verifytest.Random(8)+".access", verifytest.Random(16)
+	v.write("secrets/admin/services-access-client-id", v.services.id, 0o400)
+	v.write("secrets/admin/services-access-client-secret", v.services.secret, 0o400)
+	v.write("prod-image.env", "DASHBOARD_IMAGE=ghcr.io/club/dashboard@sha256:"+strings.Repeat("ab", 32)+"\n", 0o600)
+	v.state(map[string]any{
+		kit.StateNamePrefix: "", kit.StateServicesName: "officer-dashboard services", kit.StateBackupsName: "officer-dashboard backups",
+		kit.StateServicesExpiry: verifyNow.AddDate(0, 0, 300).Format(time.RFC3339), kit.StateBackupsExpiry: verifyNow.AddDate(0, 0, 301).Format(time.RFC3339),
+	})
+	v.world = verifytest.New(t, verifyAppHost, verifySinkHost)
+	v.world.Site.ServicesID, v.world.Site.ServicesSecret = v.services.id, v.services.secret
+	w := v.world.Worker
+	w.AccessID, w.AccessSecret, w.Bearer = accessID, accessSecret, v.bearer
+	w.Snapshots = []string{verifyNow.Add(-40 * time.Minute).Format("2006-01-02T15:04:05.000Z")}
+	v.secrets = []string{v.discord.ClientSecret, tunnelToken, accessSecret, v.bearer, v.services.secret}
+	return v
+}
+
+func (v *verifyInstall) write(rel, body string, mode os.FileMode) {
+	v.t.Helper()
+	p := filepath.Join(v.dir, rel)
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		v.t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), mode); err != nil {
+		v.t.Fatal(err)
+	}
+	if err := os.Chmod(p, mode); err != nil {
+		v.t.Fatal(err)
+	}
+}
+
+func (v *verifyInstall) state(m map[string]any) {
+	v.t.Helper()
+	raw, _ := json.Marshal(m)
+	v.write(kit.StateFile, string(raw)+"\n", 0o600)
+}
+
+// edit replaces old with new in the deploy directory's file rel.
+func (v *verifyInstall) edit(rel, old, new string) {
+	v.t.Helper()
+	p := filepath.Join(v.dir, rel)
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		v.t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), old) {
+		v.t.Fatalf("%s has no %q", rel, old)
+	}
+	if err := os.WriteFile(p, []byte(strings.Replace(string(raw), old, new, 1)), 0o600); err != nil {
+		v.t.Fatal(err)
+	}
+}
+
+type verifyResult struct {
+	code           int
+	stdout, stderr string
+}
+
+func (v *verifyInstall) run() verifyResult {
+	v.t.Helper()
+	var out, errb bytes.Buffer
+	c := discord.New()
+	c.BaseURL = v.discord.URL + "/api"
+	args := []string{"verify", "--deploy-dir", v.dir}
+	stdin := ""
+	if v.ps != "-" {
+		args = append(args, "--services-stdin")
+		raw, _ := json.Marshal(servicesInput{PS: v.ps})
+		stdin = string(raw)
+	}
+	code := Run(context.Background(), args, Deps{
+		Getenv: func(string) string { return "" }, Stdout: &out, Stderr: &errb, ReadFile: os.ReadFile,
+		IsTerminal: func(int) bool { return false }, Stdin: strings.NewReader(stdin), Owner: v.owner,
+		Discord: c, Now: func() time.Time { return verifyNow }, HTTPClient: v.world.Client(),
+	})
+	r := verifyResult{code, out.String(), errb.String()}
+	for _, s := range v.secrets {
+		if strings.Contains(r.stdout+r.stderr, s) {
+			v.t.Errorf("the output holds a secret")
+		}
+	}
+	// The bearer goes to the backup hostname only.
+	for _, h := range v.world.HostsGiven(v.bearer) {
+		if h != verifySinkHost {
+			v.t.Errorf("the backup bearer was sent to %s", h)
+		}
+	}
+	return r
+}
+
+var attentionCount = regexp.MustCompile(`Needs your attention \((\d+)\):`)
+
+// attention is the "Needs your attention" section, checked to hold only items that need
+// action, each with a way forward.
+func attention(t *testing.T, out string) string {
+	t.Helper()
+	i := strings.Index(out, "Needs your attention (")
+	if i < 0 {
+		return ""
+	}
+	sec := out[i:]
+	if j := strings.Index(sec, "\n\n"); j >= 0 {
+		sec = sec[:j]
+	}
+	items := regexp.MustCompile(`(?m)^  - (problem|could not check): `).FindAllString(sec, -1)
+	if n := regexp.MustCompile(`(?m)^  - `).FindAllString(sec, -1); len(n) != len(items) {
+		t.Errorf("an item in Needs your attention is neither a problem nor a check that could not run:\n%s", sec)
+	}
+	if m := attentionCount.FindStringSubmatch(sec); m == nil || m[1] != fmt.Sprint(len(items)) {
+		t.Errorf("the count does not match the items:\n%s", sec)
+	}
+	for _, block := range strings.Split(sec, "\n  - ")[1:] {
+		if !strings.Contains(block, "What to do: ") {
+			t.Errorf("an item has no way forward:\n%s", block)
+		}
+	}
+	return sec
+}
+
+func TestVerifyHealthyInstallIsAllOK(t *testing.T) {
+	v := newVerifyInstall(t)
+	before := snapshot(t, v.dir)
+	r := v.run()
+	if r.code != 0 {
+		t.Fatalf("exit %d\n%s\n%s", r.code, r.stdout, r.stderr)
+	}
+	if strings.Contains(r.stdout, "Needs your attention") || !strings.Contains(r.stdout, "0 problems, 0 could not be checked") ||
+		!strings.Contains(r.stdout, "The install works as the documentation describes.") {
+		t.Errorf("a healthy install is not reported as one:\n%s", r.stdout)
+	}
+	for _, want := range []string{
+		"Host files:", "Services:", "Dashboard and Access:", "Backups:", "Service tokens:", "Discord:",
+		"the site without signing in: Access stops it (HTTP 302 to https://club.cloudflareaccess.com/cdn-cgi/access/login/dash.club.example)",
+		"backup store without Access credentials: Access stops it", `backup store without the bearer: the Worker's 401 {"error":"unauthorized"}`,
+		"backup Worker revision: revision 2", "last backup: 2026-11-28 11:20 UTC (40m0s ago)", "officer-dashboard services: expires on 2027-09-24, in 300 days",
+		"client ID and secret: accepted", "dashboard: running healthy",
+		"POST /api/ingest/luma", "Access let the service token through",
+	} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("lacks %q", want)
+		}
+	}
+	if !equalFiles(before, snapshot(t, v.dir)) {
+		t.Error("verify changed a file")
+	}
+	for _, req := range v.world.Worker.Seen() {
+		if req.Path != "/usage" && req.Path != "/version" && req.Path != "/snapshots" {
+			t.Errorf("verify asked the Worker for %s", req.Path)
+		}
+	}
+	if strings.Contains(strings.Join(v.discord.Requests(), " "), "webhook") {
+		t.Error("verify did more than check the client credentials with Discord")
+	}
+}
+
+// Every failure verify must name, one at a time, each with the words that name it.
+func TestVerifyNamesEachFailure(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		break_ func(v *verifyInstall)
+		want   []string // in the attention section
+		code   int
+	}{
+		{"site without Access", func(v *verifyInstall) { v.world.Site.NoAccess = true },
+			[]string{"problem: Dashboard and Access: the site without signing in", "without any sign-in", "docs/deploy/cloudflare.md step 3"}, 1},
+		{"site does not answer", func(v *verifyInstall) { v.world.Site.Down = true },
+			[]string{"problem: Dashboard and Access: the site without signing in", "does not answer", "logs --tail 50 cloudflared"}, 1},
+		{"service token refused", func(v *verifyInstall) { v.world.Site.ServicesSecret = verifytest.Random(16) },
+			[]string{"problem: Dashboard and Access: POST /api/ingest/luma", "Access refused the service token"}, 1},
+		{"backup store without Access", func(v *verifyInstall) { v.world.Worker.NoAccess = true },
+			[]string{"problem: Backups: backup store without Access credentials", "reached the Worker"}, 1},
+		{"backup store does not answer", func(v *verifyInstall) { v.world.Worker.Down = true },
+			[]string{"problem: Backups: backup store without Access credentials", "does not answer"}, 1},
+		{"Access refuses the backup token", func(v *verifyInstall) { v.world.Worker.AccessSecret = verifytest.Random(16) },
+			[]string{"problem: Backups: backup store without the bearer", "Access refused the backup service token", "expired"}, 1},
+		{"Worker takes no bearer", func(v *verifyInstall) { v.world.Worker.IgnoreBearer = true },
+			[]string{"problem: Backups: backup store without the bearer", "without the bearer"}, 1},
+		{"Worker has another bearer", func(v *verifyInstall) { v.world.Worker.Bearer = verifytest.Random(32) },
+			[]string{"problem: Backups: backup Worker revision", "refuses the bearer in secrets/backup/bearer", "this replaces the Worker's secret"}, 1},
+		{"Worker too old", func(v *verifyInstall) { v.world.Worker.Revision = 0 },
+			[]string{"problem: Backups: backup Worker revision", "revision 0", "redeploy the Worker"}, 1},
+		{"no backup yet", func(v *verifyInstall) { v.world.Worker.Snapshots = nil },
+			[]string{"problem: Backups: last backup", "no backup has succeeded yet", "--force-recreate backup"}, 1},
+		{"last backup too old", func(v *verifyInstall) {
+			v.world.Worker.Snapshots = []string{verifyNow.Add(-5 * time.Hour).Format("2006-01-02T15:04:05.000Z")}
+		}, []string{"problem: Backups: last backup", "(5h0m0s ago)", "logs --tail 50 backup"}, 1},
+		{"no recipient", func(v *verifyInstall) {
+			r, _ := kit.ReadRecipient(v.dir)
+			v.edit("backup.env", "BACKUP_AGE_RECIPIENT="+r, "BACKUP_AGE_RECIPIENT=age1...")
+		}, []string{"problem: Backups: BACKUP_AGE_RECIPIENT", "not set", "scripts/setup kit --age-recipient"}, 1},
+		{"token expires soon", func(v *verifyInstall) {
+			v.state(map[string]any{kit.StateServicesName: "officer-dashboard services", kit.StateServicesExpiry: verifyNow.AddDate(0, 0, 12).Format(time.RFC3339),
+				kit.StateBackupsExpiry: verifyNow.AddDate(0, 0, 300).Format(time.RFC3339)})
+		}, []string{"problem: Service tokens: officer-dashboard services", "expires on 2026-12-10, in 12 days", "Refresh"}, 1},
+		{"token expired", func(v *verifyInstall) {
+			v.state(map[string]any{kit.StateServicesExpiry: verifyNow.AddDate(0, 0, 300).Format(time.RFC3339),
+				kit.StateBackupsExpiry: verifyNow.AddDate(0, 0, -2).Format(time.RFC3339)})
+		}, []string{"problem: Service tokens: officer-dashboard backups", "expired on 2026-11-26"}, 1},
+		{"Discord refuses the secret", func(v *verifyInstall) { v.discord.ClientSecret = verifytest.Random(16) },
+			[]string{"problem: Discord: client ID and secret", "Discord refuses them", "this replaces secrets/app/discord-client-secret"}, 1},
+		{"no first owner", func(v *verifyInstall) {
+			v.edit("dashboard.env", "BOOTSTRAP_OWNER_DISCORD_ID=123456789012345679", "BOOTSTRAP_OWNER_DISCORD_ID=")
+		},
+			[]string{"problem: Discord: first owner", "scripts/setup discord connect"}, 1},
+		{"secret file mode", func(v *verifyInstall) {
+			if err := os.Chmod(filepath.Join(v.dir, "secrets/backup/bearer"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"problem: Host files: secrets/backup/bearer", "mode 0644", "the containers need 0400"}, 1},
+		{"line setup cannot read", func(v *verifyInstall) { v.edit("dashboard.env", "APP_URL=", "this is not a setting\nAPP_URL=") },
+			[]string{"problem: Host files: dashboard.env", "cannot be read as KEY=value"}, 1},
+		{"image not pinned", func(v *verifyInstall) {
+			v.write("prod-image.env", "DASHBOARD_IMAGE=ghcr.io/club/dashboard:prod\n", 0o600)
+		},
+			[]string{"problem: Host files: prod-image.env", "not pinned by a sha256 digest"}, 1},
+		{"dashboard unhealthy", func(v *verifyInstall) {
+			v.ps = strings.Replace(healthyServices(), `"Health":"healthy"`, `"Health":"unhealthy"`, 1)
+		}, []string{"problem: Services: dashboard", "health unhealthy", "logs --tail 50 dashboard"}, 1},
+		{"cloudflared stopped", func(v *verifyInstall) {
+			v.ps = strings.Replace(healthyServices(), `"Service":"cloudflared","State":"running","Health":"","ExitCode":0`, `"Service":"cloudflared","State":"exited","Health":"","ExitCode":1`, 1)
+		}, []string{"problem: Services: cloudflared", "exited (exit code 1)"}, 1},
+		{"no stack", func(v *verifyInstall) { v.ps = "" },
+			[]string{"problem: Services: dashboard", "no container", "up -d"}, 1},
+		{"stack state not given", func(v *verifyInstall) { v.ps = "-" },
+			[]string{"could not check: Services: the stack", "scripts/setup verify"}, 3},
+		{"no setup-state.json", func(v *verifyInstall) { _ = os.Remove(filepath.Join(v.dir, kit.StateFile)) },
+			[]string{"could not check: Service tokens: officer-dashboard services", "records no expiry date", "scripts/setup apply"}, 3},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v := newVerifyInstall(t)
+			c.break_(v)
+			r := v.run()
+			if r.code != c.code {
+				t.Fatalf("exit %d, want %d\n%s\n%s", r.code, c.code, r.stdout, r.stderr)
+			}
+			att := attention(t, r.stdout)
+			for _, w := range c.want {
+				if !strings.Contains(att, w) {
+					t.Errorf("Needs your attention lacks %q:\n%s", w, r.stdout)
+				}
+			}
+		})
+	}
+}
+
+func TestVerifyTakesNoToken(t *testing.T) {
+	v := newVerifyInstall(t)
+	var out, errb bytes.Buffer
+	code := Run(context.Background(), []string{"verify", "--deploy-dir", v.dir, "--token-file", "x"}, Deps{Stdout: &out, Stderr: &errb})
+	if code != 2 {
+		t.Fatalf("exit %d", code)
+	}
+}

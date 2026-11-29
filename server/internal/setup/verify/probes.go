@@ -1,0 +1,330 @@
+package verify
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"officerdashboard/internal/mcpcheck"
+)
+
+// HTTPClient is the client verify sends its requests with (an alias, so the setup command
+// can hold one without importing net/http itself; see TestOnlyCfapiTalksHTTP).
+type HTTPClient = http.Client
+
+// Client returns hc (or a client with a 15 s timeout) that never follows a redirect: an
+// Access sign-in redirect is an answer to report, and a request must never be carried to
+// another host.
+func Client(hc *http.Client) *http.Client {
+	c := &http.Client{Timeout: 15 * time.Second}
+	if hc != nil {
+		cp := *hc
+		c = &cp
+	}
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return c
+}
+
+// answer is what one probe got back.
+type answer struct {
+	status   int
+	location string
+	body     []byte
+	json     map[string]any
+	ray      string
+}
+
+func get(ctx context.Context, hc *http.Client, rawURL string, header map[string]string) (*answer, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := hc.Do(req)
+	if err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err // the URL is known to the caller; keep only the reason
+		}
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	a := &answer{status: resp.StatusCode, location: resp.Header.Get("Location"), body: body, ray: resp.Header.Get("Cf-Ray")}
+	var m map[string]any
+	if json.Unmarshal(body, &m) == nil {
+		a.json = m
+	}
+	return a, nil
+}
+
+// accessStopped reports whether a is Cloudflare Access refusing a request: its sign-in
+// redirect, or a 401 or 403 that is not the app's own JSON.
+func (a *answer) accessStopped() bool {
+	switch a.status {
+	case http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect:
+		return strings.Contains(a.location, ".cloudflareaccess.com") || strings.Contains(a.location, "/cdn-cgi/access/")
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return a.json == nil
+	}
+	return false
+}
+
+func (a *answer) String() string {
+	s := fmt.Sprintf("HTTP %d", a.status)
+	if a.location != "" {
+		if u, err := url.Parse(a.location); err == nil {
+			s += " to " + u.Scheme + "://" + u.Host + u.Path // no query: it may carry a nonce
+		}
+	}
+	return s
+}
+
+// Dashboard checks the dashboard through its public hostname: an unauthenticated request
+// to the site is stopped by Access, then everything mcpcheck.Run checks (the open agent
+// paths, the 401 on /mcp without a token, the consent page behind Access, and the
+// service-token path). servicesID and servicesSecret are the Access service token for the
+// services application, or empty.
+func Dashboard(ctx context.Context, hc *http.Client, appURL, servicesID, servicesSecret string) []Check {
+	hc = Client(hc)
+	base, err := mcpcheck.Base(appURL)
+	if err != nil {
+		return []Check{{Section: SectionDashboard, Name: "public hostname", Status: Problem, Found: "APP_URL is not a usable URL",
+			Expected: "APP_URL in .env is https://<dashboard hostname>", Do: []string{"set APP_URL with `scripts/setup host --app-url https://<hostname> --yes`"}}}
+	}
+	var out []Check
+	a, err := get(ctx, hc, base+"/", nil)
+	site := Check{Section: SectionDashboard, Name: "the site without signing in", Expected: "Cloudflare Access stops the request (its sign-in page), so it never reaches the dashboard"}
+	switch {
+	case err != nil:
+		site.Status, site.Found = Problem, fmt.Sprintf("%s does not answer (%v)", base, err)
+		site.Expected = "the dashboard answers through its public hostname, behind Cloudflare Access"
+		site.Do = []string{"check that the stack runs (the Services lines above) and that cloudflared is connected: " +
+			"`docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml logs --tail 50 cloudflared` in the deploy directory",
+			"check the DNS record and the tunnel's public hostname in Cloudflare (docs/deploy/cloudflare.md step 1)"}
+		// Nothing else can be checked through a hostname that does not answer.
+		return append(out, site)
+	case a.accessStopped():
+		site.Status, site.Found = OK, "Access stops it ("+a.String()+")"
+	case a.status >= 500:
+		site.Status, site.Found = Problem, "Cloudflare or the dashboard answered "+a.String()+": the tunnel or the dashboard is down"
+		site.Expected = "the dashboard answers through its public hostname, behind Cloudflare Access"
+		site.Do = []string{"check the Services lines above and cloudflared's log: " +
+			"`docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml logs --tail 50 cloudflared` in the deploy directory"}
+	default:
+		site.Status, site.Found = Problem, "the request got "+a.String()+" without any sign-in: Access did not stop it"
+		site.Do = []string{"put the whole host behind the Access application `Officer Dashboard` with an empty path (docs/deploy/cloudflare.md step 3); " +
+			"`scripts/setup preview` shows what is missing or different"}
+	}
+	out = append(out, site)
+	results, err := mcpcheck.Run(ctx, mcpcheck.Options{URL: base, Client: hc, AccessClientID: servicesID, AccessClientSecret: servicesSecret})
+	if err != nil {
+		return append(out, Check{Section: SectionDashboard, Name: "agent and service paths", Status: Unchecked, Found: err.Error(),
+			Expected: "mcp-check runs against APP_URL", Do: []string{"run it by hand: docs/deploy/cloudflare.md step 10"}})
+	}
+	for _, r := range results {
+		c := Check{Section: SectionDashboard, Name: r.Name, Found: r.Detail,
+			Expected: "what docs/deploy/cloudflare.md step 10 (mcp-check) expects"}
+		switch r.Status {
+		case mcpcheck.Pass, mcpcheck.Info:
+			c.Status = OK
+		default:
+			c.Status = Problem
+			hint := r.Hint
+			if hint == "" {
+				hint = "see docs/deploy/cloudflare.md step 10, which names the step to fix for each mcp-check line"
+			}
+			c.Do = []string{hint}
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// Backup is what BackupStore needs: the sink origin and the three credentials the backup
+// service sends. Bearer is sent only to SinkURL's host, and only with the Access headers.
+type Backup struct {
+	SinkURL                    string
+	AccessID, AccessSecret     string
+	Bearer                     string
+	MinRevision, ImageRevision int       // the oldest Worker revision the service works with, and the one this image carries
+	Now                        time.Time // for the age of the last backup
+	MaxAge                     time.Duration
+}
+
+// sinkOrigin is u's https origin, or an error that says why it is not one.
+func sinkOrigin(raw string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" {
+		return "", errors.New("BACKUP_SINK_URL is not an https://<backup hostname> origin")
+	}
+	return "https://" + strings.ToLower(u.Host), nil
+}
+
+// BackupStore checks the backup Worker the way the docs describe (fresh-install.md step
+// 4.7): without Access credentials the request is stopped at Access; with them but no
+// bearer the Worker answers 401; with both it reports its revision and lists the
+// snapshots, the newest of which says when the last backup succeeded.
+func BackupStore(ctx context.Context, hc *http.Client, b Backup) []Check {
+	hc = Client(hc)
+	origin, err := sinkOrigin(b.SinkURL)
+	if err != nil {
+		return []Check{{Section: SectionBackups, Name: "backup store", Status: Problem, Found: err.Error(),
+			Expected: "BACKUP_SINK_URL in backup.env is https://<backup hostname>",
+			Do:       []string{"run `scripts/setup apply`, which writes it once the backup Worker's custom domain reads back, or set it by hand (docs/deploy/fresh-install.md step 4)"}}}
+	}
+	access := map[string]string{"CF-Access-Client-Id": b.AccessID, "CF-Access-Client-Secret": b.AccessSecret}
+	var out []Check
+
+	// 1. No credentials: Access must stop it.
+	gate := Check{Section: SectionBackups, Name: "backup store without Access credentials", Expected: "Cloudflare Access stops the request before the Worker"}
+	a, err := get(ctx, hc, origin+"/usage", nil)
+	switch {
+	case err != nil:
+		gate.Status, gate.Found = Problem, fmt.Sprintf("%s does not answer (%v)", origin, err)
+		gate.Expected = "the backup Worker answers on its custom domain, behind Access"
+		gate.Do = []string{"`scripts/setup preview` shows whether the Worker, its custom domain and the backup Access application exist",
+			"check the custom domain in Cloudflare: Workers & Pages → the backup Worker → Settings → Domains & Routes"}
+		return append(out, gate)
+	case a.accessStopped():
+		gate.Status, gate.Found = OK, "Access stops it ("+a.String()+")"
+	default:
+		gate.Status, gate.Found = Problem, "the request reached the Worker ("+a.String()+") with no Access credentials"
+		gate.Do = []string{"put the backup hostname behind its own Access application with a Service Auth policy for the backup service token " +
+			"(`scripts/setup preview` names what is missing; docs/deploy/fresh-install.md step 4)"}
+	}
+	out = append(out, gate)
+
+	if b.AccessID == "" || b.AccessSecret == "" {
+		return append(out, Check{Section: SectionBackups, Name: "backup store with Access credentials", Status: Unchecked,
+			Found:    "secrets/backup/access-client-id or access-client-secret is missing or empty",
+			Expected: "the backup Access service token in secrets/backup/",
+			Do:       []string{"run `scripts/setup apply`, which creates the token and writes both files, or write them by hand (docs/deploy/fresh-install.md step 4)"}})
+	}
+	// 2. Access credentials, no bearer: the Worker's own 401.
+	nb := Check{Section: SectionBackups, Name: "backup store without the bearer", Expected: `Access lets the backup token through and the Worker answers 401 {"error":"unauthorized"}`}
+	a, err = get(ctx, hc, origin+"/usage", access)
+	switch {
+	case err != nil:
+		nb.Status, nb.Found, nb.Do = Unchecked, fmt.Sprintf("no answer (%v)", err), []string{"run `scripts/setup verify` again in a minute"}
+	case a.status == http.StatusUnauthorized && a.json != nil && a.json["error"] == "unauthorized":
+		nb.Status, nb.Found = OK, `the Worker's 401 {"error":"unauthorized"}`
+	case a.accessStopped():
+		nb.Status, nb.Found = Problem, "Access refused the backup service token ("+a.String()+")"
+		nb.Do = []string{"check the token in Cloudflare (Zero Trust → Access controls → Service credentials → Service Tokens): it may have expired, or the backup " +
+			"application's policy may name another token. `scripts/setup preview` compares them with what setup expects"}
+	case a.status >= 200 && a.status < 300:
+		nb.Status, nb.Found = Problem, "the Worker answered "+a.String()+" without the bearer"
+		nb.Expected = "the Worker refuses every request without its bearer secret"
+		nb.Do = []string{"the Worker has no BACKUP_BEARER_SECRET, or an old build: compare it with server/deploy/backup-sink. `scripts/setup preview` reports the Worker's state"}
+	default:
+		nb.Status, nb.Found = Problem, a.String()+", which is neither Access nor the Worker's 401"
+		nb.Do = []string{"`scripts/setup preview` reports the Worker and its custom domain"}
+	}
+	out = append(out, nb)
+
+	if b.Bearer == "" {
+		return append(out, Check{Section: SectionBackups, Name: "backup store with the bearer", Status: Unchecked,
+			Found: "secrets/backup/bearer is missing or empty", Expected: "the bearer the Worker holds as BACKUP_BEARER_SECRET",
+			Do: []string{"run `scripts/setup host --yes`, which makes it, then `scripts/setup apply`, which uploads it with the Worker"}})
+	}
+	both := map[string]string{"Authorization": "Bearer " + b.Bearer}
+	for k, v := range access {
+		both[k] = v
+	}
+	// 3. The Worker's revision.
+	rev := Check{Section: SectionBackups, Name: "backup Worker revision",
+		Expected: fmt.Sprintf("revision %d or later (what this backup service needs); this image carries revision %d", b.MinRevision, b.ImageRevision)}
+	a, err = get(ctx, hc, origin+"/version", both)
+	switch {
+	case err != nil:
+		rev.Status, rev.Found, rev.Do = Unchecked, fmt.Sprintf("no answer (%v)", err), []string{"run `scripts/setup verify` again in a minute"}
+	case a.status == http.StatusNotFound:
+		rev = revision(rev, 1, b, "no GET /version, so revision 1 (deployed before it existed)")
+	case a.status == http.StatusOK && a.json != nil:
+		n, ok := a.json["revision"].(float64)
+		if !ok {
+			rev.Status, rev.Found, rev.Do = Problem, "GET /version gave no revision", []string{"redeploy the Worker from server/deploy/backup-sink (docs/deploy/fresh-install.md step 4.6)"}
+			break
+		}
+		rev = revision(rev, int(n), b, fmt.Sprintf("revision %d", int(n)))
+	case a.status == http.StatusUnauthorized && a.json != nil:
+		rev.Status, rev.Found = Problem, "the Worker refuses the bearer in secrets/backup/bearer (401)"
+		rev.Expected = "the Worker's BACKUP_BEARER_SECRET is the value in secrets/backup/bearer"
+		rev.Do = []string{"give the Worker the host's bearer: `npx wrangler secret put BACKUP_BEARER_SECRET` in server/deploy/backup-sink with the value of secrets/backup/bearer " +
+			"(this replaces the Worker's secret; the backup service is the only caller)"}
+		out = append(out, rev)
+		return out
+	default:
+		rev.Status, rev.Found, rev.Do = Problem, a.String(), []string{"`scripts/setup preview` reports the Worker's state"}
+	}
+	out = append(out, rev)
+
+	// 4. The last backup.
+	last := Check{Section: SectionBackups, Name: "last backup", Expected: fmt.Sprintf("a committed snapshot less than %s old (the backup service runs every hour)", b.MaxAge)}
+	var snaps []struct {
+		Kind      string `json:"kind"`
+		CreatedAt string `json:"created_at"`
+	}
+	a, err = get(ctx, hc, origin+"/snapshots", both)
+	switch {
+	case err != nil:
+		last.Status, last.Found, last.Do = Unchecked, fmt.Sprintf("no answer (%v)", err), []string{"run `scripts/setup verify` again in a minute"}
+	case a.status != http.StatusOK || json.Unmarshal(a.body, &snaps) != nil:
+		last.Status, last.Found, last.Do = Unchecked, "GET /snapshots gave "+a.String()+", not a list", []string{"`scripts/setup preview` reports the Worker's state"}
+	default:
+		last = lastBackup(last, snaps, b)
+	}
+	return append(out, last)
+}
+
+func revision(c Check, n int, b Backup, found string) Check {
+	c.Found = found
+	if n < b.MinRevision {
+		c.Status = Problem
+		c.Do = []string{"redeploy the Worker from this image's server/deploy/backup-sink (docs/deploy/fresh-install.md step 4.6); the backup service alerts until then"}
+		return c
+	}
+	c.Status = OK
+	return c
+}
+
+func lastBackup(c Check, snaps []struct {
+	Kind      string `json:"kind"`
+	CreatedAt string `json:"created_at"`
+}, b Backup) Check {
+	for _, s := range snaps {
+		if s.Kind == "d1-weekly" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339Nano, s.CreatedAt)
+		if err != nil {
+			c.Status, c.Found, c.Do = Unchecked, "the newest snapshot's date cannot be read", []string{"list them by hand: GET /snapshots with the backup credentials"}
+			return c
+		}
+		age := b.Now.Sub(t).Round(time.Minute)
+		c.Found = fmt.Sprintf("%s (%s ago)", t.UTC().Format("2006-01-02 15:04 UTC"), age)
+		if age > b.MaxAge {
+			c.Status = Problem
+			c.Do = []string{"read the backup service's log: `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml logs --tail 50 backup` " +
+				"in the deploy directory. It names the cause (most often BACKUP_AGE_RECIPIENT unset, or a refused credential)"}
+			return c
+		}
+		c.Status = OK
+		return c
+	}
+	c.Status, c.Found = Problem, "no backup has succeeded yet"
+	c.Do = []string{"start the stack, or recreate the backup service so it reads backup.env: " +
+		"`docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d --force-recreate backup` in the deploy directory; it backs up at once",
+		"if it is running, read its log (`… logs --tail 50 backup`): it names the cause"}
+	return c
+}

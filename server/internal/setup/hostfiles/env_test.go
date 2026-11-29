@@ -2,6 +2,7 @@ package hostfiles
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -221,5 +222,23 @@ func TestErrorsNeverCarryTheValue(t *testing.T) {
 	f := ParseEnv(nil)
 	if err := f.Set("K", sentinel); err == nil || strings.Contains(err.Error(), "SENTINEL") {
 		t.Fatalf("error %v", err)
+	}
+}
+
+// verify names the lines of an env file that are neither blank, a comment nor KEY=value:
+// Docker Compose refuses or misreads them, and setup cannot read them as a setting.
+func TestUnreadableLines(t *testing.T) {
+	f := ParseEnv([]byte("# comment\n\nA=1\n  export B = 2\nnot a setting\nC: 3\n=4\n\t# indented comment\nbad key=5\n"))
+	if got := fmt.Sprint(f.UnreadableLines()); got != "[5 6 7 9]" {
+		t.Fatalf("unreadable lines %s, want [5 6 7 9]", got)
+	}
+	for _, name := range templates {
+		raw, err := os.ReadFile(templatePath(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ParseEnv(raw).UnreadableLines(); len(got) > 0 {
+			t.Errorf("%s: the shipped template has unreadable lines %v", name, got)
+		}
 	}
 }

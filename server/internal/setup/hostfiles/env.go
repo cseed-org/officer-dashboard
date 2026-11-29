@@ -267,3 +267,20 @@ func FormatValue(value string) (string, error) {
 	}
 	return "'" + value + "'", nil
 }
+
+// UnreadableLines are the 1-based numbers of the lines that are neither blank, a comment
+// nor a KEY=value setting. Docker Compose refuses or misreads such a line, and setup cannot
+// read it as a setting, so verify names them.
+func (f *EnvFile) UnreadableLines() []int {
+	var out []int
+	for i, l := range f.lines {
+		s := strings.TrimSpace(l.text)
+		if s == "" || strings.HasPrefix(s, "#") {
+			continue
+		}
+		if _, _, ok := splitAssignment(l.text); !ok {
+			out = append(out, i+1)
+		}
+	}
+	return out
+}
