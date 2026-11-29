@@ -38,6 +38,11 @@ type Action struct {
 	// Info marks a drift-free line that needs nothing from the admin (a value Cloudflare
 	// never returns, or one only an apply can read): it is listed "for information".
 	Info bool `json:"informational,omitempty"`
+	// Reach marks a drift or unknowable line with at least one finding that decides who can
+	// reach the hostname (whether the Access applications exist, their destinations and
+	// policies, the tunnel, route and DNS identity), as opposed to a setting such as a
+	// session length that may be left as it is. Not part of the JSON.
+	Reach bool `json:"-"`
 }
 
 // Seen is the common lookup outcome. When Unknown is set, Found and ID mean nothing.
@@ -234,6 +239,8 @@ type check struct {
 	todo []string
 	// info marks the line as needing nothing (see Action.Info), unless it is drift.
 	info bool
+	// mild counts the drift findings that do not decide who reaches the hostname (mildf).
+	mild int
 }
 
 // todof adds a way forward, once: two findings that share a step list it once.
@@ -243,7 +250,11 @@ func (c *check) todof(f string, a ...any) {
 	}
 }
 
-func (c *check) driftf(f string, a ...any)   { c.drift = append(c.drift, fmt.Sprintf(f, a...)) }
+func (c *check) driftf(f string, a ...any) { c.drift = append(c.drift, fmt.Sprintf(f, a...)) }
+
+// mildf is driftf for a setting that does not decide who can reach the hostname, such as a
+// session length: the line alone does not hold the stack (review S2-1 of #134).
+func (c *check) mildf(f string, a ...any)    { c.driftf(f, a...); c.mild++ }
 func (c *check) unknownf(f string, a ...any) { c.unknown = append(c.unknown, fmt.Sprintf(f, a...)) }
 func (c *check) notef(f string, a ...any)    { c.notes = append(c.notes, fmt.Sprintf(f, a...)) }
 
@@ -273,6 +284,7 @@ func (c *check) done() Action {
 		a.Detail = append(a.Detail, "What to do: "+strings.Join(steps, " Or: "))
 	}
 	a.Info = c.info && a.Kind == Unknowable
+	a.Reach = (a.Kind == Drift || a.Kind == Unknowable) && len(c.drift)+len(c.unknown) > c.mild
 	return a
 }
 
@@ -363,7 +375,7 @@ func Diff(d Desired, o Observed) []Action {
 			"In Zero Trust: Access controls → Access settings → Set your global session duration → Edit → 1 month → Save (docs/deploy/cloudflare.md step 3); " +
 			"or run `scripts/setup apply --allow-org-session-write`, which sets it only while it is unset")
 	case !sameDuration(o.Org.SessionDuration, d.OrgSessionDuration):
-		ses.driftf("set to %s; docs ask for %s (1 month). It applies to every Access application in the account, so setup never changes it once it is set",
+		ses.mildf("set to %s; docs ask for %s (1 month). It applies to every Access application in the account, so setup never changes it once it is set",
 			o.Org.SessionDuration, d.OrgSessionDuration)
 		ses.todof("leave it if %s was chosen on purpose: officers then type a PIN every %s instead of once a month", o.Org.SessionDuration, o.Org.SessionDuration)
 		ses.todof("change it yourself: Zero Trust → Access controls → Access settings → Set your global session duration → Edit → 1 month → Save " +
@@ -1059,21 +1071,21 @@ func diffApp(d Desired, spec AppSpec, o Observed) Action {
 	reportOthers(c, spec, others)
 	fromOthers = len(c.drift) - n
 	if spec.SessionDuration != "" && !sameDuration(app.SessionDuration, spec.SessionDuration) {
-		c.driftf("session duration is %s, docs ask for %s", orNone(app.SessionDuration), spec.SessionDuration)
+		c.mildf("session duration is %s, docs ask for %s", orNone(app.SessionDuration), spec.SessionDuration)
 	}
 	if spec.OnlyIdP {
 		switch {
 		case !o.IdP.Found:
-			c.driftf("allowed identity providers cannot include One-time PIN until it exists; docs ask for only One-time PIN (setup adds the provider in this run, the Identity provider line)")
+			c.mildf("allowed identity providers cannot include One-time PIN until it exists; docs ask for only One-time PIN (setup adds the provider in this run, the Identity provider line)")
 		case len(app.AllowedIdPs) != 1 || app.AllowedIdPs[0] != o.IdP.ID:
-			c.driftf("allowed identity providers are %s, docs ask for only One-time PIN (%s)", list(app.AllowedIdPs), o.IdP.ID)
+			c.mildf("allowed identity providers are %s, docs ask for only One-time PIN (%s)", list(app.AllowedIdPs), o.IdP.ID)
 		}
 	}
 	if spec.AutoRedirect && (app.AutoRedirect == nil || !*app.AutoRedirect) {
-		c.driftf("instant authentication (auto_redirect_to_identity) is off; docs ask for it on, so people go straight to the email form")
+		c.mildf("instant authentication (auto_redirect_to_identity) is off; docs ask for it on, so people go straight to the email form")
 	}
 	if spec.ServiceAuth401 && (app.ServiceAuth401 == nil || !*app.ServiceAuth401) {
-		c.driftf("401 Response for Service Auth policies (service_auth_401_redirect) is off; docs ask for it on, so a bot with a wrong token gets a plain 401, not the sign-in page")
+		c.mildf("401 Response for Service Auth policies (service_auth_401_redirect) is off; docs ask for it on, so a bot with a wrong token gets a plain 401, not the sign-in page")
 	}
 	if app.PoliciesUnknown != "" {
 		c.unknownf("%s", app.PoliciesUnknown)

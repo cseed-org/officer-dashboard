@@ -58,8 +58,9 @@ the dashboard hostname at a terminal, or with --yes. Without a terminal and with
 --yes it changes nothing and exits 1. It writes the secrets Cloudflare hands out into
 --deploy-dir, so run ` + "`dashboard setup host --yes`" + ` there first. It never deletes, never
 changes what exists, and never starts a service. It exits 0 only when you may start the
-stack; it exits 3 when every step read back ok but a line it leaves concerns Access or the
-hostname ("Do not start the stack yet").
+stack; it exits 3 when every step read back ok but a line it leaves decides who can reach
+the hostname ("Do not start the stack yet"), or when the tunnel's local cloudflared file
+must be checked by hand first. A setting such as a session length does not hold it.
 
 The Cloudflare API token is read from the file named by CLOUDFLARE_SETUP_TOKEN_FILE,
 or asked for without echo when that is unset. It is never accepted as a flag and never

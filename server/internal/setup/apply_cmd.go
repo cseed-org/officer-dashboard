@@ -68,7 +68,7 @@ func defaultNewEngine(token string, d plan.Desired, sink cfprovision.SecretSink,
 // account, prints the plan, asks, and applies exactly that plan. Exit codes: 0 when every
 // step was created and read back ok (or there was nothing to create) and the stack may
 // start, 1 when it stopped or was not confirmed, 2 for usage, 3 (applyNotReady) when the
-// steps read back ok but a line left concerns Access or the hostname: do not start the
+// steps read back ok but a line left decides who can reach the hostname (or a local tunnel route needs a check by hand): do not start the
 // stack yet.
 func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 	failf := func(format string, args ...any) int {
@@ -278,7 +278,7 @@ func backupHostValues(deps Deps, dir string, owner hostfiles.Owner, d plan.Desir
 
 // finish prints the closing lines of a run whose steps all read back ok (or that had none)
 // and returns its exit code: 1 while a kept secret lacks a file, else 0. It tells the
-// admin to start the stack only when nothing left concerns Access or the hostname.
+// admin to start the stack only when nothing left decides who can reach the hostname.
 func finish(deps Deps, hostname string, left leftover, sink *hostSecretSink) int {
 	writeAttention(deps.Stdout, left.attention)
 	if len(sink.missing) > 0 {
@@ -291,10 +291,15 @@ func finish(deps Deps, hostname string, left leftover, sink *hostSecretSink) int
 	}
 	fmt.Fprintf(deps.Stdout, "\nCloudflare is set up for %s: every step read back ok%s.\n", hostname, except)
 	if len(left.blocking) > 0 {
-		fmt.Fprintf(deps.Stdout, "Do not start the stack yet: these lines above concern Access or the hostname, so resolve them first (docs/deploy/cloudflare.md): %s.\n",
+		fmt.Fprintf(deps.Stdout, "Do not start the stack yet: these lines above decide who can reach the hostname, so resolve them first (docs/deploy/cloudflare.md): %s.\n",
 			strings.Join(left.blocking, "; "))
 		// Exit 3, not 0, so nothing that gates on the exit code starts the stack while Access
 		// or the hostname is not as documented (review F-1 of #134).
+		return applyNotReady
+	}
+	if len(left.byHand) > 0 {
+		// Still 3: setup cannot confirm it, but the admin can, and may then start (S2-1).
+		fmt.Fprintf(deps.Stdout, "Before you start the stack, %s; then you may start the stack (docs/deploy/fresh-install.md).\n", strings.Join(left.byHand, "; and "))
 		return applyNotReady
 	}
 	fmt.Fprintln(deps.Stdout, "Next: check the two items above in the dashboard, run `scripts/setup host --dry-run`, then start the stack (docs/deploy/fresh-install.md).")
@@ -316,6 +321,8 @@ func writeAttention(w io.Writer, items []plan.Attention) {
 type leftover struct {
 	attention []plan.Attention
 	blocking  []string
+	// byHand are checks setup cannot make and the admin must make before the stack starts.
+	byHand []string
 }
 
 // guardsTheHostname reports whether a plan line is part of what protects or publishes
@@ -415,7 +422,12 @@ func writeApplyReport(w io.Writer, out cfprovision.Outputs, reviewed cfprovision
 			(a.ID == "worker.secret" && out.UploadedWorker) {
 			continue
 		}
-		if guardsTheHostname(a.ID) {
+		switch {
+		case a.ID == "tunnel.route" && a.Kind == plan.Unknowable && localRoute(a):
+			// Setup can never read a route in a local cloudflared file: the admin checks it.
+			left.byHand = append(left.byHand, fmt.Sprintf("the tunnel runs from a local cloudflared config.yml, which setup cannot read: check by hand that its ingress rules send %s",
+				strings.Replace(a.Name, " → ", " to ", 1)))
+		case guardsTheHostname(a.ID) && a.Reach:
 			left.blocking = append(left.blocking, fmt.Sprintf("%s %s %s", a.Kind, a.Resource, a.Name))
 		}
 		if !slices.Contains(reviewed.Plan.Covers, a.ID) { // its manual step is listed already
@@ -441,5 +453,11 @@ func tokenName(d plan.Desired, key string) string {
 }
 
 // applyNotReady is apply's exit code when every step read back ok but a line it leaves
-// concerns Access or the hostname, so the stack must not start yet.
+// decides who can reach the hostname, or a local tunnel route needs a check by hand.
 const applyNotReady = 3
+
+// localRoute reports whether a tunnel route line is unknowable because the tunnel runs
+// from a local cloudflared file, which setup can never read.
+func localRoute(a plan.Action) bool {
+	return strings.Contains(strings.Join(a.Detail, " "), "local cloudflared file")
+}

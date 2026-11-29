@@ -778,7 +778,9 @@ func TestClosingLineNeverOverstates(t *testing.T) {
 	cur, _ := c.acct.Route(path)
 	for _, a := range cur.Result.([]any) {
 		if m := a.(map[string]any); m["name"] == "Officer Dashboard" {
-			m["session_duration"] = "1h"
+			// A policy that lets in only Officers decides who reaches the hostname (S2-1).
+			m["policies"] = []any{map[string]any{"id": "pol-site", "uid": "pol-site", "name": "Officers only", "decision": "allow",
+				"include": []any{map[string]any{"group": map[string]any{"id": "g-officers"}}}, "exclude": []any{}, "require": []any{}, "precedence": 1}}
 		}
 	}
 	c.acct.Set(path, cur)
@@ -879,4 +881,84 @@ func TestAsideNoteIsPrintedOnlyInItsOwnShape(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Review S2-1 of #134: apply ends 3 ("Do not start the stack yet") only for lines that
+// decide who can reach the hostname. Lines the tool says may stay (a session length
+// chosen on purpose, instant authentication) end 0 with the start-the-stack line; an
+// open or missing Access application still ends 3; a route setup cannot read (a local
+// cloudflared file) ends 3 with what to check by hand.
+func TestOnlyReachLinesHoldTheStack(t *testing.T) {
+	apps := "/accounts/" + cffake.AccountID + "/access/apps"
+	org := "/accounts/" + cffake.AccountID + "/access/organizations"
+	t.Run("session lengths and instant authentication", func(t *testing.T) {
+		c := newApplyRig(t, cffake.Complete())
+		cur, _ := c.acct.Route(apps)
+		for _, a := range cur.Result.([]any) {
+			if m := a.(map[string]any); m["name"] == "Officer Dashboard" {
+				m["session_duration"], m["auto_redirect_to_identity"] = "24h", false
+			}
+		}
+		c.acct.Set(apps, cur)
+		o, _ := c.acct.Route(org)
+		o.Result.(map[string]any)["session_duration"] = "24h"
+		c.acct.Set(org, o)
+		res := c.run(append([]string{"--yes"}, groupArgs...)...)
+		if res.code != 0 || !strings.Contains(res.stdout, "then start the stack") || strings.Contains(res.stdout, "Do not start the stack yet") ||
+			!strings.Contains(res.stdout, "drift: Global session duration") || !strings.Contains(res.stdout, "session duration is 24h") {
+			t.Fatalf("exit %d\n%s", res.code, res.stdout)
+		}
+	})
+	t.Run("open Access application", func(t *testing.T) {
+		c := newApplyRig(t, cffake.Complete())
+		cur, _ := c.acct.Route(apps)
+		for _, a := range cur.Result.([]any) {
+			if m := a.(map[string]any); m["name"] == "Officer Dashboard" {
+				m["policies"] = append(m["policies"].([]any), map[string]any{"id": "pol-open", "uid": "pol-open", "name": "Anyone", "decision": "allow",
+					"include": []any{map[string]any{"everyone": map[string]any{}}}, "exclude": []any{}, "require": []any{}, "precedence": 2})
+			}
+		}
+		c.acct.Set(apps, cur)
+		res := c.run(append([]string{"--yes"}, groupArgs...)...)
+		if res.code != 3 || !strings.Contains(res.stdout, "Do not start the stack yet") || strings.Contains(res.stdout, "then start the stack") {
+			t.Fatalf("exit %d\n%s", res.code, res.stdout)
+		}
+	})
+	t.Run("missing Access application", func(t *testing.T) {
+		c := newApplyRig(t, cffake.Complete())
+		cur, _ := c.acct.Route(apps)
+		var kept []any
+		for _, a := range cur.Result.([]any) {
+			if m := a.(map[string]any); m["name"] != "Officer Dashboard" {
+				kept = append(kept, a)
+			}
+		}
+		// Another application on the dashboard's hostname stops setup from creating it.
+		kept = append(kept, map[string]any{"id": "app-y", "uid": "app-y", "type": "self_hosted", "name": "Old site", "aud": "aud-y", "domain": cffake.Host + "/launchpad",
+			"self_hosted_domains": []any{cffake.Host + "/launchpad"}, "destinations": []any{map[string]any{"type": "public", "uri": cffake.Host + "/launchpad"}},
+			"allowed_idps": []any{}, "policies": []any{}, "session_duration": "24h"})
+		cur.Result = kept
+		c.acct.Set(apps, cur)
+		res := c.run(append([]string{"--yes"}, groupArgs...)...)
+		if res.code != 3 || !strings.Contains(res.stdout, "Do not start the stack yet") {
+			t.Fatalf("exit %d\n%s", res.code, res.stdout)
+		}
+	})
+	t.Run("route in a local cloudflared file", func(t *testing.T) {
+		c := newApplyRig(t, cffake.Complete())
+		tun := "/accounts/" + cffake.AccountID + "/cfd_tunnel"
+		cur, _ := c.acct.Route(tun)
+		for _, x := range cur.Result.([]any) {
+			if m := x.(map[string]any); m["id"] == cffake.TunnelID {
+				m["config_src"], m["remote_config"] = "local", false
+			}
+		}
+		c.acct.Set(tun, cur)
+		res := c.run(append([]string{"--yes"}, groupArgs...)...)
+		if res.code != 3 || strings.Contains(res.stdout, "then start the stack (docs") ||
+			!strings.Contains(res.stdout, "check by hand that its ingress rules send officers.example.org to http://dashboard:8090") ||
+			!strings.Contains(res.stdout, "then you may start the stack") {
+			t.Fatalf("exit %d\n%s", res.code, res.stdout)
+		}
+	})
 }
