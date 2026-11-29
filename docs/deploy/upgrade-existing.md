@@ -69,6 +69,10 @@ for that alternative deployment.
 `scripts/setup export` and `scripts/setup import` carry an install's host files to a
 new host: the three env files, `prod-image.env`, and every file under `secrets/` with
 its owner and mode ([what the bundle holds](../configuration.md#move-to-another-machine-scriptssetup-export-and-import)).
+`backup.env` moves whole, with the backup key's public recipient, the sink URL and
+its credentials, so the new host's backups go to the same offline key and the same
+store, and one identity restores both hosts' snapshots.
+
 The database is not in the bundle; it moves by backup and restore. Neither is the
 backup age private key, which stays on the offline recovery media. Never run two
 hosts with the same tunnel token: Cloudflare would split the traffic between them,
@@ -77,25 +81,45 @@ and writes would land in two databases.
 Run each block from the install's `server/deploy`, as root, with
 `dc="docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml"`.
 
-1. **On the old host, freeze writes and take a last backup.** Stop the app and the
-   tunnel first, so nothing writes after the snapshot. Then back up and stop the rest.
+1. **On the old host, turn the updater off, then freeze writes and take a last
+   backup.** The updater comes first. While its timer runs, a newly approved image
+   makes `scripts/update` back up the old database and start the old dashboard and
+   backup service again. Those would upload stale snapshots beside the new host's,
+   with the same credentials, and a later restore of the latest snapshot could pick
+   one. Check that no update run is in progress (`systemctl is-active
+   officer-dashboard-update.service` says `inactive`), then stop the app and the
+   tunnel, back up, and stop the rest:
 
    ```sh
+   systemctl disable --now officer-dashboard-update.timer
+   systemctl is-active officer-dashboard-update.service   # inactive
    $dc stop cloudflared dashboard
    $dc run --rm --no-deps backup backup
    $dc stop
    ```
 
-2. **Export.** Write the bundle outside the checkout:
+   For a systemd install (no Docker), also run
+   `systemctl disable --now dashboard-backup.timer dashboard.service`. Nothing else
+   restarts the stack: Compose's `restart: unless-stopped` leaves containers you
+   stopped alone, even after a reboot, as long as nobody runs `$dc up` there.
+
+2. **Export.** By default the bundle goes to your home directory; any path outside
+   the checkout works:
 
    ```sh
    scripts/setup export --out /root/club-move.age
    ```
 
    Export generates the passphrase and shows it once. Write it down: it is saved
-   nowhere, and you cannot choose your own. The output ends with the import command
-   for the new host, including the `--image` pin. To use the club's offline backup key
-   instead of a passphrase, add `--to-recipient age1…`.
+   nowhere, and you cannot choose your own. If it is lost, the bundle cannot be
+   opened; export again. Export also prints the bundle's SHA-256: note it for step 4.
+   The output ends with the import command for the new host, including the `--image`
+   pin. To use the club's offline backup key instead of a passphrase, add
+   `--to-recipient age1…`.
+
+   Run export in a plain terminal. Docker keeps none of the container's output (the
+   launcher runs it with `--log-driver none`), but a terminal recorder does: `script`,
+   tmux or screen logging, and SSH session recording all capture the passphrase.
 
 3. **Copy the bundle** to the new host, for example with `scp`. Carry the passphrase
    separately, not in the same message or medium.
@@ -111,16 +135,29 @@ Run each block from the install's `server/deploy`, as root, with
    scripts/setup import /root/club-move.age --image <pin from step 2>
    ```
 
+   Import prints the bundle file's SHA-256 and the image it will pin. **Compare the
+   SHA-256 with the one export printed.** The encryption proves the bundle was not
+   changed after it was made, but not who made it: anyone with the recipient's public
+   key (or the passphrase) can make a valid bundle, and a forged one would pin an
+   image and settings of their choice.
+
    Import checks the whole bundle before it writes anything. If a file here already
-   differs from the bundle, it lists the differences and writes nothing. Before it
-   writes the tunnel token, it asks you to type `stopped <hostname>`. Check first
-   that the old host is stopped:
+   differs from the bundle, it lists the differences and writes nothing at all. Files
+   here that the bundle does not list are not checked. If a write fails part way (a
+   full disk, say), the files already written are complete and correct; run import
+   again and it writes the rest.
+
+   Before it writes the tunnel token, it asks you to type `stopped <hostname>`. It
+   recognises the token by its content as well as by its path. Check first that the
+   old host is stopped:
    - Cloudflare → **Zero Trust** → **Networking** → **Tunnels** → your tunnel: it is
      not Healthy and lists no connectors.
    - `$dc ps` on the old host lists no running container.
 
    Without a terminal, pass `--old-host-stopped <hostname>` instead. For a bundle
-   exported with `--to-recipient`, pass `--identity <file on the offline media>`.
+   exported with `--to-recipient`, pass `--identity <file on the offline media>`. A
+   tunnel token kept outside `secrets/` is not in the bundle. Copy it by hand, and
+   make the two checks above yourself, because import cannot ask for them.
 
 5. **Restore the database.** On the recovery workstation, restore the last snapshot
    as in the [restore drill](#monthly-restore-drill)
@@ -133,9 +170,12 @@ Run each block from the install's `server/deploy`, as root, with
    $dc pull
    chown 10001:10001 /root/restored.db && chmod 0600 /root/restored.db
    $dc run --rm --no-deps -v /root/restored.db:/restore/dashboard.db:ro --entrypoint /bin/sh dashboard \
-     -c 'umask 077; test ! -e /data/dashboard.db && cp /restore/dashboard.db /data/dashboard.db'
+     -c 'umask 077; if test -e /data/dashboard.db; then echo "a database is already there; nothing was copied" >&2; exit 1; fi
+         cp /restore/dashboard.db /data/dashboard.db'
    rm /root/restored.db
    ```
+
+   On a host with SELinux enforcing, the `-v` mount needs `:ro,z`.
 
 6. **Start** the stack: `$dc up -d`, then `$dc ps`. On a systemd host, run
    `scripts/setup install-units` to install the updater units for this checkout's path.
@@ -148,16 +188,16 @@ Run each block from the install's `server/deploy`, as root, with
 
 8. **Rotate the tunnel token** now that only the new host runs the tunnel. Setup does
    not rotate it. Open the tunnel → **Overview** → **Refresh token**. Put the new
-   token in `secrets/tunnel-token`, keeping owner 65532:65532 and mode 0400. Then run
-   `$dc up -d --force-recreate cloudflared`. The old token stops working, so the old
-   host can no longer join the tunnel.
+   token in the file import's last lines name (`secrets/tunnel-token` by default),
+   keeping the owner and mode they show (65532:65532 and 0400 by default). Then run
+   `$dc up -d --force-recreate cloudflared`. Rotating last makes the token in the
+   bundle, and in every copy of it, worthless.
 
 9. **Delete the bundle** from the new host, the old host and anywhere you copied it.
    Once the new host is verified, remove the old host's `server/deploy/secrets/` and
-   env files, and disable its update timer.
+   env files. Keep its update timer disabled.
 
 ## Interrupted update recovery
-
 
 `scripts/update` durably writes `update-recovery-required.json` before attempting a stop.
 If the host or rollback fails, every later poll refuses to update, including `--retry`.

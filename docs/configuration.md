@@ -643,7 +643,9 @@ That includes `secrets/admin/`, set-aside copies and their notes. A manifest rec
 each one's path, size, SHA-256, mode and owner, with the dashboard version and the
 source `APP_URL`. A file under `secrets/` that setup's layout does not know is
 carried and flagged, both in the manifest and in the output. A `*_FILE` setting that
-names a file outside `secrets/` gets a warning to copy that file by hand.
+names a file outside `secrets/` gets a warning to copy that file by hand. A
+`TUNNEL_TOKEN_FILE` given as an absolute path to a file under `secrets/` is carried,
+with a warning to point it at `./secrets/…` if the new install lives elsewhere.
 
 The Google client secret (`GOOGLE_OAUTH_CLIENT_SECRET_FILE`) also seals the Google
 tokens the dashboard stores. A bundle therefore always carries it, and export stops
@@ -652,13 +654,19 @@ Google connection.
 
 **What it never holds:**
 - the backup age private key. Export stops if a file under the deploy directory looks
-  like an age identity (an `AGE-SECRET-KEY-1…` or plugin identity, or a `.agekey`
-  file); `node_modules` is not searched.
+  like an age identity: an `AGE-SECRET-KEY-1…`, post-quantum or plugin identity in
+  clear text, or a `.agekey` file. Every file it carries is checked, including under
+  `secrets/.git` and `secrets/node_modules`; elsewhere those two names are skipped.
+  It cannot recognise an identity that is itself encrypted or compressed, which is not
+  usable without its own passphrase.
 - the database, which moves by backup and restore.
 - registry credentials.
 - the Cloudflare setup token (`CLOUDFLARE_SETUP_TOKEN_FILE`, or a file named
   `cloudflare-setup-token…`), listed as left out.
 - the updater's lock and state files.
+- temporary files an interrupted write left in `secrets/` (`.<name>.tmp-<digits>`),
+  listed as left out. Import lists any it finds in the deploy directory, so you can
+  delete them, without stopping.
 
 **Encryption.** A bundle is one age file. By default it is encrypted to a passphrase
 that export generates: 28 characters of Crockford base32, which is 140 bits. Export
@@ -670,16 +678,26 @@ identity from `--identity FILE`, which must not be in the deploy directory, or a
 for it hidden.
 
 The bundle file is created new with mode 0600; an existing file is never replaced,
-and a path inside the deploy directory is refused. The launcher creates the file and
-hands it to the container as standard output, so the ciphertext never passes
-through the launcher, and the passphrase goes straight to your terminal.
+and a path inside the deploy directory is refused. Without `--out`, it goes to your
+home directory. The launcher creates the file and hands it to the container as
+standard output, so the ciphertext never passes through the launcher. The
+passphrase goes from the container to your terminal, also without passing through
+the launcher.
+
+Every setup container runs with `--log-driver none`. Docker otherwise records an
+attached container's output through its logging driver: under `/var/lib/docker`, in
+the journal, or to a remote log service. A terminal recorder still captures the
+passphrase, so run export in a plain terminal: `script`, tmux or screen logging,
+and SSH session recording all keep a copy.
 
 **Plaintext stays in memory.** The plaintext archive is built in the setup
-process's memory, encrypted from there, and zeroed afterwards. It is never written
-to a file, a temporary file or a pipe. The container has a read-only root filesystem
-and no tmpfs. The launcher runs it with `--memory 1g --memory-swap 1g`, which turns
-swap off for the container, so no page of it reaches the disk. (Docker warns if the
-kernel lacks swap accounting.) On import, the only files written are the
+process's memory, encrypted from there, and zeroed afterwards. The zeroing is best
+effort: Go's runtime may keep copies the code cannot reach, and the passphrase is a
+string that cannot be zeroed. The archive is never written to a file, a temporary
+file or a pipe. The container has a read-only root filesystem and no tmpfs. The
+launcher runs it with `--memory 1g --memory-swap 1g`, which turns swap off for the
+container, so its memory is not swapped to disk. A kernel without swap accounting
+ignores that limit, and Docker warns. On import, the only files written are the
 destination files themselves, each created with its final mode before any byte is
 written.
 
@@ -692,26 +710,38 @@ written.
   missing.
 
 It refuses path traversal, absolute paths, symlinks, hard links, devices, set-ID or
-world-writable modes, and an age identity inside the bundle.
+world-writable modes, an age identity inside the bundle, bytes after the manifest or
+the archive, a manifest whose version or date is not plain text, and an scrypt work
+factor above 2^19, one step above what export writes. Import prints the bundle file's
+SHA-256 and the image it pins, before it writes anything. Compare the SHA-256 with
+the one export printed: the encryption proves the bundle was not changed, not who
+made it.
 
 It then applies the adopt rule. A missing file or directory is created with the
 recorded owner and mode, through the same atomic, never-replacing writes as
 `scripts/setup host`. An identical file is left alone, with its bytes, mode, owner
 and mtime unchanged. If anything here differs, nothing is written, not even the
 missing files. That covers different content, a setting that differs (only its name
-is shown), a symlink or another type in the way, or another dashboard's `.env`. Run
-over an install that already holds the bundle, import prints that there is nothing
-to do.
+is shown), a symlink or another type in the way, or another dashboard's `.env`. Files
+here that the bundle does not list are not checked. Run over an install that already
+holds the bundle, import prints that there is nothing to do. The writes are not one
+transaction: if one fails part way, those already made are complete and correct, and
+running import again writes the rest.
 
 **The two-hosts guard.** The bundle holds the tunnel token. Before import writes it,
-it needs your confirmation that the old host is stopped. It prints the tunnel's ID
+it needs your confirmation that the old host is stopped. It recognises the token by
+content as well as by path: the layout's `secrets/tunnel-token`, the file
+`TUNNEL_TOKEN_FILE` names, and any carried file that decodes as a tunnel token. A
+token copied by hand from outside `secrets/` bypasses the guard; export says so and
+prints the two checks. Import prints the tunnel's ID
 and the two checks: the tunnel in the Cloudflare dashboard, and `docker compose ps`
 on the old host. You confirm by typing `stopped <hostname>` at the terminal. Without
 a terminal, pass `--old-host-stopped <hostname>`; without either, import writes
 nothing. Import never runs `migrate`, never starts or restarts a service, and has no
-network. It ends with the remaining steps, in order: restore the database, start the
-stack, check it, rotate the tunnel token (by hand; setup does not rotate it), and
-delete the bundle.
+network. It ends with the remaining steps, in order: keep the old host's update timer
+off, restore the database, start the stack, check it, rotate the tunnel token (by
+hand; setup does not rotate it) in the file and with the owner it wrote, and delete
+the bundle.
 
 **Output** shows paths, sizes, modes, owners and counts, never a secret value or a
 file's content. The one exception is the passphrase, shown once by export.
