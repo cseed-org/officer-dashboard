@@ -42,6 +42,11 @@ func (e *UnclearError) Error() string {
 // or export), and what comes after the separator.
 var mention = regexp.MustCompile(`(?i)BACKUP_AGE_RECIPIENT\s*[=:](.*)$`)
 
+// recipientLike is anything on a commented line that may be a recipient: age1 and at
+// least ten letters or digits, in either case, so a mangled or capitalised recipient
+// still counts. The placeholder (age1...) and prose such as "<your age1 recipient>" do not.
+var recipientLike = regexp.MustCompile(`(?i)age1[0-9a-z]{10,}`)
+
 // ReadRecipient reads BACKUP_AGE_RECIPIENT from dir/backup.env strictly, from its raw
 // bytes (a UTF-8 byte order mark is dropped):
 //
@@ -50,7 +55,8 @@ var mention = regexp.MustCompile(`(?i)BACKUP_AGE_RECIPIENT\s*[=:](.*)$`)
 //     the reader the write path uses) is a setting;
 //   - any other such line holding something besides the placeholder or nothing (a
 //     commented-out recipient, `KEY: value`, a lower-case key, an unbalanced quote) is
-//     unclear, and so is more than one setting line.
+//     unclear, and so is more than one setting line. A commented line is unclear only
+//     when it holds something recipient-like (recipientLike); other comments are prose.
 //
 // It returns the value ("" when unset: empty or the placeholder), or an *UnclearError
 // naming the lines. A missing backup.env is an fs.ErrNotExist error.
@@ -82,9 +88,13 @@ func ReadRecipient(dir string) (string, error) {
 		if placeholderText(m[1]) {
 			continue // a commented-out or stray placeholder holds no recipient
 		}
+		commented := strings.HasPrefix(strings.TrimSpace(line), "#")
+		if commented && !recipientLike.MatchString(m[1]) {
+			continue // prose about the setting, such as "# BACKUP_AGE_RECIPIENT: set by setup" (review N2-4 of #133)
+		}
 		unclear = append(unclear, i+1)
 		switch {
-		case strings.HasPrefix(strings.TrimSpace(line), "#"):
+		case commented:
 			why = "holds a commented-out recipient, which may still be the club's key"
 		case why == "":
 			why = "mentions BACKUP_AGE_RECIPIENT in a form setup cannot read as one plain KEY=value setting (for example `KEY: value`, a lower-case key or an unbalanced quote)"

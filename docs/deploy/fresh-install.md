@@ -328,8 +328,10 @@ Without `--age-recipient`, the kit makes the key on the host, in memory. It show
 the private key once, alone on its line, after you confirm the screen is private.
 Save that line as a file, offline, with a second copy. Press Enter, then paste the
 whole key back from the file you saved. The kit checks that copy with age itself.
-A copy age could not use (indented, lower case, cut or wrapped), no answer or Ctrl-C
-writes nothing and discards the key: destroy the copy, and run the kit again.
+A copy age could not use (indented, lower case, cut or wrapped) is refused with what
+is wrong, and you can fix the saved file and paste again, three tries in all. After
+the third, or on no answer or Ctrl-C, the kit writes nothing and discards the key:
+destroy the copy, and run the kit again.
 
 **If the private key is lost, every backup is lost with it.** An existing
 `BACKUP_AGE_RECIPIENT` is never changed. The kit restarts nothing: backups start

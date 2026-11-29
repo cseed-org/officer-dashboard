@@ -21,6 +21,7 @@ func TestRoundTripKeepsBytes(t *testing.T) {
 		"only newline":    []byte("\n"),
 		"odd spacing":     []byte("  export   A = 'x y' # note\n\tB=2\n"),
 		"no equals lines": []byte("just words\n=\n"),
+		"bom":             []byte("\uFEFFA=1\nB=2\n"),
 	}
 	for _, name := range templates {
 		raw, err := os.ReadFile(templatePath(name))
@@ -125,6 +126,24 @@ func TestSetNeverDuplicates(t *testing.T) {
 	}
 	if err := f.Set("not a key", "1"); err == nil {
 		t.Fatal("Set accepted an invalid key")
+	}
+}
+
+// Review N2-3 of #133: a UTF-8 byte order mark before the first line is not part of its
+// key. Get reads that key, Set changes that line in place (no second line for the key),
+// and the mark itself is kept.
+func TestByteOrderMarkIsNotPartOfTheFirstKey(t *testing.T) {
+	for _, first := range []string{"A=x", "#A=x"} {
+		f := ParseEnv([]byte("\uFEFF" + first + "\nB=2\n"))
+		if err := f.Set("A", "3"); err != nil {
+			t.Fatal(err)
+		}
+		if got := string(f.Bytes()); got != "\uFEFFA=3\nB=2\n" {
+			t.Fatalf("%s: got %q", first, got)
+		}
+		if v, ok := f.Get("A"); !ok || v != "3" {
+			t.Fatalf("%s: Get = %q, %v", first, v, ok)
+		}
 	}
 }
 

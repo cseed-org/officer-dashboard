@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"filippo.io/age"
 	"filippo.io/age/armor"
@@ -53,6 +54,9 @@ func kitDir(t *testing.T) (string, map[string]string) {
 	return dir, values
 }
 
+// enterPrompt ends the "Press Enter once it is saved" question.
+const enterPrompt = "Setup then clears the screen and asks you to paste the key back from that file."
+
 // flushMark is what the fake FlushInput writes into stdout, so a test sees where each
 // flush happened among the prompts.
 const flushMark = "<FLUSH>"
@@ -65,8 +69,9 @@ type kitOpts struct {
 	flushErr        error
 	prove           func(string, age.Identity) error
 	harden          func() error
-	stdout          *bytes.Buffer // nil: a new one
-	exited          chan struct{} // closed when the interrupt guard exits
+	stdout          *bytes.Buffer          // nil: a new one
+	exited          chan struct{}          // closed when the interrupt guard exits
+	enter           func() ([]byte, error) // what is typed, hidden, at "Press Enter once it is saved" (nil: Enter)
 }
 
 type kitResult struct {
@@ -75,6 +80,8 @@ type kitResult struct {
 	keys           []*kit.Key // every key the run made
 	exits          []int
 	events         []string // "harden" and "key", in order
+	enterReads     int      // hidden reads of the "Press Enter once it is saved" answer
+	pastes         int      // hidden reads of the key pasted back
 }
 
 // runKitTest runs `dashboard setup kit` with the seams replaced: the keys it makes are
@@ -165,6 +172,19 @@ func runKitTestWith(t *testing.T, dir string, opts kitOpts, sig chan os.Signal, 
 		StdinFD:    3,
 		IsTerminal: func(int) bool { return opts.inTerm },
 		ReadPassword: func(int) ([]byte, error) {
+			// The "Press Enter once it is saved" read is hidden too (review N2-6 of #133).
+			if strings.HasSuffix(strings.TrimSuffix(out.String(), flushMark), enterPrompt) {
+				mu.Lock()
+				res.enterReads++
+				mu.Unlock()
+				if opts.enter != nil {
+					return opts.enter()
+				}
+				return nil, nil
+			}
+			mu.Lock()
+			res.pastes++
+			mu.Unlock()
 			if opts.password == nil {
 				return nil, io.EOF
 			}
@@ -266,6 +286,43 @@ func privateDirs(t *testing.T, dir string) []string {
 	return []string{dir, tmp, home, os.TempDir()}
 }
 
+// systemTempDirs are the temporary directories a program may use whatever TMPDIR says
+// (review N2-5 of #133). They are shared with the rest of the machine, so only files changed
+// since the test began are read, and what cannot be read is skipped.
+var systemTempDirs = []string{"/tmp", "/var/tmp"}
+
+// assertKeyNotInSystemTemp checks the files under systemTempDirs changed since since.
+func assertKeyNotInSystemTemp(t *testing.T, since time.Time, k *kit.Key) {
+	t.Helper()
+	for _, root := range systemTempDirs {
+		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				if d != nil && d.IsDir() {
+					return fs.SkipDir
+				}
+				return nil
+			}
+			if !d.Type().IsRegular() {
+				return nil
+			}
+			info, err := d.Info()
+			if err != nil || info.ModTime().Before(since) || info.Size() > 1<<20 {
+				return nil
+			}
+			raw, err := os.ReadFile(p)
+			if err != nil {
+				return nil
+			}
+			for _, f := range keyForms(k) {
+				if strings.Contains(string(raw), f) {
+					t.Errorf("%s holds the private key", p)
+				}
+			}
+			return nil
+		})
+	}
+}
+
 func recipientIn(t *testing.T, dir string) string {
 	t.Helper()
 	v, err := kit.ReadRecipient(dir)
@@ -279,6 +336,7 @@ func recipientIn(t *testing.T, dir string) string {
 // its own line, saved, pasted back whole, then the recipient written and the kit shown.
 func TestKitDefaultShowsTheKeyOnceAndWritesItsRecipientAfterAWorkingCopy(t *testing.T) {
 	dir, values := kitDir(t)
+	since := time.Now().Add(-2 * time.Second)
 	dirs := privateDirs(t, dir)
 	res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: pasteBack}, nil)
 	if res.code != 0 || len(res.keys) != 1 {
@@ -317,6 +375,7 @@ func TestKitDefaultShowsTheKeyOnceAndWritesItsRecipientAfterAWorkingCopy(t *test
 	// Only the shown copy, on stdout: no file here or in TMPDIR or HOME, no other stream,
 	// no environment variable.
 	assertKeyNowhere(t, dirs, k, strings.Replace(res.stdout, k.Private(), "", 1), res.stderr)
+	assertKeyNotInSystemTemp(t, since, k)
 }
 
 // Review F-1 of #133: a copy age cannot use is refused, with what is wrong, and nothing
@@ -560,6 +619,7 @@ func (c *codeTyper) Read(p []byte) (int, error) {
 func TestKitRecipientIsWrittenOnlyAfterTheWorkstationCheck(t *testing.T) {
 	for _, wrong := range []bool{false, true} {
 		dir, values := kitDir(t)
+		since := time.Now().Add(-2 * time.Second)
 		dirs := privateDirs(t, dir)
 		before := snapshot(t, dir)
 		ws := recipientOf(t) // the workstation's key: the host never sees its private part
@@ -586,6 +646,7 @@ func TestKitRecipientIsWrittenOnlyAfterTheWorkstationCheck(t *testing.T) {
 			t.Errorf("the rest of the kit is not shown after the private-screen answer")
 		}
 		assertKeyNowhere(t, dirs, ws, res.stdout, res.stderr)
+		assertKeyNotInSystemTemp(t, since, ws)
 		// Run again: the recipient is now set, so it is adopted, and written once only.
 		again := runKitTest(t, dir, kitOpts{}, nil, "--age-recipient", ws.Recipient())
 		if again.code != 0 || !strings.Contains(again.stdout, "already set") || recipientIn(t, dir) != ws.Recipient() {
@@ -799,5 +860,117 @@ func TestKitWithoutBackupEnvSaysToRunHostFirst(t *testing.T) {
 	}
 	if files := snapshot(t, dir); len(files) != 0 {
 		t.Fatalf("wrote %v", files)
+	}
+}
+
+// Review N2-2 of #133: a paste that fails the check can be tried again against the same
+// key, up to three times; each try is read after a flush and checked in full, and the key
+// is discarded only after the third.
+func TestKitDefaultAllowsThreePastesAgainstTheSameKey(t *testing.T) {
+	wrong := func(k *kit.Key) []byte { return []byte(strings.ToLower(k.Private())) }
+	for good := 1; good <= 4; good++ {
+		t.Run(fmt.Sprintf("working copy on paste %d", good), func(t *testing.T) {
+			dir, _ := kitDir(t)
+			before := snapshot(t, dir)
+			n := 0
+			res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n"),
+				password: func(k *kit.Key) ([]byte, error) {
+					n++
+					if n == good {
+						return []byte(k.Private()), nil
+					}
+					return wrong(k), nil
+				}}, nil)
+			if len(res.keys) != 1 {
+				t.Fatalf("%d keys made, want 1: a retry must use the same key", len(res.keys))
+			}
+			if good <= kitAttempts {
+				if res.code != 0 || res.pastes != good || recipientIn(t, dir) != res.keys[0].Recipient() {
+					t.Fatalf("exit %d after %d pastes\n%s\n%s", res.code, res.pastes, res.stdout, res.stderr)
+				}
+				if got := strings.Count(res.stdout, "The key is kept for now"); got != good-1 {
+					t.Errorf("%d retry notes, want %d", got, good-1)
+				}
+				return
+			}
+			if res.code != 1 || res.pastes != kitAttempts || !equalFiles(before, snapshot(t, dir)) {
+				t.Fatalf("exit %d after %d pastes, or a file changed\n%s", res.code, res.pastes, res.stderr)
+			}
+			if !strings.Contains(res.stderr, "That was the last of 3 attempts") || !strings.Contains(res.stderr, "Destroy the copy you saved") {
+				t.Errorf("the last refusal does not say the key is discarded:\n%s", res.stderr)
+			}
+			kittest.AssertNoKeyPart(t, res.stdout[strings.Index(res.stdout, clearScreen):]+res.stderr, res.keys[0].Private())
+		})
+	}
+	t.Run("each paste is read after a flush", func(t *testing.T) {
+		dir, _ := kitDir(t)
+		res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n"),
+			password: func(k *kit.Key) ([]byte, error) { return wrong(k), nil }}, nil)
+		for _, p := range []string{"paste it here (input hidden): ", "(attempt 2 of 3, input hidden): ", "(attempt 3 of 3, input hidden): "} {
+			if !strings.Contains(res.stdout, p+flushMark) {
+				t.Errorf("no flush right after %q", p)
+			}
+		}
+	})
+	t.Run("no answer ends the run at once", func(t *testing.T) {
+		dir, _ := kitDir(t)
+		res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n"),
+			password: func(*kit.Key) ([]byte, error) { return nil, io.EOF }}, nil)
+		if res.code != 1 || res.pastes != 1 || !strings.Contains(res.stderr, "Destroy the copy you saved") {
+			t.Fatalf("exit %d after %d reads\n%s", res.code, res.pastes, res.stderr)
+		}
+	})
+}
+
+// Review N2-6 of #133: "Press Enter once it is saved" is read with echo off, and what is
+// typed there is not taken as the paste.
+func TestKitReadsTheSavedAnswerWithoutEcho(t *testing.T) {
+	dir, _ := kitDir(t)
+	var typedAtEnter *kit.Key
+	res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n"), password: pasteBack,
+		enter: func() ([]byte, error) {
+			typedAtEnter, _ = kit.NewKey()
+			return []byte(typedAtEnter.Private()), nil
+		}}, nil)
+	if res.code != 0 || res.enterReads != 1 || res.pastes != 1 {
+		t.Fatalf("exit %d, %d hidden Enter reads, %d pastes\n%s", res.code, res.enterReads, res.pastes, res.stderr)
+	}
+	if strings.Contains(res.stdout+res.stderr, typedAtEnter.Private()) {
+		t.Error("what was typed at the Enter question was shown")
+	}
+	t.Run("no answer", func(t *testing.T) {
+		dir, _ := kitDir(t)
+		before := snapshot(t, dir)
+		res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n"), password: pasteBack,
+			enter: func() ([]byte, error) { return nil, io.EOF }}, nil)
+		if res.code != 1 || res.pastes != 0 || !strings.Contains(res.stderr, "no answer") || !equalFiles(before, snapshot(t, dir)) {
+			t.Fatalf("exit %d, %d pastes\n%s", res.code, res.pastes, res.stderr)
+		}
+	})
+}
+
+// Review N2-3 of #133: when backup.env does not read back the recipient just written, the
+// message says it was written and that the saved key must be kept.
+func TestKitSaysTheRecipientWasWrittenWhenItDoesNotReadBack(t *testing.T) {
+	dir, _ := kitDir(t)
+	// A second BACKUP_AGE_RECIPIENT line appears between the write and the read-back.
+	saved := kitAfterWrite
+	t.Cleanup(func() { kitAfterWrite = saved })
+	kitAfterWrite = func() {
+		f, _ := os.OpenFile(filepath.Join(dir, "backup.env"), os.O_APPEND|os.O_WRONLY, 0)
+		_, _ = f.WriteString("BACKUP_AGE_RECIPIENT=age1...\n")
+		_ = f.Close()
+	}
+	res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n"), password: pasteBack}, nil)
+	if res.code != 1 {
+		t.Fatalf("exit %d\n%s", res.code, res.stderr)
+	}
+	for _, want := range []string{"was written to backup.env", "Keep the key you saved", "leave exactly one line BACKUP_AGE_RECIPIENT=" + res.keys[0].Recipient()} {
+		if !strings.Contains(res.stderr, want) {
+			t.Errorf("lacks %q:\n%s", want, res.stderr)
+		}
+	}
+	if strings.Contains(res.stderr, "Destroy the copy") {
+		t.Error("tells the admin to destroy a key that is now in use")
 	}
 }

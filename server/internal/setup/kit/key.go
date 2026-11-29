@@ -30,6 +30,12 @@ const (
 	KeyLength       = len("AGE-SECRET-KEY-1") + 58
 )
 
+// The bracketed-paste markers a terminal sends around a paste (xterm's mode 2004).
+const (
+	pasteStart = "\x1b[200~"
+	pasteEnd   = "\x1b[201~"
+)
+
 var recipientShape = regexp.MustCompile(`^age1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}$`)
 
 // Key is an age X25519 identity made in this process. It is never written anywhere by
@@ -71,6 +77,12 @@ func CheckTyped(typed []byte, recipient string) (*age.X25519Identity, error) {
 	s := string(typed)
 	s = strings.TrimSuffix(s, "\n")
 	s = strings.TrimSuffix(s, "\r")
+	// A terminal in bracketed-paste mode wraps a paste in ESC[200~ … ESC[201~. Exactly those
+	// two markers are dropped, the end one only after the start one; when the saved file's
+	// newline was pasted too, the read stops before the end marker (review N2-1 of #133).
+	if rest, ok := strings.CutPrefix(s, pasteStart); ok {
+		s = strings.TrimSuffix(strings.TrimSuffix(rest, pasteEnd), "\r")
+	}
 	upper := strings.ToUpper(s)
 	switch {
 	case s == "":

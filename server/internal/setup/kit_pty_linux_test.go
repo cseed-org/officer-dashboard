@@ -197,3 +197,89 @@ func TestKitTypedAheadEnterDoesNotSkipTheKeyOnARealTerminal(t *testing.T) {
 		t.Errorf("no interrupt message after the key was shown:\n%s", out.String())
 	}
 }
+
+// Reviews N2-1, N2-2 and N2-6 of #133, on a real terminal: what is typed at "Press Enter
+// once it is saved" is not echoed; a wrong paste leaves the key in place for another try;
+// and a paste wrapped in bracketed-paste markers is the key.
+func TestKitRetriesABadPasteAndReadsABracketedPasteOnARealTerminal(t *testing.T) {
+	if os.Getenv("SETUP_KIT_PTY_HELPER3") != "" {
+		kitPtyHelper(os.Getenv("SETUP_KIT_PTY_HELPER3"))
+		return
+	}
+	script, err := exec.LookPath("script")
+	if err != nil {
+		t.Skip("needs script(1) (util-linux) for a pseudo-terminal")
+	}
+	dir, _ := kitDir(t)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	inner := "'" + strings.ReplaceAll(exe, "'", `'\''`) + "' -test.run='^TestKitRetriesABadPasteAndReadsABracketedPasteOnARealTerminal$'"
+	cmd := exec.CommandContext(ctx, script, "-qec", inner, "/dev/null")
+	cmd.Env = append(os.Environ(), "SETUP_KIT_PTY_HELPER3="+dir)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out syncBuffer
+	cmd.Stdout = &out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor := func(marker string) bool {
+		for i := 0; i < 3000; i++ {
+			if strings.Contains(out.String(), marker) {
+				time.Sleep(300 * time.Millisecond) // past the flush that follows the prompt
+				return true
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return false
+	}
+	send := func(s string) {
+		if _, err := io.WriteString(stdin, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !waitFor("Type yes: ") {
+		t.Fatalf("no private-screen question:\n%s", out.String())
+	}
+	send("yes\n")
+	if !waitFor("Press Enter once it is saved") {
+		t.Fatalf("the key was not shown:\n%s", out.String())
+	}
+	key := anyPrivateKey.FindString(out.String())
+	if key == "" {
+		t.Fatalf("no key on screen:\n%s", out.String())
+	}
+	send("ECHOPROBE-at-enter\n")
+	if !waitFor("paste it here (input hidden): ") {
+		t.Fatalf("no paste question:\n%s", out.String())
+	}
+	send(strings.ToLower(key) + "\n")
+	if !waitFor("(attempt 2 of 3, input hidden): ") {
+		t.Fatalf("no second attempt after a wrong paste:\n%s", out.String())
+	}
+	send("\x1b[200~" + key + "\x1b[201~\n")
+	if !waitFor("Press Enter to clear the screen.") {
+		t.Fatalf("the bracketed paste was not read as the key:\n%s", out.String())
+	}
+	send("\n")
+	_ = cmd.Wait()
+	s := out.String()
+	if strings.Contains(s, "ECHOPROBE") {
+		t.Errorf("what was typed at the Enter question was echoed")
+	}
+	if !strings.Contains(s, "not all in capital letters") || !strings.Contains(s, "The key is kept for now") {
+		t.Errorf("the wrong paste is not explained:\n%s", s)
+	}
+	if strings.Count(s, key) != 1 {
+		t.Errorf("the key appears %d times on screen, want once", strings.Count(s, key))
+	}
+	if got := recipientIn(t, dir); got == "" {
+		t.Fatalf("no recipient written:\n%s", s)
+	}
+}

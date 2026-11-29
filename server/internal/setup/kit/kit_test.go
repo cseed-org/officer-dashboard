@@ -90,6 +90,37 @@ func TestCheckTypedAcceptsOnlyWhatAgeReads(t *testing.T) {
 	}
 }
 
+// Review N2-1 of #133: a terminal in bracketed-paste mode wraps the paste in ESC[200~ and
+// ESC[201~. Exactly those markers are dropped; what they wrap is checked as before.
+func TestCheckTypedDropsOnlyTheBracketedPasteMarkers(t *testing.T) {
+	k := newKey(t)
+	const start, end = "\x1b[200~", "\x1b[201~"
+	for name, typed := range map[string]string{
+		"wrapped":                    start + k.Private() + end,
+		"wrapped, then Enter":        start + k.Private() + end + "\n",
+		"the file's newline pasted":  start + k.Private(), // the read stops at the pasted newline
+		"the file's CRLF pasted":     start + k.Private() + "\r",
+		"wrapped with a CRLF ending": start + k.Private() + end + "\r\n",
+	} {
+		if _, err := CheckTyped([]byte(typed), k.Recipient()); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, c := range map[string]struct{ typed, why string }{
+		"an indented copy, wrapped":     {start + "  " + k.Private() + end, "starts with spaces"},
+		"a lower-case copy, wrapped":    {start + strings.ToLower(k.Private()) + end, "capital letters"},
+		"only the end marker":           {k.Private() + end, "longer than a key"},
+		"a marker inside the key":       {k.Private()[:20] + start + k.Private()[20:], "longer than a key"},
+		"another escape before the key": {"\x1b[2~" + k.Private(), "must start with AGE-SECRET-KEY-1"},
+		"two start markers":             {start + start + k.Private() + end, "must start with AGE-SECRET-KEY-1"},
+	} {
+		_, err := CheckTyped([]byte(c.typed), k.Recipient())
+		if err == nil || !strings.Contains(err.Error(), c.why) {
+			t.Errorf("%s: got %v, want it to say %q", name, err, c.why)
+		}
+	}
+}
+
 func TestCheckRecipient(t *testing.T) {
 	k := newKey(t)
 	if err := CheckRecipient(k.Recipient()); err != nil {

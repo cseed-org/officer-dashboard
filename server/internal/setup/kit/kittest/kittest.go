@@ -90,5 +90,14 @@ func RecipientSpellings(real string) []RecipientSpelling {
 		{Name: "placeholder with an edited example", Env: "BACKUP_AGE_RECIPIENT=age1...\n", ExampleToo: true},
 		{Name: "commented placeholder", Env: "#BACKUP_AGE_RECIPIENT=age1...\nBACKUP_AGE_RECIPIENT=\n"},
 		{Name: "mentioned in prose", Env: "# BACKUP_AGE_RECIPIENT is set by scripts/setup kit\nBACKUP_AGE_RECIPIENT=age1...\n"},
+		// Review N2-4 of #133: prose with a separator after the name holds no recipient.
+		{Name: "prose with a colon", Env: "# BACKUP_AGE_RECIPIENT: set by scripts/setup kit\nBACKUP_AGE_RECIPIENT=age1...\n"},
+		{Name: "prose with an example value", Env: "# BACKUP_AGE_RECIPIENT=<your age1 recipient>\nBACKUP_AGE_RECIPIENT=age1...\n"},
+		// A commented recipient is still refused in capitals and inside prose.
+		{Name: "commented real in capitals", Env: "# BACKUP_AGE_RECIPIENT=" + strings.ToUpper(real) + "\nBACKUP_AGE_RECIPIENT=age1...\n", Lines: []int{1}},
+		{Name: "commented real after prose", Env: "# BACKUP_AGE_RECIPIENT: was " + real + " until May\nBACKUP_AGE_RECIPIENT=age1...\n", Lines: []int{1}},
+		// Review N2-3 of #133: a byte order mark before the placeholder line. Reader and
+		// writer both drop it, so the line is written in place and no second one appears.
+		{Name: "bom before the placeholder", Env: "\uFEFFBACKUP_AGE_RECIPIENT=age1...\nA=1\n"},
 	}
 }

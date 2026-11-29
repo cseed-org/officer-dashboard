@@ -12,8 +12,11 @@ import (
 // reproduces its bytes exactly: comments, blank lines, order, unknown keys, CRLF line
 // endings and a missing final newline all survive.
 type EnvFile struct {
+	bom   string // a UTF-8 byte order mark before the first line, kept but not read as text
 	lines []envLine
 }
+
+const utf8BOM = "\xef\xbb\xbf" // U+FEFF in UTF-8
 
 type envLine struct {
 	text string // the line without its ending
@@ -22,8 +25,13 @@ type envLine struct {
 
 // ParseEnv splits data into lines. It never fails: a line it cannot read as KEY=VALUE
 // is kept as it is and ignored, which is also what Docker Compose does with comments.
+// A UTF-8 byte order mark before the first line is kept apart, so the first line's key
+// reads as the same key kit.ReadRecipient sees (review N2-3 of #133).
 func ParseEnv(data []byte) *EnvFile {
 	f := &EnvFile{}
+	if bytes.HasPrefix(data, []byte(utf8BOM)) {
+		f.bom, data = utf8BOM, data[len(utf8BOM):]
+	}
 	for len(data) > 0 {
 		i := bytes.IndexByte(data, '\n')
 		if i < 0 {
@@ -43,6 +51,7 @@ func ParseEnv(data []byte) *EnvFile {
 // Bytes is the file's content.
 func (f *EnvFile) Bytes() []byte {
 	var b bytes.Buffer
+	b.WriteString(f.bom)
 	for _, l := range f.lines {
 		b.WriteString(l.text)
 		b.WriteString(l.eol)

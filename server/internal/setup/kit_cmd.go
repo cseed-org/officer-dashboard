@@ -35,8 +35,9 @@ lives. Run it at the end of setup, in a terminal on the host.
                          You save it, then paste the whole key back from the file you
                          saved; setup checks that copy with age's own parser and that it
                          opens what is encrypted to the recipient. Only then is
-                         BACKUP_AGE_RECIPIENT written. Anything else writes nothing and
-                         discards the key.
+                         BACKUP_AGE_RECIPIENT written. A paste that fails the check can
+                         be tried again, three tries in all; after the third, nothing is
+                         written and the key is discarded.
   --only-list            prints what the kit holds and where each item lives, without any
                          value. Writes nothing and makes no key.
 
@@ -65,6 +66,8 @@ var (
 		return func() { signal.Stop(c) }
 	}
 	kitExit = os.Exit
+	// kitAfterWrite runs between writing backup.env and reading it back (a test seam).
+	kitAfterWrite = func() {}
 )
 
 // clearScreen moves home, clears the screen and asks the terminal to drop its scrollback
@@ -78,6 +81,10 @@ const (
 	kitNoKey     = "Nothing was written and no key was made."
 	kitDiscarded = "Nothing was written, and the key is discarded. Destroy the copy you saved: it opens nothing. Run `scripts/setup kit` again for a new key."
 )
+
+// kitAttempts is how many times the admin may paste the saved key back before it is
+// discarded (review N2-2 of #133).
+const kitAttempts = 3
 
 // kitPlaceholderRecipient stands for the recipient in the dry run of the write that happens
 // before any key exists. It is never written.
@@ -340,27 +347,50 @@ func (k *kitRun) generate() int {
 		"storage, with a second offline copy: from AGE-SECRET-KEY-1 to its last character, nothing before or after it.\n" +
 		"Whoever holds it can read every backup. If it is lost, every backup is lost.\n" +
 		"Press Enter once it is saved. Setup then clears the screen and asks you to paste the key back from that file.")
-	if _, err := k.line(); err != nil {
+	// Read with echo off, so a key pasted here to test the paste is not shown a second time
+	// (review N2-6 of #133). What was typed is discarded.
+	enter, err := k.hidden()
+	for i := range enter {
+		enter[i] = 0
+	}
+	if err != nil {
 		k.out(clearScreen)
 		return k.fail("no answer (%v). %s", err, kitDiscarded)
 	}
 	k.out(clearScreen)
-	k.out("Paste the private key back from the file you saved, not from this screen: open the file, copy its one line,\n" +
-		"and paste it here (input hidden): ")
-	typed, err := k.hidden()
-	if err != nil {
-		return k.fail("no key was read back (%v). %s", err, kitDiscarded)
-	}
 	recipient := key.Recipient()
-	id, err := kit.CheckTyped(typed, recipient)
-	for i := range typed {
-		typed[i] = 0
-	}
-	if err != nil {
-		return k.fail("that is not a working copy of the key: %v. %s", err, kitDiscarded)
-	}
-	if err := kitProve(recipient, id); err != nil {
-		return k.fail("checking the key failed: %v. %s", err, kitDiscarded)
+	var id *age.X25519Identity
+	// Up to kitAttempts pastes against the same key, each checked in full after what was
+	// waiting is discarded; the key is discarded only after the last (review N2-2 of #133).
+	for attempt := 1; ; attempt++ {
+		if attempt == 1 {
+			k.out("Paste the private key back from the file you saved, not from this screen: open the file, copy its one line,\n" +
+				"and paste it here (input hidden): ")
+		} else {
+			k.out("Paste the line from your saved file again, after fixing the file if it needs it (attempt %d of %d, input hidden): ", attempt, kitAttempts)
+		}
+		typed, err := k.hidden()
+		if err != nil {
+			return k.fail("no key was read back (%v). %s", err, kitDiscarded)
+		}
+		got, err := kit.CheckTyped(typed, recipient)
+		for i := range typed {
+			typed[i] = 0
+		}
+		what := "that is not a working copy of the key"
+		if err == nil {
+			if err = kitProve(recipient, got); err != nil {
+				what = "checking the key failed"
+			}
+		}
+		if err == nil {
+			id = got
+			break
+		}
+		if attempt == kitAttempts {
+			return k.fail("%s: %v. That was the last of %d attempts. %s", what, err, kitAttempts, kitDiscarded)
+		}
+		k.out("%s: %v.\nThe key is kept for now: nothing was written.\n", what, err)
 	}
 	k.out("Your saved copy is a working key: it opens what is encrypted to its recipient.\n")
 	code := k.write(recipient)
@@ -467,8 +497,16 @@ func (k *kitRun) write(recipient string) int {
 		return k.fail("writing backup.env failed: %v. %s", err, nothing)
 	}
 	k.written = true
+	kitAfterWrite()
 	if got, err := kit.ReadRecipient(k.dir); err != nil || got != recipient {
-		return k.fail("backup.env does not read back the recipient just written; check it by hand")
+		// The write happened: the recipient is in backup.env, and the backup service may
+		// use it from its next start, so the key must be kept (review N2-3 of #133).
+		keep := "Keep the key you saved"
+		if !k.shown {
+			keep = "Keep the key on your workstation"
+		}
+		return k.fail("BACKUP_AGE_RECIPIENT=%s was written to backup.env, but reading the file back does not find it as the one setting. "+
+			"%s: it opens what is encrypted to that recipient. Open backup.env and leave exactly one line BACKUP_AGE_RECIPIENT=%s", recipient, keep, recipient)
 	}
 	k.out("\nWrote BACKUP_AGE_RECIPIENT=%s to backup.env.\n%s\n", recipient, kitFirstBackup)
 	return 0
