@@ -308,6 +308,26 @@ you control in place of anyone real):
 - [ ] The `Officers` and `Launchpad` groups are unchanged throughout, and a
   non-email rule you added to the dashboard's group (on a test copy) is never
   offered for take-over.
+- [ ] Take over an active officer's email, remove it by hand in Cloudflare, then
+  press Release. It is refused, and the next pass marks it removed by hand and does
+  **not** put it back.
+- [ ] Turn someone off and let the pass remove them. The take-over list does not
+  offer their email afterwards.
+- [ ] Take over **your own owner email** after a restore. The dialog says it is never
+  removed. Turn nothing off; it stays through several passes.
+- [ ] How Cloudflare stores an email rule added by hand in the dashboard UI (case,
+  key order, extra fields). Does a hand-added address show as a take-over
+  candidate, or is it opaque (the safe outcome)?
+- [ ] With a pending 24-hour hold, the Officers page loads and **Approve these
+  changes** works.
+- [ ] An unattended update with a taken-over row present, then a forced rollback to
+  the previous image. The previous image runs, treats the row as an ordinary added
+  email, and the take-over section is simply absent. Update again: the row shows as
+  taken over.
+- [ ] A taken-over removal ends the person's Cloudflare session (with the revoke
+  permission), and the `access.removed` audit row says `takenOver`.
+- [ ] With real Cloudflare latency, how soon after a `stale` refusal a fresh read
+  lands, and a second **Review take-over** succeeds.
 
 ## 7. Export and import (#131, merged)
 

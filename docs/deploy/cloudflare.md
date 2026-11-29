@@ -509,16 +509,20 @@ owner can hand such emails back to the dashboard instead of removing them in Clo
 dashboard removes an email when it matches no active officer: that is the point.
 
 1. As an owner, open **Cloudflare access** on the Officers page. **Take over emails the dashboard
-   has no record of** lists every plain email in the group that it doesn't record, as of its last
-   read of the group, with who it belongs to (an active officer, a pending invite, someone turned
-   off, or no one) and what would happen to it.
+   has no record of** lists every plain email in the group that it doesn't record, as of the
+   sync's last read of the group (or the read-back of its own last write), with who it belongs to
+   (an active officer, a pending invite, someone turned off, or no one) and what would happen to
+   it. The list shows whatever its age; only taking over is refused when it is old (below).
 2. Tick each email you mean, by name (at most 10 at a time; there is no "select all"), and press
    **Review take-over**.
 3. The confirmation spells out what happens next: which emails stay (an active officer's or a
-   live invite's: managed by the dashboard from then on), which **will be removed from Cloudflare
-   at the next pass because they match no active officer** (and their sessions ended if the token
-   allows it), and which are owners' emails, which are taken over but never removed. Type the
-   phrase it asks for, such as `take over 2`.
+   live invite's: managed by the dashboard from then on, and removed once they no longer belong),
+   which **will be removed from Cloudflare at the next pass because they match no active
+   officer** (and their sessions ended if the token allows it), whether that removal is held for
+   an approval, and which are owners' emails (active or not), which are taken over but never
+   removed by the sync. Type the phrase it asks for, such as `take over 2`. If what it said no
+   longer holds when you confirm (a hold has lapsed or now applies, or the list changed), the
+   take-over is refused and asks you to look again.
 
 What the take-over does and doesn't do:
 
@@ -528,10 +532,11 @@ What the take-over does and doesn't do:
   an owner's **Approve these changes**, and so does any removal after the group was edited
   outside the dashboard or the database was restored. The confirmation says when that will
   happen. It never removes an owner's email.
-- It only offers plain email rules from the dashboard's own group, read in the last 15 minutes by
-  a pass that succeeded. While the sync is paused, not started, failing, or its last read is
-  older than that, it refuses and asks for a fresh read. If the list changed since you looked
-  (someone new in the group, or someone turned on or off), it refuses and asks you to look again.
+- It only offers plain email rules from the dashboard's own group, as the sync last read it (after
+  its own last write). Taking over is refused while the sync is paused, not started or failing,
+  and when that read is more than 15 minutes old; only that last refusal asks the sync for a fresh
+  read, so look again in a minute. If the list changed since you looked (someone new in the group,
+  or someone in the list turned on or off), it refuses and asks you to look again.
 - It never touches `Officers`, `Launchpad` or any other group, or a rule that isn't a plain email.
   Only an owner can do it, in the browser: not a director, not an agent, not a service token.
 - Every take-over is in the audit log (`access.taken_over`, with the owner, each email and what it
@@ -540,9 +545,17 @@ What the take-over does and doesn't do:
 
 **Undo.** Until the pass that removes an email has written to Cloudflare, an owner can press
 **Release** beside it: it goes back to "not recorded" and the dashboard leaves it alone again.
-Once it is removed, there is nothing to release: give the person access again by setting their
-Cloudflare sign-in email on the Officers page (turning them back on, if they were turned off),
-or by sending an invite with it.
+
+- For an email someone still holds, Release first reads the group in Cloudflare. If someone has
+  removed the email there by hand since, Release is refused and the email stays out: the next
+  pass marks it removed by hand. While the sync is paused, such a Release is refused: resume
+  first. An email nobody holds can be released at any time.
+- If the dashboard has since added the email itself (it removed it, then the person was turned
+  back on), it is the dashboard's own and can't be released: turn the person off or clear their
+  sign-in email to take access away.
+- Once an email is removed, there is nothing to release: give the person access again by setting
+  their Cloudflare sign-in email on the Officers page (turning them back on, if they were turned
+  off), or by sending an invite with it.
 
 ### Pause, roll the token, turn it off
 
