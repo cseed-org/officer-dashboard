@@ -11,6 +11,14 @@ test('owner can inspect integrations; other officers cannot open Setup', async (
   const response = await page.request.get('/api/setup/status');
   expect(response.status()).toBe(200);
   expect((await response.json()).integrations).toHaveLength(10);
+  // The install steps, each with its state and the host command that does it (PR 9).
+  await expect(page.getByRole('heading', { name: 'Install steps', exact: true })).toBeVisible();
+  const steps = page.locator('[data-install-steps] > li');
+  await expect(steps).toHaveCount(5);
+  await expect(page.locator('#step-owner')).toContainText('looks done');
+  await expect(page.locator('#step-owner .mono')).toHaveText('scripts/setup discord connect');
+  await expect(page.locator('#step-tokens')).toContainText('not known here');
+  await expect(page.locator('#step-tokens .mono')).toHaveText('scripts/setup verify');
   await devSignIn(page, { as: 'officer' }, '/setup');
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator('[data-nav="setup"]')).toBeHidden();

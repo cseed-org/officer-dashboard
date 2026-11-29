@@ -29,6 +29,8 @@ import (
 
 	"filippo.io/age"
 	sqlite "github.com/mattn/go-sqlite3"
+
+	"officerdashboard/internal/backupstatus"
 )
 
 const chunkSize = 1900000
@@ -704,6 +706,9 @@ func scheduled() error {
 		checkSinkRevision(s) // alerts only; never stops the backup
 	}
 	m, err := backupWithPublish(driveOutboxPublisher())
+	// The note the setup page reads (internal/backupstatus): advisory, so a failure to
+	// write it never fails the backup.
+	_ = backupstatus.Record(filepath.Dir(dbPath()), time.Now(), err == nil, setting("BACKUP_AGE_RECIPIENT") != "")
 	if err != nil {
 		return err
 	}

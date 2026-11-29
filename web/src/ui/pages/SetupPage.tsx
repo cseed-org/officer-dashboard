@@ -1,5 +1,5 @@
 import { useEffect } from 'preact/hooks';
-import type { CurrentUser } from '../../lib/contracts';
+import type { CurrentUser, SetupStep } from '../../lib/contracts';
 import { useApi } from '../../lib/api/useApi';
 import { Gate } from '../shell/Gate';
 import { Section } from '../components/kit';
@@ -12,6 +12,26 @@ function OwnerSetup({ me }: { me: CurrentUser }) {
   return me.isOwner ? <SetupChecklist /> : null;
 }
 
+const stepBadge = { done: 'badge--positive', todo: 'badge--attention', unknown: 'badge--neutral' } as const;
+const stepWord = { done: 'looks done', todo: 'to do', unknown: 'not known here' } as const;
+
+/** The scripts/setup steps, as far as the dashboard can tell by itself, each with its host command. */
+function InstallSteps({ steps }: { steps: SetupStep[] }) {
+  return <Section title="Install steps" id="install-steps">
+    <div class="stack stack--tight">
+      <p>What the dashboard can tell by itself. Run each command on the host, in the checkout, as root.
+        For the full check, including Cloudflare Access, the backup store and when the service tokens expire, run <span class="mono">scripts/setup verify</span>.</p>
+      <ol class="stack" data-install-steps style={{ margin: 0 }}>
+        {steps.map((step) => <li key={step.key} id={`step-${step.key}`}>
+          <div><strong>{step.label}</strong> <span class={`badge ${stepBadge[step.state]}`} role="status">{stepWord[step.state]}</span></div>
+          <div style={{ overflowWrap: 'anywhere' }}>{step.detail}</div>
+          <div>Command: <span class="mono" style={{ overflowWrap: 'anywhere' }}>{step.command}</span></div>
+        </li>)}
+      </ol>
+    </div>
+  </Section>;
+}
+
 function SetupChecklist() {
   const status = useApi('setupStatus');
   useEffect(() => {
@@ -21,7 +41,7 @@ function SetupChecklist() {
     <p>Connect the club's Google accounts and check integration configuration. Credentials are managed in host secret files.</p>
     <div><button type="button" class="btn" onClick={status.reload}>Refresh status</button></div>
     {status.status === 'loading' ? <Loading rows={5} label="Loading integration status" /> : status.status === 'error' ?
-      <ErrorState error={status.error} onRetry={status.reload} /> : status.data.integrations.map((item) => (
+      <ErrorState error={status.error} onRetry={status.reload} /> : [<InstallSteps key="install-steps" steps={status.data.steps} />, ...status.data.integrations.map((item) => (
         <Section key={item.key} title={item.label} id={item.key}>
           <div class="stack stack--tight">
             <div><span class={`badge ${item.state === 'connected' || item.state === 'configured' ? 'badge--positive' : item.state === 'error' ? 'badge--negative' : 'badge--attention'}`} role="status">{item.state}</span></div>
@@ -31,7 +51,7 @@ function SetupChecklist() {
             <div><a href={item.docs} target="_blank" rel="noopener noreferrer">Configuration guide</a></div>
           </div>
         </Section>
-      ))}
+      ))]}
   </div>;
 }
 

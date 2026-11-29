@@ -1309,10 +1309,16 @@ export type EventDesignNeedResponse = z.infer<typeof EventDesignNeedResponse>;
 
 export const OwnerTransferRequest = z.object({ toUserId: Id });
 
+/** One scripts/setup step as far as the dashboard can tell by itself, with the host command for it. */
+export const SetupStep = z.object({
+  key: z.string(), label: z.string(), state: z.enum(['done', 'todo', 'unknown']), detail: z.string(), command: z.string(),
+});
+export type SetupStep = z.infer<typeof SetupStep>;
+
 export const SetupStatus = z.object({integrations: z.array(z.object({
   key: z.string(), label: z.string(), state: z.enum(['connected', 'configured', 'missing', 'error']),
   detail: z.string(), action: z.enum(['connect', 'env', 'none']), docs: z.url(),
-}))});
+})), steps: z.array(SetupStep)});
 export type SetupStatus = z.infer<typeof SetupStatus>;
 
 type Auth = 'owner' | 'leadership' | 'public' | 'officer' | 'director' | 'portal' | 'portal:builder' | 'portal:mentor' | `token:${(typeof SERVICE_TOKEN_SCOPES)[number]}`;

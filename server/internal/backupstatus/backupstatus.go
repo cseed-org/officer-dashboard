@@ -1,0 +1,76 @@
+// Package backupstatus is the note the backup service leaves in the data volume after
+// each scheduled backup, so that the dashboard's setup page can say when backups last
+// succeeded without seeing backup.env or the backup store. Both containers mount the same
+// volume (compose.cloudflare.yml), as for the Drive outbox. The note holds times and
+// whether a recipient is set: never a path, a credential or an error text.
+package backupstatus
+
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// File is the note's name, beside the database.
+const File = ".backup-status.json"
+
+// Status is what the backup service last reported.
+type Status struct {
+	LastAttempt  time.Time `json:"last_attempt"`
+	LastSuccess  time.Time `json:"last_success,omitzero"`
+	RecipientSet bool      `json:"recipient_set"`
+}
+
+// Read returns the note in dataDir, or nil when the backup service has not written one.
+func Read(dataDir string) (*Status, error) {
+	raw, err := os.ReadFile(filepath.Join(dataDir, File))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, errors.New("the backup status note cannot be read")
+	}
+	var s Status
+	if err := json.Unmarshal(raw, &s); err != nil || s.LastAttempt.IsZero() {
+		return nil, errors.New("the backup status note is not one the backup service wrote")
+	}
+	return &s, nil
+}
+
+// Record notes one scheduled attempt at now: it succeeded or not, and whether
+// BACKUP_AGE_RECIPIENT is set. The last success of an earlier run is kept. The note is
+// replaced atomically, so a reader never sees half of it.
+func Record(dataDir string, now time.Time, succeeded, recipientSet bool) error {
+	s := Status{}
+	if old, err := Read(dataDir); err == nil && old != nil {
+		s.LastSuccess = old.LastSuccess
+	}
+	s.LastAttempt, s.RecipientSet = now.UTC(), recipientSet
+	if succeeded {
+		s.LastSuccess = now.UTC()
+	}
+	data, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dataDir, ".backup-status-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(append(data, '\n')); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), filepath.Join(dataDir, File))
+}

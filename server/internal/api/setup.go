@@ -8,8 +8,24 @@ import (
 	"strings"
 	"time"
 
+	"officerdashboard/internal/backupstatus"
 	"officerdashboard/internal/drivebackup"
 )
+
+// setupStep is one step of installing with scripts/setup, as far as the dashboard can tell
+// by itself: from its settings, its database and the backup service's note in the data
+// volume. It never calls Cloudflare or Discord and never names a credential or a path.
+// State is done, todo or unknown; Command is what to run on the host for it.
+type setupStep struct {
+	Key     string `json:"key"`
+	Label   string `json:"label"`
+	State   string `json:"state"`
+	Detail  string `json:"detail"`
+	Command string `json:"command"`
+}
+
+// setupBackupMaxAge is how old the last backup may be: the backup service runs hourly.
+const setupBackupMaxAge = 3 * time.Hour
 
 // SetupConfig records integration presence and the public documentation URL, never credentials or secret file paths.
 type SetupConfig struct {
@@ -120,9 +136,68 @@ func (c *Ctx) setupStatus() error {
 	entries = append(entries, setupIntegration{"d1-backups", "D1 backups", "configured", "Managed by the backup container. Last D1 upload: unavailable in dashboard status.", "none", docsURL})
 	add("bootstrap-owner", "Bootstrap owner", s.cfg.Setup.BootstrapOwner, "Set BOOTSTRAP_OWNER_DISCORD_ID and BOOTSTRAP_OWNER_NAME in host configuration. Existing ownership survives restarts.")
 	add("sealing-key", "OAuth sealing key", s.sealer != nil, "Derived from GOOGLE_OAUTH_CLIENT_SECRET_FILE in host secrets; keep it stable across restarts.")
+	steps, err := c.setupSteps()
+	if err != nil {
+		return err
+	}
 	c.W.Header().Set("Cache-Control", "no-store")
-	writeJSON(c.W, http.StatusOK, map[string]any{"integrations": entries})
+	writeJSON(c.W, http.StatusOK, map[string]any{"integrations": entries, "steps": steps})
 	return nil
+}
+
+// setupSteps lists the scripts/setup steps in install order, each with whether it looks
+// done and the command that does it.
+func (c *Ctx) setupSteps() ([]setupStep, error) {
+	s := c.S
+	const verify = "scripts/setup verify"
+	steps := []setupStep{}
+	step := func(key, label, state, detail, command string) {
+		steps = append(steps, setupStep{key, label, state, detail, command})
+	}
+	if s.cfg.Discord != nil {
+		step("settings", "Host settings and Discord sign-in", "done", "DISCORD_CLIENT_ID and its client secret are set.", "scripts/setup discord --yes")
+	} else {
+		step("settings", "Host settings and Discord sign-in", "todo", "Discord sign-in is not configured, so nobody can sign in to the dashboard.",
+			"scripts/setup host --yes, then scripts/setup discord --yes")
+	}
+	owners, err := s.db.Read().Owners(c.Context())
+	if err != nil {
+		return nil, err
+	}
+	if len(owners) > 0 {
+		n := "1 owner"
+		if len(owners) != 1 {
+			n = fmt.Sprintf("%d owners", len(owners))
+		}
+		step("owner", "First owner", "done", n+" in the dashboard.", "scripts/setup discord connect")
+	} else {
+		step("owner", "First owner", "todo", "No owner yet.", "scripts/setup discord connect")
+	}
+	if s.cfg.Setup.DiscordWebhook {
+		step("notifications", "Discord notifications", "done", "A notification webhook is set.", "scripts/setup discord connect")
+	} else {
+		step("notifications", "Discord notifications", "todo", "No notification webhook, so alerts reach nobody.", "scripts/setup discord connect")
+	}
+	at := func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") }
+	note, err := backupstatus.Read(filepath.Dir(s.db.Path))
+	switch {
+	case err != nil:
+		step("backups", "Backups", "unknown", "The backup service's status note cannot be read.", verify)
+	case note == nil:
+		step("backups", "Backups", "unknown", "The backup service has not reported yet. It does after each run: when it starts, then every hour.", verify)
+	case !note.RecipientSet:
+		step("backups", "Backups", "todo", "BACKUP_AGE_RECIPIENT is not set, so every backup fails. Last attempt "+at(note.LastAttempt)+".",
+			"scripts/setup kit --age-recipient age1…")
+	case note.LastSuccess.IsZero():
+		step("backups", "Backups", "todo", "No backup has succeeded yet. Last attempt "+at(note.LastAttempt)+".", verify)
+	case s.now().Sub(note.LastSuccess) > setupBackupMaxAge:
+		step("backups", "Backups", "todo", "The last backup succeeded "+at(note.LastSuccess)+", more than 3 hours ago. Last attempt "+at(note.LastAttempt)+".", verify)
+	default:
+		step("backups", "Backups", "done", "The last backup succeeded "+at(note.LastSuccess)+".", verify)
+	}
+	step("tokens", "Service token expiry", "unknown",
+		"The expiry dates are in setup-state.json on the host, which only root can read, so the dashboard cannot check them. The command warns 30 days before a token expires.", verify)
+	return steps, nil
 }
 
 func setupRun(ms int64) string {

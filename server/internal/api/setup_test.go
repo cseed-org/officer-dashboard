@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"officerdashboard/internal/auth"
+	"officerdashboard/internal/backupstatus"
 	"officerdashboard/internal/calendar"
 	"officerdashboard/internal/cfsync"
 	"officerdashboard/internal/cloudflare"
@@ -268,5 +269,67 @@ func TestSetupDocsURLCanBeConfigured(t *testing.T) {
 		if entry.Docs != "https://club.example.org/docs/configuration" {
 			t.Fatalf("unexpected docs URL: %s", entry.Docs)
 		}
+	}
+}
+
+// The setup page's install steps come from what the dashboard knows by itself: its
+// settings, its owners and the backup service's note in the data volume (PR 9).
+func TestSetupStatusStepsFromWhatTheServerKnows(t *testing.T) {
+	e := newEnv(t)
+	dir := filepath.Dir(e.db.Path)
+	steps := func() map[string]map[string]any {
+		t.Helper()
+		r := e.mustOK(e.get("/api/setup/status", e.as("user-leadership")))
+		out := map[string]map[string]any{}
+		var order []string
+		for _, v := range r.list("steps") {
+			s := v.(map[string]any)
+			out[s["key"].(string)] = s
+			order = append(order, s["key"].(string))
+			if s["command"] == "" || s["detail"] == "" || s["label"] == "" {
+				t.Fatalf("incomplete step %v", s)
+			}
+			if strings.Contains(s["detail"].(string), dir) {
+				t.Fatalf("step %s names a path", s["key"])
+			}
+		}
+		if strings.Join(order, ",") != "settings,owner,notifications,backups,tokens" {
+			t.Fatalf("steps %v", order)
+		}
+		return out
+	}
+	st := steps()
+	if st["owner"]["state"] != "done" || st["backups"]["state"] != "unknown" || st["tokens"]["state"] != "unknown" {
+		t.Fatalf("fresh: %v", st)
+	}
+	if st["tokens"]["command"] != "scripts/setup verify" {
+		t.Fatalf("tokens: %v", st["tokens"])
+	}
+	for _, c := range []struct {
+		name               string
+		success            time.Time
+		recipient          bool
+		state, detail, cmd string
+	}{
+		{"no recipient", time.Time{}, false, "todo", "BACKUP_AGE_RECIPIENT is not set", "scripts/setup kit --age-recipient age1…"},
+		{"never succeeded", time.Time{}, true, "todo", "No backup has succeeded yet", "scripts/setup verify"},
+		{"too old", testNow.Add(-5 * time.Hour), true, "todo", "more than 3 hours ago", "scripts/setup verify"},
+		{"recent", testNow.Add(-40 * time.Minute), true, "done", "The last backup succeeded 2026-10-31 17:20 UTC.", "scripts/setup verify"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_ = os.Remove(filepath.Join(dir, backupstatus.File))
+			if !c.success.IsZero() {
+				if err := backupstatus.Record(dir, c.success, true, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := backupstatus.Record(dir, testNow.Add(-10*time.Minute), !c.success.IsZero() && c.success.After(testNow.Add(-10*time.Minute)), c.recipient); err != nil {
+				t.Fatal(err)
+			}
+			b := steps()["backups"]
+			if b["state"] != c.state || !strings.Contains(b["detail"].(string), c.detail) || b["command"] != c.cmd {
+				t.Fatalf("%v", b)
+			}
+		})
 	}
 }
