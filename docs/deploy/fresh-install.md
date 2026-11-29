@@ -123,7 +123,8 @@ compresses and encrypts it before uploading it to a dedicated Cloudflare D1
 database through a Worker (a small hosted API). The private decryption key stays
 on the recovery workstation, never on the production server.
 
-**With `scripts/setup`**, do only step 1 here. In step 5,
+**With `scripts/setup`**, do only step 1 here, or leave the key to
+[`scripts/setup kit`](#backup-key-and-recovery-kit-with-scriptssetup-kit) at the end of step 5. In step 5,
 [Cloudflare with `scripts/setup`](#cloudflare-with-scriptssetup) does steps 2–6 for
 you: it creates the D1 database and its tables, the `dashboard-backups-host` token
 (into `secrets/backup/`), the backup hostname's Access application, and the Worker
@@ -295,7 +296,7 @@ and Bot Fight Mode must be **Off** (cloudflare.md steps 6.1 and 7).
 
 It also writes `BACKUP_SINK_URL` into `backup.env` once the backup Worker's custom
 domain is up, and leaves `BACKUP_AGE_RECIPIENT` to you: backups stay off until it
-is set (step 4.1). A record already on the backup hostname stops it before any
+is set (step 4.1, or `scripts/setup kit` below). A record already on the backup hostname stops it before any
 change, because Cloudflare refuses a Worker custom domain there; setup never
 removes one.
 
@@ -304,6 +305,35 @@ Do not start the stack until `apply` exits 0 and says every step read back
 stopped, without making a second copy. Then delete the token in Cloudflare and
 its file, and continue at step 6. Details:
 [Setup apply](../configuration.md#setup-apply-scriptssetup-apply).
+
+### Backup key and recovery kit with `scripts/setup kit`
+
+Run this last, in a terminal on the host, once `apply` exits 0. It writes
+`BACKUP_AGE_RECIPIENT` and shows everything a restore on a new machine needs. Copy
+it to your offline recovery storage, beside the private key.
+
+The recommended way keeps the private key off the host. Make the key on the
+recovery workstation (step 4.1), then run:
+
+```sh
+<install-dir>/scripts/setup kit --age-recipient <age1… public recipient from step 4.1>
+```
+
+It prints a one-line check to run on the workstation, with the path of your key
+file. Type back the code that check prints. Only then is the recipient written.
+
+Without `--age-recipient`, the kit makes the key on the host, in memory. It shows
+the private key once, after you confirm the screen is private. Save it offline,
+with a second copy. Press Enter, then type its last 8 characters from your saved
+copy. A wrong answer, no answer or Ctrl-C writes nothing and discards the key.
+
+**If the private key is lost, every backup is lost with it.** An existing
+`BACKUP_AGE_RECIPIENT` is never changed. The kit restarts nothing: backups start
+when the stack starts in step 6, or when you recreate the backup service.
+[Recovery kit](../configuration.md#recovery-kit-scriptssetup-kit) has the details,
+including what setup cannot keep off the screen or out of swap.
+[What to keep, and where](upgrade-existing.md#what-to-keep-and-where) lists what
+to keep.
 
 ### By hand
 
