@@ -42,8 +42,10 @@ type Service struct {
 	// aborts counts passes in a row that found the group changed just before the write (runMu).
 	aborts int
 
-	mu        sync.Mutex
-	last      *Plan
+	mu   sync.Mutex
+	last *Plan
+	// lastGroup is the group as that pass read it: what a take-over is checked against.
+	lastGroup *Group
 	lastAt    time.Time
 	retryAt   time.Time
 	token     *TokenInfo
@@ -252,7 +254,7 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 	in := InputFrom(snap, s.cfg.GroupID, g, nowMs)
 	plan := Build(in)
 	s.mu.Lock()
-	s.last, s.lastAt = plan, now
+	s.last, s.lastGroup, s.lastAt = plan, g, now
 	s.mu.Unlock()
 	approval := boundApproval(st)
 	add, remove, held := plan.Decide(approval)
@@ -498,6 +500,9 @@ func (s *Service) removed(ctx context.Context, w *store.Queries, email string, m
 	}
 	if account {
 		entry["account"] = true
+	}
+	if m.TakenOverAt != nil {
+		entry["takenOver"] = true
 	}
 	quick := m.AddedAt != nil && now-*m.AddedAt < QuickRemoval.Milliseconds()
 	if quick {

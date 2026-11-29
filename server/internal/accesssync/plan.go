@@ -78,6 +78,8 @@ type Item struct {
 	// Account: a removal of an email the dashboard added for an account (counts toward G3; see
 	// FromAccount).
 	Account bool `json:"account,omitempty"`
+	// TakenOver: an owner took this email over (it was in the group with no record).
+	TakenOver bool `json:"takenOver,omitempty"`
 }
 
 // Hold is a guard that stopped (part of) a pass.
@@ -289,10 +291,12 @@ func Build(in *Input) *Plan {
 		case g2Owner(in, email):
 			it := item(email)
 			it.Note = "An owner's email: the sync never removes it. Remove it by hand if you mean to."
+			it.TakenOver = m.TakenOverAt != nil
 			p.Kept = append(p.Kept, it)
 		default:
 			it := item(email)
 			it.Account = FromAccount(in.Members[email])
+			it.TakenOver = m.TakenOverAt != nil
 			p.Removes = append(p.Removes, it)
 		}
 	}

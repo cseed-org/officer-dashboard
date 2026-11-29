@@ -46,6 +46,49 @@ type AccessSyncDTO struct {
 	NoAccessEmail   int                    `json:"noAccessEmail"`
 	Invites         []AccessInviteGrantDTO `json:"inviteGrants"`
 	CanManage       bool                   `json:"canManage"` // the viewer is an owner
+	// TakeOver is the owner take-over of emails in the group the dashboard has no record of.
+	TakeOver *AccessTakeOverDTO `json:"takeOver"`
+}
+
+// AccessTakeOverDTO lists what an owner may take over, whether they may now (and why not), and
+// what was taken over.
+type AccessTakeOverDTO struct {
+	Allowed     bool                           `json:"allowed"`
+	Refused     *string                        `json:"refused"`
+	Reason      *string                        `json:"reason"`
+	ReadAt      *string                        `json:"readAt"`
+	Fingerprint string                         `json:"fingerprint"`
+	Max         int                            `json:"max"`
+	Candidates  []accesssync.TakeOverCandidate `json:"candidates"`
+	TakenOver   []AccessTakenOverDTO           `json:"takenOver"`
+	Removed     []AccessTakeOverRemovedDTO     `json:"removed"`
+}
+
+// AccessTakenOverDTO is an email an owner took over that the dashboard still records.
+type AccessTakenOverDTO struct {
+	Email      string  `json:"email"`
+	By         *string `json:"by"` // the owner's name
+	At         string  `json:"at"`
+	State      string  `json:"state"`
+	Outcome    string  `json:"outcome"`
+	Held       bool    `json:"held"`
+	Releasable bool    `json:"releasable"`
+}
+
+// AccessTakeOverRemovedDTO is a taken-over email the sync removed in the last week.
+type AccessTakeOverRemovedDTO struct {
+	Email     string `json:"email"`
+	RemovedAt string `json:"removedAt"`
+}
+
+// AccessTakeOverPreviewDTO is what a take-over will lead to, and the phrase to type.
+type AccessTakeOverPreviewDTO struct {
+	Stays         []accesssync.TakeOverCandidate `json:"stays"`
+	Removed       []accesssync.TakeOverCandidate `json:"removed"`
+	Kept          []accesssync.TakeOverCandidate `json:"kept"`
+	Held          bool                           `json:"held"`
+	Holds         []accesssync.Hold              `json:"holds"`
+	ConfirmPhrase string                         `json:"confirmPhrase"`
 }
 
 // AccessInviteGrantDTO is a pending invite whose email is in the dashboard's group: access
@@ -174,8 +217,172 @@ func (c *Ctx) accessSyncStatus() error {
 		}
 		out.Token = t
 	}
+	if out.TakeOver, err = takeOverDTO(ctx, svc, users); err != nil {
+		return err
+	}
 	writeJSON(c.W, 200, out)
 	return nil
+}
+
+func takeOverDTO(ctx context.Context, svc *accesssync.Service, users []store.User) (*AccessTakeOverDTO, error) {
+	l, err := svc.TakeOverList(ctx)
+	if err != nil {
+		return nil, err
+	}
+	names := map[string]string{}
+	for _, u := range users {
+		names[u.ID] = u.Name
+	}
+	d := &AccessTakeOverDTO{Allowed: l.Allowed, Fingerprint: l.Fingerprint, Max: l.Max, Candidates: l.Candidates, TakenOver: []AccessTakenOverDTO{}, Removed: []AccessTakeOverRemovedDTO{}}
+	if l.Refused != "" {
+		d.Refused, d.Reason = &l.Refused, &l.Reason
+	}
+	if !l.ReadAt.IsZero() {
+		iso := isoMs(l.ReadAt.UnixMilli())
+		d.ReadAt = &iso
+	}
+	for _, t := range l.TakenOver {
+		x := AccessTakenOverDTO{Email: t.Email, At: isoMs(t.At), State: t.State, Outcome: t.Outcome, Held: t.Held, Releasable: t.Releasable}
+		if n, ok := names[t.By]; ok {
+			x.By = &n
+		}
+		d.TakenOver = append(d.TakenOver, x)
+	}
+	for _, r := range l.Removed {
+		d.Removed = append(d.Removed, AccessTakeOverRemovedDTO{Email: r.Email, RemovedAt: isoMs(r.RemovedAt)})
+	}
+	return d, nil
+}
+
+// accessSyncTakeOverCaller is the browser-only gate in front of the take-over: a signed-in
+// person (never a service token), not acting through an agent. Whether they are an owner is
+// checked again inside the write.
+func (c *Ctx) accessSyncTakeOverCaller() error {
+	if _, err := c.officer(); err != nil {
+		return err
+	}
+	if c.Agent != "" {
+		return forbidden("Only an owner, in the browser, can take over or release Cloudflare access emails.")
+	}
+	return nil
+}
+
+func takeOverErr(err error) error {
+	if te, ok := err.(*accesssync.TakeOverError); ok {
+		return fail(te.Status, te.Code, te.Message)
+	}
+	return err
+}
+
+func previewDTO(p *accesssync.TakeOverPreview) AccessTakeOverPreviewDTO {
+	return AccessTakeOverPreviewDTO{Stays: p.Stays, Removed: p.Removed, Kept: p.Kept, Held: p.Held, Holds: p.Holds, ConfirmPhrase: p.ConfirmPhrase}
+}
+
+func takeOverBody(r *validate.Reader) (emails []string, fingerprint string) {
+	emails = r.Strings("emails", true, 1, 50, nil, 254)
+	fingerprint = r.Str("fingerprint", validate.S{Req: true, Min: 1, Max: 128}).V
+	return emails, fingerprint
+}
+
+// accessSyncTakeOverPreview says what taking over these emails would lead to, after every check
+// the take-over itself makes. It writes nothing.
+func (c *Ctx) accessSyncTakeOverPreview() error {
+	if err := c.accessSyncTakeOverCaller(); err != nil {
+		return err
+	}
+	var emails []string
+	var fingerprint string
+	if err := c.jsonBody(func(r *validate.Reader) { emails, fingerprint = takeOverBody(r) }); err != nil {
+		return err
+	}
+	if _, err := c.ownerIn(c.S.db.Read()); err != nil {
+		return err
+	}
+	svc, err := c.accessSyncConfigured()
+	if err != nil {
+		return err
+	}
+	p, err := svc.PreviewTakeOver(c.Context(), emails, fingerprint)
+	if err != nil {
+		return takeOverErr(err)
+	}
+	writeJSON(c.W, 200, previewDTO(p))
+	return nil
+}
+
+// accessSyncTakeOver records the named emails as the dashboard's own (owners only, typed
+// confirmation). Nothing is written to Cloudflare: the sync's next pass acts on them.
+func (c *Ctx) accessSyncTakeOver() error {
+	if err := c.accessSyncTakeOverCaller(); err != nil {
+		return err
+	}
+	var emails []string
+	var fingerprint, confirm string
+	if err := c.jsonBody(func(r *validate.Reader) {
+		emails, fingerprint = takeOverBody(r)
+		confirm = r.Str("confirm", validate.S{Req: true, Max: 64}).V
+	}); err != nil {
+		return err
+	}
+	// Refuse a non-owner before anything else; the write checks again.
+	if _, err := c.ownerIn(c.S.db.Read()); err != nil {
+		return err
+	}
+	takeOverWriteHook()
+	svc, err := c.accessSyncConfigured()
+	if err != nil {
+		return err
+	}
+	p, err := svc.TakeOver(c.Context(), accesssync.TakeOverRequest{Emails: emails, Fingerprint: fingerprint, Confirm: confirm}, c.takeOverOwner)
+	if err != nil {
+		return takeOverErr(err)
+	}
+	writeJSON(c.W, 200, map[string]any{"ok": true, "result": previewDTO(p)})
+	return nil
+}
+
+// accessSyncRelease puts a taken-over email back to "not recorded", before the pass that would
+// remove it (owners only).
+func (c *Ctx) accessSyncRelease() error {
+	if err := c.accessSyncTakeOverCaller(); err != nil {
+		return err
+	}
+	var email string
+	if err := c.jsonBody(func(r *validate.Reader) { email = accessEmailField(r).V }); err != nil {
+		return err
+	}
+	if email == "" {
+		issues := &validate.Issues{}
+		issues.Add("accessEmail", "Required")
+		return validationError(issues)
+	}
+	// Refuse a non-owner before anything else; the write checks again.
+	if _, err := c.ownerIn(c.S.db.Read()); err != nil {
+		return err
+	}
+	takeOverWriteHook()
+	svc, err := c.accessSyncConfigured()
+	if err != nil {
+		return err
+	}
+	if err := svc.ReleaseTakeOver(c.Context(), email, c.takeOverOwner); err != nil {
+		return takeOverErr(err)
+	}
+	writeJSON(c.W, 200, map[string]any{"ok": true})
+	return nil
+}
+
+// takeOverWriteHook lets a test change the caller's authority after the early owner check and
+// before the write re-checks it.
+var takeOverWriteHook = func() {}
+
+// takeOverOwner is the owner check run inside the take-over's write transaction.
+func (c *Ctx) takeOverOwner(w *store.Queries) (string, error) {
+	u, err := c.ownerIn(w)
+	if err != nil {
+		return "", err
+	}
+	return u.ID, nil
 }
 
 func (c *Ctx) accessSyncConfigured() (*accesssync.Service, error) {

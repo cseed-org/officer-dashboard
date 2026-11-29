@@ -189,6 +189,9 @@ func (s *Server) routes(mux *http.ServeMux) {
 	h("POST /api/admin/access-sync/pause", (*Ctx).accessSyncPause)
 	h("POST /api/admin/access-sync/resume", (*Ctx).accessSyncResume)
 	h("POST /api/admin/access-sync/restore", (*Ctx).accessSyncRestore)
+	h("POST /api/admin/access-sync/take-over/preview", (*Ctx).accessSyncTakeOverPreview)
+	h("POST /api/admin/access-sync/take-over", (*Ctx).accessSyncTakeOver)
+	h("POST /api/admin/access-sync/release", (*Ctx).accessSyncRelease)
 
 	h("GET /api/agent/jobs", (*Ctx).agentJobs)
 	h("POST /api/agent/jobs/{id}/claim", (*Ctx).agentJobClaim)

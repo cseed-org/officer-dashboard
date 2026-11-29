@@ -35,6 +35,10 @@ type AccessMember struct {
 	// Source is where the email came from when the dashboard added it: "account" or "invite";
 	// nil for rows from before it was recorded (treated as an account's).
 	Source *string
+	// TakenOverAt and TakenOverBy (a user id) are set when an owner took over an email that was
+	// already in the group with no record (migration 0042); nil otherwise.
+	TakenOverAt *int64
+	TakenOverBy *string
 }
 
 // AccessRevocation is a session revoke still to send.
@@ -163,7 +167,7 @@ func (q *Queries) AccessSnapshot(ctx context.Context, removedSince int64) (*Acce
 
 // AccessMembers lists every email the dashboard recorded as its own.
 func (q *Queries) AccessMembers(ctx context.Context) ([]AccessMember, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT email,state,added_at,changed_at,note,source FROM access_sync_members ORDER BY email`)
+	rows, err := q.q.QueryContext(ctx, `SELECT email,state,added_at,changed_at,note,source,taken_over_at,taken_over_by FROM access_sync_members ORDER BY email`)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +175,7 @@ func (q *Queries) AccessMembers(ctx context.Context) ([]AccessMember, error) {
 	out := []AccessMember{}
 	for rows.Next() {
 		var m AccessMember
-		if err := rows.Scan(&m.Email, &m.State, &m.AddedAt, &m.ChangedAt, &m.Note, &m.Source); err != nil {
+		if err := rows.Scan(&m.Email, &m.State, &m.AddedAt, &m.ChangedAt, &m.Note, &m.Source, &m.TakenOverAt, &m.TakenOverBy); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -193,6 +197,61 @@ func (q *Queries) SetAccessMember(ctx context.Context, email, state string, adde
 func (q *Queries) SetAccessMemberSource(ctx context.Context, email, source string) error {
 	_, err := q.q.ExecContext(ctx, `UPDATE access_sync_members SET source=? WHERE email=?`, source, email)
 	return err
+}
+
+// TakeOverAccessMember records an email an owner took over as the dashboard's own: added, from an
+// account (so its removal counts toward the hold), with no known add time, and who took it over
+// and when. Only an email with no row, or one marked removed by hand, can be taken over; it
+// reports false when the email is already the dashboard's (adding, added or removing).
+func (q *Queries) TakeOverAccessMember(ctx context.Context, email, by string, now int64) (bool, error) {
+	res, err := q.q.ExecContext(ctx, `INSERT INTO access_sync_members(email,state,added_at,changed_at,note,source,taken_over_at,taken_over_by) VALUES(?,'added',NULL,?,NULL,'account',?,?)
+ ON CONFLICT(email) DO UPDATE SET state='added', added_at=NULL, changed_at=excluded.changed_at, note=NULL, source='account', taken_over_at=excluded.taken_over_at, taken_over_by=excluded.taken_over_by
+ WHERE access_sync_members.state='missing'`, email, now, now, by)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// ReleaseAccessMember forgets a taken-over email while it is still only recorded ('added'), so it
+// is back to "not recorded by the dashboard". It reports false for any other row: not taken over,
+// already being removed, or gone.
+func (q *Queries) ReleaseAccessMember(ctx context.Context, email string) (bool, error) {
+	res, err := q.q.ExecContext(ctx, `DELETE FROM access_sync_members WHERE email=? AND state='added' AND taken_over_at IS NOT NULL`, email)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// AccessTakeOverRemoval is a taken-over email the sync has since removed from its group.
+type AccessTakeOverRemoval struct {
+	Email     string
+	RemovedAt int64
+}
+
+// AccessTakenOverRemovals lists the taken-over emails the sync removed since a time, newest first,
+// from their access.removed audit rows.
+func (q *Queries) AccessTakenOverRemovals(ctx context.Context, since int64) ([]AccessTakeOverRemoval, error) {
+	rows, err := q.q.QueryContext(ctx, `SELECT entity_id, created_at FROM audit_log WHERE entity_type='access_sync' AND action='access.removed' AND created_at>?
+ AND json_extract(after_json,'$.takenOver')=1 ORDER BY created_at DESC, rowid DESC`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AccessTakeOverRemoval{}
+	for rows.Next() {
+		var r AccessTakeOverRemoval
+		var at Ms
+		if err := rows.Scan(&r.Email, &at); err != nil {
+			return nil, err
+		}
+		r.RemovedAt = int64(at)
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // DeleteAccessMember forgets an email (it left the group, or was never there).
