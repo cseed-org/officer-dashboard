@@ -151,6 +151,9 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | POST | `/api/admin/access-sync/pause` | owner | — | — | `AccessSyncOkResponse` |
 | POST | `/api/admin/access-sync/resume` | owner | — | — | `AccessSyncOkResponse` |
 | POST | `/api/admin/access-sync/restore` | director | — | `AccessSyncRestoreRequest` | `AccessSyncOkResponse` |
+| POST | `/api/admin/access-sync/take-over/preview` | owner | — | `AccessTakeOverPreviewRequest` | `AccessTakeOverPreview` |
+| POST | `/api/admin/access-sync/take-over` | owner | — | `AccessTakeOverRequest` | `AccessTakeOverResponse` |
+| POST | `/api/admin/access-sync/release` | owner | — | `AccessSyncReleaseRequest` | `AccessSyncOkResponse` |
 | GET | `/api/me/agents` | officer | — | — | `ConnectedAgentsResponse` |
 | DELETE | `/api/me/agents/:id` | officer | — | — | `OkResponse` |
 | GET | `/api/agent/jobs` | token:agent:jobs | `AgentJobsQuery` | — | `AgentJobsResponse` |
@@ -542,7 +545,7 @@ call is made.
   example after a database restore) is never removed: the plan lists it (`unrecorded`, or
   `byHand` while still wanted), the person's state is `unmanaged_in_group` once they no longer
   belong, the panel always shows it, and `access-sync-unmanaged` alerts once (`access.unmanaged`
-  audit). It must be removed in Cloudflare by hand. A state never claims "No access" without a
+  audit). It must be removed in Cloudflare by hand, or an owner takes it over (below). A state never claims "No access" without a
   read of the group to vouch for it: before the first read since a restart it is `not_checked`,
   and while reads fail it is `waiting`.
 - **Held for an owner** (`held` in the status, with each guard's reason): the first pass for a
@@ -563,6 +566,30 @@ call is made.
   plan changes before the pass, it is spent (`access.approval_expired`). Taking the group past
   900 rules, and a preview on a group named `Officers` or `Launchpad` or already holding rules
   that aren't plain emails, can't be approved.
+- **Take over** (owners only, in the browser: never a director, an agent or a service token). The
+  one exception to "only emails it added": after a restore an owner may record emails that are in
+  the group with no record as the dashboard's own. `takeOver` in the status lists the candidates
+  (every plain email rule in the last successful read of the configured group that isn't
+  recorded), each with `match` (`active`, `invite`, `turned_off`, `nobody`), `owner` and `outcome`
+  (`stays`, `removed`, `kept`), and the list's `fingerprint`. POST `/take-over/preview` and
+  `/take-over` name the `emails` explicitly (at most 10, the additions hold) and the
+  `fingerprint`; `/take-over` also needs `confirm`, the phrase the preview returned
+  (`take over <n>`). Refused (409) while the sync is paused, not started, before any read since
+  the server started (`no_read`), after a failed call (`read_failed`), or when the last read is
+  more than 15 minutes old (`stale`, which also asks the worker to read again); 409
+  `list_changed` when the list differs from the one the owner saw, `not_in_group` for anything
+  that isn't a plain email rule in that read, `already_recorded` for one that is already the
+  dashboard's. The preview runs the planner on the last read with the emails recorded, so `held`
+  and `holds` are the real ones. The take-over writes nothing to Cloudflare: each email is
+  recorded `added` with source `account` (its removal counts toward the hold) and who took it
+  over and when (`taken_over_at`, `taken_over_by`, migration 0042). The next pass acts on it with
+  every guard: it stays while wanted, is removed once it matches no active officer or invite, and
+  an owner's email is never removed. Audited as `access.taken_over` (the owner, each email, its
+  match and outcome, and the predicted holds); `access-sync-taken-over-<uuid>` alerts owners with
+  counts and no email. POST `/release` (`accessEmail`) puts a taken-over email back to "not
+  recorded" while it is still only recorded (409 `removing` once a pass has started removing it,
+  `removed` after, with the way back: the sign-in email or an invite); audited as
+  `access.released`. Plan items carry `takenOver`, and `access.removed` rows `takenOver: true`.
 - **Pause:** POST `/pause` and `/resume` (owners) switch every Cloudflare call off and on, and
   survive restarts. The worker pauses itself when a write doesn't read back as planned, the
   group is gone (404), Cloudflare refuses a write as malformed (400), or the worker hits an
@@ -594,7 +621,8 @@ call is made.
   `access.removed`, `access.revoked`, `access.revoke_skipped`, `access.revoke_failed`,
   `access.revoke_cancelled`, `access.held`, `access.approved`, `access.paused`,
   `access.resumed`, `access.drift`, `access.readded_by_hand`, `access.restore_requested`,
-  `access.unmanaged`, `access.grant_extended`, `access.approval_expired`,
+  `access.unmanaged`, `access.grant_extended`, `access.approval_expired`, `access.taken_over`,
+  `access.released`,
   `access.failing` and `access.recovered` (on change only). Alerts go through the failure
   webhook at most hourly per key. Logs carry counts and HTTP statuses, never an email or the
   token.

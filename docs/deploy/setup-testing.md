@@ -7,7 +7,8 @@ it, and what to check by hand.
 
 **In short: the Cloudflare and Discord steps have so far run only against
 simulations of Cloudflare and Discord, never against a real account.** The host
-steps have run in tests on Linux, in Docker, with the real file owners and modes.
+steps have run in tests on Linux, in Docker, with the real file owners and modes; `export` and
+`import` only with Docker simulated.
 The list of what still has to be tried on a real account is
 [Real-world tests](real-world-tests.md).
 

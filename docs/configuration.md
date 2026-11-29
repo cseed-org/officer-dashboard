@@ -252,7 +252,9 @@ Cloudflared uses its documented [`TUNNEL_TOKEN_FILE`](https://developers.cloudfl
 `scripts/setup` runs on the Linux host, as root, from any directory; each phase runs
 `dashboard setup` from the pinned image. Every subcommand has the same shape: what it
 writes, what it never changes, and its exit codes. The sections below give the
-details. None of them deletes anything or starts or restarts a service.
+details. None of them deletes anything or starts or restarts a service, except
+`install-units`, which turns on the update timer only if you ask (and the timer then runs the
+updater, which restarts the stack).
 
 | Subcommand | Writes | Never changes | Exit codes |
 | --- | --- | --- | --- |

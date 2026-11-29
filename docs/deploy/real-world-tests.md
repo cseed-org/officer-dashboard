@@ -273,6 +273,42 @@ keep it paused until each step passes):
 - [ ] Whether Cloudflare rewrites a rule the sync added (case, key order). A
   missing or changed address must pause the sync (#132).
 
+Owner take-over of emails the dashboard has no record of (this PR; test on a
+test install, with the sync paused until each step passes, and with a test email
+you control in place of anyone real):
+
+- [ ] Restore an older database on the test install so an email is in the group
+  with no record, turn that person off, and resume: the Officers page lists the
+  email under **Take over emails the dashboard has no record of**, as a turned-off
+  account's, with "Would be removed at the next pass".
+- [ ] As a director (not an owner), the list shows with no tick boxes and no
+  buttons. As a leadership account that isn't an owner, the same.
+- [ ] As an owner, take that one email over. Before typing the phrase, the
+  confirmation names it as removed at the next pass because it matches no active
+  officer, and says the removal is held (the restore changed the group behind the
+  dashboard's back). Nothing changes in Cloudflare when you confirm: check the
+  group.
+- [ ] The next pass holds the removal; **Approve these changes**; the pass after
+  removes the email from the group and (with the session permission) ends the
+  session. The audit log has `access.taken_over` with your name, and owners got one
+  alert with no email in it.
+- [ ] Take over an email an active officer holds (added by hand in Cloudflare):
+  it stays in the group, and turning that officer off later removes it as for any
+  officer (after an approval, since the hand edit changed the group).
+- [ ] Take over an email, then press **Release** before approving: it is back under
+  "not recorded" and the next pass removes nothing. After a removal, the panel says
+  to give access back with the sign-in email or an invite, and Release is gone.
+- [ ] Take over four emails that match no one at once: the confirmation says the
+  removal will be held, and it is, until an owner approves.
+- [ ] Wait more than 15 minutes with no pass, then press **Review take-over**: it is
+  refused as stale, and a fresh read follows within a minute.
+- [ ] Pause the sync: the take-over is refused, and says why.
+- [ ] Open the list, then turn someone in it on or off in another tab: confirming
+  the take-over is refused as changed.
+- [ ] The `Officers` and `Launchpad` groups are unchanged throughout, and a
+  non-email rule you added to the dashboard's group (on a test copy) is never
+  offered for take-over.
+
 ## 7. Export and import (#131, merged)
 
 - [ ] Export writes one encrypted file, mode 0600, and shows a generated passphrase
