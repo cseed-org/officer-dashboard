@@ -564,6 +564,15 @@ await call('accessSyncPause', { who: syncOwner, expect: 409 });
 await call('accessSyncResume', { who: syncOwner, expect: 409 });
 await call('accessSyncRestore', { who: officer, body: { accessEmail: 'marcus.access@example.org' }, expect: 403 });
 await call('accessSyncRestore', { who: directorA, body: { accessEmail: 'marcus.access@example.org' }, expect: 409 });
+must(syncStatus.json.takeOver === null, 'no take-over without the sync', syncStatus.json);
+// The owner take-over: owners only, and with the sync off it refuses without touching Cloudflare.
+const takeOverBody = { emails: ['stranger@example.org'], fingerprint: 'x' };
+await call('accessSyncTakeOverPreview', { who: directorA, body: takeOverBody, expect: 403 });
+await call('accessSyncTakeOverPreview', { who: syncOwner, body: takeOverBody, expect: 409 });
+await call('accessSyncTakeOver', { who: directorA, body: { ...takeOverBody, confirm: 'take over 1' }, expect: 403 });
+await call('accessSyncTakeOver', { who: syncOwner, body: { ...takeOverBody, confirm: 'take over 1' }, expect: 409 });
+await call('accessSyncRelease', { who: directorA, body: { accessEmail: 'stranger@example.org' }, expect: 403 });
+await call('accessSyncRelease', { who: syncOwner, body: { accessEmail: 'stranger@example.org' }, expect: 409 });
 await call('invitesList', { who: officer, expect: 403 });
 await call('inviteUpdate', { who: officer, params: { id: invited.json.invite.id }, body: { name: 'x' }, expect: 403 });
 const edited = await call('inviteUpdate', { who: directorA, params: { id: invited.json.invite.id }, body: { name: 'New officer (fixed)', subteamId: 'team-build' } });

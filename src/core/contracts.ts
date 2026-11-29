@@ -892,9 +892,14 @@ export const AccessSyncItem = z.object({
   /** Other people's emails this one is a plus-address or dot variant of. */
   aliasOf: z.array(z.string()).optional(),
   note: z.string().optional(),
+  /** A removal of an email the dashboard added for an account (counts toward the hold). */
+  account: z.boolean().optional(),
+  /** An owner took this email over: it was in the group with no record (for example after a restore). */
+  takenOver: z.boolean().optional(),
 });
 export type AccessSyncItem = z.infer<typeof AccessSyncItem>;
-export const AccessSyncHold = z.object({ guard: z.string(), reason: z.string(), scope: z.enum(['all', 'removals']), approvable: z.boolean() });
+/** scope: all (nothing is written), removals (additions go on) or account_removals (only removals of account emails wait). */
+export const AccessSyncHold = z.object({ guard: z.string(), reason: z.string(), scope: z.enum(['all', 'removals', 'account_removals']), approvable: z.boolean() });
 export type AccessSyncHold = z.infer<typeof AccessSyncHold>;
 export const AccessSyncPlan = z.object({
   adds: z.array(AccessSyncItem), removes: z.array(AccessSyncItem), kept: z.array(AccessSyncItem), missing: z.array(AccessSyncItem),
@@ -912,6 +917,31 @@ export const AccessInviteGrant = z.object({
   longLived: z.boolean(),
 });
 export type AccessInviteGrant = z.infer<typeof AccessInviteGrant>;
+/** An email in the dashboard's group that it has no record of, and what taking it over would lead to. */
+export const AccessTakeOverCandidate = z.object({
+  email: z.string(), name: z.string().optional(),
+  /** Who it belongs to by the dashboard's records now. */
+  match: z.enum(['active', 'invite', 'turned_off', 'nobody']),
+  /** An owner's email: never removed. */
+  owner: z.boolean().optional(),
+  /** What the sync's next pass does once it is taken over. */
+  outcome: z.enum(['stays', 'removed', 'kept']),
+});
+export type AccessTakeOverCandidate = z.infer<typeof AccessTakeOverCandidate>;
+/** The owner take-over: what may be taken over (as of the last read of the group), and what was. */
+export const AccessTakeOver = z.object({
+  allowed: z.boolean(),
+  refused: z.enum(['paused', 'not_started', 'no_read', 'read_failed', 'stale']).nullable(), reason: z.string().nullable(),
+  readAt: IsoDateTime.nullable(), fingerprint: z.string(), max: z.number().int(),
+  candidates: z.array(AccessTakeOverCandidate),
+  takenOver: z.array(z.object({
+    email: z.string(), by: z.string().nullable(), at: IsoDateTime, state: z.enum(['adding', 'added', 'removing', 'missing']),
+    outcome: z.enum(['stays', 'removed', 'kept']), held: z.boolean(), releasable: z.boolean(),
+  })),
+  /** Taken-over emails the sync removed in the last week: the way back is an access email or an invite. */
+  removed: z.array(z.object({ email: z.string(), removedAt: IsoDateTime })),
+});
+export type AccessTakeOver = z.infer<typeof AccessTakeOver>;
 /** GET /api/admin/access-sync — directors read; canManage says the viewer is an owner. */
 export const AccessSyncStatus = z.object({
   configured: z.boolean(), groupId: z.string().nullable(), groupName: z.string().nullable(), started: z.boolean(),
@@ -923,6 +953,7 @@ export const AccessSyncStatus = z.object({
   revokeRefusedAt: IsoDateTime.nullable(),
   token: z.object({ status: z.string(), expiresOn: IsoDateTime.nullable(), expiringSoon: z.boolean(), error: z.string().nullable() }).nullable(),
   noAccessEmail: z.number().int(), inviteGrants: z.array(AccessInviteGrant), canManage: z.boolean(),
+  takeOver: AccessTakeOver.nullable(),
 });
 export type AccessSyncStatus = z.infer<typeof AccessSyncStatus>;
 /** POST /api/admin/access-sync/approve — owners; names the held plan they reviewed (409 if it changed). */
@@ -930,6 +961,20 @@ export const AccessSyncApproveRequest = z.object({ fingerprint: z.string().min(1
 /** POST /api/admin/access-sync/restore — put back an email someone removed in Cloudflare by hand. */
 export const AccessSyncRestoreRequest = z.object({ accessEmail: AccessEmail });
 export const AccessSyncOkResponse = z.object({ ok: z.literal(true), paused: z.boolean().optional() });
+/** POST /api/admin/access-sync/take-over/preview — owners; names the emails one by one and the list's fingerprint. */
+export const AccessTakeOverPreviewRequest = z.object({ emails: z.array(z.string().min(1).max(254)).min(1).max(10), fingerprint: z.string().min(1).max(128) });
+export const AccessTakeOverPreview = z.object({
+  stays: z.array(AccessTakeOverCandidate), removed: z.array(AccessTakeOverCandidate), kept: z.array(AccessTakeOverCandidate),
+  /** The next pass will hold these removals for an owner's approval. */
+  held: z.boolean(), holds: z.array(AccessSyncHold),
+  confirmPhrase: z.string(),
+});
+export type AccessTakeOverPreview = z.infer<typeof AccessTakeOverPreview>;
+/** POST /api/admin/access-sync/take-over — owners; confirm is the phrase the preview gave. */
+export const AccessTakeOverRequest = AccessTakeOverPreviewRequest.extend({ confirm: z.string().max(64) });
+export const AccessTakeOverResponse = z.object({ ok: z.literal(true), result: AccessTakeOverPreview });
+/** POST /api/admin/access-sync/release — owners; a taken-over email back to "not recorded". */
+export const AccessSyncReleaseRequest = z.object({ accessEmail: AccessEmail });
 export const AdminUser = CurrentUser.extend({
   email: z.string().nullable(),
   accessEmail: z.string().nullable(),
@@ -1867,6 +1912,9 @@ export const ENDPOINTS = {
   accessSyncPause: { method: 'POST', path: '/api/admin/access-sync/pause', auth: 'owner', response: AccessSyncOkResponse },
   accessSyncResume: { method: 'POST', path: '/api/admin/access-sync/resume', auth: 'owner', response: AccessSyncOkResponse },
   accessSyncRestore: { method: 'POST', path: '/api/admin/access-sync/restore', auth: 'director', body: AccessSyncRestoreRequest, response: AccessSyncOkResponse },
+  accessSyncTakeOverPreview: { method: 'POST', path: '/api/admin/access-sync/take-over/preview', auth: 'owner', body: AccessTakeOverPreviewRequest, response: AccessTakeOverPreview },
+  accessSyncTakeOver: { method: 'POST', path: '/api/admin/access-sync/take-over', auth: 'owner', body: AccessTakeOverRequest, response: AccessTakeOverResponse },
+  accessSyncRelease: { method: 'POST', path: '/api/admin/access-sync/release', auth: 'owner', body: AccessSyncReleaseRequest, response: AccessSyncOkResponse },
   agentsList: { method: 'GET', path: '/api/me/agents', auth: 'officer', response: ConnectedAgentsResponse },
   agentDisconnect: { method: 'DELETE', path: '/api/me/agents/:id', auth: 'officer', response: OkResponse },
 

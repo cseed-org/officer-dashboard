@@ -1,0 +1,301 @@
+import { useState } from 'preact/hooks';
+import { api, ApiCallError } from '../../lib/api/client';
+import type { Hue } from '../../lib/colors';
+import type { AccessSyncStatus, AccessTakeOver, AccessTakeOverCandidate, AccessTakeOverPreview } from '../../lib/contracts';
+import { fmtDateTime } from '../../lib/format';
+import { Drawer } from '../components/Drawer';
+import { describe, Field } from '../components/kit';
+import { PeopleChip } from '../components/PeopleTable';
+
+const errText = (e: unknown) => (e instanceof ApiCallError || e instanceof Error ? e.message : 'That didn’t work.');
+
+const MATCH: Record<AccessTakeOverCandidate['match'], string> = {
+  active: 'an active account’s sign-in email',
+  invite: 'a pending invite’s email',
+  turned_off: 'a turned-off account’s email',
+  nobody: 'matches no one here',
+};
+
+const OUTCOME: Record<AccessTakeOverCandidate['outcome'], { label: string; hue: Hue }> = {
+  stays: { label: 'Stays: managed from then on', hue: 'teal' },
+  removed: { label: 'Would be removed at the next pass', hue: 'coral' },
+  kept: { label: 'Kept: an owner’s email, never removed', hue: 'blue' },
+};
+
+const WARNING = 'Don’t take over anyone you added to this group by hand on purpose: the dashboard would then remove them when they match no active officer.';
+
+function Who({ c }: { c: AccessTakeOverCandidate }) {
+  return (
+    <>
+      <span class="mono">{c.email}</span>
+      {c.name && <span class="muted"> · {c.name}</span>}
+      <span class="small muted"> · {MATCH[c.match]}</span>
+    </>
+  );
+}
+
+function Names({ list }: { list: AccessTakeOverCandidate[] }) {
+  return (
+    <ul class="access-sync-list">
+      {list.map((c) => (
+        <li key={c.email} data-takeover-confirm-item={c.email}>
+          <Who c={c} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The typed confirmation: every consequence spelled out before anything is recorded. */
+function ConfirmTakeOver({ p, emails, fingerprint, onClose, onDone }: { p: AccessTakeOverPreview | null; emails: string[]; fingerprint: string; onClose: () => void; onDone: () => void }) {
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const close = () => {
+    setTyped('');
+    setError(null);
+    onClose();
+  };
+  const n = emails.length;
+  return (
+    <Drawer open={!!p} onClose={close} id="takeover" kind="dialog" title={`Take over ${n} ${n === 1 ? 'email' : 'emails'}?`}>
+      {p && (
+        <div class="stack" data-takeover-confirm>
+          <p>Nothing changes in Cloudflare now. From now on the dashboard treats these emails as its own, and its next pass acts on them with every usual check.</p>
+          {p.removed.length > 0 && (
+            <div class="stack" data-takeover-consequence="removed">
+              <p>
+                <strong>
+                  {p.removed.length === 1 ? 'This one' : `These ${p.removed.length}`} will be removed from Cloudflare at the next pass because {p.removed.length === 1 ? 'it matches' : 'they match'} no active officer
+                </strong>
+                , and their Cloudflare sessions ended if the sync’s token is allowed to:
+              </p>
+              <Names list={p.removed} />
+              {p.held ? (
+                <div class="notice notice--attention small" data-takeover-held>
+                  <p>The next pass holds these removals as a plan for an owner to approve on this panel, for the reason below. Nothing is removed until it is approved.</p>
+                  {p.holds.map((h) => (
+                    <p key={h.guard} data-takeover-hold={h.guard}>
+                      {h.reason}
+                    </p>
+                  ))}
+                </div>
+              ) : (
+                <p class="small" data-takeover-not-held>
+                  That is within what the sync removes on its own, so no further approval is asked: they go at the next pass (within the hour, or sooner when someone’s access changes).
+                </p>
+              )}
+            </div>
+          )}
+          {p.stays.length > 0 && (
+            <div class="stack" data-takeover-consequence="stays">
+              <p>{p.stays.length === 1 ? 'This one stays' : `These ${p.stays.length} stay`} in the group, now managed by the dashboard: removed when the person is turned off.</p>
+              <Names list={p.stays} />
+            </div>
+          )}
+          {p.kept.length > 0 && (
+            <div class="stack" data-takeover-consequence="kept">
+              <p>{p.kept.length === 1 ? 'This is an owner’s email' : `These ${p.kept.length} are owners’ emails`}: the dashboard takes {p.kept.length === 1 ? 'it' : 'them'} over but never removes an owner’s email.</p>
+              <Names list={p.kept} />
+            </div>
+          )}
+          <p class="small" data-takeover-undo>
+            Until the pass that removes an email has written to Cloudflare, you can release it from this panel: it goes back to “not recorded” and the dashboard leaves it alone. After it is removed, give access back by setting the person’s Cloudflare sign-in email or sending an invite with it.
+          </p>
+          <p class="notice notice--attention small" data-takeover-warning>
+            {WARNING}
+          </p>
+          <Field id="takeover-typed" label={<>Type “{p.confirmPhrase}” to confirm</>}>
+            <input class="input" {...describe('takeover-typed')} value={typed} autocomplete="off" spellcheck={false} onInput={(e) => setTyped(e.currentTarget.value)} />
+          </Field>
+          <p class="field-hint">This is recorded in the audit log with your name and the time, and owners get an alert.</p>
+          {error && (
+            <p class="notice notice--negative" role="alert">
+              {error}
+            </p>
+          )}
+          <div class="action-row">
+            <button
+              class="btn btn--danger"
+              disabled={busy || typed !== p.confirmPhrase}
+              data-takeover-go
+              onClick={async () => {
+                setBusy(true);
+                setError(null);
+                try {
+                  await api('accessSyncTakeOver', { body: { emails, fingerprint, confirm: typed } });
+                  setTyped('');
+                  onDone();
+                } catch (e) {
+                  setError(errText(e));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Take over
+            </button>
+            <button class="btn" onClick={close}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </Drawer>
+  );
+}
+
+function takenOverStatus(t: AccessTakeOver['takenOver'][number]) {
+  if (t.state === 'removing') return 'Being removed now. Too late to release: once it is removed, give access back by setting their Cloudflare sign-in email or sending an invite.';
+  if (t.state === 'missing') return 'Removed in Cloudflare by hand since.';
+  if (t.outcome === 'stays') return 'Managed by the dashboard. You can release it back to “not recorded”.';
+  if (t.outcome === 'kept') return 'An owner’s email: never removed. You can release it back to “not recorded”.';
+  if (t.held) return 'Its removal is held for an owner’s approval. Until the pass that removes it writes, you can release it.';
+  return 'Will be removed at the next pass. Until then, you can release it.';
+}
+
+/** The owner take-over: emails in the group with no record, picked one by one. */
+export function AccessTakeOverSection({ s, onChanged }: { s: AccessSyncStatus; onChanged: () => void }) {
+  const t = s.takeOver;
+  const [picked, setPicked] = useState<string[]>([]);
+  const [preview, setPreview] = useState<AccessTakeOverPreview | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!t || (t.candidates.length === 0 && t.takenOver.length === 0 && t.removed.length === 0)) return null;
+  const owner = s.canManage;
+  const live = picked.filter((e) => t.candidates.some((c) => c.email === e));
+  const review = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setPreview(await api('accessSyncTakeOverPreview', { body: { emails: live, fingerprint: t.fingerprint } }));
+    } catch (e) {
+      setError(errText(e));
+      onChanged();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const release = async (email: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api('accessSyncRelease', { body: { accessEmail: email } });
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+      onChanged();
+    }
+  };
+  return (
+    <section class="stack" data-access-takeover>
+      <h3>Take over emails the dashboard has no record of</h3>
+      <p class="small">
+        After a database restore the dashboard can lose its record of emails it put in this group, and then it never removes them. An owner can take such emails over, one by one: each is then the dashboard’s own, so it stays while the person is an active officer and is removed once they aren’t.
+      </p>
+      <p class="small muted">{WARNING}</p>
+      {t.candidates.length > 0 && (
+        <div class="stack" data-takeover-candidates>
+          <h4 class="small">
+            In the group, not recorded by the dashboard ({t.candidates.length}){t.readAt && <span class="muted"> · as read {fmtDateTime(t.readAt)}</span>}
+          </h4>
+          {!t.allowed && t.reason && (
+            <p class="notice notice--info small" data-takeover-refused={t.refused ?? ''}>
+              {t.reason}
+            </p>
+          )}
+          <ul class="access-sync-list access-takeover-list">
+            {t.candidates.map((c) => (
+              <li key={c.email} data-takeover-candidate={c.email}>
+                {owner ? (
+                  <label class="check">
+                    <input
+                      type="checkbox"
+                      data-takeover-pick={c.email}
+                      checked={live.includes(c.email)}
+                      disabled={!live.includes(c.email) && live.length >= t.max}
+                      onChange={(e) => setPicked(e.currentTarget.checked ? [...live, c.email] : live.filter((x) => x !== c.email))}
+                    />
+                    <span>
+                      <Who c={c} />
+                    </span>
+                  </label>
+                ) : (
+                  <Who c={c} />
+                )}{' '}
+                <PeopleChip hue={OUTCOME[c.outcome].hue} data={{ 'data-takeover-outcome': c.outcome }}>
+                  {OUTCOME[c.outcome].label}
+                </PeopleChip>
+              </li>
+            ))}
+          </ul>
+          {owner ? (
+            <div class="action-row">
+              <button class="btn" disabled={busy || live.length === 0 || (!t.allowed && t.refused !== 'stale')} data-takeover-review onClick={review}>
+                Review take-over{live.length ? ` (${live.length})` : ''}
+              </button>
+              <span class="small muted">Pick each email by name; at most {t.max} at a time.</span>
+            </div>
+          ) : (
+            <p class="small muted">Only an owner can take these over.</p>
+          )}
+        </div>
+      )}
+      {t.takenOver.length > 0 && (
+        <div class="stack" data-takeover-taken>
+          <h4 class="small">Taken over by the dashboard ({t.takenOver.length})</h4>
+          <ul class="access-sync-list">
+            {t.takenOver.map((x) => (
+              <li key={x.email} data-takeover-taken-item={x.email}>
+                <span class="mono">{x.email}</span>{' '}
+                <PeopleChip hue="violet" data={{ 'data-access-source': 'taken_over' }}>
+                  Taken over{x.by ? ` by ${x.by}` : ''}
+                </PeopleChip>
+                <span class="small muted"> · {fmtDateTime(x.at)}</span>
+                <span class="small"> {takenOverStatus(x)}</span>
+                {owner && x.releasable && (
+                  <>
+                    {' '}
+                    <button class="btn btn--small" disabled={busy} data-takeover-release={x.email} onClick={() => release(x.email)}>
+                      Release
+                    </button>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {t.removed.length > 0 && (
+        <div class="stack" data-takeover-removed>
+          <h4 class="small">Removed after a take-over, last 7 days ({t.removed.length})</h4>
+          <p class="small muted">Out of the group, so there is nothing to release. To give someone access again, set their Cloudflare sign-in email on the Officers page, or send an invite with it.</p>
+          <ul class="access-sync-list">
+            {t.removed.map((r) => (
+              <li key={r.email + r.removedAt}>
+                <span class="mono">{r.email}</span> <span class="small muted">· removed {fmtDateTime(r.removedAt)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {error && (
+        <p class="notice notice--negative" role="alert">
+          {error}
+        </p>
+      )}
+      <ConfirmTakeOver
+        p={preview}
+        emails={live}
+        fingerprint={t.fingerprint}
+        onClose={() => setPreview(null)}
+        onDone={() => {
+          setPreview(null);
+          setPicked([]);
+          onChanged();
+        }}
+      />
+    </section>
+  );
+}

@@ -5,6 +5,7 @@ import type { AccessState, AccessSyncItem, AccessSyncStatus } from '../../lib/co
 import { ACCESS_SOURCE_LABEL, ACCESS_STATE } from '../../lib/accessEmail';
 import { fmtDateTime } from '../../lib/format';
 import { PeopleChip } from '../components/PeopleTable';
+import { AccessTakeOverSection } from './AccessTakeOver';
 
 /** A person's Cloudflare access chip (directors only). */
 export function AccessChip({ access }: { access: AccessState | undefined }) {
@@ -84,6 +85,14 @@ function ItemList({ items, label, data }: { items: AccessSyncItem[]; label: stri
                 </PeopleChip>
               </>
             ) : null}
+            {it.takenOver && (
+              <>
+                {' '}
+                <PeopleChip hue="violet" data={{ 'data-access-source': 'taken_over' }}>
+                  Taken over
+                </PeopleChip>
+              </>
+            )}
             {it.note && <span class="small muted"> {it.note}</span>}
           </li>
         ))}
@@ -210,10 +219,11 @@ export function AccessSyncPanel({ s, onChanged }: { s: AccessSyncStatus; onChang
           {/* After switch-on too: emails the dashboard can't remove must never be invisible (review F-1). */}
           {s.plan && !s.plan.preview && (
             <>
-              <EmailList emails={s.plan.unrecorded} label="Still in the group, not managed by the dashboard" hint="Still in Cloudflare; the dashboard doesn’t manage these. Remove them by hand. This includes anyone turned off whose email the dashboard never recorded, for example after a database restore." data="unmanaged" />
-              <EmailList emails={s.plan.byHand} label="In the group, not recorded by the dashboard (for example after a restore)" hint="Still in Cloudflare; the dashboard doesn’t manage these. Remove them by hand. The dashboard won’t remove these when the person is turned off." data="unmanaged-wanted" />
+              <EmailList emails={s.plan.unrecorded} label="Still in the group, not managed by the dashboard" hint="Still in Cloudflare; the dashboard doesn’t manage these. Remove them by hand, or an owner can take them over below. This includes anyone turned off whose email the dashboard never recorded, for example after a database restore." data="unmanaged" />
+              <EmailList emails={s.plan.byHand} label="In the group, not recorded by the dashboard (for example after a restore)" hint="Still in Cloudflare; the dashboard doesn’t manage these. Remove them by hand, or an owner can take them over below. The dashboard won’t remove these when the person is turned off." data="unmanaged-wanted" />
             </>
           )}
+          {s.started && <AccessTakeOverSection s={s} onChanged={onChanged} />}
           {s.inviteGrants.length > 0 && (
             <div class="stack" data-access-invite-grants>
               <h4 class="small">Granted through invites, before anyone signed in ({s.inviteGrants.length})</h4>
