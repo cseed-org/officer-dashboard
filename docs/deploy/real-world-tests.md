@@ -12,9 +12,10 @@ Mark each line: `[ ]` not run, `[x]` passed, `[!]` failed (write what happened).
 
 - Merged: #119 paths, #124 preview, #125 and #127 Cloudflare apply, #126 host
   files, #128 Discord, #129 backup Worker, database and backup sign-in, #130 access
-  email, #133 recovery kit.
-- In review: access sync (#132), export and import (#131), and `scripts/setup
-  verify`, the setup-page steps and this documentation (PR 9).
+  email, #131 export and import, #132 access sync, #133 recovery kit.
+- In review: #134, `scripts/setup verify`, the setup-page steps and this
+  documentation.
+- Planned: an owner take-over of leftover emails after a restore.
 
 Keep this file up to date: add a line whenever a pull request's status lists
 something under "Unproven until the first real run". Items added from a review say
@@ -206,7 +207,7 @@ Nothing here has run against real Discord.
 - [ ] The bot invite link adds the bot with no permissions, and the bot can send a
   direct message.
 
-## 6. Access email and access sync (#130 merged; #132 in review)
+## 6. Access email and access sync (#130 and #132, merged)
 
 Access email (merged):
 
@@ -219,8 +220,8 @@ Access email (merged):
 - [ ] Re-inviting someone with the email field left empty keeps their email.
 - [ ] With no sync configured, nothing changes in Cloudflare.
 
-Access sync (fill in when it merges; it will not have run on real Cloudflare before
-you turn it on):
+Access sync (#132; it will not have run on real Cloudflare before you turn it on;
+keep it paused until each step passes):
 
 - [ ] With no settings, the dashboard makes no Cloudflare call at all.
 - [ ] Create the dashboard's own group, add it to the site policy, create the
@@ -241,7 +242,24 @@ you turn it on):
   part as waiting.
 - [ ] Pause and resume from the Officers page (owner only).
 - [ ] Restore an older database backup on a test install: nobody is removed or
-  re-added without an owner approving.
+  re-added without an owner approving. Check what the Officers page shows for
+  anyone left in the group.
+- [ ] Run `dashboard access-sync check` and write down what it says about ending
+  sessions, with and without the broader permission.
+- [ ] Watch the first write: does Cloudflare accept it, and does the dashboard's
+  read-back check pass? If not it should pause with a warning, not retry.
+- [ ] Does Cloudflare let you save the dashboard's group empty? If not, put your own
+  email in it; the dashboard leaves it alone.
+- [ ] Clear or change four officers' emails at once: held for an owner.
+- [ ] Let an invite with an email expire: its email leaves within the hour, with no
+  hold.
+- [ ] Edit the group by hand in Cloudflare: the next removal is held.
+- [ ] Revoke the token in Cloudflare: an alert, and recovery after replacing the file.
+- [ ] Point the settings at the Officers group by mistake on a test copy: it must
+  refuse to start.
+- [ ] The setup page's "Access sync" step and `scripts/setup verify` show the same
+  state as the Officers page's Cloudflare access card: off, waiting for an owner,
+  running, paused or held (#134).
 - [ ] Cloudflare accepts the group written back with every field it returned
   (`id`, `created_at`, `updated_at` included), and keeps fields the sync does not
   send. If it refuses or drops one, the sync must pause with nothing written
@@ -255,7 +273,7 @@ you turn it on):
 - [ ] Whether Cloudflare rewrites a rule the sync added (case, key order). A
   missing or changed address must pause the sync (#132).
 
-## 7. Export and import (#131 in review; fill in when it merges)
+## 7. Export and import (#131, merged)
 
 - [ ] Export writes one encrypted file, mode 0600, and shows a generated passphrase
   once.
@@ -269,6 +287,28 @@ you turn it on):
 - [ ] After restoring the database on the new host: sign-in works and the Google
   connections still work.
 - [ ] Delete the bundle afterwards.
+- [ ] Export on a host whose Docker logs to journald: neither `docker logs` nor the
+  journal shows the passphrase.
+- [ ] Move between two real hosts at the **same** install path and at a
+  **different** one. The old-host question appears each time.
+- [ ] Compare the SHA-256 import prints with the one export printed.
+- [ ] Step 1 of the move guide while an automatic update is running: it must stop
+  and say an update is running.
+- [ ] Make the final backup fail on purpose: step 1 must stop, not carry on.
+- [ ] The database copy step against the real image and volume; interrupt it once
+  and run it again.
+- [ ] In Cloudflare, look at the tunnel's connectors with the old host stopped, then
+  refresh the tunnel token: is an old connector dropped?
+- [ ] Leave the old host's update timer on, approve a release, and watch whether the
+  old host restarts. Then repeat following step 1.
+- [ ] Kill the import container partway, run import again: it completes and lists
+  any leftover temporary files.
+- [ ] On the smallest host you support, time how long import takes to open the
+  bundle.
+- [ ] Step 1 on a host whose installed release is older than export: it stops
+  before anything is turned off.
+- [ ] A hard link inside `secrets/` to a file named `cloudflare-setup-token…` is
+  left out of the bundle and listed as left out (#134, review H-1 of #131).
 - [ ] A real `docker run` of `scripts/setup export` and `import --dry-run` with a
   built image, on a test host (the launcher tests fake Docker) (#131).
 - [ ] The runbook's database copy command

@@ -9,7 +9,7 @@ use [Updates and recovery](upgrade-existing.md).
 | [Fresh install](fresh-install.md) | Install with `scripts/setup`, or by hand: sign-in, backups, start, verify |
 | [What setup has been tested against](setup-testing.md) | How far `scripts/setup` has been tested, and what to check by hand |
 | [Real-world tests](real-world-tests.md) | The checklist for trying `scripts/setup` on a real account |
-| [Updates and recovery](upgrade-existing.md) | Apply approved updates, recover from failure, test restores, run setup on an existing install |
+| [Updates and recovery](upgrade-existing.md) | Apply approved updates, recover from failure, test restores, run setup on an existing install, move to another machine |
 | [Cloudflare setup](cloudflare.md) | The manual reference for the tunnel, browser access, and agent or bot access |
 | [Google Calendar setup](google-calendar.md) | Connect the organization's shared calendars |
 | [Troubleshooting](troubleshooting.md) | Diagnose image, startup, login, or backup problems |

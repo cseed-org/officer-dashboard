@@ -5,6 +5,10 @@ Docker, Cloudflare Tunnel and Access, and encrypted backups. For a local trial,
 use [Development](../development.md). For a server with existing data, use
 [Updates and recovery](upgrade-existing.md); do not initialize a replacement database.
 
+To move a working install to another machine, follow
+[Move to another machine](upgrade-existing.md#move-to-another-machine) instead
+(`scripts/setup export` and `import`).
+
 There are two ways to install. **The normal way is one tool, `scripts/setup`**,
 described first: you do four things by hand that no tool can do for you, then
 run eight commands. [The manual steps](#the-manual-steps-reference-and-fallback)
@@ -286,6 +290,10 @@ Then:
 - do the [restore drill](upgrade-existing.md#monthly-restore-drill) once, on the
   recovery workstation;
 - connect Google services from the **Setup** page ([step 7](#7-sign-in-and-connect-services));
+- optional, off by default, once everything above works: let the dashboard keep the
+  officers' Cloudflare sign-in emails in step with its own officers list
+  ([Cloudflare setup, step 11](cloudflare.md#11-optional-let-the-dashboard-manage-officers)).
+  The **Setup** page's "Access sync" step and `verify` then show its state;
 - install the updater units: `<install-dir>/scripts/setup install-units`. It asks
   whether to turn automatic updates on; the default is no
   ([approval gate](#github-approval-gate-repository-settings-requires-approval)).

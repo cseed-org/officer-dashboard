@@ -8,7 +8,8 @@ run from `server/deploy`; every production Compose command needs
 ## Run `scripts/setup` on an install that already exists
 
 An install made by hand, or by an earlier version of setup, can use `scripts/setup`
-too: to check it, to fill a gap, or to get the recovery kit. Setup was built for
+too: to check it, to fill a gap, or to get the recovery kit. To move it to another
+machine, follow [Move to another machine](#move-to-another-machine) below. Setup was built for
 this: it **adopts** what exists and changes none of it. Its Cloudflare and Discord
 steps have so far run only against simulations
 ([What setup has and has not been tested against](setup-testing.md)), so on a live

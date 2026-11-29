@@ -22,7 +22,9 @@ The list of what still has to be tried on a real account is
 | `scripts/setup kit` | Unit tests, a real terminal (pseudo-terminal), and the real `age` command-line tool | Pasting the key from real terminals (Windows Terminal, PuTTY, macOS Terminal) over SSH |
 | `scripts/setup verify` | A simulated dashboard behind simulated Access, a simulated backup Worker and a simulated Discord | Real Cloudflare Access in front of a real dashboard and Worker |
 | The setup page's install steps (`/setup`) | Tests of the server and of the page in a browser | A real backup service writing its status note |
-| Export and import, access sync | Still in review (#131, #132) | Everything on a real host and account |
+| `scripts/setup export` and `import` | Unit tests of the bundle (round trip, wrong passphrase, tampering, every path and mode rule), launcher tests with Docker faked; the review of #131 also ran the move runbook's commands in BusyBox and on a real systemd | A real `docker run` with the real image, and a move between two real hosts |
+| The access sync (`dashboard access-sync`, the Officers page card) | A simulated Cloudflare Access API that keeps state, including refusals, surprises and a restored database | **Every call to real Cloudflare**: writing the group, reading it back, ending sessions, and which token permission each needs |
+| The access sync's state on the setup page and in `verify` | Unit tests of the summary, and a read-only status command against a test database | A real dashboard with the sync turned on |
 
 ## What this means for you
 

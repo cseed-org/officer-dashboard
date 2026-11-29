@@ -247,6 +247,26 @@ reviewed immutable digest, and use the protected production promotion workflow a
 
 Cloudflared uses its documented [`TUNNEL_TOKEN_FILE`](https://developers.cloudflare.com/tunnel/reference/run-parameters/#token-file) support. Runtime restrictions use the [Compose service controls](https://docs.docker.com/reference/compose-file/services/).
 
+## `scripts/setup` at a glance
+
+`scripts/setup` runs on the Linux host, as root, from any directory; each phase runs
+`dashboard setup` from the pinned image. Every subcommand has the same shape: what it
+writes, what it never changes, and its exit codes. The sections below give the
+details. None of them deletes anything or starts or restarts a service.
+
+| Subcommand | Writes | Never changes | Exit codes |
+| --- | --- | --- | --- |
+| `check` | nothing | anything | 0 the host is ready; 1 a prerequisite is missing (the message says which) |
+| [`host`](#host-files-scriptssetup) | with `--yes`: `.env`, `dashboard.env`, `backup.env` from their templates, the `secrets/` directories and files, the backup bearer, and `prod-image.env` once | a value or secret file that exists (only `--rotate <name>` replaces a secret), an image pin, the Compose project name and tunnel subnet of an existing install, `BACKUP_AGE_RECIPIENT` | 0 done (`missing` and `conflict` lines may remain); 1 failed; 2 usage |
+| [`preview`](#setup-preview-dashboard-setup---dry-run) | nothing, locally or in Cloudflare | anything | 0 read (drift lines included); 1 the token is refused or the read failed; 2 usage |
+| [`apply`](#setup-apply-scriptssetup-apply) | in Cloudflare, only the missing pieces, after you confirm; on the host, the secrets Cloudflare hands out (`secrets/tunnel-token`, `secrets/admin/`, `secrets/backup/`), `BACKUP_SINK_URL` and the backup `*_FILE` keys, and `setup-state.json` | anything in Cloudflare that exists; the global session length and Bot Fight Mode unless you pass `--allow-org-session-write` or `--allow-bot-fight-mode-off`; a host value that is set | 0 you may start the stack; 1 stopped or not confirmed; 2 usage; 3 a line that decides who can reach the hostname is left, or a local tunnel route must be checked by hand |
+| [`discord`](#discord-setup-scriptssetup-discord) | with `--yes`: `DISCORD_CLIENT_ID`, `secrets/app/discord-client-secret` and the optional bot token; `connect`: `BOOTSTRAP_OWNER_DISCORD_ID` and the two webhook files | a value that is set (reported as a conflict); the Discord application itself | 0 done; 1 failed or refused by Discord; 2 usage |
+| [`kit`](#recovery-kit-scriptssetup-kit) | `BACKUP_AGE_RECIPIENT` only, and only while it is unset | a recipient that is set, in any spelling | 0 done; 1 refused or failed (nothing written); 2 usage; 130 interrupted |
+| [`export`](#move-to-another-machine-scriptssetup-export-and-import) | one new encrypted bundle file, mode 0600 | the install (it only reads); a file already at the bundle's path | 0 done; 1 refused or failed (no bundle kept); 2 usage |
+| [`import`](#move-to-another-machine-scriptssetup-export-and-import) | the bundle's files into this deploy directory, after the old-host check | any file that exists (a difference is a conflict, and nothing is written); it never runs `migrate` | 0 done or nothing to do; 1 refused or failed; 2 usage |
+| [`verify`](#check-the-install-scriptssetup-verify) | nothing | anything | 0 every check ok; 1 a problem; 2 usage; 3 no problem, but something could not be checked |
+| `install-units` | the two updater units under `/etc/systemd/system`, and the timer turned on only if you say yes | a unit that differs from the one it would write (reported) | 0 done; 1 refused |
+
 ## Setup preview (`dashboard setup --dry-run`)
 
 `dashboard setup --dry-run` reads your Cloudflare account and lists, for each piece
@@ -779,6 +799,29 @@ the bundle.
 
 **Output** shows paths, sizes, modes, owners and counts, never a secret value or a
 file's content. The one exception is the passphrase, shown once by export.
+
+## Check the install (`scripts/setup verify`)
+
+`scripts/setup verify` checks a finished install and changes nothing. It needs no
+Cloudflare token. The launcher reads the stack's state (`docker compose ps`) and the
+access sync's saved state (`dashboard access-sync status`, run in the dashboard
+container: the database, read-only) and hands both to `dashboard setup verify`, which
+runs with the deploy directory mounted read-only.
+
+- **Writes:** nothing. It sends GET requests to the dashboard and the backup store,
+  plus the four requests `mcp-check` sends that the dashboard refuses (a call to
+  `/mcp` without a token, its preflight, a token request with a bad code, and a
+  service call without a dashboard token).
+- **Checks:** the host files (owners, modes, lines setup cannot read), the services,
+  the dashboard through its hostname with Access in front, the backup store and when
+  the last backup succeeded, `BACKUP_AGE_RECIPIENT`, the service tokens' expiry
+  dates in `setup-state.json`, the Discord credentials and first-owner setting, and
+  the access sync when it is configured (paused, held, failing, a group changed by
+  hand, or its token; the token's expiry date is shown on the Officers page).
+- **Never changes:** anything, on the host, in Cloudflare or in Discord.
+- **Exit codes:** 0 every check ok; 1 a problem; 2 usage; 3 no problem, but something
+  could not be checked. Each item under "Needs your attention" says what was found,
+  what was expected and what to do.
 
 ## Recovery kit (`scripts/setup kit`)
 

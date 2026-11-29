@@ -9,7 +9,9 @@ separate protected hostname are covered in [backup setup](fresh-install.md#4-pre
 `scripts/setup apply` creates what is missing (steps C and D of the install guide).
 Each step below says what the tool does for it. Use the steps here to understand
 what it did, to finish a part it stopped on, or instead of it. Step 0 has no API
-and stays manual.
+and stays manual. [Step 11](#11-optional-let-the-dashboard-manage-officers) is optional,
+off by default, and not part of setup: turn it on, if you want it, once the install
+works.
 
 - **Tunnel:** an outgoing connection from `cloudflared` to your dashboard container.
 - **Access:** a sign-in layer in front of the dashboard, allowing the emails you list.
