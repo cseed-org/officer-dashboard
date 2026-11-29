@@ -227,3 +227,17 @@ func TestConcurrentEditsWithRemovals(t *testing.T) {
 		t.Fatalf("group %v, database wants %v (held %v)", got, want, e.heldGuards())
 	}
 }
+
+// R-2: with a plan from an earlier read but the latest reads failing, someone no longer wanted
+// reads "Waiting for Cloudflare", not "No access": nothing vouches for them being out.
+func TestNoAccessIsNotClaimedWhileReadsFail(t *testing.T) {
+	x := &StateIndex{configured: true, started: true, planned: true, failing: true, lastError: "Cloudflare Access group read: HTTP 503"}
+	email := "gone@example.org"
+	if st := x.For(&email, false); st.State != PersonWaiting || st.Detail == "" {
+		t.Fatalf("reads failing: %+v", st)
+	}
+	x.failing = false
+	if st := x.For(&email, false); st.State != PersonNone {
+		t.Fatalf("a successful read vouches for it: %+v", st)
+	}
+}
