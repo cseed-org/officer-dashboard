@@ -67,7 +67,7 @@ Backup settings in backup.env (an existing value is kept, never replaced):
   exists  backup.env BACKUP_ACCESS_CLIENT_ID_FILE
   exists  backup.env BACKUP_ACCESS_CLIENT_SECRET_FILE
 Host files: nothing to do, 4 exists.
-Backups stay off until BACKUP_AGE_RECIPIENT is set in backup.env: the backup service cannot encrypt a snapshot without it, so it fails and alerts every hour. Setup does not write it here; make the age key on the recovery workstation and set it (docs/deploy/fresh-install.md step 4.1, or `scripts/setup host --age-recipient age1…`).
+Backups stay off until BACKUP_AGE_RECIPIENT is set in backup.env: the backup service cannot encrypt a snapshot without it, so it fails and alerts every hour. Setup does not write it here: run `scripts/setup kit --age-recipient age1…` with the key you made on the recovery workstation (recommended, docs/deploy/fresh-install.md step 4.1), or `scripts/setup kit` to make one and see it once.
 
 For information (1; nothing to do):
   - Worker secret BACKUP_BEARER_SECRET: set, but Cloudflare never returns its value, and the preview cannot see the host's secret files

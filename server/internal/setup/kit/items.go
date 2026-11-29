@@ -1,0 +1,263 @@
+package kit
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"officerdashboard/internal/setup/hostfiles"
+)
+
+// Item is one thing the recovery kit holds: what it is, where it lives, what it is for
+// and, when it was read, its value. A missing item says how to fix it; nothing is ever
+// made up in its place.
+type Item struct {
+	Title   string
+	Where   string
+	For     string
+	Secret  bool
+	Value   string // set only by Read with values, and only for an item found
+	Missing string // why it is missing and the step that fixes it ("" when present)
+	Note    string
+}
+
+// The names the services and backup tokens have in Cloudflare (plan.Desired; a staging
+// install made with --name-prefix carries that prefix in front).
+const (
+	ServicesTokenName = "officer-dashboard services"
+	BackupsTokenName  = "dashboard-backups-host"
+)
+
+// StateFile is the setup record of non-secret IDs (git-ignored). The kit reads the token
+// expiry dates from it when they are there.
+const StateFile = "setup-state.json"
+
+// RecipientKey is the backup.env key holding the public recipient.
+const RecipientKey = "BACKUP_AGE_RECIPIENT"
+
+// EnvValue is key's value in the deploy directory's env file, or "" when the file or key
+// is missing, empty or still the template's example (such as backup.env.example's
+// "age1...").
+func EnvValue(dir, file, key string) string {
+	raw, err := os.ReadFile(filepath.Join(dir, file))
+	if err != nil {
+		return ""
+	}
+	v, _ := hostfiles.ParseEnv(raw).Get(key)
+	if tmpl, err := os.ReadFile(filepath.Join(dir, file+".example")); err == nil {
+		if ex, ok := hostfiles.ParseEnv(tmpl).Get(key); ok && ex == v {
+			return ""
+		}
+	}
+	return strings.TrimSpace(v)
+}
+
+// Read lists the kit for the deploy directory dir. With values false it opens no file
+// beyond the env files' keys and stats the secret files; with values true it also reads
+// the secret files and fills Value. Errors name paths and reasons, never a value.
+func Read(dir string, values bool) []Item {
+	recipient := EnvValue(dir, "backup.env", RecipientKey)
+	sink := EnvValue(dir, "backup.env", "BACKUP_SINK_URL")
+	var items []Item
+	items = append(items, Item{
+		Title:  "Age private key (AGE-SECRET-KEY-1…)",
+		Where:  "not on this host: only where you saved it (offline, with a second offline copy)",
+		For:    "decrypts every backup. Whoever holds it can read them all; if it is lost, every backup is lost with it",
+		Secret: true,
+	})
+	rec := Item{Title: "Age public recipient (age1…)", Where: "backup.env, " + RecipientKey,
+		For: "the backup service encrypts each snapshot to it; it cannot decrypt anything"}
+	if recipient == "" {
+		rec.Missing = "not set: run `scripts/setup kit` (or `scripts/setup kit --age-recipient age1…` with a key you made on the recovery workstation)"
+	} else if values {
+		rec.Value = recipient
+	}
+	items = append(items, rec)
+	url := Item{Title: "Backup sink URL (the backup Worker's hostname)", Where: "backup.env, BACKUP_SINK_URL",
+		For: "where the backup service uploads snapshots, and where a restore downloads them from"}
+	if sink == "" {
+		url.Missing = "not set: run `scripts/setup host --yes --app-url https://<dashboard hostname>` (or --backup-hostname)"
+	} else if values {
+		url.Value = sink
+	}
+	items = append(items, url)
+
+	backupToken := "run `scripts/setup apply`, which creates the token and writes both files. If the token already exists, Cloudflare never shows its secret again: " +
+		"Zero Trust → Access controls → Service credentials → Service Tokens → " + BackupsTokenName + " → Refresh, then save the new secret to %s (owner 10001:10001, mode 0400)"
+	servicesToken := "run `scripts/setup apply`, which creates the token and writes both files. If the token already exists, Cloudflare never shows its secret again: " +
+		"Zero Trust → Access controls → Service credentials → Service Tokens → " + ServicesTokenName + " → Refresh, then save the new secret to %s (owner root, mode 0400) and give it to the bots and agents that use it"
+	for _, f := range []struct {
+		name, title, purpose, fix string
+	}{
+		{"backup-bearer", "Backup bearer", "the backup Worker's BACKUP_BEARER_SECRET: the backup service and a restore send it with every request",
+			"run `scripts/setup host --yes`, which generates it; a Worker that already exists must then get the same value (npx wrangler secret put BACKUP_BEARER_SECRET, docs/deploy/fresh-install.md step 4.5)"},
+		{"backup-access-client-id", "Backup Access client ID (" + BackupsTokenName + ")", "with the client secret, lets the backup service and a restore past Cloudflare Access on the backup hostname", backupToken},
+		{"backup-access-client-secret", "Backup Access client secret (" + BackupsTokenName + ")", "with the client ID, lets the backup service and a restore past Cloudflare Access on the backup hostname", backupToken},
+		{"services-access-client-id", "Services token client ID (" + ServicesTokenName + ")", "with the client secret, lets bots and agents past Cloudflare Access to the dashboard; no container reads it, so this file is its only copy on the host", servicesToken},
+		{"services-access-client-secret", "Services token client secret (" + ServicesTokenName + ")", "with the client ID, lets bots and agents past Cloudflare Access to the dashboard; no container reads it, so this file is its only copy on the host", servicesToken},
+	} {
+		items = append(items, secretItem(dir, f.name, f.title, f.purpose, f.fix, values))
+	}
+	items = append(items, expiryItem(dir, values))
+	shown := ""
+	if values {
+		shown = sink
+	}
+	items = append(items, Item{
+		Title: "Restore on a new machine",
+		Where: "run on the recovery workstation (Python 3, the age CLI and a checkout of this repository)",
+		For:   "fetches the latest snapshot, checks its hash and integrity, and writes restored.db; it never overwrites",
+		Note:  RestoreCommand(shown),
+	})
+	items = append(items, Item{
+		Title: "Move this install to another machine",
+		Where: "`scripts/setup export` on this host, `scripts/setup import` on the new one",
+		For:   "carries the env files and every file under secrets/ in one passphrase-encrypted file; it never carries the age private key, which stays where you saved it",
+	})
+	return items
+}
+
+func secretItem(dir, name, title, purpose, fix string, values bool) Item {
+	spec, known := hostfiles.LookupSecret(name)
+	rel, owner := hostfiles.SecretPath(name)
+	it := Item{Title: title, For: purpose, Secret: true,
+		Where: fmt.Sprintf("%s (owner %d:%d, mode 0400)", rel, owner.UID, owner.GID)}
+	if known && spec.EnvKey != "" {
+		set, _ := envRaw(dir, spec.EnvFile, spec.EnvKey)
+		if set != "" && set != spec.EnvValue {
+			it.Where = fmt.Sprintf("%s=%s in %s, a file you manage (setup does not read it)", spec.EnvKey, set, spec.EnvFile)
+			return it
+		}
+		it.Where += ", named by " + spec.EnvKey + " in " + spec.EnvFile
+	}
+	path := filepath.Join(dir, rel)
+	info, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		it.Missing = "missing: " + strings.ReplaceAll(fix, "%s", rel)
+		return it
+	case err != nil:
+		it.Missing = "cannot be read (" + reason(err) + ")"
+		return it
+	case !info.Mode().IsRegular():
+		it.Missing = "is not a regular file; setup does not read through it"
+		return it
+	}
+	if !values {
+		return it
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		it.Missing = "cannot be read (" + reason(err) + ")"
+		return it
+	}
+	v := strings.TrimSpace(string(raw))
+	if v == "" {
+		it.Missing = "is empty: " + strings.ReplaceAll(fix, "%s", rel)
+		return it
+	}
+	it.Value = v
+	return it
+}
+
+func envRaw(dir, file, key string) (string, bool) {
+	raw, err := os.ReadFile(filepath.Join(dir, file))
+	if err != nil {
+		return "", false
+	}
+	v, ok := hostfiles.ParseEnv(raw).Get(key)
+	return strings.TrimSpace(v), ok
+}
+
+func reason(err error) string {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err.Error()
+	}
+	return err.Error()
+}
+
+// expiryItem reads the tokens' expiry dates from setup-state.json, when a run recorded
+// them there; otherwise it says where Cloudflare shows them.
+func expiryItem(dir string, values bool) Item {
+	it := Item{Title: "When the service tokens expire",
+		For:   "an expired backup token stops every backup; an expired services token locks out the bots and agents",
+		Where: StateFile + " (services_token_expires_at, backups_token_expires_at)"}
+	var state map[string]any
+	path := filepath.Join(dir, StateFile)
+	if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
+		if raw, err := os.ReadFile(path); err == nil {
+			_ = json.Unmarshal(raw, &state)
+		}
+	}
+	var got []string
+	for _, k := range []struct{ key, name string }{{"backups_token_expires_at", BackupsTokenName}, {"services_token_expires_at", ServicesTokenName}} {
+		if v, ok := state[k.key].(string); ok && printable(v) {
+			got = append(got, k.name+": "+v)
+		}
+	}
+	if len(got) == 0 {
+		it.Note = "not recorded on this host. Cloudflare shows each token's expiry in Zero Trust → Access controls → Service credentials → Service Tokens; " +
+			"write the dates down with this kit"
+		return it
+	}
+	it.Note = strings.Join(got, "; ")
+	if !values {
+		it.Note = fmt.Sprintf("recorded for %d of the 2 tokens (dates shown with the values)", len(got))
+	}
+	return it
+}
+
+func printable(s string) bool {
+	if s == "" || len(s) > 64 {
+		return false
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// RestoreCommand is the restore on a new machine, with the sink URL filled in when known.
+func RestoreCommand(sinkURL string) string {
+	if sinkURL == "" {
+		sinkURL = "<BACKUP_SINK_URL>"
+	}
+	return "save the backup bearer, the backup client ID and the backup client secret each in its own file (mode 0600) in a private directory <dir>, then, from the checkout:\n" +
+		"  BACKUP_SINK_URL=" + sinkURL + " \\\n" +
+		"  BACKUP_BEARER_SECRET_FILE=<dir>/bearer \\\n" +
+		"  BACKUP_ACCESS_CLIENT_ID_FILE=<dir>/access-client-id \\\n" +
+		"  BACKUP_ACCESS_CLIENT_SECRET_FILE=<dir>/access-client-secret \\\n" +
+		"  DB_PATH=./restore-lock.db scripts/restore-from-d1 --snapshot latest \\\n" +
+		"    --identity <your age key file> --output ./restored.db\n" +
+		"Then set up the new host with docs/deploy/fresh-install.md and install restored.db as its step 6 says"
+}
+
+// WriteList prints the kit. Values are printed only when values is true; the caller
+// decides that only for a private terminal.
+func WriteList(w io.Writer, items []Item, values bool) error {
+	var b strings.Builder
+	for i, it := range items {
+		fmt.Fprintf(&b, "%2d. %s\n", i+1, it.Title)
+		fmt.Fprintf(&b, "    where: %s\n", it.Where)
+		fmt.Fprintf(&b, "    for:   %s\n", it.For)
+		if it.Missing != "" {
+			fmt.Fprintf(&b, "    MISSING: %s\n", it.Missing)
+		}
+		if values && it.Value != "" {
+			fmt.Fprintf(&b, "    value: %s\n", it.Value)
+		}
+		if it.Note != "" {
+			fmt.Fprintf(&b, "    %s\n", strings.ReplaceAll(it.Note, "\n", "\n    "))
+		}
+	}
+	_, err := io.WriteString(w, b.String())
+	return err
+}

@@ -266,8 +266,8 @@ func backupHostValues(deps Deps, dir string, owner hostfiles.Owner, d plan.Desir
 	_ = p.WriteText(deps.Stdout)
 	if realValue(dir, "backup.env", "BACKUP_AGE_RECIPIENT") == "" {
 		fmt.Fprintln(deps.Stdout, "Backups stay off until BACKUP_AGE_RECIPIENT is set in backup.env: the backup service cannot encrypt a snapshot without it, "+
-			"so it fails and alerts every hour. Setup does not write it here; make the age key on the recovery workstation and set it "+
-			"(docs/deploy/fresh-install.md step 4.1, or `scripts/setup host --age-recipient age1…`).")
+			"so it fails and alerts every hour. Setup does not write it here: run `scripts/setup kit --age-recipient age1…` with the key you made on the "+
+			"recovery workstation (recommended, docs/deploy/fresh-install.md step 4.1), or `scripts/setup kit` to make one and see it once.")
 	}
 	return 0
 }
