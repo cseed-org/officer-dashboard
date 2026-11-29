@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"officerdashboard/internal/setup/hostfiles"
+	"officerdashboard/internal/setup/kit"
 	"officerdashboard/internal/setup/plan"
 )
 
@@ -196,10 +197,35 @@ func runHost(_ context.Context, args []string, deps Deps) int {
 	pl.Hint("BOOTSTRAP_OWNER_DISCORD_ID", "pass --owner-discord-id (fresh-install.md step 3)")
 	pl.Hint("BACKUP_AGE_RECIPIENT", "pass --age-recipient age1… (age-keygen on the recovery workstation, fresh-install.md step 4)")
 
+	// BACKUP_AGE_RECIPIENT is read the strict way the recovery kit reads it (review F-2 of
+	// #133): a recipient already there, in any spelling, is never planned over, and a line
+	// that cannot be read safely is reported and left alone. Only the shipped placeholder and
+	// an empty value count as unset, whatever backup.env.example in this directory says.
+	backupKVs := []hostfiles.KV{{Key: "BACKUP_SINK_URL", Value: sinkURL}}
+	var recipientReport func()
+	pl.Placeholder(kit.RecipientKey, kit.Placeholder)
+	if exists(filepath.Join(dir, "backup.env")) {
+		cur, err := kit.ReadRecipient(dir)
+		switch {
+		case err != nil:
+			recipientReport = func() { pl.Report(hostfiles.Conflict, "backup.env", kit.RecipientKey, err.Error()) }
+		case cur != "" && (age == "" || age == cur):
+			recipientReport = func() { pl.Report(hostfiles.Exists, "backup.env", kit.RecipientKey, "") }
+		case cur != "":
+			recipientReport = func() {
+				pl.Report(hostfiles.Conflict, "backup.env", kit.RecipientKey,
+					"holds another recipient; setup never replaces one, since earlier backups open only with its key; kept")
+			}
+		default:
+			backupKVs = append(backupKVs, hostfiles.KV{Key: kit.RecipientKey, Value: age})
+		}
+	} else {
+		backupKVs = append(backupKVs, hostfiles.KV{Key: kit.RecipientKey, Value: age})
+	}
 	files := map[string][]hostfiles.KV{
 		".env":          {{Key: "APP_URL", Value: appURL}},
 		"dashboard.env": {{Key: "APP_URL", Value: appURL}, {Key: "DISCORD_CLIENT_ID", Value: clientID}, {Key: "BOOTSTRAP_OWNER_DISCORD_ID", Value: ownerID}},
-		"backup.env":    {{Key: "BACKUP_SINK_URL", Value: sinkURL}, {Key: "BACKUP_AGE_RECIPIENT", Value: age}},
+		"backup.env":    backupKVs,
 	}
 	if ownerName != "" {
 		files["dashboard.env"] = append(files["dashboard.env"], hostfiles.KV{Key: "BOOTSTRAP_OWNER_NAME", Value: ownerName})
@@ -259,6 +285,9 @@ func runHost(_ context.Context, args []string, deps Deps) int {
 			for _, report := range fixedReports {
 				report()
 			}
+		}
+		if name == "backup.env" && recipientReport != nil {
+			recipientReport()
 		}
 	}
 	for _, s := range planned {

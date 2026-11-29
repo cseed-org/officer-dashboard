@@ -495,6 +495,7 @@ host, pins the image, and runs `dashboard setup` from that image with
 | `scripts/setup preview [--token-file FILE]` | the read-only [Cloudflare preview](#setup-preview-dashboard-setup---dry-run). It runs as cloudflared's UID 65532 with no capabilities, and sees only `APP_URL`, `BACKUP_SINK_URL` and the tunnel token file (read-only, for the tunnel ID); neither the deploy directory nor `secrets/` is mounted. The API token goes to it on standard input. Without a token file, setup asks for the token in a terminal |
 | `scripts/setup apply [--yes] [--token-file FILE]` | the [Cloudflare apply](#setup-apply-scriptssetup-apply): prints the plan, then creates the missing Cloudflare pieces once you confirm. Runs as root with the `host --yes` capabilities and network, the deploy directory mounted read-write, and the token file read-only. Needs `host --yes` first |
 | `scripts/setup discord [--dry-run \| --yes]`, `scripts/setup discord connect` | the [Discord setup](#discord-setup-scriptssetup-discord): checks the client ID, secret and bot token with Discord and stores them, then sets the first owner and the notification webhook from one Discord consent. Runs as root with network; the deploy directory is writable only with `--yes` and for `connect`. Needs `host --yes` first |
+| `scripts/setup kit [--age-recipient age1… \| --only-list]` | the [recovery kit](#recovery-kit-scriptssetup-kit): writes `BACKUP_AGE_RECIPIENT` once the key is checked, never over an existing one, and shows what a restore needs. Runs as root with the `host --yes` capabilities (read-only with `--only-list`), no network and no Docker log, with a terminal only when both input and output are one |
 | `scripts/setup install-units [--enable-updates]` | installs the updater service, rendered for this checkout's path, and its timer. It does not turn on automatic updates unless you pass `--enable-updates` or answer yes |
 
 `host` takes the values for the env files as flags: `--app-url`,
@@ -633,6 +634,83 @@ recreates the services whose files changed
 dashboard makes that Discord account the owner while it has no owner
 (`BOOTSTRAP_OWNER_DISCORD_ID`; see
 [ownership and recovery](roles-and-permissions.md#dashboard-ownership-and-recovery)).
+
+## Recovery kit (`scripts/setup kit`)
+
+The recovery kit is everything a restore on a new machine needs, with where each
+item lives. Run it last, in a terminal on the host, after `scripts/setup apply`:
+
+| Command | What it does |
+| --- | --- |
+| `scripts/setup kit --age-recipient age1…` | **Recommended.** You made the age key on the recovery workstation (`age-keygen -o dashboard.agekey`), so this host never sees the private key. The kit prints a short encrypted block. On that workstation, run `age -d -i <your key file>`, paste the block, and end the input (Ctrl-D on Linux and macOS; Ctrl-Z, then Enter, on Windows). age prints a code only that key opens. The kit writes `BACKUP_AGE_RECIPIENT` once you type the code back. A wrong code writes nothing |
+| `scripts/setup kit` | Makes the age key in memory and shows the private key once, alone on its line, after you confirm the screen is private. You save that line as a file, press Enter (the screen is cleared), and paste the whole key back **from the file you saved**, hidden. Setup reads what you pasted with age's own parser: it must be the exact line an age key file holds (capital letters, nothing before or after it, not wrapped), and it must open what is encrypted to the recipient. Only then is `BACKUP_AGE_RECIPIENT` written. Anything else writes nothing, says what is wrong with the copy, and discards the key: destroy the copy you saved, then run the kit again for a new key. No terminal, or Ctrl-C, writes nothing too |
+| `scripts/setup kit --only-list` | Prints what the kit holds and where each item lives, without any value. Writes nothing and makes no key |
+
+When `BACKUP_AGE_RECIPIENT` is already set, the kit never changes it and never
+makes a key, whatever the flags. It shows the recipient and the rest of the kit.
+Setup has no way to replace the recipient: backups made before a new one would
+open only with the old key. Only an empty value and the template's `age1...` count
+as unset; a `backup.env.example` you edited never does. If any line of
+`backup.env`, commented out or not, names `BACKUP_AGE_RECIPIENT` next to something
+else in a form setup cannot read as one plain `KEY=value` setting (`KEY: value`, a
+commented-out recipient, two lines), the kit names the line and stops before it
+makes a key: fix it by hand. `scripts/setup host --age-recipient` reads it the same
+way. Before it makes a key, the kit also checks that the write would succeed.
+
+**If the private key is lost, every backup is lost with it.** Whoever holds it
+can read every backup. Keep it offline, with a second offline copy.
+
+Secret values are printed only when both standard input and standard output are
+a terminal, and only after you type `yes` to confirm that no one else can see the
+screen. They are never printed to a pipe or a file, and never appear in an error.
+The kit's container has no network, and Docker keeps no log of it
+(`--log-driver none`). The deploy directory is writable only when the kit may
+write `BACKUP_AGE_RECIPIENT`. A private key is never accepted as an argument, an
+environment value or a file. If one is typed where a recipient belongs, the kit
+refuses it without repeating it. Treat that key as exposed.
+
+What setup does for a key it makes, and what it cannot do:
+
+- The key exists only in the memory of the `dashboard setup kit` process, from the
+  moment it is made until that process exits at the end of the run. Go cannot
+  wipe a string, so it stays in that memory until the process ends.
+- The process is marked not dumpable before the key is made, and its core size
+  limit is set to zero. So a crash writes no core file, and processes without
+  `CAP_SYS_PTRACE` cannot read its memory. Root on the host still can.
+- On its way to your screen the key also passes through the host's `docker`
+  command and Docker's own processes (`dockerd`, `containerd-shim`, which relay the
+  terminal). Their buffers are not protected the same way.
+- Setup cannot keep the kernel from writing that memory to swap. It warns when
+  the host has swap on. Use `--age-recipient`, or a host with encrypted swap or none.
+- The private key is shown on your terminal once. Setup then clears the screen and
+  asks the terminal to drop its scrollback (`ESC[3J`). A terminal that ignores
+  that, `tmux` or `screen` history, an SSH client's log or a session recorder may
+  keep a copy. Setup cannot reach those. It says so on screen before the key
+  appears, and names tmux or screen when `scripts/setup` runs inside one, so you
+  can stop and use `--age-recipient` instead.
+- The key you paste back is read hidden, so it does not stay on the screen.
+- Setup checks that the copy you saved works. It cannot check that you pasted it
+  from a file and not from the screen, so paste it from the file.
+
+Setup restarts nothing. The backup service reads `backup.env` only when its
+container is created. It then backs up at once, and every hour after. So the first
+backup encrypted to the new recipient happens at the first of these:
+
+1. any `docker compose … up -d` from `server/deploy`, which recreates a service whose
+   env file changed, for example
+   `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d --force-recreate backup`;
+2. the stack starts for the first time ([fresh install](deploy/fresh-install.md) step 6);
+3. the updater, if you turned it on, installs a new image (it takes a backup first).
+
+Until then, a backup container that is already running fails every hour, because
+it has no recipient. A run that is declined or interrupted leaves backups off.
+
+What the kit holds is listed in
+[What to keep, and where](deploy/upgrade-existing.md#what-to-keep-and-where).
+`scripts/setup apply` records the service tokens' names and expiry dates, and the
+name prefix, in `server/deploy/setup-state.json` (no secrets; mode 0600, owner root;
+ignored by git). The kit shows them from there. Before any apply has recorded them,
+it says where Cloudflare shows them instead.
 
 ## Owner integration setup
 

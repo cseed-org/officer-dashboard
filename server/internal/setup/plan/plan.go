@@ -596,7 +596,14 @@ func diffMigrations(d Desired, o Observed) Action {
 			}
 		}
 		sort.Strings(have)
-		if len(have) == 0 && len(t.Triggers) == 0 {
+		// SQLite's and D1's own triggers are not content either (review H-2 of #129).
+		var triggers []string
+		for _, n := range t.Triggers {
+			if !internalTable(n) {
+				triggers = append(triggers, n)
+			}
+		}
+		if len(have) == 0 && len(triggers) == 0 {
 			mig.create = true
 			mig.notef("the database has no tables; setup applies the Worker's migrations and records them in %s as Wrangler does", wranglerMigrations)
 			break
@@ -616,7 +623,7 @@ func diffMigrations(d Desired, o Observed) Action {
 		if m := missing(d.D1Tables, have); len(m) > 0 {
 			gaps = append(gaps, "tables "+list(m))
 		}
-		if m := missing(d.D1Triggers, t.Triggers); len(m) > 0 {
+		if m := missing(d.D1Triggers, triggers); len(m) > 0 {
 			gaps = append(gaps, "triggers "+list(m))
 		}
 		// A table or trigger of the right name but another shape (columns, types, keys,
@@ -626,7 +633,7 @@ func diffMigrations(d Desired, o Observed) Action {
 			kind  string
 			names []string
 			want  map[string]string
-		}{{"table", have, d.D1TableDefs}, {"trigger", t.Triggers, d.D1TriggerDefs}} {
+		}{{"table", have, d.D1TableDefs}, {"trigger", triggers, d.D1TriggerDefs}} {
 			for _, name := range set.names {
 				want, ok := set.want[name]
 				got, has := t.Definitions[name]
@@ -653,11 +660,12 @@ func diffMigrations(d Desired, o Observed) Action {
 			mig.notef("it also has tables the Worker does not use (%s); setup leaves them as they are", list(extra))
 		}
 		recorded := slices.Contains(have, wranglerMigrations)
+		unreadRecord := false
 		switch {
 		case !recorded:
 		case t.AppliedUnknown != "":
 			mig.unknownf("%s", t.AppliedUnknown)
-			undefined = append(undefined, "the "+wranglerMigrations+" record")
+			unreadRecord = true
 		default:
 			if m := missing(d.D1Migrations, t.Applied); len(m) > 0 {
 				gaps = append(gaps, wranglerMigrations+" rows "+list(m))
@@ -667,11 +675,15 @@ func diffMigrations(d Desired, o Observed) Action {
 			mig.unknownf("D1 did not return the definition of %s, so setup cannot check their shape. Setup never alters a database that already has tables, so it cannot lose data",
 				strings.Join(undefined, ", "))
 		}
+		if unreadRecord { // a record has no definition (review H-4 of #129)
+			mig.unknownf("setup could not read Wrangler's %s record, so it cannot tell which migrations ran. Setup never alters a database that already has tables, so it cannot lose data",
+				wranglerMigrations)
+		}
 		if len(gaps) > 0 {
 			mig.driftf("found tables %s; expected the Worker's schema, but it lacks %s. Setup never alters a database that already has tables, so it cannot lose data",
 				list(have), strings.Join(gaps, " and "))
 		}
-		if len(gaps) > 0 || len(undefined) > 0 {
+		if len(gaps) > 0 || len(undefined) > 0 || unreadRecord {
 			mig.todof("%s", keepDatabaseStep(d, o))
 			if len(shapes) > 0 {
 				mig.todof("%s", rebuildStep(d, o))

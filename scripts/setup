@@ -7,6 +7,7 @@
   scripts/setup apply [--yes] [--token-file FILE] [flags]
   scripts/setup discord [--dry-run | --yes] [--client-id-file F] [--client-secret-file F] [--bot-token-file F]
   scripts/setup discord connect [--dry-run]
+  scripts/setup kit [--age-recipient age1...] [--only-list]
   scripts/setup install-units [--enable-updates | --no-enable-updates]
 
 `host`, `preview`, `apply` and `discord` run `dashboard setup` from the pinned image; for
@@ -71,6 +72,26 @@ def is_root():
 
 def stdin_is_tty():
     return sys.stdin.isatty()
+
+
+def stdout_is_tty():
+    return sys.stdout.isatty()
+
+
+def in_multiplexer():
+    """Whether this terminal is inside tmux or GNU screen (they set TMUX and STY)."""
+    return bool(os.environ.get('TMUX') or os.environ.get('STY'))
+
+
+def quiet_errors(parser):
+    """Make parser's errors never repeat what was typed: an argument to the kit may be a
+    secret typed in the wrong place (review N-9 of #133)."""
+    def error(message):
+        sys.stderr.write(parser.prog + ': the arguments could not be read (they are not repeated here). See `'
+                         + parser.prog + ' -h`.' + chr(10))
+        sys.exit(2)
+    parser.error = error
+    return parser
 
 
 def interactive(args, input=None):
@@ -165,7 +186,7 @@ def mount(source, target, readonly):
     return out.getvalue()
 
 
-def container(image, setup_args, *, user, caps, network, mounts, env=(), stdin=None, tty=False):
+def container(image, setup_args, *, user, caps, network, mounts, env=(), stdin=None, tty=False, log=True):
     """Run `dashboard setup <setup_args>` from image. Every phase starts from nothing:
     --cap-drop ALL, read-only root filesystem, no-new-privileges, and only the mounts and
     capabilities the caller names. Secrets reach it only on stdin or as a read-only file
@@ -174,6 +195,10 @@ def container(image, setup_args, *, user, caps, network, mounts, env=(), stdin=N
     for cap in caps:
         args += ['--cap-add', cap]
     args += ['--security-opt', 'no-new-privileges:true', '--read-only']
+    if not log:
+        # Docker's default json-file driver copies a container's output, terminal included,
+        # into a file under /var/lib/docker; a run that may show a secret keeps none.
+        args += ['--log-driver', 'none']
     for source, target, readonly in mounts:
         args += ['--mount', mount(source, target, readonly=readonly)]
     for pair in env:
@@ -530,6 +555,45 @@ def cmd_discord(deploy, opts, rest):
                      network=not (connect and opts.dry_run), mounts=mounts, tty=stdin_is_tty())
 
 
+# The kit takes two flags and nothing else: anything more could be a private key typed
+# where a recipient belongs, so it is refused and never repeated.
+AGE_RECIPIENT = re.compile(r'age1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}')
+
+
+def cmd_kit(deploy, opts, rest):
+    """The recovery kit. It shows secrets, so it gets a terminal only when both standard
+    input and standard output are one here: a pty inside the container would otherwise
+    pass the secrets on to a redirected stdout. It has no network, Docker keeps no log of
+    it, and the deploy directory is writable only when it may write BACKUP_AGE_RECIPIENT
+    (not with --only-list). The private key is never an argument, an environment value or a
+    mount: Go makes it in memory, or the admin keeps it on the workstation."""
+    check(deploy)
+    if rest or (opts.age_recipient and not AGE_RECIPIENT.fullmatch(opts.age_recipient)):
+        private = any('AGE-SECRET-KEY-' in a.upper() for a in rest + [opts.age_recipient or ''])
+        if private:
+            raise SetupError('an argument holds an age private key. setup never takes one. It is now in your shell history '
+                             'and, when run with sudo, in the sudo log (the journal or /var/log/auth.log), so treat that key '
+                             'as exposed and make a new one. Nothing was written.')
+        if rest:
+            raise SetupError('kit takes only --age-recipient age1... and --only-list. See `scripts/setup kit -h`.')
+        raise SetupError('--age-recipient must be an age recipient: age1 followed by 58 lower-case characters, the public '
+                         'key age-keygen prints.')
+    if opts.only_list and opts.age_recipient:
+        raise SetupError('--only-list writes nothing, so it takes no --age-recipient')
+    if not (deploy / 'prod-image.env').exists():
+        raise SetupError('No image pin yet (prod-image.env). Run `scripts/setup host --yes` first (docs/deploy/fresh-install.md).')
+    image, _ = image_pin(deploy, None)
+    writes = not opts.only_list
+    go = ['kit', '--deploy-dir', CONTAINER_DEPLOY]
+    go += ['--only-list'] if opts.only_list else []
+    go += ['--age-recipient', opts.age_recipient] if opts.age_recipient else []
+    # The container cannot see TMUX or STY, so the kit is told only yes or no: inside tmux or
+    # screen, whose history keeps what is shown (review F-3 of #133).
+    go.append('--in-multiplexer=' + ('true' if in_multiplexer() else 'false'))
+    return container(image, go, user='0:0', caps=WRITE_CAPS if writes else READ_CAPS, network=False,
+                     mounts=[(deploy, CONTAINER_DEPLOY, not writes)], tty=stdin_is_tty() and stdout_is_tty(), log=False)
+
+
 def check_unit_path(install):
     if not install.startswith('/'):
         raise SetupError(f'the install directory must be an absolute path, not {install!r}')
@@ -653,6 +717,17 @@ def parser():
     for name in DISCORD_FILES:
         d.add_argument('--' + name + '-file', metavar='FILE', help=f'read the {name.replace("-", " ")} from this file on the host '
                                                                    '(default: stored, else typed hidden)')
+    k = sub.add_parser('kit', allow_abbrev=False, help='the recovery kit: the backup age key and what a restore needs',
+                       epilog='Run it last, in a terminal on the host. With --age-recipient (recommended) you made the age '
+                              'key on the recovery workstation; setup prints a short block to paste into '
+                              '`age -d -i <key file>` there, and writes BACKUP_AGE_RECIPIENT once you type back the code '
+                              'age prints. Without it, setup makes the key in memory, shows the private key once, and '
+                              'writes the recipient only after you paste the whole key back from the file you saved and '
+                              'age reads it. An existing BACKUP_AGE_RECIPIENT is never changed. Secrets are shown only on a '
+                              'terminal, after you confirm the screen is private.')
+    quiet_errors(k)
+    k.add_argument('--age-recipient', metavar='age1...', help='the public recipient of a key you made with age-keygen (recommended)')
+    k.add_argument('--only-list', action='store_true', help='print what the kit holds and where, without any value')
     u = sub.add_parser('install-units', allow_abbrev=False, help='install the systemd updater units')
     u.add_argument('--unit-dir', default='/etc/systemd/system')
     u.add_argument('--install-dir', help='the checkout the units run from (default: two levels above --deploy-dir)')
@@ -665,7 +740,7 @@ def parser():
 def main(argv=None):
     p = parser()
     opts, rest = p.parse_known_args(argv)
-    if rest and opts.command not in ('host', 'preview', 'apply', 'discord'):
+    if rest and opts.command not in ('host', 'preview', 'apply', 'discord', 'kit'):
         p.error('unrecognized arguments: ' + ' '.join(rest))
     deploy = Path(opts.deploy_dir).resolve()
     os.umask(0o077)
@@ -683,6 +758,8 @@ def main(argv=None):
             return cmd_apply(deploy, opts, rest)
         if opts.command == 'discord':
             return cmd_discord(deploy, opts, rest)
+        if opts.command == 'kit':
+            return cmd_kit(deploy, opts, rest)
         return cmd_install_units(deploy, opts)
     except SetupError as error:
         print('setup: ' + str(error), file=sys.stderr)

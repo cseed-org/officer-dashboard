@@ -185,10 +185,14 @@ func TestDefinitionsMatchTheMigrations(t *testing.T) {
 // Spellings SQLite may store for the same statement normalize alike; a different column
 // does not.
 func TestNormalizeSQL(t *testing.T) {
-	a := NormalizeSQL("CREATE TABLE \"budgets\" (day TEXT PRIMARY KEY,\n  writes INTEGER NOT NULL DEFAULT 0, uploads INTEGER NOT NULL DEFAULT 0);")
+	a := NormalizeSQL("CREATE TABLE budgets (day TEXT PRIMARY KEY,\n  writes INTEGER NOT NULL DEFAULT 0, uploads INTEGER NOT NULL DEFAULT 0);")
 	b := NormalizeSQL("create table budgets(day text primary key, writes integer not null default 0 , uploads integer not null default 0)")
 	if a != b || a != TableDefinitions["budgets"] {
 		t.Fatalf("%q\n%q", a, b)
+	}
+	// A quoted name is kept as written (review H-1 of #129): it errs toward drift.
+	if NormalizeSQL("CREATE TABLE \"budgets\" (day TEXT PRIMARY KEY, writes INTEGER NOT NULL DEFAULT 0, uploads INTEGER NOT NULL DEFAULT 0)") == a {
+		t.Fatal("a quoted name lost its quotes")
 	}
 	if NormalizeSQL("CREATE TABLE budgets (day TEXT PRIMARY KEY, writes INTEGER)") == a {
 		t.Fatal("a different shape normalizes to the same text")
@@ -209,5 +213,35 @@ func TestNormalizeSQLKeepsLiterals(t *testing.T) {
 	}
 	if got := NormalizeSQL("CREATE  TABLE t(x TEXT DEFAULT 'it''s -- here' , y INT) -- note\n;"); got != "create table t(x text default 'it''s -- here',y int)" {
 		t.Errorf("got %q", got)
+	}
+}
+
+// Review H-1 of #129 (third pass): pairs SQLite stores as different definitions never
+// normalize alike. Quoted identifiers and block comments are copied as written, and only
+// ASCII is folded or read as a space.
+func TestNormalizeSQLKeepsQuotedNamesCommentsAndNonASCII(t *testing.T) {
+	for _, c := range [][2]string{
+		{`CREATE TABLE t("a b" INTEGER)`, `CREATE TABLE t(a b INTEGER)`},
+		{`CREATE TABLE t("a""b" INTEGER)`, `CREATE TABLE t(ab INTEGER)`},
+		{`CREATE TABLE t(k TEXT CHECK(k IN ("HOURLY")))`, `CREATE TABLE t(k TEXT CHECK(k IN ("hourly")))`},
+		{"CREATE TABLE t(`A` INTEGER)", "CREATE TABLE t(`a` INTEGER)"},
+		{`CREATE TABLE t([A] INTEGER)`, `CREATE TABLE t([a] INTEGER)`},
+		{"CREATE TABLE t(a INTEGER /* -- */, b TEXT)", "CREATE TABLE t(a INTEGER /* -- */)"},
+		{"CREATE TABLE t(a /* X */ INTEGER)", "CREATE TABLE t(a /* x */ INTEGER)"},
+		{"CREATE TABLE t(\xc0 INTEGER)", "CREATE TABLE t(\xe0 INTEGER)"},
+		{"CREATE TABLE t(a\x85b INTEGER)", "CREATE TABLE t(a b INTEGER)"},
+		{"CREATE TABLE t(a\xa0b INTEGER)", "CREATE TABLE t(a b INTEGER)"},
+	} {
+		if NormalizeSQL(c[0]) == NormalizeSQL(c[1]) {
+			t.Errorf("%q and %q normalize alike: %q", c[0], c[1], NormalizeSQL(c[0]))
+		}
+	}
+	// What still folds: ASCII case and ASCII blanks outside literals, names and comments.
+	if got := NormalizeSQL("CREATE\tTABLE \"T\" ( A INTEGER /* Keep  This */ )"); got != `create table "T"(a integer /* Keep  This */)` {
+		t.Errorf("got %q", got)
+	}
+	// An unterminated name or comment runs to the end without a panic.
+	for _, s := range []string{`CREATE TABLE "t`, "CREATE TABLE t /* x", "CREATE TABLE [t", "CREATE TABLE `t"} {
+		_ = NormalizeSQL(s)
 	}
 }

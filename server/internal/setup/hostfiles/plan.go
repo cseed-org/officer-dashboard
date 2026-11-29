@@ -242,6 +242,18 @@ type Planner struct {
 	plan  Plan
 	err   error
 	hints map[string]string
+	// placeholders are values that count as unset for a key, whatever any template says.
+	placeholders map[string]string
+}
+
+// Placeholder makes value count as unset for key in later Env calls, like a template's
+// example value. With it, Env can be given no template, so an edited *.example file in
+// the deploy directory never decides what counts as unset (review F-2 of #133).
+func (pl *Planner) Placeholder(key, value string) {
+	if pl.placeholders == nil {
+		pl.placeholders = map[string]string{}
+	}
+	pl.placeholders[key] = value
 }
 
 // NewPlanner plans files under root, reading and changing ownership through o.
@@ -354,7 +366,8 @@ func (pl *Planner) Env(rel, template string, values []KV) {
 	changed := create
 	for _, kv := range values {
 		cur, ok := f.Get(kv.Key)
-		kept := ok && cur != "" && !isExample(examples, kv.Key, cur)
+		placeholder, hasPlaceholder := pl.placeholders[kv.Key]
+		kept := ok && cur != "" && !isExample(examples, kv.Key, cur) && !(hasPlaceholder && cur == placeholder)
 		switch {
 		case kv.Value == "" && kept:
 			pl.add(Exists, rel, kv.Key, "")

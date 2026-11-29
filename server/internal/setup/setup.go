@@ -44,6 +44,7 @@ const usage = `usage: dashboard setup --dry-run [flags]
        dashboard setup [--yes] --deploy-dir DIR [flags]
        dashboard setup host [--dry-run | --yes] [flags]   (see dashboard setup host -h)
        dashboard setup discord [connect] [flags]          (see dashboard setup discord -h)
+       dashboard setup kit [--age-recipient R | --only-list] (see dashboard setup kit -h)
 
 With --dry-run, reads your Cloudflare account and prints what the dashboard still
 needs. Nothing is changed. Run it first.
@@ -115,6 +116,9 @@ func Run(ctx context.Context, args []string, deps Deps) int {
 	}
 	if len(args) > 0 && args[0] == "discord" {
 		return runDiscord(ctx, args[1:], deps)
+	}
+	if len(args) > 0 && args[0] == "kit" {
+		return runKit(ctx, args[1:], deps)
 	}
 	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
 	fs.SetOutput(deps.Stderr)

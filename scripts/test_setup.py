@@ -927,6 +927,140 @@ class DiscordTests(LauncherCase):
         self.assertEqual(self.docker.containers, [])
 
 
+class KitTests(LauncherCase):
+    """scripts/setup kit: the recovery kit, which may show the private key and secrets."""
+
+    def setUp(self):
+        super().setUp()
+        self.pin()
+        (self.deploy / 'backup.env').write_text('BACKUP_SINK_URL=https://backups.club.example\nBACKUP_AGE_RECIPIENT=age1...\n')
+        # Built at run time: the secret scanner reads test files too.
+        alphabet = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l'
+        self.recipient = 'age1' + ''.join(alphabet[(i * 7) % 32] for i in range(58))
+        self.private = 'AGE-SECRET-KEY-1' + ''.join(alphabet[(i * 11) % 32] for i in range(58)).upper()
+
+    def kit(self, *argv, stdin_tty=True, stdout_tty=True):
+        with patch.object(setup, 'stdout_is_tty', lambda: stdout_tty):
+            return self.launch('kit', *argv, tty=stdin_tty)
+
+    def files(self):
+        return {p: p.read_bytes() for p in self.install.rglob('*') if p.is_file()}
+
+    def test_runs_with_a_terminal_no_network_and_no_docker_log(self):
+        self.assertEqual(self.kit(), 0, self.err)
+        args, stdin = self.container()
+        self.assertIsNone(stdin)
+        self.assertEqual(args[args.index('--network') + 1], 'none')
+        self.assertEqual(args[args.index('--log-driver') + 1], 'none')
+        self.assertIn('-t', args)
+        self.assertIn('-i', args)
+        self.assertEqual(args[args.index('--user') + 1], '0:0')
+        self.assertEqual(sorted(args[i + 1] for i, a in enumerate(args) if a == '--cap-add'), sorted(setup.WRITE_CAPS))
+        self.assertEqual(args[args.index('--entrypoint'):],
+                         ['--entrypoint', '/app/dashboard', PIN, 'setup', 'kit', '--deploy-dir', '/deploy', '--in-multiplexer=false'])
+        mounts = [mount_fields(args[i + 1]) for i, a in enumerate(args) if a == '--mount']
+        self.assertEqual(len(mounts), 1)
+        self.assertEqual((mounts[0]['source'], mounts[0]['target'], mounts[0].get('readonly')), (str(self.deploy), '/deploy', None))
+        self.assertNotIn('-e', args)
+
+    def test_only_list_reads_only(self):
+        self.assertEqual(self.kit('--only-list'), 0, self.err)
+        args, _ = self.container()
+        self.assertEqual(args[-2:], ['--only-list', '--in-multiplexer=false'])
+        self.assertEqual([args[i + 1] for i, a in enumerate(args) if a == '--cap-add'], setup.READ_CAPS)
+        mount = mount_fields(args[args.index('--mount') + 1])
+        self.assertTrue(mount.get('readonly'))
+        self.assertEqual(args[args.index('--log-driver') + 1], 'none')
+
+    def test_recipient_is_passed_on(self):
+        self.assertEqual(self.kit('--age-recipient', self.recipient), 0, self.err)
+        args, _ = self.container()
+        self.assertEqual(args[-3:-1], ['--age-recipient', self.recipient])
+
+    def test_no_terminal_in_the_container_when_stdout_is_redirected(self):
+        # A pty inside the container would hand the secrets to the redirected stdout here.
+        for stdin_tty, stdout_tty in [(True, False), (False, True), (False, False)]:
+            self.docker.containers.clear()
+            self.assertEqual(self.kit(stdin_tty=stdin_tty, stdout_tty=stdout_tty), 0, self.err)
+            args, _ = self.container()
+            self.assertNotIn('-t', args)
+            self.assertNotIn('-i', args)
+
+    def test_a_private_key_is_never_passed_on_or_repeated(self):
+        for argv in [['--age-recipient', self.private], ['--age-recipient=' + self.private], [self.private],
+                     ['--only-list', self.private.lower()], ['--key', self.private]]:
+            self.docker.containers.clear()
+            before = self.files()
+            self.assertEqual(self.kit(*argv), 1)
+            self.assertIn('private key', self.err)
+            self.assertIn('sudo log', self.err)
+            self.assertEqual(self.docker.containers, [])
+            for call in self.docker.calls:
+                self.assertFalse(any(self.private.lower() in a.lower() for a in call), call)
+            self.assertNotIn(self.private.lower(), (self.out + self.err).lower())
+            self.assertEqual(self.files(), before)
+
+    def test_anything_else_is_refused_without_being_repeated(self):
+        for argv in [['--age-recipient', 'age1short'], ['--yes'], ['extra-value-xyz']]:
+            self.docker.containers.clear()
+            self.assertEqual(self.kit(*argv), 1)
+            self.assertEqual(self.docker.containers, [])
+            self.assertNotIn('extra-value-xyz', self.err)
+            self.assertNotIn('age1short', self.err)
+
+    def test_tells_the_kit_only_whether_it_runs_inside_tmux_or_screen(self):
+        # Review F-3 of #133: the container cannot see TMUX or STY, so it gets a yes or no.
+        for env, want in [({}, 'false'), ({'TMUX': '/tmp/tmux-0/default,42,0'}, 'true'), ({'STY': '4242.pts-0.host'}, 'true')]:
+            self.docker.containers.clear()
+            with patch.dict(os.environ, env, clear=False):
+                for name in ('TMUX', 'STY'):
+                    if name not in env:
+                        os.environ.pop(name, None)
+                self.assertEqual(self.kit(), 0, self.err)
+            args, _ = self.container()
+            self.assertEqual(args[-1], '--in-multiplexer=' + want)
+            for value in env.values():
+                self.assertFalse(any(value in a for a in args), 'the variable itself reached the container')
+
+    def test_argument_errors_never_repeat_what_was_typed(self):
+        # Review N-9 of #133: argparse quotes what it cannot read; the kit's parser does not.
+        secret = 'Zq9-not-a-key-but-secret-XYZ'
+        for argv in [['--only-list=' + secret], ['--age-recipient']]:
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()), \
+                    patch.object(setup, 'stdout_is_tty', lambda: True):
+                with self.assertRaises(SystemExit) as stop:
+                    setup.main(['--deploy-dir', str(self.deploy), 'kit'] + argv)
+            self.assertEqual(stop.exception.code, 2)
+            self.assertNotIn(secret, err.getvalue())
+            self.assertIn('not repeated', err.getvalue())
+            self.assertEqual(self.docker.containers, [])
+
+    def test_only_list_takes_no_recipient(self):
+        self.assertEqual(self.kit('--only-list', '--age-recipient', self.recipient), 1)
+        self.assertEqual(self.docker.containers, [])
+
+    def test_needs_the_host_phase_first(self):
+        (self.deploy / 'prod-image.env').unlink()
+        self.assertEqual(self.kit(), 1)
+        self.assertIn('scripts/setup host --yes', self.err)
+        self.assertEqual(self.docker.containers, [])
+
+    def test_a_declined_run_writes_nothing_on_the_host(self):
+        # Go declines (exit 1, as when the tail is wrong or the screen is not private): the
+        # launcher writes nothing of its own either, before or after.
+        before = self.files()
+        self.docker.exit = 1
+        self.assertEqual(self.kit(), 1)
+        self.assertEqual(self.files(), before)
+
+    def test_keeps_every_host_refusal(self):
+        self.root = False
+        self.assertEqual(self.kit(), 1)
+        self.assertIn('run it as root', self.err)
+        self.assertEqual(self.docker.containers, [])
+
+
 class BytecodeTests(unittest.TestCase):
     def test_update_and_setup_write_no_bytecode_beside_themselves(self):
         # Review N-3: the updater runs as root from the production checkout every five
