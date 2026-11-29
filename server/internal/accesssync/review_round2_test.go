@@ -189,42 +189,58 @@ func TestAGroupThatKeepsChangingCountsAsAFailure(t *testing.T) {
 }
 
 // N-3: concurrent edits that remove as well as add, under -race: one pass at a time, and the
-// group ends up matching the database. Email changes remove the old address (not an account's,
-// so not held), and one officer is turned off.
+// group ends up matching the database. An email change removes the old address, which the
+// dashboard added for an account, so it counts toward G3 like turning someone off (R-4). Each
+// round therefore makes one such removal alongside concurrent additions, and the clock moves
+// past the 24-hour window between rounds.
 func TestConcurrentEditsWithRemovals(t *testing.T) {
 	e := newEnv(t)
 	e.started(five)
 	e.fake.Delay = 2 * time.Millisecond
 	ctx := context.Background()
-	var wg sync.WaitGroup
-	for i := 0; i < 8; i++ {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			switch {
-			case i == 0:
-				e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
-			case i%2 == 0:
-				e.exec(`UPDATE users SET access_email=? WHERE id='user-ava'`, fmt.Sprintf("ava%d@example.org", i))
-			default:
-				e.exec(`UPDATE users SET access_email=? WHERE id='user-riley'`, fmt.Sprintf("riley%d@example.org", i))
-			}
-			e.svc.Kick()
-			_ = e.svc.RunPass(ctx)
-		}(i)
-	}
-	wg.Wait()
-	if err := e.svc.RunPass(ctx); err != nil {
-		t.Fatal(err)
+	exp := func() int64 { return e.clock.Add(7 * 24 * time.Hour).UnixMilli() }
+	for round := 0; round < 3; round++ {
+		var wg sync.WaitGroup
+		for i := 0; i < 6; i++ {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				switch {
+				case i == 0 && round < 2: // the round's one account removal: an email change
+					e.exec(`UPDATE users SET access_email=? WHERE id='user-ava'`, fmt.Sprintf("ava.r%d@example.org", round))
+				case i == 0:
+					e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+				default: // additions alongside it
+					e.exec(`INSERT INTO invites(id,name,discord_id,subteam_id,invited_by,method,token_hash,expires_at,access_email,created_at)
+ SELECT ?,'Invitee',?,id,'user-director','link',?,?,?,? FROM subteams LIMIT 1`, fmt.Sprintf("inv-%d-%d", round, i), fmt.Sprintf("1000000000000008%d%d", round, i), fmt.Sprintf("h%d%d", round, i), exp(), fmt.Sprintf("new%d.%d@example.org", round, i), e.clock.UnixMilli())
+				}
+				e.svc.Kick()
+				_ = e.svc.RunPass(ctx)
+			}(i)
+		}
+		wg.Wait()
+		if err := e.svc.RunPass(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if len(e.heldGuards()) != 0 {
+			t.Fatalf("round %d held %v", round, e.heldGuards())
+		}
+		e.later(25 * time.Hour) // past the 24-hour window, but within the invites' week
 	}
 	if n := e.fake.MaxInFlight(); n != 1 {
 		t.Fatalf("%d Cloudflare calls ran at once; passes overlapped", n)
 	}
-	ava := e.scalar(`SELECT access_email FROM users WHERE id='user-ava'`).(string)
-	riley := e.scalar(`SELECT access_email FROM users WHERE id='user-riley'`).(string)
-	want := []string{"owner@example.org", "director@example.org", ava, riley}
+	want := []string{"owner@example.org", "director@example.org", "riley@example.org", "ava.r1@example.org"}
+	for round := 0; round < 3; round++ {
+		for i := 1; i < 6; i++ {
+			want = append(want, fmt.Sprintf("new%d.%d@example.org", round, i))
+		}
+	}
 	if got := e.fake.Emails(); !sameSet(got, want...) {
-		t.Fatalf("group %v, database wants %v (held %v)", got, want, e.heldGuards())
+		t.Fatalf("group %v, database wants %v", got, want)
+	}
+	if !has(e.fake.Revoked(), "ava@example.org") || !has(e.fake.Revoked(), "ava.r0@example.org") || !has(e.fake.Revoked(), "priya@example.org") {
+		t.Fatalf("revoked %v", e.fake.Revoked())
 	}
 }
 

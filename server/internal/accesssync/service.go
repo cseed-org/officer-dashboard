@@ -280,7 +280,7 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 			}
 			for _, email := range plan.Claims {
 				prior := in.Members[email].State
-				if err := w.SetAccessMember(ctx, email, StateAdded, &nowMs, nil, nowMs); err != nil {
+				if err := w.SetAccessMember(ctx, email, StateAdded, &nowMs, nil, memberSource(in.Wanted[email]), nowMs); err != nil {
 					return err
 				}
 				action, entry := "access.added", addedEntry(in.Wanted[email], email)
@@ -294,7 +294,7 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 			}
 			for _, email := range plan.NewMissing {
 				note := "removed in Cloudflare by hand"
-				if err := w.SetAccessMember(ctx, email, StateMissing, nil, &note, nowMs); err != nil {
+				if err := w.SetAccessMember(ctx, email, StateMissing, nil, &note, nil, nowMs); err != nil {
 					return err
 				}
 				if err := s.audit(ctx, w, "access.drift", email, map[string]any{"email": email, "what": "removed_by_hand"}, nowMs); err != nil {
@@ -306,7 +306,7 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 				if err := w.DeleteAccessMember(ctx, email); err != nil {
 					return err
 				}
-				quick, err := s.removed(ctx, w, email, in.Members[email], in.AccountEmails[email], nowMs, "group read")
+				quick, err := s.removed(ctx, w, email, in.Members[email], FromAccount(in.Members[email]), nowMs, "group read")
 				if err != nil {
 					return err
 				}
@@ -315,6 +315,15 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 			for _, email := range plan.Forget {
 				if err := w.DeleteAccessMember(ctx, email); err != nil {
 					return err
+				}
+			}
+			// An invite's email now held by an account (accepted, or carried over from an expired
+			// invite) is an account's from here on (R-4).
+			for email, m := range in.Members {
+				if p, ok := in.Wanted[email]; ok && m.Source != nil && *m.Source == MemberFromInvite && p.Source != SourceInvite {
+					if err := w.SetAccessMemberSource(ctx, email, MemberFromAccount); err != nil {
+						return err
+					}
 				}
 			}
 			for _, email := range newUnmanaged {
@@ -365,12 +374,12 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 	expected := g.FingerprintWith(rules)
 	err = s.DB.Write(ctx, func(w *store.Queries) error {
 		for _, email := range add {
-			if err := w.SetAccessMember(ctx, email, StateAdding, nil, nil, nowMs); err != nil {
+			if err := w.SetAccessMember(ctx, email, StateAdding, nil, nil, memberSource(in.Wanted[email]), nowMs); err != nil {
 				return err
 			}
 		}
 		for _, email := range remove {
-			if err := w.SetAccessMember(ctx, email, StateRemoving, nil, nil, nowMs); err != nil {
+			if err := w.SetAccessMember(ctx, email, StateRemoving, nil, nil, nil, nowMs); err != nil {
 				return err
 			}
 		}
@@ -420,7 +429,7 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 	}
 	err = s.DB.Write(ctx, func(w *store.Queries) error {
 		for _, email := range add {
-			if err := w.SetAccessMember(ctx, email, StateAdded, &nowMs, nil, nowMs); err != nil {
+			if err := w.SetAccessMember(ctx, email, StateAdded, &nowMs, nil, memberSource(in.Wanted[email]), nowMs); err != nil {
 				return err
 			}
 			if err := s.audit(ctx, w, "access.added", email, addedEntry(in.Wanted[email], email), nowMs); err != nil {
@@ -432,7 +441,7 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 			if err := w.DeleteAccessMember(ctx, email); err != nil {
 				return err
 			}
-			quick, err := s.removed(ctx, w, email, in.Members[email], in.AccountEmails[email], nowMs, "")
+			quick, err := s.removed(ctx, w, email, in.Members[email], FromAccount(in.Members[email]), nowMs, "")
 			if err != nil {
 				return err
 			}

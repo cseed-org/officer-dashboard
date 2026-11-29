@@ -32,6 +32,9 @@ type AccessMember struct {
 	AddedAt   *int64
 	ChangedAt int64
 	Note      *string
+	// Source is where the email came from when the dashboard added it: "account" or "invite";
+	// nil for rows from before it was recorded (treated as an account's).
+	Source *string
 }
 
 // AccessRevocation is a session revoke still to send.
@@ -160,7 +163,7 @@ func (q *Queries) AccessSnapshot(ctx context.Context, removedSince int64) (*Acce
 
 // AccessMembers lists every email the dashboard recorded as its own.
 func (q *Queries) AccessMembers(ctx context.Context) ([]AccessMember, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT email,state,added_at,changed_at,note FROM access_sync_members ORDER BY email`)
+	rows, err := q.q.QueryContext(ctx, `SELECT email,state,added_at,changed_at,note,source FROM access_sync_members ORDER BY email`)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +171,7 @@ func (q *Queries) AccessMembers(ctx context.Context) ([]AccessMember, error) {
 	out := []AccessMember{}
 	for rows.Next() {
 		var m AccessMember
-		if err := rows.Scan(&m.Email, &m.State, &m.AddedAt, &m.ChangedAt, &m.Note); err != nil {
+		if err := rows.Scan(&m.Email, &m.State, &m.AddedAt, &m.ChangedAt, &m.Note, &m.Source); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -176,11 +179,19 @@ func (q *Queries) AccessMembers(ctx context.Context) ([]AccessMember, error) {
 	return out, rows.Err()
 }
 
-// SetAccessMember records an email's state. addedAt is kept when nil.
-func (q *Queries) SetAccessMember(ctx context.Context, email, state string, addedAt *int64, note *string, now int64) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO access_sync_members(email,state,added_at,changed_at,note) VALUES(?,?,?,?,?)
- ON CONFLICT(email) DO UPDATE SET state=excluded.state, added_at=coalesce(excluded.added_at, access_sync_members.added_at), changed_at=excluded.changed_at, note=excluded.note`,
-		email, state, addedAt, now, note)
+// SetAccessMember records an email's state. addedAt and source are kept when nil.
+func (q *Queries) SetAccessMember(ctx context.Context, email, state string, addedAt *int64, note, source *string, now int64) error {
+	_, err := q.q.ExecContext(ctx, `INSERT INTO access_sync_members(email,state,added_at,changed_at,note,source) VALUES(?,?,?,?,?,?)
+ ON CONFLICT(email) DO UPDATE SET state=excluded.state, added_at=coalesce(excluded.added_at, access_sync_members.added_at), changed_at=excluded.changed_at, note=excluded.note,
+ source=coalesce(excluded.source, access_sync_members.source)`,
+		email, state, addedAt, now, note, source)
+	return err
+}
+
+// SetAccessMemberSource records where a recorded email now comes from (an accepted invite's
+// email becomes an account's). It does nothing when the email isn't recorded.
+func (q *Queries) SetAccessMemberSource(ctx context.Context, email, source string) error {
+	_, err := q.q.ExecContext(ctx, `UPDATE access_sync_members SET source=? WHERE email=?`, source, email)
 	return err
 }
 

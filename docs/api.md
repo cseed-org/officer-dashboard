@@ -550,8 +550,12 @@ call is made.
   of the dashboard's emails in one pass, or more than 10 additions (everything waits); more than
   3 account removals or a quarter within 24 hours, counting this pass's and the `access.removed`
   rows marked `account` in the last day (only those removals wait; additions, and invite emails
-  leaving, go on). Only removals of an account's email count: invite expiries and revocations,
-  and the old address of a changed email, don't. The quarter counts at least four emails. Also
+  leaving, go on). What counts is where the email came from when the dashboard added it,
+  recorded with it (`access_sync_members.source`): every removal of an email added for an
+  account counts, whether the person was turned off or their email cleared or changed; an
+  invite's email doesn't, and becomes an account's once the invite is accepted. An email recorded
+  before the source was (no source) counts as an account's. The quarter counts at least four
+  emails. Also
   held: a pass that would empty the
   group or runs on a database with no active owner or account, and removals while the group has
   changed outside the dashboard (additions still go through). POST `/approve` names the held

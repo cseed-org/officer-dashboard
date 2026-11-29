@@ -55,10 +55,6 @@ type Input struct {
 	Wanted      map[string]Person
 	Members     map[string]store.AccessMember
 	OwnerEmails map[string]bool // access emails of every owner account, active or not
-	// AccountEmails are the access emails of every account, active or not. G3 counts only
-	// removals of these: invite expiries and revocations, and the old address of a changed
-	// email, aren't the officers it protects from a bulk lock-out (review R-3).
-	AccountEmails map[string]bool
 	// RecentRemovals is how many account emails the dashboard removed in the last HoldWindow.
 	RecentRemovals int
 	// QueuedRevocations is how many session endings are still waiting to be sent.
@@ -79,7 +75,8 @@ type Item struct {
 	InvitedBy string   `json:"invitedBy,omitempty"`
 	AliasOf   []string `json:"aliasOf,omitempty"`
 	Note      string   `json:"note,omitempty"`
-	// Account: a removal of an account's email (counts toward G3; see Input.AccountEmails).
+	// Account: a removal of an email the dashboard added for an account (counts toward G3; see
+	// FromAccount).
 	Account bool `json:"account,omitempty"`
 }
 
@@ -295,7 +292,7 @@ func Build(in *Input) *Plan {
 			p.Kept = append(p.Kept, it)
 		default:
 			it := item(email)
-			it.Account = in.AccountEmails[email]
+			it.Account = FromAccount(in.Members[email])
 			p.Removes = append(p.Removes, it)
 		}
 	}
@@ -331,6 +328,29 @@ func Build(in *Input) *Plan {
 	}
 	p.Fingerprint = planFingerprint(p)
 	return p
+}
+
+// FromAccount reports whether the dashboard added this email for an account, judged by where
+// it came from when added, not by who holds it now: an officer's cleared or changed email still
+// counts toward G3, an invite's doesn't. A row with no recorded source counts as an account's,
+// the cautious side (review R-4).
+func FromAccount(m store.AccessMember) bool {
+	return m.Source == nil || *m.Source != MemberFromInvite
+}
+
+// Member sources (access_sync_members.source).
+const (
+	MemberFromAccount = "account"
+	MemberFromInvite  = "invite"
+)
+
+// memberSource is the source recorded when the dashboard adds a wanted email.
+func memberSource(p Person) *string {
+	s := MemberFromAccount
+	if p.Source == SourceInvite {
+		s = MemberFromInvite
+	}
+	return &s
 }
 
 // Decide applies the holds an owner hasn't approved: what this pass may write.

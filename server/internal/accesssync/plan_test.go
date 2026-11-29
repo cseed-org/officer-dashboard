@@ -26,10 +26,9 @@ func planInput(extra ...string) *Input {
 		panic(err)
 	}
 	gid, fp := testGroup, g.Fingerprint()
-	in := &Input{Wanted: map[string]Person{}, Members: map[string]store.AccessMember{}, OwnerEmails: map[string]bool{"a@x.org": true}, AccountEmails: map[string]bool{},
+	in := &Input{Wanted: map[string]Person{}, Members: map[string]store.AccessMember{}, OwnerEmails: map[string]bool{"a@x.org": true},
 		ActiveUsers: 5, ActiveOwners: 1, GroupID: testGroup, Group: g, State: store.AccessSyncState{GroupID: &gid, GroupFingerprint: &fp}}
 	for _, e := range emails {
-		in.AccountEmails[e] = true
 		in.Wanted[e] = Person{Email: e, Name: e, Source: SourceAccount}
 		in.Members[e] = store.AccessMember{Email: e, State: StateAdded}
 	}
@@ -104,7 +103,6 @@ var scenarios = map[string]func() error{
 		for i := 0; i < 16; i++ {
 			e := fmt.Sprintf("m%d@x.org", i)
 			in.Wanted[e], in.Members[e] = Person{Email: e}, store.AccessMember{Email: e, State: StateAdded}
-			in.AccountEmails[e] = true
 		}
 		in.Group, _ = ParseGroup(in.Group.WithInclude(in.Group.Change(emailsOfWanted(in, "m"), nil)))
 		for i := 0; i < 4; i++ { // 4 of 21: under a quarter, but over 3
@@ -291,7 +289,7 @@ func TestPlanPropertiesOnRandomDatabases(t *testing.T) {
 	r := rand.New(rand.NewSource(7))
 	states := []string{"", StateAdding, StateAdded, StateRemoving, StateMissing}
 	for round := 0; round < 3000; round++ {
-		in := &Input{Wanted: map[string]Person{}, Members: map[string]store.AccessMember{}, OwnerEmails: map[string]bool{}, AccountEmails: map[string]bool{},
+		in := &Input{Wanted: map[string]Person{}, Members: map[string]store.AccessMember{}, OwnerEmails: map[string]bool{},
 			ActiveUsers: r.Intn(3), ActiveOwners: r.Intn(2), GroupID: testGroup, RecentRemovals: r.Intn(4)}
 		rules := []string{}
 		for i := 0; i < 12; i++ {
@@ -303,13 +301,17 @@ func TestPlanPropertiesOnRandomDatabases(t *testing.T) {
 				in.Wanted[e] = Person{Email: e}
 			}
 			if s := states[r.Intn(len(states))]; s != "" {
-				in.Members[e] = store.AccessMember{Email: e, State: s}
+				m := store.AccessMember{Email: e, State: s}
+				if r.Intn(3) == 0 {
+					src := MemberFromInvite
+					m.Source = &src
+				}
+				in.Members[e] = m
 			}
 			if r.Intn(5) == 0 {
 				in.OwnerEmails[e] = true
 			}
 			if r.Intn(2) == 0 {
-				in.AccountEmails[e] = true
 			}
 			if r.Intn(4) == 0 {
 				rules = append(rules, fmt.Sprintf(`{"other_%d": {"v": [%d, "p%d@x.org"]}}`, i, i, i))

@@ -462,6 +462,13 @@ func (s *Server) acceptInvite(ctx context.Context, q *store.Queries, discordID s
 	if err := q.AcceptInvite(ctx, inv.ID, id, now); err != nil {
 		return "", "", err
 	}
+	// The invite's email is an account's now: removing it later counts toward the Access
+	// sync's hold on bulk removals (R-4). Nothing happens when the sync never recorded it.
+	if inv.AccessEmail != nil {
+		if err := q.SetAccessMemberSource(ctx, *inv.AccessEmail, "account"); err != nil {
+			return "", "", err
+		}
+	}
 	entry := func(action, typ, eid string, before, after any) error {
 		return q.InsertAudit(ctx, store.AuditEntry{ID: auth.UUID(), Action: action, EntityType: typ, EntityID: &eid, ActorUserID: &id,
 			BeforeJSON: snapshot(before), AfterJSON: snapshot(after), CreatedAt: store.Ms(now)})
