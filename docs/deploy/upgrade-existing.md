@@ -76,7 +76,7 @@ says how many emails each group will hold. Before you run `apply`:
    email and a code sent to it, about once a month, before the Discord sign-in.
 
 `apply` creates the Access pieces before anything that publishes the hostname, and
-exits 3 ("Do not start the stack yet") if a line about Access or the hostname is
+exits 3 ("Do not start the stack yet") if a line that decides who can reach the hostname is
 left. Run `scripts/setup verify` afterwards: it checks that a request without
 sign-in is stopped and that the services token gets through.
 

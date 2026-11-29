@@ -179,8 +179,13 @@ cache**, and Bot Fight Mode must be **Off**
 
 Start the stack only when `apply` exits 0 and its last line is "Next: … then start
 the stack". It exits 3 and says "Do not start the stack yet" when every step read
-back `ok` but a line about Access or the hostname is left: resolve that line first
-and run `apply` again. It exits 1 when it stopped: fix what it names and run it
+back `ok` but a line that decides who can reach the hostname is left (an Access
+application missing or open, or a different tunnel, route or DNS record): resolve
+that line first and run `apply` again. A setting you keep on purpose, such as a
+session length, does not hold the stack. It also exits 3, with "Before you start
+the stack, … check by hand", when the tunnel runs from a local cloudflared
+`config.yml`, which setup cannot read: check that its ingress rules send the
+hostname to `http://dashboard:8090`, and then you may start the stack. It exits 1 when it stopped: fix what it names and run it
 again; it continues where it stopped, without making a second copy. Then delete the token in Cloudflare and
 `/root/setup/cloudflare-token`. Details:
 [Setup apply](../configuration.md#setup-apply-scriptssetup-apply).

@@ -401,11 +401,22 @@ returns, a revision only a label shows) follow, one line each, under **For
 information**. A complete, healthy install prints no Needs your attention
 section. The preview prints the same lists before it asks for confirmation, and
 `--dry-run` prints them before its summary line. It says to start the
-stack only when no `drift` or `unknowable` line concerns Access or the
-hostname. It exits 0 only when every step was created and read back `ok` (or
-there was nothing to create) and no secret file is missing; 1 when it stopped,
-was not confirmed, or a secret file is missing; and 2 for a usage error
-(including `--json`, which is for `--dry-run` only). A stopped run is safe to
+stack only when no `drift` or `unknowable` line decides who can reach the
+hostname: whether the Access applications exist, their destinations and policies,
+and the tunnel, route and DNS record. A setting it reports but that may stay as it
+is (the global or an application's session length, instant authentication, the
+login methods, the 401 setting) does not hold the stack. Its exit codes:
+
+- **0**: every step was created and read back `ok` (or there was nothing to
+  create), no secret file is missing, and you may start the stack (its last line
+  is "Next: … then start the stack");
+- **1**: it stopped, was not confirmed, or a secret file is missing;
+- **2**: a usage error (including `--json`, which is for `--dry-run` only);
+- **3**: every step read back `ok`, but a line it leaves decides who can reach the
+  hostname ("Do not start the stack yet": resolve it, then run `apply` again), or
+  the tunnel runs from a local cloudflared `config.yml` that setup cannot read
+  ("Before you start the stack, … check by hand": once its ingress rules send the
+  hostname to `http://dashboard:8090`, you may start the stack). A stopped run is safe to
 start again: it reads the account first and creates no second copy.
 
 The apply token needs Edit permissions; `dashboard setup -h` prints this list:
