@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"net/url"
 	"officerdashboard/internal/luma"
+	"os"
 	"runtime"
 	"sort"
 	"strings"
@@ -362,3 +363,36 @@ func (q *Queries) Exec(ctx context.Context, query string, args ...any) error {
 
 // On binds typed queries to an explicit read transaction.
 func On(q Q) *Queries { return &Queries{q: q} }
+
+// OpenReadOnly opens an existing database for reading only: no writer, no migration, no
+// file created. A read-only status command uses it while the server runs. Close it with
+// CloseReadOnly.
+func OpenReadOnly(path string) (*DB, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, fmt.Errorf("open %s: %w", path, err)
+	}
+	p := url.Values{}
+	p.Set("_busy_timeout", "5000")
+	p.Set("mode", "ro")
+	r, err := sql.Open(driverName, dsn(path, p))
+	if err != nil {
+		return nil, err
+	}
+	if err := r.Ping(); err != nil {
+		r.Close()
+		return nil, fmt.Errorf("open %s: %w", path, err)
+	}
+	return &DB{R: r, Path: path, cache: &queryCache{stmts: map[string]*sql.Stmt{}}}, nil
+}
+
+// CloseReadOnly closes a database opened with OpenReadOnly.
+func (d *DB) CloseReadOnly() {
+	if d.cache != nil {
+		d.cache.mu.Lock()
+		for _, stmt := range d.cache.stmts {
+			_ = stmt.Close()
+		}
+		d.cache.mu.Unlock()
+	}
+	_ = d.R.Close()
+}

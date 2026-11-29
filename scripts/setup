@@ -754,9 +754,16 @@ def compose_ps(deploy):
     files = ['--env-file', str(deploy / '.env'), '--env-file', str(deploy / 'prod-image.env'),
              '-f', str(deploy / 'compose.cloudflare.yml')]
     try:
-        return {'ps': run(['docker', 'compose', *files, 'ps', '--all', '--format', 'json'])}
+        state = {'ps': run(['docker', 'compose', *files, 'ps', '--all', '--format', 'json'])}
     except subprocess.CalledProcessError as error:
         return {'error': f'docker compose ps exited with code {error.returncode}'}
+    # The access sync's saved state, from the running dashboard's own database: read-only,
+    # no call to Cloudflare, one JSON line with no secret (`dashboard access-sync status`).
+    try:
+        state['access_sync'] = run(['docker', 'compose', *files, 'exec', '-T', 'dashboard', '/app/dashboard', 'access-sync', 'status'])
+    except subprocess.CalledProcessError as error:
+        state['access_sync_error'] = f'dashboard access-sync status exited with code {error.returncode}'
+    return state
 
 
 def cmd_verify(deploy, opts):

@@ -192,3 +192,45 @@ func has(list []string, s string) bool {
 	}
 	return false
 }
+
+// `access-sync status` (PR 9, for `setup verify`): the sync's state from the database
+// alone, read-only, with no call to Cloudflare and no token in the output.
+func TestAccessSyncStatusReadsOnly(t *testing.T) {
+	tok := runtimeToken()
+	fake := accessfake.New(syncAccount, syncGroup, tok)
+	defer fake.Close()
+	path := syncDB(t)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(env map[string]string) string {
+		t.Helper()
+		get, err := fileSettings(envOf(env))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out, errb bytes.Buffer
+		if code := accessSyncCmd([]string{"status"}, get, &out, &errb, fake.URL); code != 0 {
+			t.Fatalf("code %d: %s", code, errb.String())
+		}
+		if strings.Contains(out.String()+errb.String(), tok) {
+			t.Fatal("the token was printed")
+		}
+		return out.String()
+	}
+	if got := run(map[string]string{"DB_PATH": path}); !strings.Contains(got, `"state":"off"`) {
+		t.Errorf("unconfigured: %s", got)
+	}
+	got := run(map[string]string{"DB_PATH": path, "CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE": tokenFile(t, tok), "CLOUDFLARE_ACCESS_SYNC_GROUP_ID": syncGroup, "CLOUDFLARE_ACCOUNT_ID": syncAccount})
+	if !strings.Contains(got, `"state":"not_started"`) {
+		t.Errorf("configured, not started: %s", got)
+	}
+	if n := len(fake.Calls()); n != 0 {
+		t.Errorf("status sent %d requests to Cloudflare", n)
+	}
+	after, _ := os.ReadFile(path)
+	if !bytes.Equal(before, after) {
+		t.Error("status changed the database file")
+	}
+}

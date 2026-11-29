@@ -1374,9 +1374,9 @@ export type EventDesignNeedResponse = z.infer<typeof EventDesignNeedResponse>;
 
 export const OwnerTransferRequest = z.object({ toUserId: Id });
 
-/** One scripts/setup step as far as the dashboard can tell by itself, with the host command for it. */
+/** One scripts/setup step as far as the dashboard can tell by itself, with the host command (or the page) for it. `off` is an optional step that is not configured. */
 export const SetupStep = z.object({
-  key: z.string(), label: z.string(), state: z.enum(['done', 'todo', 'unknown']), detail: z.string(), command: z.string(),
+  key: z.string(), label: z.string(), state: z.enum(['done', 'todo', 'unknown', 'off']), detail: z.string(), command: z.string(),
 });
 export type SetupStep = z.infer<typeof SetupStep>;
 

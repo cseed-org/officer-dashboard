@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"officerdashboard/internal/accesssync"
 	"officerdashboard/internal/backupstatus"
 	"officerdashboard/internal/drivebackup"
 )
@@ -195,8 +196,31 @@ func (c *Ctx) setupSteps() ([]setupStep, error) {
 	default:
 		step("backups", "Backups", "done", "The last backup succeeded "+at(note.LastSuccess)+".", verify)
 	}
+	// The access sync (optional): its saved state and the running server's last token check,
+	// never a call to Cloudflare.
+	sync := s.cfg.AccessSync
+	st, err := s.db.Read().AccessSyncState(c.Context())
+	if err != nil {
+		return nil, err
+	}
+	var sum accesssync.Summary
+	if sync == nil {
+		sum = accesssync.Summarize(false, st, "", nil, "", s.now())
+	} else {
+		info, terr := sync.Token()
+		sum = accesssync.Summarize(true, st, sync.GroupID(), info, terr, s.now())
+	}
+	syncState := map[string]string{accesssync.SummaryOff: "off", accesssync.SummaryRunning: "done"}[sum.State]
+	if syncState == "" {
+		syncState = "todo"
+	}
+	where := accesssync.Where
+	if sum.State == accesssync.SummaryOff {
+		where = "optional: docs/deploy/cloudflare.md step 11, once the install works"
+	}
 	step("tokens", "Service token expiry", "unknown",
 		"The expiry dates are in setup-state.json on the host, which only root can read, so the dashboard cannot check them. The command warns 30 days before a token expires.", verify)
+	step("access-sync", "Access sync", syncState, sum.Detail, where)
 	return steps, nil
 }
 

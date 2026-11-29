@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"officerdashboard/internal/accesssync"
+	"officerdashboard/internal/store"
 )
 
 // accessSyncSettings reads the Cloudflare Access sync's settings. Off (ok=false, no error)
@@ -35,9 +37,13 @@ func accessSyncSettings(getenv func(string) string) (accesssync.Config, bool, er
 // can't exist, to learn whether the token may end sessions. Neither prints the token.
 func accessSyncCmd(args []string, getenv func(string) string, stdout, stderr io.Writer, baseURL string) int {
 	usage := func() {
-		fmt.Fprintln(stderr, "usage: dashboard access-sync plan|check")
+		fmt.Fprintln(stderr, "usage: dashboard access-sync plan|check|status")
 		fmt.Fprintln(stderr, "  plan   print what the sync would add, remove and hold (GET requests only; changes nothing)")
 		fmt.Fprintln(stderr, "  check  verify the token, read the group, and test whether the token may revoke sessions")
+		fmt.Fprintln(stderr, "  status print the sync's saved state as one JSON line (reads the database only; no Cloudflare call)")
+	}
+	if len(args) > 0 && args[0] == "status" {
+		return accessSyncStatusCmd(getenv, stdout, stderr)
 	}
 	if len(args) == 0 || (args[0] != "plan" && args[0] != "check") {
 		usage()
@@ -190,5 +196,38 @@ func accessSyncCheck(ctx context.Context, c *accesssync.Client, w io.Writer) int
 	if !ok {
 		return 1
 	}
+	return 0
+}
+
+// accessSyncStatusCmd is `dashboard access-sync status`: the sync's state as one JSON line
+// ({"state":…,"detail":…}), for `setup verify`. It opens the database read-only (no
+// writer, no migration), makes no call to Cloudflare, and never prints the token. The token's
+// expiry is known only to the running server, which shows it on the Officers page.
+func accessSyncStatusCmd(getenv func(string) string, stdout, stderr io.Writer) int {
+	cfg, on, err := accessSyncSettings(getenv)
+	if err != nil {
+		return writeSummary(stdout, accesssync.Summary{State: "misconfigured", Detail: err.Error()})
+	}
+	dbPath := getenv("DB_PATH")
+	if dbPath == "" {
+		dbPath = "./data/dashboard.db"
+	}
+	db, err := store.OpenReadOnly(dbPath)
+	if err != nil {
+		fmt.Fprintln(stderr, "access-sync: cannot read the database:", err)
+		return 1
+	}
+	defer db.CloseReadOnly()
+	st, err := db.Read().AccessSyncState(context.Background())
+	if err != nil {
+		fmt.Fprintln(stderr, "access-sync: cannot read the sync's state:", err)
+		return 1
+	}
+	return writeSummary(stdout, accesssync.Summarize(on, st, cfg.GroupID, nil, "", time.Now()))
+}
+
+func writeSummary(w io.Writer, s accesssync.Summary) int {
+	raw, _ := json.Marshal(s)
+	fmt.Fprintln(w, string(raw))
 	return 0
 }

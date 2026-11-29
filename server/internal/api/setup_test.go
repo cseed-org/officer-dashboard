@@ -293,7 +293,7 @@ func TestSetupStatusStepsFromWhatTheServerKnows(t *testing.T) {
 				t.Fatalf("step %s names a path", s["key"])
 			}
 		}
-		if strings.Join(order, ",") != "settings,owner,notifications,backups,tokens" {
+		if strings.Join(order, ",") != "settings,owner,notifications,backups,tokens,access-sync" {
 			t.Fatalf("steps %v", order)
 		}
 		return out
@@ -301,6 +301,10 @@ func TestSetupStatusStepsFromWhatTheServerKnows(t *testing.T) {
 	st := steps()
 	if st["owner"]["state"] != "done" || st["backups"]["state"] != "unknown" || st["tokens"]["state"] != "unknown" {
 		t.Fatalf("fresh: %v", st)
+	}
+	// The access sync is optional and not configured here: off, with where to read about it.
+	if st["access-sync"]["state"] != "off" || !strings.Contains(st["access-sync"]["command"].(string), "cloudflare.md step 11") {
+		t.Fatalf("access sync: %v", st["access-sync"])
 	}
 	if st["tokens"]["command"] != "scripts/setup verify" {
 		t.Fatalf("tokens: %v", st["tokens"])

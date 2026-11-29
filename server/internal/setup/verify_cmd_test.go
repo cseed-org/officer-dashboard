@@ -34,6 +34,7 @@ type verifyInstall struct {
 	world    *verifytest.World
 	discord  *discordfake.Server
 	ps       string // what `docker compose ps --format json` printed; "-" for no --services-stdin
+	sync     string // what `dashboard access-sync status` printed in the dashboard container
 	secrets  []string
 	services struct{ id, secret string }
 	bearer   string
@@ -131,7 +132,7 @@ func (v *verifyInstall) run() verifyResult {
 	stdin := ""
 	if v.ps != "-" {
 		args = append(args, "--services-stdin")
-		raw, _ := json.Marshal(servicesInput{PS: v.ps})
+		raw, _ := json.Marshal(servicesInput{PS: v.ps, AccessSync: v.sync})
 		stdin = string(raw)
 	}
 	code := Run(context.Background(), args, Deps{
@@ -201,6 +202,7 @@ func TestVerifyHealthyInstallIsAllOK(t *testing.T) {
 		"backup Worker revision: revision 2", "last backup: 2026-11-28 11:20 UTC (40m0s ago)", "officer-dashboard services: expires on 2027-09-24, in 300 days",
 		"client ID and secret: accepted", "dashboard: running healthy",
 		"POST /api/ingest/luma", "Access let the service token through",
+		"Access sync:", "state: off: not configured in dashboard.env (it is optional)",
 	} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("lacks %q", want)
@@ -309,6 +311,13 @@ func TestVerifyNamesEachFailure(t *testing.T) {
 			[]string{"problem: Services: dashboard", "no container", "up -d"}, 1},
 		{"stack state not given", func(v *verifyInstall) { v.ps = "-" },
 			[]string{"could not check: Services: the stack", "scripts/setup verify"}, 3},
+		{"access sync held", func(v *verifyInstall) {
+			v.edit("dashboard.env", "APP_URL=", "CLOUDFLARE_ACCESS_SYNC_GROUP_ID=3f2c1a9e-0000-4000-8000-00000000abcd\nAPP_URL=")
+			v.sync = `{"state":"held","detail":"A change is held for an owner to approve on the Officers page, Cloudflare access card."}`
+		}, []string{"problem: Access sync: state", "A change is held for an owner to approve", "Officers page, Cloudflare access card"}, 1},
+		{"access sync configured, state unread", func(v *verifyInstall) {
+			v.edit("dashboard.env", "APP_URL=", "CLOUDFLARE_ACCESS_SYNC_GROUP_ID=3f2c1a9e-0000-4000-8000-00000000abcd\nAPP_URL=")
+		}, []string{"could not check: Access sync: state", "configured in dashboard.env, but its state could not be read"}, 3},
 		{"no setup-state.json", func(v *verifyInstall) { _ = os.Remove(filepath.Join(v.dir, kit.StateFile)) },
 			[]string{"could not check: Service tokens: officer-dashboard services", "records no expiry date", "scripts/setup apply"}, 3},
 	} {

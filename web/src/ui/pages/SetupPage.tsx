@@ -12,8 +12,8 @@ function OwnerSetup({ me }: { me: CurrentUser }) {
   return me.isOwner ? <SetupChecklist /> : null;
 }
 
-const stepBadge = { done: 'badge--positive', todo: 'badge--attention', unknown: 'badge--neutral' } as const;
-const stepWord = { done: 'looks done', todo: 'to do', unknown: 'not known here' } as const;
+const stepBadge = { done: 'badge--positive', todo: 'badge--attention', unknown: 'badge--neutral', off: 'badge--neutral' } as const;
+const stepWord = { done: 'looks done', todo: 'to do', unknown: 'not known here', off: 'off (optional)' } as const;
 
 /** The scripts/setup steps, as far as the dashboard can tell by itself, each with its host command. */
 function InstallSteps({ steps }: { steps: SetupStep[] }) {
@@ -25,7 +25,7 @@ function InstallSteps({ steps }: { steps: SetupStep[] }) {
         {steps.map((step) => <li key={step.key} id={`step-${step.key}`}>
           <div><strong>{step.label}</strong> <span class={`badge ${stepBadge[step.state]}`} role="status">{stepWord[step.state]}</span></div>
           <div style={{ overflowWrap: 'anywhere' }}>{step.detail}</div>
-          <div>Command: <span class="mono" style={{ overflowWrap: 'anywhere' }}>{step.command}</span></div>
+          <div>{step.command.startsWith('scripts/') ? 'Command' : 'Where'}: <span class="mono" style={{ overflowWrap: 'anywhere' }}>{step.command}</span></div>
         </li>)}
       </ol>
     </div>

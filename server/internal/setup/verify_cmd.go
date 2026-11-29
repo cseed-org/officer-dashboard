@@ -64,6 +64,10 @@ type composeService struct {
 type servicesInput struct {
 	PS    string `json:"ps"`
 	Error string `json:"error"`
+	// AccessSync is what `dashboard access-sync status` printed in the running dashboard
+	// container (one JSON line, no secret), or AccessSyncError why it could not run.
+	AccessSync      string `json:"access_sync"`
+	AccessSyncError string `json:"access_sync_error"`
 }
 
 func runVerify(ctx context.Context, args []string, deps Deps) int {
@@ -105,6 +109,7 @@ func runVerify(ctx context.Context, args []string, deps Deps) int {
 	v.backups(ctx)
 	v.tokens()
 	v.discord(ctx)
+	v.accessSync()
 	if err := v.report.Write(deps.Stdout, v.hide...); err != nil {
 		fmt.Fprintln(deps.Stderr, "setup verify:", err)
 		return 1
@@ -117,7 +122,8 @@ type verifyRun struct {
 	dir    string
 	now    time.Time
 	report verify.Report
-	hide   []string // every secret read, kept out of the output
+	sync   *servicesInput // what scripts/setup passed for the access sync, when it did
+	hide   []string       // every secret read, kept out of the output
 }
 
 func (v *verifyRun) add(c ...verify.Check) { v.report.Add(c...) }
@@ -324,6 +330,7 @@ func (v *verifyRun) services(fromStdin bool) {
 		unchecked("scripts/setup did not pass the stack's state")
 		return
 	}
+	v.sync = &in
 	if in.Error != "" {
 		unchecked("docker compose ps failed: " + in.Error)
 		return
@@ -544,4 +551,41 @@ func (v *verifyRun) discord(ctx context.Context) {
 		own.Do = []string{"with the stack running, run `scripts/setup discord connect`, which writes your Discord ID as the first owner"}
 	}
 	v.add(own)
+}
+
+// accessSync reports the optional access sync, from the dashboard's own saved state
+// (`dashboard access-sync status`, run by scripts/setup in the dashboard container: the
+// database only, no call to Cloudflare). Its token's expiry is known to the running
+// dashboard only, and shows on the Officers page.
+func (v *verifyRun) accessSync() {
+	sec := verify.SectionSync
+	configured := realValue(v.dir, "dashboard.env", "CLOUDFLARE_ACCESS_SYNC_GROUP_ID") != "" || realValue(v.dir, "dashboard.env", "CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE") != ""
+	where := "an owner acts on it on the Officers page, Cloudflare access card"
+	var sum struct{ State, Detail string }
+	switch {
+	case v.sync != nil && v.sync.AccessSync != "" && json.Unmarshal([]byte(strings.TrimSpace(v.sync.AccessSync)), &sum) == nil && sum.State != "":
+	case !configured:
+		v.add(verify.Check{Section: sec, Name: "state", Status: verify.OK, Found: "off: not configured in dashboard.env (it is optional)"})
+		return
+	default:
+		why := "not passed (run `scripts/setup verify` on the host, with the stack running)"
+		if v.sync != nil && v.sync.AccessSyncError != "" {
+			why = v.sync.AccessSyncError
+		}
+		v.add(verify.Check{Section: sec, Name: "state", Status: verify.Unchecked, Found: "configured in dashboard.env, but its state could not be read: " + why,
+			Expected: "the dashboard's own status of the sync", Do: []string{"start the stack, then run `scripts/setup verify` again", "or look at " + strings.TrimPrefix(where, "an owner acts on it on ")}})
+		return
+	}
+	c := verify.Check{Section: sec, Name: "state", Found: sum.Detail, Expected: "off, or running with nothing held, paused or failing"}
+	switch sum.State {
+	case "off":
+		c.Status, c.Found = verify.OK, "off: "+sum.Detail
+	case "running":
+		c.Status, c.Found = verify.OK, sum.Detail+" Its token's expiry shows on the Officers page."
+	case "misconfigured":
+		c.Status, c.Do = verify.Problem, []string{"fix the CLOUDFLARE_ACCESS_SYNC_* settings in dashboard.env as docs/deploy/cloudflare.md step 11 says; the dashboard does not start with a partial set"}
+	default:
+		c.Status, c.Do = verify.Problem, []string{where + " (docs/deploy/cloudflare.md step 11)"}
+	}
+	v.add(c)
 }

@@ -42,9 +42,10 @@ const (
 	SectionBackups   = "Backups"
 	SectionTokens    = "Service tokens"
 	SectionDiscord   = "Discord"
+	SectionSync      = "Access sync"
 )
 
-var sections = []string{SectionHost, SectionServices, SectionDashboard, SectionBackups, SectionTokens, SectionDiscord}
+var sections = []string{SectionHost, SectionServices, SectionDashboard, SectionBackups, SectionTokens, SectionDiscord, SectionSync}
 
 // Report is every check of one run.
 type Report struct {
