@@ -7,3 +7,6 @@ package setup
 func kitHarden() error { return nil }
 
 func kitSwapOn() bool { return false }
+
+// kitLockFile takes no lock off Linux.
+func kitLockFile(string) (func(), error) { return func() {}, nil }

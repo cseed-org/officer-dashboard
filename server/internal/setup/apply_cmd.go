@@ -198,6 +198,7 @@ func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 		if code := backupHostValues(deps, a.dir, owner, desired, final); code != 0 {
 			return code
 		}
+		recordState(deps, a.dir, owner, desired, eng)
 		return finish(deps, desired.Hostname, left, sink)
 	}
 
@@ -232,6 +233,7 @@ func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 	if code := backupHostValues(deps, a.dir, owner, desired, out); code != 0 {
 		return code
 	}
+	recordState(deps, a.dir, owner, desired, eng)
 	return finish(deps, desired.Hostname, left, sink)
 }
 

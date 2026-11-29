@@ -33,16 +33,51 @@ const (
 	BackupsTokenName  = "dashboard-backups-host"
 )
 
-// StateFile is the setup record of non-secret IDs (git-ignored). The kit reads the token
-// expiry dates from it when they are there.
+// StateFile is the setup record of non-secret facts (git-ignored, mode 0600, owner root).
+// `scripts/setup apply` records the service tokens' names and expiry dates in it, and the
+// kit reads them from it when they are there.
 const StateFile = "setup-state.json"
+
+// The keys of StateFile the kit reads.
+const (
+	StateNamePrefix     = "name_prefix"
+	StateServicesName   = "services_token_name"
+	StateBackupsName    = "backups_token_name"
+	StateServicesExpiry = "services_token_expires_at"
+	StateBackupsExpiry  = "backups_token_expires_at"
+)
+
+// ReadState returns StateFile's string values that are printable, or none when it is
+// missing, not a regular file or not a JSON object.
+func ReadState(dir string) map[string]string {
+	out := map[string]string{}
+	path := filepath.Join(dir, StateFile)
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return out
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return out
+	}
+	var state map[string]any
+	if json.Unmarshal(raw, &state) != nil {
+		return out
+	}
+	for k, v := range state {
+		if s, ok := v.(string); ok && (s == "" || printable(s)) {
+			out[k] = s
+		}
+	}
+	return out
+}
 
 // RecipientKey is the backup.env key holding the public recipient.
 const RecipientKey = "BACKUP_AGE_RECIPIENT"
 
 // EnvValue is key's value in the deploy directory's env file, or "" when the file or key
-// is missing, empty or still the template's example (such as backup.env.example's
-// "age1...").
+// is missing, empty or still the template's example. It is for settings other than the
+// recipient, which only ReadRecipient reads.
 func EnvValue(dir, file, key string) string {
 	raw, err := os.ReadFile(filepath.Join(dir, file))
 	if err != nil {
@@ -61,8 +96,16 @@ func EnvValue(dir, file, key string) string {
 // beyond the env files' keys and stats the secret files; with values true it also reads
 // the secret files and fills Value. Errors name paths and reasons, never a value.
 func Read(dir string, values bool) []Item {
-	recipient := EnvValue(dir, "backup.env", RecipientKey)
+	recipient, recErr := ReadRecipient(dir)
 	sink := EnvValue(dir, "backup.env", "BACKUP_SINK_URL")
+	state := ReadState(dir)
+	backupsName, servicesName := BackupsTokenName, ServicesTokenName
+	if v := state[StateBackupsName]; v != "" {
+		backupsName = v
+	}
+	if v := state[StateServicesName]; v != "" {
+		servicesName = v
+	}
 	var items []Item
 	items = append(items, Item{
 		Title:  "Age private key (AGE-SECRET-KEY-1…)",
@@ -72,9 +115,15 @@ func Read(dir string, values bool) []Item {
 	})
 	rec := Item{Title: "Age public recipient (age1…)", Where: "backup.env, " + RecipientKey,
 		For: "the backup service encrypts each snapshot to it; it cannot decrypt anything"}
-	if recipient == "" {
+	var ue *UnclearError
+	switch {
+	case errors.As(recErr, &ue):
+		rec.Missing = ue.Error()
+	case recErr != nil:
+		rec.Missing = "cannot be read (" + recErr.Error() + ")"
+	case recipient == "":
 		rec.Missing = "not set: run `scripts/setup kit` (or `scripts/setup kit --age-recipient age1…` with a key you made on the recovery workstation)"
-	} else if values {
+	case values:
 		rec.Value = recipient
 	}
 	items = append(items, rec)
@@ -88,22 +137,22 @@ func Read(dir string, values bool) []Item {
 	items = append(items, url)
 
 	backupToken := "run `scripts/setup apply`, which creates the token and writes both files. If the token already exists, Cloudflare never shows its secret again: " +
-		"Zero Trust → Access controls → Service credentials → Service Tokens → " + BackupsTokenName + " → Refresh, then save the new secret to %s (owner 10001:10001, mode 0400)"
+		"Zero Trust → Access controls → Service credentials → Service Tokens → " + backupsName + " → Refresh, then save the new secret to %s (owner 10001:10001, mode 0400)"
 	servicesToken := "run `scripts/setup apply`, which creates the token and writes both files. If the token already exists, Cloudflare never shows its secret again: " +
-		"Zero Trust → Access controls → Service credentials → Service Tokens → " + ServicesTokenName + " → Refresh, then save the new secret to %s (owner root, mode 0400) and give it to the bots and agents that use it"
+		"Zero Trust → Access controls → Service credentials → Service Tokens → " + servicesName + " → Refresh, then save the new secret to %s (owner root, mode 0400) and give it to the bots and agents that use it"
 	for _, f := range []struct {
 		name, title, purpose, fix string
 	}{
 		{"backup-bearer", "Backup bearer", "the backup Worker's BACKUP_BEARER_SECRET: the backup service and a restore send it with every request",
 			"run `scripts/setup host --yes`, which generates it; a Worker that already exists must then get the same value (npx wrangler secret put BACKUP_BEARER_SECRET, docs/deploy/fresh-install.md step 4.5)"},
-		{"backup-access-client-id", "Backup Access client ID (" + BackupsTokenName + ")", "with the client secret, lets the backup service and a restore past Cloudflare Access on the backup hostname", backupToken},
-		{"backup-access-client-secret", "Backup Access client secret (" + BackupsTokenName + ")", "with the client ID, lets the backup service and a restore past Cloudflare Access on the backup hostname", backupToken},
-		{"services-access-client-id", "Services token client ID (" + ServicesTokenName + ")", "with the client secret, lets bots and agents past Cloudflare Access to the dashboard; no container reads it, so this file is its only copy on the host", servicesToken},
-		{"services-access-client-secret", "Services token client secret (" + ServicesTokenName + ")", "with the client ID, lets bots and agents past Cloudflare Access to the dashboard; no container reads it, so this file is its only copy on the host", servicesToken},
+		{"backup-access-client-id", "Backup Access client ID (" + backupsName + ")", "with the client secret, lets the backup service and a restore past Cloudflare Access on the backup hostname", backupToken},
+		{"backup-access-client-secret", "Backup Access client secret (" + backupsName + ")", "with the client ID, lets the backup service and a restore past Cloudflare Access on the backup hostname", backupToken},
+		{"services-access-client-id", "Services token client ID (" + servicesName + ")", "with the client secret, lets bots and agents past Cloudflare Access to the dashboard; no container reads it, so this file is its only copy on the host", servicesToken},
+		{"services-access-client-secret", "Services token client secret (" + servicesName + ")", "with the client ID, lets bots and agents past Cloudflare Access to the dashboard; no container reads it, so this file is its only copy on the host", servicesToken},
 	} {
 		items = append(items, secretItem(dir, f.name, f.title, f.purpose, f.fix, values))
 	}
-	items = append(items, expiryItem(dir, values))
+	items = append(items, expiryItem(state, backupsName, servicesName, values))
 	shown := ""
 	if values {
 		shown = sink
@@ -182,30 +231,24 @@ func reason(err error) string {
 	return err.Error()
 }
 
-// expiryItem reads the tokens' expiry dates from setup-state.json, when a run recorded
-// them there; otherwise it says where Cloudflare shows them.
-func expiryItem(dir string, values bool) Item {
+// expiryItem shows the tokens' expiry dates recorded in setup-state.json by
+// `scripts/setup apply`. Until one is recorded it names no file, only where Cloudflare
+// shows them (review N-5 of #133).
+func expiryItem(state map[string]string, backupsName, servicesName string, values bool) Item {
 	it := Item{Title: "When the service tokens expire",
-		For:   "an expired backup token stops every backup; an expired services token locks out the bots and agents",
-		Where: StateFile + " (services_token_expires_at, backups_token_expires_at)"}
-	var state map[string]any
-	path := filepath.Join(dir, StateFile)
-	if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
-		if raw, err := os.ReadFile(path); err == nil {
-			_ = json.Unmarshal(raw, &state)
-		}
-	}
+		For: "an expired backup token stops every backup; an expired services token locks out the bots and agents"}
 	var got []string
-	for _, k := range []struct{ key, name string }{{"backups_token_expires_at", BackupsTokenName}, {"services_token_expires_at", ServicesTokenName}} {
-		if v, ok := state[k.key].(string); ok && printable(v) {
+	for _, k := range []struct{ key, name string }{{StateBackupsExpiry, backupsName}, {StateServicesExpiry, servicesName}} {
+		if v := state[k.key]; v != "" {
 			got = append(got, k.name+": "+v)
 		}
 	}
 	if len(got) == 0 {
-		it.Note = "not recorded on this host. Cloudflare shows each token's expiry in Zero Trust → Access controls → Service credentials → Service Tokens; " +
-			"write the dates down with this kit"
+		it.Where = "Zero Trust → Access controls → Service credentials → Service Tokens (not recorded on this host yet: `scripts/setup apply` records the dates when it runs)"
+		it.Note = "write the dates down with this kit"
 		return it
 	}
+	it.Where = StateFile + ", recorded by `scripts/setup apply` (Cloudflare shows them in Zero Trust → Access controls → Service credentials → Service Tokens)"
 	it.Note = strings.Join(got, "; ")
 	if !values {
 		it.Note = fmt.Sprintf("recorded for %d of the 2 tokens (dates shown with the values)", len(got))

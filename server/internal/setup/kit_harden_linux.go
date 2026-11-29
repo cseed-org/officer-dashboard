@@ -33,3 +33,22 @@ func kitSwapOn() bool {
 	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
 	return len(lines) > 1
 }
+
+// kitLockFile takes an exclusive flock on path until the returned function runs, so two
+// kit runs never check and write backup.env at the same time (review N-2 of #133). The
+// write replaces the file by rename, so a run that waited re-reads the new file under
+// the lock and finds the recipient the other wrote.
+func kitLockFile(path string) (func(), error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, unwrapPath(err)
+	}
+	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() {
+		_ = unix.Flock(int(f.Fd()), unix.LOCK_UN)
+		f.Close()
+	}, nil
+}

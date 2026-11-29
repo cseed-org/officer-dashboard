@@ -1,0 +1,65 @@
+package setup
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"officerdashboard/internal/setup/cfprovision"
+	"officerdashboard/internal/setup/hostfiles"
+	"officerdashboard/internal/setup/kit"
+	"officerdashboard/internal/setup/plan"
+)
+
+// writeSetupState records the non-secret facts the recovery kit shows in setup-state.json
+// in the deploy directory (git-ignored, mode 0600, owner root): the name prefix, the
+// service tokens' names and, when Cloudflare gave them, their expiry dates (review N-5 of
+// #133). Keys it does not set are kept. A file that is not a regular JSON object is left
+// alone and reported.
+func writeSetupState(dir string, owner hostfiles.Owner, d plan.Desired, servicesExpiry, backupsExpiry string) error {
+	path := filepath.Join(dir, kit.StateFile)
+	state := map[string]any{}
+	info, err := os.Lstat(path)
+	switch {
+	case err == nil && !info.Mode().IsRegular():
+		return fmt.Errorf("%s is not a regular file; left alone", kit.StateFile)
+	case err == nil:
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("%s: %v", kit.StateFile, unwrapPath(err))
+		}
+		if err := json.Unmarshal(raw, &state); err != nil || state == nil {
+			return fmt.Errorf("%s is not a JSON object; left alone", kit.StateFile)
+		}
+	case !errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("%s: %v", kit.StateFile, unwrapPath(err))
+	}
+	set := func(key, value string) {
+		if value != "" {
+			state[key] = value
+		}
+	}
+	state[kit.StateNamePrefix] = d.NamePrefix
+	set(kit.StateServicesName, tokenName(d, plan.TokenServices))
+	set(kit.StateBackupsName, tokenName(d, plan.TokenBackups))
+	set(kit.StateServicesExpiry, servicesExpiry)
+	set(kit.StateBackupsExpiry, backupsExpiry)
+	data, err := json.MarshalIndent(state, "", "  ")
+	if err != nil {
+		return err
+	}
+	root := hostfiles.Root
+	return hostfiles.WriteFileAtomic(path, append(data, '\n'), 0o600, &root, owner)
+}
+
+// recordState writes setup-state.json after a run that read back ok. A failure is reported
+// and changes nothing else: the file only helps the kit say when the tokens expire.
+func recordState(deps Deps, dir string, owner hostfiles.Owner, d plan.Desired, eng *cfprovision.Engine) {
+	services, backups := eng.TokenExpiry()
+	if err := writeSetupState(dir, owner, d, services, backups); err != nil {
+		fmt.Fprintf(deps.Stderr, "setup: could not record the service tokens' names and expiry dates (%v); `scripts/setup kit` will say where Cloudflare shows them\n", err)
+	}
+}

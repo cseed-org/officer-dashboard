@@ -1,8 +1,8 @@
 package kit
 
 import (
-	"bytes"
-	"encoding/base64"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -10,6 +10,9 @@ import (
 	"testing"
 
 	"filippo.io/age"
+	"filippo.io/age/armor"
+
+	"officerdashboard/internal/setup/kit/kittest"
 )
 
 func newKey(t *testing.T) *Key {
@@ -23,7 +26,7 @@ func newKey(t *testing.T) *Key {
 
 func TestNewKeyIsAnAgeIdentity(t *testing.T) {
 	k := newKey(t)
-	if !strings.HasPrefix(k.Private(), "AGE-SECRET-KEY-1") || !strings.HasPrefix(k.Recipient(), "age1") {
+	if !strings.HasPrefix(k.Private(), "AGE-SECRET-KEY-1") || !strings.HasPrefix(k.Recipient(), "age1") || len(k.Private()) != KeyLength {
 		t.Fatalf("not an age key pair: recipient %q", k.Recipient())
 	}
 	id, err := age.ParseX25519Identity(k.Private())
@@ -37,33 +40,52 @@ func TestNewKeyIsAnAgeIdentity(t *testing.T) {
 
 func TestProveWithTheMatchingKeyOnly(t *testing.T) {
 	k, other := newKey(t), newKey(t)
-	if err := Prove(k.Recipient(), k); err != nil {
+	if err := Prove(k.Recipient(), k.id); err != nil {
 		t.Fatalf("the matching pair fails: %v", err)
 	}
 	// A deliberately wrong pairing: the recipient of one key, the identity of another.
-	if err := Prove(other.Recipient(), k); err == nil {
+	if err := Prove(other.Recipient(), k.id); err == nil {
 		t.Fatal("a wrong pairing passes")
 	}
-	if err := Prove("age1notarecipient", k); err == nil {
+	if err := Prove("age1notarecipient", k.id); err == nil {
 		t.Fatal("an unparsable recipient passes")
 	}
 }
 
-func TestConfirmsTail(t *testing.T) {
+func TestCheckTypedAcceptsOnlyWhatAgeReads(t *testing.T) {
 	k := newKey(t)
-	p := k.Private()
-	tail := p[len(p)-TailLength:]
-	for typed, want := range map[string]bool{
-		tail:                              true,
-		strings.ToLower(tail):             true,
-		"  " + tail + "\n":                true,
-		tail[1:]:                          false,
-		p[len(p)-TailLength-1:]:           false,
-		"":                                false,
-		p[len(p)-TailLength-1 : len(p)-1]: false,
-	} {
-		if got := ConfirmsTail(k, typed); got != want {
-			t.Errorf("ConfirmsTail(%q) = %v, want %v", typed, got, want)
+	for _, sh := range kittest.SavedShapes(k.Private()) {
+		t.Run(sh.Name, func(t *testing.T) {
+			id, err := CheckTyped([]byte(kittest.FirstLine(sh.File)), k.Recipient())
+			if sh.AgeOK {
+				if err != nil || id.Recipient().String() != k.Recipient() {
+					t.Fatalf("refused: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("accepted a copy age refuses")
+			}
+			if !strings.Contains(err.Error(), sh.Why) {
+				t.Errorf("the reason is %q, want it to say %q", err, sh.Why)
+			}
+			kittest.AssertNoKeyPart(t, err.Error(), k.Private())
+		})
+	}
+	// Another key, valid and saved well, is not this key.
+	other := newKey(t)
+	if _, err := CheckTyped([]byte(other.Private()), k.Recipient()); err == nil || !strings.Contains(err.Error(), "not the one shown") {
+		t.Errorf("another key: %v", err)
+	}
+	for _, bad := range []string{"", "\n", "hello", strings.Replace(k.Private(), "KEY-1", "KEY-1 ", 1), k.Private() + "X"} {
+		if _, err := CheckTyped([]byte(bad), k.Recipient()); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	// Only the line ending is removed: "\n" or "\r\n".
+	for _, end := range []string{"", "\n", "\r\n"} {
+		if _, err := CheckTyped([]byte(k.Private()+end), k.Recipient()); err != nil {
+			t.Errorf("ending %q: %v", end, err)
 		}
 	}
 }
@@ -90,30 +112,96 @@ func TestCheckRecipient(t *testing.T) {
 	}
 }
 
+// OpenChallenge decrypts a challenge's armored block with id, as `age -d` does.
+func OpenChallenge(armored string, id age.Identity) (string, error) {
+	r, err := age.Decrypt(armor.NewReader(strings.NewReader(armored+"\n")), id)
+	if err != nil {
+		return "", err
+	}
+	code, err := io.ReadAll(r)
+	return string(code), err
+}
+
 func TestChallengeOpensOnlyWithTheMatchingKey(t *testing.T) {
 	k, other := newKey(t), newKey(t)
 	ch, err := NewChallenge(k.Recipient(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sealed, err := base64.StdEncoding.DecodeString(ch.Ciphertext)
+	if !strings.HasPrefix(ch.Armored, "-----BEGIN AGE ENCRYPTED FILE-----\n") || !strings.HasSuffix(ch.Armored, "\n-----END AGE ENCRYPTED FILE-----") {
+		t.Fatalf("not an armored age file:\n%s", ch.Armored)
+	}
+	code, err := OpenChallenge(ch.Armored, k.id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := age.Decrypt(bytes.NewReader(sealed), k.id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	code, _ := io.ReadAll(r)
-	if !ch.Matches(string(code)) || !ch.Matches(strings.ToLower(string(code))+"\n") || ch.Matches("") || ch.Matches(string(code)[1:]) {
+	if !ch.Matches(code) || !ch.Matches(strings.ToLower(code)+"\n") || ch.Matches("") || ch.Matches(code[1:]) {
 		t.Fatalf("Matches is wrong for code %q", code)
 	}
-	if _, err := age.Decrypt(bytes.NewReader(sealed), other.id); err == nil {
+	if _, err := OpenChallenge(ch.Armored, other.id); err == nil {
 		t.Fatal("another key opens the check")
 	}
-	cmd := ch.Command("/offline/dashboard.agekey")
-	if strings.Count(cmd, "\n") != 0 || !strings.Contains(cmd, "age -d -i /offline/dashboard.agekey") || !strings.Contains(cmd, ch.Ciphertext) {
-		t.Fatalf("not one runnable line: %q", cmd)
+	for _, line := range strings.Split(ch.Armored, "\n") {
+		if len(line) > 64 {
+			t.Fatalf("an armored line is wider than 64 columns: %d", len(line))
+		}
+	}
+}
+
+// Review F-7/M13 of #133: the code is new on every challenge and uses only the alphabet.
+func TestChallengeCodesAreFreshAndFromTheAlphabet(t *testing.T) {
+	k := newKey(t)
+	seen := map[string]bool{}
+	for i := 0; i < 20; i++ {
+		ch, err := NewChallenge(k.Recipient(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, err := OpenChallenge(ch.Armored, k.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(code) != CodeLength || strings.Trim(code, CodeAlphabet) != "" {
+			t.Fatalf("code %q is not %d characters of the alphabet", code, CodeLength)
+		}
+		if seen[code] {
+			t.Fatalf("code %q came twice in 20 challenges", code)
+		}
+		seen[code] = true
+	}
+}
+
+func TestReadRecipientSpellings(t *testing.T) {
+	real := newKey(t).Recipient()
+	for _, c := range kittest.RecipientSpellings(real) {
+		t.Run(c.Name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "backup.env"), []byte(c.Env), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// An edited template never counts: every case has the real value in it.
+			if err := os.WriteFile(filepath.Join(dir, "backup.env.example"), []byte("BACKUP_AGE_RECIPIENT="+real+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := ReadRecipient(dir)
+			if c.Lines != nil {
+				var ue *UnclearError
+				if !errors.As(err, &ue) || fmt.Sprint(ue.Lines) != fmt.Sprint(c.Lines) {
+					t.Fatalf("got %q, %v; want refused on lines %v", got, err, c.Lines)
+				}
+				if strings.Contains(err.Error(), real) {
+					t.Errorf("the refusal quotes the recipient")
+				}
+				return
+			}
+			want := ""
+			if c.Set {
+				want = real
+			}
+			if err != nil || got != want {
+				t.Fatalf("got %q, %v; want %q", got, err, want)
+			}
+		})
 	}
 }
 
@@ -172,7 +260,7 @@ func TestReadListsEveryItemWithWhereItLives(t *testing.T) {
 		"Backup Access client secret (dashboard-backups-host)", "secrets/backup/access-client-secret",
 		"Services token client ID (officer-dashboard services)", "secrets/admin/services-access-client-id (owner 0:0, mode 0400)",
 		"Services token client secret (officer-dashboard services)", "secrets/admin/services-access-client-secret",
-		"When the service tokens expire", "not recorded on this host",
+		"When the service tokens expire", "Zero Trust → Access controls → Service credentials → Service Tokens",
 		"scripts/restore-from-d1 --snapshot latest", "BACKUP_SINK_URL=https://backups.club.example",
 		"--identity <your age key file> --output ./restored.db",
 		"scripts/setup export",
@@ -180,6 +268,10 @@ func TestReadListsEveryItemWithWhereItLives(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("the kit lacks %q:\n%s", want, text)
 		}
+	}
+	// Review N-5 of #133: until a value is recorded, no file is named as its location.
+	if strings.Contains(text, StateFile) {
+		t.Errorf("the kit names %s although nothing is recorded:\n%s", StateFile, text)
 	}
 	for name, v := range values {
 		if !strings.Contains(text, "value: "+v) {
@@ -250,6 +342,17 @@ func TestMissingItemsAreNamedWithTheFixNeverInvented(t *testing.T) {
 	}
 }
 
+func TestAnUnclearRecipientIsNamedWithItsLine(t *testing.T) {
+	dir, _ := deployDir(t)
+	if err := os.WriteFile(filepath.Join(dir, "backup.env"), []byte("A=1\n#BACKUP_AGE_RECIPIENT="+newKey(t).Recipient()+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	text := listText(t, Read(dir, false), false)
+	if !strings.Contains(text, "MISSING: backup.env line 2: holds a commented-out recipient") || !strings.Contains(text, "fix it by hand") {
+		t.Errorf("not named:\n%s", text)
+	}
+}
+
 func TestAFileTheAdminManagesIsNotRead(t *testing.T) {
 	dir, values := deployDir(t)
 	p := filepath.Join(dir, "backup.env")
@@ -264,14 +367,25 @@ func TestAFileTheAdminManagesIsNotRead(t *testing.T) {
 	}
 }
 
-func TestExpiryComesFromTheStateFileWhenRecorded(t *testing.T) {
+func TestExpiryAndNamesComeFromTheStateFileWhenRecorded(t *testing.T) {
 	dir, _ := deployDir(t)
-	state := `{"backups_token_expires_at":"2127-11-28T00:00:00Z","services_token_expires_at":"2127-11-29T00:00:00Z\u001b[2J"}`
+	state := `{"name_prefix":"stg-","services_token_name":"stg-officer-dashboard services","backups_token_name":"stg-dashboard-backups-host",` +
+		`"backups_token_expires_at":"2127-11-28T00:00:00Z","services_token_expires_at":"2127-11-29T00:00:00Z\u001b[2J"}`
 	if err := os.WriteFile(filepath.Join(dir, StateFile), []byte(state), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	text := listText(t, Read(dir, true), true)
-	if !strings.Contains(text, "dashboard-backups-host: 2127-11-28T00:00:00Z") || strings.Contains(text, "\x1b") {
-		t.Errorf("expiry wrong or a control character shown:\n%s", text)
+	for _, want := range []string{
+		"stg-dashboard-backups-host: 2127-11-28T00:00:00Z",
+		"setup-state.json, recorded by `scripts/setup apply`",
+		"Backup Access client ID (stg-dashboard-backups-host)",
+		"Services token client secret (stg-officer-dashboard services)",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "\x1b") || strings.Contains(text, "2127-11-29") {
+		t.Errorf("a control character, or the value that held one, is shown:\n%s", text)
 	}
 }

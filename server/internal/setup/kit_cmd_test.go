@@ -3,8 +3,8 @@ package setup
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -15,9 +15,11 @@ import (
 	"testing"
 
 	"filippo.io/age"
+	"filippo.io/age/armor"
 
 	"officerdashboard/internal/setup/hostfiles"
 	"officerdashboard/internal/setup/kit"
+	"officerdashboard/internal/setup/kit/kittest"
 )
 
 // kitDir is a deploy directory as `setup host --yes` and `setup apply` leave it, without a
@@ -51,13 +53,18 @@ func kitDir(t *testing.T) (string, map[string]string) {
 	return dir, values
 }
 
+// flushMark is what the fake FlushInput writes into stdout, so a test sees where each
+// flush happened among the prompts.
+const flushMark = "<FLUSH>"
+
 // kitOpts is the terminal a run sees.
 type kitOpts struct {
 	inTerm, outTerm bool
 	stdin           io.Reader                        // what is typed, line by line
-	password        func(k *kit.Key) ([]byte, error) // what is typed hidden (the tail)
+	password        func(k *kit.Key) ([]byte, error) // what is typed hidden (the key, pasted back)
 	flushErr        error
-	prove           func(string, *kit.Key) error
+	prove           func(string, age.Identity) error
+	harden          func() error
 	stdout          *bytes.Buffer // nil: a new one
 	exited          chan struct{} // closed when the interrupt guard exits
 }
@@ -67,6 +74,7 @@ type kitResult struct {
 	stdout, stderr string
 	keys           []*kit.Key // every key the run made
 	exits          []int
+	events         []string // "harden" and "key", in order
 }
 
 // runKitTest runs `dashboard setup kit` with the seams replaced: the keys it makes are
@@ -86,20 +94,26 @@ func runKitTestWith(t *testing.T, dir string, opts kitOpts, sig chan os.Signal, 
 	t.Helper()
 	res := &kitResult{}
 	var mu sync.Mutex
-	saved := []any{kitNewKey, kitStdoutTerminal, kitNotify, kitExit, kitProve}
+	savedNewKey, savedTerm, savedNotify, savedExit, savedProve, savedHarden := kitNewKey, kitStdoutTerminal, kitNotify, kitExit, kitProve, kitHardenFn
 	t.Cleanup(func() {
-		kitNewKey = saved[0].(func() (*kit.Key, error))
-		kitStdoutTerminal = saved[1].(func(io.Writer) bool)
-		kitNotify = saved[2].(func(chan<- os.Signal) func())
-		kitExit = saved[3].(func(int))
-		kitProve = saved[4].(func(string, *kit.Key) error)
+		kitNewKey, kitStdoutTerminal, kitNotify, kitExit, kitProve, kitHardenFn = savedNewKey, savedTerm, savedNotify, savedExit, savedProve, savedHarden
 	})
 	kitNewKey = func() (*kit.Key, error) {
 		k, err := kit.NewKey()
 		mu.Lock()
 		res.keys = append(res.keys, k)
+		res.events = append(res.events, "key")
 		mu.Unlock()
 		return k, err
+	}
+	kitHardenFn = func() error {
+		mu.Lock()
+		res.events = append(res.events, "harden")
+		mu.Unlock()
+		if opts.harden != nil {
+			return opts.harden()
+		}
+		return nil
 	}
 	kitStdoutTerminal = func(io.Writer) bool { return opts.outTerm }
 	kitNotify = func(c chan<- os.Signal) func() {
@@ -156,21 +170,20 @@ func runKitTestWith(t *testing.T, dir string, opts kitOpts, sig chan os.Signal, 
 			}
 			return opts.password(lastKey())
 		},
-		Stdin:      stdin,
-		Owner:      owner,
-		FlushInput: func(int) error { return opts.flushErr },
+		Stdin: stdin,
+		Owner: owner,
+		FlushInput: func(int) error {
+			out.WriteString(flushMark)
+			return opts.flushErr
+		},
 	}
 	res.code = Run(context.Background(), append([]string{"kit", "--deploy-dir", dir}, args...), deps)
 	res.stdout, res.stderr = out.String(), errOut.String()
 	return res
 }
 
-func tailOf(k *kit.Key) []byte {
-	p := k.Private()
-	return []byte(p[len(p)-kit.TailLength:])
-}
-
-func rightTail(k *kit.Key) ([]byte, error) { return tailOf(k), nil }
+// pasteBack types the whole key back, as pasted from a well saved file.
+func pasteBack(k *kit.Key) ([]byte, error) { return []byte(k.Private()), nil }
 
 // snapshot is every file under dir, by path.
 func snapshot(t *testing.T, dir string) map[string]string {
@@ -195,6 +208,18 @@ func snapshot(t *testing.T, dir string) map[string]string {
 	return files
 }
 
+func equalFiles(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if b[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
 // keyForms are the spellings of a private key's secret part a leak could take.
 func keyForms(k *kit.Key) []string {
 	p := k.Private()
@@ -202,14 +227,16 @@ func keyForms(k *kit.Key) []string {
 	return []string{p, strings.ToLower(p), data, strings.ToLower(data)}
 }
 
-// assertKeyNowhere checks that no byte written under dir, no captured stream (except the
+// assertKeyNowhere checks that no byte under any of dirs, no captured stream (except the
 // one place the key is meant to be shown) and no environment variable holds the key.
-func assertKeyNowhere(t *testing.T, dir string, k *kit.Key, streams ...string) {
+func assertKeyNowhere(t *testing.T, dirs []string, k *kit.Key, streams ...string) {
 	t.Helper()
-	for path, body := range snapshot(t, dir) {
-		for _, f := range keyForms(k) {
-			if strings.Contains(body, f) {
-				t.Errorf("%s holds the private key", path)
+	for _, dir := range dirs {
+		for path, body := range snapshot(t, dir) {
+			for _, f := range keyForms(k) {
+				if strings.Contains(body, f) {
+					t.Errorf("%s holds the private key", path)
+				}
 			}
 		}
 	}
@@ -229,16 +256,31 @@ func assertKeyNowhere(t *testing.T, dir string, k *kit.Key, streams ...string) {
 	}
 }
 
-func recipientIn(t *testing.T, dir string) string {
+// privateDirs points TMPDIR and HOME at new directories for the test, so a key written
+// anywhere a program would put a temporary or home file is found (review F-7/M11 of #133).
+func privateDirs(t *testing.T, dir string) []string {
 	t.Helper()
-	return kit.EnvValue(dir, "backup.env", kit.RecipientKey)
+	tmp, home := t.TempDir(), t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	t.Setenv("HOME", home)
+	return []string{dir, tmp, home, os.TempDir()}
 }
 
-// The default path, as the admin goes through it: private screen, the key shown once,
-// saved, the tail typed back, then the recipient written and the rest of the kit shown.
-func TestKitDefaultShowsTheKeyOnceAndWritesItsRecipientAfterTheTail(t *testing.T) {
+func recipientIn(t *testing.T, dir string) string {
+	t.Helper()
+	v, err := kit.ReadRecipient(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// The default path, as the admin goes through it: private screen, the key shown once on
+// its own line, saved, pasted back whole, then the recipient written and the kit shown.
+func TestKitDefaultShowsTheKeyOnceAndWritesItsRecipientAfterAWorkingCopy(t *testing.T) {
 	dir, values := kitDir(t)
-	res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: rightTail}, nil)
+	dirs := privateDirs(t, dir)
+	res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: pasteBack}, nil)
 	if res.code != 0 || len(res.keys) != 1 {
 		t.Fatalf("exit %d, %d keys\n%s\n%s", res.code, len(res.keys), res.stdout, res.stderr)
 	}
@@ -246,17 +288,23 @@ func TestKitDefaultShowsTheKeyOnceAndWritesItsRecipientAfterTheTail(t *testing.T
 	if n := strings.Count(res.stdout+res.stderr, k.Private()); n != 1 {
 		t.Fatalf("the private key is shown %d times", n)
 	}
+	// Flush left, on a line of its own (review F-1).
+	if !strings.Contains(res.stdout, "\n\n"+k.Private()+"\n\n") {
+		t.Errorf("the key is not alone on its line")
+	}
 	shown := strings.Index(res.stdout, k.Private())
-	asked := strings.Index(res.stdout, "Type the last 8 characters")
 	clear := strings.Index(res.stdout, clearScreen)
+	asked := strings.Index(res.stdout, "Paste the private key back from the file you saved, not from this screen")
 	if !(shown < clear && clear < asked) {
-		t.Errorf("the screen is not cleared between showing the key and asking for its tail")
+		t.Errorf("the screen is not cleared between showing the key and asking for it back")
 	}
 	if got := recipientIn(t, dir); got != k.Recipient() {
 		t.Fatalf("BACKUP_AGE_RECIPIENT = %q, want the key's recipient", got)
 	}
-	if !strings.Contains(res.stdout, "up -d --force-recreate backup") || !strings.Contains(res.stdout, "Setup restarted nothing") {
-		t.Errorf("no restart instruction:\n%s", res.stdout)
+	for _, want := range []string{"up -d --force-recreate backup", "Setup restarted nothing", "any `docker compose … up -d`"} {
+		if !strings.Contains(res.stdout, want) {
+			t.Errorf("lacks %q", want)
+		}
 	}
 	for rel, v := range values {
 		if !strings.Contains(res.stdout, "value: "+v) {
@@ -266,53 +314,62 @@ func TestKitDefaultShowsTheKeyOnceAndWritesItsRecipientAfterTheTail(t *testing.T
 	if !strings.HasSuffix(strings.TrimSpace(strings.SplitN(res.stdout, clearScreen, 3)[2]), "without values.") {
 		t.Errorf("the screen is not cleared after the kit")
 	}
-	// Only the shown copy, on stdout: no file, no other stream, no environment variable.
-	assertKeyNowhere(t, dir, k, strings.Replace(res.stdout, k.Private(), "", 1), res.stderr)
+	// Only the shown copy, on stdout: no file here or in TMPDIR or HOME, no other stream,
+	// no environment variable.
+	assertKeyNowhere(t, dirs, k, strings.Replace(res.stdout, k.Private(), "", 1), res.stderr)
 }
 
-func TestKitDefaultWritesNothingWithoutTheRightTail(t *testing.T) {
+// Review F-1 of #133: a copy age cannot use is refused, with what is wrong, and nothing
+// is written. The shapes are the reviewer's.
+func TestKitDefaultWritesNothingForACopyAgeCannotUse(t *testing.T) {
+	probe, _ := kit.NewKey()
+	for i, sh := range kittest.SavedShapes(probe.Private()) {
+		if sh.AgeOK {
+			continue
+		}
+		i := i
+		t.Run(sh.Name, func(t *testing.T) {
+			dir, _ := kitDir(t)
+			before := snapshot(t, dir)
+			res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"),
+				password: func(k *kit.Key) ([]byte, error) {
+					return []byte(kittest.FirstLine(kittest.SavedShapes(k.Private())[i].File)), nil
+				}}, nil)
+			if res.code != 1 || !strings.Contains(res.stderr, sh.Why) || !strings.Contains(res.stderr, "Destroy the copy you saved: it opens nothing") {
+				t.Fatalf("exit %d\n%s", res.code, res.stderr)
+			}
+			if !equalFiles(before, snapshot(t, dir)) {
+				t.Fatal("a file changed")
+			}
+			kittest.AssertNoKeyPart(t, res.stderr, res.keys[0].Private())
+		})
+	}
 	for name, pw := range map[string]func(*kit.Key) ([]byte, error){
-		"wrong tail":     func(k *kit.Key) ([]byte, error) { b := tailOf(k); b[0] ^= 1; return b, nil },
-		"seven of eight": func(k *kit.Key) ([]byte, error) { return tailOf(k)[1:], nil },
-		"empty":          func(*kit.Key) ([]byte, error) { return nil, nil },
-		"no answer":      func(*kit.Key) ([]byte, error) { return nil, io.EOF },
-		"the start":      func(k *kit.Key) ([]byte, error) { return []byte(k.Private()[:8]), nil },
+		"another key":   func(*kit.Key) ([]byte, error) { o, _ := kit.NewKey(); return []byte(o.Private()), nil },
+		"empty":         func(*kit.Key) ([]byte, error) { return nil, nil },
+		"no answer":     func(*kit.Key) ([]byte, error) { return nil, io.EOF },
+		"only the tail": func(k *kit.Key) ([]byte, error) { p := k.Private(); return []byte(p[len(p)-8:]), nil },
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir, _ := kitDir(t)
 			before := snapshot(t, dir)
 			res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: pw}, nil)
-			if res.code != 1 || !strings.Contains(res.stderr, "Nothing was written, and the key is discarded") {
+			if res.code != 1 || !strings.Contains(res.stderr, "Destroy the copy you saved") || !equalFiles(before, snapshot(t, dir)) {
 				t.Fatalf("exit %d\n%s", res.code, res.stderr)
 			}
-			if after := snapshot(t, dir); !equalFiles(before, after) {
-				t.Fatal("a file changed")
-			}
-			assertKeyNowhere(t, dir, res.keys[0], res.stderr)
 		})
 	}
 }
 
-func equalFiles(a, b map[string]string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, v := range a {
-		if b[k] != v {
-			return false
-		}
-	}
-	return true
-}
-
 func TestKitDefaultMakesNoKeyWithoutATerminalOrAPrivateScreen(t *testing.T) {
 	for name, o := range map[string]kitOpts{
-		"no terminal":            {stdin: strings.NewReader("yes\n\n\n"), password: rightTail},
-		"output to a pipe":       {inTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: rightTail},
-		"input from a pipe":      {outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: rightTail},
-		"screen not private":     {inTerm: true, outTerm: true, stdin: strings.NewReader("no\n\n\n"), password: rightTail},
-		"no answer":              {inTerm: true, outTerm: true, password: rightTail},
-		"terminal not flushable": {inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: rightTail, flushErr: errors.New("not a tty")},
+		"no terminal":            {stdin: strings.NewReader("yes\n\n\n"), password: pasteBack},
+		"output to a pipe":       {inTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: pasteBack},
+		"input from a pipe":      {outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: pasteBack},
+		"screen not private":     {inTerm: true, outTerm: true, stdin: strings.NewReader("no\n\n\n"), password: pasteBack},
+		"no answer":              {inTerm: true, outTerm: true, password: pasteBack},
+		"terminal not flushable": {inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: pasteBack, flushErr: errors.New("not a tty")},
+		"core dumps stay on":     {inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: pasteBack, harden: func() error { return errors.New("prctl refused") }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir, _ := kitDir(t)
@@ -331,21 +388,111 @@ func TestKitDefaultMakesNoKeyWithoutATerminalOrAPrivateScreen(t *testing.T) {
 	}
 }
 
-// Plan item 7: the key must open what is encrypted to the recipient that is written. A
-// deliberately wrong pairing (another key's recipient) writes nothing.
+// Review F-7/M10 of #133: core dumps are turned off before the key exists.
+func TestKitHardensBeforeTheKeyIsMade(t *testing.T) {
+	dir, _ := kitDir(t)
+	res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: pasteBack}, nil)
+	if res.code != 0 || strings.Join(res.events, ",") != "harden,key" {
+		t.Fatalf("exit %d, events %v\n%s", res.code, res.events, res.stderr)
+	}
+}
+
+// Review F-4 of #133: what is waiting on the terminal is discarded before every read, so
+// nothing typed or pasted ahead answers a question. Each prompt is followed by a flush
+// before the next prompt appears.
+func TestKitFlushesBeforeEveryRead(t *testing.T) {
+	assertFlushes := func(t *testing.T, out string, prompts []string) {
+		t.Helper()
+		at := 0
+		for _, p := range prompts {
+			i := strings.Index(out[at:], p)
+			if i < 0 {
+				t.Fatalf("prompt %q missing (after offset %d):\n%s", p, at, out)
+			}
+			at += i + len(p)
+			if !strings.HasPrefix(out[at:], flushMark) {
+				t.Fatalf("no flush right after the prompt %q", p)
+			}
+		}
+	}
+	t.Run("default", func(t *testing.T) {
+		dir, _ := kitDir(t)
+		res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: pasteBack}, nil)
+		if res.code != 0 {
+			t.Fatalf("exit %d\n%s", res.code, res.stderr)
+		}
+		assertFlushes(t, res.stdout, []string{"Type yes: ", "Setup then clears the screen and asks you to paste the key back from that file.",
+			"paste it here (input hidden): ", "Press Enter to clear the screen."})
+	})
+	t.Run("recipient", func(t *testing.T) {
+		dir, _ := kitDir(t)
+		ws := recipientOf(t)
+		var out bytes.Buffer
+		typer := &codeTyper{key: ws, rest: "yes\n\n", read: out.String}
+		res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: typer, stdout: &out}, nil, "--age-recipient", ws.Recipient())
+		if res.code != 0 {
+			t.Fatalf("exit %d\n%s", res.code, res.stderr)
+		}
+		assertFlushes(t, res.stdout, []string{"Type the code here: ", "Type yes: ", "Press Enter to clear the screen."})
+	})
+}
+
+// Review F-3 of #133: before the private-screen question, the screen says where a copy
+// may stay, and inside tmux or screen it says so.
+func TestKitWarnsAboutCopiesBeforeThePrivateScreenQuestion(t *testing.T) {
+	for _, mux := range []bool{false, true} {
+		dir, _ := kitDir(t)
+		args := []string{}
+		if mux {
+			args = append(args, "--in-multiplexer")
+		}
+		res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("no\n")}, nil, args...)
+		question := strings.Index(res.stdout, "Is this screen private")
+		warn := strings.Index(res.stdout, "tmux or screen history, an SSH client's session log, or a session recorder")
+		if warn < 0 || question < 0 || warn > question || !strings.Contains(res.stdout[:question], "--age-recipient") {
+			t.Fatalf("mux=%v: no warning before the question:\n%s", mux, res.stdout)
+		}
+		inside := strings.Contains(res.stdout[:question], "This terminal is inside tmux or screen")
+		if inside != mux {
+			t.Errorf("mux=%v: the tmux line shown=%v", mux, inside)
+		}
+	}
+}
+
+// Review F-5 of #133: a write the planner refuses is found before any key exists. The
+// quoted placeholder with a blank reads as unset, but the writer will not replace it.
+func TestKitRefusesBeforeTheKeyWhenTheWriteWouldFail(t *testing.T) {
+	dir, _ := kitDir(t)
+	p := filepath.Join(dir, "backup.env")
+	raw, _ := os.ReadFile(p)
+	if err := os.WriteFile(p, []byte(strings.Replace(string(raw), "BACKUP_AGE_RECIPIENT=age1...", `BACKUP_AGE_RECIPIENT="age1... "`, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before := snapshot(t, dir)
+	res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: pasteBack}, nil)
+	if res.code != 1 || len(res.keys) != 0 || !strings.Contains(res.stderr, "will not replace") || !strings.Contains(res.stderr, kitNoKey) {
+		t.Fatalf("exit %d, %d keys\n%s", res.code, len(res.keys), res.stderr)
+	}
+	if !equalFiles(before, snapshot(t, dir)) {
+		t.Fatal("a file changed")
+	}
+}
+
+// Plan item 7: the key read back must open what is encrypted to the recipient that is
+// written. A deliberately wrong pairing (another key's recipient) writes nothing.
 func TestKitDefaultWritesNothingWhenTheKeyDoesNotOpenTheRecipient(t *testing.T) {
 	dir, _ := kitDir(t)
 	before := snapshot(t, dir)
 	other, _ := kit.NewKey()
-	res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: rightTail,
-		prove: func(_ string, k *kit.Key) error { return kit.Prove(other.Recipient(), k) }}, nil)
-	if res.code != 1 || !strings.Contains(res.stderr, "checking the key failed") || !equalFiles(before, snapshot(t, dir)) {
+	res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: pasteBack,
+		prove: func(_ string, id age.Identity) error { return kit.Prove(other.Recipient(), id) }}, nil)
+	if res.code != 1 || !strings.Contains(res.stderr, "checking the key failed") || !strings.Contains(res.stderr, "Destroy the copy") || !equalFiles(before, snapshot(t, dir)) {
 		t.Fatalf("exit %d\n%s", res.code, res.stderr)
 	}
 }
 
-// An interrupt while the admin types the tail: the guard reports it and exits 130, and
-// nothing is written even if the read then returns.
+// An interrupt while the admin pastes the key back: the guard reports it, says to destroy
+// the saved copy, and exits 130; nothing is written even if the read then returns.
 func TestKitInterruptWritesNothing(t *testing.T) {
 	dir, _ := kitDir(t)
 	before := snapshot(t, dir)
@@ -357,15 +504,15 @@ func TestKitInterruptWritesNothing(t *testing.T) {
 			// The real exit ends the process here. The fake returns, so the read answers
 			// rightly after the guard ran: the run must still write nothing.
 			<-exited
-			return tailOf(k), nil
+			return []byte(k.Private()), nil
 		}}, sig)
 	if len(res.exits) != 1 || res.exits[0] != 130 {
 		t.Fatalf("exits %v\n%s", res.exits, res.stderr)
 	}
-	if res.code != 1 || !strings.Contains(res.stderr, "interrupted. Nothing was written") || !equalFiles(before, snapshot(t, dir)) {
+	if res.code != 1 || !strings.Contains(res.stderr, "interrupted. "+kitDiscarded) || !equalFiles(before, snapshot(t, dir)) {
 		t.Fatalf("exit %d\n%s", res.code, res.stderr)
 	}
-	assertKeyNowhere(t, dir, res.keys[0], res.stderr)
+	assertKeyNowhere(t, []string{dir}, res.keys[0], res.stderr)
 }
 
 func recipientOf(t *testing.T) *kit.Key {
@@ -377,7 +524,12 @@ func recipientOf(t *testing.T) *kit.Key {
 	return k
 }
 
-// codeTyper answers the --age-recipient check as the admin does: it decrypts the line
+// anyPrivateKey matches a whole age private key, whichever key it is.
+var anyPrivateKey = regexp.MustCompile(`(?i)AGE-SECRET-KEY-1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}`)
+
+var armoredBlock = regexp.MustCompile(`(?s)-----BEGIN AGE ENCRYPTED FILE-----\n.*?\n-----END AGE ENCRYPTED FILE-----`)
+
+// codeTyper answers the --age-recipient check as the admin does: it decrypts the block
 // setup printed with the workstation's key, then types the code, and the lines after it.
 type codeTyper struct {
 	read  func() string // the output so far
@@ -387,20 +539,14 @@ type codeTyper struct {
 	buf   *strings.Reader
 }
 
-// anyPrivateKey matches a whole age private key, whichever key it is.
-var anyPrivateKey = regexp.MustCompile(`(?i)AGE-SECRET-KEY-1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}`)
-
-var checkLine = regexp.MustCompile(`echo ([A-Za-z0-9+/=]+) \| base64 -d \| age -d -i`)
-
 func (c *codeTyper) Read(p []byte) (int, error) {
 	if c.buf == nil {
-		m := checkLine.FindStringSubmatch(c.read())
-		if m == nil {
+		block := armoredBlock.FindString(c.read())
+		if block == "" {
 			return 0, io.EOF
 		}
-		sealed, _ := base64.StdEncoding.DecodeString(m[1])
 		id, _ := age.ParseX25519Identity(c.key.Private())
-		r, err := age.Decrypt(bytes.NewReader(sealed), id)
+		r, err := age.Decrypt(armor.NewReader(strings.NewReader(block+"\n")), id)
 		code := "WRONGCODE0"
 		if err == nil && !c.wrong {
 			b, _ := io.ReadAll(r)
@@ -414,6 +560,7 @@ func (c *codeTyper) Read(p []byte) (int, error) {
 func TestKitRecipientIsWrittenOnlyAfterTheWorkstationCheck(t *testing.T) {
 	for _, wrong := range []bool{false, true} {
 		dir, values := kitDir(t)
+		dirs := privateDirs(t, dir)
 		before := snapshot(t, dir)
 		ws := recipientOf(t) // the workstation's key: the host never sees its private part
 		var out bytes.Buffer
@@ -422,8 +569,12 @@ func TestKitRecipientIsWrittenOnlyAfterTheWorkstationCheck(t *testing.T) {
 		if len(res.keys) != 0 {
 			t.Fatal("the recipient path made a key")
 		}
+		if !strings.Contains(res.stdout, "  age -d -i <your key file>\n") || !strings.Contains(res.stdout, "Ctrl-Z, then Enter, on Windows") {
+			t.Errorf("the check is not the portable one:\n%s", res.stdout)
+		}
 		if wrong {
-			if res.code != 1 || !strings.Contains(res.stderr, "that is not the code") || !equalFiles(before, snapshot(t, dir)) {
+			if res.code != 1 || !strings.Contains(res.stderr, "that is not the code") || !strings.Contains(res.stderr, "without --age-recipient instead") ||
+				!equalFiles(before, snapshot(t, dir)) {
 				t.Fatalf("wrong code: exit %d\n%s", res.code, res.stderr)
 			}
 			continue
@@ -434,7 +585,7 @@ func TestKitRecipientIsWrittenOnlyAfterTheWorkstationCheck(t *testing.T) {
 		if !strings.Contains(res.stdout, "value: "+values["secrets/backup/bearer"]) {
 			t.Errorf("the rest of the kit is not shown after the private-screen answer")
 		}
-		assertKeyNowhere(t, dir, ws, res.stdout, res.stderr)
+		assertKeyNowhere(t, dirs, ws, res.stdout, res.stderr)
 		// Run again: the recipient is now set, so it is adopted, and written once only.
 		again := runKitTest(t, dir, kitOpts{}, nil, "--age-recipient", ws.Recipient())
 		if again.code != 0 || !strings.Contains(again.stdout, "already set") || recipientIn(t, dir) != ws.Recipient() {
@@ -443,51 +594,107 @@ func TestKitRecipientIsWrittenOnlyAfterTheWorkstationCheck(t *testing.T) {
 	}
 }
 
-func TestKitRefusesABadRecipientOrAPrivateKeyWithoutQuotingIt(t *testing.T) {
+// The --age-recipient check is typed by the admin; piped input is not an answer.
+func TestKitRecipientPathNeedsATerminal(t *testing.T) {
+	dir, _ := kitDir(t)
+	before := snapshot(t, dir)
+	ws := recipientOf(t)
+	var out bytes.Buffer
+	typer := &codeTyper{key: ws, rest: "yes\n\n", read: out.String}
+	res := runKitTest(t, dir, kitOpts{outTerm: true, stdin: typer, stdout: &out}, nil, "--age-recipient", ws.Recipient())
+	if res.code != 1 || !strings.Contains(res.stderr, "needs a terminal") || !equalFiles(before, snapshot(t, dir)) {
+		t.Fatalf("exit %d\n%s", res.code, res.stderr)
+	}
+}
+
+// Review N-9 of #133: no argument is repeated, whatever it is.
+func TestKitRefusesBadArgumentsWithoutQuotingThem(t *testing.T) {
 	k := recipientOf(t)
 	r := k.Recipient()
+	const secret = "Zq9-not-a-key-but-secret-XYZ"
 	for name, args := range map[string][]string{
 		"bad checksum":             {"--age-recipient", r[:len(r)-1] + map[bool]string{true: "q", false: "p"}[r[len(r)-1] != 'q']},
-		"not a recipient":          {"--age-recipient", "age1abc"},
+		"not a recipient":          {"--age-recipient", "age1abc" + secret},
 		"private key as recipient": {"--age-recipient", k.Private()},
 		"private key as argument":  {k.Private()},
 		"private key after =":      {"--age-recipient=" + k.Private()},
 		"only-list with recipient": {"--only-list", "--age-recipient", r},
+		"positional":               {secret},
+		"unknown flag":             {"--" + secret},
+		"unknown flag with value":  {"--token=" + secret},
+		"bad boolean":              {"--only-list=" + secret},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir, _ := kitDir(t)
 			before := snapshot(t, dir)
-			res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: rightTail}, nil, args...)
+			res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: pasteBack}, nil, args...)
 			if res.code != 2 || len(res.keys) != 0 || !equalFiles(before, snapshot(t, dir)) {
 				t.Fatalf("exit %d, keys %d\n%s", res.code, len(res.keys), res.stderr)
 			}
-			assertKeyNowhere(t, dir, k, res.stdout, res.stderr)
+			assertKeyNowhere(t, []string{dir}, k, res.stdout, res.stderr)
+			if strings.Contains(res.stdout+res.stderr, secret) {
+				t.Fatalf("an argument was repeated:\n%s", res.stderr)
+			}
 		})
+	}
+	// A private key passed by mistake is called exposed, with where it now is.
+	dir, _ := kitDir(t)
+	res := runKitTest(t, dir, kitOpts{}, nil, k.Private())
+	if !strings.Contains(res.stderr, "shell history") || !strings.Contains(res.stderr, "sudo log") {
+		t.Errorf("the exposure is not explained:\n%s", res.stderr)
 	}
 }
 
-// The adopt rule, absolute: with BACKUP_AGE_RECIPIENT set, no flag combination and no
-// answer changes it or makes a key.
+// placeholderLine is backup.env.example's recipient line, in a checkout with either line ending.
+var placeholderLine = regexp.MustCompile(`(?m)^BACKUP_AGE_RECIPIENT=age1\.\.\.\r?\n`)
+
+// writeSpelling puts one of the reviewer's spellings in place of backup.env's recipient line.
+func writeSpelling(t *testing.T, dir, real string, c kittest.RecipientSpelling) {
+	t.Helper()
+	p := filepath.Join(dir, "backup.env")
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := placeholderLine.ReplaceAllString(string(raw), "")
+	if strings.HasPrefix(c.Env, "\uFEFF") {
+		env = c.Env + env
+	} else {
+		env = env + c.Env
+	}
+	if err := os.WriteFile(p, []byte(env), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c.ExampleToo {
+		ex := filepath.Join(dir, "backup.env.example")
+		tmpl, _ := os.ReadFile(ex)
+		if err := os.WriteFile(ex, []byte(strings.Replace(string(tmpl), "BACKUP_AGE_RECIPIENT=age1...", "BACKUP_AGE_RECIPIENT="+real, 1)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// The adopt rule, absolute (review F-2 of #133): with a recipient in backup.env in any
+// spelling, no flag combination and no answer changes it or makes a key. A spelling setup
+// cannot read safely is refused with its line, before anything happens.
 func TestKitNeverChangesAnExistingRecipient(t *testing.T) {
-	existing, other := recipientOf(t).Recipient(), recipientOf(t).Recipient()
-	for _, value := range []string{existing, "age1notvalid"} {
+	real, other := recipientOf(t).Recipient(), recipientOf(t).Recipient()
+	for _, c := range kittest.RecipientSpellings(real) {
+		if c.Unset() {
+			continue
+		}
 		for name, args := range map[string][]string{
 			"no flags":        nil,
-			"same recipient":  {"--age-recipient", existing},
+			"same recipient":  {"--age-recipient", real},
 			"other recipient": {"--age-recipient", other},
 			"only list":       {"--only-list"},
 		} {
 			for _, term := range []bool{true, false} {
-				t.Run(value[:8]+"/"+name, func(t *testing.T) {
+				t.Run(fmt.Sprintf("%s/%s/term=%v", c.Name, name, term), func(t *testing.T) {
 					dir, _ := kitDir(t)
-					p := filepath.Join(dir, "backup.env")
-					raw, _ := os.ReadFile(p)
-					env := strings.Replace(string(raw), "BACKUP_AGE_RECIPIENT=age1...", "BACKUP_AGE_RECIPIENT="+value, 1)
-					if err := os.WriteFile(p, []byte(env), 0o600); err != nil {
-						t.Fatal(err)
-					}
+					writeSpelling(t, dir, real, c)
 					before := snapshot(t, dir)
-					res := runKitTest(t, dir, kitOpts{inTerm: term, outTerm: term, stdin: strings.NewReader("yes\nyes\n\n\n"), password: rightTail}, nil, args...)
+					res := runKitTest(t, dir, kitOpts{inTerm: term, outTerm: term, stdin: strings.NewReader("yes\nyes\n\n\n"), password: pasteBack}, nil, args...)
 					if len(res.keys) != 0 {
 						t.Fatal("a key was made on an install that has a recipient")
 					}
@@ -498,7 +705,16 @@ func TestKitNeverChangesAnExistingRecipient(t *testing.T) {
 						t.Fatal("a private key was printed")
 					}
 					wantCode := 0
-					if len(args) == 2 && args[1] != value {
+					switch {
+					case name == "only list":
+					case c.Lines != nil:
+						wantCode = 1
+						// The exact numbers are TestReadRecipientSpellings'; here the spelling
+						// follows the template's lines.
+						if !regexp.MustCompile(`backup\.env lines? [0-9]+`).MatchString(res.stderr) || !strings.Contains(res.stderr, "fix it by hand") {
+							t.Errorf("the line is not named:\n%s", res.stderr)
+						}
+					case name == "other recipient":
 						wantCode = 1
 					}
 					if res.code != wantCode {
@@ -510,13 +726,31 @@ func TestKitNeverChangesAnExistingRecipient(t *testing.T) {
 	}
 }
 
+// The spellings of "unset" are written, and only the recipient line changes.
+func TestKitWritesOverEveryUnsetSpelling(t *testing.T) {
+	real := recipientOf(t).Recipient()
+	for _, c := range kittest.RecipientSpellings(real) {
+		if !c.Unset() {
+			continue
+		}
+		t.Run(c.Name, func(t *testing.T) {
+			dir, _ := kitDir(t)
+			writeSpelling(t, dir, real, c)
+			res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: pasteBack}, nil)
+			if res.code != 0 || len(res.keys) != 1 || recipientIn(t, dir) != res.keys[0].Recipient() {
+				t.Fatalf("exit %d\n%s\n%s", res.code, res.stdout, res.stderr)
+			}
+		})
+	}
+}
+
 func TestKitOnlyListShowsEveryItemAndNoValue(t *testing.T) {
 	dir, values := kitDir(t)
 	if err := os.Remove(filepath.Join(dir, "secrets/admin/services-access-client-secret")); err != nil {
 		t.Fatal(err)
 	}
 	before := snapshot(t, dir)
-	res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\nyes\n\n\n"), password: rightTail}, nil, "--only-list")
+	res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\nyes\n\n\n"), password: pasteBack}, nil, "--only-list")
 	if res.code != 0 || len(res.keys) != 0 || !equalFiles(before, snapshot(t, dir)) {
 		t.Fatalf("exit %d\n%s", res.code, res.stderr)
 	}
@@ -542,10 +776,7 @@ func TestKitOnlyListShowsEveryItemAndNoValue(t *testing.T) {
 
 func TestKitShowsNoValueWhenStdoutIsNotATerminal(t *testing.T) {
 	dir, values := kitDir(t)
-	p := filepath.Join(dir, "backup.env")
-	raw, _ := os.ReadFile(p)
-	r := recipientOf(t).Recipient()
-	_ = os.WriteFile(p, []byte(strings.Replace(string(raw), "BACKUP_AGE_RECIPIENT=age1...", "BACKUP_AGE_RECIPIENT="+r, 1)), 0o600)
+	writeSpelling(t, dir, "", kittest.RecipientSpelling{Env: "BACKUP_AGE_RECIPIENT=" + recipientOf(t).Recipient() + "\n"})
 	res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: false, stdin: strings.NewReader("yes\nyes\n\n\n")}, nil)
 	if res.code != 0 {
 		t.Fatalf("exit %d\n%s", res.code, res.stderr)
@@ -562,24 +793,11 @@ func TestKitShowsNoValueWhenStdoutIsNotATerminal(t *testing.T) {
 
 func TestKitWithoutBackupEnvSaysToRunHostFirst(t *testing.T) {
 	dir := t.TempDir()
-	res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: rightTail}, nil)
+	res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n\n"), password: pasteBack}, nil)
 	if res.code != 1 || len(res.keys) != 0 || !strings.Contains(res.stderr, "scripts/setup host --yes") {
 		t.Fatalf("exit %d\n%s", res.code, res.stderr)
 	}
 	if files := snapshot(t, dir); len(files) != 0 {
 		t.Fatalf("wrote %v", files)
-	}
-}
-
-// The --age-recipient check is typed by the admin; piped input is not an answer.
-func TestKitRecipientPathNeedsATerminal(t *testing.T) {
-	dir, _ := kitDir(t)
-	before := snapshot(t, dir)
-	ws := recipientOf(t)
-	var out bytes.Buffer
-	typer := &codeTyper{key: ws, rest: "yes\n\n", read: out.String}
-	res := runKitTest(t, dir, kitOpts{outTerm: true, stdin: typer, stdout: &out}, nil, "--age-recipient", ws.Recipient())
-	if res.code != 1 || !strings.Contains(res.stderr, "needs a terminal") || !equalFiles(before, snapshot(t, dir)) {
-		t.Fatalf("exit %d\n%s", res.code, res.stderr)
 	}
 }
