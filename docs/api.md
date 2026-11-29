@@ -578,8 +578,9 @@ call is made.
   removed, kept, held and the guards): 409 `preview_changed` when the recomputed preview differs.
   The list is read by directors, who already see the same emails in the plan; only owners act.
   The list is the last successful read of the group, replaced by the read-back after the sync's
-  own verified write and forgotten when a write fails part-way. Refused (409) while the sync is paused, not started, before any read since
-  the server started (`no_read`), after a failed call (`read_failed`), or when the last read is
+  own verified write and forgotten when a write fails part-way or finds the group changed. Refused
+  (409) while the sync is paused, not started, with no current read (`no_read`: none since the
+  server started, or its last write didn't finish), after a failed call (`read_failed`), or when the last read is
   more than 15 minutes old (`stale`, which also asks the worker to read again); 409
   `list_changed` when the list differs from the one the owner saw, `not_in_group` for anything
   that isn't a plain email rule in that read, `already_recorded` for one that is already the
@@ -592,11 +593,16 @@ call is made.
   match and outcome, and the predicted holds); `access-sync-taken-over-<uuid>` alerts owners with
   counts and no email. POST `/release` (`accessEmail`) puts a taken-over email back to "not
   recorded" while it is still only recorded. For an email someone still holds it first reads the
-  group (one GET under the pass lock): 409 `removed_by_hand` if it is no longer there,
-  `read_failed` if the read fails, and `paused` while the sync is paused. 409 `removing` once a
+  group (one GET under the pass lock), after every refusal that depends on the row alone: 409
+  `removed_by_hand` if it is no longer there as a plain email rule (and a pass is asked for),
+  `read_failed` if the read fails or the sync is backing off (no call then), and `paused` while
+  the sync is paused. 409 `removing` once a
   pass has started removing it, `added_since` once the dashboard has added it itself again, and
   `removed` after a removal, with the way back: the sign-in email (turning the person back on) or
-  an invite. Audited as `access.released`. Plan items carry `takenOver`, and `access.removed` rows `takenOver: true`.
+  an invite. Audited as `access.released`. A refusal's ApiError `code` is `bad_request`,
+  `forbidden` or `conflict`; the specific reason is `details.reason` (`AccessTakeOverRefusal`).
+  The real responses are recorded by `access_sync_contract_test.go` and parsed with both
+  contracts by `scripts/access-sync-contract.test.mjs`. Plan items carry `takenOver`, and `access.removed` rows `takenOver: true`.
 - **Pause:** POST `/pause` and `/resume` (owners) switch every Cloudflare call off and on, and
   survive restarts. The worker pauses itself when a write doesn't read back as planned, the
   group is gone (404), Cloudflare refuses a write as malformed (400), or the worker hits an

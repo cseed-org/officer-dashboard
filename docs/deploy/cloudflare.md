@@ -519,8 +519,8 @@ dashboard removes an email when it matches no active officer: that is the point.
    live invite's: managed by the dashboard from then on, and removed once they no longer belong),
    which **will be removed from Cloudflare at the next pass because they match no active
    officer** (and their sessions ended if the token allows it), whether that removal is held for
-   an approval, and which are owners' emails (active or not), which are taken over but never
-   removed by the sync. Type the phrase it asks for, such as `take over 2`. If what it said no
+   now, and which are owners' emails (active or not), which are taken over but never removed while
+   they are owners. Type the phrase it asks for, such as `take over 2`. If what it said no
    longer holds when you confirm (a hold has lapsed or now applies, or the list changed), the
    take-over is refused and asks you to look again.
 
@@ -528,10 +528,12 @@ What the take-over does and doesn't do:
 
 - It changes nothing in Cloudflare. It records the emails as the dashboard's own; the sync's next
   pass acts on them with every usual check. A removal counts toward the hold like an officer's:
-  more than 3 at once or within 24 hours, or over a quarter of the dashboard's emails, waits for
-  an owner's **Approve these changes**, and so does any removal after the group was edited
-  outside the dashboard or the database was restored. The confirmation says when that will
-  happen. It never removes an owner's email.
+  more than 3 at once or within 24 hours, or over a quarter of the dashboard's emails, is held.
+  A held removal waits while the hold's reason applies: one held by the 24-hour rule goes on its
+  own once 24 hours have passed since the earlier removals (sooner if an owner presses **Approve
+  these changes**), and one held because the group was edited outside the dashboard or the
+  database was restored waits for **Approve these changes**. Release it before then if you change
+  your mind. It never removes an owner's email while they are an owner.
 - It only offers plain email rules from the dashboard's own group, as the sync last read it (after
   its own last write). Taking over is refused while the sync is paused, not started or failing,
   and when that read is more than 15 minutes old; only that last refusal asks the sync for a fresh
@@ -543,16 +545,18 @@ What the take-over does and doesn't do:
   leads to), and owners get an alert with the counts (no email in it). The panel shows each
   taken-over email as **Taken over by** the owner.
 
-**Undo.** Until the pass that removes an email has written to Cloudflare, an owner can press
+**Undo.** Until a pass starts removing an email, an owner can press
 **Release** beside it: it goes back to "not recorded" and the dashboard leaves it alone again.
 
 - For an email someone still holds, Release first reads the group in Cloudflare. If someone has
   removed the email there by hand since, Release is refused and the email stays out: the next
-  pass marks it removed by hand. While the sync is paused, such a Release is refused: resume
-  first. An email nobody holds can be released at any time.
-- If the dashboard has since added the email itself (it removed it, then the person was turned
-  back on), it is the dashboard's own and can't be released: turn the person off or clear their
-  sign-in email to take access away.
+  pass marks it removed by hand. While the sync is paused, or waiting after a failed or limited
+  call to Cloudflare, such a Release is refused: resume first, or try again later. An email nobody
+  holds can be released at any time. A hand removal made in the instant between that read and
+  the release is not seen.
+- If the dashboard has since recorded the email as its own (it added it again, or confirmed it in
+  the group after a pass stopped part-way), it can't be released: turn the person off or clear
+  their sign-in email to take access away.
 - Once an email is removed, there is nothing to release: give the person access again by setting
   their Cloudflare sign-in email on the Officers page (turning them back on, if they were turned
   off), or by sending an invite with it.

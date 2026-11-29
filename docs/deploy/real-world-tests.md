@@ -328,6 +328,14 @@ you control in place of anyone real):
   permission), and the `access.removed` audit row says `takenOver`.
 - [ ] With real Cloudflare latency, how soon after a `stale` refusal a fresh read
   lands, and a second **Review take-over** succeeds.
+- [ ] Take over one email, then check the Officers page and its Cloudflare access
+  panel still load, for a director and for an owner.
+- [ ] A take-over held only by the 24-hour rule goes on its own once 24 hours have
+  passed since the earlier removal, with no approval, as the dialog says.
+- [ ] The Release window that remains: Release reads the group, then forgets the
+  record. A hand removal made in the instant between that read and the forget is not
+  seen, and the next pass adds the email back (Cloudflare offers no conditional
+  request to close this). Remove by hand **after** releasing, or turn the person off.
 
 ## 7. Export and import (#131, merged)
 
