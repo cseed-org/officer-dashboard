@@ -10,6 +10,8 @@ import { PeopleChip } from '../components/PeopleTable';
 const errText = (e: unknown) => (e instanceof ApiCallError || e instanceof Error ? e.message : 'That didn’t work.');
 /** Refusals that mean the owner should look at the list again before anything else. */
 const LOOK_AGAIN = new Set(['list_changed', 'preview_changed']);
+/** A refused take-over or release carries its reason in details (AccessTakeOverRefusal). */
+const refusalReason = (e: unknown) => (e instanceof ApiCallError ? ((e.details as { reason?: string } | undefined)?.reason ?? '') : '');
 
 const WAY_BACK = 'give access back by setting the person’s Cloudflare sign-in email (and turning them back on if they were turned off), or by sending an invite with it';
 
@@ -30,7 +32,7 @@ const MATCH: Record<AccessTakeOverCandidate['match'], string> = {
 const OUTCOME: Record<AccessTakeOverCandidate['outcome'], { label: string; hue: Hue }> = {
   stays: { label: 'Stays: managed from then on', hue: 'teal' },
   removed: { label: 'Would be removed at the next pass', hue: 'coral' },
-  kept: { label: 'Kept: an owner’s email, never removed by the sync', hue: 'blue' },
+  kept: { label: 'Kept while they are an owner: never removed', hue: 'blue' },
 };
 
 const WARNING = 'Don’t take over anyone you added to this group by hand on purpose: the dashboard would then remove them when they match no active officer.';
@@ -87,7 +89,9 @@ function ConfirmTakeOver({ r, onClose, onDone, onLookAgain }: { r: Reviewed | nu
               <Names list={p.removed} />
               {p.held ? (
                 <div class="notice notice--attention small" data-takeover-held>
-                  <p>The next pass holds these removals as a plan for an owner to approve on this panel, for the reason below. Nothing is removed until it is approved.</p>
+                  <p>
+                    The next pass holds these removals for an owner to approve on this panel, for the reason below. They wait while that reason applies: a 24-hour hold lets them go on their own once 24 hours have passed since the earlier removals. Release them before then if you change your mind.
+                  </p>
                   {p.holds.map((h) => (
                     <p key={h.guard} data-takeover-hold={h.guard}>
                       {h.reason}
@@ -111,12 +115,12 @@ function ConfirmTakeOver({ r, onClose, onDone, onLookAgain }: { r: Reviewed | nu
           )}
           {p.kept.length > 0 && (
             <div class="stack" data-takeover-consequence="kept">
-              <p>{p.kept.length === 1 ? 'This is an owner’s email' : `These ${p.kept.length} are owners’ emails`}: the dashboard takes {p.kept.length === 1 ? 'it' : 'them'} over, but the sync never removes an owner’s email.</p>
+              <p>{p.kept.length === 1 ? 'This is an owner’s email' : `These ${p.kept.length} are owners’ emails`}: the dashboard takes {p.kept.length === 1 ? 'it' : 'them'} over, but the sync never removes an owner’s email while they are an owner.</p>
               <Names list={p.kept} />
             </div>
           )}
           <p class="small" data-takeover-undo>
-            Until the pass that removes an email has written to Cloudflare, you can release it from this panel: it goes back to “not recorded” and the dashboard leaves it alone. After it is removed, {WAY_BACK}.
+            Until a pass starts removing an email, you can release it from this panel: it goes back to “not recorded” and the dashboard leaves it alone. After it is removed, {WAY_BACK}.
           </p>
           <p class="notice notice--attention small" data-takeover-warning>
             {WARNING}
@@ -158,7 +162,7 @@ function ConfirmTakeOver({ r, onClose, onDone, onLookAgain }: { r: Reviewed | nu
                   onDone();
                 } catch (e) {
                   setError(errText(e));
-                  setLookAgain(e instanceof ApiCallError && LOOK_AGAIN.has(e.code));
+                  setLookAgain(LOOK_AGAIN.has(refusalReason(e)));
                 } finally {
                   setBusy(false);
                 }
@@ -176,13 +180,24 @@ function ConfirmTakeOver({ r, onClose, onDone, onLookAgain }: { r: Reviewed | nu
   );
 }
 
-function takenOverStatus(t: AccessTakeOver['takenOver'][number]) {
-  if (t.state === 'removing') return `Being removed now. Too late to release: once it is removed, ${WAY_BACK}.`;
+type TakenOverRow = AccessTakeOver['takenOver'][number];
+
+/** Releasing an email someone holds reads the group first, which a paused sync doesn't do. */
+const waitsForResume = (t: TakenOverRow, paused: boolean) => paused && t.releasable && (t.match === 'active' || t.match === 'invite');
+
+function takenOverStatus(t: TakenOverRow, paused: boolean) {
+  if (t.state === 'removing') return `A pass has started removing it. Too late to release: once it is removed, ${WAY_BACK}.`;
   if (t.state === 'missing') return 'Removed in Cloudflare by hand since.';
-  if (t.addedSince) return 'The dashboard has added this email itself since, so it is its own now: nothing to release. To take access away, turn the person off or clear their Cloudflare sign-in email.';
-  if (t.outcome === 'stays') return 'Managed by the dashboard. You can release it back to “not recorded” (the dashboard first checks it is still in the group).';
-  if (t.outcome === 'kept') return 'An owner’s email: never removed by the sync. You can release it back to “not recorded”.';
-  if (t.held) return 'Its removal is held for an owner’s approval. Until the pass that removes it writes, you can release it.';
+  if (t.addedSince)
+    return 'The dashboard has since recorded this email as its own (added again, or confirmed in the group after a pass stopped part-way): nothing to release. To take access away, turn the person off or clear their Cloudflare sign-in email.';
+  const release = waitsForResume(t, paused)
+    ? 'The sync is paused: resume it to release this email, since the dashboard first checks it is still in the group.'
+    : t.match === 'active' || t.match === 'invite'
+      ? 'You can release it back to “not recorded” (the dashboard first checks it is still in the group).'
+      : 'You can release it back to “not recorded”.';
+  if (t.outcome === 'stays') return `Managed by the dashboard. ${release}`;
+  if (t.outcome === 'kept') return `An owner’s email: never removed while they are an owner. ${release}`;
+  if (t.held) return `Its removal is held: it waits while the hold’s reason applies (a 24-hour hold lets it go on its own). Until a pass starts removing it, you can release it.`;
   return 'Will be removed at the next pass. Until then, you can release it.';
 }
 
@@ -288,8 +303,8 @@ export function AccessTakeOverSection({ s, onChanged }: { s: AccessSyncStatus; o
                   Taken over{x.by ? ` by ${x.by}` : ''}
                 </PeopleChip>
                 <span class="small muted"> · {fmtDateTime(x.at)}</span>
-                <span class="small"> {takenOverStatus(x)}</span>
-                {owner && x.releasable && (
+                <span class="small"> {takenOverStatus(x, s.paused)}</span>
+                {owner && x.releasable && !waitsForResume(x, s.paused) && (
                   <>
                     {' '}
                     <button class="btn btn--small" disabled={busy} data-takeover-release={x.email} onClick={() => release(x.email)}>

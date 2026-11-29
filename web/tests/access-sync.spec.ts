@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { AccessSyncStatus, AccessTakeOverPreview, type AccessSyncPlan, type AccessTakeOver } from '../src/lib/contracts';
+import { AccessSyncStatus, AccessTakeOverPreview, AccessTakeOverRefusal, ApiError, type AccessSyncPlan, type AccessTakeOver } from '../src/lib/contracts';
 import { devLogin, openDialog, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
 
 /**
@@ -53,9 +53,12 @@ async function patchJson(r: Route, edit: (json: any) => unknown) {
   }
 }
 
-/** A sync action answered with an API error instead of JSON. */
+/** A refused take-over or release, as the server sends it: a published ApiError code, the reason in details. */
 class Refusal {
-  constructor(readonly status: number, readonly code: string, readonly message: string) {}
+  readonly body: unknown;
+  constructor(readonly status: number, reason: string, message: string) {
+    this.body = ApiError.parse({ error: { code: status === 400 ? 'bad_request' : 'conflict', message, details: AccessTakeOverRefusal.parse({ reason }) } });
+  }
 }
 
 /** Serves the sync's endpoints from `state()`, records what the page sent, and marks officers.
@@ -72,7 +75,7 @@ async function mockSync(
     const path = new URL(r.request().url()).pathname;
     sent.push({ path, body: r.request().postDataJSON() });
     const reply = replies[path]?.() ?? { ok: true };
-    if (reply instanceof Refusal) await r.fulfill({ status: reply.status, json: { error: { code: reply.code, message: reply.message } } });
+    if (reply instanceof Refusal) await r.fulfill({ status: reply.status, json: reply.body });
     else await r.fulfill({ json: reply });
   };
   await page.route('**/api/admin/access-sync/*', action);
@@ -292,7 +295,7 @@ test('an owner takes over emails one by one, sees what each leads to, confirms b
   await expect(section.locator('[data-takeover-candidate="stranger@example.org"] [data-takeover-outcome="removed"]')).toBeVisible();
   // An active owner's own email: kept, never removed by the sync (review F-4).
   await expect(section.locator('[data-takeover-candidate="owner@example.org"]')).toContainText('an active account’s sign-in email');
-  await expect(section.locator('[data-takeover-candidate="owner@example.org"] [data-takeover-outcome="kept"]')).toHaveText('Kept: an owner’s email, never removed by the sync');
+  await expect(section.locator('[data-takeover-candidate="owner@example.org"] [data-takeover-outcome="kept"]')).toHaveText('Kept while they are an owner: never removed');
   const reviewBtn = section.locator('[data-takeover-review]');
   await expect(reviewBtn).toBeDisabled();
   await section.locator('[data-takeover-pick="marcus@example.org"]').check();
@@ -305,9 +308,11 @@ test('an owner takes over emails one by one, sees what each leads to, confirms b
   const d = page.locator('[data-takeover-confirm]');
   await expect(d.locator('[data-takeover-consequence="removed"]')).toContainText('This one will be removed from Cloudflare at the next pass because it matches no active officer');
   await expect(d.locator('[data-takeover-confirm-item="marcus@example.org"]')).toBeVisible();
-  await expect(d.locator('[data-takeover-held]')).toContainText('Nothing is removed until it is approved');
+  // A hold waits while its reason applies; a 24-hour hold lets go on its own (review 2, R2-2).
+  await expect(d.locator('[data-takeover-held]')).toContainText('They wait while that reason applies: a 24-hour hold lets them go on their own once 24 hours have passed');
+  await expect(d.locator('[data-takeover-held]')).not.toContainText('Nothing is removed until');
   await expect(d.locator('[data-takeover-hold="G5"]')).toContainText('changed outside the dashboard');
-  await expect(d.locator('[data-takeover-consequence="kept"]')).toContainText('the sync never removes an owner’s email');
+  await expect(d.locator('[data-takeover-consequence="kept"]')).toContainText('the sync never removes an owner’s email while they are an owner');
   await expect(d.locator('[data-takeover-confirm-item="owner@example.org"]')).toBeVisible();
   await expect(d.locator('[data-takeover-undo]')).toContainText('release it');
   await expect(d.locator('[data-takeover-undo]')).toContainText('turning them back on if they were turned off');
@@ -323,9 +328,9 @@ test('an owner takes over emails one by one, sees what each leads to, confirms b
     takeOver: takeOver({
       candidates: takeOver().candidates.filter((c) => c.email === 'riley.hand@example.org' || c.email === 'stranger@example.org'),
       takenOver: [
-        { email: 'marcus@example.org', by: 'Sam Rivera', at: '2026-11-28T18:05:00.000Z', state: 'added', outcome: 'removed', held: true, addedSince: false, releasable: true },
-        { email: 'owner@example.org', by: 'Sam Rivera', at: '2026-11-28T18:05:00.000Z', state: 'added', outcome: 'kept', held: false, addedSince: false, releasable: true },
-        { email: 'ava.back@example.org', by: 'Sam Rivera', at: '2026-11-28T18:05:00.000Z', state: 'added', outcome: 'stays', held: false, addedSince: true, releasable: false },
+        { email: 'marcus@example.org', by: 'Sam Rivera', at: '2026-11-28T18:05:00.000Z', state: 'added', outcome: 'removed', match: 'turned_off', held: true, addedSince: false, releasable: true },
+        { email: 'owner@example.org', by: 'Sam Rivera', at: '2026-11-28T18:05:00.000Z', state: 'added', outcome: 'kept', match: 'active', held: false, addedSince: false, releasable: true },
+        { email: 'ava.back@example.org', by: 'Sam Rivera', at: '2026-11-28T18:05:00.000Z', state: 'added', outcome: 'stays', match: 'active', held: false, addedSince: true, releasable: false },
       ],
       removed: [{ email: 'jo@example.org', removedAt: '2026-11-27T18:00:00.000Z' }],
     }),
@@ -338,12 +343,12 @@ test('an owner takes over emails one by one, sees what each leads to, confirms b
   // Shown as taken over afterwards, with which undo applies.
   const taken = section.locator('[data-takeover-taken-item="marcus@example.org"]');
   await expect(taken.locator('[data-access-source="taken_over"]')).toHaveText('Taken over by Sam Rivera');
-  await expect(taken).toContainText('held for an owner’s approval');
+  await expect(taken).toContainText('Its removal is held');
   await expect(section.locator('[data-takeover-removed]')).toContainText('set their Cloudflare sign-in email');
   await expect(section.locator('[data-takeover-removed]')).toContainText('turn them back on if they were turned off');
   // Added by the dashboard itself since: its own, nothing to release (review F-5).
   const since = section.locator('[data-takeover-taken-item="ava.back@example.org"]');
-  await expect(since).toContainText('added this email itself since');
+  await expect(since).toContainText('has since recorded this email as its own');
   await expect(since.locator('[data-takeover-release]')).toHaveCount(0);
   await expect(section.locator('[data-takeover-removed]')).toContainText('jo@example.org');
   await taken.locator('[data-takeover-release="marcus@example.org"]').click();
@@ -380,6 +385,22 @@ test('a take-over whose consequences changed since the review is refused, and th
   await expect(d).toHaveCount(0);
   // The one refusal this test asks for is the only error.
   expect(errors).toEqual(['http: /api/admin/access-sync/take-over → 409']);
+});
+
+test('while the sync is paused, an email someone holds waits for a resume before it can be released', async ({ page }) => {
+  const takenOver: AccessTakeOver['takenOver'] = [
+    { email: 'riley.hand@example.org', by: 'Sam Rivera', at: '2026-11-28T18:05:00.000Z', state: 'added', outcome: 'stays', match: 'active', held: false, addedSince: false, releasable: true },
+    { email: 'stranger@example.org', by: 'Sam Rivera', at: '2026-11-28T18:05:00.000Z', state: 'added', outcome: 'removed', match: 'nobody', held: false, addedSince: false, releasable: true },
+  ];
+  await mockSync(page, () => base({ canManage: true, paused: true, pausedReason: 'owner', plan: emptyPlan(), takeOver: takeOver({ candidates: [], takenOver }) }));
+  await devLogin(page, 'leadership');
+  await page.goto('/officers');
+  await settle(page);
+  const held = page.locator('[data-takeover-taken-item="riley.hand@example.org"]');
+  await expect(held).toContainText('resume it to release this email');
+  await expect(held.locator('[data-takeover-release]')).toHaveCount(0);
+  // Nobody holds this one: it can be released while paused, with no read.
+  await expect(page.locator('[data-takeover-taken-item="stranger@example.org"] [data-takeover-release]')).toBeVisible();
 });
 
 test('a director sees what could be taken over, but only an owner can, and a stale list says why', async ({ page }) => {
@@ -431,7 +452,7 @@ for (const theme of THEMES) {
     });
     const status = base({
       canManage: true, plan: emptyPlan({ unrecorded: ['marcus@example.org', 'stranger@example.org'] }),
-      takeOver: takeOver({ takenOver: [{ email: 'jo@example.org', by: 'Sam Rivera', at: '2026-11-28T18:05:00.000Z', state: 'added', outcome: 'removed', held: false, addedSince: false, releasable: true }] }),
+      takeOver: takeOver({ takenOver: [{ email: 'jo@example.org', by: 'Sam Rivera', at: '2026-11-28T18:05:00.000Z', state: 'added', outcome: 'removed', match: 'nobody', held: false, addedSince: false, releasable: true }] }),
     });
     await mockSync(page, () => status, {}, { '/api/admin/access-sync/take-over/preview': () => preview });
     await devLogin(page, 'leadership');
