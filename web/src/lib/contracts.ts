@@ -847,11 +847,123 @@ export type ChartOfAccountsResponse = z.infer<typeof ChartOfAccountsResponse>;
 // ───────────────────────────── Admin: users ─────────────────────────────
 
 /**
- * Where Cloudflare Access will send this person's sign-in PIN once the Access sync is on
- * (a later release; until then it is only stored). Director-set, stored trimmed and
+ * Where Cloudflare Access sends this person's sign-in PIN. Director-set, stored trimmed and
  * lower-case, unique across accounts and pending invites. Never shown to officers or agents.
+ * While the Access sync is configured, the dashboard keeps its own Access group in step with
+ * these emails; without it the email is only stored.
  */
 export const AccessEmail = z.email().max(254);
+
+/** A person's Cloudflare access as directors see it (Officers page chip). */
+export const AccessStateName = z.enum(['sync_off', 'no_email', 'paused', 'not_started', 'has_access', 'adding', 'removing', 'waiting', 'held', 'removed_by_hand', 'by_hand', 'unmanaged_in_group', 'not_checked', 'none']);
+export type AccessStateName = z.infer<typeof AccessStateName>;
+export const AccessState = z.object({ email: z.string().nullable(), state: AccessStateName, detail: z.string().optional() });
+export type AccessState = z.infer<typeof AccessState>;
+/** Where a wanted email comes from: invite emails grant access before anyone signs in. */
+export const AccessSource = z.enum(['account', 'invite', 'expired_invite']);
+export const AccessSyncItem = z.object({
+  email: z.string(), name: z.string().optional(), source: AccessSource.optional(), inviteId: z.string().optional(), invitedBy: z.string().optional(),
+  /** Other people's emails this one is a plus-address or dot variant of. */
+  aliasOf: z.array(z.string()).optional(),
+  note: z.string().optional(),
+  /** A removal of an email the dashboard added for an account (counts toward the hold). */
+  account: z.boolean().optional(),
+  /** An owner took this email over: it was in the group with no record (for example after a restore). */
+  takenOver: z.boolean().optional(),
+});
+export type AccessSyncItem = z.infer<typeof AccessSyncItem>;
+/** scope: all (nothing is written), removals (additions go on) or account_removals (only removals of account emails wait). */
+export const AccessSyncHold = z.object({ guard: z.string(), reason: z.string(), scope: z.enum(['all', 'removals', 'account_removals']), approvable: z.boolean() });
+export type AccessSyncHold = z.infer<typeof AccessSyncHold>;
+export const AccessSyncPlan = z.object({
+  adds: z.array(AccessSyncItem), removes: z.array(AccessSyncItem), kept: z.array(AccessSyncItem), missing: z.array(AccessSyncItem),
+  byHand: z.array(z.string()), unrecorded: z.array(z.string()), holds: z.array(AccessSyncHold),
+  drift: z.boolean(), preview: z.boolean(), rulesBefore: z.number().int(), rulesAfter: z.number().int(), groupFingerprint: z.string(), fingerprint: z.string(),
+});
+export type AccessSyncPlan = z.infer<typeof AccessSyncPlan>;
+/** A pending invite whose email is in the dashboard's group: access granted before anyone signed in. */
+export const AccessInviteGrant = z.object({
+  email: z.string(), name: z.string(), inviteId: z.string(), invitedBy: z.string().nullable(),
+  firstSentAt: IsoDateTime, expiresAt: IsoDateTime.nullable(),
+  /** How many times it was reissued, each one keeping the email in the group another week. */
+  reissues: z.number().int(),
+  /** First sent more than 14 days ago. */
+  longLived: z.boolean(),
+});
+export type AccessInviteGrant = z.infer<typeof AccessInviteGrant>;
+/** An email in the dashboard's group that it has no record of, and what taking it over would lead to. */
+export const AccessTakeOverCandidate = z.object({
+  email: z.string(), name: z.string().optional(),
+  /** Who it belongs to by the dashboard's records now. */
+  match: z.enum(['active', 'invite', 'turned_off', 'nobody']),
+  /** An owner's email: never removed. */
+  owner: z.boolean().optional(),
+  /** What the sync's next pass does once it is taken over. */
+  outcome: z.enum(['stays', 'removed', 'kept']),
+});
+export type AccessTakeOverCandidate = z.infer<typeof AccessTakeOverCandidate>;
+/** The owner take-over: what may be taken over (as of the last read of the group), and what was. */
+export const AccessTakeOver = z.object({
+  allowed: z.boolean(),
+  refused: z.enum(['paused', 'not_started', 'no_read', 'read_failed', 'stale']).nullable(), reason: z.string().nullable(),
+  readAt: IsoDateTime.nullable(), fingerprint: z.string(), max: z.number().int(),
+  candidates: z.array(AccessTakeOverCandidate),
+  takenOver: z.array(z.object({
+    email: z.string(), by: z.string().nullable(), at: IsoDateTime, state: z.enum(['adding', 'added', 'removing', 'missing']),
+    outcome: z.enum(['stays', 'removed', 'kept']),
+    /** Who holds it now; releasing one an active account or invite holds reads the group first (not while paused). */
+    match: z.enum(['active', 'invite', 'turned_off', 'nobody']),
+    held: z.boolean(),
+    /** The dashboard has since recorded this email as its own (added again, or confirmed in the group): it can't be released. */
+    addedSince: z.boolean(),
+    releasable: z.boolean(),
+  })),
+  /** Taken-over emails the sync removed in the last week: the way back is an access email or an invite. */
+  removed: z.array(z.object({ email: z.string(), removedAt: IsoDateTime })),
+});
+export type AccessTakeOver = z.infer<typeof AccessTakeOver>;
+/** GET /api/admin/access-sync — directors read; canManage says the viewer is an owner. */
+export const AccessSyncStatus = z.object({
+  configured: z.boolean(), groupId: z.string().nullable(), groupName: z.string().nullable(), started: z.boolean(),
+  paused: z.boolean(), pausedReason: z.string().nullable(), lastSuccessAt: IsoDateTime.nullable(), lastError: z.string().nullable(),
+  failures: z.number().int(), failingSince: IsoDateTime.nullable(), failing: z.boolean(), drift: z.boolean(),
+  plan: AccessSyncPlan.nullable(), plannedAt: IsoDateTime.nullable(),
+  held: z.object({ plan: AccessSyncPlan, holds: z.array(AccessSyncHold), fingerprint: z.string(), approvable: z.boolean(), heldAt: IsoDateTime.nullable() }).nullable(),
+  revocations: z.array(z.object({ email: z.string(), attempts: z.number().int(), lastError: z.string().nullable() })),
+  revokeRefusedAt: IsoDateTime.nullable(),
+  token: z.object({ status: z.string(), expiresOn: IsoDateTime.nullable(), expiringSoon: z.boolean(), error: z.string().nullable() }).nullable(),
+  noAccessEmail: z.number().int(), inviteGrants: z.array(AccessInviteGrant), canManage: z.boolean(),
+  takeOver: AccessTakeOver.nullable(),
+});
+export type AccessSyncStatus = z.infer<typeof AccessSyncStatus>;
+/** POST /api/admin/access-sync/approve — owners; names the held plan they reviewed (409 if it changed). */
+export const AccessSyncApproveRequest = z.object({ fingerprint: z.string().min(1).max(128) });
+/** POST /api/admin/access-sync/restore — put back an email someone removed in Cloudflare by hand. */
+export const AccessSyncRestoreRequest = z.object({ accessEmail: AccessEmail });
+export const AccessSyncOkResponse = z.object({ ok: z.literal(true), paused: z.boolean().optional() });
+/** POST /api/admin/access-sync/take-over/preview — owners; names the emails one by one and the list's fingerprint. */
+export const AccessTakeOverPreviewRequest = z.object({ emails: z.array(z.string().min(1).max(254)).min(1).max(10), fingerprint: z.string().min(1).max(128) });
+export const AccessTakeOverPreview = z.object({
+  stays: z.array(AccessTakeOverCandidate), removed: z.array(AccessTakeOverCandidate), kept: z.array(AccessTakeOverCandidate),
+  /** The next pass will hold these removals for an owner's approval. */
+  held: z.boolean(), holds: z.array(AccessSyncHold),
+  confirmPhrase: z.string(),
+  /** Names what this preview said; the take-over quotes it and is refused (preview_changed) if it would now differ. */
+  previewFingerprint: z.string(),
+});
+export type AccessTakeOverPreview = z.infer<typeof AccessTakeOverPreview>;
+/** POST /api/admin/access-sync/take-over — owners; confirm is the phrase the preview gave. */
+export const AccessTakeOverRequest = AccessTakeOverPreviewRequest.extend({ previewFingerprint: z.string().min(1).max(128), confirm: z.string().max(64) });
+export const AccessTakeOverResponse = z.object({ ok: z.literal(true), result: AccessTakeOverPreview });
+/** A refused take-over or release: ApiError code bad_request, forbidden or conflict, with the reason in details. */
+export const AccessTakeOverRefusal = z.object({
+  reason: z.enum([
+    'paused', 'not_started', 'no_read', 'read_failed', 'stale', 'no_emails', 'too_many', 'duplicate', 'not_in_group', 'already_recorded',
+    'list_changed', 'preview_changed', 'confirm', 'removed', 'not_taken_over', 'removing', 'added_since', 'removed_by_hand',
+  ]),
+});
+/** POST /api/admin/access-sync/release — owners; a taken-over email back to "not recorded". */
+export const AccessSyncReleaseRequest = z.object({ accessEmail: AccessEmail });
 export const AdminUser = CurrentUser.extend({
   email: z.string().nullable(),
   accessEmail: z.string().nullable(),
@@ -1108,6 +1220,8 @@ export const Invite = z.object({
   acceptedAt: IsoDateTime.nullable(), onboardedAt: IsoDateTime.nullable(), userId: Id.nullable(),
   /** Copied to the account when the invite is accepted. */
   accessEmail: z.string().nullable(),
+  /** Its Cloudflare access state, on GET /api/invites for invites not yet accepted. */
+  access: AccessState.optional(),
 });
 export type Invite = z.infer<typeof Invite>;
 export const DMResult = z.object({ status: z.enum(['sent', 'failed', 'not_configured', 'skipped']), sentAt: IsoDateTime.nullable(), message: z.string().nullable() });
@@ -1115,7 +1229,8 @@ export type DMResult = z.infer<typeof DMResult>;
 /** `link` is always returned so a failed or unconfigured DM can fall back to copy-link. */
 export const InviteResponse = z.object({ invite: Invite, token: z.string(), link: z.url(), reinvited: z.boolean(), dm: DMResult });
 export type InviteResponse = z.infer<typeof InviteResponse>;
-export const InvitesResponse = z.object({ invites: z.array(Invite), dmConfigured: z.boolean() });
+/** accessSync: the Cloudflare Access sync is configured, so a new invite needs accessEmail (400 without). */
+export const InvitesResponse = z.object({ invites: z.array(Invite), dmConfigured: z.boolean(), accessSync: z.boolean() });
 /** PATCH /api/invites/:id — fix the details of an invite that hasn't finished onboarding. */
 /** accessEmail can change only before the invite is accepted (409 after). */
 export const InviteUpdateRequest = z.object({ name: z.string().trim().min(1).max(100).optional(), subteamId: Id.optional(), accessEmail: AccessEmail.nullable().optional() });
@@ -1134,6 +1249,8 @@ export const Officer = UserSummary.extend({
   lastLoginAt: IsoDateTime.nullable().optional(),
   /** Director+ in the browser only, and only when set; never for officers or agents. */
   accessEmail: z.string().optional(),
+  /** Their Cloudflare access state, under the same rule as accessEmail. */
+  access: AccessState.optional(),
 });
 export type Officer = z.infer<typeof Officer>;
 export const OfficersResponse = z.object({ officers: z.array(Officer), subteams: z.array(Subteam), canManage: z.boolean(), canChangeRoles: z.boolean() });
@@ -1309,10 +1426,16 @@ export type EventDesignNeedResponse = z.infer<typeof EventDesignNeedResponse>;
 
 export const OwnerTransferRequest = z.object({ toUserId: Id });
 
+/** One scripts/setup step as far as the dashboard can tell by itself, with the host command (or the page) for it. `off` is an optional step that is not configured. */
+export const SetupStep = z.object({
+  key: z.string(), label: z.string(), state: z.enum(['done', 'todo', 'unknown', 'off']), detail: z.string(), command: z.string(),
+});
+export type SetupStep = z.infer<typeof SetupStep>;
+
 export const SetupStatus = z.object({integrations: z.array(z.object({
   key: z.string(), label: z.string(), state: z.enum(['connected', 'configured', 'missing', 'error']),
   detail: z.string(), action: z.enum(['connect', 'env', 'none']), docs: z.url(),
-}))});
+})), steps: z.array(SetupStep)});
 export type SetupStatus = z.infer<typeof SetupStatus>;
 
 type Auth = 'owner' | 'leadership' | 'public' | 'officer' | 'director' | 'portal' | 'portal:builder' | 'portal:mentor' | `token:${(typeof SERVICE_TOKEN_SCOPES)[number]}`;
@@ -1789,6 +1912,14 @@ export const ENDPOINTS = {
   adminTokenCreate: { method: 'POST', path: '/api/admin/tokens', auth: 'director', body: ServiceTokenCreateRequest, response: ServiceTokenCreateResponse },
   adminTokenRevoke: { method: 'DELETE', path: '/api/admin/tokens/:id', auth: 'director', response: OkResponse },
   adminAudit: { method: 'GET', path: '/api/admin/audit', auth: 'director', query: AuditLogQuery, response: AuditLogResponse },
+  accessSyncStatus: { method: 'GET', path: '/api/admin/access-sync', auth: 'director', response: AccessSyncStatus },
+  accessSyncApprove: { method: 'POST', path: '/api/admin/access-sync/approve', auth: 'owner', body: AccessSyncApproveRequest, response: AccessSyncOkResponse },
+  accessSyncPause: { method: 'POST', path: '/api/admin/access-sync/pause', auth: 'owner', response: AccessSyncOkResponse },
+  accessSyncResume: { method: 'POST', path: '/api/admin/access-sync/resume', auth: 'owner', response: AccessSyncOkResponse },
+  accessSyncRestore: { method: 'POST', path: '/api/admin/access-sync/restore', auth: 'director', body: AccessSyncRestoreRequest, response: AccessSyncOkResponse },
+  accessSyncTakeOverPreview: { method: 'POST', path: '/api/admin/access-sync/take-over/preview', auth: 'owner', body: AccessTakeOverPreviewRequest, response: AccessTakeOverPreview },
+  accessSyncTakeOver: { method: 'POST', path: '/api/admin/access-sync/take-over', auth: 'owner', body: AccessTakeOverRequest, response: AccessTakeOverResponse },
+  accessSyncRelease: { method: 'POST', path: '/api/admin/access-sync/release', auth: 'owner', body: AccessSyncReleaseRequest, response: AccessSyncOkResponse },
   agentsList: { method: 'GET', path: '/api/me/agents', auth: 'officer', response: ConnectedAgentsResponse },
   agentDisconnect: { method: 'DELETE', path: '/api/me/agents/:id', auth: 'officer', response: OkResponse },
 

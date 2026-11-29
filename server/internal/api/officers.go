@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"officerdashboard/internal/accesssync"
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/store"
 	"officerdashboard/internal/validate"
@@ -40,6 +41,8 @@ type OfficerDTO struct {
 	// AccessEmail is present only for a director+ in the browser (never an agent, never an
 	// officer, their own included), and only when one is set.
 	AccessEmail *string `json:"accessEmail,omitempty"`
+	// Access is their Cloudflare access state, under the same rule as AccessEmail.
+	Access *AccessStateDTO `json:"access,omitempty"`
 }
 
 func officerDTO(u *store.User, p *store.Profile, people *peopleIndex, inv *store.Invite, privileged, showAccess bool) OfficerDTO {
@@ -114,6 +117,12 @@ func (c *Ctx) officersList() error {
 		return err
 	}
 	out := []OfficerDTO{}
+	var access *accesssync.StateIndex
+	if privileged && c.Agent == "" {
+		if access, err = c.accessIndex(ctx, q); err != nil {
+			return err
+		}
+	}
 	for i := range users {
 		u := &users[i]
 		// Officers see the active team; directors also see deactivated accounts.
@@ -124,7 +133,11 @@ func (c *Ctx) officersList() error {
 		if v, ok := profiles[u.ID]; ok {
 			p = &v
 		}
-		out = append(out, officerDTO(u, p, people, invites[u.ID], privileged, c.Agent == ""))
+		o := officerDTO(u, p, people, invites[u.ID], privileged, c.Agent == "")
+		if access != nil {
+			o.Access = accessState(access, u.AccessEmail, u.Active)
+		}
+		out = append(out, o)
 	}
 	teams, err := q.Subteams(ctx)
 	if err != nil {
@@ -155,6 +168,13 @@ func (c *Ctx) loadOfficer(ctx context.Context, q *store.Queries, id string, priv
 		return nil, err
 	}
 	o := officerDTO(u, p, people, inv, privileged, c.Agent == "")
+	if privileged && c.Agent == "" {
+		access, err := c.accessIndex(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		o.Access = accessState(access, u.AccessEmail, u.Active)
+	}
 	return &o, nil
 }
 

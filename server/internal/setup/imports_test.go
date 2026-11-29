@@ -21,6 +21,11 @@ var talksHTTP = map[string]bool{
 	// Discord, not Cloudflare: the Discord client and its fake (setup discord).
 	"discord":             true,
 	"discord/discordfake": true,
+	// `setup verify`: GET requests to the dashboard and the backup store, plus the four
+	// requests of mcp-check that the dashboard refuses (TestVerifyHealthyInstallIsAllOK
+	// records what is sent), and the test world it checks.
+	"verify":            true,
+	"verify/verifytest": true,
 }
 
 // sourceFiles returns every non-test Go file under internal/setup, by package directory.

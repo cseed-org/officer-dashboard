@@ -100,7 +100,10 @@ Roles rank `leadership > director > officer`; unknown roles are denied. Owner is
 | Officers Access, service tokens, audit history | No | Yes | Yes | Yes |
 | Invite officers, fix a not-yet-onboarded invite's name/subteam, manage officer subteam/title | No | Yes, except leadership targets | Yes | Yes |
 | Change roles / director active status / edit leadership | No | No | Yes | Yes |
-| Set someone's Cloudflare sign-in email (stored only for now) | No | Officers only | Everyone except owners | Everyone, owners included |
+| Set someone's Cloudflare sign-in email (updates Cloudflare only when the Access sync is configured) | No | Officers only | Everyone except owners | Everyone, owners included |
+| See the Cloudflare access sync status and each person's access state; Restore access for someone removed in Cloudflare by hand | No | Yes (Restore: officers only) | Yes (Restore: everyone except owners) | Yes |
+| Approve held Cloudflare access changes (and Start syncing), pause or resume the sync | No | No | No | Yes |
+| Take over emails in the dashboard's Cloudflare group that it has no record of (after a restore), and release them | No | No | No | Yes, in the browser only |
 | Manage ownership or demote/deactivate owners | No | No | No | Yes, with last-owner protection |
 | Manage Google Drive and org Google Calendar sign-ins on Setup | No | No | No | Yes; connect, callback and disconnect enforce owner access server-side |
 | Launchpad: invite builders, resend/revoke builder invites, mentor availability/caps, auto-assign, archive/restore | Yes | Yes | Yes | Yes |

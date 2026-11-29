@@ -124,6 +124,7 @@ func (c *Ctx) adminUserCreate() error {
 	if err != nil {
 		return err
 	}
+	c.S.kickAccessSync()
 	writeJSON(c.W, 200, map[string]any{"user": out})
 	return nil
 }
@@ -227,6 +228,7 @@ func (c *Ctx) adminUserUpdate() error {
 	if err != nil {
 		return err
 	}
+	c.S.kickAccessSync()
 	writeJSON(c.W, 200, map[string]any{"user": out})
 	return nil
 }

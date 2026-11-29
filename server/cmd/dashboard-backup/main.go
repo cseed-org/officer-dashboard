@@ -29,6 +29,8 @@ import (
 
 	"filippo.io/age"
 	sqlite "github.com/mattn/go-sqlite3"
+
+	"officerdashboard/internal/backupstatus"
 )
 
 const chunkSize = 1900000
@@ -354,6 +356,13 @@ func (r cancelReader) Read(p []byte) (int, error) {
 		return 0, err
 	}
 	return r.Reader.Read(p)
+}
+
+// recipientSet reports whether BACKUP_AGE_RECIPIENT holds a recipient age accepts: the
+// template placeholder (age1...) and an empty value do not (review F-6 of #134).
+func recipientSet() bool {
+	_, err := age.ParseX25519Recipient(setting("BACKUP_AGE_RECIPIENT"))
+	return err == nil
 }
 
 func encrypt(source, target string) error {
@@ -704,6 +713,9 @@ func scheduled() error {
 		checkSinkRevision(s) // alerts only; never stops the backup
 	}
 	m, err := backupWithPublish(driveOutboxPublisher())
+	// The note the setup page reads (internal/backupstatus): advisory, so a failure to
+	// write it never fails the backup.
+	_ = backupstatus.Record(filepath.Dir(dbPath()), time.Now(), err == nil, recipientSet())
 	if err != nil {
 		return err
 	}

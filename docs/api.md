@@ -146,6 +146,14 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | POST | `/api/admin/tokens` | director | — | `ServiceTokenCreateRequest` | `ServiceTokenCreateResponse` |
 | DELETE | `/api/admin/tokens/:id` | director | — | — | `OkResponse` |
 | GET | `/api/admin/audit` | director | `AuditLogQuery` | — | `AuditLogResponse` |
+| GET | `/api/admin/access-sync` | director | — | — | `AccessSyncStatus` |
+| POST | `/api/admin/access-sync/approve` | owner | — | `AccessSyncApproveRequest` | `AccessSyncOkResponse` |
+| POST | `/api/admin/access-sync/pause` | owner | — | — | `AccessSyncOkResponse` |
+| POST | `/api/admin/access-sync/resume` | owner | — | — | `AccessSyncOkResponse` |
+| POST | `/api/admin/access-sync/restore` | director | — | `AccessSyncRestoreRequest` | `AccessSyncOkResponse` |
+| POST | `/api/admin/access-sync/take-over/preview` | owner | — | `AccessTakeOverPreviewRequest` | `AccessTakeOverPreview` |
+| POST | `/api/admin/access-sync/take-over` | owner | — | `AccessTakeOverRequest` | `AccessTakeOverResponse` |
+| POST | `/api/admin/access-sync/release` | owner | — | `AccessSyncReleaseRequest` | `AccessSyncOkResponse` |
 | GET | `/api/me/agents` | officer | — | — | `ConnectedAgentsResponse` |
 | DELETE | `/api/me/agents/:id` | officer | — | — | `OkResponse` |
 | GET | `/api/agent/jobs` | token:agent:jobs | `AgentJobsQuery` | — | `AgentJobsResponse` |
@@ -472,10 +480,11 @@ SHA-256 is stored. Invites expire after 7 days.
   must share a server with the invitee. Without the token, `dm.status` is
   `not_configured`.
 
-**Access email (Cloudflare sign-in email).** `accessEmail` is where Cloudflare Access will
-send a person's sign-in PIN once the dashboard manages the Access group, a later release.
-Until then it is only stored: setting it changes nothing in Cloudflare, so people are still
-added to the `Officers` group by hand ([Cloudflare setup](deploy/cloudflare.md#adding-someone-later)).
+**Access email (Cloudflare sign-in email).** `accessEmail` is where Cloudflare Access sends
+a person's sign-in PIN. Without the Access sync configured it is only stored: setting it
+changes nothing in Cloudflare, so people are still added to the `Officers` group by hand
+([Cloudflare setup](deploy/cloudflare.md#adding-someone-later)). With the sync on, see
+**Cloudflare Access sync** below.
 
 - Set on POST `/api/admin/users`, PATCH `/api/admin/users/:id`, POST `/api/invites` and
   PATCH `/api/invites/:id` (`null` clears it). Stored trimmed and lower-case. A re-invite
@@ -507,6 +516,134 @@ added to the `Officers` group by hand ([Cloudflare setup](deploy/cloudflare.md#a
   (`owner.added`, `owner.removed`, `owner.transferred`) carry it too, in their account
   snapshots. Like all audit entries, they are readable only on the director+
   `/api/admin/audit`.
+
+**Cloudflare Access sync** (optional, [setup](deploy/cloudflare.md#11-optional-let-the-dashboard-manage-officers)).
+With `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE`, `CLOUDFLARE_ACCESS_SYNC_GROUP_ID` and
+`CLOUDFLARE_ACCOUNT_ID` set, one background worker (`internal/accesssync`) keeps the dashboard's
+own Access group in step with the database. Without them no worker starts and no Cloudflare
+call is made.
+
+- **Who is in the group:** the `accessEmail` of every active account, and of every pending,
+  unexpired invite (an old invite with no expiry counts as expired seven days after it was
+  created). Turning someone off, revoking or expiring an invite, or changing the email
+  takes it out; after the removal is written and read back, the worker ends that email's
+  Cloudflare sessions (`revoke_user`). Role and owner changes change nothing. Officers only:
+  Launchpad and builders are never involved.
+- **Order:** the dashboard change commits first, exactly as without the sync (the dashboard's own
+  checks lock a turned-off person out at once). The worker plans from the database and one read
+  of the group, records what it is about to add or remove, reads the group once more (and writes
+  nothing, planning again, if it changed since), writes the group, reads it back, then records
+  the result and sends the revokes. A write is never retried to fix a result it doesn't
+  understand: the sync pauses instead. A hand edit made while the write itself is in flight can
+  still be lost: Cloudflare offers no ETag or If-Match.
+- **What it touches:** only the group named by ID, only plain email rules, and only emails it
+  recorded as added itself. Every other rule and field goes back exactly as received. An owner's
+  email is never removed. An email someone removed in Cloudflare by hand stays removed and shows
+  `removed_by_hand`; POST `/api/admin/access-sync/restore` (`accessEmail`, the same people who may
+  set that person's email) lets the next pass put it back, after the director confirms, and
+  alerts owners (`access-sync-restored`). An email in the group the dashboard didn't record (for
+  example after a database restore) is never removed: the plan lists it (`unrecorded`, or
+  `byHand` while still wanted), the person's state is `unmanaged_in_group` once they no longer
+  belong, the panel always shows it, and `access-sync-unmanaged` alerts once (`access.unmanaged`
+  audit). It must be removed in Cloudflare by hand, or an owner takes it over (below). A state never claims "No access" without a
+  read of the group to vouch for it: before the first read since a restart it is `not_checked`,
+  and while reads fail it is `waiting`.
+- **Held for an owner** (`held` in the status, with each guard's reason): the first pass for a
+  group (a preview; approving it is "Start syncing"); more than 3 account removals or a quarter
+  of the dashboard's emails in one pass, or more than 10 additions (everything waits); more than
+  3 account removals or a quarter within 24 hours, counting this pass's and the `access.removed`
+  rows marked `account` in the last day (only those removals wait; additions, and invite emails
+  leaving, go on). What counts is where the email came from when the dashboard added it,
+  recorded with it (`access_sync_members.source`): every removal of an email added for an
+  account counts, whether the person was turned off or their email cleared or changed; an
+  invite's email doesn't, and becomes an account's once the invite is accepted. An email recorded
+  before the source was (no source) counts as an account's. The quarter counts at least four
+  emails. Also
+  held: a pass that would empty the
+  group or runs on a database with no active owner or account, and removals while the group has
+  changed outside the dashboard (additions still go through). POST `/approve` names the held
+  plan's `fingerprint`; 409 if it changed since. The approval lifts only that held plan: if the
+  plan changes before the pass, it is spent (`access.approval_expired`). Taking the group past
+  900 rules, and a preview on a group named `Officers` or `Launchpad` or already holding rules
+  that aren't plain emails, can't be approved.
+- **Take over** (owners only, in the browser: never a director, an agent or a service token). The
+  one exception to "only emails it added": after a restore an owner may record emails that are in
+  the group with no record as the dashboard's own. `takeOver` in the status lists the candidates
+  (every plain email rule in the last successful read of the configured group that isn't
+  recorded), each with `match` (`active`, `invite`, `turned_off`, `nobody`), `owner` and `outcome`
+  (`stays`, `removed`, `kept`), and the list's `fingerprint`. POST `/take-over/preview` and
+  `/take-over` name the `emails` explicitly (at most 10, the additions hold) and the
+  `fingerprint`; `/take-over` also needs `confirm`, the phrase the preview returned
+  (`take over <n>`) and the preview's `previewFingerprint`, which names what it said (stays,
+  removed, kept, held and the guards): 409 `preview_changed` when the recomputed preview differs.
+  The list is read by directors, who already see the same emails in the plan; only owners act.
+  The list is the last successful read of the group, replaced by the read-back after the sync's
+  own verified write and forgotten when a write fails part-way or finds the group changed. Refused
+  (409) while the sync is paused, not started, with no current read (`no_read`: none since the
+  server started, or its last write didn't finish), after a failed call (`read_failed`), or when the last read is
+  more than 15 minutes old (`stale`, which also asks the worker to read again); 409
+  `list_changed` when the list differs from the one the owner saw, `not_in_group` for anything
+  that isn't a plain email rule in that read, `already_recorded` for one that is already the
+  dashboard's. The preview runs the planner on the last read with the emails recorded, so `held`
+  and `holds` are the real ones. The take-over writes nothing to Cloudflare: each email is
+  recorded `added` with source `account` (its removal counts toward the hold) and who took it
+  over and when (`taken_over_at`, `taken_over_by`, migration 0042). The next pass acts on it with
+  every guard: it stays while wanted, is removed once it matches no active officer or invite, and
+  an owner's email (active or not) is never removed (outcome `kept`). Audited as `access.taken_over` (the owner, each email, its
+  match and outcome, and the predicted holds); `access-sync-taken-over-<uuid>` alerts owners with
+  counts and no email. POST `/release` (`accessEmail`) puts a taken-over email back to "not
+  recorded" while it is still only recorded. For an email someone still holds it first reads the
+  group (one GET under the pass lock), after every refusal that depends on the row alone: 409
+  `removed_by_hand` if it is no longer there as a plain email rule (and a pass is asked for),
+  `read_failed` if the read fails or the sync is backing off (no call then), and `paused` while
+  the sync is paused. 409 `removing` once a
+  pass has started removing it, `added_since` once the dashboard has added it itself again, and
+  `removed` after a removal, with the way back: the sign-in email (turning the person back on) or
+  an invite. Audited as `access.released`. A refusal's ApiError `code` is `bad_request` or
+  `conflict`, with the specific reason in `details.reason` (`AccessTakeOverRefusal`); a non-owner
+  (or an agent) gets 403 `forbidden` with no reason.
+  The real responses are recorded by `access_sync_contract_test.go` and parsed with both
+  contracts by `scripts/access-sync-contract.test.mjs`. Plan items carry `takenOver`, and `access.removed` rows `takenOver: true`.
+- **Pause:** POST `/pause` and `/resume` (owners) switch every Cloudflare call off and on, and
+  survive restarts. The worker pauses itself when a write doesn't read back as planned, the
+  group is gone (404), Cloudflare refuses a write as malformed (400), or the worker hits an
+  internal error (`internal_error`: a panic is caught, the rest of the dashboard keeps running).
+- **Failures:** retried after 1, 5 and 15 minutes, then hourly; a 429 waits for `retry-after`
+  (at most an hour); a
+  401 or 403 retries hourly and alerts. A revoke refused with 403 is skipped with a warning
+  (`revokeRefusedAt`, `access.revoke_skipped`): the token can't end sessions, and the dashboard
+  never asks for a broader permission. An email removed within ten minutes of being added still
+  has its session ended (an inbox granted by mistake must not keep an open session), and
+  `access-sync-quick-removal` alerts so owners can see who set it. If the group keeps changing
+  between the read just before the write and the plan, three times in a row, that counts as a
+  failure and `access-sync-group-changing` alerts. Each Restore access is alerted on its own.
+- **Status:** GET `/api/admin/access-sync` (directors; `canManage` is true for an owner) shows
+  the last plan, what is held, sessions still to end, failures and the token's expiry. Directors
+  see each officer's `access` (`{email, state, detail}`) on `Officer` and pending invites'
+  on `Invite`, under the same rule as `accessEmail`; officers and agents never do. While the sync
+  is on, POST `/api/invites` needs `accessEmail` (400 without), and `InvitesResponse.accessSync` is
+  true.
+- **Invite emails grant access** before anyone has signed in with the invited Discord account.
+  They are marked `invite` (or `expired_invite`, for an account that kept an expired invite's
+  email) in the plan and status, count toward the additions hold, and each grant is audited in
+  `access.added` with the invite and who sent it. `inviteGrants` in the status lists every
+  pending invite whose email is in the group, with when it was first sent, how many times it was
+  reissued and `longLived` past 14 days. A reissue while the sync is on is audited as
+  `access.grant_extended`. The plan also flags an email that is a
+  plus-address or dot variant of another person's (`aliasOf`).
+- **Audit** (`entity_type` `access_sync`, readable on `/api/admin/audit`): `access.added`,
+  `access.removed`, `access.revoked`, `access.revoke_skipped`, `access.revoke_failed`,
+  `access.revoke_cancelled`, `access.held`, `access.approved`, `access.paused`,
+  `access.resumed`, `access.drift`, `access.readded_by_hand`, `access.restore_requested`,
+  `access.unmanaged`, `access.grant_extended`, `access.approval_expired`, `access.taken_over`,
+  `access.released`,
+  `access.failing` and `access.recovered` (on change only). Alerts go through the failure
+  webhook at most hourly per key. Logs carry counts and HTTP statuses, never an email or the
+  token.
+- **CLI:** `dashboard access-sync plan` prints the plan (GET requests only; changes nothing in
+  Cloudflare, though like every command it migrates an older database file first);
+  `dashboard access-sync check` verifies the token, reads the group and tests the revoke
+  permission on `access-sync-check@example.invalid`.
 
 **Accepting.** Signing in with Discord as an account that has no user row but a pending,
 unexpired invite creates an active officer named as invited, marks the invite accepted,

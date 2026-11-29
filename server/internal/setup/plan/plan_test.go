@@ -171,7 +171,7 @@ func TestDiffTable(t *testing.T) {
 		detail string // substring of some detail line
 	}{
 		{"no zero trust", func(o *Observed) { o.Org = Org{} }, "zero_trust", Manual, "team name"},
-		{"global session set to 24h", func(o *Observed) { o.Org.SessionDuration = "24h" }, "zero_trust.session", Drift, "never changes a global value"},
+		{"global session set to 24h", func(o *Observed) { o.Org.SessionDuration = "24h" }, "zero_trust.session", Drift, "never changes it once it is set"},
 		{"global session unset", func(o *Observed) { o.Org.SessionDuration = "" }, "zero_trust.session", Manual, "not set"},
 		{"global session 730h written as minutes", func(o *Observed) { o.Org.SessionDuration = "43800m" }, "zero_trust.session", OK, ""},
 		{"token not verified", func(o *Observed) { o.Token = Token{} }, "token", Unknowable, "verify"},
@@ -187,8 +187,8 @@ func TestDiffTable(t *testing.T) {
 			o.DNS.Records = []DNSRecord{{ID: "a", Type: "A", Content: "192.0.2.1", Proxied: yes()}}
 		}, "dns", Drift, "a A record to 192.0.2.1 already exists"},
 		{"CNAME to another tunnel", func(o *Observed) { o.DNS.Records[0].Content = "other.cfargotunnel.com" }, "dns", Drift, "already exists"},
-		{"CNAME not proxied", func(o *Observed) { o.DNS.Records[0].Proxied = no() }, "dns", Drift, "not proxied"},
-		{"DNS proxied missing means false", func(o *Observed) { o.DNS.Records[0].Proxied = nil }, "dns", Drift, "not proxied"},
+		{"CNAME not proxied", func(o *Observed) { o.DNS.Records[0].Proxied = no() }, "dns", Drift, "is DNS only; expected proxied"},
+		{"DNS proxied missing means false", func(o *Observed) { o.DNS.Records[0].Proxied = nil }, "dns", Drift, "is DNS only; expected proxied"},
 		{"no one-time PIN", func(o *Observed) { o.IdP = Seen{} }, "access.idp", Create, ""},
 		{"site app allows another IdP", func(o *Observed) {
 			a := o.Apps[AppSite]
@@ -201,8 +201,8 @@ func TestDiffTable(t *testing.T) {
 			a := o.Apps[AppSite]
 			a.Policies = []Policy{{Name: "Officers", Decision: "allow", Include: []Include{{"group", "g-off"}}}}
 			o.Apps[AppSite] = a
-		}, "access.app.site", Drift, "includes group:g-off"},
-		{"site policy when groups are new", func(o *Observed) { delete(o.Groups, GroupLaunchpad) }, "access.app.site", Drift, "docs ask for group officers, group launchpad"},
+		}, "access.app.site", Drift, "includes group g-off"},
+		{"site policy when groups are new", func(o *Observed) { delete(o.Groups, GroupLaunchpad) }, "access.app.site", Drift, "docs ask for group Officers (g-off), group Launchpad (not created yet)"},
 		{"site app matched by name covers another host", func(o *Observed) {
 			a := o.Apps[AppSite]
 			a.MatchedBy, a.Destinations = "name", []string{"old.example.org"}
@@ -214,7 +214,7 @@ func TestDiffTable(t *testing.T) {
 			a := o.Apps[AppServices]
 			a.Policies[0].Include = []Include{{Type: "other"}}
 			o.Apps[AppServices] = a
-		}, "access.app.services", Drift, "includes other"},
+		}, "access.app.services", Drift, "includes another selector"},
 		{"backups app has a public allow", func(o *Observed) {
 			a := o.Apps[AppBackups]
 			a.Policies = append(a.Policies, Policy{Name: "Officers", Decision: "allow", Include: []Include{{Type: "everyone"}}})
@@ -300,6 +300,12 @@ func TestDiffTable(t *testing.T) {
 		{"D1 with only a trigger is not empty", func(o *Observed) {
 			o.D1Tables = Tables{Read: true, Names: []string{"_cf_KV"}, Triggers: []string{"reserve"}}
 		}, "d1.migrations", Drift, "lacks tables budgets, chunks, snapshots"},
+		// Review H-2 of #129: SQLite's and D1's own triggers are not content, like their tables.
+		{"D1 with only internal triggers is empty", func(o *Observed) {
+			o.D1Tables = Tables{Read: true, Names: []string{"_cf_KV", "sqlite_sequence"}, Triggers: []string{"_cf_audit", "sqlite_autoindex"}}
+		}, "d1.migrations", Create, "has no tables"},
+		// Review H-4 of #129: a record that cannot be read is not a missing definition.
+		{"D1 record unreadable has its own sentence", func(o *Observed) { o.D1Tables.AppliedUnknown = "d1_migrations could not be read" }, "d1.migrations", Unknowable, "setup could not read Wrangler's d1_migrations record"},
 		{"backup hostname has a CNAME", func(o *Observed) {
 			o.Worker.Domain = WorkerDomain{}
 			o.BackupDNS = DNS{Records: []DNSRecord{{ID: "dns9", Type: "CNAME", Content: "old.example.net"}}}

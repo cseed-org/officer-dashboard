@@ -2,6 +2,7 @@ package hostfiles
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +22,7 @@ func TestRoundTripKeepsBytes(t *testing.T) {
 		"only newline":    []byte("\n"),
 		"odd spacing":     []byte("  export   A = 'x y' # note\n\tB=2\n"),
 		"no equals lines": []byte("just words\n=\n"),
+		"bom":             []byte("\uFEFFA=1\nB=2\n"),
 	}
 	for _, name := range templates {
 		raw, err := os.ReadFile(templatePath(name))
@@ -128,6 +130,24 @@ func TestSetNeverDuplicates(t *testing.T) {
 	}
 }
 
+// Review N2-3 of #133: a UTF-8 byte order mark before the first line is not part of its
+// key. Get reads that key, Set changes that line in place (no second line for the key),
+// and the mark itself is kept.
+func TestByteOrderMarkIsNotPartOfTheFirstKey(t *testing.T) {
+	for _, first := range []string{"A=x", "#A=x"} {
+		f := ParseEnv([]byte("\uFEFF" + first + "\nB=2\n"))
+		if err := f.Set("A", "3"); err != nil {
+			t.Fatal(err)
+		}
+		if got := string(f.Bytes()); got != "\uFEFFA=3\nB=2\n" {
+			t.Fatalf("%s: got %q", first, got)
+		}
+		if v, ok := f.Get("A"); !ok || v != "3" {
+			t.Fatalf("%s: Get = %q, %v", first, v, ok)
+		}
+	}
+}
+
 func TestUnsetCommentsTheLine(t *testing.T) {
 	f := ParseEnv([]byte("A=1\r\nB=2\r\n"))
 	f.Unset("A")
@@ -202,5 +222,23 @@ func TestErrorsNeverCarryTheValue(t *testing.T) {
 	f := ParseEnv(nil)
 	if err := f.Set("K", sentinel); err == nil || strings.Contains(err.Error(), "SENTINEL") {
 		t.Fatalf("error %v", err)
+	}
+}
+
+// verify names the lines of an env file that are neither blank, a comment nor KEY=value:
+// Docker Compose refuses or misreads them, and setup cannot read them as a setting.
+func TestUnreadableLines(t *testing.T) {
+	f := ParseEnv([]byte("# comment\n\nA=1\n  export B = 2\nnot a setting\nC: 3\n=4\n\t# indented comment\nbad key=5\n"))
+	if got := fmt.Sprint(f.UnreadableLines()); got != "[5 6 7 9]" {
+		t.Fatalf("unreadable lines %s, want [5 6 7 9]", got)
+	}
+	for _, name := range templates {
+		raw, err := os.ReadFile(templatePath(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ParseEnv(raw).UnreadableLines(); len(got) > 0 {
+			t.Errorf("%s: the shipped template has unreadable lines %v", name, got)
+		}
 	}
 }

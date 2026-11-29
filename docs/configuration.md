@@ -65,6 +65,7 @@ Each is off until set; the log says "not configured" at startup for each one tha
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | – | SMTP sign-in |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | – | the membership mirror and analytics widgets, from Cloudflare's API. Only for these widgets: backups don't use them |
 | `CLOUDFLARE_ZONE_ID` | – | limits analytics to one domain |
+| `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE`, `CLOUDFLARE_ACCESS_SYNC_GROUP_ID` | – | the officer Cloudflare Access sync: the dashboard keeps its own Access group (by ID) in step with officers' Cloudflare sign-in emails ([setup](deploy/cloudflare.md#11-optional-let-the-dashboard-manage-officers)). Needs both plus `CLOUDFLARE_ACCOUNT_ID`; setting only some of them stops startup, and `CLOUDFLARE_ACCOUNT_ID` alone never turns it on. The token (Access: Groups Edit, plus a permission that can revoke sessions if you want them ended) is accepted **only** as a file, never shared with `CLOUDFLARE_API_TOKEN`, never logged, and not in backups (they hold the database only) |
 | `D1_DATABASE_ID` | – | the existing membership D1 database, separate from backups. Sync reads it; director-authorized member edits update its `People` rows. The dashboard does not create this database. Use a token with D1 Edit permission when enabling member edits |
 | `AGENT_SETTLEMENT_TOLERANCE_PERCENT`, `AGENT_SETTLEMENT_TOLERANCE_CENTS` | `10`, `2500` | the purchasing agent's hold ceiling: the larger of estimate × 1.10 and estimate + $25 |
 | `STATIC_DIR` (`-static`) | the built-in front end | serve the front end from this folder instead. Only release builds (`embedweb`, as in the image) have one built in |
@@ -223,9 +224,11 @@ in memory under both systemd and Docker,
 without exporting their contents. Supported app entrypoint keys are
 `DISCORD_CLIENT_SECRET_FILE`, `DISCORD_WEBHOOK_URL_FILE`, `DISCORD_BOT_TOKEN_FILE`,
 `SMTP_USERNAME_FILE`, `SMTP_PASSWORD_FILE`, `GOOGLE_OAUTH_CLIENT_SECRET_FILE`,
-`GOOGLE_SERVICE_ACCOUNT_JSON_FILE`, `CLOUDFLARE_API_TOKEN_FILE` and `DEV_AUTH_KEY_FILE`.
-`GOOGLE_SERVICE_ACCOUNT_JSON` is file-only: a private key pasted into the environment
-leaks through process listings and compose files, so a direct value stops startup.
+`GOOGLE_SERVICE_ACCOUNT_JSON_FILE`, `CLOUDFLARE_API_TOKEN_FILE`, `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE`
+and `DEV_AUTH_KEY_FILE`.
+`GOOGLE_SERVICE_ACCOUNT_JSON` and `CLOUDFLARE_ACCESS_SYNC_TOKEN` are file-only: a private key or
+a token that edits who gets past Cloudflare, pasted into the environment, leaks through process
+listings and compose files, so a direct value stops startup.
 The app reads its own values at startup; backup values and their paths are stripped before
 app execution. The backup helper reads `BACKUP_BEARER_SECRET_FILE`,
 `BACKUP_ACCESS_CLIENT_ID_FILE`, `BACKUP_ACCESS_CLIENT_SECRET_FILE`,
@@ -243,6 +246,28 @@ moving tags and require `image@sha256:<64 lowercase hex characters>`. Bootstrap 
 reviewed immutable digest, and use the protected production promotion workflow afterward.
 
 Cloudflared uses its documented [`TUNNEL_TOKEN_FILE`](https://developers.cloudflare.com/tunnel/reference/run-parameters/#token-file) support. Runtime restrictions use the [Compose service controls](https://docs.docker.com/reference/compose-file/services/).
+
+## `scripts/setup` at a glance
+
+`scripts/setup` runs on the Linux host, as root, from any directory; each phase runs
+`dashboard setup` from the pinned image. Every subcommand has the same shape: what it
+writes, what it never changes, and its exit codes. The sections below give the
+details. None of them deletes anything or starts or restarts a service, except
+`install-units`, which turns on the update timer only if you ask (and the timer then runs the
+updater, which restarts the stack).
+
+| Subcommand | Writes | Never changes | Exit codes |
+| --- | --- | --- | --- |
+| `check` | nothing | anything | 0 the host is ready; 1 a prerequisite is missing (the message says which) |
+| [`host`](#host-files-scriptssetup) | with `--yes`: `.env`, `dashboard.env`, `backup.env` from their templates, the `secrets/` directories and files, the backup bearer, and `prod-image.env` once | a value or secret file that exists (only `--rotate <name>` replaces a secret), an image pin, the Compose project name and tunnel subnet of an existing install, `BACKUP_AGE_RECIPIENT` | 0 done (`missing` and `conflict` lines may remain); 1 failed; 2 usage |
+| [`preview`](#setup-preview-dashboard-setup---dry-run) | nothing, locally or in Cloudflare | anything | 0 read (drift lines included); 1 the token is refused or the read failed; 2 usage |
+| [`apply`](#setup-apply-scriptssetup-apply) | in Cloudflare, only the missing pieces, after you confirm; on the host, the secrets Cloudflare hands out (`secrets/tunnel-token`, `secrets/admin/`, `secrets/backup/`), `BACKUP_SINK_URL` and the backup `*_FILE` keys, and `setup-state.json` | anything in Cloudflare that exists; the global session length and Bot Fight Mode unless you pass `--allow-org-session-write` or `--allow-bot-fight-mode-off`; a host value that is set | 0 you may start the stack; 1 stopped or not confirmed; 2 usage; 3 a line that decides who can reach the hostname is left, or a local tunnel route must be checked by hand |
+| [`discord`](#discord-setup-scriptssetup-discord) | with `--yes`: `DISCORD_CLIENT_ID`, `secrets/app/discord-client-secret` and the optional bot token; `connect`: `BOOTSTRAP_OWNER_DISCORD_ID` and the two webhook files | a value that is set (reported as a conflict); the Discord application itself | 0 done; 1 failed or refused by Discord; 2 usage |
+| [`kit`](#recovery-kit-scriptssetup-kit) | `BACKUP_AGE_RECIPIENT` only, and only while it is unset | a recipient that is set, in any spelling | 0 done; 1 refused or failed (nothing written); 2 usage; 130 interrupted |
+| [`export`](#move-to-another-machine-scriptssetup-export-and-import) | one new encrypted bundle file, mode 0600 | the install (it only reads); a file already at the bundle's path | 0 done; 1 refused or failed (no bundle kept); 2 usage |
+| [`import`](#move-to-another-machine-scriptssetup-export-and-import) | the bundle's files into this deploy directory, after the old-host check | any file that exists (a difference is a conflict, and nothing is written); it never runs `migrate` | 0 done or nothing to do; 1 refused or failed; 2 usage |
+| [`verify`](#check-the-install-scriptssetup-verify) | nothing | anything | 0 every check ok; 1 a problem; 2 usage; 3 no problem, but something could not be checked |
+| `install-units` | the two updater units under `/etc/systemd/system`, and the timer turned on only if you say yes | a unit that differs from the one it would write (reported) | 0 done; 1 refused |
 
 ## Setup preview (`dashboard setup --dry-run`)
 
@@ -401,11 +426,22 @@ returns, a revision only a label shows) follow, one line each, under **For
 information**. A complete, healthy install prints no Needs your attention
 section. The preview prints the same lists before it asks for confirmation, and
 `--dry-run` prints them before its summary line. It says to start the
-stack only when no `drift` or `unknowable` line concerns Access or the
-hostname. It exits 0 only when every step was created and read back `ok` (or
-there was nothing to create) and no secret file is missing; 1 when it stopped,
-was not confirmed, or a secret file is missing; and 2 for a usage error
-(including `--json`, which is for `--dry-run` only). A stopped run is safe to
+stack only when no `drift` or `unknowable` line decides who can reach the
+hostname: whether the Access applications exist, their destinations and policies,
+and the tunnel, route and DNS record. A setting it reports but that may stay as it
+is (the global or an application's session length, instant authentication, the
+login methods, the 401 setting) does not hold the stack. Its exit codes:
+
+- **0**: every step was created and read back `ok` (or there was nothing to
+  create), no secret file is missing, and you may start the stack (its last line
+  is "Next: … then start the stack");
+- **1**: it stopped, was not confirmed, or a secret file is missing;
+- **2**: a usage error (including `--json`, which is for `--dry-run` only);
+- **3**: every step read back `ok`, but a line it leaves decides who can reach the
+  hostname ("Do not start the stack yet": resolve it, then run `apply` again), or
+  the tunnel runs from a local cloudflared `config.yml` that setup cannot read
+  ("Before you start the stack, … check by hand": once its ingress rules send the
+  hostname to `http://dashboard:8090`, you may start the stack). A stopped run is safe to
 start again: it reads the account first and creates no second copy.
 
 The apply token needs Edit permissions; `dashboard setup -h` prints this list:
@@ -492,7 +528,10 @@ host, pins the image, and runs `dashboard setup` from that image with
 | `scripts/setup preview [--token-file FILE]` | the read-only [Cloudflare preview](#setup-preview-dashboard-setup---dry-run). It runs as cloudflared's UID 65532 with no capabilities, and sees only `APP_URL`, `BACKUP_SINK_URL` and the tunnel token file (read-only, for the tunnel ID); neither the deploy directory nor `secrets/` is mounted. The API token goes to it on standard input. Without a token file, setup asks for the token in a terminal |
 | `scripts/setup apply [--yes] [--token-file FILE]` | the [Cloudflare apply](#setup-apply-scriptssetup-apply): prints the plan, then creates the missing Cloudflare pieces once you confirm. Runs as root with the `host --yes` capabilities and network, the deploy directory mounted read-write, and the token file read-only. Needs `host --yes` first |
 | `scripts/setup discord [--dry-run \| --yes]`, `scripts/setup discord connect` | the [Discord setup](#discord-setup-scriptssetup-discord): checks the client ID, secret and bot token with Discord and stores them, then sets the first owner and the notification webhook from one Discord consent. Runs as root with network; the deploy directory is writable only with `--yes` and for `connect`. Needs `host --yes` first |
+| `scripts/setup kit [--age-recipient age1… \| --only-list]` | the [recovery kit](#recovery-kit-scriptssetup-kit): writes `BACKUP_AGE_RECIPIENT` once the key is checked, never over an existing one, and shows what a restore needs. Runs as root with the `host --yes` capabilities (read-only with `--only-list`), no network and no Docker log, with a terminal only when both input and output are one |
 | `scripts/setup install-units [--enable-updates]` | installs the updater service, rendered for this checkout's path, and its timer. It does not turn on automatic updates unless you pass `--enable-updates` or answer yes |
+| `scripts/setup export [--out FILE] [--to-recipient age1…]` | writes the install's host files into one encrypted bundle, to [move to another machine](#move-to-another-machine-scriptssetup-export-and-import). The deploy directory is mounted read-only, with only `DAC_READ_SEARCH` and no network |
+| `scripts/setup import FILE [--dry-run]` | checks a bundle and writes it into a fresh checkout's deploy directory. It runs with the `host --yes` capabilities and no network; `--dry-run` mounts read-only |
 
 `host` takes the values for the env files as flags: `--app-url`,
 `--backup-hostname`, `--discord-client-id`, `--owner-discord-id`, `--owner-name`
@@ -630,6 +669,238 @@ recreates the services whose files changed
 dashboard makes that Discord account the owner while it has no owner
 (`BOOTSTRAP_OWNER_DISCORD_ID`; see
 [ownership and recovery](roles-and-permissions.md#dashboard-ownership-and-recovery)).
+
+## Move to another machine (`scripts/setup export` and `import`)
+
+For the steps in order, see [Move to another machine](deploy/upgrade-existing.md#move-to-another-machine).
+
+**What a bundle holds.** It holds `.env`, `dashboard.env`, `backup.env`,
+`prod-image.env`, `setup-state.json`, and every file and directory under `secrets/`.
+That includes `secrets/admin/`, set-aside copies and their notes. A manifest records
+each one's path, size, SHA-256, mode and owner, with the dashboard version and the
+source `APP_URL`. A file under `secrets/` that setup's layout does not know is
+carried and flagged, both in the manifest and in the output. A `*_FILE` setting that
+names a file outside `secrets/` gets a warning to copy that file by hand. An
+absolute path in `.env` counts as inside the deploy directory only when it starts
+with the deploy directory's own path on the host, which the launcher passes as
+`--host-deploy-dir`; a path that merely ends the same way is outside. A
+`TUNNEL_TOKEN_FILE` given that way is carried, with a warning to point it at
+`./secrets/…` if the new install lives elsewhere.
+
+The Google client secret (`GOOGLE_OAUTH_CLIENT_SECRET_FILE`) also seals the Google
+tokens the dashboard stores. A bundle therefore always carries it, and export stops
+if the setting names a file it cannot carry. Changing that secret breaks every
+Google connection.
+
+**What it never holds:**
+- the backup age private key. Export stops if a file under the deploy directory looks
+  like an age identity: an `AGE-SECRET-KEY-1…`, post-quantum or plugin identity in
+  clear text, or a `.agekey` file. Every file it carries is checked, including under
+  `secrets/.git` and `secrets/node_modules`; elsewhere those two names are skipped.
+  It cannot recognise an identity that is itself encrypted or compressed, which is not
+  usable without its own passphrase.
+- the database, which moves by backup and restore.
+- registry credentials.
+- the Cloudflare setup token: the file `CLOUDFLARE_SETUP_TOKEN_FILE` names when it
+  is in the deploy directory, under any name, given relative or absolute (the launcher
+  resolves it on the host, symlinks included, and passes it as `--exclude`), and any
+  file named `cloudflare-setup-token…`, and any hard link to one of those. Each is
+  listed as left out, and export's last lines say whether one was found. A plain copy
+  under another name cannot be recognised, so keep the setup token outside the deploy
+  directory (for example `/root/setup/cloudflare-token`) and delete it after setup.
+- the updater's lock and state files.
+- temporary files an interrupted write left in `secrets/` (`.<name>.tmp-<digits>`),
+  listed as left out. Import lists any it finds in the deploy directory as `leftover`,
+  quoted, without stopping, and prints no command: look at each one, and delete it
+  once you are sure nothing uses it.
+
+**Encryption.** A bundle is one age file. By default it is encrypted to a passphrase
+that export generates: 28 characters of Crockford base32, which is 140 bits. Export
+shows it once, on the terminal, and never saves it. A passphrase you choose is not
+accepted. Typing it back, case, spaces and dashes do not matter. With
+`--to-recipient age1…`, the bundle is encrypted to that public key instead, such as
+the club's offline backup key, and no passphrase is shown. Import then reads the
+identity from `--identity FILE`, which must not be in the deploy directory, or asks
+for it hidden.
+
+The bundle file is created new with mode 0600; an existing file is never replaced,
+and a path inside the deploy directory is refused. Without `--out`, it goes to your
+home directory. The launcher creates the file and hands it to the container as
+standard output, so the ciphertext never passes through the launcher. The
+passphrase goes from the container to your terminal, also without passing through
+the launcher.
+
+Every setup container runs with `--log-driver none`. Docker otherwise records an
+attached container's output through its logging driver: under `/var/lib/docker`, in
+the journal, or to a remote log service. A terminal recorder still captures the
+passphrase, so run export in a plain terminal: `script`, tmux or screen logging,
+and SSH session recording all keep a copy.
+
+**Plaintext stays in memory.** The plaintext archive is built in the setup
+process's memory, encrypted from there, and zeroed afterwards. The zeroing is best
+effort: Go's runtime may keep copies the code cannot reach, and the passphrase is a
+string that cannot be zeroed. The archive is never written to a file, a temporary
+file or a pipe. The container has a read-only root filesystem and no tmpfs. The
+launcher runs it with `--memory 1g --memory-swap 1g`, which turns swap off for the
+container, so its memory is not swapped to disk. A kernel without swap accounting
+ignores that limit, and Docker warns. On import, the only files written are the
+destination files themselves, each created with its final mode before any byte is
+written.
+
+**Import** checks everything before it writes anything:
+- the bundle must decrypt;
+- the manifest must be valid;
+- every archive entry must be a regular file at a clean relative path inside the
+  layout (the files above, or under `secrets/`) and at most 1 MiB;
+- every entry must match its manifest size and SHA-256, and no listed file may be
+  missing.
+
+It refuses path traversal, absolute paths, symlinks, hard links, devices, set-ID or
+world-writable modes, an age identity inside the bundle, bytes after the manifest or
+the archive, a manifest whose version or date is not plain text, and an scrypt work
+factor above 2^19, one step above what export writes. Import prints the bundle file's
+SHA-256 and the image it pins, before it writes anything. Compare the SHA-256 with
+the one export printed: the encryption proves the bundle was not changed, not who
+made it.
+
+It then applies the adopt rule. A missing file or directory is created with the
+recorded owner and mode, through the same atomic, never-replacing writes as
+`scripts/setup host`. An identical file is left alone, with its bytes, mode, owner
+and mtime unchanged. If anything here differs, nothing is written, not even the
+missing files. That covers different content, a setting that differs (only its name
+is shown), a symlink or another type in the way, or another dashboard's `.env`. Files
+here that the bundle does not list are not checked. Run over an install that already
+holds the bundle, import prints that there is nothing to do. The writes are not one
+transaction: if one fails part way, those already made are complete and correct, and
+running import again writes the rest. Directories are created before files, whatever
+the manifest's order. Before each write, import checks again that every directory
+above the file is the one it planned against (same directory, same owner, not a
+symlink), and stops if one changed. The check and the write are still two separate
+path lookups, so a process that can write to those directories could swap one in
+between. An env setting counts as the same only when it is written the same way:
+quoting can change how Compose expands it. A destination that is not a regular file,
+or is larger than 1 MiB, is a conflict and is never opened.
+
+**The two-hosts guard.** The bundle holds the tunnel token. Before import writes it,
+it needs your confirmation that the old host is stopped. It recognises the token by
+content as well as by path: the layout's `secrets/tunnel-token`, the file
+`TUNNEL_TOKEN_FILE` names, and any carried file that decodes as a tunnel token (base64
+JSON with a 32-hex-digit account tag, a tunnel UUID and a secret of at least 32
+bytes). Rotation advice names only the token `.env` uses, with its recorded owner and
+mode. A
+token copied by hand from outside `secrets/` bypasses the guard; export says so and
+prints the two checks. Import prints the tunnel's ID
+and the two checks: the tunnel in the Cloudflare dashboard, and `docker compose ps`
+on the old host. You confirm by typing `stopped <hostname>` at the terminal. Without
+a terminal, pass `--old-host-stopped <hostname>`; without either, import writes
+nothing. Import never runs `migrate`, never starts or restarts a service, and has no
+network. It ends with the remaining steps, in order: keep the old host's update timer
+off, restore the database, start the stack, check it, rotate the tunnel token (by
+hand; setup does not rotate it) in the file and with the owner it wrote, and delete
+the bundle.
+
+**Output** shows paths, sizes, modes, owners and counts, never a secret value or a
+file's content. The one exception is the passphrase, shown once by export.
+
+## Check the install (`scripts/setup verify`)
+
+`scripts/setup verify` checks a finished install and changes nothing. It needs no
+Cloudflare token. The launcher reads the stack's state (`docker compose ps`) and the
+access sync's saved state (`dashboard access-sync status`, run in the dashboard
+container: the database, read-only) and hands both to `dashboard setup verify`, which
+runs with the deploy directory mounted read-only.
+
+- **Writes:** nothing. It sends GET requests to the dashboard and the backup store,
+  plus the four requests `mcp-check` sends that the dashboard refuses (a call to
+  `/mcp` without a token, its preflight, a token request with a bad code, and a
+  service call without a dashboard token).
+- **Checks:** the host files (owners, modes, lines setup cannot read), the services,
+  the dashboard through its hostname with Access in front, the backup store and when
+  the last backup succeeded, `BACKUP_AGE_RECIPIENT`, the service tokens' expiry
+  dates in `setup-state.json`, the Discord credentials and first-owner setting, and
+  the access sync when it is configured (paused, held, failing, a group changed by
+  hand, or its token; the token's expiry date is shown on the Officers page).
+- **Never changes:** anything, on the host, in Cloudflare or in Discord.
+- **Exit codes:** 0 every check ok; 1 a problem; 2 usage; 3 no problem, but something
+  could not be checked. Each item under "Needs your attention" says what was found,
+  what was expected and what to do.
+
+## Recovery kit (`scripts/setup kit`)
+
+The recovery kit is everything a restore on a new machine needs, with where each
+item lives. Run it last, in a terminal on the host, after `scripts/setup apply`:
+
+| Command | What it does |
+| --- | --- |
+| `scripts/setup kit --age-recipient age1…` | **Recommended.** You made the age key on the recovery workstation (`age-keygen -o dashboard.agekey`), so this host never sees the private key. The kit prints a short encrypted block. On that workstation, run `age -d -i <your key file>`, paste the block, and end the input (Ctrl-D on Linux and macOS; Ctrl-Z, then Enter, on Windows). age prints a code only that key opens. The kit writes `BACKUP_AGE_RECIPIENT` once you type the code back. A wrong code writes nothing |
+| `scripts/setup kit` | Makes the age key in memory and shows the private key once, alone on its line, after you confirm the screen is private. You save that line as a file, press Enter (the screen is cleared), and paste the whole key back **from the file you saved**, hidden. Setup reads what you pasted with age's own parser: it must be the exact line an age key file holds (capital letters, nothing before or after it, not wrapped), and it must open what is encrypted to the recipient. Only then is `BACKUP_AGE_RECIPIENT` written. A copy that fails is refused with what is wrong with it, and you can fix the saved file and paste again, three tries in all. After the third, the kit writes nothing and discards the key: destroy the copy you saved, then run the kit again for a new key. No terminal, or Ctrl-C, writes nothing too |
+| `scripts/setup kit --only-list` | Prints what the kit holds and where each item lives, without any value. Writes nothing and makes no key |
+
+When `BACKUP_AGE_RECIPIENT` is already set, the kit never changes it and never
+makes a key, whatever the flags. It shows the recipient and the rest of the kit.
+Setup has no way to replace the recipient: backups made before a new one would
+open only with the old key. Only an empty value and the template's `age1...` count
+as unset; a `backup.env.example` you edited never does. If any line of
+`backup.env`, commented out or not, names `BACKUP_AGE_RECIPIENT` next to something
+else in a form setup cannot read as one plain `KEY=value` setting (`KEY: value`, a
+commented-out recipient, two lines), the kit names the line and stops before it
+makes a key: fix it by hand. `scripts/setup host --age-recipient` reads it the same
+way. Before it makes a key, the kit also checks that the write would succeed.
+
+**If the private key is lost, every backup is lost with it.** Whoever holds it
+can read every backup. Keep it offline, with a second offline copy.
+
+Secret values are printed only when both standard input and standard output are
+a terminal, and only after you type `yes` to confirm that no one else can see the
+screen. They are never printed to a pipe or a file, and never appear in an error.
+The kit's container has no network, and Docker keeps no log of it
+(`--log-driver none`). The deploy directory is writable only when the kit may
+write `BACKUP_AGE_RECIPIENT`. A private key is never accepted as an argument, an
+environment value or a file. If one is typed where a recipient belongs, the kit
+refuses it without repeating it. Treat that key as exposed.
+
+What setup does for a key it makes, and what it cannot do:
+
+- The key exists only in the memory of the `dashboard setup kit` process, from the
+  moment it is made until that process exits at the end of the run. Go cannot
+  wipe a string, so it stays in that memory until the process ends.
+- The process is marked not dumpable before the key is made, and its core size
+  limit is set to zero. So a crash writes no core file, and processes without
+  `CAP_SYS_PTRACE` cannot read its memory. Root on the host still can.
+- On its way to your screen the key also passes through the host's `docker`
+  command and Docker's own processes (`dockerd`, `containerd-shim`, which relay the
+  terminal). Their buffers are not protected the same way.
+- Setup cannot keep the kernel from writing that memory to swap. It warns when
+  the host has swap on. Use `--age-recipient`, or a host with encrypted swap or none.
+- The private key is shown on your terminal once. Setup then clears the screen and
+  asks the terminal to drop its scrollback (`ESC[3J`). A terminal that ignores
+  that, `tmux` or `screen` history, an SSH client's log or a session recorder may
+  keep a copy. Setup cannot reach those. It says so on screen before the key
+  appears, and names tmux or screen when `scripts/setup` runs inside one, so you
+  can stop and use `--age-recipient` instead.
+- The key you paste back is read hidden, so it does not stay on the screen.
+- Setup checks that the copy you saved works. It cannot check that you pasted it
+  from a file and not from the screen, so paste it from the file.
+
+Setup restarts nothing. The backup service reads `backup.env` only when its
+container is created. It then backs up at once, and every hour after. So the first
+backup encrypted to the new recipient happens at the first of these:
+
+1. any `docker compose … up -d` from `server/deploy`, which recreates a service whose
+   env file changed, for example
+   `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d --force-recreate backup`;
+2. the stack starts for the first time ([fresh install](deploy/fresh-install.md) step 6);
+3. the updater, if you turned it on, installs a new image (it takes a backup first).
+
+Until then, a backup container that is already running fails every hour, because
+it has no recipient. A run that is declined or interrupted leaves backups off.
+
+What the kit holds is listed in
+[What to keep, and where](deploy/upgrade-existing.md#what-to-keep-and-where).
+`scripts/setup apply` records the service tokens' names and expiry dates, and the
+name prefix, in `server/deploy/setup-state.json` (no secrets; mode 0600, owner root;
+ignored by git). The kit shows them from there. Before any apply has recorded them,
+it says where Cloudflare shows them instead.
 
 ## Owner integration setup
 

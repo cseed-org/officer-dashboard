@@ -72,10 +72,14 @@ func TestAccessEmailUpgradeKeepsPeopleAndFillsNothingIn(t *testing.T) {
 	if err := db.QueryRow(`SELECT email, name FROM users WHERE id='u-off' AND active=0`).Scan(&email, &name); err != nil || email != "priya@example.org" {
 		t.Fatalf("existing user changed: %q %q %v", name, email, err)
 	}
-	for _, table := range []string{"access_sync_members", "access_sync_revocations", "access_sync_state"} {
+	for _, table := range []string{"access_sync_members", "access_sync_revocations"} {
 		if err := db.QueryRow(`SELECT count(*) FROM ` + table).Scan(&n); err != nil || n != 0 {
 			t.Fatalf("%s: %d rows, %v; want an empty table", table, n, err)
 		}
+	}
+	// 0040 adds the sync's one state row: not started, not paused, nothing held.
+	if err := db.QueryRow(`SELECT count(*) FROM access_sync_state WHERE id=1 AND paused=0 AND group_id IS NULL AND held_plan IS NULL AND approved_fingerprint IS NULL`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("access_sync_state: %d default rows, %v; want exactly the one", n, err)
 	}
 	if err := db.QueryRow(`SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil || n != MigrationCount() {
 		t.Fatalf("migration count %d: %v", n, err)

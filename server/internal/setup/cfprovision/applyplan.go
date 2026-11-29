@@ -160,7 +160,7 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 		case !ok:
 			p.Blockers = append(p.Blockers, fmt.Sprintf("the plan has no %q line; run the preview again", id))
 		case a.Kind != plan.OK:
-			p.Blockers = append(p.Blockers, fmt.Sprintf("%s is %s%s; setup needs it ok before it changes anything", a.Resource, a.Kind, firstDetail(a)))
+			p.Blockers = append(p.Blockers, fmt.Sprintf("%s is %s%s; setup needs it ok before it changes anything. Its line above says what to do", a.Resource, a.Kind, firstDetail(a)))
 		}
 	}
 
@@ -187,11 +187,16 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 		add(Step{Kind: StepGroup, ActionID: id, Key: g.Key, Title: "create Access group " + g.Name})
 		emails := opt.GroupEmails[g.Key]
 		if len(emails) == 0 {
-			p.Blockers = append(p.Blockers, fmt.Sprintf("Access group %q must be created, and Cloudflare needs at least one member: give its emails (docs/deploy/cloudflare.md step 2 says to include your own)", g.Name))
+			flag := "--officers-email"
+			if g.Key == plan.GroupLaunchpad {
+				flag = "--launchpad-email"
+			}
+			p.Blockers = append(p.Blockers, fmt.Sprintf("Access group %q must be created, and Cloudflare needs at least one member, but no email was given for it. "+
+				"Run setup again with %s <email> for each member (repeatable); docs/deploy/cloudflare.md step 2 says to include your own", g.Name, flag))
 		}
 		for _, e := range emails {
 			if a, err := mail.ParseAddress(e); err != nil || a.Address != e {
-				p.Blockers = append(p.Blockers, fmt.Sprintf("%q is not a plain email address (group %s)", e, g.Name))
+				p.Blockers = append(p.Blockers, fmt.Sprintf("%q is not a plain email address (group %s): give it as name@domain only, without a display name or angle brackets", e, g.Name))
 			}
 		}
 	}
@@ -239,9 +244,12 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 		limit, ok := ruleLimits[spec.Phase][o.Zone.Plan]
 		switch {
 		case !ok:
-			p.Blockers = append(p.Blockers, fmt.Sprintf("cannot count the free %s rule slots: Cloudflare did not return a known zone plan (%q)", spec.Phase, o.Zone.Plan))
+			p.Blockers = append(p.Blockers, fmt.Sprintf("cannot count the free %s rule slots: Cloudflare did not return a known zone plan (%q), and setup adds a rule only when it knows there is room. "+
+				"Add the rule %q by hand as docs/deploy/cloudflare.md describes, then run setup again: it adopts it", spec.Phase, o.Zone.Plan, spec.Description))
 		case r.Count+1 > limit:
-			p.Blockers = append(p.Blockers, fmt.Sprintf("the %s phase already has %d of the %d rules the %s plan allows; free a slot first", spec.Phase, r.Count, limit, o.Zone.Plan))
+			p.Blockers = append(p.Blockers, fmt.Sprintf("the %s phase already has %d of the %d rules the %s plan allows, so the rule %q does not fit, and setup never removes a rule. "+
+				"Move the zone to a plan with more rules, or remove a rule you no longer need from that phase (deleting a rule is permanent: note its expression first), then run setup again",
+				spec.Phase, r.Count, limit, o.Zone.Plan, spec.Description))
 		}
 	}
 
@@ -297,10 +305,12 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 	if creating("tunnel") {
 		add(Step{Kind: StepTunnel, ActionID: "tunnel", Title: "create tunnel " + d.Tunnel.Name + " and keep its token"})
 		if d.TunnelID != "" {
-			p.Blockers = append(p.Blockers, fmt.Sprintf("the host's tunnel token names tunnel %s, which is not in this account; a new tunnel would not match it. Move the old token file aside, then run setup again", d.TunnelID))
+			p.Blockers = append(p.Blockers, fmt.Sprintf("the host's tunnel token names tunnel %s, which is not in this account, so a new tunnel would not match it, and setup never replaces that file. "+
+				"Check that the setup token is for the account that holds tunnel %s. If that tunnel is gone, move secrets/tunnel-token aside (keep it until the dashboard works), then run setup again: it creates the tunnel and writes its token", d.TunnelID, d.TunnelID))
 		}
 		if o.Tunnel.CNAMEID != "" {
-			p.Blockers = append(p.Blockers, fmt.Sprintf("the hostname's CNAME points at tunnel %s, which is not in this account; setup will not create another tunnel beside that record", o.Tunnel.CNAMEID))
+			p.Blockers = append(p.Blockers, fmt.Sprintf("the hostname's CNAME points at tunnel %s, which is not in this account; setup will not create another tunnel beside that record, and never edits or deletes a record. "+
+				"Check that the setup token is for the account that holds tunnel %s. If that tunnel is gone and nothing uses the record, delete it (your domain → DNS → Records; the hostname does not answer until setup finishes), then run setup again", o.Tunnel.CNAMEID, o.Tunnel.CNAMEID))
 		}
 	} else if kind("tunnel") == plan.OK && !f.TunnelTokenKept {
 		add(Step{Kind: StepTunnelToken, ActionID: "tunnel", Title: "fetch the token of tunnel " + by["tunnel"].ExistingID + " (the host has none)"})
@@ -339,7 +349,8 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 		} else {
 			p.Covers = append(p.Covers, "zone.bot_fight_mode")
 			p.Manual = append(p.Manual, "Bot Fight Mode is on for the whole zone. Setup leaves it, because it also affects the zone's other hostnames. "+
-				"In the Cloudflare dashboard, open the domain → Security → Settings → filter Bot traffic → Bot Fight Mode → Off (docs/deploy/cloudflare.md step 6.1)")
+				"In the Cloudflare dashboard, open the domain → Security → Settings → filter Bot traffic → Bot Fight Mode → Off (docs/deploy/cloudflare.md step 6.1); "+
+				"or run setup again with --allow-bot-fight-mode-off, which lists the zone's other hostnames before it turns it off")
 		}
 	}
 
@@ -374,6 +385,19 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 		p.Warnings = append(p.Warnings, fmt.Sprintf("%s is already published (tunnel route or DNS record exists) but no Access application protects it. "+
 			"Setup changes nothing that publishes the hostname, and creates its Access application at step %d; the hostname stays unprotected until that step reads back ok. "+
 			"Do not start cloudflared until this run reports done.", d.Hostname, n))
+		if creating("access.group." + plan.GroupOfficers) {
+			// Review F-7 of #134: the group decides who still gets in to a live hostname.
+			count := func(key string) string {
+				if k := len(opt.GroupEmails[key]); k != 1 {
+					return fmt.Sprintf("%d emails", k)
+				}
+				return "1 email"
+			}
+			p.Warnings = append(p.Warnings, fmt.Sprintf("People sign in to %s today. The Officers group will hold %s and the Launchpad group %s, as given: "+
+				"everyone else is locked out at the email-code step once Access is in front. Stop now and add --officers-email or --launchpad-email for each person who signs in today if any is missing. "+
+				"Right after this run, give each bot and agent the services token from secrets/admin/ (docs/deploy/cloudflare.md step 5), or they are refused.",
+				d.Hostname, count(plan.GroupOfficers), count(plan.GroupLaunchpad)))
+		}
 	}
 
 	// cloudflare.md §6.2 also asks the skip rule to cover "All rate limiting rules" when
@@ -396,7 +420,8 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 	if kind(tokenID+".secret") == plan.Unknowable && kind(tokenID) == plan.OK && !f.ServicesSecretKept {
 		p.Covers = append(p.Covers, tokenID+".secret")
 		p.Manual = append(p.Manual, "the host has no client secret for service token "+nameOf(d, plan.TokenServices)+
-			"; if the bots lost it, rotate it: Zero Trust → Access controls → Service credentials → Service Tokens → "+nameOf(d, plan.TokenServices)+" → Rotate")
+			" (Cloudflare shows it once, when the token is made, and it was made outside setup). If the bots and agents that call the dashboard still have it, nothing is wrong. "+
+			"If it is lost, rotate it: Zero Trust → Access controls → Service credentials → Service Tokens → "+nameOf(d, plan.TokenServices)+" → Rotate; this replaces the secret, so give the new one to every bot")
 	}
 	if kind(backupTokenID+".secret") == plan.Unknowable && kind(backupTokenID) == plan.OK && !f.BackupsSecretKept {
 		p.Covers = append(p.Covers, backupTokenID+".secret")

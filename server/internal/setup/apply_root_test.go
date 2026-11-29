@@ -38,6 +38,7 @@ func TestApplyRealOwnershipAsRoot(t *testing.T) {
 		"secrets/admin/services-access-client-secret": {0o400, 0, 0},
 		"secrets/backup/access-client-id":             {0o400, 10001, 10001},
 		"secrets/backup/access-client-secret":         {0o400, 10001, 10001},
+		"setup-state.json":                            {0o600, 0, 0}, // review N-5 of #133
 	} {
 		info, err := os.Lstat(filepath.Join(r.dir, rel))
 		if err != nil {

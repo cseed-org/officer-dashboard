@@ -3,7 +3,6 @@ package sinkbundle
 import (
 	"regexp"
 	"strings"
-	"unicode"
 )
 
 // The backup database's expected shape: each table's and trigger's CREATE statement as
@@ -27,11 +26,14 @@ var (
 	sqlComment = regexp.MustCompile(`--[^\n]*`)
 )
 
-// NormalizeSQL makes two spellings of one CREATE statement compare equal: no comments,
-// lower case, no identifier quotes, single spaces, none around ( ) , and ;, and no
-// trailing semicolon. String literals ('…', with ” escapes) are copied exactly as
-// written, since a CHECK or DEFAULT that differs only inside one is another shape
-// (review G-1 of #129). It is for comparing definitions, never for running SQL.
+// NormalizeSQL makes two spellings of one CREATE statement compare equal: no line
+// comments, ASCII letters in lower case, single spaces (ASCII blanks only), none around
+// ( ) , and ;, and no trailing semicolon. String literals ('…', with ” escapes), quoted
+// names ("…", `…` and […], which SQLite may also read as literals) and block comments
+// (/* … */, which sqlite_master keeps) are copied exactly as written, since two
+// statements that differ inside one are another shape (reviews G-1 and H-1 of #129).
+// Anything else outside ASCII is copied byte for byte. Every doubt errs toward drift.
+// It is for comparing definitions, never for running SQL.
 func NormalizeSQL(s string) string {
 	var b strings.Builder
 	space := false
@@ -43,21 +45,38 @@ func NormalizeSQL(s string) string {
 		space = false
 		b.WriteString(tok)
 	}
+	// quoted returns the end of the token that opens at i and closes with end; a doubled
+	// closing character inside is an escape (as in 'it''s' and "a""b"). An unterminated
+	// one runs to the end.
+	quoted := func(i int, end byte, doubled bool) int {
+		j := i + 1
+		for j < len(s) {
+			if s[j] == end {
+				if doubled && j+1 < len(s) && s[j+1] == end {
+					j += 2
+					continue
+				}
+				return j + 1
+			}
+			j++
+		}
+		return j
+	}
 	for i := 0; i < len(s); {
 		c := s[i]
 		switch {
-		case c == '\'':
-			j := i + 1
-			for j < len(s) {
-				if s[j] == '\'' {
-					if j+1 < len(s) && s[j+1] == '\'' {
-						j += 2
-						continue
-					}
-					j++
-					break
-				}
-				j++
+		case c == '\'' || c == '"' || c == '`':
+			j := quoted(i, c, true)
+			emit(s[i:j])
+			i = j
+		case c == '[':
+			j := quoted(i, ']', false)
+			emit(s[i:j])
+			i = j
+		case c == '/' && i+1 < len(s) && s[i+1] == '*':
+			j := len(s)
+			if k := strings.Index(s[i+2:], "*/"); k >= 0 {
+				j = i + 2 + k + 2
 			}
 			emit(s[i:j])
 			i = j
@@ -66,13 +85,14 @@ func NormalizeSQL(s string) string {
 				i++
 			}
 			space = true
-		case unicode.IsSpace(rune(c)):
+		case strings.IndexByte(" \t\n\f\r", c) >= 0: // SQLite's blanks; never a non-ASCII byte
 			space = true
 			i++
-		case c == '"' || c == '`' || c == '[' || c == ']':
+		case 'A' <= c && c <= 'Z':
+			emit(string(c + ('a' - 'A')))
 			i++
 		default:
-			emit(strings.ToLower(string(c)))
+			emit(s[i : i+1])
 			i++
 		}
 	}

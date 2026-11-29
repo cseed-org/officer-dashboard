@@ -238,3 +238,25 @@ func (s *HostSink) ensureDirs(dirs []DirSpec) error {
 	}
 	return nil
 }
+
+// AdminFileKind says what a file in secrets/admin is, by its name: "secret" for
+// secrets/admin/<name> (what StoreSecret writes for a name not in Secrets), "set-aside"
+// for a value StoreSecret set aside, "note" for NoteAside's note on one, or "" for a
+// name StoreSecret never writes.
+func AdminFileKind(base string) string {
+	if secretName.MatchString(base) {
+		return "secret"
+	}
+	note, isNote := strings.CutSuffix(base, noteSuffix)
+	if isNote {
+		base = note
+	}
+	i := strings.IndexByte(base, '.')
+	if i < 0 || !secretName.MatchString(base[:i]) || !asideSuffix.MatchString(base[i:]) {
+		return ""
+	}
+	if isNote {
+		return "note"
+	}
+	return "set-aside"
+}

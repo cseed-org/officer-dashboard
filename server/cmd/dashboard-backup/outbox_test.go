@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"filippo.io/age"
+
+	"officerdashboard/internal/backupstatus"
 )
 
 func TestDriveOutboxPublishManifestAndCap(t *testing.T) {
@@ -381,5 +383,57 @@ func TestCapDriveOutboxEvictsUnuploadedWithNotice(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("no eviction notice sent: %v", alerts)
+	}
+}
+
+// The setup page reads when backups last succeeded from the note scheduled leaves beside
+// the database (PR 9): a success records it; a failure keeps it and records the attempt.
+func TestScheduledLeavesABackupStatusNote(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("DB_PATH", filepath.Join(dir, "dashboard.db"))
+	db, err := sql.Open("sqlite3", dbPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("CREATE TABLE proof(value); INSERT INTO proof VALUES('present')"); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	identity, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BACKUP_AGE_RECIPIENT", identity.Recipient().String())
+	t.Setenv("BACKUP_BEARER_SECRET", "synthetic-test-bearer")
+	sink := newFakeSink()
+	server := httptest.NewServer(sink.handler())
+	defer server.Close()
+	t.Setenv("BACKUP_SINK_URL", server.URL)
+	discord := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer discord.Close()
+	t.Setenv("DISCORD_WEBHOOK_URL", discord.URL)
+
+	before := time.Now().Add(-time.Second)
+	if err := scheduled(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := backupstatus.Read(dir)
+	if err != nil || s == nil || s.LastSuccess.Before(before) || !s.RecipientSet {
+		t.Fatalf("after a success: %+v %v", s, err)
+	}
+	success := s.LastSuccess
+
+	// backup.env.example holds the placeholder age1..., which is no recipient (review F-6 of #134).
+	t.Setenv("BACKUP_AGE_RECIPIENT", "age1...")
+	if err := scheduled(); err == nil {
+		t.Fatal("a backup without a recipient succeeded")
+	}
+	s, err = backupstatus.Read(dir)
+	if err != nil || s == nil || !s.LastSuccess.Equal(success) || s.RecipientSet || s.LastAttempt.Before(success) {
+		t.Fatalf("after a failure: %+v %v", s, err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, backupstatus.File))
+	if strings.Contains(string(raw), "synthetic-test-bearer") || strings.Contains(string(raw), identity.Recipient().String()) || strings.Contains(string(raw), dir) {
+		t.Fatalf("the note holds more than times: %s", raw)
 	}
 }

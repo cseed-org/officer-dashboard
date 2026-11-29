@@ -297,3 +297,69 @@ func TestDryRunSecretLinesClaimOnlyWhatThePreviewCanSee(t *testing.T) {
 		}
 	}
 }
+
+// TestDryRunEveryShape is an account where each kind of dashboard resource exists in
+// another shape than the docs describe. Every drift and unknowable line must say what was
+// found, what was expected and what to do (PR 9, part 2).
+func TestDryRunEveryShape(t *testing.T) {
+	r := runSetup(t, cffake.EveryShape(), nil, "--dry-run")
+	if r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.stderr)
+	}
+	golden(t, "dry-run-every-shape.txt", r.stdout)
+	assertEveryItemHasASafeWayForward(t, r.stdout)
+	// Review F-5 of #134: a step that makes the hostname reach the dashboard waits for the
+	// Access application lines. F-4: a new hostname is set by hand, with its Discord callback.
+	publishing := 0
+	for _, line := range strings.Split(r.stdout, "\n") {
+		if !strings.Contains(line, "What to do: ") {
+			continue
+		}
+		for _, step := range strings.Split(line, " Or: ") {
+			if strings.Contains(step, "Proxied") || strings.Contains(step, "Service URL") || strings.Contains(step, "cfargotunnel.com") || strings.Contains(step, "--tunnel-id") {
+				publishing++
+				if !strings.Contains(step, "only after the Access application lines above read ok") {
+					t.Errorf("a publishing step does not wait for Access:\n%s", step)
+				}
+			}
+			if strings.Contains(step, "APP_URL") && (!strings.Contains(step, "by hand in .env and dashboard.env") || !strings.Contains(step, "/auth/callback in the Discord application")) {
+				t.Errorf("a new-hostname step cannot work as written:\n%s", step)
+			}
+		}
+	}
+	if publishing < 3 {
+		t.Errorf("only %d publishing steps seen; the fixture should show the route, DNS and tunnel ones", publishing)
+	}
+}
+
+// assertEveryItemHasASafeWayForward checks the "Needs your attention" section of out: each
+// drift, unknowable or manual item has steps, and no first step deletes, removes or
+// replaces anything (review of #129, G-3).
+func assertEveryItemHasASafeWayForward(t *testing.T, out string) {
+	t.Helper()
+	i := strings.Index(out, "Needs your attention (")
+	if i < 0 {
+		t.Fatal("no Needs your attention section")
+	}
+	sec := out[i:]
+	if j := strings.Index(sec, "\n\n"); j >= 0 {
+		sec = sec[:j]
+	}
+	for _, item := range strings.Split(sec, "\n  - ")[1:] {
+		title, _, _ := strings.Cut(item, "\n")
+		if strings.HasPrefix(title, "manual:") {
+			continue // a manual item is its own step
+		}
+		_, steps, ok := strings.Cut(item, "What to do: ")
+		if !ok {
+			t.Errorf("%s: no What to do", title)
+			continue
+		}
+		first, _, _ := strings.Cut(steps, " Or: ")
+		for _, w := range []string{"delete", "remove", "replace", "rotate"} {
+			if strings.Contains(strings.ToLower(first), w) {
+				t.Errorf("%s: the first step says %q:\n%s", title, w, first)
+			}
+		}
+	}
+}

@@ -12,8 +12,11 @@ import (
 // reproduces its bytes exactly: comments, blank lines, order, unknown keys, CRLF line
 // endings and a missing final newline all survive.
 type EnvFile struct {
+	bom   string // a UTF-8 byte order mark before the first line, kept but not read as text
 	lines []envLine
 }
+
+const utf8BOM = "\xef\xbb\xbf" // U+FEFF in UTF-8
 
 type envLine struct {
 	text string // the line without its ending
@@ -22,8 +25,13 @@ type envLine struct {
 
 // ParseEnv splits data into lines. It never fails: a line it cannot read as KEY=VALUE
 // is kept as it is and ignored, which is also what Docker Compose does with comments.
+// A UTF-8 byte order mark before the first line is kept apart, so the first line's key
+// reads as the same key kit.ReadRecipient sees (review N2-3 of #133).
 func ParseEnv(data []byte) *EnvFile {
 	f := &EnvFile{}
+	if bytes.HasPrefix(data, []byte(utf8BOM)) {
+		f.bom, data = utf8BOM, data[len(utf8BOM):]
+	}
 	for len(data) > 0 {
 		i := bytes.IndexByte(data, '\n')
 		if i < 0 {
@@ -43,6 +51,7 @@ func ParseEnv(data []byte) *EnvFile {
 // Bytes is the file's content.
 func (f *EnvFile) Bytes() []byte {
 	var b bytes.Buffer
+	b.WriteString(f.bom)
 	for _, l := range f.lines {
 		b.WriteString(l.text)
 		b.WriteString(l.eol)
@@ -61,6 +70,32 @@ func (f *EnvFile) Get(key string) (string, bool) {
 	}
 	_, raw, _ := splitAssignment(f.lines[i].text)
 	return decodeValue(raw), true
+}
+
+// Raw returns the value of the last active KEY= line as written, with surrounding blanks
+// trimmed but quotes, escapes and any inline comment kept: two values that Get reads the
+// same can still mean different things to Compose (it expands $VAR unless single-quoted).
+func (f *EnvFile) Raw(key string) (string, bool) {
+	i := f.active(key)
+	if i < 0 {
+		return "", false
+	}
+	_, raw, _ := splitAssignment(f.lines[i].text)
+	return strings.TrimSpace(raw), true
+}
+
+// Keys lists the keys that have an active line, each once, in the order they first
+// appear.
+func (f *EnvFile) Keys() []string {
+	var keys []string
+	seen := map[string]bool{}
+	for _, l := range f.lines {
+		if k, _, ok := splitAssignment(l.text); ok && !seen[k] {
+			seen[k] = true
+			keys = append(keys, k)
+		}
+	}
+	return keys
 }
 
 // Has reports whether key has an active (not commented-out) line.
@@ -257,4 +292,21 @@ func FormatValue(value string) (string, error) {
 		return "", errors.New("value needs quoting and contains a single quote or ends in a backslash, which Compose cannot read back; store it in a secret file instead")
 	}
 	return "'" + value + "'", nil
+}
+
+// UnreadableLines are the 1-based numbers of the lines that are neither blank, a comment
+// nor a KEY=value setting. Docker Compose refuses or misreads such a line, and setup cannot
+// read it as a setting, so verify names them.
+func (f *EnvFile) UnreadableLines() []int {
+	var out []int
+	for i, l := range f.lines {
+		s := strings.TrimSpace(l.text)
+		if s == "" || strings.HasPrefix(s, "#") {
+			continue
+		}
+		if _, _, ok := splitAssignment(l.text); !ok {
+			out = append(out, i+1)
+		}
+	}
+	return out
 }

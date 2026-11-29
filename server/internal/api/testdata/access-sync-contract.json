@@ -1,0 +1,237 @@
+{
+  "accessSyncRelease": {
+    "ok": true
+  },
+  "accessSyncStatus": {
+    "configured": true,
+    "groupId": "3f2c1a9e-0000-4000-8000-00000000abcd",
+    "groupName": "Officers (dashboard)",
+    "started": true,
+    "paused": false,
+    "pausedReason": null,
+    "lastSuccessAt": "2026-10-31T19:00:00.000Z",
+    "lastError": null,
+    "failures": 0,
+    "failingSince": null,
+    "failing": false,
+    "drift": true,
+    "plan": {
+      "adds": [],
+      "removes": [
+        {
+          "email": "s2@example.org",
+          "account": true,
+          "takenOver": true
+        }
+      ],
+      "kept": [],
+      "missing": [],
+      "byHand": [],
+      "unrecorded": [
+        "s3@example.org",
+        "s4@example.org"
+      ],
+      "holds": [
+        {
+          "guard": "G3",
+          "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for an owner, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
+          "scope": "account_removals",
+          "approvable": true
+        },
+        {
+          "guard": "G5",
+          "reason": "The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for an owner; additions still go through.",
+          "scope": "removals",
+          "approvable": true
+        }
+      ],
+      "drift": true,
+      "preview": false,
+      "rulesBefore": 8,
+      "rulesAfter": 7,
+      "groupFingerprint": "813cb1b18e99f21614c2aa549832a4e7839bb60c4e8e8f97b04df71ff02c32e3",
+      "fingerprint": "c4848eb10aa32adcfde8f7e5ded767ad"
+    },
+    "plannedAt": "2026-10-31T19:00:00.000Z",
+    "held": {
+      "plan": {
+        "adds": [],
+        "removes": [
+          {
+            "email": "s2@example.org",
+            "account": true,
+            "takenOver": true
+          }
+        ],
+        "kept": [],
+        "missing": [],
+        "byHand": [],
+        "unrecorded": [
+          "s3@example.org",
+          "s4@example.org"
+        ],
+        "holds": [
+          {
+            "guard": "G3",
+            "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for an owner, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
+            "scope": "account_removals",
+            "approvable": true
+          },
+          {
+            "guard": "G5",
+            "reason": "The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for an owner; additions still go through.",
+            "scope": "removals",
+            "approvable": true
+          }
+        ],
+        "drift": true,
+        "preview": false,
+        "rulesBefore": 8,
+        "rulesAfter": 7,
+        "groupFingerprint": "813cb1b18e99f21614c2aa549832a4e7839bb60c4e8e8f97b04df71ff02c32e3",
+        "fingerprint": "c4848eb10aa32adcfde8f7e5ded767ad"
+      },
+      "holds": [
+        {
+          "guard": "G3",
+          "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for an owner, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
+          "scope": "account_removals",
+          "approvable": true
+        },
+        {
+          "guard": "G5",
+          "reason": "The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for an owner; additions still go through.",
+          "scope": "removals",
+          "approvable": true
+        }
+      ],
+      "fingerprint": "c4848eb10aa32adcfde8f7e5ded767ad",
+      "approvable": true,
+      "heldAt": "2026-10-31T19:00:00.000Z"
+    },
+    "revocations": [],
+    "revokeRefusedAt": null,
+    "token": null,
+    "noAccessEmail": 1,
+    "inviteGrants": [],
+    "canManage": true,
+    "takeOver": {
+      "allowed": true,
+      "refused": null,
+      "reason": null,
+      "readAt": "2026-10-31T19:00:00.000Z",
+      "fingerprint": "d0ad066fafeb8d340596205a0f2075b8",
+      "max": 10,
+      "candidates": [
+        {
+          "email": "s3@example.org",
+          "match": "nobody",
+          "outcome": "removed"
+        },
+        {
+          "email": "s4@example.org",
+          "match": "nobody",
+          "outcome": "removed"
+        }
+      ],
+      "takenOver": [
+        {
+          "email": "priya@example.org",
+          "by": "Sam Rivera",
+          "at": "2026-10-31T19:00:00.000Z",
+          "state": "added",
+          "outcome": "stays",
+          "match": "active",
+          "held": false,
+          "addedSince": false,
+          "releasable": true
+        },
+        {
+          "email": "s2@example.org",
+          "by": "Sam Rivera",
+          "at": "2026-10-31T19:00:00.000Z",
+          "state": "added",
+          "outcome": "removed",
+          "match": "nobody",
+          "held": true,
+          "addedSince": false,
+          "releasable": true
+        }
+      ],
+      "removed": [
+        {
+          "email": "s1@example.org",
+          "removedAt": "2026-10-31T19:00:00.000Z"
+        }
+      ]
+    }
+  },
+  "accessSyncTakeOver": {
+    "ok": true,
+    "result": {
+      "stays": [],
+      "removed": [
+        {
+          "email": "s2@example.org",
+          "match": "nobody",
+          "outcome": "removed"
+        }
+      ],
+      "kept": [],
+      "held": true,
+      "holds": [
+        {
+          "guard": "G3",
+          "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for an owner, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
+          "scope": "account_removals",
+          "approvable": true
+        },
+        {
+          "guard": "G5",
+          "reason": "The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for an owner; additions still go through.",
+          "scope": "removals",
+          "approvable": true
+        }
+      ],
+      "confirmPhrase": "take over 1",
+      "previewFingerprint": "ca1990c16fb477acf2bc7c74855a4afe"
+    }
+  },
+  "accessSyncTakeOverPreview": {
+    "stays": [],
+    "removed": [
+      {
+        "email": "s2@example.org",
+        "match": "nobody",
+        "outcome": "removed"
+      }
+    ],
+    "kept": [],
+    "held": true,
+    "holds": [
+      {
+        "guard": "G3",
+        "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for an owner, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
+        "scope": "account_removals",
+        "approvable": true
+      },
+      {
+        "guard": "G5",
+        "reason": "The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for an owner; additions still go through.",
+        "scope": "removals",
+        "approvable": true
+      }
+    ],
+    "confirmPhrase": "take over 1",
+    "previewFingerprint": "ca1990c16fb477acf2bc7c74855a4afe"
+  },
+  "refusal": {
+    "error": {
+      "code": "conflict",
+      "details": {
+        "reason": "preview_changed"
+      },
+      "message": "What this take-over would lead to has changed since you reviewed it (for example a hold has lapsed or applies now). Look at it again before confirming."
+    }
+  }
+}
