@@ -205,6 +205,12 @@ func (e *Engine) apply(ctx context.Context, actions []plan.Action, reviewed *App
 	return e.outputs, nil
 }
 
+// TokenExpiry is each service token's expires_at as Cloudflare listed it in the last
+// reading of the account ("" when not found or not given). It is no secret.
+func (e *Engine) TokenExpiry() (services, backups string) {
+	return e.o.ServiceTokens[plan.TokenServices].ExpiresAt, e.o.ServiceTokens[plan.TokenBackups].ExpiresAt
+}
+
 func (e *Engine) discover(ctx context.Context) error {
 	o, err := Discover(ctx, e.read, e.d)
 	if err != nil {

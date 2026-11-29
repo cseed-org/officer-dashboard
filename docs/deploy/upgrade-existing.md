@@ -36,6 +36,28 @@ Rehearse updates in an isolated compose project first. Approve A, then a good B,
 deliberately unhealthy C. B must become healthy; C must return to B with the pre-C data
 and pin intact. Never push a deliberately broken image to production's `:prod` tag.
 
+## What to keep, and where
+
+Keep these together in offline recovery storage, with a second offline copy.
+`scripts/setup kit` shows each one at the end of setup, and
+`scripts/setup kit --only-list` lists them later without values. A restore on a
+new machine needs the first four rows.
+
+| Item | Where it lives | What it is for |
+| --- | --- | --- |
+| Age private key (`AGE-SECRET-KEY-1…`) | Only where you saved it, never on the host | Decrypts every backup. **If it is lost, every backup is lost with it.** Whoever holds it can read them all |
+| Backup sink URL | `backup.env`, `BACKUP_SINK_URL` | Where backups are uploaded and downloaded |
+| Backup bearer | `secrets/backup/bearer` | The Worker's `BACKUP_BEARER_SECRET`, sent with every backup request |
+| Backup Access client ID and secret (`dashboard-backups-host`) | `secrets/backup/access-client-id`, `secrets/backup/access-client-secret` | Get the backup service and a restore past Cloudflare Access on the backup hostname |
+| Age public recipient (`age1…`) | `backup.env`, `BACKUP_AGE_RECIPIENT` | The backup service encrypts to it. It decrypts nothing |
+| Services token client ID and secret (`officer-dashboard services`) | `secrets/admin/services-access-client-id`, `secrets/admin/services-access-client-secret` | Let bots and agents past Cloudflare Access. No container reads them, so these files are the only copy on the host |
+| Service token expiry dates | Zero Trust → Access controls → Service credentials → Service Tokens | An expired backup token stops every backup |
+
+On a new machine, restore with the [restore drill](#monthly-restore-drill)
+command, using the items above. To move a working install instead, use
+`scripts/setup export` and `scripts/setup import`. They never carry the age
+private key.
+
 ## Monthly restore drill
 
 On an isolated recovery workstation, check out this repository and start at its

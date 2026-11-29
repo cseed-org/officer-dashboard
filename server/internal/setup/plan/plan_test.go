@@ -300,6 +300,12 @@ func TestDiffTable(t *testing.T) {
 		{"D1 with only a trigger is not empty", func(o *Observed) {
 			o.D1Tables = Tables{Read: true, Names: []string{"_cf_KV"}, Triggers: []string{"reserve"}}
 		}, "d1.migrations", Drift, "lacks tables budgets, chunks, snapshots"},
+		// Review H-2 of #129: SQLite's and D1's own triggers are not content, like their tables.
+		{"D1 with only internal triggers is empty", func(o *Observed) {
+			o.D1Tables = Tables{Read: true, Names: []string{"_cf_KV", "sqlite_sequence"}, Triggers: []string{"_cf_audit", "sqlite_autoindex"}}
+		}, "d1.migrations", Create, "has no tables"},
+		// Review H-4 of #129: a record that cannot be read is not a missing definition.
+		{"D1 record unreadable has its own sentence", func(o *Observed) { o.D1Tables.AppliedUnknown = "d1_migrations could not be read" }, "d1.migrations", Unknowable, "setup could not read Wrangler's d1_migrations record"},
 		{"backup hostname has a CNAME", func(o *Observed) {
 			o.Worker.Domain = WorkerDomain{}
 			o.BackupDNS = DNS{Records: []DNSRecord{{ID: "dns9", Type: "CNAME", Content: "old.example.net"}}}
