@@ -31,6 +31,11 @@ func TestAccessSyncResponsesAreRecordedForTheContract(t *testing.T) {
 		rec["accessSyncTakeOverPreview"], rec["accessSyncTakeOver"] = p.Raw, r.Raw
 	}
 
+	// An active officer's email still in the group whose record was lost (as after a restore):
+	// taken over, it stays, as a taken-over row an active account holds.
+	s.exec(`DELETE FROM access_sync_members WHERE email='priya@example.org'`)
+	s.pass()
+	takeOver("priya@example.org")
 	// Three emails in the group with no record, by hand (a change behind the dashboard's back).
 	for _, e := range []string{"s1@example.org", "s2@example.org", "s3@example.org"} {
 		s.fake.HandAdd(`{"email":{"email":"` + e + `"}}`)
@@ -57,6 +62,13 @@ func TestAccessSyncResponsesAreRecordedForTheContract(t *testing.T) {
 
 	st = s.mustOK(s.get("/api/admin/access-sync", owner))
 	rec["accessSyncStatus"] = st.Raw
+	matches := map[string]string{}
+	for i := range st.at("takeOver", "takenOver").([]any) {
+		matches[st.str("takeOver", "takenOver", i, "email")] = st.str("takeOver", "takenOver", i, "match")
+	}
+	if matches["priya@example.org"] != "active" || matches["s2@example.org"] != "nobody" {
+		t.Fatalf("taken-over rows' match = %v", matches)
+	}
 	// What the recording must contain to be worth checking.
 	for _, want := range []struct {
 		path []any

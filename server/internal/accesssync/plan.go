@@ -165,7 +165,7 @@ var (
 		window := r + in.RecentRemovals
 		if r > 0 && (window > HoldRemovals || window*HoldQuarterDen > atLeast(managed+in.RecentRemovals)) {
 			return &Hold{Guard: "G3", Scope: "account_removals", Approvable: true,
-				Reason: "Turning off the Cloudflare access of " + itoa(r) + " more accounts would make " + itoa(window) + " within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for an owner; additions and invite emails leaving still go through."}
+				Reason: "Turning off the Cloudflare access of " + itoa(r) + " more accounts would make " + itoa(window) + " within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for an owner, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through."}
 		}
 		return nil
 	}

@@ -34,7 +34,7 @@
       "holds": [
         {
           "guard": "G3",
-          "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for an owner; additions and invite emails leaving still go through.",
+          "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for an owner, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
           "scope": "account_removals",
           "approvable": true
         },
@@ -73,7 +73,7 @@
         "holds": [
           {
             "guard": "G3",
-            "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for an owner; additions and invite emails leaving still go through.",
+            "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for an owner, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
             "scope": "account_removals",
             "approvable": true
           },
@@ -94,7 +94,7 @@
       "holds": [
         {
           "guard": "G3",
-          "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for an owner; additions and invite emails leaving still go through.",
+          "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for an owner, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
           "scope": "account_removals",
           "approvable": true
         },
@@ -136,6 +136,17 @@
       ],
       "takenOver": [
         {
+          "email": "priya@example.org",
+          "by": "Sam Rivera",
+          "at": "2026-10-31T19:00:00.000Z",
+          "state": "added",
+          "outcome": "stays",
+          "match": "active",
+          "held": false,
+          "addedSince": false,
+          "releasable": true
+        },
+        {
           "email": "s2@example.org",
           "by": "Sam Rivera",
           "at": "2026-10-31T19:00:00.000Z",
@@ -171,7 +182,7 @@
       "holds": [
         {
           "guard": "G3",
-          "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for an owner; additions and invite emails leaving still go through.",
+          "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for an owner, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
           "scope": "account_removals",
           "approvable": true
         },
@@ -200,7 +211,7 @@
     "holds": [
       {
         "guard": "G3",
-        "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for an owner; additions and invite emails leaving still go through.",
+        "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for an owner, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
         "scope": "account_removals",
         "approvable": true
       },

@@ -309,7 +309,7 @@ test('an owner takes over emails one by one, sees what each leads to, confirms b
   await expect(d.locator('[data-takeover-consequence="removed"]')).toContainText('This one will be removed from Cloudflare at the next pass because it matches no active officer');
   await expect(d.locator('[data-takeover-confirm-item="marcus@example.org"]')).toBeVisible();
   // A hold waits while its reason applies; a 24-hour hold lets go on its own (review 2, R2-2).
-  await expect(d.locator('[data-takeover-held]')).toContainText('They wait while that reason applies: a 24-hour hold lets them go on their own once 24 hours have passed');
+  await expect(d.locator('[data-takeover-held]')).toContainText('a 24-hour hold lets them go on their own as soon as fewer removals fall within the last 24 hours, at the latest 24 hours after the most recent one; that can be within hours');
   await expect(d.locator('[data-takeover-held]')).not.toContainText('Nothing is removed until');
   await expect(d.locator('[data-takeover-hold="G5"]')).toContainText('changed outside the dashboard');
   await expect(d.locator('[data-takeover-consequence="kept"]')).toContainText('the sync never removes an owner’s email while they are an owner');

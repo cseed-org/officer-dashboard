@@ -272,19 +272,16 @@ func (c *Ctx) accessSyncTakeOverCaller() error {
 }
 
 // takeOverErr answers a refused take-over or release with a code from the published ApiError
-// list (bad_request, forbidden or conflict) and the specific reason in details.reason
-// (AccessTakeOverRefusal in the contracts).
+// list (bad_request or conflict) and the specific reason in details.reason (AccessTakeOverRefusal
+// in the contracts). A non-owner's 403 comes from ownerIn, not from here, and has no reason.
 func takeOverErr(err error) error {
 	te, ok := err.(*accesssync.TakeOverError)
 	if !ok {
 		return err
 	}
 	code := "conflict"
-	switch te.Status {
-	case 400:
+	if te.Status == 400 {
 		code = "bad_request"
-	case 403:
-		code = "forbidden"
 	}
 	return &APIError{Status: te.Status, Code: code, Message: te.Message, Details: map[string]string{"reason": te.Code}}
 }

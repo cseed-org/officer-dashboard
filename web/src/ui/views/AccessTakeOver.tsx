@@ -90,7 +90,7 @@ function ConfirmTakeOver({ r, onClose, onDone, onLookAgain }: { r: Reviewed | nu
               {p.held ? (
                 <div class="notice notice--attention small" data-takeover-held>
                   <p>
-                    The next pass holds these removals for an owner to approve on this panel, for the reason below. They wait while that reason applies: a 24-hour hold lets them go on their own once 24 hours have passed since the earlier removals. Release them before then if you change your mind.
+                    The next pass holds these removals for an owner to approve on this panel, for the reason below. They wait while that reason applies: a 24-hour hold lets them go on their own as soon as fewer removals fall within the last 24 hours, at the latest 24 hours after the most recent one; that can be within hours. Release them now if you’re not sure.
                   </p>
                   {p.holds.map((h) => (
                     <p key={h.guard} data-takeover-hold={h.guard}>
