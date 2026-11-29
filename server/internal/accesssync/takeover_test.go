@@ -39,7 +39,7 @@ func (e *env) takeOver(emails ...string) (*TakeOverPreview, error) {
 	if err != nil {
 		return nil, err
 	}
-	return e.svc.TakeOver(context.Background(), TakeOverRequest{Emails: emails, Fingerprint: l.Fingerprint, Confirm: p.ConfirmPhrase}, asOwner)
+	return e.svc.TakeOver(context.Background(), TakeOverRequest{Emails: emails, Fingerprint: l.Fingerprint, PreviewFingerprint: p.PreviewFingerprint, Confirm: p.ConfirmPhrase}, asOwner)
 }
 
 func code(err error) string {

@@ -89,6 +89,8 @@ type AccessTakeOverPreviewDTO struct {
 	Held          bool                           `json:"held"`
 	Holds         []accesssync.Hold              `json:"holds"`
 	ConfirmPhrase string                         `json:"confirmPhrase"`
+	// PreviewFingerprint names what this preview said; the take-over must quote it.
+	PreviewFingerprint string `json:"previewFingerprint"`
 }
 
 // AccessInviteGrantDTO is a pending invite whose email is in the dashboard's group: access
@@ -275,7 +277,7 @@ func takeOverErr(err error) error {
 }
 
 func previewDTO(p *accesssync.TakeOverPreview) AccessTakeOverPreviewDTO {
-	return AccessTakeOverPreviewDTO{Stays: p.Stays, Removed: p.Removed, Kept: p.Kept, Held: p.Held, Holds: p.Holds, ConfirmPhrase: p.ConfirmPhrase}
+	return AccessTakeOverPreviewDTO{Stays: p.Stays, Removed: p.Removed, Kept: p.Kept, Held: p.Held, Holds: p.Holds, ConfirmPhrase: p.ConfirmPhrase, PreviewFingerprint: p.PreviewFingerprint}
 }
 
 func takeOverBody(r *validate.Reader) (emails []string, fingerprint string) {
@@ -317,9 +319,10 @@ func (c *Ctx) accessSyncTakeOver() error {
 		return err
 	}
 	var emails []string
-	var fingerprint, confirm string
+	var fingerprint, previewFingerprint, confirm string
 	if err := c.jsonBody(func(r *validate.Reader) {
 		emails, fingerprint = takeOverBody(r)
+		previewFingerprint = r.Str("previewFingerprint", validate.S{Req: true, Min: 1, Max: 128}).V
 		confirm = r.Str("confirm", validate.S{Req: true, Max: 64}).V
 	}); err != nil {
 		return err
@@ -333,7 +336,7 @@ func (c *Ctx) accessSyncTakeOver() error {
 	if err != nil {
 		return err
 	}
-	p, err := svc.TakeOver(c.Context(), accesssync.TakeOverRequest{Emails: emails, Fingerprint: fingerprint, Confirm: confirm}, c.takeOverOwner)
+	p, err := svc.TakeOver(c.Context(), accesssync.TakeOverRequest{Emails: emails, Fingerprint: fingerprint, PreviewFingerprint: previewFingerprint, Confirm: confirm}, c.takeOverOwner)
 	if err != nil {
 		return takeOverErr(err)
 	}

@@ -214,11 +214,12 @@ func (q *Queries) TakeOverAccessMember(ctx context.Context, email, by string, no
 	return n > 0, err
 }
 
-// ReleaseAccessMember forgets a taken-over email while it is still only recorded ('added'), so it
-// is back to "not recorded by the dashboard". It reports false for any other row: not taken over,
-// already being removed, or gone.
+// ReleaseAccessMember forgets a taken-over email while it is still only recorded ('added', with no
+// add time: the dashboard hasn't added it itself since), so it is back to "not recorded by the
+// dashboard". It reports false for any other row: not taken over, being removed, gone, or added
+// by the dashboard since (review F-5).
 func (q *Queries) ReleaseAccessMember(ctx context.Context, email string) (bool, error) {
-	res, err := q.q.ExecContext(ctx, `DELETE FROM access_sync_members WHERE email=? AND state='added' AND taken_over_at IS NOT NULL`, email)
+	res, err := q.q.ExecContext(ctx, `DELETE FROM access_sync_members WHERE email=? AND state='added' AND taken_over_at IS NOT NULL AND added_at IS NULL`, email)
 	if err != nil {
 		return false, err
 	}

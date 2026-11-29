@@ -46,14 +46,14 @@ func TestAccessSyncTakeOverThroughTheAPI(t *testing.T) {
 	// Owners only: a director, a leadership account that isn't an owner, an officer and a service
 	// token are refused, and nothing is recorded.
 	for _, path := range []string{"take-over/preview", "take-over", "release"} {
-		b := map[string]any{"emails": body["emails"], "fingerprint": fp, "confirm": "take over 1", "accessEmail": "stranger@example.org"}
+		b := map[string]any{"emails": body["emails"], "fingerprint": fp, "previewFingerprint": "p", "confirm": "take over 1", "accessEmail": "stranger@example.org"}
 		refused(t, "director "+path, s.post("/api/admin/access-sync/"+path, b, d), "Requires dashboard owner")
 	}
 	s.mustOK(s.do("PATCH", "/api/admin/users/user-director", map[string]any{"role": "leadership"}, owner))
 	lead := s.as("user-director")
 	tok := s.mustOK(s.post("/api/admin/tokens", map[string]any{"name": "t", "scopes": []string{"agent:jobs"}}, lead)).str("plaintext")
 	for _, path := range []string{"take-over/preview", "take-over", "release"} {
-		b := map[string]any{"emails": body["emails"], "fingerprint": fp, "confirm": "take over 1", "accessEmail": "stranger@example.org"}
+		b := map[string]any{"emails": body["emails"], "fingerprint": fp, "previewFingerprint": "p", "confirm": "take over 1", "accessEmail": "stranger@example.org"}
 		refused(t, "leadership "+path, s.post("/api/admin/access-sync/"+path, b, lead), "Requires dashboard owner")
 		refused(t, "officer "+path, s.post("/api/admin/access-sync/"+path, b, officer), "director role")
 		expectStatus(t, "token "+path, s.post("/api/admin/access-sync/"+path, b, bearer(tok)), 401)
@@ -63,10 +63,17 @@ func TestAccessSyncTakeOverThroughTheAPI(t *testing.T) {
 	if p.str("removed", 0, "email") != "stranger@example.org" || p.at("held") != true || p.str("confirmPhrase") != "take over 1" || p.str("holds", 0, "guard") != "G5" {
 		t.Fatalf("preview = %s", p.Raw)
 	}
-	if r := s.post("/api/admin/access-sync/take-over", map[string]any{"emails": body["emails"], "fingerprint": fp, "confirm": "yes"}, owner); r.Status != 400 || r.str("error", "code") != "confirm" {
+	pfp := p.str("previewFingerprint")
+	if r := s.post("/api/admin/access-sync/take-over", map[string]any{"emails": body["emails"], "fingerprint": fp, "confirm": "take over 1"}, owner); r.Status != 400 || !strings.Contains(string(r.Raw), "previewFingerprint") {
+		t.Fatalf("no preview fingerprint: %d %s", r.Status, r.Raw)
+	}
+	if r := s.post("/api/admin/access-sync/take-over", map[string]any{"emails": body["emails"], "fingerprint": fp, "previewFingerprint": "not-the-preview", "confirm": "take over 1"}, owner); r.Status != 409 || r.str("error", "code") != "preview_changed" {
+		t.Fatalf("a preview fingerprint the owner never saw: %d %s", r.Status, r.Raw)
+	}
+	if r := s.post("/api/admin/access-sync/take-over", map[string]any{"emails": body["emails"], "fingerprint": fp, "previewFingerprint": pfp, "confirm": "yes"}, owner); r.Status != 400 || r.str("error", "code") != "confirm" {
 		t.Fatalf("wrong confirmation: %d %s", r.Status, r.Raw)
 	}
-	if r := s.post("/api/admin/access-sync/take-over", map[string]any{"emails": body["emails"], "fingerprint": "made-up", "confirm": "take over 1"}, owner); r.Status != 409 || r.str("error", "code") != "list_changed" {
+	if r := s.post("/api/admin/access-sync/take-over", map[string]any{"emails": body["emails"], "fingerprint": "made-up", "previewFingerprint": pfp, "confirm": "take over 1"}, owner); r.Status != 409 || r.str("error", "code") != "list_changed" {
 		t.Fatalf("stale fingerprint: %d %s", r.Status, r.Raw)
 	}
 	if n := s.scalar(`SELECT count(*) FROM access_sync_members WHERE email='stranger@example.org'`); n != int64(0) {
@@ -74,7 +81,7 @@ func TestAccessSyncTakeOverThroughTheAPI(t *testing.T) {
 	}
 	before := len(s.alerts.all())
 	s.fake.Reset()
-	r := s.mustOK(s.post("/api/admin/access-sync/take-over", map[string]any{"emails": body["emails"], "fingerprint": fp, "confirm": "take over 1"}, owner))
+	r := s.mustOK(s.post("/api/admin/access-sync/take-over", map[string]any{"emails": body["emails"], "fingerprint": fp, "previewFingerprint": pfp, "confirm": "take over 1"}, owner))
 	if r.at("ok") != true || r.str("result", "removed", 0, "email") != "stranger@example.org" {
 		t.Fatalf("take-over = %s", r.Raw)
 	}
@@ -124,7 +131,7 @@ func TestAccessSyncTakeOverIsNotForAgents(t *testing.T) {
 	}
 	for _, path := range []string{"take-over/preview", "take-over", "release"} {
 		ctx := context.WithValue(context.Background(), agentPrincipalKey{}, principal{user: u, agentID: "grant-1"})
-		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/admin/access-sync/"+path, strings.NewReader(`{"emails":["x@example.org"],"fingerprint":"f","confirm":"take over 1","accessEmail":"x@example.org"}`))
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/admin/access-sync/"+path, strings.NewReader(`{"emails":["x@example.org"],"fingerprint":"f","previewFingerprint":"p","confirm":"take over 1","accessEmail":"x@example.org"}`))
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
 		s.srv.inner.ServeHTTP(rec, req)
@@ -139,13 +146,13 @@ func TestAccessSyncTakeOverWithTheSyncOff(t *testing.T) {
 	e := newEnv(t)
 	owner := e.as("user-leadership")
 	for _, path := range []string{"take-over/preview", "take-over", "release"} {
-		r := e.post("/api/admin/access-sync/"+path, map[string]any{"emails": []string{"x@example.org"}, "fingerprint": "f", "confirm": "take over 1", "accessEmail": "x@example.org"}, owner)
+		r := e.post("/api/admin/access-sync/"+path, map[string]any{"emails": []string{"x@example.org"}, "fingerprint": "f", "previewFingerprint": "p", "confirm": "take over 1", "accessEmail": "x@example.org"}, owner)
 		if r.Status != 409 || r.str("error", "code") != "not_configured" {
 			t.Errorf("%s: %d %s", path, r.Status, r.Raw)
 		}
 	}
 	for _, path := range []string{"take-over/preview", "take-over", "release"} {
-		refused(t, "director "+path+" with the sync off", e.post("/api/admin/access-sync/"+path, map[string]any{"emails": []string{"x@example.org"}, "fingerprint": "f", "confirm": "take over 1", "accessEmail": "x@example.org"}, e.director()), "Requires dashboard owner")
+		refused(t, "director "+path+" with the sync off", e.post("/api/admin/access-sync/"+path, map[string]any{"emails": []string{"x@example.org"}, "fingerprint": "f", "previewFingerprint": "p", "confirm": "take over 1", "accessEmail": "x@example.org"}, e.director()), "Requires dashboard owner")
 	}
 	if st := e.mustOK(e.get("/api/admin/access-sync", owner)); st.at("takeOver") != nil {
 		t.Fatalf("status = %s", st.Raw)
@@ -163,16 +170,17 @@ func TestAccessSyncTakeOverRechecksTheOwnerInsideTheWrite(t *testing.T) {
 	s.fake.HandAdd(`{"email":{"email":"stranger@example.org"}}`)
 	s.pass()
 	fp := s.mustOK(s.get("/api/admin/access-sync", second)).str("takeOver", "fingerprint")
+	pfp := s.mustOK(s.post("/api/admin/access-sync/take-over/preview", map[string]any{"emails": []string{"stranger@example.org"}, "fingerprint": fp}, second)).str("previewFingerprint")
 	old := takeOverWriteHook
 	t.Cleanup(func() { takeOverWriteHook = old })
 	takeOverWriteHook = func() { s.exec(`UPDATE users SET is_owner=0 WHERE id='user-director'`) }
-	refused(t, "demoted mid-request", s.post("/api/admin/access-sync/take-over", map[string]any{"emails": []string{"stranger@example.org"}, "fingerprint": fp, "confirm": "take over 1"}, second), "Requires dashboard owner")
+	refused(t, "demoted mid-request", s.post("/api/admin/access-sync/take-over", map[string]any{"emails": []string{"stranger@example.org"}, "fingerprint": fp, "previewFingerprint": pfp, "confirm": "take over 1"}, second), "Requires dashboard owner")
 	if n := s.scalar(`SELECT count(*) FROM access_sync_members WHERE email='stranger@example.org'`); n != int64(0) {
 		t.Fatal("a demoted owner's take-over was recorded")
 	}
 	// The same for a release of an email the remaining owner took over.
 	takeOverWriteHook = old
-	s.mustOK(s.post("/api/admin/access-sync/take-over", map[string]any{"emails": []string{"stranger@example.org"}, "fingerprint": fp, "confirm": "take over 1"}, owner))
+	s.mustOK(s.post("/api/admin/access-sync/take-over", map[string]any{"emails": []string{"stranger@example.org"}, "fingerprint": fp, "previewFingerprint": pfp, "confirm": "take over 1"}, owner))
 	s.exec(`UPDATE users SET is_owner=1 WHERE id='user-director'`)
 	takeOverWriteHook = func() { s.exec(`UPDATE users SET is_owner=0 WHERE id='user-director'`) }
 	refused(t, "demoted mid-release", s.post("/api/admin/access-sync/release", map[string]any{"accessEmail": "stranger@example.org"}, second), "Requires dashboard owner")

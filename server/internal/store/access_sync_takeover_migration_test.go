@@ -48,7 +48,7 @@ func TestReleaseForgetsOnlyARecordedTakeOver(t *testing.T) {
 	t.Cleanup(db.Close)
 	ctx := context.Background()
 	err = db.Write(ctx, func(w *Queries) error {
-		for _, e := range []string{"a@example.org", "b@example.org", "c@example.org"} {
+		for _, e := range []string{"a@example.org", "b@example.org", "c@example.org", "e@example.org"} {
 			if ok, err := w.TakeOverAccessMember(ctx, e, "u-owner", 5); err != nil || !ok {
 				return err
 			}
@@ -62,7 +62,12 @@ func TestReleaseForgetsOnlyARecordedTakeOver(t *testing.T) {
 		if err := w.SetAccessMember(ctx, "d@example.org", "added", nil, nil, nil, 6); err != nil {
 			return err
 		}
-		for _, e := range []string{"b@example.org", "c@example.org", "d@example.org"} {
+		// e: the dashboard added it again itself since (an add time): its own now (review F-5).
+		added := int64(8)
+		if err := w.SetAccessMember(ctx, "e@example.org", "added", &added, nil, nil, 8); err != nil {
+			return err
+		}
+		for _, e := range []string{"b@example.org", "c@example.org", "d@example.org", "e@example.org"} {
 			if ok, err := w.ReleaseAccessMember(ctx, e); err != nil || ok {
 				t.Errorf("released %s: %v %v", e, ok, err)
 			}

@@ -146,7 +146,11 @@ func TestTakeOverIsRefusedWhenTheListChanged(t *testing.T) {
 	e.exec(`UPDATE users SET active=0 WHERE id='user-marcus'`)
 	e.handAdded("stranger@example.org", "marcus@example.org")
 	seen := e.takeOverList()
-	req := TakeOverRequest{Emails: []string{"stranger@example.org"}, Fingerprint: seen.Fingerprint, Confirm: "take over 1"}
+	pv, err := e.svc.PreviewTakeOver(context.Background(), []string{"stranger@example.org"}, seen.Fingerprint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := TakeOverRequest{Emails: []string{"stranger@example.org"}, Fingerprint: seen.Fingerprint, PreviewFingerprint: pv.PreviewFingerprint, Confirm: "take over 1"}
 
 	e.exec(`UPDATE users SET active=1 WHERE id='user-marcus'`) // marcus now stays: the list changed
 	if _, err := e.svc.TakeOver(context.Background(), req, asOwner); code(err) != "list_changed" {
@@ -192,14 +196,14 @@ func TestTakeOverNamesFewEmailsAndNeedsTheTypedConfirmation(t *testing.T) {
 	}
 	l := e.takeOverList()
 	for _, typed := range []string{"", "yes", "take over 9", "Take over 10 "} {
-		if _, err := e.svc.TakeOver(context.Background(), TakeOverRequest{Emails: many[:TakeOverMax], Fingerprint: l.Fingerprint, Confirm: typed}, asOwner); code(err) != "confirm" {
+		if _, err := e.svc.TakeOver(context.Background(), TakeOverRequest{Emails: many[:TakeOverMax], Fingerprint: l.Fingerprint, PreviewFingerprint: p.PreviewFingerprint, Confirm: typed}, asOwner); code(err) != "confirm" {
 			t.Fatalf("typed %q: %v", typed, err)
 		}
 	}
 	if len(e.members()) != len(five) {
 		t.Fatalf("a refused take-over recorded something: %v", e.members())
 	}
-	if _, err := e.svc.TakeOver(context.Background(), TakeOverRequest{Emails: many[:TakeOverMax], Fingerprint: l.Fingerprint, Confirm: "take over 10"}, asOwner); err != nil {
+	if _, err := e.svc.TakeOver(context.Background(), TakeOverRequest{Emails: many[:TakeOverMax], Fingerprint: l.Fingerprint, PreviewFingerprint: p.PreviewFingerprint, Confirm: "take over 10"}, asOwner); err != nil {
 		t.Fatal(err)
 	}
 	if len(e.members()) != len(five)+TakeOverMax {

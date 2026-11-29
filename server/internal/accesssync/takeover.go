@@ -91,7 +91,11 @@ type TakenOver struct {
 	Outcome string
 	// Held: its removal is part of the plan waiting for an owner.
 	Held bool
-	// Releasable: an owner can still put it back to "not recorded" (no pass has started removing it).
+	// AddedSince: the dashboard has since added this email itself (it removed it, then the
+	// person was turned back on): it is the dashboard's own now, and can't be released.
+	AddedSince bool
+	// Releasable: an owner can still put it back to "not recorded": only recorded, no pass has
+	// started removing it, and the dashboard hasn't added it itself since.
 	Releasable bool
 }
 
@@ -120,14 +124,19 @@ type TakeOverPreview struct {
 	Holds []Hold
 	// ConfirmPhrase is what the owner must type.
 	ConfirmPhrase string
+	// PreviewFingerprint names exactly what this preview told the owner (who stays, is removed or
+	// kept, whether it is held and by which guards). The take-over must quote it: if the preview
+	// would now say something else, it is refused (review F-3).
+	PreviewFingerprint string
 }
 
 // TakeOverRequest names the emails explicitly, the fingerprint of the list the owner saw, and the
 // typed confirmation.
 type TakeOverRequest struct {
-	Emails      []string
-	Fingerprint string
-	Confirm     string
+	Emails             []string
+	Fingerprint        string
+	PreviewFingerprint string
+	Confirm            string
 }
 
 // Authorize runs inside the take-over's or release's write transaction and returns the acting
@@ -214,12 +223,13 @@ func (v *takeOverView) classify(email string) TakeOverCandidate {
 		if w.Source == SourceInvite {
 			c.Match = MatchInvite
 		}
-		return c
+	} else {
+		c.Match, c.Outcome = MatchNobody, OutcomeRemoved
+		if name, ok := v.turnedOff[email]; ok {
+			c.Name, c.Match = name, MatchTurnedOff
+		}
 	}
-	c.Match, c.Outcome = MatchNobody, OutcomeRemoved
-	if name, ok := v.turnedOff[email]; ok {
-		c.Name, c.Match = name, MatchTurnedOff
-	}
+	// An owner's email, active or not, is never removed by the sync (G2): kept (review F-4).
 	if c.Owner {
 		c.Outcome = OutcomeKept
 	}
@@ -308,6 +318,13 @@ func (v *takeOverView) preview(emails []string) *TakeOverPreview {
 		p.Holds = held
 	}
 	p.ConfirmPhrase = "take over " + strconv.Itoa(len(emails))
+	guards := []string{}
+	for _, h := range p.Holds {
+		guards = append(guards, h.Guard)
+	}
+	raw, _ := json.Marshal(map[string]any{"stays": p.Stays, "removed": p.Removed, "kept": p.Kept, "held": p.Held, "guards": guards, "confirm": p.ConfirmPhrase})
+	sum := sha256.Sum256(raw)
+	p.PreviewFingerprint = hex.EncodeToString(sum[:16])
 	return p
 }
 
@@ -343,7 +360,8 @@ func (s *Service) TakeOverList(ctx context.Context) (*TakeOverList, error) {
 		if m.TakenOverAt == nil {
 			continue
 		}
-		t := TakenOver{Email: email, At: *m.TakenOverAt, State: m.State, Outcome: v.classify(email).Outcome, Held: heldRemove[email], Releasable: m.State == StateAdded}
+		t := TakenOver{Email: email, At: *m.TakenOverAt, State: m.State, Outcome: v.classify(email).Outcome, Held: heldRemove[email],
+			AddedSince: m.AddedAt != nil, Releasable: m.State == StateAdded && m.AddedAt == nil}
 		if m.TakenOverBy != nil {
 			t.By = *m.TakenOverBy
 		}
@@ -412,6 +430,9 @@ func (s *Service) TakeOver(ctx context.Context, req TakeOverRequest, authorize A
 			return err
 		}
 		p = v.preview(req.Emails)
+		if req.PreviewFingerprint != p.PreviewFingerprint {
+			return refuse(409, "preview_changed", "What this take-over would lead to has changed since you reviewed it (for example a hold has lapsed or applies now). Look at it again before confirming.")
+		}
 		if req.Confirm != p.ConfirmPhrase {
 			return refuse(400, "confirm", "Type \""+p.ConfirmPhrase+"\" to confirm.")
 		}
@@ -457,14 +478,47 @@ func (s *Service) TakeOver(ctx context.Context, req TakeOverRequest, authorize A
 // ReleaseTakeOver puts a taken-over email back to "not recorded by the dashboard", while no pass
 // has started removing it. After the removal the way back is the person's access email or an
 // invite, which the refusal says.
+//
+// An email someone still holds (wanted) would be added again by the next pass once it has no
+// record, so for one of those the release first reads the group (a GET, under the pass lock): if
+// someone removed it in Cloudflare by hand since, or the read fails, it is refused, and the next
+// pass marks it removed by hand and leaves it out (review F-1). While the sync is paused it makes
+// no Cloudflare call, so such a release waits for a resume. An email nobody holds is released
+// from the database alone: with no record and no one wanting it, nothing would put it back.
 func (s *Service) ReleaseTakeOver(ctx context.Context, email string, authorize Authorize) error {
 	s.runMu.Lock()
 	defer s.runMu.Unlock()
 	now := s.now().UnixMilli()
+	if _, err := authorize(s.DB.Read()); err != nil {
+		return err
+	}
+	wanted, paused, err := s.wantedNow(ctx, s.DB.Read(), email)
+	if err != nil {
+		return err
+	}
+	checked := false
+	if wanted {
+		if paused {
+			return refuse(409, RefusedPaused, "The sync is paused. Releasing an email someone still holds first checks it is still in the group in Cloudflare, which a paused sync doesn't do: resume the sync, then release it.")
+		}
+		g, err := s.Client.GetGroup(ctx)
+		if err != nil {
+			return refuse(409, RefusedReadFailed, "Couldn't read the group in Cloudflare to check this email is still there, so nothing was released. Try again in a minute.")
+		}
+		if !plainEmailInGroup(g, email) {
+			return refuse(409, "removed_by_hand", "This email was removed from the group in Cloudflare since it was taken over, so there is nothing to release. The sync's next pass marks it removed by hand and leaves it out.")
+		}
+		checked = true
+	}
 	return s.DB.Write(ctx, func(w *store.Queries) error {
 		actor, err := authorize(w)
 		if err != nil {
 			return err
+		}
+		if nowWanted, _, err := s.wantedNow(ctx, w, email); err != nil {
+			return err
+		} else if nowWanted && !checked {
+			return refuse(409, "list_changed", "Someone now holds this email, which changed while you released it. Look at it again.")
 		}
 		members, err := w.AccessMembers(ctx)
 		if err != nil {
@@ -484,14 +538,16 @@ func (s *Service) ReleaseTakeOver(ctx context.Context, email string, authorize A
 			}
 			for _, r := range removed {
 				if r.Email == email && m == nil {
-					return refuse(409, "removed", "The sync already removed this email from Cloudflare, so there is nothing to release. To give them access again, set their Cloudflare sign-in email on the Officers page, or send an invite with it.")
+					return refuse(409, "removed", "The sync already removed this email from Cloudflare, so there is nothing to release. To give them access again, set their Cloudflare sign-in email on the Officers page (and turn them back on if they were turned off), or send an invite with it.")
 				}
 			}
 			return refuse(409, "not_taken_over", "That email isn't one an owner took over.")
 		case m.State == StateRemoving:
-			return refuse(409, "removing", "A pass is already removing this email from Cloudflare, so it can't be released. Once it's removed, give access back by setting their Cloudflare sign-in email or sending an invite.")
+			return refuse(409, "removing", "A pass is already removing this email from Cloudflare, so it can't be released. Once it's removed, give access back by setting their Cloudflare sign-in email (and turning them back on if they were turned off), or by sending an invite with it.")
 		case m.State != StateAdded:
 			return refuse(409, "not_in_group", "This email is no longer in the group (it was removed in Cloudflare by hand), so there is nothing to release.")
+		case m.AddedAt != nil:
+			return refuse(409, "added_since", "The dashboard has added this email itself since it was taken over, so it is the dashboard's own now and there is nothing to release. To take access away, turn the person off or clear their Cloudflare sign-in email.")
 		}
 		ok, err := w.ReleaseAccessMember(ctx, email)
 		if err != nil {
@@ -502,6 +558,18 @@ func (s *Service) ReleaseTakeOver(ctx context.Context, email string, authorize A
 		}
 		return s.auditBy(ctx, w, actor, "access.released", email, map[string]any{"email": email, "takenOverBy": m.TakenOverBy, "takenOverAt": *m.TakenOverAt}, now)
 	})
+}
+
+// wantedNow reports whether someone holds this email now (an active account or a live invite),
+// and whether the sync is paused.
+func (s *Service) wantedNow(ctx context.Context, q *store.Queries, email string) (bool, bool, error) {
+	snap, err := q.AccessSnapshot(ctx, s.now().Add(-HoldWindow).UnixMilli())
+	if err != nil {
+		return false, false, err
+	}
+	in := InputFrom(snap, s.cfg.GroupID, &Group{}, s.now().UnixMilli())
+	_, wanted := in.Wanted[email]
+	return wanted, snap.State.Paused, nil
 }
 
 func (s *Service) auditBy(ctx context.Context, w *store.Queries, actor, action, entity string, after any, now int64) error {
