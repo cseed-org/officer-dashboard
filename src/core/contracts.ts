@@ -936,8 +936,11 @@ export const AccessTakeOver = z.object({
   candidates: z.array(AccessTakeOverCandidate),
   takenOver: z.array(z.object({
     email: z.string(), by: z.string().nullable(), at: IsoDateTime, state: z.enum(['adding', 'added', 'removing', 'missing']),
-    outcome: z.enum(['stays', 'removed', 'kept']), held: z.boolean(),
-    /** The dashboard has added this email itself since: its own now, so it can't be released. */
+    outcome: z.enum(['stays', 'removed', 'kept']),
+    /** Who holds it now; releasing one an active account or invite holds reads the group first (not while paused). */
+    match: z.enum(['active', 'invite', 'turned_off', 'nobody']),
+    held: z.boolean(),
+    /** The dashboard has since recorded this email as its own (added again, or confirmed in the group): it can't be released. */
     addedSince: z.boolean(),
     releasable: z.boolean(),
   })),
@@ -978,6 +981,13 @@ export type AccessTakeOverPreview = z.infer<typeof AccessTakeOverPreview>;
 /** POST /api/admin/access-sync/take-over — owners; confirm is the phrase the preview gave. */
 export const AccessTakeOverRequest = AccessTakeOverPreviewRequest.extend({ previewFingerprint: z.string().min(1).max(128), confirm: z.string().max(64) });
 export const AccessTakeOverResponse = z.object({ ok: z.literal(true), result: AccessTakeOverPreview });
+/** A refused take-over or release: ApiError code bad_request, forbidden or conflict, with the reason in details. */
+export const AccessTakeOverRefusal = z.object({
+  reason: z.enum([
+    'paused', 'not_started', 'no_read', 'read_failed', 'stale', 'no_emails', 'too_many', 'duplicate', 'not_in_group', 'already_recorded',
+    'list_changed', 'preview_changed', 'confirm', 'removed', 'not_taken_over', 'removing', 'added_since', 'removed_by_hand',
+  ]),
+});
 /** POST /api/admin/access-sync/release — owners; a taken-over email back to "not recorded". */
 export const AccessSyncReleaseRequest = z.object({ accessEmail: AccessEmail });
 export const AdminUser = CurrentUser.extend({

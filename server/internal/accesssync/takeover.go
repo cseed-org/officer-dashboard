@@ -89,6 +89,9 @@ type TakenOver struct {
 	At      int64
 	State   string // the member state: added, removing, missing
 	Outcome string
+	// Match: who holds the email now (active, invite, turned_off, nobody). Releasing an email
+	// someone holds (active or invite) reads the group first, so it waits while the sync is paused.
+	Match string
 	// Held: its removal is part of the plan waiting for an owner.
 	Held bool
 	// AddedSince: the dashboard has since added this email itself (it removed it, then the
@@ -159,7 +162,7 @@ var takeOverRefusal = func(st store.AccessSyncState, groupID string, plan *Plan,
 	case st.GroupID == nil || *st.GroupID != groupID:
 		return RefusedNotStarted, "The sync hasn't been started for this group yet. Start syncing first."
 	case plan == nil || g == nil:
-		return RefusedNoRead, "The sync hasn't read the group since the server started. Look again after its next pass."
+		return RefusedNoRead, "The sync has no current read of the group: none since the server started, or its last write didn't finish. Look again after its next pass."
 	case plan.Preview:
 		return RefusedNotStarted, "The last read of the group was the switch-on preview. Look again after the sync's next pass."
 	case st.Failures > 0:
@@ -360,7 +363,8 @@ func (s *Service) TakeOverList(ctx context.Context) (*TakeOverList, error) {
 		if m.TakenOverAt == nil {
 			continue
 		}
-		t := TakenOver{Email: email, At: *m.TakenOverAt, State: m.State, Outcome: v.classify(email).Outcome, Held: heldRemove[email],
+		c := v.classify(email)
+		t := TakenOver{Email: email, At: *m.TakenOverAt, State: m.State, Outcome: c.Outcome, Match: c.Match, Held: heldRemove[email],
 			AddedSince: m.AddedAt != nil, Releasable: m.State == StateAdded && m.AddedAt == nil}
 		if m.TakenOverBy != nil {
 			t.By = *m.TakenOverBy
@@ -463,9 +467,9 @@ func (s *Service) TakeOver(ctx context.Context, req TakeOverRequest, authorize A
 		return nil, err
 	}
 	msg := "An owner took over " + strconv.Itoa(len(req.Emails)) + " email(s) in the dashboard's Cloudflare Access group that it had no record of: " +
-		strconv.Itoa(len(p.Stays)) + " stay, " + strconv.Itoa(len(p.Kept)) + " are owners' and are never removed, and " + strconv.Itoa(len(p.Removed)) + " will be removed at the sync's next pass"
+		strconv.Itoa(len(p.Stays)) + " stay, " + strconv.Itoa(len(p.Kept)) + " are owners' (never removed while they are owners), and " + strconv.Itoa(len(p.Removed)) + " will be removed at the sync's next pass"
 	if p.Held {
-		msg += " once an owner approves the held changes"
+		msg += ", held for now: until an owner approves, or until the reason for the hold no longer applies (a 24-hour hold lets them go 24 hours after the earlier removals)"
 	}
 	s.alert(context.WithoutCancel(ctx), "access-sync-taken-over-"+auth.UUID(), msg+". See the audit log and Cloudflare access on the Officers page.")
 	if p.Held {
@@ -488,8 +492,12 @@ func (s *Service) TakeOver(ctx context.Context, req TakeOverRequest, authorize A
 func (s *Service) ReleaseTakeOver(ctx context.Context, email string, authorize Authorize) error {
 	s.runMu.Lock()
 	defer s.runMu.Unlock()
-	now := s.now().UnixMilli()
+	now := s.now()
 	if _, err := authorize(s.DB.Read()); err != nil {
+		return err
+	}
+	// The row first: every refusal that depends only on it is made with no Cloudflare call (R2-4).
+	if _, err := s.releasableRow(ctx, s.DB.Read(), email); err != nil {
 		return err
 	}
 	wanted, paused, err := s.wantedNow(ctx, s.DB.Read(), email)
@@ -501,12 +509,22 @@ func (s *Service) ReleaseTakeOver(ctx context.Context, email string, authorize A
 		if paused {
 			return refuse(409, RefusedPaused, "The sync is paused. Releasing an email someone still holds first checks it is still in the group in Cloudflare, which a paused sync doesn't do: resume the sync, then release it.")
 		}
+		s.mu.Lock()
+		retryAt := s.retryAt
+		s.mu.Unlock()
+		if now.Before(retryAt) {
+			// The sync is backing off (Cloudflare asked it to wait, or refused its token): a release
+			// makes no call then either.
+			return refuse(409, RefusedReadFailed, "The sync is waiting before it calls Cloudflare again (after a failed or limited call), and releasing an email someone still holds needs a read of the group. Try again after "+retryAt.UTC().Format("15:04")+" UTC.")
+		}
 		g, err := s.Client.GetGroup(ctx)
 		if err != nil {
 			return refuse(409, RefusedReadFailed, "Couldn't read the group in Cloudflare to check this email is still there, so nothing was released. Try again in a minute.")
 		}
 		if !plainEmailInGroup(g, email) {
-			return refuse(409, "removed_by_hand", "This email was removed from the group in Cloudflare since it was taken over, so there is nothing to release. The sync's next pass marks it removed by hand and leaves it out.")
+			// Let the next pass mark it removed by hand soon, not at the next hourly pass (R2-5).
+			s.Kick()
+			return refuse(409, "removed_by_hand", "This email isn't in the group as a plain email rule any more (removed by hand in Cloudflare, or changed there), so there is nothing to release. The sync's next pass marks it removed by hand and leaves it out.")
 		}
 		checked = true
 	}
@@ -520,34 +538,9 @@ func (s *Service) ReleaseTakeOver(ctx context.Context, email string, authorize A
 		} else if nowWanted && !checked {
 			return refuse(409, "list_changed", "Someone now holds this email, which changed while you released it. Look at it again.")
 		}
-		members, err := w.AccessMembers(ctx)
+		m, err := s.releasableRow(ctx, w, email)
 		if err != nil {
 			return err
-		}
-		var m *store.AccessMember
-		for i := range members {
-			if members[i].Email == email {
-				m = &members[i]
-			}
-		}
-		switch {
-		case m == nil || m.TakenOverAt == nil:
-			removed, err := w.AccessTakenOverRemovals(ctx, 0)
-			if err != nil {
-				return err
-			}
-			for _, r := range removed {
-				if r.Email == email && m == nil {
-					return refuse(409, "removed", "The sync already removed this email from Cloudflare, so there is nothing to release. To give them access again, set their Cloudflare sign-in email on the Officers page (and turn them back on if they were turned off), or send an invite with it.")
-				}
-			}
-			return refuse(409, "not_taken_over", "That email isn't one an owner took over.")
-		case m.State == StateRemoving:
-			return refuse(409, "removing", "A pass is already removing this email from Cloudflare, so it can't be released. Once it's removed, give access back by setting their Cloudflare sign-in email (and turning them back on if they were turned off), or by sending an invite with it.")
-		case m.State != StateAdded:
-			return refuse(409, "not_in_group", "This email is no longer in the group (it was removed in Cloudflare by hand), so there is nothing to release.")
-		case m.AddedAt != nil:
-			return refuse(409, "added_since", "The dashboard has added this email itself since it was taken over, so it is the dashboard's own now and there is nothing to release. To take access away, turn the person off or clear their Cloudflare sign-in email.")
 		}
 		ok, err := w.ReleaseAccessMember(ctx, email)
 		if err != nil {
@@ -556,8 +549,42 @@ func (s *Service) ReleaseTakeOver(ctx context.Context, email string, authorize A
 		if !ok {
 			return refuse(409, "not_taken_over", "That email isn't one an owner took over.")
 		}
-		return s.auditBy(ctx, w, actor, "access.released", email, map[string]any{"email": email, "takenOverBy": m.TakenOverBy, "takenOverAt": *m.TakenOverAt}, now)
+		return s.auditBy(ctx, w, actor, "access.released", email, map[string]any{"email": email, "takenOverBy": m.TakenOverBy, "takenOverAt": *m.TakenOverAt}, now.UnixMilli())
 	})
+}
+
+// releasableRow is the taken-over row a release may forget, or the refusal its state calls for.
+func (s *Service) releasableRow(ctx context.Context, q *store.Queries, email string) (*store.AccessMember, error) {
+	members, err := q.AccessMembers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var m *store.AccessMember
+	for i := range members {
+		if members[i].Email == email {
+			m = &members[i]
+		}
+	}
+	switch {
+	case m == nil || m.TakenOverAt == nil:
+		removed, err := q.AccessTakenOverRemovals(ctx, 0)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range removed {
+			if r.Email == email && m == nil {
+				return nil, refuse(409, "removed", "The sync already removed this email from Cloudflare, so there is nothing to release. To give them access again, set their Cloudflare sign-in email on the Officers page (and turn them back on if they were turned off), or send an invite with it.")
+			}
+		}
+		return nil, refuse(409, "not_taken_over", "That email isn't one an owner took over.")
+	case m.State == StateRemoving:
+		return nil, refuse(409, "removing", "A pass has started removing this email from Cloudflare, so it can't be released. Once it's removed, give access back by setting their Cloudflare sign-in email (and turning them back on if they were turned off), or by sending an invite with it.")
+	case m.State != StateAdded:
+		return nil, refuse(409, "not_in_group", "This email is no longer in the group (it was removed in Cloudflare by hand), so there is nothing to release.")
+	case m.AddedAt != nil:
+		return nil, refuse(409, "added_since", "The dashboard has since recorded this email as its own (it added it again, or confirmed it in the group after a pass stopped part-way), so there is nothing to release. To take access away, turn the person off or clear their Cloudflare sign-in email.")
+	}
+	return m, nil
 }
 
 // wantedNow reports whether someone holds this email now (an active account or a live invite),

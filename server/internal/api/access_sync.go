@@ -71,7 +71,9 @@ type AccessTakenOverDTO struct {
 	At         string  `json:"at"`
 	State      string  `json:"state"`
 	Outcome    string  `json:"outcome"`
+	Match      string  `json:"match"`
 	Held       bool    `json:"held"`
+	AddedSince bool    `json:"addedSince"`
 	Releasable bool    `json:"releasable"`
 }
 
@@ -244,7 +246,7 @@ func takeOverDTO(ctx context.Context, svc *accesssync.Service, users []store.Use
 		d.ReadAt = &iso
 	}
 	for _, t := range l.TakenOver {
-		x := AccessTakenOverDTO{Email: t.Email, At: isoMs(t.At), State: t.State, Outcome: t.Outcome, Held: t.Held, Releasable: t.Releasable}
+		x := AccessTakenOverDTO{Email: t.Email, At: isoMs(t.At), State: t.State, Outcome: t.Outcome, Match: t.Match, Held: t.Held, AddedSince: t.AddedSince, Releasable: t.Releasable}
 		if n, ok := names[t.By]; ok {
 			x.By = &n
 		}
@@ -269,11 +271,22 @@ func (c *Ctx) accessSyncTakeOverCaller() error {
 	return nil
 }
 
+// takeOverErr answers a refused take-over or release with a code from the published ApiError
+// list (bad_request, forbidden or conflict) and the specific reason in details.reason
+// (AccessTakeOverRefusal in the contracts).
 func takeOverErr(err error) error {
-	if te, ok := err.(*accesssync.TakeOverError); ok {
-		return fail(te.Status, te.Code, te.Message)
+	te, ok := err.(*accesssync.TakeOverError)
+	if !ok {
+		return err
 	}
-	return err
+	code := "conflict"
+	switch te.Status {
+	case 400:
+		code = "bad_request"
+	case 403:
+		code = "forbidden"
+	}
+	return &APIError{Status: te.Status, Code: code, Message: te.Message, Details: map[string]string{"reason": te.Code}}
 }
 
 func previewDTO(p *accesssync.TakeOverPreview) AccessTakeOverPreviewDTO {

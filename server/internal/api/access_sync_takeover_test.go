@@ -67,13 +67,13 @@ func TestAccessSyncTakeOverThroughTheAPI(t *testing.T) {
 	if r := s.post("/api/admin/access-sync/take-over", map[string]any{"emails": body["emails"], "fingerprint": fp, "confirm": "take over 1"}, owner); r.Status != 400 || !strings.Contains(string(r.Raw), "previewFingerprint") {
 		t.Fatalf("no preview fingerprint: %d %s", r.Status, r.Raw)
 	}
-	if r := s.post("/api/admin/access-sync/take-over", map[string]any{"emails": body["emails"], "fingerprint": fp, "previewFingerprint": "not-the-preview", "confirm": "take over 1"}, owner); r.Status != 409 || r.str("error", "code") != "preview_changed" {
+	if r := s.post("/api/admin/access-sync/take-over", map[string]any{"emails": body["emails"], "fingerprint": fp, "previewFingerprint": "not-the-preview", "confirm": "take over 1"}, owner); r.Status != 409 || r.str("error", "details", "reason") != "preview_changed" {
 		t.Fatalf("a preview fingerprint the owner never saw: %d %s", r.Status, r.Raw)
 	}
-	if r := s.post("/api/admin/access-sync/take-over", map[string]any{"emails": body["emails"], "fingerprint": fp, "previewFingerprint": pfp, "confirm": "yes"}, owner); r.Status != 400 || r.str("error", "code") != "confirm" {
+	if r := s.post("/api/admin/access-sync/take-over", map[string]any{"emails": body["emails"], "fingerprint": fp, "previewFingerprint": pfp, "confirm": "yes"}, owner); r.Status != 400 || r.str("error", "details", "reason") != "confirm" {
 		t.Fatalf("wrong confirmation: %d %s", r.Status, r.Raw)
 	}
-	if r := s.post("/api/admin/access-sync/take-over", map[string]any{"emails": body["emails"], "fingerprint": "made-up", "previewFingerprint": pfp, "confirm": "take over 1"}, owner); r.Status != 409 || r.str("error", "code") != "list_changed" {
+	if r := s.post("/api/admin/access-sync/take-over", map[string]any{"emails": body["emails"], "fingerprint": "made-up", "previewFingerprint": pfp, "confirm": "take over 1"}, owner); r.Status != 409 || r.str("error", "details", "reason") != "list_changed" {
 		t.Fatalf("stale fingerprint: %d %s", r.Status, r.Raw)
 	}
 	if n := s.scalar(`SELECT count(*) FROM access_sync_members WHERE email='stranger@example.org'`); n != int64(0) {
@@ -108,7 +108,7 @@ func TestAccessSyncTakeOverThroughTheAPI(t *testing.T) {
 	}
 	refused(t, "leadership releases", s.post("/api/admin/access-sync/release", map[string]any{"accessEmail": "stranger@example.org"}, lead), "Requires dashboard owner")
 	s.mustOK(s.post("/api/admin/access-sync/release", map[string]any{"accessEmail": "stranger@example.org"}, owner))
-	if r := s.post("/api/admin/access-sync/release", map[string]any{"accessEmail": "stranger@example.org"}, owner); r.Status != 409 || r.str("error", "code") != "not_taken_over" {
+	if r := s.post("/api/admin/access-sync/release", map[string]any{"accessEmail": "stranger@example.org"}, owner); r.Status != 409 || r.str("error", "details", "reason") != "not_taken_over" {
 		t.Fatalf("release twice: %d %s", r.Status, r.Raw)
 	}
 	if a := s.scalar(`SELECT actor_user_id FROM audit_log WHERE action='access.released'`); a != "user-leadership" {

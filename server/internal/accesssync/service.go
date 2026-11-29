@@ -401,6 +401,7 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 		return gen, false, s.failed(ctx, "read", err)
 	}
 	if now2.Fingerprint() != g.Fingerprint() {
+		s.forgetRead() // the planning read is known stale now (review R2-7)
 		s.aborts++
 		if s.aborts >= maxAborts {
 			// Something keeps changing the group (a second server on it?): count it as a failure
