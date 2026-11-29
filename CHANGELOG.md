@@ -1,0 +1,31 @@
+# Changelog
+
+## 0.15.0 (2026-11-29)
+
+
+### Features
+
+* add read-only dashboard setup --dry-run ([#124](https://github.com/cseed-org/officer-dashboard/issues/124)) ([1c287bd](https://github.com/cseed-org/officer-dashboard/commit/1c287bd1816b9c4dc787ab05fb59d45b781777be))
+* add the Cloudflare apply engine for tunnel, DNS, Access and rules ([#125](https://github.com/cseed-org/officer-dashboard/issues/125)) ([2c48008](https://github.com/cseed-org/officer-dashboard/commit/2c480086dc2cbc7b0d08f79046dd807585c61a29))
+* let an owner take over access-sync emails the dashboard has no record of ([#135](https://github.com/cseed-org/officer-dashboard/issues/135)) ([f3b2a0f](https://github.com/cseed-org/officer-dashboard/commit/f3b2a0f4c6f4a629b41cbe0e0f93aa457f791e52))
+* **setup:** add dashboard setup discord and the sign-in setup relay ([#128](https://github.com/cseed-org/officer-dashboard/issues/128)) ([e2fe578](https://github.com/cseed-org/officer-dashboard/commit/e2fe578e45ceb4e7127b060bc69e04f387bd5889))
+* **setup:** add host files and the scripts/setup launcher ([#126](https://github.com/cseed-org/officer-dashboard/issues/126)) ([a0e9758](https://github.com/cseed-org/officer-dashboard/commit/a0e97580655a29544883f9ac1bbd436027b2cda3))
+* **setup:** add scripts/setup export and import to move an install to another machine ([#131](https://github.com/cseed-org/officer-dashboard/issues/131)) ([5092f3e](https://github.com/cseed-org/officer-dashboard/commit/5092f3e26ded1dba277bf7c20bf3631f4f92d5f3))
+* **setup:** add scripts/setup verify, setup-page steps and lead the docs with scripts/setup ([#134](https://github.com/cseed-org/officer-dashboard/issues/134)) ([263d39a](https://github.com/cseed-org/officer-dashboard/commit/263d39a9edda838b2978dfe0d228a95dbbee239b))
+* **setup:** apply the Cloudflare plan from dashboard setup and scripts/setup apply ([#127](https://github.com/cseed-org/officer-dashboard/issues/127)) ([eb97336](https://github.com/cseed-org/officer-dashboard/commit/eb97336cf9c2715adfd89ab6296bd367de0d863f))
+* **setup:** create the backup Worker, D1 and backup Access from dashboard setup ([#129](https://github.com/cseed-org/officer-dashboard/issues/129)) ([36b1460](https://github.com/cseed-org/officer-dashboard/commit/36b146092359c5fe4ac80492d9bd7443c8a35487))
+* **setup:** give the admin the recovery kit and write the backup age recipient ([#133](https://github.com/cseed-org/officer-dashboard/issues/133)) ([e19d7c0](https://github.com/cseed-org/officer-dashboard/commit/e19d7c02358b4e040adba0a5e165d7aee71668fe))
+* store a Cloudflare sign-in email for officers and invites ([#130](https://github.com/cseed-org/officer-dashboard/issues/130)) ([382392f](https://github.com/cseed-org/officer-dashboard/commit/382392f8f65fd2a45aa2b4a75c03df8ff7a953ff))
+* sync officers' Cloudflare sign-in emails to the dashboard's own Access group ([#132](https://github.com/cseed-org/officer-dashboard/issues/132)) ([ac1a1da](https://github.com/cseed-org/officer-dashboard/commit/ac1a1dae5f08789c732cdaaafde59d24bea52606))
+
+
+### Bug Fixes
+
+* support independent dashboard install paths and images ([#119](https://github.com/cseed-org/officer-dashboard/issues/119)) ([1f90b1e](https://github.com/cseed-org/officer-dashboard/commit/1f90b1ead7bc610ed04d02901efbdbed1ba67e74))
+
+
+### Dependencies
+
+* bump node from 24-bookworm-slim to 26-bookworm-slim in /docker ([#120](https://github.com/cseed-org/officer-dashboard/issues/120)) ([34b00cb](https://github.com/cseed-org/officer-dashboard/commit/34b00cbb3be5b9ca09b7a4b38d15f0d9834fdc6d))
+* bump node from 24-bookworm-slim to 26-bookworm-slim in /server ([#121](https://github.com/cseed-org/officer-dashboard/issues/121)) ([cd4d216](https://github.com/cseed-org/officer-dashboard/commit/cd4d216b759e7a4846bfbe3b33fcb375d2168bec))
+* bump the minor-and-patch group with 2 updates ([#123](https://github.com/cseed-org/officer-dashboard/issues/123)) ([651dab7](https://github.com/cseed-org/officer-dashboard/commit/651dab7db26f595b5507f3795869b259c79274d9))
