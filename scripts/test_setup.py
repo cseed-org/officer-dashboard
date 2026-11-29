@@ -72,6 +72,12 @@ class FakeDocker:
     def interactive(self, args, input=None):
         self.calls.append(list(args))
         self.containers.append((list(args), input))
+        if args[:2] == ['docker', 'run']:
+            # Review F-1: what a setup container prints (the export passphrase and bundle,
+            # host details) must never reach the daemon's logging driver.
+            at = args.index('--log-driver') if '--log-driver' in args else -1
+            if at < 0 or args[at + 1] != 'none' or at > args.index('--entrypoint'):
+                raise AssertionError('a container runs with Docker logging on: %r' % args)
         return self.exit
 
 
@@ -995,7 +1001,7 @@ class BundleTests(LauncherCase):
         self.assertEqual(flags['--memory-swap'], flags['--memory'], 'swap must be off for the plaintext')
         self.assertEqual(mounts, [{'type': 'bind', 'source': str(self.deploy), 'target': '/deploy', 'readonly': True}])
         self.assertNotIn('-t', flags, 'a tty would mix the passphrase into the bundle')
-        self.assertEqual(go, ['export', '--deploy-dir', '/deploy', '--out', '-', '--terminal-checked'])
+        self.assertEqual(go, ['export', '--deploy-dir', '/deploy', '--out', '-', '--launcher-checked-stderr-tty'])
         self.assertIn(PIN, args)
         self.assertEqual(out.read_bytes(), self.docker.payload, 'the container stdout is the bundle file')
         self.assertEqual(out.stat().st_mode & 0o777, 0o600)
@@ -1043,17 +1049,37 @@ class BundleTests(LauncherCase):
         self.assertEqual(self.launch('export', '--out', str(out), '--to-recipient', recipient), 0, self.err)
         _, _, go = docker_flags(self.container()[0])
         self.assertEqual(go[-2:], ['--to-recipient', recipient])
-        self.assertNotIn('--terminal-checked', go)
+        self.assertNotIn('--launcher-checked-stderr-tty', go)
 
-    def test_export_default_name_is_in_the_current_directory(self):
+    def test_export_default_goes_to_the_home_directory_even_from_the_deploy_directory(self):
         self.pin()
         cwd = os.getcwd()
-        os.chdir(self.out_dir)
+        os.chdir(self.deploy)
         self.addCleanup(os.chdir, cwd)
-        self.assertEqual(self.launch('export'), 0, self.err)
+        with patch.dict(os.environ, {'HOME': str(self.out_dir)}):
+            self.assertEqual(self.launch('export'), 0, self.err)
         made = list(self.out_dir.glob('officer-dashboard-*.age'))
         self.assertEqual(len(made), 1)
         self.assertEqual(made[0].stat().st_mode & 0o777, 0o600)
+        self.assertEqual(list(self.deploy.glob('*.age')), [])
+
+    def test_every_subcommand_runs_its_container_without_docker_logging(self):
+        self.pin()
+        (self.deploy / '.env').write_text('APP_URL=https://dash.club.example\nTUNNEL_TOKEN_FILE=./secrets/tunnel-token\n')
+        token = self.out_dir / 'cf token'
+        token.write_text('x' * 40 + '\n')
+        bundle = self.out_dir / 'club.age'
+        bundle.write_bytes(self.docker.payload)
+        for argv, tty in [(('host', '--dry-run'), False), (('host', '--yes'), False),
+                          (('preview', '--token-file', str(token)), False),
+                          (('apply', '--yes', '--token-file', str(token)), False),
+                          (('discord', '--dry-run'), True), (('discord', 'connect'), True),
+                          (('export', '--out', str(self.out_dir / 'new.age')), False),
+                          (('import', str(bundle), '--dry-run'), True), (('import', str(bundle)), True)]:
+            self.docker.containers.clear()
+            self.assertEqual(self.launch(*argv, tty=tty), 0, '%s: %s' % (argv, self.err))
+            args, _ = self.container()
+            self.assertEqual(args[args.index('--log-driver') + 1], 'none', argv)
 
     def test_export_needs_an_install(self):
         self.assertEqual(self.launch('export', '--out', str(self.out_dir / 'x.age')), 1)
@@ -1155,6 +1181,21 @@ class BundleTests(LauncherCase):
         self.assertEqual(self.launch('import', str(path), '--image', PIN, tty=True), 1)
         self.assertIn('rootless', self.err)
         self.assertEqual(self.docker.containers, [])
+
+
+class DockerLoggingTests(unittest.TestCase):
+    def test_interactive_turns_docker_logging_off_for_any_docker_run(self):
+        # Review F-1: the default lives in interactive() as well as container(), so a later
+        # `docker run` that bypasses container() still keeps its output out of Docker's logs.
+        self.assertEqual(setup.no_docker_logs(['docker', 'run', '--rm', 'image']),
+                         ['docker', 'run', '--log-driver', 'none', '--rm', 'image'])
+        explicit = ['docker', 'run', '--log-driver', 'journald', 'image']
+        self.assertEqual(setup.no_docker_logs(explicit), explicit, 'an explicit choice is kept')
+        self.assertEqual(setup.no_docker_logs(['docker', 'info']), ['docker', 'info'])
+        with patch.object(setup.subprocess, 'run') as run:
+            run.return_value.returncode = 0
+            setup.interactive(['docker', 'run', 'image'])
+        self.assertEqual(run.call_args[0][0][:4], ['docker', 'run', '--log-driver', 'none'])
 
 
 class BytecodeTests(unittest.TestCase):

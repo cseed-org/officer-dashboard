@@ -81,11 +81,28 @@ def stderr_is_tty():
     return sys.stderr.isatty()
 
 
+# Docker records an attached container's output through its logging driver too (json-file
+# or local under /var/lib/docker, or journald, syslog or a remote sink), whatever the client
+# is attached to. A setup container prints host details, and export the bundle passphrase
+# and the bundle itself, so none of it may be logged: every container runs with this.
+NO_DOCKER_LOGS = ['--log-driver', 'none']
+
+
+def no_docker_logs(args):
+    """args for `docker run` with Docker's logging turned off, unless the caller chose a log
+    driver explicitly (none does today)."""
+    args = list(args)
+    if args[:2] == ['docker', 'run'] and '--log-driver' not in args:
+        args[2:2] = NO_DOCKER_LOGS
+    return args
+
+
 def interactive(args, input=None, stdout=None):
     """Run a container with the terminal attached; its output is the user's to read, or,
-    with stdout, goes straight to that open file (never through this process)."""
+    with stdout, goes straight to that open file (never through this process). Docker
+    keeps none of it (no_docker_logs)."""
     sys.stdout.flush()
-    return subprocess.run(args, input=input, text=True, stdout=stdout).returncode
+    return subprocess.run(no_docker_logs(args), input=input, text=True, stdout=stdout).returncode
 
 
 def selinux_enforcing():
@@ -179,7 +196,7 @@ def container(image, setup_args, *, user, caps, network, mounts, env=(), stdin=N
     --cap-drop ALL, read-only root filesystem, no-new-privileges, and only the mounts and
     capabilities the caller names. Secrets reach it only on stdin or as a read-only file
     mount, never in argv or the environment. mounts: (source, target, readonly)."""
-    args = ['docker', 'run', '--rm', '--network', 'bridge' if network else 'none', '--user', user, '--cap-drop', 'ALL']
+    args = ['docker', 'run', '--rm', *NO_DOCKER_LOGS, '--network', 'bridge' if network else 'none', '--user', user, '--cap-drop', 'ALL']
     for cap in caps:
         args += ['--cap-add', cap]
     args += ['--security-opt', 'no-new-privileges:true', '--read-only'] + list(limits)
@@ -582,14 +599,16 @@ def cmd_export(deploy, opts):
     if not opts.to_recipient and not stderr_is_tty():
         raise SetupError('export shows the bundle passphrase once, on the terminal, and standard error is not a terminal. '
                          'Run it in a terminal, or pass --to-recipient age1... (an age public key, such as the offline backup key).')
-    out = Path(opts.out or time.strftime('officer-dashboard-%Y%m%dT%H%M%SZ.age', time.gmtime())).absolute()
+    # The default is the home directory: the runbook runs from the deploy directory, where a
+    # bundle must never go.
+    out = Path(opts.out or Path.home() / time.strftime('officer-dashboard-%Y%m%dT%H%M%SZ.age', time.gmtime())).absolute()
     if inside(out, deploy):
         raise SetupError(f'{out} is inside the deploy directory; write the bundle outside it (it holds every secret, '
                          'and the deploy directory is a git checkout).')
     if out.exists() or out.is_symlink():
         raise SetupError(f'{out} already exists; export never replaces a file. Choose a new name with --out.')
     go = ['export', '--deploy-dir', CONTAINER_DEPLOY, '--out', '-']
-    go += ['--to-recipient', opts.to_recipient] if opts.to_recipient else ['--terminal-checked']
+    go += ['--to-recipient', opts.to_recipient] if opts.to_recipient else ['--launcher-checked-stderr-tty']
     fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
     kept = False
     try:
@@ -773,7 +792,7 @@ def parser():
                               'the backup age private key, registry credentials or the Cloudflare setup token. Its passphrase is '
                               'generated and shown once on this terminal.')
     e.add_argument('--out', metavar='FILE', help='the bundle to create, outside the deploy directory; never replaced '
-                                                 '(default: officer-dashboard-<UTC time>.age in the current directory)')
+                                                 '(default: officer-dashboard-<UTC time>.age in your home directory)')
     e.add_argument('--to-recipient', metavar='age1...', help='encrypt to this age public key (such as the offline backup key) '
                                                              'instead of a generated passphrase')
     i = sub.add_parser('import', allow_abbrev=False, help='write a bundle from `export` into this (fresh) deploy directory',
