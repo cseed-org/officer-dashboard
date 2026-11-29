@@ -72,6 +72,32 @@ func (f *EnvFile) Get(key string) (string, bool) {
 	return decodeValue(raw), true
 }
 
+// Raw returns the value of the last active KEY= line as written, with surrounding blanks
+// trimmed but quotes, escapes and any inline comment kept: two values that Get reads the
+// same can still mean different things to Compose (it expands $VAR unless single-quoted).
+func (f *EnvFile) Raw(key string) (string, bool) {
+	i := f.active(key)
+	if i < 0 {
+		return "", false
+	}
+	_, raw, _ := splitAssignment(f.lines[i].text)
+	return strings.TrimSpace(raw), true
+}
+
+// Keys lists the keys that have an active line, each once, in the order they first
+// appear.
+func (f *EnvFile) Keys() []string {
+	var keys []string
+	seen := map[string]bool{}
+	for _, l := range f.lines {
+		if k, _, ok := splitAssignment(l.text); ok && !seen[k] {
+			seen[k] = true
+			keys = append(keys, k)
+		}
+	}
+	return keys
+}
+
 // Has reports whether key has an active (not commented-out) line.
 func (f *EnvFile) Has(key string) bool { return f.active(key) >= 0 }
 

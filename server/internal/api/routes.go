@@ -184,6 +184,11 @@ func (s *Server) routes(mux *http.ServeMux) {
 	h("POST /api/admin/tokens", (*Ctx).adminTokenCreate)
 	h("DELETE /api/admin/tokens/{id}", (*Ctx).adminTokenRevoke)
 	h("GET /api/admin/audit", (*Ctx).adminAudit)
+	h("GET /api/admin/access-sync", (*Ctx).accessSyncStatus)
+	h("POST /api/admin/access-sync/approve", (*Ctx).accessSyncApprove)
+	h("POST /api/admin/access-sync/pause", (*Ctx).accessSyncPause)
+	h("POST /api/admin/access-sync/resume", (*Ctx).accessSyncResume)
+	h("POST /api/admin/access-sync/restore", (*Ctx).accessSyncRestore)
 
 	h("GET /api/agent/jobs", (*Ctx).agentJobs)
 	h("POST /api/agent/jobs/{id}/claim", (*Ctx).agentJobClaim)

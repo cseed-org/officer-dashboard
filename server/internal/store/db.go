@@ -311,6 +311,13 @@ func (d *DB) Write(ctx context.Context, fn func(w *Queries) error) error {
 	if err != nil {
 		return err
 	}
+	// A panic in fn must not keep the single writer connection: roll back, then re-panic.
+	defer func() {
+		if p := recover(); p != nil {
+			_ = tx.Rollback()
+			panic(p)
+		}
+	}()
 	if err := fn(&Queries{q: tx}); err != nil {
 		_ = tx.Rollback()
 		return err

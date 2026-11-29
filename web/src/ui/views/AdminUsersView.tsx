@@ -4,7 +4,7 @@ import { AdminUserCreateRequest, type AdminUser } from '../../lib/contracts';
 import type { Role } from '../../lib/domain';
 import { api, fieldErrors } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
-import { ACCESS_EMAIL_HINT, ACCESS_EMAIL_LABEL, normalizeAccessEmail } from '../../lib/accessEmail';
+import { ACCESS_EMAIL_LABEL, accessEmailHint, normalizeAccessEmail } from '../../lib/accessEmail';
 import { ROLE_HUE } from '../../lib/colors';
 import { fmtDateTime, relative } from '../../lib/format';
 import { Drawer } from '../components/Drawer';
@@ -25,6 +25,8 @@ const ROLE_OPTIONS = [
  */
 export default function AdminUsersView({ meId, isOwner, canChangeRoles, adding, onCloseAdd }: { isOwner: boolean; meId: string; canChangeRoles: boolean; adding: boolean; onCloseAdd: () => void }) {
   const state = useApi('adminUsers');
+  const sync = useApi('accessSyncStatus');
+  const syncOn = sync.status === 'ready' && sync.data.configured;
   const [notice, setNotice] = useState<{ tone: 'positive' | 'negative'; text: string; n: number; carried?: string } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [q, setQ] = useState('');
@@ -67,7 +69,7 @@ export default function AdminUsersView({ meId, isOwner, canChangeRoles, adding, 
           {notice.text}
           {notice.carried && (
             <span data-access-email-carried>
-              {' '}Their {ACCESS_EMAIL_LABEL.toLowerCase()}, {notice.carried}, came from their expired invite. Change it from their page in the directory if it’s wrong.
+              {' '}Their Cloudflare sign-in email, {notice.carried}, came from their expired invite. Change it from their page in the directory if it’s wrong.
             </span>
           )}
         </Notice>
@@ -95,6 +97,7 @@ export default function AdminUsersView({ meId, isOwner, canChangeRoles, adding, 
       <Drawer id="add-officer" open={adding} onClose={onCloseAdd} title="add an officer">
         <AddUser
           canChangeRoles={canChangeRoles}
+          syncOn={syncOn}
           onCancel={onCloseAdd}
           onAdded={(u, typedAccess) => {
             if (state.status === 'ready') state.set({ users: [...state.data.users, u] });
@@ -271,7 +274,7 @@ function UserList({
   );
 }
 
-function AddUser({ onAdded, onCancel, canChangeRoles }: { canChangeRoles: boolean; onAdded: (u: AdminUser, typedAccess: boolean) => void; onCancel: () => void }) {
+function AddUser({ onAdded, onCancel, canChangeRoles, syncOn }: { canChangeRoles: boolean; syncOn: boolean; onAdded: (u: AdminUser, typedAccess: boolean) => void; onCancel: () => void }) {
   const empty = { discordId: '', name: '', subteamId: '', role: 'officer' as Role, title: '', email: '', accessEmail: '' };
   const lookups = useApi('lookups');
   const subteams = lookups.status === 'ready' ? lookups.data.subteams : [];
@@ -344,7 +347,7 @@ function AddUser({ onAdded, onCancel, canChangeRoles }: { canChangeRoles: boolea
       <Field id="au-email" label="email" optional error={errors.email}>
         <input class="input" type="email" autoComplete="off" {...describe('au-email', errors.email)} value={f.email} onInput={(e) => set('email', e.currentTarget.value)} />
       </Field>
-      <Field id="au-access" label={ACCESS_EMAIL_LABEL} optional error={errors.accessEmail} hint={ACCESS_EMAIL_HINT}>
+      <Field id="au-access" label={ACCESS_EMAIL_LABEL} optional error={errors.accessEmail} hint={accessEmailHint(syncOn)}>
         <input class="input" type="email" autoComplete="off" {...describe('au-access', errors.accessEmail, true)} value={f.accessEmail} onInput={(e) => set('accessEmail', e.currentTarget.value)} data-access-email />
       </Field>
       {f.email.trim() !== '' && f.accessEmail.trim().toLowerCase() !== f.email.trim().toLowerCase() && (

@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"officerdashboard/internal/accesssync"
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/calendar"
 	"officerdashboard/internal/cfsync"
@@ -28,7 +29,10 @@ import (
 // Config wires the server to its collaborators.
 type Config struct {
 	// Setup contains presence flags only, captured after host secret files are resolved.
-	Setup      SetupConfig
+	Setup SetupConfig
+	// AccessSync keeps the dashboard's Cloudflare Access group in step with the officers; nil
+	// unless the club configured it (CLOUDFLARE_ACCESS_SYNC_*), and then no Cloudflare code runs.
+	AccessSync *accesssync.Service
 	Cloudflare *cfsync.Service
 	DB         *store.DB
 	Files      files.Store
