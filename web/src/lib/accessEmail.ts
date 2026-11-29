@@ -43,7 +43,8 @@ export const ACCESS_STATE: Record<AccessStateName, { label: string; hue: Hue | n
   waiting: { label: 'Waiting for Cloudflare', hue: 'amber' },
   held: { label: 'Held for owner review', hue: 'amber' },
   removed_by_hand: { label: 'Removed in Cloudflare by hand', hue: 'coral' },
-  by_hand: { label: 'Also added by hand', hue: 'violet' },
+  by_hand: { label: 'In the group, not recorded by the dashboard', hue: 'violet' },
+  unmanaged_in_group: { label: 'Still in Cloudflare: remove by hand', hue: 'coral' },
   none: { label: 'No access', hue: null },
 };
 

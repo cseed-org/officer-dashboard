@@ -189,6 +189,11 @@ test('while the sync is on: state chips, Restore access, and an invite needs the
   await expect(d.locator('#pd-access-hint')).toContainText('The dashboard adds this address');
   await expect(d.locator('#pd-access-hint')).not.toContainText('isn’t switched on yet');
   await section.locator('[data-access-restore]').click();
+  // Someone removed it on purpose: the director confirms first (review F-4).
+  const ask = page.getByRole('dialog').filter({ hasText: 'on purpose' });
+  await expect(ask).toContainText('priya.access@example.org');
+  expect(sent).toEqual([]);
+  await ask.locator('[data-confirm-go]').click();
   await expect(d.locator('[data-access-email]').getByRole('status')).toContainText('Restoring');
   expect(sent).toEqual([{ path: '/api/admin/access-sync/restore', body: { accessEmail: 'priya.access@example.org' } }]);
   await page.goto('/officers');
@@ -201,6 +206,33 @@ test('while the sync is on: state chips, Restore access, and an invite needs the
   await inv.getByLabel('Discord ID').fill('900000000000000123');
   await inv.locator('[data-send-invite]').click();
   await expect(inv.locator('#inv-accessEmail-error')).toContainText('Required while the Cloudflare access sync is on');
+  expect(errors).toEqual([]);
+});
+
+test('after switch-on, emails the dashboard can’t remove stay visible, and invite grants show their age', async ({ page }) => {
+  const errors = watchErrors(page);
+  const plan = emptyPlan({ unrecorded: ['marcus@example.org', 'stranger@example.org'], byHand: ['riley.old@example.org'] });
+  await mockSync(page, () =>
+    base({
+      plan,
+      inviteGrants: [{ email: 'sam@example.org', name: 'Sam Lee', inviteId: 'inv-1', invitedBy: 'Jordan Lee', firstSentAt: '2026-11-01T18:00:00.000Z', expiresAt: '2026-12-05T18:00:00.000Z', reissues: 3, longLived: true }],
+    }),
+    { 'user-marcus': { email: 'marcus@example.org', state: 'unmanaged_in_group', detail: 'Still in the dashboard’s Cloudflare Access group.' } },
+  );
+  await devLogin(page, 'director');
+  await page.goto('/officers');
+  await settle(page);
+  // The turned-off person never reads "No access" while their email is still in the group (review F-1).
+  await expect(page.locator('[data-officer="user-marcus"] [data-access-state="unmanaged_in_group"]')).toHaveText('Still in Cloudflare: remove by hand');
+  const panel = page.locator('[data-access-sync]');
+  await panel.locator('summary').click();
+  const unmanaged = panel.locator('[data-access-unmanaged]');
+  await expect(unmanaged).toContainText('marcus@example.org');
+  await expect(unmanaged).toContainText('the dashboard doesn’t manage these. Remove them by hand.');
+  await expect(panel.locator('[data-access-unmanaged-wanted]')).toContainText('not recorded by the dashboard (for example after a restore)');
+  const grant = panel.locator('[data-access-grant="sam@example.org"]');
+  await expect(grant).toContainText('reissued 3 times');
+  await expect(grant.locator('[data-access-long-lived]')).toBeVisible();
   expect(errors).toEqual([]);
 });
 

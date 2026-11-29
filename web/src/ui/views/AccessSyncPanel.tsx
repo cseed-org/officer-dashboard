@@ -34,7 +34,7 @@ export function AccessSyncBanner({ s }: { s: AccessSyncStatus | null }) {
   if (s.paused) lines.push(`The Cloudflare access sync is paused. ${PAUSED_REASON[s.pausedReason ?? ''] ?? ''}`.trim());
   if (s.held) lines.push(s.held.plan.preview ? 'The Cloudflare access sync is ready to start: an owner reviews who it would add, then presses Start syncing.' : 'Cloudflare access changes are held for an owner to review.');
   if (s.failing) lines.push(`The Cloudflare access sync has been failing since ${fmtDateTime(s.failingSince!)}. Changes are saved and will reach Cloudflare when it recovers.`);
-  if (s.revokeRefusedAt) lines.push('Cloudflare refused to end a removed officer’s session: the sync token can’t revoke sessions. Removed people are out of the group, but a session they already had lasts until it expires.');
+  if (s.revokeRefusedAt) lines.push('Cloudflare refused to end a removed officer’s session: the sync token can’t revoke sessions. People the dashboard removes are out of its group, but a session they already had lasts until it expires.');
   if (s.token?.expiringSoon) lines.push('The Cloudflare access sync token expires within 30 days. Roll it in Cloudflare, replace the token file and restart.');
   if (!lines.length) return null;
   return (
@@ -176,8 +176,8 @@ export function AccessSyncPanel({ s, onChanged }: { s: AccessSyncStatus; onChang
               <ItemList items={held.plan.kept} label="Kept (an owner’s email)" data="held-kept" />
               {held.plan.preview && (
                 <>
-                  <EmailList emails={held.plan.byHand} label="Already in the group by hand" hint="The dashboard won’t remove these. Remove them in Cloudflare by hand if you want the dashboard to manage them." data="by-hand" />
-                  <EmailList emails={held.plan.unrecorded} label="In the group, matching no one here" hint="Never touched by the dashboard. Remove them in Cloudflare by hand if they shouldn’t be there." data="unrecorded" />
+                  <EmailList emails={held.plan.byHand} label="In the group, not recorded by the dashboard (for example after a restore)" hint="Still in Cloudflare; the dashboard doesn’t manage these. Remove them by hand." data="by-hand" />
+                  <EmailList emails={held.plan.unrecorded} label="In the group, matching no one here" hint="Still in Cloudflare; the dashboard doesn’t manage these. Remove them by hand." data="unrecorded" />
                   <p class="small muted" data-access-officers-note>
                     Anyone you also added to the Officers group by hand keeps that access when the dashboard turns them off: the dashboard never reads or changes that group. Remove them from Officers by hand if you want the dashboard to fully control them.
                   </p>
@@ -207,7 +207,38 @@ export function AccessSyncPanel({ s, onChanged }: { s: AccessSyncStatus; onChang
             </section>
           )}
           {s.plan && <ItemList items={s.plan.missing} label="Removed in Cloudflare by hand (left removed)" data="missing" />}
-          {s.inviteGrants.length > 0 && !held && <ItemList items={s.inviteGrants} label="Granted through invites (no one has signed in yet)" data="invite-grants" />}
+          {/* After switch-on too: emails the dashboard can't remove must never be invisible (review F-1). */}
+          {s.plan && !s.plan.preview && (
+            <>
+              <EmailList emails={s.plan.unrecorded} label="Still in the group, not managed by the dashboard" hint="Still in Cloudflare; the dashboard doesn’t manage these. Remove them by hand. This includes anyone turned off whose email the dashboard never recorded, for example after a database restore." data="unmanaged" />
+              <EmailList emails={s.plan.byHand} label="In the group, not recorded by the dashboard (for example after a restore)" hint="Still in Cloudflare; the dashboard doesn’t manage these. Remove them by hand. The dashboard won’t remove these when the person is turned off." data="unmanaged-wanted" />
+            </>
+          )}
+          {s.inviteGrants.length > 0 && (
+            <div class="stack" data-access-invite-grants>
+              <h4 class="small">Granted through invites, before anyone signed in ({s.inviteGrants.length})</h4>
+              <ul class="access-sync-list">
+                {s.inviteGrants.map((g) => (
+                  <li key={g.inviteId} data-access-grant={g.email}>
+                    <span class="mono">{g.email}</span> <span class="muted">· {g.name}</span>
+                    <span class="small muted">
+                      {' '}
+                      · first sent {fmtDateTime(g.firstSentAt)}
+                      {g.invitedBy ? ` by ${g.invitedBy}` : ''} · reissued {g.reissues} {g.reissues === 1 ? 'time' : 'times'}
+                    </span>
+                    {g.longLived && (
+                      <>
+                        {' '}
+                        <PeopleChip hue="coral" data={{ 'data-access-long-lived': '' }}>
+                          Kept alive over 14 days
+                        </PeopleChip>
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {s.revocations.length > 0 && (
             <div class="stack" data-access-revocations>
               <h4 class="small">Sessions still to end ({s.revocations.length})</h4>

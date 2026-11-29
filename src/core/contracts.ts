@@ -881,7 +881,7 @@ export type ChartOfAccountsResponse = z.infer<typeof ChartOfAccountsResponse>;
 export const AccessEmail = z.email().max(254);
 
 /** A person's Cloudflare access as directors see it (Officers page chip). */
-export const AccessStateName = z.enum(['sync_off', 'no_email', 'paused', 'not_started', 'has_access', 'adding', 'removing', 'waiting', 'held', 'removed_by_hand', 'by_hand', 'none']);
+export const AccessStateName = z.enum(['sync_off', 'no_email', 'paused', 'not_started', 'has_access', 'adding', 'removing', 'waiting', 'held', 'removed_by_hand', 'by_hand', 'unmanaged_in_group', 'none']);
 export type AccessStateName = z.infer<typeof AccessStateName>;
 export const AccessState = z.object({ email: z.string().nullable(), state: AccessStateName, detail: z.string().optional() });
 export type AccessState = z.infer<typeof AccessState>;
@@ -902,6 +902,16 @@ export const AccessSyncPlan = z.object({
   drift: z.boolean(), preview: z.boolean(), rulesBefore: z.number().int(), rulesAfter: z.number().int(), groupFingerprint: z.string(), fingerprint: z.string(),
 });
 export type AccessSyncPlan = z.infer<typeof AccessSyncPlan>;
+/** A pending invite whose email is in the dashboard's group: access granted before anyone signed in. */
+export const AccessInviteGrant = z.object({
+  email: z.string(), name: z.string(), inviteId: z.string(), invitedBy: z.string().nullable(),
+  firstSentAt: IsoDateTime, expiresAt: IsoDateTime.nullable(),
+  /** How many times it was reissued, each one keeping the email in the group another week. */
+  reissues: z.number().int(),
+  /** First sent more than 14 days ago. */
+  longLived: z.boolean(),
+});
+export type AccessInviteGrant = z.infer<typeof AccessInviteGrant>;
 /** GET /api/admin/access-sync — directors read; canManage says the viewer is an owner. */
 export const AccessSyncStatus = z.object({
   configured: z.boolean(), groupId: z.string().nullable(), groupName: z.string().nullable(), started: z.boolean(),
@@ -912,7 +922,7 @@ export const AccessSyncStatus = z.object({
   revocations: z.array(z.object({ email: z.string(), attempts: z.number().int(), lastError: z.string().nullable() })),
   revokeRefusedAt: IsoDateTime.nullable(),
   token: z.object({ status: z.string(), expiresOn: IsoDateTime.nullable(), expiringSoon: z.boolean(), error: z.string().nullable() }).nullable(),
-  noAccessEmail: z.number().int(), inviteGrants: z.array(AccessSyncItem), canManage: z.boolean(),
+  noAccessEmail: z.number().int(), inviteGrants: z.array(AccessInviteGrant), canManage: z.boolean(),
 });
 export type AccessSyncStatus = z.infer<typeof AccessSyncStatus>;
 /** POST /api/admin/access-sync/approve — owners; names the held plan they reviewed (409 if it changed). */

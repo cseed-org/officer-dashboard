@@ -745,6 +745,7 @@ function OfficerDrawer({
   confirm,
   onEditMine,
   syncOn,
+  syncPhase,
 }: {
   officer: Officer | null;
   me: CurrentUser;
@@ -756,6 +757,7 @@ function OfficerDrawer({
   confirm: (c: Confirm) => void;
   onEditMine: () => void;
   syncOn: boolean;
+  syncPhase: 'off' | 'paused' | 'not_started' | 'held' | 'running';
 }) {
   const [role, setRole] = useState('');
   const [team, setTeam] = useState('');
@@ -815,9 +817,15 @@ function OfficerDrawer({
       setAccessNote({
         ok: true,
         text: syncOn
-          ? next
-            ? 'Saved ✓ The dashboard updates Cloudflare in a few seconds.'
-            : 'Removed ✓ The dashboard takes it out of Cloudflare in a few seconds.'
+          ? syncPhase === 'paused'
+            ? 'Saved ✓ The Cloudflare access sync is paused: Cloudflare changes when an owner resumes it.'
+            : syncPhase === 'not_started'
+              ? 'Saved ✓ Cloudflare changes once an owner starts the Cloudflare access sync.'
+              : syncPhase === 'held'
+                ? 'Saved ✓ Cloudflare changes are held for an owner to review; the chip shows where this one stands.'
+                : next
+                  ? 'Saved ✓ Cloudflare changes when the sync next runs, usually within seconds; the chip shows where it stands.'
+                  : 'Removed ✓ Cloudflare changes when the sync next runs, usually within seconds; the chip shows where it stands.'
           : next
             ? 'Saved ✓ Nothing changed in Cloudflare.'
             : 'Removed ✓ Nothing changed in Cloudflare.',
@@ -830,12 +838,21 @@ function OfficerDrawer({
     }
   };
 
-  const restoreAccess = async () => {
+  const restoreAccess = () => {
     if (!o?.accessEmail) return;
+    const email = o.accessEmail;
+    confirm({
+      title: 'Restore Cloudflare access?',
+      body: `Someone removed ${email} from the dashboard’s Cloudflare Access group by hand, on purpose. Check with them first. Restoring puts it back on the next pass, and owners get an alert.`,
+      go: 'Restore access',
+      run: () => doRestore(email),
+    });
+  };
+  const doRestore = async (email: string) => {
     setBusy(true);
     setAccessNote(null);
     try {
-      await api('accessSyncRestore', { body: { accessEmail: o.accessEmail } });
+      await api('accessSyncRestore', { body: { accessEmail: email } });
       setAccessNote({ ok: true, text: 'Restoring ✓ The dashboard puts the email back in its Cloudflare group in a few seconds.' });
       onChanged();
     } catch (e) {
@@ -1257,6 +1274,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
   const syncState = useApi('accessSyncStatus', {}, null, isDirector);
   const sync = syncState.status === 'ready' ? syncState.data : null;
   const syncOn = !!sync?.configured;
+  const syncPhase = !sync?.configured ? 'off' : sync.paused ? 'paused' : !sync.started ? 'not_started' : sync.held ? 'held' : 'running';
   const invites = invitesState.status === 'ready' ? invitesState.data : null;
   const loadInvites = invitesState.reload;
   const [q, setQ] = useState('');
@@ -1436,6 +1454,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
           confirm={setConfirm}
           onEditMine={openMine}
           syncOn={syncOn}
+          syncPhase={syncPhase}
         />
       )}
       {canManage && (
