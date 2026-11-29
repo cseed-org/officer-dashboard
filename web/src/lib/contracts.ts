@@ -855,7 +855,7 @@ export type ChartOfAccountsResponse = z.infer<typeof ChartOfAccountsResponse>;
 export const AccessEmail = z.email().max(254);
 
 /** A person's Cloudflare access as directors see it (Officers page chip). */
-export const AccessStateName = z.enum(['sync_off', 'no_email', 'paused', 'not_started', 'has_access', 'adding', 'removing', 'waiting', 'held', 'removed_by_hand', 'by_hand', 'unmanaged_in_group', 'none']);
+export const AccessStateName = z.enum(['sync_off', 'no_email', 'paused', 'not_started', 'has_access', 'adding', 'removing', 'waiting', 'held', 'removed_by_hand', 'by_hand', 'unmanaged_in_group', 'not_checked', 'none']);
 export type AccessStateName = z.infer<typeof AccessStateName>;
 export const AccessState = z.object({ email: z.string().nullable(), state: AccessStateName, detail: z.string().optional() });
 export type AccessState = z.infer<typeof AccessState>;
