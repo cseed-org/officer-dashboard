@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"sort"
+	"strconv"
 	"time"
 
 	"officerdashboard/internal/auth"
@@ -250,7 +251,7 @@ func (v *takeOverView) check(emails []string, fingerprint string) error {
 		return refuse(400, "no_emails", "Pick the emails to take over, one by one.")
 	}
 	if len(emails) > TakeOverMax {
-		return refuse(400, "too_many", "Take over at most "+itoa(TakeOverMax)+" emails at a time: as many as the sync adds in one pass on its own.")
+		return refuse(400, "too_many", "Take over at most "+strconv.Itoa(TakeOverMax)+" emails at a time: as many as the sync adds in one pass on its own.")
 	}
 	seen := map[string]bool{}
 	for _, e := range emails {
@@ -306,7 +307,7 @@ func (v *takeOverView) preview(emails []string) *TakeOverPreview {
 	if p.Held {
 		p.Holds = held
 	}
-	p.ConfirmPhrase = "take over " + itoa(len(emails))
+	p.ConfirmPhrase = "take over " + strconv.Itoa(len(emails))
 	return p
 }
 
@@ -440,8 +441,8 @@ func (s *Service) TakeOver(ctx context.Context, req TakeOverRequest, authorize A
 	if err != nil {
 		return nil, err
 	}
-	msg := "An owner took over " + itoa(len(req.Emails)) + " email(s) in the dashboard's Cloudflare Access group that it had no record of: " +
-		itoa(len(p.Stays)) + " stay, " + itoa(len(p.Kept)) + " are owners' and are never removed, and " + itoa(len(p.Removed)) + " will be removed at the sync's next pass"
+	msg := "An owner took over " + strconv.Itoa(len(req.Emails)) + " email(s) in the dashboard's Cloudflare Access group that it had no record of: " +
+		strconv.Itoa(len(p.Stays)) + " stay, " + strconv.Itoa(len(p.Kept)) + " are owners' and are never removed, and " + strconv.Itoa(len(p.Removed)) + " will be removed at the sync's next pass"
 	if p.Held {
 		msg += " once an owner approves the held changes"
 	}
