@@ -89,7 +89,10 @@ func (p *ImportPlan) Changes() int { return len(p.steps) }
 // one of the bundle's) is a conflict. Planning reads only regular files, through a
 // non-blocking open checked against what Lstat saw, and at most MaxFileSize of each.
 func PlanImport(root string, b *Bundle, o hostfiles.Owner) (*ImportPlan, error) {
-	rootInfo, err := os.Stat(root)
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		root = resolved // a deploy directory reached through a symlink is planned as itself
+	}
+	rootInfo, err := os.Lstat(root)
 	if err != nil || !rootInfo.IsDir() {
 		return nil, fmt.Errorf("%s is not a directory", root)
 	}
@@ -257,18 +260,31 @@ func compare(e Entry, here, bundled []byte) (hostfiles.Kind, string) {
 		return hostfiles.Conflict, "holds a different value here; left alone"
 	}
 	a, c := hostfiles.ParseEnv(here), hostfiles.ParseEnv(bundled)
-	var differ []string
+	var differ, written []string
 	for _, key := range union(a.Keys(), c.Keys()) {
 		x, okx := a.Raw(key)
 		y, oky := c.Raw(key)
-		if okx != oky || x != y {
+		gx, _ := a.Get(key)
+		gy, _ := c.Get(key)
+		switch {
+		case okx != oky || gx != gy:
 			differ = append(differ, key)
+		case x != y:
+			written = append(written, key) // same value as read, but quoted or commented differently
 		}
 	}
-	if len(differ) == 0 {
+	if len(differ) == 0 && len(written) == 0 {
 		return hostfiles.Exists, "same settings (comments or layout differ)"
 	}
-	return hostfiles.Conflict, "settings differ here: " + strings.Join(differ, ", ") + " (values not shown); left alone"
+	var parts []string
+	if len(differ) > 0 {
+		parts = append(parts, "settings differ here: "+strings.Join(differ, ", "))
+	}
+	if len(written) > 0 {
+		parts = append(parts, "settings are written differently here: "+strings.Join(written, ", ")+
+			" (quotes or an inline comment; Compose may read them differently)")
+	}
+	return hostfiles.Conflict, strings.Join(parts, "; ") + " (values not shown); left alone"
 }
 
 func union(a, b []string) []string {

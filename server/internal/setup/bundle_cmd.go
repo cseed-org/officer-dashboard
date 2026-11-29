@@ -364,7 +364,7 @@ func runImport(args []string, deps Deps) int {
 	fmt.Fprintf(deps.Stderr, "  image it pins (prod-image.env): %s\n", shownImage(b))
 	for _, e := range files {
 		if e.Unknown {
-			fmt.Fprintf(deps.Stderr, "  flagged: %s is not in setup's layout; it is carried as it was on the old host. Check it belongs here.\n", e.Path)
+			fmt.Fprintf(deps.Stderr, "  flagged: %s is not in setup's layout; it is carried as it was on the old host. Check it belongs here.\n", bundle.Shown(e.Path))
 		}
 	}
 

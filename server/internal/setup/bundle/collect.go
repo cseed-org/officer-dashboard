@@ -203,6 +203,14 @@ func Collect(root string, o hostfiles.Owner, opt Options) (*Bundle, error) {
 		}
 		excluded[rel] = "the Cloudflare setup token (CLOUDFLARE_SETUP_TOKEN_FILE, resolved on the host)"
 	}
+	// The excluded files themselves, so a hard link to one (another name for the same file)
+	// is left out too.
+	var excludedFiles []os.FileInfo
+	for rel := range excluded {
+		if info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel))); err == nil && info.Mode().IsRegular() {
+			excludedFiles = append(excludedFiles, info)
+		}
+	}
 	secrets := filepath.Join(root, hostfiles.SecretsDir)
 	if info, err := os.Lstat(secrets); err == nil && !info.IsDir() {
 		return nil, fmt.Errorf("%s is a symlink or not a directory; export does not follow it", hostfiles.SecretsDir)
@@ -242,6 +250,12 @@ func Collect(root string, o hostfiles.Owner, opt Options) (*Bundle, error) {
 			if reason, skip := excluded[rel]; skip {
 				b.Manifest.Excluded = append(b.Manifest.Excluded, Excluded{rel, reason})
 				return nil
+			}
+			for _, ex := range excludedFiles {
+				if os.SameFile(info, ex) {
+					b.Manifest.Excluded = append(b.Manifest.Excluded, Excluded{rel, "a hard link to the Cloudflare setup token"})
+					return nil
+				}
 			}
 			if strings.HasPrefix(d.Name(), "cloudflare-setup-token") {
 				b.Manifest.Excluded = append(b.Manifest.Excluded, Excluded{rel, "the Cloudflare setup token (by its name)"})

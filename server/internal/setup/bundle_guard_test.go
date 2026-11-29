@@ -162,3 +162,17 @@ func TestRotationUsesTheActiveTokensRecordedOwnerAndMode(t *testing.T) {
 		t.Fatalf("the rotation step does not use the recorded owner and mode:\n%s", r.out)
 	}
 }
+
+// N-9: import's "not in setup's layout" line quotes an unusual path like every other path.
+func TestFlaggedPathsAreQuoted(t *testing.T) {
+	so := &memOwner{}
+	src := installedDeployDir(t, so)
+	odd := filepath.Join(src, "secrets", "app", "odd name")
+	os.WriteFile(odd, []byte(sentinel("odd")), 0o400)
+	so.Chown(odd, hostfiles.AppIDs)
+	file, pass, _ := export(t, src, so)
+	r := (&bundleRun{terminal: true, password: pass}).run(t, "import", "--dry-run", "--deploy-dir", freshCheckout(t), file)
+	if !strings.Contains(r.err, `flagged: "secrets/app/odd name" is not in setup's layout`) {
+		t.Fatalf("the flagged path is not quoted:\n%s", r.err)
+	}
+}

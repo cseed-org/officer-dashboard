@@ -165,6 +165,9 @@ var (
 // plainPath matches a path that prints as it is; anything else is shown quoted.
 var plainPath = regexp.MustCompile(`^[A-Za-z0-9._/+@-]+$`)
 
+// Shown is shown, for the command's own output.
+func Shown(p string) string { return shown(p) }
+
 // shown is a path found on disk or in a bundle, quoted (Go syntax) unless it is plain:
 // spaces, quotes, shell metacharacters and control characters stay visible and inert.
 func shown(p string) string {
