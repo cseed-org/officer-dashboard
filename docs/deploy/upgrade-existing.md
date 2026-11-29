@@ -113,7 +113,9 @@ line before you go on.
    - The updater comes next. While its timer runs, a newly approved image makes
      `scripts/update` back up the old database and start the old dashboard and backup
      service again. They would upload stale snapshots beside the new host's, with the
-     same credentials, and a later restore could pick one.
+     same credentials, and a later restore could pick one. The block stops if an
+     update is running (wait for it), or if `update-recovery-required.json` says an
+     interrupted update must be recovered first.
    - Then the block stops the app and the tunnel, takes the final backup, and stops
      the rest. The backup prints the ID of the snapshot it committed: **write it
      down**, because step 5 restores exactly that snapshot.
@@ -122,15 +124,22 @@ line before you go on.
    (
    set -eu
    dc="docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml"
-   image=$(sed -n 's/^DASHBOARD_IMAGE=//p' prod-image.env)
+   image=$(sed -n 's/^DASHBOARD_IMAGE=//p' prod-image.env | tr -d "\"' \r")
+   test -n "$image" || { echo "prod-image.env has no DASHBOARD_IMAGE" >&2; exit 1; }
    docker run --rm --log-driver none --network none --entrypoint /app/dashboard "$image" setup export -h >/dev/null 2>&1 ||
      { echo "the pinned image has no 'setup export': update this install first" >&2; exit 1; }
    for unit in officer-dashboard-update.timer dashboard-backup.timer; do
      if systemctl cat "$unit" >/dev/null 2>&1; then systemctl disable --now "$unit"; fi
    done
-   # is-active exits non-zero when the service is not running, which is what we want.
-   if systemctl is-active --quiet officer-dashboard-update.service; then
-     echo "an update is running: wait for it to finish, then run this block again" >&2; exit 1
+   # The updater is a oneshot service: while it runs its state is "activating", not
+   # "active", so read the state itself. Only inactive, failed or no such unit may go on.
+   state=$(systemctl show -p ActiveState --value officer-dashboard-update.service 2>/dev/null || true)
+   case "$state" in
+     inactive|failed|"") ;;
+     *) echo "an update is running ($state): wait for it to finish, then run this block again" >&2; exit 1;;
+   esac
+   if test -e update-recovery-required.json; then
+     echo "an interrupted update must be recovered first (Interrupted update recovery, below); the stack was not stopped" >&2; exit 1
    fi
    $dc stop cloudflared dashboard
    snapshot=$($dc run --rm --no-deps -T backup backup)
@@ -144,6 +153,10 @@ line before you go on.
    cause, then run the block again; do not go on without a final snapshot ID. Nothing
    else restarts the stack: Compose's `restart: unless-stopped` leaves containers you
    stopped alone, even after a reboot, as long as nobody runs `$dc up` there.
+
+   If export (step 2) then refuses and you stop the move, bring the old host back:
+   `$dc up -d`, then `systemctl enable --now officer-dashboard-update.timer` (and
+   `dashboard-backup.timer` if the block disabled it).
 
 2. **Export.** By default the bundle goes to your home directory; any path outside
    the checkout works:
@@ -218,7 +231,8 @@ line before you go on.
    its SHA-256 against the source, and then links it into place as `dashboard.db`. The
    link never replaces a database that is already there. Only after all of that does
    it remove `/root/restored.db`. If the block stops part way, run it again: the
-   temporary copy is rewritten.
+   temporary copy is rewritten, and a copy that already finished is recognised by its
+   SHA-256, so the retry only cleans up the temporary link and the staged file.
 
    ```sh
    (
@@ -232,7 +246,14 @@ line before you go on.
    $dc run --rm --no-deps -T -v "$src:/restore/dashboard.db:ro" -e WANT="$want" --entrypoint /bin/sh dashboard -c '
      set -eu
      umask 077
-     if test -e /data/dashboard.db; then echo "a database is already there; nothing was copied" >&2; exit 1; fi
+     if test -e /data/dashboard.db; then
+       if test "$(sha256sum < /data/dashboard.db | cut -d " " -f 1)" = "$WANT"; then
+         rm -f /data/.dashboard.db.restoring
+         echo "the restored database is already in place (its SHA-256 matches): the copy is done"
+         exit 0
+       fi
+       echo "a different database is already there; nothing was copied" >&2; exit 1
+     fi
      cp /restore/dashboard.db /data/.dashboard.db.restoring
      test "$(sha256sum < /data/.dashboard.db.restoring | cut -d " " -f 1)" = "$WANT"
      ln /data/.dashboard.db.restoring /data/dashboard.db

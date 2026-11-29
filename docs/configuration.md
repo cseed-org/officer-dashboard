@@ -668,8 +668,10 @@ Google connection.
 - the Cloudflare setup token: the file `CLOUDFLARE_SETUP_TOKEN_FILE` names when it
   is in the deploy directory, under any name, given relative or absolute (the launcher
   resolves it on the host, symlinks included, and passes it as `--exclude`), and any
-  file named `cloudflare-setup-token…`. Each is listed as left out, and export's last
-  lines say whether one was found.
+  file named `cloudflare-setup-token…`, and any hard link to one of those. Each is
+  listed as left out, and export's last lines say whether one was found. A plain copy
+  under another name cannot be recognised, so keep the setup token outside the deploy
+  directory (for example `/root/setup/cloudflare-token`) and delete it after setup.
 - the updater's lock and state files.
 - temporary files an interrupted write left in `secrets/` (`.<name>.tmp-<digits>`),
   listed as left out. Import lists any it finds in the deploy directory as `leftover`,
