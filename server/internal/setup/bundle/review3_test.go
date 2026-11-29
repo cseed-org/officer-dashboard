@@ -118,3 +118,30 @@ func TestAHardLinkToTheSetupTokenIsLeftOut(t *testing.T) {
 		t.Fatalf("the hard link is not listed as left out: %+v", b.Manifest.Excluded)
 	}
 }
+
+// Review H-1 of #131 (fourth pass): a hard link to a setup token left out by its
+// cloudflare-setup-token… name is left out too, also when the link's name sorts first.
+func TestAHardLinkToANameMatchedTokenIsLeftOut(t *testing.T) {
+	files := installFiles()
+	files["secrets/admin/cloudflare-setup-token"] = fakeFile{secretValue("cf"), 0o400, root}
+	dir, o := checkout(t), &memOwner{}
+	populate(t, dir, o, files)
+	if err := os.Link(filepath.Join(dir, "secrets", "admin", "cloudflare-setup-token"), filepath.Join(dir, "secrets", "admin", "aaa-copy")); err != nil {
+		t.Skip("no hard links here:", err)
+	}
+	b, err := Collect(dir, o, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Wipe()
+	if b.Content("secrets/admin/aaa-copy") != nil || b.Content("secrets/admin/cloudflare-setup-token") != nil {
+		t.Fatal("the setup token was bundled under a second name")
+	}
+	left := map[string]string{}
+	for _, x := range b.Manifest.Excluded {
+		left[x.Path] = x.Reason
+	}
+	if left["secrets/admin/aaa-copy"] == "" || left["secrets/admin/cloudflare-setup-token"] == "" {
+		t.Fatalf("not both listed as left out: %+v", b.Manifest.Excluded)
+	}
+}

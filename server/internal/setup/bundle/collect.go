@@ -212,6 +212,19 @@ func Collect(root string, o hostfiles.Owner, opt Options) (*Bundle, error) {
 		}
 	}
 	secrets := filepath.Join(root, hostfiles.SecretsDir)
+	// Files left out by their cloudflare-setup-token… name join them first: the main walk
+	// goes in lexical order, so a hard link to one can come before it (review H-1 of #131).
+	if info, err := os.Lstat(secrets); err == nil && info.IsDir() {
+		_ = filepath.WalkDir(secrets, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasPrefix(d.Name(), "cloudflare-setup-token") {
+				return nil
+			}
+			if info, err := os.Lstat(p); err == nil && info.Mode().IsRegular() {
+				excludedFiles = append(excludedFiles, info)
+			}
+			return nil
+		})
+	}
 	if info, err := os.Lstat(secrets); err == nil && !info.IsDir() {
 		return nil, fmt.Errorf("%s is a symlink or not a directory; export does not follow it", hostfiles.SecretsDir)
 	} else if errors.Is(err, fs.ErrNotExist) {
@@ -251,15 +264,15 @@ func Collect(root string, o hostfiles.Owner, opt Options) (*Bundle, error) {
 				b.Manifest.Excluded = append(b.Manifest.Excluded, Excluded{rel, reason})
 				return nil
 			}
+			if strings.HasPrefix(d.Name(), "cloudflare-setup-token") {
+				b.Manifest.Excluded = append(b.Manifest.Excluded, Excluded{rel, "the Cloudflare setup token (by its name)"})
+				return nil
+			}
 			for _, ex := range excludedFiles {
 				if os.SameFile(info, ex) {
 					b.Manifest.Excluded = append(b.Manifest.Excluded, Excluded{rel, "a hard link to the Cloudflare setup token"})
 					return nil
 				}
-			}
-			if strings.HasPrefix(d.Name(), "cloudflare-setup-token") {
-				b.Manifest.Excluded = append(b.Manifest.Excluded, Excluded{rel, "the Cloudflare setup token (by its name)"})
-				return nil
 			}
 			return add(rel, info)
 		})
