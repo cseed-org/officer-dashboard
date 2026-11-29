@@ -521,33 +521,49 @@ own Access group in step with the database. Without them no worker starts and no
 call is made.
 
 - **Who is in the group:** the `accessEmail` of every active account, and of every pending,
-  unexpired invite. Turning someone off, revoking or expiring an invite, or changing the email
+  unexpired invite (an old invite with no expiry counts as expired seven days after it was
+  created). Turning someone off, revoking or expiring an invite, or changing the email
   takes it out; after the removal is written and read back, the worker ends that email's
   Cloudflare sessions (`revoke_user`). Role and owner changes change nothing. Officers only:
   Launchpad and builders are never involved.
 - **Order:** the dashboard change commits first, exactly as without the sync (the dashboard's own
   checks lock a turned-off person out at once). The worker plans from the database and one read
-  of the group, records what it is about to add or remove, writes the group, reads it back, then
-  records the result and sends the revokes. A write is never retried to fix a result it doesn't
-  understand: the sync pauses instead.
+  of the group, records what it is about to add or remove, reads the group once more (and writes
+  nothing, planning again, if it changed since), writes the group, reads it back, then records
+  the result and sends the revokes. A write is never retried to fix a result it doesn't
+  understand: the sync pauses instead. A hand edit made while the write itself is in flight can
+  still be lost: Cloudflare offers no ETag or If-Match.
 - **What it touches:** only the group named by ID, only plain email rules, and only emails it
   recorded as added itself. Every other rule and field goes back exactly as received. An owner's
   email is never removed. An email someone removed in Cloudflare by hand stays removed and shows
   `removed_by_hand`; POST `/api/admin/access-sync/restore` (`accessEmail`, the same people who may
-  set that person's email) lets the next pass put it back.
+  set that person's email) lets the next pass put it back, after the director confirms, and
+  alerts owners (`access-sync-restored`). An email in the group the dashboard didn't record (for
+  example after a database restore) is never removed: the plan lists it (`unrecorded`, or
+  `byHand` while still wanted), the person's state is `unmanaged_in_group` once they no longer
+  belong, the panel always shows it, and `access-sync-unmanaged` alerts once (`access.unmanaged`
+  audit). It must be removed in Cloudflare by hand.
 - **Held for an owner** (`held` in the status, with each guard's reason): the first pass for a
   group (a preview; approving it is "Start syncing"), more than 3 removals or a quarter of the
-  dashboard's emails, more than 10 additions, a pass that would empty the group or runs on a
-  database with no active owner or account, and removals while the group has changed outside the
-  dashboard (additions still go through). POST `/approve` names the held plan's `fingerprint`;
-  409 if it changed since. Taking the group past 900 rules can't be approved.
+  dashboard's emails within 24 hours (this pass's plus `access.removed` in the last day; the
+  quarter counts at least four emails), more than 10 additions, a pass that would empty the
+  group or runs on a database with no active owner or account, and removals while the group has
+  changed outside the dashboard (additions still go through). POST `/approve` names the held
+  plan's `fingerprint`; 409 if it changed since. The approval lifts only that held plan: if the
+  plan changes before the pass, it is spent (`access.approval_expired`). Taking the group past
+  900 rules, and a preview on a group named `Officers` or `Launchpad` or already holding rules
+  that aren't plain emails, can't be approved.
 - **Pause:** POST `/pause` and `/resume` (owners) switch every Cloudflare call off and on, and
   survive restarts. The worker pauses itself when a write doesn't read back as planned, the
-  group is gone (404), or Cloudflare refuses a write as malformed (400).
-- **Failures:** retried after 1, 5 and 15 minutes, then hourly; a 429 waits for `retry-after`; a
+  group is gone (404), Cloudflare refuses a write as malformed (400), or the worker hits an
+  internal error (`internal_error`: a panic is caught, the rest of the dashboard keeps running).
+- **Failures:** retried after 1, 5 and 15 minutes, then hourly; a 429 waits for `retry-after`
+  (at most an hour); a
   401 or 403 retries hourly and alerts. A revoke refused with 403 is skipped with a warning
   (`revokeRefusedAt`, `access.revoke_skipped`): the token can't end sessions, and the dashboard
-  never asks for a broader permission.
+  never asks for a broader permission. An email removed within ten minutes of being added gets no
+  session ending, and `access-sync-quick-removal` alerts, so a mistyped (or someone else's)
+  address can't be used to end that person's sessions.
 - **Status:** GET `/api/admin/access-sync` (directors; `canManage` is true for an owner) shows
   the last plan, what is held, sessions still to end, failures and the token's expiry. Directors
   see each officer's `access` (`{email, state, detail}`) on `Officer` and pending invites'
@@ -557,16 +573,21 @@ call is made.
 - **Invite emails grant access** before anyone has signed in with the invited Discord account.
   They are marked `invite` (or `expired_invite`, for an account that kept an expired invite's
   email) in the plan and status, count toward the additions hold, and each grant is audited in
-  `access.added` with the invite and who sent it. The plan also flags an email that is a
+  `access.added` with the invite and who sent it. `inviteGrants` in the status lists every
+  pending invite whose email is in the group, with when it was first sent, how many times it was
+  reissued and `longLived` past 14 days. A reissue while the sync is on is audited as
+  `access.grant_extended`. The plan also flags an email that is a
   plus-address or dot variant of another person's (`aliasOf`).
 - **Audit** (`entity_type` `access_sync`, readable on `/api/admin/audit`): `access.added`,
   `access.removed`, `access.revoked`, `access.revoke_skipped`, `access.revoke_failed`,
   `access.revoke_cancelled`, `access.held`, `access.approved`, `access.paused`,
   `access.resumed`, `access.drift`, `access.readded_by_hand`, `access.restore_requested`,
+  `access.unmanaged`, `access.grant_extended`, `access.approval_expired`,
   `access.failing` and `access.recovered` (on change only). Alerts go through the failure
   webhook at most hourly per key. Logs carry counts and HTTP statuses, never an email or the
   token.
-- **CLI:** `dashboard access-sync plan` prints the plan (GET requests only; changes nothing);
+- **CLI:** `dashboard access-sync plan` prints the plan (GET requests only; changes nothing in
+  Cloudflare, though like every command it migrates an older database file first);
   `dashboard access-sync check` verifies the token, reads the group and tests the revoke
   permission on `access-sync-check@example.invalid`.
 
