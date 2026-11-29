@@ -4,13 +4,17 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"officerdashboard/internal/accesssync"
 	"officerdashboard/internal/accesssync/accessfake"
+	"officerdashboard/internal/notify"
 )
 
 const apiSyncGroup = "3f2c1a9e-0000-4000-8000-00000000abcd"
@@ -81,9 +85,14 @@ func TestAccessSyncOffMakesNoRequestAndChangesNothing(t *testing.T) {
 
 type syncEnv struct {
 	*testEnv
-	fake *accessfake.Fake
-	svc  *accesssync.Service
+	fake   *accessfake.Fake
+	svc    *accesssync.Service
+	alerts *webhookLog
 }
+
+// later moves the clock on (removals are counted over 24 hours, and one within ten minutes of
+// its add skips the session ending), then signs the test's people in again.
+func (s *syncEnv) later(d time.Duration) { s.clock = s.clock.Add(d) }
 
 func newSyncEnv(t *testing.T) *syncEnv {
 	b := make([]byte, 20)
@@ -92,13 +101,22 @@ func newSyncEnv(t *testing.T) *syncEnv {
 	fake := accessfake.New(apiSyncAccount, apiSyncGroup, tok)
 	t.Cleanup(fake.Close)
 	var svc *accesssync.Service
+	alerts := &webhookLog{}
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var m map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&m)
+		alerts.add(m)
+		w.WriteHeader(204)
+	}))
+	t.Cleanup(hook.Close)
 	e := newEnv(t, func(c *Config) {
-		svc = accesssync.New(accesssync.Config{Token: tok, AccountID: apiSyncAccount, GroupID: apiSyncGroup}, c.DB, c.Log, nil)
+		c.Alerts = notify.NewAlerter(hook.URL, nil)
+		svc = accesssync.New(accesssync.Config{Token: tok, AccountID: apiSyncAccount, GroupID: apiSyncGroup}, c.DB, c.Log, c.Alerts)
 		svc.Client.BaseURL = fake.URL
 		c.AccessSync = svc
 	})
 	svc.Now = e.cfg.Now
-	return &syncEnv{testEnv: e, fake: fake, svc: svc}
+	return &syncEnv{testEnv: e, fake: fake, svc: svc, alerts: alerts}
 }
 
 func (s *syncEnv) pass() {
@@ -163,6 +181,24 @@ func TestAccessSyncThroughTheAPI(t *testing.T) {
 		t.Fatalf("invites: %s", invites.Raw)
 	}
 
+	// The invite is listed as a grant made before anyone signed in; a reissue is audited as
+	// extending the grant, and an invite kept alive past 14 days is flagged.
+	st = s.mustOK(s.get("/api/admin/access-sync", d))
+	if st.str("inviteGrants", 0, "email") != "sam@example.org" || st.at("inviteGrants", 0, "reissues") != float64(0) || st.at("inviteGrants", 0, "longLived") != false {
+		t.Fatalf("invite grants: %s", st.Raw)
+	}
+	s.later(15 * 24 * time.Hour)
+	d, owner = s.director(), s.as("user-leadership")
+	s.mustOK(s.post("/api/invites", map[string]any{"name": "Sam Lee", "discordId": "100000000000000777", "subteamId": "team-events"}, d))
+	if a := s.scalar(`SELECT after_json FROM audit_log WHERE action='access.grant_extended'`).(string); !strings.Contains(a, `"email":"sam@example.org"`) || !strings.Contains(a, inv.str("invite", "id")) {
+		t.Fatalf("grant_extended audit = %s", a)
+	}
+	s.pass()
+	st = s.mustOK(s.get("/api/admin/access-sync", d))
+	if st.at("inviteGrants", 0, "reissues") != float64(1) || st.at("inviteGrants", 0, "longLived") != true {
+		t.Fatalf("after a reissue 15 days on: %s", st.Raw)
+	}
+
 	// Revoking the invite removes it and ends the session.
 	s.mustOK(s.do("DELETE", "/api/invites/"+inv.str("invite", "id"), nil, d))
 	s.pass()
@@ -170,7 +206,10 @@ func TestAccessSyncThroughTheAPI(t *testing.T) {
 		t.Fatalf("revoked invite: group %v revoked %v", s.fake.Emails(), s.fake.Revoked())
 	}
 
-	// Pause stops every call, survives in the database, and only an owner can do it.
+	// Pause stops every call, survives in the database, and only an owner can do it. (A day
+	// on, so this removal isn't held with the invite's in the 24-hour count.)
+	s.later(25 * time.Hour)
+	d, owner = s.director(), s.as("user-leadership")
 	refused(t, "director pauses", s.post("/api/admin/access-sync/pause", nil, d), "Requires dashboard owner")
 	s.mustOK(s.post("/api/admin/access-sync/pause", nil, owner))
 	s.fake.Reset()
@@ -198,7 +237,18 @@ func TestAccessSyncThroughTheAPI(t *testing.T) {
 	if r := s.post("/api/admin/access-sync/restore", map[string]any{"accessEmail": "riley@example.org"}, d); r.Status != 409 {
 		t.Fatalf("restoring someone not removed by hand: %d", r.Status)
 	}
+	before := len(s.alerts.all())
 	s.mustOK(s.post("/api/admin/access-sync/restore", map[string]any{"accessEmail": "ava@example.org"}, d))
+	// Owners hear about it, with no email in the alert (F-4).
+	restoredAlert := ""
+	for _, a := range s.alerts.all()[before:] {
+		if c, _ := a["content"].(string); strings.Contains(c, "Restore access") {
+			restoredAlert = c
+		}
+	}
+	if restoredAlert == "" || strings.Contains(restoredAlert, "@") {
+		t.Fatalf("restore alert = %q (alerts %v)", restoredAlert, s.alerts.all()[before:])
+	}
 	s.pass()
 	if !strings.Contains(strings.Join(s.fake.Emails(), ","), "ava@example.org") {
 		t.Fatalf("not restored: %v", s.fake.Emails())
@@ -244,6 +294,8 @@ func TestAccessSyncAddAccountAndOwnerTurnedOffByAnotherOwner(t *testing.T) {
 		t.Fatalf("audit = %s", a)
 	}
 
+	s.later(time.Hour) // not a quick removal
+	owner = s.as("user-leadership")
 	s.mustOK(s.do("PATCH", "/api/admin/users/user-director", map[string]any{"active": false}, owner))
 	s.pass()
 	if strings.Contains(strings.Join(s.fake.Emails(), ","), "second.owner@example.org") || !strings.Contains(strings.Join(s.fake.Revoked(), ","), "second.owner@example.org") {

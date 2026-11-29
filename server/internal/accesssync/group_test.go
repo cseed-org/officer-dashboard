@@ -121,3 +121,22 @@ func TestVerifyWriteCatchesEverySurprise(t *testing.T) {
 		}
 	}
 }
+
+// F-22 (M9): a rule with any top-level key besides "email" is not a plain email rule, so the
+// sync never treats it as its own.
+func TestOnlyPlainEmailRulesAreTheSyncs(t *testing.T) {
+	for _, raw := range []string{
+		`{"email":{"email":"a@x.org"},"extra":1}`,
+		`{"email":{"email":"A@x.org"}}`,
+		`{"email":{"email":" a@x.org"}}`,
+		`{"email":{"mail":"a@x.org"}}`,
+		`{"email_domain":{"domain":"x.org"}}`,
+	} {
+		if got := emailOf([]byte(raw)); got != "" {
+			t.Errorf("%s read as the sync's email %q", raw, got)
+		}
+	}
+	if got := emailOf([]byte(`{"email":{"email":"a@x.org","note":"kept"}}`)); got != "a@x.org" {
+		t.Errorf("an extra key inside the email object should be tolerated, got %q", got)
+	}
+}

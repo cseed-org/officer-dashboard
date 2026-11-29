@@ -22,6 +22,7 @@ type AccessInvite struct {
 	InviteID, Name, Email, InvitedBy string
 	InvitedByName                    *string
 	ExpiresAt                        *int64
+	CreatedAt                        int64
 }
 
 // AccessMember is an access_sync_members row: an email the dashboard put in its group.
@@ -70,7 +71,11 @@ type AccessSnapshot struct {
 	Invites                   []AccessInvite
 	Members                   []AccessMember
 	ActiveUsers, ActiveOwners int
-	State                     AccessSyncState
+	// RecentRemovals is how many emails the sync removed since the time AccessSnapshot was given.
+	RecentRemovals int
+	// QueuedRevocations is how many session endings are still queued.
+	QueuedRevocations int
+	State             AccessSyncState
 }
 
 const accessStateCols = `generation,paused,paused_reason,group_id,group_name,group_updated_at,group_fingerprint,pending_fingerprint,drift_at,last_success_at,last_error,failures,failing_since,held_plan,held_reason,held_at,approved_fingerprint,revoke_refused_at`
@@ -88,14 +93,18 @@ func (q *Queries) AccessSyncState(ctx context.Context) (AccessSyncState, error) 
 	return st, notFound(err)
 }
 
-// AccessSnapshot reads the people, invites, members, counts and state the planner needs.
-// Run it inside ReadTx so every part comes from the same snapshot.
-func (q *Queries) AccessSnapshot(ctx context.Context) (*AccessSnapshot, error) {
-	out := &AccessSnapshot{People: []AccessPerson{}, Invites: []AccessInvite{}, Members: []AccessMember{}}
-	rows, err := q.q.QueryContext(ctx, `SELECT u.id, u.name, u.access_email, u.active, u.is_owner,
- EXISTS(SELECT 1 FROM audit_log a WHERE a.action='user.created' AND a.entity_id=u.id
+// accessPeopleSQL reads every account with an access email. The expired-invite check filters
+// on entity_type so it uses audit_entity_idx instead of scanning the audit log (F-9).
+const accessPeopleSQL = `SELECT u.id, u.name, u.access_email, u.active, u.is_owner,
+ EXISTS(SELECT 1 FROM audit_log a WHERE a.entity_type='user' AND a.entity_id=u.id AND a.action='user.created'
   AND json_extract(a.after_json,'$.accessEmailFrom')='expired invite' AND json_extract(a.after_json,'$.accessEmail')=u.access_email)
- FROM users u WHERE u.access_email IS NOT NULL ORDER BY u.rowid`)
+ FROM users u WHERE u.access_email IS NOT NULL ORDER BY u.rowid`
+
+// AccessSnapshot reads the people, invites, members, counts and state the planner needs;
+// removedSince bounds RecentRemovals. Run it inside ReadTx so every part comes from the same snapshot.
+func (q *Queries) AccessSnapshot(ctx context.Context, removedSince int64) (*AccessSnapshot, error) {
+	out := &AccessSnapshot{People: []AccessPerson{}, Invites: []AccessInvite{}, Members: []AccessMember{}}
+	rows, err := q.q.QueryContext(ctx, accessPeopleSQL)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +120,7 @@ func (q *Queries) AccessSnapshot(ctx context.Context) (*AccessSnapshot, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows, err = q.q.QueryContext(ctx, `SELECT i.id, i.name, i.access_email, i.invited_by, u.name, i.expires_at FROM invites i LEFT JOIN users u ON u.id=i.invited_by
+	rows, err = q.q.QueryContext(ctx, `SELECT i.id, i.name, i.access_email, i.invited_by, u.name, i.expires_at, i.created_at FROM invites i LEFT JOIN users u ON u.id=i.invited_by
  WHERE i.accepted_at IS NULL AND i.access_email IS NOT NULL ORDER BY i.created_at, i.id`)
 	if err != nil {
 		return nil, err
@@ -119,11 +128,12 @@ func (q *Queries) AccessSnapshot(ctx context.Context) (*AccessSnapshot, error) {
 	for rows.Next() {
 		var i AccessInvite
 		var exp *Ms
-		if err := rows.Scan(&i.InviteID, &i.Name, &i.Email, &i.InvitedBy, &i.InvitedByName, &exp); err != nil {
+		var created Ms
+		if err := rows.Scan(&i.InviteID, &i.Name, &i.Email, &i.InvitedBy, &i.InvitedByName, &exp, &created); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		i.ExpiresAt = msPtr(exp)
+		i.ExpiresAt, i.CreatedAt = msPtr(exp), int64(created)
 		out.Invites = append(out.Invites, i)
 	}
 	rows.Close()
@@ -134,6 +144,12 @@ func (q *Queries) AccessSnapshot(ctx context.Context) (*AccessSnapshot, error) {
 		return nil, err
 	}
 	if err := q.q.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(is_owner),0) FROM users WHERE active=1`).Scan(&out.ActiveUsers, &out.ActiveOwners); err != nil {
+		return nil, err
+	}
+	if err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM audit_log WHERE entity_type='access_sync' AND action='access.removed' AND created_at>?`, removedSince).Scan(&out.RecentRemovals); err != nil {
+		return nil, err
+	}
+	if err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM access_sync_revocations`).Scan(&out.QueuedRevocations); err != nil {
 		return nil, err
 	}
 	if out.State, err = q.AccessSyncState(ctx); err != nil {
@@ -298,6 +314,45 @@ func (q *Queries) AccessSyncGeneration(ctx context.Context) (int64, error) {
 		return 0, nil
 	}
 	return g, err
+}
+
+// AccessInviteGrant is a pending invite whose email the dashboard put in its group.
+type AccessInviteGrant struct {
+	InviteID, Name, Email string
+	InvitedByName         *string
+	ExpiresAt             *int64
+	FirstSentAt           int64 // the earliest of the invite's created and reissued audit entries
+	Reissues              int
+}
+
+// AccessInviteGrants lists every not-yet-accepted invite whose email the dashboard recorded
+// as added (or adding) to its group, with when it was first sent and how often it was reissued.
+func (q *Queries) AccessInviteGrants(ctx context.Context) ([]AccessInviteGrant, error) {
+	rows, err := q.q.QueryContext(ctx, `SELECT i.id, i.name, i.access_email, u.name, i.expires_at, i.created_at,
+ (SELECT min(a.created_at) FROM audit_log a WHERE a.entity_type='invite' AND a.entity_id=i.id AND a.action IN ('invite.created','invite.reissued')),
+ (SELECT count(*) FROM audit_log a WHERE a.entity_type='invite' AND a.entity_id=i.id AND a.action='invite.reissued')
+ FROM invites i JOIN access_sync_members m ON m.email=i.access_email AND m.state IN ('added','adding')
+ LEFT JOIN users u ON u.id=i.invited_by
+ WHERE i.accepted_at IS NULL ORDER BY i.created_at, i.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AccessInviteGrant{}
+	for rows.Next() {
+		var g AccessInviteGrant
+		var exp, first *Ms
+		var created Ms
+		if err := rows.Scan(&g.InviteID, &g.Name, &g.Email, &g.InvitedByName, &exp, &created, &first, &g.Reissues); err != nil {
+			return nil, err
+		}
+		g.ExpiresAt, g.FirstSentAt = msPtr(exp), int64(created)
+		if first != nil && int64(*first) < g.FirstSentAt {
+			g.FirstSentAt = int64(*first)
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
 }
 
 // ResetAccessMembers forgets every recorded email and queued revoke: the sync was started

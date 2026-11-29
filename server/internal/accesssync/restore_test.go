@@ -111,14 +111,14 @@ func TestConcurrentEditsRunOnePassAtATime(t *testing.T) {
 	defer cancel()
 	e.svc.Start(ctx)
 	var wg sync.WaitGroup
+	exp := time.Now().Add(7 * 24 * time.Hour).UnixMilli()
 	for i := 0; i < 8; i++ {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
 			e.exec(`UPDATE users SET title=? WHERE id='user-ava'`, fmt.Sprint(i))
-			if i%2 == 0 {
-				e.exec(`UPDATE users SET access_email=? WHERE id='user-ava'`, fmt.Sprintf("ava%d@example.org", i))
-			}
+			e.exec(`INSERT INTO invites(id,name,discord_id,subteam_id,invited_by,method,token_hash,expires_at,access_email,created_at)
+ SELECT ?,'Invitee',?,id,'user-director','link',?,?,?,? FROM subteams LIMIT 1`, fmt.Sprintf("inv-%d", i), fmt.Sprintf("10000000000000080%d", i), fmt.Sprintf("h%d", i), exp, fmt.Sprintf("new%d@example.org", i), time.Now().UnixMilli())
 			e.svc.Kick()
 			_ = e.svc.RunPass(ctx)
 		}(i)
@@ -130,9 +130,13 @@ func TestConcurrentEditsRunOnePassAtATime(t *testing.T) {
 	if n := e.fake.MaxInFlight(); n != 1 {
 		t.Fatalf("%d Cloudflare calls ran at once; passes overlapped", n)
 	}
-	want := e.scalar(`SELECT access_email FROM users WHERE id='user-ava'`).(string)
 	got := e.fake.Emails()
-	if !has(got, want) || len(got) != 5 {
-		t.Fatalf("group %v, database says ava is %s", got, want)
+	if len(got) != 13 {
+		t.Fatalf("group %v: want the five accounts and the eight invites", got)
+	}
+	for i := 0; i < 8; i++ {
+		if !has(got, fmt.Sprintf("new%d@example.org", i)) {
+			t.Fatalf("group %v lacks invite %d", got, i)
+		}
 	}
 }

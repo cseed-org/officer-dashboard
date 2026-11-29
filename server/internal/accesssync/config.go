@@ -1,9 +1,14 @@
 package accesssync
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"log/slog"
 	"regexp"
 	"strings"
+	"time"
 
 	"officerdashboard/internal/store"
 )
@@ -14,6 +19,39 @@ import (
 type Config struct {
 	Token, AccountID, GroupID string
 }
+
+const redacted = "[redacted]"
+
+// String, GoString, Format, LogValue and MarshalJSON never show the token, so a Config
+// printed, logged or encoded by mistake can't leak it (F-19).
+func (c Config) String() string {
+	return "accesssync.Config{AccountID:" + c.AccountID + " GroupID:" + c.GroupID + " Token:" + c.tokenShown() + "}"
+}
+func (c Config) GoString() string { return c.String() }
+
+// Format covers every fmt verb (%v, %+v, %#v, %s, %q, …).
+func (c Config) Format(f fmt.State, verb rune) { _, _ = io.WriteString(f, c.String()) }
+
+// LogValue is what log/slog records.
+func (c Config) LogValue() slog.Value {
+	return slog.GroupValue(slog.String("account_id", c.AccountID), slog.String("group_id", c.GroupID), slog.String("token", c.tokenShown()))
+}
+
+// MarshalJSON leaves the token out.
+func (c Config) MarshalJSON() ([]byte, error) {
+	return json.Marshal(map[string]string{"accountId": c.AccountID, "groupId": c.GroupID, "token": c.tokenShown()})
+}
+
+func (c Config) tokenShown() string {
+	if c.Token == "" {
+		return ""
+	}
+	return redacted
+}
+
+// inviteTTL matches the API's: an invite with no expiry counts as expired this long after
+// it was created (F-20).
+const inviteTTL = 7 * 24 * time.Hour
 
 // The environment variables the sync reads.
 const (
@@ -65,11 +103,21 @@ func ConfigFromEnv(getenv func(string) string, tokenFileSet bool) (Config, bool,
 	return cfg, true, nil
 }
 
+// InviteLive reports whether a pending invite's email belongs in the group at now: before its
+// expiry, or, for an old invite with none, within inviteTTL of being created.
+func InviteLive(expiresAt *int64, createdAt, now int64) bool {
+	if expiresAt != nil {
+		return *expiresAt > now
+	}
+	return createdAt+inviteTTL.Milliseconds() > now
+}
+
 // InputFrom turns a database snapshot and the group into the planner's input. Wanted is
 // every active account's access email and every pending, unexpired invite's.
 func InputFrom(snap *store.AccessSnapshot, groupID string, g *Group, now int64) *Input {
 	in := &Input{Wanted: map[string]Person{}, Members: map[string]store.AccessMember{}, OwnerEmails: map[string]bool{},
-		ActiveUsers: snap.ActiveUsers, ActiveOwners: snap.ActiveOwners, State: snap.State, GroupID: groupID, Group: g}
+		ActiveUsers: snap.ActiveUsers, ActiveOwners: snap.ActiveOwners, State: snap.State, GroupID: groupID, Group: g,
+		RecentRemovals: snap.RecentRemovals, QueuedRevocations: snap.QueuedRevocations}
 	for _, p := range snap.People {
 		if p.IsOwner {
 			in.OwnerEmails[p.Email] = true
@@ -84,7 +132,7 @@ func InputFrom(snap *store.AccessSnapshot, groupID string, g *Group, now int64) 
 		in.Wanted[p.Email] = Person{Email: p.Email, Name: p.Name, Source: src, UserID: p.UserID, Owner: p.IsOwner}
 	}
 	for _, i := range snap.Invites {
-		if i.ExpiresAt != nil && *i.ExpiresAt <= now {
+		if !InviteLive(i.ExpiresAt, i.CreatedAt, now) {
 			continue
 		}
 		if _, taken := in.Wanted[i.Email]; taken {

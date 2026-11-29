@@ -10,18 +10,19 @@ import (
 
 // Per-person states, shown to directors as a chip on the Officers page.
 const (
-	PersonSyncOff       = "sync_off"        // the sync isn't configured on this server
-	PersonNoEmail       = "no_email"        // Cloudflare is managed by hand for this person
-	PersonPaused        = "paused"          // an owner (or a surprise) paused the sync
-	PersonNotStarted    = "not_started"     // waiting for an owner to start syncing
-	PersonHasAccess     = "has_access"      // in the dashboard's group
-	PersonAdding        = "adding"          // on the way in
-	PersonRemoving      = "removing"        // on the way out (or their session is being ended)
-	PersonWaiting       = "waiting"         // Cloudflare is failing; the change is saved and waits
-	PersonHeld          = "held"            // part of a plan waiting for an owner
-	PersonRemovedByHand = "removed_by_hand" // someone removed it in Cloudflare; Restore access puts it back
-	PersonByHand        = "by_hand"         // in the group, but put there by hand
-	PersonNone          = "none"            // turned off, and not in the dashboard's group
+	PersonSyncOff       = "sync_off"           // the sync isn't configured on this server
+	PersonNoEmail       = "no_email"           // Cloudflare is managed by hand for this person
+	PersonPaused        = "paused"             // an owner (or a surprise) paused the sync
+	PersonNotStarted    = "not_started"        // waiting for an owner to start syncing
+	PersonHasAccess     = "has_access"         // in the dashboard's group
+	PersonAdding        = "adding"             // on the way in
+	PersonRemoving      = "removing"           // on the way out (or their session is being ended)
+	PersonWaiting       = "waiting"            // Cloudflare is failing; the change is saved and waits
+	PersonHeld          = "held"               // part of a plan waiting for an owner
+	PersonRemovedByHand = "removed_by_hand"    // someone removed it in Cloudflare; Restore access puts it back
+	PersonByHand        = "by_hand"            // wanted and in the group, but not recorded by the dashboard (for example after a restore)
+	PersonUnmanaged     = "unmanaged_in_group" // not wanted, yet still in the group: the dashboard can't remove it (F-1)
+	PersonNone          = "none"               // turned off, and not in the dashboard's group
 )
 
 // PersonState is one person's chip.
@@ -37,12 +38,13 @@ type StateIndex struct {
 	members                              map[string]string
 	revoking                             map[string]bool
 	heldAdd, heldRemove, byHand          map[string]bool
+	unrecorded                           map[string]bool
 }
 
 // Index reads what the chips need. svc is nil when the sync isn't configured; then every
 // state is sync_off (or no_email), and nothing touches Cloudflare either way.
 func Index(ctx context.Context, q *store.Queries, svc *Service, now time.Time) (*StateIndex, error) {
-	x := &StateIndex{members: map[string]string{}, revoking: map[string]bool{}, heldAdd: map[string]bool{}, heldRemove: map[string]bool{}, byHand: map[string]bool{}}
+	x := &StateIndex{members: map[string]string{}, revoking: map[string]bool{}, heldAdd: map[string]bool{}, heldRemove: map[string]bool{}, byHand: map[string]bool{}, unrecorded: map[string]bool{}}
 	if svc == nil {
 		return x, nil
 	}
@@ -94,6 +96,9 @@ func Index(ctx context.Context, q *store.Queries, svc *Service, now time.Time) (
 		for _, e := range p.ByHand {
 			x.byHand[e] = true
 		}
+		for _, e := range p.Unrecorded {
+			x.unrecorded[e] = true
+		}
 	}
 	return x, nil
 }
@@ -118,7 +123,7 @@ func (x *StateIndex) For(email *string, wanted bool) PersonState {
 		case m == StateAdded:
 			return PersonState{State: PersonHasAccess}
 		case x.byHand[e]:
-			return PersonState{State: PersonByHand, Detail: "In the dashboard's Access group, but added there by hand: the dashboard won't remove it."}
+			return PersonState{State: PersonByHand, Detail: "In the dashboard's Access group, but not recorded by the dashboard (for example after a restore): it won't remove this email when they're turned off. Remove it in Cloudflare by hand then."}
 		case !x.started:
 			return PersonState{State: PersonNotStarted}
 		case x.heldAdd[e]:
@@ -137,6 +142,8 @@ func (x *StateIndex) For(email *string, wanted bool) PersonState {
 			return PersonState{State: PersonWaiting, Detail: x.lastError}
 		}
 		return PersonState{State: PersonRemoving}
+	case x.unrecorded[e]:
+		return PersonState{State: PersonUnmanaged, Detail: "Still in the dashboard's Cloudflare Access group, which the dashboard doesn't manage for this email (for example after a restore). Remove it in Cloudflare by hand."}
 	case x.revoking[e]:
 		return PersonState{State: PersonRemoving, Detail: "Out of the group; ending their Cloudflare session."}
 	}

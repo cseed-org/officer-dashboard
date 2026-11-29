@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"sort"
 	"strings"
+	"time"
 
 	"officerdashboard/internal/store"
 )
@@ -33,6 +34,12 @@ const (
 	HoldRemovals   = 3   // more removals than this in one pass are held
 	HoldAdditions  = 10  // more additions than this in one pass are held
 	HoldQuarterDen = 4   // more than a quarter of the dashboard's emails removed is held
+	// HoldQuarterFloor: the quarter rule counts at least this many emails, so a club with
+	// one to three emails can still turn one person off without an owner (F-11). Emptying
+	// the group is still held, by G4.
+	HoldQuarterFloor = 4
+	// HoldWindow is how far back removals count toward G3, besides this pass's (F-10).
+	HoldWindow = 24 * time.Hour
 )
 
 // Person is one email that should be in the group.
@@ -45,14 +52,18 @@ type Person struct {
 
 // Input is everything one plan is made from.
 type Input struct {
-	Wanted       map[string]Person
-	Members      map[string]store.AccessMember
-	OwnerEmails  map[string]bool // access emails of every owner account, active or not
-	ActiveUsers  int
-	ActiveOwners int
-	State        store.AccessSyncState
-	GroupID      string // configured
-	Group        *Group
+	Wanted      map[string]Person
+	Members     map[string]store.AccessMember
+	OwnerEmails map[string]bool // access emails of every owner account, active or not
+	// RecentRemovals is how many emails the dashboard removed in the last HoldWindow.
+	RecentRemovals int
+	// QueuedRevocations is how many session endings are still waiting to be sent.
+	QueuedRevocations int
+	ActiveUsers       int
+	ActiveOwners      int
+	State             store.AccessSyncState
+	GroupID           string // configured
+	Group             *Group
 }
 
 // Item is one email in a plan, as the status panel and the CLI show it.
@@ -126,9 +137,16 @@ var (
 	// G3: hold a pass with many changes.
 	g3Size = func(in *Input, p *Plan, managed int) *Hold {
 		r, a := len(p.Removes), len(p.Adds)
-		if r > HoldRemovals || (r > 0 && r*HoldQuarterDen > managed) || a > HoldAdditions {
+		// Removals count over the last 24 hours as well as this pass, so turning people off
+		// one at a time is held at the same point as turning them off together.
+		window := r + in.RecentRemovals
+		base := managed + in.RecentRemovals
+		if base < HoldQuarterFloor {
+			base = HoldQuarterFloor
+		}
+		if (r > 0 && (window > HoldRemovals || window*HoldQuarterDen > base)) || a > HoldAdditions {
 			return &Hold{Guard: "G3", Scope: "all", Approvable: true,
-				Reason: "This pass would add " + itoa(a) + " and remove " + itoa(r) + " emails, more than the sync makes on its own (over 3 removals, over a quarter of the dashboard's emails, or over 10 additions)."}
+				Reason: "This pass would add " + itoa(a) + " and remove " + itoa(r) + " emails (" + itoa(window) + " removed within 24 hours, counting this pass), more than the sync makes on its own: over 3 removals or over a quarter of the dashboard's emails within 24 hours, or over 10 additions."}
 		}
 		return nil
 	}
@@ -153,11 +171,36 @@ var (
 	// G7: the first pass for a group is a preview an owner starts.
 	g7Preview = func(in *Input, p *Plan) *Hold {
 		if p.Preview {
-			return &Hold{Guard: "G7", Scope: "all", Approvable: true, Reason: "The sync hasn't been started for this group yet. Review who it would add, then press Start syncing."}
+			reason := "The sync hasn't been started for this group yet. Review who it would add, then press Start syncing."
+			if in.State.GroupID != nil && *in.State.GroupID != in.GroupID {
+				reason += " This is a different group from the one the sync used before. Starting drops " + itoa(in.QueuedRevocations) +
+					" session endings still queued for the old group, and the old group keeps every email the dashboard put in it: remove them there by hand."
+			}
+			return &Hold{Guard: "G7", Scope: "all", Approvable: true, Reason: reason}
 		}
 		return nil
 	}
 	// Size: never take the group past MaxRules.
+	// The configured group must be the dashboard's own, new group (F-16): never start on a
+	// group named Officers or Launchpad, or one already holding rules that aren't plain emails.
+	gWrongGroup = func(in *Input, p *Plan) *Hold {
+		if !p.Preview {
+			return nil
+		}
+		name := strings.ToLower(strings.TrimSpace(in.Group.Name))
+		other := 0
+		for _, r := range in.Group.Include {
+			if r.Email == "" {
+				other++
+			}
+		}
+		if name == "officers" || name == "launchpad" || other > 0 {
+			return &Hold{Guard: "group", Scope: "all", Approvable: false,
+				Reason: "The group in CLOUDFLARE_ACCESS_SYNC_GROUP_ID is named \"" + in.Group.Name + "\" and already holds " + itoa(len(in.Group.Include)) + " entries (" + itoa(other) +
+					" of them not plain emails). The sync must write a new group of its own, never Officers or Launchpad. Check the group ID in dashboard.env."}
+		}
+		return nil
+	}
 	gLimit = func(in *Input, p *Plan) *Hold {
 		if p.RulesAfter > MaxRules && len(p.Adds) > 0 {
 			return &Hold{Guard: "limit", Scope: "all", Approvable: false,
@@ -259,7 +302,7 @@ func Build(in *Input) *Plan {
 	}
 	p.RulesAfter = p.RulesBefore - removed + len(p.Adds)
 
-	for _, h := range []*Hold{gLimit(in, p), g3Size(in, p, managed), g4Empty(in, p), g5Drift(in, p), g7Preview(in, p)} {
+	for _, h := range []*Hold{gWrongGroup(in, p), gLimit(in, p), g3Size(in, p, managed), g4Empty(in, p), g5Drift(in, p), g7Preview(in, p)} {
 		if h != nil {
 			p.Holds = append(p.Holds, *h)
 		}

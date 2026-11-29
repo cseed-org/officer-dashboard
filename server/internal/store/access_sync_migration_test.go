@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -64,5 +65,32 @@ func TestAccessSyncMigrationAddsOnlyStateAndTriggers(t *testing.T) {
 	}
 	if err := db.QueryRow(`SELECT count(*) FROM access_sync_state`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("state rows after a rerun = %d", n)
+	}
+}
+
+// F-9: the snapshot's expired-invite check uses the audit index, not a scan of the audit log.
+func TestAccessPeopleQueryUsesTheAuditIndex(t *testing.T) {
+	db, err := Open(t.TempDir() + "/plan.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rows, err := db.R.Query(`EXPLAIN QUERY PLAN ` + accessPeopleSQL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	joined := strings.Join(plan, "\n")
+	if !strings.Contains(joined, "USING INDEX audit_entity_idx") || strings.Contains(joined, "SCAN a") {
+		t.Fatalf("query plan:\n%s", joined)
 	}
 }

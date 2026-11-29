@@ -173,6 +173,15 @@ var scenarios = map[string]func() error{
 		}
 		return nil
 	},
+	"group": func() error {
+		g, _ := ParseGroup([]byte(`{"name":"Officers","include":[{"email":{"email":"me@x.org"}}]}`))
+		in := &Input{Wanted: map[string]Person{"a@x.org": {Email: "a@x.org"}}, Members: map[string]store.AccessMember{}, OwnerEmails: map[string]bool{}, ActiveUsers: 1, ActiveOwners: 1, GroupID: testGroup, Group: g}
+		p := Build(in)
+		if add, _, _ := p.Decide(&p.Fingerprint); len(add) != 0 || !has(holdsOf(p), "group") {
+			return errors.New("group: a preview on the Officers group could be started")
+		}
+		return nil
+	},
 	"limit": func() error {
 		in := planInput()
 		rules := []string{}

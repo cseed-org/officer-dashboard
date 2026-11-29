@@ -24,6 +24,9 @@ import (
 // DefaultBaseURL is Cloudflare's API v4 root.
 const DefaultBaseURL = "https://api.cloudflare.com/client/v4"
 
+// MaxRetryAfter caps how long a 429's Retry-After may make the sync wait.
+const MaxRetryAfter = time.Hour
+
 // Client calls the four Access endpoints the sync uses. Its errors never carry the token,
 // a request or response body, an email or a URL: an operation name and an HTTP status only.
 type Client struct {
@@ -120,6 +123,9 @@ func (c *Client) do(ctx context.Context, op, method, path string, body []byte) (
 			// https://developers.cloudflare.com/fundamentals/api/reference/limits/
 			if n, err := strconv.Atoi(strings.TrimSpace(res.Header.Get("Retry-After"))); err == nil && n > 0 {
 				e.RetryAfter = time.Duration(n) * time.Second
+				if e.RetryAfter > MaxRetryAfter {
+					e.RetryAfter = MaxRetryAfter // a huge value would stall the sync until a restart (F-12)
+				}
 			}
 		}
 		return nil, e

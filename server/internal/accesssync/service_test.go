@@ -70,7 +70,7 @@ func TestSwitchOnIsAPreviewAnOwnerStarts(t *testing.T) {
 	if a := e.audits("access.added"); len(a) != 2 || !strings.Contains(a[0]+a[1], `"source":"account"`) {
 		t.Fatalf("access.added audits = %v", a)
 	}
-	if got := methods(e.fake.Calls()); got != "GET GET PUT GET" {
+	if got := methods(e.fake.Calls()); got != "GET GET GET PUT GET" {
 		t.Fatalf("calls = %q, want the preview GET, then GET, PUT and the verify GET", got)
 	}
 }
@@ -85,7 +85,7 @@ func TestTurnOffRemovesFromTheGroupThenRevokesAndTurnOnAddsBack(t *testing.T) {
 	if got := e.fake.Emails(); sameSet(got, "priya@example.org") || len(got) != 4 {
 		t.Fatalf("group = %v", got)
 	}
-	if got := methods(e.fake.Calls()); got != "GET PUT GET REVOKE" {
+	if got := methods(e.fake.Calls()); got != "GET GET PUT GET REVOKE" {
 		t.Fatalf("calls = %q: the removal must be written and verified before the revoke", got)
 	}
 	if r := e.fake.Revoked(); !sameSet(r, "priya@example.org") {
@@ -105,7 +105,7 @@ func TestTurnOffRemovesFromTheGroupThenRevokesAndTurnOnAddsBack(t *testing.T) {
 	if err := e.pass(); err != nil {
 		t.Fatal(err)
 	}
-	if got := methods(e.fake.Calls()); got != "GET PUT GET" {
+	if got := methods(e.fake.Calls()); got != "GET GET PUT GET" {
 		t.Fatalf("turning back on sent %q: an add, never a revoke", got)
 	}
 	if !sameSet(e.fake.Emails(), "owner@example.org", "director@example.org", "priya@example.org", "ava@example.org", "riley@example.org") {
@@ -154,7 +154,7 @@ func TestRevokedInviteAndEmailChange(t *testing.T) {
 	if err := e.pass(); err != nil {
 		t.Fatal(err)
 	}
-	if got := methods(e.fake.Calls()); got != "GET PUT GET REVOKE" {
+	if got := methods(e.fake.Calls()); got != "GET GET PUT GET REVOKE" {
 		t.Fatalf("calls = %q", got)
 	}
 	if g := e.fake.Emails(); !sameSet(g, "owner@example.org", "director@example.org", "priya@example.org", "riley@example.org", "ava.new@example.org") {
@@ -391,7 +391,7 @@ func TestVerifyFailurePausesAndNeverWritesAgain(t *testing.T) {
 	if st := e.state(); !st.Paused || *st.PausedReason != "verify" {
 		t.Fatalf("not paused after a surprising write: %+v", st)
 	}
-	if got := methods(e.fake.Calls()); got != "GET PUT GET" {
+	if got := methods(e.fake.Calls()); got != "GET GET PUT GET" {
 		t.Fatalf("calls = %q: one write, one verify read, nothing more", got)
 	}
 	if len(e.fake.Revoked()) != 0 || !e.alerts.has("access-sync-paused") {

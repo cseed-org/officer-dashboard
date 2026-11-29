@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"officerdashboard/internal/accesssync"
 	"officerdashboard/internal/store"
@@ -23,28 +24,45 @@ func (s *Server) kickAccessSync() {
 
 // AccessSyncDTO is GET /api/admin/access-sync.
 type AccessSyncDTO struct {
-	Configured      bool                  `json:"configured"`
-	GroupID         *string               `json:"groupId"`
-	GroupName       *string               `json:"groupName"`
-	Started         bool                  `json:"started"`
-	Paused          bool                  `json:"paused"`
-	PausedReason    *string               `json:"pausedReason"`
-	LastSuccessAt   *string               `json:"lastSuccessAt"`
-	LastError       *string               `json:"lastError"`
-	Failures        int                   `json:"failures"`
-	FailingSince    *string               `json:"failingSince"`
-	Failing         bool                  `json:"failing"` // failing for 15 minutes or more
-	Drift           bool                  `json:"drift"`
-	Plan            *accesssync.Plan      `json:"plan"`
-	PlannedAt       *string               `json:"plannedAt"`
-	Held            *AccessHeldDTO        `json:"held"`
-	Revocations     []AccessRevocationDTO `json:"revocations"`
-	RevokeRefusedAt *string               `json:"revokeRefusedAt"`
-	Token           *AccessTokenDTO       `json:"token"`
-	NoAccessEmail   int                   `json:"noAccessEmail"`
-	Invites         []accesssync.Item     `json:"inviteGrants"`
-	CanManage       bool                  `json:"canManage"` // the viewer is an owner
+	Configured      bool                   `json:"configured"`
+	GroupID         *string                `json:"groupId"`
+	GroupName       *string                `json:"groupName"`
+	Started         bool                   `json:"started"`
+	Paused          bool                   `json:"paused"`
+	PausedReason    *string                `json:"pausedReason"`
+	LastSuccessAt   *string                `json:"lastSuccessAt"`
+	LastError       *string                `json:"lastError"`
+	Failures        int                    `json:"failures"`
+	FailingSince    *string                `json:"failingSince"`
+	Failing         bool                   `json:"failing"` // failing for 15 minutes or more
+	Drift           bool                   `json:"drift"`
+	Plan            *accesssync.Plan       `json:"plan"`
+	PlannedAt       *string                `json:"plannedAt"`
+	Held            *AccessHeldDTO         `json:"held"`
+	Revocations     []AccessRevocationDTO  `json:"revocations"`
+	RevokeRefusedAt *string                `json:"revokeRefusedAt"`
+	Token           *AccessTokenDTO        `json:"token"`
+	NoAccessEmail   int                    `json:"noAccessEmail"`
+	Invites         []AccessInviteGrantDTO `json:"inviteGrants"`
+	CanManage       bool                   `json:"canManage"` // the viewer is an owner
 }
+
+// AccessInviteGrantDTO is a pending invite whose email is in the dashboard's group: access
+// granted before anyone signed in with the invited Discord account (PR 1 review F-5).
+type AccessInviteGrantDTO struct {
+	Email       string  `json:"email"`
+	Name        string  `json:"name"`
+	InviteID    string  `json:"inviteId"`
+	InvitedBy   *string `json:"invitedBy"`
+	FirstSentAt string  `json:"firstSentAt"`
+	ExpiresAt   *string `json:"expiresAt"`
+	Reissues    int     `json:"reissues"`
+	// LongLived: first sent more than 14 days ago, so it has been reissued to stay in.
+	LongLived bool `json:"longLived"`
+}
+
+// inviteGrantLongLived is when an invite kept alive by reissues is flagged.
+const inviteGrantLongLived = 14 * 24 * time.Hour
 
 type AccessHeldDTO struct {
 	Plan        *accesssync.Plan  `json:"plan"`
@@ -78,7 +96,7 @@ func (c *Ctx) accessSyncStatus() error {
 	if err != nil {
 		return err
 	}
-	out := AccessSyncDTO{Revocations: []AccessRevocationDTO{}, Invites: []accesssync.Item{}}
+	out := AccessSyncDTO{Revocations: []AccessRevocationDTO{}, Invites: []AccessInviteGrantDTO{}}
 	for _, u := range users {
 		if u.Active && u.AccessEmail == nil {
 			out.NoAccessEmail++
@@ -111,11 +129,15 @@ func (c *Ctx) accessSyncStatus() error {
 		iso := isoMs(at.UnixMilli())
 		out.PlannedAt = &iso
 		out.Drift = out.Drift || p.Drift
-		for _, it := range p.Adds {
-			if it.Source == accesssync.SourceInvite || it.Source == accesssync.SourceExpiredInvite {
-				out.Invites = append(out.Invites, it)
-			}
-		}
+	}
+	grants, err := q.AccessInviteGrants(ctx)
+	if err != nil {
+		return err
+	}
+	for _, g := range grants {
+		out.Invites = append(out.Invites, AccessInviteGrantDTO{Email: g.Email, Name: g.Name, InviteID: g.InviteID, InvitedBy: g.InvitedByName,
+			FirstSentAt: isoMs(g.FirstSentAt), ExpiresAt: isoPtr(g.ExpiresAt), Reissues: g.Reissues,
+			LongLived: c.S.nowMs()-g.FirstSentAt > inviteGrantLongLived.Milliseconds()})
 	}
 	if st.HeldPlan != nil {
 		var h accesssync.HeldPlan
@@ -308,6 +330,8 @@ func (c *Ctx) accessSyncRestore() error {
 	if err != nil {
 		return err
 	}
+	// Someone removed this address in Cloudflare on purpose: owners hear that it is going back (F-4).
+	c.S.cfg.Alerts.Alert(context.WithoutCancel(c.Context()), "access-sync-restored", "A director pressed Restore access on the Officers page: an email someone had removed from the dashboard's Cloudflare Access group by hand is going back in. See the audit log for who and which.")
 	c.S.kickAccessSync()
 	writeJSON(c.W, 200, map[string]any{"ok": true})
 	return nil

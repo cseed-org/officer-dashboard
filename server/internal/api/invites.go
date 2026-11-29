@@ -205,6 +205,13 @@ func (c *Ctx) inviteCreate() error {
 			if err := q.ReissueInvite(ctx, i, now); err != nil {
 				return err
 			}
+			// While the Access sync is on, a reissue keeps the invite's email in Cloudflare for
+			// another week: audit that as extending the grant (PR 1 review F-5).
+			if c.S.cfg.AccessSync != nil && i.AccessEmail != nil {
+				if err := c.audit(ctx, q, "access.grant_extended", "access_sync", *i.AccessEmail, nil, map[string]any{"email": *i.AccessEmail, "inviteId": i.ID, "invitedBy": u.ID, "expiresAt": isoPtr(i.ExpiresAt)}); err != nil {
+					return err
+				}
+			}
 			return c.audit(ctx, q, "invite.reissued", "invite", i.ID, prior, i)
 		case errors.Is(err, store.ErrNotFound):
 			i.ID = auth.UUID()

@@ -50,9 +50,13 @@ type Fake struct {
 	clock    int
 	inFlight int
 	maxInFl  int
-	// BeforePut runs just before a PUT is applied, with the lock released: a hand edit
-	// slipped in between the sync's read and its write.
+	// BeforePut runs just before a PUT is applied, with the lock released: a hand edit made
+	// while the sync's write is in flight (the window no read can close: no ETag).
 	BeforePut func(f *Fake)
+	// AfterGet runs after the n-th group GET has been answered (n counts from 1), with the lock
+	// released: a hand edit made between the sync's planning read and its write.
+	AfterGet func(f *Fake, n int)
+	gets     int
 	// DropOnPut names a top-level field the fake silently drops when it stores a PUT
 	// (a PUT that clears an omitted or unknown field).
 	DropOnPut string
@@ -224,6 +228,16 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Write(envelope(string(raw)))
+		f.mu.Lock()
+		f.gets++
+		n, after := f.gets, f.AfterGet
+		f.mu.Unlock()
+		if after != nil {
+			if fl, ok := w.(http.Flusher); ok {
+				fl.Flush()
+			}
+			after(f, n)
+		}
 	case r.URL.Path == group && r.Method == http.MethodPut:
 		f.mu.Lock()
 		x := f.takeFailure("put", "")

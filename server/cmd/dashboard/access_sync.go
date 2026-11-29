@@ -132,8 +132,8 @@ func printPlan(w io.Writer, p *accesssync.Plan, paused bool) {
 			fmt.Fprintln(w, "  "+e)
 		}
 	}
-	plain("in the group by hand (never removed by the dashboard)", p.ByHand)
-	plain("in the group, matching no officer (remove by hand if they shouldn't be there)", p.Unrecorded)
+	plain("in the group, not recorded by the dashboard, for example after a restore (it won't remove these: remove them in Cloudflare by hand when they no longer belong)", p.ByHand)
+	plain("still in the group, not managed by the dashboard (remove them in Cloudflare by hand; includes anyone turned off whose email the dashboard never recorded)", p.Unrecorded)
 	if p.Drift {
 		fmt.Fprintln(w, "the group changed outside the dashboard since its last write: removals wait for an owner")
 	}

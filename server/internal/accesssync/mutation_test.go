@@ -53,6 +53,7 @@ func TestGuardMutantsAreCaught(t *testing.T) {
 		{"G6", func() func() { return swap(&g6RemovedByHand, func(store.AccessMember, bool) bool { return false }) }},
 		{"G7", func() func() { return swap(&g7Preview, noHold) }},
 		{"limit", func() func() { return swap(&gLimit, noHold) }},
+		{"group", func() func() { return swap(&gWrongGroup, noHold) }},
 		{"G8", func() func() {
 			return swap(&verifyWrite, func(*Group, *Group, []string, []string) error { return nil })
 		}},

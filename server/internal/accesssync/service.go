@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -35,6 +37,8 @@ type Service struct {
 
 	runMu sync.Mutex // held for a whole pass
 	kick  chan struct{}
+	// unmanagedSeen are the unmanaged emails already reported (newUnmanaged).
+	unmanagedSeen map[string]bool
 
 	mu        sync.Mutex
 	last      *Plan
@@ -101,10 +105,7 @@ func (s *Service) Start(ctx context.Context) {
 			if g, err := s.DB.Read().AccessSyncGeneration(ctx); err == nil {
 				seen = g
 			}
-			if err := s.RunPass(ctx); err != nil && ctx.Err() == nil {
-				s.Log.Warn("access sync pass failed; will retry", "error", err)
-			}
-			s.checkToken(ctx)
+			s.safeRun(ctx)
 		}
 		run()
 		retry := time.NewTimer(time.Hour)
@@ -146,6 +147,30 @@ func (s *Service) Start(ctx context.Context) {
 	}()
 }
 
+// safeRun is one scheduled run: a pass, then the token check. A panic anywhere in it pauses
+// the sync (internal_error) and alerts instead of taking the whole dashboard down. Paused,
+// the next start makes no Cloudflare call and doesn't plan, so the same input can't
+// crash-loop the site (F-7). It never re-panics.
+func (s *Service) safeRun(ctx context.Context) {
+	defer func() {
+		v := recover()
+		if v == nil {
+			return
+		}
+		// The panic value may quote data; log its type and the stack only.
+		s.Log.Error("access sync worker panicked; pausing the sync", "panic_type", fmt.Sprintf("%T", v), "stack", string(debug.Stack()))
+		func() {
+			defer func() { _ = recover() }()
+			_ = s.pause(context.WithoutCancel(ctx), "internal_error", "The sync stopped on an internal error (see the server log) and paused itself.")
+		}()
+		s.alert(context.WithoutCancel(ctx), "access-sync-paused", "The Cloudflare Access sync stopped on an internal error and paused itself; the rest of the dashboard keeps running. See the server log, then an owner can resume it on the Officers page.")
+	}()
+	if err := s.RunPass(ctx); err != nil && ctx.Err() == nil {
+		s.Log.Warn("access sync pass failed; will retry", "error", err)
+	}
+	s.checkToken(ctx)
+}
+
 // RunPass runs passes until the database stops changing under them (at most five).
 func (s *Service) RunPass(ctx context.Context) error {
 	s.runMu.Lock()
@@ -175,7 +200,7 @@ func (s *Service) snapshot(ctx context.Context) (*store.AccessSnapshot, error) {
 	var snap *store.AccessSnapshot
 	err := s.DB.ReadTx(ctx, func(r *store.Queries) error {
 		var err error
-		snap, err = r.AccessSnapshot(ctx)
+		snap, err = r.AccessSnapshot(ctx, s.now().Add(-HoldWindow).UnixMilli())
 		return err
 	})
 	return snap, err
@@ -227,12 +252,14 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 	s.mu.Lock()
 	s.last, s.lastAt = plan, now
 	s.mu.Unlock()
-	add, remove, held := plan.Decide(st.ApprovedFingerprint)
-	lifted := st.ApprovedFingerprint != nil && *st.ApprovedFingerprint == plan.Fingerprint
+	approval := boundApproval(st)
+	add, remove, held := plan.Decide(approval)
+	lifted := approval != nil && *approval == plan.Fingerprint
 	starting := plan.Preview && lifted
 
 	// Bookkeeping that needs no Cloudflare write, plus the held plan.
-	newMissing := 0
+	newMissing, quickRemovals := 0, 0
+	newUnmanaged := s.newUnmanaged(plan)
 	err = s.DB.Write(ctx, func(w *store.Queries) error {
 		if !plan.Preview || starting {
 			if starting {
@@ -251,11 +278,12 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 				if err := w.SetAccessMember(ctx, email, StateAdded, &nowMs, nil, nowMs); err != nil {
 					return err
 				}
-				action := "access.added"
+				action, entry := "access.added", addedEntry(in.Wanted[email], email)
 				if prior == StateMissing {
 					action = "access.readded_by_hand"
 				}
-				if err := s.audit(ctx, w, action, email, map[string]any{"email": email, "was": prior, "confirmedBy": "group read"}, nowMs); err != nil {
+				entry["was"], entry["confirmedBy"] = prior, "group read"
+				if err := s.audit(ctx, w, action, email, entry, nowMs); err != nil {
 					return err
 				}
 			}
@@ -273,15 +301,19 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 				if err := w.DeleteAccessMember(ctx, email); err != nil {
 					return err
 				}
-				if err := w.QueueAccessRevocation(ctx, email, nowMs); err != nil {
+				quick, err := s.removed(ctx, w, email, in.Members[email], nowMs, "group read")
+				if err != nil {
 					return err
 				}
-				if err := s.audit(ctx, w, "access.removed", email, map[string]any{"email": email, "confirmedBy": "group read"}, nowMs); err != nil {
-					return err
-				}
+				quickRemovals += quick
 			}
 			for _, email := range plan.Forget {
 				if err := w.DeleteAccessMember(ctx, email); err != nil {
+					return err
+				}
+			}
+			for _, email := range newUnmanaged {
+				if err := s.audit(ctx, w, "access.unmanaged", email, map[string]any{"email": email, "what": "in the group, not recorded by the dashboard: remove by hand"}, nowMs); err != nil {
 					return err
 				}
 			}
@@ -299,6 +331,10 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 	if err != nil {
 		return gen, false, err
 	}
+	if len(newUnmanaged) > 0 {
+		s.alert(ctx, "access-sync-unmanaged", itoa(len(newUnmanaged))+" email(s) in the dashboard's Cloudflare Access group aren't recorded as the dashboard's (for example after a database restore), so it won't remove them, even for someone turned off. Check Cloudflare access on the Officers page and remove them in Cloudflare by hand.")
+	}
+	s.alertQuick(ctx, quickRemovals)
 	if newMissing > 0 {
 		s.alert(ctx, "access-sync-drift", "Someone removed people the dashboard had added from its Cloudflare Access group by hand. The dashboard leaves them removed; a director can press Restore access on the Officers page.")
 	}
@@ -341,6 +377,17 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 	if err := s.step("intents"); err != nil {
 		return gen, false, err
 	}
+	// Read once more right before the write. If the group changed since planning (a hand edit),
+	// write nothing and plan again from the new read, so the edit is seen, not overwritten.
+	// What's left unguarded is the PUT itself: Cloudflare offers no ETag or If-Match (F-3).
+	now2, err := s.Client.GetGroup(ctx)
+	if err != nil {
+		return gen, false, s.failed(ctx, "read", err)
+	}
+	if now2.Fingerprint() != g.Fingerprint() {
+		s.Log.Warn("access sync: the group changed while planning; nothing written, planning again")
+		return gen, true, nil
+	}
 	if err := s.Client.PutGroup(ctx, g.WithInclude(rules)); err != nil {
 		return gen, false, s.failed(ctx, "write", err)
 	}
@@ -363,28 +410,20 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 			if err := w.SetAccessMember(ctx, email, StateAdded, &nowMs, nil, nowMs); err != nil {
 				return err
 			}
-			p := in.Wanted[email]
-			entry := map[string]any{"email": email, "source": p.Source, "name": p.Name}
-			if p.Source == SourceInvite {
-				entry["inviteId"], entry["invitedBy"] = p.InviteID, p.InvitedBy
-			}
-			if p.UserID != "" {
-				entry["userId"] = p.UserID
-			}
-			if err := s.audit(ctx, w, "access.added", email, entry, nowMs); err != nil {
+			if err := s.audit(ctx, w, "access.added", email, addedEntry(in.Wanted[email], email), nowMs); err != nil {
 				return err
 			}
 		}
+		quickRemovals = 0
 		for _, email := range remove {
 			if err := w.DeleteAccessMember(ctx, email); err != nil {
 				return err
 			}
-			if err := w.QueueAccessRevocation(ctx, email, nowMs); err != nil {
+			quick, err := s.removed(ctx, w, email, in.Members[email], nowMs, "")
+			if err != nil {
 				return err
 			}
-			if err := s.audit(ctx, w, "access.removed", email, map[string]any{"email": email}, nowMs); err != nil {
-				return err
-			}
+			quickRemovals += quick
 		}
 		patch := store.AccessStatePatch{GroupFingerprint: store.Set(after.Fingerprint()), PendingFingerprint: store.Clear[string](), GroupName: store.Set(after.Name)}
 		if after.UpdatedAt != "" {
@@ -398,11 +437,88 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 	if err := s.step("recorded"); err != nil {
 		return gen, false, err
 	}
+	s.alertQuick(ctx, quickRemovals)
 	if err := s.succeeded(ctx, st); err != nil {
 		return gen, false, err
 	}
 	s.revokes(ctx, in.Wanted)
 	return gen, len(held) > 0, nil
+}
+
+// addedEntry is the access.added audit detail, the same on the normal and the recovery path:
+// an invite grant names the invite and who sent it (F-5, F-6).
+func addedEntry(p Person, email string) map[string]any {
+	entry := map[string]any{"email": email, "source": p.Source, "name": p.Name}
+	if p.Source == SourceInvite {
+		entry["inviteId"], entry["invitedBy"] = p.InviteID, p.InvitedBy
+	}
+	if p.UserID != "" {
+		entry["userId"] = p.UserID
+	}
+	return entry
+}
+
+// QuickRemoval: an email removed this soon after the dashboard added it gets no session
+// ending, and an alert. Otherwise a director could add someone else's address for a minute
+// and end that person's sessions in every Access app in the account (F-21).
+const QuickRemoval = 10 * time.Minute
+
+// removed audits a confirmed removal and queues its session ending, unless it was added less
+// than QuickRemoval ago. It reports 1 for such a quick removal.
+func (s *Service) removed(ctx context.Context, w *store.Queries, email string, m store.AccessMember, now int64, confirmedBy string) (int, error) {
+	entry := map[string]any{"email": email}
+	if confirmedBy != "" {
+		entry["confirmedBy"] = confirmedBy
+	}
+	quick := m.AddedAt != nil && now-*m.AddedAt < QuickRemoval.Milliseconds()
+	if quick {
+		entry["revokeSkipped"] = "removed less than 10 minutes after the dashboard added it"
+	} else if err := w.QueueAccessRevocation(ctx, email, now); err != nil {
+		return 0, err
+	}
+	if err := s.audit(ctx, w, "access.removed", email, entry, now); err != nil {
+		return 0, err
+	}
+	if quick {
+		return 1, nil
+	}
+	return 0, nil
+}
+
+func (s *Service) alertQuick(ctx context.Context, n int) {
+	if n > 0 {
+		s.alert(ctx, "access-sync-quick-removal", itoa(n)+" email(s) were removed from the dashboard's Cloudflare Access group less than 10 minutes after being added. Their sessions were not ended; check the audit log for who set them.")
+	}
+}
+
+// newUnmanaged returns the emails in the group the dashboard doesn't manage that this
+// process hasn't reported yet, once the sync is running (F-1). The set is remembered so each
+// is alerted and audited once; a restart reports what is still there once more.
+func (s *Service) newUnmanaged(plan *Plan) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if plan.Preview {
+		return nil
+	}
+	cur := map[string]bool{}
+	out := []string{}
+	for _, e := range plan.Unrecorded {
+		cur[e] = true
+		if !s.unmanagedSeen[e] {
+			out = append(out, e)
+		}
+	}
+	s.unmanagedSeen = cur
+	return out
+}
+
+// boundApproval is the owner's approval only while it names the plan that is held now: an
+// approval given for one held plan never lifts a later one, even with the same fingerprint (F-2).
+func boundApproval(st store.AccessSyncState) *string {
+	if st.ApprovedFingerprint == nil || HeldFingerprint(st.HeldPlan) != *st.ApprovedFingerprint {
+		return nil
+	}
+	return st.ApprovedFingerprint
 }
 
 // start applies an owner's approval of the switch-on preview: this group is now the one the
@@ -417,12 +533,19 @@ func (s *Service) start(ctx context.Context, w *store.Queries, plan *Plan, now i
 // saveHeld records what an owner must review, or clears it when nothing is held. An
 // approval that was used (or went stale) is cleared too.
 func (s *Service) saveHeld(ctx context.Context, w *store.Queries, st store.AccessSyncState, plan *Plan, held []Hold, now int64) error {
-	lifted := st.ApprovedFingerprint != nil && *st.ApprovedFingerprint == plan.Fingerprint
+	approval := boundApproval(st)
+	lifted := approval != nil && *approval == plan.Fingerprint
 	patch := store.AccessStatePatch{}
 	if lifted {
 		patch.ApprovedFingerprint = store.Clear[string]()
 		patch.DriftAt = store.Clear[int64]()
 		patch.GroupFingerprint = store.Set(plan.GroupFingerprint)
+	} else if st.ApprovedFingerprint != nil {
+		// The plan changed since the owner approved it: the approval is spent (F-2).
+		patch.ApprovedFingerprint = store.Clear[string]()
+		if err := s.audit(ctx, w, "access.approval_expired", "group", map[string]any{"approved": *st.ApprovedFingerprint, "plan": plan.Fingerprint}, now); err != nil {
+			return err
+		}
 	}
 	if len(held) == 0 {
 		if st.HeldPlan != nil {

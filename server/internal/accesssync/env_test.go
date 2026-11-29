@@ -184,6 +184,8 @@ func (e *env) started(emails map[string]string) {
 		e.t.Fatalf("not started: %+v", st)
 	}
 	e.fake.Reset()
+	// Real time passes after the start: a removal now isn't a "quick" one (F-21).
+	e.later(time.Hour)
 }
 
 func (e *env) heldGuards() []string {
