@@ -297,3 +297,14 @@ func TestDryRunSecretLinesClaimOnlyWhatThePreviewCanSee(t *testing.T) {
 		}
 	}
 }
+
+// TestDryRunEveryShape is an account where each kind of dashboard resource exists in
+// another shape than the docs describe. Every drift and unknowable line must say what was
+// found, what was expected and what to do (PR 9, part 2).
+func TestDryRunEveryShape(t *testing.T) {
+	r := runSetup(t, cffake.EveryShape(), nil, "--dry-run")
+	if r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.stderr)
+	}
+	golden(t, "dry-run-every-shape.txt", r.stdout)
+}

@@ -448,3 +448,59 @@ func Complete() map[string]Response {
 	}}}
 	return r
 }
+
+// EveryShape is Complete with every dashboard resource present in another shape than the
+// docs describe, one difference of each kind, for the golden that shows every drift line
+// and its steps (PR 9, part 2): a global session of 24h, a second tunnel with the same
+// name, the route to another service, a CNAME that is not proxied, Access applications
+// with the wrong session, login methods, instant authentication, 401 setting and
+// policies, another application on a dashboard path, the three rules disabled, with
+// other parameters and another expression, and Bot Fight Mode on. The backup pieces are
+// as Complete has them.
+func EveryShape() map[string]Response {
+	r := Complete()
+	r[acct("/access/organizations")] = Response{Result: map[string]any{"auth_domain": "club.cloudflareaccess.com", "name": "club", "session_duration": "24h"}}
+	r[acct("/cfd_tunnel")] = Response{Result: []any{tunnel("tun-other", "homelab", "healthy"), tunnel(TunnelID, "officer-dashboard", "healthy"),
+		tunnel("tun-dup", "officer-dashboard", "inactive")}}
+	r[acct("/cfd_tunnel/"+TunnelID+"/configurations")] = Response{Result: map[string]any{"tunnel_id": TunnelID, "source": "cloudflare", "version": 3, "config": map[string]any{
+		"ingress": []any{map[string]any{"service": "http://localhost:8080", "hostname": Host}, map[string]any{"service": "http_status:404"}},
+	}}}
+	r[zone("/dns_records")] = Response{Result: []any{map[string]any{"id": "dns-1", "name": Host, "type": "CNAME", "content": TunnelID + ".cfargotunnel.com",
+		"proxiable": true, "proxied": false, "ttl": 1, "settings": map[string]any{}, "meta": map[string]any{}, "comment": nil, "tags": []any{}}}}
+	everyone := map[string]any{"everyone": map[string]any{}}
+	r[acct("/access/apps")] = Response{Result: []any{
+		app("app-x", "Wiki", nil, []any{}, "wiki.example.org"),
+		app("app-site", "Officer Dashboard", map[string]any{"session_duration": "24h", "allowed_idps": []any{"idp-cf", "idp-otp"}, "auto_redirect_to_identity": false},
+			[]any{policy("pol-site", "Officers and Launchpad", "allow", group("g-officers"), group("g-launchpad")), policy("pol-open", "Anyone", "allow", everyone)}, Host),
+		app("app-agents", "Officer Dashboard: agents (bypass)", nil,
+			[]any{policy("pol-agents", "Bypass", "bypass", group("g-officers"))},
+			Host+"/mcp", Host+"/oauth/register", Host+"/oauth/token", Host+"/.well-known/oauth-protected-resource",
+			Host+"/.well-known/oauth-protected-resource/mcp", Host+"/.well-known/oauth-authorization-server"),
+		app("app-services", "Officer Dashboard: services (service token)", map[string]any{"service_auth_401_redirect": false},
+			[]any{policy("pol-services", "Service token", "non_identity", token("st-old"))}, Host+"/api/ingest", Host+"/api/agent"),
+		app("app-launch", "Launchpad preview", nil, []any{policy("pol-launch", "Open preview", "bypass", everyone)}, Host+"/launchpad"),
+		app("app-backups", "Backup sink", nil, []any{policy("pol-backups", "backup host only", "non_identity", token("st-backups"))}, Backup),
+	}}
+	r[acct("/access/policies")] = Response{Result: []any{
+		withCount(policy("pol-site", "Officers and Launchpad", "allow", group("g-officers"), group("g-launchpad")), 1),
+		withCount(policy("pol-open", "Anyone", "allow", everyone), 1),
+		withCount(policy("pol-agents", "Bypass", "bypass", group("g-officers")), 1),
+		withCount(policy("pol-services", "Service token", "non_identity", token("st-old")), 1),
+		withCount(policy("pol-launch", "Open preview", "bypass", everyone), 1),
+		withCount(policy("pol-backups", "backup host only", "non_identity", token("st-backups")), 1),
+	}}
+	r[zone("/rulesets/phases/http_request_firewall_custom/entrypoint")] = Response{Result: map[string]any{"id": "rs-fw", "phase": "http_request_firewall_custom", "rules": []any{
+		map[string]any{"id": "r-block", "description": "Block bad countries", "expression": `(ip.src.country eq "XX")`, "action": "block", "enabled": true},
+		map[string]any{"id": "r-skip", "description": "Agents and services: skip bot checks", "expression": agentExpr, "action": "skip",
+			"action_parameters": map[string]any{"products": []any{"bic"}}, "enabled": false},
+	}}}
+	r[zone("/rulesets/phases/http_request_cache_settings/entrypoint")] = Response{Result: map[string]any{"id": "rs-cache", "phase": "http_request_cache_settings", "rules": []any{
+		map[string]any{"id": "r-cache", "description": "Agents and services: bypass cache", "expression": agentExpr, "action": "set_cache_settings", "action_parameters": map[string]any{"cache": true}, "enabled": true},
+	}}}
+	r[zone("/rulesets/phases/http_config_settings/entrypoint")] = Response{Result: map[string]any{"id": "rs-config", "phase": "http_config_settings", "rules": []any{
+		map[string]any{"id": "r-config", "description": "Consent page: no rewriting", "expression": `(http.host eq "officers.example.org")`,
+			"action": "set_config", "action_parameters": map[string]any{"rocket_loader": false, "email_obfuscation": false}, "enabled": true},
+	}}}
+	r[zone("/bot_management")] = Response{Result: map[string]any{"enable_js": true, "fight_mode": true, "ai_bots_protection": "disabled", "using_latest_model": true}}
+	return r
+}
