@@ -599,8 +599,9 @@ call is made.
   the sync is paused. 409 `removing` once a
   pass has started removing it, `added_since` once the dashboard has added it itself again, and
   `removed` after a removal, with the way back: the sign-in email (turning the person back on) or
-  an invite. Audited as `access.released`. A refusal's ApiError `code` is `bad_request`,
-  `forbidden` or `conflict`; the specific reason is `details.reason` (`AccessTakeOverRefusal`).
+  an invite. Audited as `access.released`. A refusal's ApiError `code` is `bad_request` or
+  `conflict`, with the specific reason in `details.reason` (`AccessTakeOverRefusal`); a non-owner
+  (or an agent) gets 403 `forbidden` with no reason.
   The real responses are recorded by `access_sync_contract_test.go` and parsed with both
   contracts by `scripts/access-sync-contract.test.mjs`. Plan items carry `takenOver`, and `access.removed` rows `takenOver: true`.
 - **Pause:** POST `/pause` and `/resume` (owners) switch every Cloudflare call off and on, and

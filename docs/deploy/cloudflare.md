@@ -530,10 +530,10 @@ What the take-over does and doesn't do:
   pass acts on them with every usual check. A removal counts toward the hold like an officer's:
   more than 3 at once or within 24 hours, or over a quarter of the dashboard's emails, is held.
   A held removal waits while the hold's reason applies: one held by the 24-hour rule goes on its
-  own once 24 hours have passed since the earlier removals (sooner if an owner presses **Approve
-  these changes**), and one held because the group was edited outside the dashboard or the
-  database was restored waits for **Approve these changes**. Release it before then if you change
-  your mind. It never removes an owner's email while they are an owner.
+  own as soon as fewer removals fall within the last 24 hours, at the latest 24 hours after the
+  most recent one, which can be within hours (sooner still if an owner presses **Approve these
+  changes**); one held because the group was edited outside the dashboard or the database was
+  restored waits for **Approve these changes**. Release it now if you're not sure. It never removes an owner's email while they are an owner.
 - It only offers plain email rules from the dashboard's own group, as the sync last read it (after
   its own last write). Taking over is refused while the sync is paused, not started or failing,
   and when that read is more than 15 minutes old; only that last refusal asks the sync for a fresh
