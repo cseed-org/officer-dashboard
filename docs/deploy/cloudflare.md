@@ -353,12 +353,14 @@ How it stays safe:
   emails it added itself. Your own email stays in `Officers` by hand, so the dashboard can't lock
   you out.
 - A change bigger than a few people is **held** until an owner approves it on the Officers page:
-  over 3 removals, or over a quarter of the dashboard's emails, within 24 hours (one at a time
-  counts too), or over 10 additions at once. So are a database with no active owner, a change
-  that would empty the group, and any removal after the group was edited outside the dashboard
-  (or the database was restored from a backup). On a very small club the quarter rule counts at
-  least four emails: with one to three people, turning one off goes through on its own, but a
-  second within 24 hours, or emptying the group, waits for an owner.
+  turning off over 3 officers, or over a quarter of the dashboard's emails, within 24 hours (one
+  at a time counts too), or over 10 additions at once. Invites expiring or being revoked, and an
+  officer's old address when their email changes, don't count. While removals wait, new officers
+  are still added and expired invites still leave. Also held: a database with no active owner, a
+  change that would empty the group, and any removal after the group was edited outside the
+  dashboard (or the database was restored from a backup). On a very small club the quarter rule
+  counts at least four emails: with one to three people, turning one off goes through on its
+  own, but a second within 24 hours, or emptying the group, waits for an owner.
 - An email in the group that the dashboard didn't record (for example after a database restore)
   is never removed by the dashboard. The Officers page lists it under **Still in the group, not
   managed by the dashboard**, marks the person **Still in Cloudflare: remove by hand**, and sends

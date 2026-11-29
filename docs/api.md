@@ -542,11 +542,17 @@ call is made.
   example after a database restore) is never removed: the plan lists it (`unrecorded`, or
   `byHand` while still wanted), the person's state is `unmanaged_in_group` once they no longer
   belong, the panel always shows it, and `access-sync-unmanaged` alerts once (`access.unmanaged`
-  audit). It must be removed in Cloudflare by hand.
+  audit). It must be removed in Cloudflare by hand. A state never claims "No access" without a
+  read of the group to vouch for it: before the first read since a restart it is `not_checked`,
+  and while reads fail it is `waiting`.
 - **Held for an owner** (`held` in the status, with each guard's reason): the first pass for a
-  group (a preview; approving it is "Start syncing"), more than 3 removals or a quarter of the
-  dashboard's emails within 24 hours (this pass's plus `access.removed` in the last day; the
-  quarter counts at least four emails), more than 10 additions, a pass that would empty the
+  group (a preview; approving it is "Start syncing"); more than 3 account removals or a quarter
+  of the dashboard's emails in one pass, or more than 10 additions (everything waits); more than
+  3 account removals or a quarter within 24 hours, counting this pass's and the `access.removed`
+  rows marked `account` in the last day (only those removals wait; additions, and invite emails
+  leaving, go on). Only removals of an account's email count: invite expiries and revocations,
+  and the old address of a changed email, don't. The quarter counts at least four emails. Also
+  held: a pass that would empty the
   group or runs on a database with no active owner or account, and removals while the group has
   changed outside the dashboard (additions still go through). POST `/approve` names the held
   plan's `fingerprint`; 409 if it changed since. The approval lifts only that held plan: if the
@@ -561,9 +567,11 @@ call is made.
   (at most an hour); a
   401 or 403 retries hourly and alerts. A revoke refused with 403 is skipped with a warning
   (`revokeRefusedAt`, `access.revoke_skipped`): the token can't end sessions, and the dashboard
-  never asks for a broader permission. An email removed within ten minutes of being added gets no
-  session ending, and `access-sync-quick-removal` alerts, so a mistyped (or someone else's)
-  address can't be used to end that person's sessions.
+  never asks for a broader permission. An email removed within ten minutes of being added still
+  has its session ended (an inbox granted by mistake must not keep an open session), and
+  `access-sync-quick-removal` alerts so owners can see who set it. If the group keeps changing
+  between the read just before the write and the plan, three times in a row, that counts as a
+  failure and `access-sync-group-changing` alerts. Each Restore access is alerted on its own.
 - **Status:** GET `/api/admin/access-sync` (directors; `canManage` is true for an owner) shows
   the last plan, what is held, sessions still to end, failures and the token's expiry. Directors
   see each officer's `access` (`{email, state, detail}`) on `Officer` and pending invites'
