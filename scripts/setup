@@ -9,8 +9,11 @@
   scripts/setup discord connect [--dry-run]
   scripts/setup kit [--age-recipient age1...] [--only-list]
   scripts/setup install-units [--enable-updates | --no-enable-updates]
+  scripts/setup export [--out FILE] [--to-recipient age1...]
+  scripts/setup import FILE [--dry-run] [--image IMAGE] [--identity FILE] [--old-host-stopped HOSTNAME]
 
-`host`, `preview`, `apply` and `discord` run `dashboard setup` from the pinned image; for
+`host`, `preview`, `apply`, `discord`, `export` and `import` run `dashboard setup` from the
+pinned image (export and import move an install to another machine); for
 the first three, flags this launcher does not know are passed on to it (listed in `scripts/setup host -h`,
 `scripts/setup apply -h` and docs/configuration.md, "Host files"). The order is host
 --yes, preview, apply, discord, then (with the stack up) discord connect; this launcher
@@ -30,6 +33,7 @@ from pathlib import Path
 from shutil import which
 import subprocess
 import sys
+import time
 
 sys.dont_write_bytecode = True  # never leave __pycache__ in the deploy checkout
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -74,6 +78,26 @@ def stdin_is_tty():
     return sys.stdin.isatty()
 
 
+def stderr_is_tty():
+    return sys.stderr.isatty()
+
+
+# Docker records an attached container's output through its logging driver too (json-file
+# or local under /var/lib/docker, or journald, syslog or a remote sink), whatever the client
+# is attached to. A setup container prints host details, and export the bundle passphrase
+# and the bundle itself, so none of it may be logged: every container runs with this.
+NO_DOCKER_LOGS = ['--log-driver', 'none']
+
+
+def no_docker_logs(args):
+    """args for `docker run` with Docker's logging turned off, unless the caller chose a log
+    driver explicitly (none does today)."""
+    args = list(args)
+    if args[:2] == ['docker', 'run'] and '--log-driver' not in args:
+        args[2:2] = NO_DOCKER_LOGS
+    return args
+
+
 def stdout_is_tty():
     return sys.stdout.isatty()
 
@@ -94,10 +118,12 @@ def quiet_errors(parser):
     return parser
 
 
-def interactive(args, input=None):
-    """Run a container with the terminal attached; its output is the user's to read."""
+def interactive(args, input=None, stdout=None, log=False):
+    """Run a container with the terminal attached; its output is the user's to read, or,
+    with stdout, goes straight to that open file (never through this process). Docker
+    keeps none of it (no_docker_logs) unless the caller passes log=True."""
     sys.stdout.flush()
-    return subprocess.run(args, input=input, text=True).returncode
+    return subprocess.run(args if log else no_docker_logs(args), input=input, text=True, stdout=stdout).returncode
 
 
 def selinux_enforcing():
@@ -186,7 +212,8 @@ def mount(source, target, readonly):
     return out.getvalue()
 
 
-def container(image, setup_args, *, user, caps, network, mounts, env=(), stdin=None, tty=False, log=True):
+def container(image, setup_args, *, user, caps, network, mounts, env=(), stdin=None, tty=False, stdout=None, limits=(),
+              log=False):
     """Run `dashboard setup <setup_args>` from image. Every phase starts from nothing:
     --cap-drop ALL, read-only root filesystem, no-new-privileges, and only the mounts and
     capabilities the caller names. Secrets reach it only on stdin or as a read-only file
@@ -194,11 +221,12 @@ def container(image, setup_args, *, user, caps, network, mounts, env=(), stdin=N
     args = ['docker', 'run', '--rm', '--network', 'bridge' if network else 'none', '--user', user, '--cap-drop', 'ALL']
     for cap in caps:
         args += ['--cap-add', cap]
-    args += ['--security-opt', 'no-new-privileges:true', '--read-only']
+    args += ['--security-opt', 'no-new-privileges:true', '--read-only'] + list(limits)
     if not log:
-        # Docker's default json-file driver copies a container's output, terminal included,
-        # into a file under /var/lib/docker; a run that may show a secret keeps none.
-        args += ['--log-driver', 'none']
+        # Docker's logging driver would copy the container's output, terminal included, under
+        # /var/lib/docker or into the journal (NO_DOCKER_LOGS). log=True is the explicit
+        # opt-out; no phase uses it.
+        args += NO_DOCKER_LOGS
     for source, target, readonly in mounts:
         args += ['--mount', mount(source, target, readonly=readonly)]
     for pair in env:
@@ -208,7 +236,10 @@ def container(image, setup_args, *, user, caps, network, mounts, env=(), stdin=N
     elif tty:
         args += ['-i', '-t']
     args += ['--entrypoint', '/app/dashboard', image, 'setup'] + list(setup_args)
-    return interactive(args, input=stdin)
+    extra = {'log': True} if log else {}  # args already carry NO_DOCKER_LOGS otherwise
+    if stdout is not None:
+        extra['stdout'] = stdout
+    return interactive(args, input=stdin, **extra)
 
 
 # The host phase writes files for UIDs 10001 and 65532 and links them into their
@@ -555,6 +586,128 @@ def cmd_discord(deploy, opts, rest):
                      network=not (connect and opts.dry_run), mounts=mounts, tty=stdin_is_tty())
 
 
+# A bundle's plaintext lives only in the container's memory. Swap is off for it (--memory-swap
+# equal to --memory), so no page of it can reach the disk; age's scrypt needs about 256 MiB.
+BUNDLE_LIMITS = ['--memory', '1g', '--memory-swap', '1g']
+CONTAINER_BUNDLE = '/run/setup/bundle'
+CONTAINER_IDENTITY = '/run/setup/identity'
+
+
+def inside(path, directory):
+    """Whether path is directory or below it (symlinks resolved)."""
+    try:
+        Path(path).resolve().relative_to(Path(directory).resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def plain_file(flag, value):
+    """A file given on the command line, relative to the current directory: it must exist
+    and not be a symbolic link (Docker would mount whatever it points at)."""
+    path = Path(value).absolute()
+    if path.is_symlink():
+        raise SetupError(f'{flag} {path} is a symbolic link; give the file itself')
+    if not path.is_file():
+        raise SetupError(f'{flag}: cannot read {path}: it is not a file')
+    return path
+
+
+def export_paths(deploy):
+    """What export needs from the host's side, since it runs at /deploy: the deploy
+    directory as the host's absolute paths name it, and CLOUDFLARE_SETUP_TOKEN_FILE resolved
+    here (symlinks included) to the file it is, when that lies in the deploy directory, so
+    the setup token is left out whatever .env calls it."""
+    flags = []
+    for spelling in dict.fromkeys([str(deploy.resolve()), str(deploy.absolute())]):
+        flags += ['--host-deploy-dir', spelling]
+    value = dotenv(deploy / '.env').get('CLOUDFLARE_SETUP_TOKEN_FILE', '').strip()
+    if value:
+        real = Path(os.path.realpath(deploy / value))
+        if inside(real, deploy) and real != deploy.resolve():
+            flags += ['--exclude', real.relative_to(deploy.resolve()).as_posix()]
+    return flags
+
+
+def cmd_export(deploy, opts):
+    """Export this install's host files into one encrypted bundle. The container reads the
+    deploy directory on a read-only mount (DAC_READ_SEARCH only, no network) and writes the
+    ciphertext to its standard output, which is the new bundle file itself: created here
+    exclusively with mode 0600, so the bundle never passes through this process and an
+    existing file is never replaced. The passphrase goes from the container straight to
+    this terminal's standard error; this launcher never sees it."""
+    check(deploy)
+    if not (deploy / 'prod-image.env').exists():
+        raise SetupError('No image pin (prod-image.env): this deploy directory holds no set-up install to export.')
+    image, _ = image_pin(deploy, None)
+    if not opts.to_recipient and not stderr_is_tty():
+        raise SetupError('export shows the bundle passphrase once, on the terminal, and standard error is not a terminal. '
+                         'Run it in a terminal, or pass --to-recipient age1... (an age public key, such as the offline backup key).')
+    # The default is the home directory: the runbook runs from the deploy directory, where a
+    # bundle must never go.
+    out = Path(opts.out or Path.home() / time.strftime('officer-dashboard-%Y%m%dT%H%M%SZ.age', time.gmtime())).absolute()
+    if inside(out, deploy):
+        raise SetupError(f'{out} is inside the deploy directory; write the bundle outside it (it holds every secret, '
+                         'and the deploy directory is a git checkout).')
+    if out.exists() or out.is_symlink():
+        raise SetupError(f'{out} already exists; export never replaces a file. Choose a new name with --out.')
+    go = ['export', '--deploy-dir', CONTAINER_DEPLOY, '--out', '-']
+    go += ['--to-recipient', opts.to_recipient] if opts.to_recipient else ['--launcher-checked-stderr-tty']
+    go += export_paths(deploy)
+    fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+    kept = False
+    try:
+        with os.fdopen(fd, 'wb') as bundle:
+            code = container(image, go, user='0:0', caps=READ_CAPS, network=False,
+                             mounts=[(deploy, CONTAINER_DEPLOY, True)], stdout=bundle, limits=BUNDLE_LIMITS)
+            bundle.flush()
+            os.fsync(bundle.fileno())
+        if code != 0:
+            print('setup: export failed; no bundle was kept.', file=sys.stderr)
+            return code
+        if out.stat().st_size == 0:
+            raise SetupError('the container wrote no bundle; nothing was kept')
+        kept = True
+        print(f'Saved the bundle as {out} (mode 0600). Copy it to the new host, then delete it here.', file=sys.stderr)
+        return 0
+    finally:
+        if not kept:
+            out.unlink(missing_ok=True)
+
+
+def cmd_import(deploy, opts):
+    """Import a bundle into this deploy directory. The container has no network; it sees the
+    bundle (and an --identity file) read-only, and the deploy directory read-write with the
+    `host --yes` capabilities, or read-only with DAC_READ_SEARCH for --dry-run. The passphrase
+    is typed at the container's terminal: never in argv, the environment or stdin. The image
+    pin is written only by Go, from the bundle; this launcher never writes it."""
+    check(deploy)
+    bundle = plain_file('import', opts.bundle)
+    if (deploy / 'prod-image.env').exists():
+        image, _ = image_pin(deploy, None)
+    elif opts.image and PINNED.fullmatch(opts.image):
+        image = opts.image
+    else:
+        raise SetupError('No image pin here yet: pass the pinned image export printed, --image <registry>/<name>@sha256:<digest> '
+                         "(the old host's DASHBOARD_IMAGE). Log in to its registry first (docker login).")
+    mounts = [(deploy, CONTAINER_DEPLOY, opts.dry_run), (bundle, CONTAINER_BUNDLE, True)]
+    go = ['import', '--deploy-dir', CONTAINER_DEPLOY] + (['--dry-run'] if opts.dry_run else [])
+    if opts.identity:
+        identity = plain_file('--identity', opts.identity)
+        if inside(identity, deploy):
+            raise SetupError('--identity is inside the deploy directory; the age private key must not live in the install. '
+                             'Keep it on the offline media and give that path.')
+        mounts.append((identity, CONTAINER_IDENTITY, True))
+        go += ['--identity', CONTAINER_IDENTITY]
+    elif not stdin_is_tty():
+        raise SetupError('import asks for the bundle passphrase at a terminal; run it in one (or give --identity FILE for a '
+                         'bundle encrypted to an age key, with --old-host-stopped HOSTNAME).')
+    if opts.old_host_stopped:
+        go += ['--old-host-stopped', opts.old_host_stopped]
+    return container(image, go + [CONTAINER_BUNDLE], user='0:0', caps=READ_CAPS if opts.dry_run else WRITE_CAPS,
+                     network=False, mounts=mounts, tty=stdin_is_tty(), limits=BUNDLE_LIMITS)
+
+
 # The kit takes two flags and nothing else: anything more could be a private key typed
 # where a recipient belongs, so it is refused and never repeated.
 AGE_RECIPIENT = re.compile(r'age1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}')
@@ -717,6 +870,24 @@ def parser():
     for name in DISCORD_FILES:
         d.add_argument('--' + name + '-file', metavar='FILE', help=f'read the {name.replace("-", " ")} from this file on the host '
                                                                    '(default: stored, else typed hidden)')
+    e = sub.add_parser('export', allow_abbrev=False, help="write this install's host files and secrets into one encrypted bundle",
+                       epilog='For moving the install to another machine (docs/deploy/upgrade-existing.md, "Move to another machine"). '
+                              'The bundle holds the env files, prod-image.env and everything under secrets/; never the database, '
+                              'the backup age private key, registry credentials or the Cloudflare setup token. Its passphrase is '
+                              'generated and shown once on this terminal.')
+    e.add_argument('--out', metavar='FILE', help='the bundle to create, outside the deploy directory; never replaced '
+                                                 '(default: officer-dashboard-<UTC time>.age in your home directory)')
+    e.add_argument('--to-recipient', metavar='age1...', help='encrypt to this age public key (such as the offline backup key) '
+                                                             'instead of a generated passphrase')
+    i = sub.add_parser('import', allow_abbrev=False, help='write a bundle from `export` into this (fresh) deploy directory',
+                       epilog='Checks the whole bundle before writing; fills only what is missing, and writes nothing if anything '
+                              'here differs. Asks you to confirm the old host is stopped before it writes the tunnel token. Never '
+                              'runs migrate or starts a service.')
+    i.add_argument('bundle', metavar='FILE', help='the bundle file from `scripts/setup export`')
+    i.add_argument('--dry-run', action='store_true', help='check the bundle and print what would be written; read-only mount')
+    i.add_argument('--image', help='the pinned image to run while there is no prod-image.env yet (export prints it)')
+    i.add_argument('--identity', metavar='FILE', help='the age identity of a bundle exported with --to-recipient (default: typed)')
+    i.add_argument('--old-host-stopped', metavar='HOSTNAME', help='confirm without a terminal that the old host serving HOSTNAME is stopped')
     k = sub.add_parser('kit', allow_abbrev=False, help='the recovery kit: the backup age key and what a restore needs',
                        epilog='Run it last, in a terminal on the host. With --age-recipient (recommended) you made the age '
                               'key on the recovery workstation; setup prints a short block to paste into '
@@ -758,6 +929,10 @@ def main(argv=None):
             return cmd_apply(deploy, opts, rest)
         if opts.command == 'discord':
             return cmd_discord(deploy, opts, rest)
+        if opts.command == 'export':
+            return cmd_export(deploy, opts)
+        if opts.command == 'import':
+            return cmd_import(deploy, opts)
         if opts.command == 'kit':
             return cmd_kit(deploy, opts, rest)
         return cmd_install_units(deploy, opts)

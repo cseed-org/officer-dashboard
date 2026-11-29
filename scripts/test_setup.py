@@ -72,6 +72,12 @@ class FakeDocker:
     def interactive(self, args, input=None):
         self.calls.append(list(args))
         self.containers.append((list(args), input))
+        if args[:2] == ['docker', 'run']:
+            # Review F-1: what a setup container prints (the export passphrase and bundle,
+            # host details) must never reach the daemon's logging driver.
+            at = args.index('--log-driver') if '--log-driver' in args else -1
+            if at < 0 or args[at + 1] != 'none' or at > args.index('--entrypoint'):
+                raise AssertionError('a container runs with Docker logging on: %r' % args)
         return self.exit
 
 
@@ -925,6 +931,297 @@ class DiscordTests(LauncherCase):
         self.assertEqual(self.launch('discord', '--yes', *self.file_args()), 1)
         self.assertIn('rootless', self.err)
         self.assertEqual(self.docker.containers, [])
+
+
+class BundleDocker(FakeDocker):
+    """A Docker whose export container writes a fake ciphertext to the stdout it is given."""
+
+    def __init__(self):
+        super().__init__()
+        self.payload = b'age-encryption.org/v1\n-> scrypt fake\n--- x\n\x00\x01ciphertext'
+        self.stdouts = []
+
+    def interactive(self, args, input=None, stdout=None):
+        self.stdouts.append(stdout)
+        if stdout is not None and self.exit == 0:
+            stdout.write(self.payload)
+        return super().interactive(args, input=input)
+
+
+def docker_flags(args):
+    """The `docker run` options before the image: {flag: [values]}, plus mounts parsed."""
+    image_at = args.index('--entrypoint') + 2
+    flags, mounts, i = {}, [], 2
+    while i < image_at - 2:
+        arg = args[i]
+        takes_value = arg in ('--network', '--user', '--cap-drop', '--cap-add', '--security-opt', '--mount', '-e',
+                              '--memory', '--memory-swap', '--entrypoint')
+        value = args[i + 1] if takes_value else True
+        if arg == '--mount':
+            mounts.append(mount_fields(value))
+        flags.setdefault(arg, []).append(value)
+        i += 2 if takes_value else 1
+    return flags, mounts, args[image_at + 2:]  # after the image and `setup`
+
+
+class BundleTests(LauncherCase):
+    """scripts/setup export and import: moving an install's host files to another machine."""
+
+    def setUp(self):
+        super().setUp()
+        self.docker = BundleDocker()
+        self.stderr_tty = True
+        self.out_dir = Path(self.temp.name) / 'carry'
+        self.out_dir.mkdir()
+        # Built at run time: the scanner checks test files too.
+        self.passphrase = 'SENT-INEL-' + 'PASS-' * 3 + 'WORD'
+
+    def launch(self, *argv, tty=False):
+        with patch.object(setup, 'stderr_is_tty', lambda: self.stderr_tty):
+            return super().launch(*argv, tty=tty)
+
+    def no_secret_reaches_docker(self):
+        for args, stdin in self.docker.containers:
+            self.assertIsNone(stdin, 'something went to a bundle container on stdin')
+            flags, _, _ = docker_flags(args)
+            self.assertNotIn('-e', flags, 'a bundle container got environment values')
+            self.assertFalse(any('pass' in a.lower() for a in args), 'a passphrase-like argument: %r' % args)
+
+    # ── export ─────────────────────────────────────────────────────────────────────
+
+    def test_export_reads_the_deploy_directory_read_only_and_streams_into_a_new_0600_file(self):
+        self.pin()
+        out = self.out_dir / 'club.age'
+        self.assertEqual(self.launch('export', '--out', str(out)), 0, self.err)
+        args, _ = self.container()
+        flags, mounts, go = docker_flags(args)
+        self.assertEqual(flags['--network'], ['none'])
+        self.assertEqual(flags['--user'], ['0:0'])
+        self.assertEqual(flags['--cap-add'], ['DAC_READ_SEARCH'], 'export only reads')
+        self.assertEqual(flags['--memory-swap'], flags['--memory'], 'swap must be off for the plaintext')
+        self.assertEqual(mounts, [{'type': 'bind', 'source': str(self.deploy), 'target': '/deploy', 'readonly': True}])
+        self.assertNotIn('-t', flags, 'a tty would mix the passphrase into the bundle')
+        self.assertEqual(go, ['export', '--deploy-dir', '/deploy', '--out', '-', '--launcher-checked-stderr-tty',
+                              '--host-deploy-dir', str(self.deploy.resolve())])
+        self.assertIn(PIN, args)
+        self.assertEqual(out.read_bytes(), self.docker.payload, 'the container stdout is the bundle file')
+        self.assertEqual(out.stat().st_mode & 0o777, 0o600)
+        self.no_secret_reaches_docker()
+
+    def test_export_tells_go_the_host_paths_and_the_resolved_setup_token(self):
+        # Review 2, C-1: Go runs at /deploy and cannot see the host's paths, so the launcher
+        # names the deploy directory as the host sees it, and resolves
+        # CLOUDFLARE_SETUP_TOKEN_FILE (symlinks included) to a path to leave out.
+        self.pin()
+        (self.deploy / 'secrets' / 'admin').mkdir(parents=True)
+        real = self.deploy / 'secrets' / 'admin' / 'cf-provision'
+        real.write_text('x\n')
+        link = self.install / 'token-link'
+        link.symlink_to(real)
+        (self.deploy / '.env').write_text('APP_URL=https://dash.club.example\nCLOUDFLARE_SETUP_TOKEN_FILE=' + str(link) + '\n')
+        self.assertEqual(self.launch('export', '--out', str(self.out_dir / 'a.age')), 0, self.err)
+        _, _, go = docker_flags(self.container()[0])
+        self.assertIn('--host-deploy-dir', go)
+        self.assertEqual(go[go.index('--host-deploy-dir') + 1], str(self.deploy.resolve()))
+        self.assertEqual(go[go.index('--exclude') + 1], 'secrets/admin/cf-provision')
+        # A setup token outside the deploy directory excludes nothing.
+        self.docker.containers.clear()
+        outside = self.out_dir / 'cf-token'
+        outside.write_text('x\n')
+        (self.deploy / '.env').write_text('APP_URL=https://dash.club.example\nCLOUDFLARE_SETUP_TOKEN_FILE=' + str(outside) + '\n')
+        self.assertEqual(self.launch('export', '--out', str(self.out_dir / 'b.age')), 0, self.err)
+        _, _, go = docker_flags(self.container()[0])
+        self.assertNotIn('--exclude', go)
+
+    def test_export_never_replaces_a_file(self):
+        self.pin()
+        out = self.out_dir / 'existing.age'
+        out.write_bytes(b'keep me')
+        self.assertEqual(self.launch('export', '--out', str(out)), 1)
+        self.assertIn('never replaces', self.err)
+        self.assertEqual(out.read_bytes(), b'keep me')
+        self.assertEqual(self.docker.containers, [])
+
+    def test_export_refuses_a_symlink_in_place_of_the_output(self):
+        self.pin()
+        target = self.out_dir / 'elsewhere'
+        out = self.out_dir / 'link.age'
+        out.symlink_to(target)
+        self.assertEqual(self.launch('export', '--out', str(out)), 1)
+        self.assertFalse(target.exists())
+
+    def test_export_inside_the_deploy_directory_is_refused(self):
+        self.pin()
+        self.assertEqual(self.launch('export', '--out', str(self.deploy / 'secrets.age')), 1)
+        self.assertIn('inside the deploy directory', self.err)
+        self.assertFalse((self.deploy / 'secrets.age').exists())
+
+    def test_failed_export_keeps_no_file(self):
+        self.pin()
+        self.docker.exit = 1
+        out = self.out_dir / 'club.age'
+        self.assertEqual(self.launch('export', '--out', str(out)), 1)
+        self.assertFalse(out.exists(), 'a failed export left a file behind')
+
+    def test_export_needs_a_terminal_for_the_passphrase_or_a_recipient(self):
+        self.pin()
+        self.stderr_tty = False
+        out = self.out_dir / 'club.age'
+        self.assertEqual(self.launch('export', '--out', str(out)), 1)
+        self.assertIn('terminal', self.err)
+        self.assertEqual(self.docker.containers, [])
+        self.assertFalse(out.exists())
+        recipient = 'age1' + 'q' * 58
+        self.assertEqual(self.launch('export', '--out', str(out), '--to-recipient', recipient), 0, self.err)
+        _, _, go = docker_flags(self.container()[0])
+        self.assertEqual(go[go.index('--to-recipient') + 1], recipient)
+        self.assertNotIn('--launcher-checked-stderr-tty', go)
+
+    def test_export_default_goes_to_the_home_directory_even_from_the_deploy_directory(self):
+        self.pin()
+        cwd = os.getcwd()
+        os.chdir(self.deploy)
+        self.addCleanup(os.chdir, cwd)
+        with patch.dict(os.environ, {'HOME': str(self.out_dir)}):
+            self.assertEqual(self.launch('export'), 0, self.err)
+        made = list(self.out_dir.glob('officer-dashboard-*.age'))
+        self.assertEqual(len(made), 1)
+        self.assertEqual(made[0].stat().st_mode & 0o777, 0o600)
+        self.assertEqual(list(self.deploy.glob('*.age')), [])
+
+    def test_every_subcommand_runs_its_container_without_docker_logging(self):
+        self.pin()
+        (self.deploy / '.env').write_text('APP_URL=https://dash.club.example\nTUNNEL_TOKEN_FILE=./secrets/tunnel-token\n')
+        token = self.out_dir / 'cf token'
+        token.write_text('x' * 40 + '\n')
+        bundle = self.out_dir / 'club.age'
+        bundle.write_bytes(self.docker.payload)
+        for argv, tty in [(('host', '--dry-run'), False), (('host', '--yes'), False),
+                          (('preview', '--token-file', str(token)), False),
+                          (('apply', '--yes', '--token-file', str(token)), False),
+                          (('discord', '--dry-run'), True), (('discord', 'connect'), True),
+                          (('export', '--out', str(self.out_dir / 'new.age')), False),
+                          (('import', str(bundle), '--dry-run'), True), (('import', str(bundle)), True)]:
+            self.docker.containers.clear()
+            self.assertEqual(self.launch(*argv, tty=tty), 0, '%s: %s' % (argv, self.err))
+            args, _ = self.container()
+            self.assertEqual(args[args.index('--log-driver') + 1], 'none', argv)
+
+    def test_export_needs_an_install(self):
+        self.assertEqual(self.launch('export', '--out', str(self.out_dir / 'x.age')), 1)
+        self.assertIn('prod-image.env', self.err)
+        self.assertEqual(self.docker.containers, [])
+
+    def test_export_passes_nothing_unknown_on(self):
+        self.pin()
+        with self.assertRaises(SystemExit):
+            self.launch('export', '--passphrase', self.passphrase)
+        self.assertEqual(self.docker.containers, [])
+
+    # ── import ─────────────────────────────────────────────────────────────────────
+
+    def bundle(self):
+        path = self.out_dir / 'club.age'
+        path.write_bytes(self.docker.payload)
+        return path
+
+    def test_import_dry_run_reads_only_without_network_and_types_the_passphrase_in_the_container(self):
+        path = self.bundle()
+        self.assertEqual(self.launch('import', str(path), '--dry-run', '--image', PIN, tty=True), 0, self.err)
+        args, stdin = self.container()
+        flags, mounts, go = docker_flags(args)
+        self.assertEqual(flags['--network'], ['none'])
+        self.assertEqual(flags['--cap-add'], ['DAC_READ_SEARCH'])
+        self.assertIn('-t', flags, 'the passphrase is typed at the container terminal')
+        self.assertIsNone(stdin)
+        self.assertEqual(flags['--memory-swap'], flags['--memory'])
+        self.assertEqual(mounts, [
+            {'type': 'bind', 'source': str(self.deploy), 'target': '/deploy', 'readonly': True},
+            {'type': 'bind', 'source': str(path), 'target': '/run/setup/bundle', 'readonly': True},
+        ])
+        self.assertEqual(go, ['import', '--deploy-dir', '/deploy', '--dry-run', '/run/setup/bundle'])
+        self.no_secret_reaches_docker()
+
+    def test_import_writes_with_the_host_capabilities_only(self):
+        path = self.bundle()
+        self.assertEqual(self.launch('import', str(path), '--image', PIN, tty=True), 0, self.err)
+        flags, mounts, go = docker_flags(self.container()[0])
+        self.assertEqual(sorted(flags['--cap-add']), ['CHOWN', 'DAC_OVERRIDE', 'FOWNER'])
+        self.assertEqual(flags['--network'], ['none'], 'import never talks to Cloudflare or Discord')
+        self.assertNotIn('readonly', mounts[0])
+        self.assertNotIn('--dry-run', go)
+        self.assertFalse((self.deploy / 'prod-image.env').exists(), 'the launcher wrote the pin; only the bundle may')
+
+    def test_import_on_a_new_host_needs_the_pinned_image(self):
+        path = self.bundle()
+        for args in [(), ('--image', 'registry.example.org/club/dashboard:prod')]:
+            self.assertEqual(self.launch('import', str(path), *args, tty=True), 1)
+            self.assertIn('--image', self.err)
+        self.assertEqual(self.docker.containers, [])
+
+    def test_import_uses_an_existing_pin(self):
+        self.pin()
+        path = self.bundle()
+        self.assertEqual(self.launch('import', str(path), tty=True), 0, self.err)
+        self.assertIn(PIN, self.container()[0])
+
+    def test_import_needs_a_terminal_unless_given_a_key_file(self):
+        path = self.bundle()
+        self.assertEqual(self.launch('import', str(path), '--image', PIN), 1)
+        self.assertIn('terminal', self.err)
+        self.assertEqual(self.docker.containers, [])
+        key = self.out_dir / 'offline.key'
+        key.write_text('identity\n')
+        self.assertEqual(self.launch('import', str(path), '--image', PIN, '--identity', str(key),
+                                     '--old-host-stopped', 'dash.club.example'), 0, self.err)
+        flags, mounts, go = docker_flags(self.container()[0])
+        self.assertIn({'type': 'bind', 'source': str(key), 'target': '/run/setup/identity', 'readonly': True}, mounts)
+        self.assertEqual(go, ['import', '--deploy-dir', '/deploy', '--identity', '/run/setup/identity',
+                              '--old-host-stopped', 'dash.club.example', '/run/setup/bundle'])
+        self.assertNotIn('-t', flags)
+
+    def test_import_refuses_a_key_file_in_the_deploy_directory(self):
+        path = self.bundle()
+        key = self.deploy / 'offline.key'
+        key.write_text('identity\n')
+        self.assertEqual(self.launch('import', str(path), '--image', PIN, '--identity', str(key), tty=True), 1)
+        self.assertIn('inside the deploy directory', self.err)
+        self.assertEqual(self.docker.containers, [])
+
+    def test_import_refuses_symlinks_for_the_bundle_and_the_key(self):
+        path = self.bundle()
+        link = self.out_dir / 'link.age'
+        link.symlink_to(path)
+        self.assertEqual(self.launch('import', str(link), '--image', PIN, tty=True), 1)
+        self.assertIn('symbolic link', self.err)
+        key = self.out_dir / 'key'
+        key.write_text('x')
+        key_link = self.out_dir / 'key-link'
+        key_link.symlink_to(key)
+        self.assertEqual(self.launch('import', str(path), '--image', PIN, '--identity', str(key_link), tty=True), 1)
+        self.assertEqual(self.docker.containers, [])
+
+    def test_import_keeps_every_host_refusal(self):
+        path = self.bundle()
+        self.docker.security.append('name=rootless')
+        self.assertEqual(self.launch('import', str(path), '--image', PIN, tty=True), 1)
+        self.assertIn('rootless', self.err)
+        self.assertEqual(self.docker.containers, [])
+
+
+class DockerLoggingTests(unittest.TestCase):
+    def test_interactive_turns_docker_logging_off_for_any_docker_run(self):
+        # Review F-1: the default lives in interactive() as well as container(), so a later
+        # `docker run` that bypasses container() still keeps its output out of Docker's logs.
+        self.assertEqual(setup.no_docker_logs(['docker', 'run', '--rm', 'image']),
+                         ['docker', 'run', '--log-driver', 'none', '--rm', 'image'])
+        explicit = ['docker', 'run', '--log-driver', 'journald', 'image']
+        self.assertEqual(setup.no_docker_logs(explicit), explicit, 'an explicit choice is kept')
+        self.assertEqual(setup.no_docker_logs(['docker', 'info']), ['docker', 'info'])
+        with patch.object(setup.subprocess, 'run') as run:
+            run.return_value.returncode = 0
+            setup.interactive(['docker', 'run', 'image'])
+        self.assertEqual(run.call_args[0][0][:4], ['docker', 'run', '--log-driver', 'none'])
 
 
 class KitTests(LauncherCase):

@@ -1,6 +1,10 @@
 package hostfiles
 
-import "os"
+import (
+	"os"
+	"path"
+	"strings"
+)
 
 // The deployment directory's layout: where each secret lives, who owns it, and which
 // env key points the container at it. Quoted lines are the source of each value.
@@ -74,4 +78,58 @@ func LookupSecret(name string) (SecretSpec, bool) {
 		}
 	}
 	return SecretSpec{}, false
+}
+
+// The deployment directory's other host files, beside the secrets.
+const (
+	// ImagePin holds DASHBOARD_IMAGE, the approved image by digest (scripts/setup host
+	// --yes writes it; scripts/update replaces it after a healthy update).
+	ImagePin = "prod-image.env"
+	// StateFile is setup's record of non-secret Cloudflare IDs (git-ignored).
+	StateFile = "setup-state.json"
+	// SecretsDir holds every secret file (Dirs, AdminDir and Secrets live below it).
+	SecretsDir = "secrets"
+)
+
+// EnvFiles are the env files, in the order setup writes them. Each has an *.example
+// template beside it.
+var EnvFiles = []string{".env", "dashboard.env", "backup.env"}
+
+// Mount is one of compose.cloudflare.yml's bind mounts of a secret directory: the
+// service reading EnvFile sees Host (relative to the deploy directory) at Container.
+type Mount struct{ EnvFile, Host, Container string }
+
+// Mounts: compose.cloudflare.yml mounts ./secrets/app at /run/secrets/app in the
+// dashboard (env_file: dashboard.env) and ./secrets/backup at /run/secrets/backup in the
+// backup sidecar (env_file: backup.env).
+var Mounts = []Mount{
+	{EnvFile: "dashboard.env", Host: "secrets/app", Container: "/run/secrets/app"},
+	{EnvFile: "backup.env", Host: "secrets/backup", Container: "/run/secrets/backup"},
+}
+
+// HostPath is the host file, relative to the deploy directory, that a *_FILE value in
+// envFile names: .env's values (TUNNEL_TOKEN_FILE) are host paths relative to the deploy
+// directory, and the other env files' values are container paths under Mounts. ok is
+// false for a path outside the deploy directory's secrets/.
+func HostPath(envFile, value string) (rel string, ok bool) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", false
+	}
+	if envFile == ".env" {
+		if path.IsAbs(value) {
+			return "", false
+		}
+		rel = path.Clean(value)
+		return rel, strings.HasPrefix(rel, SecretsDir+"/")
+	}
+	for _, m := range Mounts {
+		if m.EnvFile != envFile || !path.IsAbs(value) {
+			continue
+		}
+		if rest, found := strings.CutPrefix(path.Clean(value), m.Container+"/"); found {
+			return path.Join(m.Host, rest), true
+		}
+	}
+	return "", false
 }

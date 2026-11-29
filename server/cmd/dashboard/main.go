@@ -67,6 +67,7 @@ func main() { os.Exit(run(os.Args[1:], os.Getenv, os.Stdout, os.Stderr)) }
 func run(args []string, getenv func(string) string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "setup" {
 		// Before fileSettings: setup runs while *_FILE targets may not exist yet.
+		setup.Version = version
 		return setup.Main(args[1:], getenv, stdout, stderr)
 	}
 	resolved, err := fileSettings(getenv)
