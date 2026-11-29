@@ -78,6 +78,22 @@ def stdout_is_tty():
     return sys.stdout.isatty()
 
 
+def in_multiplexer():
+    """Whether this terminal is inside tmux or GNU screen (they set TMUX and STY)."""
+    return bool(os.environ.get('TMUX') or os.environ.get('STY'))
+
+
+def quiet_errors(parser):
+    """Make parser's errors never repeat what was typed: an argument to the kit may be a
+    secret typed in the wrong place (review N-9 of #133)."""
+    def error(message):
+        sys.stderr.write(parser.prog + ': the arguments could not be read (they are not repeated here). See `'
+                         + parser.prog + ' -h`.' + chr(10))
+        sys.exit(2)
+    parser.error = error
+    return parser
+
+
 def interactive(args, input=None):
     """Run a container with the terminal attached; its output is the user's to read."""
     sys.stdout.flush()
@@ -555,8 +571,9 @@ def cmd_kit(deploy, opts, rest):
     if rest or (opts.age_recipient and not AGE_RECIPIENT.fullmatch(opts.age_recipient)):
         private = any('AGE-SECRET-KEY-' in a.upper() for a in rest + [opts.age_recipient or ''])
         if private:
-            raise SetupError('an argument holds an age private key. setup never takes one; it is now in your shell history, '
-                             'so treat that key as exposed and make a new one. Nothing was written.')
+            raise SetupError('an argument holds an age private key. setup never takes one. It is now in your shell history '
+                             'and, when run with sudo, in the sudo log (the journal or /var/log/auth.log), so treat that key '
+                             'as exposed and make a new one. Nothing was written.')
         if rest:
             raise SetupError('kit takes only --age-recipient age1... and --only-list. See `scripts/setup kit -h`.')
         raise SetupError('--age-recipient must be an age recipient: age1 followed by 58 lower-case characters, the public '
@@ -570,6 +587,9 @@ def cmd_kit(deploy, opts, rest):
     go = ['kit', '--deploy-dir', CONTAINER_DEPLOY]
     go += ['--only-list'] if opts.only_list else []
     go += ['--age-recipient', opts.age_recipient] if opts.age_recipient else []
+    # The container cannot see TMUX or STY, so the kit is told only yes or no: inside tmux or
+    # screen, whose history keeps what is shown (review F-3 of #133).
+    go.append('--in-multiplexer=' + ('true' if in_multiplexer() else 'false'))
     return container(image, go, user='0:0', caps=WRITE_CAPS if writes else READ_CAPS, network=False,
                      mounts=[(deploy, CONTAINER_DEPLOY, not writes)], tty=stdin_is_tty() and stdout_is_tty(), log=False)
 
@@ -699,11 +719,13 @@ def parser():
                                                                    '(default: stored, else typed hidden)')
     k = sub.add_parser('kit', allow_abbrev=False, help='the recovery kit: the backup age key and what a restore needs',
                        epilog='Run it last, in a terminal on the host. With --age-recipient (recommended) you made the age '
-                              'key on the recovery workstation; setup prints a one-line check to run there and writes '
-                              'BACKUP_AGE_RECIPIENT once you type back its code. Without it, setup makes the key in memory, '
-                              'shows the private key once, and writes the recipient only after you type back its last 8 '
-                              'characters. An existing BACKUP_AGE_RECIPIENT is never changed. Secrets are shown only on a '
+                              'key on the recovery workstation; setup prints a short block to paste into '
+                              '`age -d -i <key file>` there, and writes BACKUP_AGE_RECIPIENT once you type back the code '
+                              'age prints. Without it, setup makes the key in memory, shows the private key once, and '
+                              'writes the recipient only after you paste the whole key back from the file you saved and '
+                              'age reads it. An existing BACKUP_AGE_RECIPIENT is never changed. Secrets are shown only on a '
                               'terminal, after you confirm the screen is private.')
+    quiet_errors(k)
     k.add_argument('--age-recipient', metavar='age1...', help='the public recipient of a key you made with age-keygen (recommended)')
     k.add_argument('--only-list', action='store_true', help='print what the kit holds and where, without any value')
     u = sub.add_parser('install-units', allow_abbrev=False, help='install the systemd updater units')

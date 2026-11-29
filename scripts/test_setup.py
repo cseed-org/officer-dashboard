@@ -956,7 +956,8 @@ class KitTests(LauncherCase):
         self.assertIn('-i', args)
         self.assertEqual(args[args.index('--user') + 1], '0:0')
         self.assertEqual(sorted(args[i + 1] for i, a in enumerate(args) if a == '--cap-add'), sorted(setup.WRITE_CAPS))
-        self.assertEqual(args[args.index('--entrypoint'):], ['--entrypoint', '/app/dashboard', PIN, 'setup', 'kit', '--deploy-dir', '/deploy'])
+        self.assertEqual(args[args.index('--entrypoint'):],
+                         ['--entrypoint', '/app/dashboard', PIN, 'setup', 'kit', '--deploy-dir', '/deploy', '--in-multiplexer=false'])
         mounts = [mount_fields(args[i + 1]) for i, a in enumerate(args) if a == '--mount']
         self.assertEqual(len(mounts), 1)
         self.assertEqual((mounts[0]['source'], mounts[0]['target'], mounts[0].get('readonly')), (str(self.deploy), '/deploy', None))
@@ -965,7 +966,7 @@ class KitTests(LauncherCase):
     def test_only_list_reads_only(self):
         self.assertEqual(self.kit('--only-list'), 0, self.err)
         args, _ = self.container()
-        self.assertEqual(args[-1], '--only-list')
+        self.assertEqual(args[-2:], ['--only-list', '--in-multiplexer=false'])
         self.assertEqual([args[i + 1] for i, a in enumerate(args) if a == '--cap-add'], setup.READ_CAPS)
         mount = mount_fields(args[args.index('--mount') + 1])
         self.assertTrue(mount.get('readonly'))
@@ -974,7 +975,7 @@ class KitTests(LauncherCase):
     def test_recipient_is_passed_on(self):
         self.assertEqual(self.kit('--age-recipient', self.recipient), 0, self.err)
         args, _ = self.container()
-        self.assertEqual(args[-2:], ['--age-recipient', self.recipient])
+        self.assertEqual(args[-3:-1], ['--age-recipient', self.recipient])
 
     def test_no_terminal_in_the_container_when_stdout_is_redirected(self):
         # A pty inside the container would hand the secrets to the redirected stdout here.
@@ -992,6 +993,7 @@ class KitTests(LauncherCase):
             before = self.files()
             self.assertEqual(self.kit(*argv), 1)
             self.assertIn('private key', self.err)
+            self.assertIn('sudo log', self.err)
             self.assertEqual(self.docker.containers, [])
             for call in self.docker.calls:
                 self.assertFalse(any(self.private.lower() in a.lower() for a in call), call)
@@ -1005,6 +1007,34 @@ class KitTests(LauncherCase):
             self.assertEqual(self.docker.containers, [])
             self.assertNotIn('extra-value-xyz', self.err)
             self.assertNotIn('age1short', self.err)
+
+    def test_tells_the_kit_only_whether_it_runs_inside_tmux_or_screen(self):
+        # Review F-3 of #133: the container cannot see TMUX or STY, so it gets a yes or no.
+        for env, want in [({}, 'false'), ({'TMUX': '/tmp/tmux-0/default,42,0'}, 'true'), ({'STY': '4242.pts-0.host'}, 'true')]:
+            self.docker.containers.clear()
+            with patch.dict(os.environ, env, clear=False):
+                for name in ('TMUX', 'STY'):
+                    if name not in env:
+                        os.environ.pop(name, None)
+                self.assertEqual(self.kit(), 0, self.err)
+            args, _ = self.container()
+            self.assertEqual(args[-1], '--in-multiplexer=' + want)
+            for value in env.values():
+                self.assertFalse(any(value in a for a in args), 'the variable itself reached the container')
+
+    def test_argument_errors_never_repeat_what_was_typed(self):
+        # Review N-9 of #133: argparse quotes what it cannot read; the kit's parser does not.
+        secret = 'Zq9-not-a-key-but-secret-XYZ'
+        for argv in [['--only-list=' + secret], ['--age-recipient']]:
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()), \
+                    patch.object(setup, 'stdout_is_tty', lambda: True):
+                with self.assertRaises(SystemExit) as stop:
+                    setup.main(['--deploy-dir', str(self.deploy), 'kit'] + argv)
+            self.assertEqual(stop.exception.code, 2)
+            self.assertNotIn(secret, err.getvalue())
+            self.assertIn('not repeated', err.getvalue())
+            self.assertEqual(self.docker.containers, [])
 
     def test_only_list_takes_no_recipient(self):
         self.assertEqual(self.kit('--only-list', '--age-recipient', self.recipient), 1)
