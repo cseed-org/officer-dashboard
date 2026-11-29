@@ -569,8 +569,8 @@ must(syncStatus.json.takeOver === null, 'no take-over without the sync', syncSta
 const takeOverBody = { emails: ['stranger@example.org'], fingerprint: 'x' };
 await call('accessSyncTakeOverPreview', { who: directorA, body: takeOverBody, expect: 403 });
 await call('accessSyncTakeOverPreview', { who: syncOwner, body: takeOverBody, expect: 409 });
-await call('accessSyncTakeOver', { who: directorA, body: { ...takeOverBody, confirm: 'take over 1' }, expect: 403 });
-await call('accessSyncTakeOver', { who: syncOwner, body: { ...takeOverBody, confirm: 'take over 1' }, expect: 409 });
+await call('accessSyncTakeOver', { who: directorA, body: { ...takeOverBody, previewFingerprint: 'p', confirm: 'take over 1' }, expect: 403 });
+await call('accessSyncTakeOver', { who: syncOwner, body: { ...takeOverBody, previewFingerprint: 'p', confirm: 'take over 1' }, expect: 409 });
 await call('accessSyncRelease', { who: directorA, body: { accessEmail: 'stranger@example.org' }, expect: 403 });
 await call('accessSyncRelease', { who: syncOwner, body: { accessEmail: 'stranger@example.org' }, expect: 409 });
 await call('invitesList', { who: officer, expect: 403 });

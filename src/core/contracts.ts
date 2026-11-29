@@ -936,7 +936,10 @@ export const AccessTakeOver = z.object({
   candidates: z.array(AccessTakeOverCandidate),
   takenOver: z.array(z.object({
     email: z.string(), by: z.string().nullable(), at: IsoDateTime, state: z.enum(['adding', 'added', 'removing', 'missing']),
-    outcome: z.enum(['stays', 'removed', 'kept']), held: z.boolean(), releasable: z.boolean(),
+    outcome: z.enum(['stays', 'removed', 'kept']), held: z.boolean(),
+    /** The dashboard has added this email itself since: its own now, so it can't be released. */
+    addedSince: z.boolean(),
+    releasable: z.boolean(),
   })),
   /** Taken-over emails the sync removed in the last week: the way back is an access email or an invite. */
   removed: z.array(z.object({ email: z.string(), removedAt: IsoDateTime })),
@@ -968,10 +971,12 @@ export const AccessTakeOverPreview = z.object({
   /** The next pass will hold these removals for an owner's approval. */
   held: z.boolean(), holds: z.array(AccessSyncHold),
   confirmPhrase: z.string(),
+  /** Names what this preview said; the take-over quotes it and is refused (preview_changed) if it would now differ. */
+  previewFingerprint: z.string(),
 });
 export type AccessTakeOverPreview = z.infer<typeof AccessTakeOverPreview>;
 /** POST /api/admin/access-sync/take-over — owners; confirm is the phrase the preview gave. */
-export const AccessTakeOverRequest = AccessTakeOverPreviewRequest.extend({ confirm: z.string().max(64) });
+export const AccessTakeOverRequest = AccessTakeOverPreviewRequest.extend({ previewFingerprint: z.string().min(1).max(128), confirm: z.string().max(64) });
 export const AccessTakeOverResponse = z.object({ ok: z.literal(true), result: AccessTakeOverPreview });
 /** POST /api/admin/access-sync/release — owners; a taken-over email back to "not recorded". */
 export const AccessSyncReleaseRequest = z.object({ accessEmail: AccessEmail });
