@@ -5,7 +5,7 @@ Cloudflare setup for officers.example.org (dry run: nothing was changed)
                                                      - expires 2026-12-04T00:00:00Z; revoke it when setup is done
   ok          Zero Trust organization              club.cloudflareaccess.com
   manual      Global session duration              730h (1 month)
-                                                     - not set (Cloudflare's default is 24h). Setup does not write the Zero Trust organization unless allowed. In Zero Trust: Access controls → Access settings → Set your global session duration → Edit → 1 month → Save (docs/deploy/cloudflare.md step 3)
+                                                     - not set (Cloudflare's default is 24h). Setup does not write the Zero Trust organization unless allowed. In Zero Trust: Access controls → Access settings → Set your global session duration → Edit → 1 month → Save (docs/deploy/cloudflare.md step 3); or run `scripts/setup apply --allow-org-session-write`, which sets it only while it is unset
   ok          Tunnel                               officer-dashboard  [6ff42ae2-765d-4adf-8112-31c55c1551ef]
                                                      - inactive: no cloudflared connector is running
   ok          Tunnel route                         officers.example.org → http://dashboard:8090
@@ -31,7 +31,8 @@ Cloudflare setup for officers.example.org (dry run: nothing was changed)
   create      Rule (http_config_settings)          Consent page: no rewriting
                                                      - the zone has no http_config_settings ruleset yet; the first write creates it
   drift       Bot Fight Mode                       off
-                                                     - Bot Fight Mode is on for the whole zone; agents cannot pass its challenges (docs/deploy/cloudflare.md step 6.1)
+                                                     - Bot Fight Mode is on for the whole zone; expected off, because agents cannot pass its challenges and no rule can skip it (docs/deploy/cloudflare.md step 6.1). It also affects the zone's other hostnames, so setup turns it off only when asked
+                                                     - What to do: turn it off yourself: your domain → Security → Settings → filter Bot traffic → Bot Fight Mode → Off. Or: run `scripts/setup apply --allow-bot-fight-mode-off`, which lists the zone's other hostnames before it turns it off.
   ok          D1 database                          dashboard-backups  [d1-backups]
   unknowable  D1 migrations                        dashboard-backups
                                                      - listing its tables needs a D1 query (a POST), which a dry run does not send; an apply lists them first and applies the Worker's migrations only if the database has no tables
@@ -48,9 +49,10 @@ Cloudflare setup for officers.example.org (dry run: nothing was changed)
 
 Needs your attention (2):
   - manual: Global session duration 730h (1 month)
-      not set (Cloudflare's default is 24h). Setup does not write the Zero Trust organization unless allowed. In Zero Trust: Access controls → Access settings → Set your global session duration → Edit → 1 month → Save (docs/deploy/cloudflare.md step 3)
+      not set (Cloudflare's default is 24h). Setup does not write the Zero Trust organization unless allowed. In Zero Trust: Access controls → Access settings → Set your global session duration → Edit → 1 month → Save (docs/deploy/cloudflare.md step 3); or run `scripts/setup apply --allow-org-session-write`, which sets it only while it is unset
   - drift: Bot Fight Mode off
-      Bot Fight Mode is on for the whole zone; agents cannot pass its challenges (docs/deploy/cloudflare.md step 6.1)
+      Bot Fight Mode is on for the whole zone; expected off, because agents cannot pass its challenges and no rule can skip it (docs/deploy/cloudflare.md step 6.1). It also affects the zone's other hostnames, so setup turns it off only when asked
+      What to do: turn it off yourself: your domain → Security → Settings → filter Bot traffic → Bot Fight Mode → Off. Or: run `scripts/setup apply --allow-bot-fight-mode-off`, which lists the zone's other hostnames before it turns it off.
 
 For information (4; nothing to do):
   - Service token secret dashboard-backups-host [st-backups]: Cloudflare never returns the client secret, and the preview cannot see the host's secret files: an apply reports whether secrets/backup/access-client-secret holds it. If it is lost, rotate it: Zero Trust → Access controls → Service credentials → Service Tokens → dashboard-backups-host → Rotate

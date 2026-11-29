@@ -236,7 +236,12 @@ type check struct {
 	info bool
 }
 
-func (c *check) todof(f string, a ...any) { c.todo = append(c.todo, fmt.Sprintf(f, a...)) }
+// todof adds a way forward, once: two findings that share a step list it once.
+func (c *check) todof(f string, a ...any) {
+	if t := fmt.Sprintf(f, a...); !slices.Contains(c.todo, t) {
+		c.todo = append(c.todo, t)
+	}
+}
 
 func (c *check) driftf(f string, a ...any)   { c.drift = append(c.drift, fmt.Sprintf(f, a...)) }
 func (c *check) unknownf(f string, a ...any) { c.unknown = append(c.unknown, fmt.Sprintf(f, a...)) }
@@ -317,10 +322,13 @@ func Diff(d Desired, o Observed) []Action {
 	switch {
 	case o.Token.Unknown != "":
 		tok.unknownf("%s", o.Token.Unknown)
+		tok.todof("check that the token was copied whole and is still active (Cloudflare dashboard → My Profile → API Tokens), then run setup again")
 	case !o.Token.Found:
 		tok.unknownf("Cloudflare's verify endpoints did not answer for this token")
+		tok.todof("check that the token was copied whole and is still active (Cloudflare dashboard → My Profile → API Tokens), then run setup again")
 	case o.Token.Status != "active":
-		tok.driftf("token status is %q, not active", o.Token.Status)
+		tok.driftf("token status is %q; setup needs an active token, and never changes a token itself", o.Token.Status)
+		tok.todof("make a new token from the template link in docs/deploy/fresh-install.md (`dashboard setup -h` lists its permissions), then run setup again with it")
 	default:
 		tok.a.Name = "active"
 		if o.Token.ExpiresOn != "" {
@@ -333,6 +341,7 @@ func Diff(d Desired, o Observed) []Action {
 	switch {
 	case o.Org.Unknown != "":
 		org.unknownf("%s", o.Org.Unknown)
+		org.todof("check that the setup token has the permissions `dashboard setup -h` lists, then run setup again")
 	case !o.Org.Found:
 		org.manual = true
 		org.notef("Zero Trust is not set up: open it and choose a team name (docs/deploy/cloudflare.md step 0.3)")
@@ -345,14 +354,20 @@ func Diff(d Desired, o Observed) []Action {
 	switch {
 	case o.Org.Unknown != "" || !o.Org.Found:
 		ses.unknownf("needs the Zero Trust organization")
+		ses.todof("resolve the Zero Trust organization line first; this one is read with it")
 	case o.Org.SessionDuration == "":
 		// The organization holds account-wide Access settings, so setup leaves this to
 		// the person unless the apply engine is explicitly allowed to write it.
 		ses.manual = true
 		ses.notef("not set (Cloudflare's default is 24h). Setup does not write the Zero Trust organization unless allowed. " +
-			"In Zero Trust: Access controls → Access settings → Set your global session duration → Edit → 1 month → Save (docs/deploy/cloudflare.md step 3)")
+			"In Zero Trust: Access controls → Access settings → Set your global session duration → Edit → 1 month → Save (docs/deploy/cloudflare.md step 3); " +
+			"or run `scripts/setup apply --allow-org-session-write`, which sets it only while it is unset")
 	case !sameDuration(o.Org.SessionDuration, d.OrgSessionDuration):
-		ses.driftf("set to %s; setup never changes a global value that is already set", o.Org.SessionDuration)
+		ses.driftf("set to %s; docs ask for %s (1 month). It applies to every Access application in the account, so setup never changes it once it is set",
+			o.Org.SessionDuration, d.OrgSessionDuration)
+		ses.todof("leave it if %s was chosen on purpose: officers then type a PIN every %s instead of once a month", o.Org.SessionDuration, o.Org.SessionDuration)
+		ses.todof("change it yourself: Zero Trust → Access controls → Access settings → Set your global session duration → Edit → 1 month → Save " +
+			"(docs/deploy/cloudflare.md step 3); it changes every application in the account")
 	}
 	add(ses)
 
@@ -363,19 +378,27 @@ func Diff(d Desired, o Observed) []Action {
 	switch {
 	case o.Tunnel.Unknown != "":
 		route.unknownf("tunnel could not be read")
+		route.todof("resolve the Tunnel line first; its routes are read with it")
 	case !o.Tunnel.Found:
 		route.create = true
 	case o.Tunnel.ConfigSrc == "local":
-		route.unknownf("tunnel is configured by a local cloudflared file; Cloudflare does not hold its routes")
+		route.unknownf("tunnel is configured by a local cloudflared file; Cloudflare does not hold its routes, so setup can neither read nor add them")
+		route.todof("check that the ingress rules in that cloudflared config.yml send %s to %s, which is where compose.cloudflare.yml runs the dashboard", d.Hostname, d.Tunnel.Service)
+		route.todof("move the tunnel to remote configuration (Zero Trust → Networking → Tunnels → the tunnel → Migrate), so setup can read its routes")
 	case o.Tunnel.IngressUnknown != "":
 		route.unknownf("%s", o.Tunnel.IngressUnknown)
+		route.todof("check that the setup token has the permissions `dashboard setup -h` lists, then run setup again")
 	default:
 		found := false
 		for _, r := range o.Tunnel.Ingress {
 			if strings.EqualFold(r.Hostname, d.Hostname) && strings.Trim(r.Path, "/") == "" {
 				found = true
 				if r.Service != d.Tunnel.Service {
-					route.driftf("routes %s to %s, docs ask for %s", d.Hostname, r.Service, d.Tunnel.Service)
+					route.driftf("routes %s to %s; docs ask for %s, the dashboard container on the tunnel network. Setup keeps every route as it is",
+						d.Hostname, r.Service, d.Tunnel.Service)
+					route.todof("if %s is another service that should keep this hostname, give the dashboard its own hostname: a new APP_URL (`scripts/setup host --app-url`), then run setup again", r.Service)
+					route.todof("if not, edit the route: Zero Trust → Networking → Tunnels → the tunnel → Routes → %s → Service URL %s (this replaces where the hostname sends requests)",
+						d.Hostname, d.Tunnel.Service)
 				}
 			}
 		}
@@ -389,10 +412,12 @@ func Diff(d Desired, o Observed) []Action {
 	switch {
 	case o.DNS.Unknown != "":
 		dns.unknownf("%s", o.DNS.Unknown)
+		dns.todof("check that the setup token has DNS Read (`dashboard setup -h` lists every permission), then run setup again")
 	case len(o.DNS.Records) == 0:
 		dns.create = true
 	case o.Tunnel.Unknown != "":
 		dns.unknownf("the tunnel could not be read, so the CNAME target cannot be checked")
+		dns.todof("resolve the Tunnel line first; the record is checked against it")
 	default:
 		target := ""
 		if o.Tunnel.Found && o.Tunnel.Unknown == "" {
@@ -400,20 +425,29 @@ func Diff(d Desired, o Observed) []Action {
 			// (https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/routing-to-tunnel/dns/).
 			target = o.Tunnel.ID + ".cfargotunnel.com"
 		}
+		want := "a proxied CNAME to " + target
+		if target == "" {
+			want = "the proxied CNAME to the tunnel that setup creates with it"
+		}
 		for _, r := range o.DNS.Records {
 			dns.a.ExistingID = r.ID
 			switch {
 			case r.Type != "CNAME" || target == "" || !strings.EqualFold(strings.TrimSuffix(r.Content, "."), target):
-				dns.driftf("a %s record to %s already exists; setup will not replace it", r.Type, orNone(r.Content))
+				dns.driftf("a %s record to %s already exists; expected %s. Setup never replaces or deletes a DNS record", r.Type, orNone(r.Content), want)
+				dns.todof("if the record serves something else on purpose, give the dashboard its own hostname: a new APP_URL (`scripts/setup host --app-url`), then run setup again")
+				dns.todof("if nothing uses it, delete it (your domain → DNS → Records) and run setup again, which creates the CNAME; the hostname does not answer in between")
 			case r.Proxied == nil || !*r.Proxied: // a missing boolean is false
-				dns.driftf("CNAME is not proxied")
+				dns.driftf("the CNAME to the tunnel is DNS only; expected proxied, so that requests pass Cloudflare (Access, the rules) on the way. Setup never edits a DNS record")
+				dns.todof("turn the proxy on: your domain → DNS → Records → %s → Edit → Proxy status: Proxied → Save", d.Hostname)
 			}
 		}
 	}
 	add(dns)
 
+	const permissions = "check that the setup token has the permissions `dashboard setup -h` lists, then run setup again"
 	idp := &check{a: Action{ID: "access.idp", Resource: "Identity provider", Name: "One-time PIN"}}
 	idp.seen(o.IdP)
+	idp.todof(permissions)
 	add(idp)
 
 	for _, g := range d.Groups {
@@ -421,6 +455,7 @@ func Diff(d Desired, o Observed) []Action {
 		if c.seen(o.Groups[g.Key]) {
 			c.notef("membership is never compared or changed")
 		}
+		c.todof(permissions)
 		add(c)
 	}
 
@@ -429,6 +464,8 @@ func Diff(d Desired, o Observed) []Action {
 		c := &check{a: Action{ID: "access.service_token." + t.Key, Resource: "Service token", Name: t.Name}}
 		if t.Key == TokenBackups {
 			c.todof("check that the setup token has Access: Service Tokens Edit (dashboard setup -h lists every permission), then run setup again.")
+		} else {
+			c.todof(permissions)
 		}
 		found := c.seen(ot.Seen)
 		if found && ot.ExpiresAt != "" {
@@ -458,10 +495,16 @@ func Diff(d Desired, o Observed) []Action {
 	switch {
 	case o.BotFightMode.Unknown != "":
 		bfm.unknownf("%s", o.BotFightMode.Unknown)
+		bfm.todof("check it in the dashboard: your domain → Security → Settings → filter Bot traffic → Bot Fight Mode must be Off (docs/deploy/cloudflare.md step 6.1)")
 	case o.BotFightMode.On == nil:
 		bfm.unknownf("Cloudflare did not return fight_mode (the zone may use Super Bot Fight Mode)")
+		bfm.todof("check it in the dashboard: your domain → Security → Settings → filter Bot traffic. Bot Fight Mode must be Off; with Super Bot Fight Mode, " +
+			"the skip rule must also skip All Super Bot Fight Mode rules (docs/deploy/cloudflare.md step 6)")
 	case *o.BotFightMode.On != d.BotFightMode:
-		bfm.driftf("Bot Fight Mode is on for the whole zone; agents cannot pass its challenges (docs/deploy/cloudflare.md step 6.1)")
+		bfm.driftf("Bot Fight Mode is on for the whole zone; expected off, because agents cannot pass its challenges and no rule can skip it (docs/deploy/cloudflare.md step 6.1). " +
+			"It also affects the zone's other hostnames, so setup turns it off only when asked")
+		bfm.todof("turn it off yourself: your domain → Security → Settings → filter Bot traffic → Bot Fight Mode → Off")
+		bfm.todof("run `scripts/setup apply --allow-bot-fight-mode-off`, which lists the zone's other hostnames before it turns it off")
 	}
 	add(bfm)
 
@@ -880,21 +923,35 @@ func diffTunnel(d Desired, t Tunnel) Action {
 		if t.Unknown == "" && t.TokenID != "" {
 			c.notef("the host's tunnel token names tunnel %s, which is not in this account", t.TokenID)
 		}
+		if t.Unknown != "" {
+			c.todof("check that the setup token has the permissions `dashboard setup -h` lists, then run setup again")
+		}
 		return c.done()
 	}
 	by := map[string]string{"id": "the host's tunnel token", "cname": "the hostname's CNAME record", "name": "name"}[t.MatchedBy]
 	if t.TokenID != "" && t.ByToken == "" {
-		c.driftf("the host's tunnel token names tunnel %s, which is not in this account; tunnel %s was matched by %s instead", t.TokenID, t.ID, by)
+		c.driftf("the host's tunnel token names tunnel %s, which is not in this account; tunnel %s was matched by %s instead. "+
+			"Expected the token and the tunnel to be the same one; setup never replaces the token file", t.TokenID, t.ID, by)
+		c.todof("check that the setup token is for the account that holds tunnel %s; if it is, run setup with that account's token", t.TokenID)
+		c.todof("if tunnel %s is gone, move secrets/tunnel-token aside (keep it until the dashboard works again) and run setup again, which fetches the token of tunnel %s", t.TokenID, t.ID)
 	}
 	if t.CNAMEID != "" && t.ByCNAME == "" {
-		c.driftf("the hostname's CNAME points at tunnel %s, which is not in this account; tunnel %s was matched by %s instead", t.CNAMEID, t.ID, by)
+		c.driftf("the hostname's CNAME points at tunnel %s, which is not in this account; tunnel %s was matched by %s instead. "+
+			"Expected the record to point at the tunnel setup uses; setup never edits a DNS record", t.CNAMEID, t.ID, by)
+		c.todof("check that the setup token is for the account that holds tunnel %s", t.CNAMEID)
+		c.todof("if that tunnel is gone, point the record at %s.cfargotunnel.com: your domain → DNS → Records → %s → Edit (this replaces where the hostname goes)", t.ID, d.Hostname)
 	}
 	if t.ByCNAME != "" && t.ByCNAME != t.ID {
-		c.driftf("the hostname's CNAME points at tunnel %s, not at %s", t.ByCNAME, t.ID)
+		c.driftf("the hostname's CNAME points at tunnel %s, not at %s, the tunnel matched by %s; expected both to be the same tunnel", t.ByCNAME, t.ID, by)
+		c.todof("if %s is the tunnel cloudflared runs, run setup with --tunnel-id %s so it uses that one", t.ByCNAME, t.ByCNAME)
+		c.todof("if not, point the record at %s.cfargotunnel.com: your domain → DNS → Records → %s → Edit (this replaces where the hostname goes)", t.ID, d.Hostname)
 	}
 	for _, id := range t.ByName {
 		if id != t.ID {
-			c.driftf("tunnel %s is named %q but is not the tunnel matched by %s", id, d.Tunnel.Name, by)
+			c.driftf("tunnel %s is also named %q but is not the tunnel matched by %s; expected one tunnel with that name. Setup uses %s and never deletes or renames a tunnel",
+				id, d.Tunnel.Name, by, t.ID)
+			c.todof("if %s is the tunnel cloudflared runs, run setup with --tunnel-id %s so it uses that one", id, id)
+			c.todof("if %s is unused (no connector), rename it, or delete it, in Zero Trust → Networking → Tunnels (deleting is permanent: its token stops working)", id)
 		}
 	}
 	if t.Name != d.Tunnel.Name {
@@ -919,6 +976,7 @@ func prefixCheck(c *check, d Desired, name, want string) {
 	p := d.NamePrefix
 	if p != "" && (!strings.HasPrefix(name, p) || name == strings.TrimPrefix(want, p)) {
 		c.driftf("matched %q, which %s %q: this hostname belongs to another install; a staging install needs its own hostname", name, prefixNote, d.NamePrefix)
+		c.todof("run the staging install with its own APP_URL (another hostname) as well as --name-prefix; setup changes nothing of the other install")
 	}
 }
 
@@ -947,19 +1005,28 @@ func diffApp(d Desired, spec AppSpec, o Observed) Action {
 		c.todof("protect a new hostname instead with --backup-hostname, leaving this application as it is.")
 	}
 	others := overlapping(spec, o)
+	// The ways forward for a dashboard application, added once its lines are known.
+	fromOthers, extraPolicy := 0, false
+	finish := func() Action {
+		if spec.Key != AppBackups {
+			appSteps(c, spec, app, others, len(c.drift)-fromOthers > 0, extraPolicy)
+		}
+		return c.done()
+	}
 	if !c.seen(app.Seen) {
 		if app.Unknown == "" && len(others) > 0 {
 			// Another application already decides some of these requests (F-17, F-21):
 			// adding a second one would leave two applications on the same paths.
 			c.create = false
-			c.driftf("setup will not create %q while another application covers the same hostname or paths", spec.Name)
+			c.driftf("setup will not create %q while another application covers the same hostname or paths: two applications would then decide the same requests", spec.Name)
 			reportOthers(c, spec, others)
-			return c.done()
+			fromOthers = len(c.drift)
+			return finish()
 		}
 		if spec.Key == AppSite && app.Unknown == "" && routed(o) {
 			c.notef("WARNING: the tunnel already routes this hostname and no Access application covers it; when cloudflared connects, the dashboard is public without the Access sign-in")
 		}
-		return c.done()
+		return finish()
 	}
 	switch app.MatchedBy {
 	case "destinations":
@@ -973,40 +1040,42 @@ func diffApp(d Desired, spec AppSpec, o Observed) Action {
 				extra = append(extra, dest)
 			}
 		}
-		c.driftf("%q already covers %s along with %s; setup will not add another application", app.Name, list(spec.Destinations), list(extra))
+		c.driftf("%q already covers %s along with %s; docs ask for an application with exactly %s. Setup will not add another application on the same paths", app.Name, list(spec.Destinations), list(extra), list(spec.Destinations))
 	case "name":
-		c.driftf("covers %s, docs ask for %s", list(app.Destinations), list(spec.Destinations))
+		c.driftf("matched by its name, it covers %s; docs ask for %s", list(app.Destinations), list(spec.Destinations))
 	}
 	if app.MatchedBy != "name" {
 		prefixCheck(c, d, app.Name, spec.Name)
 	}
 	// Any other application on these destinations decides who reaches them, and the docs
 	// list none: they say every other path stays behind the PIN sign-in.
+	n := len(c.drift)
 	reportOthers(c, spec, others)
+	fromOthers = len(c.drift) - n
 	if spec.SessionDuration != "" && !sameDuration(app.SessionDuration, spec.SessionDuration) {
 		c.driftf("session duration is %s, docs ask for %s", orNone(app.SessionDuration), spec.SessionDuration)
 	}
 	if spec.OnlyIdP {
 		switch {
 		case !o.IdP.Found:
-			c.driftf("allowed identity providers cannot include One-time PIN until it exists")
+			c.driftf("allowed identity providers cannot include One-time PIN until it exists; docs ask for only One-time PIN (setup adds the provider in this run, the Identity provider line)")
 		case len(app.AllowedIdPs) != 1 || app.AllowedIdPs[0] != o.IdP.ID:
 			c.driftf("allowed identity providers are %s, docs ask for only One-time PIN (%s)", list(app.AllowedIdPs), o.IdP.ID)
 		}
 	}
 	if spec.AutoRedirect && (app.AutoRedirect == nil || !*app.AutoRedirect) {
-		c.driftf("instant authentication (auto_redirect_to_identity) is off")
+		c.driftf("instant authentication (auto_redirect_to_identity) is off; docs ask for it on, so people go straight to the email form")
 	}
 	if spec.ServiceAuth401 && (app.ServiceAuth401 == nil || !*app.ServiceAuth401) {
-		c.driftf("401 Response for Service Auth policies (service_auth_401_redirect) is off")
+		c.driftf("401 Response for Service Auth policies (service_auth_401_redirect) is off; docs ask for it on, so a bot with a wrong token gets a plain 401, not the sign-in page")
 	}
 	if app.PoliciesUnknown != "" {
 		c.unknownf("%s", app.PoliciesUnknown)
-		return c.done()
+		return finish()
 	}
 	// Every policy is checked: Access lets a request through if any one policy admits
 	// it, so a single extra policy can open the application.
-	want := wantIncludes(spec.Policy, o)
+	want := wantIncludes(d, spec.Policy, o)
 	matched := -1
 	for i, p := range app.Policies { // the doc's policy, exactly
 		if p.Decision == spec.Policy.Decision && reflect.DeepEqual(includeKeys(p.Include), want.keys) {
@@ -1018,7 +1087,7 @@ func diffApp(d Desired, spec AppSpec, o Observed) Action {
 		for i, p := range app.Policies { // else the first with the doc's decision
 			if p.Decision == spec.Policy.Decision {
 				matched = i
-				c.driftf("policy %q includes %s, docs ask for %s", p.Name, list(includeKeys(p.Include)), list(want.labels))
+				c.driftf("policy %q includes %s; docs ask for %s", p.Name, list(includeLabels(p.Include)), list(want.labels))
 				break
 			}
 		}
@@ -1033,6 +1102,7 @@ func diffApp(d Desired, spec AppSpec, o Observed) Action {
 		if i == matched {
 			continue
 		}
+		extraPolicy = true
 		c.driftf("extra policy %q (%s) admits %s; docs ask for only %q", p.Name, p.Decision, list(includeLabels(p.Include)), spec.Policy.Name)
 		if slices.Contains(spec.ForbiddenDecisions, p.Decision) {
 			c.driftf("policy %q is %s; docs forbid a public %s policy here", p.Name, p.Decision, p.Decision)
@@ -1041,7 +1111,33 @@ func diffApp(d Desired, spec AppSpec, o Observed) Action {
 			c.driftf("policy %q lets Everyone through: the application is public", p.Name)
 		}
 	}
-	return c.done()
+	return finish()
+}
+
+// appDocStep is the docs/deploy/cloudflare.md step that describes each dashboard application.
+var appDocStep = map[string]int{AppSite: 3, AppAgents: 4, AppServices: 5}
+
+// appSteps adds the ways forward for a dashboard application's drift and unknowable
+// lines. Setup never edits or deletes an Access application, because it decides who
+// reaches the dashboard, so each step is the admin's; a removal is never the first.
+func appSteps(c *check, spec AppSpec, app App, others []App, ownDrift, extraPolicy bool) {
+	if len(c.unknown) > 0 {
+		c.todof("check that the setup token has the permissions `dashboard setup -h` lists, then run setup again")
+	}
+	switch {
+	case !app.Found && len(others) > 0:
+		c.todof("if one of those applications is this one, made by hand, give it exactly the destinations %s and run setup again: setup then adopts it", list(spec.Destinations))
+	case app.Found && ownDrift:
+		c.todof("setup never edits an Access application, because it decides who reaches the dashboard: change what these lines name in "+
+			"Zero Trust → Access controls → Applications → %q → Edit, as docs/deploy/cloudflare.md step %d describes, then run setup again to check", app.Name, appDocStep[spec.Key])
+	}
+	if extraPolicy {
+		c.todof("remove the extra policy only once nobody needs the access it gives (Zero Trust → Access controls → Applications → %q → Policies); removing it locks out whoever only it lets in", app.Name)
+	}
+	for _, o := range others {
+		c.todof("for %q: if nothing needs it on these paths, remove them from its destinations, or delete it in Zero Trust → Access controls → Applications "+
+			"(deleting is permanent; either way the access its policies give there ends), then run setup again", o.Name)
+	}
 }
 
 func includeLabels(inc []Include) []string {
@@ -1066,7 +1162,7 @@ type includes struct{ keys, labels []string }
 // wantIncludes resolves a policy's includes to "type:id" keys for comparison and to
 // readable labels. A referenced group or token that does not exist yet gets an empty ID,
 // so an existing policy can never match it.
-func wantIncludes(p PolicySpec, o Observed) includes {
+func wantIncludes(d Desired, p PolicySpec, o Observed) includes {
 	var in includes
 	if p.Everyone {
 		in.keys = append(in.keys, "everyone")
@@ -1074,11 +1170,17 @@ func wantIncludes(p PolicySpec, o Observed) includes {
 	}
 	for _, g := range p.Groups {
 		in.keys = append(in.keys, "group:"+o.Groups[g].ID)
-		in.labels = append(in.labels, "group "+g)
+		name := g
+		for _, spec := range d.Groups {
+			if spec.Key == g {
+				name = spec.Name
+			}
+		}
+		in.labels = append(in.labels, "group "+name+" ("+orNew(o.Groups[g].ID)+")")
 	}
 	if p.ServiceToken != "" {
 		in.keys = append(in.keys, "service_token:"+o.ServiceTokens[p.ServiceToken].ID)
-		in.labels = append(in.labels, "service token "+p.ServiceToken)
+		in.labels = append(in.labels, "service token "+nameOfToken(d, p.ServiceToken)+" ("+orNew(o.ServiceTokens[p.ServiceToken].ID)+")")
 	}
 	sort.Strings(in.keys)
 	return in
@@ -1097,26 +1199,45 @@ func includeKeys(inc []Include) []string {
 	return keys
 }
 
+// ruleWhere is where each rule lives in the Cloudflare dashboard, and the
+// docs/deploy/cloudflare.md step that describes it.
+var ruleWhere = map[string]struct{ menu, step string }{
+	RuleSkip:   {"your domain → Security → Security rules", "6.2"},
+	RuleCache:  {"your domain → Caching → Cache Rules", "7"},
+	RuleConfig: {"your domain → Rules → Overview", "8"},
+}
+
 func diffRule(d Desired, spec RuleSpec, r Rule) Action {
 	c := &check{a: Action{ID: "rule." + spec.Key, Resource: "Rule (" + spec.Phase + ")", Name: spec.Description}}
+	where := ruleWhere[spec.Key]
 	if !c.seen(r.Seen) {
 		if r.PhaseEmpty {
 			c.notef("the zone has no %s ruleset yet; the first write creates it", spec.Phase)
 		}
+		if r.Unknown != "" {
+			c.todof("check that the setup token has the permissions `dashboard setup -h` lists, then run setup again")
+		}
 		return c.done()
+	}
+	steps := func() {
+		// Setup appends rules one at a time and never edits or removes one, so that no
+		// other rule in the phase can change: each fix is the admin's.
+		c.todof("setup never edits a rule: open %s → %q → Edit, and set what these lines name as docs/deploy/cloudflare.md step %s shows, then run setup again to check",
+			where.menu, r.Description, where.step)
+		c.todof("delete that rule there and run setup again, which adds it as documented (until then its requests lose what the rule did)")
 	}
 	if r.MatchedBy == "expression" {
 		c.notef("described as %q (matched by expression)", r.Description)
 		prefixCheck(c, d, r.Description, spec.Description)
 	}
 	if r.Expression != spec.Expression {
-		c.driftf("expression differs from docs/deploy/cloudflare.md")
+		c.driftf("its expression differs from the one docs/deploy/cloudflare.md step %s gives for %s", where.step, d.Hostname)
 	}
 	if r.Action != spec.Action {
 		c.driftf("action is %s, docs ask for %s", orNone(r.Action), spec.Action)
 	}
 	if r.Enabled != nil && !*r.Enabled {
-		c.driftf("rule is disabled")
+		c.driftf("rule is disabled; docs ask for it on")
 	}
 	keys := make([]string, 0, len(spec.Params))
 	for k := range spec.Params {
@@ -1126,7 +1247,7 @@ func diffRule(d Desired, spec RuleSpec, r Rule) Action {
 	for _, k := range keys {
 		want, got := spec.Params[k], r.Params[k]
 		if got == nil {
-			c.unknownf("action_parameters.%s not returned", k)
+			c.unknownf("action_parameters.%s not returned, so it cannot be compared with docs/deploy/cloudflare.md step %s", k, where.step)
 			continue
 		}
 		if !paramMatches(want, got) {
@@ -1136,13 +1257,14 @@ func diffRule(d Desired, spec RuleSpec, r Rule) Action {
 	switch spec.Position {
 	case "first":
 		if r.Index != 0 {
-			c.driftf("rule is number %d of %d; docs ask for it first", r.Index+1, r.Count)
+			c.driftf("rule is number %d of %d; docs ask for it first, so no rule before it acts on these requests", r.Index+1, r.Count)
 		}
 	case "last":
 		if r.Index != r.Count-1 {
-			c.driftf("rule is number %d of %d; docs ask for it last", r.Index+1, r.Count)
+			c.driftf("rule is number %d of %d; docs ask for it last, so no later rule overrides it", r.Index+1, r.Count)
 		}
 	}
+	steps()
 	return c.done()
 }
 
@@ -1262,4 +1384,12 @@ func Summary(actions []Action) map[Kind]int {
 		m[a.Kind]++
 	}
 	return m
+}
+
+// orNew is a resource ID for a label, or says the resource is still to be created.
+func orNew(id string) string {
+	if id == "" {
+		return "not created yet"
+	}
+	return id
 }

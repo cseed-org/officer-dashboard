@@ -125,7 +125,7 @@ func TestReviewTunnelKeysDisagree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expect(t, action(t, d, o, "tunnel"), plan.Drift, "tunnel "+other+" is named \"officer-dashboard\"")
+	expect(t, action(t, d, o, "tunnel"), plan.Drift, "tunnel "+other+" is also named \"officer-dashboard\"")
 	if o.Tunnel.ID != cffake.TunnelID {
 		t.Fatalf("matched %s, want the CNAME target %s", o.Tunnel.ID, cffake.TunnelID)
 	}
@@ -311,7 +311,7 @@ func TestFollowupDuplicateNamesAfterIDMatchAreDrift(t *testing.T) {
 	if o.Tunnel.ID != cffake.TunnelID {
 		t.Fatalf("matched %s", o.Tunnel.ID)
 	}
-	expect(t, action(t, d, o, "tunnel"), plan.Drift, "tunnel "+otherTunnel+` is named "officer-dashboard"`)
+	expect(t, action(t, d, o, "tunnel"), plan.Drift, "tunnel "+otherTunnel+` is also named "officer-dashboard"`)
 
 	// With no ID and no CNAME, two same-named tunnels are still ambiguous.
 	routes["/zones/"+cffake.ZoneID+"/dns_records"] = cffake.Response{Result: []any{}}

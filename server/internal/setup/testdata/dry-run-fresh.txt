@@ -5,7 +5,7 @@ Cloudflare setup for officers.example.org (dry run: nothing was changed)
                                                      - expires 2026-12-04T00:00:00Z; revoke it when setup is done
   ok          Zero Trust organization              club.cloudflareaccess.com
   manual      Global session duration              730h (1 month)
-                                                     - not set (Cloudflare's default is 24h). Setup does not write the Zero Trust organization unless allowed. In Zero Trust: Access controls → Access settings → Set your global session duration → Edit → 1 month → Save (docs/deploy/cloudflare.md step 3)
+                                                     - not set (Cloudflare's default is 24h). Setup does not write the Zero Trust organization unless allowed. In Zero Trust: Access controls → Access settings → Set your global session duration → Edit → 1 month → Save (docs/deploy/cloudflare.md step 3); or run `scripts/setup apply --allow-org-session-write`, which sets it only while it is unset
   create      Tunnel                               officer-dashboard
   create      Tunnel route                         officers.example.org → http://dashboard:8090
   create      DNS record                           officers.example.org
@@ -34,6 +34,6 @@ Cloudflare setup for officers.example.org (dry run: nothing was changed)
 
 Needs your attention (1):
   - manual: Global session duration 730h (1 month)
-      not set (Cloudflare's default is 24h). Setup does not write the Zero Trust organization unless allowed. In Zero Trust: Access controls → Access settings → Set your global session duration → Edit → 1 month → Save (docs/deploy/cloudflare.md step 3)
+      not set (Cloudflare's default is 24h). Setup does not write the Zero Trust organization unless allowed. In Zero Trust: Access controls → Access settings → Set your global session duration → Edit → 1 month → Save (docs/deploy/cloudflare.md step 3); or run `scripts/setup apply --allow-org-session-write`, which sets it only while it is unset
 
 4 ok, 22 create, 0 drift, 0 unknowable, 1 manual

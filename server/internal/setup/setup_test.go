@@ -307,4 +307,37 @@ func TestDryRunEveryShape(t *testing.T) {
 		t.Fatalf("exit %d: %s", r.code, r.stderr)
 	}
 	golden(t, "dry-run-every-shape.txt", r.stdout)
+	assertEveryItemHasASafeWayForward(t, r.stdout)
+}
+
+// assertEveryItemHasASafeWayForward checks the "Needs your attention" section of out: each
+// drift, unknowable or manual item has steps, and no first step deletes, removes or
+// replaces anything (review of #129, G-3).
+func assertEveryItemHasASafeWayForward(t *testing.T, out string) {
+	t.Helper()
+	i := strings.Index(out, "Needs your attention (")
+	if i < 0 {
+		t.Fatal("no Needs your attention section")
+	}
+	sec := out[i:]
+	if j := strings.Index(sec, "\n\n"); j >= 0 {
+		sec = sec[:j]
+	}
+	for _, item := range strings.Split(sec, "\n  - ")[1:] {
+		title, _, _ := strings.Cut(item, "\n")
+		if strings.HasPrefix(title, "manual:") {
+			continue // a manual item is its own step
+		}
+		_, steps, ok := strings.Cut(item, "What to do: ")
+		if !ok {
+			t.Errorf("%s: no What to do", title)
+			continue
+		}
+		first, _, _ := strings.Cut(steps, " Or: ")
+		for _, w := range []string{"delete", "remove", "replace", "rotate"} {
+			if strings.Contains(strings.ToLower(first), w) {
+				t.Errorf("%s: the first step says %q:\n%s", title, w, first)
+			}
+		}
+	}
 }

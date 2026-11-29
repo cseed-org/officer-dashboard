@@ -5,13 +5,17 @@ Cloudflare setup for officers.example.org (dry run: nothing was changed)
                                                      - expires 2026-12-04T00:00:00Z; revoke it when setup is done
   ok          Zero Trust organization              club.cloudflareaccess.com
   drift       Global session duration              730h (1 month)
-                                                     - set to 24h; setup never changes a global value that is already set
+                                                     - set to 24h; docs ask for 730h (1 month). It applies to every Access application in the account, so setup never changes it once it is set
+                                                     - What to do: leave it if 24h was chosen on purpose: officers then type a PIN every 24h instead of once a month. Or: change it yourself: Zero Trust → Access controls → Access settings → Set your global session duration → Edit → 1 month → Save (docs/deploy/cloudflare.md step 3); it changes every application in the account.
   drift       Tunnel                               officer-dashboard  [6ff42ae2-765d-4adf-8112-31c55c1551ef]
-                                                     - tunnel tun-dup is named "officer-dashboard" but is not the tunnel matched by the hostname's CNAME record
+                                                     - tunnel tun-dup is also named "officer-dashboard" but is not the tunnel matched by the hostname's CNAME record; expected one tunnel with that name. Setup uses 6ff42ae2-765d-4adf-8112-31c55c1551ef and never deletes or renames a tunnel
+                                                     - What to do: if tun-dup is the tunnel cloudflared runs, run setup with --tunnel-id tun-dup so it uses that one. Or: if tun-dup is unused (no connector), rename it, or delete it, in Zero Trust → Networking → Tunnels (deleting is permanent: its token stops working).
   drift       Tunnel route                         officers.example.org → http://dashboard:8090
-                                                     - routes officers.example.org to http://localhost:8080, docs ask for http://dashboard:8090
+                                                     - routes officers.example.org to http://localhost:8080; docs ask for http://dashboard:8090, the dashboard container on the tunnel network. Setup keeps every route as it is
+                                                     - What to do: if http://localhost:8080 is another service that should keep this hostname, give the dashboard its own hostname: a new APP_URL (`scripts/setup host --app-url`), then run setup again. Or: if not, edit the route: Zero Trust → Networking → Tunnels → the tunnel → Routes → officers.example.org → Service URL http://dashboard:8090 (this replaces where the hostname sends requests).
   drift       DNS record                           officers.example.org  [dns-1]
-                                                     - CNAME is not proxied
+                                                     - the CNAME to the tunnel is DNS only; expected proxied, so that requests pass Cloudflare (Access, the rules) on the way. Setup never edits a DNS record
+                                                     - What to do: turn the proxy on: your domain → DNS → Records → officers.example.org → Edit → Proxy status: Proxied → Save.
   ok          Identity provider                    One-time PIN  [idp-otp]
   ok          Access group                         Officers  [g-officers]
                                                      - membership is never compared or changed
@@ -31,26 +35,33 @@ Cloudflare setup for officers.example.org (dry run: nothing was changed)
                                                      - its policy "Open preview" lets Everyone through: those paths may be public
                                                      - session duration is 24h, docs ask for 730h
                                                      - allowed identity providers are idp-cf, idp-otp, docs ask for only One-time PIN (idp-otp)
-                                                     - instant authentication (auto_redirect_to_identity) is off
+                                                     - instant authentication (auto_redirect_to_identity) is off; docs ask for it on, so people go straight to the email form
                                                      - extra policy "Anyone" (allow) admits Everyone; docs ask for only "Officers and Launchpad"
                                                      - policy "Anyone" lets Everyone through: the application is public
+                                                     - What to do: setup never edits an Access application, because it decides who reaches the dashboard: change what these lines name in Zero Trust → Access controls → Applications → "Officer Dashboard" → Edit, as docs/deploy/cloudflare.md step 3 describes, then run setup again to check. Or: remove the extra policy only once nobody needs the access it gives (Zero Trust → Access controls → Applications → "Officer Dashboard" → Policies); removing it locks out whoever only it lets in. Or: for "Launchpad preview": if nothing needs it on these paths, remove them from its destinations, or delete it in Zero Trust → Access controls → Applications (deleting is permanent; either way the access its policies give there ends), then run setup again.
   drift       Access application                   Officer Dashboard: agents (bypass)  [app-agents]
-                                                     - policy "Bypass" includes group:g-officers, docs ask for Everyone
+                                                     - policy "Bypass" includes group g-officers; docs ask for Everyone
+                                                     - What to do: setup never edits an Access application, because it decides who reaches the dashboard: change what these lines name in Zero Trust → Access controls → Applications → "Officer Dashboard: agents (bypass)" → Edit, as docs/deploy/cloudflare.md step 4 describes, then run setup again to check.
   drift       Access application                   Officer Dashboard: services (service token)  [app-services]
-                                                     - 401 Response for Service Auth policies (service_auth_401_redirect) is off
-                                                     - policy "Service token" includes service_token:st-old, docs ask for service token services
+                                                     - 401 Response for Service Auth policies (service_auth_401_redirect) is off; docs ask for it on, so a bot with a wrong token gets a plain 401, not the sign-in page
+                                                     - policy "Service token" includes service token st-old; docs ask for service token officer-dashboard services (st-services)
+                                                     - What to do: setup never edits an Access application, because it decides who reaches the dashboard: change what these lines name in Zero Trust → Access controls → Applications → "Officer Dashboard: services (service token)" → Edit, as docs/deploy/cloudflare.md step 5 describes, then run setup again to check.
   ok          Access application                   Dashboard backups (service token)  [app-backups]
                                                      - named "Backup sink" (matched by hostname and paths)
   drift       Rule (http_request_firewall_custom)  Agents and services: skip bot checks  [r-skip]
-                                                     - rule is disabled
+                                                     - rule is disabled; docs ask for it on
                                                      - action_parameters.products is [bic], docs ask for [bic securityLevel]
-                                                     - rule is number 2 of 2; docs ask for it first
+                                                     - rule is number 2 of 2; docs ask for it first, so no rule before it acts on these requests
+                                                     - What to do: setup never edits a rule: open your domain → Security → Security rules → "Agents and services: skip bot checks" → Edit, and set what these lines name as docs/deploy/cloudflare.md step 6.2 shows, then run setup again to check. Or: delete that rule there and run setup again, which adds it as documented (until then its requests lose what the rule did).
   drift       Rule (http_request_cache_settings)   Agents and services: bypass cache  [r-cache]
                                                      - action_parameters.cache is true, docs ask for false
+                                                     - What to do: setup never edits a rule: open your domain → Caching → Cache Rules → "Agents and services: bypass cache" → Edit, and set what these lines name as docs/deploy/cloudflare.md step 7 shows, then run setup again to check. Or: delete that rule there and run setup again, which adds it as documented (until then its requests lose what the rule did).
   drift       Rule (http_config_settings)          Consent page: no rewriting  [r-config]
-                                                     - expression differs from docs/deploy/cloudflare.md
+                                                     - its expression differs from the one docs/deploy/cloudflare.md step 8 gives for officers.example.org
+                                                     - What to do: setup never edits a rule: open your domain → Rules → Overview → "Consent page: no rewriting" → Edit, and set what these lines name as docs/deploy/cloudflare.md step 8 shows, then run setup again to check. Or: delete that rule there and run setup again, which adds it as documented (until then its requests lose what the rule did).
   drift       Bot Fight Mode                       off
-                                                     - Bot Fight Mode is on for the whole zone; agents cannot pass its challenges (docs/deploy/cloudflare.md step 6.1)
+                                                     - Bot Fight Mode is on for the whole zone; expected off, because agents cannot pass its challenges and no rule can skip it (docs/deploy/cloudflare.md step 6.1). It also affects the zone's other hostnames, so setup turns it off only when asked
+                                                     - What to do: turn it off yourself: your domain → Security → Settings → filter Bot traffic → Bot Fight Mode → Off. Or: run `scripts/setup apply --allow-bot-fight-mode-off`, which lists the zone's other hostnames before it turns it off.
   ok          D1 database                          dashboard-backups  [d1-backups]
   unknowable  D1 migrations                        dashboard-backups
                                                      - listing its tables needs a D1 query (a POST), which a dry run does not send; an apply lists them first and applies the Worker's migrations only if the database has no tables
@@ -67,37 +78,48 @@ Cloudflare setup for officers.example.org (dry run: nothing was changed)
 
 Needs your attention (11):
   - drift: Global session duration 730h (1 month)
-      set to 24h; setup never changes a global value that is already set
+      set to 24h; docs ask for 730h (1 month). It applies to every Access application in the account, so setup never changes it once it is set
+      What to do: leave it if 24h was chosen on purpose: officers then type a PIN every 24h instead of once a month. Or: change it yourself: Zero Trust → Access controls → Access settings → Set your global session duration → Edit → 1 month → Save (docs/deploy/cloudflare.md step 3); it changes every application in the account.
   - drift: Tunnel officer-dashboard [6ff42ae2-765d-4adf-8112-31c55c1551ef]
-      tunnel tun-dup is named "officer-dashboard" but is not the tunnel matched by the hostname's CNAME record
+      tunnel tun-dup is also named "officer-dashboard" but is not the tunnel matched by the hostname's CNAME record; expected one tunnel with that name. Setup uses 6ff42ae2-765d-4adf-8112-31c55c1551ef and never deletes or renames a tunnel
+      What to do: if tun-dup is the tunnel cloudflared runs, run setup with --tunnel-id tun-dup so it uses that one. Or: if tun-dup is unused (no connector), rename it, or delete it, in Zero Trust → Networking → Tunnels (deleting is permanent: its token stops working).
   - drift: Tunnel route officers.example.org → http://dashboard:8090
-      routes officers.example.org to http://localhost:8080, docs ask for http://dashboard:8090
+      routes officers.example.org to http://localhost:8080; docs ask for http://dashboard:8090, the dashboard container on the tunnel network. Setup keeps every route as it is
+      What to do: if http://localhost:8080 is another service that should keep this hostname, give the dashboard its own hostname: a new APP_URL (`scripts/setup host --app-url`), then run setup again. Or: if not, edit the route: Zero Trust → Networking → Tunnels → the tunnel → Routes → officers.example.org → Service URL http://dashboard:8090 (this replaces where the hostname sends requests).
   - drift: DNS record officers.example.org [dns-1]
-      CNAME is not proxied
+      the CNAME to the tunnel is DNS only; expected proxied, so that requests pass Cloudflare (Access, the rules) on the way. Setup never edits a DNS record
+      What to do: turn the proxy on: your domain → DNS → Records → officers.example.org → Edit → Proxy status: Proxied → Save.
   - drift: Access application Officer Dashboard [app-site]
       application "Launchpad preview" (app-launch) also covers officers.example.org/launchpad, which the docs do not list; its policies decide who reaches it
       its policy "Open preview" is bypass: requests skip the Access sign-in
       its policy "Open preview" lets Everyone through: those paths may be public
       session duration is 24h, docs ask for 730h
       allowed identity providers are idp-cf, idp-otp, docs ask for only One-time PIN (idp-otp)
-      instant authentication (auto_redirect_to_identity) is off
+      instant authentication (auto_redirect_to_identity) is off; docs ask for it on, so people go straight to the email form
       extra policy "Anyone" (allow) admits Everyone; docs ask for only "Officers and Launchpad"
       policy "Anyone" lets Everyone through: the application is public
+      What to do: setup never edits an Access application, because it decides who reaches the dashboard: change what these lines name in Zero Trust → Access controls → Applications → "Officer Dashboard" → Edit, as docs/deploy/cloudflare.md step 3 describes, then run setup again to check. Or: remove the extra policy only once nobody needs the access it gives (Zero Trust → Access controls → Applications → "Officer Dashboard" → Policies); removing it locks out whoever only it lets in. Or: for "Launchpad preview": if nothing needs it on these paths, remove them from its destinations, or delete it in Zero Trust → Access controls → Applications (deleting is permanent; either way the access its policies give there ends), then run setup again.
   - drift: Access application Officer Dashboard: agents (bypass) [app-agents]
-      policy "Bypass" includes group:g-officers, docs ask for Everyone
+      policy "Bypass" includes group g-officers; docs ask for Everyone
+      What to do: setup never edits an Access application, because it decides who reaches the dashboard: change what these lines name in Zero Trust → Access controls → Applications → "Officer Dashboard: agents (bypass)" → Edit, as docs/deploy/cloudflare.md step 4 describes, then run setup again to check.
   - drift: Access application Officer Dashboard: services (service token) [app-services]
-      401 Response for Service Auth policies (service_auth_401_redirect) is off
-      policy "Service token" includes service_token:st-old, docs ask for service token services
+      401 Response for Service Auth policies (service_auth_401_redirect) is off; docs ask for it on, so a bot with a wrong token gets a plain 401, not the sign-in page
+      policy "Service token" includes service token st-old; docs ask for service token officer-dashboard services (st-services)
+      What to do: setup never edits an Access application, because it decides who reaches the dashboard: change what these lines name in Zero Trust → Access controls → Applications → "Officer Dashboard: services (service token)" → Edit, as docs/deploy/cloudflare.md step 5 describes, then run setup again to check.
   - drift: Rule (http_request_firewall_custom) Agents and services: skip bot checks [r-skip]
-      rule is disabled
+      rule is disabled; docs ask for it on
       action_parameters.products is [bic], docs ask for [bic securityLevel]
-      rule is number 2 of 2; docs ask for it first
+      rule is number 2 of 2; docs ask for it first, so no rule before it acts on these requests
+      What to do: setup never edits a rule: open your domain → Security → Security rules → "Agents and services: skip bot checks" → Edit, and set what these lines name as docs/deploy/cloudflare.md step 6.2 shows, then run setup again to check. Or: delete that rule there and run setup again, which adds it as documented (until then its requests lose what the rule did).
   - drift: Rule (http_request_cache_settings) Agents and services: bypass cache [r-cache]
       action_parameters.cache is true, docs ask for false
+      What to do: setup never edits a rule: open your domain → Caching → Cache Rules → "Agents and services: bypass cache" → Edit, and set what these lines name as docs/deploy/cloudflare.md step 7 shows, then run setup again to check. Or: delete that rule there and run setup again, which adds it as documented (until then its requests lose what the rule did).
   - drift: Rule (http_config_settings) Consent page: no rewriting [r-config]
-      expression differs from docs/deploy/cloudflare.md
+      its expression differs from the one docs/deploy/cloudflare.md step 8 gives for officers.example.org
+      What to do: setup never edits a rule: open your domain → Rules → Overview → "Consent page: no rewriting" → Edit, and set what these lines name as docs/deploy/cloudflare.md step 8 shows, then run setup again to check. Or: delete that rule there and run setup again, which adds it as documented (until then its requests lose what the rule did).
   - drift: Bot Fight Mode off
-      Bot Fight Mode is on for the whole zone; agents cannot pass its challenges (docs/deploy/cloudflare.md step 6.1)
+      Bot Fight Mode is on for the whole zone; expected off, because agents cannot pass its challenges and no rule can skip it (docs/deploy/cloudflare.md step 6.1). It also affects the zone's other hostnames, so setup turns it off only when asked
+      What to do: turn it off yourself: your domain → Security → Settings → filter Bot traffic → Bot Fight Mode → Off. Or: run `scripts/setup apply --allow-bot-fight-mode-off`, which lists the zone's other hostnames before it turns it off.
 
 For information (5; nothing to do):
   - Service token secret officer-dashboard services [st-services]: Cloudflare never returns the client secret, and the preview cannot see the host's secret files: an apply reports whether secrets/admin/services-access-client-secret holds it. If it is lost, rotate it: Zero Trust → Access controls → Service credentials → Service Tokens → officer-dashboard services → Rotate
