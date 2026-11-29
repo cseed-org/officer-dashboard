@@ -1,0 +1,248 @@
+{
+  "hostname": "officers.example.org",
+  "dry_run": true,
+  "actions": [
+    {
+      "id": "zone",
+      "kind": "ok",
+      "resource": "Zone",
+      "name": "example.org",
+      "existing_id": "zone-1"
+    },
+    {
+      "id": "token",
+      "kind": "ok",
+      "resource": "Setup token",
+      "name": "active",
+      "detail": [
+        "expires 2026-12-04T00:00:00Z; revoke it when setup is done"
+      ]
+    },
+    {
+      "id": "zero_trust",
+      "kind": "ok",
+      "resource": "Zero Trust organization",
+      "name": "club.cloudflareaccess.com"
+    },
+    {
+      "id": "zero_trust.session",
+      "kind": "ok",
+      "resource": "Global session duration",
+      "name": "730h (1 month)"
+    },
+    {
+      "id": "tunnel",
+      "kind": "ok",
+      "resource": "Tunnel",
+      "name": "officer-dashboard",
+      "existing_id": "6ff42ae2-765d-4adf-8112-31c55c1551ef"
+    },
+    {
+      "id": "tunnel.route",
+      "kind": "ok",
+      "resource": "Tunnel route",
+      "name": "officers.example.org → http://dashboard:8090"
+    },
+    {
+      "id": "dns",
+      "kind": "ok",
+      "resource": "DNS record",
+      "name": "officers.example.org",
+      "existing_id": "dns-1"
+    },
+    {
+      "id": "access.idp",
+      "kind": "ok",
+      "resource": "Identity provider",
+      "name": "One-time PIN",
+      "existing_id": "idp-otp"
+    },
+    {
+      "id": "access.group.officers",
+      "kind": "ok",
+      "resource": "Access group",
+      "name": "Officers",
+      "existing_id": "g-officers",
+      "detail": [
+        "membership is never compared or changed"
+      ]
+    },
+    {
+      "id": "access.group.launchpad",
+      "kind": "ok",
+      "resource": "Access group",
+      "name": "Launchpad",
+      "existing_id": "g-launchpad",
+      "detail": [
+        "membership is never compared or changed"
+      ]
+    },
+    {
+      "id": "access.service_token.services",
+      "kind": "ok",
+      "resource": "Service token",
+      "name": "officer-dashboard services",
+      "existing_id": "st-services",
+      "detail": [
+        "expires 2027-11-20T00:00:00Z"
+      ]
+    },
+    {
+      "id": "access.service_token.services.secret",
+      "kind": "unknowable",
+      "resource": "Service token secret",
+      "name": "officer-dashboard services",
+      "existing_id": "st-services",
+      "detail": [
+        "Cloudflare never returns the client secret, and the preview cannot see the host's secret files: an apply reports whether secrets/admin/services-access-client-secret holds it. If it is lost, rotate it: Zero Trust → Access controls → Service credentials → Service Tokens → officer-dashboard services → Rotate"
+      ],
+      "informational": true
+    },
+    {
+      "id": "access.service_token.backups",
+      "kind": "ok",
+      "resource": "Service token",
+      "name": "dashboard-backups-host",
+      "existing_id": "st-backups",
+      "detail": [
+        "expires 2126-11-20T00:00:00Z"
+      ]
+    },
+    {
+      "id": "access.service_token.backups.secret",
+      "kind": "unknowable",
+      "resource": "Service token secret",
+      "name": "dashboard-backups-host",
+      "existing_id": "st-backups",
+      "detail": [
+        "Cloudflare never returns the client secret, and the preview cannot see the host's secret files: an apply reports whether secrets/backup/access-client-secret holds it. If it is lost, rotate it: Zero Trust → Access controls → Service credentials → Service Tokens → dashboard-backups-host → Rotate"
+      ],
+      "informational": true
+    },
+    {
+      "id": "access.app.site",
+      "kind": "ok",
+      "resource": "Access application",
+      "name": "Officer Dashboard",
+      "existing_id": "app-site"
+    },
+    {
+      "id": "access.app.agents",
+      "kind": "ok",
+      "resource": "Access application",
+      "name": "Officer Dashboard: agents (bypass)",
+      "existing_id": "app-agents"
+    },
+    {
+      "id": "access.app.services",
+      "kind": "ok",
+      "resource": "Access application",
+      "name": "Officer Dashboard: services (service token)",
+      "existing_id": "app-services"
+    },
+    {
+      "id": "access.app.backups",
+      "kind": "ok",
+      "resource": "Access application",
+      "name": "Dashboard backups (service token)",
+      "existing_id": "app-backups",
+      "detail": [
+        "named \"Backup sink\" (matched by hostname and paths)"
+      ]
+    },
+    {
+      "id": "rule.firewall.skip",
+      "kind": "ok",
+      "resource": "Rule (http_request_firewall_custom)",
+      "name": "Agents and services: skip bot checks",
+      "existing_id": "r-skip"
+    },
+    {
+      "id": "rule.cache.bypass",
+      "kind": "ok",
+      "resource": "Rule (http_request_cache_settings)",
+      "name": "Agents and services: bypass cache",
+      "existing_id": "r-cache"
+    },
+    {
+      "id": "rule.config.consent",
+      "kind": "ok",
+      "resource": "Rule (http_config_settings)",
+      "name": "Consent page: no rewriting",
+      "existing_id": "r-config"
+    },
+    {
+      "id": "zone.bot_fight_mode",
+      "kind": "ok",
+      "resource": "Bot Fight Mode",
+      "name": "off"
+    },
+    {
+      "id": "d1",
+      "kind": "ok",
+      "resource": "D1 database",
+      "name": "dashboard-backups",
+      "existing_id": "d1-backups"
+    },
+    {
+      "id": "d1.migrations",
+      "kind": "unknowable",
+      "resource": "D1 migrations",
+      "name": "dashboard-backups",
+      "detail": [
+        "listing its tables needs a D1 query (a POST), which a dry run does not send; an apply lists them first and applies the Worker's migrations only if the database has no tables",
+        "What to do: nothing now: `scripts/setup apply` lists the tables in its preview, shows its plan and changes nothing until you confirm."
+      ],
+      "informational": true
+    },
+    {
+      "id": "worker",
+      "kind": "ok",
+      "resource": "Worker",
+      "name": "dashboard-backup-sink",
+      "existing_id": "dashboard-backup-sink"
+    },
+    {
+      "id": "worker.version",
+      "kind": "unknowable",
+      "resource": "Worker version",
+      "name": "revision 2",
+      "detail": [
+        "Cloudflare shows no SINK_REVISION binding on it (it was deployed with Wrangler, or before this version of setup), so its revision is not known here",
+        "What to do: nothing, unless you want setup to see the revision: backups keep working, and the backup service alerts if the Worker is ever too old for it. To label it, redeploy it with Wrangler: in this release's server/deploy/backup-sink, set database_id in wrangler.toml to d1-backups, run npm ci, then npx wrangler deploy --var SINK_REVISION:2 (docs/deploy/fresh-install.md step 4, item 6)."
+      ],
+      "informational": true
+    },
+    {
+      "id": "worker.subdomain",
+      "kind": "ok",
+      "resource": "workers.dev and preview URLs",
+      "name": "off"
+    },
+    {
+      "id": "worker.secret",
+      "kind": "unknowable",
+      "resource": "Worker secret",
+      "name": "BACKUP_BEARER_SECRET",
+      "detail": [
+        "set, but Cloudflare never returns its value, and the preview cannot see the host's secret files",
+        "What to do: nothing while backups work. If the backup service is refused (401), the Worker's value is not the one in secrets/backup/bearer: set it with `npx wrangler secret put BACKUP_BEARER_SECRET` in server/deploy/backup-sink and paste that file's value (docs/deploy/fresh-install.md step 4.5)."
+      ],
+      "informational": true
+    },
+    {
+      "id": "worker.domain",
+      "kind": "ok",
+      "resource": "Worker custom domain",
+      "name": "backups.example.org",
+      "existing_id": "wd-1"
+    }
+  ],
+  "summary": {
+    "create": 0,
+    "drift": 0,
+    "manual": 0,
+    "ok": 24,
+    "unknowable": 5
+  }
+}

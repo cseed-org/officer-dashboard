@@ -5,6 +5,306 @@ Docker, Cloudflare Tunnel and Access, and encrypted backups. For a local trial,
 use [Development](../development.md). For a server with existing data, use
 [Updates and recovery](upgrade-existing.md); do not initialize a replacement database.
 
+To move a working install to another machine, follow
+[Move to another machine](upgrade-existing.md#move-to-another-machine) instead
+(`scripts/setup export` and `import`).
+
+There are two ways to install. **The normal way is one tool, `scripts/setup`**,
+described first: you do four things by hand that no tool can do for you, then
+run eight commands. [The manual steps](#the-manual-steps-reference-and-fallback)
+after it describe the same result by hand, about 45 steps. They stay the
+reference for what the tool does, and the fallback when it stops.
+
+> **Tested so far only against simulations.** The Cloudflare and Discord parts of
+> `scripts/setup` have run only against simulated Cloudflare and Discord, never a
+> real account. Read [What setup has and has not been tested against](setup-testing.md)
+> first, and try a test install before the real one
+> ([Real-world tests](real-world-tests.md)).
+
+## Install with `scripts/setup`
+
+`scripts/setup` runs on the Linux host, as root. It never deletes anything and
+never changes what already exists: it fills in only what is missing, and reports
+anything that differs with what to do about it. Each step prints its plan before it
+writes. The tool never starts or restarts a service; you do that in step F.
+
+### Before you start: what the tool cannot do
+
+1. **The host.** A 64-bit Linux host with Git, Docker (rootful, with Compose v2 and
+   buildx) and Python 3.11+, as listed in [step 1](#1-before-you-start) of the
+   manual steps.
+2. **Your domain on Cloudflare, and the Zero Trust team.** Moving the nameservers
+   and opening Zero Trust (it asks for payment details, even on the free plan)
+   have no API: [Cloudflare setup, step 0](cloudflare.md#0-put-your-domain-on-cloudflare-and-open-zero-trust).
+3. **The Discord application and its redirect address.** Create the application
+   and register `https://<your-hostname>/auth/callback` as its redirect: items 1
+   and 2 of [step 3](#3-create-the-discord-app). Discord has no API for either.
+   Save the Client ID and the Client Secret.
+4. **An approved image you can pull.** A maintainer approves an image
+   ([approval gate](#github-approval-gate-repository-settings-requires-approval)),
+   and the host logs in to the registry
+   ([Sign in to the private image registry](#sign-in-to-the-private-image-registry)).
+
+Recommended: a separate recovery workstation with the `age` command-line tool, so
+the backup key never touches the host (step E).
+
+Then, as root on the host, get the code and stay in its deploy directory. Every
+command below runs from there. Replace `<install-dir>` with your absolute install
+path (any directory works; quote it if it contains spaces) and `<your-hostname>`
+with the dashboard hostname, such as `officers.example.org`.
+
+```sh
+sudo -i
+git clone https://github.com/cseed-org/officer-dashboard.git <install-dir>
+cd <install-dir>/server/deploy
+install -d -m 0700 /root/setup
+```
+
+`/root/setup` is a private directory for the values you paste into files in the
+steps below; the tool reads them from there, so they never appear in a command.
+Create each file with an editor (for example `nano /root/setup/discord-client-secret`),
+never with `echo`, so the value stays out of your shell history. Delete the
+directory at the end.
+
+### A. Check the host
+
+```sh
+<install-dir>/scripts/setup check --image ghcr.io/cseed-org/officer-dashboard
+```
+
+It stops on rootless Docker, `userns-remap` and SELinux enforcing, and says what to
+change. Use your club's own image name if you build your own
+([Other setups](other-setups.md)).
+
+### B. Host files and the Discord values (`host`, `discord`)
+
+Write the env files and the secret directories, and pin the approved image:
+
+```sh
+<install-dir>/scripts/setup host --dry-run --image ghcr.io/cseed-org/officer-dashboard \
+  --app-url https://<your-hostname>
+<install-dir>/scripts/setup host --yes --image ghcr.io/cseed-org/officer-dashboard \
+  --app-url https://<your-hostname>
+```
+
+It generates the backup bearer in `secrets/backup/bearer` (step D uploads it to the
+backup Worker). Lines marked `missing` are filled by the next steps; run the
+command again later and the steps already done are kept. Setup never chooses the
+Compose project name or the tunnel subnet: if Docker already uses the defaults for
+something setup cannot prove is this install, it stops and says what to pass. All
+options: [Host files](../configuration.md#host-files-scriptssetup).
+
+Then store the Discord values. Save the Client ID in `/root/setup/discord-client-id`
+and the Client Secret in `/root/setup/discord-client-secret`, and, if you want
+invitation DMs, the bot token (**Bot** → **Reset Token**) in
+`/root/setup/discord-bot-token`:
+
+```sh
+<install-dir>/scripts/setup discord --dry-run \
+  --client-id-file /root/setup/discord-client-id \
+  --client-secret-file /root/setup/discord-client-secret \
+  --bot-token-file /root/setup/discord-bot-token
+<install-dir>/scripts/setup discord --yes \
+  --client-id-file /root/setup/discord-client-id \
+  --client-secret-file /root/setup/discord-client-secret \
+  --bot-token-file /root/setup/discord-bot-token
+```
+
+Without a bot token, leave out the `--bot-token-file` lines and add `--no-bot-token`.
+It checks the values with Discord first and writes nothing if Discord refuses them.
+It prints the exact redirect address to register and, with a bot token, says
+whether it is registered, and prints the link that adds the bot to your server.
+This has to happen before step F: the dashboard does not start without its client
+secret file. Details:
+[Discord setup](../configuration.md#discord-setup-scriptssetup-discord).
+
+### C. Preview Cloudflare (`preview`)
+
+Create an API token under **Manage account** → **Account API tokens**, limited to
+the dashboard's account and its one zone, with a short expiry and these
+permissions:
+
+- Account: Cloudflare Tunnel Edit, Access: Apps Edit, Access: Policies Edit,
+  Access: Groups Edit, Access: Identity Providers Edit, Access: Service Tokens
+  Edit, Access: Organizations Read, D1 Edit, Workers Scripts Edit.
+- Zone: Zone Read, DNS Edit, Zone WAF Edit, Cache Rules Edit, Config Rules Edit,
+  Bot Management Read.
+
+Only if you will use one of the two opt-in flags of step D, add its permission:
+
+- Account: Access: Organizations Edit, for `--allow-org-session-write`. It lets the
+  token change the account's global session length, which applies to every Access
+  application in the account.
+- Zone: Bot Management Edit, for `--allow-bot-fight-mode-off`. It lets the token turn
+  Bot Fight Mode off for the whole zone, including its other hostnames.
+
+Save it in `/root/setup/cloudflare-token`, then read the account:
+
+```sh
+chmod 600 /root/setup/cloudflare-token
+<install-dir>/scripts/setup preview --token-file /root/setup/cloudflare-token
+```
+
+The preview only reads. It lists every piece the dashboard needs as `ok`, `create`,
+`drift` (exists, but differs from the docs), `unknowable` or `manual`, and closes
+with **Needs your attention**: each item there says what was found, what was
+expected, why setup will not change it, and what to do. A step that deletes or
+replaces something says so, and is never the first one offered. Read every line
+before step D.
+
+### D. Create what is missing in Cloudflare (`apply`)
+
+```sh
+<install-dir>/scripts/setup apply --token-file /root/setup/cloudflare-token \
+  --officers-email <your email> --officers-email <another officer's email> \
+  --launchpad-email <a mentor's email, or your own for now>
+```
+
+On an install people already use without Access, read
+[Putting Access in front of a live install](upgrade-existing.md#putting-access-in-front-of-a-live-install)
+first: list every officer, builder and mentor who signs in today, or they are locked
+out.
+
+`apply` reads the account again, prints the plan, and asks you to type the
+dashboard hostname before it changes anything. It creates the one-time PIN sign-in,
+the Officers and Launchpad groups, the three Access applications, the services
+token, the three rules, the backup database, Worker and Access application, and
+only then the tunnel route, the DNS record and the backup hostname. Each secret
+Cloudflare hands out goes into its file under `secrets/` before the next request:
+the tunnel token, the services token (`secrets/admin/`) and the backup token
+(`secrets/backup/`). The backup bearer from step B goes to the Worker.
+
+Account-wide settings it leaves to you unless you ask: the global session length
+(`--allow-org-session-write`) and Bot Fight Mode (`--allow-bot-fight-mode-off`,
+which lists the zone's other hostnames first). It cannot read back two settings,
+so check them in the Cloudflare dashboard: the cache rule must say **Bypass
+cache**, and Bot Fight Mode must be **Off**
+([cloudflare.md](cloudflare.md) steps 6.1 and 7).
+
+Start the stack only when `apply` exits 0 and its last line is "Next: … then start
+the stack". It exits 3 and says "Do not start the stack yet" when every step read
+back `ok` but a line that decides who can reach the hostname is left (an Access
+application missing or open, or a different tunnel, route or DNS record): resolve
+that line first and run `apply` again. A setting you keep on purpose, such as a
+session length, does not hold the stack. It also exits 3, with "Before you start
+the stack, … check by hand", when the tunnel runs from a local cloudflared
+`config.yml`, which setup cannot read: check that its ingress rules send the
+hostname to `http://dashboard:8090`, and then you may start the stack. It exits 1 when it stopped: fix what it names and run it
+again; it continues where it stopped, without making a second copy. Then delete the token in Cloudflare and
+`/root/setup/cloudflare-token`. Details:
+[Setup apply](../configuration.md#setup-apply-scriptssetup-apply).
+
+### E. Backup key and recovery kit (`kit`)
+
+The recommended way keeps the private key off the host. On the recovery
+workstation, run `age-keygen -o dashboard.agekey`, keep that file in offline
+storage with a second copy, and copy the `age1…` recipient it prints. Then, in a
+terminal on the host:
+
+```sh
+<install-dir>/scripts/setup kit --age-recipient <age1… recipient>
+```
+
+It prints a short encrypted block. On the workstation, run
+`age -d -i dashboard.agekey`, paste the block, then end the input (Ctrl-D on Linux
+and macOS; Ctrl-Z, then Enter, on Windows). Type back the code age prints. Only
+then is `BACKUP_AGE_RECIPIENT` written.
+
+Or run `<install-dir>/scripts/setup kit` without `--age-recipient`: it makes the
+key on the host, in memory, and shows the private key once, alone on its line,
+after you confirm the screen is private. Save that line as a file, offline, with a
+second copy. Press Enter, then paste the whole key back from the file you saved.
+The kit checks that copy with age itself. A copy age could not use (indented, lower
+case, cut or wrapped) is refused with what is wrong, and you can fix the saved file
+and paste again, three tries in all. After the third, or on no answer or Ctrl-C,
+the kit writes nothing and discards the key: destroy the copy, and run the kit
+again.
+
+Either way it then shows the rest of the recovery kit: everything a restore on a
+new machine needs. Copy it to your offline recovery storage, beside the private
+key. **If the private key is lost, every backup is lost with it.** An existing
+`BACKUP_AGE_RECIPIENT` is never changed. Details:
+[Recovery kit](../configuration.md#recovery-kit-scriptssetup-kit) and
+[What to keep, and where](upgrade-existing.md#what-to-keep-and-where).
+
+### F. Start the stack
+
+These are the same commands as [manual step 6](#6-initialize-and-start). The
+`migrate` line is for a brand-new install only: it creates the empty database.
+
+```sh
+docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml pull
+docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml \
+  run --rm --no-deps --entrypoint /bin/sh dashboard -c 'umask 077; exec /app/dashboard migrate'
+docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d
+docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml ps
+```
+
+Expect the dashboard to become healthy and cloudflared to connect. The backup
+service backs up at once, then every hour.
+
+### G. The first owner and notifications (`discord connect`)
+
+```sh
+<install-dir>/scripts/setup discord connect
+```
+
+It prints one Discord link. Within 10 minutes, open it in a browser, sign in to
+Discord as yourself, pick the channel for dashboard notifications, and approve.
+The dashboard shows a setup code: paste it into the terminal, and never send it to
+anyone. Setup shows the Discord account that approved, asks you to type `yes`, then
+writes your Discord user ID as the first owner and the notification webhook, and
+prints the command that restarts the services that read them. Run that command.
+
+Then open `https://<your-hostname>`, pass the PIN sign-in and sign in with Discord.
+The **Setup** page (`/setup`) shows which of these steps look done and the
+command for each one that does not.
+
+### H. Check the whole install (`verify`)
+
+```sh
+<install-dir>/scripts/setup verify
+```
+
+It changes nothing, and needs no Cloudflare token. It sends GET requests, plus the
+four requests `mcp-check` sends that the dashboard refuses (a call to `/mcp` without
+a token, its preflight, a token request with a bad code, and a service call
+without a dashboard token); each counts against the dashboard's per-address
+limits, so a run repeated within a minute may report "could not check". It checks the host files (owners,
+modes, lines setup cannot read), the running services, the dashboard through its
+public hostname with Cloudflare Access in front (the checks of
+[`mcp-check`](cloudflare.md#10-check-it-from-outside)), the backup store, when the
+last backup succeeded, the service tokens' expiry dates, and the Discord
+credentials. Each check is `ok`, `problem` or `could not check`, and **Needs your
+attention** says what was found, what was expected and what to do. It ends with
+"The install works as the documentation describes." and exits 0 only when every
+check is ok (1: a problem; 3: no problem, but something could not be checked). Run
+it again whenever something changes, and at least once a month: it warns 30 days
+before a service token expires. It cannot see the dashboard's database, so it
+cannot tell whether the first owner has signed in: the **Setup** page's "First
+owner" step shows that.
+
+Then:
+
+- delete `/root/setup` (`rm -r /root/setup`);
+- do the [restore drill](upgrade-existing.md#monthly-restore-drill) once, on the
+  recovery workstation;
+- connect Google services from the **Setup** page ([step 7](#7-sign-in-and-connect-services));
+- optional, off by default, once everything above works: let the dashboard keep the
+  officers' Cloudflare sign-in emails in step with its own officers list
+  ([Cloudflare setup, step 11](cloudflare.md#11-optional-let-the-dashboard-manage-officers)).
+  The **Setup** page's "Access sync" step and `verify` then show its state;
+- install the updater units: `<install-dir>/scripts/setup install-units`. It asks
+  whether to turn automatic updates on; the default is no
+  ([approval gate](#github-approval-gate-repository-settings-requires-approval)).
+
+## The manual steps (reference and fallback)
+
+These are the steps `scripts/setup` carries out, by hand. Use them to understand
+what the tool did, to finish a part it stopped on, or instead of it. Where a step
+has a `scripts/setup` equivalent, it says which. [Cloudflare setup](cloudflare.md)
+is the manual reference for the Cloudflare part.
+
 ## 1. Before you start
 
 You need:
@@ -46,6 +346,10 @@ The dashboard hostname, for example `officers.example.org`, must match
 `APP_URL=https://officers.example.org`. The backup service uses a separate
 hostname, such as `backups.example.org`, configured in step 4.
 
+**With `scripts/setup`:** steps C and D of [Install with `scripts/setup`](#install-with-scriptssetup)
+do Cloudflare setup steps 1–8, except the few they print as manual. Step 0 stays
+manual.
+
 ## 3. Create the Discord app
 
 Officers sign in using Discord. In the
@@ -64,12 +368,26 @@ Officers sign in using Discord. In the
 A bot token for invitation DMs is optional and separate from OAuth.
 See [Discord integration](../integrations.md#discord-sign-in-and-officer-invitations).
 
+**With `scripts/setup`:** items 1 and 2 stay manual. Steps B and G of
+[Install with `scripts/setup`](#install-with-scriptssetup) replace items 3 and 4:
+`scripts/setup discord` stores the values after checking them with Discord, and
+`scripts/setup discord connect` writes your user ID and the notification webhook.
+Details: [Discord setup](../configuration.md#discord-setup-scriptssetup-discord).
+
 ## 4. Prepare encrypted backups
 
 A snapshot is a consistent copy of the SQLite database. The backup service
 compresses and encrypts it before uploading it to a dedicated Cloudflare D1
 database through a Worker (a small hosted API). The private decryption key stays
 on the recovery workstation, never on the production server.
+
+**With `scripts/setup`:** step D of [Install with `scripts/setup`](#install-with-scriptssetup)
+does items 2–6 below: the D1 database and its tables, the `dashboard-backups-host`
+token (into `secrets/backup/`), the backup hostname's Access application, and the
+Worker with the bearer `scripts/setup host` generated, workers.dev and preview URLs
+off and its custom domain attached last. No Node is needed on any machine. Step E
+does item 1, and step H does item 7's checks. The items below stay the way to do
+it by hand.
 
 1. On the recovery workstation, run `age-keygen -o dashboard.agekey`.
    Save the private identity in offline recovery storage with a second offline copy.
@@ -137,6 +455,14 @@ command arguments, or Git. For access details, see
 [GitHub's registry authentication guide](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-with-a-personal-access-token-classic).
 
 ## 5. Prepare the deployment files
+
+**With `scripts/setup`:** step B of [Install with `scripts/setup`](#install-with-scriptssetup)
+writes the same files, with the same owners and modes, as the steps below; step D
+adds the secrets Cloudflare hands out, and step E writes `BACKUP_AGE_RECIPIENT`.
+Setup leaves alone any key or file you already have, and reports it. For every
+option, see [Host files](../configuration.md#host-files-scriptssetup).
+
+### By hand
 
 On the host, from `<install-dir>/server/deploy`:
 
@@ -240,6 +566,11 @@ notifications, invitation DMs, membership sync, and analytics are listed in
 
 ## 8. Verify the installation
 
+**With `scripts/setup`:** step H, `<install-dir>/scripts/setup verify`, runs the
+host, Access, backup-store and Discord checks in one go and changes nothing. The
+checks below remain; the restore drill and the capacity rehearsal are not part of
+it.
+
 - Check app health:
   `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml exec dashboard /app/dashboard healthcheck`.
 - Check the owner can sign in and load the main pages.
@@ -269,7 +600,10 @@ pending `production` deployment. The workflow checks ancestry, CI, and image
 revision, then publishes its digest as `:prod`. Release version tags alone do
 not approve a production image.
 
-Once installation, backups, and recovery checks pass, install the updater units:
+Once installation, backups, and recovery checks pass, install the updater units.
+`<install-dir>/scripts/setup install-units` renders the service for this
+checkout's path and installs both units. It then asks whether to enable the timer;
+the default is no. Or install the units by hand:
 
 ```sh
 sed 's|@INSTALL_DIR@|<install-dir>|g' officer-dashboard-update.service | tee /etc/systemd/system/officer-dashboard-update.service > /dev/null

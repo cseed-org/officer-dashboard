@@ -31,6 +31,10 @@ type InviteDTO struct {
 	AcceptedAt  *string      `json:"acceptedAt"`
 	OnboardedAt *string      `json:"onboardedAt"`
 	UserID      *string      `json:"userId"`
+	// AccessEmail is where the invitee's Cloudflare sign-in PIN will go. Invites are director-only.
+	AccessEmail *string `json:"accessEmail"`
+	// Access is the invite's Cloudflare access state (set when the list is read).
+	Access *AccessStateDTO `json:"access,omitempty"`
 }
 
 type SubteamDTO struct {
@@ -91,7 +95,7 @@ func (p *peopleIndex) subteam(id string) *SubteamDTO {
 func (p *peopleIndex) invite(i *store.Invite, now int64) InviteDTO {
 	d := InviteDTO{ID: i.ID, Name: i.Name, DiscordID: i.DiscordID, Subteam: p.subteam(i.SubteamID), Method: i.Method,
 		Status: inviteStatus(i, now), DMSentAt: isoPtr(i.DMSentAt), DMError: i.DMError, CreatedAt: isoMs(i.CreatedAt),
-		ExpiresAt: isoPtr(i.ExpiresAt), AcceptedAt: isoPtr(i.AcceptedAt), OnboardedAt: isoPtr(i.OnboardedAt), UserID: i.UserID}
+		ExpiresAt: isoPtr(i.ExpiresAt), AcceptedAt: isoPtr(i.AcceptedAt), OnboardedAt: isoPtr(i.OnboardedAt), UserID: i.UserID, AccessEmail: i.AccessEmail}
 	if u, ok := p.users[i.InvitedBy]; ok {
 		s := userSummary(u)
 		d.InvitedBy = &s
@@ -113,11 +117,18 @@ func (c *Ctx) invitesList() error {
 	if err != nil {
 		return err
 	}
+	access, err := c.accessIndex(ctx, q)
+	if err != nil {
+		return err
+	}
 	out := make([]InviteDTO, len(rows))
 	for i := range rows {
 		out[i] = people.invite(&rows[i], c.S.nowMs())
+		if rows[i].AcceptedAt == nil {
+			out[i].Access = accessState(access, rows[i].AccessEmail, inviteWanted(&rows[i], c.S.nowMs()))
+		}
 	}
-	writeJSON(c.W, 200, map[string]any{"invites": out, "dmConfigured": c.S.cfg.DM != nil})
+	writeJSON(c.W, 200, map[string]any{"invites": out, "dmConfigured": c.S.cfg.DM != nil, "accessSync": c.S.cfg.AccessSync != nil})
 	return nil
 }
 
@@ -130,11 +141,13 @@ func (c *Ctx) inviteCreate() error {
 		return err
 	}
 	i := store.Invite{InvitedBy: u.ID}
+	var accessEmail validate.Field[string]
 	if err := c.jsonBody(func(r *validate.Reader) {
 		i.Name = r.Str("name", validate.S{Req: true, Trim: true, Min: 1, Max: 100}).V
 		i.DiscordID = r.Str("discordId", validate.S{Req: true, Trim: true, Format: "discord"}).V
 		i.SubteamID = r.Str("subteamId", validate.S{Req: true, Min: 1, Max: 64}).V
 		i.Method = r.Str("method", validate.S{Enum: []string{"dm", "link", "both"}, HasDef: true, Default: "link"}).V
+		accessEmail = accessEmailField(r)
 	}); err != nil {
 		return err
 	}
@@ -169,12 +182,35 @@ func (c *Ctx) inviteCreate() error {
 			return err
 		}
 		prior, err := q.PendingInviteByDiscordID(ctx, i.DiscordID)
+		// A re-invite that leaves the field out keeps the email the invite already has.
+		i.AccessEmail = accessEmailPtr(accessEmail)
+		if err == nil && !accessEmail.Set {
+			i.AccessEmail = prior.AccessEmail
+		}
+		// While the Access sync is on, the email is how the invitee reaches the invite link.
+		if c.S.cfg.AccessSync != nil && i.AccessEmail == nil && (err == nil || errors.Is(err, store.ErrNotFound)) {
+			issues := &validate.Issues{}
+			issues.Add("accessEmail", "Required while the Cloudflare Access sync is on: it's where they get their sign-in code")
+			return validationError(issues)
+		}
+		if err == nil || errors.Is(err, store.ErrNotFound) {
+			if err := checkAccessEmailFree(ctx, q, i.AccessEmail, i.DiscordID); err != nil {
+				return err
+			}
+		}
 		switch {
 		case err == nil:
 			reinvited = true
 			i.ID = prior.ID
 			if err := q.ReissueInvite(ctx, i, now); err != nil {
 				return err
+			}
+			// While the Access sync is on, a reissue keeps the invite's email in Cloudflare for
+			// another week: audit that as extending the grant (PR 1 review F-5).
+			if c.S.cfg.AccessSync != nil && i.AccessEmail != nil {
+				if err := c.audit(ctx, q, "access.grant_extended", "access_sync", *i.AccessEmail, nil, map[string]any{"email": *i.AccessEmail, "inviteId": i.ID, "invitedBy": u.ID, "expiresAt": isoPtr(i.ExpiresAt)}); err != nil {
+					return err
+				}
 			}
 			return c.audit(ctx, q, "invite.reissued", "invite", i.ID, prior, i)
 		case errors.Is(err, store.ErrNotFound):
@@ -225,6 +261,7 @@ func (c *Ctx) inviteCreate() error {
 	if err != nil {
 		return err
 	}
+	c.S.kickAccessSync()
 	// The link is always returned so a failed or unconfigured DM can fall back to copy-link.
 	writeJSON(c.W, 200, map[string]any{"invite": out, "token": token, "link": link, "reinvited": reinvited, "dm": dm})
 	return nil
@@ -264,10 +301,11 @@ func (c *Ctx) inviteUpdate() error {
 	if err != nil {
 		return err
 	}
-	var name, subteam validate.Field[string]
+	var name, subteam, accessEmail validate.Field[string]
 	if err := c.jsonBody(func(r *validate.Reader) {
 		name = r.Str("name", validate.S{Trim: true, Min: 1, Max: 100})
 		subteam = r.Str("subteamId", validate.S{Min: 1, Max: 64})
+		accessEmail = accessEmailField(r)
 	}); err != nil {
 		return err
 	}
@@ -316,6 +354,19 @@ func (c *Ctx) inviteUpdate() error {
 		if err := q.UpdateInviteDetails(ctx, before.ID, after.Name, after.SubteamID); err != nil {
 			return err
 		}
+		if accessEmail.Set && !sameEmail(accessEmailPtr(accessEmail), before.AccessEmail) {
+			// Once accepted, the account holds the email (copied at sign-in).
+			if before.AcceptedAt != nil {
+				return conflict("They've accepted this invite, so their access email is on their account now. Change it on the Officers page.")
+			}
+			after.AccessEmail = accessEmailPtr(accessEmail)
+			if err := checkAccessEmailFree(ctx, q, after.AccessEmail, before.DiscordID); err != nil {
+				return err
+			}
+			if err := q.SetInviteAccessEmail(ctx, before.ID, after.AccessEmail); err != nil {
+				return err
+			}
+		}
 		if before.UserID != nil {
 			if name.Set {
 				if err := q.UpdateUser(ctx, *before.UserID, store.UserPatch{Name: optOf(name)}, c.S.nowMs()); err != nil {
@@ -328,7 +379,9 @@ func (c *Ctx) inviteUpdate() error {
 				}
 			}
 		}
-		snap := func(i *store.Invite) map[string]any { return map[string]any{"name": i.Name, "subteamId": i.SubteamID} }
+		snap := func(i *store.Invite) map[string]any {
+			return map[string]any{"name": i.Name, "subteamId": i.SubteamID, "accessEmail": i.AccessEmail}
+		}
 		if err := c.audit(ctx, q, "invite.updated", "invite", before.ID, snap(before), snap(&after)); err != nil {
 			return err
 		}
@@ -346,6 +399,7 @@ func (c *Ctx) inviteUpdate() error {
 	if err != nil {
 		return err
 	}
+	c.S.kickAccessSync()
 	writeJSON(c.W, 200, map[string]any{"invite": out})
 	return nil
 }
@@ -375,6 +429,7 @@ func (c *Ctx) inviteRevoke() error {
 	if err != nil {
 		return err
 	}
+	c.S.kickAccessSync()
 	writeJSON(c.W, 200, map[string]any{"ok": true})
 	return nil
 }
@@ -400,18 +455,25 @@ func (s *Server) acceptInvite(ctx context.Context, q *store.Queries, discordID s
 		return "", "invite_unavailable", nil
 	}
 	id := auth.UUID()
-	u := store.User{ID: id, DiscordID: discordID, Name: inv.Name, AvatarURL: avatar, Role: auth.RoleOfficer, Active: true, CreatedAt: store.Ms(now), UpdatedAt: store.Ms(now)}
+	u := store.User{ID: id, DiscordID: discordID, Name: inv.Name, AvatarURL: avatar, Role: auth.RoleOfficer, Active: true, AccessEmail: inv.AccessEmail, CreatedAt: store.Ms(now), UpdatedAt: store.Ms(now)}
 	if err := q.InsertUser(ctx, u); err != nil {
 		return "", "", err
 	}
 	if err := q.AcceptInvite(ctx, inv.ID, id, now); err != nil {
 		return "", "", err
 	}
+	// The invite's email is an account's now: removing it later counts toward the Access
+	// sync's hold on bulk removals (R-4). Nothing happens when the sync never recorded it.
+	if inv.AccessEmail != nil {
+		if err := q.SetAccessMemberSource(ctx, *inv.AccessEmail, "account"); err != nil {
+			return "", "", err
+		}
+	}
 	entry := func(action, typ, eid string, before, after any) error {
 		return q.InsertAudit(ctx, store.AuditEntry{ID: auth.UUID(), Action: action, EntityType: typ, EntityID: &eid, ActorUserID: &id,
 			BeforeJSON: snapshot(before), AfterJSON: snapshot(after), CreatedAt: store.Ms(now)})
 	}
-	if err := entry("user.created", "user", id, nil, map[string]any{"discordId": discordID, "name": inv.Name, "role": auth.RoleOfficer, "via": "invite"}); err != nil {
+	if err := entry("user.created", "user", id, nil, map[string]any{"discordId": discordID, "name": inv.Name, "role": auth.RoleOfficer, "accessEmail": inv.AccessEmail, "via": "invite"}); err != nil {
 		return "", "", err
 	}
 	return id, "", entry("invite.accepted", "invite", inv.ID, nil, map[string]any{"userId": id})

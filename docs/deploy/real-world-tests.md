@@ -1,0 +1,492 @@
+# Real-world tests for `scripts/setup`
+
+Everything in this list has only ever run against simulated Cloudflare and
+simulated Discord. Nothing here is proven on a real account. Work through it once
+the build is finished, on a **test** install first, then on the real one. See
+[What setup has and has not been tested against](setup-testing.md) for what this
+means for you.
+
+Mark each line: `[ ]` not run, `[x]` passed, `[!]` failed (write what happened).
+
+**Status of the code this list covers** (update as pull requests merge):
+
+- Merged: #119 paths, #124 preview, #125 and #127 Cloudflare apply, #126 host
+  files, #128 Discord, #129 backup Worker, database and backup sign-in, #130 access
+  email, #131 export and import, #132 access sync, #133 recovery kit.
+- In review: #134, `scripts/setup verify`, the setup-page steps and this
+  documentation.
+- Planned: an owner take-over of leftover emails after a restore.
+
+Keep this file up to date: add a line whenever a pull request's status lists
+something under "Unproven until the first real run". Items added from a review say
+which one, for example "(review of #129)".
+
+## 0. Before you start
+
+- [ ] Use a **test** install: a spare hostname for the dashboard and one for the
+  backup, both under your existing domain, and run every command with
+  `--name-prefix` so each resource gets a test name. The real install is not
+  touched.
+- [ ] Create a Cloudflare API token limited to this one account and this one zone,
+  with the permissions [Fresh install, step C](fresh-install.md#c-preview-cloudflare-preview)
+  lists. Give it a short expiry.
+  Never paste it into chat; use a file.
+- [ ] Note the zone's current state so you can compare afterwards: the number of
+  custom firewall rules (the Free plan allows 5), cache rules, configuration
+  rules, whether Bot Fight Mode is on, and the list of Access applications,
+  groups and service tokens.
+- [ ] The tool never deletes. Keep the list of everything each run prints as
+  created: you remove the test resources by hand in the Cloudflare dashboard
+  afterwards (section 9).
+- [ ] Do **not** start cloudflared for any hostname until the run says Access is
+  in place for it.
+
+## 1. Host and launcher (real Linux host, real Docker, real image)
+
+- [ ] `scripts/setup host --dry-run` prints a plan and changes nothing (check the
+  file times before and after).
+- [ ] `scripts/setup host --yes` writes `.env`, `dashboard.env`, `backup.env` and
+  the secret directories. Check owners and modes:
+  `secrets/app/*` owner 10001, mode 0400; `secrets/backup/*` owner 10001, mode
+  0400; `secrets/tunnel-token` (later) owner 65532, mode 0400.
+- [ ] Run `host --yes` a second time: it reports nothing to do, and no file's
+  content, mode, owner or modified time changes.
+- [ ] Run from a directory that is not `/opt/officer-dashboard`, and from a path
+  with a space in its name.
+- [ ] `prod-image.env` is written once and never replaced on a later run.
+- [ ] `scripts/setup install-units` renders the systemd units for the real path;
+  `systemd-analyze verify` accepts them; the update timer is **not** enabled
+  unless you asked for it.
+- [ ] On a host with rootless Docker, user-namespace remapping or SELinux
+  enforcing (if you have one): the launcher refuses with a clear message.
+- [ ] A second install on the same host: the tool stops and asks you to pass a
+  project name and subnet; it never picks them itself.
+
+## 2. Preview (reads only)
+
+- [ ] `scripts/setup preview` on the test hostname lists everything as `create`
+  and sends no change (compare the account before and after).
+- [ ] `scripts/setup preview` on the **real** hostname: read every line. Expected
+  from the earlier read-only check: the tunnel route and DNS record exist, no
+  Access applications, no groups, no one-time PIN, Bot Fight Mode on, none of the
+  three rules, the backup Worker and database present.
+- [ ] A token missing one permission: the message names the permission.
+- [ ] An invalid token: a clear message, nothing else attempted.
+- [ ] Every `drift` and `unknowable` line on the real account says what was
+  found, what was expected and what to do, and no first step deletes or replaces
+  anything (PR 9). Write down any line that does not.
+
+## 3. Cloudflare apply: tunnel, DNS, Access, rules (#125, #127)
+
+None of these create calls has ever run on real Cloudflare.
+
+- [ ] Without `--yes` and without typing the hostname: nothing is written.
+- [ ] The plan shown before confirming is exactly what gets created.
+- [ ] The one-time PIN sign-in method is created.
+- [ ] The Access groups (Officers, Launchpad) are created with the emails given.
+- [ ] The three Access applications and their policies are created, and they
+  exist **before** the tunnel route and DNS record appear.
+- [ ] The `officer-dashboard services` service token is created; its client ID and
+  secret are in `secrets/admin/` (owner root, mode 0400) and appear nowhere in the
+  terminal output.
+- [ ] The tunnel is created; its token is in `secrets/tunnel-token`; other ingress
+  rules on an existing tunnel and its catch-all rule are untouched.
+- [ ] The DNS record for the hostname is created.
+- [ ] Firewall skip rule: created, first in its phase, limited to the test
+  hostname; the zone's other rules are untouched; the Free plan's 5-rule limit is
+  checked before anything is written.
+- [ ] Cache rule: created. **Look at it in the dashboard**: it must show
+  "Bypass cache" for the hostname (this setting was an educated guess).
+- [ ] Configuration rule: created and limited to the hostname.
+- [ ] Session length: the application shows 1 month. **Look at it**: the tool
+  sends 730 hours and assumes Cloudflare shows that as "1 month".
+- [ ] The global session length is **not** changed unless you passed
+  `--allow-org-session-write`.
+- [ ] Bot Fight Mode is left alone and printed as a manual step unless you passed
+  `--allow-bot-fight-mode-off`. Note: an account-level API token may not be able to
+  read or change Bot Fight Mode at all; write down what the tool says.
+- [ ] Every created item is read back as `ok`, and a preview straight after reports
+  nothing left to create.
+- [ ] Run apply a second time: nothing is created twice (count tunnels,
+  applications, policies, groups, tokens, records, rules).
+- [ ] Interrupt a run with Ctrl-C partway, then run again: no duplicate, no lost
+  secret; if a secret was lost the tool says to rotate it.
+- [ ] Put a file where a secret would go, then apply: the old file is not
+  replaced, the new value is saved beside it, the run stops and tells you which one
+  Cloudflare now holds.
+- [ ] Change something by hand in Cloudflare (for example a policy), then
+  preview: it is reported as different, with what to do, and apply does not change
+  it.
+- [ ] After apply, open the test hostname in a private window: Cloudflare asks for
+  an email, sends a code only to an allowed email, and only then shows the
+  dashboard's Discord sign-in.
+- [ ] An email that is not on the list gets no code.
+
+## 4. Backup: database, Worker, backup sign-in, hostname (#129)
+
+None of these calls has ever run on real Cloudflare. The Worker upload is the least
+certain of all.
+
+On the **test** prefix (fresh):
+
+- [ ] The backup database is created.
+- [ ] Its tables, the storage-limit trigger and the migration record are created;
+  `wrangler d1 migrations apply` afterwards finds nothing to do.
+- [ ] The Worker is uploaded and answers 401 without the secret.
+- [ ] workers.dev and preview URLs are switched off right after the upload (check
+  the Worker's settings page).
+- [ ] The backup Access application and the `dashboard-backups-host` token are
+  created **before** the backup hostname is attached.
+- [ ] The backup hostname is attached to the Worker.
+- [ ] `backup.env` gets the sink URL; `BACKUP_AGE_RECIPIENT` is **not** written and
+  the tool says backups stay off until it is set.
+- [ ] The backup secret appears in exactly one place (the Worker) and never in the
+  terminal output.
+- [ ] Each create call is accepted as sent: the D1 create, the migration query, the
+  multipart Worker upload, the workers.dev switch-off and the custom-domain PUT
+  (review of #129).
+- [ ] D1 returns each table's definition (`sqlite_master.sql`) as SQLite stores
+  it, so the preview shows the backup tables as `ok`, not "could not read the
+  definition" (review of #129).
+- [ ] Before the first upload, Cloudflare answers the missing Worker's settings
+  with 404 and code 10007. If it does not, setup refuses to upload and says to
+  deploy the Worker by hand: write down what it printed (review of #129).
+
+On the **real** account (existing backups):
+
+- [ ] Preview and apply report the existing database as fine and write
+  **nothing** to it. Expected: it is already set up. If the tool says it "could not
+  read the definition", write down exactly what it printed.
+- [ ] The existing Worker is **not** uploaded again. Its version is reported as
+  unknown (it was deployed with Wrangler), with a step.
+- [ ] The existing backups are still listed and a restore drill still works after
+  the run.
+- [ ] After the image update, the backup service sends **no** "Worker is older"
+  alert.
+- [ ] An hourly backup still runs and is not delayed.
+
+Different-format checks (on the test prefix):
+
+- [ ] Change a table by hand, then preview: reported as different, both
+  definitions shown, the first step offered changes nothing, and any delete step
+  says it is permanent and how to check first.
+- [ ] Point the Worker at another database by hand, then preview: reported, and
+  the advice says where the existing backups live.
+- [ ] A healthy install ends with **no** "Needs your attention" section.
+
+## 5. Discord (#128)
+
+Nothing here has run against real Discord.
+
+- [ ] `scripts/setup discord`: a correct client ID and secret are accepted; a wrong
+  secret is refused and nothing is written.
+- [ ] A bot token from a different application is refused.
+- [ ] With a bot token, the tool says whether the redirect address
+  `<APP_URL>/auth/callback` is registered in the Discord application.
+- [ ] The values typed are never shown on screen or left in a file other than the
+  documented secret files.
+- [ ] `scripts/setup discord connect` prints one link. Approving it in a browser
+  shows a page with a setup code, once.
+- [ ] **Does one approval give both** the owner's Discord account and the webhook?
+  This is undocumented. If not, the tool should print a second link for the
+  webhook alone. Write down which happened.
+- [ ] The tool shows the Discord account (ID first) and writes the owner only after
+  you type `yes`. Typing anything else writes no owner.
+- [ ] Paste the code together with an extra line saying `yes`: the owner question
+  must still wait for you to type.
+- [ ] Reload the code page: it shows a sign-in error, not the code again.
+- [ ] Wait more than 10 minutes before approving: the link no longer works and the
+  tool prints a new one.
+- [ ] Restart the dashboard, then open an earlier link: it no longer works.
+- [ ] A normal Discord sign-in to the dashboard still works exactly as before, for
+  an officer and for the owner.
+- [ ] Change the `state` in a normal sign-in link to start with `setup.`: you land
+  on the sign-in error page, and no code is shown.
+- [ ] After the restart the tool asks for, the owner account is the one you
+  confirmed, and a test alert arrives in the chosen Discord channel.
+- [ ] The bot invite link adds the bot with no permissions, and the bot can send a
+  direct message.
+
+## 6. Access email and access sync (#130 and #132, merged)
+
+Access email (merged):
+
+- [ ] After the update, the dashboard starts and existing officers, invites and
+  sessions are unaffected.
+- [ ] A director can set the email for an officer; cannot for themselves or
+  another director; leadership and owners can as documented.
+- [ ] An officer cannot see anyone's access email anywhere (officers list,
+  profile, search, export) and neither can a connected AI agent.
+- [ ] Re-inviting someone with the email field left empty keeps their email.
+- [ ] With no sync configured, nothing changes in Cloudflare.
+
+Access sync (#132; it will not have run on real Cloudflare before you turn it on;
+keep it paused until each step passes):
+
+- [ ] With no settings, the dashboard makes no Cloudflare call at all.
+- [ ] Create the dashboard's own group, add it to the site policy, create the
+  token with only the two permissions listed in the docs.
+- [ ] The first pass after switch-on is a preview that an owner must start.
+- [ ] Invite someone with an email: the email appears in the dashboard's group
+  within a few seconds; the Officers group is untouched.
+- [ ] Turn an officer off: the email leaves the group, and their Cloudflare
+  session ends. **Does the narrow "revoke" permission work?** If not, the tool
+  should skip it and show a warning. Write down which happened.
+- [ ] Remove someone by hand in Cloudflare: the dashboard flags it and does
+  **not** add them back.
+- [ ] Add an email by hand to the Officers group: the dashboard never touches it.
+- [ ] Turn off more than three people at once: the change is held for an owner to
+  approve.
+- [ ] Stop the dashboard's access to Cloudflare (wrong token): turning someone off
+  still locks them out of the dashboard at once, and the page shows the Cloudflare
+  part as waiting.
+- [ ] Pause and resume from the Officers page (owner only).
+- [ ] Restore an older database backup on a test install: nobody is removed or
+  re-added without an owner approving. Check what the Officers page shows for
+  anyone left in the group.
+- [ ] Run `dashboard access-sync check` and write down what it says about ending
+  sessions, with and without the broader permission.
+- [ ] Watch the first write: does Cloudflare accept it, and does the dashboard's
+  read-back check pass? If not it should pause with a warning, not retry.
+- [ ] Does Cloudflare let you save the dashboard's group empty? If not, put your own
+  email in it; the dashboard leaves it alone.
+- [ ] Clear or change four officers' emails at once: held for an owner.
+- [ ] Let an invite with an email expire: its email leaves within the hour, with no
+  hold.
+- [ ] Edit the group by hand in Cloudflare: the next removal is held.
+- [ ] Revoke the token in Cloudflare: an alert, and recovery after replacing the file.
+- [ ] Point the settings at the Officers group by mistake on a test copy: it must
+  refuse to start.
+- [ ] The setup page's "Access sync" step and `scripts/setup verify` show the same
+  state as the Officers page's Cloudflare access card: off, waiting for an owner,
+  running, paused or held (#134).
+- [ ] Cloudflare accepts the group written back with every field it returned
+  (`id`, `created_at`, `updated_at` included), and keeps fields the sync does not
+  send. If it refuses or drops one, the sync must pause with nothing written
+  (#132).
+- [ ] Whether the group answer includes `updated_at` (the sync does not depend on
+  it; note what it shows) (#132).
+- [ ] Which permission `revoke_user` accepts, and what it answers for an email that
+  has no session (#132).
+- [ ] Which token-verify call answers for the sync's token (account first, then
+  user): the expiry warning depends on it (#132).
+- [ ] Whether Cloudflare rewrites a rule the sync added (case, key order). A
+  missing or changed address must pause the sync (#132).
+
+Owner take-over of emails the dashboard has no record of (this PR; test on a
+test install, with the sync paused until each step passes, and with a test email
+you control in place of anyone real):
+
+- [ ] Restore an older database on the test install so an email is in the group
+  with no record, turn that person off, and resume: the Officers page lists the
+  email under **Take over emails the dashboard has no record of**, as a turned-off
+  account's, with "Would be removed at the next pass".
+- [ ] As a director (not an owner), the list shows with no tick boxes and no
+  buttons. As a leadership account that isn't an owner, the same.
+- [ ] As an owner, take that one email over. Before typing the phrase, the
+  confirmation names it as removed at the next pass because it matches no active
+  officer, and says the removal is held (the restore changed the group behind the
+  dashboard's back). Nothing changes in Cloudflare when you confirm: check the
+  group.
+- [ ] The next pass holds the removal; **Approve these changes**; the pass after
+  removes the email from the group and (with the session permission) ends the
+  session. The audit log has `access.taken_over` with your name, and owners got one
+  alert with no email in it.
+- [ ] Take over an email an active officer holds (added by hand in Cloudflare):
+  it stays in the group, and turning that officer off later removes it as for any
+  officer (after an approval, since the hand edit changed the group).
+- [ ] Take over an email, then press **Release** before approving: it is back under
+  "not recorded" and the next pass removes nothing. After a removal, the panel says
+  to give access back with the sign-in email or an invite, and Release is gone.
+- [ ] Take over four emails that match no one at once: the confirmation says the
+  removal will be held, and it is, until an owner approves.
+- [ ] Wait more than 15 minutes with no pass, then press **Review take-over**: it is
+  refused as stale, and a fresh read follows within a minute.
+- [ ] Pause the sync: the take-over is refused, and says why.
+- [ ] Open the list, then turn someone in it on or off in another tab: confirming
+  the take-over is refused as changed.
+- [ ] The `Officers` and `Launchpad` groups are unchanged throughout, and a
+  non-email rule you added to the dashboard's group (on a test copy) is never
+  offered for take-over.
+- [ ] Take over an active officer's email, remove it by hand in Cloudflare, then
+  press Release. It is refused, and the next pass marks it removed by hand and does
+  **not** put it back.
+- [ ] Turn someone off and let the pass remove them. The take-over list does not
+  offer their email afterwards.
+- [ ] Take over **your own owner email** after a restore. The dialog says it is never
+  removed. Turn nothing off; it stays through several passes.
+- [ ] How Cloudflare stores an email rule added by hand in the dashboard UI (case,
+  key order, extra fields). Does a hand-added address show as a take-over
+  candidate, or is it opaque (the safe outcome)?
+- [ ] With a pending 24-hour hold, the Officers page loads and **Approve these
+  changes** works.
+- [ ] An unattended update with a taken-over row present, then a forced rollback to
+  the previous image. The previous image runs, treats the row as an ordinary added
+  email, and the take-over section is simply absent. Update again: the row shows as
+  taken over.
+- [ ] A taken-over removal ends the person's Cloudflare session (with the revoke
+  permission), and the `access.removed` audit row says `takenOver`.
+- [ ] With real Cloudflare latency, how soon after a `stale` refusal a fresh read
+  lands, and a second **Review take-over** succeeds.
+- [ ] Take over one email, then check the Officers page and its Cloudflare access
+  panel still load, for a director and for an owner.
+- [ ] A take-over held only by the 24-hour rule goes on its own once 24 hours have
+  passed since the earlier removal, with no approval, as the dialog says.
+- [ ] The Release window that remains: Release reads the group, then forgets the
+  record. A hand removal made in the instant between that read and the forget is not
+  seen, and the next pass adds the email back (Cloudflare offers no conditional
+  request to close this). Remove by hand **after** releasing, or turn the person off.
+
+## 7. Export and import (#131, merged)
+
+- [ ] Export writes one encrypted file, mode 0600, and shows a generated passphrase
+  once.
+- [ ] The file does not contain the database or the backup encryption key.
+- [ ] Import on a second machine recreates every settings and secret file with the
+  same content, owner and mode.
+- [ ] Import refuses to write the tunnel token until you confirm the old host is
+  stopped.
+- [ ] Import over an existing install replaces nothing.
+- [ ] A wrong passphrase or a damaged file is refused with nothing written.
+- [ ] After restoring the database on the new host: sign-in works and the Google
+  connections still work.
+- [ ] Delete the bundle afterwards.
+- [ ] Export on a host whose Docker logs to journald: neither `docker logs` nor the
+  journal shows the passphrase.
+- [ ] Move between two real hosts at the **same** install path and at a
+  **different** one. The old-host question appears each time.
+- [ ] Compare the SHA-256 import prints with the one export printed.
+- [ ] Step 1 of the move guide while an automatic update is running: it must stop
+  and say an update is running.
+- [ ] Make the final backup fail on purpose: step 1 must stop, not carry on.
+- [ ] The database copy step against the real image and volume; interrupt it once
+  and run it again.
+- [ ] In Cloudflare, look at the tunnel's connectors with the old host stopped, then
+  refresh the tunnel token: is an old connector dropped?
+- [ ] Leave the old host's update timer on, approve a release, and watch whether the
+  old host restarts. Then repeat following step 1.
+- [ ] Kill the import container partway, run import again: it completes and lists
+  any leftover temporary files.
+- [ ] On the smallest host you support, time how long import takes to open the
+  bundle.
+- [ ] Step 1 on a host whose installed release is older than export: it stops
+  before anything is turned off.
+- [ ] A hard link inside `secrets/` to a file named `cloudflare-setup-token…` is
+  left out of the bundle and listed as left out (#134, review H-1 of #131).
+- [ ] A real `docker run` of `scripts/setup export` and `import --dry-run` with a
+  built image, on a test host (the launcher tests fake Docker) (#131).
+- [ ] The runbook's database copy command
+  (`compose run … cp /restore/dashboard.db /data/dashboard.db`) against a real
+  image and volume (#131).
+- [ ] The Cloudflare dashboard's wording for a tunnel's connectors matches what the
+  import tells you to check (#131).
+- [ ] Importing a missing file into an existing directory changes only that
+  directory's modified time; files already there keep theirs (#131).
+
+## 8. Recovery kit (#133) and verify (PR 9)
+
+- [ ] The backup encryption key is shown once and backups do not start until you
+  confirm you saved it.
+- [ ] Run the kit over SSH on a real host through the real image. Save the key by
+  triple-click into a file on your own computer, paste it back from that file, then
+  decrypt a real backup made afterwards with it (`scripts/restore-from-d1`).
+- [ ] Repeat the copy and paste-back from Windows Terminal, PuTTY and macOS
+  Terminal, in a wide (80-column) and a narrow (60-column) window. Note what a
+  double-click and a triple-click select.
+- [ ] Paste the key back in a terminal that uses bracketed paste: the kit reads
+  it as the key (review of #133, N2-1).
+- [ ] Paste a wrong line once, then the right one: the second try writes the
+  recipient with the same key, and three wrong tries discard it (review of #133,
+  N2-2).
+- [ ] At "Press Enter once it is saved", type or paste something: it is not shown
+  (review of #133, N2-6).
+- [ ] Inside tmux or screen, or with SSH logging on: is the warning shown before
+  the key, and is the key still in history after the clear?
+- [ ] Drop the SSH connection while the key is on screen, and while the key is
+  asked for: does the container stop (`docker ps`), and is anything written?
+- [ ] The make-the-key-on-your-own-computer route (`--age-recipient`) from a
+  Windows computer (PowerShell, then Git Bash) and from a Mac, including the paste
+  with Ctrl-Z.
+- [ ] Run the kit twice at once, in two SSH sessions on the same host (review of
+  #133).
+- [ ] During and after a run, look at `docker logs`, `docker inspect` and `docker
+  events`, the journal and `auth.log`: no key, no secret (review of #133).
+- [ ] On Ubuntu (apport, `fs.suid_dumpable=2`), send `kill -SEGV` to the kit
+  process while the key is shown: no core appears in apport or `coredumpctl`
+  (review of #133).
+- [ ] On a host with swap on, the swap warning shows; with swap off, it does not
+  (review of #133).
+- [ ] Decline the kit, start the stack, and read the hourly alert. Then run the kit
+  and check backups start at the next `docker compose up -d`.
+- [ ] On an install whose backup key was written by hand in an unusual way
+  (commented out, with a colon, in a file saved by a Windows editor with a byte
+  order mark): the kit must refuse or adopt, never make a new key.
+- [ ] After apply, the kit shows the service tokens' expiry dates, also on a
+  `--name-prefix` install (review of #133).
+- [ ] On an existing install the key is never regenerated.
+- [ ] A restore from a backup made after setup works using only what the recovery
+  kit told you to save.
+- [ ] `scripts/setup verify` passes (exit 0, no "Needs your attention") on a
+  healthy install, and names the problem on a broken one: stop cloudflared, then
+  the backup service, then change a secret file's mode, one at a time (PR 9).
+- [ ] `scripts/setup verify`: an unauthenticated request to the dashboard and to
+  the backup hostname is stopped by real Access, and the backup Worker answers 401
+  with Access credentials but no bearer (PR 9).
+- [ ] `scripts/setup verify` reads the real `docker compose ps --format json`
+  output of your Compose version (PR 9).
+- [ ] The setup page (`/setup`) shows the install steps, and "Backups" turns to
+  "looks done" after the first hourly backup (PR 9).
+- [ ] Run `verify` with Bot Fight Mode **on** and Access missing on a test hostname:
+  "the site without signing in" must say a Cloudflare challenge, not Access
+  (review of #134, N-1).
+- [ ] Run `verify` three times within a minute: a rate-limited mcp-check line reads
+  "could not check", not "problem" (review of #134, F-2).
+- [ ] Run `verify` on an install made by hand, with no `setup-state.json`: it exits
+  3, the tokens read "could not check", and nothing tells you to "fix" a healthy
+  file (review of #134).
+- [ ] Run `verify` after an interrupted `docker compose run … backup` left a one-off
+  container: the services still read `ok` (review of #134, N-2).
+- [ ] Read the verify container's Docker log (`docker logs` before it is removed, or
+  the json-file log): no secret (review of #134).
+- [ ] With the test install's `BACKUP_SINK_URL` pointed by mistake at the real
+  Worker, run verify: its first step must be to check `BACKUP_SINK_URL`, and it must
+  not lead you to replace the real Worker's secret (review of #134, F-3).
+- [ ] Setup page before the kit has run: "Backups" names `scripts/setup kit`. After
+  the first backup it reads "looks done"; after the backup service is stopped for
+  over 3 hours it reads "to do" (review of #134, F-6).
+- [ ] Roll back to the previous image with `.backup-status.json` in the volume: the
+  dashboard and the backup service start normally (review of #134).
+- [ ] Open the setup page as a director and as an officer: both are refused. Load it
+  with the browser's network panel open: no request to Cloudflare or Discord
+  (review of #134).
+- [ ] On the real install (live officers, no Access yet): list every officer in
+  `--officers-email`, and give the bots the services token right after `apply`.
+  Check that a bot call and an officer sign-in both still work (review of #134,
+  F-7).
+- [ ] `apply` exits 3 and says "Do not start the stack yet" when an Access
+  application differs (review of #134, F-1).
+
+## 9. Clean up the test install (by hand, in the Cloudflare dashboard)
+
+The tool never deletes. Remove, in this order, everything the test runs printed as
+created (all carry the test prefix):
+
+- [ ] The custom domain on the test backup Worker, then the test Worker.
+- [ ] The test backup database (it holds no real backups).
+- [ ] The test DNS records and the test tunnel.
+- [ ] The test Access applications, policies, service tokens and groups.
+- [ ] The three test rules (firewall, cache, configuration).
+- [ ] The Cloudflare API token used for the tests.
+- [ ] The test webhooks in Discord (channel settings, Integrations).
+- [ ] Leave the one-time PIN sign-in method: the real install needs it.
+- [ ] Confirm the real install's resources are all still there and the real
+  dashboard still works.
+
+## 10. Then the real install
+
+- [ ] Run preview first and read every line.
+- [ ] Apply; confirm Access is in place on the dashboard hostname.
+- [ ] Only then start cloudflared.
+- [ ] Delete the read-only Cloudflare token from the first research step (Manage
+  account, Account API tokens), if it still exists.
+- [ ] Run `scripts/setup verify` and keep its output.

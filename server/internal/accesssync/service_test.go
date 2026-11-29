@@ -1,0 +1,568 @@
+package accesssync
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"officerdashboard/internal/accesssync/accessfake"
+)
+
+var jsonUnmarshal = json.Unmarshal
+
+// The five seeded accounts the flow tests start with; one removal is a fifth, under the
+// quarter hold, so ordinary turnover goes through on its own.
+var five = map[string]string{
+	"user-leadership": "owner@example.org", "user-director": "director@example.org",
+	"user-priya": "priya@example.org", "user-ava": "ava@example.org", "user-riley": "riley@example.org",
+}
+
+func methods(calls []accessfake.Call) string {
+	out := []string{}
+	for _, c := range calls {
+		op := c.Method
+		switch {
+		case strings.HasSuffix(c.Path, "/revoke_user"):
+			op = "REVOKE"
+		case strings.HasSuffix(c.Path, "/tokens/verify"):
+			op = "VERIFY"
+		}
+		out = append(out, op)
+	}
+	return strings.Join(out, " ")
+}
+
+func TestSwitchOnIsAPreviewAnOwnerStarts(t *testing.T) {
+	e := newEnv(t)
+	e.setEmail("user-leadership", "owner@example.org")
+	e.setEmail("user-priya", "priya@example.org")
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	if got := methods(e.fake.Calls()); got != "GET" {
+		t.Fatalf("the preview pass sent %q, want one GET and no write", got)
+	}
+	if g := e.heldGuards(); !sameSet(g, "G7") {
+		t.Fatalf("held = %v, want the G7 preview", g)
+	}
+	if len(e.fake.Emails()) != 0 || len(e.members()) != 0 {
+		t.Fatal("the preview changed something")
+	}
+	// Approval names the plan; a pass then starts the sync and writes it.
+	e.approve()
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.fake.Emails(); !sameSet(got, "owner@example.org", "priya@example.org") {
+		t.Fatalf("group = %v", got)
+	}
+	st := e.state()
+	if st.GroupID == nil || *st.GroupID != testGroup || st.HeldPlan != nil || st.ApprovedFingerprint != nil || st.GroupFingerprint == nil {
+		t.Fatalf("state after start: %+v", st)
+	}
+	if m := e.members(); m["owner@example.org"] != StateAdded || m["priya@example.org"] != StateAdded {
+		t.Fatalf("members = %v", m)
+	}
+	if a := e.audits("access.added"); len(a) != 2 || !strings.Contains(a[0]+a[1], `"source":"account"`) {
+		t.Fatalf("access.added audits = %v", a)
+	}
+	if got := methods(e.fake.Calls()); got != "GET GET GET PUT GET" {
+		t.Fatalf("calls = %q, want the preview GET, then GET, PUT and the verify GET", got)
+	}
+}
+
+func TestTurnOffRemovesFromTheGroupThenRevokesAndTurnOnAddsBack(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.fake.Emails(); sameSet(got, "priya@example.org") || len(got) != 4 {
+		t.Fatalf("group = %v", got)
+	}
+	if got := methods(e.fake.Calls()); got != "GET GET PUT GET REVOKE" {
+		t.Fatalf("calls = %q: the removal must be written and verified before the revoke", got)
+	}
+	if r := e.fake.Revoked(); !sameSet(r, "priya@example.org") {
+		t.Fatalf("revoked = %v", r)
+	}
+	if _, ok := e.members()["priya@example.org"]; ok {
+		t.Fatal("the removed email is still recorded")
+	}
+	if n := e.scalar(`SELECT count(*) FROM access_sync_revocations`); n != int64(0) {
+		t.Fatalf("revocations left: %v", n)
+	}
+	if len(e.audits("access.removed")) != 1 || len(e.audits("access.revoked")) != 1 {
+		t.Fatal("removal and revoke not audited")
+	}
+	e.fake.Reset()
+	e.exec(`UPDATE users SET active=1 WHERE id='user-priya'`)
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	if got := methods(e.fake.Calls()); got != "GET GET PUT GET" {
+		t.Fatalf("turning back on sent %q: an add, never a revoke", got)
+	}
+	if !sameSet(e.fake.Emails(), "owner@example.org", "director@example.org", "priya@example.org", "ava@example.org", "riley@example.org") {
+		t.Fatalf("group = %v", e.fake.Emails())
+	}
+}
+
+func TestInviteEmailsGrantAccessAuditedAsInvitesAndExpire(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	exp := e.clock.Add(7 * 24 * time.Hour).UnixMilli()
+	e.exec(`INSERT INTO invites(id,name,discord_id,subteam_id,invited_by,method,token_hash,expires_at,access_email,created_at)
+ SELECT 'inv-1','Sam Lee','100000000000000777',id,'user-director','link','h1',?,'sam@example.org',? FROM subteams LIMIT 1`, exp, e.clock.UnixMilli())
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	if !sameSet(e.fake.Emails(), "owner@example.org", "director@example.org", "priya@example.org", "ava@example.org", "riley@example.org", "sam@example.org") {
+		t.Fatalf("group = %v", e.fake.Emails())
+	}
+	a := e.audits("access.added")
+	last := a[len(a)-1]
+	for _, want := range []string{`"source":"invite"`, `"inviteId":"inv-1"`, `"invitedBy":"user-director"`, `"email":"sam@example.org"`} {
+		if !strings.Contains(last, want) {
+			t.Errorf("invite grant audit %s lacks %s", last, want)
+		}
+	}
+	// It expires: the hourly pass removes it and ends the session.
+	e.fake.Reset()
+	e.clock = e.clock.Add(8 * 24 * time.Hour)
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	if sameSet(e.fake.Emails(), "sam@example.org") || len(e.fake.Emails()) != 5 {
+		t.Fatalf("expired invite still in the group: %v", e.fake.Emails())
+	}
+	if !sameSet(e.fake.Revoked(), "sam@example.org") {
+		t.Fatalf("revoked = %v", e.fake.Revoked())
+	}
+}
+
+func TestRevokedInviteAndEmailChange(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	// An email change is one write: the old address out (and revoked), the new one in.
+	e.setEmail("user-ava", "ava.new@example.org")
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	if got := methods(e.fake.Calls()); got != "GET GET PUT GET REVOKE" {
+		t.Fatalf("calls = %q", got)
+	}
+	if g := e.fake.Emails(); !sameSet(g, "owner@example.org", "director@example.org", "priya@example.org", "riley@example.org", "ava.new@example.org") {
+		t.Fatalf("group = %v", g)
+	}
+	if !sameSet(e.fake.Revoked(), "ava@example.org") {
+		t.Fatalf("revoked = %v", e.fake.Revoked())
+	}
+}
+
+func TestHandRemovalIsLeftRemovedFlaggedAndRestoredOnlyOnRequest(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	e.fake.HandRemove("priya@example.org")
+	e.fake.Reset()
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	if got := methods(e.fake.Calls()); got != "GET" {
+		t.Fatalf("calls = %q: a hand removal must not be put back", got)
+	}
+	if e.members()["priya@example.org"] != StateMissing {
+		t.Fatalf("members = %v", e.members())
+	}
+	if !e.alerts.has("access-sync-drift") || len(e.audits("access.drift")) == 0 {
+		t.Fatal("hand removal not alerted and audited")
+	}
+	// Further passes leave it alone too.
+	_ = e.pass()
+	if sameSet(e.fake.Emails(), "priya@example.org") {
+		t.Fatal("re-added")
+	}
+	// Restore access (the API deletes the missing row): the next pass adds it.
+	e.exec(`DELETE FROM access_sync_members WHERE email='priya@example.org' AND state='missing'`)
+	e.fake.Reset()
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(e.fake.Emails(), ","), "priya@example.org") {
+		t.Fatalf("not restored: %v", e.fake.Emails())
+	}
+}
+
+func TestGroupChangedBehindOurBackHoldsRemovalsButNotAdditions(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	e.fake.HandAdd(`{"email":{"email":"stranger@example.org"}}`)
+	e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+	e.setEmail("user-marcus", "marcus@example.org")
+	_ = e.pass()
+	g := e.fake.Emails()
+	if !strings.Contains(strings.Join(g, ","), "marcus@example.org") {
+		t.Fatalf("the addition didn't go through: %v", g)
+	}
+	if !strings.Contains(strings.Join(g, ","), "priya@example.org") || !strings.Contains(strings.Join(g, ","), "stranger@example.org") {
+		t.Fatalf("a removal went through after drift, or the hand-added rule was touched: %v", g)
+	}
+	if h := e.heldGuards(); !sameSet(h, "G5") {
+		t.Fatalf("held = %v", h)
+	}
+	if len(e.fake.Revoked()) != 0 {
+		t.Fatal("revoked while held")
+	}
+	// The hold survives further passes until an owner approves the exact plan.
+	_ = e.pass()
+	if !sameSet(e.heldGuards(), "G5") {
+		t.Fatal("the hold went away on its own")
+	}
+	e.approve()
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	if g := strings.Join(e.fake.Emails(), ","); strings.Contains(g, "priya@example.org") || !strings.Contains(g, "stranger@example.org") {
+		t.Fatalf("after approval: %v", g)
+	}
+	if e.state().DriftAt != nil || e.state().HeldPlan != nil {
+		t.Fatal("approval didn't clear the drift hold")
+	}
+}
+
+func TestBigChangesAreHeldUntilAnOwnerApprovesThatExactPlan(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	for _, id := range []string{"user-priya", "user-ava"} {
+		e.exec(`UPDATE users SET active=0 WHERE id=?`, id)
+	}
+	_ = e.pass()
+	if got := methods(e.fake.Calls()); got != "GET" {
+		t.Fatalf("calls = %q: a held pass writes nothing", got)
+	}
+	if !sameSet(e.heldGuards(), "G3") || !e.alerts.has("access-sync-held") {
+		t.Fatalf("held = %v, alerts %v", e.heldGuards(), e.alerts.keys())
+	}
+	// A stale approval (the plan changed since) does nothing.
+	fp := HeldFingerprint(e.state().HeldPlan)
+	e.exec(`UPDATE users SET active=0 WHERE id='user-riley'`)
+	e.exec(`UPDATE access_sync_state SET approved_fingerprint=?`, fp)
+	_ = e.pass()
+	if len(e.fake.Emails()) != 5 {
+		t.Fatal("a stale approval let the changed plan through")
+	}
+	e.approve()
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	if !sameSet(e.fake.Emails(), "owner@example.org", "director@example.org") {
+		t.Fatalf("group = %v", e.fake.Emails())
+	}
+	if !sameSet(e.fake.Revoked(), "priya@example.org", "ava@example.org", "riley@example.org") {
+		t.Fatalf("revoked = %v", e.fake.Revoked())
+	}
+}
+
+func TestPausedMakesNoCloudflareCallAtAll(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	e.exec(`UPDATE access_sync_state SET paused=1, paused_reason='owner'`)
+	e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+	e.exec(`INSERT INTO access_sync_revocations(email,queued_at) VALUES('queued@example.org',0)`)
+	_ = e.pass()
+	e.svc.checkToken(context.Background())
+	if c := e.fake.Calls(); len(c) != 0 {
+		t.Fatalf("a paused sync called Cloudflare: %q", methods(c))
+	}
+}
+
+func TestCloudflareFailuresBackOffAndCatchUp(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	e.fake.Fail(accessfake.Failure{Op: "get", Status: 503})
+	e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+	if err := e.pass(); err == nil {
+		t.Fatal("no error from a 503")
+	}
+	st := e.state()
+	if st.Failures != 1 || st.FailingSince == nil || st.LastError == nil || !strings.Contains(*st.LastError, "HTTP 503") {
+		t.Fatalf("state after a failure: %+v", st)
+	}
+	// Inside the backoff nothing is sent.
+	e.fake.Reset()
+	_ = e.pass()
+	if len(e.fake.Calls()) != 0 {
+		t.Fatal("retried inside the backoff")
+	}
+	e.later(61 * time.Second)
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	if sameSet(e.fake.Emails(), "priya@example.org") || e.state().Failures != 0 || e.state().FailingSince != nil {
+		t.Fatalf("did not catch up: %v %+v", e.fake.Emails(), e.state())
+	}
+
+	// 429 waits for retry-after.
+	e.fake.Fail(accessfake.Failure{Op: "get", Status: 429, RetryAfter: 600})
+	e.exec(`UPDATE users SET active=1 WHERE id='user-priya'`)
+	_ = e.pass()
+	e.later(5 * time.Minute)
+	e.fake.Reset()
+	_ = e.pass()
+	if len(e.fake.Calls()) != 0 {
+		t.Fatal("retried before retry-after")
+	}
+	e.later(6 * time.Minute)
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Three failures in a row alert once and audit failing, then recovered.
+	for i := 0; i < 3; i++ {
+		e.fake.Fail(accessfake.Failure{Op: "get", Status: 502})
+		e.exec(`UPDATE users SET title=? WHERE id='user-priya'`, i)
+		e.exec(`UPDATE access_sync_state SET generation=generation+1`)
+		_ = e.pass()
+		e.later(2 * time.Hour)
+	}
+	if !e.alerts.has("access-sync-failing") || len(e.audits("access.failing")) != 1 {
+		t.Fatalf("alerts %v, failing audits %d", e.alerts.keys(), len(e.audits("access.failing")))
+	}
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.audits("access.recovered")) != 1 {
+		t.Fatal("recovery not audited")
+	}
+}
+
+func TestRejectedTokenAlertsAndRetriesHourly(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	e.fake.Fail(accessfake.Failure{Op: "get", Status: 403})
+	e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+	_ = e.pass()
+	if !e.alerts.has("access-token-rejected") || e.state().Paused {
+		t.Fatalf("alerts %v paused %v", e.alerts.keys(), e.state().Paused)
+	}
+	e.later(30 * time.Minute)
+	e.fake.Reset()
+	_ = e.pass()
+	if len(e.fake.Calls()) != 0 {
+		t.Fatal("retried sooner than hourly")
+	}
+	e.later(31 * time.Minute)
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMissingGroupAndRejectedWritePause(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	e.fake.Fail(accessfake.Failure{Op: "get", Status: 404})
+	_ = e.pass()
+	if st := e.state(); !st.Paused || st.PausedReason == nil || *st.PausedReason != "group_missing" || !e.alerts.has("access-group-missing") {
+		t.Fatalf("state %+v alerts %v", st, e.alerts.keys())
+	}
+	e.exec(`UPDATE access_sync_state SET paused=0, paused_reason=NULL`)
+	e.fake.Fail(accessfake.Failure{Op: "put", Status: 400})
+	e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+	_ = e.pass()
+	if st := e.state(); !st.Paused || *st.PausedReason != "rejected_write" {
+		t.Fatalf("a 400 on the write didn't pause: %+v", st)
+	}
+	if len(e.fake.Revoked()) != 0 {
+		t.Fatal("revoked after a refused removal")
+	}
+}
+
+func TestVerifyFailurePausesAndNeverWritesAgain(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	e.fake.DropOnPut = "is_default" // a PUT that silently drops a field
+	e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+	_ = e.pass()
+	if st := e.state(); !st.Paused || *st.PausedReason != "verify" {
+		t.Fatalf("not paused after a surprising write: %+v", st)
+	}
+	if got := methods(e.fake.Calls()); got != "GET GET PUT GET" {
+		t.Fatalf("calls = %q: one write, one verify read, nothing more", got)
+	}
+	if len(e.fake.Revoked()) != 0 || !e.alerts.has("access-sync-paused") {
+		t.Fatal("revoked after an unverified removal, or no alert")
+	}
+	e.fake.Reset()
+	_ = e.pass()
+	if len(e.fake.Calls()) != 0 {
+		t.Fatal("a paused sync called again")
+	}
+}
+
+func TestAWriteThatLandedButTimedOutIsSettledByTheNextRead(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	e.fake.Fail(accessfake.Failure{Op: "put", ApplyThenFail: true}) // applied, then the connection drops
+	e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+	if err := e.pass(); err == nil {
+		t.Fatal("no error")
+	}
+	if e.members()["priya@example.org"] != StateRemoving {
+		t.Fatalf("the intent wasn't kept: %v", e.members())
+	}
+	e.later(2 * time.Minute)
+	e.fake.Reset()
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	if got := methods(e.fake.Calls()); got != "GET REVOKE" {
+		t.Fatalf("calls = %q: the landed write needs no second write, only its revoke", got)
+	}
+	if e.state().DriftAt != nil || e.state().HeldPlan != nil {
+		t.Fatal("our own landed write was taken for a hand edit")
+	}
+}
+
+func TestRevokePermissionRefusedIsSkippedWithAWarning(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	e.fake.Fail(accessfake.Failure{Op: "revoke", Status: 403})
+	e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+	if err := e.pass(); err != nil {
+		t.Fatal(err)
+	}
+	if sameSet(e.fake.Emails(), "priya@example.org") {
+		t.Fatal("not removed")
+	}
+	st := e.state()
+	if st.RevokeRefusedAt == nil || len(e.audits("access.revoke_skipped")) != 1 || !e.alerts.has("access-revoke-refused") {
+		t.Fatalf("no warning: %+v %v", st, e.alerts.keys())
+	}
+	if n := e.scalar(`SELECT count(*) FROM access_sync_revocations`); n != int64(0) {
+		t.Fatal("a refused revoke is retried")
+	}
+	// Only the one revoke call: nothing asks for, or tries, a broader permission.
+	if strings.Count(methods(e.fake.Calls()), "REVOKE") != 1 {
+		t.Fatalf("calls = %q", methods(e.fake.Calls()))
+	}
+}
+
+func TestRevokeFailuresRetryWithBackoff(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	e.fake.Fail(accessfake.Failure{Op: "revoke", Status: 502})
+	e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+	_ = e.pass()
+	if n := e.scalar(`SELECT attempts FROM access_sync_revocations WHERE email='priya@example.org'`); n != int64(1) {
+		t.Fatalf("attempts = %v", n)
+	}
+	e.later(2 * time.Minute)
+	e.exec(`UPDATE access_sync_state SET generation=generation+1`)
+	_ = e.pass()
+	if !sameSet(e.fake.Revoked(), "priya@example.org") {
+		t.Fatalf("revoked = %v", e.fake.Revoked())
+	}
+}
+
+// A pass stopped at each step (as a crash would) recovers on the next run with a fresh
+// worker: nothing is lost, nothing is written twice, the revoke still follows the removal.
+func TestCrashAtEveryStepRecovers(t *testing.T) {
+	for _, step := range []string{"start", "intents", "put", "verify", "recorded", "revoke"} {
+		t.Run(step, func(t *testing.T) {
+			e := newEnv(t)
+			e.started(five)
+			e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+			e.setEmail("user-marcus", "marcus@example.org")
+			crash := errors.New("crash")
+			e.svc.hook = func(s string) error {
+				if s == step {
+					return crash
+				}
+				return nil
+			}
+			_ = e.svc.RunPass(context.Background())
+			e.svc = e.service() // restart
+			e.later(2 * time.Hour)
+			if err := e.pass(); err != nil {
+				t.Fatal(err)
+			}
+			g := strings.Join(e.fake.Emails(), ",")
+			if strings.Contains(g, "priya@example.org") || !strings.Contains(g, "marcus@example.org") {
+				t.Fatalf("group = %s", g)
+			}
+			if m := e.members(); m["marcus@example.org"] != StateAdded || m["priya@example.org"] != "" {
+				t.Fatalf("members = %v", m)
+			}
+			if r := e.fake.Revoked(); !sameSet(r, "priya@example.org") && !(step == "revoke" && sameSet(r, "priya@example.org", "priya@example.org")) {
+				t.Fatalf("revoked = %v", r)
+			}
+			if e.state().DriftAt != nil || e.state().Paused {
+				t.Fatalf("recovery left drift or a pause: %+v", e.state())
+			}
+			// Every revoke came after the write that removed the email.
+			calls := e.fake.Calls()
+			lastPut := -1
+			for i, c := range calls {
+				if c.Method == "PUT" && !strings.Contains(string(c.Body), "priya@example.org") {
+					lastPut = i
+					break
+				}
+			}
+			for i, c := range calls {
+				if strings.HasSuffix(c.Path, "/revoke_user") && (lastPut < 0 || i < lastPut) {
+					t.Fatalf("revoke at call %d before the removal at %d", i, lastPut)
+				}
+			}
+		})
+	}
+}
+
+// The token never leaves the Authorization header: not in a log line, an error, an audit
+// row, the database file (which is what backups copy) or an alert. Emails stay out of logs.
+func TestTokenAndEmailsStayOutOfLogsErrorsAuditAndTheDatabase(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	for _, x := range []accessfake.Failure{{Op: "get", Status: 503}, {Op: "put", Status: 0}, {Op: "revoke", Status: 403}} {
+		e.fake.Fail(x)
+	}
+	e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+	var errs []string
+	for i := 0; i < 4; i++ {
+		if err := e.pass(); err != nil {
+			errs = append(errs, err.Error())
+		}
+		e.later(2 * time.Hour)
+	}
+	e.svc.checkToken(context.Background())
+	if _, err := (&Client{token: e.token, accountID: testAccount, groupID: testGroup, BaseURL: "http://127.0.0.1:1"}).GetGroup(context.Background()); err != nil {
+		errs = append(errs, err.Error())
+	}
+	e.db.Close()
+	dbBytes, _ := os.ReadFile(e.db.Path)
+	wal, _ := os.ReadFile(e.db.Path + "-wal")
+	logs := e.logs.String()
+	everywhere := map[string]string{"logs": logs, "errors": strings.Join(errs, "\n"), "database": string(dbBytes) + string(wal), "alerts": strings.Join(e.alerts.list, "\n")}
+	for where, text := range everywhere {
+		if strings.Contains(text, e.token) {
+			t.Errorf("the token is in the %s", where)
+		}
+	}
+	for _, email := range []string{"priya@example.org", "owner@example.org", "example.org"} {
+		if strings.Contains(logs, email) || strings.Contains(strings.Join(e.alerts.list, "\n"), email) {
+			t.Errorf("an email (%s) is in the logs or alerts", email)
+		}
+	}
+	if len(errs) == 0 || logs == "" {
+		t.Fatal("the test produced no errors or logs to check")
+	}
+	for _, c := range e.fake.Calls() {
+		if c.Auth != "Bearer "+e.token || strings.Contains(string(c.Body), e.token) {
+			t.Fatal("the token went somewhere other than the Authorization header")
+		}
+	}
+}

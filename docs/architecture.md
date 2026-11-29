@@ -8,7 +8,7 @@ database. Production runs on a 64-bit Linux host, usually in Docker.
 
 ```
 server/
-  cmd/dashboard        main: serve | seed | migrate | provision-leadership | healthcheck | mcp-check | drive-backup | version
+  cmd/dashboard        main: serve | seed | migrate | provision-leadership | healthcheck | mcp-check | drive-backup | access-sync | setup | version
   internal/api         HTTP handlers, middleware, sessions, routes
   internal/store       every SQL statement; embedded migrations 0000 onward
   internal/accounting  posting engine, journal validation, financial reports, CSV export
@@ -19,9 +19,12 @@ server/
   internal/orgcal      Organization Google calendars, sharing, incremental pulls and recurrence expansion
   internal/cfsync      membership D1 mirror and synchronization jobs
   internal/cloudflare  Cloudflare D1 and GraphQL analytics client
+  internal/accesssync  optional officer Access sync: keeps the dashboard's own Cloudflare Access group in step (own token and client, guards, fake)
   internal/mcpcheck    the mcp-check deployment reachability checks
+  internal/setup       dashboard setup: Cloudflare preview and apply (plan, cfapi, cfprovision, cffake), host files (hostfiles), the embedded backup Worker (sinkbundle), the recovery kit (kit) and the read-only check of a finished install (verify)
   internal/files       receipts: Google Drive (shared drive) and local disk
   internal/drivebackup uploads the sidecar's encrypted snapshots to Drive (daily + monthly) and restores them
+  internal/backupstatus the note the backup sidecar leaves in the data volume after each run, which the setup page reads
   internal/driveexport hourly readable event/program snapshots in Drive; content hashes skip unchanged files
   internal/notify      Discord webhook, invitation bot DMs, console fallback
   internal/notion      placeholder Notion event-link sync

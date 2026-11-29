@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"officerdashboard/internal/accesssync"
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/calendar"
 	"officerdashboard/internal/cfsync"
@@ -28,7 +29,10 @@ import (
 // Config wires the server to its collaborators.
 type Config struct {
 	// Setup contains presence flags only, captured after host secret files are resolved.
-	Setup      SetupConfig
+	Setup SetupConfig
+	// AccessSync keeps the dashboard's Cloudflare Access group in step with the officers; nil
+	// unless the club configured it (CLOUDFLARE_ACCESS_SYNC_*), and then no Cloudflare code runs.
+	AccessSync *accesssync.Service
 	Cloudflare *cfsync.Service
 	DB         *store.DB
 	Files      files.Store
@@ -86,6 +90,10 @@ type Server struct {
 	host   string // APP_URL host, for the Origin check
 	// hostWarned is set once a proxied request named another host (withForwardedHostCheck).
 	hostWarned atomic.Bool
+	// relaySeen holds the setup states whose code page was shown, and startedAt is when this
+	// server was built: setup states minted before it are refused (setuprelay.go).
+	relaySeen relaySeen
+	startedAt time.Time
 
 	// inner is the routed handler behind withAuth; MCP tool calls run through it in-process.
 	inner http.Handler
@@ -155,6 +163,7 @@ func New(cfg Config) *Server {
 		cfg.Version = "0.1.0"
 	}
 	s := &Server{cfg: cfg, db: cfg.DB, log: cfg.Log, mcpInFlight: make(chan struct{}, mcpGlobalInFlight), mcpGrantInFlight: map[string]int{}}
+	s.startedAt = cfg.Now()
 	s.trustedProxies = cfg.TrustedProxies
 	if s.trustedProxies == nil {
 		s.trustedProxies = DefaultTrustedProxies()

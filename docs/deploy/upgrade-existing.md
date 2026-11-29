@@ -5,6 +5,88 @@ and verify an off-host restore before enabling automatic updates. Host Compose c
 run from `server/deploy`; every production Compose command needs
 `--env-file .env --env-file prod-image.env -f compose.cloudflare.yml`.
 
+## Run `scripts/setup` on an install that already exists
+
+An install made by hand, or by an earlier version of setup, can use `scripts/setup`
+too: to check it, to fill a gap, or to get the recovery kit. To move it to another
+machine, follow [Move to another machine](#move-to-another-machine) below. Setup was built for
+this: it **adopts** what exists and changes none of it. Its Cloudflare and Discord
+steps have so far run only against simulations
+([What setup has and has not been tested against](setup-testing.md)), so on a live
+install go one read-only step at a time.
+
+**Read first, in this order.** None of these writes anything:
+
+```sh
+<install-dir>/scripts/setup host --dry-run
+<install-dir>/scripts/setup preview --token-file /root/setup/cloudflare-token
+<install-dir>/scripts/setup kit --only-list
+<install-dir>/scripts/setup verify
+```
+
+`preview` needs a Cloudflare API token; a read-only one is enough for it
+([Fresh install, step C](fresh-install.md#c-preview-cloudflare-preview) lists the
+permissions an apply needs). `verify` needs none.
+
+**What "adopt" means.** Setup finds each piece the docs describe, by what
+identifies it: the zone by `APP_URL`; the tunnel by the ID in the host's tunnel
+token, then the hostname's DNS record, then its name; Access applications by
+hostname and paths, then name; rules by phase and description, then expression;
+the backup database and Worker by name. A piece it finds is `ok` and is used as it
+is, or `drift` when it differs from the docs, with what was found, what was
+expected and what to do. Two pieces that both match stop the run, naming both.
+Only `create` lines are ever written, and only by `scripts/setup apply` after you
+confirm.
+
+**What setup never changes**, on any install:
+
+- anything in Cloudflare that exists: Access applications and their policies, the
+  members of a group, rules, DNS records, tunnel routes, the backup Worker (it is
+  never uploaded again) and what is in the backup database;
+- the global session length, unless it is unset and you pass
+  `--allow-org-session-write`, and Bot Fight Mode, unless you pass
+  `--allow-bot-fight-mode-off`;
+- any value already in `.env`, `dashboard.env` or `backup.env`, any secret file
+  (only `--rotate <name>` replaces one, on purpose), the image pin in
+  `prod-image.env`, the Compose project name and the tunnel subnet;
+- `BACKUP_AGE_RECIPIENT`, in any spelling: the kit shows it and makes no new key.
+
+Setup never deletes, and never starts or restarts a service.
+
+### Putting Access in front of a live install
+
+An install that people already sign in to without Cloudflare Access (only the
+dashboard's Discord sign-in in front) is the one case where `apply` changes who gets
+in. It creates the Officers and Launchpad groups with **only** the emails you pass,
+and puts the site behind them; it also puts `/api/ingest` and `/api/agent` behind
+the services token. `preview` and `apply` say so on such an install, and `apply`
+says how many emails each group will hold. Before you run `apply`:
+
+1. **List everyone who signs in today.** Pass `--officers-email` for **every**
+   officer, and `--launchpad-email` for every builder and mentor, each once
+   (repeatable). Anyone left out gets no email code at the sign-in, so cannot reach
+   the dashboard. You can add people later in Zero Trust → Access controls →
+   Policies → Rule groups ([Cloudflare setup, step 2](cloudflare.md#2-turn-on-one-time-pin-and-create-the-groups)).
+2. **Prepare the bots and agents.** Right after `apply`, give each program that
+   calls `/api/ingest` or `/api/agent` (the check-in bot, the Luma import, the
+   purchasing agent) the services token from `secrets/admin/` as the
+   `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers
+   ([Cloudflare setup, step 5](cloudflare.md#5-create-a-service-token-for-bots)).
+   Until then they are refused.
+3. **Tell the officers.** From then on, the first visit in a browser asks for their
+   email and a code sent to it, about once a month, before the Discord sign-in.
+
+`apply` creates the Access pieces before anything that publishes the hostname, and
+exits 3 ("Do not start the stack yet") if a line that decides who can reach the hostname is
+left. Run `scripts/setup verify` afterwards: it checks that a request without
+sign-in is stopped and that the services token gets through.
+
+**Then, only if a line needs it:** `scripts/setup host --yes` to add a missing file
+or setting, `scripts/setup apply` to create a missing Cloudflare piece (it prints
+the plan again and waits for you to type the hostname), and `scripts/setup kit`
+to see the recovery kit's values. Fix a `drift` or `conflict` line by hand as it
+says; setup leaves it to you. Run `scripts/setup verify` again at the end.
+
 ## Approved updates and rollback
 
 Every five minutes `scripts/update` compares `:prod` to `prod-image.env`. On change it
@@ -36,6 +118,28 @@ Rehearse updates in an isolated compose project first. Approve A, then a good B,
 deliberately unhealthy C. B must become healthy; C must return to B with the pre-C data
 and pin intact. Never push a deliberately broken image to production's `:prod` tag.
 
+## What to keep, and where
+
+Keep these together in offline recovery storage, with a second offline copy.
+`scripts/setup kit` shows each one at the end of setup, and
+`scripts/setup kit --only-list` lists them later without values. A restore on a
+new machine needs the first four rows.
+
+| Item | Where it lives | What it is for |
+| --- | --- | --- |
+| Age private key (`AGE-SECRET-KEY-1…`) | Only where you saved it, never on the host | Decrypts every backup. **If it is lost, every backup is lost with it.** Whoever holds it can read them all |
+| Backup sink URL | `backup.env`, `BACKUP_SINK_URL` | Where backups are uploaded and downloaded |
+| Backup bearer | `secrets/backup/bearer` | The Worker's `BACKUP_BEARER_SECRET`, sent with every backup request |
+| Backup Access client ID and secret (`dashboard-backups-host`) | `secrets/backup/access-client-id`, `secrets/backup/access-client-secret` | Get the backup service and a restore past Cloudflare Access on the backup hostname |
+| Age public recipient (`age1…`) | `backup.env`, `BACKUP_AGE_RECIPIENT` | The backup service encrypts to it. It decrypts nothing |
+| Services token client ID and secret (`officer-dashboard services`) | `secrets/admin/services-access-client-id`, `secrets/admin/services-access-client-secret` | Let bots and agents past Cloudflare Access. No container reads them, so these files are the only copy on the host |
+| Service token expiry dates | Zero Trust → Access controls → Service credentials → Service Tokens | An expired backup token stops every backup |
+
+On a new machine, restore with the [restore drill](#monthly-restore-drill)
+command, using the items above. To move a working install instead, use
+`scripts/setup export` and `scripts/setup import`. They never carry the age
+private key.
+
 ## Monthly restore drill
 
 On an isolated recovery workstation, check out this repository and start at its
@@ -63,6 +167,207 @@ SQLite snapshot, and keeps/transmits only `.db.gz.age` artifacts. `BACKUP_REMOTE
 executable hook receiving the ciphertext filename as one argument. Migrate pre-existing
 plaintext backups off-box; the script neither sends nor silently deletes them. See [systemd setup](other-setups.md#pi-under-systemd-without-docker)
 for that alternative deployment.
+
+## Move to another machine
+
+`scripts/setup export` and `scripts/setup import` carry an install's host files to a
+new host: the three env files, `prod-image.env`, and every file under `secrets/` with
+its owner and mode ([what the bundle holds](../configuration.md#move-to-another-machine-scriptssetup-export-and-import)).
+`backup.env` moves whole, with the backup key's public recipient, the sink URL and
+its credentials, so the new host's backups go to the same offline key and the same
+store, and one identity restores both hosts' snapshots.
+
+The database is not in the bundle; it moves by backup and restore. Neither is the
+backup age private key, which stays on the offline recovery media. Never run two
+hosts with the same tunnel token: Cloudflare would split the traffic between them,
+and writes would land in two databases.
+
+This procedure moves a Docker install: `scripts/setup` needs Docker on both hosts.
+Run every block from the install's `server/deploy` directory, as root. The launcher
+is then `../../scripts/setup`. Each block runs in a subshell with `set -eu`, so it
+stops at the first command that fails. Paste one block at a time, and read its last
+line before you go on.
+
+1. **On the old host, check the image, turn the updater off, then freeze writes and
+   take a last backup.**
+   - The pinned image must have `setup export`; an older one stops the block before
+     anything is stopped (update the install first).
+   - The updater comes next. While its timer runs, a newly approved image makes
+     `scripts/update` back up the old database and start the old dashboard and backup
+     service again. They would upload stale snapshots beside the new host's, with the
+     same credentials, and a later restore could pick one. The block stops if an
+     update is running (wait for it), or if `update-recovery-required.json` says an
+     interrupted update must be recovered first.
+   - Then the block stops the app and the tunnel, takes the final backup, and stops
+     the rest. The backup prints the ID of the snapshot it committed: **write it
+     down**, because step 5 restores exactly that snapshot.
+
+   ```sh
+   (
+   set -eu
+   dc="docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml"
+   image=$(sed -n 's/^DASHBOARD_IMAGE=//p' prod-image.env | tr -d "\"' \r")
+   test -n "$image" || { echo "prod-image.env has no DASHBOARD_IMAGE" >&2; exit 1; }
+   docker run --rm --log-driver none --network none --entrypoint /app/dashboard "$image" setup export -h >/dev/null 2>&1 ||
+     { echo "the pinned image has no 'setup export': update this install first" >&2; exit 1; }
+   for unit in officer-dashboard-update.timer dashboard-backup.timer; do
+     if systemctl cat "$unit" >/dev/null 2>&1; then systemctl disable --now "$unit"; fi
+   done
+   # The updater is a oneshot service: while it runs its state is "activating", not
+   # "active", so read the state itself. Only inactive, failed or no such unit may go on.
+   state=$(systemctl show -p ActiveState --value officer-dashboard-update.service 2>/dev/null || true)
+   case "$state" in
+     inactive|failed|"") ;;
+     *) echo "an update is running ($state): wait for it to finish, then run this block again" >&2; exit 1;;
+   esac
+   if test -e update-recovery-required.json; then
+     echo "an interrupted update must be recovered first (Interrupted update recovery, below); the stack was not stopped" >&2; exit 1
+   fi
+   $dc stop cloudflared dashboard
+   snapshot=$($dc run --rm --no-deps -T backup backup)
+   test -n "$snapshot"
+   $dc stop
+   echo "Final snapshot: $snapshot  (write this ID down for step 5)"
+   )
+   ```
+
+   If the backup fails, the block stops with the app and tunnel stopped. Fix the
+   cause, then run the block again; do not go on without a final snapshot ID. Nothing
+   else restarts the stack: Compose's `restart: unless-stopped` leaves containers you
+   stopped alone, even after a reboot, as long as nobody runs `$dc up` there.
+
+   If export (step 2) then refuses and you stop the move, bring the old host back:
+   `$dc up -d`, then `systemctl enable --now officer-dashboard-update.timer` (and
+   `dashboard-backup.timer` if the block disabled it).
+
+2. **Export.** By default the bundle goes to your home directory; any path outside
+   the checkout works:
+
+   ```sh
+   ../../scripts/setup export --out /root/club-move.age
+   ```
+
+   Export generates the passphrase and shows it once. Write it down: it is saved
+   nowhere, and you cannot choose your own. If it is lost, the bundle cannot be
+   opened; export again. Export also prints the bundle's SHA-256: note it for step 4.
+   The output ends with the import command for the new host, including the `--image`
+   pin. To use the club's offline backup key instead of a passphrase, add
+   `--to-recipient age1…`.
+
+   Run export in a plain terminal. Docker keeps none of the container's output (the
+   launcher runs it with `--log-driver none`), but a terminal recorder does: `script`,
+   tmux or screen logging, and SSH session recording all capture the passphrase.
+
+3. **Copy the bundle** to the new host, for example with `scp`. Carry the passphrase
+   separately, not in the same message or medium.
+
+4. **On the new host, import.** Install Docker Engine with the Compose plugin, and
+   check out this repository at any path. Do not run `scripts/setup host` first: it
+   would write its own files, and import only fills a deploy directory that is empty
+   or holds the same files. Log in to the image registry (`docker login`), because
+   its credentials are not in the bundle. Then, from the new checkout's
+   `server/deploy`, preview and import:
+
+   ```sh
+   ../../scripts/setup import /root/club-move.age --image <pin from step 2> --dry-run
+   ../../scripts/setup import /root/club-move.age --image <pin from step 2>
+   ```
+
+   Import prints the bundle file's SHA-256 and the image it will pin. **Compare the
+   SHA-256 with the one export printed.** The encryption proves the bundle was not
+   changed after it was made, but not who made it: anyone with the recipient's public
+   key (or the passphrase) can make a valid bundle, and a forged one would pin an
+   image and settings of their choice.
+
+   Import checks the whole bundle before it writes anything. If a file here already
+   differs from the bundle, it lists the differences and writes nothing at all. Files
+   here that the bundle does not list are not checked. If a write fails part way (a
+   full disk, say), the files already written are complete and correct; run import
+   again and it writes the rest.
+
+   Before it writes the tunnel token, it asks you to type `stopped <hostname>`. It
+   recognises the token by its content as well as by its path. Check first that the
+   old host is stopped:
+   - Cloudflare → **Zero Trust** → **Networking** → **Tunnels** → your tunnel: it is
+     not Healthy and lists no connectors.
+   - `$dc ps` on the old host lists no running container.
+
+   Without a terminal, pass `--old-host-stopped <hostname>` instead. For a bundle
+   exported with `--to-recipient`, pass `--identity <file on the offline media>`. A
+   tunnel token kept outside `secrets/` is not in the bundle. Copy it by hand, and
+   make the two checks above yourself, because import cannot ask for them.
+
+5. **Restore the final snapshot.** On the recovery workstation, restore the snapshot
+   step 1 printed, by its ID, as in the [restore drill](#monthly-restore-drill). Do
+   not use `latest`, which could be an older snapshot if the final one is missing:
+
+   ```sh
+   scripts/restore-from-d1 --snapshot <ID from step 1> --identity … --output restored.db
+   ```
+
+   Copy `restored.db` to the new host as `/root/restored.db`, outside the checkout.
+   Then run the block below once, before anything starts. Do **not** run `migrate`,
+   because that would start an empty database.
+
+   The block copies the database into the data volume under a temporary name, checks
+   its SHA-256 against the source, and then links it into place as `dashboard.db`. The
+   link never replaces a database that is already there. Only after all of that does
+   it remove `/root/restored.db`. If the block stops part way, run it again: the
+   temporary copy is rewritten, and a copy that already finished is recognised by its
+   SHA-256, so the retry only cleans up the temporary link and the staged file.
+
+   ```sh
+   (
+   set -eu
+   dc="docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml"
+   src=/root/restored.db
+   $dc pull
+   chown 10001:10001 "$src"
+   chmod 0600 "$src"
+   want=$(sha256sum < "$src" | cut -d' ' -f1)
+   $dc run --rm --no-deps -T -v "$src:/restore/dashboard.db:ro" -e WANT="$want" --entrypoint /bin/sh dashboard -c '
+     set -eu
+     umask 077
+     if test -e /data/dashboard.db; then
+       if test "$(sha256sum < /data/dashboard.db | cut -d " " -f 1)" = "$WANT"; then
+         rm -f /data/.dashboard.db.restoring
+         echo "the restored database is already in place (its SHA-256 matches): the copy is done"
+         exit 0
+       fi
+       echo "a different database is already there; nothing was copied" >&2; exit 1
+     fi
+     cp /restore/dashboard.db /data/.dashboard.db.restoring
+     test "$(sha256sum < /data/.dashboard.db.restoring | cut -d " " -f 1)" = "$WANT"
+     ln /data/.dashboard.db.restoring /data/dashboard.db
+     rm /data/.dashboard.db.restoring'
+   rm "$src"
+   echo "The database is in place."
+   )
+   ```
+
+   On a host with SELinux enforcing, the `-v` mount needs `:ro,z`.
+
+6. **Start** the stack. Steps 6 to 8 use
+   `dc="docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml"`
+   in this shell: run `$dc up -d`, then `$dc ps`. To install the updater units for
+   this checkout's path, run `../../scripts/setup install-units`.
+
+7. **Verify.** Run `$dc exec dashboard /app/dashboard healthcheck`. Sign in at
+   `APP_URL`, open `/setup` as the owner, and check the Google connections. The
+   bundle carried the Google client secret unchanged; it also seals the stored Google
+   tokens, so changing it breaks every Google connection. Trigger a backup:
+   `$dc run --rm --no-deps backup backup`.
+
+8. **Rotate the tunnel token** now that only the new host runs the tunnel. Setup does
+   not rotate it. Open the tunnel → **Overview** → **Refresh token**. Put the new
+   token in the file import's last lines name (`secrets/tunnel-token` by default),
+   keeping the owner and mode they show (65532:65532 and 0400 by default). Then run
+   `$dc up -d --force-recreate cloudflared`. Rotating last makes the token in the
+   bundle, and in every copy of it, worthless.
+
+9. **Delete the bundle** from the new host, the old host and anywhere you copied it.
+   Once the new host is verified, remove the old host's `server/deploy/secrets/` and
+   env files. Keep its update timer disabled.
 
 ## Interrupted update recovery
 
