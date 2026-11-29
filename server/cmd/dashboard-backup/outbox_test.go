@@ -423,7 +423,8 @@ func TestScheduledLeavesABackupStatusNote(t *testing.T) {
 	}
 	success := s.LastSuccess
 
-	t.Setenv("BACKUP_AGE_RECIPIENT", "")
+	// backup.env.example holds the placeholder age1..., which is no recipient (review F-6 of #134).
+	t.Setenv("BACKUP_AGE_RECIPIENT", "age1...")
 	if err := scheduled(); err == nil {
 		t.Fatal("a backup without a recipient succeeded")
 	}

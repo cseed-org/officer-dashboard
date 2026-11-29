@@ -786,7 +786,8 @@ func TestClosingLineNeverOverstates(t *testing.T) {
 	if !strings.Contains(res.stdout, "drift: Access application Officer Dashboard") {
 		t.Fatalf("the fixture change gave no drift:\n%s", res.stdout)
 	}
-	if strings.Contains(res.stdout, "then start the stack") || !strings.Contains(res.stdout, "Do not start the stack yet") || !strings.Contains(res.stdout, "drift Access application Officer Dashboard") {
+	// Review F-1 of #134: a run that says not to start the stack exits 3, not 0.
+	if res.code != 3 || strings.Contains(res.stdout, "then start the stack") || !strings.Contains(res.stdout, "Do not start the stack yet") || !strings.Contains(res.stdout, "drift Access application Officer Dashboard") {
 		t.Fatalf("exit %d\n%s", res.code, res.stdout)
 	}
 }

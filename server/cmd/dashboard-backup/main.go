@@ -358,6 +358,13 @@ func (r cancelReader) Read(p []byte) (int, error) {
 	return r.Reader.Read(p)
 }
 
+// recipientSet reports whether BACKUP_AGE_RECIPIENT holds a recipient age accepts: the
+// template placeholder (age1...) and an empty value do not (review F-6 of #134).
+func recipientSet() bool {
+	_, err := age.ParseX25519Recipient(setting("BACKUP_AGE_RECIPIENT"))
+	return err == nil
+}
+
 func encrypt(source, target string) error {
 	recipient, err := age.ParseX25519Recipient(setting("BACKUP_AGE_RECIPIENT"))
 	if err != nil {
@@ -708,7 +715,7 @@ func scheduled() error {
 	m, err := backupWithPublish(driveOutboxPublisher())
 	// The note the setup page reads (internal/backupstatus): advisory, so a failure to
 	// write it never fails the backup.
-	_ = backupstatus.Record(filepath.Dir(dbPath()), time.Now(), err == nil, setting("BACKUP_AGE_RECIPIENT") != "")
+	_ = backupstatus.Record(filepath.Dir(dbPath()), time.Now(), err == nil, recipientSet())
 	if err != nil {
 		return err
 	}

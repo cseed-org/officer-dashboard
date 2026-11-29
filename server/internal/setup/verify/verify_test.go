@@ -85,3 +85,32 @@ func TestBackupStoreNeverFollowsARedirectWithTheBearer(t *testing.T) {
 		t.Errorf("a redirect counted as a good answer: %+v", got)
 	}
 }
+
+// Review N-1 of #134: "stopped by Access" is a redirect to an Access sign-in or a plain
+// 401/403 from it; a Cloudflare challenge or firewall page, or a redirect to another
+// host's /cdn-cgi/access/ path, is not.
+func TestAccessStoppedIsOnlyAccess(t *testing.T) {
+	const host = "officers.example.org"
+	for _, c := range []struct {
+		name       string
+		a          answer
+		access, cf bool
+	}{
+		{"team sign-in", answer{status: 302, location: "https://club.cloudflareaccess.com/cdn-cgi/access/login/officers.example.org", host: host}, true, false},
+		{"own access path", answer{status: 302, location: "/cdn-cgi/access/login/officers.example.org", host: host}, true, false},
+		{"own access path, absolute", answer{status: 302, location: "https://officers.example.org/cdn-cgi/access/login", host: host}, true, false},
+		{"another host's access path", answer{status: 302, location: "https://evil.example/cdn-cgi/access/login", host: host}, false, false},
+		{"lookalike host", answer{status: 302, location: "https://cloudflareaccess.com.evil.example/x", host: host}, false, false},
+		{"service auth 401", answer{status: 401, body: []byte("<title>Unauthorized</title>"), host: host}, true, false},
+		{"managed challenge", answer{status: 403, mitigated: "challenge", body: []byte("<title>Just a moment...</title>"), host: host}, false, true},
+		{"WAF block", answer{status: 403, body: []byte("<title>Attention Required! | Cloudflare</title> Sorry, you have been blocked"), host: host}, false, true},
+		{"app JSON 401", answer{status: 401, json: map[string]any{"error": "unauthorized"}, host: host}, false, false},
+	} {
+		if got := c.a.accessStopped(); got != c.access {
+			t.Errorf("%s: accessStopped = %v, want %v", c.name, got, c.access)
+		}
+		if got := c.a.challenged(); got != c.cf {
+			t.Errorf("%s: challenged = %v, want %v", c.name, got, c.cf)
+		}
+	}
+}

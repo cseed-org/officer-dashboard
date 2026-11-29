@@ -20,6 +20,7 @@ Cloudflare setup for officers.example.org (preview)
                                                      - Cloudflare never returns the client secret, and the preview cannot see the host's secret files: an apply reports whether secrets/backup/access-client-secret holds it. If it is lost, rotate it: Zero Trust → Access controls → Service credentials → Service Tokens → dashboard-backups-host → Rotate
   create      Access application                   Officer Dashboard
                                                      - WARNING: the tunnel already routes this hostname and no Access application covers it; when cloudflared connects, the dashboard is public without the Access sign-in
+                                                     - WARNING: people sign in to this hostname today without Access. apply creates the Officers group with only the emails given by --officers-email (and Launchpad with --launchpad-email), so everyone not listed is locked out at the email-code step: list every officer, builder and mentor who signs in today. Bots and agents calling /api/ingest or /api/agent are refused until they send the services token apply writes to secrets/admin/
   create      Access application                   Officer Dashboard: agents (bypass)
   create      Access application                   Officer Dashboard: services (service token)
   ok          Access application                   Dashboard backups (service token)  [app-backups]
@@ -55,6 +56,7 @@ Cloudflare setup for officers.example.org (preview)
 Cloudflare apply plan for officers.example.org
 
   WARNING: officers.example.org is already published (tunnel route or DNS record exists) but no Access application protects it. Setup changes nothing that publishes the hostname, and creates its Access application at step 5; the hostname stays unprotected until that step reads back ok. Do not start cloudflared until this run reports done.
+  WARNING: People sign in to officers.example.org today. The Officers group will hold 1 email and the Launchpad group 1 email, as given: everyone else is locked out at the email-code step once Access is in front. Stop now and add --officers-email or --launchpad-email for each person who signs in today if any is missing. Right after this run, give each bot and agent the services token from secrets/admin/ (docs/deploy/cloudflare.md step 5), or they are refused.
 
    1. add the One-time PIN identity provider
    2. create Access group Officers

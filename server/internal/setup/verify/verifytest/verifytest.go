@@ -39,6 +39,12 @@ type Site struct {
 	// ServicesID and ServicesSecret are the Access service token the services application
 	// lets through to /api/ingest and /api/agent.
 	ServicesID, ServicesSecret string
+	// RateLimited answers the sign-in and upload endpoints with 429, as the dashboard does
+	// once an address used up its budget.
+	RateLimited bool
+	// Challenge answers every request with a Cloudflare managed challenge, as Bot Fight
+	// Mode does to a client it does not trust.
+	Challenge bool
 }
 
 // Worker is the backup Worker behind its Access application.
@@ -80,6 +86,14 @@ type World struct {
 	mu      sync.Mutex
 	bearers []string
 	headers []sent
+	log     []string
+}
+
+// Requests lists every request the world saw, as "METHOD host path".
+func (w *World) Requests() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]string(nil), w.log...)
 }
 
 type sent struct{ host, value string }
@@ -143,6 +157,7 @@ func (w *World) HostsGiven(value string) []string {
 func (w *World) serve(rw http.ResponseWriter, r *http.Request) {
 	host := hostOf(r)
 	w.mu.Lock()
+	w.log = append(w.log, r.Method+" "+host+" "+r.URL.Path)
 	if r.Header.Get("Authorization") != "" {
 		w.bearers = append(w.bearers, host)
 	}
@@ -193,6 +208,19 @@ func (w *World) site(rw http.ResponseWriter, r *http.Request) {
 	}
 	rw.Header().Set("Cf-Ray", "8f00000000000001-SEA")
 	rw.Header().Set("Server", "cloudflare")
+	if s.Challenge {
+		rw.Header().Set("Cf-Mitigated", "challenge")
+		rw.Header().Set("Content-Type", "text/html")
+		rw.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(rw, "<title>Just a moment...</title><script src=\"/cdn-cgi/challenge-platform/h/b/orchestrate\"></script>")
+		return
+	}
+	if s.RateLimited && r.Method == http.MethodPost && (r.URL.Path == "/oauth/token" || r.URL.Path == "/api/ingest/luma") {
+		rw.Header().Set("Content-Type", "application/json")
+		rw.WriteHeader(http.StatusTooManyRequests)
+		_, _ = io.WriteString(rw, `{"error":{"code":"rate_limited","message":"slow down"}}`)
+		return
+	}
 	if s.NoAccess || agentPath(r.URL.Path) {
 		w.dash.ServeHTTP(rw, r)
 		return

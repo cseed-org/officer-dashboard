@@ -20,6 +20,7 @@ Cloudflare setup for officers.example.org (dry run: nothing was changed)
                                                      - Cloudflare never returns the client secret, and the preview cannot see the host's secret files: an apply reports whether secrets/backup/access-client-secret holds it. If it is lost, rotate it: Zero Trust → Access controls → Service credentials → Service Tokens → dashboard-backups-host → Rotate
   create      Access application                   Officer Dashboard
                                                      - WARNING: the tunnel already routes this hostname and no Access application covers it; when cloudflared connects, the dashboard is public without the Access sign-in
+                                                     - WARNING: people sign in to this hostname today without Access. apply creates the Officers group with only the emails given by --officers-email (and Launchpad with --launchpad-email), so everyone not listed is locked out at the email-code step: list every officer, builder and mentor who signs in today. Bots and agents calling /api/ingest or /api/agent are refused until they send the services token apply writes to secrets/admin/
   create      Access application                   Officer Dashboard: agents (bypass)
   create      Access application                   Officer Dashboard: services (service token)
   ok          Access application                   Dashboard backups (service token)  [app-backups]

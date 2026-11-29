@@ -8,6 +8,7 @@ package backupstatus
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -16,6 +17,9 @@ import (
 
 // File is the note's name, beside the database.
 const File = ".backup-status.json"
+
+// maxNote is the largest note Read accepts.
+const maxNote = 4096
 
 // Status is what the backup service last reported.
 type Status struct {
@@ -26,11 +30,18 @@ type Status struct {
 
 // Read returns the note in dataDir, or nil when the backup service has not written one.
 func Read(dataDir string) (*Status, error) {
-	raw, err := os.ReadFile(filepath.Join(dataDir, File))
+	f, err := os.Open(filepath.Join(dataDir, File))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
+		return nil, errors.New("the backup status note cannot be read")
+	}
+	defer f.Close()
+	// The note is a few dozen bytes; anything larger is not one the service wrote (review
+	// N-5 of #134).
+	raw, err := io.ReadAll(io.LimitReader(f, maxNote+1))
+	if err != nil || len(raw) > maxNote {
 		return nil, errors.New("the backup status note cannot be read")
 	}
 	var s Status

@@ -308,6 +308,28 @@ func TestDryRunEveryShape(t *testing.T) {
 	}
 	golden(t, "dry-run-every-shape.txt", r.stdout)
 	assertEveryItemHasASafeWayForward(t, r.stdout)
+	// Review F-5 of #134: a step that makes the hostname reach the dashboard waits for the
+	// Access application lines. F-4: a new hostname is set by hand, with its Discord callback.
+	publishing := 0
+	for _, line := range strings.Split(r.stdout, "\n") {
+		if !strings.Contains(line, "What to do: ") {
+			continue
+		}
+		for _, step := range strings.Split(line, " Or: ") {
+			if strings.Contains(step, "Proxied") || strings.Contains(step, "Service URL") || strings.Contains(step, "cfargotunnel.com") || strings.Contains(step, "--tunnel-id") {
+				publishing++
+				if !strings.Contains(step, "only after the Access application lines above read ok") {
+					t.Errorf("a publishing step does not wait for Access:\n%s", step)
+				}
+			}
+			if strings.Contains(step, "APP_URL") && (!strings.Contains(step, "by hand in .env and dashboard.env") || !strings.Contains(step, "/auth/callback in the Discord application")) {
+				t.Errorf("a new-hostname step cannot work as written:\n%s", step)
+			}
+		}
+	}
+	if publishing < 3 {
+		t.Errorf("only %d publishing steps seen; the fixture should show the route, DNS and tunnel ones", publishing)
+	}
 }
 
 // assertEveryItemHasASafeWayForward checks the "Needs your attention" section of out: each

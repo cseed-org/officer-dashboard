@@ -55,6 +55,8 @@ type composeService struct {
 	Health   string `json:"Health"`
 	ExitCode int    `json:"ExitCode"`
 	Status   string `json:"Status"`
+	Name     string `json:"Name"`
+	Labels   string `json:"Labels"`
 }
 
 // servicesInput is what scripts/setup verify passes on standard input: the output of
@@ -391,6 +393,14 @@ func parseComposePS(s string) (map[string]composeService, error) {
 		}
 	}
 	for _, c := range list {
+		// A one-off `compose run` container shares its service name; it says nothing about
+		// the service, so it is skipped, and a running entry wins (review N-2 of #134).
+		if strings.Contains(c.Labels, "com.docker.compose.oneoff=True") {
+			continue
+		}
+		if prev, ok := out[c.Service]; ok && prev.State == "running" && c.State != "running" {
+			continue
+		}
 		out[c.Service] = c
 	}
 	return out, nil

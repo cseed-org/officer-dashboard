@@ -385,6 +385,19 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 		p.Warnings = append(p.Warnings, fmt.Sprintf("%s is already published (tunnel route or DNS record exists) but no Access application protects it. "+
 			"Setup changes nothing that publishes the hostname, and creates its Access application at step %d; the hostname stays unprotected until that step reads back ok. "+
 			"Do not start cloudflared until this run reports done.", d.Hostname, n))
+		if creating("access.group." + plan.GroupOfficers) {
+			// Review F-7 of #134: the group decides who still gets in to a live hostname.
+			count := func(key string) string {
+				if k := len(opt.GroupEmails[key]); k != 1 {
+					return fmt.Sprintf("%d emails", k)
+				}
+				return "1 email"
+			}
+			p.Warnings = append(p.Warnings, fmt.Sprintf("People sign in to %s today. The Officers group will hold %s and the Launchpad group %s, as given: "+
+				"everyone else is locked out at the email-code step once Access is in front. Stop now and add --officers-email or --launchpad-email for each person who signs in today if any is missing. "+
+				"Right after this run, give each bot and agent the services token from secrets/admin/ (docs/deploy/cloudflare.md step 5), or they are refused.",
+				d.Hostname, count(plan.GroupOfficers), count(plan.GroupLaunchpad)))
+		}
 	}
 
 	// cloudflare.md §6.2 also asks the skip rule to cover "All rate limiting rules" when

@@ -33,11 +33,13 @@ func Client(hc *http.Client) *http.Client {
 
 // answer is what one probe got back.
 type answer struct {
-	status   int
-	location string
-	body     []byte
-	json     map[string]any
-	ray      string
+	status    int
+	location  string
+	body      []byte
+	json      map[string]any
+	ray       string
+	mitigated string // Cloudflare's cf-mitigated header (a challenge)
+	host      string // the host the request went to
 }
 
 func get(ctx context.Context, hc *http.Client, rawURL string, header map[string]string) (*answer, error) {
@@ -59,7 +61,8 @@ func get(ctx context.Context, hc *http.Client, rawURL string, header map[string]
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	a := &answer{status: resp.StatusCode, location: resp.Header.Get("Location"), body: body, ray: resp.Header.Get("Cf-Ray")}
+	a := &answer{status: resp.StatusCode, location: resp.Header.Get("Location"), body: body, ray: resp.Header.Get("Cf-Ray"),
+		mitigated: resp.Header.Get("Cf-Mitigated"), host: req.URL.Hostname()}
 	var m map[string]any
 	if json.Unmarshal(body, &m) == nil {
 		a.json = m
@@ -67,16 +70,46 @@ func get(ctx context.Context, hc *http.Client, rawURL string, header map[string]
 	return a, nil
 }
 
-// accessStopped reports whether a is Cloudflare Access refusing a request: its sign-in
-// redirect, or a 401 or 403 that is not the app's own JSON.
+// challenged reports whether a is a Cloudflare challenge or firewall page (Bot Fight Mode,
+// a managed challenge, a WAF block), which is not Access and proves nothing about it.
+func (a *answer) challenged() bool {
+	if a.mitigated != "" {
+		return true
+	}
+	body := string(a.body)
+	for _, mark := range []string{"cf-chl", "challenge-platform", "Attention Required", "you have been blocked"} {
+		if strings.Contains(body, mark) {
+			return true
+		}
+	}
+	return false
+}
+
+// accessStopped reports whether a is Cloudflare Access refusing a request: a redirect to
+// a team's Access sign-in (a host under cloudflareaccess.com, or this host's own
+// /cdn-cgi/access/ path), or a 401 or 403 that is neither the app's own JSON nor a
+// Cloudflare challenge (review N-1 of #134).
 func (a *answer) accessStopped() bool {
 	switch a.status {
 	case http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect:
-		return strings.Contains(a.location, ".cloudflareaccess.com") || strings.Contains(a.location, "/cdn-cgi/access/")
+		u, err := url.Parse(a.location)
+		if err != nil {
+			return false
+		}
+		host := strings.ToLower(u.Hostname())
+		return strings.HasSuffix(host, ".cloudflareaccess.com") || ((host == "" || host == strings.ToLower(a.host)) && strings.HasPrefix(u.Path, "/cdn-cgi/access/"))
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return a.json == nil
+		return a.json == nil && !a.challenged()
 	}
 	return false
+}
+
+// challengeCheck is the check for a Cloudflare challenge where Access was expected.
+func challengeCheck(c Check, a *answer) Check {
+	c.Status = Problem
+	c.Found = "Cloudflare answered with a challenge or firewall page (" + a.String() + "), not Access's sign-in, so it is not known whether Access is in front"
+	c.Do = []string{"check Bot Fight Mode and the security rules for this hostname (docs/deploy/cloudflare.md step 6); `scripts/setup preview` compares them with the docs"}
+	return c
 }
 
 func (a *answer) String() string {
@@ -113,6 +146,8 @@ func Dashboard(ctx context.Context, hc *http.Client, appURL, servicesID, service
 			"check the DNS record and the tunnel's public hostname in Cloudflare (docs/deploy/cloudflare.md step 1)"}
 		// Nothing else can be checked through a hostname that does not answer.
 		return append(out, site)
+	case a.challenged():
+		site = challengeCheck(site, a)
 	case a.accessStopped():
 		site.Status, site.Found = OK, "Access stops it ("+a.String()+")"
 	case a.status >= 500:
@@ -134,9 +169,14 @@ func Dashboard(ctx context.Context, hc *http.Client, appURL, servicesID, service
 	for _, r := range results {
 		c := Check{Section: SectionDashboard, Name: r.Name, Found: r.Detail,
 			Expected: "what docs/deploy/cloudflare.md step 10 (mcp-check) expects"}
-		switch r.Status {
-		case mcpcheck.Pass, mcpcheck.Info:
+		switch {
+		case r.Status == mcpcheck.Pass || r.Status == mcpcheck.Info:
 			c.Status = OK
+		case strings.HasPrefix(r.Detail, "429"):
+			// The dashboard limits sign-in and upload attempts per address; a few runs in a
+			// minute use them up. That says nothing about the install (review F-2 of #134).
+			c.Status = Unchecked
+			c.Do = []string{"wait a minute and run `scripts/setup verify` again: the dashboard limits sign-in and upload attempts per address"}
 		default:
 			c.Status = Problem
 			hint := r.Hint
@@ -195,6 +235,8 @@ func BackupStore(ctx context.Context, hc *http.Client, b Backup) []Check {
 		gate.Do = []string{"`scripts/setup preview` shows whether the Worker, its custom domain and the backup Access application exist",
 			"check the custom domain in Cloudflare: Workers & Pages → the backup Worker → Settings → Domains & Routes"}
 		return append(out, gate)
+	case a.challenged():
+		gate = challengeCheck(gate, a)
 	case a.accessStopped():
 		gate.Status, gate.Found = OK, "Access stops it ("+a.String()+")"
 	default:
@@ -260,8 +302,10 @@ func BackupStore(ctx context.Context, hc *http.Client, b Backup) []Check {
 	case a.status == http.StatusUnauthorized && a.json != nil:
 		rev.Status, rev.Found = Problem, "the Worker refuses the bearer in secrets/backup/bearer (401)"
 		rev.Expected = "the Worker's BACKUP_BEARER_SECRET is the value in secrets/backup/bearer"
-		rev.Do = []string{"give the Worker the host's bearer: `npx wrangler secret put BACKUP_BEARER_SECRET` in server/deploy/backup-sink with the value of secrets/backup/bearer " +
-			"(this replaces the Worker's secret; the backup service is the only caller)"}
+		rev.Do = []string{"check that BACKUP_SINK_URL in backup.env is this install's own backup hostname (the one `scripts/setup apply` printed; `scripts/setup preview` lists it), " +
+			"not another install's, and whether secrets/backup/bearer changed recently (`ls -l secrets/backup/bearer`, for example after `--rotate backup-bearer`)",
+			"if both are right, give the Worker the host's bearer: `npx wrangler secret put BACKUP_BEARER_SECRET` in server/deploy/backup-sink with the value of " +
+				"secrets/backup/bearer. This replaces the Worker's secret: any other backup service still sending the old one is refused from then on"}
 		out = append(out, rev)
 		return out
 	default:

@@ -206,6 +206,14 @@ func TestApplyLiveAccountCreatesAccessFirstAndSaysSo(t *testing.T) {
 	if !strings.Contains(text, "WARNING: officers.example.org is already published") || !strings.Contains(text, "Setup changes nothing that publishes the hostname, and creates its Access application at step") {
 		t.Errorf("no loud warning:\n%s", text)
 	}
+	// Review F-7 of #134: it says who the new groups let in, and that everyone else and the
+	// bots are locked out.
+	for _, want := range []string{"The Officers group will hold 1 email and the Launchpad group 1 email", "everyone else is locked out at the email-code step",
+		"give each bot and agent the services token from secrets/admin/"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the live-install warning lacks %q:\n%s", want, text)
+		}
+	}
 	ws := r.acct.Writes()
 	if len(ws) == 0 || !strings.Contains(ws[0].Path, "/access/") {
 		t.Fatalf("first write %+v, want an Access write", ws)

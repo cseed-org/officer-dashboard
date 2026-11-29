@@ -3,6 +3,7 @@ package backupstatus
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -39,7 +40,8 @@ func TestRecordKeepsTheLastSuccessAcrossFailures(t *testing.T) {
 
 func TestReadRefusesANoteItDidNotWrite(t *testing.T) {
 	dir := t.TempDir()
-	for _, body := range []string{"not json", "{}", `{"last_attempt":"yesterday"}`} {
+	big := `{"last_attempt":"2026-11-28T10:00:00Z","pad":"` + strings.Repeat("x", 5000) + `"}`
+	for _, body := range []string{"not json", "{}", `{"last_attempt":"yesterday"}`, big} {
 		if err := os.WriteFile(filepath.Join(dir, File), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}

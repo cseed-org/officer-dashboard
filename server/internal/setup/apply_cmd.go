@@ -66,8 +66,10 @@ func defaultNewEngine(token string, d plan.Desired, sink cfprovision.SecretSink,
 
 // runApply is `dashboard setup` without --dry-run: it checks the host phase ran, reads the
 // account, prints the plan, asks, and applies exactly that plan. Exit codes: 0 when every
-// step was created and read back ok (or there was nothing to create), 1 when it stopped
-// or was not confirmed, 2 for usage.
+// step was created and read back ok (or there was nothing to create) and the stack may
+// start, 1 when it stopped or was not confirmed, 2 for usage, 3 (applyNotReady) when the
+// steps read back ok but a line left concerns Access or the hostname: do not start the
+// stack yet.
 func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 	failf := func(format string, args ...any) int {
 		fmt.Fprintf(deps.Stderr, "setup: "+format+"\n", args...)
@@ -291,7 +293,9 @@ func finish(deps Deps, hostname string, left leftover, sink *hostSecretSink) int
 	if len(left.blocking) > 0 {
 		fmt.Fprintf(deps.Stdout, "Do not start the stack yet: these lines above concern Access or the hostname, so resolve them first (docs/deploy/cloudflare.md): %s.\n",
 			strings.Join(left.blocking, "; "))
-		return 0
+		// Exit 3, not 0, so nothing that gates on the exit code starts the stack while Access
+		// or the hostname is not as documented (review F-1 of #134).
+		return applyNotReady
 	}
 	fmt.Fprintln(deps.Stdout, "Next: check the two items above in the dashboard, run `scripts/setup host --dry-run`, then start the stack (docs/deploy/fresh-install.md).")
 	return 0
@@ -435,3 +439,7 @@ func tokenName(d plan.Desired, key string) string {
 	}
 	return key
 }
+
+// applyNotReady is apply's exit code when every step read back ok but a line it leaves
+// concerns Access or the hostname, so the stack must not start yet.
+const applyNotReady = 3

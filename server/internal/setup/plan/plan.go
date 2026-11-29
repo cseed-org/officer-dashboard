@@ -322,13 +322,13 @@ func Diff(d Desired, o Observed) []Action {
 	switch {
 	case o.Token.Unknown != "":
 		tok.unknownf("%s", o.Token.Unknown)
-		tok.todof("check that the token was copied whole and is still active (Cloudflare dashboard → My Profile → API Tokens), then run setup again")
+		tok.todof("check that the token was copied whole and is still active (Cloudflare dashboard → Manage account → Account API tokens), then run setup again")
 	case !o.Token.Found:
 		tok.unknownf("Cloudflare's verify endpoints did not answer for this token")
-		tok.todof("check that the token was copied whole and is still active (Cloudflare dashboard → My Profile → API Tokens), then run setup again")
+		tok.todof("check that the token was copied whole and is still active (Cloudflare dashboard → Manage account → Account API tokens), then run setup again")
 	case o.Token.Status != "active":
 		tok.driftf("token status is %q; setup needs an active token, and never changes a token itself", o.Token.Status)
-		tok.todof("make a new token from the template link in docs/deploy/fresh-install.md (`dashboard setup -h` lists its permissions), then run setup again with it")
+		tok.todof("make a new account token (Manage account → Account API tokens) with the permissions docs/deploy/fresh-install.md step C lists, then run setup again with it")
 	default:
 		tok.a.Name = "active"
 		if o.Token.ExpiresOn != "" {
@@ -396,8 +396,8 @@ func Diff(d Desired, o Observed) []Action {
 				if r.Service != d.Tunnel.Service {
 					route.driftf("routes %s to %s; docs ask for %s, the dashboard container on the tunnel network. Setup keeps every route as it is",
 						d.Hostname, r.Service, d.Tunnel.Service)
-					route.todof("if %s is another service that should keep this hostname, give the dashboard its own hostname: a new APP_URL (`scripts/setup host --app-url`), then run setup again", r.Service)
-					route.todof("if not, edit the route: Zero Trust → Networking → Tunnels → the tunnel → Routes → %s → Service URL %s (this replaces where the hostname sends requests)",
+					route.todof("if %s is another service that should keep this hostname, give the dashboard its own hostname: set APP_URL by hand in .env and dashboard.env (setup never changes a value that is set), register https://<new hostname>/auth/callback in the Discord application, then run setup again", r.Service)
+					route.todof("if not, edit the route: Zero Trust → Networking → Tunnels → the tunnel → Routes → %s → Service URL %s (this replaces where the hostname sends requests). Do it only after the Access application lines above read ok (run `scripts/setup apply` first if they say create): this step makes the hostname reach the dashboard",
 						d.Hostname, d.Tunnel.Service)
 				}
 			}
@@ -434,11 +434,11 @@ func Diff(d Desired, o Observed) []Action {
 			switch {
 			case r.Type != "CNAME" || target == "" || !strings.EqualFold(strings.TrimSuffix(r.Content, "."), target):
 				dns.driftf("a %s record to %s already exists; expected %s. Setup never replaces or deletes a DNS record", r.Type, orNone(r.Content), want)
-				dns.todof("if the record serves something else on purpose, give the dashboard its own hostname: a new APP_URL (`scripts/setup host --app-url`), then run setup again")
+				dns.todof("if the record serves something else on purpose, give the dashboard its own hostname: set APP_URL by hand in .env and dashboard.env (setup never changes a value that is set), register https://<new hostname>/auth/callback in the Discord application, then run setup again")
 				dns.todof("if nothing uses it, delete it (your domain → DNS → Records) and run setup again, which creates the CNAME; the hostname does not answer in between")
 			case r.Proxied == nil || !*r.Proxied: // a missing boolean is false
 				dns.driftf("the CNAME to the tunnel is DNS only; expected proxied, so that requests pass Cloudflare (Access, the rules) on the way. Setup never edits a DNS record")
-				dns.todof("turn the proxy on: your domain → DNS → Records → %s → Edit → Proxy status: Proxied → Save", d.Hostname)
+				dns.todof("turn the proxy on: your domain → DNS → Records → %s → Edit → Proxy status: Proxied → Save. Do it only after the Access application lines above read ok (run `scripts/setup apply` first if they say create): this step makes the hostname reach the dashboard", d.Hostname)
 			}
 		}
 	}
@@ -939,18 +939,18 @@ func diffTunnel(d Desired, t Tunnel) Action {
 		c.driftf("the hostname's CNAME points at tunnel %s, which is not in this account; tunnel %s was matched by %s instead. "+
 			"Expected the record to point at the tunnel setup uses; setup never edits a DNS record", t.CNAMEID, t.ID, by)
 		c.todof("check that the setup token is for the account that holds tunnel %s", t.CNAMEID)
-		c.todof("if that tunnel is gone, point the record at %s.cfargotunnel.com: your domain → DNS → Records → %s → Edit (this replaces where the hostname goes)", t.ID, d.Hostname)
+		c.todof("if that tunnel is gone, point the record at %s.cfargotunnel.com: your domain → DNS → Records → %s → Edit (this replaces where the hostname goes). Do it only after the Access application lines above read ok (run `scripts/setup apply` first if they say create): this step makes the hostname reach the dashboard", t.ID, d.Hostname)
 	}
 	if t.ByCNAME != "" && t.ByCNAME != t.ID {
 		c.driftf("the hostname's CNAME points at tunnel %s, not at %s, the tunnel matched by %s; expected both to be the same tunnel", t.ByCNAME, t.ID, by)
-		c.todof("if %s is the tunnel cloudflared runs, run setup with --tunnel-id %s so it uses that one", t.ByCNAME, t.ByCNAME)
-		c.todof("if not, point the record at %s.cfargotunnel.com: your domain → DNS → Records → %s → Edit (this replaces where the hostname goes)", t.ID, d.Hostname)
+		c.todof("if %s is the tunnel cloudflared runs, run setup with --tunnel-id %s so it uses that one. Do it only after the Access application lines above read ok (run `scripts/setup apply` first if they say create): this step makes the hostname reach the dashboard", t.ByCNAME, t.ByCNAME)
+		c.todof("if not, point the record at %s.cfargotunnel.com: your domain → DNS → Records → %s → Edit (this replaces where the hostname goes). Do it only after the Access application lines above read ok (run `scripts/setup apply` first if they say create): this step makes the hostname reach the dashboard", t.ID, d.Hostname)
 	}
 	for _, id := range t.ByName {
 		if id != t.ID {
 			c.driftf("tunnel %s is also named %q but is not the tunnel matched by %s; expected one tunnel with that name. Setup uses %s and never deletes or renames a tunnel",
 				id, d.Tunnel.Name, by, t.ID)
-			c.todof("if %s is the tunnel cloudflared runs, run setup with --tunnel-id %s so it uses that one", id, id)
+			c.todof("if %s is the tunnel cloudflared runs, run setup with --tunnel-id %s so it uses that one. Do it only after the Access application lines above read ok (run `scripts/setup apply` first if they say create): this step makes the hostname reach the dashboard", id, id)
 			c.todof("if %s is unused (no connector), rename it, or delete it, in Zero Trust → Networking → Tunnels (deleting is permanent: its token stops working)", id)
 		}
 	}
@@ -976,7 +976,7 @@ func prefixCheck(c *check, d Desired, name, want string) {
 	p := d.NamePrefix
 	if p != "" && (!strings.HasPrefix(name, p) || name == strings.TrimPrefix(want, p)) {
 		c.driftf("matched %q, which %s %q: this hostname belongs to another install; a staging install needs its own hostname", name, prefixNote, d.NamePrefix)
-		c.todof("run the staging install with its own APP_URL (another hostname) as well as --name-prefix; setup changes nothing of the other install")
+		c.todof("run the staging install from its own deploy directory with its own hostname as well as --name-prefix: give it with `scripts/setup host --app-url` there, or set APP_URL by hand in .env and dashboard.env if it is already set (setup never changes a value that is set), and register its https://<staging hostname>/auth/callback in the Discord application; setup changes nothing of the other install")
 	}
 }
 
@@ -1025,6 +1025,12 @@ func diffApp(d Desired, spec AppSpec, o Observed) Action {
 		}
 		if spec.Key == AppSite && app.Unknown == "" && routed(o) {
 			c.notef("WARNING: the tunnel already routes this hostname and no Access application covers it; when cloudflared connects, the dashboard is public without the Access sign-in")
+			if !o.Groups[GroupOfficers].Found && o.Groups[GroupOfficers].Unknown == "" {
+				// Review F-7 of #134: on a live install, the new group decides who still gets in.
+				c.notef("WARNING: people sign in to this hostname today without Access. apply creates the Officers group with only the emails given by --officers-email " +
+					"(and Launchpad with --launchpad-email), so everyone not listed is locked out at the email-code step: list every officer, builder and mentor who signs in today. " +
+					"Bots and agents calling /api/ingest or /api/agent are refused until they send the services token apply writes to secrets/admin/")
+			}
 		}
 		return finish()
 	}

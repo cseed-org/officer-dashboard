@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -208,6 +209,19 @@ func TestVerifyHealthyInstallIsAllOK(t *testing.T) {
 	if !equalFiles(before, snapshot(t, v.dir)) {
 		t.Error("verify changed a file")
 	}
+	// Review F-2 of #134: verify sends GET requests, plus exactly the four requests
+	// mcp-check sends that the dashboard refuses. Checked on what was sent, not on source.
+	var other []string
+	for _, req := range v.world.Requests() {
+		if !strings.HasPrefix(req, "GET ") {
+			other = append(other, req)
+		}
+	}
+	sort.Strings(other)
+	want := []string{"OPTIONS " + verifyAppHost + " /mcp", "POST " + verifyAppHost + " /api/ingest/luma", "POST " + verifyAppHost + " /mcp", "POST " + verifyAppHost + " /oauth/token"}
+	if strings.Join(other, ",") != strings.Join(want, ",") {
+		t.Errorf("requests other than GET: %q, want %q", other, want)
+	}
 	for _, req := range v.world.Worker.Seen() {
 		if req.Path != "/usage" && req.Path != "/version" && req.Path != "/snapshots" {
 			t.Errorf("verify asked the Worker for %s", req.Path)
@@ -241,7 +255,14 @@ func TestVerifyNamesEachFailure(t *testing.T) {
 		{"Worker takes no bearer", func(v *verifyInstall) { v.world.Worker.IgnoreBearer = true },
 			[]string{"problem: Backups: backup store without the bearer", "without the bearer"}, 1},
 		{"Worker has another bearer", func(v *verifyInstall) { v.world.Worker.Bearer = verifytest.Random(32) },
-			[]string{"problem: Backups: backup Worker revision", "refuses the bearer in secrets/backup/bearer", "this replaces the Worker's secret"}, 1},
+			[]string{"problem: Backups: backup Worker revision", "refuses the bearer in secrets/backup/bearer",
+				// Review F-3 of #134: whose Worker it is comes first; replacing its secret last.
+				"What to do: check that BACKUP_SINK_URL in backup.env is this install's own backup hostname", "Or: if both are right, give the Worker the host's bearer",
+				"This replaces the Worker's secret"}, 1},
+		{"rate limited", func(v *verifyInstall) { v.world.Site.RateLimited = true },
+			[]string{"could not check: Dashboard and Access: POST /oauth/token", "wait a minute and run `scripts/setup verify` again"}, 3},
+		{"challenge in front", func(v *verifyInstall) { v.world.Site.Challenge = true },
+			[]string{"problem: Dashboard and Access: the site without signing in", "challenge or firewall page", "not Access's sign-in"}, 1},
 		{"Worker too old", func(v *verifyInstall) { v.world.Worker.Revision = 0 },
 			[]string{"problem: Backups: backup Worker revision", "revision 0", "redeploy the Worker"}, 1},
 		{"no backup yet", func(v *verifyInstall) { v.world.Worker.Snapshots = nil },
@@ -305,6 +326,16 @@ func TestVerifyNamesEachFailure(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Review N-2 of #134: a one-off `compose run` container left behind does not make a
+// healthy service read as exited.
+func TestVerifyIgnoresOneOffContainers(t *testing.T) {
+	v := newVerifyInstall(t)
+	v.ps = healthyServices() + `{"Service":"backup","State":"exited","Health":"","ExitCode":1,"Name":"officer-dashboard-backup-run-1a2b3c","Labels":"com.docker.compose.oneoff=True,com.docker.compose.service=backup"}` + "\n"
+	if r := v.run(); r.code != 0 || !strings.Contains(r.stdout, "backup: running") {
+		t.Fatalf("exit %d\n%s", r.code, r.stdout)
 	}
 }
 
