@@ -319,13 +319,17 @@ recovery workstation (step 4.1), then run:
 <install-dir>/scripts/setup kit --age-recipient <age1… public recipient from step 4.1>
 ```
 
-It prints a one-line check to run on the workstation, with the path of your key
-file. Type back the code that check prints. Only then is the recipient written.
+It prints a short encrypted block. On the workstation, run
+`age -d -i <your key file>`, paste the block, then end the input (Ctrl-D on Linux
+and macOS; Ctrl-Z, then Enter, on Windows). Type back the code age prints. Only
+then is the recipient written.
 
 Without `--age-recipient`, the kit makes the key on the host, in memory. It shows
-the private key once, after you confirm the screen is private. Save it offline,
-with a second copy. Press Enter, then type its last 8 characters from your saved
-copy. A wrong answer, no answer or Ctrl-C writes nothing and discards the key.
+the private key once, alone on its line, after you confirm the screen is private.
+Save that line as a file, offline, with a second copy. Press Enter, then paste the
+whole key back from the file you saved. The kit checks that copy with age itself.
+A copy age could not use (indented, lower case, cut or wrapped), no answer or Ctrl-C
+writes nothing and discards the key: destroy the copy, and run the kit again.
 
 **If the private key is lost, every backup is lost with it.** An existing
 `BACKUP_AGE_RECIPIENT` is never changed. The kit restarts nothing: backups start

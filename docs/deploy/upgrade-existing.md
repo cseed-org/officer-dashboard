@@ -41,7 +41,7 @@ and pin intact. Never push a deliberately broken image to production's `:prod` t
 Keep these together in offline recovery storage, with a second offline copy.
 `scripts/setup kit` shows each one at the end of setup, and
 `scripts/setup kit --only-list` lists them later without values. A restore on a
-new machine needs the first five.
+new machine needs the first four rows.
 
 | Item | Where it lives | What it is for |
 | --- | --- | --- |

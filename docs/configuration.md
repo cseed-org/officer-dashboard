@@ -639,14 +639,20 @@ item lives. Run it last, in a terminal on the host, after `scripts/setup apply`:
 
 | Command | What it does |
 | --- | --- |
-| `scripts/setup kit --age-recipient age1…` | **Recommended.** You made the age key on the recovery workstation (`age-keygen -o dashboard.agekey`), so this host never sees the private key. The kit prints a one-line check to run on that workstation, which decrypts a code only that key opens. It writes `BACKUP_AGE_RECIPIENT` once you type the code back. A wrong code writes nothing |
-| `scripts/setup kit` | Makes the age key in memory and shows the private key once, on this terminal, after you confirm the screen is private. You save it, press Enter (the screen is cleared), and type its last 8 characters from your saved copy. Setup then checks that the key opens what is encrypted to its recipient, and only then writes `BACKUP_AGE_RECIPIENT`. A wrong or missing answer, no terminal, or Ctrl-C writes nothing and discards the key; the next run makes a new one |
+| `scripts/setup kit --age-recipient age1…` | **Recommended.** You made the age key on the recovery workstation (`age-keygen -o dashboard.agekey`), so this host never sees the private key. The kit prints a short encrypted block. On that workstation, run `age -d -i <your key file>`, paste the block, and end the input (Ctrl-D on Linux and macOS; Ctrl-Z, then Enter, on Windows). age prints a code only that key opens. The kit writes `BACKUP_AGE_RECIPIENT` once you type the code back. A wrong code writes nothing |
+| `scripts/setup kit` | Makes the age key in memory and shows the private key once, alone on its line, after you confirm the screen is private. You save that line as a file, press Enter (the screen is cleared), and paste the whole key back **from the file you saved**, hidden. Setup reads what you pasted with age's own parser: it must be the exact line an age key file holds (capital letters, nothing before or after it, not wrapped), and it must open what is encrypted to the recipient. Only then is `BACKUP_AGE_RECIPIENT` written. Anything else writes nothing, says what is wrong with the copy, and discards the key: destroy the copy you saved, then run the kit again for a new key. No terminal, or Ctrl-C, writes nothing too |
 | `scripts/setup kit --only-list` | Prints what the kit holds and where each item lives, without any value. Writes nothing and makes no key |
 
 When `BACKUP_AGE_RECIPIENT` is already set, the kit never changes it and never
 makes a key, whatever the flags. It shows the recipient and the rest of the kit.
 Setup has no way to replace the recipient: backups made before a new one would
-open only with the old key.
+open only with the old key. Only an empty value and the template's `age1...` count
+as unset; a `backup.env.example` you edited never does. If any line of
+`backup.env`, commented out or not, names `BACKUP_AGE_RECIPIENT` next to something
+else in a form setup cannot read as one plain `KEY=value` setting (`KEY: value`, a
+commented-out recipient, two lines), the kit names the line and stops before it
+makes a key: fix it by hand. `scripts/setup host --age-recipient` reads it the same
+way. Before it makes a key, the kit also checks that the write would succeed.
 
 **If the private key is lost, every backup is lost with it.** Whoever holds it
 can read every backup. Keep it offline, with a second offline copy.
@@ -666,21 +672,29 @@ What setup does for a key it makes, and what it cannot do:
   moment it is made until that process exits at the end of the run. Go cannot
   wipe a string, so it stays in that memory until the process ends.
 - The process is marked not dumpable before the key is made, and its core size
-  limit is set to zero. So a crash writes no core file, and other processes of
-  the same user cannot read its memory.
+  limit is set to zero. So a crash writes no core file, and processes without
+  `CAP_SYS_PTRACE` cannot read its memory. Root on the host still can.
+- On its way to your screen the key also passes through the host's `docker`
+  command and Docker's own processes (`dockerd`, `containerd-shim`, which relay the
+  terminal). Their buffers are not protected the same way.
 - Setup cannot keep the kernel from writing that memory to swap. It warns when
   the host has swap on. Use `--age-recipient`, or a host with encrypted swap or none.
 - The private key is shown on your terminal once. Setup then clears the screen and
   asks the terminal to drop its scrollback (`ESC[3J`). A terminal that ignores
   that, `tmux` or `screen` history, an SSH client's log or a session recorder may
-  keep a copy. Setup cannot reach those.
-- The last 8 characters are typed hidden, so they do not stay on the screen.
+  keep a copy. Setup cannot reach those. It says so on screen before the key
+  appears, and names tmux or screen when `scripts/setup` runs inside one, so you
+  can stop and use `--age-recipient` instead.
+- The key you paste back is read hidden, so it does not stay on the screen.
+- Setup checks that the copy you saved works. It cannot check that you pasted it
+  from a file and not from the screen, so paste it from the file.
 
 Setup restarts nothing. The backup service reads `backup.env` only when its
 container is created. It then backs up at once, and every hour after. So the first
 backup encrypted to the new recipient happens at the first of these:
 
-1. you recreate the backup service, from `server/deploy`:
+1. any `docker compose … up -d` from `server/deploy`, which recreates a service whose
+   env file changed, for example
    `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d --force-recreate backup`;
 2. the stack starts for the first time ([fresh install](deploy/fresh-install.md) step 6);
 3. the updater, if you turned it on, installs a new image (it takes a backup first).
@@ -690,8 +704,10 @@ it has no recipient. A run that is declined or interrupted leaves backups off.
 
 What the kit holds is listed in
 [What to keep, and where](deploy/upgrade-existing.md#what-to-keep-and-where).
-The kit shows the service tokens' expiry dates when `setup-state.json` records
-them. Otherwise it says where Cloudflare shows them.
+`scripts/setup apply` records the service tokens' names and expiry dates, and the
+name prefix, in `server/deploy/setup-state.json` (no secrets; mode 0600, owner root;
+ignored by git). The kit shows them from there. Before any apply has recorded them,
+it says where Cloudflare shows them instead.
 
 ## Owner integration setup
 
