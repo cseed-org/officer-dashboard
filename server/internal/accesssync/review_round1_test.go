@@ -413,3 +413,23 @@ func TestOwnerEmailFromTheDatabaseIsNeverRemoved(t *testing.T) {
 		t.Fatalf("kept = %v", p.Kept)
 	}
 }
+
+// F-2: an approval counts only while it names the plan that is held now. A stored approval
+// whose fingerprint matches the next plan, but not the held one (written outside the approve
+// endpoint, or left over from a race), lifts nothing.
+func TestAnApprovalMustNameTheHeldPlan(t *testing.T) {
+	e := newEnv(t)
+	e.started(five)
+	e.exec(`UPDATE users SET active=0 WHERE id IN ('user-priya','user-ava')`)
+	_ = e.pass()
+	fp := HeldFingerprint(e.state().HeldPlan)
+	if fp == "" {
+		t.Fatal("setup: nothing held")
+	}
+	e.exec(`UPDATE access_sync_state SET held_plan=NULL, approved_fingerprint=?`, fp)
+	e.fake.Reset()
+	_ = e.pass()
+	if got := methods(e.fake.Calls()); got != "GET" || !has(e.heldGuards(), "G3") {
+		t.Fatalf("calls %q held %v: an approval not bound to the held plan lifted it", got, e.heldGuards())
+	}
+}
