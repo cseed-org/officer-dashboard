@@ -78,36 +78,56 @@ backup age private key, which stays on the offline recovery media. Never run two
 hosts with the same tunnel token: Cloudflare would split the traffic between them,
 and writes would land in two databases.
 
-Run each block from the install's `server/deploy`, as root, with
-`dc="docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml"`.
+This procedure moves a Docker install: `scripts/setup` needs Docker on both hosts.
+Run every block from the install's `server/deploy` directory, as root. The launcher
+is then `../../scripts/setup`. Each block runs in a subshell with `set -eu`, so it
+stops at the first command that fails. Paste one block at a time, and read its last
+line before you go on.
 
-1. **On the old host, turn the updater off, then freeze writes and take a last
-   backup.** The updater comes first. While its timer runs, a newly approved image
-   makes `scripts/update` back up the old database and start the old dashboard and
-   backup service again. Those would upload stale snapshots beside the new host's,
-   with the same credentials, and a later restore of the latest snapshot could pick
-   one. Check that no update run is in progress (`systemctl is-active
-   officer-dashboard-update.service` says `inactive`), then stop the app and the
-   tunnel, back up, and stop the rest:
+1. **On the old host, check the image, turn the updater off, then freeze writes and
+   take a last backup.**
+   - The pinned image must have `setup export`; an older one stops the block before
+     anything is stopped (update the install first).
+   - The updater comes next. While its timer runs, a newly approved image makes
+     `scripts/update` back up the old database and start the old dashboard and backup
+     service again. They would upload stale snapshots beside the new host's, with the
+     same credentials, and a later restore could pick one.
+   - Then the block stops the app and the tunnel, takes the final backup, and stops
+     the rest. The backup prints the ID of the snapshot it committed: **write it
+     down**, because step 5 restores exactly that snapshot.
 
    ```sh
-   systemctl disable --now officer-dashboard-update.timer
-   systemctl is-active officer-dashboard-update.service   # inactive
+   (
+   set -eu
+   dc="docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml"
+   image=$(sed -n 's/^DASHBOARD_IMAGE=//p' prod-image.env)
+   docker run --rm --log-driver none --network none --entrypoint /app/dashboard "$image" setup export -h >/dev/null 2>&1 ||
+     { echo "the pinned image has no 'setup export': update this install first" >&2; exit 1; }
+   for unit in officer-dashboard-update.timer dashboard-backup.timer; do
+     if systemctl cat "$unit" >/dev/null 2>&1; then systemctl disable --now "$unit"; fi
+   done
+   # is-active exits non-zero when the service is not running, which is what we want.
+   if systemctl is-active --quiet officer-dashboard-update.service; then
+     echo "an update is running: wait for it to finish, then run this block again" >&2; exit 1
+   fi
    $dc stop cloudflared dashboard
-   $dc run --rm --no-deps backup backup
+   snapshot=$($dc run --rm --no-deps -T backup backup)
+   test -n "$snapshot"
    $dc stop
+   echo "Final snapshot: $snapshot  (write this ID down for step 5)"
+   )
    ```
 
-   For a systemd install (no Docker), also run
-   `systemctl disable --now dashboard-backup.timer dashboard.service`. Nothing else
-   restarts the stack: Compose's `restart: unless-stopped` leaves containers you
+   If the backup fails, the block stops with the app and tunnel stopped. Fix the
+   cause, then run the block again; do not go on without a final snapshot ID. Nothing
+   else restarts the stack: Compose's `restart: unless-stopped` leaves containers you
    stopped alone, even after a reboot, as long as nobody runs `$dc up` there.
 
 2. **Export.** By default the bundle goes to your home directory; any path outside
    the checkout works:
 
    ```sh
-   scripts/setup export --out /root/club-move.age
+   ../../scripts/setup export --out /root/club-move.age
    ```
 
    Export generates the passphrase and shows it once. Write it down: it is saved
@@ -128,11 +148,12 @@ Run each block from the install's `server/deploy`, as root, with
    check out this repository at any path. Do not run `scripts/setup host` first: it
    would write its own files, and import only fills a deploy directory that is empty
    or holds the same files. Log in to the image registry (`docker login`), because
-   its credentials are not in the bundle. Then preview and import:
+   its credentials are not in the bundle. Then, from the new checkout's
+   `server/deploy`, preview and import:
 
    ```sh
-   scripts/setup import /root/club-move.age --image <pin from step 2> --dry-run
-   scripts/setup import /root/club-move.age --image <pin from step 2>
+   ../../scripts/setup import /root/club-move.age --image <pin from step 2> --dry-run
+   ../../scripts/setup import /root/club-move.age --image <pin from step 2>
    ```
 
    Import prints the bundle file's SHA-256 and the image it will pin. **Compare the
@@ -159,26 +180,52 @@ Run each block from the install's `server/deploy`, as root, with
    tunnel token kept outside `secrets/` is not in the bundle. Copy it by hand, and
    make the two checks above yourself, because import cannot ask for them.
 
-5. **Restore the database.** On the recovery workstation, restore the last snapshot
-   as in the [restore drill](#monthly-restore-drill)
-   (`scripts/restore-from-d1 --snapshot latest --identity … --output restored.db`).
-   Copy `restored.db` to the new host, outside the checkout. Then pull the image and
-   copy the database into the new data volume. Run this once only, before anything
-   starts. Do **not** run `migrate`, because that would start an empty database.
+5. **Restore the final snapshot.** On the recovery workstation, restore the snapshot
+   step 1 printed, by its ID, as in the [restore drill](#monthly-restore-drill). Do
+   not use `latest`, which could be an older snapshot if the final one is missing:
 
    ```sh
+   scripts/restore-from-d1 --snapshot <ID from step 1> --identity … --output restored.db
+   ```
+
+   Copy `restored.db` to the new host as `/root/restored.db`, outside the checkout.
+   Then run the block below once, before anything starts. Do **not** run `migrate`,
+   because that would start an empty database.
+
+   The block copies the database into the data volume under a temporary name, checks
+   its SHA-256 against the source, and then links it into place as `dashboard.db`. The
+   link never replaces a database that is already there. Only after all of that does
+   it remove `/root/restored.db`. If the block stops part way, run it again: the
+   temporary copy is rewritten.
+
+   ```sh
+   (
+   set -eu
+   dc="docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml"
+   src=/root/restored.db
    $dc pull
-   chown 10001:10001 /root/restored.db && chmod 0600 /root/restored.db
-   $dc run --rm --no-deps -v /root/restored.db:/restore/dashboard.db:ro --entrypoint /bin/sh dashboard \
-     -c 'umask 077; if test -e /data/dashboard.db; then echo "a database is already there; nothing was copied" >&2; exit 1; fi
-         cp /restore/dashboard.db /data/dashboard.db'
-   rm /root/restored.db
+   chown 10001:10001 "$src"
+   chmod 0600 "$src"
+   want=$(sha256sum < "$src" | cut -d' ' -f1)
+   $dc run --rm --no-deps -T -v "$src:/restore/dashboard.db:ro" -e WANT="$want" --entrypoint /bin/sh dashboard -c '
+     set -eu
+     umask 077
+     if test -e /data/dashboard.db; then echo "a database is already there; nothing was copied" >&2; exit 1; fi
+     cp /restore/dashboard.db /data/.dashboard.db.restoring
+     test "$(sha256sum < /data/.dashboard.db.restoring | cut -d " " -f 1)" = "$WANT"
+     ln /data/.dashboard.db.restoring /data/dashboard.db
+     rm /data/.dashboard.db.restoring'
+   rm "$src"
+   echo "The database is in place."
+   )
    ```
 
    On a host with SELinux enforcing, the `-v` mount needs `:ro,z`.
 
-6. **Start** the stack: `$dc up -d`, then `$dc ps`. On a systemd host, run
-   `scripts/setup install-units` to install the updater units for this checkout's path.
+6. **Start** the stack. Steps 6 to 8 use
+   `dc="docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml"`
+   in this shell: run `$dc up -d`, then `$dc ps`. To install the updater units for
+   this checkout's path, run `../../scripts/setup install-units`.
 
 7. **Verify.** Run `$dc exec dashboard /app/dashboard healthcheck`. Sign in at
    `APP_URL`, open `/setup` as the owner, and check the Google connections. The

@@ -643,9 +643,12 @@ That includes `secrets/admin/`, set-aside copies and their notes. A manifest rec
 each one's path, size, SHA-256, mode and owner, with the dashboard version and the
 source `APP_URL`. A file under `secrets/` that setup's layout does not know is
 carried and flagged, both in the manifest and in the output. A `*_FILE` setting that
-names a file outside `secrets/` gets a warning to copy that file by hand. A
-`TUNNEL_TOKEN_FILE` given as an absolute path to a file under `secrets/` is carried,
-with a warning to point it at `./secrets/…` if the new install lives elsewhere.
+names a file outside `secrets/` gets a warning to copy that file by hand. An
+absolute path in `.env` counts as inside the deploy directory only when it starts
+with the deploy directory's own path on the host, which the launcher passes as
+`--host-deploy-dir`; a path that merely ends the same way is outside. A
+`TUNNEL_TOKEN_FILE` given that way is carried, with a warning to point it at
+`./secrets/…` if the new install lives elsewhere.
 
 The Google client secret (`GOOGLE_OAUTH_CLIENT_SECRET_FILE`) also seals the Google
 tokens the dashboard stores. A bundle therefore always carries it, and export stops
@@ -661,12 +664,16 @@ Google connection.
   usable without its own passphrase.
 - the database, which moves by backup and restore.
 - registry credentials.
-- the Cloudflare setup token (`CLOUDFLARE_SETUP_TOKEN_FILE`, or a file named
-  `cloudflare-setup-token…`), listed as left out.
+- the Cloudflare setup token: the file `CLOUDFLARE_SETUP_TOKEN_FILE` names when it
+  is in the deploy directory, under any name, given relative or absolute (the launcher
+  resolves it on the host, symlinks included, and passes it as `--exclude`), and any
+  file named `cloudflare-setup-token…`. Each is listed as left out, and export's last
+  lines say whether one was found.
 - the updater's lock and state files.
 - temporary files an interrupted write left in `secrets/` (`.<name>.tmp-<digits>`),
-  listed as left out. Import lists any it finds in the deploy directory, so you can
-  delete them, without stopping.
+  listed as left out. Import lists any it finds in the deploy directory as `leftover`,
+  quoted, without stopping, and prints no command: look at each one, and delete it
+  once you are sure nothing uses it.
 
 **Encryption.** A bundle is one age file. By default it is encrypted to a passphrase
 that export generates: 28 characters of Crockford base32, which is 140 bits. Export
@@ -726,12 +733,22 @@ is shown), a symlink or another type in the way, or another dashboard's `.env`. 
 here that the bundle does not list are not checked. Run over an install that already
 holds the bundle, import prints that there is nothing to do. The writes are not one
 transaction: if one fails part way, those already made are complete and correct, and
-running import again writes the rest.
+running import again writes the rest. Directories are created before files, whatever
+the manifest's order. Before each write, import checks again that every directory
+above the file is the one it planned against (same directory, same owner, not a
+symlink), and stops if one changed. The check and the write are still two separate
+path lookups, so a process that can write to those directories could swap one in
+between. An env setting counts as the same only when it is written the same way:
+quoting can change how Compose expands it. A destination that is not a regular file,
+or is larger than 1 MiB, is a conflict and is never opened.
 
 **The two-hosts guard.** The bundle holds the tunnel token. Before import writes it,
 it needs your confirmation that the old host is stopped. It recognises the token by
 content as well as by path: the layout's `secrets/tunnel-token`, the file
-`TUNNEL_TOKEN_FILE` names, and any carried file that decodes as a tunnel token. A
+`TUNNEL_TOKEN_FILE` names, and any carried file that decodes as a tunnel token (base64
+JSON with a 32-hex-digit account tag, a tunnel UUID and a secret of at least 32
+bytes). Rotation advice names only the token `.env` uses, with its recorded owner and
+mode. A
 token copied by hand from outside `secrets/` bypasses the guard; export says so and
 prints the two checks. Import prints the tunnel's ID
 and the two checks: the tunnel in the Cloudflare dashboard, and `docker compose ps`
