@@ -89,8 +89,8 @@ var scenarios = map[string]func() error{
 		for _, e := range []string{"b@x.org", "c@x.org"} { // 2 of 5: over a quarter
 			delete(in.Wanted, e)
 		}
-		if !has(holdsOf(Build(in)), "G3") {
-			return errors.New("G3: removing 2 of 5 wasn't held")
+		if !g3HoldsAll(Build(in)) {
+			return errors.New("G3: removing 2 of 5 in one pass wasn't held as a whole")
 		}
 		in = planInput()
 		for i := 0; i < 11; i++ {
@@ -110,8 +110,8 @@ var scenarios = map[string]func() error{
 		for i := 0; i < 4; i++ { // 4 of 21: under a quarter, but over 3
 			delete(in.Wanted, fmt.Sprintf("m%d@x.org", i))
 		}
-		if !has(holdsOf(Build(in)), "G3") {
-			return errors.New("G3: 4 removals weren't held")
+		if !g3HoldsAll(Build(in)) {
+			return errors.New("G3: 4 removals in one pass weren't held as a whole")
 		}
 		return nil
 	},
@@ -197,6 +197,16 @@ var scenarios = map[string]func() error{
 		}
 		return nil
 	},
+}
+
+// g3HoldsAll: a G3 hold of scope "all" (a per-pass trip holds everything, additions too).
+func g3HoldsAll(p *Plan) bool {
+	for _, h := range p.Holds {
+		if h.Guard == "G3" && h.Scope == "all" {
+			return true
+		}
+	}
+	return false
 }
 
 func emailsOfWanted(in *Input, prefix string) []string {
