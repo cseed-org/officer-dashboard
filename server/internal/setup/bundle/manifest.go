@@ -62,13 +62,16 @@ type Excluded struct {
 // Manifest describes a bundle. It holds no secret: paths, sizes, checksums, modes and
 // owners only.
 type Manifest struct {
-	Format   int        `json:"format"`
-	Version  string     `json:"version"`  // the dashboard version that made it
-	Created  string     `json:"created"`  // RFC 3339, UTC
-	AppURL   string     `json:"app_url"`  // the source install's APP_URL
-	Hostname string     `json:"hostname"` // its host name
-	Entries  []Entry    `json:"entries"`
-	Excluded []Excluded `json:"excluded,omitempty"`
+	Format   int    `json:"format"`
+	Version  string `json:"version"`  // the dashboard version that made it
+	Created  string `json:"created"`  // RFC 3339, UTC
+	AppURL   string `json:"app_url"`  // the source install's APP_URL
+	Hostname string `json:"hostname"` // its host name
+	// DeployDirs are the source deploy directory's absolute paths on its host, so an
+	// absolute *_FILE value in .env can be matched to a carried file by prefix.
+	DeployDirs []string   `json:"deploy_dirs,omitempty"`
+	Entries    []Entry    `json:"entries"`
+	Excluded   []Excluded `json:"excluded,omitempty"`
 }
 
 // Bundle is a manifest and the contents of its files, in memory only.
@@ -159,6 +162,18 @@ var (
 	tempName = regexp.MustCompile(`^\..+\.tmp-[0-9]+$`)
 )
 
+// plainPath matches a path that prints as it is; anything else is shown quoted.
+var plainPath = regexp.MustCompile(`^[A-Za-z0-9._/+@-]+$`)
+
+// shown is a path found on disk or in a bundle, quoted (Go syntax) unless it is plain:
+// spaces, quotes, shell metacharacters and control characters stay visible and inert.
+func shown(p string) string {
+	if plainPath.MatchString(p) {
+		return p
+	}
+	return strconv.Quote(p)
+}
+
 // plainVersion is v when it is a plain version string, else "unknown".
 func plainVersion(v string) string {
 	if versionRE.MatchString(v) {
@@ -206,6 +221,14 @@ func checkManifest(m *Manifest) error {
 	}
 	if ts, err := time.Parse(time.RFC3339, m.Created); err != nil || ts.UTC().Format(time.RFC3339) != m.Created {
 		return errors.New("its manifest's creation time is not an RFC 3339 UTC time")
+	}
+	if len(m.DeployDirs) > 4 {
+		return errors.New("its manifest lists more than four deploy directories")
+	}
+	for _, d := range m.DeployDirs {
+		if !path.IsAbs(d) || path.Clean(d) != d || d == "/" || len(d) > 512 || strings.ContainsFunc(d, func(r rune) bool { return !unicode.IsPrint(r) }) {
+			return fmt.Errorf("its manifest's deploy directory %q is not a clean absolute path", d)
+		}
 	}
 	if len(m.Entries) == 0 || len(m.Entries) > maxEntries {
 		return fmt.Errorf("its manifest lists %d entries", len(m.Entries))

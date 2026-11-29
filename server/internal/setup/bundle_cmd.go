@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"filippo.io/age"
@@ -145,6 +146,15 @@ func runExport(args []string, deps Deps) int {
 	fs.StringVar(&dir, "deploy-dir", ".", "the deployment directory (server/deploy) to export")
 	fs.StringVar(&out, "out", "", "the bundle file to create (never replaced), or - for standard output")
 	fs.StringVar(&to, "to-recipient", "", "encrypt to this age public key (age1…) instead of a generated passphrase")
+	var hostDirs, exclude []string
+	fs.Func("host-deploy-dir", "the deploy directory's absolute path on the host, as .env's absolute paths name it (repeatable; default: --deploy-dir's absolute path)", func(v string) error {
+		hostDirs = append(hostDirs, v)
+		return nil
+	})
+	fs.Func("exclude", "a file never to bundle, relative to the deploy directory (repeatable; scripts/setup passes the resolved CLOUDFLARE_SETUP_TOKEN_FILE)", func(v string) error {
+		exclude = append(exclude, v)
+		return nil
+	})
 	fs.BoolVar(&terminalChecked, launcherCheckedFlag, false, "set only by scripts/setup: it checked that its own standard error, where the passphrase goes, is a terminal")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -189,7 +199,7 @@ func runExport(args []string, deps Deps) int {
 	if owner == nil {
 		owner = hostfiles.SystemOwner()
 	}
-	b, err := bundle.Collect(dir, owner, bundle.Options{Version: Version})
+	b, err := bundle.Collect(dir, owner, bundle.Options{Version: Version, HostDirs: hostDirs, Exclude: exclude})
 	if err != nil {
 		return fail("%v. Nothing was written.", err)
 	}
@@ -263,12 +273,13 @@ func runExport(args []string, deps Deps) int {
 			"keep it as it is on the new host. Changing it breaks every Google connection.\n", google)
 	}
 	fmt.Fprintf(deps.Stderr, "\nNot in the bundle: the database, which moves by backup and restore (docs/deploy/upgrade-existing.md, \"Move to another machine\");\n"+
-		"registry credentials (docker login on the new host); the Cloudflare setup token; the backup age private key, which stays offline;\n"+
-		"and the updater's lock and state files.\n"+
+		"registry credentials (docker login on the new host); the backup age private key, which stays offline;\n"+
+		"and the updater's lock and state files. %s\n"+
 		"On the old host, keep the updater off until the move is done: %s (and dashboard-backup.timer\n"+
-		"for a systemd backup). Otherwise a newly approved image restarts the old dashboard and backup service,\n"+
+		"if this host also runs it). Otherwise a newly approved image restarts the old dashboard and backup service,\n"+
 		"which upload stale snapshots beside the new host's.\n"+
-		"On the new host, in a fresh checkout's server/deploy, before scripts/setup host: scripts/setup import BUNDLE%s\n", oldHostUpdater, imageFlag(b))
+		"On the new host, from a fresh checkout's server/deploy, before scripts/setup host: ../../scripts/setup import BUNDLE%s\n",
+		setupTokenNote(b), oldHostUpdater, imageFlag(b))
 	return 0
 }
 
@@ -400,7 +411,7 @@ func runImport(args []string, deps Deps) int {
 		fmt.Fprintf(deps.Stdout, "The Google client secret (%s) came across unchanged. It also seals the stored Google tokens:\n"+
 			"keep it as it is. Changing it breaks every Google connection.\n", google)
 	}
-	nextSteps(deps.Stdout, m.Hostname, p.TunnelTokens)
+	nextSteps(deps.Stdout, m.Hostname, p.ActiveTunnel, len(p.TunnelTokens) > 0)
 	return 0
 }
 
@@ -527,20 +538,35 @@ func confirmOldHostStopped(deps Deps, host, flagValue string) int {
 	return 0
 }
 
-// nextSteps prints what is left after an import, in order.
-func nextSteps(w io.Writer, host string, tunnels []bundle.TunnelToken) {
+// setupTokenNote says what export did with a Cloudflare setup token, and only that.
+func setupTokenNote(b *bundle.Bundle) string {
+	var left []string
+	for _, x := range b.Manifest.Excluded {
+		if strings.Contains(x.Reason, "Cloudflare setup token") {
+			left = append(left, strconv.Quote(x.Path))
+		}
+	}
+	if len(left) > 0 {
+		return "The Cloudflare setup token was left out (" + strings.Join(left, ", ") + ")."
+	}
+	return "No Cloudflare setup token was found in the deploy directory (CLOUDFLARE_SETUP_TOKEN_FILE, or a cloudflare-setup-token… name)."
+}
+
+// nextSteps prints what is left after an import, in order. Rotation names the token the
+// install uses (.env's TUNNEL_TOKEN_FILE), with the owner and mode the bundle recorded.
+func nextSteps(w io.Writer, host string, active *bundle.TunnelToken, wroteTunnel bool) {
 	fmt.Fprintf(w, "\nImport never runs migrate and starts nothing. Next, in this order\n"+
 		"(docs/deploy/upgrade-existing.md, \"Move to another machine\"):\n"+
 		"  1. On the old host, keep the updater off: %s\n"+
-		"     (and dashboard-backup.timer for a systemd backup), so it cannot restart the old stack.\n"+
-		"  2. Restore the database; it is not in the bundle. Put the old host's newest snapshot in this\n"+
-		"     host's data volume before anything starts. Do not run migrate: that starts an empty database.\n"+
+		"     (and dashboard-backup.timer if it runs there), so it cannot restart the old stack.\n"+
+		"  2. Restore the database; it is not in the bundle. Restore the final snapshot the old host took (its ID,\n"+
+		"     not latest) into this host's data volume before anything starts. Do not run migrate: that starts an empty database.\n"+
 		"  3. Log in to the image registry (docker login; its credentials are not in the bundle), then start:\n"+
 		"       %s up -d\n"+
 		"  4. Check it: sign in at https://%s, open /setup as the owner, and check the Google connections.\n", oldHostUpdater, composeCmd, host)
 	n := 5
-	if len(tunnels) > 0 {
-		t := tunnels[0] // PlanImport lists the file .env's TUNNEL_TOKEN_FILE names first
+	if wroteTunnel && active != nil {
+		t := active
 		fmt.Fprintf(w, "  %d. Rotate the tunnel token now that only this host runs it; setup does not rotate it.\n"+
 			"     Cloudflare dashboard → Zero Trust → Networking → Tunnels → your tunnel → Overview → Refresh token.\n"+
 			"     Put the new token in %s (owner %d:%d, mode %s), then:\n"+

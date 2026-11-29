@@ -1001,11 +1001,37 @@ class BundleTests(LauncherCase):
         self.assertEqual(flags['--memory-swap'], flags['--memory'], 'swap must be off for the plaintext')
         self.assertEqual(mounts, [{'type': 'bind', 'source': str(self.deploy), 'target': '/deploy', 'readonly': True}])
         self.assertNotIn('-t', flags, 'a tty would mix the passphrase into the bundle')
-        self.assertEqual(go, ['export', '--deploy-dir', '/deploy', '--out', '-', '--launcher-checked-stderr-tty'])
+        self.assertEqual(go, ['export', '--deploy-dir', '/deploy', '--out', '-', '--launcher-checked-stderr-tty',
+                              '--host-deploy-dir', str(self.deploy.resolve())])
         self.assertIn(PIN, args)
         self.assertEqual(out.read_bytes(), self.docker.payload, 'the container stdout is the bundle file')
         self.assertEqual(out.stat().st_mode & 0o777, 0o600)
         self.no_secret_reaches_docker()
+
+    def test_export_tells_go_the_host_paths_and_the_resolved_setup_token(self):
+        # Review 2, C-1: Go runs at /deploy and cannot see the host's paths, so the launcher
+        # names the deploy directory as the host sees it, and resolves
+        # CLOUDFLARE_SETUP_TOKEN_FILE (symlinks included) to a path to leave out.
+        self.pin()
+        (self.deploy / 'secrets' / 'admin').mkdir(parents=True)
+        real = self.deploy / 'secrets' / 'admin' / 'cf-provision'
+        real.write_text('x\n')
+        link = self.install / 'token-link'
+        link.symlink_to(real)
+        (self.deploy / '.env').write_text('APP_URL=https://dash.club.example\nCLOUDFLARE_SETUP_TOKEN_FILE=' + str(link) + '\n')
+        self.assertEqual(self.launch('export', '--out', str(self.out_dir / 'a.age')), 0, self.err)
+        _, _, go = docker_flags(self.container()[0])
+        self.assertIn('--host-deploy-dir', go)
+        self.assertEqual(go[go.index('--host-deploy-dir') + 1], str(self.deploy.resolve()))
+        self.assertEqual(go[go.index('--exclude') + 1], 'secrets/admin/cf-provision')
+        # A setup token outside the deploy directory excludes nothing.
+        self.docker.containers.clear()
+        outside = self.out_dir / 'cf-token'
+        outside.write_text('x\n')
+        (self.deploy / '.env').write_text('APP_URL=https://dash.club.example\nCLOUDFLARE_SETUP_TOKEN_FILE=' + str(outside) + '\n')
+        self.assertEqual(self.launch('export', '--out', str(self.out_dir / 'b.age')), 0, self.err)
+        _, _, go = docker_flags(self.container()[0])
+        self.assertNotIn('--exclude', go)
 
     def test_export_never_replaces_a_file(self):
         self.pin()
@@ -1048,7 +1074,7 @@ class BundleTests(LauncherCase):
         recipient = 'age1' + 'q' * 58
         self.assertEqual(self.launch('export', '--out', str(out), '--to-recipient', recipient), 0, self.err)
         _, _, go = docker_flags(self.container()[0])
-        self.assertEqual(go[-2:], ['--to-recipient', recipient])
+        self.assertEqual(go[go.index('--to-recipient') + 1], recipient)
         self.assertNotIn('--launcher-checked-stderr-tty', go)
 
     def test_export_default_goes_to_the_home_directory_even_from_the_deploy_directory(self):

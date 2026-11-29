@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 
 	"officerdashboard/internal/setup/hostfiles"
@@ -33,11 +34,15 @@ type ImportPlan struct {
 	// content is a tunnel token. Writing one means this host can run the tunnel, so the
 	// old host must be stopped first.
 	TunnelTokens []TunnelToken
+	// ActiveTunnel is the token the install uses (the file .env's TUNNEL_TOKEN_FILE names),
+	// as the bundle records it, or nil when the bundle has none: the one to rotate.
+	ActiveTunnel *TunnelToken
 	// OtherInstall is the host name of a different dashboard whose .env is already in
 	// Root, or "".
 	OtherInstall string
 	steps        []importStep
 	owner        hostfiles.Owner
+	seen         map[string]seenDir // directories planning saw, by path
 }
 
 // TunnelToken is one tunnel token file a plan creates, with the owner and mode it gets
@@ -80,21 +85,29 @@ func (p *ImportPlan) Changes() int { return len(p.steps) }
 // PlanImport compares bundle b with the deploy directory root (a checkout: it must hold
 // compose.cloudflare.yml) and plans the adopt rule: a missing file or directory is
 // created with the bundle's mode and owner; an identical one is left as it is; anything
-// that differs (content, env settings, type, a symlink in the way) is a conflict. Planning
-// reads only, through o for owners.
+// that differs (content, env settings, type, a symlink in the way, a file too large to be
+// one of the bundle's) is a conflict. Planning reads only regular files, through a
+// non-blocking open checked against what Lstat saw, and at most MaxFileSize of each.
 func PlanImport(root string, b *Bundle, o hostfiles.Owner) (*ImportPlan, error) {
-	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+	rootInfo, err := os.Stat(root)
+	if err != nil || !rootInfo.IsDir() {
 		return nil, fmt.Errorf("%s is not a directory", root)
 	}
 	if _, err := os.Stat(filepath.Join(root, "compose.cloudflare.yml")); err != nil {
 		return nil, fmt.Errorf("%s has no compose.cloudflare.yml: import into the server/deploy directory of a checkout of this repository", root)
 	}
-	p := &ImportPlan{Root: root, owner: o}
+	p := &ImportPlan{Root: root, owner: o, seen: map[string]seenDir{}}
+	p.seen["."] = seenDir{info: rootInfo}
 	add := func(kind hostfiles.Kind, rel, detail string) {
 		p.Actions = append(p.Actions, Action{Kind: kind, Path: rel, Detail: detail})
 	}
-	tunnel := b.TunnelTokenPath()
+	active := b.TunnelTokenPath()
 	layoutTunnel, _ := hostfiles.LookupSecret("tunnel-token")
+	if e, ok := b.entry(active); ok && e.Type == "file" {
+		id, _ := TunnelID(b.files[e.Path])
+		p.ActiveTunnel = &TunnelToken{Path: e.Path, Mode: e.Mode, UID: e.UID, GID: e.GID, ID: id}
+	}
+	var envHere []byte
 	for _, e := range b.Manifest.Entries {
 		full := filepath.Join(root, filepath.FromSlash(e.Path))
 		want := fmt.Sprintf("mode %s, owner %d:%d", e.Mode, e.UID, e.GID)
@@ -111,13 +124,8 @@ func PlanImport(root string, b *Bundle, o hostfiles.Owner) (*ImportPlan, error) 
 				s.data = b.files[e.Path]
 				add(hostfiles.Create, e.Path, fmt.Sprintf("%d bytes, %s (%s)", e.Size, want, e.Role))
 				id, decodes := TunnelID(s.data)
-				if e.Path == tunnel || e.Path == layoutTunnel.Path || decodes {
-					t := TunnelToken{Path: e.Path, Mode: e.Mode, UID: e.UID, GID: e.GID, ID: id}
-					if e.Path == tunnel { // the file cloudflared reads comes first
-						p.TunnelTokens = append([]TunnelToken{t}, p.TunnelTokens...)
-					} else {
-						p.TunnelTokens = append(p.TunnelTokens, t)
-					}
+				if e.Path == active || e.Path == layoutTunnel.Path || decodes {
+					p.TunnelTokens = append(p.TunnelTokens, TunnelToken{Path: e.Path, Mode: e.Mode, UID: e.UID, GID: e.GID, ID: id})
 				}
 			}
 			p.steps = append(p.steps, s)
@@ -126,27 +134,38 @@ func PlanImport(root string, b *Bundle, o hostfiles.Owner) (*ImportPlan, error) 
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", e.Path, pathless(err))
 		}
+		got, ownerErr := o.Owner(full)
 		same := func(what string) string {
-			got, err := o.Owner(full)
-			if err != nil || info.Mode().Perm() != e.mode() || got != e.ids() {
+			if ownerErr != nil || info.Mode().Perm() != e.mode() || got != e.ids() {
 				return fmt.Sprintf("%s; here it is mode %04o, owner %d:%d, the bundle has %s; left alone", what, info.Mode().Perm(), got.UID, got.GID, want)
 			}
 			return what
 		}
 		switch {
 		case e.Type == "dir" && info.IsDir():
+			p.seen[e.Path] = seenDir{info: info, ids: got}
 			add(hostfiles.Exists, e.Path, same("directory"))
 		case e.Type == "dir":
 			add(hostfiles.Conflict, e.Path, "is not a directory here; left alone")
 		case !info.Mode().IsRegular():
-			add(hostfiles.Conflict, e.Path, "is a symlink, a directory or a special file here; import never writes through it, left alone")
+			add(hostfiles.Conflict, e.Path, "is a symlink, a directory or a special file here; import never opens it, left alone")
+		case info.Size() > MaxFileSize:
+			add(hostfiles.Conflict, e.Path, fmt.Sprintf("is %d bytes here, larger than any file a bundle carries; left alone", info.Size()))
 		default:
-			here, err := os.ReadFile(full)
+			here, err := readChecked(full, info)
+			if errors.Is(err, errChanged) {
+				add(hostfiles.Conflict, e.Path, "changed while import read it; left alone")
+				continue
+			}
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", e.Path, pathless(err))
 			}
 			kind, detail := compare(e, here, b.files[e.Path])
-			clear(here)
+			if e.Path == ".env" {
+				envHere = here
+			} else {
+				clear(here)
+			}
 			if kind == hostfiles.Exists {
 				detail = same(detail)
 			}
@@ -154,6 +173,7 @@ func PlanImport(root string, b *Bundle, o hostfiles.Owner) (*ImportPlan, error) 
 		}
 	}
 	// Temporary files from an interrupted write, in the directories import writes into.
+	// They are reported for the admin to look at, never removed or named in a command.
 	dirs := []string{"."}
 	for _, e := range b.Manifest.Entries {
 		if e.Type == "dir" {
@@ -171,22 +191,60 @@ func PlanImport(root string, b *Bundle, o hostfiles.Owner) (*ImportPlan, error) 
 		}
 		for _, d := range entries {
 			if tempName.MatchString(d.Name()) {
-				left := path.Join(rel, d.Name())
-				add(Leftover, left, "a temporary file left by an interrupted write; it may hold a secret value: delete it (rm -r "+left+")")
+				add(Leftover, path.Join(rel, d.Name()), "looks like a temporary file an interrupted write left behind, and it may hold a secret value. "+
+					"Look at it, and delete it once you are sure nothing uses it; import leaves it alone")
 			}
 		}
 	}
-	if raw, err := os.ReadFile(filepath.Join(root, ".env")); err == nil {
-		v, _ := hostfiles.ParseEnv(raw).Get("APP_URL")
+	if envHere != nil {
+		v, _ := hostfiles.ParseEnv(envHere).Get("APP_URL")
 		if h := hostname(v); h != "" && h != b.Manifest.Hostname {
 			p.OtherInstall = h
 		}
+		clear(envHere)
 	}
+	// Directories by depth, then files: Apply never depends on the manifest's order.
+	sort.SliceStable(p.steps, func(i, j int) bool {
+		a, c := p.steps[i], p.steps[j]
+		if a.dir != c.dir {
+			return a.dir
+		}
+		return a.dir && strings.Count(a.rel, "/") < strings.Count(c.rel, "/")
+	})
 	return p, nil
 }
 
+// errChanged is a file that is not what Lstat saw by the time it is opened.
+var errChanged = errors.New("changed while it was read")
+
+// readChecked reads the regular file Lstat described as info: opened without blocking
+// (a FIFO swapped in cannot hang the read), checked to be that same file, and read to at
+// most MaxFileSize bytes.
+func readChecked(full string, info os.FileInfo) ([]byte, error) {
+	f, err := os.OpenFile(full, os.O_RDONLY|syscall.O_NONBLOCK|noFollow, 0)
+	if err != nil {
+		return nil, errChanged
+	}
+	defer f.Close()
+	if now, err := f.Stat(); err != nil || !now.Mode().IsRegular() || !os.SameFile(info, now) {
+		return nil, errChanged
+	}
+	data, err := io.ReadAll(io.LimitReader(f, MaxFileSize+1))
+	if err != nil {
+		clear(data)
+		return nil, err
+	}
+	if len(data) > MaxFileSize {
+		clear(data)
+		return nil, errChanged
+	}
+	return data, nil
+}
+
 // compare an existing file with the bundle's copy of it. Env files are compared setting
-// by setting, and only the names of the settings that differ are reported.
+// by setting, and only the names of the settings that differ are reported. A setting is
+// the same only when it is written the same way: quoting that Get reads alike can mean
+// something else to Compose ($VAR expands unless single-quoted).
 func compare(e Entry, here, bundled []byte) (hostfiles.Kind, string) {
 	if bytes.Equal(here, bundled) {
 		return hostfiles.Exists, "same content"
@@ -201,8 +259,8 @@ func compare(e Entry, here, bundled []byte) (hostfiles.Kind, string) {
 	a, c := hostfiles.ParseEnv(here), hostfiles.ParseEnv(bundled)
 	var differ []string
 	for _, key := range union(a.Keys(), c.Keys()) {
-		x, okx := a.Get(key)
-		y, oky := c.Get(key)
+		x, okx := a.Raw(key)
+		y, oky := c.Raw(key)
 		if okx != oky || x != y {
 			differ = append(differ, key)
 		}
@@ -229,15 +287,29 @@ func union(a, b []string) []string {
 // ErrConflicts refuses to apply a plan that has conflicts.
 var ErrConflicts = errors.New("the deploy directory already holds files that differ from the bundle, so nothing was written")
 
-// Apply creates the planned directories and files, in order, each with the bundle's mode
-// and owner, through hostfiles: atomically, never replacing anything (a path that
-// appeared since planning stops it), and checked with stat. A plan with any conflict
-// writes nothing. On an error it stops; planning again plans only what is still missing.
+// Apply creates the planned directories, by depth, then the files, each with the
+// bundle's mode and owner, through hostfiles: atomically, never replacing anything (a path
+// that appeared since planning stops it), and checked with stat. A plan with any conflict
+// writes nothing. Before each write it checks again that every directory above the
+// destination is the one planning saw (or this run created), with the same owner, and not
+// a symlink; a change stops it. On an error it stops; planning again plans only what is
+// still missing.
+//
+// What remains: the check and the write are separate path lookups, so a process that can
+// write to these directories (root, or the dashboard's own user in secrets/app and
+// secrets/backup) could still swap a parent in between. Closing that needs writes
+// relative to directory handles, which hostfiles does not do.
 func (p *ImportPlan) Apply() error {
 	if p.Conflicts() > 0 {
 		return ErrConflicts
 	}
 	for i, s := range p.steps {
+		fail := func(err error) error {
+			return fmt.Errorf("%w (%d of %d written; run import again to write the rest)", err, i, len(p.steps))
+		}
+		if err := p.parentsUnchanged(s.rel); err != nil {
+			return fail(err)
+		}
 		full := filepath.Join(p.Root, filepath.FromSlash(s.rel))
 		var err error
 		if s.dir {
@@ -246,7 +318,45 @@ func (p *ImportPlan) Apply() error {
 			err = hostfiles.CreateFile(full, s.data, s.mode, s.ids, p.owner)
 		}
 		if err != nil {
-			return fmt.Errorf("%w (%d of %d written; run import again to write the rest)", err, i, len(p.steps))
+			return fail(err)
+		}
+		if s.dir {
+			info, err := os.Lstat(full)
+			if err != nil {
+				return fail(fmt.Errorf("%s: %w", s.rel, pathless(err)))
+			}
+			p.seen[s.rel] = seenDir{info: info, ids: s.ids}
+		}
+	}
+	return nil
+}
+
+// seenDir is a directory as planning saw it, or as Apply created it.
+type seenDir struct {
+	info os.FileInfo
+	ids  hostfiles.IDs
+}
+
+// parentsUnchanged checks every directory from the deploy directory down to rel's parent.
+func (p *ImportPlan) parentsUnchanged(rel string) error {
+	var chain []string
+	for dir := path.Dir(rel); ; dir = path.Dir(dir) {
+		chain = append(chain, dir)
+		if dir == "." {
+			break
+		}
+	}
+	for _, dir := range chain {
+		was, ok := p.seen[dir]
+		full := filepath.Join(p.Root, filepath.FromSlash(dir))
+		now, err := os.Lstat(full)
+		changed := !ok || err != nil || now.Mode()&fs.ModeSymlink != 0 || !now.IsDir() || !os.SameFile(was.info, now)
+		if !changed && dir != "." {
+			ids, err := p.owner.Owner(full)
+			changed = err != nil || ids != was.ids
+		}
+		if changed {
+			return fmt.Errorf("%s changed after import checked it (it was replaced, moved or turned into a symlink), so import stopped before writing %s", shown(dir), shown(rel))
 		}
 	}
 	return nil
@@ -256,7 +366,7 @@ func (p *ImportPlan) Apply() error {
 func (p *ImportPlan) WriteText(w io.Writer) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	for _, a := range p.Actions {
-		fmt.Fprintf(tw, "  %s\t%s\t%s\n", a.Kind, a.Path, a.Detail)
+		fmt.Fprintf(tw, "  %s\t%s\t%s\n", a.Kind, shown(a.Path), a.Detail)
 	}
 	if err := tw.Flush(); err != nil {
 		return err
@@ -294,7 +404,7 @@ func (b *Bundle) WriteText(w io.Writer) error {
 			unknown++
 			role = "NOT IN SETUP'S LAYOUT: carried as it is, check it belongs here"
 		}
-		fmt.Fprintf(tw, "  %s\t%s\tmode %s, owner %d:%d\t%s\n", e.Path, size, e.Mode, e.UID, e.GID, role)
+		fmt.Fprintf(tw, "  %s\t%s\tmode %s, owner %d:%d\t%s\n", shown(e.Path), size, e.Mode, e.UID, e.GID, role)
 	}
 	if err := tw.Flush(); err != nil {
 		return err
@@ -305,7 +415,7 @@ func (b *Bundle) WriteText(w io.Writer) error {
 	}
 	fmt.Fprintln(w, ".")
 	for _, x := range b.Manifest.Excluded {
-		fmt.Fprintf(w, "  left out  %s: %s\n", x.Path, x.Reason)
+		fmt.Fprintf(w, "  left out  %s: %s\n", shown(x.Path), x.Reason)
 	}
 	return nil
 }

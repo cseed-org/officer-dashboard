@@ -276,7 +276,7 @@ func (b *Bundle) readArchive(plain []byte) error {
 			return damaged("%s holds an age identity (a private key); setup never imports one", rel)
 		}
 	}
-	refs, _ := references(envFiles(b.files), b.files)
+	refs, _ := references(envFiles(b.files), b.Manifest.DeployDirs)
 	classify(b.Manifest.Entries, refs)
 	return nil
 }

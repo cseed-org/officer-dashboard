@@ -3,6 +3,7 @@ package bundle
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -22,6 +24,13 @@ import (
 type Options struct {
 	Version string           // the dashboard version, recorded in the manifest
 	Now     func() time.Time // nil: time.Now
+	// HostDirs are the deploy directory's absolute paths as the host's own settings name
+	// it (the launcher's view, outside the container). An absolute *_FILE value under one
+	// of them is a file in this deploy directory. Default: root's absolute path.
+	HostDirs []string
+	// Exclude are files (relative to root) never bundled: the launcher resolves
+	// CLOUDFLARE_SETUP_TOKEN_FILE on the host, symlinks included, and passes it here.
+	Exclude []string
 }
 
 // GoogleSecretKey is the dashboard.env key naming the Google OAuth client secret. That
@@ -104,6 +113,10 @@ func Collect(root string, o hostfiles.Owner, opt Options) (*Bundle, error) {
 	if opt.Now != nil {
 		now = opt.Now
 	}
+	hostDirs, err := cleanHostDirs(root, opt.HostDirs)
+	if err != nil {
+		return nil, err
+	}
 	b := &Bundle{files: map[string][]byte{}}
 	ok := false
 	defer func() {
@@ -135,7 +148,7 @@ func Collect(root string, o hostfiles.Owner, opt Options) (*Bundle, error) {
 			}
 			if total += int64(len(data)); total > MaxArchive {
 				clear(data)
-				return fmt.Errorf("the files come to more than the %d bytes a bundle carries", MaxArchive)
+				return fmt.Errorf("the files come to more than the %d bytes import accepts in a bundle", MaxArchive)
 			}
 			if identityRE.Match(data) {
 				clear(data)
@@ -173,13 +186,22 @@ func Collect(root string, o hostfiles.Owner, opt Options) (*Bundle, error) {
 		return nil, errors.New(".env has no https APP_URL: this deploy directory holds no set-up install to export")
 	}
 	b.Manifest = Manifest{Format: FormatVersion, Version: plainVersion(opt.Version), Created: now().UTC().Format(time.RFC3339),
-		AppURL: appURL, Hostname: host, Entries: b.Manifest.Entries}
+		AppURL: appURL, Hostname: host, DeployDirs: hostDirs, Entries: b.Manifest.Entries}
 
 	// The Cloudflare setup token is a short-lived credential for setup only; it is left out
 	// wherever it is.
 	excluded := map[string]string{}
-	if v, _ := settings[".env"].Get("CLOUDFLARE_SETUP_TOKEN_FILE"); v != "" && !filepath.IsAbs(v) {
-		excluded[path.Clean(filepath.ToSlash(v))] = "the Cloudflare setup token (CLOUDFLARE_SETUP_TOKEN_FILE)"
+	if v, _ := settings[".env"].Get("CLOUDFLARE_SETUP_TOKEN_FILE"); strings.TrimSpace(v) != "" {
+		if rel, inside := inDeployDir(v, hostDirs); inside {
+			excluded[rel] = "the Cloudflare setup token (CLOUDFLARE_SETUP_TOKEN_FILE)"
+		}
+	}
+	for _, x := range opt.Exclude {
+		rel := path.Clean(filepath.ToSlash(x))
+		if path.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, "../") {
+			return nil, fmt.Errorf("--exclude %q is not a path inside the deploy directory", x)
+		}
+		excluded[rel] = "the Cloudflare setup token (CLOUDFLARE_SETUP_TOKEN_FILE, resolved on the host)"
 	}
 	secrets := filepath.Join(root, hostfiles.SecretsDir)
 	if info, err := os.Lstat(secrets); err == nil && !info.IsDir() {
@@ -233,7 +255,7 @@ func Collect(root string, o hostfiles.Owner, opt Options) (*Bundle, error) {
 	}
 	sort.Slice(b.Manifest.Entries, func(i, j int) bool { return b.Manifest.Entries[i].Path < b.Manifest.Entries[j].Path })
 
-	refs, warnings := references(settings, b.files)
+	refs, warnings := references(settings, hostDirs)
 	b.Warnings = append(b.Warnings, warnings...)
 	for rel, key := range refs {
 		if _, have := b.files[rel]; !have {
@@ -253,8 +275,82 @@ func Collect(root string, o hostfiles.Owner, opt Options) (*Bundle, error) {
 	}
 	classify(b.Manifest.Entries, refs)
 	sort.Strings(b.Warnings)
+	if err := b.importable(); err != nil {
+		return nil, err
+	}
 	ok = true
 	return b, nil
+}
+
+// importable checks the finished bundle against everything import enforces: the entry
+// count, the manifest's size, the whole archive's size with its headers, and then the
+// reader's own checks on the archive itself. Export never reports success for a bundle
+// import would refuse.
+func (b *Bundle) importable() error {
+	if n := len(b.Manifest.Entries); n > maxEntries {
+		return fmt.Errorf("the bundle would list %d files and directories; import accepts at most %d. Move what is not needed out of %s/", n, maxEntries, hostfiles.SecretsDir)
+	}
+	if manifest, err := json.MarshalIndent(b.Manifest, "", "  "); err != nil {
+		return err
+	} else if len(manifest) > MaxFileSize {
+		return fmt.Errorf("the bundle's manifest would be %d bytes; import accepts at most %d. Move what is not needed out of %s/", len(manifest), MaxFileSize, hostfiles.SecretsDir)
+	}
+	archive, err := b.archive()
+	defer clear(archive)
+	if err != nil {
+		return err
+	}
+	if len(archive) > MaxArchive {
+		return fmt.Errorf("the bundle would be %d bytes with its headers; import accepts at most %d. Move what is not needed out of %s/", len(archive), MaxArchive, hostfiles.SecretsDir)
+	}
+	check := &Bundle{files: map[string][]byte{}}
+	defer check.Wipe()
+	if err := check.readArchive(archive); err != nil {
+		return fmt.Errorf("export built a bundle that import would refuse, so it stops: %w", err)
+	}
+	return nil
+}
+
+// cleanHostDirs is the deploy directory's absolute host paths: the given ones, else
+// root's own absolute path.
+func cleanHostDirs(root string, given []string) ([]string, error) {
+	if len(given) == 0 {
+		abs, err := filepath.Abs(root)
+		if err != nil {
+			return nil, err
+		}
+		given = []string{abs}
+	}
+	var out []string
+	for _, d := range given {
+		c := path.Clean(filepath.ToSlash(d))
+		if !path.IsAbs(c) || c == "/" {
+			return nil, fmt.Errorf("the host deploy directory %q is not an absolute path", d)
+		}
+		if !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	if len(out) > 4 {
+		return nil, errors.New("at most four host deploy directories")
+	}
+	return out, nil
+}
+
+// inDeployDir maps a host path from .env (relative to the deploy directory, or absolute)
+// to a path relative to the deploy directory, when it lies inside it. An absolute path
+// matches only by the deploy directory's own host paths, never by a shared suffix.
+func inDeployDir(value string, hostDirs []string) (string, bool) {
+	v := path.Clean(filepath.ToSlash(strings.TrimSpace(value)))
+	if !path.IsAbs(v) {
+		return v, v != ".." && !strings.HasPrefix(v, "../")
+	}
+	for _, d := range hostDirs {
+		if rest, found := strings.CutPrefix(v, d+"/"); found {
+			return rest, true
+		}
+	}
+	return "", false
 }
 
 // envFiles parses the bundle's env files (an absent one is empty).
@@ -266,28 +362,19 @@ func envFiles(files map[string][]byte) map[string]*hostfiles.EnvFile {
 	return out
 }
 
-// hostFile is the bundled host file that a *_FILE value in envFile names: HostPath's
-// mapping, or, for an absolute path in .env (Compose accepts one as a bind-mount source),
-// the bundled file under secrets/ that the path ends with. absolute reports the latter.
-func hostFile(envFile, value string, files map[string][]byte) (rel string, absolute, ok bool) {
+// hostFile is the host file that a *_FILE value in envFile names, relative to the deploy
+// directory: HostPath's mapping, or, for an absolute path in .env (Compose accepts one as a
+// bind-mount source), the file under secrets/ that it names by the deploy directory's own
+// host path (hostDirs). absolute reports the latter.
+func hostFile(envFile, value string, hostDirs []string) (rel string, absolute, ok bool) {
 	if rel, ok := hostfiles.HostPath(envFile, value); ok {
 		return rel, false, true
 	}
-	clean := path.Clean(filepath.ToSlash(strings.TrimSpace(value)))
-	if envFile != ".env" || !path.IsAbs(clean) {
+	if envFile != ".env" || !path.IsAbs(path.Clean(filepath.ToSlash(strings.TrimSpace(value)))) {
 		return "", false, false
 	}
-	for i := strings.Index(clean, "/"+hostfiles.SecretsDir+"/"); i >= 0; {
-		if cand := clean[i+1:]; files[cand] != nil {
-			return cand, true, true
-		}
-		next := strings.Index(clean[i+1:], "/"+hostfiles.SecretsDir+"/")
-		if next < 0 {
-			break
-		}
-		i += 1 + next
-	}
-	return "", true, false
+	rel, inside := inDeployDir(value, hostDirs)
+	return rel, true, inside && strings.HasPrefix(rel, hostfiles.SecretsDir+"/")
 }
 
 // handCopiedTunnel says what a tunnel token outside the bundle means for the two-hosts
@@ -298,7 +385,7 @@ const handCopiedTunnel = "A tunnel token copied by hand bypasses import's check 
 
 // references maps each host file a *_FILE setting names to that setting, and lists the
 // settings whose file is outside the bundle or named in a way the new host may not match.
-func references(settings map[string]*hostfiles.EnvFile, files map[string][]byte) (map[string]string, []string) {
+func references(settings map[string]*hostfiles.EnvFile, hostDirs []string) (map[string]string, []string) {
 	refs := map[string]string{}
 	var outside []string
 	for _, name := range hostfiles.EnvFiles {
@@ -311,7 +398,7 @@ func references(settings map[string]*hostfiles.EnvFile, files map[string][]byte)
 			if strings.TrimSpace(v) == "" {
 				continue
 			}
-			rel, absolute, ok := hostFile(name, v, files)
+			rel, absolute, ok := hostFile(name, v, hostDirs)
 			switch {
 			case ok && absolute:
 				refs[rel] = key
@@ -335,7 +422,7 @@ func references(settings map[string]*hostfiles.EnvFile, files map[string][]byte)
 // documented secrets/tunnel-token when it names none inside secrets/).
 func (b *Bundle) TunnelTokenPath() string {
 	v, _ := envFiles(b.files)[".env"].Get("TUNNEL_TOKEN_FILE")
-	if rel, _, ok := hostFile(".env", v, b.files); ok {
+	if rel, _, ok := hostFile(".env", v, b.Manifest.DeployDirs); ok {
 		return rel
 	}
 	spec, _ := hostfiles.LookupSecret("tunnel-token")

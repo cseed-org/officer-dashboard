@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"officerdashboard/internal/setup/hostfiles"
 )
 
 // The review's proof of concept (F-2): an absolute TUNNEL_TOKEN_FILE naming another file
@@ -106,5 +108,57 @@ func TestTheTerminalCheckedFlagIsHidden(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "b")
 	if r := (&bundleRun{owner: so}).run(t, "export", "--deploy-dir", installedDeployDir(t, so), "--out", out, "--terminal-checked"); r.code != 2 {
 		t.Fatalf("the old flag name is still accepted: exit %d", r.code)
+	}
+}
+
+// C-1: export takes the host's view of the deploy directory, so an absolute
+// CLOUDFLARE_SETUP_TOKEN_FILE in it is left out, and the launcher's resolved --exclude too.
+func TestExportLeavesOutTheSetupTokenByHostPathAndExclude(t *testing.T) {
+	so := &memOwner{}
+	src := installedDeployDir(t, so)
+	for _, name := range []string{"cf-provision", "via-symlink"} {
+		p := filepath.Join(src, "secrets", "admin", name)
+		os.WriteFile(p, []byte(sentinel(name)), 0o400)
+	}
+	env, _ := os.ReadFile(filepath.Join(src, ".env"))
+	os.WriteFile(filepath.Join(src, ".env"), append(env, []byte("CLOUDFLARE_SETUP_TOKEN_FILE=/srv/club/server/deploy/secrets/admin/cf-provision\n")...), 0o600)
+	out := filepath.Join(t.TempDir(), "b")
+	r := (&bundleRun{owner: so}).run(t, "export", "--deploy-dir", src, "--out", out, "--launcher-checked-stderr-tty",
+		"--host-deploy-dir", "/srv/club/server/deploy", "--exclude", "secrets/admin/via-symlink")
+	if r.code != 0 {
+		t.Fatalf("exit %d\n%s", r.code, r.err)
+	}
+	for _, name := range []string{"cf-provision", "via-symlink"} {
+		if !strings.Contains(r.err, "left out  secrets/admin/"+name) {
+			t.Errorf("secrets/admin/%s is not listed as left out:\n%s", name, r.err)
+		}
+	}
+}
+
+// C-8: export's handoff runs from the new checkout's server/deploy, where the launcher is
+// ../../scripts/setup.
+func TestExportsHandoffWorksFromTheDeployDirectory(t *testing.T) {
+	so := &memOwner{}
+	_, _, ex := export(t, installedDeployDir(t, so), so)
+	if !strings.Contains(ex.err, "../../scripts/setup import BUNDLE --image ") {
+		t.Fatalf("the handoff does not use ../../scripts/setup:\n%s", ex.err)
+	}
+}
+
+// F-10 / C-9: the rotation step names the token the install uses, with the owner and mode
+// the bundle recorded, whatever they are.
+func TestRotationUsesTheActiveTokensRecordedOwnerAndMode(t *testing.T) {
+	so := &memOwner{}
+	src := installedDeployDir(t, so)
+	tok := filepath.Join(src, "secrets", "tunnel-token")
+	os.Chmod(tok, 0o440)
+	so.Chown(tok, hostfiles.IDs{UID: 4321, GID: 4322})
+	file, pass, _ := export(t, src, so)
+	r := (&bundleRun{terminal: true, password: pass, stdin: "stopped dash.club.example\n"}).run(t, "import", "--deploy-dir", freshCheckout(t), file)
+	if r.code != 0 {
+		t.Fatalf("exit %d\n%s", r.code, r.err)
+	}
+	if !strings.Contains(r.out, "secrets/tunnel-token (owner 4321:4322, mode 0440)") {
+		t.Fatalf("the rotation step does not use the recorded owner and mode:\n%s", r.out)
 	}
 }

@@ -585,6 +585,22 @@ def plain_file(flag, value):
     return path
 
 
+def export_paths(deploy):
+    """What export needs from the host's side, since it runs at /deploy: the deploy
+    directory as the host's absolute paths name it, and CLOUDFLARE_SETUP_TOKEN_FILE resolved
+    here (symlinks included) to the file it is, when that lies in the deploy directory, so
+    the setup token is left out whatever .env calls it."""
+    flags = []
+    for spelling in dict.fromkeys([str(deploy.resolve()), str(deploy.absolute())]):
+        flags += ['--host-deploy-dir', spelling]
+    value = dotenv(deploy / '.env').get('CLOUDFLARE_SETUP_TOKEN_FILE', '').strip()
+    if value:
+        real = Path(os.path.realpath(deploy / value))
+        if inside(real, deploy) and real != deploy.resolve():
+            flags += ['--exclude', real.relative_to(deploy.resolve()).as_posix()]
+    return flags
+
+
 def cmd_export(deploy, opts):
     """Export this install's host files into one encrypted bundle. The container reads the
     deploy directory on a read-only mount (DAC_READ_SEARCH only, no network) and writes the
@@ -609,6 +625,7 @@ def cmd_export(deploy, opts):
         raise SetupError(f'{out} already exists; export never replaces a file. Choose a new name with --out.')
     go = ['export', '--deploy-dir', CONTAINER_DEPLOY, '--out', '-']
     go += ['--to-recipient', opts.to_recipient] if opts.to_recipient else ['--launcher-checked-stderr-tty']
+    go += export_paths(deploy)
     fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
     kept = False
     try:

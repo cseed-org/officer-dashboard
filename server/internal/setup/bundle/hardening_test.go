@@ -18,7 +18,8 @@ import (
 // decodableTunnelToken is a tunnel token in the shape cloudflared reads (base64 JSON
 // {"a","t","s"}), with a sentinel secret built at run time.
 func decodableTunnelToken() string {
-	return base64.StdEncoding.EncodeToString([]byte(`{"a":"acct","t":"12345678-90ab-cdef-1234-567890abcdef","s":"` + secretValue("tunnel-secret") + `"}`))
+	secret := base64.StdEncoding.EncodeToString([]byte(secretValue("tunnel-secret")))
+	return base64.StdEncoding.EncodeToString([]byte(`{"a":"0123456789abcdef0123456789abcdef","t":"12345678-90ab-cdef-1234-567890abcdef","s":"` + secret + `"}`))
 }
 
 func planOf(t *testing.T, files map[string]fakeFile) *ImportPlan {
@@ -81,7 +82,7 @@ func TestExportResolvesAnAbsoluteTunnelTokenPathInsideSecrets(t *testing.T) {
 	files["secrets/cloudflared-token"] = fakeFile{decodableTunnelToken(), 0o400, tunnel}
 	files[".env"] = fakeFile{"APP_URL=https://dash.club.example\nTUNNEL_TOKEN_FILE=/opt/club/server/deploy/secrets/cloudflared-token\n", 0o600, root}
 	populate(t, dir, o, files)
-	b, err := Collect(dir, o, Options{})
+	b, err := Collect(dir, o, Options{HostDirs: []string{"/opt/club/server/deploy"}})
 	if err != nil {
 		t.Fatal(err)
 	}

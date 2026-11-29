@@ -249,3 +249,15 @@ func noSentinel(t *testing.T, what, text string) {
 		t.Fatalf("%s holds a secret value:\n%s", what, text)
 	}
 }
+
+func timeout(seconds int) <-chan time.Time { return time.After(time.Duration(seconds) * time.Second) }
+
+// chmodTree lets t.TempDir remove what a 0400 file or a 0700 directory would keep.
+func chmodTree(dir string) {
+	filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			os.Chmod(path, 0o755)
+		}
+		return nil
+	})
+}
