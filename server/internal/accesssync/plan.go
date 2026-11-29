@@ -55,7 +55,11 @@ type Input struct {
 	Wanted      map[string]Person
 	Members     map[string]store.AccessMember
 	OwnerEmails map[string]bool // access emails of every owner account, active or not
-	// RecentRemovals is how many emails the dashboard removed in the last HoldWindow.
+	// AccountEmails are the access emails of every account, active or not. G3 counts only
+	// removals of these: invite expiries and revocations, and the old address of a changed
+	// email, aren't the officers it protects from a bulk lock-out (review R-3).
+	AccountEmails map[string]bool
+	// RecentRemovals is how many account emails the dashboard removed in the last HoldWindow.
 	RecentRemovals int
 	// QueuedRevocations is how many session endings are still waiting to be sent.
 	QueuedRevocations int
@@ -75,13 +79,16 @@ type Item struct {
 	InvitedBy string   `json:"invitedBy,omitempty"`
 	AliasOf   []string `json:"aliasOf,omitempty"`
 	Note      string   `json:"note,omitempty"`
+	// Account: a removal of an account's email (counts toward G3; see Input.AccountEmails).
+	Account bool `json:"account,omitempty"`
 }
 
 // Hold is a guard that stopped (part of) a pass.
 type Hold struct {
 	Guard  string `json:"guard"`
 	Reason string `json:"reason"`
-	// Scope is "all" (nothing is written) or "removals" (additions still go through).
+	// Scope is "all" (nothing is written), "removals" (additions still go through) or
+	// "account_removals" (only removals of account emails wait).
 	Scope string `json:"scope"`
 	// Approvable: an owner can approve this exact plan. The size limit can't be approved.
 	Approvable bool `json:"approvable"`
@@ -136,17 +143,30 @@ var (
 	}
 	// G3: hold a pass with many changes.
 	g3Size = func(in *Input, p *Plan, managed int) *Hold {
-		r, a := len(p.Removes), len(p.Adds)
-		// Removals count over the last 24 hours as well as this pass, so turning people off
-		// one at a time is held at the same point as turning them off together.
-		window := r + in.RecentRemovals
-		base := managed + in.RecentRemovals
-		if base < HoldQuarterFloor {
-			base = HoldQuarterFloor
+		// Only removals of account emails count (review R-3).
+		r, a := 0, len(p.Adds)
+		for _, it := range p.Removes {
+			if it.Account {
+				r++
+			}
 		}
-		if (r > 0 && (window > HoldRemovals || window*HoldQuarterDen > base)) || a > HoldAdditions {
+		atLeast := func(n int) int {
+			if n < HoldQuarterFloor {
+				return HoldQuarterFloor
+			}
+			return n
+		}
+		// This pass on its own: everything waits for an owner.
+		if (r > 0 && (r > HoldRemovals || r*HoldQuarterDen > atLeast(managed))) || a > HoldAdditions {
 			return &Hold{Guard: "G3", Scope: "all", Approvable: true,
-				Reason: "This pass would add " + itoa(a) + " and remove " + itoa(r) + " emails (" + itoa(window) + " removed within 24 hours, counting this pass), more than the sync makes on its own: over 3 removals or over a quarter of the dashboard's emails within 24 hours, or over 10 additions."}
+				Reason: "This pass would add " + itoa(a) + " and turn off the Cloudflare access of " + itoa(r) + " accounts at once, more than the sync makes on its own (over 3 accounts or over a quarter of the dashboard's emails, or over 10 additions)."}
+		}
+		// Counted over the last 24 hours as well, so turning people off one at a time is held at
+		// the same point. Only those removals wait: additions and invite emails leaving go on.
+		window := r + in.RecentRemovals
+		if r > 0 && (window > HoldRemovals || window*HoldQuarterDen > atLeast(managed+in.RecentRemovals)) {
+			return &Hold{Guard: "G3", Scope: "account_removals", Approvable: true,
+				Reason: "Turning off the Cloudflare access of " + itoa(r) + " more accounts would make " + itoa(window) + " within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for an owner; additions and invite emails leaving still go through."}
 		}
 		return nil
 	}
@@ -274,7 +294,9 @@ func Build(in *Input) *Plan {
 			it.Note = "An owner's email: the sync never removes it. Remove it by hand if you mean to."
 			p.Kept = append(p.Kept, it)
 		default:
-			p.Removes = append(p.Removes, item(email))
+			it := item(email)
+			it.Account = in.AccountEmails[email]
+			p.Removes = append(p.Removes, it)
 		}
 	}
 	for _, email := range sortedMembers(in.Members) {
@@ -314,15 +336,18 @@ func Build(in *Input) *Plan {
 // Decide applies the holds an owner hasn't approved: what this pass may write.
 func (p *Plan) Decide(approved *string) (add, remove []string, held []Hold) {
 	lifted := approved != nil && *approved == p.Fingerprint
-	all, removals := false, false
+	all, removals, accounts := false, false, false
 	for _, h := range p.Holds {
 		if lifted && h.Approvable {
 			continue
 		}
 		held = append(held, h)
-		if h.Scope == "removals" {
+		switch h.Scope {
+		case "removals":
 			removals = true
-		} else {
+		case "account_removals":
+			accounts = true
+		default:
 			all = true
 		}
 	}
@@ -332,6 +357,9 @@ func (p *Plan) Decide(approved *string) (add, remove []string, held []Hold) {
 		}
 		if !removals {
 			for _, it := range p.Removes {
+				if accounts && it.Account {
+					continue
+				}
 				remove = append(remove, it.Email)
 			}
 		}

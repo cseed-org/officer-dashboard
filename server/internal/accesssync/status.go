@@ -23,6 +23,7 @@ const (
 	PersonByHand        = "by_hand"            // wanted and in the group, but not recorded by the dashboard (for example after a restore)
 	PersonUnmanaged     = "unmanaged_in_group" // not wanted, yet still in the group: the dashboard can't remove it (F-1)
 	PersonNone          = "none"               // turned off, and not in the dashboard's group
+	PersonNotChecked    = "not_checked"        // no read of the group yet since the server started (R-2)
 )
 
 // PersonState is one person's chip.
@@ -34,6 +35,7 @@ type PersonState struct {
 // StateIndex answers PersonState for many people from one read.
 type StateIndex struct {
 	configured, paused, started, failing bool
+	planned                              bool // a pass has read the group since the server started
 	lastError                            string
 	members                              map[string]string
 	revoking                             map[string]bool
@@ -93,6 +95,7 @@ func Index(ctx context.Context, q *store.Queries, svc *Service, now time.Time) (
 		}
 	}
 	if p, _ := svc.LastPlan(); p != nil {
+		x.planned = true
 		for _, e := range p.ByHand {
 			x.byHand[e] = true
 		}
@@ -142,10 +145,15 @@ func (x *StateIndex) For(email *string, wanted bool) PersonState {
 			return PersonState{State: PersonWaiting, Detail: x.lastError}
 		}
 		return PersonState{State: PersonRemoving}
-	case x.unrecorded[e]:
+	case x.unrecorded[e] || x.byHand[e]:
 		return PersonState{State: PersonUnmanaged, Detail: "Still in the dashboard's Cloudflare Access group, which the dashboard doesn't manage for this email (for example after a restore). Remove it in Cloudflare by hand."}
 	case x.revoking[e]:
 		return PersonState{State: PersonRemoving, Detail: "Out of the group; ending their Cloudflare session."}
+	// Never "No access" without a read of the group to vouch for it (review R-2).
+	case !x.planned:
+		return PersonState{State: PersonNotChecked, Detail: "The sync hasn't read the Cloudflare group since the server started."}
+	case x.failing:
+		return PersonState{State: PersonWaiting, Detail: x.lastError}
 	}
 	return PersonState{State: PersonNone}
 }

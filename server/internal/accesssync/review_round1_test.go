@@ -333,8 +333,9 @@ func TestInviteWithNoExpiryExpiresAfterSevenDays(t *testing.T) {
 	}
 }
 
-// F-21: an email removed within ten minutes of being added gets no session ending, and an alert.
-func TestQuickRemovalSkipsTheRevokeAndAlerts(t *testing.T) {
+// F-21, as decided in round 2 (N-1): an email removed within ten minutes of being added still
+// has its session ended, and the quick removal is alerted.
+func TestQuickRemovalEndsTheSessionAndAlerts(t *testing.T) {
 	e := newEnv(t)
 	e.started(five)
 	e.setEmail("user-marcus", "someone.else@example.org")
@@ -345,10 +346,10 @@ func TestQuickRemovalSkipsTheRevokeAndAlerts(t *testing.T) {
 	if has(e.fake.Emails(), "someone.else@example.org") {
 		t.Fatal("not removed")
 	}
-	if len(e.fake.Revoked()) != 0 || !e.alerts.has("access-sync-quick-removal") {
+	if !has(e.fake.Revoked(), "someone.else@example.org") || !e.alerts.has("access-sync-quick-removal") {
 		t.Fatalf("revoked %v alerts %v", e.fake.Revoked(), e.alerts.keys())
 	}
-	if a := e.audits("access.removed"); len(a) == 0 || !strings.Contains(a[len(a)-1], "revokeSkipped") {
+	if a := e.audits("access.removed"); len(a) == 0 || !strings.Contains(a[len(a)-1], "quickRemoval") {
 		t.Fatalf("audit %v", a)
 	}
 	// Ten minutes or more later the session ending goes out as usual (a day on, so the

@@ -39,6 +39,8 @@ type Service struct {
 	kick  chan struct{}
 	// unmanagedSeen are the unmanaged emails already reported (newUnmanaged).
 	unmanagedSeen map[string]bool
+	// aborts counts passes in a row that found the group changed just before the write (runMu).
+	aborts int
 
 	mu        sync.Mutex
 	last      *Plan
@@ -261,6 +263,9 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 	newMissing, quickRemovals := 0, 0
 	newUnmanaged := s.newUnmanaged(plan)
 	err = s.DB.Write(ctx, func(w *store.Queries) error {
+		if err := s.step("bookkeeping"); err != nil { // inside the write transaction
+			return err
+		}
 		if !plan.Preview || starting {
 			if starting {
 				if err := s.start(ctx, w, plan, nowMs); err != nil {
@@ -301,7 +306,7 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 				if err := w.DeleteAccessMember(ctx, email); err != nil {
 					return err
 				}
-				quick, err := s.removed(ctx, w, email, in.Members[email], nowMs, "group read")
+				quick, err := s.removed(ctx, w, email, in.Members[email], in.AccountEmails[email], nowMs, "group read")
 				if err != nil {
 					return err
 				}
@@ -385,7 +390,15 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 		return gen, false, s.failed(ctx, "read", err)
 	}
 	if now2.Fingerprint() != g.Fingerprint() {
-		s.Log.Warn("access sync: the group changed while planning; nothing written, planning again")
+		s.aborts++
+		if s.aborts >= maxAborts {
+			// Something keeps changing the group (a second server on it?): count it as a failure
+			// so the banner, the chips and the alert show it, instead of "Adding…" forever (N-2).
+			s.aborts = 0
+			s.alert(ctx, "access-sync-group-changing", "The dashboard's Cloudflare Access group kept changing between the sync's read and its write, so nothing was written. Is something else editing it, such as a second server on the same group? The sync retries with backoff.")
+			return gen, false, s.failed(ctx, "write", &APIError{Op: "group write", Reason: "the group kept changing between the read and the write"})
+		}
+		s.Log.Warn("access sync: the group changed while planning; nothing written, planning again", "aborts", s.aborts)
 		return gen, true, nil
 	}
 	if err := s.Client.PutGroup(ctx, g.WithInclude(rules)); err != nil {
@@ -419,7 +432,7 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 			if err := w.DeleteAccessMember(ctx, email); err != nil {
 				return err
 			}
-			quick, err := s.removed(ctx, w, email, in.Members[email], nowMs, "")
+			quick, err := s.removed(ctx, w, email, in.Members[email], in.AccountEmails[email], nowMs, "")
 			if err != nil {
 				return err
 			}
@@ -458,22 +471,30 @@ func addedEntry(p Person, email string) map[string]any {
 	return entry
 }
 
-// QuickRemoval: an email removed this soon after the dashboard added it gets no session
-// ending, and an alert. Otherwise a director could add someone else's address for a minute
-// and end that person's sessions in every Access app in the account (F-21).
+// QuickRemoval: an email removed this soon after the dashboard added it is alerted (F-21). Its
+// session is still ended: an inbox granted by mistake must not keep an open session, which is
+// worse than a forced sign-in for someone whose address was typed by mistake (review N-1).
 const QuickRemoval = 10 * time.Minute
 
-// removed audits a confirmed removal and queues its session ending, unless it was added less
-// than QuickRemoval ago. It reports 1 for such a quick removal.
-func (s *Service) removed(ctx context.Context, w *store.Queries, email string, m store.AccessMember, now int64, confirmedBy string) (int, error) {
+// maxAborts is how many passes in a row may find the group changed just before the write
+// before it counts as a failure (N-2).
+const maxAborts = 3
+
+// removed audits a confirmed removal and queues its session ending. account marks the email of
+// an account (counted by G3 over 24 hours). It reports 1 for a quick removal.
+func (s *Service) removed(ctx context.Context, w *store.Queries, email string, m store.AccessMember, account bool, now int64, confirmedBy string) (int, error) {
 	entry := map[string]any{"email": email}
 	if confirmedBy != "" {
 		entry["confirmedBy"] = confirmedBy
 	}
+	if account {
+		entry["account"] = true
+	}
 	quick := m.AddedAt != nil && now-*m.AddedAt < QuickRemoval.Milliseconds()
 	if quick {
-		entry["revokeSkipped"] = "removed less than 10 minutes after the dashboard added it"
-	} else if err := w.QueueAccessRevocation(ctx, email, now); err != nil {
+		entry["quickRemoval"] = "removed less than 10 minutes after the dashboard added it"
+	}
+	if err := w.QueueAccessRevocation(ctx, email, now); err != nil {
 		return 0, err
 	}
 	if err := s.audit(ctx, w, "access.removed", email, entry, now); err != nil {
@@ -487,7 +508,7 @@ func (s *Service) removed(ctx context.Context, w *store.Queries, email string, m
 
 func (s *Service) alertQuick(ctx context.Context, n int) {
 	if n > 0 {
-		s.alert(ctx, "access-sync-quick-removal", itoa(n)+" email(s) were removed from the dashboard's Cloudflare Access group less than 10 minutes after being added. Their sessions were not ended; check the audit log for who set them.")
+		s.alert(ctx, "access-sync-quick-removal", itoa(n)+" email(s) were removed from the dashboard's Cloudflare Access group less than 10 minutes after being added, and their sessions ended. Check the audit log for who set them.")
 	}
 }
 
@@ -705,6 +726,7 @@ func (s *Service) succeeded(ctx context.Context, st store.AccessSyncState) error
 	s.mu.Lock()
 	s.retryAt = time.Time{}
 	s.mu.Unlock()
+	s.aborts = 0
 	return err
 }
 

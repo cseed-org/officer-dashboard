@@ -71,7 +71,7 @@ type AccessSnapshot struct {
 	Invites                   []AccessInvite
 	Members                   []AccessMember
 	ActiveUsers, ActiveOwners int
-	// RecentRemovals is how many emails the sync removed since the time AccessSnapshot was given.
+	// RecentRemovals is how many account emails the sync removed since the time AccessSnapshot was given.
 	RecentRemovals int
 	// QueuedRevocations is how many session endings are still queued.
 	QueuedRevocations int
@@ -146,7 +146,7 @@ func (q *Queries) AccessSnapshot(ctx context.Context, removedSince int64) (*Acce
 	if err := q.q.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(is_owner),0) FROM users WHERE active=1`).Scan(&out.ActiveUsers, &out.ActiveOwners); err != nil {
 		return nil, err
 	}
-	if err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM audit_log WHERE entity_type='access_sync' AND action='access.removed' AND created_at>?`, removedSince).Scan(&out.RecentRemovals); err != nil {
+	if err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM audit_log WHERE entity_type='access_sync' AND action='access.removed' AND created_at>? AND json_extract(after_json,'$.account')=1`, removedSince).Scan(&out.RecentRemovals); err != nil {
 		return nil, err
 	}
 	if err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM access_sync_revocations`).Scan(&out.QueuedRevocations); err != nil {

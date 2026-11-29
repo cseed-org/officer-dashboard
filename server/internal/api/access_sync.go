@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"officerdashboard/internal/accesssync"
+	"officerdashboard/internal/auth"
 	"officerdashboard/internal/store"
 	"officerdashboard/internal/validate"
 )
@@ -331,7 +332,9 @@ func (c *Ctx) accessSyncRestore() error {
 		return err
 	}
 	// Someone removed this address in Cloudflare on purpose: owners hear that it is going back (F-4).
-	c.S.cfg.Alerts.Alert(context.WithoutCancel(c.Context()), "access-sync-restored", "A director pressed Restore access on the Officers page: an email someone had removed from the dashboard's Cloudflare Access group by hand is going back in. See the audit log for who and which.")
+	// Each restore gets its own alert key, so a second one within the hour isn't swallowed by
+	// the alerter's hourly limit (N-5). The key carries no email.
+	c.S.cfg.Alerts.Alert(context.WithoutCancel(c.Context()), "access-sync-restored-"+auth.UUID(), "A director pressed Restore access on the Officers page: an email someone had removed from the dashboard's Cloudflare Access group by hand is going back in. See the audit log for who and which.")
 	c.S.kickAccessSync()
 	writeJSON(c.W, 200, map[string]any{"ok": true})
 	return nil
@@ -368,9 +371,10 @@ func accessState(x *accesssync.StateIndex, email *string, wanted bool) *AccessSt
 	return &AccessStateDTO{Email: email, State: st.State, Detail: st.Detail}
 }
 
-// inviteWanted reports whether an invite's email belongs in the group: not accepted, not expired.
+// inviteWanted reports whether an invite's email belongs in the group: not accepted, and live
+// by the same rule the worker uses (an invite with no expiry lapses 7 days after creation).
 func inviteWanted(i *store.Invite, now int64) bool {
-	return i.AcceptedAt == nil && (i.ExpiresAt == nil || *i.ExpiresAt > now)
+	return i.AcceptedAt == nil && accesssync.InviteLive(i.ExpiresAt, i.CreatedAt, now)
 }
 
 // SetAccessSync attaches the worker (main builds it only when the sync is configured).

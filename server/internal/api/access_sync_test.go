@@ -249,6 +249,21 @@ func TestAccessSyncThroughTheAPI(t *testing.T) {
 	if restoredAlert == "" || strings.Contains(restoredAlert, "@") {
 		t.Fatalf("restore alert = %q (alerts %v)", restoredAlert, s.alerts.all()[before:])
 	}
+	// A second restore within the hour is alerted too (N-5).
+	s.pass()
+	s.fake.HandRemove("riley@example.org")
+	s.pass()
+	before = len(s.alerts.all())
+	s.mustOK(s.post("/api/admin/access-sync/restore", map[string]any{"accessEmail": "riley@example.org"}, d))
+	second := 0
+	for _, a := range s.alerts.all()[before:] {
+		if c, _ := a["content"].(string); strings.Contains(c, "Restore access") {
+			second++
+		}
+	}
+	if second != 1 {
+		t.Fatalf("a second restore within the hour wasn't alerted: %v", s.alerts.all()[before:])
+	}
 	s.pass()
 	if !strings.Contains(strings.Join(s.fake.Emails(), ","), "ava@example.org") {
 		t.Fatalf("not restored: %v", s.fake.Emails())
@@ -303,5 +318,20 @@ func TestAccessSyncAddAccountAndOwnerTurnedOffByAnotherOwner(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(s.fake.Emails(), ","), "owner@example.org") {
 		t.Fatal("the remaining owner lost access")
+	}
+}
+
+// N-4: the chip uses the worker's rule for a live invite. An old invite with no expiry lapses
+// seven days after it was created, so it isn't shown as being added forever.
+func TestInviteChipUsesTheWorkersExpiryRule(t *testing.T) {
+	s := newSyncEnv(t)
+	d := s.director()
+	created := s.clock.Add(-8 * 24 * time.Hour).UnixMilli()
+	s.exec(`INSERT INTO invites(id,name,discord_id,subteam_id,invited_by,method,token_hash,expires_at,access_email,created_at)
+ VALUES('inv-old','Old Invite','100000000000000780','team-events','user-director','link','h-old',NULL,'old.invite@example.org',?)`, created)
+	s.pass() // the switch-on preview: a plan exists
+	raw := string(s.mustOK(s.get("/api/invites", d)).Raw)
+	if !strings.Contains(raw, `"access":{"email":"old.invite@example.org","state":"none"}`) {
+		t.Fatalf("an eight-day-old invite with no expiry: %s", raw)
 	}
 }
