@@ -58,7 +58,9 @@ install -d -m 0700 /root/setup
 
 `/root/setup` is a private directory for the values you paste into files in the
 steps below; the tool reads them from there, so they never appear in a command.
-Delete it at the end.
+Create each file with an editor (for example `nano /root/setup/discord-client-secret`),
+never with `echo`, so the value stays out of your shell history. Delete the
+directory at the end.
 
 ### A. Check the host
 
@@ -124,6 +126,14 @@ permissions:
 - Zone: Zone Read, DNS Edit, Zone WAF Edit, Cache Rules Edit, Config Rules Edit,
   Bot Management Read.
 
+Only if you will use one of the two opt-in flags of step D, add its permission:
+
+- Account: Access: Organizations Edit, for `--allow-org-session-write`. It lets the
+  token change the account's global session length, which applies to every Access
+  application in the account.
+- Zone: Bot Management Edit, for `--allow-bot-fight-mode-off`. It lets the token turn
+  Bot Fight Mode off for the whole zone, including its other hostnames.
+
 Save it in `/root/setup/cloudflare-token`, then read the account:
 
 ```sh
@@ -146,6 +156,11 @@ before step D.
   --launchpad-email <a mentor's email, or your own for now>
 ```
 
+On an install people already use without Access, read
+[Putting Access in front of a live install](upgrade-existing.md#putting-access-in-front-of-a-live-install)
+first: list every officer, builder and mentor who signs in today, or they are locked
+out.
+
 `apply` reads the account again, prints the plan, and asks you to type the
 dashboard hostname before it changes anything. It creates the one-time PIN sign-in,
 the Officers and Launchpad groups, the three Access applications, the services
@@ -162,9 +177,11 @@ so check them in the Cloudflare dashboard: the cache rule must say **Bypass
 cache**, and Bot Fight Mode must be **Off**
 ([cloudflare.md](cloudflare.md) steps 6.1 and 7).
 
-Do not start the stack until `apply` exits 0 and says every step read back `ok`. If
-it stops, fix what it names and run it again: it continues where it stopped,
-without making a second copy. Then delete the token in Cloudflare and
+Start the stack only when `apply` exits 0 and its last line is "Next: … then start
+the stack". It exits 3 and says "Do not start the stack yet" when every step read
+back `ok` but a line about Access or the hostname is left: resolve that line first
+and run `apply` again. It exits 1 when it stopped: fix what it names and run it
+again; it continues where it stopped, without making a second copy. Then delete the token in Cloudflare and
 `/root/setup/cloudflare-token`. Details:
 [Setup apply](../configuration.md#setup-apply-scriptssetup-apply).
 
@@ -240,7 +257,11 @@ command for each one that does not.
 <install-dir>/scripts/setup verify
 ```
 
-It only reads, and needs no Cloudflare token. It checks the host files (owners,
+It changes nothing, and needs no Cloudflare token. It sends GET requests, plus the
+four requests `mcp-check` sends that the dashboard refuses (a call to `/mcp` without
+a token, its preflight, a token request with a bad code, and a service call
+without a dashboard token); each counts against the dashboard's per-address
+limits, so a run repeated within a minute may report "could not check". It checks the host files (owners,
 modes, lines setup cannot read), the running services, the dashboard through its
 public hostname with Cloudflare Access in front (the checks of
 [`mcp-check`](cloudflare.md#10-check-it-from-outside)), the backup store, when the
@@ -250,7 +271,9 @@ attention** says what was found, what was expected and what to do. It ends with
 "The install works as the documentation describes." and exits 0 only when every
 check is ok (1: a problem; 3: no problem, but something could not be checked). Run
 it again whenever something changes, and at least once a month: it warns 30 days
-before a service token expires.
+before a service token expires. It cannot see the dashboard's database, so it
+cannot tell whether the first owner has signed in: the **Setup** page's "First
+owner" step shows that.
 
 Then:
 

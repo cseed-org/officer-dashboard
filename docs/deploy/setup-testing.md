@@ -44,5 +44,14 @@ The list of what still has to be tried on a real account is
 - **Report what you find.** When you work through the real-world list, mark each
   line, and write down what the tool printed for anything that failed.
 
+## Known limits
+
+- **`verify` checks that Access is in front, not whose Access it is.** It accepts a
+  redirect to any team's Access sign-in, and does not compare the team or the
+  application with this install's. A hostname behind another team's Access would
+  pass; this is rare, because the hostname is the install's own.
+- **`verify` cannot see the database**, so it cannot tell whether the first owner
+  has signed in; the setup page can.
+
 This page changes as the real-world tests pass. Until a line there is marked
 passed, treat that part as untested on real accounts.

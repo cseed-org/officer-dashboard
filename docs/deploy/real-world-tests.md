@@ -332,6 +332,35 @@ you turn it on):
   output of your Compose version (PR 9).
 - [ ] The setup page (`/setup`) shows the install steps, and "Backups" turns to
   "looks done" after the first hourly backup (PR 9).
+- [ ] Run `verify` with Bot Fight Mode **on** and Access missing on a test hostname:
+  "the site without signing in" must say a Cloudflare challenge, not Access
+  (review of #134, N-1).
+- [ ] Run `verify` three times within a minute: a rate-limited mcp-check line reads
+  "could not check", not "problem" (review of #134, F-2).
+- [ ] Run `verify` on an install made by hand, with no `setup-state.json`: it exits
+  3, the tokens read "could not check", and nothing tells you to "fix" a healthy
+  file (review of #134).
+- [ ] Run `verify` after an interrupted `docker compose run … backup` left a one-off
+  container: the services still read `ok` (review of #134, N-2).
+- [ ] Read the verify container's Docker log (`docker logs` before it is removed, or
+  the json-file log): no secret (review of #134).
+- [ ] With the test install's `BACKUP_SINK_URL` pointed by mistake at the real
+  Worker, run verify: its first step must be to check `BACKUP_SINK_URL`, and it must
+  not lead you to replace the real Worker's secret (review of #134, F-3).
+- [ ] Setup page before the kit has run: "Backups" names `scripts/setup kit`. After
+  the first backup it reads "looks done"; after the backup service is stopped for
+  over 3 hours it reads "to do" (review of #134, F-6).
+- [ ] Roll back to the previous image with `.backup-status.json` in the volume: the
+  dashboard and the backup service start normally (review of #134).
+- [ ] Open the setup page as a director and as an officer: both are refused. Load it
+  with the browser's network panel open: no request to Cloudflare or Discord
+  (review of #134).
+- [ ] On the real install (live officers, no Access yet): list every officer in
+  `--officers-email`, and give the bots the services token right after `apply`.
+  Check that a bot call and an officer sign-in both still work (review of #134,
+  F-7).
+- [ ] `apply` exits 3 and says "Do not start the stack yet" when an Access
+  application differs (review of #134, F-1).
 
 ## 9. Clean up the test install (by hand, in the Cloudflare dashboard)
 

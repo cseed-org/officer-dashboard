@@ -52,6 +52,34 @@ confirm.
 
 Setup never deletes, and never starts or restarts a service.
 
+### Putting Access in front of a live install
+
+An install that people already sign in to without Cloudflare Access (only the
+dashboard's Discord sign-in in front) is the one case where `apply` changes who gets
+in. It creates the Officers and Launchpad groups with **only** the emails you pass,
+and puts the site behind them; it also puts `/api/ingest` and `/api/agent` behind
+the services token. `preview` and `apply` say so on such an install, and `apply`
+says how many emails each group will hold. Before you run `apply`:
+
+1. **List everyone who signs in today.** Pass `--officers-email` for **every**
+   officer, and `--launchpad-email` for every builder and mentor, each once
+   (repeatable). Anyone left out gets no email code at the sign-in, so cannot reach
+   the dashboard. You can add people later in Zero Trust → Access controls →
+   Policies → Rule groups ([Cloudflare setup, step 2](cloudflare.md#2-turn-on-one-time-pin-and-create-the-groups)).
+2. **Prepare the bots and agents.** Right after `apply`, give each program that
+   calls `/api/ingest` or `/api/agent` (the check-in bot, the Luma import, the
+   purchasing agent) the services token from `secrets/admin/` as the
+   `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers
+   ([Cloudflare setup, step 5](cloudflare.md#5-create-a-service-token-for-bots)).
+   Until then they are refused.
+3. **Tell the officers.** From then on, the first visit in a browser asks for their
+   email and a code sent to it, about once a month, before the Discord sign-in.
+
+`apply` creates the Access pieces before anything that publishes the hostname, and
+exits 3 ("Do not start the stack yet") if a line about Access or the hostname is
+left. Run `scripts/setup verify` afterwards: it checks that a request without
+sign-in is stopped and that the services token gets through.
+
 **Then, only if a line needs it:** `scripts/setup host --yes` to add a missing file
 or setting, `scripts/setup apply` to create a missing Cloudflare piece (it prints
 the plan again and waits for you to type the hostname), and `scripts/setup kit`
