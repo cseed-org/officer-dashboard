@@ -60,6 +60,9 @@ cd <install-dir>/server/deploy
 install -d -m 0700 /root/setup
 ```
 
+No git on the host? Use a [release package](#install-from-a-release-package-instead-of-git-clone)
+in place of the `git clone` line.
+
 `/root/setup` is a private directory for the values you paste into files in the
 steps below; the tool reads them from there, so they never appear in a command.
 Create each file with an editor (for example `nano /root/setup/discord-client-secret`),
@@ -333,6 +336,31 @@ cd <install-dir>/server/deploy
 
 All host Compose commands below run from this directory. Render the systemd
 updater template with the same installation path before enabling it.
+
+#### Install from a release package instead of git clone
+
+Each [release](https://github.com/cseed-org/officer-dashboard/releases/latest) has
+`officer-dashboard-<version>.tar.gz` under **Downloads**: the same source, scripts and docs
+as the tag, without the screenshot folders. Replace `<version>` with the release number:
+
+```sh
+curl -fLO https://github.com/cseed-org/officer-dashboard/releases/download/v<version>/officer-dashboard-<version>.tar.gz
+curl -fLO https://github.com/cseed-org/officer-dashboard/releases/download/v<version>/SHA256SUMS
+sha256sum -c SHA256SUMS --ignore-missing
+install -d <install-dir>
+tar -xzf officer-dashboard-<version>.tar.gz --strip-components=1 -C <install-dir>
+cd <install-dir>/server/deploy
+```
+
+Everything else in this guide is the same. The app updates the same way too: the
+updater pulls the approved image and needs no git checkout. What differs is the
+install directory's own files (Compose files, `scripts/setup`, `scripts/update`,
+these docs): a package has no git history, so `git pull` and `git checkout <tag>`
+do not work there. To refresh them, back up, then unpack the newer package over the
+same directory with the same `tar` command; your `.env`, `prod-image.env` and
+secret files are not in the package and stay as they are, but a file a newer
+release removed is left behind. Clone with git instead if you want `git pull`,
+`git status` and exact file removal on the host.
 For these manual rendering commands, choose a path without `&`, `|`, `\`, `%` or `"`; spaces are supported.
 
 ## 2. Set up Cloudflare

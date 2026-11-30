@@ -73,6 +73,12 @@ git clone https://github.com/cseed-org/officer-dashboard.git
 cd officer-dashboard
 ```
 
+Without git, download `officer-dashboard-<version>.tar.gz` (or `.zip`) from the
+[latest release](https://github.com/cseed-org/officer-dashboard/releases/latest) instead: the same
+source, scripts, tests and docs without the screenshot folders, at a fraction of the size.
+Unpack it and enter `officer-dashboard-<version>`. A package has no git history, so
+[moving to a newer version](docs/releases.md#what-a-release-carries) means downloading the newer package.
+
 For the Docker dev stack, install Docker with Compose v2 and run
 `docker compose -f compose.dev.yaml up -d --build --wait`. Open
 <http://localhost:4340/login?key=local-docker-development-only> and choose a role in **Developer mode**.

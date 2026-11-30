@@ -29,6 +29,85 @@ idempotent, so rerun the failed release-image workflow
 from Actions once CI is green; keep the original release/tag. See
 [image tags and verification](deployment.md#release-images-and-verification).
 
+## What a release carries
+
+A published release has three parts, none built by hand:
+
+| Part | Where | Made by |
+| --- | --- | --- |
+| Notes and the `vX.Y.Z` tag | the GitHub Release | release-please, when a person merges the release PR |
+| App image `ghcr.io/cseed-org/officer-dashboard:X.Y.Z` | GHCR | `release-publish.yml`, promoting the digest main CI built |
+| Release package `officer-dashboard-X.Y.Z.tar.gz`, `.zip` and `SHA256SUMS` | release assets, linked from a **Downloads** section in the notes | `release-package.yml` |
+
+The package is the tagged source: app, scripts, tests and every Markdown doc. It
+leaves out the screenshots (`docs/evidence` and the images under `web/design`),
+which are most of the repository's size; the images the app serves
+(`web/public`) stay. In the packaged docs, links into `docs/evidence` point at
+GitHub at the release tag, so they still open. It holds no binary and no image
+tarball: the app image stays on GHCR.
+
+The exclusion list is the `export-ignore` lines in `.gitattributes`, and nowhere
+else: `scripts/release-package.mjs` packages what `git archive` exports. It then
+refuses to continue if an image sits outside `web/public` or the package passes
+15 MB, so a new screenshot folder fails the packaging run instead of quietly
+growing the download. Fix that by adding an `export-ignore` line.
+
+GitHub's own **Source code** links follow the same `export-ignore` lines, so they
+are slim for every tag made after those lines reached `main`. They cannot rewrite
+links: the docs that link into `docs/evidence` have dead relative links there.
+`v0.15.0`'s Source code archives stay large, because GitHub builds them from that
+commit. Point people at the Downloads section.
+
+A package has no git history. Updating the app is unaffected (the updater pulls
+images), but refreshing the installed scripts and Compose files means downloading
+the newer package; see
+[Fresh install](deploy/fresh-install.md#install-from-a-release-package-instead-of-git-clone).
+
+Verify a download with `sha256sum -c SHA256SUMS --ignore-missing`, or its build
+provenance with `gh attestation verify officer-dashboard-X.Y.Z.tar.gz --repo cseed-org/officer-dashboard`.
+
+### Rerun or backfill a package
+
+Packaging runs on its own when a release is published, and never blocks image
+promotion. To rerun it, or to package a release published before this workflow
+existed, open **Actions > Attach release package > Run workflow** and enter the
+tag (`vX.Y.Z`), or run `gh workflow run release-package.yml -f tag=vX.Y.Z`.
+A rerun replaces the three assets and the Downloads section; it never creates,
+retags or deletes a release. The script and `.gitattributes` always come from
+`main`, so an older tag is packaged by today's rules. Rebuilt archives hold the
+same files, but their bytes, and so their checksums and attestations, can differ
+from the earlier run's.
+
+To try it locally without touching GitHub:
+
+```sh
+node scripts/release-package.mjs build --ref HEAD --out /tmp/package --snapshot
+```
+
+## How the number is chosen
+
+Nobody types a version number. Release-please reads the commit titles merged
+since the last release and proposes the next one in the release PR:
+
+| Merged since the last release | Next number |
+| --- | --- |
+| only `fix`, `perf` or `deps` | the patch goes up: `0.15.0` to `0.15.1` |
+| at least one `feat` | the minor goes up: `0.15.0` to `0.16.0` |
+| only `docs`, `ci`, `chore`, `test` and the other hidden types | no release and no new number |
+
+It writes that number to `version.txt`, `.release-please-manifest.json`, both
+`package.json` files and both lockfiles. Merging the release PR is the one manual
+step, and it publishes the tag and release with that number.
+
+The packaging run then checks the number before attaching anything: the tag must
+equal `v` + `version.txt` at the tagged commit, both `package.json` files must
+carry the same version, and it must be greater than every other published stable
+release. A manual run skips only the last check, so an older release can be
+backfilled. The package file names, the Downloads section and the image tag all
+carry that number. `dashboard version` inside the image prints the commit
+instead, because the release image is the one CI already built, promoted without
+a rebuild.
+
 Dependabot uses `deps:` / `deps-dev:` titles. The auto-merge workflow runs only
 when both the PR author and the event actor are `dependabot[bot]`, parses the
 structured `updated-dependencies` YAML trailer in Dependabot's own commit
