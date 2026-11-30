@@ -270,7 +270,7 @@ when you look for **DNS**, you are still inside the Account policy.
 | --- | --- | --- | --- |
 | Zone | Read | none | Finding the zone and its plan |
 | DNS | Edit | none | The hostname's record |
-| Zone WAF | Edit | none | The skip rule for agents and services |
+| Zone WAF | Edit | Zone WAF Rules (seen in the form 2026-11-30) | The skip rule for agents and services |
 | Cache Rules | Edit | Cache Settings | The cache bypass rule |
 | Config Rules | Edit | Config Settings | The consent page rule |
 | Bot Management | Read | none | Reading Bot Fight Mode |
