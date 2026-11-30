@@ -85,6 +85,24 @@ What the run found, in order. Each line says where the fix went.
    `server/internal/setup/apply_cmd.go`, the names in the "token lacks …" messages
    (`cfprovision/apply.go`), `dashboard setup -h` and
    `docs/configuration.md` all carry the old list and should name both.
+9. **First real `preview` (step C) ran and exited 0:** 8 ok, 17 create, 1 drift,
+   1 unknowable, 1 manual, and no area reported as unreadable. The token was made
+   with an Account policy and a Zone policy, using the names the form showed
+   ("Cache Settings", "Config Settings", "Zone WAF Rules"); reads worked, writes
+   are not proven until `apply`. It found the hand-made tunnel, route, DNS record,
+   `dashboard-backups-host` service token and the backup Access application
+   (named "backups", matched by hostname), and wants to create the D1 database and
+   Worker. What the guide did not prepare the reader for:
+   - **Launchpad cannot be left empty.** `apply` refuses to create an Access group
+     without a member, so a club with nobody for Launchpad yet must still pass one
+     `--launchpad-email`. Step D should say so.
+   - **A service token made by hand has no secret on a new host.** The preview
+     calls it `unknowable`; `apply` then asks for a rotation by hand and two files
+     written by hand. The guide should say this before `apply`, with the commands.
+   - **Global session duration** (`manual`) and **Bot Fight Mode** (`drift`) each
+     need a by-hand change or an extra token permission and flag; the guide's
+     step C mentions the flags but not that a typical account hits both.
+   - The token file again came out 0644 (finding 7); the launcher warned.
 
 ## 0. Before you start
 
