@@ -10,7 +10,7 @@ To move a working install to another machine, follow
 (`scripts/setup export` and `import`).
 
 There are two ways to install. **The normal way is one tool, `scripts/setup`**,
-described first: you do four things by hand that no tool can do for you, then
+described first: you do six things by hand that no tool can do for you, then
 run eight commands. [The manual steps](#the-manual-steps-reference-and-fallback)
 after it describe the same result by hand, about 45 steps. They stay the
 reference for what the tool does, and the fallback when it stops.
@@ -55,52 +55,119 @@ never changes what already exists: it fills in only what is missing, and reports
 anything that differs with what to do about it. Each step prints its plan before it
 writes. The tool never starts or restarts a service; you do that in step F.
 
-Do the four things in "Before you start" first, then steps A to H in order. Some
+Do the six things in "Before you start" first, then steps A to H in order. Some
 lines link into the manual steps further down for a detail; read that part, then
 come back here.
 
 ### Before you start: what the tool cannot do
 
-1. **The host.** A 64-bit Linux host with Git, Docker (rootful, with Compose v2 and
-   buildx) and Python 3.11+, as listed in [step 1](#1-before-you-start) of the
-   manual steps.
-2. **Your domain on Cloudflare, and the Zero Trust team.** Moving the nameservers
-   and opening Zero Trust (it asks for payment details, even on the free plan)
-   have no API, so you do both by hand: [Cloudflare setup, step 0](cloudflare.md#0-put-your-domain-on-cloudflare-and-open-zero-trust).
-3. **The Discord application and its redirect address.** Create the application
-   and register `https://<your-hostname>/auth/callback` as its redirect: items 1
-   and 2 of [step 3](#3-create-the-discord-app). Discord has no API for either.
-   Save the Client ID and the Client Secret.
-4. **An approved image you can pull.** A maintainer approves an image
-   ([approval gate](#github-approval-gate-repository-settings-requires-approval)),
-   and the host logs in to the registry
-   ([Sign in to the private image registry](#sign-in-to-the-private-image-registry)).
+Do these six things in order. Each one ends with a check; go on only when it passes.
+Nothing below needs a value you have not been told to collect yet.
 
-Recommended: a separate recovery workstation with the `age` command-line tool, so
-the backup key never touches the host (step E).
+**1. Check the host.** A 64-bit Linux host with Git, Docker (rootful, with Compose v2
+and buildx) and Python 3.11+. Each of these must print a version:
 
-Then, as root on the host, get the code and stay in its deploy directory. Every
-command below runs from there. Replace `<install-dir>` with your absolute install
-path (any directory works; quote it if it contains spaces) and `<your-hostname>`
-with the dashboard hostname, such as `officers.example.org`.
+```sh
+git --version
+python3 --version
+docker --version
+docker compose version
+docker buildx version
+```
+
+**2. Choose three names and write them down.** Every command below uses them.
+
+| Placeholder | What it is | Example |
+| --- | --- | --- |
+| `<your-hostname>` | The address officers will open. A subdomain of a domain you own | `officers.example.org` |
+| `<install-dir>` | Where the code and the install's own files live. Any absolute path; quote it if it contains spaces | `/opt/officer-dashboard` |
+| `<values-dir>` | A folder for the secret values you paste in during setup. You delete it at the end | `/root/officer-dashboard-values` |
+
+The backups get their own hostname, `backups.<your domain>` unless you choose another
+with `--backup-hostname` in step B. Check that nothing else uses it.
+
+**3. Get the code and make the values folder.** Become root and stay root: every
+command from here on runs as root, from the deploy directory.
 
 ```sh
 sudo -i
 git clone https://github.com/cseed-org/officer-dashboard.git <install-dir>
+install -d -m 0700 <values-dir>
 cd <install-dir>/server/deploy
 ```
 
 No git on the host? Use a [release package](#install-from-a-release-package-instead-of-git-clone)
 in place of the `git clone` line.
 
-The steps below have you paste secret values into files; the tool reads them from
-those files, so they never appear in a command. Keep the files in any folder you
-choose (one only root can read is safest) and replace `<values-dir>` with its
-absolute path. Create each file with an editor (for example
-`nano <values-dir>/discord-client-secret`), never with `echo`, so the value stays
-out of your shell history, and run `chmod 600` on it: setup warns when other users
-can read one. Use the files themselves, not symbolic links, which setup refuses.
-Delete the files at the end.
+**4. An approved image this host can pull.** Every `scripts/setup` step runs from the
+dashboard's image, so step A fails with "Cannot resolve …:prod" until both halves are done.
+
+- *Approve an image* (a repository maintainer, once per release). Find the newest
+  commit on `main` whose **CI** run for the push to `main` is green: in GitHub, open
+  **Actions** → **CI**, filter to branch `main` and event `push`, open the newest
+  green run and copy its full 40-character commit SHA. A commit merged by Dependabot
+  may have no such run; use the newest commit that does. Then **Actions** →
+  **Approve production image** → **Run workflow** on `main` with that SHA. The run
+  waits: open it, choose **Review deployments**, tick `production` and **Approve and
+  deploy**. Background:
+  [approval gate](#github-approval-gate-repository-settings-requires-approval).
+- *Log in to the registry as root.* The image is private. In GitHub, create a
+  personal access token (classic) with only `read:packages`, then, still in the root
+  shell:
+  ```sh
+  docker login ghcr.io --username YOUR_GITHUB_USERNAME
+  ```
+  Paste the token at the Password prompt. The login must be root's, not your own
+  user's: `scripts/setup` and the updater run as root. Details and credential stores:
+  [Sign in to the private image registry](#sign-in-to-the-private-image-registry).
+
+Check, as root: this prints a digest starting `sha256:`.
+
+```sh
+docker buildx imagetools inspect ghcr.io/cseed-org/officer-dashboard:prod
+```
+
+**5. Your domain on Cloudflare, and the Zero Trust team.** Moving the nameservers and
+opening Zero Trust (it asks for payment details, even on the free plan) have no API, so
+you do both by hand:
+[Cloudflare setup, step 0](cloudflare.md#0-put-your-domain-on-cloudflare-and-open-zero-trust).
+Check: the domain shows **Active** under **Domains**, and the Zero Trust home page opens.
+
+**6. The Discord application and its redirect address.** In the
+[Discord Developer Portal](https://discord.com/developers/applications), create an
+application, and under **OAuth2** add the redirect
+`https://<your-hostname>/auth/callback` (no trailing slash). Discord has no API for
+either. Then save two values from the **OAuth2** page into files, as shown under
+"The value files" below: the **Client ID** and the **Client Secret** (**Reset Secret**
+shows it once).
+
+#### The value files
+
+The tool reads secret values from files, so they never appear in a command or in your
+shell history. These are all of them, and the step that reads each:
+
+| File | What you paste into it | Where the value comes from | Read by |
+| --- | --- | --- | --- |
+| `<values-dir>/discord-client-id` | Discord Client ID | Developer Portal → your application → **OAuth2** | Step B |
+| `<values-dir>/discord-client-secret` | Discord Client Secret | Same page, **Reset Secret** | Step B |
+| `<values-dir>/discord-bot-token` | Bot token. Optional: only for invitation DMs | Same application → **Bot** → **Reset Token** | Step B |
+| `<values-dir>/cloudflare-token` | Cloudflare API token | You create it in step C, which lists its permissions | Steps C and D |
+
+Create each file with an editor, never with `echo`, then close it to other users:
+
+```sh
+nano <values-dir>/discord-client-id      # paste the value, Ctrl-O, Enter, Ctrl-X
+chmod 600 <values-dir>/discord-client-id
+```
+
+One value per file, on one line, with nothing else in it. Use the files themselves,
+not symbolic links, which setup refuses; setup warns when other users can read one.
+You delete the whole folder at the end of step H.
+
+Two more things are asked for later and are not files: the sign-in emails of your
+officers and Launchpad members (step D), and the backup key's public recipient
+(step E). Recommended for step E: a separate recovery workstation with the `age`
+command-line tool, so the backup key never touches the host.
 
 ### A. Check the host
 
@@ -124,16 +191,27 @@ Write the env files and the secret directories, and pin the approved image:
 ```
 
 It generates the backup bearer, a secret the backup service and the backup Worker
-share, in `secrets/backup/bearer` (step D uploads it to the backup Worker). Lines marked `missing` are filled by the next steps; run the
-command again later and the steps already done are kept. Setup never chooses the
+share, in `secrets/backup/bearer` (step D uploads it to the backup Worker).
+
+The plan ends with several lines marked `missing`, each with advice such as "pass
+--discord-client-id" or "give tunnel-token with `scripts/setup host --secret …`", and
+after writing it says to run `npx wrangler secret put BACKUP_BEARER_SECRET`. That
+advice is for the manual route. **Do none of it here**: the next steps fill each one.
+
+| `missing` line | Filled by |
+| --- | --- |
+| `DISCORD_CLIENT_ID`, `secrets/app/discord-client-secret` | The `discord` command just below |
+| `secrets/tunnel-token`, `secrets/backup/access-client-id`, `secrets/backup/access-client-secret` | Step D, which also gives the Worker the backup bearer |
+| `BACKUP_AGE_RECIPIENT` | Step E |
+| `BOOTSTRAP_OWNER_DISCORD_ID` | Step G |
+
+Run the command again later and the steps already done are kept. Setup never chooses the
 Compose project name or the tunnel subnet: if Docker already uses the defaults for
 something setup cannot prove is this install, it stops and says what to pass. All
 options: [Host files](../configuration.md#host-files-scriptssetup).
 
-Then store the Discord values. Save the Client ID in `<values-dir>/discord-client-id`
-and the Client Secret in `<values-dir>/discord-client-secret`, and, if you want
-invitation DMs, the bot token (**Bot** → **Reset Token**) in
-`<values-dir>/discord-bot-token`:
+Then store the Discord values from the three files you made in
+[The value files](#the-value-files) (the bot token is optional):
 
 ```sh
 <install-dir>/scripts/setup discord --dry-run \

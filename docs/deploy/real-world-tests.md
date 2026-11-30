@@ -12,14 +12,55 @@ Mark each line: `[ ]` not run, `[x]` passed, `[!]` failed (write what happened).
 
 - Merged: #119 paths, #124 preview, #125 and #127 Cloudflare apply, #126 host
   files, #128 Discord, #129 backup Worker, database and backup sign-in, #130 access
-  email, #131 export and import, #132 access sync, #133 recovery kit.
-- In review: #134, `scripts/setup verify`, the setup-page steps and this
-  documentation.
-- Planned: an owner take-over of leftover emails after a restore.
+  email, #131 export and import, #132 access sync, #133 recovery kit, #134
+  `scripts/setup verify`, the setup-page steps and this documentation, #135 an owner
+  take-over of leftover emails after a restore.
 
 Keep this file up to date: add a line whenever a pull request's status lists
 something under "Unproven until the first real run". Items added from a review say
 which one, for example "(review of #129)".
+
+## Run log: first real install (2026-11-30)
+
+The first run on real accounts, following [Fresh install](fresh-install.md) step by
+step. Host: Raspberry Pi (aarch64), Debian 13, Docker 29.10.1 (rootful), Compose
+v5.8.0, buildx v0.39.1, Python 3.13.5. Image: commit `3d855f9` (#138), approved as
+`:prod`. It is the real install, not a `--name-prefix` test install, so lines that
+need a test prefix stay `[ ]`.
+
+What the run found, in order. Each line says where the fix went.
+
+1. **Step A failed before anything else:** "Cannot resolve
+   ghcr.io/cseed-org/officer-dashboard:prod". No image had ever been approved (the
+   **Approve production image** workflow had no runs) and root had no registry
+   login. The guide listed both as prerequisite 4 of 4, behind two links into the
+   manual steps. *Fixed in the guide:* "Before you start" is now six ordered steps,
+   each with a check, and the image comes before step A with the commands inline.
+2. **The newest commit on `main` could not be approved.** Three Dependabot merges had
+   no CI run for the push, so the approval workflow would have refused them. The
+   newest commit with a green push run was three commits back. *Fixed in the guide:*
+   it now says how to find that commit. (#142 is about the missing CI runs.)
+3. **The guide never said where a value goes before you run anything.** There was no
+   example values folder, no command to create it, and the value files were named
+   only inside steps B and C. *Fixed in the guide:* a table of every value file, what
+   goes in it, where the value comes from and which step reads it.
+4. **The registry login must be root's.** The guide said "the same OS identity"; a
+   login as the ordinary user leaves `scripts/setup` (root) unable to pull. *Fixed in
+   the guide.*
+5. **`host` prints advice that belongs to the manual route.** Its `missing` lines say
+   "pass --discord-client-id", "pass --owner-discord-id" and "give tunnel-token with
+   `scripts/setup host --secret …`", and after writing it says to run
+   `npx wrangler secret put BACKUP_BEARER_SECRET`. On the normal route none of that
+   is done by hand: steps B (`discord`), D, E and G fill each one. *Fixed in the
+   guide:* step B now says which later step fills each `missing` line and to ignore
+   the wrangler line. *Still to fix in the setup program* (needs a new image): the
+   messages themselves.
+6. **The backup hostname is chosen silently.** `host` wrote
+   `BACKUP_SINK_URL=https://backups.<domain>` without the guide having mentioned it.
+   *Fixed in the guide:* named in "Before you start", item 2.
+7. Value files made with `nano` under `sudo` came out mode 0644. `discord` would
+   have warned; the folder is 0700, so nothing was exposed. The guide's `chmod 600`
+   line now sits right under the `nano` line.
 
 ## 0. Before you start
 
@@ -43,17 +84,17 @@ which one, for example "(review of #129)".
 
 ## 1. Host and launcher (real Linux host, real Docker, real image)
 
-- [ ] `scripts/setup host --dry-run` prints a plan and changes nothing (check the
+- [x] `scripts/setup host --dry-run` prints a plan and changes nothing (check the
   file times before and after).
-- [ ] `scripts/setup host --yes` writes `.env`, `dashboard.env`, `backup.env` and
+- [x] `scripts/setup host --yes` writes `.env`, `dashboard.env`, `backup.env` and
   the secret directories. Check owners and modes:
   `secrets/app/*` owner 10001, mode 0400; `secrets/backup/*` owner 10001, mode
   0400; `secrets/tunnel-token` (later) owner 65532, mode 0400.
-- [ ] Run `host --yes` a second time: it reports nothing to do, and no file's
+- [x] Run `host --yes` a second time: it reports nothing to do, and no file's
   content, mode, owner or modified time changes.
 - [ ] Run from a directory that is not `/opt/officer-dashboard`, and from a path
   with a space in its name.
-- [ ] `prod-image.env` is written once and never replaced on a later run.
+- [x] `prod-image.env` is written once and never replaced on a later run.
 - [ ] `scripts/setup install-units` renders the systemd units for the real path;
   `systemd-analyze verify` accepts them; the update timer is **not** enabled
   unless you asked for it.
@@ -178,10 +219,11 @@ Different-format checks (on the test prefix):
 
 Nothing here has run against real Discord.
 
-- [ ] `scripts/setup discord`: a correct client ID and secret are accepted; a wrong
-  secret is refused and nothing is written.
+- [ ] `scripts/setup discord`: a correct client ID and secret are accepted (passed
+  2026-11-30, with a bot token); a wrong secret is refused and nothing is written
+  (not tried yet).
 - [ ] A bot token from a different application is refused.
-- [ ] With a bot token, the tool says whether the redirect address
+- [x] With a bot token, the tool says whether the redirect address
   `<APP_URL>/auth/callback` is registered in the Discord application.
 - [ ] The values typed are never shown on screen or left in a file other than the
   documented secret files.
