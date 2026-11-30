@@ -40,8 +40,8 @@ function fixture(t, files = {}, { tag = 'v1.2.3' } = {}) {
     'docs/evidence/run/README.md': '# Run\n\n## Setup\n',
     'docs/evidence/run/home.png': PNG,
     'web/design/index.html': '<!doctype html><title>mock-up</title>\n',
-    'web/design/shots/home.png': PNG,
-    'web/design/shots/validation.json': '{}\n',
+    'web/design/captures/home.png': PNG,
+    'web/design/captures/validation.json': '{}\n',
     'web/public/logo.png': PNG,
     'scripts/update': '#!/usr/bin/env python3\nprint("update")\n',
     ...files,
@@ -107,7 +107,7 @@ test('the package holds the source without screenshots, in tar.gz and zip with c
   assert.deepEqual(readdirSync(out).sort(), ['SHA256SUMS', 'officer-dashboard-1.2.3.tar.gz', 'officer-dashboard-1.2.3.zip']);
 
   const expected = ['.gitattributes', 'README.md', 'docs/guide.md', 'docs/other.md', 'package.json', 'scripts/update',
-    'version.txt', 'web/design/index.html', 'web/design/shots/validation.json', 'web/package.json', 'web/public/logo.png']
+    'version.txt', 'web/design/index.html', 'web/design/captures/validation.json', 'web/package.json', 'web/public/logo.png']
     .map((file) => `officer-dashboard-1.2.3/${file}`).sort();
   assert.deepEqual(tarList(out, 'officer-dashboard-1.2.3.tar.gz'), expected);
   const zip = zipEntries(path.join(out, 'officer-dashboard-1.2.3.zip'));
