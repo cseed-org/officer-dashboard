@@ -131,7 +131,28 @@ What the run found, in order. Each line says where the fix went.
     - A zone with an existing rate limiting rule gets a `manual` item (tick "All
       rate limiting rules" on the skip rule) that only appears in the apply plan,
       not in `preview`.
-    - *Not yet checked by eye:* the cache rule says Bypass cache.
+    - Checked by eye by the operator: the cache rule reads **Bypass cache** (first
+      confirmation that `cache: false` gives that on real Cloudflare). After ticking
+      "All rate limiting rules" by hand, the rule read back from the API with
+      `phases: ["http_ratelimit"]`.
+11. **First real `kit` (step E), key made on the host and shown once: worked.**
+    `BACKUP_AGE_RECIPIENT` was written to `backup.env`. Found on the way:
+    - The operator read the long closing output ("Setup restarted nothing …") as a
+      failure and pasted it into a chat to ask. That output prints the bearer and
+      both service token secrets in full, so they were exposed. The guide's step E
+      should say what a successful end looks like and that everything after "The rest
+      of the recovery kit" is secret; the tool could end with one plain "Done" line.
+    - Service token secrets now start `cfast_` (54 characters).
+12. **Step F as written worked on the first try:** pull, `migrate` (43 migrations),
+    `up -d`; dashboard healthy, cloudflared registered 4 connections. From outside:
+    `/` still 302 to Access, `/mcp` 405 and the discovery path 200 JSON from the
+    dashboard (no challenge, with Bot Fight Mode still on), `/api/ingest/…` 401,
+    backup hostname 403. A manual `run --rm --no-deps backup backup` exited 0 and
+    printed a snapshot id. The backup container logs nothing on a successful
+    backup, so "the backup service backs up at once" cannot be seen in its log;
+    the guide should give the manual command as the check. Docker on Raspberry Pi
+    OS prints "Your kernel does not support memory limit capabilities" for every
+    container; harmless, worth one line in the guide.
 
 ## 0. Before you start
 
