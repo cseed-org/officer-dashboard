@@ -119,6 +119,23 @@ to pass. Major updates receive the
 `major-update` label — created on the fly if missing — and require manual review
 and merging. PRs with missing, incomplete or unrecognized metadata are left alone. Node upgrades stay on LTS majors; odd-numbered Node majors are excluded from automatic dependency updates.
 
+The workflow queues auto-merge with the release App's token, not the default
+`GITHUB_TOKEN`. GitHub records whoever queued auto-merge as the merger, and it
+starts no workflow for a push made by `github-actions[bot]`: a Dependabot PR
+queued with `GITHUB_TOKEN` reached `main` with no CI run, no `sha-` image and
+no release-please run. Merged by the App, it starts them like any other merge.
+
+To read the App key, the workflow runs on `pull_request_target`. A run that
+Dependabot starts on `pull_request` gets no Actions secrets, and it runs the
+PR's own copy of the workflow. `pull_request_target` runs the copy on `main`,
+so a PR cannot change the steps that handle the key. In exchange the workflow
+must never run the PR's code: it checks out the base commit only, installs
+nothing and restores no cache. The key is read by one step, only after the
+update is known to be minor or patch, and the token it mints goes to the
+merge step alone. `scripts/release-publish.test.mjs` pins these properties;
+keep them when editing the workflow. If the App secrets are missing, that step
+fails and the PR waits for a person.
+
 Maintainers must enable repository auto-merge and require the `pr-title` check
 alongside existing checks.
 Install a repository-scoped GitHub App with contents and pull requests write

@@ -1,11 +1,18 @@
 name: Dependabot auto-merge
 
+# pull_request_target, not pull_request, for two reasons. A run Dependabot
+# starts on pull_request gets no Actions secrets, so it could not read the
+# release App key. And pull_request_target always runs the copy of this file on
+# main, so a pull request (an action bump, say) cannot change the steps that
+# handle that key. The price is that this workflow must never run the pull
+# request's code: it checks out the base commit only, installs nothing and
+# restores no cache. scripts/release-publish.test.mjs pins all of this.
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, reopened, synchronize]
 
 permissions:
-  contents: write
+  contents: read
   pull-requests: write
   issues: write
 
@@ -47,10 +54,22 @@ jobs:
           echo "Highest Dependabot update type: $highest"
           echo "highest=$highest" >> "$GITHUB_OUTPUT"
           echo "head=$head" >> "$GITHUB_OUTPUT"
+      # GitHub records whoever queued auto-merge as the merger. Queued with
+      # GITHUB_TOKEN, the merge is github-actions[bot]'s, and GitHub starts no
+      # workflow for its push to main: no CI run, no image, no release PR.
+      # Queued with the release App's token, the push starts them all.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        if: contains(fromJSON('["version-update:semver-minor","version-update:semver-patch"]'), steps.update.outputs.highest)
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
       - name: Queue minor and patch updates behind required checks
         if: contains(fromJSON('["version-update:semver-minor","version-update:semver-patch"]'), steps.update.outputs.highest)
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
           HEAD: ${{ steps.update.outputs.head }}
         run: gh pr merge --auto --squash --match-head-commit "$HEAD" "$PR_URL"
