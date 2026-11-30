@@ -103,6 +103,35 @@ What the run found, in order. Each line says where the fix went.
      need a by-hand change or an extra token permission and flag; the guide's
      step C mentions the flags but not that a typical account hits both.
    - The token file again came out 0644 (finding 7); the launcher warned.
+10. **First real `apply` (step D) ran to the end: 15 steps, 18 writes, every step
+    read back ok**, with `--officers-email` and `--launchpad-email` and the hostname
+    typed at the prompt. Token names that proved enough for the writes: the Account
+    list in step C plus, in a Zone policy, Zone Read, DNS Edit, "Zone WAF Rules"
+    Edit, "Cache Settings" Edit, "Config Settings" Edit, Bot Management Read. So the
+    first real `POST` to each of the three rule phases, the D1 create and migrations,
+    the Worker upload, the tunnel-token fetch and the Worker custom domain all work.
+    Checked afterwards, independently of the tool:
+    - `preview` again: 24 ok, 0 create, 1 drift (Bot Fight Mode, left on by choice),
+      4 unknowable, 0 manual.
+    - From outside with no credentials: `https://<hostname>/` answers 302 to
+      `<team>.cloudflareaccess.com`; `/api/ingest` 401; the backup hostname 403;
+      `/mcp` and the discovery path 530 (bypass works, no connector running yet).
+    - Backup hostname with the hand-pasted service token: reaches the Worker, which
+      answers its own JSON 401 for the missing bearer; with a wrong secret Access
+      itself answers an HTML 401. Service token secrets are no longer 64 hex
+      characters (this one is 54 characters).
+    - Secret files: `secrets` 0711, `tunnel-token` 65532 0400, `secrets/admin` 0700
+      with both services files root 0400, backup and app files 10001 0400.
+    Found on the way:
+    - The plan's "People sign in to <hostname> today … everyone else is locked out"
+      warning appears on a brand-new install where nobody can sign in (route and DNS
+      exist, no connector). The guide should say to expect it.
+    - Hand-written secret files came out root 0644; `apply` accepted them as "already
+      on the host" without remarking on owner or mode. They were fixed by hand.
+    - A zone with an existing rate limiting rule gets a `manual` item (tick "All
+      rate limiting rules" on the skip rule) that only appears in the apply plan,
+      not in `preview`.
+    - *Not yet checked by eye:* the cache rule says Bypass cache.
 
 ## 0. Before you start
 
