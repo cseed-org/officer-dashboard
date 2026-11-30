@@ -1,0 +1,262 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { crc32, inflateRawSync } from 'node:zlib';
+import { buildPackage, checkVersion, rewriteEvidenceLinks, upsertDownloads } from './release-package.mjs';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const REPO = 'cseed-org/officer-dashboard';
+const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+
+function git(cwd, ...args) {
+  return execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false',
+    '-c', 'tag.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd, encoding: 'utf8' });
+}
+
+/** A throwaway repository shaped like this one. `files` overrides or adds to the defaults; null removes. */
+function fixture(t, files = {}, { tag = 'v1.2.3' } = {}) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'release-package-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const all = {
+    '.gitattributes': 'docs/evidence export-ignore\nweb/design/**/*.png export-ignore\n',
+    'version.txt': '1.2.3\n',
+    'package.json': '{ "name": "root", "version": "1.2.3" }\n',
+    'web/package.json': '{ "name": "web", "version": "1.2.3" }\n',
+    'README.md': '# Fixture\n\nSee [the guide](docs/guide.md).\n',
+    'docs/guide.md': [
+      '# Guide',
+      'Screenshots are in [evidence/run](evidence/run/).',
+      'Read the [notes](evidence/run/README.md#setup).',
+      '![Home page](evidence/run/home.png "Home")',
+      'An [unrelated link](other.md) and <https://example.org/docs/evidence/x.png> stay.',
+      '',
+    ].join('\n'),
+    'docs/other.md': '# Other\n',
+    'docs/evidence/run/README.md': '# Run\n\n## Setup\n',
+    'docs/evidence/run/home.png': PNG,
+    'web/design/index.html': '<!doctype html><title>mock-up</title>\n',
+    'web/design/shots/home.png': PNG,
+    'web/design/shots/validation.json': '{}\n',
+    'web/public/logo.png': PNG,
+    'scripts/update': '#!/usr/bin/env python3\nprint("update")\n',
+    ...files,
+  };
+  for (const [name, content] of Object.entries(all)) {
+    if (content === null) continue;
+    mkdirSync(path.join(dir, path.dirname(name)), { recursive: true });
+    writeFileSync(path.join(dir, name), content);
+  }
+  git(dir, 'init', '--quiet', '--initial-branch=main');
+  git(dir, 'add', '--all');
+  git(dir, 'update-index', '--chmod=+x', 'scripts/update');
+  git(dir, 'commit', '--quiet', '-m', 'feat: fixture');
+  if (tag) git(dir, 'tag', tag);
+  return dir;
+}
+
+const outDir = (dir) => path.join(dir, 'dist-out');
+const build = (dir, options = {}) => buildPackage({ cwd: dir, ref: 'v1.2.3', outDir: outDir(dir), repo: REPO, publishedTags: [], ...options });
+
+/** List and read a .tar.gz with the system tar, independently of the script's own tar code. */
+function tarList(dir, name) {
+  return execFileSync('tar', ['-tzf', name], { cwd: dir, encoding: 'utf8' }).split(/\r?\n/).filter(Boolean).sort();
+}
+function tarRead(dir, name, member) {
+  return execFileSync('tar', ['-xzOf', name, member], { cwd: dir, encoding: 'utf8' });
+}
+
+/** A minimal zip reader: names, Unix modes and CRC-checked contents from the central directory. */
+function zipEntries(file) {
+  const zip = readFileSync(file);
+  const end = zip.lastIndexOf(Buffer.from('504b0506', 'hex'));
+  assert.ok(end >= 0, 'zip has an end-of-central-directory record');
+  const count = zip.readUInt16LE(end + 10);
+  let at = zip.readUInt32LE(end + 16);
+  const entries = new Map();
+  for (let i = 0; i < count; i += 1) {
+    assert.equal(zip.readUInt32LE(at), 0x02014b50, 'central directory entry signature');
+    const method = zip.readUInt16LE(at + 10);
+    const expectedCrc = zip.readUInt32LE(at + 16);
+    const compressed = zip.readUInt32LE(at + 20);
+    const nameLength = zip.readUInt16LE(at + 28);
+    const skip = zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
+    const mode = zip.readUInt32LE(at + 38) >>> 16;
+    const local = zip.readUInt32LE(at + 42);
+    const name = zip.subarray(at + 46, at + 46 + nameLength).toString('utf8');
+    assert.equal(zip.readUInt32LE(local), 0x04034b50, 'local header signature');
+    const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+    const raw = zip.subarray(start, start + compressed);
+    const data = method === 8 ? inflateRawSync(raw) : raw;
+    assert.equal(crc32(data), expectedCrc, `${name}: CRC matches`);
+    entries.set(name, { mode, data });
+    at += 46 + nameLength + skip;
+  }
+  return entries;
+}
+
+test('the package holds the source without screenshots, in tar.gz and zip with checksums', (t) => {
+  const dir = fixture(t);
+  const result = build(dir);
+  assert.equal(result.version, '1.2.3');
+  const out = outDir(dir);
+  assert.deepEqual(readdirSync(out).sort(), ['SHA256SUMS', 'officer-dashboard-1.2.3.tar.gz', 'officer-dashboard-1.2.3.zip']);
+
+  const expected = ['.gitattributes', 'README.md', 'docs/guide.md', 'docs/other.md', 'package.json', 'scripts/update',
+    'version.txt', 'web/design/index.html', 'web/design/shots/validation.json', 'web/package.json', 'web/public/logo.png']
+    .map((file) => `officer-dashboard-1.2.3/${file}`).sort();
+  assert.deepEqual(tarList(out, 'officer-dashboard-1.2.3.tar.gz'), expected);
+  const zip = zipEntries(path.join(out, 'officer-dashboard-1.2.3.zip'));
+  assert.deepEqual([...zip.keys()].sort(), expected);
+
+  // Executable scripts stay executable in both formats; ordinary files do not become executable.
+  assert.equal(zip.get('officer-dashboard-1.2.3/scripts/update').mode & 0o777, 0o755);
+  assert.equal(zip.get('officer-dashboard-1.2.3/version.txt').mode & 0o777, 0o644);
+  const verbose = execFileSync('tar', ['-tvzf', 'officer-dashboard-1.2.3.tar.gz'], { cwd: out, encoding: 'utf8' });
+  assert.match(verbose, /^-rwxr-xr-x .*scripts\/update$/m);
+  assert.match(verbose, /^-rw-r--r-- .*version\.txt$/m);
+  assert.deepEqual(zip.get('officer-dashboard-1.2.3/web/public/logo.png').data, PNG, 'binary files survive unchanged');
+
+  const sums = readFileSync(path.join(out, 'SHA256SUMS'), 'utf8');
+  for (const name of ['officer-dashboard-1.2.3.tar.gz', 'officer-dashboard-1.2.3.zip']) {
+    const digest = createHash('sha256').update(readFileSync(path.join(out, name))).digest('hex');
+    assert.ok(sums.includes(`${digest}  ${name}\n`), `SHA256SUMS lists ${name} in sha256sum format`);
+  }
+});
+
+test('links into docs/evidence point at GitHub at the release tag in the packaged docs', (t) => {
+  const dir = fixture(t);
+  build(dir);
+  const out = outDir(dir);
+  const guide = tarRead(out, 'officer-dashboard-1.2.3.tar.gz', 'officer-dashboard-1.2.3/docs/guide.md');
+  assert.equal(guide, [
+    '# Guide',
+    'Screenshots are in [evidence/run](https://github.com/cseed-org/officer-dashboard/tree/v1.2.3/docs/evidence/run/).',
+    'Read the [notes](https://github.com/cseed-org/officer-dashboard/blob/v1.2.3/docs/evidence/run/README.md#setup).',
+    '![Home page](https://github.com/cseed-org/officer-dashboard/raw/v1.2.3/docs/evidence/run/home.png "Home")',
+    'An [unrelated link](other.md) and <https://example.org/docs/evidence/x.png> stay.',
+    '',
+  ].join('\n'));
+  const zip = zipEntries(path.join(out, 'officer-dashboard-1.2.3.zip'));
+  assert.equal(zip.get('officer-dashboard-1.2.3/docs/guide.md').data.toString('utf8'), guide, 'both formats carry the same docs');
+  assert.equal(readFileSync(path.join(dir, 'docs/guide.md'), 'utf8').includes('github.com'), false, 'the repository copy is untouched');
+});
+
+test('evidence links are rewritten wherever Markdown can hold them', () => {
+  const at = { repo: REPO, ref: 'v9.9.9' };
+  const base = 'https://github.com/cseed-org/officer-dashboard';
+  const cases = [
+    // [file, input, expected]
+    ['README.md', '[shots](docs/evidence/a/)', `[shots](${base}/tree/v9.9.9/docs/evidence/a/)`],
+    ['README.md', '[shots](./docs/evidence)', `[shots](${base}/tree/v9.9.9/docs/evidence)`],
+    ['docs/deploy/x.md', '[shot](../evidence/a/b.png)', `[shot](${base}/blob/v9.9.9/docs/evidence/a/b.png)`],
+    ['docs/x.md', '[![alt](evidence/a.png)](evidence/a.png)', `[![alt](${base}/raw/v9.9.9/docs/evidence/a.png)](${base}/blob/v9.9.9/docs/evidence/a.png)`],
+    ['docs/x.md', '[ref]: evidence/a.md\n', `[ref]: ${base}/blob/v9.9.9/docs/evidence/a.md\n`],
+    ['docs/x.md', '<img src="evidence/a.gif" alt="demo">', `<img src="${base}/raw/v9.9.9/docs/evidence/a.gif" alt="demo">`],
+    ['docs/x.md', '<a href="evidence/a/README.md">notes</a>', `<a href="${base}/blob/v9.9.9/docs/evidence/a/README.md">notes</a>`],
+    ['docs/x.md', '[root-relative](/docs/evidence/a.md)', `[root-relative](${base}/blob/v9.9.9/docs/evidence/a.md)`],
+    // Not links into docs/evidence: left exactly as written.
+    ['docs/x.md', 'Screenshots: `docs/evidence/org-calendar/`.', 'Screenshots: `docs/evidence/org-calendar/`.'],
+    ['docs/x.md', '[other](evidence.md) [up](../README.md) [abs](https://example.org/evidence/a.png)', '[other](evidence.md) [up](../README.md) [abs](https://example.org/evidence/a.png)'],
+    ['web/x.md', '[own folder](evidence/a.png)', '[own folder](evidence/a.png)'],
+  ];
+  for (const [file, input, expected] of cases) {
+    assert.equal(rewriteEvidenceLinks(input, file, at), expected, `${file}: ${input}`);
+  }
+});
+
+test('packaging fails when an image sits outside web/public', (t) => {
+  const dir = fixture(t, { 'docs/new-shots/page.png': PNG, 'web/src/hero.JPG': PNG });
+  assert.throws(() => build(dir), (error) => {
+    assert.match(error.message, /docs\/new-shots\/page\.png/);
+    assert.match(error.message, /web\/src\/hero\.JPG/);
+    assert.match(error.message, /export-ignore/);
+    return true;
+  });
+  assert.deepEqual(readdirSync(dir).includes('dist-out') ? readdirSync(outDir(dir)) : [], [], 'nothing is written on failure');
+});
+
+test('packaging fails when the package is over the size ceiling', (t) => {
+  const dir = fixture(t);
+  assert.throws(() => build(dir, { maxBytes: 200 }), /larger than the 200-byte ceiling/);
+  assert.doesNotThrow(() => build(dir, { maxBytes: 1024 * 1024 }));
+});
+
+test('the release number must match version.txt and both package.json files', (t) => {
+  const next = { 'version.txt': '1.2.4\n', 'package.json': '{ "version": "1.2.4" }\n', 'web/package.json': '{ "version": "1.2.4" }\n' };
+  assert.throws(() => build(fixture(t, next)), /v1\.2\.3.*version\.txt.*1\.2\.4/s);
+  assert.throws(() => build(fixture(t, { 'version.txt': '1.2.4\n' })), /package\.json.*1\.2\.3.*version\.txt.*1\.2\.4/s);
+  assert.throws(() => build(fixture(t, { 'package.json': '{ "version": "1.2.2" }\n' })), /package\.json.*1\.2\.2/s);
+  assert.throws(() => build(fixture(t, { 'web/package.json': '{ "version": "1.3.0" }\n' })), /web\/package\.json.*1\.3\.0/s);
+  assert.throws(() => build(fixture(t, { 'version.txt': null })), /version\.txt/);
+});
+
+test('the release number must be greater than every earlier published stable release', () => {
+  const files = { versionTxt: '1.10.0\n', packageJson: '{"version":"1.10.0"}', webPackageJson: '{"version":"1.10.0"}' };
+  const check = (options) => checkVersion({ ref: 'v1.10.0', ...files, ...options });
+  assert.equal(check({ publishedTags: ['v1.9.9', 'v1.2.0', 'v0.15.0'] }), '1.10.0', 'numeric, not text, comparison');
+  assert.equal(check({ publishedTags: ['v1.10.0', 'v1.9.0'] }), '1.10.0', 'its own release is not an earlier one');
+  assert.equal(check({ publishedTags: ['v1.9.0', 'v2.0.0-rc.1', 'nightly', ''] }), '1.10.0', 'only stable vX.Y.Z releases count');
+  assert.throws(() => check({ publishedTags: ['v1.9.0', 'v1.10.1'] }), /v1\.10\.0 is not greater than the published release v1\.10\.1/);
+  assert.throws(() => check({ publishedTags: ['v2.0.0'] }), /not greater than the published release v2\.0\.0/);
+  assert.equal(check({ publishedTags: ['v2.0.0'], backfill: true }), '1.10.0', 'a manual backfill of an older tag skips the ordering check');
+  assert.throws(() => check({}), /published releases/, 'the ordering check is never skipped by leaving the list out');
+  assert.throws(() => checkVersion({ ref: 'v1.10', ...files, publishedTags: [] }), /vX\.Y\.Z/);
+  assert.throws(() => checkVersion({ ref: 'v01.10.0', ...files, publishedTags: [] }), /vX\.Y\.Z/);
+  assert.throws(() => checkVersion({ ref: 'HEAD', ...files, publishedTags: [] }), /vX\.Y\.Z/);
+  assert.equal(checkVersion({ ref: 'HEAD', ...files, snapshot: true }), '1.10.0', 'a local snapshot of an untagged commit is named from version.txt');
+});
+
+test('the Downloads section is added once and replaced on a rerun', () => {
+  const notes = '## [1.2.3](https://example.org/compare)\n\n### Features\n\n* something new\n';
+  const first = upsertDownloads(notes, { repo: REPO, tag: 'v1.2.3', version: '1.2.3' });
+  assert.ok(first.startsWith(notes.trimEnd()), 'release-please notes stay first and unchanged');
+  for (const expected of [
+    '## Downloads',
+    '[officer-dashboard-1.2.3.tar.gz](https://github.com/cseed-org/officer-dashboard/releases/download/v1.2.3/officer-dashboard-1.2.3.tar.gz)',
+    '[officer-dashboard-1.2.3.zip](https://github.com/cseed-org/officer-dashboard/releases/download/v1.2.3/officer-dashboard-1.2.3.zip)',
+    '[SHA256SUMS](https://github.com/cseed-org/officer-dashboard/releases/download/v1.2.3/SHA256SUMS)',
+    'https://github.com/cseed-org/officer-dashboard/tree/v1.2.3/docs',
+    '`ghcr.io/cseed-org/officer-dashboard:1.2.3`',
+  ]) assert.ok(first.includes(expected), `Downloads names ${expected}`);
+  assert.equal(upsertDownloads(first, { repo: REPO, tag: 'v1.2.3', version: '1.2.3' }), first, 'a rerun changes nothing');
+  assert.equal(upsertDownloads(first.replace(/\n/g, '\r\n'), { repo: REPO, tag: 'v1.2.3', version: '1.2.3' }), first, 'GitHub CRLF bodies are handled');
+  const edited = first.replace('officer-dashboard-1.2.3.zip]', 'stale]') + '\nA maintainer note added by hand.\n';
+  const again = upsertDownloads(edited, { repo: REPO, tag: 'v1.2.3', version: '1.2.3' });
+  assert.equal(again.match(/## Downloads/g).length, 1, 'never a second section');
+  assert.ok(!again.includes('stale]'), 'the section is rebuilt between its markers');
+  assert.ok(again.includes('A maintainer note added by hand.'), 'text outside the markers is kept');
+  assert.equal(upsertDownloads('', { repo: REPO, tag: 'v1.2.3', version: '1.2.3' }).startsWith('<!-- release-package:start -->'), true);
+});
+
+const inCheckout = (() => {
+  try { return execFileSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() === 'true'; } catch { return false; }
+})();
+
+// Skipped in an unpacked release package, which has no git history to archive.
+test('this repository at HEAD packages without screenshots and with its docs links rewritten', { skip: !inCheckout && 'not a git checkout' }, (t) => {
+  const out = mkdtempSync(path.join(tmpdir(), 'release-package-head-'));
+  t.after(() => rmSync(out, { recursive: true, force: true }));
+  const result = buildPackage({ cwd: root, ref: 'HEAD', outDir: out, repo: REPO, snapshot: true });
+  const version = readFileSync(new URL('../version.txt', import.meta.url), 'utf8').trim();
+  assert.equal(result.version, version);
+  const prefix = `officer-dashboard-${version}/`;
+  const files = tarList(out, `officer-dashboard-${version}.tar.gz`);
+  assert.ok(files.every((file) => file.startsWith(prefix)), 'one top-level folder named for the version');
+  const names = files.map((file) => file.slice(prefix.length));
+  assert.deepEqual(names.filter((file) => file.startsWith('docs/evidence')), [], 'no docs/evidence');
+  assert.deepEqual(names.filter((file) => file.startsWith('web/design/') && /\.(png|jpe?g|gif|webp|svg)$/i.test(file)), [], 'no images under web/design');
+  assert.ok(names.some((file) => file.startsWith('web/design/') && file.endsWith('.html')), 'web/design keeps its mock-up pages');
+  assert.ok(names.includes('web/public/favicon.ico') && names.some((file) => /^web\/public\/.*\.png$/.test(file)), 'web/public images stay');
+  for (const kept of ['README.md', 'scripts/setup', 'scripts/release-package.mjs', 'server/go.mod', 'web/package.json', 'docs/releases.md']) {
+    assert.ok(names.includes(kept), `${kept} is in the package`);
+  }
+  const mcp = tarRead(out, `officer-dashboard-${version}.tar.gz`, `${prefix}docs/mcp.md`);
+  assert.match(mcp, new RegExp(`\\]\\(https://github\\.com/cseed-org/officer-dashboard/blob/${result.commit}/docs/evidence/mcp-agents/README\\.md\\)`));
+  assert.doesNotMatch(mcp, /\]\(evidence\//);
+  assert.ok(result.unpackedBytes < 15 * 1024 * 1024, `unpacked size ${result.unpackedBytes} stays under 15 MB`);
+});
