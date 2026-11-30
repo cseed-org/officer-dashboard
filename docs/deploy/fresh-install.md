@@ -15,6 +15,33 @@ run eight commands. [The manual steps](#the-manual-steps-reference-and-fallback)
 after it describe the same result by hand, about 45 steps. They stay the
 reference for what the tool does, and the fallback when it stops.
 
+**On this page**
+
+- **The normal install: [Install with `scripts/setup`](#install-with-scriptssetup).**
+  Follow it from top to bottom:
+  [Before you start](#before-you-start-what-the-tool-cannot-do) ·
+  [A. Check the host](#a-check-the-host) ·
+  [B. Host files and Discord values](#b-host-files-and-the-discord-values-host-discord) ·
+  [C. Preview Cloudflare](#c-preview-cloudflare-preview) ·
+  [D. Create what is missing in Cloudflare](#d-create-what-is-missing-in-cloudflare-apply) ·
+  [E. Backup key and recovery kit](#e-backup-key-and-recovery-kit-kit) ·
+  [F. Start the stack](#f-start-the-stack) ·
+  [G. First owner and notifications](#g-the-first-owner-and-notifications-discord-connect) ·
+  [H. Check the whole install](#h-check-the-whole-install-verify)
+- **Reference and fallback: [The manual steps](#the-manual-steps-reference-and-fallback).**
+  Most readers do not need these. The normal install links to the few parts it
+  uses, and each of those says where to go back to.
+  [1. Before you start](#1-before-you-start) ·
+  [2. Cloudflare](#2-set-up-cloudflare) ·
+  [3. Discord app](#3-create-the-discord-app) ·
+  [4. Backups](#4-prepare-encrypted-backups) ·
+  [Registry sign-in](#sign-in-to-the-private-image-registry) ·
+  [5. Deployment files](#5-prepare-the-deployment-files) ·
+  [6. Start](#6-initialize-and-start) ·
+  [7. Sign in](#7-sign-in-and-connect-services) ·
+  [8. Verify](#8-verify-the-installation) ·
+  [Approval gate](#github-approval-gate-repository-settings-requires-approval)
+
 > **Tested so far only against simulations.** The Cloudflare and Discord parts of
 > `scripts/setup` have run only against simulated Cloudflare and Discord, never a
 > real account. Read [What setup has and has not been tested against](setup-testing.md)
@@ -28,6 +55,10 @@ never changes what already exists: it fills in only what is missing, and reports
 anything that differs with what to do about it. Each step prints its plan before it
 writes. The tool never starts or restarts a service; you do that in step F.
 
+Do the four things in "Before you start" first, then steps A to H in order. Some
+lines link into the manual steps further down for a detail; read that part, then
+come back here.
+
 ### Before you start: what the tool cannot do
 
 1. **The host.** A 64-bit Linux host with Git, Docker (rootful, with Compose v2 and
@@ -35,7 +66,7 @@ writes. The tool never starts or restarts a service; you do that in step F.
    manual steps.
 2. **Your domain on Cloudflare, and the Zero Trust team.** Moving the nameservers
    and opening Zero Trust (it asks for payment details, even on the free plan)
-   have no API: [Cloudflare setup, step 0](cloudflare.md#0-put-your-domain-on-cloudflare-and-open-zero-trust).
+   have no API, so you do both by hand: [Cloudflare setup, step 0](cloudflare.md#0-put-your-domain-on-cloudflare-and-open-zero-trust).
 3. **The Discord application and its redirect address.** Create the application
    and register `https://<your-hostname>/auth/callback` as its redirect: items 1
    and 2 of [step 3](#3-create-the-discord-app). Discord has no API for either.
@@ -92,8 +123,8 @@ Write the env files and the secret directories, and pin the approved image:
   --app-url https://<your-hostname>
 ```
 
-It generates the backup bearer in `secrets/backup/bearer` (step D uploads it to the
-backup Worker). Lines marked `missing` are filled by the next steps; run the
+It generates the backup bearer, a secret the backup service and the backup Worker
+share, in `secrets/backup/bearer` (step D uploads it to the backup Worker). Lines marked `missing` are filled by the next steps; run the
 command again later and the steps already done are kept. Setup never chooses the
 Compose project name or the tunnel subnet: if Docker already uses the defaults for
 something setup cannot prove is this install, it stops and says what to pass. All
@@ -303,7 +334,16 @@ Then:
   whether to turn automatic updates on; the default is no
   ([approval gate](#github-approval-gate-repository-settings-requires-approval)).
 
+That is the end of the normal install.
+
+---
+
 ## The manual steps (reference and fallback)
+
+> **The normal install ends above, at step H.** Most readers do not need anything
+> from here to the end of the page. If you arrived here by scrolling or from a
+> link and want to install the dashboard, go to
+> [Install with `scripts/setup`](#install-with-scriptssetup).
 
 These are the steps `scripts/setup` carries out, by hand. Use them to understand
 what the tool did, to finish a part it stopped on, or instead of it. Where a step
@@ -340,6 +380,9 @@ All host Compose commands below run from this directory. Render the systemd
 updater template with the same installation path before enabling it.
 
 #### Install from a release package instead of git clone
+
+*Following the normal install? Run these commands in place of the `git clone`
+line, then go back to [Before you start](#before-you-start-what-the-tool-cannot-do).*
 
 Each [release](https://github.com/cseed-org/officer-dashboard/releases/latest) has
 `officer-dashboard-<version>.tar.gz` under **Downloads**: the same source, scripts and docs
@@ -381,6 +424,9 @@ do Cloudflare setup steps 1–8, except the few they print as manual. Step 0 sta
 manual.
 
 ## 3. Create the Discord app
+
+*Following the normal install? Do items 1 and 2 here and save the Client ID and
+Client Secret, then go back to [Before you start](#before-you-start-what-the-tool-cannot-do).*
 
 Officers sign in using Discord. In the
 [Discord Developer Portal](https://discord.com/developers/applications):
@@ -464,6 +510,9 @@ D1 databases in that account; keep it only in the backup service. Schedule expor
 during a quiet period because they briefly lock the membership database.
 
 ## Sign in to the private image registry
+
+*Following the normal install? Do this whole section, then go back to
+[Before you start](#before-you-start-what-the-tool-cannot-do).*
 
 The GHCR image is private. The GitHub account used for deployment needs package
 Read access and a personal access token (classic) with `read:packages`.
@@ -616,6 +665,10 @@ it.
 See [Troubleshooting](troubleshooting.md) if a check fails.
 
 ## GitHub approval gate (repository settings; requires approval)
+
+*Following the normal install? The first two paragraphs are the approval that
+[Before you start](#before-you-start-what-the-tool-cannot-do) asks for. The updater
+units come last, at the end of [step H](#h-check-the-whole-install-verify).*
 
 Repository administrators configure this once; server installation alone does
 not create it. In repository Settings → Environments, create `production` with

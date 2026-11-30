@@ -1,11 +1,17 @@
 # Documentation
 
+> [!TIP]
+> **Installing the dashboard on a server or a Raspberry Pi? Start at
+> [Fresh install](deploy/fresh-install.md).** The normal route is one tool,
+> `scripts/setup`: a short list of things to do by hand first, then
+> [steps A to H](deploy/fresh-install.md#install-with-scriptssetup).
+
 ## Get started
 
 | Task | Guide |
 | --- | --- |
+| **Install on a new server or Raspberry Pi** | **[Fresh install](deploy/fresh-install.md)** |
 | Run locally with sample data, edit the app, or run checks | [Development](development.md) |
-| Deploy a new production server | [Fresh install](deploy/fresh-install.md) |
 | Update, roll back, or recover an existing server | [Updates and recovery](deploy/upgrade-existing.md) |
 | Fix a deployment problem | [Troubleshooting](deploy/troubleshooting.md) |
 | Contribute a change | [Contributing](../CONTRIBUTING.md) |
