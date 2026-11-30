@@ -78,8 +78,9 @@ function expandBraces(s) {
 }
 
 // Needs git's file list, and the shots themselves: a release package has neither (see .gitattributes).
-const inCheckout = existsSync(path.join(root, ".git"));
-test("tracked design shots are exactly the ones the repo references (M-108)", { skip: !inCheckout && "not a git checkout" }, () => {
+// In CI a missing checkout is a failure, never a quiet skip.
+const skipWithoutGit = !existsSync(path.join(root, ".git")) && !process.env.GITHUB_ACTIONS && "not a git checkout";
+test("tracked design shots are exactly the ones the repo references (M-108)", { skip: skipWithoutGit }, () => {
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
   const shotsDir = "web/design/shots/";
   const tracked = new Set(git("ls-files", "--", shotsDir));

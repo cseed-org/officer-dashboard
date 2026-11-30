@@ -7,8 +7,9 @@ import test from 'node:test';
 const root = fileURLToPath(new URL('../', import.meta.url));
 
 // Needs git's file list, which an unpacked release package does not have.
-const inCheckout = existsSync(new URL('../.git', import.meta.url));
-test('tracked deployment files do not require a fixed install directory', { skip: !inCheckout && 'not a git checkout' }, () => {
+// In CI a missing checkout is a failure, never a quiet skip.
+const skipWithoutGit = !existsSync(new URL('../.git', import.meta.url)) && !process.env.GITHUB_ACTIONS && 'not a git checkout';
+test('tracked deployment files do not require a fixed install directory', { skip: skipWithoutGit }, () => {
   const files = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
   const fixedPath = '/opt/' + 'officer-dashboard';
   const matches = files.filter(file => !file.startsWith('docs/') && readFileSync(new URL('../' + file, import.meta.url)).includes(fixedPath));

@@ -181,6 +181,26 @@ test('packaging fails when an image sits outside web/public', (t) => {
   assert.deepEqual(readdirSync(dir).includes('dist-out') ? readdirSync(outDir(dir)) : [], [], 'nothing is written on failure');
 });
 
+test('packaging fails on a link into docs/evidence it cannot rewrite, instead of shipping it dead', (t) => {
+  for (const html of ['<img src=evidence/run/home.png>', '<img src = "evidence/run/home.png">', "<a href= 'evidence/run/README.md'>notes</a>"]) {
+    const dir = fixture(t, { 'docs/other.md': `# Other\n\n${html}\n` });
+    assert.throws(() => build(dir), /docs\/other\.md: link\(s\) into docs\/evidence could not be rewritten: evidence\/run\//, html);
+    assert.equal(existsSync(outDir(dir)), false, 'nothing is written on failure');
+  }
+  // The same shapes pointing elsewhere are not this check's business.
+  assert.doesNotThrow(() => build(fixture(t, { 'docs/other.md': '# Other\n\n<img src=../web/public/logo.png> <a href = "guide.md">guide</a>\n' })));
+});
+
+test('packaging fails on a file name outside printable ASCII', (t) => {
+  const dir = fixture(t, { 'docs/ünï/ファイル.md': '# Named\n' });
+  assert.throws(() => build(dir), (error) => {
+    assert.ok(error.message.includes('docs/ünï/ファイル.md'), error.message);
+    assert.match(error.message, /ASCII/);
+    return true;
+  });
+  assert.equal(existsSync(outDir(dir)), false, 'nothing is written on failure');
+});
+
 test('packaging fails when the package is over the size ceiling', (t) => {
   const dir = fixture(t);
   assert.throws(() => build(dir, { maxBytes: 200 }), /larger than the 200-byte ceiling/);
@@ -234,10 +254,11 @@ test('the Downloads section is added once and replaced on a rerun', () => {
   assert.equal(upsertDownloads('', { repo: REPO, tag: 'v1.2.3', version: '1.2.3' }).startsWith('<!-- release-package:start -->'), true);
 });
 
-const inCheckout = existsSync(path.join(root, '.git'));
+// In CI a missing checkout is a failure, never a quiet skip.
+const skipWithoutGit = !existsSync(path.join(root, '.git')) && !process.env.GITHUB_ACTIONS && 'not a git checkout';
 
 // Skipped in an unpacked release package, which has no git history to archive.
-test('this repository at HEAD packages without screenshots and with its docs links rewritten', { skip: !inCheckout && 'not a git checkout' }, (t) => {
+test('this repository at HEAD packages without screenshots and with its docs links rewritten', { skip: skipWithoutGit }, (t) => {
   const out = mkdtempSync(path.join(tmpdir(), 'release-package-head-'));
   t.after(() => rmSync(out, { recursive: true, force: true }));
   const result = buildPackage({ cwd: root, ref: 'HEAD', outDir: out, repo: REPO, snapshot: true });

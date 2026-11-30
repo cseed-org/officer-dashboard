@@ -97,7 +97,9 @@ function isImage(text, close) {
 }
 const REFERENCE = /^( {0,3}\[[^\]\n]+\]:[ \t]*)(<[^>\n]*>|\S+)/gm;
 const HTML_ATTRIBUTE = /\b(src|href)=(["'])([^"'\n]+)\2/g;
-const ANY_TARGET = /(?:\]\(\s*|\]:[ \t]*|\b(?:src|href)=["'])(<[^>\n]*>|[^\s()"']+)/g;
+// Looser than the patterns above on purpose: it also sees HTML attributes with spaces around "=" or
+// no quotes, which are not rewritten, so a link into docs/evidence in such a shape fails the build.
+const ANY_TARGET = /(?:\]\(\s*|\]:[ \t]*|\b(?:src|href)[ \t]*=[ \t]*["']?)(<[^>\n]*>|[^\s()"'<>]+)/g;
 
 /**
  * Rewrites relative links into docs/evidence in one Markdown file to absolute
@@ -286,6 +288,11 @@ export function buildPackage({ cwd = process.cwd(), ref, outDir, repo = DEFAULT_
     ref, versionTxt: text('version.txt'), packageJson: text('package.json'), webPackageJson: text('web/package.json'), publishedTags, backfill, snapshot,
   });
 
+  const odd = files.map((file) => file.path).filter((file) => /[^\x20-\x7e]/.test(file));
+  if (odd.length) {
+    throw new Error(`${odd.length} file name(s) outside printable ASCII would be packaged: ${odd.slice(0, 20).join(', ')}${odd.length > 20 ? ', ...' : ''}. `
+      + 'Some tar programs (the one built into Windows) misread such names from this package; rename the files, or export-ignore them in .gitattributes.');
+  }
   const images = files.map((file) => file.path).filter((file) => IMAGE.test(file) && !IMAGE_ALLOWLIST.some((allowed) => file.startsWith(allowed)));
   if (images.length) {
     throw new Error(`${images.length} image file(s) outside ${IMAGE_ALLOWLIST.join(', ')} would be packaged: ${images.slice(0, 20).join(', ')}${images.length > 20 ? ', ...' : ''}. `
