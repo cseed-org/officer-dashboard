@@ -40,7 +40,8 @@ docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.y
 
 *You should see* something like `version=3d855f9`: the first seven characters of the
 commit the running image was built from. Compare it with the commits on `main` in
-GitHub to see how far behind the host is.
+GitHub to see how far behind the host is. *If nothing is printed,* the dashboard is
+not running; see [step 6](#6-when-an-update-fails).
 
 ## 2. Approve the new version in GitHub
 
@@ -76,8 +77,10 @@ Finished officer-dashboard-update.service - Apply an approved dashboard prod dig
 ```
 
 and, if a notification channel was chosen during install, a Discord message
-"Production update succeeded". Then check the version again
-([step 1](#1-see-which-version-is-running)).
+"Production update succeeded". **The journal alone does not prove it worked:** a line
+`Update failed: …` above "Finished" means it did not. The sure test is the version:
+check it again ([step 1](#1-see-which-version-is-running)); it should now be the commit
+you approved.
 
 **If nothing changed,** the journal shows the same three lines within a few seconds
 and the version is the same. That means the host already runs the approved image:
@@ -113,7 +116,8 @@ host, so you know the updater can reach the image registry unattended.
 
 The scripts in `<install-dir>` (`scripts/setup`, `scripts/update`, the unit files and
 this documentation) are a copy of the repository, separate from the image. Refresh
-them when the release notes say so, or every few months:
+them when the [release notes](https://github.com/cseed-org/officer-dashboard/releases)
+mention the scripts or the updater, or twice a year:
 
 ```sh
 git -C <install-dir> pull
@@ -147,7 +151,7 @@ What to do:
 | Discord says the update failed and was rolled back | Nothing urgent: the old version is running. Get the problem fixed and a new version approved. To try the same version again after fixing a cause on the host: `python3 <install-dir>/scripts/update --retry` |
 | The journal says `Update failed: RuntimeError`, and Discord says "recovery required" or "rollback FAILED" | The update was interrupted halfway. **Do not delete any file to make it go again.** Follow [Interrupted update recovery](upgrade-existing.md#interrupted-update-recovery) |
 | The journal shows a registry or login error | Root's registry login expired: `docker login ghcr.io --username <your GitHub user>`, then step 3 again |
-| The dashboard is down and nothing was reported | `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml ps` in `server/deploy`, then [Troubleshooting](troubleshooting.md) |
+| The dashboard is down and nothing was reported | `cd <install-dir>/server/deploy`, then `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml ps`, then [Troubleshooting](troubleshooting.md) |
 
 ## 7. Going back to an older version on purpose
 

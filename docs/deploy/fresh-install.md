@@ -11,7 +11,7 @@ To move a working install to another machine, follow
 
 There are two ways to install. **The normal way is one tool, `scripts/setup`**,
 described first: you do six things by hand that no tool can do for you, then
-run eight commands. [The manual steps](#the-manual-steps-reference-and-fallback)
+follow eight steps, A to H. [The manual steps](#the-manual-steps-reference-and-fallback)
 after it describe the same result by hand, about 45 steps. They stay the
 reference for what the tool does, and the fallback when it stops. **If steps A to H
 work, you never need the manual steps.**
@@ -69,8 +69,9 @@ see, and what to do if you see something else.
 
 - A 64-bit Linux host you can become root on (a VPS or a Raspberry Pi both work).
 - A domain you own, and a Cloudflare account that can manage it.
-- A GitHub account that may pull the dashboard's image, and a maintainer of the
-  repository who can approve an image (often the same person).
+- A GitHub account that may pull the dashboard's image.
+- A maintainer of the dashboard's GitHub repository, to approve an image (item 3).
+  If that is not you, ask them now: you cannot start step A until they have done it.
 - A Discord account, to create the application and become the first owner.
 - A password manager or other private place off the host, for the backup key.
 
@@ -85,7 +86,8 @@ see, and what to do if you see something else.
 | `<your GitHub user>` | The GitHub account that pulls the image | `octocat` |
 | `<your email>` | The email you will sign in to the dashboard with | `you@example.org` |
 
-Choose the first four now and write them down. The backups get their own hostname,
+**Wherever a command shows a word in angle brackets, type your own value in its
+place, without the brackets.** Choose the first four now and write them down. The backups get their own hostname,
 `backups.<your domain>`, unless you choose another with `--backup-hostname` in step B.
 Check that nothing else uses it.
 
@@ -112,8 +114,9 @@ docker compose version
 docker buildx version
 ```
 
-*You should see* five version lines. *If a command is not found,* install that tool
-first; for Docker, use Docker's own packages, not a rootless setup.
+*You should see* five version lines, with Python at 3.11 or higher. *If a command is
+not found,* install that tool first; for Docker, use Docker's own packages, not a
+rootless setup. *If Python is older,* upgrade the host's operating system.
 
 **2. Get the code and make the values folder.** Become root and stay root: every
 command from here on runs as root, from the deploy directory.
@@ -125,7 +128,10 @@ install -d -m 0700 <values-dir>
 cd <install-dir>/server/deploy
 ```
 
-*You should see* the clone finish and your prompt end in `server/deploy#`. No git on
+*You should see* the clone finish and your prompt end in `server/deploy#`. **Stay in
+this directory for every command on this page**; if you open a new terminal, run
+`sudo -i` and the `cd` line again. *If the clone says the destination already exists,*
+choose another `<install-dir>` or remove the old one if it is yours to remove. No git on
 the host? Use a [release package](#install-from-a-release-package-instead-of-git-clone)
 in place of the `git clone` line.
 
@@ -145,7 +151,8 @@ does this in GitHub, once per release:
    `production`, then **Approve and deploy**.
 
 *You should see* the run finish green in about a minute. *If it fails on "CI",* the SHA
-has no green push run: pick an older commit.
+has no green push run: pick an older commit. *If there is no **Review deployments**
+button,* you are not a reviewer of the `production` environment: ask a maintainer.
 
 **4. Log in to the image registry as root.** The image is private. In GitHub, open
 **Settings** → **Developer settings** → **Personal access tokens** → **Tokens
@@ -181,15 +188,19 @@ both by hand at [dash.cloudflare.com](https://dash.cloudflare.com):
    for payment details even so.
 
 *You should see* the domain as **Active** under **Domains**, and the Zero Trust home
-page. Activation can take from minutes to a day; item 6 and steps A and B do not need
-it. More detail:
+page. Activation can take from minutes to a day. Item 6 and steps A and B do not need
+it, so carry on with those; **step C onwards needs the domain Active.** *If it stays
+pending for more than a day,* the nameservers at the registrar are not the two
+Cloudflare gave. More detail:
 [Cloudflare setup, step 0](cloudflare.md#0-put-your-domain-on-cloudflare-and-open-zero-trust).
 
 **6. The Discord application.** In the
 [Discord Developer Portal](https://discord.com/developers/applications), choose **New
 Application**. Under **OAuth2**, add the redirect `https://<your-hostname>/auth/callback`
 (no trailing slash) and save. Then put the application's values into files, as
-described next.
+described next. Decide now whether you want the bot: with a bot token the dashboard
+can send a new officer their invitation as a Discord message; without it you send
+them the invitation link yourself. You can add it later.
 
 #### The value files
 
@@ -210,8 +221,8 @@ nano <values-dir>/discord-client-id      # paste the value, Ctrl-O, Enter, Ctrl-
 chmod 600 <values-dir>/discord-client-id
 ```
 
-One value per file, on one line, with nothing else in it. Run the `chmod` line for
-every file: an editor run as root leaves a new file readable by other users, and
+Do the same two lines for each file in the table. One value per file, on one line,
+with nothing else in it. Run the `chmod` line for every file: an editor run as root leaves a new file readable by other users, and
 setup warns about it. Use the files themselves, not symbolic links, which setup
 refuses.
 
@@ -312,10 +323,12 @@ secret file. Details:
 ### C. Preview Cloudflare (`preview`)
 
 Reads your Cloudflare account and lists what the dashboard needs, without changing
-anything. First you make the API token it reads with.
+anything. First you make the API token it reads with. Your domain must show **Active**
+by now (item 5).
 
 **Create the token.** In the Cloudflare dashboard: **Manage account** → **Account API
-tokens** → **Create Token** → custom token. Give it a short expiry.
+tokens** → **Create Token** → custom token. Give it an expiry about a week away: it
+is needed through step D, and you delete it in step H.
 
 The token form groups permissions into **policies**, and each policy has a type:
 *Account*, *User* or *Zone*. A policy only lists permissions of its own type, so the
@@ -335,7 +348,7 @@ marked **Legacy**. Either name in a row works; prefer the one not marked Legacy.
 | Account permission | Level | Older name that also works | What setup uses it for |
 | --- | --- | --- | --- |
 | Cloudflare One Connector: cloudflared | Edit | Cloudflare Tunnel | The tunnel, its token and its route |
-| Access: Apps | Edit | Access: Apps and Policies | The four Access applications |
+| Access: Apps | Edit | Access: Apps and Policies | The Access applications |
 | Access: Policies | Edit | Access: Apps and Policies | Their policies |
 | Access: Groups | Edit | Access: Organizations, Identity Providers, and Groups | The Officers and Launchpad groups |
 | Access: Identity Providers | Edit | Access: Organizations, Identity Providers, and Groups | The one-time PIN sign-in |
@@ -376,7 +389,8 @@ chmod 600 <values-dir>/cloudflare-token
 ```
 
 *You should see* one line per piece, each marked with one of five words, then a
-summary such as `8 ok, 17 create, 1 drift, 1 unknowable, 1 manual`:
+summary line. The numbers depend on what your account already holds; one real account
+gave `8 ok, 17 create, 1 drift, 1 unknowable, 1 manual`:
 
 | Word | Meaning | What you do |
 | --- | --- | --- |
@@ -406,7 +420,8 @@ expect these three:
 - **`unknowable` Service token secret**, only when a service token named
   `dashboard-backups-host` already exists from an earlier setup. Cloudflare shows a
   token's secret once, when it is made, so this host does not have it. Before step D,
-  either paste the client ID and secret you saved back then into the two files below,
+  from `<install-dir>/server/deploy`, either paste the client ID and secret you saved
+  back then into the two files below,
   or rotate the token (Zero Trust → **Access controls** → **Service credentials** →
   **Service Tokens** → `dashboard-backups-host` → **Rotate**) and paste the new values:
 
@@ -439,7 +454,8 @@ have nobody for Launchpad yet, give your own.
 
 *You should see,* in order:
 
-1. The preview again, then a numbered plan (about 15 steps on a new account).
+1. The preview again, then a numbered plan. The number of steps depends on what the
+   preview marked `create`.
 2. Two warnings that are expected on a new install and need no action: that the
    hostname "is already published … but no Access application protects it" (only when a
    tunnel route existed already; nothing is reachable until step F), and that "people
@@ -450,14 +466,14 @@ have nobody for Launchpad yet, give your own.
 4. Each step with `read back: ok`, then:
 
    ```text
-   Done: 15 steps, 18 writes.
+   Done: 15 steps, 18 writes.        (your numbers may differ)
    …
    Cloudflare is set up for <your-hostname>: every step read back ok, except the items under Needs your attention above.
    ```
 
-It creates the one-time PIN sign-in, the Officers and Launchpad groups, three Access
-applications, the services token, three rules, the backup database and Worker with its
-hostname, and it fetches the tunnel's token. Each secret Cloudflare hands out goes
+It creates the one-time PIN sign-in, the Officers and Launchpad groups, the Access
+applications (three for the dashboard and one for the backups), the services token,
+three rules, the backup database and Worker with its hostname, and it fetches the tunnel's token. Each secret Cloudflare hands out goes
 straight into its file under `secrets/`; none is printed.
 
 **Then check three things by hand** in the Cloudflare dashboard, because setup cannot
@@ -474,7 +490,7 @@ read them back:
 
 | What you see | What it means | What to do |
 | --- | --- | --- |
-| Exit 1, "token lacks …" or a refused request | A permission is missing | Add it to the token (step C) and run the same command again; it continues where it stopped and makes nothing twice |
+| Exit 1 or 2, "token lacks …" or a refused request | A permission is missing | Add it to the token (step C) and run the same command again; it continues where it stopped and makes nothing twice |
 | "must be created, and Cloudflare needs at least one member" | A group has no email | Add `--officers-email` or `--launchpad-email` |
 | Exit 3, "Do not start the stack yet" | Something that decides who can reach the hostname is unresolved | Resolve the line it names, run `apply` again |
 | Exit 3, "check by hand" about a local cloudflared `config.yml` | The tunnel is configured on a machine, which setup cannot read | Check that its ingress sends the hostname to `http://dashboard:8090` |
@@ -563,7 +579,8 @@ docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.y
 ```
 
 *You should see* `migrate` print `/data/dashboard.db: … migrations applied`, and the
-last command list three services:
+last command list three services. `(healthy)` can take up to a minute to appear; run
+the last command again if it says `starting`:
 
 ```text
 SERVICE       STATUS
@@ -609,7 +626,8 @@ that receives its notifications.
 <install-dir>/scripts/setup discord connect
 ```
 
-1. It prints one Discord link, good for 10 minutes. Open it in a browser.
+1. It prints one Discord link. You have 10 minutes to reach step 4 below, so have your
+   email open. Open the link in a browser.
 2. Sign in to Discord as yourself, pick the server and channel for dashboard
    notifications, and approve.
 3. The browser goes to your dashboard's hostname. Cloudflare asks for your email and
@@ -641,15 +659,17 @@ needs no Cloudflare token.
 <install-dir>/scripts/setup verify
 ```
 
-*You should see* about 26 lines marked `ok`, ending with:
+*You should see* a list of checks marked `ok`, ending with:
 
 ```text
 The install works as the documentation describes.
 ```
 
-It exits 0 only when every check is ok (1: a problem; 3: no problem, but something
-could not be checked). **Needs your attention** says what was found, what was expected
-and what to do. Two results to expect:
+**The install passes when every line is `ok`, or when the only lines that are not are
+the two described next.** Anything else under **Needs your attention** is a real
+finding: it says what was found, what was expected and what to do. (For scripts: it
+exits 0 when every check is ok, 1 on a problem, 3 when something could not be checked;
+the first case below makes it exit 1 for now.)
 
 - *"backup store without Access credentials: the request reached the Worker (HTTP
   403)".* A known false alarm in the current release: Cloudflare Access did stop the
@@ -676,10 +696,10 @@ expires.
    *You should see* "Finished officer-dashboard-update.service". Automatic updates stay
    off until you turn them on. How to update, by hand or automatically:
    [Update the dashboard](updating.md).
-2. **Delete the value files.** The Discord values are stored where the dashboard reads
-   them, so the copies can go. Delete the Cloudflare token too, in Cloudflare (**Manage
-   account** → **Account API tokens**) and on the host, unless you plan to run
-   `preview` again soon:
+2. **Delete the value files, now.** The Discord values are stored where the dashboard
+   reads them, so the copies can go. Delete the Cloudflare token as well, both in
+   Cloudflare (**Manage account** → **Account API tokens**) and on the host. If you ever
+   need `preview` again, make a new token then:
 
    ```sh
    rm -r <values-dir>
