@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -233,9 +233,7 @@ test('the Downloads section is added once and replaced on a rerun', () => {
   assert.equal(upsertDownloads('', { repo: REPO, tag: 'v1.2.3', version: '1.2.3' }).startsWith('<!-- release-package:start -->'), true);
 });
 
-const inCheckout = (() => {
-  try { return execFileSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() === 'true'; } catch { return false; }
-})();
+const inCheckout = existsSync(path.join(root, '.git'));
 
 // Skipped in an unpacked release package, which has no git history to archive.
 test('this repository at HEAD packages without screenshots and with its docs links rewritten', { skip: !inCheckout && 'not a git checkout' }, (t) => {

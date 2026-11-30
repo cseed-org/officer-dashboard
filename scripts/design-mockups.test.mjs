@@ -77,7 +77,9 @@ function expandBraces(s) {
   return m[1].split(",").flatMap((alt) => expandBraces(s.slice(0, m.index) + alt + s.slice(m.index + m[0].length)));
 }
 
-test("tracked design shots are exactly the ones the repo references (M-108)", () => {
+// Needs git's file list, and the shots themselves: a release package has neither (see .gitattributes).
+const inCheckout = existsSync(path.join(root, ".git"));
+test("tracked design shots are exactly the ones the repo references (M-108)", { skip: !inCheckout && "not a git checkout" }, () => {
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
   const shotsDir = "web/design/shots/";
   const tracked = new Set(git("ls-files", "--", shotsDir));
