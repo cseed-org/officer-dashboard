@@ -6,10 +6,16 @@ name: Dependabot auto-merge
 # main, so a pull request (an action bump, say) cannot change the steps that
 # handle that key. The price is that this workflow must never run the pull
 # request's code: it checks out the base commit only, installs nothing and
-# restores no cache. scripts/release-publish.test.mjs pins all of this.
+# restores no cache. scripts/release-publish.test.mjs pins the exact list of
+# steps, each action's inputs and each script's environment, so a new or
+# changed step fails that test until it is reviewed there.
+#
+# Only pull requests into main: the parser is checked out from the base commit,
+# and another base branch would bring its own copy of it.
 on:
   pull_request_target:
     types: [opened, reopened, synchronize]
+    branches: [main]
 
 permissions:
   contents: read
@@ -66,6 +72,10 @@ jobs:
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
+      # --match-head-commit is checked once, now: the merge is queued only if
+      # the head is still the commit inspected above. A later push by Dependabot
+      # runs this workflow again. A later push by someone with write access (an
+      # "Update branch", say) is not inspected and leaves the merge queued.
       - name: Queue minor and patch updates behind required checks
         if: contains(fromJSON('["version-update:semver-minor","version-update:semver-patch"]'), steps.update.outputs.highest)
         env:
