@@ -57,17 +57,19 @@ with the dashboard hostname, such as `officers.example.org`.
 sudo -i
 git clone https://github.com/cseed-org/officer-dashboard.git <install-dir>
 cd <install-dir>/server/deploy
-install -d -m 0700 /root/setup
 ```
 
 No git on the host? Use a [release package](#install-from-a-release-package-instead-of-git-clone)
 in place of the `git clone` line.
 
-`/root/setup` is a private directory for the values you paste into files in the
-steps below; the tool reads them from there, so they never appear in a command.
-Create each file with an editor (for example `nano /root/setup/discord-client-secret`),
-never with `echo`, so the value stays out of your shell history. Delete the
-directory at the end.
+The steps below have you paste secret values into files; the tool reads them from
+those files, so they never appear in a command. Keep the files in any folder you
+choose (one only root can read is safest) and replace `<values-dir>` with its
+absolute path. Create each file with an editor (for example
+`nano <values-dir>/discord-client-secret`), never with `echo`, so the value stays
+out of your shell history, and run `chmod 600` on it: setup warns when other users
+can read one. Use the files themselves, not symbolic links, which setup refuses.
+Delete the files at the end.
 
 ### A. Check the host
 
@@ -97,20 +99,20 @@ Compose project name or the tunnel subnet: if Docker already uses the defaults f
 something setup cannot prove is this install, it stops and says what to pass. All
 options: [Host files](../configuration.md#host-files-scriptssetup).
 
-Then store the Discord values. Save the Client ID in `/root/setup/discord-client-id`
-and the Client Secret in `/root/setup/discord-client-secret`, and, if you want
+Then store the Discord values. Save the Client ID in `<values-dir>/discord-client-id`
+and the Client Secret in `<values-dir>/discord-client-secret`, and, if you want
 invitation DMs, the bot token (**Bot** → **Reset Token**) in
-`/root/setup/discord-bot-token`:
+`<values-dir>/discord-bot-token`:
 
 ```sh
 <install-dir>/scripts/setup discord --dry-run \
-  --client-id-file /root/setup/discord-client-id \
-  --client-secret-file /root/setup/discord-client-secret \
-  --bot-token-file /root/setup/discord-bot-token
+  --client-id-file <values-dir>/discord-client-id \
+  --client-secret-file <values-dir>/discord-client-secret \
+  --bot-token-file <values-dir>/discord-bot-token
 <install-dir>/scripts/setup discord --yes \
-  --client-id-file /root/setup/discord-client-id \
-  --client-secret-file /root/setup/discord-client-secret \
-  --bot-token-file /root/setup/discord-bot-token
+  --client-id-file <values-dir>/discord-client-id \
+  --client-secret-file <values-dir>/discord-client-secret \
+  --bot-token-file <values-dir>/discord-bot-token
 ```
 
 Without a bot token, leave out the `--bot-token-file` lines and add `--no-bot-token`.
@@ -141,11 +143,11 @@ Only if you will use one of the two opt-in flags of step D, add its permission:
 - Zone: Bot Management Edit, for `--allow-bot-fight-mode-off`. It lets the token turn
   Bot Fight Mode off for the whole zone, including its other hostnames.
 
-Save it in `/root/setup/cloudflare-token`, then read the account:
+Save it in `<values-dir>/cloudflare-token`, then read the account:
 
 ```sh
-chmod 600 /root/setup/cloudflare-token
-<install-dir>/scripts/setup preview --token-file /root/setup/cloudflare-token
+chmod 600 <values-dir>/cloudflare-token
+<install-dir>/scripts/setup preview --token-file <values-dir>/cloudflare-token
 ```
 
 The preview only reads. It lists every piece the dashboard needs as `ok`, `create`,
@@ -158,7 +160,7 @@ before step D.
 ### D. Create what is missing in Cloudflare (`apply`)
 
 ```sh
-<install-dir>/scripts/setup apply --token-file /root/setup/cloudflare-token \
+<install-dir>/scripts/setup apply --token-file <values-dir>/cloudflare-token \
   --officers-email <your email> --officers-email <another officer's email> \
   --launchpad-email <a mentor's email, or your own for now>
 ```
@@ -194,7 +196,7 @@ the stack, … check by hand", when the tunnel runs from a local cloudflared
 `config.yml`, which setup cannot read: check that its ingress rules send the
 hostname to `http://dashboard:8090`, and then you may start the stack. It exits 1 when it stopped: fix what it names and run it
 again; it continues where it stopped, without making a second copy. Then delete the token in Cloudflare and
-`/root/setup/cloudflare-token`. Details:
+`<values-dir>/cloudflare-token`. Details:
 [Setup apply](../configuration.md#setup-apply-scriptssetup-apply).
 
 ### E. Backup key and recovery kit (`kit`)
@@ -289,7 +291,7 @@ owner" step shows that.
 
 Then:
 
-- delete `/root/setup` (`rm -r /root/setup`);
+- delete the value files you saved in `<values-dir>`;
 - do the [restore drill](upgrade-existing.md#monthly-restore-drill) once, on the
   recovery workstation;
 - connect Google services from the **Setup** page ([step 7](#7-sign-in-and-connect-services));

@@ -19,12 +19,13 @@ install go one read-only step at a time.
 
 ```sh
 <install-dir>/scripts/setup host --dry-run
-<install-dir>/scripts/setup preview --token-file /root/setup/cloudflare-token
+<install-dir>/scripts/setup preview --token-file <values-dir>/cloudflare-token
 <install-dir>/scripts/setup kit --only-list
 <install-dir>/scripts/setup verify
 ```
 
-`preview` needs a Cloudflare API token; a read-only one is enough for it
+`preview` needs a Cloudflare API token, saved in a file in a folder you choose
+(replace `<values-dir>` with its absolute path); a read-only one is enough for it
 ([Fresh install, step C](fresh-install.md#c-preview-cloudflare-preview) lists the
 permissions an apply needs). `verify` needs none.
 
