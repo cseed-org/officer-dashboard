@@ -72,7 +72,13 @@ What the run found, in order. Each line says where the fix went.
    says "Write" where the form says "Edit", and calls "Cache Rules" and "Config
    Rules" "Cache Settings" and "Config Settings". "Zero Trust Write" also covers
    every Access call but is far wider. *Fixed in the guide:* step C is now two
-   tables with both names. *Not yet confirmed on a real token:* which name the form
+   tables with both names. The zone names could not be found at all at first: the
+   form groups permissions into policies of type Account, User or Zone, and an
+   Account policy lists only account permissions (a search for DNS there shows
+   "Account DNS Settings", "DNS Firewall", "DNS View" and the Registrar entries).
+   The token needs a second policy of type Zone; step C now says so. The setup
+   program's own text ("Account: …, Zone: …" on one line) gives no hint of this.
+   *Not yet confirmed on a real token:* which name the form
    shows today for each row, and whether attaching the Worker's hostname needs
    anything beyond Workers Scripts (the reference lists only that). *Still to fix in
    the setup program* (needs a new image): `ApplyPermissions` in

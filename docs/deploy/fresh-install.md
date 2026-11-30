@@ -240,9 +240,19 @@ permissions:
 
 Cloudflare has renamed several permissions and still lists the old names beside
 the new ones, some marked **Legacy**. Either name in a row works; take the one your
-token form shows, and prefer the one not marked Legacy. In the form, each row starts
-with a category menu: choose **Account** for the first table and **Zone** for the
-second, or the zone permissions do not appear in the list.
+token form shows, and prefer the one not marked Legacy.
+
+The token form groups permissions into **policies**, and each policy has a type:
+*Account*, *User* or *Zone*. A policy only lists permissions of its own type, so the
+token needs two policies:
+
+1. A policy of type **Account**, limited to the dashboard's account, holding the
+   first table.
+2. A second policy of type **Zone**, limited to the dashboard's one zone, holding
+   the second table.
+
+If the list shows only entries such as "Account DNS Settings" and "DNS Firewall"
+when you look for **DNS**, you are still inside the Account policy.
 
 | Account permission | Level | Older name that also works | What setup uses it for |
 | --- | --- | --- | --- |
