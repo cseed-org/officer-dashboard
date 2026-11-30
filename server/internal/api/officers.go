@@ -498,13 +498,21 @@ func (c *Ctx) profilePut() error {
 					issues.Add("subteamId", "Subteam not found")
 					return validationError(issues)
 				}
-				teams, err := q.Subteams(ctx)
+				// Design carries design-desk powers, so only leadership may pick it for themselves.
+				// The role is re-read here: a demotion committed mid-request is honoured.
+				cur, err := q.UserByID(ctx, u.ID)
 				if err != nil {
 					return err
 				}
-				for _, team := range teams {
-					if team.ID == subteam.V && strings.EqualFold(team.Name, "Design") {
-						return forbidden("Ask a director to assign the Design subteam")
+				if !auth.HasRole(cur.Role, auth.RoleLeadership) {
+					teams, err := q.Subteams(ctx)
+					if err != nil {
+						return err
+					}
+					for _, team := range teams {
+						if team.ID == subteam.V && store.IsDesignTeam(team.Name) {
+							return forbidden("Ask a director to assign the Design subteam")
+						}
 					}
 				}
 				p.SubteamID = subteam.V

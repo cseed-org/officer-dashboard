@@ -61,7 +61,12 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | GET | `/api/me` | officer | — | — | `MeResponse` |
 | GET | `/api/me/stats` | officer | — | — | `MyStats` |
 | GET | `/api/club/settings` | officer | — | — | `ClubSettings` |
-| PUT | `/api/club/settings` | leadership | — | `ClubSettings` | `ClubSettings` |
+| PUT | `/api/club/settings` | leadership | — | `ClubSettingsUpdate` | `ClubSettings` |
+| GET | `/api/subteams` | officer | — | — | `TeamsResponse` |
+| POST | `/api/subteams` | leadership | — | `TeamWriteRequest` | 201 `TeamResponse` |
+| PATCH | `/api/subteams/:id` | leadership | — | `TeamWriteRequest` | `TeamResponse` |
+| DELETE | `/api/subteams/:id` | leadership | `reassignTo` | — | 204, no body |
+| POST | `/api/org-setup/complete` | leadership | — | — | `OrgSetupCompleteResponse` |
 | GET | `/api/me/prefs` | officer | — | — | `WidgetPrefs` |
 | PUT | `/api/me/prefs` | officer | — | `PrefsUpdate` | `WidgetPrefs` |
 | GET | `/api/me/calendar-widget` | officer | — | — | `CalendarWidgetOptions` |
@@ -928,6 +933,46 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
   "Tentative <from> – <to>" subtitle. Tentative Events sort at tentativeFrom, are left out of the
   calendar feed (they appear on the org Events calendar) and of time-based stats (hosted counts,
   last event, events summary).
+
+### Organization setup and teams
+
+A new install starts with one account (the bootstrap owner) and one team (Design). Before
+anyone else is added, leadership finishes a one-time **organization setup** at `/org-setup`:
+name the organization and set its location and time zone, create the teams, review the
+install checklist, then (after finishing) invite the first officers. Migration `0043` marks
+an install that was already in use (any profile, any invite, or more than one user) as
+complete and names it "CSEED", so it is never sent through setup.
+
+- `GET /api/me` carries `orgSetupRequired`. While it is true, sign-in sends leadership to
+  `/org-setup` (before `/onboarding`), and the web client keeps leadership there. Directors
+  and officers are not redirected.
+- Until setup is finished, `POST /api/invites` and `POST /api/admin/users` answer
+  **409 `org_setup_required`**, checked inside the write transaction.
+- `POST /api/org-setup/complete` needs a non-empty organization name and at least one team
+  other than Design; otherwise **409 `org_setup_incomplete`** with
+  `details.missing` listing `orgName` and/or `teams`. It completes once: repeating it
+  returns `{orgSetupRequired:false}` and changes nothing. Audited as `org_setup.completed`.
+- `PUT /api/club/settings` takes an optional `orgName` (trimmed, 1 to 80 characters); a
+  save that leaves it out keeps the current name. `GET` always returns `orgName`, which is
+  empty on a new install. Invite DMs name the organization, or "the officer team" without one.
+
+Teams are the `subteams` table. `GET /api/subteams` returns
+`{subteams:[{id,name,members}]}`, where `members` counts officer profiles on the team.
+Leadership creates, renames and removes teams; each change is audited
+(`subteam.created`, `subteam.renamed`, `subteam.deleted`).
+
+- Names are trimmed, 1 to 60 characters, and unique ignoring letter case:
+  **409 `team_name_taken`**.
+- **Design is protected.** Design-desk powers follow the team named "Design", so it cannot
+  be renamed or removed, and no other team may be named Design in any letter case:
+  **409 `design_team_protected`**.
+- `DELETE` refuses the only team besides Design (**409 `last_team`**). A team that still
+  has profiles, invites, hosted events or calendar invitees answers
+  **409 `team_in_use`** with `details` `{profiles, invites, events, calendarInvitees}`;
+  pass `?reassignTo=<team id>` to move all four to another team and delete in one
+  transaction. An unknown or identical `reassignTo` is a 400.
+- Only leadership may choose Design for their own first profile; everyone else is
+  assigned to it by a director or leadership.
 
 ### Owner setup status
 

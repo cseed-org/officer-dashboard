@@ -31,7 +31,11 @@ func (c *Ctx) me() error {
 	if err != nil {
 		return err
 	}
-	writeJSON(c.W, 200, map[string]any{"user": currentUser(u), "onboarding": st})
+	required, err := orgSetupRequired(c.Context(), c.S.db.Read())
+	if err != nil {
+		return err
+	}
+	writeJSON(c.W, 200, map[string]any{"user": currentUser(u), "onboarding": st, "orgSetupRequired": required})
 	return nil
 }
 
@@ -195,11 +199,9 @@ func (c *Ctx) authCallback() error {
 		c.S.log.Error("create session failed", "error", err)
 		return c.loginRedirect("discord")
 	}
-	// Anyone who hasn't finished the current onboarding flow resumes it.
-	if st, err := c.S.onboardingState(ctx, c.S.db.Read(), userID); err == nil && st != nil {
-		next = "/onboarding"
-	}
-	http.Redirect(c.W, c.R, next, http.StatusFound)
+	// Leadership of a new install sets the organization up first; anyone who hasn't finished
+	// the current onboarding flow resumes it.
+	http.Redirect(c.W, c.R, c.S.landing(ctx, userID, next), http.StatusFound)
 	return nil
 }
 

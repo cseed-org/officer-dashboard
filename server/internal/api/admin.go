@@ -62,6 +62,9 @@ func (c *Ctx) adminUserCreate() error {
 		} else if me, err := w.UserByID(ctx, c.User.ID); err != nil || !me.Active || !auth.HasRole(me.Role, auth.RoleDirector) {
 			return forbidden("Requires director role")
 		}
+		if err := requireOrgSetup(ctx, w); err != nil {
+			return err
+		}
 		if ok, err := w.SubteamExists(ctx, subteamID); err != nil {
 			return err
 		} else if !ok {

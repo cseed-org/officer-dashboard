@@ -96,6 +96,18 @@ export const ApiError = z.object({
       'too_large',
       /** 403 while an invited officer hasn't finished setup; only /api/me* is open. */
       'onboarding_required',
+      /** 409 on adding people (invites, add officer) until leadership finishes organization setup. */
+      'org_setup_required',
+      /** 409 on POST /api/org-setup/complete; details.missing lists 'orgName' and/or 'teams'. */
+      'org_setup_incomplete',
+      /** 409: another team already has the name, ignoring letter case. */
+      'team_name_taken',
+      /** 409: the Design team cannot be renamed or removed, and no other team may take its name. */
+      'design_team_protected',
+      /** 409 on deleting a team without reassignTo; details counts what still points at it. */
+      'team_in_use',
+      /** 409: the only team besides Design cannot be removed. */
+      'last_team',
     ]),
     message: z.string(),
     /** Field errors (from zod `flatten()`), or per-row import errors. */
@@ -187,7 +199,8 @@ export const OnboardingState = z.object({
   startTerm: z.string(),
 });
 export type OnboardingState = z.infer<typeof OnboardingState>;
-export const MeResponse = z.object({ user: CurrentUser, onboarding: OnboardingState.nullable() });
+/** `orgSetupRequired`: the install has not finished organization setup; leadership is sent to /org-setup. */
+export const MeResponse = z.object({ user: CurrentUser, onboarding: OnboardingState.nullable(), orgSetupRequired: z.boolean() });
 export type MeResponse = z.infer<typeof MeResponse>;
 
 /** GET /api/lookups — dropdown options for forms. */
@@ -1159,8 +1172,33 @@ export const IanaTimezone = z.string().max(100).refine((v) => {
   try { return v !== 'Local' && (v === 'UTC' || v.includes('/')) && !!new Intl.DateTimeFormat('en-US', { timeZone: v }); } catch { return false; }
 }, 'Choose an IANA time zone');
 const ClubLink = z.string().max(2048).refine(v => { if (!v) return true; try { const u = new URL(v); return ['http:', 'https:'].includes(u.protocol) && !!u.hostname && !u.username && !u.password; } catch { return false; } }, 'Use an http or https URL').default('');
-export const ClubSettings = z.object({ websiteUrl: ClubLink, notionUrl: ClubLink, driveUrl: ClubLink, clubTimezone: IanaTimezone, location: z.string().trim().min(1).max(200) });
+/** `orgName` is the organization's own name: empty until leadership sets it in organization setup. */
+export const ClubSettings = z.object({ websiteUrl: ClubLink, notionUrl: ClubLink, driveUrl: ClubLink, clubTimezone: IanaTimezone, location: z.string().trim().min(1).max(200), orgName: z.string().max(80) });
 export type ClubSettings = z.infer<typeof ClubSettings>;
+/** PUT /api/club/settings. `orgName` is optional: a save that leaves it out keeps the current name. */
+export const ClubSettingsUpdate = ClubSettings.omit({ orgName: true }).extend({ orgName: z.string().trim().min(1).max(80).optional() });
+export type ClubSettingsUpdate = z.infer<typeof ClubSettingsUpdate>;
+
+// ───────────────────────────── Teams and organization setup ─────────────────────────────
+
+/** A team (subteam) with the number of officer profiles on it. */
+export const Team = z.object({ id: Id, name: z.string(), members: z.number().int().nonnegative() });
+export type Team = z.infer<typeof Team>;
+export const TeamsResponse = z.object({ subteams: z.array(Team) });
+export type TeamsResponse = z.infer<typeof TeamsResponse>;
+/** Names are trimmed, 1 to 60 characters and unique ignoring letter case; "Design" is reserved. */
+export const TeamWriteRequest = z.object({ name: z.string().trim().min(1).max(60) });
+export type TeamWriteRequest = z.infer<typeof TeamWriteRequest>;
+export const TeamResponse = z.object({ subteam: Team });
+export type TeamResponse = z.infer<typeof TeamResponse>;
+/** DELETE /api/subteams/:id. `reassignTo` moves the team's profiles, invites, events and calendar invitees to another team first. */
+export const TeamDeleteQuery = z.object({ reassignTo: Id.optional() });
+export type TeamDeleteQuery = z.infer<typeof TeamDeleteQuery>;
+/** `details` of a 409 team_in_use. */
+export const TeamUsage = z.object({ profiles: z.number().int(), invites: z.number().int(), events: z.number().int(), calendarInvitees: z.number().int() });
+export type TeamUsage = z.infer<typeof TeamUsage>;
+export const OrgSetupCompleteResponse = z.object({ orgSetupRequired: z.literal(false) });
+export type OrgSetupCompleteResponse = z.infer<typeof OrgSetupCompleteResponse>;
 export const TimezoneMode = z.enum(['club', 'auto', 'manual']);
 /** Left nav width in px: 0 = never resized (default), else 64 (icons only) to 320. The Go handler enforces the same bounds. */
 export const SidebarWidth = z.number().int().refine((v) => v === 0 || (v >= 64 && v <= 320), 'Sidebar width must be 0 (default) or 64 to 320 px');
@@ -1831,7 +1869,13 @@ export const ENDPOINTS = {
   ownerRemove: { method: 'DELETE', path: '/api/admin/owners/:userId', auth: 'owner', response: AdminUserResponse },
   ownerTransfer: { method: 'POST', path: '/api/admin/owners/transfer', auth: 'owner', body: OwnerTransferRequest, response: AdminUsersResponse },
   clubSettingsGet: { method: 'GET', path: '/api/club/settings', auth: 'officer', response: ClubSettings },
-  clubSettingsPut: { method: 'PUT', path: '/api/club/settings', auth: 'leadership', body: ClubSettings, response: ClubSettings },
+  clubSettingsPut: { method: 'PUT', path: '/api/club/settings', auth: 'leadership', body: ClubSettingsUpdate, response: ClubSettings },
+  subteamsList: { method: 'GET', path: '/api/subteams', auth: 'officer', response: TeamsResponse },
+  subteamCreate: { method: 'POST', path: '/api/subteams', auth: 'leadership', body: TeamWriteRequest, response: TeamResponse },
+  subteamRename: { method: 'PATCH', path: '/api/subteams/:id', auth: 'leadership', body: TeamWriteRequest, response: TeamResponse },
+  /** Answers 204; clients read it as `{ ok: true }`. */
+  subteamDelete: { method: 'DELETE', path: '/api/subteams/:id', auth: 'leadership', query: TeamDeleteQuery, response: OkResponse },
+  orgSetupComplete: { method: 'POST', path: '/api/org-setup/complete', auth: 'leadership', response: OrgSetupCompleteResponse },
   prefsGet: { method: 'GET', path: '/api/me/prefs', auth: 'officer', response: WidgetPrefs },
   prefsPut: { method: 'PUT', path: '/api/me/prefs', auth: 'officer', body: PrefsUpdate, response: WidgetPrefs },
   calendarEmailsList: { method: 'GET', path: '/api/me/calendar-emails', auth: 'officer', response: CalendarEmailsResponse },

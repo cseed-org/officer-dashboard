@@ -32,7 +32,7 @@ function InstallSteps({ steps }: { steps: SetupStep[] }) {
   </Section>;
 }
 
-function SetupChecklist() {
+export function SetupChecklist() {
   const status = useApi('setupStatus');
   useEffect(() => {
     if (status.status === 'ready' && location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: 'start' });

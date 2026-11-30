@@ -249,3 +249,36 @@ func TestDevLoginAsOwnerOnlyOnALocalUnkeyedServer(t *testing.T) {
 		t.Error("refused owner login set cookies")
 	}
 }
+
+// orgsetup=reset replays organization setup for the e2e spec: the install needs it again,
+// has no name, and its owner (and any leadership sign-in) lands on /org-setup. Like
+// as=owner itself, it is refused on a keyed (shared) server, and nobody else can ask for it.
+func TestDevLoginCanReplayOrgSetupLocallyOnly(t *testing.T) {
+	e := newEnv(t, func(c *Config) { c.DevAuth = true })
+	if r := e.devPost(url.Values{"as": {"leadership"}, "orgsetup": {"reset"}}, anon); r.Header.Get("Location") != "/" {
+		t.Fatalf("as=leadership reset setup: → %s", r.Header.Get("Location"))
+	}
+	if e.scalar(`SELECT org_setup_completed_at IS NULL FROM club_settings`) != int64(0) {
+		t.Fatal("only as=owner may reset organization setup")
+	}
+	r := e.devPost(url.Values{"as": {"owner"}, "orgsetup": {"reset"}, "next": {"/events"}}, anon)
+	if r.Status != 303 || r.Header.Get("Location") != "/org-setup" {
+		t.Fatalf("owner after reset → %d %s", r.Status, r.Header.Get("Location"))
+	}
+	me := e.mustOK(e.get("/api/me", sessionFrom(e, r)))
+	if me.at("orgSetupRequired") != true || e.scalar(`SELECT org_name FROM club_settings`) != "" {
+		t.Fatalf("setup was not reset: %s", me.Raw)
+	}
+	if r := e.devPost(url.Values{"as": {"leadership"}}, anon); r.Header.Get("Location") != "/org-setup" {
+		t.Errorf("leadership during setup → %s", r.Header.Get("Location"))
+	}
+	if r := e.devPost(url.Values{"as": {"director"}}, anon); r.Header.Get("Location") != "/" {
+		t.Errorf("a director during setup → %s", r.Header.Get("Location"))
+	}
+
+	shared := newEnv(t, keyed)
+	expectStatus(t, "keyed reset", shared.devPost(url.Values{"as": {"owner"}, "orgsetup": {"reset"}, "key": {testDevKey}}, anon), 403)
+	if shared.scalar(`SELECT org_setup_completed_at IS NULL FROM club_settings`) != int64(0) {
+		t.Fatal("a keyed server reset organization setup")
+	}
+}

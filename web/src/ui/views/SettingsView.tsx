@@ -1,6 +1,7 @@
 import { markGreetingSignedOut } from './home/browserGreeting';
 import { ClubLinksPanel } from './ClubLinksPanel';
 import { TimezonePanel } from './TimezonePanel';
+import { TeamsPanel } from './TeamsPanel';
 import { h } from 'preact';
 import { useState } from 'preact/hooks';
 import type { CurrentUser } from '../../lib/contracts';
@@ -153,6 +154,12 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
       </Section>
 
       <TimezonePanel me={me} between={<p class="settings-group">Club</p>} />
+      {me.role === 'leadership' && (
+        <Section title="teams" id="teams">
+          <p class="small muted">The teams officers belong to. Leadership adds, renames and removes them; removing a team moves its people, invites and events to one you choose.</p>
+          <TeamsPanel />
+        </Section>
+      )}
       <ClubLinksPanel me={me} />
 
       <p class="settings-group">Calendar &amp; dashboard</p>

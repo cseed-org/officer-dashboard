@@ -19,6 +19,9 @@ type ClubSettings struct {
 	DriveURL     string `json:"driveUrl"`
 	ClubTimezone string `json:"clubTimezone"`
 	Location     string `json:"location"`
+	// OrgName is the organization's own name, shown where the dashboard names it. Empty
+	// until leadership sets it during organization setup.
+	OrgName string `json:"orgName"`
 }
 
 // Private workspace links are configured in club_settings by leadership, never in source.
@@ -43,11 +46,30 @@ type TimezonePref struct {
 
 func (q *Queries) ClubSettings(ctx context.Context) (ClubSettings, error) {
 	var s ClubSettings
-	err := q.queryRow(ctx, `SELECT club_timezone,location,website_url,notion_url,drive_url FROM club_settings WHERE id=1`).Scan(&s.ClubTimezone, &s.Location, &s.WebsiteURL, &s.NotionURL, &s.DriveURL)
+	err := q.queryRow(ctx, `SELECT club_timezone,location,website_url,notion_url,drive_url,org_name FROM club_settings WHERE id=1`).Scan(&s.ClubTimezone, &s.Location, &s.WebsiteURL, &s.NotionURL, &s.DriveURL, &s.OrgName)
 	return s.WithDefaultLinks(), err
 }
 func (q *Queries) SaveClubSettings(ctx context.Context, s ClubSettings) error {
-	return q.Exec(ctx, `UPDATE club_settings SET club_timezone=?,location=?,website_url=?,notion_url=?,drive_url=? WHERE id=1`, s.ClubTimezone, s.Location, s.WebsiteURL, s.NotionURL, s.DriveURL)
+	return q.Exec(ctx, `UPDATE club_settings SET club_timezone=?,location=?,website_url=?,notion_url=?,drive_url=?,org_name=? WHERE id=1`, s.ClubTimezone, s.Location, s.WebsiteURL, s.NotionURL, s.DriveURL, s.OrgName)
+}
+
+// OrgSetupCompletedAt is when leadership finished organization setup (ms), or nil while a
+// new install still needs it.
+func (q *Queries) OrgSetupCompletedAt(ctx context.Context) (*int64, error) {
+	var at *int64
+	err := q.queryRow(ctx, `SELECT org_setup_completed_at FROM club_settings WHERE id=1`).Scan(&at)
+	return at, err
+}
+
+// CompleteOrgSetup records that organization setup is finished. It only ever happens
+// once: first is false when it was already complete, and the recorded time is kept.
+func (q *Queries) CompleteOrgSetup(ctx context.Context, now int64) (first bool, err error) {
+	res, err := q.q.ExecContext(ctx, `UPDATE club_settings SET org_setup_completed_at=? WHERE id=1 AND org_setup_completed_at IS NULL`, now)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
 }
 func (q *Queries) TimezonePref(ctx context.Context, userID string) (TimezonePref, error) {
 	p := TimezonePref{Mode: "club"}

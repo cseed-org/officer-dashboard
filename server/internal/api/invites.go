@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"officerdashboard/internal/auth"
@@ -164,6 +165,9 @@ func (c *Ctx) inviteCreate() error {
 		if err != nil || !me.Active || !auth.HasRole(me.Role, auth.RoleDirector) {
 			return forbidden("Requires director role")
 		}
+		if err := requireOrgSetup(ctx, q); err != nil {
+			return err
+		}
 		exists, err := q.SubteamExists(ctx, i.SubteamID)
 		if err != nil {
 			return err
@@ -278,8 +282,12 @@ func (c *Ctx) sendInviteDM(i *store.Invite, inviter *store.User, link string) DM
 			team = t.Name
 		}
 	}
-	content := fmt.Sprintf("hey %s! %s added you to the CSEED officer team (%s).\n\nSign in to the officer dashboard with this Discord account to set up your profile. It takes about three minutes:\n%s\n\nThis invite expires %s.",
-		i.Name, inviter.Name, team, link, time.UnixMilli(*i.ExpiresAt).In(c.S.effectiveZone(c.Context(), "")).Format("Mon, Jan 2"))
+	org := "the officer team"
+	if cs, err := c.S.db.Read().ClubSettings(c.Context()); err == nil && strings.TrimSpace(cs.OrgName) != "" {
+		org = "the " + strings.TrimSpace(cs.OrgName) + " officer team"
+	}
+	content := fmt.Sprintf("hey %s! %s added you to %s (%s).\n\nSign in to the officer dashboard with this Discord account to set up your profile. It takes about three minutes:\n%s\n\nThis invite expires %s.",
+		i.Name, inviter.Name, org, team, link, time.UnixMilli(*i.ExpiresAt).In(c.S.effectiveZone(c.Context(), "")).Format("Mon, Jan 2"))
 	if err := c.S.cfg.DM.SendDM(c.Context(), i.DiscordID, content); err != nil {
 		var de *notify.DMError
 		msg := "The Discord DM failed. Copy the link instead."

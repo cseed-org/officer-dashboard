@@ -31,18 +31,36 @@ function applyRole(role: string | null) {
   else delete document.documentElement.dataset.role;
 }
 
+const ORG_SETUP = '/org-setup';
+const ONBOARDING = '/onboarding';
+const here = () => location.pathname.replace(/\/+$/, '') || '/';
+/**
+ * Where a signed-in user must be instead of this page, or null. Leadership of a new install
+ * sets the organization up first; then anyone with the intro and intake ahead goes to
+ * onboarding. Onboarding leaves /org-setup alone: its last step (inviting officers) shows
+ * after setup is finished, before the owner's own onboarding.
+ */
+function setupRedirect({ user, onboarding, orgSetupRequired }: { user: CurrentUser; onboarding: unknown; orgSetupRequired: boolean }): string | null {
+  const path = here();
+  if (orgSetupRequired && user.role === 'leadership') return path === ORG_SETUP ? null : ORG_SETUP;
+  if (onboarding && path !== ONBOARDING && path !== ORG_SETUP) return ONBOARDING;
+  return null;
+}
+
 export function loadMe(): Promise<CurrentUser> {
   mePromise ??= api('me')
-    .then(async ({ user, onboarding }) => {
+    .then(async (me) => {
+      const { user } = me;
       await initTimezone();
       current = user;
       permissions.accept();
       applyRole(user.role);
       document.documentElement.dataset.owner = String(user.isOwner);
       watchPermissions();
-      // Invitees finish setup before anything else.
-      if (onboarding && location.pathname !== '/onboarding') {
-        location.replace('/onboarding');
+      // Organization setup, then the person's own setup, come before anything else.
+      const to = setupRedirect(me);
+      if (to) {
+        location.replace(to);
         return new Promise<CurrentUser>(() => {});
       }
       return user;
@@ -74,11 +92,13 @@ export function refreshMe(): Promise<void> {
   again = false;
   lastCheck = Date.now();
   refreshing = api('me')
-    .then(({ user, onboarding }) => {
+    .then((me) => {
+      const { user } = me;
       const changed = permissions.changed();
       permissions.accept();
-      if (onboarding && location.pathname !== '/onboarding') {
-        location.replace('/onboarding');
+      const to = setupRedirect(me);
+      if (to) {
+        location.replace(to);
         return;
       }
       if (!changed && JSON.stringify(user) === JSON.stringify(current)) return;

@@ -51,12 +51,35 @@ func (w *webhookLog) all() []map[string]any {
 
 func newEnv(t testing.TB, mutate ...func(*Config)) *testEnv {
 	t.Helper()
+	return openEnv(t, func(db *store.DB) error { return seed.Apply(context.Background(), db) }, mutate...)
+}
+
+// bareOwnerDiscordID is the Discord account newBareEnv bootstraps as the owner.
+const bareOwnerDiscordID = "100000000000000001"
+
+// newBareEnv is a new production install: migrations only, no sample data, and the owner
+// that BOOTSTRAP_OWNER_DISCORD_ID creates at first start. owner is that user's id.
+func newBareEnv(t testing.TB, mutate ...func(*Config)) (e *testEnv, owner string) {
+	t.Helper()
+	e = openEnv(t, func(db *store.DB) error {
+		_, err := db.BootstrapOwner(context.Background(), bareOwnerDiscordID, "First Owner", testNow.UnixMilli())
+		return err
+	}, mutate...)
+	u, err := e.db.Read().UserByDiscordID(context.Background(), bareOwnerDiscordID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e, u.ID
+}
+
+func openEnv(t testing.TB, prepare func(*store.DB) error, mutate ...func(*Config)) *testEnv {
+	t.Helper()
 	db, err := store.Open(t.TempDir() + "/api.db")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := seed.Apply(context.Background(), db); err != nil {
+	if err := prepare(db); err != nil {
 		t.Fatal(err)
 	}
 	hooks := &webhookLog{}

@@ -160,6 +160,8 @@ async function call(name, { who = anon, params = {}, query, body, form, expect =
   let raw;
   if (type.includes('application/json')) json = await res.json();
   else raw = Buffer.from(await res.arrayBuffer());
+  // A 204 has no body; the browser client reads it as { ok: true } (web/src/lib/api/client.ts).
+  if (res.status === 204 && expect === 204) json = { ok: true };
   responses++;
   let verdict = 'ok';
   if (res.status !== expect) {
@@ -494,6 +496,29 @@ const club = (await call('clubSettingsGet', { who: officer })).json;
 await call('clubSettingsPut', { who: directorA, body: club, expect: 403 });
 await call('clubSettingsPut', { who: officer, body: club, expect: 403 });
 await call('clubSettingsPut', { who: leadership, body: { location: 'Seattle, WA', clubTimezone: 'America/Los_Angeles' } });
+// Organization name, teams and organization setup (leadership only). The seeded install is
+// already set up, so completing it again is a no-op.
+must(club.orgName === 'CSEED', 'the seeded organization is named');
+must((await call('clubSettingsPut', { who: leadership, body: { location: 'Seattle, WA', clubTimezone: 'America/Los_Angeles' } })).json.orgName === 'CSEED', 'a save without orgName keeps it');
+must((await call('clubSettingsPut', { who: leadership, body: { location: 'Seattle, WA', clubTimezone: 'America/Los_Angeles', orgName: 'Contract Club' } })).json.orgName === 'Contract Club', 'orgName saves');
+await call('clubSettingsPut', { who: leadership, body: { location: 'Seattle, WA', clubTimezone: 'America/Los_Angeles', orgName: 'CSEED' } });
+must((await call('me', { who: leadership })).json.orgSetupRequired === false, 'a seeded install needs no organization setup');
+const teamsBefore = (await call('subteamsList', { who: officer })).json.subteams;
+must(teamsBefore.some((t) => t.name === 'Design') && teamsBefore.some((t) => t.members > 0), 'teams list with member counts');
+await call('subteamCreate', { who: directorA, body: { name: 'Contract team' }, expect: 403 });
+const contractTeam = (await call('subteamCreate', { who: leadership, body: { name: 'Contract team' }, expect: 201 })).json.subteam;
+must((await call('subteamCreate', { who: leadership, body: { name: 'contract TEAM' }, expect: 409 })).json.error.code === 'team_name_taken', 'team names are unique ignoring case');
+must((await call('subteamCreate', { who: leadership, body: { name: 'design' }, expect: 409 })).json.error.code === 'design_team_protected', 'no second Design team');
+await call('subteamRename', { who: officer, params: { id: contractTeam.id }, body: { name: 'Contract crew' }, expect: 403 });
+must((await call('subteamRename', { who: leadership, params: { id: contractTeam.id }, body: { name: 'Contract crew' } })).json.subteam.name === 'Contract crew', 'team renames');
+must((await call('subteamRename', { who: leadership, params: { id: 'team-design' }, body: { name: 'Creative' }, expect: 409 })).json.error.code === 'design_team_protected', 'Design cannot be renamed');
+const teamInUse = (await call('subteamDelete', { who: leadership, params: { id: 'team-events' }, expect: 409 })).json.error;
+must(teamInUse.code === 'team_in_use' && teamInUse.details.profiles > 0, 'a team in use reports its counts', teamInUse);
+await call('subteamDelete', { who: directorA, params: { id: contractTeam.id }, expect: 403 });
+await call('subteamDelete', { who: leadership, params: { id: contractTeam.id }, query: {}, expect: 204 });
+await call('subteamDelete', { who: leadership, params: { id: contractTeam.id }, expect: 404 });
+await call('orgSetupComplete', { who: directorA, expect: 403 });
+must((await call('orgSetupComplete', { who: leadership })).json.orgSetupRequired === false, 'completing a finished setup is a no-op');
 await call('prefsPut', { who: officer, body: { timezoneMode: 'manual', timezone: 'Asia/Tokyo' } });
 must((await call('prefsGet', { who: officer })).json.effectiveTimezone === 'Asia/Tokyo', 'manual time zone persists');
 await call('prefsPut', { who: officer, body: { timezoneMode: 'club', timezone: '' } });

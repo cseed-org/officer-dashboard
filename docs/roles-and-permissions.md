@@ -38,6 +38,12 @@ their role. Leadership or director accounts created from Access go through the s
 setup. Accounts with no invite record (seeded, bootstrap owner, created before V0.4) are not
 locked out of the API, but see the same flow once (below).
 
+On a new install, leadership first completes **organization setup** (`/org-setup`): the
+organization's name, location and time zone, and its teams. Until it is finished nobody can
+be invited or added, and leadership is sent there after sign-in. An install that was already
+in use is never sent through it. The same settings stay editable in Settings afterwards.
+Leadership may pick the Design team for their own profile; other roles are assigned to it.
+
 ### Onboarding version (V0.9)
 
 `users.onboarding_version` records the newest first-login flow a person finished; the server's
@@ -93,7 +99,9 @@ Roles rank `leadership > director > officer`; unknown roles are denied. Owner is
 | --- | --- | --- | --- | --- |
 | Read dashboard, events, contacts, members | Yes | Yes | Yes | Yes |
 | Set own automatic/manual/club time zone | Yes | Yes | Yes | Yes |
-| Change club location and default time zone | No | No | Yes | Yes |
+| Change the organization name, club location and default time zone | No | No | Yes | Yes |
+| Create, rename and remove teams (Design is fixed) | No | No | Yes | Yes |
+| Finish the one-time organization setup of a new install | No | No | Yes | Yes |
 | Create/edit/delete External Contacts, set speaking history, log outreach | Yes | Yes | Yes | Yes |
 | Manage own profile/calendar and submit purchases | Yes | Yes | Yes | Yes |
 | Approve/settle purchases, manage budgets/periods | No | Yes | Yes | Yes |

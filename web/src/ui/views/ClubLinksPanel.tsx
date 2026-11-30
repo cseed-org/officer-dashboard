@@ -15,7 +15,8 @@ export function ClubLinksPanel({ me }: { me: CurrentUser }) {
     setBusy(true); setError(''); setNote('');
     try {
       // Re-read unrelated club settings so editing links does not revert a timezone change.
-      const latest = await api('clubSettingsGet');
+      // The organization name is left out: the server keeps it, and a new install has none yet.
+      const { orgName: _kept, ...latest } = await api('clubSettingsGet');
       setSettings(await api('clubSettingsPut', { body: { ...latest, websiteUrl: settings.websiteUrl, notionUrl: settings.notionUrl, driveUrl: settings.driveUrl } }));
       setNote('Club links saved.');
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }

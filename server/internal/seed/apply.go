@@ -97,6 +97,13 @@ func apply(ctx context.Context, w *store.Queries) error {
 			return err
 		}
 	}
+	// The sample organization is already set up; only a real new install goes through setup.
+	if err := w.Exec(ctx, `UPDATE club_settings SET org_name='CSEED' WHERE id=1 AND org_name=''`); err != nil {
+		return err
+	}
+	if err := w.Exec(ctx, `UPDATE club_settings SET org_setup_completed_at=? WHERE id=1 AND org_setup_completed_at IS NULL`, now); err != nil {
+		return err
+	}
 	for i, u := range Users {
 		team := "team-operations"
 		if u.ID == "user-priya" {

@@ -32,7 +32,7 @@ func (c *Ctx) clubSettingsPut() error {
 		return err
 	}
 	var s store.ClubSettings
-	var website, notion, drive validate.Field[string]
+	var website, notion, drive, orgName validate.Field[string]
 	if err := c.jsonBody(func(r *validate.Reader) {
 		website = r.Str("websiteUrl", validate.S{Max: 2048, Trim: true})
 		notion = r.Str("notionUrl", validate.S{Max: 2048, Trim: true})
@@ -45,6 +45,8 @@ func (c *Ctx) clubSettingsPut() error {
 				}
 			}
 		}
+		// Optional: a save that leaves it out keeps the name the organization has.
+		orgName = r.Str("orgName", validate.S{Trim: true, Min: 1, Max: 80})
 		s.ClubTimezone = r.Str("clubTimezone", validate.S{Req: true, Max: 100}).V
 		s.Location = r.Str("location", validate.S{Req: true, Trim: true, Min: 1, Max: 200}).V
 		if !validTimezone(s.ClubTimezone) {
@@ -62,7 +64,10 @@ func (c *Ctx) clubSettingsPut() error {
 		if err != nil {
 			return err
 		}
-		s.WebsiteURL, s.NotionURL, s.DriveURL = prior.WebsiteURL, prior.NotionURL, prior.DriveURL
+		s.WebsiteURL, s.NotionURL, s.DriveURL, s.OrgName = prior.WebsiteURL, prior.NotionURL, prior.DriveURL, prior.OrgName
+		if orgName.Set {
+			s.OrgName = orgName.V
+		}
 		if website.Set {
 			s.WebsiteURL = website.V
 		}

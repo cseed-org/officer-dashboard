@@ -7,7 +7,7 @@ import { applyChoices, choiceOf, layoutForChoices, onboardingChoices } from '../
 import { ProfileForm, type ProfileFormHandle, type ProfileSection } from '../views/ProfileForm';
 import { CalendarPanel } from '../views/CalendarPanel';
 import { WelcomeIntro, type HelloMedia } from '../onboarding/WelcomeIntro';
-import { ShellLogo } from '../onboarding/LogoMark';
+import { LogoImages, ShellLogo } from '../onboarding/LogoMark';
 import { OFF_CLASS, rememberIntro, seenIntro } from '../onboarding/introEarly';
 
 /**
@@ -71,7 +71,10 @@ function Unavailable() {
   return (
     <div class="onb">
       <header class="onb-top">
-        <span class="wordmark">CSEED</span>
+        {/* Nobody is signed in here, so the organization's name isn't known: the product logo stands in. */}
+        <span class="orgsetup-logo">
+          <LogoImages />
+        </span>
       </header>
       <div class="onb-main onb-main--single">
         <section class="onb-step">
@@ -102,6 +105,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
   const [busy, setBusy] = useState(false);
   const [stepError, setStepError] = useState<StepError | null>(null);
   const [profile, setProfile] = useState<ProfileResponse | null>(null);
+  const [orgName, setOrgName] = useState('');
   const [cal, setCal] = useState<CalendarSettings | null>(null);
   const [picked, setPicked] = useState<Set<string> | null>(null);
   const initial = useRef<{ layout: WidgetPlacement[]; picked: Set<string> } | null>(null); // Home as it was when the flow opened
@@ -149,8 +153,10 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
 
   const load = () => {
     setLoadError(null);
-    Promise.all([api('me'), api('profileGet'), api('prefsGet')]).then(
-      ([me, p, prefs]) => {
+    // The organization's name only words a headline: setup goes on without it.
+    Promise.all([api('me'), api('profileGet'), api('prefsGet'), api('clubSettingsGet').catch(() => null)]).then(
+      ([me, p, prefs, club]) => {
+        setOrgName(club?.orgName.trim() ?? '');
         if (!me.onboarding) {
           // Already set up: next time this browser opens /onboarding, the hello screen doesn't flash first.
           rememberIntro(me.user.id);
@@ -361,7 +367,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
     ),
     <>a little about you.</>,
     <>your place on the team.</>,
-    <>make room for CSEED.</>,
+    <>make room for {orgName || 'the team'}.</>,
     <>your home, your way.</>,
   ];
   const ledes = [

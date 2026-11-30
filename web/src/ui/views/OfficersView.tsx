@@ -181,7 +181,7 @@ function InviteLink({ link }: { link: string }) {
   );
 }
 
-function InviteDialog({
+export function InviteDialog({
   open,
   onClose,
   subteams,
@@ -336,7 +336,7 @@ function InviteDialog({
             <label class="choice">
               <input type="checkbox" checked={dm} disabled={!dmConfigured} onChange={(e) => setDm((e.target as HTMLInputElement).checked)} data-invite-dm />
               <span class="choice-title">Discord DM</span>
-              <span class="choice-sub">{dmConfigured === null ? 'Couldn’t check Discord DM setup' : dmConfigured ? 'The CSEED bot messages them a sign-in link' : 'Not set up: the dashboard has no Discord bot token'}</span>
+              <span class="choice-sub">{dmConfigured === null ? 'Couldn’t check Discord DM setup' : dmConfigured ? 'The Discord bot messages them a sign-in link' : 'Not set up: the dashboard has no Discord bot token'}</span>
             </label>
             <label class="choice">
               <input type="checkbox" checked={link} onChange={(e) => setLink((e.target as HTMLInputElement).checked)} data-invite-copy />

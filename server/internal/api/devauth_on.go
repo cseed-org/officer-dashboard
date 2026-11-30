@@ -192,10 +192,7 @@ func (s *Server) registerDev(_ *http.ServeMux, h func(string, handlerFunc)) {
 			if err := c.newSession(ctx, userID); err != nil {
 				return err
 			}
-			if st, err := c.S.onboardingState(ctx, c.S.db.Read(), userID); err == nil && st != nil {
-				next = "/onboarding"
-			}
-			http.Redirect(c.W, c.R, next, http.StatusSeeOther)
+			http.Redirect(c.W, c.R, c.S.landing(ctx, userID, next), http.StatusSeeOther)
 			return nil
 		}
 		as := f.Get("as")
@@ -221,8 +218,21 @@ func (s *Server) registerDev(_ *http.ServeMux, h func(string, handlerFunc)) {
 				return badRequest("No active owner to sign in as")
 			}
 			c.S.log.Warn("[dev-auth] signing in", "as", "owner", "user", owner.ID)
+			if f.Get("orgsetup") == "reset" {
+				// Replays organization setup (web/tests/org-setup.spec.ts): the install needs it
+				// again and has no name, as a new one would. Owner sign-in is loopback-only (above).
+				if err := c.S.db.Write(ctx, func(w *store.Queries) error {
+					return w.Exec(ctx, `UPDATE club_settings SET org_setup_completed_at=NULL, org_name='' WHERE id=1`)
+				}); err != nil {
+					return err
+				}
+			}
 			if err := c.newSession(ctx, owner.ID); err != nil {
 				return err
+			}
+			// As after Discord sign-in, an install that needs setup sends its owner there.
+			if required, err := orgSetupRequired(ctx, c.S.db.Read()); err == nil && required {
+				next = "/org-setup"
 			}
 			http.Redirect(c.W, c.R, next, http.StatusSeeOther)
 			return nil
@@ -308,6 +318,11 @@ func (s *Server) registerDev(_ *http.ServeMux, h func(string, handlerFunc)) {
 		if f.Get("onboarding") == "reset" {
 			if st, err := c.S.onboardingState(ctx, c.S.db.Read(), userID); err == nil && st != nil {
 				next = "/onboarding"
+			}
+		}
+		if as == auth.RoleLeadership {
+			if required, err := orgSetupRequired(ctx, c.S.db.Read()); err == nil && required {
+				next = "/org-setup"
 			}
 		}
 		http.Redirect(c.W, c.R, next, http.StatusSeeOther)

@@ -428,3 +428,41 @@ body:has(dialog[open]){overflow:hidden}
   .onb-top .onb-progress, .onb-top .onb-count, .onb-foot {animation:none;}
 }
 [data-onb-profile] > [data-start-term] {margin-top:16px;}
+
+/* ───────────── Organization setup (/org-setup): the onboarding shell, for leadership of a new install ───────────── */
+.orgsetup-logo {display:flex;align-items:center;height:18px;}
+.orgsetup-logo .wordmark-mark {display:none;}
+.orgsetup-logo .wordmark-logo {height:18px;width:auto;}
+.orgsetup .onb-main {align-items:start;}
+.orgsetup .onb-step {align-content:start;width:100%;padding-block:24px;}
+.orgsetup .notice {font-family:var(--font);}
+.orgsetup-review .facts {padding:14px 16px;border:1px solid var(--brand-line);border-radius:var(--radius-card);background:var(--paper-raised);}
+.orgsetup-review .facts dt {color:var(--brand-ink-soft);}
+.orgsetup-checklist {border-top:1px solid var(--brand-line);padding-top:12px;}
+.orgsetup-checklist > summary {cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center;}
+.orgsetup-checklist .settings {margin-top:8px;}
+
+/* Teams: add, rename, remove (organization setup and Settings). */
+.teams {display:grid;gap:14px;}
+.teams-list {list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface);}
+.teams-row {display:grid;gap:10px;padding:10px 12px;}
+.teams-row + .teams-row {border-top:1px solid var(--line);}
+.teams-line {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
+.teams-name {display:grid;gap:2px;min-width:0;overflow-wrap:anywhere;}
+.teams-sub {font-size:12px;color:var(--muted);}
+.teams-edit {display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
+.teams-edit .input {flex:1 1 180px;min-width:0;}
+.teams-edit .field-error {flex-basis:100%;}
+.teams-remove {display:grid;gap:8px;margin:0;}
+.teams-remove p {margin:0;}
+.teams-add-row {display:flex;gap:8px;}
+.teams-add-row .input {flex:1 1 auto;min-width:0;}
+.teams [data-teams-note]:empty {display:none;}
+.onb .teams-list {border-color:var(--brand-line);background:var(--paper-raised);}
+.onb .teams-row + .teams-row {border-top-color:var(--brand-line);}
+.onb .teams-sub {color:var(--brand-ink-soft);}
+@media (max-width: 640px) {
+  .teams-line .btn--small, .teams-edit .btn--small, .teams-remove .btn--small {min-height:44px;padding-inline:14px;}
+  .teams-add-row {flex-direction:column;}
+  .teams-add-row .btn {min-height:44px;}
+}

@@ -20,7 +20,8 @@ export function TimezonePanel({ me, between }: { me: CurrentUser; between?: Comp
   const [manual, setManual] = useState(snapshot.prefs?.timezone || effectiveTimezone());
   const [clubZone, setClubZone] = useState(snapshot.club?.clubTimezone ?? effectiveTimezone());
   const [location, setLocation] = useState(snapshot.club?.location ?? '');
-  const appliedFields = useRef({ mode, manual, clubZone, location });
+  const [orgName, setOrgName] = useState(snapshot.club?.orgName ?? '');
+  const appliedFields = useRef({ mode, manual, clubZone, location, orgName });
   function markDirty(field: keyof typeof appliedFields.current, value: string) {
     if (value === appliedFields.current[field]) dirtyFields.current.delete(field);
     else dirtyFields.current.add(field);
@@ -42,6 +43,7 @@ export function TimezonePanel({ me, between }: { me: CurrentUser; between?: Comp
       if (next.club) {
         if (!dirty.has('clubZone')) { applied.clubZone = next.club.clubTimezone; setClubZone(applied.clubZone); }
         if (!dirty.has('location')) { applied.location = next.club.location; setLocation(applied.location); }
+        if (!dirty.has('orgName')) { applied.orgName = next.club.orgName; setOrgName(applied.orgName); }
       }
     };
     window.addEventListener('cseed-timezone-snapshot', changed);
@@ -58,9 +60,9 @@ export function TimezonePanel({ me, between }: { me: CurrentUser; between?: Comp
   async function saveClub() {
     setBusy(true); setErrors({}); setNote(null);
     try {
-      const c = await api('clubSettingsPut', { body: { clubTimezone: clubZone.trim(), location } });
-      dirtyFields.current.delete('clubZone'); dirtyFields.current.delete('location');
-      setClub(c); setNote({ at: 'club', text: 'Club location and time zone saved.', ok: true }); await refreshTimezone();
+      const c = await api('clubSettingsPut', { body: { clubTimezone: clubZone.trim(), location, orgName: orgName.trim() } });
+      dirtyFields.current.delete('clubZone'); dirtyFields.current.delete('location'); dirtyFields.current.delete('orgName');
+      setClub(c); setNote({ at: 'club', text: 'Organization name, location and time zone saved.', ok: true }); await refreshTimezone();
     } catch (e) { fail('club', e); } finally { setBusy(false); }
   }
   function fail(at: 'personal' | 'club', e: unknown) {
@@ -97,11 +99,12 @@ export function TimezonePanel({ me, between }: { me: CurrentUser; between?: Comp
     {between}
     <Section title="club location" id="club-location">
       {me.role === 'leadership' ? <form class="form" onSubmit={(e) => { e.preventDefault(); void saveClub(); }}>
+        <Field id="club-org-name" label="Organization name" error={errors.orgName} hint="Shown on invitations and during officer setup."><input {...describe('club-org-name', errors.orgName, true)} class="input" value={orgName} onInput={(e) => { markDirty('orgName', e.currentTarget.value); setOrgName(e.currentTarget.value); }} maxLength={80} required disabled={busy} /></Field>
         <Field id="club-location-label" label="Club location" error={errors.location}><input {...describe('club-location-label', errors.location)} class="input" value={location} onInput={(e) => { markDirty('location', e.currentTarget.value); setLocation(e.currentTarget.value); }} maxLength={200} required disabled={busy} /></Field>
         <Field id="club-timezone" label="Club default time zone" error={errors.clubTimezone} hint="Set the IANA zone for the club’s location. Used by everyone choosing Club default."><input {...describe('club-timezone', errors.clubTimezone, true)} class="input" list="iana-timezones" value={clubZone} onInput={(e) => { markDirty('clubZone', e.currentTarget.value); setClubZone(e.currentTarget.value); }} required disabled={busy} /></Field>
         {status('club')}
         <div><button class="btn" type="submit" disabled={busy}>Save club location</button></div>
-      </form> : <><dl class="facts"><div><dt>Location</dt><dd>{club?.location}</dd></div><div><dt>Default time zone</dt><dd>{club?.clubTimezone}</dd></div></dl></>}
+      </form> : <><dl class="facts"><div><dt>Organization</dt><dd>{club?.orgName || '—'}</dd></div><div><dt>Location</dt><dd>{club?.location}</dd></div><div><dt>Default time zone</dt><dd>{club?.clubTimezone}</dd></div></dl></>}
     </Section>
   </>;
 }
