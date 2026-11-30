@@ -62,6 +62,24 @@ What the run found, in order. Each line says where the fix went.
    have warned; the folder is 0700, so nothing was exposed. The guide's `chmod 600`
    line now sits right under the `nano` line.
 
+8. **The token permission names in step C did not match Cloudflare's token form.**
+   Some account names showed as Legacy and several zone names were hard to find.
+   Cloudflare's API reference (read 2026-11-30) lists, for each call setup makes, an
+   older and a newer name that both work: "Cloudflare Tunnel" or "Cloudflare One
+   Connector: cloudflared" (or "Cloudflare One Connectors"); "Access: Apps and
+   Policies" or "Access: Apps" and "Access: Policies"; "Access: Organizations,
+   Identity Providers, and Groups" or the three separate ones. The API reference
+   says "Write" where the form says "Edit", and calls "Cache Rules" and "Config
+   Rules" "Cache Settings" and "Config Settings". "Zero Trust Write" also covers
+   every Access call but is far wider. *Fixed in the guide:* step C is now two
+   tables with both names. *Not yet confirmed on a real token:* which name the form
+   shows today for each row, and whether attaching the Worker's hostname needs
+   anything beyond Workers Scripts (the reference lists only that). *Still to fix in
+   the setup program* (needs a new image): `ApplyPermissions` in
+   `server/internal/setup/apply_cmd.go`, the names in the "token lacks …" messages
+   (`cfprovision/apply.go`), `dashboard setup -h` and
+   `docs/configuration.md` all carry the old list and should name both.
+
 ## 0. Before you start
 
 - [ ] Use a **test** install: a spare hostname for the dashboard and one for the

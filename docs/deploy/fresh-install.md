@@ -238,18 +238,46 @@ Create an API token under **Manage account** → **Account API tokens**, limited
 the dashboard's account and its one zone, with a short expiry and these
 permissions:
 
-- Account: Cloudflare Tunnel Edit, Access: Apps Edit, Access: Policies Edit,
-  Access: Groups Edit, Access: Identity Providers Edit, Access: Service Tokens
-  Edit, Access: Organizations Read, D1 Edit, Workers Scripts Edit.
-- Zone: Zone Read, DNS Edit, Zone WAF Edit, Cache Rules Edit, Config Rules Edit,
-  Bot Management Read.
+Cloudflare has renamed several permissions and still lists the old names beside
+the new ones, some marked **Legacy**. Either name in a row works; take the one your
+token form shows, and prefer the one not marked Legacy. In the form, each row starts
+with a category menu: choose **Account** for the first table and **Zone** for the
+second, or the zone permissions do not appear in the list.
+
+| Account permission | Level | Older name that also works | What setup uses it for |
+| --- | --- | --- | --- |
+| Cloudflare One Connector: cloudflared | Edit | Cloudflare Tunnel | The tunnel, its token and its route |
+| Access: Apps | Edit | Access: Apps and Policies | The four Access applications |
+| Access: Policies | Edit | Access: Apps and Policies | Their policies |
+| Access: Groups | Edit | Access: Organizations, Identity Providers, and Groups | The Officers and Launchpad groups |
+| Access: Identity Providers | Edit | Access: Organizations, Identity Providers, and Groups | The one-time PIN sign-in |
+| Access: Organizations | Read | Access: Organizations, Identity Providers, and Groups | The team name and session length |
+| Access: Service Tokens | Edit | none | The two service tokens |
+| D1 | Edit | none | The backup database |
+| Workers Scripts | Edit | none | The backup Worker and its hostname |
+
+| Zone permission | Level | Other name you may see | What setup uses it for |
+| --- | --- | --- | --- |
+| Zone | Read | none | Finding the zone and its plan |
+| DNS | Edit | none | The hostname's record |
+| Zone WAF | Edit | none | The skip rule for agents and services |
+| Cache Rules | Edit | Cache Settings | The cache bypass rule |
+| Config Rules | Edit | Config Settings | The consent page rule |
+| Bot Management | Read | none | Reading Bot Fight Mode |
+
+If you can only find the older combined Access names, "Access: Organizations,
+Identity Providers, and Groups" must be **Edit** (it also covers the groups and the
+sign-in method), which is wider than Read on the organization alone. A missing
+permission is safe to get wrong: the preview names what it could not read, and
+`apply` stops at the first refused request, names the permission, and continues from
+there when you run it again with a corrected token.
 
 Only if you will use one of the two opt-in flags of step D, add its permission:
 
-- Account: Access: Organizations Edit, for `--allow-org-session-write`. It lets the
+- Account: Access: Organizations Edit (in place of Read), for `--allow-org-session-write`. It lets the
   token change the account's global session length, which applies to every Access
   application in the account.
-- Zone: Bot Management Edit, for `--allow-bot-fight-mode-off`. It lets the token turn
+- Zone: Bot Management Edit (in place of Read), for `--allow-bot-fight-mode-off`. It lets the token turn
   Bot Fight Mode off for the whole zone, including its other hostnames.
 
 Save it in `<values-dir>/cloudflare-token`, then read the account:
