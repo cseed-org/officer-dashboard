@@ -1,8 +1,9 @@
 # Real-world tests for `scripts/setup`
 
-Everything in this list has only ever run against simulated Cloudflare and
-simulated Discord. Nothing here is proven on a real account. Work through it once
-the build is finished, on a **test** install first, then on the real one. See
+Until November 2026 everything in this list had only run against simulated Cloudflare
+and simulated Discord. The run log below records the first real install; lines it
+proved are marked `[x]`. Every line still marked `[ ]` is unproven on a real account.
+Work through those on a **test** install first, then on the real one. See
 [What setup has and has not been tested against](setup-testing.md) for what this
 means for you.
 
@@ -153,6 +154,31 @@ What the run found, in order. Each line says where the fix went.
     the guide should give the manual command as the check. Docker on Raspberry Pi
     OS prints "Your kernel does not support memory limit capabilities" for every
     container; harmless, worth one line in the guide.
+
+13. **First real `verify` (step H): 25 ok, 1 problem, exit 1. The problem is a false
+    alarm.** "backup store without Access credentials: the request reached the Worker
+    (HTTP 403)". Access did stop it: the reply carries `cf-access-domain` and
+    `cf-access-aud`. But `verify` sends `Accept: application/json`, real Access then
+    answers 403 with a JSON body, and `accessStopped()`
+    (`server/internal/setup/verify/probes.go`) treats any JSON 401/403 as the Worker's
+    own. The HTML form of the same Access page contains "challenge-platform", so
+    `challenged()` would misread that one as a bot challenge. *Still to fix in the
+    setup program:* recognise Access by the `Cf-Access-Domain` / `Cf-Access-Aud`
+    response headers (or the `aud` key in the JSON) before the other tests. The guide's
+    step H names the false alarm meanwhile. Everything else passed with Bot Fight Mode
+    still on, including the agent paths.
+14. **`install-units --no-enable-updates`, then one manual start: worked.** Both units
+    created, timer left disabled, `systemctl start officer-dashboard-update.service`
+    finished in 3 seconds with nothing to do and printed nothing but systemd's three
+    lines. A no-op and a successful update look almost the same in the journal; the
+    new [Update the dashboard](updating.md) page says how to tell (the version).
+15. **In the app, the first owner cannot finish onboarding on a new database.** The
+    only team is Design, nobody may choose it for themselves, and nothing can create a
+    team. Not a setup fault; fixed by the organization setup feature (separate pull
+    request). Until that version is installed, a new install's owner is held on
+    `/onboarding`.
+
+Findings 9 to 12 are now in the guide (steps C to G rewritten 2026-11-30).
 
 ## 0. Before you start
 

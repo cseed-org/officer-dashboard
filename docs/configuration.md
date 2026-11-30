@@ -447,7 +447,11 @@ login methods, the 401 setting) does not hold the stack. Its exit codes:
   hostname to `http://dashboard:8090`, you may start the stack). A stopped run is safe to
 start again: it reads the account first and creates no second copy.
 
-The apply token needs Edit permissions; `dashboard setup -h` prints this list:
+The apply token needs Edit permissions. Cloudflare has renamed several of them, and
+the token form needs one Account policy and one Zone policy: the names that worked on
+a real token are in
+[Fresh install, step C](deploy/fresh-install.md#c-preview-cloudflare-preview).
+`dashboard setup -h` still prints the older names:
 
 - Account: Cloudflare Tunnel Edit, Access: Apps Edit, Access: Policies Edit,
   Access: Groups Edit, Access: Identity Providers Edit, Access: Service Tokens

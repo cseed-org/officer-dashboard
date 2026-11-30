@@ -7,7 +7,8 @@
 > [steps A to H](fresh-install.md#install-with-scriptssetup). The other guides on
 > this page are for later, or for looking something up.
 
-For a running server, use [Updates and recovery](upgrade-existing.md).
+To update a running server, use [Update the dashboard](updating.md). For recovery, use
+[Updates and recovery](upgrade-existing.md).
 
 ## Install
 
@@ -21,7 +22,8 @@ For a running server, use [Updates and recovery](upgrade-existing.md).
 
 | Guide | When to use it |
 | --- | --- |
-| [Updates and recovery](upgrade-existing.md) | Apply approved updates, recover from failure, test restores, run setup on an existing install, move to another machine |
+| [Update the dashboard](updating.md) | Get a newer version onto a running install: see the version, approve, update now, automatic updates, failures |
+| [Updates and recovery](upgrade-existing.md) | How the updater works in detail, recover from failure, test restores, run setup on an existing install, move to another machine |
 | [Google Calendar setup](google-calendar.md) | Connect the organization's shared calendars |
 | [Troubleshooting](troubleshooting.md) | Diagnose image, startup, login, or backup problems |
 
