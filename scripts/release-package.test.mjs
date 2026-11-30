@@ -143,7 +143,7 @@ test('links into docs/evidence point at GitHub at the release tag in the package
   ].join('\n'));
   const zip = zipEntries(path.join(out, 'officer-dashboard-1.2.3.zip'));
   assert.equal(zip.get('officer-dashboard-1.2.3/docs/guide.md').data.toString('utf8'), guide, 'both formats carry the same docs');
-  assert.equal(readFileSync(path.join(dir, 'docs/guide.md'), 'utf8').includes('github.com'), false, 'the repository copy is untouched');
+  assert.match(readFileSync(path.join(dir, 'docs/guide.md'), 'utf8'), /\]\(evidence\/run\/\)/, 'the repository copy is untouched');
 });
 
 test('evidence links are rewritten wherever Markdown can hold them', () => {
@@ -155,6 +155,7 @@ test('evidence links are rewritten wherever Markdown can hold them', () => {
     ['README.md', '[shots](./docs/evidence)', `[shots](${base}/tree/v9.9.9/docs/evidence)`],
     ['docs/deploy/x.md', '[shot](../evidence/a/b.png)', `[shot](${base}/blob/v9.9.9/docs/evidence/a/b.png)`],
     ['docs/x.md', '[![alt](evidence/a.png)](evidence/a.png)', `[![alt](${base}/raw/v9.9.9/docs/evidence/a.png)](${base}/blob/v9.9.9/docs/evidence/a.png)`],
+    ['docs/x.md', '[a [nested] label](evidence/a.md) and ![shot](evidence/b.png)', `[a [nested] label](${base}/blob/v9.9.9/docs/evidence/a.md) and ![shot](${base}/raw/v9.9.9/docs/evidence/b.png)`],
     ['docs/x.md', '[ref]: evidence/a.md\n', `[ref]: ${base}/blob/v9.9.9/docs/evidence/a.md\n`],
     ['docs/x.md', '<img src="evidence/a.gif" alt="demo">', `<img src="${base}/raw/v9.9.9/docs/evidence/a.gif" alt="demo">`],
     ['docs/x.md', '<a href="evidence/a/README.md">notes</a>', `<a href="${base}/blob/v9.9.9/docs/evidence/a/README.md">notes</a>`],

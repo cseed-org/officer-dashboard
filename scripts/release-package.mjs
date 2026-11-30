@@ -82,8 +82,19 @@ function evidenceUrl(target, file, { repo, ref }, embedded) {
   return `https://github.com/${repo}/${kind}/${ref}/${hit.resolved}${hit.suffix}`;
 }
 
-// [text](target "title") and ![alt](target); the text may hold one nested pair of brackets (a badge).
-const INLINE_LINK = /(!?)\[((?:[^[\]\\]|\\.|\[(?:[^[\]\\]|\\.)*\]\([^()\s]*\)|\[(?:[^[\]\\]|\\.)*\])*)\]\(\s*(<[^>\n]*>|[^\s()]+)((?:\s+(?:"[^"\n]*"|'[^'\n]*'))?)\s*\)/g;
+// The `](target "title")` end of [text](target) and ![alt](target). Matching only the end keeps the
+// pattern linear; whether the link is an image is read from the text before it (isImage).
+const INLINE_TARGET = /\]\([ \t]*(<[^>\n]*>|[^\s()]+)((?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?)[ \t]*\)/g;
+
+/** Whether the link whose text ends at `close` (the index of its "]") is an image: its "[" follows a "!". */
+function isImage(text, close) {
+  let depth = 0;
+  for (let i = close; i >= 0 && text[i] !== '\n'; i -= 1) {
+    if (text[i] === ']') depth += 1;
+    else if (text[i] === '[' && (depth -= 1) === 0) return text[i - 1] === '!';
+  }
+  return false;
+}
 const REFERENCE = /^( {0,3}\[[^\]\n]+\]:[ \t]*)(<[^>\n]*>|\S+)/gm;
 const HTML_ATTRIBUTE = /\b(src|href)=(["'])([^"'\n]+)\2/g;
 const ANY_TARGET = /(?:\]\(\s*|\]:[ \t]*|\b(?:src|href)=["'])(<[^>\n]*>|[^\s()"']+)/g;
@@ -94,13 +105,11 @@ const ANY_TARGET = /(?:\]\(\s*|\]:[ \t]*|\b(?:src|href)=["'])(<[^>\n]*>|[^\s()"'
  * otherwise. Everything else is returned exactly as written.
  */
 export function rewriteEvidenceLinks(text, file, at) {
-  const inline = (source) => source.replace(INLINE_LINK, (match, bang, label, target, title) => {
-    const url = evidenceUrl(target, file, at, bang === '!');
-    const inner = inline(label);
-    if (!url && inner === label) return match;
-    return `${bang}[${inner}](${url ?? target}${title})`;
-  });
-  return inline(text)
+  return text
+    .replace(INLINE_TARGET, (match, target, title, offset) => {
+      const url = evidenceUrl(target, file, at, isImage(text, offset));
+      return url ? `](${url}${title})` : match;
+    })
     .replace(REFERENCE, (match, lead, target) => {
       const url = evidenceUrl(target, file, at, EMBEDDABLE.test(target.replace(/[?#].*$/, '').replace(/>$/, '')));
       return url ? lead + url : match;
