@@ -197,7 +197,9 @@ func (c *Ctx) inviteCreate() error {
 		// rotates the link); a new invite needs them.
 		if !teamsSet && err == nil {
 			i.SubteamIDs = prior.SubteamIDs
-		} else if !teamsSet && errors.Is(err, store.ErrNotFound) {
+		}
+		// A new invite, or a stored one with no team rows, never goes out with no team.
+		if !teamsSet && (err == nil || errors.Is(err, store.ErrNotFound)) && len(i.SubteamIDs) == 0 {
 			issues := &validate.Issues{}
 			issues.Add("subteamIds", "Choose at least one team")
 			return validationError(issues)
@@ -377,6 +379,15 @@ func (c *Ctx) inviteUpdate() error {
 			}
 			if before.UserID != nil {
 				if err := refuseDesignSelfAdd(ctx, q, me, *before.UserID, before.SubteamIDs, teams); err != nil {
+					return err
+				}
+				// The edit also moves a saved profile (below), whose teams may differ from this
+				// invite's: check the additions against those too.
+				if p, err := q.ProfileByUser(ctx, *before.UserID); err == nil {
+					if err := refuseDesignSelfAdd(ctx, q, me, *before.UserID, p.SubteamIDs, teams); err != nil {
+						return err
+					}
+				} else if !errors.Is(err, store.ErrNotFound) {
 					return err
 				}
 			}

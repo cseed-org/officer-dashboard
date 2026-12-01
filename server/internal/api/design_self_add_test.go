@@ -61,3 +61,36 @@ func TestInviteEditsWithoutTeamsKeepTheCurrentTeams(t *testing.T) {
 	// A new invite still needs its teams.
 	expectStatus(t, "a new invite without teams", e.post("/api/invites", map[string]any{"name": "New", "discordId": "100000000000000912"}, d), 400)
 }
+
+// The invite editor also moves a saved profile, so a design team the older invite still
+// lists but the profile no longer has counts as an addition: it would restore design powers
+// that someone took away on the officer page.
+func TestInviteEditorRefusesADesignTeamTheProfileNoLongerHas(t *testing.T) {
+	e := newEnv(t)
+	d := e.director()
+	e.exec(`INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,created_at,accepted_at,user_id) VALUES
+ ('i-old','Jordan Lee','100000000000000801','user-leadership','link','h-old',1,2,'user-director'),
+ ('i-new','Jordan Lee','100000000000000802','user-leadership','link','h-new',3,4,'user-director')`)
+	e.exec(`UPDATE invites SET onboarded_at=5 WHERE id='i-new'`)
+	e.exec(`INSERT INTO invite_subteams(invite_id,subteam_id) VALUES('i-old','team-operations'),('i-old','team-design'),('i-new','team-operations')`)
+	if got := teamIDs(e.mustOK(e.get("/api/officers/user-director", d)), "officer", "subteams"); got != "team-operations" {
+		t.Fatalf("starting profile teams = %q", got)
+	}
+	expectStatus(t, "director restores a design team through their older invite", e.do("PATCH", "/api/invites/i-old", map[string]any{"subteamIds": []string{"team-operations", "team-design"}}, d), 403)
+	if n := e.scalar(`SELECT count(*) FROM officer_subteams WHERE user_id='user-director' AND subteam_id='team-design'`); n != int64(0) {
+		t.Fatalf("the director is on the design team: %v", n)
+	}
+}
+
+// A re-invite that leaves the teams out must still end with at least one team: a pending
+// invite with no team rows (inconsistent data) is not reissued with none.
+func TestReinviteWithoutTeamsRefusesAnInviteThatHasNone(t *testing.T) {
+	e := newEnv(t)
+	d := e.director()
+	inv := e.mustOK(e.post("/api/invites", map[string]any{"name": "Sam", "discordId": "100000000000000913", "subteamIds": []string{"team-events"}}, d))
+	e.exec(`DELETE FROM invite_subteams WHERE invite_id=?`, inv.str("invite", "id"))
+	expectStatus(t, "a re-invite of a teamless invite", e.post("/api/invites", map[string]any{"name": "Sam", "discordId": "100000000000000913"}, d), 400)
+	if h := e.scalar(`SELECT token_hash FROM invites WHERE id=?`, inv.str("invite", "id")); h == nil {
+		t.Fatal("invite gone")
+	}
+}
