@@ -31,6 +31,17 @@ func NewAlerter(url string, log *slog.Logger) *Alerter {
 
 // Alert sends msg unless an alert with the same key went out within Every. It reports
 // whether this call sent (or logged) the alert. A nil Alerter does nothing.
+// SetURL changes the webhook alerts go to ("" logs only). The alerter itself stays the same,
+// so loops that hold it keep their once-per-hour memory.
+func (a *Alerter) SetURL(url string) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	a.URL = url
+	a.mu.Unlock()
+}
+
 func (a *Alerter) Alert(ctx context.Context, key, msg string) bool {
 	if a == nil {
 		return false
@@ -51,17 +62,18 @@ func (a *Alerter) Alert(ctx context.Context, key, msg string) bool {
 		return false
 	}
 	a.last[key] = now()
+	url := a.URL
 	a.mu.Unlock()
 	log := a.Log
 	if log == nil {
 		log = slog.Default()
 	}
 	log.Warn("ops alert", "key", key, "message", msg)
-	if a.URL == "" {
+	if url == "" {
 		return true
 	}
 	payload, _ := json.Marshal(map[string]any{"content": trunc(msg, 1900), "allowed_mentions": map[string]any{"parse": []string{}}})
-	req, err := http.NewRequestWithContext(context.WithoutCancel(ctx), http.MethodPost, a.URL, bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(context.WithoutCancel(ctx), http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
 		return true
 	}

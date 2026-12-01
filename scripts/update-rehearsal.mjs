@@ -60,6 +60,10 @@ BACKUP_AGE_RECIPIENT=${recipient}
  }
  let config=readFileSync(resolve(root,'server/deploy/compose.cloudflare.yml'),'utf8');
  config=config.replace('name: officer-dashboard',`name: ${id}`);
+ // Before ./secrets/app, whose pattern would also match it. A new volume is owned by root, so
+ // the rehearsed dashboard runs with a managed directory it cannot write, as an install does
+ // before \`scripts/setup host\` has run.
+ config=config.replace(/type: bind\n        source: \.\/secrets\/app-managed/g,'type: volume\n        source: app-managed');
  config=config.replace(/type: bind\n        source: \.\/secrets\/app/g,'type: volume\n        source: app-secrets');
  config=config.replace(/type: bind\n        source: \.\/secrets\/backup/g,'type: volume\n        source: backup-secrets');
  config=config.replaceAll('        bind: {create_host_path: false}\n','');
@@ -71,6 +75,7 @@ BACKUP_AGE_RECIPIENT=${recipient}
   backup-secrets:
     external: true
     name: ${backupSecrets}
+  app-managed: {}
 `;
  save('compose.cloudflare.yml',config);
  save('.env',`APP_URL=https://rehearsal.example.org

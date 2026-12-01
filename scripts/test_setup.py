@@ -176,6 +176,23 @@ class SetupTests(LauncherCase):
         self.assertIn('ready', self.out)
         self.assertEqual(self.docker.containers, [])
 
+    def test_check_reports_the_managed_secrets_directory(self):
+        self.pin()
+        # A new install has no secrets/ yet: nothing to say.
+        self.assertEqual(self.launch('check'), 0, self.err)
+        self.assertNotIn('app-managed', self.out)
+        # An install made before the directory existed.
+        (self.deploy / 'secrets' / 'app').mkdir(parents=True)
+        self.assertEqual(self.launch('check'), 0, self.err)
+        self.assertIn('secrets/app-managed does not exist', self.out)
+        self.assertIn('scripts/setup host --yes', self.out)
+        self.assertIn('ready', self.out)
+        # Present but not the dashboard's: named with the fix, still not a failure.
+        (self.deploy / 'secrets' / 'app-managed').mkdir(mode=0o755)
+        self.assertEqual(self.launch('check'), 0, self.err)
+        self.assertIn('the dashboard needs 10001:10001, mode 0700', self.out)
+        self.assertEqual(self.docker.containers, [])
+
     # ── image pin ──────────────────────────────────────────────────────────────────
 
     def test_existing_pin_is_never_replaced(self):

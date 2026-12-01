@@ -85,7 +85,10 @@ const port = await new Promise((ok) => {
 });
 signal.throwIfAborted();
 const base = `http://127.0.0.1:${port}`;
-const server = resources.server = spawn(bin, ['serve'], { env: { ...env, ADDR: `127.0.0.1:${port}`, APP_URL: base }, stdio: ['ignore', 'ignore', verbose ? 'inherit' : 'ignore'] });
+// Keys saved in Settings, Connections are files in this directory (never the database).
+const managedDir = join(work, 'app-managed');
+mkdirSync(managedDir, { mode: 0o700 });
+const server = resources.server = spawn(bin, ['serve'], { env: { ...env, ADDR: `127.0.0.1:${port}`, APP_URL: base, MANAGED_SECRETS_DIR: managedDir }, stdio: ['ignore', 'ignore', verbose ? 'inherit' : 'ignore'] });
 server.on('error', (error) => resources.abort(new Error(`server spawn failed: ${error.message}`)));
 server.on('exit', (code) => code && console.error(`server exited with ${code}`));
 for (let i = 0; ; i++) {
@@ -221,6 +224,37 @@ await call('orgGoogleDisconnect', {who: leadership});
 // Owner setup returns only safe integration metadata.
 await call('setupStatus', {who: officer, expect: 403});
 await call('setupStatus', {who: leadership});
+// Connections: owner-only. A saved key is a 0400 file in the managed directory, wins over
+// the host value until it is removed, and is never in a response. The Google OAuth client
+// is used here because its test checks the format only: nothing leaves this machine.
+{
+  const oauth = {clientId: ['123456789012-', 'contractcheckclient0000000', '.apps.google', 'usercontent.com'].join(''), clientSecret: ['GOC', 'SPX-', 'contractCheckSecret0123456'].join('')} // synthetic, in pieces so secret scanners pass;
+  const label = 'connections';
+  await call('connectionsList', {who: officer, expect: 403});
+  await call('connectionsList', {who: directorA, expect: 403});
+  const before = await call('connectionsList', {who: leadership});
+  if (before.json.writable !== true || before.json.connections.length !== 4) fail(label, 'expected a writable page with four connections', before.json);
+  if (before.json.connections.some((c) => c.source !== 'none' || c.state !== 'unset')) fail(label, 'a connection is set on a fresh install', before.json.connections);
+  await call('connectionTest', {who: officer, params: {name: 'discord-bot'}, body: {}, expect: 403});
+  const unset = await call('connectionTest', {who: leadership, params: {name: 'discord-bot'}, body: {}});
+  if (unset.json.ok !== false) fail(label, 'testing an unset connection must not pass', unset.json);
+  await call('connectionPut', {who: officer, params: {name: 'google-oauth'}, body: {values: oauth}, expect: 403});
+  await call('connectionPut', {who: leadership, params: {name: 'google-oauth'}, body: {values: {...oauth, clientId: 'not-a-client-id'}}, expect: 400});
+  await call('connectionPut', {who: leadership, params: {name: 'discord-login'}, body: {values: {clientSecret: 'x'}}, expect: 404});
+  const saved = await call('connectionPut', {who: leadership, params: {name: 'google-oauth'}, body: {values: oauth}});
+  if (saved.json.connection.source !== 'dashboard' || saved.json.connection.state !== 'active' || !saved.json.connection.updatedAt || !saved.json.connection.updatedBy) fail(label, 'saved connection is not reported as saved', saved.json);
+  const after = await call('connectionsList', {who: leadership});
+  for (const r of [saved, after, await call('connectionTest', {who: leadership, params: {name: 'google-oauth'}, body: {}}), await call('setupStatus', {who: leadership}), await call('adminAudit', {who: leadership, query: {limit: '100'}})]) {
+    if (JSON.stringify(r.json).includes(oauth.clientSecret)) fail(label, 'a response contains the saved secret');
+  }
+  const files = readdirSync(managedDir).sort();
+  if (files.join() !== 'google-oauth-client-id,google-oauth-client-secret') fail(label, 'unexpected files in the managed directory', files);
+  if (readFileSync(join(managedDir, 'google-oauth-client-secret'), 'utf8').trim() !== oauth.clientSecret) fail(label, 'the saved file does not hold the value');
+  if (db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name LIKE '%secret%' OR name LIKE '%connection%'").get().n !== 0) fail(label, 'a table for connection secrets exists; keys belong in files');
+  await call('connectionDelete', {who: officer, params: {name: 'google-oauth'}, expect: 403});
+  const cleared = await call('connectionDelete', {who: leadership, params: {name: 'google-oauth'}});
+  if (cleared.json.connection.source !== 'none' || readdirSync(managedDir).length !== 0) fail(label, 'removing did not fall back to the host value', cleared.json);
+}
 // Drive storage settings are owner-only; with no Google account connected the root cannot be set.
 await call('driveStatus', {who: officer, expect: 403});
 await call('driveStatus', {who: leadership});

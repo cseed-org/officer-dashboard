@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"officerdashboard/internal/managed"
 	"officerdashboard/internal/setup/hostfiles"
 )
 
@@ -157,6 +158,7 @@ func Read(dir string, values bool) []Item {
 	if values {
 		shown = sink
 	}
+	items = append(items, managedItem(dir))
 	items = append(items, Item{
 		Title: "Restore on a new machine",
 		Where: "run on the recovery workstation (Python 3, the age CLI and a checkout of this repository)",
@@ -169,6 +171,33 @@ func Read(dir string, values bool) []Item {
 		For:   "carries the env files and every file under secrets/ in one passphrase-encrypted file; it never carries the age private key, which stays where you saved it",
 	})
 	return items
+}
+
+// managedItem is the directory holding the keys an owner pasted into the dashboard. Its
+// files are named, never read: the kit lists where they are and that no backup has them.
+func managedItem(dir string) Item {
+	it := Item{
+		Title: "Keys saved in the dashboard (Settings, Connections)",
+		Where: hostfiles.ManagedDir.Path + "/ on this host",
+		For: "the Discord bot token, the notification webhook and the Google keys an owner pasted into the dashboard. " +
+			"They are files on this host, not rows in the database, so no backup holds them: after a restore on a new machine, " +
+			"bring them with `scripts/setup export` and `scripts/setup import`, or paste them again in Settings, Connections",
+	}
+	var saved []string
+	for _, name := range managed.FileNames() {
+		if info, err := os.Lstat(filepath.Join(dir, hostfiles.ManagedDir.Path, name)); err == nil && info.Mode().IsRegular() {
+			saved = append(saved, name)
+		}
+	}
+	switch info, err := os.Lstat(filepath.Join(dir, hostfiles.ManagedDir.Path)); {
+	case err != nil || !info.IsDir():
+		it.Note = "The directory does not exist yet, so the dashboard cannot save keys: run `scripts/setup host --yes`, then recreate the dashboard container."
+	case len(saved) == 0:
+		it.Note = "No key is saved there now."
+	default:
+		it.Note = "Saved now: " + strings.Join(saved, ", ") + "."
+	}
+	return it
 }
 
 func secretItem(dir, name, title, purpose, fix string, values bool) Item {

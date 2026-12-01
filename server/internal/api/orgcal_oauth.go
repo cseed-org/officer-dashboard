@@ -14,10 +14,10 @@ import (
 )
 
 func (s *Server) orgGoogle() *calendar.Google {
-	if s.cfg.Google == nil {
+	if s.google() == nil {
 		return nil
 	}
-	g := *s.cfg.Google
+	g := *s.google()
 	g.RedirectURL = strings.TrimRight(s.cfg.AppURL, "/") + "/auth/org-google/callback"
 	return &g
 }
@@ -50,7 +50,7 @@ func (c *Ctx) orgGoogleStatus() error {
 	if last != "" {
 		lastErr = "Calendar sync failed. Retry or reconnect the calendar account."
 	}
-	writeJSON(c.W, 200, map[string]any{"configured": c.S.cfg.Google != nil, "connected": email != nil, "email": email, "needsReconnect": reconnect, "lastSyncError": lastErr})
+	writeJSON(c.W, 200, map[string]any{"configured": c.S.google() != nil, "connected": email != nil, "email": email, "needsReconnect": reconnect, "lastSyncError": lastErr})
 	return nil
 }
 func (c *Ctx) orgGoogleConnect() error {
@@ -111,7 +111,7 @@ func (c *Ctx) orgGoogleCallback() error {
 	}
 	c.S.cancelOrgPass()
 	c.S.orgMu.Lock()
-	a := store.OrgGoogleAccount{Subject: account.Sub, Email: account.Email, SealedRefresh: c.S.sealer.Seal(tok.RefreshToken), SealedAccess: c.S.sealer.Seal(tok.AccessToken), ExpiresAt: c.S.nowMs() + tok.ExpiresIn*1000, ConnectedBy: &c.User.ID}
+	a := store.OrgGoogleAccount{Subject: account.Sub, Email: account.Email, SealedRefresh: c.S.sealer().Seal(tok.RefreshToken), SealedAccess: c.S.sealer().Seal(tok.AccessToken), ExpiresAt: c.S.nowMs() + tok.ExpiresIn*1000, ConnectedBy: &c.User.ID}
 	err = c.S.db.Write(c.Context(), func(q *store.Queries) error {
 		if _, err := c.ownerIn(q); err != nil {
 			return err
@@ -172,9 +172,9 @@ func (s *Server) orgAccess(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if a.ExpiresAt > s.nowMs()+60000 {
-		return s.sealer.Open(a.SealedAccess)
+		return s.sealer().Open(a.SealedAccess)
 	}
-	refresh, err := s.sealer.Open(a.SealedRefresh)
+	refresh, err := s.sealer().Open(a.SealedRefresh)
 	if err != nil {
 		return "", err
 	}
@@ -182,10 +182,10 @@ func (s *Server) orgAccess(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	a.SealedAccess = s.sealer.Seal(tok.AccessToken)
+	a.SealedAccess = s.sealer().Seal(tok.AccessToken)
 	a.ExpiresAt = s.nowMs() + tok.ExpiresIn*1000
 	if tok.RefreshToken != "" {
-		a.SealedRefresh = s.sealer.Seal(tok.RefreshToken)
+		a.SealedRefresh = s.sealer().Seal(tok.RefreshToken)
 	}
 	err = s.db.Write(ctx, func(q *store.Queries) error { return q.SaveOrgGoogleAccount(ctx, *a) })
 	return tok.AccessToken, err

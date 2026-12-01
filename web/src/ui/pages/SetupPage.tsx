@@ -4,6 +4,7 @@ import { useApi } from '../../lib/api/useApi';
 import { Gate } from '../shell/Gate';
 import { Section } from '../components/kit';
 import { ErrorState, Loading } from '../components/states';
+import { ConnectionsPanel } from '../views/ConnectionsPanel';
 import { DrivePanel } from '../views/DrivePanel';
 import { OrgGooglePanel } from '../views/OrgGooglePanel';
 
@@ -11,6 +12,9 @@ function OwnerSetup({ me }: { me: CurrentUser }) {
   useEffect(() => { if (!me.isOwner) location.replace('/'); }, [me.isOwner]);
   return me.isOwner ? <SetupChecklist /> : null;
 }
+
+/** Shown as rows of the Connections section instead of as their own status blocks. */
+const MANAGED_IN_CONNECTIONS = new Set(['discord-bot', 'discord-webhook']);
 
 const stepBadge = { done: 'badge--positive', todo: 'badge--attention', unknown: 'badge--neutral', off: 'badge--neutral' } as const;
 const stepWord = { done: 'looks done', todo: 'to do', unknown: 'not known here', off: 'off (optional)' } as const;
@@ -38,10 +42,11 @@ export function SetupChecklist() {
     if (status.status === 'ready' && location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: 'start' });
   }, [status.status]);
   return <div class="stack settings">
-    <p>Connect the club's Google accounts and check integration configuration. Credentials are managed in host secret files.</p>
+    <p>Connect the club's Google accounts, manage the Discord and Google keys, and check integration configuration. Discord sign-in, Cloudflare, email and backup keys are managed in host secret files.</p>
     <div><button type="button" class="btn" onClick={status.reload}>Refresh status</button></div>
+    <Section title="Connections" id="connections"><ConnectionsPanel /></Section>
     {status.status === 'loading' ? <Loading rows={5} label="Loading integration status" /> : status.status === 'error' ?
-      <ErrorState error={status.error} onRetry={status.reload} /> : [<InstallSteps key="install-steps" steps={status.data.steps} />, ...status.data.integrations.map((item) => (
+      <ErrorState error={status.error} onRetry={status.reload} /> : [<InstallSteps key="install-steps" steps={status.data.steps} />, ...status.data.integrations.filter((item) => !MANAGED_IN_CONNECTIONS.has(item.key)).map((item) => (
         <Section key={item.key} title={item.label} id={item.key}>
           <div class="stack stack--tight">
             <div><span class={`badge ${item.state === 'connected' || item.state === 'configured' ? 'badge--positive' : item.state === 'error' ? 'badge--negative' : 'badge--attention'}`} role="status">{item.state}</span></div>

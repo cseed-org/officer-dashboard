@@ -79,10 +79,10 @@ func googleDeliveryEnv(t *testing.T) (*testEnv, *googleDeliveryFake) {
 		g.TokenURL, g.APIBase = remote.URL+"/token", remote.URL
 		c.Google = g
 	})
-	access, expires := e.srv.sealer.Seal("initial"), e.clock.Add(time.Hour).UnixMilli()
+	access, expires := e.srv.sealer().Seal("initial"), e.clock.Add(time.Hour).UnixMilli()
 	err := e.db.Write(context.Background(), func(q *store.Queries) error {
 		if err := q.SaveGoogleToken(context.Background(), store.GoogleToken{
-			UserID: "user-priya", SealedRefresh: e.srv.sealer.Seal("refresh"),
+			UserID: "user-priya", SealedRefresh: e.srv.sealer().Seal("refresh"),
 			SealedAccess: &access, AccessExpires: &expires, ConnectedAt: e.clock.UnixMilli(),
 		}); err != nil {
 			return err
@@ -112,7 +112,7 @@ func TestGoogleDeliveryDeleteCancelsAndExpiredAccessRefreshes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	access, err := e.srv.sealer.Open(*token.SealedAccess)
+	access, err := e.srv.sealer().Open(*token.SealedAccess)
 	if err != nil || access != "refreshed" || *token.AccessExpires != e.clock.Add(time.Hour).UnixMilli() {
 		t.Fatalf("refresh not persisted: token=%+v access=%q error=%v", token, access, err)
 	}

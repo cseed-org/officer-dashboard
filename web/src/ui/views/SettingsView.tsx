@@ -167,6 +167,12 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
         <CalendarPanel next="/settings" removable />
       </Section>
       {me.isOwner && (
+        <Section title="Connections" id="connections">
+          <p>Replace the Discord bot token, the notification webhook and the Google keys the dashboard uses.</p>
+          <a class="btn" href="/setup#connections" data-open-connections>Manage connections</a>
+        </Section>
+      )}
+      {me.isOwner && (
         <Section title="Integration setup" id="integrations">
           <p>Connect Google accounts and check host configuration on the owner Setup page.</p>
           <a class="btn" href="/setup">Open Setup</a>

@@ -785,7 +785,7 @@ func (c *Ctx) notify(r *store.Request, action, comment string) {
 	default:
 		e.Type, e.Status = "request.status", r.Status
 	}
-	c.S.cfg.Notifier.Notify(ctx, e, c.S.link(requestPage(r.ID), c.R))
+	c.S.notifier().Notify(ctx, e, c.S.link(requestPage(r.ID), c.R))
 }
 
 // requestPage is the web app's page for one request (web/src/lib/routes.ts href.request).

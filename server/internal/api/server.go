@@ -30,6 +30,9 @@ import (
 type Config struct {
 	// Setup contains presence flags only, captured after host secret files are resolved.
 	Setup SetupConfig
+	// Connections lets an owner replace the Discord and Google keys in Settings; nil (tests,
+	// seed) leaves the page read-only. The clients below are the ones in effect at startup.
+	Connections *Connections
 	// AccessSync keeps the dashboard's Cloudflare Access group in step with the officers; nil
 	// unless the club configured it (CLOUDFLARE_ACCESS_SYNC_*), and then no Cloudflare code runs.
 	AccessSync *accesssync.Service
@@ -110,7 +113,11 @@ type Server struct {
 	memberEmails     map[string]string
 	memberGeneration int64
 
-	sealer                  *calendar.Sealer
+	// live holds the clients built from keys an owner can replace in Settings; handlers read
+	// it through the accessors in connections_live.go and a save swaps it whole.
+	live                    atomic.Pointer[liveClients]
+	connMu                  sync.Mutex // one connection change at a time
+	connLimit               *rateLimiter
 	bg                      sync.WaitGroup // background calendar deliveries
 	calMu                   sync.Mutex     // guards calRunning, calKicked and calAll
 	calKicked               bool           // new outbox rows since the worker last looked
@@ -173,12 +180,16 @@ func New(cfg Config) *Server {
 	s.registerLimit = newRateLimiter(60, cfg.Now)
 	s.uploadLimit = newRateLimiter(orDefault(cfg.UploadRateLimit, defaultUploadRateLimit), cfg.Now)
 	s.mcpLimit = newRateLimiter(orDefault(cfg.MCPRateLimit, defaultMCPRateLimit), cfg.Now)
+	s.connLimit = newRateLimiter(connectionTestsPerMinute, cfg.Now)
+	lc := &liveClients{google: cfg.Google, notifier: cfg.Notifier, dm: cfg.DM, driveRoot: cfg.DriveRootEnv, webhook: cfg.Setup.DiscordWebhook}
 	if cfg.Google != nil {
-		s.sealer = calendar.NewSealer(cfg.Google.ClientSecret)
-		// An owner can connect a Google account for Drive at runtime; until then (or after a
-		// disconnect) the configured store is used.
-		s.cfg.Files = &storeSwitch{s: s, fallback: cfg.Files}
+		lc.sealer = calendar.NewSealer(cfg.Google.ClientSecret)
 	}
+	s.live.Store(lc)
+	// An owner can connect a Google account for Drive at runtime, and save or remove the
+	// OAuth client and the service account in Settings; until an account is connected (or
+	// after a disconnect) the configured store is used.
+	s.cfg.Files = &storeSwitch{s: s, fallback: cfg.Files}
 	if u, err := url.Parse(cfg.AppURL); err == nil {
 		s.secure = u.Scheme == "https"
 		s.host = u.Host

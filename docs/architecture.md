@@ -27,6 +27,7 @@ server/
   internal/backupstatus the note the backup sidecar leaves in the data volume after each run, which the setup page reads
   internal/driveexport hourly readable event/program snapshots in Drive; content hashes skip unchanged files
   internal/notify      Discord webhook, invitation bot DMs, console fallback
+  internal/managed     keys an owner saves in the dashboard: a fixed list of 0400 files in the writable secrets directory
   internal/notion      placeholder Notion event-link sync
   internal/fiscal      fiscal years, monthly periods, Pacific dates
   internal/money       integer-cent parsing/formatting

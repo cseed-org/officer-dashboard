@@ -34,6 +34,35 @@ def notify(message, settings):
             print('Discord notification failed', file=sys.stderr)
 
 
+MANAGED_DIR = 'secrets/app-managed'  # hostfiles.ManagedDir: keys saved in the dashboard
+APP_UID = 10001                      # server/Dockerfile: the dashboard's user
+
+
+def ensure_managed_dir(deploy):
+    """compose.cloudflare.yml binds ./secrets/app-managed into the dashboard and Docker
+    refuses to start it when the directory is missing. A checkout brought up to date with
+    `git pull` before `scripts/setup host --yes` ran has none, and an update would then
+    stop the dashboard without being able to start either image. Create it the way setup
+    does (owner 10001, mode 0700); anything already there is left alone."""
+    path = deploy / MANAGED_DIR
+    try:
+        compose_file = (deploy / 'compose.cloudflare.yml').read_text()
+    except OSError:
+        return
+    try:
+        if MANAGED_DIR not in compose_file:
+            return
+        if path.is_symlink() or path.exists() or not (deploy / 'secrets').is_dir():
+            return
+        os.mkdir(path, 0o700)
+        os.chown(path, APP_UID, APP_UID)
+        os.chmod(path, 0o700)
+        sync_directory(path.parent)
+        print('Created ' + MANAGED_DIR + ' (keys saved in the dashboard live here).')
+    except OSError:
+        print('Cannot create ' + MANAGED_DIR + '; run scripts/setup host --yes', file=sys.stderr)
+
+
 def clear_transaction(marker):
     marker.unlink()
     sync_directory(marker.parent)
@@ -95,6 +124,7 @@ def main():
         stopped = swapped = checkpoint = candidate_owned = False
         snapshot = ''
         try:
+            ensure_managed_dir(deploy)
             compose('pull', 'dashboard', image=candidate)
             persist(marker, json.dumps({'previous': previous, 'candidate': candidate}) + '\n')
             stopped = True  # stop can partially succeed before reporting failure

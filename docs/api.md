@@ -711,8 +711,10 @@ GET `/api/officers/:id/activity` (V0.10 person drawer) returns `stats` (`eventsH
   `?google=failed`), switches the mode to google and returns to `next` with `?google=connected|cancelled|failed`.
   Needs `GOOGLE_OAUTH_CLIENT_ID`/`_SECRET`, redirect URI `APP_URL/auth/google/callback`.
   DELETE disconnects, revokes the grant and falls back to ics.
-  The sealing key is derived from the client secret: rotating `GOOGLE_OAUTH_CLIENT_SECRET`
-  makes stored tokens unreadable, so every officer has to reconnect Google.
+  The sealing key is derived from the client secret. Replacing the secret through
+  `PUT /api/settings/connections/google-oauth` re-seals the stored tokens in the same
+  transaction; changing `GOOGLE_OAUTH_CLIENT_SECRET` on the host by hand makes them
+  unreadable, so every officer has to reconnect Google.
 - Without configuration, `ics.configured`/`google.configured` are false and the UI shows
   "not configured"; choosing google then is 409.
 - Event create/update (including CSV import and Luma ingest) sends to every active officer
@@ -982,4 +984,38 @@ States are `connected`, `configured`, `missing`, or `error`; actions are
 `connect`, `env`, or `none`. Metadata is limited to account emails, root folder
 name, quota percentage and successful-operation timestamps. It never returns
 credentials or webhook URLs. Missing optional export/backup integrations are
-identified in the detail text. Host secrets are configured outside the UI.
+identified in the detail text. Host secrets are configured outside the UI, except the
+connections below.
+
+### Connections (owner only)
+
+Four keys can be replaced from the dashboard: `discord-bot` (field `token`),
+`discord-webhook` (`url`), `google-oauth` (`clientId`, `clientSecret`) and
+`google-service-account` (`key`, `driveRootFolderId`). Every route requires an active owner
+signed in to the dashboard: other leadership, directors and officers get 403, a service
+token 401, and an agent acting for an owner 403. None is an MCP tool.
+
+- `GET /api/settings/connections` → `{writable, readOnlyReason, enableCommands, connections}`.
+  Each connection has `name`, `label`, `purpose`, `note`, `testNote`, `state`
+  (`active`, `incomplete`, `unset`), `source` (`dashboard` = saved here, `host` = the host's
+  file or environment, `none`), `updatedAt` and `updatedBy` (for a saved value: the file's
+  modification time and the last audit actor; otherwise null) and `fields`
+  `[{name, label, secret, set, value}]`. `value` is null for every secret, saved or not; the
+  client ID and the Drive root folder ID are returned in full. `writable` is false when the
+  server has no managed secrets directory it can write; `enableCommands` then lists the host
+  commands that add it.
+- `PUT /api/settings/connections/{name}` `{values: {<field>: string}, force?}` → checks the
+  format, tests the values, writes the files, swaps the affected client in and returns
+  `{connection, test: {ok, message}}`. Every field of the connection is required. 400 for a
+  malformed value (never bypassed by `force`); 409 `conflict` with
+  `details: {reason: "test_failed", test}` when the test fails and `force` is not true; 503
+  `not_configured` with `details.enableCommands` when the page is read-only; 429 past 20
+  tests and saves a minute per owner.
+- `DELETE /api/settings/connections/{name}` → removes the saved files; the host value is in
+  effect again. Returns `{connection}`.
+- `POST /api/settings/connections/{name}/test` `{values?}` → `{ok, message}` for the given
+  values, or for the values in effect when none are given. It never changes anything.
+
+No route returns a saved secret, and request bodies are not logged or audited. Changes are
+audited as `connection.updated` and `connection.cleared` with the connection name, the
+actor, the source and the non-secret values.

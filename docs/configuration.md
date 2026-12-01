@@ -212,7 +212,8 @@ Notion and Google Drive links default to empty. Leadership configures them in Se
 
 Keep app credentials in `server/deploy/secrets/app`, backup credentials in `secrets/backup`,
 and the tunnel token in the host file selected by `TUNNEL_TOKEN_FILE`. These are read-only
-mounts in different containers. They are excluded from Git and the Docker build context.
+mounts in different containers. The dashboard has one more mount, `secrets/app-managed`, which
+is the only one it can write: see [Keys saved in the dashboard](#keys-saved-in-the-dashboard). They are excluded from Git and the Docker build context.
 Files must be readable by the consumer UID: 10001 for app/backup, 65532 for cloudflared.
 Use mode 0400 on files and 0700 on their host directories with the corresponding owner.
 The read-only filesystem still permits SQLite and temporary snapshot work in `/data`,
@@ -246,6 +247,72 @@ moving tags and require `image@sha256:<64 lowercase hex characters>`. Bootstrap 
 reviewed immutable digest, and use the protected production promotion workflow afterward.
 
 Cloudflared uses its documented [`TUNNEL_TOKEN_FILE`](https://developers.cloudflare.com/tunnel/reference/run-parameters/#token-file) support. Runtime restrictions use the [Compose service controls](https://docs.docker.com/reference/compose-file/services/).
+
+## Keys saved in the dashboard
+
+An owner can paste four connections into **Setup › Connections** (also linked from Settings)
+instead of editing host files:
+
+| Connection | Replaces | File in `secrets/app-managed` |
+|---|---|---|
+| Discord bot | `DISCORD_BOT_TOKEN_FILE` | `discord-bot-token` |
+| Discord notifications | `DISCORD_WEBHOOK_URL_FILE` | `discord-webhook-url` |
+| Google OAuth client | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET_FILE` | `google-oauth-client-id`, `google-oauth-client-secret` |
+| Google service account | `GOOGLE_SERVICE_ACCOUNT_JSON_FILE`, `DRIVE_ROOT_FOLDER_ID` | `google-service-account-json`, `drive-root-folder-id` |
+
+Nothing is stored in the database. Each value is one file in `server/deploy/secrets/app-managed`
+(owner 10001, mode 0700), which `compose.cloudflare.yml` mounts read-write at
+`/run/secrets/app-managed` and names in `MANAGED_SECRETS_DIR`. The dashboard writes only the
+file names above, each through a temporary file that is flushed and renamed into place, mode
+0400. `secrets/app` stays read-only, so the dashboard cannot replace the Discord sign-in
+secret, a Cloudflare token or any other host secret. Those, with SMTP, backup and tunnel
+keys, are still set on the host only.
+
+- **Precedence.** A saved file wins over the host's `<KEY>_FILE` or environment value, at
+  startup and immediately when it is saved. **Remove** deletes the file and the host value is
+  used again (or the connection is off when the host has none). A saved file that cannot be
+  read is reported at startup and ignored; it never stops the server.
+- **Tests.** Saving tests the value first: the bot token with `GET /users/@me`, the webhook
+  with a `GET` that posts nothing, the service account key with one token exchange. The
+  Google OAuth client is checked for format only; reconnect a Google account to confirm it.
+  A failed test refuses the save unless the owner chooses **Save anyway**. Format checks
+  cannot be skipped: a webhook must be on Discord's host and a key must be a service-account
+  key whose token address is Google's.
+- **Google client secret.** Stored Google tokens are sealed with a key derived from it.
+  Replacing it in the dashboard seals every stored token again in the same transaction, so
+  connected accounts stay connected. Changing `GOOGLE_OAUTH_CLIENT_SECRET_FILE` on the host
+  by hand still makes stored tokens unreadable, as before.
+- **The webhook on the host.** The backup service (`backup.env`) and `scripts/update` read
+  the host's webhook files and keep doing so. `scripts/setup discord connect` sets them when
+  there is none; `scripts/setup host --yes --rotate discord-webhook-url --rotate
+  backup-discord-webhook-url --secret discord-webhook-url=FILE --secret
+  backup-discord-webhook-url=FILE` replaces them.
+- **Backups and moves.** The files are on the host, so database backups do not contain them.
+  `scripts/setup export` carries them with everything else under `secrets/`, and
+  `scripts/setup kit` lists the directory. After a restore without them, paste the keys again.
+- **Audit.** Every change is in the audit log as `connection.updated` or
+  `connection.cleared` with who made it; the value is never recorded.
+
+### Turn it on for an existing install
+
+An install made before this directory existed starts normally and shows the Connections
+section read-only, with these commands. On the host, as root:
+
+```sh
+cd <install-dir> && git pull --ff-only
+scripts/setup host --yes
+cd server/deploy && docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d dashboard
+```
+
+`scripts/setup host --yes` creates `secrets/app-managed` and changes nothing else. Run it
+before recreating the container: Docker refuses to start the dashboard while the directory
+it mounts is missing. `scripts/update` creates the directory itself when it is missing, so
+an automatic update after `git pull` cannot stop on it; `scripts/setup check` reports a
+missing or misowned directory.
+
+Without Docker (systemd), create a directory the service user owns with mode 0700, set
+`MANAGED_SECRETS_DIR` to it in the service's environment file, allow the unit to write it
+(`ReadWritePaths=`), and restart.
 
 ## `scripts/setup` at a glance
 
@@ -575,7 +642,9 @@ input.
 | `backup-access-client-secret` | `secrets/backup/access-client-secret` | 10001 |
 
 Secret files get mode 0400. `secrets/` gets 0711 and is owned by root.
-`secrets/app` and `secrets/backup` get 0700 and are owned by 10001. An optional
+`secrets/app` and `secrets/backup` get 0700 and are owned by 10001, and so does
+`secrets/app-managed`, which `host` creates empty for
+[keys saved in the dashboard](#keys-saved-in-the-dashboard). An optional
 secret also enables its `*_FILE` line in its env file (`dashboard.env`, or
 `backup.env` for the backup copy of the webhook). A secret that no
 container reads goes to `secrets/admin/` (root only), for you to pass on. The
@@ -919,13 +988,15 @@ credentials, webhook URLs or secret-file paths.
 
 For Discord login, set `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET_FILE`.
 For invite DMs set `DISCORD_BOT_TOKEN_FILE`; for notifications set
-`DISCORD_WEBHOOK_URL_FILE`. SMTP needs `SMTP_HOST` and `SMTP_FROM`, with
+`DISCORD_WEBHOOK_URL_FILE`; or paste either in Setup › Connections
+([Keys saved in the dashboard](#keys-saved-in-the-dashboard)), as with the Google keys. SMTP needs `SMTP_HOST` and `SMTP_FROM`, with
 `SMTP_USERNAME_FILE` and `SMTP_PASSWORD_FILE` for authentication. Cloudflare
-uses `CLOUDFLARE_API_TOKEN_FILE` plus its account/resource IDs. All secret
-values stay in host files; Setup has no credential inputs.
+uses `CLOUDFLARE_API_TOKEN_FILE` plus its account/resource IDs. Those secret
+values stay in host files; Setup takes only the four connections listed above.
 
-The OAuth sealing key is derived from `GOOGLE_OAUTH_CLIENT_SECRET_FILE`;
-keep that secret stable so saved Google grants remain readable.
+The OAuth sealing key is derived from the Google OAuth client secret. Replace
+the secret in Setup › Connections, which re-seals the saved Google grants; a
+secret changed in the host file by hand leaves them unreadable.
 `BOOTSTRAP_OWNER_DISCORD_ID` and `BOOTSTRAP_OWNER_NAME` provision the initial
 owner only; absence does not remove an existing owner.
 

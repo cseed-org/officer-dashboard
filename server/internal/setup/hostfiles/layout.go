@@ -28,6 +28,13 @@ var Dirs = []DirSpec{
 	{Path: "secrets/backup", Mode: 0o700, Owner: AppIDs},
 }
 
+// ManagedDir is the one secret directory the dashboard can write: keys an owner pastes in
+// Settings, Connections are saved here (internal/managed), mounted read-write at
+// ManagedMount by compose.cloudflare.yml. secrets/app stays read-only, so the dashboard
+// can never replace the Discord sign-in secret or a Cloudflare token. `setup host` creates
+// it; it is not in Dirs, so the other phases neither need it nor make it.
+var ManagedDir = DirSpec{Path: "secrets/app-managed", Mode: 0o700, Owner: AppIDs}
+
 // AdminDir holds secrets that no container reads (such as the services token's secret,
 // which belongs in the bots and agents that call the dashboard). Only root can open it.
 var AdminDir = DirSpec{Path: "secrets/admin", Mode: 0o700, Owner: Root}
@@ -106,6 +113,10 @@ var Mounts = []Mount{
 	{EnvFile: "dashboard.env", Host: "secrets/app", Container: "/run/secrets/app"},
 	{EnvFile: "backup.env", Host: "secrets/backup", Container: "/run/secrets/backup"},
 }
+
+// ManagedMount is where the dashboard sees ManagedDir. No env file names a file in it:
+// the dashboard finds its files by their fixed names (managed.FileNames).
+const ManagedMount = "/run/secrets/app-managed"
 
 // HostPath is the host file, relative to the deploy directory, that a *_FILE value in
 // envFile names: .env's values (TUNNEL_TOKEN_FILE) are host paths relative to the deploy

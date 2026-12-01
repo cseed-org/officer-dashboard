@@ -306,5 +306,19 @@ its navigation entry is visible only after the current user is confirmed owner.
 The endpoint returns an allowlist of integration labels, states, setup hints
 and non-secret metadata; never credential values or raw provider errors.
 
+`GET /api/settings/connections`, `PUT` and `DELETE /api/settings/connections/{name}` and
+`POST /api/settings/connections/{name}/test` require `ownerIn` and refuse an agent acting
+for an owner (`Ctx.Agent`), so only a person signed in to the dashboard can paste a key;
+service tokens get 401. `PUT` and `DELETE` re-read the owner inside the write transaction
+that also holds the audit row. The routes are absent from `scripts/gen-mcp-tools.mjs`.
+A pasted value is written only to a fixed list of file names in the managed secrets
+directory (`internal/managed`); no path or file name comes from the request, and the
+read-only `secrets/app` mount (Discord sign-in secret, Cloudflare tokens) cannot be written.
+Responses, logs, audit rows and error messages never carry a secret: the body is parsed by
+the handler itself, test results never repeat a value or a transport error, and the access
+log records the path only. Outbound test calls go to Discord's API, to a webhook URL whose
+host and path were validated as Discord's, and to Google's token endpoint; redirects are not
+followed. Tests and saves are limited to 20 a minute per owner.
+
 Org Google connect, callback and disconnect also require `ownerIn`; non-owner leadership
 gets 403. The read-only org-account status API remains leadership-accessible.

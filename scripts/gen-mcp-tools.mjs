@@ -29,7 +29,8 @@ const out = join(root, 'server/internal/api/mcp_tools.json');
  * never manage access or credentials), officer invites (an invite link is a sign-up
  * credential), the service-token APIs (/api/ingest, /api/agent), the builder/mentor portal
  * (/api/portal/*: portal accounts, never an officer; refused below),
- * club settings, preferences/widget layout and Cloudflare sync.
+ * club settings, preferences/widget layout, Cloudflare sync and the owner's connection keys
+ * (/api/settings/connections: a key is pasted by a person; the handlers refuse agents too).
  */
 const TOOLS = {
   orgEvents: { name: 'orgcal_list', title: 'Organization calendar', hint: 'read', description: 'List meetings, weekly programs and dashboard events. from/to are dates (to exclusive); cal optionally filters calendar keys.' },

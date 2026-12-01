@@ -169,9 +169,9 @@ func TestSetupOrgCalendarStatePrecedence(t *testing.T) {
 		connected, configured, syncError bool
 		state, detail                    string
 	}{
-		{"missing configuration", false, false, false, "missing", "Set GOOGLE_OAUTH_CLIENT_ID"},
-		{"connected without configuration", true, false, false, "error", "Restore the host secrets"},
-		{"sync error without configuration", true, false, true, "error", "Restore the host secrets"},
+		{"missing configuration", false, false, false, "missing", "Add the Google OAuth client in Settings, Connections"},
+		{"connected without configuration", true, false, false, "error", "Add it in Settings, Connections"},
+		{"sync error without configuration", true, false, true, "error", "Add it in Settings, Connections"},
 		{"connected and configured", true, true, false, "connected", "org@example.invalid"},
 		{"sync error", true, true, true, "error", "Calendar sync needs attention"},
 	} {

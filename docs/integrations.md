@@ -156,6 +156,16 @@ with the same `drive` scope, so the key reaches everything shared with it: keep 
 secret mount, never in the repo, CI or chat, and rotate it if it leaks. A connected
 account wins over the service account.
 
+## Keys an owner can replace in the dashboard
+
+The Discord bot token, the notification webhook, the Google OAuth client and the Google
+service account (with its Drive root folder ID) can be pasted in **Setup › Connections** by
+an owner. A saved value is a secret file on the host, wins over the host's own value, takes
+effect without a restart and is never shown again. Each has a test; see
+[Keys saved in the dashboard](configuration.md#keys-saved-in-the-dashboard) for storage,
+precedence and how to enable it on an older install. Discord sign-in, Cloudflare, SMTP and
+backup keys are host-only. Notion has no key: only a stub exists.
+
 ## Purchase notifications
 
 `DISCORD_WEBHOOK_URL` enables bounded, best-effort embeds; unset webhooks log events.

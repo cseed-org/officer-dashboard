@@ -36,14 +36,14 @@ func (s *Server) StartOrgCalendar(ctx context.Context) {
 }
 
 func (s *Server) resumeOrgCalendar() {
-	if s.cfg.Google == nil {
+	if s.google() == nil {
 		return
 	}
 	_ = s.db.Write(context.Background(), func(q *store.Queries) error { return q.RetryOrgJobs(context.Background()) })
 	s.kickOrgCalendar()
 }
 func (s *Server) kickOrgCalendar() {
-	if s.cfg.Google == nil {
+	if s.google() == nil {
 		return
 	}
 	s.orgRunMu.Lock()

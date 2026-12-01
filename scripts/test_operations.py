@@ -183,6 +183,38 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(len(self.calls), calls)
         self.assertEqual((self.deploy / 'rejected-prod-image').read_text().strip(), NEW)
 
+    def test_update_creates_the_missing_managed_secrets_directory(self):
+        # A checkout updated with git pull before `scripts/setup host --yes` ran: the
+        # compose file binds secrets/app-managed, which does not exist yet.
+        (self.deploy / 'compose.cloudflare.yml').write_text('        source: ./secrets/app-managed\n')
+        (self.deploy / 'secrets' / 'app').mkdir(parents=True)
+        (self.deploy / 'secrets' / 'app' / 'discord-client-secret').write_text('kept')
+        owners = []
+        with patch.object(update.os, 'chown', lambda path, uid, gid: owners.append((Path(path).name, uid, gid))):
+            self.poll()
+        managed = self.deploy / 'secrets' / 'app-managed'
+        self.assertTrue(managed.is_dir())
+        self.assertEqual(managed.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(owners, [('app-managed', 10001, 10001)])
+        self.assertEqual((self.deploy / 'secrets' / 'app' / 'discord-client-secret').read_text(), 'kept')
+        self.assertEqual(sorted(p.name for p in (self.deploy / 'secrets').iterdir()), ['app', 'app-managed'])
+        # The directory exists before any service is touched.
+        self.assertEqual(self.calls[0][0][0], 'pull')
+        self.assertIn(NEW, self.state.read_text())
+
+    def test_update_leaves_an_existing_managed_directory_and_older_compose_files_alone(self):
+        (self.deploy / 'secrets' / 'app-managed').mkdir(parents=True)
+        (self.deploy / 'secrets' / 'app-managed').chmod(0o750)
+        (self.deploy / 'compose.cloudflare.yml').write_text('        source: ./secrets/app-managed\n')
+        with patch.object(update.os, 'chown', side_effect=AssertionError('must not chown')):
+            self.poll()
+        self.assertEqual((self.deploy / 'secrets' / 'app-managed').stat().st_mode & 0o777, 0o750)
+        other = Path(tempfile.mkdtemp(dir=self.temp.name))
+        (other / 'secrets').mkdir()
+        (other / 'compose.cloudflare.yml').write_text('        source: ./secrets/app\n')
+        update.ensure_managed_dir(other)
+        self.assertEqual([p.name for p in (other / 'secrets').iterdir()], [])
+
     def test_dotenv_quotes_comments_and_literal_hash(self):
         self.state.write_text('export DASHBOARD_IMAGE = "' + OLD + '" # pin\nA=foo#bar\nB=hello # note\nC=\'quoted value\'\n')
         self.assertEqual(update.dotenv(self.state), {'DASHBOARD_IMAGE': OLD, 'A': 'foo#bar', 'B': 'hello', 'C': 'quoted value'})

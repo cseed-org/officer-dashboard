@@ -92,7 +92,7 @@ func (c *Ctx) setupStatus() error {
 		state, detail = "error", "Google Drive access expired or was revoked. Reconnect below."
 	}
 	if drive["configured"] != true && drive["connected"] == true {
-		state, detail = "error", "Google OAuth configuration is missing. Restore the host secrets to use this account."
+		state, detail = "error", "The Google OAuth client is missing. Add it in Settings, Connections to use this account."
 	}
 	if usage, ok := drive["usage"].(map[string]any); ok {
 		detail += fmt.Sprintf(" ; %v%% of DRIVE_QUOTA_BYTES used", usage["percent"])
@@ -120,23 +120,23 @@ func (c *Ctx) setupStatus() error {
 	if reconnect || last != "" {
 		state, detail = "error", "Calendar sync needs attention. Reconnect or retry below."
 	}
-	if s.cfg.Google == nil {
+	if s.google() == nil {
 		if email != nil || reconnect || last != "" {
-			state, detail = "error", "Google OAuth configuration is missing. Restore the host secrets to use this account."
+			state, detail = "error", "The Google OAuth client is missing. Add it in Settings, Connections to use this account."
 		} else {
-			state, detail = "missing", "Set GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET_FILE in host configuration."
+			state, detail = "missing", "Add the Google OAuth client in Settings, Connections."
 		}
 	}
 	entries = append(entries, setupIntegration{"org-calendar", "Org Google Calendar", state, detail, "connect", docsURL})
 	add("discord-login", "Discord login", s.cfg.Discord != nil, "Set DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET_FILE in host configuration.")
-	add("discord-bot", "Discord bot", s.cfg.DM != nil, "Set DISCORD_BOT_TOKEN_FILE in host secrets.")
-	add("discord-webhook", "Discord notifications", s.cfg.Setup.DiscordWebhook, "Set DISCORD_WEBHOOK_URL_FILE in host secrets.")
+	add("discord-bot", "Discord bot", s.dm() != nil, "Add the bot token in Settings, Connections.")
+	add("discord-webhook", "Discord notifications", s.webhookSet(), "Add the webhook URL in Settings, Connections.")
 	add("smtp", "SMTP email", s.cfg.Mailer != nil, "Set SMTP_HOST and SMTP_FROM; use SMTP_USERNAME_FILE and SMTP_PASSWORD_FILE in host secrets.")
 	cf := s.cfg.Cloudflare != nil && s.cfg.Cloudflare.Client != nil && s.cfg.Cloudflare.Client.Config.Token != ""
 	add("cloudflare", "Cloudflare sync", cf, "Set CLOUDFLARE_API_TOKEN_FILE in host secrets and the account/resource IDs. Last sync: "+setupRun(history.LastCloudflare))
 	entries = append(entries, setupIntegration{"d1-backups", "D1 backups", "configured", "Managed by the backup container. Last D1 upload: unavailable in dashboard status.", "none", docsURL})
 	add("bootstrap-owner", "Bootstrap owner", s.cfg.Setup.BootstrapOwner, "Set BOOTSTRAP_OWNER_DISCORD_ID and BOOTSTRAP_OWNER_NAME in host configuration. Existing ownership survives restarts.")
-	add("sealing-key", "OAuth sealing key", s.sealer != nil, "Derived from GOOGLE_OAUTH_CLIENT_SECRET_FILE in host secrets; keep it stable across restarts.")
+	add("sealing-key", "OAuth sealing key", s.sealer() != nil, "Derived from the Google OAuth client secret. Replacing the secret in Settings, Connections keeps stored Google accounts connected.")
 	steps, err := c.setupSteps()
 	if err != nil {
 		return err
@@ -174,7 +174,7 @@ func (c *Ctx) setupSteps() ([]setupStep, error) {
 	} else {
 		step("owner", "First owner", "todo", "No owner yet.", "scripts/setup discord connect")
 	}
-	if s.cfg.Setup.DiscordWebhook {
+	if s.webhookSet() {
 		step("notifications", "Discord notifications", "done", "A notification webhook is set.", "scripts/setup discord connect")
 	} else {
 		step("notifications", "Discord notifications", "todo", "No notification webhook, so alerts reach nobody.", "scripts/setup discord connect")

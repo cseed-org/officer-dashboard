@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"officerdashboard/internal/managed"
 	"officerdashboard/internal/setup/hostfiles"
 )
 
@@ -464,8 +465,11 @@ func classify(entries []Entry, refs map[string]string) {
 	for _, name := range hostfiles.EnvFiles {
 		known[name] = "env file"
 	}
-	for _, d := range append(hostfiles.Dirs, hostfiles.AdminDir) {
+	for _, d := range append(append([]hostfiles.DirSpec{}, hostfiles.Dirs...), hostfiles.AdminDir, hostfiles.ManagedDir) {
 		known[d.Path] = "secret directory"
+	}
+	for _, name := range managed.FileNames() {
+		known[path.Join(hostfiles.ManagedDir.Path, name)] = "key saved in the dashboard"
 	}
 	for _, s := range hostfiles.Secrets {
 		known[s.Path] = s.Name

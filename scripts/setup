@@ -30,6 +30,7 @@ import ipaddress
 import json
 import os
 import re
+import stat
 from pathlib import Path
 from shutil import which
 import subprocess
@@ -162,6 +163,29 @@ def check(deploy):
     if not (deploy / 'compose.cloudflare.yml').is_file():
         raise SetupError(f'{deploy} has no compose.cloudflare.yml. Pass --deploy-dir <install-dir>/server/deploy, '
                          'or run the scripts/setup inside that checkout.')
+
+
+MANAGED_DIR = 'secrets/app-managed'  # hostfiles.ManagedDir; the dashboard's user is UID 10001
+
+
+def managed_dir_note(deploy):
+    """What `check` says about the directory the dashboard saves pasted keys in (Settings,
+    Connections), or '' when it is as `host` makes it or the install has no secrets yet. A
+    missing or misowned directory never stops setup: it only leaves that page read-only."""
+    path = deploy / MANAGED_DIR
+    if not (deploy / 'secrets').is_dir():
+        return ''
+    fix = 'Keys cannot be saved from the dashboard (Settings, Connections) until this is fixed: '
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return f'{MANAGED_DIR} does not exist. {fix}run `scripts/setup host --yes`, then recreate the dashboard container.'
+    if not stat.S_ISDIR(info.st_mode):
+        return f'{MANAGED_DIR} is not a directory. {fix}replace it with a directory owned by 10001:10001, mode 0700.'
+    if (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)) != (10001, 10001, 0o700):
+        return (f'{MANAGED_DIR} is owned by {info.st_uid}:{info.st_gid}, mode {stat.S_IMODE(info.st_mode):04o}; the dashboard needs '
+                f'10001:10001, mode 0700. {fix}`chown 10001:10001 {MANAGED_DIR} && chmod 0700 {MANAGED_DIR}`.')
+    return ''
 
 
 def image_pin(deploy, image):
@@ -960,6 +984,9 @@ def main(argv=None):
         if opts.command == 'check':
             check(deploy)
             image_pin(deploy, opts.image)
+            note = managed_dir_note(deploy)
+            if note:
+                print('Note: ' + note)
             print('The host is ready for scripts/setup.')
             return 0
         if opts.command == 'host':

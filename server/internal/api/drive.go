@@ -39,10 +39,10 @@ const defaultDriveQuota = int64(100e9)
 const driveQuotaAlertPercent = 70
 
 func (s *Server) driveGoogle() *calendar.Google {
-	if s.cfg.Google == nil {
+	if s.google() == nil {
 		return nil
 	}
-	g := *s.cfg.Google
+	g := *s.google()
 	g.RedirectURL = strings.TrimRight(s.cfg.AppURL, "/") + "/auth/drive-google/callback"
 	return &g
 }
@@ -83,8 +83,8 @@ func (s *Server) driveAccount(ctx context.Context) (*store.DriveGoogleAccount, e
 }
 
 func (s *Server) driveRoot(a *store.DriveGoogleAccount) (root string, fromEnv bool) {
-	if s.cfg.DriveRootEnv != "" {
-		return s.cfg.DriveRootEnv, true
+	if s.driveRootEnv() != "" {
+		return s.driveRootEnv(), true
 	}
 	if a != nil {
 		return a.RootFolderID, false
@@ -94,6 +94,10 @@ func (s *Server) driveRoot(a *store.DriveGoogleAccount) (root string, fromEnv bo
 
 // current picks the store for one call. Its error explains why nothing can store files.
 func (w *storeSwitch) current(ctx context.Context) (files.Store, error) {
+	fallback := w.fb()
+	if w.s.google() == nil {
+		return fallback, nil // no OAuth client: no connected account can be used
+	}
 	a, err := w.s.driveAccount(ctx)
 	if err != nil {
 		return nil, err
@@ -101,20 +105,20 @@ func (w *storeSwitch) current(ctx context.Context) (files.Store, error) {
 	root, _ := w.s.driveRoot(a)
 	if a != nil && a.Connected() {
 		if root == "" {
-			if fallbackIsUnavailable(w.fallback) {
+			if fallbackIsUnavailable(fallback) {
 				return nil, errDriveNoRoot
 			}
-			return w.fallback, nil
+			return fallback, nil
 		}
 		return w.accountDrive(a, root), nil
 	}
-	if fallbackIsUnavailable(w.fallback) {
+	if fallbackIsUnavailable(fallback) {
 		if a != nil && a.RevokedAt != nil {
 			return nil, files.ErrReconnect
 		}
 		return nil, files.ErrNotConnected
 	}
-	return w.fallback, nil
+	return fallback, nil
 }
 
 // accountDrive returns the cached Drive for this grant and root, building one when either changed.
@@ -126,6 +130,20 @@ func (w *storeSwitch) accountDrive(a *store.DriveGoogleAccount, root string) *fi
 		w.drive, w.key = w.s.newAccountDrive(a, root), key
 	}
 	return w.drive
+}
+
+// fb is the store used when no Google account is connected. Saving or removing the
+// service account in Settings replaces it (setFallback).
+func (w *storeSwitch) fb() files.Store {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.fallback
+}
+
+func (w *storeSwitch) setFallback(f files.Store) {
+	w.mu.Lock()
+	w.fallback = f
+	w.mu.Unlock()
 }
 
 func (w *storeSwitch) forget() {
@@ -193,7 +211,7 @@ func (t *driveTokens) Token(ctx context.Context) (string, time.Time, error) {
 		return "", time.Time{}, files.ErrNotConnected
 	}
 	if a.ExpiresAt > s.nowMs()+60_000 {
-		if access, err := s.sealer.Open(a.SealedAccess); err == nil && access != "" {
+		if access, err := s.sealer().Open(a.SealedAccess); err == nil && access != "" {
 			return access, time.UnixMilli(a.ExpiresAt), nil
 		}
 	}
@@ -203,14 +221,14 @@ func (t *driveTokens) Token(ctx context.Context) (string, time.Time, error) {
 	}
 	src := &files.OAuthRefreshSource{
 		ClientID: g.ClientID, ClientSecret: g.ClientSecret, URL: g.TokenURL, HTTP: g.HTTP, Now: s.now,
-		RefreshToken: func(context.Context) (string, error) { return s.sealer.Open(a.SealedRefresh) },
+		RefreshToken: func(context.Context) (string, error) { return s.sealer().Open(a.SealedRefresh) },
 		Saved: func(ctx context.Context, tok files.OAuthToken) error {
 			refresh := ""
 			if tok.Refresh != "" {
-				refresh = s.sealer.Seal(tok.Refresh)
+				refresh = s.sealer().Seal(tok.Refresh)
 			}
 			return s.db.Write(ctx, func(q *store.Queries) error {
-				_, err := q.SaveDriveAccess(ctx, t.subject, t.connectedAt, s.sealer.Seal(tok.Access), tok.Expiry.UnixMilli(), refresh)
+				_, err := q.SaveDriveAccess(ctx, t.subject, t.connectedAt, s.sealer().Seal(tok.Access), tok.Expiry.UnixMilli(), refresh)
 				return err
 			})
 		},
@@ -306,9 +324,9 @@ func kindOf(st files.Store) string {
 func (s *Server) storeFor(ctx context.Context, storage string) files.Store {
 	cands := []files.Store{s.cfg.Files}
 	if w, ok := s.cfg.Files.(*storeSwitch); ok {
-		cands = []files.Store{w.fallback}
+		cands = []files.Store{w.fb()}
 		if cur, err := w.current(ctx); err == nil {
-			cands = []files.Store{cur, w.fallback}
+			cands = []files.Store{cur, w.fb()}
 		}
 	}
 	for _, st := range cands {
@@ -416,7 +434,7 @@ func (s *Server) driveStatusBody(ctx context.Context, refresh bool) map[string]a
 	a, _ := s.driveAccount(ctx)
 	root, fromEnv := s.driveRoot(a)
 	out := map[string]any{
-		"configured": s.cfg.Google != nil, "connected": a != nil && a.Connected(), "email": nil,
+		"configured": s.google() != nil, "connected": a != nil && a.Connected(), "email": nil,
 		"needsReconnect": a != nil && a.RevokedAt != nil, "rootFolderId": root, "rootFromEnv": fromEnv,
 		"rootReachable": false, "rootName": nil, "sharedDrive": false, "canWrite": false,
 		"storage": s.storageKind(ctx), "usage": nil, "error": nil,
@@ -532,8 +550,8 @@ func (c *Ctx) driveCallback() error {
 		g.Revoke(c.Context(), tok.RefreshToken)
 		return back("scope_required")
 	}
-	a := store.DriveGoogleAccount{Subject: account.Sub, Email: account.Email, SealedRefresh: c.S.sealer.Seal(tok.RefreshToken),
-		SealedAccess: c.S.sealer.Seal(tok.AccessToken), ExpiresAt: c.S.nowMs() + tok.ExpiresIn*1000, ConnectedBy: &c.User.ID, ConnectedAt: c.S.nowMs()}
+	a := store.DriveGoogleAccount{Subject: account.Sub, Email: account.Email, SealedRefresh: c.S.sealer().Seal(tok.RefreshToken),
+		SealedAccess: c.S.sealer().Seal(tok.AccessToken), ExpiresAt: c.S.nowMs() + tok.ExpiresIn*1000, ConnectedBy: &c.User.ID, ConnectedAt: c.S.nowMs()}
 	err = c.S.db.Write(c.Context(), func(q *store.Queries) error {
 		if _, err := c.ownerIn(q); err != nil {
 			return err
@@ -577,7 +595,7 @@ func (c *Ctx) driveDisconnect() error {
 	}
 	// Revoke after the row is gone, best effort: Google forgets the grant too.
 	if g := c.S.driveGoogle(); g != nil && a != nil && a.SealedRefresh != "" {
-		if refresh, err := c.S.sealer.Open(a.SealedRefresh); err == nil {
+		if refresh, err := c.S.sealer().Open(a.SealedRefresh); err == nil {
 			g.Revoke(context.WithoutCancel(c.Context()), refresh)
 		}
 	}
@@ -599,7 +617,7 @@ func (c *Ctx) driveRootPut() error {
 	}); err != nil {
 		return err
 	}
-	if c.S.cfg.DriveRootEnv != "" {
+	if c.S.driveRootEnv() != "" {
 		return conflict("DRIVE_ROOT_FOLDER_ID is set on the server, so the folder is chosen there.")
 	}
 	id := folder.V

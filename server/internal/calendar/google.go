@@ -263,7 +263,14 @@ func (g *Google) writeEvent(ctx context.Context, accessToken, method, eventID st
 
 // Sealer encrypts OAuth tokens at rest with AES-256-GCM. The key is derived from the
 // OAuth client secret, so a copy of the database alone cannot use the tokens.
-type Sealer struct{ aead cipher.AEAD }
+//
+// When an owner replaces the client secret in Settings, the stored tokens are sealed again
+// under the new key (Reseal). A sealer made by WithEarlier still opens values sealed under
+// the keys it replaced, for a write that was already on its way when the secret changed.
+type Sealer struct {
+	aead    cipher.AEAD
+	earlier []cipher.AEAD
+}
 
 func NewSealer(secret string) *Sealer {
 	key := sha256.Sum256([]byte("cseed-dashboard google-calendar tokens v1\x00" + secret))
@@ -272,7 +279,27 @@ func NewSealer(secret string) *Sealer {
 	return &Sealer{aead: aead}
 }
 
+// WithEarlier returns a sealer that seals as s does and also opens what old sealed. A nil
+// old changes nothing.
+func (s *Sealer) WithEarlier(old *Sealer) *Sealer {
+	if s == nil || old == nil {
+		return s
+	}
+	out := &Sealer{aead: s.aead, earlier: append([]cipher.AEAD{}, s.earlier...)}
+	out.earlier = append(out.earlier, old.aead)
+	out.earlier = append(out.earlier, old.earlier...)
+	if len(out.earlier) > 8 {
+		out.earlier = out.earlier[:8]
+	}
+	return out
+}
+
+// Seal encrypts plain. A nil sealer (the OAuth client was removed while a request ran)
+// returns "", which every reader treats as no token.
 func (s *Sealer) Seal(plain string) string {
+	if s == nil {
+		return ""
+	}
 	nonce := make([]byte, s.aead.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
 		panic(err)
@@ -281,14 +308,41 @@ func (s *Sealer) Seal(plain string) string {
 }
 
 func (s *Sealer) Open(sealed string) (string, error) {
+	plain, _, err := s.open(sealed)
+	return plain, err
+}
+
+// open also reports whether the value was sealed under the current key.
+func (s *Sealer) open(sealed string) (plain string, current bool, err error) {
+	if s == nil {
+		return "", false, errors.New("the Google OAuth client is not configured")
+	}
 	raw, err := base64.RawStdEncoding.DecodeString(sealed)
 	if err != nil || len(raw) < s.aead.NonceSize() {
-		return "", errors.New("sealed token is malformed")
+		return "", false, errors.New("sealed token is malformed")
 	}
 	n := s.aead.NonceSize()
-	plain, err := s.aead.Open(nil, raw[:n], raw[n:], nil)
-	if err != nil {
-		return "", ErrGoogleRevoked
+	if out, err := s.aead.Open(nil, raw[:n], raw[n:], nil); err == nil {
+		return string(out), true, nil
 	}
-	return string(plain), nil
+	for _, old := range s.earlier {
+		if out, err := old.Open(nil, raw[:n], raw[n:], nil); err == nil {
+			return string(out), false, nil
+		}
+	}
+	return "", false, ErrGoogleRevoked
+}
+
+// Reseal returns sealed under the current key. changed is false when it already is, when
+// it is empty, or when no key this sealer knows opens it (the value is then left as it
+// is: it was unusable before and stays so).
+func (s *Sealer) Reseal(sealed string) (out string, changed bool) {
+	if s == nil || sealed == "" {
+		return sealed, false
+	}
+	plain, current, err := s.open(sealed)
+	if err != nil || current {
+		return sealed, false
+	}
+	return s.Seal(plain), true
 }

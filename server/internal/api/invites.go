@@ -129,7 +129,7 @@ func (c *Ctx) invitesList() error {
 			out[i].Access = accessState(access, rows[i].AccessEmail, inviteWanted(&rows[i], c.S.nowMs()))
 		}
 	}
-	writeJSON(c.W, 200, map[string]any{"invites": out, "dmConfigured": c.S.cfg.DM != nil, "accessSync": c.S.cfg.AccessSync != nil})
+	writeJSON(c.W, 200, map[string]any{"invites": out, "dmConfigured": c.S.dm() != nil, "accessSync": c.S.cfg.AccessSync != nil})
 	return nil
 }
 
@@ -272,7 +272,7 @@ func (c *Ctx) inviteCreate() error {
 }
 
 func (c *Ctx) sendInviteDM(i *store.Invite, inviter *store.User, link string) DMResult {
-	if c.S.cfg.DM == nil {
+	if c.S.dm() == nil {
 		msg := "Discord DMs aren't set up (no DISCORD_BOT_TOKEN). Copy the link and send it yourself."
 		return DMResult{Status: "not_configured", Message: &msg}
 	}
@@ -288,7 +288,7 @@ func (c *Ctx) sendInviteDM(i *store.Invite, inviter *store.User, link string) DM
 	}
 	content := fmt.Sprintf("hey %s! %s added you to %s (%s).\n\nSign in to the officer dashboard with this Discord account to set up your profile. It takes about three minutes:\n%s\n\nThis invite expires %s.",
 		i.Name, inviter.Name, org, team, link, time.UnixMilli(*i.ExpiresAt).In(c.S.effectiveZone(c.Context(), "")).Format("Mon, Jan 2"))
-	if err := c.S.cfg.DM.SendDM(c.Context(), i.DiscordID, content); err != nil {
+	if err := c.S.dm().SendDM(c.Context(), i.DiscordID, content); err != nil {
 		var de *notify.DMError
 		msg := "The Discord DM failed. Copy the link instead."
 		if errors.As(err, &de) {

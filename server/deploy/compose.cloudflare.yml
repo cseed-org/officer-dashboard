@@ -24,6 +24,9 @@ services:
       TRUSTED_PROXIES: ${TUNNEL_NET:-10.250.89}.8/29
       BACKUP_REQUIRED: "1"
       DEPLOY_IMAGE: ${DASHBOARD_IMAGE}
+      # Keys an owner pastes in Settings, Connections are saved here and win over the
+      # host's own files (docs/configuration.md, "Keys saved in the dashboard").
+      MANAGED_SECRETS_DIR: /run/secrets/app-managed
     networks: [tunnel]
     volumes:
       - dashboard-data:/data
@@ -31,6 +34,13 @@ services:
         source: ./secrets/app
         target: /run/secrets/app
         read_only: true
+        bind: {create_host_path: false}
+      # The only secret directory the dashboard can write (owner 10001, mode 0700;
+      # `scripts/setup host --yes` creates it). ./secrets/app above stays read-only, so the
+      # dashboard cannot replace the Discord sign-in secret or a Cloudflare token.
+      - type: bind
+        source: ./secrets/app-managed
+        target: /run/secrets/app-managed
         bind: {create_host_path: false}
     healthcheck:
       test: ["CMD", "/app/dashboard", "healthcheck"]

@@ -51,6 +51,7 @@ import (
 	"officerdashboard/internal/drivebackup"
 	"officerdashboard/internal/driveexport"
 	"officerdashboard/internal/files"
+	"officerdashboard/internal/managed"
 	"officerdashboard/internal/mcpcheck"
 	"officerdashboard/internal/notify"
 	"officerdashboard/internal/purchases"
@@ -70,10 +71,13 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		setup.Version = version
 		return setup.Main(args[1:], getenv, stdout, stderr)
 	}
-	resolved, err := fileSettings(getenv)
+	resolved, warnings, err := resolveSettings(getenv)
 	if err != nil {
 		fmt.Fprintln(stderr, "invalid application secret file configuration:", err)
 		return 1
+	}
+	for _, w := range warnings {
+		fmt.Fprintln(stderr, "warning:", w)
 	}
 	getenv = resolved
 	cmd := "serve"
@@ -137,6 +141,10 @@ type settings struct {
 	AccessTeam, AccessAudience       string
 	AccessServiceAudience            string
 	TrustedProxies                   string // TRUSTED_PROXIES: CIDRs/IPs whose X-Forwarded-For is believed
+	// ManagedDir is MANAGED_SECRETS_DIR, where keys saved in the dashboard live; Host holds
+	// what the host sets for each of those keys, the value a removed key falls back to.
+	ManagedDir string
+	Host       map[string]string
 }
 
 func loadSettings(fs *flag.FlagSet, args []string, getenv func(string) string) (settings, error) {
@@ -168,6 +176,17 @@ func loadSettings(fs *flag.FlagSet, args []string, getenv func(string) string) (
 	s.ServiceAccountJSON = env("GOOGLE_SERVICE_ACCOUNT_JSON", "")
 	s.DriveRoot = env("DRIVE_ROOT_FOLDER_ID", env("GOOGLE_DRIVE_FOLDER_ID", ""))
 	s.ReceiptsDir = env("RECEIPTS_DIR", "")
+	s.ManagedDir, s.Host = env(managed.EnvDir, ""), map[string]string{}
+	for _, key := range managed.Keys() {
+		if getenv(hostValuesKey) == "1" {
+			s.Host[key] = strings.TrimSpace(getenv(hostValuePrefix + key))
+		} else {
+			s.Host[key] = env(key, "")
+		}
+	}
+	if getenv(hostValuesKey) != "1" {
+		s.Host[managed.DriveRootFolderID] = s.DriveRoot
+	}
 	if q := env("DRIVE_QUOTA_BYTES", ""); q != "" {
 		n, err := strconv.ParseFloat(q, 64)
 		if err != nil || n < 1e6 || n > 1e15 {
@@ -278,26 +297,41 @@ func buildServer(s settings, db *store.DB, log *slog.Logger) (*api.Server, error
 	} else {
 		log.Warn("Google Calendar sync is not configured (GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET)")
 	}
+	// base is the store used when no service account is: local disk, or none. The server
+	// keeps it so a service account saved or removed in Settings can switch at runtime.
+	var base files.Store = files.Unavailable{}
+	switch {
+	case s.ReceiptsDir != "":
+		base = files.Local{Root: s.ReceiptsDir}
+	case cfg.DevAuth:
+		base = files.Local{Root: filepath.Join(filepath.Dir(s.DBPath), "receipts")}
+	}
+	cfg.Files = base
 	switch {
 	case s.ServiceAccountJSON != "" && s.DriveRoot != "":
 		d, err := files.NewDrive(s.ServiceAccountJSON, s.DriveRoot, nil)
-		if err != nil {
+		switch {
+		case err == nil:
+			cfg.Files = d
+		case s.Host[managed.GoogleServiceAcct] != s.ServiceAccountJSON:
+			// Saved from the dashboard: an owner replaces it there, so the server must start.
+			log.Warn("the Google service account key saved in Settings cannot be parsed: replace it in Settings, Connections")
+			cfg.Files = files.Unavailable{}
+		default:
 			return nil, err
 		}
-		cfg.Files = d
 	case s.ServiceAccountJSON != "":
 		log.Warn("GOOGLE_SERVICE_ACCOUNT_JSON_FILE is set without DRIVE_ROOT_FOLDER_ID: the service account is not used")
 		cfg.Files = files.Unavailable{}
-	case s.ReceiptsDir != "":
-		cfg.Files = files.Local{Root: s.ReceiptsDir}
-	case cfg.DevAuth:
-		cfg.Files = files.Local{Root: filepath.Join(filepath.Dir(s.DBPath), "receipts")}
+	case s.ReceiptsDir != "", cfg.DevAuth:
 	case cfg.Google != nil:
 		log.Info("file storage waits for an owner to connect Google Drive in Settings; uploads answer 503 until then")
-		cfg.Files = files.Unavailable{}
 	default:
 		log.Warn("no file storage configured (connect Google Drive in Settings, which needs GOOGLE_OAUTH_CLIENT_ID; or RECEIPTS_DIR for local disk): uploads answer 503")
-		cfg.Files = files.Unavailable{}
+	}
+	cfg.Connections = &api.Connections{Dir: managed.Dir{Path: s.ManagedDir}, Host: s.Host, BaseFiles: base}
+	if err := (managed.Dir{Path: s.ManagedDir}).Writable(); s.ManagedDir != "" && err != nil {
+		log.Warn("keys cannot be saved in Settings, Connections: "+err.Error(), "dir", s.ManagedDir)
 	}
 	var root fs.FS
 	switch {

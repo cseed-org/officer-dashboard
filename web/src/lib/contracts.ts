@@ -1476,6 +1476,32 @@ export const SetupStatus = z.object({integrations: z.array(z.object({
 })), steps: z.array(SetupStep)});
 export type SetupStatus = z.infer<typeof SetupStatus>;
 
+/** The keys an owner can replace in Settings, Connections. Discord sign-in, Cloudflare, SMTP and backup keys stay on the host. */
+export const ConnectionName = z.enum(['discord-bot', 'discord-webhook', 'google-oauth', 'google-service-account']);
+export type ConnectionName = z.infer<typeof ConnectionName>;
+/** One value of a connection. `value` is null for every secret, saved or not: no route returns a secret. */
+export const ConnectionField = z.object({name: z.string(), label: z.string(), secret: z.boolean(), set: z.boolean(), value: z.string().nullable()});
+/** source: `dashboard` = saved in Settings (a file in the managed secrets directory, which wins), `host` = the host's secret file or environment. */
+export const Connection = z.object({
+  name: ConnectionName, label: z.string(), purpose: z.string(), note: z.string(), testNote: z.string(),
+  state: z.enum(['active', 'incomplete', 'unset']), source: z.enum(['dashboard', 'host', 'none']),
+  updatedAt: IsoDateTime.nullable(), updatedBy: z.string().nullable(), fields: z.array(ConnectionField),
+});
+export type Connection = z.infer<typeof Connection>;
+/** writable is false on an install without the managed secrets directory; enableCommands are the host commands that add it. */
+export const ConnectionsResponse = z.object({writable: z.boolean(), readOnlyReason: z.string().nullable(), enableCommands: z.array(z.string()), connections: z.array(Connection)});
+export type ConnectionsResponse = z.infer<typeof ConnectionsResponse>;
+export const ConnectionTest = z.object({ok: z.boolean(), message: z.string()});
+export type ConnectionTest = z.infer<typeof ConnectionTest>;
+/** Field name to pasted value; every field of the connection is required. */
+export const ConnectionValues = z.record(z.string().min(1).max(64), z.string().min(1).max(262144));
+/** force saves although the test failed ("save anyway"); it never bypasses the format checks. */
+export const ConnectionPutBody = z.object({values: ConnectionValues, force: z.boolean().optional()});
+/** Without values, the test checks what is in effect now. */
+export const ConnectionTestBody = z.object({values: ConnectionValues.optional()});
+export const ConnectionSaved = z.object({connection: Connection, test: ConnectionTest});
+export const ConnectionCleared = z.object({connection: Connection});
+
 type Auth = 'owner' | 'leadership' | 'public' | 'officer' | 'director' | 'portal' | 'portal:builder' | 'portal:mentor' | `token:${(typeof SERVICE_TOKEN_SCOPES)[number]}`;
 interface EndpointSpec {
   method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
@@ -1802,6 +1828,10 @@ export const ENDPOINTS = {
   orgGoogleCallback: {method:'GET', path:'/auth/org-google/callback', auth:'owner', response:'redirect'},
   orgGoogleDisconnect: {method:'DELETE', path:'/api/settings/org-google', auth:'owner', response:OrgGoogleStatus},
   setupStatus: {method:'GET', path:'/api/setup/status', auth:'owner', response:SetupStatus},
+  connectionsList: {method:'GET', path:'/api/settings/connections', auth:'owner', response:ConnectionsResponse},
+  connectionPut: {method:'PUT', path:'/api/settings/connections/:name', auth:'owner', body:ConnectionPutBody, response:ConnectionSaved},
+  connectionDelete: {method:'DELETE', path:'/api/settings/connections/:name', auth:'owner', response:ConnectionCleared},
+  connectionTest: {method:'POST', path:'/api/settings/connections/:name/test', auth:'owner', body:ConnectionTestBody, response:ConnectionTest},
   driveStatus: {method:'GET', path:'/api/settings/drive/status', auth:'owner', query:DriveStatusQuery, response:DriveStatus},
   driveConnect: {method:'GET', path:'/api/settings/drive/connect', auth:'owner', response:'redirect'},
   driveCallback: {method:'GET', path:'/auth/drive-google/callback', auth:'owner', response:'redirect'},

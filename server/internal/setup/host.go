@@ -256,7 +256,7 @@ func planHost(deps Deps, in hostInputs) (p *hostfiles.Plan, generatedBearer bool
 		owner = hostfiles.SystemOwner()
 	}
 	pl := hostfiles.NewPlanner(dir, owner)
-	for _, d := range hostfiles.Dirs {
+	for _, d := range append(append([]hostfiles.DirSpec{}, hostfiles.Dirs...), hostfiles.ManagedDir) {
 		pl.Dir(d.Path, d.Mode, d.Owner)
 	}
 	pl.Hint("APP_URL", "pass --app-url https://<dashboard hostname>")

@@ -55,7 +55,7 @@ func TestP2AnonymousRouteMatrix(t *testing.T) {
 			return true // health and invite preview intentionally accept anonymous requests
 		}
 		path = strings.NewReplacer("{$}", "", "{id}", "audit-target", "{userId}", "audit-target",
-			"{contactId}", "audit-target", "{report}", "trial-balance").Replace(path)
+			"{contactId}", "audit-target", "{report}", "trial-balance", "{name}", "discord-bot").Replace(path)
 		want := http.StatusUnauthorized
 		if path == "/mcp" && method != "POST" {
 			want = http.StatusMethodNotAllowed // no stream or session-delete surface
@@ -68,7 +68,7 @@ func TestP2AnonymousRouteMatrix(t *testing.T) {
 		}
 		return true
 	})
-	if n != 183 { // current inventory of private literal registrations, including aliases
+	if n != 187 { // current inventory of private literal registrations, including aliases
 		t.Fatalf("route enumeration unexpectedly incomplete: %d registrations", n)
 	}
 	t.Logf("checked %d private registrations with %d credential states", n, len(actors))

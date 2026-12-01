@@ -181,7 +181,7 @@ func orgGoogleEnv(t *testing.T) (*testEnv, *orgFake) {
 	e := newEnv(t, func(c *Config) { c.Google = g })
 	ctx := context.Background()
 	err := e.db.Write(ctx, func(q *store.Queries) error {
-		return q.SaveOrgGoogleAccount(ctx, store.OrgGoogleAccount{Subject: "org-sub", Email: "org@example.org", SealedRefresh: e.srv.sealer.Seal("refresh"), SealedAccess: e.srv.sealer.Seal("access"), ExpiresAt: e.clock.Add(time.Hour).UnixMilli()})
+		return q.SaveOrgGoogleAccount(ctx, store.OrgGoogleAccount{Subject: "org-sub", Email: "org@example.org", SealedRefresh: e.srv.sealer().Seal("refresh"), SealedAccess: e.srv.sealer().Seal("access"), ExpiresAt: e.clock.Add(time.Hour).UnixMilli()})
 	})
 	if err != nil {
 		t.Fatal(err)
