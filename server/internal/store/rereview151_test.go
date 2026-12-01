@@ -14,7 +14,7 @@ import (
 // keep it exactly; inactive accounts get nothing either; a legacy sign-in address that fails
 // the application's email rule is not copied into the school email.
 func TestRereview151MigrationDoesNotEnrolSelfTypedEmails(t *testing.T) {
-	db, must := upgradeFrom(t, "0045")
+	db, must := upgradeFrom(t, "0046")
 	ins := func(id, discord string, active int, access any) {
 		t.Helper()
 		must(`INSERT INTO users(id,discord_id,name,role,is_owner,active,access_email,created_at,updated_at) VALUES(?,?,?,'officer',0,?,?,1,1)`, id, discord, "Name "+id, active, access)
@@ -71,7 +71,7 @@ func TestRereview151OwnerTriggersSurviveEveryMigration(t *testing.T) {
 	}
 	defer d.Close()
 	if m := ownerTriggersMissing(t, d.W); len(m) > 0 {
-		t.Fatalf("after all migrations, users lacks %v: a migration rebuilt users without recreating them (see 0045)", m)
+		t.Fatalf("after all migrations, users lacks %v: a migration rebuilt users without recreating them (see 0046)", m)
 	}
 	// What a future rebuild of users would do.
 	for _, stmt := range []string{`PRAGMA foreign_keys=OFF`, `PRAGMA legacy_alter_table=ON`, `CREATE TABLE users_copy AS SELECT * FROM users`, `DROP TABLE users`, `ALTER TABLE users_copy RENAME TO users`} {

@@ -547,7 +547,7 @@ the organization calendar shares events with) are separate and are never used fo
   `personal`.
 - **Accounts from before the rule** (the bootstrap owner, and anyone created earlier) may
   still have none. There is deliberately no `NOT NULL` constraint: such a row exists until
-  the person's next sign-in. Migration `0045_sign_in_email_source.sql` moves the school and
+  the person's next sign-in. Migration `0046_sign_in_email_source.sql` moves the school and
   personal email from `officer_profiles` to the account. A profile value that fails the
   application's email rule (the same check requests get) is not used; its original is kept in
   an `access_email.migration_rejected` audit entry (`field`, `value`). Everyone keeps the sign-in email
@@ -652,7 +652,7 @@ call is made.
 - **What it touches:** only the group named by ID, only plain email rules, and only emails it
   recorded as added itself. Every other rule and field goes back exactly as received. An owner's
   email is never removed, and neither is any address an owner has had, however it changed (an
-  administrator's edit, a capture, the flag, migration 0045): triggers on `users` record each
+  administrator's edit, a capture, the flag, migration 0046): triggers on `users` record each
   one in `owner_access_emails`, so no code path can forget to. Both are listed as `kept`, and come out only
   by hand in Cloudflare. An old address that has since gone to someone who is not an owner,
   or to an invite, follows that person instead. The one member `scripts/setup` creates the

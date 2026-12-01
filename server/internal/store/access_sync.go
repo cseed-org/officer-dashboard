@@ -153,7 +153,7 @@ func (q *Queries) AccessSnapshot(ctx context.Context, removedSince int64) (*Acce
 	if out.Members, err = q.AccessMembers(ctx); err != nil {
 		return nil, err
 	}
-	// Every address today's owners have had, however it changed (triggers of migration 0045
+	// Every address today's owners have had, however it changed (triggers of migration 0046
 	// record it), so a capture or a flag switch never lets the sync remove one.
 	rows, err = q.q.QueryContext(ctx, `SELECT DISTINCT e.email FROM owner_access_emails e JOIN users u ON u.id=e.user_id
  WHERE u.is_owner=1 ORDER BY 1`)
@@ -467,7 +467,7 @@ type AccessEmailConflict struct {
 	// with an address that is neither their school nor their personal email.
 	HeldBy, HeldByName string
 	// Source is "cloudflare_access" (Email is what they signed in with) or "migration"
-	// (Email is their school email, which migration 0045 could not use).
+	// (Email is their school email, which migration 0046 could not use).
 	Source string
 }
 

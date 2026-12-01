@@ -9,11 +9,11 @@ import (
 	"testing"
 )
 
-// 0045 moves the school and personal emails from officer_profiles to users, keeps every
+// 0046 moves the school and personal emails from officer_profiles to users, keeps every
 // existing sign-in email, and derives a sign-in email from the school email for people who
 // had none, skipping and listing the ones that would collide.
 func TestSignInEmailMigration(t *testing.T) {
-	db, must := upgradeFrom(t, "0045")
+	db, must := upgradeFrom(t, "0046")
 	must(`INSERT INTO subteams(id,name) VALUES('t1','Events')`)
 	user := func(id, discord, access string) {
 		t.Helper()

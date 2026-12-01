@@ -62,7 +62,7 @@ func TestAccessEmailUpgradeKeepsPeopleAndFillsNothingIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	var n int
-	// Neither 0039 nor 0045 fills anything in: Jordan's profile school email is copied to the
+	// Neither 0039 nor 0046 fills anything in: Jordan's profile school email is copied to the
 	// account, unconfirmed. Nothing is ever copied from the calendar email.
 	if err := db.QueryRow(`SELECT count(*) FROM users WHERE access_email IS NULL`).Scan(&n); err != nil || n != 3 {
 		t.Fatalf("users without an access email = %d (%v), want all 3", n, err)

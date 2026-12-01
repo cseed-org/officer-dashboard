@@ -8,7 +8,7 @@ import (
 // The sign-in email (users.access_email, invites.access_email) is derived: the school email,
 // or the personal email while access_use_personal is on. The column is the stored result the
 // Access sync reads. It may also be NULL while the inputs say otherwise: an account whose
-// school email the person typed themself (migration 0045 does not enrol those) has no
+// school email the person typed themself (migration 0046 does not enrol those) has no
 // sign-in address until an administrator confirms it or a verified Cloudflare sign-in proves
 // the mailbox. Such an account is filled only by a write that enrols (enrol below). recomputeAccessEmail is the only code that writes it; every write of
 // one of the three inputs calls it in the same transaction (InsertUser, UpdateUser,

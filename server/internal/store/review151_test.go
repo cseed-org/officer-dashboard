@@ -13,7 +13,7 @@ import (
 // Finding 4: an earlier account that signs in with its personal email does not block a later
 // one, and no conflict names an invite that does not exist.
 func TestReview151MigrationGivesAFreeSchoolEmail(t *testing.T) {
-	db, must := upgradeFrom(t, "0045")
+	db, must := upgradeFrom(t, "0046")
 	must(`INSERT INTO users(id,discord_id,name,role,is_owner,active,access_email,created_at,updated_at) VALUES('u-early','100000000000000001','Early','officer',0,1,'early@home.example',1,1)`)
 	must(`INSERT INTO officer_profiles(user_id,phone,birthday,school_email,personal_email) VALUES('u-early','+12065550100','01-15','shared@school.edu','early@home.example')`)
 	must(`INSERT INTO users(id,discord_id,name,role,is_owner,active,created_at,updated_at) VALUES('u-owner','100000000000000002','Owner','leadership',1,1,1,1)`)
@@ -36,7 +36,7 @@ func TestReview151MigrationGivesAFreeSchoolEmail(t *testing.T) {
 // that fails is neither promoted to a sign-in email nor lost: the original is kept in an
 // audit entry for repair.
 func TestReview151MigrationValidatesAndKeepsRejectedValues(t *testing.T) {
-	db, must := upgradeFrom(t, "0045")
+	db, must := upgradeFrom(t, "0046")
 	must(`INSERT INTO users(id,discord_id,name,role,is_owner,active,created_at,updated_at) VALUES('u1','100000000000000001','One','officer',0,1,1,1)`)
 	must(`INSERT INTO officer_profiles(user_id,phone,birthday,school_email,personal_email) VALUES('u1','+12065550100','01-15','x@bad domain','bad-value')`)
 	if err := migrate(context.Background(), db); err != nil {
