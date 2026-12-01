@@ -16,7 +16,7 @@ async function invite(page: Page, name: string, discordId: string) {
   await page.locator('[data-open-invite]').click();
   const d = openDialog(page);
   await d.getByLabel('Name').fill(name);
-  await d.getByLabel('Discord ID').fill(discordId);
+  await d.getByLabel('Discord user ID').fill(discordId);
   await d.locator('[data-invite-school-email]').fill(`invitee.${discordId}@example.org`);
   // Two teams: a person can be on several.
   await d.locator('#inv-team').getByLabel('Build', { exact: true }).check();
@@ -41,7 +41,7 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   await page.locator('[data-open-invite]').click();
   const d = openDialog(page);
   await d.getByLabel('Name').fill('Priya');
-  await d.getByLabel('Discord ID').fill('100000000000000002');
+  await d.getByLabel('Discord user ID').fill('100000000000000002');
   await d.locator('[data-invite-school-email]').fill('priya.again@example.org');
   await d.locator('#inv-team input[type=checkbox]').first().check();
   await d.locator('[data-send-invite]').click();
@@ -60,19 +60,22 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
     await expect(page.locator('.wi')).toHaveCount(0, { timeout: 5000 });
   };
   await skipIntro();
-  await expect(page.locator('#step-title')).toContainText('Robin'); // names keep their capitals
-  // Other pages send unfinished invitees back here.
+  await expect(page.locator('#step-title')).toHaveText('Your details');
+  await expect(page.locator('[data-onb-user]')).toHaveText('Signed in as Robin Park'); // names keep their capitals
+  // Other pages send unfinished invitees back here. The intro plays once per account in a
+  // browser, so it does not come back (R-4).
   await page.goto('/finance');
   await expect(page).toHaveURL(/\/onboarding$/);
-  await skipIntro();
+  await expect(page.locator('#step-title')).toHaveText('Your details');
+  await expect(page.locator('.wi')).toHaveCount(0);
 
   // Profile: inline errors, then a valid month-day birthday.
   await expect(page.locator('[data-finish-later]')).toBeVisible(); // phones too
   await page.locator('[data-onb-next]').click();
   await expect(page.locator('#pf-phone-error')).toContainText('phone');
   await expect(page.locator('#pf-birthday-error')).toBeVisible();
-  await expect(page.locator('#pf-birthday-hint')).toHaveText('Visible to all officers. Year not collected.');
-  await page.getByLabel('Phone · required').fill('+1 206 555 0177');
+  await expect(page.locator('#pf-birthday-hint')).toHaveText('Month and day only; the year is not collected. Visible to all officers.');
+  await page.getByLabel('Phone (required)').fill('+1 206 555 0177');
   await page.getByLabel('Birthday month').selectOption('04');
   await page.getByLabel('Birthday day').selectOption('21');
   await page.locator('[data-onb-next]').click();
@@ -89,7 +92,7 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   await expect(picker.locator('.email-picker-value')).toHaveText('robin@example.org');
   await expect(picker.locator('[data-email-count]')).toHaveText('1 of 5 saved');
   // Saving an address updates the step: Continue (not "Set up later").
-  await expect(page.locator('[data-onb-next]')).toHaveText('Continue →');
+  await expect(page.locator('[data-onb-next]')).toHaveText('Continue');
   await expect(page.locator('[data-ics-status]')).toContainText('not configured');
   await page.getByLabel('Google Calendar sync').check();
   await expect(page.locator('[data-google-status]')).toContainText('not configured');
@@ -98,6 +101,12 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
 
   // Widgets, then done.
   await page.getByLabel('Budget vs actual').uncheck();
+  await page.locator('[data-onb-next]').click();
+  // Review, then finish.
+  await expect(page.locator('#step-title')).toHaveText('Review');
+  await expect(page.locator('[data-onb-summary="calendar"]')).toContainText('robin@example.org');
+  await expect(page.locator('[data-onb-summary="widgets"]')).not.toContainText('Budget vs actual');
+  await expect(page.locator('[data-onb-next]')).toHaveText('Finish setup');
   await page.locator('[data-onb-next]').click();
   await expect(page).toHaveURL(/\/\?tutorial=onboarding/); // Home, with the guided tour
   await page.getByRole('button', { name: 'Skip tour' }).click();
@@ -153,7 +162,8 @@ test('an unknown account from an invite link sees the unavailable screen', async
   await devSignIn(page, { discord: inviteeId() });
   await expect(page).toHaveURL(/error=not_allowlisted/);
   await page.goto('/onboarding?unavailable=1');
-  await expect(page.locator('#step-title')).toHaveText('Let’s get you a fresh start.');
+  await expect(page.locator('#step-title')).toHaveText('This invitation cannot be used');
+  await expect(page.getByRole('link', { name: 'Return to sign in' })).toHaveAttribute('href', '/login');
 });
 
 test('Board Members shows Officers, Club Support Contacts and Ex-Officers', async ({ page }) => {

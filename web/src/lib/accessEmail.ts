@@ -17,6 +17,9 @@ export const PERSONAL_EMAIL_LABEL = 'Personal email';
 /** The help text under the school email in the invite and add-officer dialogs. */
 export const SCHOOL_EMAIL_HELP = 'They will receive a one-time code at this address each time they sign in.';
 
+/** The help text under the personal email in the invite and add-officer dialogs. */
+export const PERSONAL_EMAIL_HELP = 'Optional. Sign-in codes go to the school email unless an admin later chooses this address instead.';
+
 /** The error for an empty school email, matching the server's. */
 export const SCHOOL_EMAIL_REQUIRED = 'Enter their school email: it is where their one-time code goes';
 

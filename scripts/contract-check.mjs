@@ -634,6 +634,10 @@ const attention = (await call('officersList', { who: leadership })).json.signInA
 must(Array.isArray(attention) && attention.every((a) => a.kind === 'missing') && !attention.some((a) => a.userId === 'user-marcus'), 'leadership sees who has no sign-in email', attention);
 must((await call('officersList', { who: directorA })).json.signInAttention === undefined, 'directors do not get the sign-in attention list');
 // Leadership's own sign-in email, for organization setup: typed by hand when the server does not verify Cloudflare Access.
+await call('orgSetupProgress', { who: directorA, expect: 403 });
+must((await call('orgSetupProgress', { who: leadership })).json.step === 'done', 'a seeded install has left organization setup');
+await call('orgSetupProgressPut', { who: leadership, body: { step: 'billing' }, expect: 400 });
+must((await call('orgSetupProgressPut', { who: leadership, body: { step: 'teams' } })).json.step === 'done', 'the setup step never moves back');
 await call('orgSetupSignInEmail', { who: directorA, expect: 403 });
 must((await call('orgSetupSignInEmail', { who: leadership })).json.verified === false, 'this server does not verify Cloudflare Access');
 await call('orgSetupSignInEmailPut', { who: leadership, body: { schoolEmail: 'not-an-email' }, expect: 400 });

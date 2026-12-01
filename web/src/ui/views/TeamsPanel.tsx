@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError } from '../../lib/api/client';
 import { TeamUsage, type Team } from '../../lib/contracts';
+import { Switch } from '../components/SetupShell';
 import { ErrorState, Loading } from '../components/states';
 
 const NAME_MAX = 60;
@@ -36,9 +37,14 @@ type Removing = { id: string; usage?: TeamUsage; to: string; error?: string };
  * Teams (the subteams officers belong to): add, rename, remove, and say which handle design
  * requests. Leadership only; the server enforces it. Shared by organization setup and Settings.
  * `onChange` reports the list after every load and change. `keepLast`: the last remaining team
- * can't be removed (true once organization setup is complete).
+ * can't be removed (true once organization setup is complete). `ruled`: the two parts are
+ * ruled sections with second-level headings, as in the setup wizard; otherwise they sit
+ * under the page's own section heading.
+ *
+ * The list is a ledger table: one row per team, the design switch with its state in words,
+ * and Rename / Remove opening a panel under the row.
  */
-export function TeamsPanel({ onChange, keepLast = true }: { onChange?: (teams: Team[]) => void; keepLast?: boolean }) {
+export function TeamsPanel({ onChange, keepLast = true, ruled = false }: { onChange?: (teams: Team[]) => void; keepLast?: boolean; ruled?: boolean }) {
   const [teams, setTeams] = useState<Team[] | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -148,162 +154,207 @@ export function TeamsPanel({ onChange, keepLast = true }: { onChange?: (teams: T
     }
   };
 
+  const H = ruled ? 'h2' : 'h3';
+  const sec = ruled ? 'onb-sec' : 'ledger-sec';
   return (
     <div class="teams" data-teams>
-      <ul class="teams-list">
-        {teams.map((team) => {
-          const edit = editing?.id === team.id ? editing : null;
-          const rm = removing?.id === team.id ? removing : null;
-          return (
-            <li class="teams-row" key={team.id} data-team={team.name} data-team-design={team.handlesDesign ? 'on' : 'off'}>
-              {edit ? (
-                <form class="teams-edit" onSubmit={rename} noValidate>
-                  <label class="visually-hidden" for={`team-name-${team.id}`}>
-                    New name for {team.name}
-                  </label>
-                  <input
-                    class="input"
-                    id={`team-name-${team.id}`}
-                    value={edit.name}
-                    maxLength={NAME_MAX}
-                    autocomplete="off"
-                    disabled={busy}
-                    aria-invalid={edit.error ? true : undefined}
-                    aria-describedby={edit.error ? `team-name-${team.id}-error` : undefined}
-                    onInput={(e) => setEditing({ id: team.id, name: e.currentTarget.value })}
-                    ref={(el) => {
-                      // Focus once, when Rename opens the field.
-                      if (el && !el.dataset.focused) {
-                        el.dataset.focused = '1';
-                        el.focus();
-                      }
-                    }}
-                  />
-                  <button class="btn btn--small btn--primary" type="submit" disabled={busy}>
-                    Save
-                  </button>
-                  <button class="btn btn--small" type="button" disabled={busy} onClick={() => setEditing(null)}>
-                    Cancel
-                  </button>
-                  {edit.error && (
-                    <p class="field-error" id={`team-name-${team.id}-error`} role="alert">
-                      {edit.error}
-                    </p>
-                  )}
-                </form>
-              ) : (
-                <div class="teams-line">
-                  <span class="teams-name">
-                    <strong>{team.name}</strong>
-                    <span class="teams-sub">
-                      {plural(team.members, 'member')}
-                      {team.handlesDesign && ' · handles design requests'}
-                    </span>
-                  </span>
-                  <span class="action-row">
-                      <button class="btn btn--small" type="button" disabled={busy} onClick={() => { setRemoving(null); setEditing({ id: team.id, name: team.name }); }} aria-label={`Rename ${team.name}`}>
-                        Rename
-                      </button>
-                      <button
-                        class="btn btn--small btn--danger"
-                        type="button"
-                        disabled={busy || last}
-                        title={last ? 'Keep at least one team' : undefined}
-                        onClick={() => { setEditing(null); setRemoving({ id: team.id, to: '' }); }}
-                        aria-label={`Remove ${team.name}`}
-                      >
-                        Remove
-                      </button>
-                  </span>
-                </div>
-              )}
-              {!edit && (
-                <label class="check teams-design">
-                  <input type="checkbox" role="switch" checked={switching?.id === team.id ? switching.on : team.handlesDesign} disabled={busy} onChange={(e) => void setDesign(team, e.currentTarget.checked)} data-team-design-switch />
-                  <span>
-                    Handles design requests
-                    <span class="muted small check-sub">Members can take and move design requests.</span>
-                  </span>
-                </label>
-              )}
-              {rm && (
-                <div class="teams-remove notice notice--attention" role="group" aria-label={`Remove ${team.name}`}>
-                  {rm.usage ? (
-                    <>
-                      <p>
-                        {team.name} still has {usageText(rm.usage)}. People and invites with another team just lose this one. Choose the team that takes its events and anyone left with no team.
-                      </p>
-                      <label class="field-label" for={`team-move-${team.id}`}>
-                        Move them to
-                      </label>
-                      <select class="select" id={`team-move-${team.id}`} value={rm.to} disabled={busy} onChange={(e) => setRemoving({ ...rm, to: e.currentTarget.value })}>
-                        {teams
-                          .filter((t) => t.id !== team.id)
-                          .map((t) => (
-                            <option key={t.id} value={t.id}>
-                              {t.name}
-                            </option>
-                          ))}
-                      </select>
-                    </>
-                  ) : (
-                    <p>Remove {team.name}?</p>
-                  )}
-                  {rm.error && (
-                    <p class="field-error" role="alert">
-                      {rm.error}
-                    </p>
-                  )}
-                  <div class="action-row">
-                    <button class="btn btn--small btn--danger" type="button" disabled={busy || (!!rm.usage && !rm.to)} onClick={() => void remove(team, rm.usage ? rm.to : '')} data-team-remove-confirm>
-                      {rm.usage ? 'Move and remove' : 'Remove team'}
-                    </button>
-                    <button class="btn btn--small" type="button" disabled={busy} onClick={() => setRemoving(null)}>
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      <form class="teams-add" onSubmit={add} noValidate>
-        <div class="field">
-          <label class="field-label" for="team-new">
-            Add a team
-          </label>
-          <div class="teams-add-row">
-            <input
-              class="input"
-              id="team-new"
-              ref={addInput}
-              value={name}
-              maxLength={NAME_MAX}
-              autocomplete="off"
-              placeholder="Operations, Events, Outreach…"
-              aria-invalid={addError ? true : undefined}
-              aria-describedby={addError ? 'team-new-error' : undefined}
-              onInput={(e) => { setName(e.currentTarget.value); setAddError(''); }}
-            />
-            <button class="btn" type="submit" disabled={busy} data-team-add>
-              Add team
-            </button>
+      <section class={sec}>
+        <H>
+          Teams added <span class="onb-count">({teams.length})</span>
+        </H>
+        {teams.length === 0 ? (
+          <p class="teams-empty" data-teams-empty>
+            No teams yet. Add the first team below.
+          </p>
+        ) : (
+          <table class="dt dt--ledger teams-table">
+            <caption class="visually-hidden">Teams added so far</caption>
+            <thead>
+              <tr>
+                <th scope="col">Team</th>
+                <th scope="col" class="num">
+                  Members
+                </th>
+                <th scope="col">Handles design requests</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {teams.map((team) => {
+                const edit = editing?.id === team.id ? editing : null;
+                const rm = removing?.id === team.id ? removing : null;
+                const on = switching?.id === team.id ? switching.on : team.handlesDesign;
+                const open = !!edit || !!rm;
+                return [
+                  <tr key={team.id} class={open ? 'is-open' : undefined} data-team={team.name} data-team-design={team.handlesDesign ? 'on' : 'off'}>
+                    <th scope="row">
+                      <span class="cell-title">{team.name}</span>
+                    </th>
+                    <td class="num" data-label="Members">
+                      <span>{team.members}</span>
+                    </td>
+                    <td data-label="Handles design requests">
+                      <Switch checked={on} disabled={busy} label={`${team.name} handles design requests`} describedBy={`team-design-${team.id}`} onChange={(v) => void setDesign(team, v)} data-team-design-switch />
+                      <span class="cell-sub" id={`team-design-${team.id}`}>
+                        {on ? 'Members of this team can take and move design requests.' : 'Members of this team do not handle design requests.'}
+                      </span>
+                    </td>
+                    <td data-label="Actions">
+                      <span class="row-actions">
+                        <button class="linkish" type="button" disabled={busy} aria-expanded={!!edit} onClick={() => { setRemoving(null); setEditing(edit ? null : { id: team.id, name: team.name }); }} aria-label={`Rename ${team.name}`}>
+                          Rename
+                        </button>
+                        <button
+                          class="linkish linkish--danger"
+                          type="button"
+                          disabled={busy || last}
+                          title={last ? 'Keep at least one team' : undefined}
+                          aria-expanded={!!rm}
+                          onClick={() => { setEditing(null); setRemoving(rm ? null : { id: team.id, to: '' }); }}
+                          aria-label={`Remove ${team.name}`}
+                        >
+                          Remove
+                        </button>
+                      </span>
+                    </td>
+                  </tr>,
+                  edit && (
+                    <tr key={`${team.id}-edit`}>
+                      <td class="dt-panel" colSpan={4}>
+                        <form class="ledger-panel" onSubmit={rename} noValidate>
+                          <div class="field">
+                            <label class="field-label" for={`team-name-${team.id}`}>
+                              New name for {team.name}
+                            </label>
+                            <div class="teams-edit">
+                              <input
+                                class="input"
+                                id={`team-name-${team.id}`}
+                                value={edit.name}
+                                maxLength={NAME_MAX}
+                                autocomplete="off"
+                                disabled={busy}
+                                aria-invalid={edit.error ? true : undefined}
+                                aria-describedby={edit.error ? `team-name-${team.id}-error` : undefined}
+                                onInput={(e) => setEditing({ id: team.id, name: e.currentTarget.value })}
+                                ref={(el) => {
+                                  // Focus once, when Rename opens the field.
+                                  if (el && !el.dataset.focused) {
+                                    el.dataset.focused = '1';
+                                    el.focus();
+                                  }
+                                }}
+                              />
+                              <button class="btn btn--primary" type="submit" disabled={busy}>
+                                Save
+                              </button>
+                              <button class="btn btn--text" type="button" disabled={busy} onClick={() => setEditing(null)}>
+                                Cancel
+                              </button>
+                              {edit.error && (
+                                <p class="field-error" id={`team-name-${team.id}-error`} role="alert">
+                                  {edit.error}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        </form>
+                      </td>
+                    </tr>
+                  ),
+                  rm && (
+                    <tr key={`${team.id}-remove`}>
+                      <td class="dt-panel" colSpan={4}>
+                        <div class="ledger-panel teams-remove" role="group" aria-label={`Remove ${team.name}`}>
+                          {rm.usage ? (
+                            <>
+                              <p>
+                                {team.name} still has {usageText(rm.usage)}. People and invites with another team just lose this one. Choose the team that takes its events and anyone left with no team.
+                              </p>
+                              <div class="field">
+                                <label class="field-label" for={`team-move-${team.id}`}>
+                                  Move them to
+                                </label>
+                                <select class="select" id={`team-move-${team.id}`} value={rm.to} disabled={busy} onChange={(e) => setRemoving({ ...rm, to: e.currentTarget.value })}>
+                                  {teams
+                                    .filter((t) => t.id !== team.id)
+                                    .map((t) => (
+                                      <option key={t.id} value={t.id}>
+                                        {t.name}
+                                      </option>
+                                    ))}
+                                </select>
+                              </div>
+                            </>
+                          ) : (
+                            <p>Remove {team.name}? This cannot be undone.</p>
+                          )}
+                          {rm.error && (
+                            <p class="field-error" role="alert">
+                              {rm.error}
+                            </p>
+                          )}
+                          <div class="action-row">
+                            <button class="btn btn--danger" type="button" disabled={busy || (!!rm.usage && !rm.to)} onClick={() => void remove(team, rm.usage ? rm.to : '')} data-team-remove-confirm>
+                              {rm.usage ? 'Move and remove' : 'Remove team'}
+                            </button>
+                            <button class="btn btn--text" type="button" disabled={busy} onClick={() => setRemoving(null)}>
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  ),
+                ];
+              })}
+            </tbody>
+          </table>
+        )}
+        <p class="field-hint" role="status" data-teams-note>
+          {note}
+        </p>
+      </section>
+      <section class={sec}>
+        <H>Add a team</H>
+        <form class="teams-add" onSubmit={add} noValidate>
+          <div class="field">
+            <label class="field-label" for="team-new">
+              Team name
+            </label>
+            <div class="teams-add-row">
+              <input
+                class="input"
+                id="team-new"
+                ref={addInput}
+                value={name}
+                maxLength={NAME_MAX}
+                autocomplete="off"
+                placeholder="For example, Outreach"
+                aria-invalid={addError ? true : undefined}
+                aria-describedby={addError ? 'team-new-error' : 'team-new-hint'}
+                onInput={(e) => { setName(e.currentTarget.value); setAddError(''); }}
+              />
+              <button class="btn" type="submit" disabled={busy} data-team-add>
+                Add team
+              </button>
+            </div>
+            {addError ? (
+              <p class="field-error" id="team-new-error" role="alert">
+                {addError}
+              </p>
+            ) : (
+              <p class="field-hint" id="team-new-hint">
+                Use the name officers already use for the group. Names must be unique, up to {NAME_MAX} characters.
+              </p>
+            )}
           </div>
-          {addError && (
-            <p class="field-error" id="team-new-error" role="alert">
-              {addError}
-            </p>
-          )}
-          <label class="check teams-design">
+          <label class="check">
             <input type="checkbox" checked={newDesign} disabled={busy} onChange={(e) => setNewDesign(e.currentTarget.checked)} data-team-new-design />
             <span>This team handles design requests</span>
           </label>
-        </div>
-      </form>
-      <p class="field-hint" role="status" data-teams-note>
-        {note}
-      </p>
+        </form>
+      </section>
     </div>
   );
 }

@@ -222,7 +222,7 @@ func (s *Server) registerDev(_ *http.ServeMux, h func(string, handlerFunc)) {
 				// Replays organization setup (web/tests/org-setup.spec.ts): the install needs it
 				// again and has no name, as a new one would. Owner sign-in is loopback-only (above).
 				if err := c.S.db.Write(ctx, func(w *store.Queries) error {
-					return w.Exec(ctx, `UPDATE club_settings SET org_setup_completed_at=NULL, org_name='' WHERE id=1`)
+					return w.Exec(ctx, `UPDATE club_settings SET org_setup_completed_at=NULL, org_setup_step='organization', org_name='' WHERE id=1`)
 				}); err != nil {
 					return err
 				}

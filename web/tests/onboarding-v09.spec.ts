@@ -15,7 +15,7 @@ async function newInvitee(page: Page) {
   const id = discordId();
   await devLogin(page, 'director');
   const r = await page.request.post('/api/invites', { data: { name: 'Quinn Intake', discordId: id, subteamIds: ['team-events'], method: 'link', schoolEmail: `invitee.${id}@school.example` } });
-  expect(r.ok()).toBe(true);
+  expect(r.ok(), `POST /api/invites → ${r.status()} ${await r.text()}`).toBe(true);
   await page.goto('about:blank');
   await page.context().clearCookies();
   await devSignIn(page, { discord: id });
@@ -37,7 +37,8 @@ async function skipIntro(page: Page) {
 test('a new officer: intro, then the intake slides in under the same logo, then the tour', async ({ page }) => {
   await newInvitee(page);
   const before = await logoBox(page);
-  await expect(page.locator('.onb-main')).toHaveCount(0); // nothing of the form shows under the intro
+  // Nothing of the form can be reached under the intro: the page behind it is inert.
+  await expect.poll(() => page.evaluate(() => document.querySelector('.onb')?.closest('[inert]') !== null)).toBe(true);
   // V0.12: nothing to press on screen; any click, tap or key starts the intro, Escape skips it.
   await expect(page.locator('.wi').getByRole('button')).toHaveCount(0);
   await skipIntro(page);
@@ -45,7 +46,12 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   expect(await logoBox(page)).toBe(before);
   await stage(page, 1);
   await expect(page.locator('#step-title')).toBeFocused();
-  await expect(page.locator('.onb-progress li')).toHaveCount(5);
+  // An ordered stepper of six named steps: the five saved stages and the review.
+  await expect(page.locator('ol.onb-progress > li')).toHaveCount(6);
+  await expect(page.locator('ol.onb-progress > li')).toHaveText([/Details\s*Current/, /About you\s*Not started/, /Your role\s*Not started/, /Calendar\s*Not started/, /Widgets\s*Not started/, /Review\s*Not started/]);
+  await expect(page.locator('#step-title')).toHaveText('Your details');
+  await expect(page.locator('[data-step-required]')).toContainText('a phone number and your birthday');
+  await expect(page.locator('[data-onb-user]')).toHaveText('Signed in as Quinn Intake');
 
   // Stage 1: phone and birthday are required and checked inline.
   await next(page);
@@ -85,7 +91,36 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   await stage(page, 4);
   await next(page); // calendar is optional
   await stage(page, 5);
-  await expect(page.locator('[data-onb-next]')).toContainText('Go to dashboard');
+  await expect(page.locator('[data-onb-next]')).toHaveText('Continue');
+  await next(page);
+
+  // Review before finishing: every section, each with Edit, which comes back here.
+  await stage(page, 6);
+  await expect(page.locator('#step-title')).toHaveText('Review');
+  await expect(page.locator('#step-title')).toBeFocused();
+  await expect(page.locator('[data-onb-summary="required"]')).toContainText('+1 206 555 0142');
+  await expect(page.locator('[data-onb-summary="required"]')).toContainText('April 21');
+  await expect(page.locator('[data-onb-summary="required"]')).toContainText('Events');
+  await expect(page.locator('[data-onb-summary="about"]')).toContainText('they/them');
+  await expect(page.locator('[data-onb-summary="role"]')).toContainText('Outreach lead');
+  await expect(page.locator('[data-onb-summary="calendar"]')).toContainText('.ics email invitations');
+  await page.locator('[data-onb-edit="2"]').click();
+  await stage(page, 2);
+  await expect(page.locator('[data-onb-next]')).toHaveText('Save and return to review');
+  await page.fill('#pf-preferredName', 'Q');
+  await next(page);
+  await stage(page, 6);
+  await expect(page.locator('[data-onb-summary="about"]')).toContainText('Q');
+  // The stepper opens any step already reached; Back from the review returns to the widgets.
+  await page.locator('[data-step-item="calendar"]').getByRole('button').click();
+  await stage(page, 4);
+  await page.locator('[data-step-item="review"]').getByRole('button').click();
+  await stage(page, 6);
+  await page.locator('[data-onb-back]').click();
+  await stage(page, 5);
+  await next(page);
+  await stage(page, 6);
+  await expect(page.locator('[data-onb-next]')).toHaveText('Finish setup');
   await next(page);
 
   await expect(page).toHaveURL(/\/\?tutorial=onboarding/);
@@ -121,6 +156,89 @@ test('the flow resumes where it stopped, without the intro', async ({ page }) =>
   await expect(page.locator('.wi')).toHaveCount(0);
 });
 
+test('an invitee who leaves at each step resumes there in a new browser, long after the invitation expired, and can finish', async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const id = await newInvitee(page);
+  await skipIntro(page);
+  // What "Save and finish later" means is written next to it.
+  await expect(page.locator('[data-finish-later]')).toHaveText('Save and finish later');
+  await expect(page.locator('[data-finish-later-note]')).toContainText('signs you out');
+  await expect(page.locator('[data-finish-later-note]')).toContainText('including after your invitation link has expired');
+
+  // Days later: the invitation is long past its 7-day expiry, as a director sees it.
+  const expire = async () => {
+    const context = await browser.newContext();
+    const admin = await context.newPage();
+    try {
+      await devLogin(admin, 'director');
+      const list = (await (await admin.request.get('/api/invites')).json()) as { invites: { discordId: string; status: string; userId: string | null }[] };
+      const mine = list.invites.find((i) => i.discordId === id);
+      // Accepted at the first sign-in: the account exists, whatever happens to the invitation.
+      expect(mine?.status).toBe('accepted');
+      expect(mine?.userId).toBeTruthy();
+    } finally {
+      await context.close();
+    }
+  };
+  await expire();
+
+  /** The same person in a brand-new browser: lands on /onboarding at the saved step, never on "unavailable". */
+  const returns = async (n: number, check?: (p: Page) => Promise<void>) => {
+    const context = await browser.newContext();
+    const p = await context.newPage();
+    try {
+      await devSignIn(p, { discord: id }, '/events');
+      await expect(p).toHaveURL(/\/onboarding$/);
+      await expect(p.locator('.onb[data-step]')).toHaveAttribute('data-step', String(n));
+      // A setup still at its first step starts with the welcome intro in a browser that has not shown it.
+      if (n === 1) {
+        await expect(p.locator('.wi')).toBeVisible();
+        await p.keyboard.press('Escape');
+      }
+      await expect(p.locator('.wi')).toHaveCount(0, { timeout: 5000 });
+      await expect(p.locator('#step-title')).toBeVisible();
+      await expect(p.getByText('This invitation cannot be used')).toHaveCount(0);
+      await check?.(p);
+    } finally {
+      await context.close();
+    }
+  };
+
+  // Step 1, nothing saved yet: Save and finish later signs out, and the return starts at step 1.
+  await page.locator('[data-finish-later]').click();
+  await expect(page).toHaveURL(/\/login/);
+  await returns(1);
+  await devSignIn(page, { discord: id });
+  await stage(page, 1);
+  await page.fill('#pf-phone', '+1 206 555 0188');
+  await page.selectOption('#pf-month', '07');
+  await page.selectOption('#pf-day', '09');
+  await next(page);
+  for (const n of [2, 3, 4, 5]) {
+    await stage(page, n);
+    await returns(n, async (p) => {
+      // What was saved is intact.
+      if (n === 2) {
+        await p.locator('[data-onb-back]').click();
+        await expect(p.locator('#pf-phone')).toHaveValue('+1 206 555 0188');
+      }
+    });
+    await next(page);
+  }
+  // The review is not a saved stage: a return resumes at the last one, with the review a step away.
+  await stage(page, 6);
+  await returns(5, async (p) => {
+    await p.locator('[data-onb-next]').click();
+    await expect(p.locator('#step-title')).toHaveText('Review');
+    await expect(p.locator('[data-onb-summary="required"]')).toContainText('July 9');
+    await p.locator('[data-onb-next]').click();
+    await expect(p).toHaveURL(/\/\?tutorial=onboarding/);
+  });
+  // Finished there: this browser goes Home too.
+  await page.goto('/onboarding');
+  await expect(page).toHaveURL(/\/(\?tutorial=onboarding)?$/);
+});
+
 test('an existing officer sees the intro and intake once, with their details filled in', async ({ page }) => {
   await devSignIn(page, { as: 'officer', user: 'user-priya', onboarding: 'reset' });
   await expect(page).toHaveURL(/\/onboarding$/);
@@ -138,6 +256,8 @@ test('an existing officer sees the intro and intake once, with their details fil
   await next(page);
   await next(page);
   await next(page);
+  await stage(page, 6);
+  await next(page); // the review, then Finish setup
   await expect(page).toHaveURL(/\/\?tutorial=onboarding/);
   await expect(page.locator('[data-home-tour]')).toBeVisible();
   await page.getByRole('button', { name: 'Skip tour' }).click();

@@ -38,7 +38,7 @@ test('the invite dialog refuses an empty school email; the personal email is opt
   await page.locator('[data-open-invite]').click();
   const d = openDialog(page);
   await d.getByLabel('Name').fill('Robin Access');
-  await d.getByLabel('Discord ID').fill(id);
+  await d.getByLabel('Discord user ID').fill(id);
   await d.locator('#inv-team input[type=checkbox]').first().check();
   const field = d.locator('[data-invite-school-email]');
   await expect(field).toHaveValue('');
@@ -218,7 +218,7 @@ test('a fresh link keeps the invite’s emails; Edit invite details refuses to r
   await page.locator('[data-open-invite]').click();
   const d = openDialog(page);
   await d.getByLabel('Name').fill('Kept Email');
-  await d.getByLabel('Discord ID').fill(id);
+  await d.getByLabel('Discord user ID').fill(id);
   await d.locator('#inv-team input[type=checkbox]').first().check();
   await d.locator('[data-invite-school-email]').fill(email);
   await d.locator('[data-send-invite]').click();

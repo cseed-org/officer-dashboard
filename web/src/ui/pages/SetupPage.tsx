@@ -4,37 +4,78 @@ import { useApi } from '../../lib/api/useApi';
 import { Gate } from '../shell/Gate';
 import { Section } from '../components/kit';
 import { ErrorState, Loading } from '../components/states';
-import { ConnectionsPanel } from '../views/ConnectionsPanel';
 import { SignInListSetup } from '../views/AccessSyncPanel';
+import { ConnectionsPanel, ManagedOnServer } from '../views/ConnectionsPanel';
 import { DrivePanel } from '../views/DrivePanel';
 import { OrgGooglePanel } from '../views/OrgGooglePanel';
 
-function OwnerSetup({ me }: { me: CurrentUser }) {
-  useEffect(() => { if (!me.isOwner) location.replace('/'); }, [me.isOwner]);
-  return me.isOwner ? <SetupChecklist /> : null;
+/**
+ * While organization setup is unfinished the owner is kept on /org-setup, except for this
+ * page, which they may need (Google accounts, the install steps). It says so and links back.
+ */
+function SetupUnfinishedNotice() {
+  const me = useApi('me');
+  if (me.status !== 'ready' || !me.data.orgSetupRequired) return null;
+  return (
+    <p class="notice notice--info" role="status" data-org-setup-unfinished>
+      Organization setup is not finished, so the other pages are not open yet. <a href="/org-setup">Return to organization setup</a>
+    </p>
+  );
 }
 
-/** Shown as rows of the Connections section instead of as their own status blocks. */
-const MANAGED_IN_CONNECTIONS = new Set(['discord-bot', 'discord-webhook']);
+function OwnerSetup({ me }: { me: CurrentUser }) {
+  useEffect(() => { if (!me.isOwner) location.replace('/'); }, [me.isOwner]);
+  return me.isOwner ? <><SetupUnfinishedNotice /><SetupChecklist /></> : null;
+}
 
-const stepBadge = { done: 'badge--positive', todo: 'badge--attention', unknown: 'badge--neutral', off: 'badge--neutral' } as const;
+/** Shown in the two Connections tables instead of as their own sections. */
+const HAS_OWN_SECTION = new Set(['drive', 'org-calendar']);
+
+const stepBadge = { done: 'badge--positive', todo: 'badge--attention', unknown: 'badge--neutral', off: 'badge--off' } as const;
 const stepWord = { done: 'looks done', todo: 'to do', unknown: 'not known here', off: 'off' } as const;
 
-/** The scripts/setup steps, as far as the dashboard can tell by itself, each with its host command. */
-function InstallSteps({ steps }: { steps: SetupStep[] }) {
-  return <Section title="Install steps" id="install-steps">
-    <div class="stack stack--tight">
-      <p>What the dashboard can tell by itself. Run each command on the host, in the checkout, as root.
-        For the full check, including Cloudflare Access, the backup store and when the service tokens expire, run <span class="mono">scripts/setup verify</span>.</p>
-      <ol class="stack" data-install-steps style={{ margin: 0 }}>
-        {steps.map((step) => <li key={step.key} id={`step-${step.key}`}>
-          <div><strong>{step.label}</strong> <span class={`badge ${stepBadge[step.state]}`} role="status">{stepWord[step.state]}</span></div>
-          <div style={{ overflowWrap: 'anywhere' }}>{step.detail}</div>
-          <div>{step.command.startsWith('scripts/') ? 'Command' : 'Where'}: <span class="mono" style={{ overflowWrap: 'anywhere' }}>{step.command}</span></div>
-        </li>)}
-      </ol>
+/** The scripts/setup steps, as far as the dashboard can tell by itself, each with its server command. */
+export function InstallSteps({ steps }: { steps: SetupStep[] }) {
+  return (
+    <div class="ledger-sec">
+      <div class="ledger-sec-head">
+        <p>
+          What the dashboard can tell by itself. Run each command on the server, in the installation directory, as root. For the full check, including Cloudflare
+          Access, the backup store and when the service tokens expire, run <span class="cmd">scripts/setup verify</span>.
+        </p>
+      </div>
+      <table class="dt dt--ledger conn-table" data-install-steps>
+        <caption class="visually-hidden">Install steps and whether each looks done</caption>
+        <thead>
+          <tr>
+            <th scope="col">Step</th>
+            <th scope="col">Status</th>
+            <th scope="col">{'Command or place'}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {steps.map((step, i) => (
+            <tr key={step.key} id={`step-${step.key}`} data-install-step={step.key}>
+              <th scope="row">
+                <span class="cell-title">
+                  {i + 1}. {step.label}
+                </span>
+                <span class="cell-sub">{step.detail}</span>
+              </th>
+              <td data-label="Status">
+                <span class={`badge ${stepBadge[step.state]}`} role="status">
+                  {stepWord[step.state]}
+                </span>
+              </td>
+              <td data-label={step.command.startsWith('scripts/') ? 'Command' : 'Where'}>
+                <span class="cmd mono">{step.command}</span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
-  </Section>;
+  );
 }
 
 export function SetupChecklist() {
@@ -42,22 +83,27 @@ export function SetupChecklist() {
   useEffect(() => {
     if (status.status === 'ready' && location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: 'start' });
   }, [status.status]);
-  return <div class="stack settings">
-    <p>Connect the club's Google accounts, manage the Discord and Google keys, and check integration configuration. Discord sign-in, Cloudflare, email and backup keys are managed in host secret files.</p>
+  return <div class="stack settings settings--ledger">
+    <p class="page-sub">The keys and accounts this dashboard uses, and the state of the install. Discord and Google keys are managed here; everything else is managed on the server.</p>
     <div><button type="button" class="btn" onClick={status.reload}>Refresh status</button></div>
     <Section title="Connections" id="connections"><ConnectionsPanel /></Section>
     {status.status === 'loading' ? <Loading rows={5} label="Loading integration status" /> : status.status === 'error' ?
-      <ErrorState error={status.error} onRetry={status.reload} /> : [<SignInListSetup key="sign-in-list" />, <InstallSteps key="install-steps" steps={status.data.steps} />, ...status.data.integrations.filter((item) => !MANAGED_IN_CONNECTIONS.has(item.key)).map((item) => (
-        <Section key={item.key} title={item.label} id={item.key}>
-          <div class="stack stack--tight">
-            <div><span class={`badge ${item.state === 'connected' || item.state === 'configured' ? 'badge--positive' : item.state === 'error' ? 'badge--negative' : 'badge--attention'}`} role="status">{item.state}</span></div>
-            <p style={{ overflowWrap: 'anywhere' }}>{item.detail}</p>
-            {item.key === 'drive' && <DrivePanel />}
-            {item.key === 'org-calendar' && <OrgGooglePanel />}
-            <div><a href={item.docs} target="_blank" rel="noopener noreferrer">Configuration guide</a></div>
-          </div>
-        </Section>
-      ))]}
+      <ErrorState error={status.error} onRetry={status.reload} /> : [
+        <Section key="managed" title="Managed on the server" id="managed-on-server"><ManagedOnServer integrations={status.data.integrations.filter((item) => !HAS_OWN_SECTION.has(item.key))} /></Section>,
+        ...status.data.integrations.filter((item) => HAS_OWN_SECTION.has(item.key)).map((item) => (
+          <Section key={item.key} title={item.label} id={item.key}>
+            <div class="stack stack--tight">
+              <div><span class={`badge ${item.state === 'connected' || item.state === 'configured' ? 'badge--positive' : item.state === 'error' ? 'badge--negative' : 'badge--attention'}`} role="status">{item.state}</span></div>
+              <p style={{ overflowWrap: 'anywhere', margin: 0 }}>{item.detail}</p>
+              {item.key === 'drive' && <DrivePanel />}
+              {item.key === 'org-calendar' && <OrgGooglePanel />}
+              <div><a href={item.docs} target="_blank" rel="noopener noreferrer">Configuration guide</a></div>
+            </div>
+          </Section>
+        )),
+        <SignInListSetup key="sign-in-list" />,
+        <Section key="install-steps" title="Install steps" id="install-steps"><InstallSteps steps={status.data.steps} /></Section>,
+      ]}
   </div>;
 }
 

@@ -32,17 +32,23 @@ function applyRole(role: string | null) {
 }
 
 const ORG_SETUP = '/org-setup';
+const SETUP = '/setup';
 const ONBOARDING = '/onboarding';
 const here = () => location.pathname.replace(/\/+$/, '') || '/';
 /**
  * Where a signed-in user must be instead of this page, or null. Leadership of a new install
- * sets the organization up first; then anyone with the intro and intake ahead goes to
+ * sets the organization up first (the owner may also open the Setup page meanwhile, so an
+ * unfinished setup never cuts them off from it); then anyone with the intro and intake ahead goes to
  * onboarding. Onboarding leaves /org-setup alone: its last step (inviting officers) shows
  * after setup is finished, before the owner's own onboarding.
  */
 function setupRedirect({ user, onboarding, orgSetupRequired }: { user: CurrentUser; onboarding: unknown; orgSetupRequired: boolean }): string | null {
   const path = here();
-  if (orgSetupRequired && user.role === 'leadership') return path === ORG_SETUP ? null : ORG_SETUP;
+  if (orgSetupRequired && user.role === 'leadership') {
+    // The owner can still open the Setup page (Google accounts, install steps): it links back.
+    if (path === ORG_SETUP || (path === SETUP && user.isOwner)) return null;
+    return ORG_SETUP;
+  }
   if (onboarding && path !== ONBOARDING && path !== ORG_SETUP) return ONBOARDING;
   return null;
 }

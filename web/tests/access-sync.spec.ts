@@ -197,7 +197,7 @@ test('until the first sync is approved an invite still saves, and the dialog say
   const d = openDialog(page);
   const id = `9${String(Date.now()).padStart(13, '0')}${Math.floor(Math.random() * 1e4).toString().padStart(4, '0')}`;
   await d.getByLabel('Name').fill('Waiting Invitee');
-  await d.getByLabel('Discord ID').fill(id);
+  await d.getByLabel('Discord user ID').fill(id);
   await d.locator('#inv-team input[type=checkbox]').first().check();
   await d.locator('[data-invite-school-email]').fill(`waiting.${id}@example.org`);
   await d.locator('[data-send-invite]').click();
@@ -336,7 +336,7 @@ test('while the sync is on: state chips, Restore access, and an invite needs the
   await expect(inv.locator('label[for="inv-school"]')).toContainText('(required)');
   await expect(inv.locator('#inv-school-hint')).toHaveText('They will receive a one-time code at this address each time they sign in.');
   await inv.getByLabel('Name').fill('Needs Email');
-  await inv.getByLabel('Discord ID').fill('900000000000000123');
+  await inv.getByLabel('Discord user ID').fill('900000000000000123');
   await inv.locator('#inv-team input[type=checkbox]').first().check();
   await inv.locator('[data-send-invite]').click();
   await expect(inv.locator('#inv-schoolEmail-error')).toContainText('Enter their school email');

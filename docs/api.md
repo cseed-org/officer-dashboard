@@ -68,6 +68,8 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | PATCH | `/api/subteams/:id` | leadership | — | `TeamUpdateRequest` | `TeamResponse` |
 | DELETE | `/api/subteams/:id` | leadership | `reassignTo` | — | 204, no body |
 | POST | `/api/org-setup/complete` | leadership | — | — | `OrgSetupCompleteResponse` |
+| GET | `/api/org-setup/progress` | leadership | — | — | `OrgSetupProgress` |
+| PUT | `/api/org-setup/progress` | leadership | — | `OrgSetupProgressPut` | `OrgSetupProgress` |
 | GET | `/api/org-setup/sign-in-email` | leadership | — | — | `SignInEmailResponse` |
 | PUT | `/api/org-setup/sign-in-email` | leadership | — | `SignInEmailPutRequest` | `SignInEmailResponse` |
 | GET | `/api/me/prefs` | officer | — | — | `WidgetPrefs` |
@@ -1067,8 +1069,8 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
 
 A new install starts with one account (the bootstrap owner) and one team (Design). Before
 anyone else is added, leadership finishes a one-time **organization setup** at `/org-setup`:
-name the organization and set its location and time zone, create the teams, review the
-install checklist, then (after finishing) invite the first officers. Migration `0043` marks
+name the organization and set its location and time zone, create the teams, optionally
+save the Discord and Google keys, review, then (after finishing) invite the first officers. Migration `0043` marks
 an install that was already in use (any profile, any invite, or more than one user) as
 complete and names it "CSEED", so it is never sent through setup.
 
@@ -1083,6 +1085,14 @@ complete and names it "CSEED", so it is never sent through setup.
   `org_setup_incomplete`** with `details.missing` listing `orgName`, `teams` and/or
   `schoolEmail`. It completes once: repeating it
   returns `{orgSetupRequired:false}` and changes nothing. Audited as `org_setup.completed`.
+- `GET /api/org-setup/progress` returns `{step, completed, completedAt}`: the furthest step of the wizard
+  reached so far (`organization`, `teams`, `connections`, `review`, then `invite` and `done`),
+  whether setup is finished, and when. It is kept on the server (migration `0047`,
+  `club_settings.org_setup_step`), so signing out, closing the tab or using another device
+  resumes at that step. `PUT` with `{step}` records a step as reached; the stored step only
+  moves forward. Finishing setup sets `invite` (the wizard's last step, shown once);
+  `invite` and `done` are refused with **409 `org_setup_required`** before that, and `done`
+  records that the wizard was left, after which `/org-setup` redirects Home.
 - `PUT /api/club/settings` takes an optional `orgName` (trimmed, 1 to 80 characters); a
   save that leaves it out keeps the current name. `GET` always returns `orgName`, which is
   empty on a new install. Invite DMs name the organization, or "the officer team" without one.

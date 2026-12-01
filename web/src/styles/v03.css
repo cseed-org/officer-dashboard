@@ -286,53 +286,10 @@
   .cal-agenda .cal-event {padding:10px 8px;margin-top:6px;font-size:13px;min-height:44px;}
 }
 
-/* ───────────── Onboarding shell: full-screen, paper, one question per step ───────────── */
-.onb {position:fixed;inset:0;z-index:90;display:grid;grid-template-rows:auto minmax(0, 1fr) auto;background:var(--paper);color:var(--brand-ink);font-family:var(--font-brand);overflow:hidden;}
-.onb a {color:var(--brand-ink);}
-.onb-top {display:grid;grid-template-columns:auto minmax(0, 1fr) auto;align-items:center;gap:24px;padding:20px 32px;}
-.onb-top .wordmark-logo {height:18px;}
-.onb-progress {display:grid;grid-template-columns:repeat(var(--steps, 6), minmax(0, 1fr));gap:6px;max-width:420px;width:100%;justify-self:center;list-style:none;margin:0;padding:0;}
-.onb-seg {height:4px;border-radius:999px;background:var(--brand-line);overflow:hidden;}
-.onb-seg::after {content:'';display:block;height:100%;background:var(--brand-ink);transform:scaleX(0);transform-origin:0 50%;transition:transform 320ms var(--ease-soft);}
-.onb-seg.is-done::after, .onb-seg[aria-current="step"]::after {transform:none;}
-.onb-count {font-family:var(--font-mono-brand);font-size:13px;color:var(--brand-ink-soft);font-variant-numeric:tabular-nums;}
-.onb-skip {font-family:var(--font);font-size:13px;color:var(--brand-ink-soft);}
-.onb-main {display:grid;grid-template-columns:minmax(0, 1.05fr) minmax(0, 1fr);gap:48px;align-items:center;padding:16px 64px;min-height:0;overflow-y:auto;}
-.onb-main--single {grid-template-columns:minmax(0, 560px);justify-content:center;}
-.onb-step {display:grid;gap:20px;align-content:center;max-width:560px;}
-.onb-step h1:focus, .onb-step h2:focus {outline:none;}
-.onb-title {margin:0;color:var(--brand-ink);}
-.onb-lede {margin:0;}
-.onb-form {display:grid;gap:16px;font-family:var(--font);}
-.onb-form .field-label {color:var(--brand-ink);}
-.onb-form .field-hint {color:var(--brand-ink-soft);}
-.onb .input, .onb .select, .onb .textarea {border-color:var(--brand-control);background:var(--paper-raised);color:var(--brand-ink);min-height:44px;}
-.onb-foot {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 32px 24px;}
-.onb-foot .btn {min-height:44px;padding:8px 20px;font-family:var(--font);border-color:var(--brand-control);background:transparent;color:var(--brand-ink);}
-.onb-foot .btn--primary {background:var(--brand-ink);border-color:var(--brand-ink);color:var(--paper);min-width:140px;}
-.onb-foot .btn--text {border-color:transparent;}
-/* Step transition: forward moves left, back moves right; headline, lede and form stagger. */
-.onb-step.is-entering > * {animation:onb-in var(--dur-step) var(--ease-soft) both;}
-.onb-step.is-entering > :nth-child(2) {animation-delay:var(--stagger);}
-.onb-step.is-entering > :nth-child(3) {animation-delay:calc(var(--stagger) * 2);}
-.onb-step.is-entering > :nth-child(n+4) {animation-delay:calc(var(--stagger) * 3);}
-@keyframes onb-in {from {opacity:0;transform:translate(16px, 8px);} to {opacity:1;transform:none;}}
+/* The onboarding shell (.onb) lives in ledger.css. This rule keeps the widget grid and gallery end states under reduced motion. */
 @media (prefers-reduced-motion: reduce) {
-  /* base.css already cancels animation/transition; restate the end states so nothing waits hidden. */
-  .onb-step > *, .gallery, .widget {opacity:1;}
+  .gallery, .widget {opacity:1;}
   .widget-grid.is-editing .widget {transform:none;}
-}
-@media (max-width: 1099px) {
-  .onb-main {grid-template-columns:minmax(0, 1fr);padding:16px 32px;}
-}
-@media (max-width: 767px) {
-  .onb-top {grid-template-columns:auto 1fr;gap:12px 16px;padding:14px 16px;}
-  .onb-progress {grid-column:1 / -1;grid-row:2;max-width:none;}
-  .onb-count {justify-self:end;}
-  .onb-skip {display:none;}
-  .onb-main {padding:8px 16px 16px;align-items:start;}
-  .onb-foot {padding:12px 16px calc(16px + env(safe-area-inset-bottom));border-top:1px solid var(--brand-line);background:var(--paper);}
-  .onb-foot .btn--primary {flex:1;}
 }
 
 /* ───────────── Calendar-email picker: up to five saved addresses ───────────── */
@@ -383,11 +340,6 @@
 .state--brand .state-body {color:var(--brand-ink-soft);}
 .state--brand .btn {border-color:var(--brand-control);background:var(--paper-raised);color:var(--brand-ink);}
 
-/* D2 onboarding form composition, readable hints on paper, and photo placement. */
-.onb-step{padding:20px 0}.onb-form .grid-fields{gap:16px}.onb-form details{border-top:1px solid var(--brand-control);padding-top:12px}.onb-form summary{cursor:pointer;min-height:44px}.onb-form .choice{background:var(--paper-raised);color:var(--brand-ink);border-color:var(--brand-control);min-height:64px}.onb-form .choice-sub{color:var(--brand-ink-soft)}.onb-form .choice-row{display:grid;grid-template-columns:1fr 1fr}.onb-form .btn{min-height:44px}.onb-form .field-error{margin:0}.onb .notice{font-family:var(--font)}.onb .field-hint{color:var(--brand-ink-soft)}
-
-@media(max-width:767px){.onb-form .choice-row{grid-template-columns:1fr}.onb-title.display--xl{font-size:36px}.onb-step{gap:16px}.onb-form .grid-fields{grid-template-columns:1fr}}
-
 /* D3 directory composition */
 /* Directory-only composition; shared components and color tokens remain authoritative. */
 .people-group{gap:12px}.people-group .section-head{margin-bottom:0}
@@ -421,52 +373,9 @@ body:has(dialog[open]){overflow:hidden}
 .onb-shell-logo[data-kind="mark"] .wordmark-mark, .wi-logo[data-kind="mark"] .wordmark-mark {display:inline-grid;}
 .onb-shell-logo[data-kind="wordmark"] .wordmark-mark, .wi-logo[data-kind="wordmark"] .wordmark-mark {display:none;}
 
-/* V0.9: the intro hands over to the intake without a cut. The stages' header and footer fade in once the intro's logo is home. */
-.onb-top .onb-progress, .onb-top .onb-count, .onb-foot {animation:onb-chrome-in 420ms var(--ease-soft, ease) both;}
+/* V0.9: the intro hands over to the intake without a cut. The page's own chrome fades in once the intro's logo is home. */
+.onb-top .onb-user, .onb-col {animation:onb-chrome-in 420ms var(--ease-soft, ease) both;}
 @keyframes onb-chrome-in {from {opacity:0;transform:translateY(6px);}}
 @media (prefers-reduced-motion: reduce) {
-  .onb-top .onb-progress, .onb-top .onb-count, .onb-foot {animation:none;}
-}
-[data-onb-profile] > [data-start-term] {margin-top:16px;}
-
-/* ───────────── Organization setup (/org-setup): the onboarding shell, for leadership of a new install ───────────── */
-.orgsetup-logo {display:flex;align-items:center;height:18px;}
-.orgsetup-logo .wordmark-mark {display:none;}
-.orgsetup-logo .wordmark-logo {height:18px;width:auto;}
-.orgsetup .onb-main {align-items:start;}
-.orgsetup .onb-step {align-content:start;width:100%;padding-block:24px;}
-.orgsetup .notice {font-family:var(--font);}
-.orgsetup-review .facts {padding:14px 16px;border:1px solid var(--brand-line);border-radius:var(--radius-card);background:var(--paper-raised);}
-.orgsetup-review .facts dt {color:var(--brand-ink-soft);}
-.orgsetup-checklist {border-top:1px solid var(--brand-line);padding-top:12px;}
-.orgsetup-checklist > summary {cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center;}
-.orgsetup-checklist .settings {margin-top:8px;}
-
-/* Teams: add, rename, remove (organization setup and Settings). */
-.teams {display:grid;gap:14px;}
-.teams-list {list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface);}
-.teams-row {display:grid;gap:10px;padding:10px 12px;}
-.teams-row + .teams-row {border-top:1px solid var(--line);}
-.teams-line {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
-.teams-name {display:grid;gap:2px;min-width:0;overflow-wrap:anywhere;}
-.teams-sub {font-size:12px;color:var(--muted);}
-.teams-edit {display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
-.teams-edit .input {flex:1 1 180px;min-width:0;}
-.teams-edit .field-error {flex-basis:100%;}
-.teams-remove {display:grid;gap:8px;margin:0;}
-.teams-remove p {margin:0;}
-.teams-add-row {display:flex;gap:8px;}
-.teams-add-row .input {flex:1 1 auto;min-width:0;}
-.teams [data-teams-note]:empty {display:none;}
-.teams-design .check-sub, .team-picker .check-sub {margin-left:0;}
-.teams-add .teams-design {margin-top:8px;}
-.onb .teams-design .check-sub {color:var(--brand-ink-soft);}
-.team-cell {overflow-wrap:anywhere;}
-.onb .teams-list {border-color:var(--brand-line);background:var(--paper-raised);}
-.onb .teams-row + .teams-row {border-top-color:var(--brand-line);}
-.onb .teams-sub {color:var(--brand-ink-soft);}
-@media (max-width: 640px) {
-  .teams-line .btn--small, .teams-edit .btn--small, .teams-remove .btn--small {min-height:44px;padding-inline:14px;}
-  .teams-add-row {flex-direction:column;}
-  .teams-add-row .btn {min-height:44px;}
+  .onb-top .onb-user, .onb-col {animation:none;}
 }

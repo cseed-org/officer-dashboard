@@ -3,6 +3,7 @@ import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import type { Contact, CurrentUser, DMResult, Invite, InviteResponse, Officer, OfficerActivityResponse, ProfileResponse, SignInAttention, SubteamOption } from '../../lib/contracts';
 import {
+  PERSONAL_EMAIL_HELP,
   PERSONAL_EMAIL_LABEL,
   SCHOOL_EMAIL_HELP,
   SCHOOL_EMAIL_LABEL,
@@ -263,6 +264,13 @@ function InviteLink({ link }: { link: string }) {
   );
 }
 
+/** A role an invitation can give. Invitations create officers today (POST /api/invites takes no role). */
+export interface InviteRole {
+  value: string;
+  label: string;
+}
+const INVITE_ROLES: InviteRole[] = [{ value: 'officer', label: 'Officer' }];
+
 export function InviteDialog({
   open,
   onClose,
@@ -270,9 +278,12 @@ export function InviteDialog({
   dmConfigured,
   prefill,
   onSent,
+  roles = INVITE_ROLES,
 }: {
   open: boolean;
   onClose: () => void;
+  /** The roles an invitation can give, as data: the select lists whatever it is handed. */
+  roles?: InviteRole[];
   subteams: SubteamOption[];
   dmConfigured: boolean | null;
   prefill: { name: string; discordId: string; subteamIds: string[]; schoolEmail: string | null; personalEmail: string | null } | null;
@@ -283,6 +294,7 @@ export function InviteDialog({
   const [subteamIds, setSubteamIds] = useState<string[]>([]);
   const [schoolEmail, setSchoolEmail] = useState('');
   const [personalEmail, setPersonalEmail] = useState('');
+  const [role, setRole] = useState(roles[0]?.value ?? '');
   const [dm, setDm] = useState(!!dmConfigured);
   const [link, setLink] = useState(true);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -306,13 +318,12 @@ export function InviteDialog({
   }, [open]);
 
   const method = dm && link ? 'both' : dm ? 'dm' : 'link';
-  const team = teamNames(subteams.filter((t) => subteamIds.includes(t.id))) || 'their team';
 
   const send = async (e: Event) => {
     e.preventDefault();
     const errs: Record<string, string> = {};
-    if (!name.trim()) errs.name = 'Enter their name';
-    if (!/^\d{17,20}$/.test(discordId.trim())) errs.discordId = 'Discord IDs are 17–20 digits';
+    if (!name.trim()) errs.name = 'Enter their full name';
+    if (!/^\d{17,20}$/.test(discordId.trim())) errs.discordId = 'Enter the Discord user ID: a number of 17 to 20 digits';
     if (!subteamIds.length) errs.subteamIds = 'Choose at least one team';
     if (schoolEmail.trim() && !EMAIL_RE.test(schoolEmail.trim())) errs.schoolEmail = 'That isn’t an email address';
     // Everyone has a school email (a re-invite keeps the one the invite already has).
@@ -322,9 +333,12 @@ export function InviteDialog({
     setErrors(errs);
     setError(null);
     if (Object.keys(errs).length) {
-      if (!errs.name && !errs.discordId && errs.subteamIds) focusTeamPicker('inv-team');
-      else if (!errs.name && !errs.discordId && errs.schoolEmail) document.getElementById('inv-school')?.focus();
-      else if (!errs.name && !errs.discordId && errs.personalEmail) document.getElementById('inv-personal')?.focus();
+      // Focus goes to the first field in error, in the order the form shows them.
+      if (errs.name) document.getElementById('inv-name')?.focus();
+      else if (errs.discordId) document.getElementById('inv-discord')?.focus();
+      else if (errs.schoolEmail) document.getElementById('inv-school')?.focus();
+      else if (errs.personalEmail) document.getElementById('inv-personal')?.focus();
+      else if (errs.subteamIds) focusTeamPicker('inv-team');
       return;
     }
     setBusy(true);
@@ -357,102 +371,132 @@ export function InviteDialog({
     ) : null;
 
   return (
-    <Drawer open={open} onClose={onClose} id="invite" kind="dialog" title={prefill ? 'Resend invite' : 'Invite an officer'}>
-      <form class="stack" onSubmit={send} noValidate data-invite-form>
+    <Drawer open={open} onClose={onClose} id="invite" kind="dialog" title={prefill ? 'Resend invitation' : 'Invite an officer'}>
+      <form class="invite-form" onSubmit={send} noValidate data-invite-form>
+        <p class="invite-intro">The officer receives a link to join the dashboard. Fields marked required must be completed.</p>
         <div class="grid-fields">
           <div class="field">
             <label class="field-label" for="inv-name">
-              Name
+              Full name <span class="field-req">(required)</span>
             </label>
-            <input class="input" id="inv-name" value={name} autocomplete="off" disabled={!!result} onInput={(e) => setName((e.target as HTMLInputElement).value)} {...d('name')} />
+            <input class="input" id="inv-name" value={name} autocomplete="off" required aria-required="true" disabled={!!result} onInput={(e) => setName((e.target as HTMLInputElement).value)} {...d('name')} />
             {fe('name')}
           </div>
-        </div>
-        <TeamPicker id="inv-team" teams={subteams} value={subteamIds} disabled={!!result} error={errors.subteamIds ?? errors.subteamId} onChange={setSubteamIds} />
-        <div class="field">
-          <label class="field-label" for="inv-discord">
-            Discord ID
-          </label>
-          <input
-            class="input mono"
-            id="inv-discord"
-            inputMode="numeric"
-            autocomplete="off"
-            value={discordId}
+          <div class="field">
+            <label class="field-label" for="inv-discord">
+              Discord user ID <span class="field-req">(required)</span>
+            </label>
+            <input
+              class="input mono"
+              id="inv-discord"
+              inputMode="numeric"
+              autocomplete="off"
+              required
+              aria-required="true"
+              value={discordId}
+              disabled={!!result}
+              onInput={(e) => setDiscordId((e.target as HTMLInputElement).value)}
+              aria-invalid={errors.discordId ? true : undefined}
+              aria-describedby={`inv-discord-hint${errors.discordId ? ' inv-discordId-error' : ''}`}
+            />
+            <p class="field-hint" id="inv-discord-hint">
+              A number of 17 to 20 digits, not a username. In Discord, open Settings, then Advanced, and turn on Developer Mode. Right-click the person and choose Copy User ID.
+            </p>
+            {fe('discordId')}
+          </div>
+          <div class="field">
+            <label class="field-label" for="inv-school">
+              {SCHOOL_EMAIL_LABEL} <span class="field-req">(required)</span>
+            </label>
+            <input
+              class="input"
+              id="inv-school"
+              type="email"
+              required
+              aria-required="true"
+              autocomplete="off"
+              value={schoolEmail}
+              disabled={!!result}
+              onInput={(e) => setSchoolEmail((e.target as HTMLInputElement).value)}
+              aria-invalid={errors.schoolEmail ? true : undefined}
+              aria-describedby={`inv-school-hint${errors.schoolEmail ? ' inv-schoolEmail-error' : ''}`}
+              data-invite-school-email
+            />
+            <p class="field-hint" id="inv-school-hint">
+              {SCHOOL_EMAIL_HELP}
+            </p>
+            {fe('schoolEmail')}
+          </div>
+          <div class="field">
+            <label class="field-label" for="inv-personal">
+              {PERSONAL_EMAIL_LABEL} <span class="field-req">(optional)</span>
+            </label>
+            <input
+              class="input"
+              id="inv-personal"
+              type="email"
+              autocomplete="off"
+              value={personalEmail}
+              disabled={!!result}
+              onInput={(e) => setPersonalEmail((e.target as HTMLInputElement).value)}
+              aria-invalid={errors.personalEmail ? true : undefined}
+              aria-describedby={`inv-personal-hint${errors.personalEmail ? ' inv-personalEmail-error' : ''}`}
+              data-invite-personal-email
+            />
+            <p class="field-hint" id="inv-personal-hint">
+              {PERSONAL_EMAIL_HELP}
+            </p>
+            {fe('personalEmail')}
+          </div>
+          <TeamPicker
+            id="inv-team"
+            label={<>Teams <span class="field-req">(required)</span></>}
+            teams={subteams}
+            value={subteamIds}
             disabled={!!result}
-            onInput={(e) => setDiscordId((e.target as HTMLInputElement).value)}
-            aria-invalid={errors.discordId ? true : undefined}
-            aria-describedby={`inv-discord-hint${errors.discordId ? ' inv-discordId-error' : ''}`}
+            error={errors.subteamIds ?? errors.subteamId}
+            hint="Select every team this officer belongs to. At least one team is required."
+            onChange={setSubteamIds}
           />
-          <p class="field-hint" id="inv-discord-hint">
-            Discord → Settings → Advanced → Developer mode, then right-click the person and Copy User ID.
-          </p>
-          {fe('discordId')}
+          <div class="field" data-invite-role>
+            <label class="field-label" for="inv-role">
+              Role
+            </label>
+            <select class="select" id="inv-role" value={role} disabled={!!result} aria-describedby="inv-role-hint" onChange={(e) => setRole(e.currentTarget.value)}>
+              {roles.map((r) => (
+                <option key={r.value} value={r.value}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+            <p class="field-hint" id="inv-role-hint">
+              {roles.length === 1 ? 'The role every invitation gives. It can be changed on the Officers page after the person has signed in.' : 'The role this person starts with.'}
+            </p>
+          </div>
         </div>
-        <div class="field">
-          <label class="field-label" for="inv-school">
-            {SCHOOL_EMAIL_LABEL} <span class="muted">(required)</span>
-          </label>
-          <input
-            class="input"
-            id="inv-school"
-            type="email"
-            required
-            aria-required="true"
-            autocomplete="off"
-            value={schoolEmail}
-            disabled={!!result}
-            onInput={(e) => setSchoolEmail((e.target as HTMLInputElement).value)}
-            aria-invalid={errors.schoolEmail ? true : undefined}
-            aria-describedby={`inv-school-hint${errors.schoolEmail ? ' inv-schoolEmail-error' : ''}`}
-            data-invite-school-email
-          />
-          <p class="field-hint" id="inv-school-hint">
-            {SCHOOL_EMAIL_HELP}
-          </p>
-          {fe('schoolEmail')}
-        </div>
-        <div class="field">
-          <label class="field-label" for="inv-personal">
-            {PERSONAL_EMAIL_LABEL} <span class="muted">(optional)</span>
-          </label>
-          <input
-            class="input"
-            id="inv-personal"
-            type="email"
-            autocomplete="off"
-            value={personalEmail}
-            disabled={!!result}
-            onInput={(e) => setPersonalEmail((e.target as HTMLInputElement).value)}
-            {...d('personalEmail')}
-            data-invite-personal-email
-          />
-          {fe('personalEmail')}
-        </div>
-        <fieldset class="fieldset" disabled={!!result}>
-          <legend>Send invitation by</legend>
+        <fieldset class="fieldset" disabled={!!result} aria-describedby="inv-method-hint">
+          <legend class="field-label">How to send</legend>
           <div class="invite-delivery">
             <label class="choice">
               <input type="checkbox" checked={dm} disabled={!dmConfigured} onChange={(e) => setDm((e.target as HTMLInputElement).checked)} data-invite-dm />
-              <span class="choice-title">Discord DM</span>
-              <span class="choice-sub">{dmConfigured === null ? 'Couldn’t check Discord DM setup' : dmConfigured ? 'The Discord bot messages them a sign-in link' : 'Not set up: the dashboard has no Discord bot token'}</span>
+              <span class="choice-title">Discord message</span>
+              <span class="choice-sub">{dmConfigured === null ? 'The Discord bot’s status could not be checked.' : dmConfigured ? 'The Discord bot sends the invitation link as a direct message.' : 'Not available: no Discord bot token is saved.'}</span>
             </label>
             <label class="choice">
               <input type="checkbox" checked={link} onChange={(e) => setLink((e.target as HTMLInputElement).checked)} data-invite-copy />
               <span class="choice-title">Copy link</span>
-              <span class="choice-sub">Share it yourself, in any channel</span>
+              <span class="choice-sub">You receive the invitation link and send it yourself.</span>
             </label>
           </div>
           <p class="field-hint" id="inv-method-hint">
-            {dmConfigured === null ? 'Couldn’t check Discord DM setup. Try loading invites again; copy-link invites are available.' : dmConfigured ? 'Choose one or both.' : 'Discord DMs aren’t configured (DISCORD_BOT_TOKEN), so invites are copy-link only for now.'}
+            {dmConfigured === null
+              ? 'The Discord bot’s status could not be checked, so invitations are copy-link only for now. Reload the page to check again.'
+              : dmConfigured
+                ? 'Select one or both. The invitation is valid for 7 days and can be used by this Discord account only.'
+                : 'Discord messages are not set up (the Discord bot token is missing), so invitations are copy-link only for now. The invitation is valid for 7 days and can be used by this Discord account only.'}
           </p>
           {fe('method')}
         </fieldset>
-        {!result && (
-          <div class="invite-status" role="status">
-            <span class="invite-status-text">{name.trim() ? `Ready to invite ${name.trim().split(/\s+/)[0]} to ${team}.` : 'Fill in who you’re inviting.'}</span>
-          </div>
-        )}
         {error && (
           <div class="invite-status invite-status--failed" role="alert">
             <span class="invite-status-text">{error}</span>
@@ -476,14 +520,14 @@ export function InviteDialog({
             <p class="small muted">The link expires {fmtDate(result.invite.expiresAt)}. Only the Discord account {result.invite.discordId} can accept it.</p>
           </>
         )}
-        <div class="action-row">
+        <div class="invite-foot">
           {!result ? (
             <>
+              <button class="btn btn--text" type="button" onClick={onClose}>
+                Cancel
+              </button>
               <button class="btn btn--primary" type="submit" disabled={busy} data-send-invite>
                 {busy ? 'Sending…' : 'Send invitation'}
-              </button>
-              <button class="btn" type="button" onClick={onClose}>
-                Cancel
               </button>
             </>
           ) : (
@@ -670,7 +714,7 @@ function InviteEditDialog({ invite, subteams, onClose, onSaved }: { invite: Invi
 
 // ─────────────────────────── invites list ───────────────────────────
 
-function inviteStatus(i: Invite) {
+export function inviteStatus(i: Invite) {
   if (i.status === 'expired') return <span class="badge badge--neutral">Expired</span>;
   if (i.status === 'accepted') return <span class="badge badge--attention">Accepted · setting up</span>;
   if (i.status === 'onboarded') return <span class="badge badge--positive">Accepted</span>;

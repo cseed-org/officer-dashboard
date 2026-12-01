@@ -20,7 +20,7 @@
   /* The wordmark's ink for the theme (ink on light, near-white on dark). */
   --wi-ink:var(--brand-ink, #141414);}
 .wi:focus {outline:none;}
-.wi-paper {position:absolute;inset:0;background:var(--paper, var(--bg));will-change:opacity;}
+.wi-paper {position:absolute;inset:0;background:var(--bg);will-change:opacity;}
 /* While the intro is up, the page's own logo is hidden: the intro's logo stands in its exact box, so the
    two are never drawn at once. Both switch in the same frame when the overlay unmounts. */
 .onb--intro .onb-shell-logo {visibility:hidden;}

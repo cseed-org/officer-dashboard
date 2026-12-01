@@ -279,19 +279,6 @@ a.cell-title:hover {text-decoration:underline;}
 .settings .link-button {padding:0;border:0;background:none;font:inherit;color:inherit;text-decoration:underline;cursor:pointer;}
 .settings .stat-tile[data-stat="discord-messages"] .stat-tile-value, .settings .stat-tile[data-stat="last-event-hosted"] .stat-tile-value {font-size:1.25rem;line-height:1.3;letter-spacing:-.02em;}
 /* Connections (Setup): one hairline-separated row per key; status is a dot plus a word. */
-.conn-list {display:grid;margin:0;padding:0;list-style:none;}
-.conn {display:grid;gap:12px;padding:20px 0;border-top:1px solid var(--line);}
-.conn:last-child {padding-bottom:0;}
-.conn-head {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px;}
-.conn-name {margin:0;font-size:15px;font-weight:600;}
-.conn-purpose {margin:0;}
-.conn-facts {display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px 24px;margin:0;}
-.conn-facts dt {font-size:12px;font-weight:600;color:var(--muted);}
-.conn-facts dd {margin:2px 0 0;}
-.conn-form {padding:16px;border:1px solid var(--line);border-radius:4px;}
-.conn-commands {display:grid;gap:4px;margin:0;padding-left:20px;}
-.conn-commands code {overflow-wrap:anywhere;}
-@media (max-width:767px) {.conn {padding:16px 0;} .conn-form {padding:12px;}}
 .settings-group {margin:12px 0 -8px;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);}
 .settings > .section {padding:20px;background:var(--surface);border:1px solid var(--line);border-radius:var(--block-radius);box-shadow:var(--block-shadow);}
 @media (max-width:767px) {.settings > .section {padding:16px;}}
@@ -622,13 +609,6 @@ td.people-who-cell {min-width:0;}
   .dt--people .people-menu > .stack {flex-direction:row;flex-wrap:wrap;gap:8px;}
   .dt--people .people-who {width:100%;}
   .dt--people .role-toggle {max-width:100%;flex-wrap:wrap;}
-}
-
-/* Onboarding on phones: keep "Finish later" reachable (the shared rule hides it), as a
-   compact text action in the footer between Back and Continue. */
-@media (max-width: 767px) {
-  .onb-foot .onb-skip {display:inline-flex;padding-inline:8px;}
-  .onb-foot .btn--text:first-child {padding-inline:8px;}
 }
 
 /* Placeholder text meets 4.5:1 in both themes (the browser default measured 3.61:1 on the dark surface). */

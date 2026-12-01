@@ -40,7 +40,9 @@ locked out of the API, but see the same flow once (below).
 
 On a new install, leadership first completes **organization setup** (`/org-setup`): the
 organization's name, location and time zone, their own school email (their sign-in email), and its teams. Until it is finished nobody can
-be invited or added, and leadership is sent there after sign-in. An install that was already
+be invited or added, and leadership is sent there after sign-in. Setup can be left at any step:
+the furthest step reached is kept on the server, so it resumes there after signing out or on
+another device, and while it is unfinished the owner can still sign out and open the Setup page. An install that was already
 in use is never sent through it. The same settings stay editable in Settings afterwards.
 A new install has no teams; leadership creates them all. A person may be on several teams.
 The inviter picks an invitee's teams; directors (and leadership) change anyone's, except that

@@ -76,6 +76,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	h("DELETE /api/settings/connections/{name}", (*Ctx).connectionDelete)
 	h("POST /api/settings/connections/{name}/test", (*Ctx).connectionTest)
 	h("POST /api/org-setup/complete", (*Ctx).orgSetupComplete)
+	h("GET /api/org-setup/progress", (*Ctx).orgSetupProgressGet)
+	h("PUT /api/org-setup/progress", (*Ctx).orgSetupProgressPut)
 	h("GET /api/org-setup/sign-in-email", (*Ctx).orgSetupSignInEmail)
 	h("PUT /api/org-setup/sign-in-email", (*Ctx).orgSetupSignInEmailPut)
 	h("GET /api/subteams", (*Ctx).subteamsList)

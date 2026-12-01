@@ -1264,6 +1264,15 @@ export type OrgSetupCompleteResponse = z.infer<typeof OrgSetupCompleteResponse>;
  * `verified`: the server checks Cloudflare Access sign-ins, so `email` is the address the
  * caller signed in with and PUT refuses to replace it (409); otherwise the caller types it.
  */
+/** The steps of organization setup, in order. `invite` follows Finish; `done` means the wizard was left. */
+export const OrgSetupStep = z.enum(['organization', 'teams', 'connections', 'review', 'invite', 'done']);
+export type OrgSetupStep = z.infer<typeof OrgSetupStep>;
+/** `step` is the furthest step reached, kept on the server so setup resumes there from any browser. */
+export const OrgSetupProgress = z.object({ step: OrgSetupStep, completed: z.boolean(), /** When setup was finished. */ completedAt: IsoDateTime.nullable() });
+export type OrgSetupProgress = z.infer<typeof OrgSetupProgress>;
+/** The stored step only moves forward. `invite` is reached by finishing setup; `done` only after it. */
+export const OrgSetupProgressPut = z.object({ step: OrgSetupStep });
+export type OrgSetupProgressPut = z.infer<typeof OrgSetupProgressPut>;
 export const SignInEmailResponse = z.object({ email: z.string().nullable(), verified: z.boolean(), usesPersonal: z.boolean() });
 export type SignInEmailResponse = z.infer<typeof SignInEmailResponse>;
 /** One of schoolEmail or its deprecated alias accessEmail is required. */
@@ -2032,6 +2041,8 @@ export const ENDPOINTS = {
   /** Answers 204; clients read it as `{ ok: true }`. */
   subteamDelete: { method: 'DELETE', path: '/api/subteams/:id', auth: 'leadership', query: TeamDeleteQuery, response: OkResponse },
   orgSetupComplete: { method: 'POST', path: '/api/org-setup/complete', auth: 'leadership', response: OrgSetupCompleteResponse },
+  orgSetupProgress: { method: 'GET', path: '/api/org-setup/progress', auth: 'leadership', response: OrgSetupProgress },
+  orgSetupProgressPut: { method: 'PUT', path: '/api/org-setup/progress', auth: 'leadership', body: OrgSetupProgressPut, response: OrgSetupProgress },
   orgSetupSignInEmail: { method: 'GET', path: '/api/org-setup/sign-in-email', auth: 'leadership', response: SignInEmailResponse },
   orgSetupSignInEmailPut: { method: 'PUT', path: '/api/org-setup/sign-in-email', auth: 'leadership', body: SignInEmailPutRequest, response: SignInEmailResponse },
   prefsGet: { method: 'GET', path: '/api/me/prefs', auth: 'officer', response: WidgetPrefs },

@@ -102,6 +102,10 @@ func (c *Ctx) orgSetupComplete() error {
 		if _, err := q.CompleteOrgSetup(ctx, now); err != nil {
 			return err
 		}
+		// The wizard's last step, inviting the first officers, is next (see orgSetupProgress).
+		if _, err := q.AdvanceOrgSetupStep(ctx, "invite"); err != nil {
+			return err
+		}
 		s, err := q.ClubSettings(ctx)
 		if err != nil {
 			return err
@@ -112,6 +116,87 @@ func (c *Ctx) orgSetupComplete() error {
 		return err
 	}
 	writeJSON(c.W, 200, map[string]any{"orgSetupRequired": false})
+	return nil
+}
+
+// OrgSetupProgressDTO is where the organization setup wizard stands. Step is the furthest
+// step reached (store.OrgSetupSteps); Completed says setup itself is finished, after which
+// only "invite" and "done" remain.
+type OrgSetupProgressDTO struct {
+	Step      string `json:"step"`
+	Completed bool   `json:"completed"`
+	// CompletedAt is when setup was finished: the invite step lists the invitations sent since.
+	CompletedAt *string `json:"completedAt"`
+}
+
+func orgSetupProgress(ctx context.Context, q *store.Queries) (OrgSetupProgressDTO, error) {
+	step, err := q.OrgSetupStep(ctx)
+	if err != nil {
+		return OrgSetupProgressDTO{}, err
+	}
+	at, err := q.OrgSetupCompletedAt(ctx)
+	out := OrgSetupProgressDTO{Step: step, Completed: at != nil}
+	if at != nil {
+		iso := isoMs(*at)
+		out.CompletedAt = &iso
+	}
+	return out, err
+}
+
+// orgSetupProgressGet tells the wizard where to resume. The step is kept on the server so
+// that signing out, closing the tab or changing device never loses the place.
+func (c *Ctx) orgSetupProgressGet() error {
+	if _, err := c.requireLeadership(); err != nil {
+		return err
+	}
+	out, err := orgSetupProgress(c.Context(), c.S.db.Read())
+	if err != nil {
+		return err
+	}
+	writeJSON(c.W, 200, out)
+	return nil
+}
+
+// orgSetupProgressPut records a step as reached. The stored step only moves forward, so
+// going back in the wizard changes nothing. "invite" is reached by finishing setup
+// (orgSetupComplete), never from here, and "done" (the wizard was left) only after it.
+func (c *Ctx) orgSetupProgressPut() error {
+	if _, err := c.requireLeadership(); err != nil {
+		return err
+	}
+	var step string
+	if err := c.jsonBody(func(r *validate.Reader) {
+		step = r.Str("step", validate.S{Req: true, Enum: store.OrgSetupSteps}).V
+	}); err != nil {
+		return err
+	}
+	ctx := c.Context()
+	var out OrgSetupProgressDTO
+	err := c.S.db.Write(ctx, func(q *store.Queries) error {
+		if _, err := c.requireLeadershipIn(q); err != nil {
+			return err
+		}
+		required, err := orgSetupRequired(ctx, q)
+		if err != nil {
+			return err
+		}
+		after := store.OrgSetupStepIndex(step) >= store.OrgSetupStepIndex("invite")
+		if required && after {
+			return fail(409, "org_setup_required", "Finish organization setup before leaving it")
+		}
+		// Once setup is finished, the earlier steps are only read: nothing to record.
+		if required || step == "done" {
+			if _, err := q.AdvanceOrgSetupStep(ctx, step); err != nil {
+				return err
+			}
+		}
+		out, err = orgSetupProgress(ctx, q)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	writeJSON(c.W, 200, out)
 	return nil
 }
 

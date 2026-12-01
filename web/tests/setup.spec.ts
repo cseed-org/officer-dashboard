@@ -5,7 +5,11 @@ test('owner can inspect integrations; other officers cannot open Setup', async (
   test.skip(!ownerLoginAvailable, 'owner dev login requires an unkeyed loopback server');
   await devSignIn(page, { as: 'owner' }, '/setup');
   await expect(page.getByRole('heading', { name: 'Google Drive', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Discord login', exact: true })).toBeVisible();
+  // Services set on the server are rows of one table, each with its state in words.
+  await expect(page.getByRole('heading', { name: 'Managed on the server', exact: true })).toBeVisible();
+  await expect(page.locator('[data-managed="discord-login"]').getByRole('rowheader')).toContainText('Discord login');
+  await expect(page.locator('[data-managed="discord-login"] .cmd')).toHaveText('scripts/setup discord --yes');
+  await expect(page.locator('[data-managed]')).toHaveCount(6);
   await expect(page.locator('html')).toHaveAttribute('data-owner', 'true');
   await expect(page.locator('[data-nav="setup"]')).toHaveCount(1);
   const response = await page.request.get('/api/setup/status');
@@ -13,7 +17,7 @@ test('owner can inspect integrations; other officers cannot open Setup', async (
   expect((await response.json()).integrations).toHaveLength(10);
   // The install steps, each with its state and the host command that does it (PR 9).
   await expect(page.getByRole('heading', { name: 'Install steps', exact: true })).toBeVisible();
-  const steps = page.locator('[data-install-steps] > li');
+  const steps = page.locator('[data-install-steps] tbody tr');
   await expect(steps).toHaveCount(6);
   await expect(page.locator('#step-owner')).toContainText('looks done');
   await expect(page.locator('#step-owner .mono')).toHaveText('scripts/setup discord connect');

@@ -110,6 +110,9 @@ func apply(ctx context.Context, w *store.Queries) error {
 	if err := w.Exec(ctx, `UPDATE club_settings SET org_setup_completed_at=? WHERE id=1 AND org_setup_completed_at IS NULL`, now); err != nil {
 		return err
 	}
+	if err := w.Exec(ctx, `UPDATE club_settings SET org_setup_step='done' WHERE id=1`); err != nil {
+		return err
+	}
 	for i, u := range Users {
 		teams := []string{"team-operations"}
 		switch u.ID {

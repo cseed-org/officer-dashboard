@@ -30,14 +30,15 @@ test('an owner manages a key on the Connections section; other officers cannot',
   test.skip(!ownerLoginAvailable, 'owner dev login requires an unkeyed loopback server');
   await openConnections(page);
   for (const [name, label] of [['discord-bot', 'Discord bot'], ['discord-webhook', 'Discord notifications'], ['google-oauth', 'Google OAuth client'], ['google-service-account', 'Google service account']] as const) {
-    await expect(row(page, name).getByRole('heading', { name: label, exact: true })).toBeVisible();
+    await expect(row(page, name).getByRole('rowheader')).toContainText(label);
     // Status is a dot plus a written word.
     await expect(row(page, name).locator('[data-connection-state]')).toHaveText(/^(Active|Incomplete|Not set)$/);
-    await expect(row(page, name).locator('[data-connection-source]')).toHaveText(/^(Dashboard|Host file|Not set)$/);
+    await expect(row(page, name).locator('[data-connection-source]')).toHaveText(/^(Saved in dashboard|Server file|None)$/);
   }
   // The bot and the webhook are rows here, no longer status blocks of their own.
-  await expect(page.getByRole('heading', { name: 'Discord bot', exact: true })).toHaveCount(1);
-  await expect(page.getByRole('heading', { name: 'Discord login', exact: true })).toBeVisible();
+  await expect(page.getByRole('rowheader').filter({ hasText: 'Discord bot' })).toHaveCount(1);
+  await expect(page.locator('[data-managed="discord-login"]')).toBeVisible();
+  await expect(page.locator('[data-managed="discord-bot"], [data-managed="discord-webhook"]')).toHaveCount(0);
   // The webhook row says what it does not change, with the host commands.
   await expect(row(page, 'discord-webhook')).toContainText('Backup and update notifications are sent from the host');
   await expect(row(page, 'discord-webhook')).toContainText('scripts/setup discord connect');
@@ -83,14 +84,14 @@ test('an owner manages a key on the Connections section; other officers cannot',
       await expect(oauth.locator('[data-connection-note]')).toContainText('Saved and in use');
       await expect(form).toHaveCount(0);
       await expect(oauth.locator('[data-connection-state]')).toHaveText('Active');
-      await expect(oauth.locator('[data-connection-source]')).toHaveText('Dashboard');
+      await expect(oauth.locator('[data-connection-source]')).toHaveText('Saved in dashboard');
       await expect(oauth.locator('[data-connection-changed]')).toContainText(' by ');
       await expect(oauth.locator('[data-connection-field="clientId"]')).toHaveText(CLIENT_ID);
       await expect(oauth.locator('[data-connection-field="clientSecret"]')).toHaveText('Saved. Not shown.');
       // The secret is nowhere in the page, and no route returns it, now or after a reload.
       expect(await page.content()).not.toContain(CLIENT_SECRET);
       await page.reload();
-      await expect(row(page, 'google-oauth').locator('[data-connection-source]')).toHaveText('Dashboard');
+      await expect(row(page, 'google-oauth').locator('[data-connection-source]')).toHaveText('Saved in dashboard');
       expect(await page.content()).not.toContain(CLIENT_SECRET);
       for (const path of ['/api/settings/connections', '/api/setup/status', '/api/admin/audit?limit=100']) {
         expect(await (await page.request.get(path)).text(), path).not.toContain(CLIENT_SECRET);
@@ -103,7 +104,7 @@ test('an owner manages a key on the Connections section; other officers cannot',
       await row(page, 'google-oauth').locator('[data-connection-remove]').click();
       await page.locator('[data-confirm-connection-remove]').click();
       await expect(row(page, 'google-oauth').locator('[data-connection-note]')).toContainText('Removed');
-      await expect(row(page, 'google-oauth').locator('[data-connection-source]')).not.toHaveText('Dashboard');
+      await expect(row(page, 'google-oauth').locator('[data-connection-source]')).not.toHaveText('Saved in dashboard');
     } finally {
       await page.request.delete('/api/settings/connections/google-oauth');
     }
@@ -195,6 +196,11 @@ test('a failed test refuses the save until the owner chooses Save anyway', async
   await expect(bot.locator('[data-connection-form]')).toHaveCount(0);
   expect(bodies).toEqual([{ values: { token } }, { values: { token }, force: true }]);
   expect(await page.content()).not.toContain(token);
+  // Remove asks first, on a row with nothing open under it too (the dialog lives in the Actions cell).
+  await bot.locator('[data-connection-remove]').click();
+  await expect(page.locator(`#connection-discord-bot-remove[open]`)).toBeVisible();
+  await page.locator('#connection-discord-bot-remove').getByRole('button', { name: 'Keep' }).click();
+  await expect(page.locator('#connection-discord-bot-remove[open]')).toHaveCount(0);
   // Host-file values cannot be removed here, only replaced.
   await expect(row(page, 'discord-webhook').locator('[data-connection-remove]')).toBeDisabled();
   await expect(row(page, 'google-service-account').locator('[data-connection-replace]')).toHaveText('Add');
@@ -221,10 +227,10 @@ test('removing a client that falls back to another client ID asks before connect
   await page.locator('[data-confirm-connection-remove]').click();
   // Refused: the dialog stays open, says why, and offers the explicit choice.
   await expect(page.locator('[data-connection-remove-refused]')).toContainText('3 connected Google accounts');
-  await expect(oauth.locator('[data-connection-source]')).toHaveText('Dashboard');
+  await expect(oauth.locator('[data-connection-source]')).toHaveText('Saved in dashboard');
   await page.locator('[data-confirm-connection-remove-reconnect]').click();
   await expect(oauth.locator('[data-connection-note]')).toContainText('3 connected Google accounts must be connected again');
-  await expect(oauth.locator('[data-connection-source]')).toHaveText('Host file');
+  await expect(oauth.locator('[data-connection-source]')).toHaveText('Server file');
   expect(urls.map((u) => new URL(u).search)).toEqual(['', '?reconnect=true']);
 });
 

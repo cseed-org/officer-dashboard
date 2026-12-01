@@ -71,6 +71,41 @@ func (q *Queries) CompleteOrgSetup(ctx context.Context, now int64) (first bool, 
 	n, err := res.RowsAffected()
 	return n == 1, err
 }
+
+// OrgSetupSteps are the steps of organization setup, in order. The first four come before
+// setup is finished; "invite" is the step shown once after it, and "done" means the wizard
+// was left for good.
+var OrgSetupSteps = []string{"organization", "teams", "connections", "review", "invite", "done"}
+
+// OrgSetupStepIndex is a step's place in OrgSetupSteps, or -1.
+func OrgSetupStepIndex(step string) int {
+	for i, s := range OrgSetupSteps {
+		if s == step {
+			return i
+		}
+	}
+	return -1
+}
+
+// OrgSetupStep is the furthest step of organization setup reached so far.
+func (q *Queries) OrgSetupStep(ctx context.Context) (string, error) {
+	var step string
+	err := q.queryRow(ctx, `SELECT org_setup_step FROM club_settings WHERE id=1`).Scan(&step)
+	return step, err
+}
+
+// AdvanceOrgSetupStep records step when it is further than the one stored; the stored step
+// never moves back. It returns the step now stored.
+func (q *Queries) AdvanceOrgSetupStep(ctx context.Context, step string) (string, error) {
+	cur, err := q.OrgSetupStep(ctx)
+	if err != nil {
+		return "", err
+	}
+	if OrgSetupStepIndex(step) <= OrgSetupStepIndex(cur) {
+		return cur, nil
+	}
+	return step, q.Exec(ctx, `UPDATE club_settings SET org_setup_step=? WHERE id=1`, step)
+}
 func (q *Queries) TimezonePref(ctx context.Context, userID string) (TimezonePref, error) {
 	p := TimezonePref{Mode: "club"}
 	err := q.q.QueryRowContext(ctx, `SELECT timezone_mode,timezone FROM user_prefs WHERE user_id=?`, userID).Scan(&p.Mode, &p.Zone)
