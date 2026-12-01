@@ -32,7 +32,7 @@ function OwnerSetup({ me }: { me: CurrentUser }) {
 const HAS_OWN_SECTION = new Set(['drive', 'org-calendar']);
 
 const stepBadge = { done: 'badge--positive', todo: 'badge--attention', unknown: 'badge--neutral', off: 'badge--off' } as const;
-const stepWord = { done: 'looks done', todo: 'to do', unknown: 'not known here', off: 'off' } as const;
+const stepWord = { done: 'Looks done', todo: 'To do', unknown: 'Not known here', off: 'Off' } as const;
 
 /** The scripts/setup steps, as far as the dashboard can tell by itself, each with its server command. */
 export function InstallSteps({ steps }: { steps: SetupStep[] }) {

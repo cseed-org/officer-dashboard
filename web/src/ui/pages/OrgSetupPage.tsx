@@ -299,10 +299,13 @@ export default function OrgSetupPage() {
   /** Leaves the wizard for good once setup is finished: the owner's own profile is next, or Home. */
   const leave = async () => {
     setBusy(true);
-    try {
-      await api('orgSetupProgressPut', { body: { step: 'done' } });
-    } catch {
-      /* The page still leaves: /org-setup would show this step once more, nothing else. */
+    // Only an owner closes setup for everyone; other leadership just move on.
+    if (data?.user.isOwner) {
+      try {
+        await api('orgSetupProgressPut', { body: { step: 'done' } });
+      } catch {
+        /* The page still leaves: /org-setup would show this step once more, nothing else. */
+      }
     }
     location.assign(data?.onboarding ? '/onboarding' : '/');
   };
@@ -322,8 +325,21 @@ export default function OrgSetupPage() {
     return void leave();
   };
 
+  /** Step 1's fields as saved: an Edit left without saving shows them again, not the abandoned entries. */
+  const resetOrganization = () => {
+    if (!data) return;
+    const fresh = !data.club.orgName;
+    setOrgName(data.club.orgName);
+    setPlace(fresh ? '' : data.club.location);
+    setZone(fresh ? browserTimezone() || data.club.clubTimezone : data.club.clubTimezone);
+    setSignInEmail(data.signIn.email ?? '');
+  };
+
   const back = () => {
-    if (returning) return show(REVIEW);
+    if (returning) {
+      if (STEPS[step]!.key === 'organization') resetOrganization();
+      return show(REVIEW);
+    }
     show(step - 1);
   };
 
@@ -554,7 +570,19 @@ export default function OrgSetupPage() {
           {user.isOwner ? <ConnectionsSummary /> : <p class="onb-sec-note">Managed by the owner of this dashboard.</p>}
         </StepSection>
         {user.isOwner ? (
-          <StepSection title="Install checklist" note="This reports on the server installation. Nothing here has to be done before finishing." data-org-install>
+          <StepSection
+            title="Install checklist"
+            note={
+              <>
+                This reports on the server installation. Nothing here has to be done before finishing. The same checklist, the Google accounts and the keys are also on the{' '}
+                <a href="/setup" data-org-setup-link>
+                  Setup page
+                </a>
+                , which you can open at any time.
+              </>
+            }
+            data-org-install
+          >
             <OwnerInstall part="steps" />
           </StepSection>
         ) : (
@@ -659,7 +687,7 @@ export default function OrgSetupPage() {
       {bar}
       <div class="onb-main">
         <div class="onb-col">
-          <Stepper steps={STEPS} current={step} reached={reached} label="Organization setup" disabled={busy} onGo={(i) => show(i)} canGo={(i) => !completed || i >= REVIEW} />
+          <Stepper steps={STEPS} current={step} reached={reached} label="Organization setup" disabled={busy} onGo={(i) => { if (returning && STEPS[step]!.key === 'organization') resetOrganization(); show(i); }} canGo={(i) => !completed || i >= REVIEW} />
           <section class="onb-step is-entering" key={key} aria-busy={busy || undefined} aria-labelledby="step-title">
             <StepHead index={step} total={STEPS.length} title={h.title} lede={h.lede} required={h.required} titleRef={titleRef} />
             {body}
@@ -676,7 +704,7 @@ export default function OrgSetupPage() {
           </section>
           <footer class="onb-foot">
             {/* After Finish the steps before Review are closed (they live in Settings), so Back stops at Review. */}
-            <button class="btn" type="button" onClick={back} disabled={step === 0 || busy || (completed && step <= REVIEW)} data-onb-back>
+            <button class="btn" type="button" onClick={back} disabled={(step === 0 && !returning) || busy || (completed && step <= REVIEW)} data-onb-back>
               {returning ? 'Back to review' : 'Back'}
             </button>
             <span class="onb-foot-spacer" />

@@ -158,8 +158,9 @@ func (c *Ctx) orgSetupProgressGet() error {
 }
 
 // orgSetupProgressPut records a step as reached. The stored step only moves forward, so
-// going back in the wizard changes nothing. "invite" is reached by finishing setup
-// (orgSetupComplete), never from here, and "done" (the wizard was left) only after it.
+// going back in the wizard changes nothing; each forward move is audited as
+// org_setup.step. "invite" is reached by finishing setup (orgSetupComplete), never from
+// here, and "done" (the wizard was left) only after it, and only by an owner.
 func (c *Ctx) orgSetupProgressPut() error {
 	if _, err := c.requireLeadership(); err != nil {
 		return err
@@ -173,7 +174,8 @@ func (c *Ctx) orgSetupProgressPut() error {
 	ctx := c.Context()
 	var out OrgSetupProgressDTO
 	err := c.S.db.Write(ctx, func(q *store.Queries) error {
-		if _, err := c.requireLeadershipIn(q); err != nil {
+		me, err := c.requireLeadershipIn(q)
+		if err != nil {
 			return err
 		}
 		required, err := orgSetupRequired(ctx, q)
@@ -184,10 +186,25 @@ func (c *Ctx) orgSetupProgressPut() error {
 		if required && after {
 			return fail(409, "org_setup_required", "Finish organization setup before leaving it")
 		}
+		// Leaving the invite step for good ends it for everyone, so only an owner does that.
+		if !required && step == "done" && !me.IsOwner {
+			return forbidden("Only an owner closes organization setup")
+		}
 		// Once setup is finished, the earlier steps are only read: nothing to record.
 		if required || step == "done" {
-			if _, err := q.AdvanceOrgSetupStep(ctx, step); err != nil {
+			before, err := q.OrgSetupStep(ctx)
+			if err != nil {
 				return err
+			}
+			now, err := q.AdvanceOrgSetupStep(ctx, step)
+			if err != nil {
+				return err
+			}
+			// Each forward move is audited; a step already passed changes nothing.
+			if now != before {
+				if err := c.audit(ctx, q, "org_setup.step", "club_settings", "1", map[string]any{"step": before}, map[string]any{"step": now}); err != nil {
+					return err
+				}
 			}
 		}
 		out, err = orgSetupProgress(ctx, q)

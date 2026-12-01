@@ -19,11 +19,11 @@ test('owner can inspect integrations; other officers cannot open Setup', async (
   await expect(page.getByRole('heading', { name: 'Install steps', exact: true })).toBeVisible();
   const steps = page.locator('[data-install-steps] tbody tr');
   await expect(steps).toHaveCount(6);
-  await expect(page.locator('#step-owner')).toContainText('looks done');
+  await expect(page.locator('#step-owner')).toContainText('Looks done');
   await expect(page.locator('#step-owner .mono')).toHaveText('scripts/setup discord connect');
-  await expect(page.locator('#step-tokens')).toContainText('not known here');
+  await expect(page.locator('#step-tokens')).toContainText('Not known here');
   await expect(page.locator('#step-tokens .mono')).toHaveText('scripts/setup verify');
-  await expect(page.locator('#step-access-sync')).toContainText('off');
+  await expect(page.locator('#step-access-sync [role=status]')).toHaveText('Off');
   await expect(page.locator('#step-access-sync')).toContainText('not managing the Cloudflare sign-in list');
   await expect(page.locator('#step-access-sync .mono')).toContainText('scripts/setup apply');
   // The same thing, said where an owner looks first.

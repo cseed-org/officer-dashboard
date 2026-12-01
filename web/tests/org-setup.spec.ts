@@ -190,6 +190,9 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       await expect(page.locator('[data-install-steps]')).toBeVisible();
       await expect(page.locator('[data-sign-in-list="off"]')).toContainText('isn’t managing the Cloudflare sign-in list');
       await expect(next(page)).toHaveText('Finish setup');
+      // Before Finish the owner can open the Setup page from here, and the checklist reads in sentence case.
+      await expect(page.locator('[data-org-setup-link]')).toHaveAttribute('href', '/setup');
+      await expect(page.locator('[data-install-steps] [role=status]').first()).toHaveText(/^(Looks done|To do|Not known here|Off)$/);
       expect(await columnOverflow(page)).toEqual([]);
       await shot('4-review');
 
@@ -202,6 +205,17 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       await next(page).click();
       await expectStep(page, 'Review', 4);
       await expect(org).toContainText('Austin, Texas');
+      // An Edit left with Back to review drops the unsaved entries: reopening shows what is saved.
+      await page.locator('[data-org-edit="organization"]').click();
+      await expectStep(page, 'Organization', 1);
+      await page.locator('#org-location').fill('Somewhere Unsaved');
+      await back(page).click();
+      await expectStep(page, 'Review', 4);
+      await expect(org).toContainText('Austin, Texas');
+      await page.locator('[data-org-edit="organization"]').click();
+      await expect(page.locator('#org-location')).toHaveValue('Austin, Texas');
+      await back(page).click();
+      await expectStep(page, 'Review', 4);
       await page.locator('[data-org-edit="teams"]').click();
       await expectStep(page, 'Teams', 2);
       await expect(back(page)).toHaveText('Back to review');

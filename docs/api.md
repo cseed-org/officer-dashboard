@@ -1090,9 +1090,10 @@ complete and names it "CSEED", so it is never sent through setup.
   whether setup is finished, and when. It is kept on the server (migration `0047`,
   `club_settings.org_setup_step`), so signing out, closing the tab or using another device
   resumes at that step. `PUT` with `{step}` records a step as reached; the stored step only
-  moves forward. Finishing setup sets `invite` (the wizard's last step, shown once);
+  moves forward, and each forward move is audited as `org_setup.step` (before and after step). Finishing setup sets `invite` (the wizard's last step, shown once);
   `invite` and `done` are refused with **409 `org_setup_required`** before that, and `done`
-  records that the wizard was left, after which `/org-setup` redirects Home.
+  records that the wizard was left (owners only: **403** for other leadership, because it
+  ends the invite step for everyone), after which `/org-setup` redirects Home.
 - `PUT /api/club/settings` takes an optional `orgName` (trimmed, 1 to 80 characters); a
   save that leaves it out keeps the current name. `GET` always returns `orgName`, which is
   empty on a new install. Invite DMs name the organization, or "the officer team" without one.

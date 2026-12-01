@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devLogin, devLoginOwner, devSignIn, openDialog, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { devLogin, devLoginOwner, devSignIn, openDialog, overflow, ownerLoginAvailable, settle, THEMES, useTheme, watchErrors } from './helpers';
 
 /**
  * The sign-in email: where a person's one-time code goes. Nobody types it as such: it is the
@@ -141,6 +141,15 @@ test('an owner can tick the box for themself', async ({ page }) => {
   const section = await openManage(page, me);
   await expect(section.getByLabel('Use personal email for sign-in')).toBeEnabled();
   await expect(section.locator('#pd-use-personal-hint')).toHaveText(TICK_HELP);
+});
+
+test('an owner is told they change their own sign-in email, never to ask an admin', async ({ page }) => {
+  test.skip(!ownerLoginAvailable, 'owner dev sign-in needs a local server without DEV_AUTH_KEY');
+  await devSignIn(page, { as: 'owner' }, '/settings');
+  await expect(page.locator('[data-profile-form]')).toBeVisible();
+  // The read-only email's note (it may sit in the closed "More about you" section in Settings).
+  await expect(page.locator('[data-profile-form]').getByText(/As an owner you (change it|add your school email) on your own record on the Officers page\./)).toHaveCount(1);
+  await expect(page.locator('[data-profile-form]').getByText('Ask an admin', { exact: false })).toHaveCount(0);
 });
 
 test('in their own profile, an officer sees their sign-in email read-only and can edit the other one', async ({ page }) => {

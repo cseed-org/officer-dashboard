@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"officerdashboard/internal/auth"
@@ -104,8 +105,22 @@ func TestOrgSetupResumesAtTheFurthestStep(t *testing.T) {
 	if got := e.srv.landing(ctx, ownerID, "/events"); got != "/onboarding" {
 		t.Fatalf("after Finish the owner lands on %s", got)
 	}
+	// Leaving the invite step ends it for everyone, so only an owner records done.
+	otherLead := e.addUser("u-lead2", "100000000000000004", auth.RoleLeadership)
+	expectStatus(t, "another leadership member closes setup", e.do("PUT", "/api/org-setup/progress", map[string]any{"step": "done"}, otherLead), 403)
+	if step, _ := progress(owner); step != "invite" {
+		t.Fatalf("a refused done moved the step to %s", step)
+	}
 	if step, completed := progress(owner); e.mustOK(reach("done")).str("step") != "done" || step != "invite" || !completed {
 		t.Fatal("leaving the wizard did not record done")
+	}
+	// Every forward move is audited once (teams, connections, review, done; invite is
+	// org_setup.completed's), and the refused or backward writes are not.
+	if n := e.scalar(`SELECT count(*) FROM audit_log WHERE action='org_setup.step'`); n != int64(4) {
+		t.Fatalf("org_setup.step audited %v times, want 4", n)
+	}
+	if a := e.scalar(`SELECT after_json FROM audit_log WHERE action='org_setup.step' ORDER BY rowid DESC LIMIT 1`).(string); !strings.Contains(a, `"step":"done"`) {
+		t.Fatalf("last step audit: %s", a)
 	}
 	if got := e.mustOK(reach("teams")).str("step"); got != "done" {
 		t.Fatalf("done moved back to %s", got)
