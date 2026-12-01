@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.1](https://github.com/cseed-org/officer-dashboard/compare/v0.15.0...v0.15.1) (2026-11-30)
+
+
+### Dependencies
+
+* bump the minor-and-patch group in /server with 2 updates ([#139](https://github.com/cseed-org/officer-dashboard/issues/139)) ([23ac531](https://github.com/cseed-org/officer-dashboard/commit/23ac5317fb20081f0e660147308c4e2e1cf1e8f8))
+
 ## 0.15.0 (2026-11-29)
 
 

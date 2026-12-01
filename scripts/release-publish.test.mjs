@@ -6,6 +6,7 @@ import { parse } from 'yaml';
 const load = (file) => parse(readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), 'utf8'));
 const publish = load('release-publish.yml');
 const ci = load('ci.yml');
+const release = load('release-please.yml');
 const steps = publish.jobs['release-image'].steps;
 const gate = steps.find((step) => step.id === 'release');
 const digest = steps.find((step) => step.id === 'digest');
@@ -60,6 +61,82 @@ test('dependabot auto-merge parses metadata with the tested repo script, not run
   assert.equal(checkout.with.ref, '${{ github.event.pull_request.base.sha }}', 'the parser comes from the trusted base branch');
   assert.equal(checkout.with['persist-credentials'], false);
   assert.ok(automerge.jobs['dependabot-automerge'].steps.some((step) => step.uses?.startsWith('actions/setup-node@')), 'pinned Node runtime');
+});
+
+test('dependabot auto-merge is queued by the release App, so the merge starts main CI and release-please', () => {
+  const automerge = load('dependabot-automerge.yml');
+  const text = readFileSync(new URL('../.github/workflows/dependabot-automerge.yml', import.meta.url), 'utf8');
+  const job = automerge.jobs['dependabot-automerge'];
+  const index = (step) => job.steps.indexOf(step);
+
+  // A merge queued with GITHUB_TOKEN is made by github-actions[bot], and
+  // GitHub starts no workflow for its push to main. The App's merge does.
+  const merge = job.steps.find((step) => step.run?.includes('gh pr merge'));
+  assert.equal(merge.env.GH_TOKEN, '${{ steps.app.outputs.token }}', 'auto-merge is queued with the App token');
+  assert.match(merge.run, /^gh pr merge --auto --squash --match-head-commit "\$HEAD" "\$PR_URL"$/, 'still queued behind required checks, and only if the head is still the inspected commit when it is queued');
+  assert.equal(merge.if, "contains(fromJSON('[\"version-update:semver-minor\",\"version-update:semver-patch\"]'), steps.update.outputs.highest)", 'only minor and patch updates');
+
+  // Dependabot-triggered pull_request runs get no Actions secrets, and they
+  // run the pull request's copy of this file. pull_request_target runs the
+  // copy on main, so a pull request cannot change what handles the App key.
+  assert.deepEqual(Object.keys(automerge.on), ['pull_request_target'], 'the workflow file always comes from main');
+  // base.sha supplies the parser, so only pull requests into main qualify:
+  // another base branch would bring its own copy of the script.
+  assert.deepEqual(automerge.on.pull_request_target, { types: ['opened', 'reopened', 'synchronize'], branches: ['main'] });
+  assert.equal(job.if, "github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]'", 'only Dependabot-authored, Dependabot-pushed pull requests');
+  assert.deepEqual(Object.keys(automerge.jobs), ['dependabot-automerge']);
+
+  // The pull request's own code never runs here. The whole list of steps is
+  // pinned (each action and its inputs, each script's environment), so a
+  // cache restore, a package manager, a second checkout or a new action that
+  // takes event data fails this test until someone reviews it here. Action
+  // versions are left out: Dependabot bumps them.
+  const shape = job.steps.map((step) => (step.uses
+    ? { uses: step.uses.replace(/@.*$/, ''), with: step.with }
+    : { run: step.id ?? step.name, env: Object.keys(step.env ?? {}) }));
+  assert.deepEqual(shape, [
+    { uses: 'actions/checkout', with: { 'persist-credentials': false, ref: '${{ github.event.pull_request.base.sha }}' } },
+    { uses: 'actions/setup-node', with: { 'node-version': 24 } },
+    { run: 'update', env: ['GH_TOKEN', 'PR_NUMBER'] },
+    { uses: 'actions/create-github-app-token', with: {
+      'app-id': '${{ secrets.RELEASE_APP_ID }}',
+      'private-key': '${{ secrets.RELEASE_APP_PRIVATE_KEY }}',
+      'permission-contents': 'write',
+      'permission-pull-requests': 'write',
+    } },
+    { run: 'Queue minor and patch updates behind required checks', env: ['GH_TOKEN', 'PR_URL', 'HEAD'] },
+    { run: 'Mark major updates for manual review', env: ['GH_TOKEN', 'PR_URL'] },
+    { run: 'Leave updates without fully recognized semver metadata to a person', env: [] },
+  ]);
+  for (const step of job.steps) assert.deepEqual(Object.keys(step).filter((key) => !['name', 'id', 'if', 'uses', 'with', 'run', 'env', 'shell'].includes(key)), [], 'no other step setting');
+  const checkouts = job.steps.filter((step) => step.uses?.startsWith('actions/checkout@'));
+  assert.equal(checkouts.length, 1);
+  assert.equal(checkouts[0].with.ref, '${{ github.event.pull_request.base.sha }}');
+  assert.equal(checkouts[0].with['persist-credentials'], false);
+  assert.doesNotMatch(text, /pull_request\.head\.(sha|ref)|refs\/pull\/|gh pr checkout|npm (ci|install)|actions\/cache/, 'no head checkout, install or cache');
+  for (const step of job.steps.filter((s) => s.run)) {
+    assert.doesNotMatch(step.run, /\$\{\{/, 'scripts read event data from the environment, never from an inline expression');
+  }
+
+  // The App key is read by one pinned step, only once the update is known to
+  // be minor or patch, and its token is narrowed to what queuing a merge needs.
+  const app = job.steps.find((step) => step.id === 'app');
+  assert.equal(app.uses, release.jobs['release-please'].steps.find((step) => step.id === 'app').uses, 'the same pinned action release-please uses');
+  assert.equal(app.if, merge.if, 'no token for major or unrecognized updates');
+  assert.deepEqual(app.with, {
+    'app-id': '${{ secrets.RELEASE_APP_ID }}',
+    'private-key': '${{ secrets.RELEASE_APP_PRIVATE_KEY }}',
+    'permission-contents': 'write',
+    'permission-pull-requests': 'write',
+  });
+  assert.ok(index(job.steps.find((step) => step.id === 'update')) < index(app) && index(app) < index(merge), 'metadata is inspected before the token exists');
+  assert.equal(text.match(/secrets\.RELEASE_APP_/g).length, 2, 'the App secrets appear in that step only');
+  assert.equal(text.match(/steps\.app\.outputs\.token/g).length, 1, 'the App token reaches the merge step only');
+  for (const step of job.steps.filter((s) => s.uses)) assert.match(step.uses, /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/, `${step.uses} is pinned by commit`);
+
+  // GITHUB_TOKEN keeps reading the pull request and labelling major updates;
+  // it no longer merges, so it no longer needs to write contents.
+  assert.deepEqual(automerge.permissions, { contents: 'read', 'pull-requests': 'write', issues: 'write' });
 });
 
 test('release packages attach on publish or a manual tag, with least permissions and pinned actions', () => {
