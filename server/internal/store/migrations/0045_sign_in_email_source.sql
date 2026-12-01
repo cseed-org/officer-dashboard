@@ -25,7 +25,9 @@ ALTER TABLE invites ADD COLUMN access_use_personal INTEGER NOT NULL DEFAULT 0 CH
 -- Every sign-in address an owner has had while an owner, however it changed: an
 -- administrator's edit, a capture from a verified Cloudflare sign-in, this migration. The Access sync never removes
 -- an address listed here for someone who is an owner now (accesssync: owner protection).
--- Triggers fill it, so no code path can forget to.
+-- Triggers fill it, so no code path can forget to. SQLite drops a table's triggers when the
+-- table is dropped: a later migration that rebuilds users must create these two triggers
+-- again (TestRereview151OwnerTriggersSurviveEveryMigration fails otherwise).
 CREATE TABLE owner_access_emails (
  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
  email TEXT NOT NULL CHECK(email = lower(trim(email)) AND instr(email, '@') > 1),
@@ -73,9 +75,17 @@ UPDATE users SET
  personal_email = (SELECT lower(trim(p.personal_email)) FROM officer_profiles p WHERE p.user_id = users.id
   AND app_is_email(lower(trim(p.personal_email))) AND length(trim(p.personal_email)) <= 254);
 --> statement-breakpoint
--- People who already have a sign-in email keep it, so nobody's one-time code moves.
--- No school email: the sign-in email is their school email.
-UPDATE users SET school_email = access_email WHERE access_email IS NOT NULL AND school_email IS NULL;
+-- People who already have a sign-in email keep it, exactly, so nobody's one-time code moves.
+-- No school email: the sign-in email becomes their school email, when it passes the
+-- application's email rule. One that does not (stored before that rule) stays their
+-- sign-in email untouched, is not copied, and is put on record for an administrator.
+INSERT INTO audit_log(id, action, entity_type, entity_id, after_json, created_at)
+ SELECT lower(hex(randomblob(16))), 'access_email.migration_rejected', 'user', id,
+  json_object('field', 'accessEmail', 'value', access_email, 'source', 'migration', 'note', 'kept as the sign-in email; not copied to the school email'),
+  CAST(strftime('%s','now') AS INTEGER) * 1000
+ FROM users WHERE access_email IS NOT NULL AND school_email IS NULL AND NOT app_is_email(access_email);
+--> statement-breakpoint
+UPDATE users SET school_email = access_email WHERE access_email IS NOT NULL AND school_email IS NULL AND app_is_email(access_email);
 --> statement-breakpoint
 -- A sign-in email that differs from the school email is their personal email, with the flag
 -- on. A different personal email they had typed is replaced; the audit log keeps it.
@@ -87,29 +97,18 @@ INSERT INTO audit_log(id, action, entity_type, entity_id, after_json, created_at
 --> statement-breakpoint
 UPDATE users SET personal_email = access_email, access_use_personal = 1 WHERE access_email IS NOT NULL AND school_email <> access_email;
 --> statement-breakpoint
--- People with a school email and no sign-in email get it from the school email, unless
--- another account or an open invite already signs in with that address, or an earlier
--- account that is also waiting for it has the same school email. Those are skipped and
--- listed below. (An earlier account that signs in with its personal email does not count:
--- it is not using the school address.)
-UPDATE users SET access_email = school_email
- WHERE access_email IS NULL AND access_use_personal = 0 AND school_email IS NOT NULL
- AND NOT EXISTS (SELECT 1 FROM users o WHERE o.id <> users.id AND o.access_email = users.school_email)
- AND NOT EXISTS (SELECT 1 FROM users o WHERE o.rowid < users.rowid AND o.access_email IS NULL AND o.access_use_personal = 0 AND o.school_email = users.school_email)
- AND NOT EXISTS (SELECT 1 FROM invites i WHERE i.accepted_at IS NULL AND i.access_email = users.school_email);
+-- A legacy sign-in address that failed the email rule was not copied above, so the school
+-- email is still empty. Record it as the personal email in use, which keeps the stored
+-- sign-in address equal to the rule (access_email.go) until an administrator fixes it.
+UPDATE users SET personal_email = access_email, access_use_personal = 1 WHERE access_email IS NOT NULL AND school_email IS NULL;
 --> statement-breakpoint
--- The skipped ones, as the conflict entries leadership sees at the top of the Officers page,
--- naming who has the address.
-INSERT INTO audit_log(id, actor_user_id, action, entity_type, entity_id, after_json, created_at)
- SELECT lower(hex(randomblob(16))), id, 'access_email.conflict', 'user', id,
-  json_object('accessEmail', school_email, 'source', 'migration',
-   'heldBy', CASE WHEN EXISTS (SELECT 1 FROM users o WHERE o.id <> users.id AND o.access_email = users.school_email) THEN 'user'
-    WHEN EXISTS (SELECT 1 FROM invites i WHERE i.accepted_at IS NULL AND i.access_email = users.school_email) THEN 'invite' ELSE '' END,
-   'heldByName', coalesce((SELECT o.name FROM users o WHERE o.id <> users.id AND o.access_email = users.school_email),
-    (SELECT i.name FROM invites i WHERE i.accepted_at IS NULL AND i.access_email = users.school_email), '')),
-  CAST(strftime('%s','now') AS INTEGER) * 1000
- FROM users WHERE access_email IS NULL AND access_use_personal = 0 AND school_email IS NOT NULL;
---> statement-breakpoint
+-- People with a school email and no sign-in email do NOT get it as their sign-in address:
+-- they typed it themself in their profile, and an address someone typed becomes a Cloudflare
+-- sign-in address only with proof (a verified Cloudflare sign-in with it) or an
+-- administrator's confirmation. Their school email is kept on the account, unconfirmed, and
+-- leadership sees them at the top of the Officers page. Inactive accounts are no different:
+-- nobody is given an address here, so nobody holds one because of this migration.
+
 -- An invite's email was typed as the sign-in email: it is the invitee's school email.
 UPDATE invites SET school_email = access_email WHERE access_email IS NOT NULL;
 --> statement-breakpoint

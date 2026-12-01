@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devLogin, devSignIn, openDialog, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { devLogin, devLoginOwner, devSignIn, openDialog, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
 
 /**
  * The sign-in email: where a person's one-time code goes. Nobody types it as such: it is the
@@ -125,12 +125,22 @@ test('the officer drawer shows both emails and which one is used, and the tick b
   expect(errors).toEqual([]);
 });
 
-test('nobody switches their own: the tick box is off for yourself', async ({ page }) => {
+test('only owners switch their own: the tick box is off for a non-owner on themself', async ({ page }) => {
   await devLogin(page, 'leadership');
   const me = ((await (await page.request.get('/api/me')).json()) as { user: { id: string } }).user.id;
   const section = await openManage(page, me);
   await expect(section.getByLabel('Use personal email for sign-in')).toBeDisabled();
-  await expect(section.locator('#pd-use-personal-hint')).toHaveText('You can’t switch your own sign-in email. Ask another admin.');
+  await expect(section.locator('#pd-use-personal-hint')).toHaveText('You can’t change your own sign-in email. Ask another admin.');
+});
+
+// Re-review N3, with the owner's constraint: an install may have a single owner, so an
+// owner can always switch their own.
+test('an owner can tick the box for themself', async ({ page }) => {
+  await devLoginOwner(page);
+  const me = ((await (await page.request.get('/api/me')).json()) as { user: { id: string } }).user.id;
+  const section = await openManage(page, me);
+  await expect(section.getByLabel('Use personal email for sign-in')).toBeEnabled();
+  await expect(section.locator('#pd-use-personal-hint')).toHaveText(TICK_HELP);
 });
 
 test('in their own profile, an officer sees their sign-in email read-only and can edit the other one', async ({ page }) => {
@@ -273,7 +283,48 @@ test('with no sign-in email yet, an officer cannot set their own school email', 
   await settle(page);
   const school = page.locator('#pf-schoolEmail');
   await expect(school).toHaveAttribute('readonly', '');
-  await expect(page.locator('#pf-schoolEmail-hint')).toHaveText('Your sign-in email is set by an admin. Ask one to add your school email.');
+  await expect(page.locator('#pf-schoolEmail-hint')).toHaveText('Your sign-in email is set by an admin. Ask one to add or confirm your school email.');
   const r = await page.request.put('/api/me/profile', { data: { phone: '+1 206 555 0100', birthday: '01-15', schoolEmail: `self.${me}@example.org` } });
   expect(r.status()).toBe(400);
+});
+
+// Re-review of #151, N1: a school email the person typed themself (kept by the update, not
+// confirmed) is listed for leadership and confirmed in the drawer by an admin.
+test('an unconfirmed school email is listed and an admin confirms it in the drawer', async ({ page }) => {
+  const unconfirmed = (o: Record<string, unknown>) => {
+    if (o.id !== 'user-riley') return o;
+    return { ...o, schoolEmail: 'riley@school.example', accessEmail: undefined, signInUses: undefined };
+  };
+  await page.route('**/api/officers', async (r) => {
+    const res = await r.fetch();
+    const json = await res.json();
+    json.officers = json.officers.map(unconfirmed);
+    if (json.signInAttention) json.signInAttention = [{ userId: 'user-riley', name: 'Riley Park', kind: 'unconfirmed', email: 'riley@school.example', heldBy: null, heldByName: null, source: null }];
+    await r.fulfill({ response: res, json });
+  });
+  await page.route('**/api/officers/user-riley', async (r) => {
+    if (r.request().method() !== 'GET') return r.fallback();
+    const res = await r.fetch();
+    const json = await res.json();
+    json.officer = unconfirmed(json.officer);
+    await r.fulfill({ response: res, json });
+  });
+  const sent: unknown[] = [];
+  await page.route('**/api/admin/users/user-riley', async (r) => {
+    if (r.request().method() !== 'PATCH') return r.fallback();
+    sent.push(r.request().postDataJSON());
+    await r.fulfill({ json: { user: { id: 'user-riley' } } });
+  });
+  await devLogin(page, 'leadership');
+  await page.goto('/officers');
+  await settle(page);
+  const item = page.locator('[data-sign-in-attention-item="unconfirmed"]');
+  await expect(item).toContainText('riley@school.example');
+  await expect(item).toContainText('typed by themself');
+  await item.getByRole('button', { name: 'Riley Park' }).click();
+  await openDialog(page).getByRole('tab', { name: 'Manage', exact: true }).click();
+  const confirm = openDialog(page).locator('[data-access-email-confirm]');
+  await expect(confirm).toHaveText('Confirm riley@school.example for sign-in');
+  await confirm.click();
+  await expect.poll(() => sent).toEqual([{ schoolEmail: 'riley@school.example' }]);
 });

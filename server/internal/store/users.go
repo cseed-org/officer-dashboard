@@ -125,7 +125,8 @@ func (q *Queries) InsertUser(ctx context.Context, u User) error {
 	if err != nil {
 		return err
 	}
-	return q.recomputeAccessEmail(ctx, "users", u.ID)
+	// A new account is made by an administrator, an accepted invite or the bootstrap: enrol.
+	return q.recomputeAccessEmail(ctx, "users", u.ID, true)
 }
 
 // UserPatch lists the user fields a director may change.
@@ -140,6 +141,9 @@ type UserPatch struct {
 	SchoolEmail       Opt[string]
 	PersonalEmail     Opt[string]
 	AccessUsePersonal Opt[bool]
+	// Enrol lets this write give a sign-in address to an account that has none. Set it for
+	// an administrator's edit and a verified capture; never for a person's own profile save.
+	Enrol bool
 }
 
 // UpdateUser applies a patch and stamps updated_at.
@@ -165,7 +169,7 @@ func (q *Queries) UpdateUser(ctx context.Context, id string, p UserPatch, now in
 		return err
 	}
 	if p.SchoolEmail.Set || p.PersonalEmail.Set || p.AccessUsePersonal.Set {
-		return q.recomputeAccessEmail(ctx, "users", id)
+		return q.recomputeAccessEmail(ctx, "users", id, p.Enrol)
 	}
 	return nil
 }

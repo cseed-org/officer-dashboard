@@ -70,9 +70,9 @@ func TestSignInEmailMigration(t *testing.T) {
 		"u-personal|pat@school.edu|pat@home.example|1|pat@home.example",
 		"u-third|third@school.edu|third@work.example|1|third@work.example",
 		"u-nopersonal|np@school.edu|np@work.example|1|np@work.example",
-		"u-derive|derive@school.edu|-|0|derive@school.edu",
+		"u-derive|derive@school.edu|-|0|-",
 		"u-clash|plain@school.edu|-|0|-",
-		"u-twin1|twin@school.edu|-|0|twin@school.edu",
+		"u-twin1|twin@school.edu|-|0|-",
 		"u-twin2|twin@school.edu|-|0|-",
 		"u-invite|held@school.edu|-|0|-",
 		"u-none|-|-|0|-",
@@ -80,14 +80,14 @@ func TestSignInEmailMigration(t *testing.T) {
 	if got != want {
 		t.Fatalf("users after the migration:\n got %s\nwant %s", strings.ReplaceAll(got, ",", "\n     "), strings.ReplaceAll(want, ",", "\n     "))
 	}
-	// Every row obeys the rule, except the three that were skipped.
-	if got := column(t, db, `SELECT id FROM users WHERE access_email IS NOT (CASE WHEN access_use_personal=1 THEN personal_email ELSE school_email END) ORDER BY rowid`); got != "u-clash,u-twin2,u-invite" {
+	// A self-typed school email is never made a sign-in address (re-review N1): every
+	// account without one before still has none, and its school email waits, unconfirmed.
+	// Everyone else follows the rule.
+	if got := column(t, db, `SELECT id FROM users WHERE access_email IS NOT (CASE WHEN access_use_personal=1 THEN personal_email ELSE school_email END) ORDER BY rowid`); got != "u-derive,u-clash,u-twin1,u-twin2,u-invite" {
 		t.Fatalf("rows off the rule = %q", got)
 	}
-	// The skipped ones are listed as conflicts, naming who has the address.
-	if got := column(t, db, `SELECT entity_id||'|'||json_extract(after_json,'$.accessEmail')||'|'||json_extract(after_json,'$.heldBy')||'|'||json_extract(after_json,'$.heldByName')||'|'||json_extract(after_json,'$.source')
- FROM audit_log WHERE action='access_email.conflict' ORDER BY rowid`); got != "u-clash|plain@school.edu|user|Name u-plain|migration,u-twin2|twin@school.edu|user|Name u-twin1|migration,u-invite|held@school.edu|invite|Invitee|migration" {
-		t.Fatalf("conflict entries = %q", got)
+	if got := column(t, db, `SELECT count(*) FROM audit_log WHERE action='access_email.conflict'`); got != "0" {
+		t.Fatalf("conflict entries: %s", got)
 	}
 	if got := column(t, db, `SELECT entity_id||'|'||json_extract(after_json,'$.previousPersonalEmail') FROM audit_log WHERE action='access_email.migrated'`); got != "u-third|third@home.example" {
 		t.Fatalf("replaced personal emails on record = %q", got)

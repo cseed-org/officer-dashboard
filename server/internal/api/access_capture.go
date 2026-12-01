@@ -122,6 +122,7 @@ func (s *Server) captureAccessEmail(ctx context.Context, u *store.User, email st
 		} else if !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
+		patch.Enrol = true // the verified mailbox is the proof
 		if err := q.UpdateUser(ctx, me.ID, patch, now); err != nil {
 			return err
 		}

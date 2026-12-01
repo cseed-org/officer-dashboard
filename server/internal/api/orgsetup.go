@@ -142,10 +142,13 @@ func (c *Ctx) orgSetupSignInEmail() error {
 	return nil
 }
 
-// orgSetupSignInEmailPut sets leadership's own school email by hand. It is for an install
-// without Access verification, where the server cannot learn the address from the sign-in.
-// With verification on, an email that was captured is not replaced here: changing it is the
-// Officers page's job (PATCH /api/admin/users/:id), which holds the owner rule.
+// orgSetupSignInEmailPut sets an owner's own school email by hand during organization setup.
+// It is for an install without Access verification, where the server cannot learn the
+// address from the sign-in. Only an owner may set their own (nobody else changes their own
+// sign-in address), and only while setup is not finished: afterwards an owner uses the
+// Officers page (PATCH /api/admin/users/:id), which holds the same rules. With verification
+// on, an email that was captured is not replaced here, and a new one must be the address the
+// request was verified for (userEmailPatch).
 func (c *Ctx) orgSetupSignInEmailPut() error {
 	if _, err := c.requireLeadership(); err != nil {
 		return err
@@ -168,6 +171,14 @@ func (c *Ctx) orgSetupSignInEmailPut() error {
 		me, err := c.requireLeadershipIn(q)
 		if err != nil {
 			return err
+		}
+		if !me.IsOwner {
+			return forbidden("Only an owner sets their own school email here. Ask an owner to set yours on the Officers page.")
+		}
+		if required, err := orgSetupRequired(ctx, q); err != nil {
+			return err
+		} else if !required {
+			return conflict("Organization setup is finished. Change your school email on the Officers page.")
 		}
 		if sameEmail(email, me.SchoolEmail) {
 			out = c.signInEmailDTO(me)

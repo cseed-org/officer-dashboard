@@ -1060,6 +1060,9 @@ export const AdminUserUpdateRequest = z.object({
   /**
    * Directors for officers, leadership for directors and leadership, owners for owners.
    * Reactivating someone who has no school email needs one in the same request (400).
+   * Nobody but an owner changes their own sign-in address (403); with Cloudflare Access
+   * verification on, an owner's own new address must be the one the request was verified
+   * for (403). Naming an unconfirmed school email unchanged confirms it as the sign-in email.
    */
   ...SignInEmailFields,
 });
@@ -1371,6 +1374,9 @@ export const Officer = UserSummary.extend({
 export type Officer = z.infer<typeof Officer>;
 /**
  * An active person whose sign-in email needs a look. `missing`: they have no sign-in email.
+ * `unconfirmed`: no sign-in email, and `email` is the school (or personal) email on record,
+ * typed by the person themself; an administrator confirms it by saving it unchanged, or a
+ * verified Cloudflare sign-in with it enrols it.
  * `conflict`: `email` could not become it, or they signed in to Cloudflare with `email`
  * although their sign-in email is another address (capture never changes it); it stays
  * listed until an administrator changes that person's emails. `source` 'cloudflare_access': they signed in to
@@ -1379,7 +1385,7 @@ export type Officer = z.infer<typeof Officer>;
  * signed in with is neither their school nor their personal email.
  */
 export const SignInAttention = z.object({
-  userId: Id, name: z.string(), kind: z.enum(['missing', 'conflict']),
+  userId: Id, name: z.string(), kind: z.enum(['missing', 'unconfirmed', 'conflict']),
   email: z.string().nullable(), heldBy: z.enum(['user', 'invite', '']).nullable(), heldByName: z.string().nullable(),
   source: z.enum(['cloudflare_access', 'migration']).nullable(),
 });

@@ -637,7 +637,10 @@ must((await call('officersList', { who: directorA })).json.signInAttention === u
 await call('orgSetupSignInEmail', { who: directorA, expect: 403 });
 must((await call('orgSetupSignInEmail', { who: leadership })).json.verified === false, 'this server does not verify Cloudflare Access');
 await call('orgSetupSignInEmailPut', { who: leadership, body: { schoolEmail: 'not-an-email' }, expect: 400 });
-must((await call('orgSetupSignInEmailPut', { who: leadership, body: { schoolEmail: 'Sam.Signin@example.org' } })).json.email === 'sam.signin@example.org', 'leadership sets their own school email');
+// Only an owner sets their own here, and only during setup (this install has finished it;
+// user-leadership is no longer an owner after the ownerTransfer above).
+await call('orgSetupSignInEmailPut', { who: leadership, body: { schoolEmail: 'Sam.Signin@example.org' }, expect: 403 });
+await call('orgSetupSignInEmailPut', { who: sessionFor('user-ava'), body: { schoolEmail: 'ava.signin@example.org' }, expect: 409 });
 must((await call('invitesList', { who: directorA })).json.invites.length >= 2, 'invites listed');
 // The Cloudflare Access sync is off on this server (no CLOUDFLARE_ACCESS_SYNC_*): the status says so,
 // officers can't read it, and the owner actions refuse without touching Cloudflare.

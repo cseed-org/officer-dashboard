@@ -19,9 +19,9 @@ import (
 // A school email is required wherever a person or an invite is created, and it can be
 // changed but never emptied while the person is active or the invite is open. The personal
 // email is optional, and cannot be emptied while the flag is on. The flag is set only by
-// someone who may change that person's sign-in email (canSetAccessEmail), never by the
-// person for themself. In their own profile a person cannot change whichever of the two is
-// their sign-in email (officers.go).
+// someone who may change that person's sign-in email (canSetAccessEmail). Nobody but an
+// owner changes their own sign-in address (userEmailPatch). In their own profile a person
+// cannot change the email that decides it (officers.go).
 //
 // For one release, writes still accept accessEmail as another name for schoolEmail.
 
@@ -139,11 +139,21 @@ func (ch emailChange) check(before, after signInEmails, mustHaveSchool bool) err
 // UpdateUser, which recomputes the sign-in email. mustHaveSchool is whether the person is
 // active after this request. It reloads the caller inside the write, like the other admin
 // checks.
+//
+// An administrator's write enrols: for an account whose school email is on record but
+// unconfirmed (no sign-in address yet), naming its emails again, unchanged, confirms it.
+//
+// Nobody changes their own sign-in address, with one exception: an owner, because an install
+// may have a single owner and no other admin. With Cloudflare Access verification on, an
+// owner's own new address must be the one this request was verified for (proof of the
+// mailbox).
 func (c *Ctx) userEmailPatch(ctx context.Context, q *store.Queries, target *store.User, ch emailChange, mustHaveSchool bool) (store.UserPatch, bool, error) {
 	var patch store.UserPatch
 	before := userEmails(target)
 	after, changed := ch.apply(before)
-	if !changed {
+	named := ch.School.Set || ch.Personal.Set || ch.UsePersonal.Has()
+	confirm := named && target.AccessEmail == nil && after.effective() != nil
+	if !changed && !confirm {
 		return patch, false, nil
 	}
 	if err := ch.check(before, after, mustHaveSchool); err != nil {
@@ -152,10 +162,20 @@ func (c *Ctx) userEmailPatch(ctx context.Context, q *store.Queries, target *stor
 	if err := c.canSetAccessEmail(q, target); err != nil {
 		return patch, false, err
 	}
-	if after.UsePersonal != before.UsePersonal && target.ID == c.User.ID {
-		return patch, false, forbidden("You cannot switch your own sign-in email. Ask another admin.")
+	eff := after.effective()
+	moves := !sameEmail(eff, target.AccessEmail)
+	if moves && target.ID == c.User.ID {
+		if !target.IsOwner {
+			return patch, false, forbidden("You cannot change your own sign-in email. Ask another admin.")
+		}
+		if c.S.cfg.Access != nil {
+			proof, _ := c.R.Context().Value(accessEmailKey{}).(string)
+			if eff == nil || proof == "" || *eff != proof {
+				return patch, false, forbidden("Cloudflare sign-in checks are on, so you can change your own sign-in email only to the address you are signed in with. Sign in through Cloudflare with the new address, then save again.")
+			}
+		}
 	}
-	if eff := after.effective(); !sameEmail(eff, target.AccessEmail) {
+	if moves {
 		if err := checkAccessEmailFree(ctx, q, eff, target.DiscordID); err != nil {
 			return patch, false, err
 		}
@@ -163,6 +183,7 @@ func (c *Ctx) userEmailPatch(ctx context.Context, q *store.Queries, target *stor
 	patch.SchoolEmail = store.Opt[string]{Set: true, Null: after.School == nil, V: deref(after.School)}
 	patch.PersonalEmail = store.Opt[string]{Set: true, Null: after.Personal == nil, V: deref(after.Personal)}
 	patch.AccessUsePersonal = store.Opt[bool]{Set: true, V: after.UsePersonal}
+	patch.Enrol = true
 	return patch, true, nil
 }
 

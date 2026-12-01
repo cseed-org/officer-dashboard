@@ -89,7 +89,7 @@ func (q *Queries) InsertInvite(ctx context.Context, i Invite, now int64) error {
 	if err := q.Exec(ctx, `INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,expires_at,school_email,personal_email,access_use_personal,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, i.ID, i.Name, i.DiscordID, i.InvitedBy, i.Method, i.TokenHash, i.ExpiresAt, i.SchoolEmail, i.PersonalEmail, i.AccessUsePersonal, now); err != nil {
 		return err
 	}
-	if err := q.recomputeAccessEmail(ctx, "invites", i.ID); err != nil {
+	if err := q.recomputeAccessEmail(ctx, "invites", i.ID, true); err != nil {
 		return err
 	}
 	return q.setInviteSubteams(ctx, i.ID, i.SubteamIDs)
@@ -103,7 +103,7 @@ func (q *Queries) ReissueInvite(ctx context.Context, i Invite, now int64) error 
 	if err != nil {
 		return err
 	}
-	if err := q.recomputeAccessEmail(ctx, "invites", i.ID); err != nil {
+	if err := q.recomputeAccessEmail(ctx, "invites", i.ID, true); err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {

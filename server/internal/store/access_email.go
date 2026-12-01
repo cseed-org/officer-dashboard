@@ -7,7 +7,10 @@ import (
 
 // The sign-in email (users.access_email, invites.access_email) is derived: the school email,
 // or the personal email while access_use_personal is on. The column is the stored result the
-// Access sync reads. recomputeAccessEmail is the only code that writes it; every write of
+// Access sync reads. It may also be NULL while the inputs say otherwise: an account whose
+// school email the person typed themself (migration 0045 does not enrol those) has no
+// sign-in address until an administrator confirms it or a verified Cloudflare sign-in proves
+// the mailbox. Such an account is filled only by a write that enrols (enrol below). recomputeAccessEmail is the only code that writes it; every write of
 // one of the three inputs calls it in the same transaction (InsertUser, UpdateUser,
 // InsertInvite, ReissueInvite, SetInviteEmails). TestOnlyOneFunctionWritesAccessEmail holds
 // the rest of the server to that.
@@ -20,14 +23,16 @@ func AccessEmailOf(school, personal *string, usePersonal bool) *string {
 	return school
 }
 
-// recomputeAccessEmail stores the derived sign-in email of one users or invites row. The
-// unique index and the clash triggers of migration 0039 still apply to the result.
-func (q *Queries) recomputeAccessEmail(ctx context.Context, table, id string) error {
+// recomputeAccessEmail stores the derived sign-in email of one users or invites row. A row
+// with no sign-in address is filled only when enrol is true: an administrator's write, an
+// invite, or a verified capture, never a person's own profile save. The unique index and the
+// clash triggers of migration 0039 still apply to the result.
+func (q *Queries) recomputeAccessEmail(ctx context.Context, table, id string, enrol bool) error {
 	if table != "users" && table != "invites" {
 		return fmt.Errorf("recomputeAccessEmail: unknown table %q", table)
 	}
 	_, err := q.q.ExecContext(ctx, `UPDATE `+table+` SET access_email = CASE WHEN access_use_personal = 1 THEN personal_email ELSE school_email END
- WHERE id = ? AND access_email IS NOT (CASE WHEN access_use_personal = 1 THEN personal_email ELSE school_email END)`, id)
+ WHERE id = ? AND (access_email IS NOT NULL OR ?) AND access_email IS NOT (CASE WHEN access_use_personal = 1 THEN personal_email ELSE school_email END)`, id, enrol)
 	return err
 }
 
@@ -44,5 +49,5 @@ func (q *Queries) SetInviteEmails(ctx context.Context, id string, e InviteEmails
 	if err := oneRow(res, err); err != nil {
 		return err
 	}
-	return q.recomputeAccessEmail(ctx, "invites", id)
+	return q.recomputeAccessEmail(ctx, "invites", id, true)
 }

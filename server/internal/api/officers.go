@@ -172,7 +172,8 @@ func (c *Ctx) officersList() error {
 }
 
 // SignInAttentionDTO is one active person whose sign-in email needs a look. Kind "missing":
-// they have none yet. Kind "conflict": Email could not become their sign-in email, or they
+// they have none yet. Kind "unconfirmed": they have no sign-in address, and Email is the
+// address on record (typed by themself) that an admin confirms or a verified sign-in proves. Kind "conflict": Email could not become their sign-in email, or they
 // signed in to Cloudflare with Email although their sign-in email is another address. Source
 // says where Email came from: "cloudflare_access" (they signed in to Cloudflare with it) or
 // "migration" (it is their school email). HeldByName (an account, or an open invite when
@@ -206,6 +207,11 @@ func signInAttention(ctx context.Context, q *store.Queries, users []store.User) 
 			continue
 		}
 		a := SignInAttentionDTO{UserID: u.ID, Name: u.Name, Kind: "missing"}
+		// A school email on record that nobody confirmed (the person typed it themself, before
+		// this release): an admin confirms it, or a verified Cloudflare sign-in with it does.
+		if eff := userEmails(u).effective(); u.AccessEmail == nil && eff != nil {
+			a.Kind, a.Email = "unconfirmed", eff
+		}
 		if c, ok := byUser[u.ID]; ok {
 			c := c
 			a.Kind, a.Email, a.HeldBy, a.HeldByName, a.Source = "conflict", &c.Email, &c.HeldBy, &c.HeldByName, &c.Source
@@ -453,7 +459,7 @@ func myEmails(u *store.User) MyEmails {
 
 // ownEmailLockedMsg is what someone with no sign-in address yet is told about their own
 // school email.
-const ownEmailLockedMsg = "Your sign-in email is set by an admin. Ask one to add your school email."
+const ownEmailLockedMsg = "Your sign-in email is set by an admin. Ask one to add or confirm your school email."
 
 // ownEmails applies what a person sent for their own school and personal email. The one
 // that decides their sign-in address is locked: only an administrator (or, for an account

@@ -525,15 +525,22 @@ the organization calendar shares events with) are separate and are never used fo
   copies all three to the new account in the same sign-in transaction, and the officer's
   profile then shows them (`GET /api/me/profile` → `emails`), so they are not typed again.
 - **The flag** is set only by someone who may change that person's sign-in email (the rules
-  in "Who may change it" below), and **never by the person for themself** (403, owners
-  included).
+  in "Who may change it" below).
+- **Nobody but an owner changes their own sign-in address**, through any route (403): not
+  their school email when it decides, nor the flag, nor the personal email while ticked. An
+  **owner** may set and change their own school email and choice at any time, because an
+  install can have a single owner and no other admin; with Cloudflare Access verification on,
+  the owner's own new address must equal the email of the request's verified assertion (403
+  otherwise: sign in through Cloudflare with the new address first). PUT
+  `/api/org-setup/sign-in-email` is for owners only (403 otherwise) and only while
+  organization setup is not finished (409 afterwards; use the admin route).
 - **Self-edit lock.** In their own profile or onboarding (PUT `/api/me/profile`) a person
   cannot change the email that decides their sign-in address: the school email, or the
   personal email while the flag is on. That holds even when they have no sign-in address yet,
   so nobody chooses their own; only someone with edit rights, or a verified Cloudflare
   sign-in (Capture, below), sets it. A change is refused with 400 on that field ("This is your
   sign-in email. Ask an admin to change it.", or "Your sign-in email is set by an admin. Ask
-  one to add your school email." when they have none). The other email stays editable
+  one to add or confirm your school email." when they have none). The other email stays editable
   (leaving a field out keeps it; `null` or `''` removes it), but a school email is never
   removed. `GET /api/me/profile` returns `emails: {schoolEmail, personalEmail, signInUses,
   locked}` with `signInUses` `school`, `personal` or `''`, and `locked` `school` or
@@ -544,14 +551,19 @@ the organization calendar shares events with) are separate and are never used fo
   personal email from `officer_profiles` to the account. A profile value that fails the
   application's email rule (the same check requests get) is not used; its original is kept in
   an `access_email.migration_rejected` audit entry (`field`, `value`). Everyone keeps the sign-in email
-  they had: if it equals their school email nothing changes, if they had no school email it
-  becomes their school email, and otherwise it becomes their personal email with the flag on
-  (a different personal email they had typed is kept in an `access_email.migrated` audit
-  entry). Anyone with a school email and no sign-in email gets the school email, except when
-  another account or an open invite already signs in with that address, or an earlier account
-  that is also waiting for it has the same school email (one that signs in with its personal
-  email does not count): those are skipped and listed as `access_email.conflict` with
-  `source: "migration"`. Then:
+  they had, exactly: if it equals their school email nothing changes, if they had no school
+  email it becomes their school email (when it passes the email rule; one that does not stays
+  their sign-in address, recorded as the personal email in use and in a
+  `access_email.migration_rejected` entry), and otherwise it becomes their personal email with
+  the flag on (a different personal email they had typed is kept in an `access_email.migrated`
+  audit entry). **Nobody is given a sign-in address by the migration:** a school email someone
+  typed in their own profile is kept on the account but stays **unconfirmed** (no
+  `accessEmail`), active or not, because an address a person typed themself becomes a
+  Cloudflare sign-in address only with proof or an administrator. Leadership sees those
+  people in the attention list (`kind: "unconfirmed"`); an administrator confirms one by
+  saving the school email unchanged (PATCH `/api/admin/users/:id` with the same
+  `schoolEmail`), or capture enrols it when the person signs in with that school email or the
+  personal email on record. A person's own profile save never enrols. Then:
   - **Capture.** When the server verifies Cloudflare Access (`CLOUDFLARE_ACCESS_TEAM_DOMAIN`,
     `CLOUDFLARE_ACCESS_AUD`, `CLOUDFLARE_ACCESS_SERVICE_AUD`), a signed-in browser request
     whose verified assertion carries an `email` claim is compared with the account (rules

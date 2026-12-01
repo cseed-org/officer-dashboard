@@ -28,7 +28,7 @@ export const USE_PERSONAL_HELP = 'Cloudflare sends this person’s one-time code
 export const OWN_SIGN_IN_EMAIL_NOTE = 'This is your sign-in email. Ask an admin to change it.';
 
 /** What a person with no sign-in email yet sees on their school email, matching the server. */
-export const OWN_SIGN_IN_EMAIL_UNSET = 'Your sign-in email is set by an admin. Ask one to add your school email.';
+export const OWN_SIGN_IN_EMAIL_UNSET = 'Your sign-in email is set by an admin. Ask one to add or confirm your school email.';
 
 /** Which of a person's emails is their sign-in email, in words. */
 export function signInUsesText(uses: 'school' | 'personal' | '' | undefined | null): string {

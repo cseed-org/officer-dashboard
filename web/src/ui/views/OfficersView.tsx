@@ -154,6 +154,10 @@ function SignInAttentionList({ items, onOpen }: { items: SignInAttention[]; onOp
                   ? `, which is already the sign-in email ${a.heldBy === 'invite' ? `on the open invite for ${a.heldByName}` : `of ${a.heldByName}`}. Nothing was changed: give one of them a different address.`
                   : ', which is not their sign-in email. Nothing was changed: if it is the right address, set it under Manage.'}
               </span>
+            ) : a.kind === 'unconfirmed' ? (
+              <span class="small">
+                {' '}has <span class="mono">{a.email}</span> on record, typed by themself, and no sign-in email yet. Open them and confirm it under Manage, or it is confirmed when they sign in through Cloudflare with it.
+              </span>
             ) : (
               <span class="small"> has no sign-in email.</span>
             )}
@@ -1013,6 +1017,23 @@ function OfficerDrawer({
     }
   };
 
+  // A school email on record that the person typed themself becomes their sign-in address
+  // only when an admin confirms it (or a verified Cloudflare sign-in proves it).
+  const confirmAccess = async () => {
+    if (!o?.schoolEmail) return;
+    setBusy(true);
+    setAccessNote(null);
+    try {
+      await api('adminUserUpdate', { params: { id: o.id }, body: { schoolEmail: o.schoolEmail } });
+      setAccessNote({ ok: true, text: 'Confirmed ✓' });
+      onChanged();
+    } catch (e) {
+      setAccessNote({ ok: false, text: errText(e, 'Could not confirm.') });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const restoreAccess = () => {
     if (!o?.accessEmail) return;
     const email = o.accessEmail;
@@ -1197,7 +1218,7 @@ function OfficerDrawer({
                   <input
                     type="checkbox"
                     checked={usePersonal}
-                    disabled={self}
+                    disabled={self && !me.isOwner}
                     aria-describedby="pd-use-personal-hint"
                     onChange={(e) => setUsePersonal((e.target as HTMLInputElement).checked)}
                     data-use-personal-email
@@ -1205,7 +1226,7 @@ function OfficerDrawer({
                   <span class="choice-title">{USE_PERSONAL_LABEL}</span>
                 </label>
                 <p class="field-hint" id="pd-use-personal-hint">
-                  {self ? 'You can’t switch your own sign-in email. Ask another admin.' : USE_PERSONAL_HELP}
+                  {self && !me.isOwner ? 'You can’t change your own sign-in email. Ask another admin.' : USE_PERSONAL_HELP}
                 </p>
               </div>
               <p class="field-hint" id="pd-access-hint">
@@ -1215,6 +1236,11 @@ function OfficerDrawer({
                 <button class="btn" onClick={saveAccess} disabled={busy || !emailsChanged} data-access-email-save>
                   Save sign-in
                 </button>
+                {!o.accessEmail && !!o.schoolEmail && !emailsChanged && !(self && !me.isOwner) && (
+                  <button class="btn" onClick={confirmAccess} disabled={busy} data-access-email-confirm>
+                    Confirm {o.schoolEmail} for sign-in
+                  </button>
+                )}
               </div>
               {accessNote && (
                 <p class={`notice${accessNote.ok ? ' notice--positive' : ' notice--negative'}`} role={accessNote.ok ? 'status' : 'alert'}>

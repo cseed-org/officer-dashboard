@@ -202,7 +202,7 @@ func (c *Ctx) adminUserUpdate() error {
 			return err
 		}
 		if emailsChanged {
-			patch.SchoolEmail, patch.PersonalEmail, patch.AccessUsePersonal = emailPatch.SchoolEmail, emailPatch.PersonalEmail, emailPatch.AccessUsePersonal
+			patch.SchoolEmail, patch.PersonalEmail, patch.AccessUsePersonal, patch.Enrol = emailPatch.SchoolEmail, emailPatch.PersonalEmail, emailPatch.AccessUsePersonal, emailPatch.Enrol
 		}
 		// The users_last_director trigger refuses to demote or deactivate the last director.
 		if err := w.UpdateUser(ctx, before.ID, patch, c.S.nowMs()); err != nil {

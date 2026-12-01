@@ -63,12 +63,15 @@ func TestSignInEmailFollowsSchoolPersonalAndTheFlag(t *testing.T) {
 	}
 
 	// The flag follows the sign-in email rules: an officer can't, a director can't for a
-	// director, and nobody switches their own.
+	// director, and only an owner switches their own.
 	refused(t, "officer sets the flag", e.do("PATCH", "/api/admin/users/user-ava", map[string]any{"usePersonalEmail": false}, e.officer()), "director role")
 	refused(t, "director sets a director's", e.do("PATCH", "/api/admin/users/user-director", map[string]any{"usePersonalEmail": true}, d), "Requires leadership role")
 	owner := e.as("user-leadership")
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "sam@school.edu"}, owner))
-	refused(t, "owner sets their own", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"usePersonalEmail": true}, owner), "your own sign-in email")
+	// An owner may switch their own (an install may have a single owner); see
+	// TestRereview151OnlyOwnersChangeTheirOwnSignInAddress. Switch it back for what follows.
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"usePersonalEmail": true}, owner))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"usePersonalEmail": false}, owner))
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-director", map[string]any{"schoolEmail": "jordan@school.edu", "usePersonalEmail": true}, owner))
 	if got := signInRow(e, "user-director"); got != "jordan@school.edu|jordan@example.org|1|jordan@example.org" {
 		t.Fatalf("leadership sets a director's flag: %s", got)

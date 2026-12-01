@@ -10,9 +10,8 @@ import (
 
 // Findings from the independent review of #151 (head 26b12b1). Each test reproduces one.
 
-// Finding 4: an earlier account that signs in with its personal email does not keep a
-// later account from getting the same school email as its sign-in email, and no conflict
-// names an invite that does not exist.
+// Finding 4: an earlier account that signs in with its personal email does not block a later
+// one, and no conflict names an invite that does not exist.
 func TestReview151MigrationGivesAFreeSchoolEmail(t *testing.T) {
 	db, must := upgradeFrom(t, "0045")
 	must(`INSERT INTO users(id,discord_id,name,role,is_owner,active,access_email,created_at,updated_at) VALUES('u-early','100000000000000001','Early','officer',0,1,'early@home.example',1,1)`)
@@ -22,8 +21,11 @@ func TestReview151MigrationGivesAFreeSchoolEmail(t *testing.T) {
 	if err := migrate(context.Background(), db); err != nil {
 		t.Fatal(err)
 	}
-	if got := column(t, db, `SELECT coalesce(access_email,'-') FROM users WHERE id='u-owner'`); got != "shared@school.edu" {
-		t.Fatalf("owner's sign-in email = %q, want the free school email", got)
+	// Since the re-review (N1) the migration enrols nobody from a self-typed school email:
+	// the owner keeps it, unconfirmed, and a verified sign-in or an admin enrols it
+	// (TestReview151CaptureFillsAFreedSchoolEmail). Nothing reports a holder that is not there.
+	if got := column(t, db, `SELECT coalesce(school_email,'-')||'|'||coalesce(access_email,'-') FROM users WHERE id='u-owner'`); got != "shared@school.edu|-" {
+		t.Fatalf("owner = %q", got)
 	}
 	if got := column(t, db, `SELECT count(*) FROM audit_log WHERE action='access_email.conflict'`); got != "0" {
 		t.Fatalf("conflict entries: %s", column(t, db, `SELECT after_json FROM audit_log WHERE action='access_email.conflict'`))

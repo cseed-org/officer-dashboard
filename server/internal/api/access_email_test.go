@@ -107,8 +107,9 @@ func TestAccessEmailOfDirectorsLeadershipAndOwners(t *testing.T) {
 	lead := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000904", "name": "Lee Kim", "subteamId": "team-events", "role": "leadership", "accessEmail": "lee.kim@example.org"}, e.as("user-leadership")))
 	onboard(e, lead.str("user", "id"))
 	other := e.as(lead.str("user", "id"))
-	// Non-owner leadership may set leadership's (their own included) but not an owner's.
-	e.mustOK(e.do("PATCH", "/api/admin/users/"+lead.str("user", "id"), map[string]any{"accessEmail": "lee@example.org"}, other))
+	// Non-owner leadership may set other leadership's, never their own (re-review N3), and
+	// not an owner's.
+	refused(t, "leadership edits own", e.do("PATCH", "/api/admin/users/"+lead.str("user", "id"), map[string]any{"accessEmail": "lee@example.org"}, other), "your own sign-in email")
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-director", map[string]any{"accessEmail": "jordan.lee@example.org"}, other))
 	refused(t, "leadership edits owner", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "sam@example.org"}, other), "Requires dashboard owner")
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "sam@example.org"}, e.as("user-leadership")))
