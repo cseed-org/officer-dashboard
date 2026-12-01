@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"officerdashboard/internal/calendar"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -80,6 +81,9 @@ func runHost(_ context.Context, args []string, deps Deps) int {
 	fs.Func("rotate", "replace this existing secret (repeatable); its new value must be on --secrets-stdin, except backup-bearer, which is generated", func(name string) error {
 		if _, ok := hostfiles.LookupSecret(name); !ok {
 			return fmt.Errorf("unknown secret %q (known: %s)", name, secretNames())
+		}
+		if name == sealingKeyName {
+			return errors.New("token-sealing-key is never rotated: every stored Google grant is sealed with it, and a new key would disconnect them all")
 		}
 		rotate[name] = true
 		return nil
@@ -243,6 +247,28 @@ func planHost(deps Deps, in hostInputs) (p *hostfiles.Plan, generatedBearer bool
 				return nil, false, fmt.Errorf("generating the backup bearer failed: %v", err)
 			}
 			secrets[spec.Name] = []byte(hex.EncodeToString(b))
+		}
+	}
+	// The token sealing key is made once, when it is missing (a new install, or an existing
+	// one re-running setup after it was added); an existing key is never replaced.
+	if spec, _ := hostfiles.LookupSecret(sealingKeyName); true {
+		set := current(spec.EnvFile, spec.EnvKey)
+		_, given := secrets[spec.Name]
+		switch {
+		case set != "" && set != spec.EnvValue:
+			// Kept elsewhere by the admin: the plan below reports the key and leaves the file.
+		case !exists(filepath.Join(dir, spec.Path)) && given:
+			if _, err := calendar.ParseSealingKey(string(secrets[spec.Name])); err != nil {
+				return nil, false, usagef("%s: %v", spec.Name, err)
+			}
+		case !exists(filepath.Join(dir, spec.Path)):
+			b := make([]byte, calendar.SealingKeySize)
+			if _, err := io.ReadFull(random, b); err != nil {
+				return nil, false, fmt.Errorf("generating the token sealing key failed: %v", err)
+			}
+			secrets[spec.Name] = []byte(hex.EncodeToString(b))
+		case given:
+			return nil, false, usagef("token-sealing-key already exists and is never replaced")
 		}
 	}
 	for name := range rotate {
@@ -412,6 +438,9 @@ func realValue(dir, file, key string) string {
 	}
 	return v
 }
+
+// sealingKeyName is the token sealing key's secret (hostfiles.Secrets).
+const sealingKeyName = "token-sealing-key"
 
 func exists(path string) bool {
 	_, err := os.Lstat(path)

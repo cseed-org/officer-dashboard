@@ -295,6 +295,11 @@ func TestVerifyNamesEachFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, []string{"problem: Host files: secrets/backup/bearer", "mode 0644", "the containers need 0400"}, 1},
+		{"no token sealing key", func(v *verifyInstall) {
+			if err := os.Remove(filepath.Join(v.dir, "secrets/app/token-sealing-key")); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"problem: Host files: secrets/app/token-sealing-key", "scripts/setup host --yes"}, 1},
 		{"line setup cannot read", func(v *verifyInstall) { v.edit("dashboard.env", "APP_URL=", "this is not a setting\nAPP_URL=") },
 			[]string{"problem: Host files: dashboard.env", "cannot be read as KEY=value"}, 1},
 		{"image not pinned", func(v *verifyInstall) {

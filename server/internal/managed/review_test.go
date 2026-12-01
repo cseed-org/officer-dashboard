@@ -1,9 +1,9 @@
 package managed
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -101,47 +101,46 @@ func TestReadRefusesAFIFOWithoutBlocking(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("Read blocked on a FIFO")
 	}
-	if _, err := d.Snapshot(DiscordBotToken); err == nil {
-		t.Fatal("Snapshot accepted a FIFO")
+	if _, err := d.Write(map[string]string{DiscordBotToken: "x"}); err == nil {
+		t.Fatal("Write replaced a FIFO it could not snapshot")
 	}
 }
 
-func TestChangeJournal(t *testing.T) {
+// A failed change whose earlier files cannot be put back says so instead of reporting
+// that nothing changed (review of #153, item 3).
+func TestAFailedRestoreIsReported(t *testing.T) {
 	d := Dir{Path: t.TempDir()}
-	if c, err := d.PendingChange(); c != nil || err != nil {
-		t.Fatalf("no journal: %v %v", c, err)
-	}
-	old, next := "old-secret", "new-secret"
-	c := Change{ID: "a1", Connection: "google-oauth", Before: Files{GoogleClientSecret: &old}, After: Files{GoogleClientSecret: &next, GoogleClientID: nil}}
-	if err := d.BeginChange(c); err != nil {
+	if _, err := d.Write(map[string]string{GoogleClientID: "old-id", GoogleClientSecret: "old-secret"}); err != nil {
 		t.Fatal(err)
 	}
-	if info, err := os.Lstat(filepath.Join(d.Path, changeName)); err != nil || info.Mode().Perm() != 0o400 {
-		t.Fatalf("journal: %v %v", info, err)
+	idRenames := 0
+	renameFile = func(from, to string) error {
+		switch filepath.Base(to) {
+		case "google-oauth-client-secret":
+			return errors.New("injected: rename failed")
+		case "google-oauth-client-id":
+			if idRenames++; idRenames > 1 { // the write succeeds, putting it back fails
+				return errors.New("injected: restore failed")
+			}
+		}
+		return os.Rename(from, to)
 	}
-	if err := d.BeginChange(c); err == nil || !strings.Contains(err.Error(), "not finished") {
-		t.Fatalf("a second change began while one was pending: %v", err)
+	t.Cleanup(func() { renameFile = os.Rename })
+	_, err := d.Write(map[string]string{GoogleClientID: "new-id", GoogleClientSecret: "new-secret"})
+	if !errors.Is(err, errNotRestored) {
+		t.Fatalf("got %v, want the restore failure reported", err)
 	}
-	got, err := d.PendingChange()
-	if err != nil || got.ID != "a1" || *got.Before[GoogleClientSecret] != old || *got.After[GoogleClientSecret] != next || got.After[GoogleClientID] != nil {
-		t.Fatalf("journal read back: %+v %v", got, err)
+	// Without the restore failure, the same change reports a clean refusal and puts back.
+	renameFile = func(from, to string) error {
+		if filepath.Base(to) == "google-oauth-client-secret" {
+			return errors.New("injected: rename failed")
+		}
+		return os.Rename(from, to)
 	}
-	if err := d.Apply(got.After); err != nil {
-		t.Fatal(err)
+	if _, err := d.Write(map[string]string{GoogleClientID: "other-id", GoogleClientSecret: "other-secret"}); err == nil || errors.Is(err, errNotRestored) {
+		t.Fatalf("got %v, want a plain refusal", err)
 	}
-	if v, _, ok, _ := d.Read(GoogleClientSecret); !ok || v != next {
-		t.Fatalf("Apply: %q %v", v, ok)
-	}
-	if err := d.Apply(Files{GoogleClientSecret: nil}); err != nil || d.Saved(GoogleClientSecret) {
-		t.Fatalf("Apply(nil) left the file: %v", err)
-	}
-	if err := d.EndChange(); err != nil {
-		t.Fatal(err)
-	}
-	if c, err := d.PendingChange(); c != nil || err != nil {
-		t.Fatalf("journal still there: %v %v", c, err)
-	}
-	if left := list(t, d.Path); len(left) != 0 {
-		t.Fatalf("files left: %v", left)
+	if v, _, _, _ := d.Read(GoogleClientID); v == "other-id" {
+		t.Fatal("the ID was not put back")
 	}
 }

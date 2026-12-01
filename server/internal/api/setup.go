@@ -136,7 +136,7 @@ func (c *Ctx) setupStatus() error {
 	add("cloudflare", "Cloudflare sync", cf, "Set CLOUDFLARE_API_TOKEN_FILE in host secrets and the account/resource IDs. Last sync: "+setupRun(history.LastCloudflare))
 	entries = append(entries, setupIntegration{"d1-backups", "D1 backups", "configured", "Managed by the backup container. Last D1 upload: unavailable in dashboard status.", "none", docsURL})
 	add("bootstrap-owner", "Bootstrap owner", s.cfg.Setup.BootstrapOwner, "Set BOOTSTRAP_OWNER_DISCORD_ID and BOOTSTRAP_OWNER_NAME in host configuration. Existing ownership survives restarts.")
-	add("sealing-key", "OAuth sealing key", s.sealer() != nil, "Derived from the Google OAuth client secret. Replacing the secret in Settings, Connections keeps stored Google accounts connected.")
+	add("sealing-key", "Token sealing key", len(s.cfg.SealingKey) > 0, "Run scripts/setup host --yes on the host and recreate the dashboard container: it creates secrets/app/token-sealing-key, which stored Google tokens are sealed with. Until then they are sealed with the Google OAuth client secret, which cannot be changed in Settings, Connections.")
 	steps, err := c.setupSteps()
 	if err != nil {
 		return err

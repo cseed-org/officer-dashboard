@@ -129,7 +129,7 @@ func connectDrive(ctx context.Context, s settings, db *store.DB, client files.Do
 			}
 			return nil, errors.New("choose the Google Drive folder for dashboard files in Settings (or set DRIVE_ROOT_FOLDER_ID)")
 		}
-		src := &cliDriveTokens{db: db, client: client, id: s.GoogleClientID, secret: s.GoogleSecret, subject: a.Subject, connectedAt: a.ConnectedAt}
+		src := &cliDriveTokens{db: db, client: client, id: s.GoogleClientID, secret: s.GoogleSecret, key: s.SealingKey, subject: a.Subject, connectedAt: a.ConnectedAt}
 		return files.NewDriveWithTokens(src, root, client), nil
 	}
 	if fb, ferr := fallback(); fb != nil || ferr != nil {
@@ -148,12 +148,16 @@ type cliDriveTokens struct {
 	db          *store.DB
 	client      files.Doer
 	id, secret  string
+	key         []byte // the token sealing key, nil without one
 	subject     string
 	connectedAt int64
 }
 
 func (t *cliDriveTokens) Token(ctx context.Context) (string, time.Time, error) {
 	sealer := calendar.NewSealer(t.secret)
+	if len(t.key) > 0 {
+		sealer = calendar.NewKeyedSealer(t.key, t.secret)
+	}
 	a, err := t.db.Read().DriveGoogleAccount(ctx)
 	if errors.Is(err, store.ErrNotFound) {
 		return "", time.Time{}, files.ErrNotConnected
@@ -169,6 +173,9 @@ func (t *cliDriveTokens) Token(ctx context.Context) (string, time.Time, error) {
 	}
 	if !a.Connected() {
 		return "", time.Time{}, files.ErrNotConnected
+	}
+	if a.ClientID != nil && *a.ClientID != t.id {
+		return "", time.Time{}, files.ErrReconnect // issued by another OAuth client
 	}
 	if a.ExpiresAt > time.Now().UnixMilli()+60_000 {
 		if access, err := sealer.Open(a.SealedAccess); err == nil && access != "" {

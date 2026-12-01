@@ -960,6 +960,7 @@ The root-owned `secrets` parent must permit directory traversal by UID 65532.
 | Host secret file | Contents |
 | --- | --- |
 | `secrets/app/discord-client-secret` | Discord OAuth Client Secret |
+| `secrets/app/token-sealing-key` | 32 random bytes in hex (`openssl rand -hex 32`); seals stored Google tokens; never replace it |
 | `secrets/backup/bearer` | Same bearer secret as the backup Worker |
 | `secrets/backup/access-client-id` | Backup Access service-token Client ID |
 | `secrets/backup/access-client-secret` | Backup Access service-token Client Secret |
@@ -968,8 +969,8 @@ The root-owned `secrets` parent must permit directory traversal by UID 65532.
 After creating the files, set their ownership and permissions:
 
 ```sh
-chown 10001:10001 secrets/app/discord-client-secret secrets/backup/bearer secrets/backup/access-client-id secrets/backup/access-client-secret
-chmod 0400 secrets/app/discord-client-secret secrets/backup/bearer secrets/backup/access-client-id secrets/backup/access-client-secret
+chown 10001:10001 secrets/app/discord-client-secret secrets/app/token-sealing-key secrets/backup/bearer secrets/backup/access-client-id secrets/backup/access-client-secret
+chmod 0400 secrets/app/discord-client-secret secrets/app/token-sealing-key secrets/backup/bearer secrets/backup/access-client-id secrets/backup/access-client-secret
 chown 65532:65532 secrets/tunnel-token
 chmod 0400 secrets/tunnel-token
 chmod 0711 secrets

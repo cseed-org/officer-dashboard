@@ -61,18 +61,64 @@ func (s *Server) dm() notify.DirectMessenger { return s.live.Load().dm }
 var errGoogleNotConfigured = errors.New("the Google OAuth client is not configured")
 
 // sealedWrite runs fn in one write transaction with the sealer in use, for every write of
-// a sealed Google token. It holds sealMu for reading from sealing to commit, so a change
-// of the client secret (which holds it for writing) either re-seals what fn wrote or
-// happens before fn seals: a token is never written under a key that was just replaced.
-// Without a sealer nothing is written.
+// a sealed Google token. Without a sealer nothing is written.
 func (s *Server) sealedWrite(ctx context.Context, fn func(sl *calendar.Sealer, q *store.Queries) error) error {
-	s.sealMu.RLock()
-	defer s.sealMu.RUnlock()
 	sl := s.sealer()
 	if sl == nil {
 		return errGoogleNotConfigured
 	}
 	return s.db.Write(ctx, func(q *store.Queries) error { return fn(sl, q) })
+}
+
+// sealerFor is the token sealer for a client secret ("" when no client is configured):
+// keyed when the install has a token sealing key, else derived from the secret (nil
+// without one).
+func (s *Server) sealerFor(secret string) *calendar.Sealer {
+	if key := s.cfg.SealingKey; len(key) > 0 {
+		return calendar.NewKeyedSealer(key, secret)
+	}
+	if secret == "" {
+		return nil
+	}
+	return calendar.NewSealer(secret)
+}
+
+// openToken opens a stored token. One still sealed under the legacy client-secret key is
+// moved to the token sealing key in place, so rows migrate as they are read. Not for use
+// inside a write transaction.
+func (s *Server) openToken(ctx context.Context, sl *calendar.Sealer, sealed string) (string, error) {
+	plain, resealed, err := sl.OpenMigrating(sealed)
+	if err == nil && resealed != "" {
+		werr := s.db.Write(ctx, func(q *store.Queries) error {
+			_, err := q.ReplaceSealedToken(ctx, sealed, resealed)
+			return err
+		})
+		if werr != nil {
+			s.log.Warn("a stored Google token could not be moved to the token sealing key; it moves at its next use", "error", werr)
+		}
+	}
+	return plain, err
+}
+
+// errClientChanged refuses a Google grant whose consent began under an OAuth client that
+// is no longer the one in effect: that client issued it, and Google accepts it from no other.
+var errClientChanged = errors.New("the Google OAuth client changed while the account was being connected")
+
+// bindsClient is the check every OAuth callback makes before storing a grant: the client
+// that exchanged the code (started, from the consent's cookie, and g) is still the one in
+// effect. Run inside the write transaction that stores the grant.
+func (s *Server) bindsClient(started string, g *calendar.Google) error {
+	cur := s.google()
+	if g == nil || cur == nil || started == "" || started != g.ClientID || cur.ClientID != g.ClientID {
+		return errClientChanged
+	}
+	return nil
+}
+
+// grantBound reports whether a grant issued by clientID (nil: not recorded) works with g.
+// Google accepts a grant only from the client that issued it.
+func grantBound(clientID *string, g *calendar.Google) bool {
+	return clientID == nil || g == nil || *clientID == g.ClientID
 }
 
 func (s *Server) driveRootEnv() string { return s.live.Load().driveRoot }
@@ -105,9 +151,8 @@ func (s *Server) connHTTP(timeout time.Duration) *http.Client {
 }
 
 // applyConnection rebuilds the clients of one connection from values (the values in
-// effect after a save or a removal) and swaps them in. sealer, when not nil, replaces the
-// token sealer (the caller made it while it sealed the stored tokens again).
-func (s *Server) applyConnection(name string, values map[string]string, sealer *calendar.Sealer) {
+// effect after a save or a removal) and swaps them in.
+func (s *Server) applyConnection(name string, values map[string]string) {
 	cn := s.cfg.Connections
 	next := *s.live.Load()
 	switch name {
@@ -132,16 +177,14 @@ func (s *Server) applyConnection(name string, values map[string]string, sealer *
 		s.cfg.Alerts.SetURL(url)
 	case connGoogleOAuth:
 		id, secret := values[managed.GoogleClientID], values[managed.GoogleClientSecret]
-		next.google, next.sealer = nil, nil
+		next.google, next.sealer = nil, s.sealerFor("")
 		if id != "" && secret != "" {
 			g := calendar.NewGoogle(id, secret, strings.TrimRight(s.cfg.AppURL, "/")+"/auth/google/callback")
 			if cn != nil && cn.HTTP != nil {
 				g.HTTP = &http.Client{Timeout: 10 * time.Second, Transport: cn.HTTP.Transport}
 			}
 			next.google = g
-			if next.sealer = sealer; sealer == nil {
-				next.sealer = calendar.NewSealer(secret)
-			}
+			next.sealer = s.sealerFor(secret)
 		}
 	case connGoogleService:
 		key, root := values[managed.GoogleServiceAcct], values[managed.DriveRootFolderID]

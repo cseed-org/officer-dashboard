@@ -193,6 +193,19 @@ class SetupTests(LauncherCase):
         self.assertIn('the dashboard needs 10001:10001, mode 0700', self.out)
         self.assertEqual(self.docker.containers, [])
 
+    def test_check_reports_a_missing_token_sealing_key(self):
+        self.pin()
+        self.assertEqual(self.launch('check'), 0, self.err)
+        self.assertNotIn('token-sealing-key', self.out)
+        (self.deploy / 'secrets' / 'app').mkdir(parents=True)
+        self.assertEqual(self.launch('check'), 0, self.err)
+        self.assertIn('secrets/app/token-sealing-key does not exist', self.out)
+        self.assertIn('scripts/setup host --yes', self.out)
+        self.assertIn('ready', self.out)
+        (self.deploy / 'secrets' / 'app' / 'token-sealing-key').write_text('ab' * 32 + '\n')
+        self.assertEqual(self.launch('check'), 0, self.err)
+        self.assertNotIn('token-sealing-key', self.out)
+
     # ── image pin ──────────────────────────────────────────────────────────────────
 
     def test_existing_pin_is_never_replaced(self):

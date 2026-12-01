@@ -32,6 +32,9 @@ type CalendarSettings struct {
 		Connected    bool    `json:"connected"`
 		AccountEmail *string `json:"accountEmail"`
 		ConnectedAt  *string `json:"connectedAt"`
+		// NeedsReconnect: the grant was issued by an OAuth client the dashboard no longer
+		// uses, so Google refuses it until the officer connects again.
+		NeedsReconnect bool `json:"needsReconnect"`
 	} `json:"google"`
 }
 
@@ -53,6 +56,7 @@ func (c *Ctx) calendarSettings(ctx context.Context, q *store.Queries, userID str
 		out.Google.Connected = true
 		out.Google.AccountEmail = t.AccountEmail
 		out.Google.ConnectedAt = isoPtr(&t.ConnectedAt)
+		out.Google.NeedsReconnect = !grantBound(t.ClientID, c.S.google())
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return nil, err
 	}
@@ -143,7 +147,7 @@ func (c *Ctx) googleConnect() error {
 	if next == "/" {
 		next = "/settings"
 	}
-	for name, v := range map[string]string{googleStateName: state, googleVerifier: verifier, googleNextName: next} {
+	for name, v := range map[string]string{googleStateName: state, googleVerifier: verifier, googleNextName: next, googleClientName: g.ClientID} {
 		c.S.setCookie(c.W, c.S.hostPrefixed(name), v, c.S.now().Add(10*time.Minute), 600)
 	}
 	http.Redirect(c.W, c.R, g.ConsentURL(state, pkceChallenge(verifier)), http.StatusFound)
@@ -169,7 +173,8 @@ func (c *Ctx) googleCallback() error {
 	state, code := q.Get("state"), q.Get("code")
 	stored, verifier := c.cookie(c.S.hostPrefixed(googleStateName)), c.cookie(c.S.hostPrefixed(googleVerifier))
 	next := auth.SafeNext(c.cookie(c.S.hostPrefixed(googleNextName)))
-	for _, n := range []string{googleStateName, googleVerifier, googleNextName} {
+	startedWith := c.cookie(c.S.hostPrefixed(googleClientName))
+	for _, n := range []string{googleStateName, googleVerifier, googleNextName, googleClientName} {
 		c.S.clearCookie(c.W, c.S.hostPrefixed(n))
 	}
 	back := func(reason string) error {
@@ -190,6 +195,9 @@ func (c *Ctx) googleCallback() error {
 	if code == "" || state == "" || stored == "" || subtle.ConstantTimeCompare([]byte(state), []byte(stored)) != 1 || verifier == "" {
 		return back("failed")
 	}
+	if c.S.bindsClient(startedWith, g) != nil {
+		return back("failed") // began under a client that was replaced since
+	}
 	ctx := c.Context()
 	tok, err := g.Exchange(ctx, code, verifier)
 	if err != nil {
@@ -209,11 +217,14 @@ func (c *Ctx) googleCallback() error {
 	}
 	now := c.S.nowMs()
 	exp := now + tok.ExpiresIn*1000
-	t := store.GoogleToken{UserID: c.User.ID, AccountSub: &acct.Sub, AccessExpires: &exp, ConnectedAt: now}
+	t := store.GoogleToken{UserID: c.User.ID, AccountSub: &acct.Sub, AccessExpires: &exp, ConnectedAt: now, ClientID: &g.ClientID}
 	if acct.Email != "" {
 		t.AccountEmail = &acct.Email
 	}
 	err = c.S.sealedWrite(ctx, func(sl *calendar.Sealer, w *store.Queries) error {
+		if err := c.S.bindsClient(startedWith, g); err != nil {
+			return err
+		}
 		sealedAccess := sl.Seal(tok.AccessToken)
 		t.SealedRefresh, t.SealedAccess = sl.Seal(tok.RefreshToken), &sealedAccess
 		if err := w.SaveGoogleToken(ctx, t); err != nil {
@@ -261,7 +272,7 @@ func (c *Ctx) googleDisconnect() error {
 		if err != nil {
 			return err
 		}
-		refresh, _ = c.S.sealer().Open(t.SealedRefresh) // a nil sealer opens nothing
+		refresh, _ = c.S.sealer().Open(t.SealedRefresh) // a nil sealer opens nothing; the row is deleted below
 		if err := q.DeleteGoogleToken(ctx, u.ID); err != nil {
 			return err
 		}
@@ -405,12 +416,15 @@ func (s *Server) googleAccess(ctx context.Context, userID string) (string, error
 	}
 	now := s.nowMs()
 	sl, g := s.sealer(), s.google() // each read once: an owner can replace or remove them
+	if !grantBound(t.ClientID, g) {
+		return "", calendar.ErrGoogleRevoked // issued by another OAuth client: reconnect
+	}
 	if t.SealedAccess != nil && t.AccessExpires != nil && *t.AccessExpires-60_000 > now {
-		if a, err := sl.Open(*t.SealedAccess); err == nil {
+		if a, err := s.openToken(ctx, sl, *t.SealedAccess); err == nil {
 			return a, nil
 		}
 	}
-	refresh, err := sl.Open(t.SealedRefresh)
+	refresh, err := s.openToken(ctx, sl, t.SealedRefresh)
 	if err != nil {
 		return "", err
 	}

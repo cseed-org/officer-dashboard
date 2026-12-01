@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -11,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"officerdashboard/internal/auth"
 	"officerdashboard/internal/calendar"
 	"officerdashboard/internal/files"
 	"officerdashboard/internal/managed"
@@ -68,7 +66,7 @@ var connDefs = []connDef{
 		TestNote: "The test asks Discord whether the webhook exists. Nothing is posted.",
 		Fields:   []connField{{Name: "url", Key: managed.DiscordWebhookURL, Label: "Webhook URL", Secret: true}}},
 	{Name: connGoogleOAuth, Label: "Google OAuth client", Purpose: "Lets officers connect Google Calendar, and owners connect the organization calendar and Google Drive.",
-		Note:     "Google accounts that are already connected stay connected when the client secret is replaced. A client ID from another Google Cloud project requires each account to reconnect.",
+		Note:     "Google accounts that are already connected stay connected when the client secret is replaced. A different client ID requires each connected account to reconnect; the dashboard asks before saving one.",
 		TestNote: "Only the format is checked. Google verifies these values when an account connects: reconnect a Google account to confirm them.",
 		Fields: []connField{
 			{Name: "clientId", Key: managed.GoogleClientID, Label: "Client ID"},
@@ -155,6 +153,9 @@ func (s *Server) connection(ctx context.Context, q *store.Queries, d connDef) (c
 		out.State = "active"
 	case set > 0:
 		out.State = "incomplete"
+	}
+	if d.Name == connGoogleOAuth && len(s.cfg.SealingKey) == 0 {
+		out.Note += " This install has no token sealing key yet, so the Google OAuth client can only be changed on the host until `scripts/setup host --yes` has run and the dashboard container was recreated."
 	}
 	switch {
 	case fromDashboard:
@@ -357,35 +358,48 @@ func (c *Ctx) connectionDelete() error {
 	return nil
 }
 
-// errReconnect is the refusal of a change that would leave connected Google accounts
-// unusable: their tokens are sealed with a key derived from the OAuth client secret, and
-// without that secret no one can open them again. The owner can confirm (reconnect) that
-// every affected account must be connected again.
-func errReconnect(n int, clearing bool) error {
+// errReconnect refuses a change of the OAuth client ID while stored Google grants were
+// issued by another client: Google accepts a grant only from the client that issued it,
+// whatever the dashboard does with its tokens. The owner can confirm (reconnect) that
+// those people must connect again.
+func errReconnect(n int) error {
 	accounts := strconv.Itoa(n) + " connected Google accounts"
 	if n == 1 {
 		accounts = "1 connected Google account"
 	}
-	msg := "Nothing was changed. " + accounts + " (officers' calendars, the organization calendar or Drive) cannot be moved to this client secret: their tokens were sealed with a secret the dashboard no longer has. Saving it anyway means each of them must be connected again."
-	if clearing {
-		msg = "Nothing was changed. Removing the Google OAuth client discards the key that " + accounts + " (officers' calendars, the organization calendar or Drive) are sealed with. Removing it anyway means each of them must be connected again, even if the same client is added back later."
-	}
+	msg := "Nothing was changed. " + accounts + " (officers' calendars, the organization calendar or Drive) were connected through a different OAuth client ID. " +
+		"Google accepts them only from that client, so with this one each of them must be connected again."
 	return &APIError{Status: http.StatusConflict, Code: "conflict", Message: msg, Details: map[string]any{"reason": "reconnect_required", "accounts": n}}
+}
+
+// sealingKeyCommands give an install its token sealing key (docs/configuration.md, "Token
+// sealing key"); the same steps as turning on the managed directory.
+var sealingKeyCommands = connEnableCommands
+
+// errSealingKeyMissing refuses any change of the Google OAuth client on an install
+// without a token sealing key: stored Google tokens are then sealed with a key derived
+// from the client secret, and replacing or removing it would leave them unreadable.
+func errSealingKeyMissing() error {
+	return &APIError{Status: http.StatusConflict, Code: "conflict",
+		Message: "Nothing was changed. This install has no token sealing key, so connected Google accounts are sealed with the current client secret and changing it would disconnect them. " +
+			"On the host, as root, run the commands shown (scripts/setup host --yes creates secrets/app/token-sealing-key), then change the client here.",
+		Details: map[string]any{"reason": "sealing_key_missing", "enableCommands": sealingKeyCommands}}
 }
 
 // connectionChange saves values for a connection (or removes its saved files when values
 // is nil), then swaps the affected clients in. It returns how many connected Google
 // accounts must reconnect (non-zero only when reconnect confirmed it).
 //
-// The change is crash-safe. A journal naming the files before and after is written first
-// (managed.Dir.BeginChange). One database transaction then holds the owner check, the
-// audit row (whose ID is the journal's) and, for the Google OAuth client, the re-sealing
-// of every stored Google token under the key in effect afterwards; the files are written
-// as its last step. A failed transaction puts the files back. If the process stops at any
-// point, the next start (RecoverConnections) reads the journal, finds out from the audit
-// row whether the transaction committed, finishes or undoes the file change accordingly
-// and re-seals stored tokens with both keys known, so no token is left under a key the
-// dashboard no longer has.
+// One database transaction holds the owner check and the audit row; the files are written
+// as its last step and put back if it fails. For the Google OAuth client:
+//   - Without a token sealing key nothing may change (errSealingKeyMissing).
+//   - With one, stored tokens do not depend on the client secret. Rows still sealed under
+//     the legacy client-secret key are moved to the sealing key first, in their own
+//     durable transaction: that step is right whether or not the file change follows, so
+//     nothing has to be made atomic across the database and the files.
+//   - A different client ID invalidates the grants of the old one at Google: they are
+//     counted, the change needs the owner's confirmation, and those grants then report
+//     that they need reconnecting (their stored client ID no longer matches).
 func (c *Ctx) connectionChange(d connDef, values map[string]string, forced, reconnect bool) (connDTO, int, error) {
 	s := c.S
 	s.connMu.Lock()
@@ -393,10 +407,6 @@ func (c *Ctx) connectionChange(d connDef, values map[string]string, forced, reco
 	ctx := c.Context()
 	cn := s.cfg.Connections
 	dir := cn.Dir
-	if err := s.settlePendingChange(ctx); err != nil {
-		s.log.Error("an interrupted change of saved keys could not be finished", "error", err)
-		return connDTO{}, 0, fail(http.StatusInternalServerError, "internal", "An earlier change of saved keys was interrupted and could not be finished; restart the dashboard and try again")
-	}
 	before, _ := s.connValues()
 
 	// The values in effect once the change is made.
@@ -412,49 +422,41 @@ func (c *Ctx) connectionChange(d connDef, values map[string]string, forced, reco
 		}
 	}
 	google := d.Name == connGoogleOAuth
-	var cur, next *calendar.Sealer
+	beforeID, afterID := "", ""
 	if google {
-		// Held until the new sealer is in use: no token sealed under the old key can be
-		// written between the re-seal and the swap (sealedWrite).
-		s.sealMu.Lock()
-		defer s.sealMu.Unlock()
-		cur = s.sealer()
-		if after[managed.GoogleClientSecret] != "" && after[managed.GoogleClientID] != "" {
-			next = calendar.NewSealer(after[managed.GoogleClientSecret]).WithEarlier(cur)
-			if old := before[managed.GoogleClientSecret]; old != "" {
-				next = next.WithEarlier(calendar.NewSealer(old))
+		if len(s.cfg.SealingKey) == 0 {
+			return connDTO{}, 0, errSealingKeyMissing()
+		}
+		beforeID, afterID = before[managed.GoogleClientID], after[managed.GoogleClientID]
+		if after[managed.GoogleClientSecret] == "" || afterID == "" {
+			afterID = "" // no working client afterwards: grants wait, unchanged, for one
+		}
+		if old := before[managed.GoogleClientSecret]; old != "" && old != after[managed.GoogleClientSecret] {
+			legacy := calendar.NewKeyedSealer(s.cfg.SealingKey, old)
+			var lost int
+			err := s.db.WriteDurable(ctx, func(q *store.Queries) error {
+				var err error
+				_, lost, err = q.ResealGoogleTokens(ctx, legacy.Reseal)
+				return err
+			})
+			if err != nil {
+				return connDTO{}, 0, err
+			}
+			if lost > 0 {
+				s.log.Warn("some stored Google tokens open with neither the token sealing key nor the client secret; those accounts must reconnect", "accounts", lost)
 			}
 		}
 	}
 
-	beforeFiles, err := dir.Snapshot(d.keys()...)
-	if err != nil {
-		s.log.Error("connection files could not be read", "connection", d.Name, "error", err)
-		return connDTO{}, 0, fail(http.StatusInternalServerError, "internal", "The key could not be saved on the host: "+err.Error())
-	}
-	afterFiles := managed.Files{}
-	for _, f := range d.Fields {
-		afterFiles[f.Key] = nil
-		if values != nil {
-			v := values[f.Key]
-			afterFiles[f.Key] = &v
-		}
-	}
-	change := managed.Change{ID: auth.UUID(), Connection: d.Name, Before: beforeFiles, After: afterFiles}
-	if err := dir.BeginChange(change); err != nil {
-		s.log.Error("connection change could not be journaled", "connection", d.Name, "error", err)
-		return connDTO{}, 0, fail(http.StatusInternalServerError, "internal", "The key could not be saved on the host: "+err.Error())
-	}
-
 	var undo func() error
 	var dto connDTO
-	lost := 0
+	affected := 0
 	action := "connection.updated"
 	if values == nil {
 		action = "connection.cleared"
 	}
-	err = s.db.Write(ctx, func(q *store.Queries) error {
-		undo, lost = nil, 0
+	err := s.db.Write(ctx, func(q *store.Queries) error {
+		undo, affected = nil, 0
 		if _, err := c.ownerIn(q); err != nil {
 			return err
 		}
@@ -462,28 +464,31 @@ func (c *Ctx) connectionChange(d connDef, values map[string]string, forced, reco
 		if err != nil {
 			return err
 		}
-		switch {
-		case next != nil:
-			if _, lost, err = q.ResealGoogleTokens(ctx, next.Reseal); err != nil {
+		if google && afterID != "" {
+			// Grants stored before the issuing client was recorded belong to the client in
+			// effect until now (or, when there was none, are assumed to be this one's).
+			adopt := beforeID
+			if adopt == "" {
+				adopt = afterID
+			}
+			if err := q.AdoptGoogleGrants(ctx, adopt); err != nil {
 				return err
 			}
-		case google && cur != nil:
-			// No client afterwards: every stored token becomes unusable. Count them.
-			if _, lost, err = q.ResealGoogleTokens(ctx, func(v string) (string, bool, bool) { return v, false, v == "" }); err != nil {
+			if affected, err = q.GoogleGrantsBoundElsewhere(ctx, afterID); err != nil {
 				return err
 			}
-		}
-		if lost > 0 && !reconnect {
-			return errReconnect(lost, next == nil)
+			if affected > 0 && !reconnect {
+				return errReconnect(affected)
+			}
 		}
 		now := connSnapshot(d, after, values != nil)
 		if forced {
 			now["savedAfterFailedTest"] = true
 		}
-		if lost > 0 {
-			now["googleAccountsToReconnect"] = lost
+		if affected > 0 {
+			now["googleAccountsToReconnect"] = affected
 		}
-		if err := c.auditWithID(ctx, q, change.ID, action, "connection", d.Name, connSnapshotDTO(was), now); err != nil {
+		if err := c.audit(ctx, q, action, "connection", d.Name, connSnapshotDTO(was), now); err != nil {
 			return err
 		}
 		if values != nil {
@@ -499,127 +504,26 @@ func (c *Ctx) connectionChange(d connDef, values map[string]string, forced, reco
 		return err
 	})
 	if err != nil {
-		settled := true
 		if undo != nil {
 			if uerr := undo(); uerr != nil {
-				// The journal stays: the next start (or the next change) puts the files back.
-				settled = false
-				s.log.Error("connection files could not be put back after a failed save; the next start puts them back", "connection", d.Name, "error", uerr)
-			}
-		}
-		if settled {
-			if eerr := dir.EndChange(); eerr != nil {
-				s.log.Warn("the change journal could not be removed", "error", eerr)
+				s.log.Error("connection files could not be put back after a failed save", "connection", d.Name, "error", uerr)
 			}
 		}
 		return connDTO{}, 0, err
 	}
-	s.applyConnection(d.Name, after, next)
-	if err := dir.EndChange(); err != nil {
-		// Committed: the next start finds the audit row and only re-checks the tokens.
-		s.log.Warn("the change journal could not be removed", "error", err)
-	}
+	s.applyConnection(d.Name, after)
 	s.log.Info("connection changed", "connection", d.Name, "action", action, "by", c.User.ID)
-	return dto, lost, nil
+	return dto, affected, nil
 }
 
-// RecoverConnections settles a change of saved keys that was interrupted (the process
-// stopped between writing the journal and removing it). serve calls it once at start,
-// before any worker runs.
-func (s *Server) RecoverConnections(ctx context.Context) error {
-	s.connMu.Lock()
-	defer s.connMu.Unlock()
-	return s.settlePendingChange(ctx)
-}
-
-// settlePendingChange finishes a journaled change whose audit row committed, or undoes
-// one whose row did not, then rebuilds that connection's clients from the files. For the
-// Google OAuth client the sealer knows the secrets before and after the change and every
-// stored token is re-sealed under the one in effect. Callers hold connMu.
-func (s *Server) settlePendingChange(ctx context.Context) error {
-	cn := s.cfg.Connections
-	if cn == nil {
+// AdoptGoogleGrants binds the Google grants stored before the issuing client was recorded
+// to the client in effect. serve calls it once at start.
+func (s *Server) AdoptGoogleGrants(ctx context.Context) error {
+	g := s.google()
+	if g == nil {
 		return nil
 	}
-	ch, err := cn.Dir.PendingChange()
-	if err != nil || ch == nil {
-		return err
-	}
-	d, ok := connByName(ch.Connection)
-	if !ok {
-		return errors.New("the change journal names an unknown connection")
-	}
-	// Changes of one connection are serialized and each is journaled, so its audit row, if
-	// it committed, is among the newest of that connection.
-	rows, err := s.db.Read().Audit(ctx, store.AuditFilter{EntityType: "connection", EntityID: d.Name, Limit: 20})
-	if err != nil {
-		return err
-	}
-	committed := false
-	for _, r := range rows {
-		committed = committed || r.ID == ch.ID
-	}
-	keep := ch.Before
-	if committed {
-		keep = ch.After
-	}
-	google := d.Name == connGoogleOAuth
-	if google {
-		s.sealMu.Lock()
-		defer s.sealMu.Unlock()
-	}
-	var applyErr error
-	if now, err := cn.Dir.Snapshot(d.keys()...); err != nil || !sameFiles(now, keep) {
-		applyErr = cn.Dir.Apply(keep) // rewritten only when they differ, so "last changed" stays true
-	}
-	values, _ := s.connValues()
-	var sealer *calendar.Sealer
-	if google && values[managed.GoogleClientID] != "" && values[managed.GoogleClientSecret] != "" {
-		sealer = calendar.NewSealer(values[managed.GoogleClientSecret]).WithEarlier(s.sealer())
-		for _, side := range []managed.Files{ch.Before, ch.After} {
-			secret := strings.TrimSpace(cn.Host[managed.GoogleClientSecret])
-			if v, ok := side[managed.GoogleClientSecret]; ok && v != nil {
-				secret = *v
-			}
-			if secret != "" {
-				sealer = sealer.WithEarlier(calendar.NewSealer(secret))
-			}
-		}
-	}
-	s.applyConnection(d.Name, values, sealer)
-	if applyErr != nil {
-		return applyErr // the journal stays; the sealer in use opens tokens under either secret
-	}
-	if sealer != nil {
-		var lost int
-		err := s.db.Write(ctx, func(q *store.Queries) error {
-			var err error
-			_, lost, err = q.ResealGoogleTokens(ctx, sealer.Reseal)
-			return err
-		})
-		if err != nil {
-			return err
-		}
-		if lost > 0 {
-			s.log.Warn("some stored Google tokens cannot be opened with the OAuth client secret; those accounts must reconnect", "accounts", lost)
-		}
-	}
-	verb := "undone"
-	if committed {
-		verb = "finished"
-	}
-	s.log.Warn("an interrupted change of saved keys was "+verb, "connection", d.Name)
-	return cn.Dir.EndChange()
-}
-
-func sameFiles(a, b managed.Files) bool {
-	for k, v := range b {
-		w := a[k]
-		if (v == nil) != (w == nil) || (v != nil && strings.TrimSpace(*v) != *w) {
-			return false
-		}
-	}
-	return true
+	return s.db.Write(ctx, func(q *store.Queries) error { return q.AdoptGoogleGrants(ctx, g.ClientID) })
 }
 
 // connSnapshot and connSnapshotDTO are the audit record of a change: where the values

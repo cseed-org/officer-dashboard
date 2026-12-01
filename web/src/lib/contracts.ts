@@ -1356,7 +1356,8 @@ export const OnboardingCompleteResponse = z.object({ user: CurrentUser, onboardi
 export const CalendarSettings = z.object({
   mode: DeliveryMode, hasProfile: z.boolean(), activeEmail: z.string().nullable(),
   ics: z.object({ configured: z.boolean() }),
-  google: z.object({ configured: z.boolean(), connected: z.boolean(), accountEmail: z.string().nullable(), connectedAt: IsoDateTime.nullable() }),
+  /** needsReconnect: the grant was issued by an OAuth client the dashboard no longer uses; Google refuses it until the officer connects again. */
+  google: z.object({ configured: z.boolean(), connected: z.boolean(), accountEmail: z.string().nullable(), connectedAt: IsoDateTime.nullable(), needsReconnect: z.boolean() }),
 });
 export type CalendarSettings = z.infer<typeof CalendarSettings>;
 export const CalendarModeRequest = z.object({ mode: DeliveryMode });
@@ -1828,7 +1829,7 @@ export type Program = z.infer<typeof Program>;
 export const ProgramsResponse = z.object({programs: z.array(Program)});
 export const ProgramResponse = z.object({program: Program});
 export const ProgramTracksResponse = z.object({tracks: z.array(ProgramTrack)});
-/** needsReconnect: the org refresh token was revoked. lastSyncError: the last failed pass (null when healthy). */
+/** needsReconnect: the org refresh token was revoked, or was issued by an OAuth client the dashboard no longer uses. lastSyncError: the last failed pass (null when healthy). */
 export const OrgGoogleStatus = z.object({configured: z.boolean(), connected: z.boolean(), email: z.string().nullable(), needsReconnect: z.boolean(), lastSyncError: z.string().nullable()});
 export type OrgGoogleStatus = z.infer<typeof OrgGoogleStatus>;
 /** Owners' view of file storage (server/internal/api/drive.go). Never carries tokens. */

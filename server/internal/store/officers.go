@@ -335,6 +335,8 @@ type GoogleToken struct {
 	SealedAccess  *string
 	AccessExpires *int64
 	ConnectedAt   int64
+	// ClientID is the OAuth client that issued the grant (nil: stored before it was kept).
+	ClientID *string
 }
 
 // Destination is the calendar_deliveries destination of this grant's calendar:
@@ -384,8 +386,8 @@ func (q *Queries) GoogleTokenFor(ctx context.Context, userID string) (*GoogleTok
 	var t GoogleToken
 	var exp *Ms
 	var at Ms
-	err := q.q.QueryRowContext(ctx, `SELECT user_id,account_sub,account_email,sealed_refresh_token,sealed_access_token,access_expires_at,connected_at FROM google_calendar_tokens WHERE user_id=?`, userID).
-		Scan(&t.UserID, &t.AccountSub, &t.AccountEmail, &t.SealedRefresh, &t.SealedAccess, &exp, &at)
+	err := q.q.QueryRowContext(ctx, `SELECT user_id,account_sub,account_email,sealed_refresh_token,sealed_access_token,access_expires_at,connected_at,oauth_client_id FROM google_calendar_tokens WHERE user_id=?`, userID).
+		Scan(&t.UserID, &t.AccountSub, &t.AccountEmail, &t.SealedRefresh, &t.SealedAccess, &exp, &at, &t.ClientID)
 	if err != nil {
 		return nil, notFound(err)
 	}
@@ -394,10 +396,10 @@ func (q *Queries) GoogleTokenFor(ctx context.Context, userID string) (*GoogleTok
 }
 
 func (q *Queries) SaveGoogleToken(ctx context.Context, t GoogleToken) error {
-	return q.Exec(ctx, `INSERT INTO google_calendar_tokens(user_id,account_sub,account_email,sealed_refresh_token,sealed_access_token,access_expires_at,connected_at) VALUES(?,?,?,?,?,?,?)
+	return q.Exec(ctx, `INSERT INTO google_calendar_tokens(user_id,account_sub,account_email,sealed_refresh_token,sealed_access_token,access_expires_at,connected_at,oauth_client_id) VALUES(?,?,?,?,?,?,?,?)
 		ON CONFLICT(user_id) DO UPDATE SET account_sub=excluded.account_sub,account_email=excluded.account_email,sealed_refresh_token=excluded.sealed_refresh_token,
-		sealed_access_token=excluded.sealed_access_token,access_expires_at=excluded.access_expires_at,connected_at=excluded.connected_at`,
-		t.UserID, t.AccountSub, t.AccountEmail, t.SealedRefresh, t.SealedAccess, t.AccessExpires, t.ConnectedAt)
+		sealed_access_token=excluded.sealed_access_token,access_expires_at=excluded.access_expires_at,connected_at=excluded.connected_at,oauth_client_id=excluded.oauth_client_id`,
+		t.UserID, t.AccountSub, t.AccountEmail, t.SealedRefresh, t.SealedAccess, t.AccessExpires, t.ConnectedAt, t.ClientID)
 }
 
 func (q *Queries) UpdateGoogleAccess(ctx context.Context, userID, sealedAccess string, expires int64) error {

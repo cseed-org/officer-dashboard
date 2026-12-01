@@ -18,6 +18,11 @@ const SOURCE: Record<Connection['source'], string> = { dashboard: 'Dashboard', h
 /** The server refuses a Google OAuth change that would leave connected Google accounts unusable until the owner confirms. */
 const needsReconnect = (e: unknown) =>
   e instanceof ApiCallError && e.status === 409 && (e.details as { reason?: string } | undefined)?.reason === 'reconnect_required';
+/** The refusal's message, with the host commands it refers to when it carries them. */
+const refusalText = (e: unknown) => {
+  const commands = e instanceof ApiCallError ? (e.details as { enableCommands?: string[] } | undefined)?.enableCommands : undefined;
+  return commands?.length ? `${errorMessage(e)} Commands: ${commands.join(' ; ')}` : errorMessage(e);
+};
 const reconnectNote = (n: number) =>
   n > 0 ? ` ${n === 1 ? 'One connected Google account' : `${n} connected Google accounts`} must be connected again.` : '';
 
@@ -91,7 +96,7 @@ function ConnectionRow({ conn, writable, onChange }: { conn: Connection; writabl
       setFailed(refused);
       setForced(force);
       setConfirmReconnect(needsReconnect(e));
-      setNote({ tone: 'negative', text: errorMessage(e) });
+      setNote({ tone: 'negative', text: refusalText(e) });
     } finally {
       setBusy('');
     }
@@ -118,7 +123,7 @@ function ConnectionRow({ conn, writable, onChange }: { conn: Connection; writabl
         // Keep the dialog open: the owner decides whether everyone reconnects.
         setRemoveRefused(errorMessage(e));
       } else {
-        setNote({ tone: 'negative', text: errorMessage(e) });
+        setNote({ tone: 'negative', text: refusalText(e) });
         closeRemove();
       }
     } finally {

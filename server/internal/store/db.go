@@ -326,6 +326,37 @@ func (d *DB) Write(ctx context.Context, fn func(w *Queries) error) error {
 	return tx.Commit()
 }
 
+// WriteDurable is Write whose commit is on disk when it returns. The writer runs with
+// synchronous=NORMAL, where a WAL commit can be lost at power loss; this transaction runs
+// with synchronous=FULL, so a step that must not be undone by a crash (one that a later
+// file change relies on) is flushed before the caller goes on.
+func (d *DB) WriteDurable(ctx context.Context, fn func(w *Queries) error) error {
+	conn, err := d.W.Conn(ctx) // the single writer connection, held throughout
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `PRAGMA synchronous=FULL`); err != nil {
+		return err
+	}
+	defer conn.ExecContext(context.WithoutCancel(ctx), `PRAGMA synchronous=NORMAL`)
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if p := recover(); p != nil {
+			_ = tx.Rollback()
+			panic(p)
+		}
+	}()
+	if err := fn(&Queries{q: tx}); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
 // IsConflict reports whether err is SQLite refusing a write because of the data already
 // there: a UNIQUE/PRIMARY KEY/FOREIGN KEY constraint or a trigger's RAISE(ABORT), which
 // SQLite reports as SQLITE_CONSTRAINT. NOT NULL and CHECK failures are left out: handlers

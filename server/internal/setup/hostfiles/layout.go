@@ -67,6 +67,11 @@ var Secrets = []SecretSpec{
 	{Name: "tunnel-token", Path: "secrets/tunnel-token", Owner: TunnelIDs, EnvFile: ".env", EnvKey: "TUNNEL_TOKEN_FILE", EnvValue: "./secrets/tunnel-token"},
 	{Name: "discord-client-secret", Path: "secrets/app/discord-client-secret", Owner: AppIDs, EnvFile: "dashboard.env", EnvKey: "DISCORD_CLIENT_SECRET_FILE", EnvValue: "/run/secrets/app/discord-client-secret"},
 	{Name: "discord-webhook-url", Path: "secrets/app/discord-webhook-url", Owner: AppIDs, EnvFile: "dashboard.env", EnvKey: "DISCORD_WEBHOOK_URL_FILE", EnvValue: "/run/secrets/app/discord-webhook-url", Optional: true},
+	// The key stored Google tokens are sealed with (calendar.NewKeyedSealer): 32 random bytes,
+	// hex. `setup host` generates it once and never rotates it; it lives in the read-only
+	// secrets/app, never in the directory the dashboard can write. A database restored
+	// without it keeps its Google grants only until they are reconnected.
+	{Name: "token-sealing-key", Path: "secrets/app/token-sealing-key", Owner: AppIDs, EnvFile: "dashboard.env", EnvKey: "TOKEN_SEALING_KEY_FILE", EnvValue: "/run/secrets/app/token-sealing-key"},
 	{Name: "discord-bot-token", Path: "secrets/app/discord-bot-token", Owner: AppIDs, EnvFile: "dashboard.env", EnvKey: "DISCORD_BOT_TOKEN_FILE", EnvValue: "/run/secrets/app/discord-bot-token", Optional: true},
 	// backup.env.example: "#DISCORD_WEBHOOK_URL_FILE=/run/secrets/backup/discord-webhook-url",
 	// the backup sidecar's failure alerts; `setup discord connect` writes the same webhook

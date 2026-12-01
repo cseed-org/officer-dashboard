@@ -52,7 +52,8 @@ Each is off until set; the log says "not configured" at startup for each one tha
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | – | Google sign-in for calendars, per-officer sync (callback `${APP_URL}/auth/google/callback`) and the org calendar (callback `${APP_URL}/auth/org-google/callback`), set up in [Google calendar setup](deploy/google-calendar.md); and the Google account the dashboard stores files as (callback `${APP_URL}/auth/drive-google/callback`, connected by an owner in Setup → Google Drive; see [Integrations](integrations.md#files-in-a-google-shared-drive)). The secret also seals stored Google tokens: changing it means every Google connection must be made again |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | – | Google sign-in for calendars, per-officer sync (callback `${APP_URL}/auth/google/callback`) and the org calendar (callback `${APP_URL}/auth/org-google/callback`), set up in [Google calendar setup](deploy/google-calendar.md); and the Google account the dashboard stores files as (callback `${APP_URL}/auth/drive-google/callback`, connected by an owner in Setup → Google Drive; see [Integrations](integrations.md#files-in-a-google-shared-drive)). On an install without `TOKEN_SEALING_KEY` the secret also seals stored Google tokens, so it cannot be changed without every Google connection being made again |
+| `TOKEN_SEALING_KEY` | – | the key stored Google tokens are sealed with: 32 random bytes in hex, as a file (`TOKEN_SEALING_KEY_FILE=/run/secrets/app/token-sealing-key`). `scripts/setup host` generates it once and never replaces it; see [Token sealing key](#token-sealing-key). Without it the Google OAuth client cannot be changed in Settings |
 | `DRIVE_ROOT_FOLDER_ID` | – | the Shared Drive folder the dashboard files everything under. Usually chosen in Settings instead; when set here it wins and Settings shows it read-only |
 | `DRIVE_QUOTA_BYTES` | `100e9` (100 GB) | the storage the daily Drive check measures usage against; owners get a Discord alert (through `DISCORD_WEBHOOK_URL`, else the log) at 70 %. A plain byte count or `e` notation |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | – | the alternative to a connected account: a Google service-account key, accepted **only** as `GOOGLE_SERVICE_ACCOUNT_JSON_FILE` (a path to the key file). A direct value stops startup. It needs `DRIVE_ROOT_FOLDER_ID`, and is used only while no account is connected in Settings |
@@ -178,9 +179,11 @@ rebuild needs no configuration), inline styles, images from this origin, `data:`
 plugins and `<base>` are refused. Every other response (JSON, files, redirects) gets
 `default-src 'none'`.
 
-**Not yet separate:** Google Calendar refresh tokens are sealed with a key derived from
-`GOOGLE_OAUTH_CLIENT_SECRET`. A dedicated `TOKEN_SEAL_KEY` (so rotating the OAuth secret does
-not orphan stored tokens, and one leaked secret does not expose both) is planned, not built.
+**Token sealing:** stored Google tokens are sealed with `TOKEN_SEALING_KEY` (see
+[Token sealing key](#token-sealing-key)), separate from `GOOGLE_OAUTH_CLIENT_SECRET`, so
+rotating the OAuth secret does not orphan stored tokens and one leaked secret does not
+expose both. An install that has not re-run `scripts/setup host` since the key was added
+still seals with a key derived from the client secret.
 
 Static files are served for every path outside `/api/` and `/auth/`, **without** a session:
 the pages are shells and the data behind them is API-protected. The frontend redirects unauthenticated users after `GET /api/me`.
@@ -278,15 +281,16 @@ keys, are still set on the host only.
   A failed test refuses the save unless the owner chooses **Save anyway**. Format checks
   cannot be skipped: a webhook must be on Discord's host and a key must be a service-account
   key whose token address is Google's.
-- **Google client secret.** Stored Google tokens are sealed with a key derived from it.
-  Replacing it in the dashboard seals every stored token again in the same transaction, so
-  connected accounts stay connected. The change is journaled in the managed directory
-  (`.pending-change`) before any file is touched; if the dashboard stops part-way, the next
-  start finishes or undoes it and re-seals the stored tokens with both secrets known.
-  Removing the only client, or saving one that cannot open the stored tokens, is refused
-  with the number of Google accounts affected; the owner can confirm, and those accounts
-  must then reconnect. Changing `GOOGLE_OAUTH_CLIENT_SECRET_FILE` on the host by hand still
-  makes stored tokens unreadable, as before.
+- **Google client secret.** Stored Google tokens are sealed with the install's token
+  sealing key (below), not with the client secret, so replacing or removing the secret in
+  the dashboard is a plain file change and connected accounts stay connected. Without the
+  key the dashboard refuses to change the Google OAuth client at all and names the commands
+  that add it.
+- **Google client ID.** Google accepts a grant only from the OAuth client that issued it,
+  whatever the dashboard does with its tokens. A save (or a removal that falls back to the
+  host's client) that changes the client ID is refused with the number of connected
+  Google accounts it affects; the owner can confirm, and those accounts then show that they
+  must reconnect. A consent that began under the old client is refused when it returns.
 - **The webhook on the host.** The backup service (`backup.env`) and `scripts/update` read
   the host's webhook files and keep doing so. `scripts/setup discord connect` sets them when
   there is none; `scripts/setup host --yes --rotate discord-webhook-url --rotate
@@ -999,9 +1003,23 @@ For invite DMs set `DISCORD_BOT_TOKEN_FILE`; for notifications set
 uses `CLOUDFLARE_API_TOKEN_FILE` plus its account/resource IDs. Those secret
 values stay in host files; Setup takes only the four connections listed above.
 
-The OAuth sealing key is derived from the Google OAuth client secret. Replace
-the secret in Setup › Connections, which re-seals the saved Google grants; a
-secret changed in the host file by hand leaves them unreadable.
+### Token sealing key
+
+Stored Google tokens (officers' calendars, the organization calendar, Drive) are
+sealed with AES-256-GCM under a key derived from `secrets/app/token-sealing-key`
+(`TOKEN_SEALING_KEY_FILE` in `dashboard.env`), 32 random bytes in hex. `scripts/setup
+host --yes` generates it once, on a new install and on a re-run for an existing one, in
+the read-only `secrets/app` (owner 10001, mode 0400); it is never rotated or generated
+inside the container. `scripts/setup check` and `verify` report it when missing,
+`scripts/setup export` always carries it, and the recovery kit lists it: a database
+restored without it keeps its Google grants only until they are reconnected.
+
+Tokens stored before the key existed were sealed with a key derived from the Google
+OAuth client secret. The dashboard still opens those and moves each one to the sealing
+key the first time it reads it; before the dashboard changes the client secret, it moves
+any that are left in one durable transaction. Without the sealing key, tokens stay
+sealed with the client secret: the dashboard then refuses to change the Google OAuth
+client, and a secret changed in the host file by hand leaves them unreadable.
 `BOOTSTRAP_OWNER_DISCORD_ID` and `BOOTSTRAP_OWNER_NAME` provision the initial
 owner only; absence does not remove an existing owner.
 

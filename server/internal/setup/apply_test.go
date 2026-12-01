@@ -602,7 +602,7 @@ func TestApplyRefusesATunnelTokenFileElsewhere(t *testing.T) {
 func TestApplyRefusesASymlinkedSecretsDirectory(t *testing.T) {
 	r := newApplyRig(t, cffake.Fresh())
 	app := filepath.Join(r.dir, "secrets/app")
-	if err := os.Remove(app); err != nil {
+	if err := os.RemoveAll(app); err != nil { // holds the token sealing key `setup host` made
 		t.Fatal(err)
 	}
 	if err := os.Symlink(t.TempDir(), app); err != nil {

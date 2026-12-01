@@ -73,7 +73,7 @@ func hostSettings(getenv func(string) string) (func(string) string, error) {
 		return nil, errors.New("CLOUDFLARE_ACCESS_SYNC_TOKEN must be set as CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE, a path to the token file")
 	}
 	values := map[string]string{}
-	for _, key := range []string{"DEV_AUTH_KEY", "DISCORD_CLIENT_SECRET", "DISCORD_WEBHOOK_URL", "DISCORD_BOT_TOKEN", "SMTP_USERNAME", "SMTP_PASSWORD", "GOOGLE_OAUTH_CLIENT_SECRET", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCESS_SYNC_TOKEN", "GOOGLE_SERVICE_ACCOUNT_JSON"} {
+	for _, key := range []string{"DEV_AUTH_KEY", "DISCORD_CLIENT_SECRET", "DISCORD_WEBHOOK_URL", "DISCORD_BOT_TOKEN", "SMTP_USERNAME", "SMTP_PASSWORD", "GOOGLE_OAUTH_CLIENT_SECRET", "TOKEN_SEALING_KEY", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCESS_SYNC_TOKEN", "GOOGLE_SERVICE_ACCOUNT_JSON"} {
 		path := getenv(key + "_FILE")
 		if path == "" {
 			continue

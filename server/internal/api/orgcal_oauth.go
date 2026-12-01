@@ -27,8 +27,10 @@ func (s *Server) orgGoogle() *calendar.Google {
 // Google revoked its access, and the last recorded pass error ("" when none).
 func (c *Ctx) orgGoogleState() (email *string, reconnect bool, lastErr string, err error) {
 	a, err := c.S.db.Read().OrgGoogleAccount(c.Context())
+	stale := false
 	if err == nil {
 		email = &a.Email
+		stale = !grantBound(a.ClientID, c.S.google()) // issued by another OAuth client
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return nil, false, "", err
 	}
@@ -37,7 +39,7 @@ func (c *Ctx) orgGoogleState() (email *string, reconnect bool, lastErr string, e
 	}
 	c.S.orgRunMu.Lock()
 	defer c.S.orgRunMu.Unlock()
-	return email, c.S.orgNeedsReauth, c.S.orgLastError, nil
+	return email, c.S.orgNeedsReauth || stale, c.S.orgLastError, nil
 }
 func (c *Ctx) orgGoogleStatus() error {
 	if _, err := c.requireLeadership(); err != nil {
@@ -63,7 +65,7 @@ func (c *Ctx) orgGoogleConnect() error {
 		return fail(503, "not_configured", "Google Calendar OAuth is not configured")
 	}
 	state, verifier := auth.RandomToken(32), auth.RandomToken(32)
-	for name, v := range map[string]string{"org_google_state": state, "org_google_verifier": verifier, "org_google_user": c.User.ID} {
+	for name, v := range map[string]string{"org_google_state": state, "org_google_verifier": verifier, "org_google_user": c.User.ID, "org_google_client": g.ClientID} {
 		c.S.setCookie(c.W, c.S.hostPrefixed(name), v, c.S.now().Add(10*time.Minute), 600)
 	}
 	http.Redirect(c.W, c.R, (orgcal.Client{OAuth: g}).ConsentURL(state, pkceChallenge(verifier)), http.StatusFound)
@@ -73,7 +75,8 @@ func (c *Ctx) orgGoogleCallback() error {
 	stored := c.cookie(c.S.hostPrefixed("org_google_state"))
 	verifier := c.cookie(c.S.hostPrefixed("org_google_verifier"))
 	user := c.cookie(c.S.hostPrefixed("org_google_user"))
-	for _, n := range []string{"org_google_state", "org_google_verifier", "org_google_user"} {
+	startedWith := c.cookie(c.S.hostPrefixed("org_google_client"))
+	for _, n := range []string{"org_google_state", "org_google_verifier", "org_google_user", "org_google_client"} {
 		c.S.clearCookie(c.W, c.S.hostPrefixed(n))
 	}
 	back := func(reason string) error {
@@ -95,6 +98,9 @@ func (c *Ctx) orgGoogleCallback() error {
 	if g == nil {
 		return back("not_configured")
 	}
+	if c.S.bindsClient(startedWith, g) != nil {
+		return back("failed") // began under a client that was replaced since
+	}
 	tok, err := g.Exchange(c.Context(), v.Get("code"), verifier)
 	if err != nil {
 		return back("failed")
@@ -112,8 +118,11 @@ func (c *Ctx) orgGoogleCallback() error {
 	}
 	c.S.cancelOrgPass()
 	c.S.orgMu.Lock()
-	a := store.OrgGoogleAccount{Subject: account.Sub, Email: account.Email, ExpiresAt: c.S.nowMs() + tok.ExpiresIn*1000, ConnectedBy: &c.User.ID}
+	a := store.OrgGoogleAccount{Subject: account.Sub, Email: account.Email, ExpiresAt: c.S.nowMs() + tok.ExpiresIn*1000, ConnectedBy: &c.User.ID, ClientID: &g.ClientID}
 	err = c.S.sealedWrite(c.Context(), func(sl *calendar.Sealer, q *store.Queries) error {
+		if err := c.S.bindsClient(startedWith, g); err != nil {
+			return err
+		}
 		a.SealedRefresh, a.SealedAccess = sl.Seal(tok.RefreshToken), sl.Seal(tok.AccessToken)
 		if _, err := c.ownerIn(q); err != nil {
 			return err
@@ -174,17 +183,19 @@ func (s *Server) orgAccess(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sl := s.sealer()
-	if a.ExpiresAt > s.nowMs()+60000 {
-		return sl.Open(a.SealedAccess)
-	}
-	refresh, err := sl.Open(a.SealedRefresh)
-	if err != nil {
-		return "", err
-	}
-	g := s.orgGoogle()
+	sl, g := s.sealer(), s.orgGoogle()
 	if g == nil {
 		return "", errGoogleNotConfigured
+	}
+	if !grantBound(a.ClientID, g) {
+		return "", calendar.ErrGoogleRevoked // issued by another OAuth client: reconnect
+	}
+	if a.ExpiresAt > s.nowMs()+60000 {
+		return s.openToken(ctx, sl, a.SealedAccess)
+	}
+	refresh, err := s.openToken(ctx, sl, a.SealedRefresh)
+	if err != nil {
+		return "", err
 	}
 	tok, err := g.Refresh(ctx, refresh)
 	if err != nil {

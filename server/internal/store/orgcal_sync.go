@@ -10,15 +10,16 @@ type OrgGoogleAccount struct {
 	Subject, Email, SealedRefresh, SealedAccess string
 	ExpiresAt                                   int64
 	ConnectedBy                                 *string
+	ClientID                                    *string // the OAuth client that issued the grant
 }
 
 func (q *Queries) OrgGoogleAccount(ctx context.Context) (*OrgGoogleAccount, error) {
 	var a OrgGoogleAccount
-	err := q.q.QueryRowContext(ctx, `SELECT subject,email,sealed_refresh,sealed_access,expires_at,connected_by FROM org_google_account WHERE id=1`).Scan(&a.Subject, &a.Email, &a.SealedRefresh, &a.SealedAccess, &a.ExpiresAt, &a.ConnectedBy)
+	err := q.q.QueryRowContext(ctx, `SELECT subject,email,sealed_refresh,sealed_access,expires_at,connected_by,oauth_client_id FROM org_google_account WHERE id=1`).Scan(&a.Subject, &a.Email, &a.SealedRefresh, &a.SealedAccess, &a.ExpiresAt, &a.ConnectedBy, &a.ClientID)
 	return &a, notFound(err)
 }
 func (q *Queries) SaveOrgGoogleAccount(ctx context.Context, a OrgGoogleAccount) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO org_google_account VALUES(1,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET subject=excluded.subject,email=excluded.email,sealed_refresh=excluded.sealed_refresh,sealed_access=excluded.sealed_access,expires_at=excluded.expires_at,connected_by=excluded.connected_by`, a.Subject, a.Email, a.SealedRefresh, a.SealedAccess, a.ExpiresAt, a.ConnectedBy)
+	_, err := q.q.ExecContext(ctx, `INSERT INTO org_google_account(id,subject,email,sealed_refresh,sealed_access,expires_at,connected_by,oauth_client_id) VALUES(1,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET subject=excluded.subject,email=excluded.email,sealed_refresh=excluded.sealed_refresh,sealed_access=excluded.sealed_access,expires_at=excluded.expires_at,connected_by=excluded.connected_by,oauth_client_id=excluded.oauth_client_id`, a.Subject, a.Email, a.SealedRefresh, a.SealedAccess, a.ExpiresAt, a.ConnectedBy, a.ClientID)
 	return err
 }
 func (q *Queries) DisconnectOrgGoogle(ctx context.Context) error {

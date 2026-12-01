@@ -23,7 +23,6 @@ import (
 	"officerdashboard/internal/files"
 	"officerdashboard/internal/managed"
 	"officerdashboard/internal/notify"
-	"officerdashboard/internal/store"
 )
 
 // Synthetic values in the real shapes. Each carries SENTINEL so a leak is easy to find.
@@ -39,6 +38,13 @@ const (
 	connOldSecret = "GOC" + "SPX-" + "SENTINELoldClientSecret01234"
 	connRoot      = "0AEl1ClubRootFolder9PVA"
 )
+
+// connKey is the token sealing key of the test install (secrets/app/token-sealing-key).
+var connKey = []byte("0123456789abcdef0123456789abcdef")
+
+// withoutSealingKey is an install that has not run `scripts/setup host` since the token
+// sealing key was added.
+func withoutSealingKey(c *Config) { c.SealingKey = nil }
 
 // connFake stands in for Discord and Google: every outbound call of the connections
 // code goes through it, whatever host it names.
@@ -123,6 +129,7 @@ func newConnEnv(t *testing.T, host map[string]string, mutate ...func(*Config)) *
 		c.Log = slog.New(slog.NewTextHandler(ce.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 		c.Notifier = notify.Console{Log: c.Log}
 		c.Connections = &Connections{Dir: managed.Dir{Path: ce.dir}, Host: host, BaseFiles: c.Files, HTTP: &http.Client{Transport: ce.fake}}
+		c.SealingKey = connKey
 		if id, secret := host[managed.GoogleClientID], host[managed.GoogleClientSecret]; id != "" && secret != "" {
 			c.Google = calendar.NewGoogle(id, secret, "http://localhost:8090/auth/google/callback")
 		}
@@ -311,7 +318,7 @@ func TestConnectionSecretsNeverLeave(t *testing.T) {
 
 func TestConnectionPrecedenceFallbackAndReload(t *testing.T) {
 	ce := newConnEnv(t, map[string]string{managed.DiscordBotToken: connBotOther, managed.DiscordWebhookURL: "https://discord.com" + connHostPath})
-	ce.srv.applyConnection(connDiscordWebhook, map[string]string{managed.DiscordWebhookURL: "https://discord.com" + connHostPath}, nil) // as built at startup
+	ce.srv.applyConnection(connDiscordWebhook, map[string]string{managed.DiscordWebhookURL: "https://discord.com" + connHostPath}) // as built at startup
 	notifyOnce := func() string {
 		before := len(ce.fake.posts)
 		ce.srv.notifier().Notify(context.Background(), notify.Event{Type: "request.submitted", Number: "PR-1", Title: "Pizza"}, "http://localhost/requests/1")
@@ -552,130 +559,6 @@ func TestConnectionsWithoutAWritableDirectory(t *testing.T) {
 		if _, err := os.Stat(missing); !os.IsNotExist(err) {
 			t.Fatalf("%s: the server created the directory", label)
 		}
-	}
-}
-
-// Stored Google tokens are sealed with a key derived from the OAuth client secret.
-// Replacing the secret seals every stored token again in the same transaction, so the
-// accounts stay connected, now and after a restart; a failed save changes nothing.
-func TestReplacingTheGoogleClientSecretKeepsStoredTokens(t *testing.T) {
-	ce := newConnEnv(t, map[string]string{managed.GoogleClientID: connClientID, managed.GoogleClientSecret: connOldSecret})
-	ctx := context.Background()
-	old := calendar.NewSealer(connOldSecret)
-	access, expires := old.Seal("user-access"), ce.clock.Add(time.Hour).UnixMilli()
-	err := ce.db.Write(ctx, func(q *store.Queries) error {
-		if err := q.SaveGoogleToken(ctx, store.GoogleToken{UserID: "user-priya", SealedRefresh: old.Seal("user-refresh"), SealedAccess: &access, AccessExpires: &expires, ConnectedAt: ce.clock.UnixMilli()}); err != nil {
-			return err
-		}
-		// A connected account without a cached access token.
-		if err := q.SaveGoogleToken(ctx, store.GoogleToken{UserID: "user-marcus", SealedRefresh: old.Seal("marcus-refresh"), ConnectedAt: ce.clock.UnixMilli()}); err != nil {
-			return err
-		}
-		if err := q.SaveOrgGoogleAccount(ctx, store.OrgGoogleAccount{Subject: "org", Email: "org@example.org", SealedRefresh: old.Seal("org-refresh"), SealedAccess: old.Seal("org-access"), ExpiresAt: expires}); err != nil {
-			return err
-		}
-		return q.ConnectDriveGoogle(ctx, store.DriveGoogleAccount{Subject: "drive", Email: "drive@example.org", SealedRefresh: old.Seal("drive-refresh"), SealedAccess: old.Seal("drive-access"), ExpiresAt: expires, ConnectedAt: ce.clock.UnixMilli()})
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	type sealed struct{ label, value, plain string }
-	stored := func() []sealed {
-		t.Helper()
-		q := ce.db.Read()
-		u, err := q.GoogleTokenFor(ctx, "user-priya")
-		if err != nil {
-			t.Fatal(err)
-		}
-		m, err := q.GoogleTokenFor(ctx, "user-marcus")
-		if err != nil {
-			t.Fatal(err)
-		}
-		org, err := q.OrgGoogleAccount(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		drive, err := q.DriveGoogleAccount(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if m.SealedAccess != nil && *m.SealedAccess != "" {
-			t.Fatalf("an absent access token became %q", *m.SealedAccess)
-		}
-		return []sealed{
-			{"officer refresh", u.SealedRefresh, "user-refresh"}, {"officer access", *u.SealedAccess, "user-access"},
-			{"second officer refresh", m.SealedRefresh, "marcus-refresh"},
-			{"org refresh", org.SealedRefresh, "org-refresh"}, {"org access", org.SealedAccess, "org-access"},
-			{"drive refresh", drive.SealedRefresh, "drive-refresh"}, {"drive access", drive.SealedAccess, "drive-access"},
-		}
-	}
-	opens := func(s *calendar.Sealer, want bool) {
-		t.Helper()
-		for _, v := range stored() {
-			plain, err := s.Open(v.value)
-			if want && (err != nil || plain != v.plain) {
-				t.Errorf("%s does not open: %v", v.label, err)
-			}
-			if !want && err == nil {
-				t.Errorf("%s still opens under the other secret", v.label)
-			}
-		}
-	}
-	before := stored()
-
-	// A save that fails changes nothing: not the tokens, not the files, not the client.
-	if _, err := ce.db.W.Exec(`CREATE TRIGGER fail_conn_audit BEFORE INSERT ON audit_log WHEN NEW.action='connection.updated' BEGIN SELECT RAISE(ABORT,'constraint: test audit failure'); END;`); err != nil {
-		t.Fatal(err)
-	}
-	expectStatus(t, "failed audit", ce.put("google-oauth", map[string]any{"clientId": connClientID, "clientSecret": connSecret}), 409)
-	if _, err := ce.db.W.Exec(`DROP TRIGGER fail_conn_audit`); err != nil {
-		t.Fatal(err)
-	}
-	// The file cannot be written: the re-sealing already done in the transaction rolls back.
-	if err := os.Mkdir(filepath.Join(ce.dir, "google-oauth-client-secret"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	expectStatus(t, "failed file write", ce.put("google-oauth", map[string]any{"clientId": connClientID, "clientSecret": connSecret}), 500)
-	if err := os.Remove(filepath.Join(ce.dir, "google-oauth-client-secret")); err != nil {
-		t.Fatal(err)
-	}
-	for i, v := range stored() {
-		if v.value != before[i].value {
-			t.Fatalf("%s changed although the save failed", v.label)
-		}
-	}
-	if entries, _ := os.ReadDir(ce.dir); len(entries) != 0 {
-		t.Fatalf("a failed save left files: %v", entries)
-	}
-	if ce.srv.google().ClientSecret != connOldSecret {
-		t.Fatal("a failed save changed the client in use")
-	}
-	opens(ce.srv.sealer(), true)
-
-	// The real replacement.
-	ce.mustOK(ce.put("google-oauth", map[string]any{"clientId": connClientID, "clientSecret": connSecret}))
-	if ce.srv.google().ClientSecret != connSecret {
-		t.Fatal("the new secret is not in use")
-	}
-	opens(ce.srv.sealer(), true)                // the running server
-	opens(calendar.NewSealer(connSecret), true) // a server started afterwards, which knows only the new secret
-	opens(old, false)
-	if c := ce.conn("google-oauth"); c["source"] != "dashboard" || c["state"] != "active" {
-		t.Fatalf("after replace: %v", c)
-	}
-	// The calendar status still reports the officer as connected.
-	if r := ce.mustOK(ce.get("/api/me/calendar", ce.officer())); r.at("google", "configured") != true {
-		t.Fatalf("calendar status: %s", r.Raw)
-	}
-
-	// Removing the saved client falls back to the host's secret, and seals back to it.
-	ce.mustOK(ce.do("DELETE", "/api/settings/connections/google-oauth", nil, ce.owner))
-	if ce.srv.google().ClientSecret != connOldSecret {
-		t.Fatal("the host secret is not back in use")
-	}
-	u, _ := ce.db.Read().GoogleTokenFor(ctx, "user-priya")
-	if plain, err := old.Open(u.SealedRefresh); err != nil || plain != "user-refresh" {
-		t.Fatalf("after falling back, the token is not sealed under the host secret: %v", err)
 	}
 }
 

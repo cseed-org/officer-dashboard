@@ -50,7 +50,7 @@ func TestConsentLabelsSelfDeclaredNameAndDestination(t *testing.T) {
 
 func TestOrgSyncStatusDoesNotExposeProviderError(t *testing.T) {
 	e := newEnv(t)
-	e.exec(`INSERT INTO org_google_account VALUES(1,'subject','account@example.invalid','refresh','access',0,'user-leadership')`)
+	e.exec(`INSERT INTO org_google_account(id,subject,email,sealed_refresh,sealed_access,expires_at,connected_by) VALUES(1,'subject','account@example.invalid','refresh','access',0,'user-leadership')`)
 	e.srv.recordOrgSync(errors.New("private@example.invalid credential=secret"))
 	r := e.get("/api/settings/org-google/status", e.as("user-leadership"))
 	expectStatus(t, "status", r, 200)

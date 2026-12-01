@@ -126,6 +126,21 @@ export function CalendarPanel({ next, removable = false, onState }: { next: stri
             <p class="notice" data-google-status>
               Google Calendar sync is not configured on this dashboard. Use .ics email invites for now.
             </p>
+          ) : st.google.connected && st.google.needsReconnect ? (
+            <>
+              <p class="notice notice--attention" data-google-status>
+                The dashboard now uses a different Google OAuth client, so Google no longer accepts your connection
+                {st.google.accountEmail ? ` as ${st.google.accountEmail}` : ''}. Connect again to resume syncing.
+              </p>
+              <div class="action-row">
+                <a class="btn btn--primary" href={connectHref} data-google-connect>
+                  Reconnect Google Calendar
+                </a>
+                <button type="button" class="btn" onClick={disconnect} disabled={busy}>
+                  Disconnect Google
+                </button>
+              </div>
+            </>
           ) : st.google.connected ? (
             <>
               <p class="notice notice--positive" data-google-status>

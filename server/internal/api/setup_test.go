@@ -48,8 +48,11 @@ func TestSetupStatusSafeConfiguredAndConnectedMetadata(t *testing.T) {
 			t.Fatalf("incomplete entry: %s", i.Key)
 		}
 	}
-	if len(byKey) != 10 || byKey["drive"] != "connected" || byKey["org-calendar"] != "missing" || byKey["sealing-key"] != "configured" {
+	if len(byKey) != 10 || byKey["drive"] != "connected" || byKey["org-calendar"] != "missing" || byKey["sealing-key"] != "missing" { // this server has no token sealing key
 		t.Fatalf("unexpected states: %v", byKey)
+	}
+	if !strings.Contains(string(r.Raw), "scripts/setup host --yes") {
+		t.Fatal("the missing token sealing key does not name the command that adds it")
 	}
 	for _, forbidden := range []string{"synthetic-client-secret", "sealed_refresh", "sealed_access", "access_token", "refresh_token", "discord.com/api/webhooks/", "synthetic-refresh", "synthetic-access", "fake-access-token", "fake-refresh-token"} {
 		if strings.Contains(string(r.Raw), forbidden) {

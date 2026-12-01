@@ -140,7 +140,7 @@ const SAMPLE: Conn[] = [
     note: 'Backup and update notifications are sent from the host and keep using the host\'s webhook file. To set it when there is none, run scripts/setup discord connect on the host. To replace it, run scripts/setup host --yes --rotate discord-webhook-url --rotate backup-discord-webhook-url --secret discord-webhook-url=FILE --secret backup-discord-webhook-url=FILE.',
     testNote: 'The test asks Discord whether the webhook exists. Nothing is posted.', state: 'active', source: 'host', updatedAt: null, updatedBy: null, fields: [{ name: 'url', label: 'Webhook URL', secret: true, set: true, value: null }] },
   { name: 'google-oauth', label: 'Google OAuth client', purpose: 'Lets officers connect Google Calendar, and owners connect the organization calendar and Google Drive.',
-    note: 'Google accounts that are already connected stay connected when the client secret is replaced. A client ID from another Google Cloud project requires each account to reconnect.',
+    note: 'Google accounts that are already connected stay connected when the client secret is replaced. A different client ID requires each connected account to reconnect; the dashboard asks before saving one.',
     testNote: 'Only the format is checked. Google verifies these values when an account connects: reconnect a Google account to confirm them.', state: 'active', source: 'dashboard', updatedAt: '2026-11-28T18:02:00.000Z', updatedBy: 'Lee Park',
     fields: [{ name: 'clientId', label: 'Client ID', secret: false, set: true, value: CLIENT_ID }, { name: 'clientSecret', label: 'Client secret', secret: true, set: true, value: null }] },
   { name: 'google-service-account', label: 'Google service account', purpose: 'Stores uploaded files in Google Drive when no Google account is connected for Drive.',
@@ -201,7 +201,7 @@ test('a failed test refuses the save until the owner chooses Save anyway', async
   await expect(row(page, 'google-service-account').locator('[data-connection-test]')).toBeDisabled();
 });
 
-test('removing the only Google OAuth client asks before connected accounts must reconnect', async ({ page }) => {
+test('removing a client that falls back to another client ID asks before connected accounts must reconnect', async ({ page }) => {
   test.skip(!ownerLoginAvailable, 'owner dev login requires an unkeyed loopback server');
   const urls: string[] = [];
   await mockConnections(page);
@@ -210,11 +210,10 @@ test('removing the only Google OAuth client asks before connected accounts must 
     urls.push(route.request().url());
     if (!route.request().url().includes('reconnect=true')) {
       return route.fulfill({ status: 409, json: { error: { code: 'conflict',
-        message: 'Nothing was changed. Removing the Google OAuth client discards the key that 3 connected Google accounts (officers\' calendars, the organization calendar or Drive) are sealed with.',
+        message: 'Nothing was changed. 3 connected Google accounts (officers\' calendars, the organization calendar or Drive) were connected through a different OAuth client ID.',
         details: { reason: 'reconnect_required', accounts: 3 } } } });
     }
-    return route.fulfill({ json: { connection: { ...SAMPLE[2]!, state: 'unset', source: 'none', updatedAt: null, updatedBy: null,
-      fields: SAMPLE[2]!.fields.map((f) => ({ ...f, set: false, value: null })) }, reconnectRequired: 3 } });
+    return route.fulfill({ json: { connection: { ...SAMPLE[2]!, source: 'host', updatedAt: null, updatedBy: null }, reconnectRequired: 3 } });
   });
   await openConnections(page);
   const oauth = row(page, 'google-oauth');
@@ -225,8 +224,26 @@ test('removing the only Google OAuth client asks before connected accounts must 
   await expect(oauth.locator('[data-connection-source]')).toHaveText('Dashboard');
   await page.locator('[data-confirm-connection-remove-reconnect]').click();
   await expect(oauth.locator('[data-connection-note]')).toContainText('3 connected Google accounts must be connected again');
-  await expect(oauth.locator('[data-connection-source]')).toHaveText('Not set');
+  await expect(oauth.locator('[data-connection-source]')).toHaveText('Host file');
   expect(urls.map((u) => new URL(u).search)).toEqual(['', '?reconnect=true']);
+});
+
+test('without a token sealing key the Google client cannot be changed and the page names the commands', async ({ page }) => {
+  test.skip(!ownerLoginAvailable, 'owner dev login requires an unkeyed loopback server');
+  await mockConnections(page, {
+    put: (route) => route.fulfill({ status: 409, json: { error: { code: 'conflict',
+      message: 'Nothing was changed. This install has no token sealing key. On the host, as root, run the commands shown, then change the client here.',
+      details: { reason: 'sealing_key_missing', enableCommands: ['cd <install-dir> && git pull --ff-only', 'scripts/setup host --yes', 'docker compose up -d dashboard'] } } } }),
+  });
+  await openConnections(page);
+  const oauth = row(page, 'google-oauth');
+  await oauth.locator('[data-connection-replace]').click();
+  await oauth.getByLabel('Client secret').fill(CLIENT_SECRET);
+  await oauth.locator('[data-connection-save]').click();
+  await expect(oauth.locator('[data-connection-note]')).toContainText('no token sealing key');
+  await expect(oauth.locator('[data-connection-note]')).toContainText('scripts/setup host --yes');
+  await expect(oauth.locator('[data-connection-reconnect]')).toHaveCount(0);
+  await expect(oauth.locator('[data-connection-force]')).toHaveCount(0);
 });
 
 /** PR screenshots: CONNECTION_SHOTS=1 writes docs/evidence/connections/<width>-<theme>-<name>.png. */

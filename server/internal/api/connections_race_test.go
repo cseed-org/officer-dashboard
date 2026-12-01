@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"officerdashboard/internal/calendar"
-	"officerdashboard/internal/managed"
 	"officerdashboard/internal/store"
 )
 
@@ -27,7 +26,7 @@ func saveOrgAccount(t *testing.T, ce *connEnv, secret string) {
 
 // Review finding 5: a refresh of the organization calendar's token that is waiting for
 // Google while the client secret is replaced must not write the old sealed refresh token
-// back over the re-sealed one. A server started afterwards knows only the new secret.
+// back over the stored one. A server started afterwards knows only the new secret.
 func TestOrgRefreshDuringRotationKeepsTheResealedRefreshToken(t *testing.T) {
 	ce := newConnEnv(t, nil)
 	ctx := context.Background()
@@ -52,7 +51,7 @@ func TestOrgRefreshDuringRotationKeepsTheResealedRefreshToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	restarted := calendar.NewSealer(connSecret)
+	restarted := calendar.NewKeyedSealer(connKey, connSecret)
 	if plain, err := restarted.Open(a.SealedRefresh); err != nil || plain != "org-refresh" {
 		t.Fatalf("after the refresh the stored refresh token no longer opens under the new secret: %v", err)
 	}
@@ -61,9 +60,9 @@ func TestOrgRefreshDuringRotationKeepsTheResealedRefreshToken(t *testing.T) {
 	}
 }
 
-// Review finding 5, second case: a token refresh sealed under the old secret and written
-// after the change committed. Writes of sealed tokens now wait for the change to finish
-// and then seal with the new key, so the row is readable by a restarted server.
+// Review finding 5, second case: a token refresh that read its row under the old secret
+// and writes after the change. Tokens are sealed with the sealing key, which the change
+// does not touch, so the row is readable by a server that knows only the new secret.
 func TestOfficerRefreshDuringRotationIsSealedUnderTheNewSecret(t *testing.T) {
 	ce := newConnEnv(t, nil)
 	ctx := context.Background()
@@ -86,7 +85,7 @@ func TestOfficerRefreshDuringRotationIsSealedUnderTheNewSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	restarted := calendar.NewSealer(connSecret)
+	restarted := calendar.NewKeyedSealer(connKey, connSecret)
 	if plain, err := restarted.Open(*u.SealedAccess); err != nil || plain != "sa-access" {
 		t.Fatalf("the access token written after the change is not sealed under the new secret: %v", err)
 	}
@@ -153,5 +152,4 @@ func TestClearingTheGoogleClientDuringRefreshesDoesNotPanic(t *testing.T) {
 		t.Fatalf("a refresh panicked when the client was removed: %v", p)
 	default:
 	}
-	_ = managed.GoogleClientID
 }

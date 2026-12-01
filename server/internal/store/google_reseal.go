@@ -65,3 +65,66 @@ func (q *Queries) ResealGoogleTokens(ctx context.Context, reseal func(sealed str
 	}
 	return changed, lost, nil
 }
+
+// sealedColumns are the columns holding sealed Google tokens.
+var sealedColumns = []struct{ table, column string }{
+	{"google_calendar_tokens", "sealed_refresh_token"}, {"google_calendar_tokens", "sealed_access_token"},
+	{"org_google_account", "sealed_refresh"}, {"org_google_account", "sealed_access"},
+	{"drive_google_account", "sealed_refresh"}, {"drive_google_account", "sealed_access"},
+}
+
+// ReplaceSealedToken stores resealed wherever old is still stored. A sealed value is
+// unique (each has its own random nonce), so this moves exactly the row that was read to
+// the new key, and does nothing when a concurrent write already replaced that value.
+// It is idempotent: the lazy migration of a token read under the legacy key.
+func (q *Queries) ReplaceSealedToken(ctx context.Context, old, resealed string) (int, error) {
+	if old == "" || resealed == "" || old == resealed {
+		return 0, nil
+	}
+	n := 0
+	for _, c := range sealedColumns {
+		res, err := q.q.ExecContext(ctx, `UPDATE `+c.table+` SET `+c.column+`=? WHERE `+c.column+`=?`, resealed, old)
+		if err != nil {
+			return n, err
+		}
+		k, _ := res.RowsAffected()
+		n += int(k)
+	}
+	return n, nil
+}
+
+// grantTables are the tables of stored Google grants and the condition for a grant that
+// is held (a refresh token, and for Drive not refused by Google).
+var grantTables = []struct{ table, held string }{
+	{"google_calendar_tokens", "sealed_refresh_token<>''"},
+	{"org_google_account", "sealed_refresh<>''"},
+	{"drive_google_account", "sealed_refresh<>'' AND revoked_at IS NULL"},
+}
+
+// AdoptGoogleGrants binds every held grant stored before the issuing client was recorded
+// to clientID, the client in effect: that is the client which issued it.
+func (q *Queries) AdoptGoogleGrants(ctx context.Context, clientID string) error {
+	if clientID == "" {
+		return nil
+	}
+	for _, t := range grantTables {
+		if _, err := q.q.ExecContext(ctx, `UPDATE `+t.table+` SET oauth_client_id=? WHERE oauth_client_id IS NULL AND `+t.held, clientID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// GoogleGrantsBoundElsewhere counts the held grants issued by a client other than
+// clientID. Google refuses those with any other client: their people must reconnect.
+func (q *Queries) GoogleGrantsBoundElsewhere(ctx context.Context, clientID string) (int, error) {
+	n := 0
+	for _, t := range grantTables {
+		var k int
+		if err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM `+t.table+` WHERE `+t.held+` AND oauth_client_id IS NOT NULL AND oauth_client_id<>?`, clientID).Scan(&k); err != nil {
+			return n, err
+		}
+		n += k
+	}
+	return n, nil
+}

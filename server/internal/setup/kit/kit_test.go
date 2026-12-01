@@ -260,7 +260,7 @@ func deployDir(t *testing.T) (string, map[string]string) {
 	env = strings.Replace(env, "https://backups.example.org", "https://backups.club.example", 1)
 	write("backup.env", env)
 	values := map[string]string{RecipientKey: k.Recipient(), "BACKUP_SINK_URL": "https://backups.club.example"}
-	for _, rel := range []string{"secrets/backup/bearer", "secrets/backup/access-client-id", "secrets/backup/access-client-secret",
+	for _, rel := range []string{"secrets/app/token-sealing-key", "secrets/backup/bearer", "secrets/backup/access-client-id", "secrets/backup/access-client-secret",
 		"secrets/admin/services-access-client-id", "secrets/admin/services-access-client-secret"} {
 		v := "kit-value-" + filepath.Base(rel) + "-" + newKey(t).Recipient()[10:30]
 		write(rel, v+"\n")
@@ -287,6 +287,7 @@ func TestReadListsEveryItemWithWhereItLives(t *testing.T) {
 		"Age public recipient", "backup.env, BACKUP_AGE_RECIPIENT",
 		"Backup sink URL", "backup.env, BACKUP_SINK_URL",
 		"Backup bearer", "secrets/backup/bearer (owner 10001:10001, mode 0400)",
+		"Token sealing key", "secrets/app/token-sealing-key (owner 10001:10001, mode 0400), named by TOKEN_SEALING_KEY_FILE in dashboard.env",
 		"Backup Access client ID (dashboard-backups-host)", "secrets/backup/access-client-id",
 		"Backup Access client secret (dashboard-backups-host)", "secrets/backup/access-client-secret",
 		"Services token client ID (officer-dashboard services)", "secrets/admin/services-access-client-id (owner 0:0, mode 0400)",

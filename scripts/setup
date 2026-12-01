@@ -188,6 +188,27 @@ def managed_dir_note(deploy):
     return ''
 
 
+SEALING_KEY = 'secrets/app/token-sealing-key'  # hostfiles.Secrets "token-sealing-key"
+
+
+def sealing_key_note(deploy):
+    """What `check` says when the install has no token sealing key, or '' when it has one or
+    has no secrets yet. Without it, stored Google tokens stay sealed with the Google OAuth
+    client secret and the dashboard refuses to change that client."""
+    if not (deploy / 'secrets' / 'app').is_dir():
+        return ''
+    try:
+        info = (deploy / SEALING_KEY).lstat()
+    except FileNotFoundError:
+        return (f'{SEALING_KEY} does not exist. The Google OAuth client cannot be changed in the dashboard until '
+                'it does: run `scripts/setup host --yes` (it generates the key once), then recreate the dashboard container.')
+    except PermissionError:
+        return ''
+    if not stat.S_ISREG(info.st_mode):
+        return f'{SEALING_KEY} is not a regular file; the dashboard will not start with it. Move it aside, then run `scripts/setup host --yes`.'
+    return ''
+
+
 def image_pin(deploy, image):
     """The image to run and, when prod-image.env does not exist yet, the pin to write once
     setup has succeeded: (image, new_pin or None). An existing pin is never replaced."""
@@ -984,9 +1005,9 @@ def main(argv=None):
         if opts.command == 'check':
             check(deploy)
             image_pin(deploy, opts.image)
-            note = managed_dir_note(deploy)
-            if note:
-                print('Note: ' + note)
+            for note in (managed_dir_note(deploy), sealing_key_note(deploy)):
+                if note:
+                    print('Note: ' + note)
             print('The host is ready for scripts/setup.')
             return 0
         if opts.command == 'host':

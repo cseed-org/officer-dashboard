@@ -47,51 +47,86 @@ class ManagedDirError(RuntimeError):
 MANAGED_FIX = 'On the host, as root, run scripts/setup host --yes, then run the update again. Nothing was stopped.'
 
 
-def ensure_managed_dir(deploy):
-    """compose.cloudflare.yml binds ./secrets/app-managed read-write into the dashboard,
-    and Docker refuses to start it when the source is missing. A checkout brought up to
+MANAGED_MOUNT = '/run/secrets/app-managed'  # hostfiles.ManagedMount: where the dashboard writes keys
+
+
+def managed_bind(config):
+    """The dashboard's bind mounts as Compose will make them, from `docker compose config
+    --format json` (every variable resolved, every relative source made absolute): the
+    host source of the writable managed directory ('' when this compose file has none),
+    and the sources of the read-only binds."""
+    try:
+        volumes = json.loads(config)['services']['dashboard'].get('volumes') or []
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise ManagedDirError('`docker compose config` did not describe the dashboard service. ' + MANAGED_FIX) from None
+    source, read_only = '', []
+    for v in volumes:
+        if not isinstance(v, dict) or v.get('type') != 'bind':
+            continue
+        if v.get('target') == MANAGED_MOUNT:
+            source = str(v.get('source') or '')
+        elif v.get('read_only'):
+            read_only.append(str(v.get('source') or ''))
+    return source, read_only
+
+
+def ensure_managed_dir(config):
+    """The new compose file binds a host directory read-write at /run/secrets/app-managed,
+    and Docker refuses to start the dashboard when it is missing. A checkout brought up to
     date with `git pull` before `scripts/setup host --yes` ran has none. Create it the way
     setup does (owner 10001, mode 0700), or raise ManagedDirError before any service is
     touched: an update that stopped the dashboard could start neither image.
 
-    A symbolic link is refused, dangling or not: Docker would mount its target read-write,
-    which could be the read-only host secrets (secrets/app) or anything else on the host.
-    An existing real directory is left as it is."""
-    path = deploy / MANAGED_DIR
-    try:
-        compose_file = (deploy / 'compose.cloudflare.yml').read_text()
-    except OSError:
-        return
-    if MANAGED_DIR not in compose_file:
-        return
+    The path is the bind source Compose resolved (config is `docker compose config` output),
+    not a pattern in the file, so an interpolated or customized source is checked too. A
+    symbolic link is refused, dangling or not, as is a source that is one of the read-only
+    secret directories: Docker would mount it read-write. A path this user cannot inspect is
+    refused rather than assumed fine. Ownership and mode are set through a descriptor of the
+    directory just made, so a name swapped in meanwhile is never followed."""
+    source, read_only = managed_bind(config)
+    if not source:
+        return  # an older compose file without the writable directory
+    path = Path(source)
+    if not path.is_absolute():
+        raise ManagedDirError('Compose resolved the managed directory to a relative path (' + source + '). ' + MANAGED_FIX)
     try:
         info = os.lstat(path)
     except FileNotFoundError:
         info = None
+    except PermissionError:
+        raise ManagedDirError('This user cannot inspect ' + source + ' (permission denied), so the update cannot tell whether the dashboard can start. '
+                              'Run the update as root (the installed service does). Nothing was stopped.') from None
     except OSError as error:
-        raise ManagedDirError('Cannot inspect ' + MANAGED_DIR + ' (' + (error.strerror or 'error') + '). ' + MANAGED_FIX)
+        raise ManagedDirError('Cannot inspect ' + source + ' (' + (error.strerror or 'error') + '). ' + MANAGED_FIX) from None
     if info is not None:
         if stat.S_ISLNK(info.st_mode):
-            raise ManagedDirError(MANAGED_DIR + ' is a symbolic link; the dashboard would mount its target read-write. Remove the link. ' + MANAGED_FIX)
+            raise ManagedDirError(source + ' is a symbolic link; the dashboard would mount its target read-write. Remove the link. ' + MANAGED_FIX)
         if not stat.S_ISDIR(info.st_mode):
-            raise ManagedDirError(MANAGED_DIR + ' exists but is not a directory. Move it aside. ' + MANAGED_FIX)
+            raise ManagedDirError(source + ' exists but is not a directory. Move it aside. ' + MANAGED_FIX)
+        real = os.path.realpath(path)
+        if any(other and os.path.realpath(other) == real for other in read_only):
+            raise ManagedDirError(source + ' is also mounted read-only; the dashboard would get it read-write. ' + MANAGED_FIX)
         return
     try:
         os.mkdir(path, 0o700)
     except OSError as error:
-        raise ManagedDirError('Cannot create ' + MANAGED_DIR + ' (' + (error.strerror or 'error') + '). ' + MANAGED_FIX)
-    info = os.lstat(path)
-    if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
-        raise ManagedDirError(MANAGED_DIR + ' changed while it was created. ' + MANAGED_FIX)
+        raise ManagedDirError('Cannot create ' + source + ' (' + (error.strerror or 'error') + '). ' + MANAGED_FIX) from None
     try:
-        os.chown(path, APP_UID, APP_UID)
-        os.chmod(path, 0o700)
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except OSError:
-        # The bind source exists, so both images can start; the dashboard only cannot
-        # save keys until setup gives the directory to its user.
-        print('Created ' + MANAGED_DIR + ' but cannot give it to UID ' + str(APP_UID) + '; keys cannot be saved in the dashboard until scripts/setup host --yes runs as root.', file=sys.stderr)
+        raise ManagedDirError(source + ' changed while it was created. ' + MANAGED_FIX) from None
+    try:
+        try:
+            os.fchown(fd, APP_UID, APP_UID)
+            os.fchmod(fd, 0o700)
+        except OSError:
+            # The bind source exists, so both images can start; the dashboard only cannot
+            # save keys until setup gives the directory to its user.
+            print('Created ' + source + ' but cannot give it to UID ' + str(APP_UID) + '; keys cannot be saved in the dashboard until scripts/setup host --yes runs as root.', file=sys.stderr)
+    finally:
+        os.close(fd)
     sync_directory(path.parent)
-    print('Created ' + MANAGED_DIR + ' (keys saved in the dashboard live here).')
+    print('Created ' + source + ' (keys saved in the dashboard live here).')
 
 
 def clear_transaction(marker):
@@ -156,7 +191,11 @@ def main():
         snapshot = ''
         try:
             # Before anything is pulled or stopped: the new compose file needs it to start.
-            ensure_managed_dir(deploy)
+            try:
+                config = compose('config', '--format', 'json', image=candidate)
+            except Exception:
+                raise ManagedDirError('`docker compose config` failed, so the update cannot check what the new compose file mounts. Nothing was stopped.') from None
+            ensure_managed_dir(config)
         except ManagedDirError as error:
             print(str(error), file=sys.stderr)
             notify('Production update not started: ' + str(error), settings)

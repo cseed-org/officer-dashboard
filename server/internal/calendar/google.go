@@ -261,38 +261,61 @@ func (g *Google) writeEvent(ctx context.Context, accessToken, method, eventID st
 	return res.StatusCode, out.ID, nil
 }
 
-// Sealer encrypts OAuth tokens at rest with AES-256-GCM. The key is derived from the
-// OAuth client secret, so a copy of the database alone cannot use the tokens.
+// Sealer encrypts OAuth tokens at rest with AES-256-GCM.
 //
-// When an owner replaces the client secret in Settings, the stored tokens are sealed again
-// under the new key (Reseal). A sealer made by WithEarlier still opens values sealed under
-// the keys it replaced, for a write that was already on its way when the secret changed.
+// An install with a token sealing key (TOKEN_SEALING_KEY_FILE, a host secret that setup
+// generates once and never rotates) seals with a key derived from it, so the Google OAuth
+// client secret can be replaced or removed without touching stored tokens. Rows sealed
+// before that key existed used a key derived from the client secret; a keyed sealer still
+// opens those (legacy) and reports the value re-sealed under the sealing key, which the
+// caller writes back: rows move over as they are read.
+//
+// An install without the sealing key seals with the client-secret key, as before.
 type Sealer struct {
-	aead    cipher.AEAD
-	earlier []cipher.AEAD
+	aead   cipher.AEAD
+	legacy cipher.AEAD // the client-secret key, opened after aead; nil when there is none
+	keyed  bool
 }
 
-func NewSealer(secret string) *Sealer {
-	key := sha256.Sum256([]byte("cseed-dashboard google-calendar tokens v1\x00" + secret))
+func newAEAD(key [32]byte) cipher.AEAD {
 	block, _ := aes.NewCipher(key[:])
 	aead, _ := cipher.NewGCM(block)
-	return &Sealer{aead: aead}
+	return aead
 }
 
-// WithEarlier returns a sealer that seals as s does and also opens what old sealed. A nil
-// old changes nothing.
-func (s *Sealer) WithEarlier(old *Sealer) *Sealer {
-	if s == nil || old == nil {
-		return s
-	}
-	out := &Sealer{aead: s.aead, earlier: append([]cipher.AEAD{}, s.earlier...)}
-	out.earlier = append(out.earlier, old.aead)
-	out.earlier = append(out.earlier, old.earlier...)
-	if len(out.earlier) > 8 {
-		out.earlier = out.earlier[:8]
-	}
-	return out
+func secretAEAD(secret string) cipher.AEAD {
+	return newAEAD(sha256.Sum256([]byte("cseed-dashboard google-calendar tokens v1\x00" + secret)))
 }
+
+// NewSealer seals with the key derived from the OAuth client secret (no sealing key).
+func NewSealer(secret string) *Sealer {
+	return &Sealer{aead: secretAEAD(secret)}
+}
+
+// SealingKeySize is the length of the token sealing key, in bytes.
+const SealingKeySize = 32
+
+// ParseSealingKey reads the token sealing key file's content: 64 hexadecimal digits.
+func ParseSealingKey(text string) ([]byte, error) {
+	key, err := hex.DecodeString(strings.TrimSpace(text))
+	if err != nil || len(key) != SealingKeySize {
+		return nil, errors.New("the token sealing key must be 64 hexadecimal digits (32 random bytes)")
+	}
+	return key, nil
+}
+
+// NewKeyedSealer seals with key and also opens values sealed under the key derived from
+// clientSecret ("" for none), which Open reports as legacy.
+func NewKeyedSealer(key []byte, clientSecret string) *Sealer {
+	s := &Sealer{aead: newAEAD(sha256.Sum256(append([]byte("cseed-dashboard google tokens v2\x00"), key...))), keyed: true}
+	if clientSecret != "" {
+		s.legacy = secretAEAD(clientSecret)
+	}
+	return s
+}
+
+// Keyed reports whether s seals with a token sealing key (false for nil).
+func (s *Sealer) Keyed() bool { return s != nil && s.keyed }
 
 // Seal encrypts plain. A nil sealer (the OAuth client was removed while a request ran)
 // returns "", which every reader treats as no token.
@@ -308,48 +331,46 @@ func (s *Sealer) Seal(plain string) string {
 }
 
 func (s *Sealer) Open(sealed string) (string, error) {
-	plain, _, err := s.open(sealed)
+	plain, _, err := s.OpenMigrating(sealed)
 	return plain, err
 }
 
-// open also reports whether the value was sealed under the current key.
-func (s *Sealer) open(sealed string) (plain string, current bool, err error) {
+// OpenMigrating opens sealed. When a keyed sealer opens it with the legacy client-secret
+// key, resealed is the same value sealed under the sealing key, for the caller to store
+// in its place; otherwise resealed is "".
+func (s *Sealer) OpenMigrating(sealed string) (plain, resealed string, err error) {
 	if s == nil {
-		return "", false, errors.New("the Google OAuth client is not configured")
+		return "", "", errors.New("the Google OAuth client is not configured")
 	}
 	raw, err := base64.RawStdEncoding.DecodeString(sealed)
 	if err != nil || len(raw) < s.aead.NonceSize() {
-		return "", false, errors.New("sealed token is malformed")
+		return "", "", errors.New("sealed token is malformed")
 	}
 	n := s.aead.NonceSize()
 	if out, err := s.aead.Open(nil, raw[:n], raw[n:], nil); err == nil {
-		return string(out), true, nil
+		return string(out), "", nil
 	}
-	for _, old := range s.earlier {
-		if out, err := old.Open(nil, raw[:n], raw[n:], nil); err == nil {
-			return string(out), false, nil
+	if s.legacy != nil {
+		if out, err := s.legacy.Open(nil, raw[:n], raw[n:], nil); err == nil {
+			return string(out), s.Seal(string(out)), nil
 		}
 	}
-	return "", false, ErrGoogleRevoked
+	return "", "", ErrGoogleRevoked
 }
 
-// Reseal returns sealed under the current key. changed is true when it was sealed under
-// an earlier key and is now sealed under the current one. ok is false when no key this
-// sealer knows opens it (the value is then returned as it is, and whoever re-seals must
-// not report that the token was kept). An empty value is ok and unchanged.
+// Reseal returns sealed under the sealing key. changed is true when it was sealed under
+// the legacy key; ok is false when no key this sealer knows opens it. An empty value is
+// ok and unchanged.
 func (s *Sealer) Reseal(sealed string) (out string, changed, ok bool) {
 	if sealed == "" {
 		return sealed, false, true
 	}
-	if s == nil {
+	_, resealed, err := s.OpenMigrating(sealed)
+	switch {
+	case err != nil:
 		return sealed, false, false
+	case resealed != "":
+		return resealed, true, true
 	}
-	plain, current, err := s.open(sealed)
-	if err != nil {
-		return sealed, false, false
-	}
-	if current {
-		return sealed, false, true
-	}
-	return s.Seal(plain), true, true
+	return sealed, false, true
 }

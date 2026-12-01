@@ -11,27 +11,28 @@ type DriveGoogleAccount struct {
 	ConnectedAt                                 int64
 	RevokedAt                                   *int64
 	RootFolderID                                string
+	ClientID                                    *string // the OAuth client that issued the grant
 }
 
 // Connected is true while a refresh token is held and Google has not refused it.
 func (a *DriveGoogleAccount) Connected() bool { return a.SealedRefresh != "" && a.RevokedAt == nil }
 
-const driveAccountCols = `subject,email,sealed_refresh,sealed_access,expires_at,connected_by,connected_at,revoked_at,root_folder_id`
+const driveAccountCols = `subject,email,sealed_refresh,sealed_access,expires_at,connected_by,connected_at,revoked_at,root_folder_id,oauth_client_id`
 
 // DriveGoogleAccount returns the row, or ErrNotFound when nothing was ever saved.
 func (q *Queries) DriveGoogleAccount(ctx context.Context) (*DriveGoogleAccount, error) {
 	var a DriveGoogleAccount
 	err := q.q.QueryRowContext(ctx, `SELECT `+driveAccountCols+` FROM drive_google_account WHERE id=1`).
-		Scan(&a.Subject, &a.Email, &a.SealedRefresh, &a.SealedAccess, &a.ExpiresAt, &a.ConnectedBy, &a.ConnectedAt, &a.RevokedAt, &a.RootFolderID)
+		Scan(&a.Subject, &a.Email, &a.SealedRefresh, &a.SealedAccess, &a.ExpiresAt, &a.ConnectedBy, &a.ConnectedAt, &a.RevokedAt, &a.RootFolderID, &a.ClientID)
 	return &a, notFound(err)
 }
 
 // ConnectDriveGoogle stores a fresh grant and clears any revocation; the root folder is kept.
 func (q *Queries) ConnectDriveGoogle(ctx context.Context, a DriveGoogleAccount) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO drive_google_account(id,subject,email,sealed_refresh,sealed_access,expires_at,connected_by,connected_at,revoked_at)
-		VALUES(1,?,?,?,?,?,?,?,NULL) ON CONFLICT(id) DO UPDATE SET subject=excluded.subject,email=excluded.email,sealed_refresh=excluded.sealed_refresh,
-		sealed_access=excluded.sealed_access,expires_at=excluded.expires_at,connected_by=excluded.connected_by,connected_at=excluded.connected_at,revoked_at=NULL`,
-		a.Subject, a.Email, a.SealedRefresh, a.SealedAccess, a.ExpiresAt, a.ConnectedBy, a.ConnectedAt)
+	_, err := q.q.ExecContext(ctx, `INSERT INTO drive_google_account(id,subject,email,sealed_refresh,sealed_access,expires_at,connected_by,connected_at,revoked_at,oauth_client_id)
+		VALUES(1,?,?,?,?,?,?,?,NULL,?) ON CONFLICT(id) DO UPDATE SET subject=excluded.subject,email=excluded.email,sealed_refresh=excluded.sealed_refresh,
+		sealed_access=excluded.sealed_access,expires_at=excluded.expires_at,connected_by=excluded.connected_by,connected_at=excluded.connected_at,revoked_at=NULL,oauth_client_id=excluded.oauth_client_id`,
+		a.Subject, a.Email, a.SealedRefresh, a.SealedAccess, a.ExpiresAt, a.ConnectedBy, a.ConnectedAt, a.ClientID)
 	return err
 }
 

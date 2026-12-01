@@ -5,7 +5,6 @@
 package managed
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -43,8 +42,6 @@ const (
 	// probePrefix starts the name of the file Writable creates to try the directory. Each
 	// call makes its own (os.CreateTemp), so concurrent checks never remove each other's.
 	probePrefix = tempPrefix + "writable-"
-	// changeName is the journal of a change in progress (BeginChange).
-	changeName = ".pending-change"
 )
 
 var names = []struct{ key, file string }{
@@ -135,6 +132,13 @@ func openRegular(p string) (*os.File, os.FileInfo, error) {
 }
 
 var errNotRegular = errors.New("not a regular file")
+
+// renameFile is os.Rename; tests replace it to make a rename fail.
+var renameFile = os.Rename
+
+// errNotRestored says a failed change could not put every earlier file back either: the
+// saved keys may now be mixed, and the owner must look at them (never "nothing changed").
+var errNotRestored = errors.New("a managed file could not be changed, and the earlier files could not all be put back; check every key of this connection in Settings, Connections")
 
 // readRegular reads a regular file of at most MaxSize bytes through openRegular.
 func readRegular(p string) ([]byte, os.FileInfo, error) {
@@ -277,14 +281,18 @@ func (d Dir) Write(values map[string]string) (undo func() error, err error) {
 		return first
 	}
 	for i, s := range staged {
-		if err := os.Rename(s.tmp, s.final); err != nil {
+		if err := renameFile(s.tmp, s.final); err != nil {
 			cleanup()
-			_ = restore(i)
+			if rerr := restore(i); rerr != nil {
+				return nil, errNotRestored
+			}
 			return nil, errors.New("a managed file could not be replaced")
 		}
 	}
 	if err := syncDir(d.Path); err != nil {
-		_ = restore(len(staged))
+		if rerr := restore(len(staged)); rerr != nil {
+			return nil, errNotRestored
+		}
 		return nil, errors.New("the managed secrets directory could not be flushed")
 	}
 	return func() error { return restore(len(staged)) }, nil
@@ -336,12 +344,16 @@ func (d Dir) Remove(keys ...string) (undo func() error, err error) {
 	}
 	for _, p := range before {
 		if err := os.Remove(p.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			_ = restore()
+			if rerr := restore(); rerr != nil {
+				return nil, errNotRestored
+			}
 			return nil, errors.New("a managed file could not be removed")
 		}
 	}
 	if err := syncDir(d.Path); err != nil {
-		_ = restore()
+		if rerr := restore(); rerr != nil {
+			return nil, errNotRestored
+		}
 		return nil, errors.New("the managed secrets directory could not be flushed")
 	}
 	return restore, nil
@@ -387,7 +399,7 @@ func put(dir string, p prior) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, p.path); err != nil {
+	if err := renameFile(tmp, p.path); err != nil {
 		_ = os.Remove(tmp)
 		return errors.New("a managed file could not be restored")
 	}
@@ -401,125 +413,4 @@ func syncDir(dir string) error {
 	}
 	defer f.Close()
 	return f.Sync()
-}
-
-// Files is the state of some managed files: each key's saved value, or nil for no file.
-type Files map[string]*string
-
-// Snapshot reads the saved value of each key, nil where none is saved. A file that cannot
-// be read is an error, so a change is never planned around a file it cannot put back.
-func (d Dir) Snapshot(keys ...string) (Files, error) {
-	out := Files{}
-	for _, key := range keys {
-		p, err := d.path(key)
-		if err != nil {
-			return nil, err
-		}
-		body, _, err := readRegular(p)
-		switch {
-		case err == nil:
-			v := strings.TrimSpace(string(body))
-			out[key] = &v
-		case errors.Is(err, fs.ErrNotExist):
-			out[key] = nil
-		default:
-			return nil, fmt.Errorf("managed file %s cannot be read", filepath.Base(p))
-		}
-	}
-	return out, nil
-}
-
-// Apply makes the files of the keys in f what f says: written where a value is given,
-// removed where it is nil.
-func (d Dir) Apply(f Files) error {
-	set, unset := map[string]string{}, []string{}
-	for _, key := range Keys() {
-		v, ok := f[key]
-		switch {
-		case !ok:
-		case v == nil || strings.TrimSpace(*v) == "":
-			unset = append(unset, key)
-		default:
-			set[key] = *v
-		}
-	}
-	if len(set) > 0 {
-		if _, err := d.Write(set); err != nil {
-			return err
-		}
-	}
-	if len(unset) > 0 {
-		if _, err := d.Remove(unset...); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// Change is the journal of one change of saved keys, written before any file is touched
-// and removed once the change is settled (committed or undone). If the process stops in
-// between, the journal says what the files were and what they were to become, so the next
-// start can finish or undo the change (and re-seal stored tokens with both keys known).
-type Change struct {
-	// ID is the audit row the change commits with: when that row exists, it committed.
-	ID         string `json:"id"`
-	Connection string `json:"connection"`
-	Before     Files  `json:"before"`
-	After      Files  `json:"after"`
-}
-
-// BeginChange writes the journal, flushed to disk. Only one change can be pending.
-func (d Dir) BeginChange(c Change) error {
-	if err := d.Writable(); err != nil {
-		return err
-	}
-	if _, err := os.Lstat(filepath.Join(d.Path, changeName)); !errors.Is(err, fs.ErrNotExist) {
-		return errors.New("an earlier change of saved keys was not finished; restart the dashboard to finish it")
-	}
-	body, err := json.Marshal(c)
-	if err != nil {
-		return err
-	}
-	tmp, err := stage(d.Path, body)
-	if err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, filepath.Join(d.Path, changeName)); err != nil {
-		_ = os.Remove(tmp)
-		return errors.New("the change journal could not be written")
-	}
-	if err := syncDir(d.Path); err != nil {
-		return errors.New("the managed secrets directory could not be flushed")
-	}
-	return nil
-}
-
-// PendingChange returns the journal of a change that was not settled, or nil.
-func (d Dir) PendingChange() (*Change, error) {
-	if !d.Configured() {
-		return nil, nil
-	}
-	body, _, err := readRegular(filepath.Join(d.Path, changeName))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, errors.New("the change journal cannot be read")
-	}
-	var c Change
-	if err := json.Unmarshal(body, &c); err != nil || c.ID == "" {
-		return nil, errors.New("the change journal cannot be read")
-	}
-	return &c, nil
-}
-
-// EndChange removes the journal once the change is settled.
-func (d Dir) EndChange() error {
-	if !d.Configured() {
-		return nil
-	}
-	if err := os.Remove(filepath.Join(d.Path, changeName)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return errors.New("the change journal could not be removed")
-	}
-	return syncDir(d.Path)
 }

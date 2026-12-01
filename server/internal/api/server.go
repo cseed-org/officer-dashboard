@@ -33,6 +33,11 @@ type Config struct {
 	// Connections lets an owner replace the Discord and Google keys in Settings; nil (tests,
 	// seed) leaves the page read-only. The clients below are the ones in effect at startup.
 	Connections *Connections
+	// SealingKey is the token sealing key (TOKEN_SEALING_KEY_FILE, 32 bytes) stored Google
+	// tokens are sealed with; nil on an install that has not run `scripts/setup host`
+	// since it was added, which then seals with the client secret and cannot change the
+	// Google OAuth client from the dashboard.
+	SealingKey []byte
 	// AccessSync keeps the dashboard's Cloudflare Access group in step with the officers; nil
 	// unless the club configured it (CLOUDFLARE_ACCESS_SYNC_*), and then no Cloudflare code runs.
 	AccessSync *accesssync.Service
@@ -115,14 +120,8 @@ type Server struct {
 
 	// live holds the clients built from keys an owner can replace in Settings; handlers read
 	// it through the accessors in connections_live.go and a save swaps it whole.
-	live   atomic.Pointer[liveClients]
-	connMu sync.Mutex // one connection change at a time
-	// sealMu orders sealing Google tokens against replacing the key they are sealed with.
-	// Every write of a sealed token holds it for reading from sealing to commit
-	// (sealedWrite); a change of the OAuth client secret holds it for writing from its
-	// re-seal until the new sealer is in use, so no token sealed under the old key is
-	// written after the re-seal.
-	sealMu                  sync.RWMutex
+	live                    atomic.Pointer[liveClients]
+	connMu                  sync.Mutex // one connection change at a time
 	connLimit               *rateLimiter
 	bg                      sync.WaitGroup // background calendar deliveries
 	calMu                   sync.Mutex     // guards calRunning, calKicked and calAll
@@ -188,9 +187,11 @@ func New(cfg Config) *Server {
 	s.mcpLimit = newRateLimiter(orDefault(cfg.MCPRateLimit, defaultMCPRateLimit), cfg.Now)
 	s.connLimit = newRateLimiter(connectionTestsPerMinute, cfg.Now)
 	lc := &liveClients{google: cfg.Google, notifier: cfg.Notifier, dm: cfg.DM, driveRoot: cfg.DriveRootEnv, webhook: cfg.Setup.DiscordWebhook}
+	secret := ""
 	if cfg.Google != nil {
-		lc.sealer = calendar.NewSealer(cfg.Google.ClientSecret)
+		secret = cfg.Google.ClientSecret
 	}
+	lc.sealer = s.sealerFor(secret)
 	s.live.Store(lc)
 	// An owner can connect a Google account for Drive at runtime, and save or remove the
 	// OAuth client and the service account in Settings; until an account is connected (or

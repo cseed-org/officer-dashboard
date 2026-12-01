@@ -1,6 +1,7 @@
 """Real updater/restore functions with external failures injected; Linux host tests."""
 import contextlib
 import gzip
+import json
 import importlib.machinery
 import importlib.util
 import os
@@ -39,10 +40,21 @@ class UpdateTests(unittest.TestCase):
         self.calls = []
         self.failure = None
         self.rollback_failure = False
+        self.managed_source = None  # the managed bind source `docker compose config` reports
+
+    def compose_config(self):
+        """What `docker compose config --format json` prints for the deploy directory: the
+        read-only secrets bind and, when set, the writable managed directory's."""
+        volumes = [{'type': 'bind', 'source': str(self.deploy / 'secrets' / 'app'), 'target': '/run/secrets/app', 'read_only': True}]
+        if self.managed_source is not None:
+            volumes.append({'type': 'bind', 'source': str(self.managed_source), 'target': '/run/secrets/app-managed'})
+        return json.dumps({'services': {'dashboard': {'volumes': volumes}}})
 
     def run_command(self, args, env=None):
         args = args[8:]  # docker compose and the three configuration options
         self.calls.append((args, env['DASHBOARD_IMAGE']))
+        if args[0] == 'config':
+            return self.compose_config()
         command = args[-1]
         if args[0] == 'stop' and self.failure == 'partial-stop':
             self.failure = None
@@ -87,6 +99,8 @@ class UpdateTests(unittest.TestCase):
             if args[:3] == ['docker', 'buildx', 'imagetools']:
                 self.assertEqual(args[4], 'registry.example.org/club/dashboard:prod')
                 return '{"digest":"sha256:' + 'b' * 64 + '"}'
+            if args[8:9] == ['config']:
+                return self.compose_config()
             self.assertEqual(args[2:8], ['--env-file', str(self.deploy / '.env'), '--env-file', str(self.state), '-f', str(self.deploy / 'compose.cloudflare.yml')])
             return ''
         cwd = Path.cwd()
@@ -125,6 +139,8 @@ class UpdateTests(unittest.TestCase):
                     if args[:3] == ['docker', 'buildx', 'imagetools']:
                         self.assertEqual(args[4], repository + ':prod')
                         return '{"digest":"sha256:' + 'b' * 64 + '"}'
+                    if args[8:9] == ['config']:
+                        return self.compose_config()
                     return ''
                 cwd = Path.cwd()
                 try:
@@ -186,11 +202,13 @@ class UpdateTests(unittest.TestCase):
     def test_update_creates_the_missing_managed_secrets_directory(self):
         # A checkout updated with git pull before `scripts/setup host --yes` ran: the
         # compose file binds secrets/app-managed, which does not exist yet.
-        (self.deploy / 'compose.cloudflare.yml').write_text('        source: ./secrets/app-managed\n')
+        self.managed_source = self.deploy / 'secrets' / 'app-managed'
         (self.deploy / 'secrets' / 'app').mkdir(parents=True)
         (self.deploy / 'secrets' / 'app' / 'discord-client-secret').write_text('kept')
         owners = []
-        with patch.object(update.os, 'chown', lambda path, uid, gid: owners.append((Path(path).name, uid, gid))):
+        def fchown(fd, uid, gid):
+            owners.append((Path(os.readlink('/proc/self/fd/%d' % fd)).name, uid, gid))
+        with patch.object(update.os, 'fchown', fchown), patch.object(update.os, 'chown', side_effect=AssertionError('chown by name')):
             self.poll()
         managed = self.deploy / 'secrets' / 'app-managed'
         self.assertTrue(managed.is_dir())
@@ -198,25 +216,31 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(owners, [('app-managed', 10001, 10001)])
         self.assertEqual((self.deploy / 'secrets' / 'app' / 'discord-client-secret').read_text(), 'kept')
         self.assertEqual(sorted(p.name for p in (self.deploy / 'secrets').iterdir()), ['app', 'app-managed'])
-        # The directory exists before any service is touched.
-        self.assertEqual(self.calls[0][0][0], 'pull')
+        # The directory is checked, from Compose's own resolved view, before anything else.
+        self.assertEqual([c[0][0] for c in self.calls[:2]], ['config', 'pull'])
         self.assertIn(NEW, self.state.read_text())
+
+    def test_update_checks_the_source_compose_resolves_not_a_pattern(self):
+        # A customized compose file whose bind source is a variable: the literal
+        # "secrets/app-managed" appears nowhere in it, yet Compose mounts this directory.
+        (self.deploy / 'compose.cloudflare.yml').write_text('        source: ${MANAGED_SECRETS_SOURCE}\n')
+        (self.deploy / 'keys').mkdir()
+        (self.deploy / 'keys' / 'managed').symlink_to(self.deploy / 'nowhere')
+        self.managed_source = self.deploy / 'keys' / 'managed'
+        self.assertIn('symbolic link', self.assert_refused_before_stopping('interpolated source'))
 
     def test_update_leaves_an_existing_managed_directory_and_older_compose_files_alone(self):
         (self.deploy / 'secrets' / 'app-managed').mkdir(parents=True)
         (self.deploy / 'secrets' / 'app-managed').chmod(0o750)
-        (self.deploy / 'compose.cloudflare.yml').write_text('        source: ./secrets/app-managed\n')
-        with patch.object(update.os, 'chown', side_effect=AssertionError('must not chown')):
+        self.managed_source = self.deploy / 'secrets' / 'app-managed'
+        with patch.object(update.os, 'fchown', side_effect=AssertionError('must not chown')):
             self.poll()
         self.assertEqual((self.deploy / 'secrets' / 'app-managed').stat().st_mode & 0o777, 0o750)
-        other = Path(tempfile.mkdtemp(dir=self.temp.name))
-        (other / 'secrets').mkdir()
-        (other / 'compose.cloudflare.yml').write_text('        source: ./secrets/app\n')
-        update.ensure_managed_dir(other)
-        self.assertEqual([p.name for p in (other / 'secrets').iterdir()], [])
+        # A compose file without the writable directory: nothing to check or make.
+        self.managed_source = None
+        update.ensure_managed_dir(self.compose_config())
 
-    def assert_refused_before_stopping(self, reason):
-        (self.deploy / 'compose.cloudflare.yml').write_text('        source: ./secrets/app-managed\n')
+    def assert_refused_before_stopping(self, reason, fix='scripts/setup host --yes'):
         messages = []
         with patch.object(update, 'notify', lambda message, settings: messages.append(message)):
             with self.assertRaises(update.ManagedDirError) as raised:
@@ -226,32 +250,43 @@ class UpdateTests(unittest.TestCase):
                         update.main()
                     finally:
                         os.chdir(cwd)
-        # Nothing was pulled, stopped or started, and the running image stays pinned.
-        self.assertEqual(self.calls, [], reason)
+        # Nothing was pulled, stopped or started (only the configuration was read), and the
+        # running image stays pinned.
+        self.assertEqual([c[0][0] for c in self.calls], ['config'], reason)
         self.assertIn(OLD, self.state.read_text())
         self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
-        self.assertIn('scripts/setup host --yes', str(raised.exception))
-        self.assertTrue(any('scripts/setup host --yes' in m for m in messages), messages)
+        self.assertIn(fix, str(raised.exception))
+        self.assertIn('Nothing was stopped', str(raised.exception))
+        self.assertTrue(any(fix in m for m in messages), messages)
         return str(raised.exception)
 
     def test_update_refuses_a_dangling_managed_directory_symlink(self):
         (self.deploy / 'secrets').mkdir()
         (self.deploy / 'secrets' / 'app-managed').symlink_to(self.deploy / 'secrets' / 'gone')
+        self.managed_source = self.deploy / 'secrets' / 'app-managed'
         self.assertIn('symbolic link', self.assert_refused_before_stopping('dangling symlink'))
 
     def test_update_refuses_a_symlink_to_the_read_only_secrets(self):
         (self.deploy / 'secrets' / 'app').mkdir(parents=True)
         (self.deploy / 'secrets' / 'app-managed').symlink_to('app')
+        self.managed_source = self.deploy / 'secrets' / 'app-managed'
         self.assertIn('symbolic link', self.assert_refused_before_stopping('symlink to secrets/app'))
         self.assertTrue((self.deploy / 'secrets' / 'app-managed').is_symlink(), 'the symlink was changed')
+
+    def test_update_refuses_a_source_that_is_also_mounted_read_only(self):
+        (self.deploy / 'secrets' / 'app').mkdir(parents=True)
+        self.managed_source = self.deploy / 'secrets' / 'app'
+        self.assertIn('also mounted read-only', self.assert_refused_before_stopping('read-only source'))
 
     def test_update_refuses_a_file_in_place_of_the_managed_directory(self):
         (self.deploy / 'secrets').mkdir()
         (self.deploy / 'secrets' / 'app-managed').write_text('not a directory')
+        self.managed_source = self.deploy / 'secrets' / 'app-managed'
         self.assert_refused_before_stopping('regular file')
 
     def test_update_stops_nothing_when_the_managed_directory_cannot_be_created(self):
         (self.deploy / 'secrets').mkdir()
+        self.managed_source = self.deploy / 'secrets' / 'app-managed'
         def denied(path, mode=0o777):
             raise PermissionError(13, 'Permission denied', str(path))
         with patch.object(update.os, 'mkdir', denied):
@@ -259,7 +294,26 @@ class UpdateTests(unittest.TestCase):
         self.assertFalse((self.deploy / 'secrets' / 'app-managed').exists())
 
     def test_update_stops_nothing_without_a_secrets_directory(self):
+        self.managed_source = self.deploy / 'secrets' / 'app-managed'
         self.assert_refused_before_stopping('no secrets directory')
+
+    def test_update_refuses_when_it_cannot_inspect_the_managed_directory(self):
+        # A non-root operator without search permission on the secrets parent.
+        self.managed_source = self.deploy / 'secrets' / 'app-managed'
+        real = os.lstat
+        def lstat(path, *a, **k):
+            if str(path) == str(self.managed_source):
+                raise PermissionError(13, 'Permission denied', str(path))
+            return real(path, *a, **k)
+        with patch.object(update.os, 'lstat', lstat):
+            message = self.assert_refused_before_stopping('lstat denied', fix='Run the update as root')
+        self.assertIn('permission denied', message)
+
+    def test_update_stops_nothing_when_compose_config_fails(self):
+        def broken():
+            raise subprocess.CalledProcessError(1, ['docker', 'compose', 'config'])
+        self.compose_config = broken
+        self.assert_refused_before_stopping('config failed', fix='docker compose config')
 
     def test_dotenv_quotes_comments_and_literal_hash(self):
         self.state.write_text('export DASHBOARD_IMAGE = "' + OLD + '" # pin\nA=foo#bar\nB=hello # note\nC=\'quoted value\'\n')

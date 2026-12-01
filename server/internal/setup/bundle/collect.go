@@ -35,9 +35,20 @@ type Options struct {
 }
 
 // GoogleSecretKey is the dashboard.env key naming the Google OAuth client secret. That
-// secret also seals the Google tokens the dashboard stores (internal/api/server.go:
-// calendar.NewSealer(cfg.Google.ClientSecret)), so a bundle must always carry it.
+// secret sealed the Google tokens stored before the token sealing key existed (and still
+// does on an install without one), so a bundle must always carry it.
 const GoogleSecretKey = "GOOGLE_OAUTH_CLIENT_SECRET_FILE"
+
+// SealingKeyKey is the dashboard.env key naming the token sealing key, which seals the
+// Google tokens the dashboard stores (calendar.NewKeyedSealer): a bundle must carry it.
+const SealingKeyKey = "TOKEN_SEALING_KEY_FILE"
+
+// mustCarry are the dashboard.env keys whose files a bundle cannot leave out, with the
+// path inside secrets/app each belongs at.
+var mustCarry = []struct{ key, file, what string }{
+	{GoogleSecretKey, "google-oauth-client-secret", "The Google client secret also seals the stored Google tokens"},
+	{SealingKeyKey, "token-sealing-key", "The token sealing key seals the stored Google tokens"},
+}
 
 // IdentityError stops an export: a file under the deploy directory looks like an age
 // identity (a private key). A bundle never holds one, and the backup key belongs off the
@@ -292,13 +303,19 @@ func Collect(root string, o hostfiles.Owner, opt Options) (*Bundle, error) {
 			}
 		}
 	}
-	if v, set := settings["dashboard.env"].Get(GoogleSecretKey); set && strings.TrimSpace(v) != "" {
+	for _, m := range mustCarry {
+		v, set := settings["dashboard.env"].Get(m.key)
+		if !set || strings.TrimSpace(v) == "" {
+			continue
+		}
 		rel, inside := hostfiles.HostPath("dashboard.env", v)
 		if _, have := b.files[rel]; !inside || !have {
+			if m.key == SealingKeyKey && inside && v == "/run/secrets/app/token-sealing-key" {
+				continue // named but not made yet: `setup host` makes it on the new machine
+			}
 			return nil, fmt.Errorf("dashboard.env sets %s, but the file it names is not under secrets/app on this host. "+
-				"The Google client secret also seals the stored Google tokens, so a bundle always carries it: "+
-				"put it at secrets/app/google-oauth-client-secret and point %s at /run/secrets/app/google-oauth-client-secret, then export again",
-				GoogleSecretKey, GoogleSecretKey)
+				"%s, so a bundle always carries it: put it at secrets/app/%s and point %s at /run/secrets/app/%s, then export again",
+				m.key, m.what, m.file, m.key, m.file)
 		}
 	}
 	classify(b.Manifest.Entries, refs)
@@ -481,6 +498,8 @@ func classify(entries []Entry, refs map[string]string) {
 			switch {
 			case key == GoogleSecretKey:
 				e.Role = "Google client secret"
+			case key == SealingKeyKey:
+				e.Role = "token sealing key"
 			case e.Role == "":
 				e.Role = key
 			}
