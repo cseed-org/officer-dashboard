@@ -129,6 +129,19 @@ func connectDrive(ctx context.Context, s settings, db *store.DB, client files.Do
 			}
 			return nil, errors.New("choose the Google Drive folder for dashboard files in Settings (or set DRIVE_ROOT_FOLDER_ID)")
 		}
+		// The same check serve makes (api.Server.StartGoogle): a refresh would seal the new
+		// token with this key, so a key the database's tokens are not sealed with, or a
+		// check that cannot complete, stops the command before any token is read or written.
+		if len(s.SealingKey) > 0 {
+			match, err := db.CheckSealingKey(ctx, calendar.SealingKeyFingerprint(s.SealingKey), time.Now().UnixMilli())
+			if err != nil {
+				return nil, fmt.Errorf("the token sealing key could not be checked against the database: %w", err)
+			}
+			if !match {
+				return nil, errors.New("the token sealing key on this host does not match the one the stored Google tokens were sealed with; " +
+					"nothing was written. Put the original secrets/app/token-sealing-key back, or see docs/configuration.md, Token sealing key")
+			}
+		}
 		src := &cliDriveTokens{db: db, client: client, id: s.GoogleClientID, secret: s.GoogleSecret, key: s.SealingKey, subject: a.Subject, connectedAt: a.ConnectedAt}
 		return files.NewDriveWithTokens(src, root, client), nil
 	}

@@ -429,6 +429,9 @@ func (c *Ctx) connectionChange(d connDef, values map[string]string, forced, reco
 	google := d.Name == connGoogleOAuth
 	beforeID, afterID := "", ""
 	if google {
+		// No callback binds a grant until the change has committed or been undone.
+		s.clientChanging.Store(true)
+		defer s.clientChanging.Store(false)
 		if len(s.cfg.SealingKey) == 0 {
 			return connDTO{}, 0, errSealingKeyMissing()
 		}
@@ -752,7 +755,7 @@ var errSealingKeyMismatch = errors.New("the token sealing key does not match the
 const sealingKeyMismatchFix = "Put the original secrets/app/token-sealing-key back (from the recovery kit or `scripts/setup export`): on the host, as root, " +
 	"move the current file aside (mv secrets/app/token-sealing-key secrets/app/token-sealing-key.replaced), run " +
 	"`scripts/setup host --yes --secrets-stdin` with {\"token-sealing-key\": \"<the original value>\"}, then recreate the dashboard container. " +
-	"If the original key is lost, run `docker compose exec dashboard /app/dashboard accept-sealing-key` and recreate the container: " +
+	"If the original key is lost, run `docker compose exec dashboard /app/dashboard accept-sealing-key --yes` and recreate the container: " +
 	"every connected Google account must then be connected again."
 
 func errSealingKeyMismatchAPI() error {
@@ -763,8 +766,9 @@ func errSealingKeyMismatchAPI() error {
 
 // StartGoogle prepares the stored Google tokens before the server serves. With a token
 // sealing key it
-//   - records the key's fingerprint the first time, or finds that the database's tokens
-//     were sealed with another key: it then rewrites nothing, refuses every write of a
+//   - checks the key's fingerprint against the database (store.CheckSealingKey: recorded
+//     the first time tokens exist under a key). If the tokens were sealed with another
+//     key, or the check could not complete, it rewrites nothing, refuses every write of a
 //     sealed token and every change of the Google client, and returns the error to log;
 //   - moves every row still sealed under the client secret to the sealing key, in one
 //     durable transaction, so a later change of the client secret on the host strands
@@ -774,20 +778,13 @@ func errSealingKeyMismatchAPI() error {
 // effect (AdoptGoogleGrants).
 func (s *Server) StartGoogle(ctx context.Context) error {
 	if key := s.cfg.SealingKey; len(key) > 0 {
-		fp := calendar.SealingKeyFingerprint(key)
-		recorded := ""
-		err := s.db.WriteDurable(ctx, func(q *store.Queries) error {
-			cur, err := q.SealingKeyFingerprint(ctx)
-			if errors.Is(err, store.ErrNotFound) {
-				return q.SetSealingKeyFingerprint(ctx, fp, s.nowMs())
-			}
-			recorded = cur
-			return err
-		})
+		match, err := s.db.CheckSealingKey(ctx, calendar.SealingKeyFingerprint(key), s.nowMs())
 		if err != nil {
-			return err
+			// Fail closed: without the check, no token may be written under this key.
+			s.sealingMismatch.Store(true)
+			return fmt.Errorf("the token sealing key could not be checked against the database (%v); Google sign-ins and client changes are paused until the dashboard restarts with the check completing", err)
 		}
-		if recorded != "" && recorded != fp {
+		if !match {
 			s.sealingMismatch.Store(true)
 			return fmt.Errorf("%w. Nothing was rewritten, and Google sign-ins and client changes are refused until this is resolved. %s", errSealingKeyMismatch, sealingKeyMismatchFix)
 		}

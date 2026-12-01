@@ -102,6 +102,16 @@ func TestAnotherSealingKeyIsDetectedAndNothingIsRewritten(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// The next start with tokens stored records the key they are sealed with. It also
+	// moves the legacy row, so write one again afterwards (as an older image would).
+	if err := ce.restart(t); err != nil {
+		t.Fatal(err)
+	}
+	if err := ce.db.Write(ctx, func(q *store.Queries) error {
+		return q.SaveGoogleToken(ctx, store.GoogleToken{UserID: "user-marcus", SealedRefresh: calendar.NewSealer(connOldSecret).Seal("legacy"), ConnectedAt: 1, ClientID: strp(connClientID)})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	before := readTokens(t, ce)
 	legacy, _ := ce.db.Read().GoogleTokenFor(ctx, "user-marcus")
 

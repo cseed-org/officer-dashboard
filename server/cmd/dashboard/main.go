@@ -566,10 +566,13 @@ func sessionJanitor(ctx context.Context, db *store.DB, log *slog.Logger) {
 
 // acceptSealingKeyCmd records the token sealing key in TOKEN_SEALING_KEY_FILE as the one
 // the database's Google tokens are sealed with. It is the way out when the original key is
-// lost: tokens sealed under it stay unreadable, and those accounts must reconnect. Nothing
-// else changes; restart the server afterwards.
+// lost: tokens sealed under it stay unreadable, and those accounts must reconnect. It first
+// says how many stored grants the host key cannot open and changes nothing without --yes;
+// with it, it records the key and an audit entry (actor: host CLI). No token changes.
+// Restart the server afterwards.
 func acceptSealingKeyCmd(args []string, getenv func(string) string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("accept-sealing-key", flag.ContinueOnError)
+	yes := fs.Bool("yes", false, "record the key on this host as the database's; Google accounts it cannot open must reconnect")
 	s, err := loadSettings(fs, args, getenv)
 	if err != nil {
 		return err
@@ -583,8 +586,28 @@ func acceptSealingKeyCmd(args []string, getenv func(string) string, stdout io.Wr
 	}
 	defer db.Close()
 	ctx := context.Background()
+	// What the next start can still open: the host key, and the client secret for rows it
+	// would move to the key.
+	sealer := calendar.NewKeyedSealer(s.SealingKey, s.GoogleSecret)
+	opens := func(sealed string) bool { _, err := sealer.Open(sealed); return err == nil }
+	unreadable, err := db.Read().UnopenableGoogleGrants(ctx, opens)
+	if err != nil {
+		return err
+	}
+	grants := fmt.Sprintf("%d stored Google grants", unreadable)
+	if unreadable == 1 {
+		grants = "1 stored Google grant"
+	}
+	fmt.Fprintf(stdout, "%s cannot be opened with the token sealing key on this host; those accounts must be connected again once it is accepted.\n", grants)
+	if !*yes {
+		return errors.New("nothing was changed: if the original key is lost, run again with --yes; otherwise put the original secrets/app/token-sealing-key back")
+	}
 	err = db.WriteDurable(ctx, func(q *store.Queries) error {
-		return q.SetSealingKeyFingerprint(ctx, calendar.SealingKeyFingerprint(s.SealingKey), time.Now().UnixMilli())
+		if err := q.SetSealingKeyFingerprint(ctx, calendar.SealingKeyFingerprint(s.SealingKey), time.Now().UnixMilli()); err != nil {
+			return err
+		}
+		id, after := "1", fmt.Sprintf(`{"actor":"host CLI","unreadableGrants":%d}`, unreadable)
+		return q.InsertAudit(ctx, store.AuditEntry{ID: auth.UUID(), Action: "token_sealing_key.accepted", EntityType: "token_sealing_key", EntityID: &id, AfterJSON: &after, CreatedAt: store.Ms(time.Now().UnixMilli())})
 	})
 	if err != nil {
 		return err

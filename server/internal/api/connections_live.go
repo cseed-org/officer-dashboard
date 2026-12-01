@@ -111,6 +111,9 @@ var errClientChanged = errors.New("the Google OAuth client changed while the acc
 // that exchanged the code (started, from the consent's cookie, and g) is still the one in
 // effect. Run inside the write transaction that stores the grant.
 func (s *Server) bindsClient(started string, g *calendar.Google) error {
+	if s.clientChanging.Load() {
+		return errClientChanged // a change of the client is being committed or undone
+	}
 	cur := s.google()
 	if g == nil || cur == nil || started == "" || started != g.ClientID || cur.ClientID != g.ClientID {
 		return errClientChanged

@@ -123,7 +123,10 @@ type Server struct {
 	live atomic.Pointer[liveClients]
 	// sealingMismatch: the token sealing key is not the one the stored tokens were sealed
 	// with (StartGoogle). Nothing sealed is written and the Google client cannot change.
-	sealingMismatch         atomic.Bool
+	sealingMismatch atomic.Bool
+	// clientChanging is set while a change of the Google OAuth client is under way,
+	// including undoing a failed one: no OAuth callback binds a grant meanwhile.
+	clientChanging          atomic.Bool
 	connMu                  sync.Mutex // one connection change at a time
 	connLimit               *rateLimiter
 	bg                      sync.WaitGroup // background calendar deliveries

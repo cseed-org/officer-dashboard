@@ -1025,17 +1025,21 @@ disconnecting anyone. Tokens that open with neither key are left as they are and
 counted in the log; their accounts must reconnect.
 
 The database records a fingerprint of the key (an HMAC of a fixed text, not the key)
-the first time the dashboard runs with it. If a later start finds another key, for
-example after a database restore on a new machine where `scripts/setup host` made a new
-one, the dashboard rewrites nothing: Setup shows the error, Google connections and
-changes of the Google OAuth client are paused, and the log says what to do. Put the
+at the first start that finds Google tokens stored; a database without Google tokens
+records none, and a fingerprint left in one is forgotten, since nothing depends on it. If
+a later start finds another key, for example after a database restore on a new machine
+where `scripts/setup host` made a new one, or cannot complete the check, the dashboard
+rewrites nothing: Setup shows the error, Google connections and changes of the Google
+OAuth client are paused, and the log says what to do. The `drive-backup` command makes
+the same check and stops before reading or writing a token. Put the
 original key back: move the current file aside (`mv secrets/app/token-sealing-key
 secrets/app/token-sealing-key.replaced`), run `scripts/setup host --yes --secrets-stdin`
 with `{"token-sealing-key": "<original value>"}`, and recreate the dashboard container.
 Running `setup host` with the same value as the file already holds does nothing. If the
 original key is lost, `docker compose exec dashboard /app/dashboard accept-sealing-key`
-records the current key instead; recreate the container, and every connected Google
-account must be connected again.
+says how many stored Google grants the current key cannot open; run it again with
+`--yes` to record the current key instead (the audit log records it, actor "host CLI"),
+then recreate the container. Those accounts must be connected again.
 
 Without the sealing key, tokens stay sealed with the client secret: the dashboard then
 refuses to change the Google OAuth client, and a secret changed in the host file by hand

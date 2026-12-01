@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 )
 
 // ResealGoogleTokens passes every stored Google token (officers' calendar accounts, the
@@ -165,4 +166,87 @@ func (q *Queries) SetSealingKeyFingerprint(ctx context.Context, fingerprint stri
 	_, err := q.q.ExecContext(ctx, `INSERT INTO token_sealing_key_check(id,fingerprint,recorded_at) VALUES(1,?,?)
 		ON CONFLICT(id) DO UPDATE SET fingerprint=excluded.fingerprint,recorded_at=excluded.recorded_at`, fingerprint, at)
 	return err
+}
+
+// holdsGoogleTokens reports whether any Google token is stored at all.
+func (q *Queries) holdsGoogleTokens(ctx context.Context) (bool, error) {
+	for _, c := range sealedColumns {
+		var one int
+		err := q.q.QueryRowContext(ctx, `SELECT 1 FROM `+c.table+` WHERE coalesce(`+c.column+`,'')<>'' LIMIT 1`).Scan(&one)
+		if err == nil {
+			return true, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return false, err
+		}
+	}
+	return false, nil
+}
+
+// CheckSealingKey compares fingerprint, the check value of the token sealing key in use,
+// with the one the database recorded, in one durable transaction. It reports whether the
+// stored tokens may be read and written with that key:
+//   - no Google token is stored: nothing to protect, so it records nothing (and forgets a
+//     recorded value, which belongs to no token) and reports a match;
+//   - tokens are stored and nothing is recorded: it records fingerprint (the key in use
+//     is the one they are sealed with) and reports a match;
+//   - otherwise it reports whether the recorded value is fingerprint.
+//
+// Callers treat an error as a mismatch: a check that could not complete never lets a
+// token be written under a key that may be the wrong one.
+func (d *DB) CheckSealingKey(ctx context.Context, fingerprint string, now int64) (match bool, err error) {
+	err = d.WriteDurable(ctx, func(q *Queries) error {
+		held, err := q.holdsGoogleTokens(ctx)
+		if err != nil {
+			return err
+		}
+		recorded, err := q.SealingKeyFingerprint(ctx)
+		switch {
+		case !held:
+			match = true
+			if err == nil {
+				_, err = q.q.ExecContext(ctx, `DELETE FROM token_sealing_key_check`)
+				return err
+			}
+			if errors.Is(err, ErrNotFound) {
+				return nil
+			}
+			return err
+		case errors.Is(err, ErrNotFound):
+			match = true
+			return q.SetSealingKeyFingerprint(ctx, fingerprint, now)
+		case err != nil:
+			return err
+		}
+		match = recorded == fingerprint
+		return nil
+	})
+	return match && err == nil, err
+}
+
+// UnopenableGoogleGrants counts the held grants whose refresh token opens cannot open.
+func (q *Queries) UnopenableGoogleGrants(ctx context.Context, opens func(sealed string) bool) (int, error) {
+	n := 0
+	for _, t := range []struct{ table, refresh string }{
+		{"google_calendar_tokens", "sealed_refresh_token"}, {"org_google_account", "sealed_refresh"}, {"drive_google_account", "sealed_refresh"},
+	} {
+		rows, err := q.q.QueryContext(ctx, `SELECT `+t.refresh+` FROM `+t.table+` WHERE `+t.refresh+`<>''`)
+		if err != nil {
+			return n, err
+		}
+		for rows.Next() {
+			var v string
+			if err := rows.Scan(&v); err != nil {
+				rows.Close()
+				return n, err
+			}
+			if !opens(v) {
+				n++
+			}
+		}
+		if err := rows.Close(); err != nil {
+			return n, err
+		}
+	}
+	return n, nil
 }

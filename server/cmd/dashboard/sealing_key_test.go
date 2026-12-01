@@ -49,7 +49,7 @@ func TestAcceptSealingKeyRecordsTheFingerprint(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, logs bytes.Buffer
-	if code := run([]string{"accept-sealing-key"}, env(map[string]string{"TOKEN_SEALING_KEY_FILE": keyFile, "DB_PATH": dbPath}), &out, &logs); code != 0 {
+	if code := run([]string{"accept-sealing-key", "--yes"}, env(map[string]string{"TOKEN_SEALING_KEY_FILE": keyFile, "DB_PATH": dbPath}), &out, &logs); code != 0 {
 		t.Fatalf("exit %d: %s", code, logs.String())
 	}
 	if strings.Contains(out.String()+logs.String(), hexKey) || !strings.Contains(out.String(), "Recreate the dashboard container") {
