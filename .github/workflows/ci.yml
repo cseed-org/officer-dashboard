@@ -192,7 +192,15 @@ jobs:
           fetch-depth: 0
       - name: Version stamped into the binary (dashboard version)
         id: version
-        run: echo "version=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+        run: |
+          release_version=$(cat version.txt)
+          image_version="$release_version"
+          # Release Please changes version.txt in the release commit, before the tag exists.
+          if git diff --quiet HEAD^ HEAD -- version.txt; then
+            image_version="$release_version-dev+${GITHUB_SHA::7}"
+          fi
+          echo "version=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "image_version=$image_version" >> "$GITHUB_OUTPUT"
       # CI publishes main and sha-<7-character commit>; PR #104 promotes a checked SHA to prod.
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
@@ -203,9 +211,11 @@ jobs:
             type=raw,value=main,enable={{is_default_branch}}
             type=sha,prefix=sha-,format=short,enable={{is_default_branch}}
           labels: |
+            org.opencontainers.image.version=${{ steps.version.outputs.image_version }}
             org.opencontainers.image.title=officer-dashboard
             org.opencontainers.image.description=CSEED officer dashboard: Go server with the embedded web front end and encrypted D1 snapshots
           annotations: |
+            org.opencontainers.image.version=${{ steps.version.outputs.image_version }}
             org.opencontainers.image.title=officer-dashboard
             org.opencontainers.image.description=CSEED officer dashboard: Go server with the embedded web front end and encrypted D1 snapshots
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
