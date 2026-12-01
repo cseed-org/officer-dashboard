@@ -175,6 +175,40 @@ may not understand a database a newer one has changed. If you must go back acros
 database change, the safe route is a restore from a backup taken before the update
 ([Updates and recovery](upgrade-existing.md)), which loses what was entered since.
 
+## One-time step after updating to 0.17.0: host folders for saved keys
+
+From 0.17.0 an owner can paste Discord and Google keys in the dashboard (**Setup** →
+**Connections**), and stored Google sign-ins are sealed with their own key file. Both
+need something on the host that an install made before 0.17.0 does not have. Until you
+do this, the dashboard runs as before and the Connections page is read-only.
+
+Do it once, after the update itself ([step 3](#3-update-now)):
+
+```sh
+git -C <install-dir> pull
+<install-dir>/scripts/setup host --yes
+<install-dir>/scripts/setup install-units --no-enable-updates
+cd <install-dir>/server/deploy
+docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d --force-recreate dashboard
+```
+
+`install-units --no-enable-updates` refreshes the unit files and leaves automatic
+updates as they are, on or off.
+
+*You should see* `host` create two things and leave everything else as `exists`:
+`secrets/app-managed`, the one folder the dashboard may write pasted keys to, and
+`secrets/app/token-sealing-key`, the key that seals stored Google sign-ins. Then the
+dashboard is recreated and **Setup** → **Connections** accepts changes.
+
+Two things to know:
+
+- **Pasted keys are files on the host, not rows in the database, so no backup holds
+  them.** After a restore on a new machine, bring them with `scripts/setup export` and
+  `import`, or paste them again.
+- **Keep `token-sealing-key` with your recovery kit and never replace it.** A database
+  restored without it keeps its Google sign-ins only until each is reconnected
+  ([Token sealing key](../configuration.md#token-sealing-key)).
+
 ## One-time step: sign-in emails for an install that already runs
 
 From the version in which every officer needs a **sign-in email** (their school email,
@@ -245,9 +279,11 @@ not touched: it stays your break-glass list, so keep your own email in it.
    code as usual. From that sign-in on, the dashboard knows your sign-in email: it becomes
    your school email if you had none, or switches you to your personal email if that is
    the one you signed in with. The same happens for each officer the next time they sign
-   in. People who had already typed a school email in their profile get it as their
-   sign-in email when the update runs; anyone it could not be given to (someone else has
-   that address) is listed at the top of the Officers page. As an owner, open the **Setup**
+   in, when the email they signed in with matches the school or personal email on their
+   record. A school email someone typed into their old profile is kept but is **not** used
+   for sign-in until it is proven that way or an admin confirms it: those people are
+   listed at the top of the Officers page, with **Confirm … for sign-in** in each
+   person's drawer. As an owner, open the **Setup**
    page (or **Officers** → **Cloudflare access**): the sync is waiting for you, shows
    who it would add, and starts when you press **Start syncing**
    ([details](cloudflare.md#start-syncing)).
