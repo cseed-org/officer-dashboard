@@ -67,6 +67,9 @@ func (s *Server) sealedWrite(ctx context.Context, fn func(sl *calendar.Sealer, q
 	if sl == nil {
 		return errGoogleNotConfigured
 	}
+	if s.sealingMismatch.Load() {
+		return errSealingKeyMismatch // it would seal under a key the stored tokens do not use
+	}
 	return s.db.Write(ctx, func(q *store.Queries) error { return fn(sl, q) })
 }
 
@@ -88,7 +91,7 @@ func (s *Server) sealerFor(secret string) *calendar.Sealer {
 // inside a write transaction.
 func (s *Server) openToken(ctx context.Context, sl *calendar.Sealer, sealed string) (string, error) {
 	plain, resealed, err := sl.OpenMigrating(sealed)
-	if err == nil && resealed != "" {
+	if err == nil && resealed != "" && !s.sealingMismatch.Load() {
 		werr := s.db.Write(ctx, func(q *store.Queries) error {
 			_, err := q.ReplaceSealedToken(ctx, sealed, resealed)
 			return err

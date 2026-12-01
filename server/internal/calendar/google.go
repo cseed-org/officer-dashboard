@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -312,6 +313,15 @@ func NewKeyedSealer(key []byte, clientSecret string) *Sealer {
 		s.legacy = secretAEAD(clientSecret)
 	}
 	return s
+}
+
+// SealingKeyFingerprint is a check value of a token sealing key: an HMAC of a fixed text
+// under the key. It identifies the key without revealing it, so the database can record
+// which key its tokens are sealed with.
+func SealingKeyFingerprint(key []byte) string {
+	m := hmac.New(sha256.New, key)
+	m.Write([]byte("cseed-dashboard token sealing key check v1"))
+	return hex.EncodeToString(m.Sum(nil))
 }
 
 // Keyed reports whether s seals with a token sealing key (false for nil).

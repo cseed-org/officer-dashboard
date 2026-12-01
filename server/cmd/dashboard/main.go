@@ -93,6 +93,8 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		err = seedCmd(args, getenv, stdout, log)
 	case "migrate":
 		err = migrateCmd(args, getenv, stdout)
+	case "accept-sealing-key":
+		err = acceptSealingKeyCmd(args, getenv, stdout)
 	case "provision-leadership":
 		err = leadershipCmd(args, getenv, stdout)
 	case "healthcheck":
@@ -106,7 +108,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 	case "version":
 		fmt.Fprintln(stdout, version)
 	default:
-		fmt.Fprintf(stderr, "unknown command %q\n\nusage: dashboard [serve|seed|migrate|provision-leadership|healthcheck|mcp-check|drive-backup|access-sync|setup|version]\n", cmd)
+		fmt.Fprintf(stderr, "unknown command %q\n\nusage: dashboard [serve|seed|migrate|accept-sealing-key|provision-leadership|healthcheck|mcp-check|drive-backup|access-sync|setup|version]\n", cmd)
 		return 2
 	}
 	if err != nil {
@@ -395,9 +397,10 @@ func serve(args []string, getenv func(string) string, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	// Grants stored before the issuing OAuth client was recorded belong to the one in effect.
-	if err := srv.AdoptGoogleGrants(context.Background()); err != nil {
-		log.Warn("stored Google grants could not be bound to the OAuth client in effect", "error", err)
+	// Before serving: check the token sealing key against the database, move rows still
+	// sealed under the client secret to it, and bind grants to the client in effect.
+	if err := srv.StartGoogle(context.Background()); err != nil {
+		log.Error("stored Google tokens: " + err.Error())
 	}
 	if accessOn {
 		// Off unless configured: without the three settings no Access code path exists.
@@ -559,6 +562,36 @@ func sessionJanitor(ctx context.Context, db *store.DB, log *slog.Logger) {
 			}
 		}
 	}
+}
+
+// acceptSealingKeyCmd records the token sealing key in TOKEN_SEALING_KEY_FILE as the one
+// the database's Google tokens are sealed with. It is the way out when the original key is
+// lost: tokens sealed under it stay unreadable, and those accounts must reconnect. Nothing
+// else changes; restart the server afterwards.
+func acceptSealingKeyCmd(args []string, getenv func(string) string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("accept-sealing-key", flag.ContinueOnError)
+	s, err := loadSettings(fs, args, getenv)
+	if err != nil {
+		return err
+	}
+	if len(s.SealingKey) == 0 {
+		return errors.New("no token sealing key: TOKEN_SEALING_KEY_FILE is not set (run `scripts/setup host --yes` on the host)")
+	}
+	db, err := openDB(s.DBPath)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	ctx := context.Background()
+	err = db.WriteDurable(ctx, func(q *store.Queries) error {
+		return q.SetSealingKeyFingerprint(ctx, calendar.SealingKeyFingerprint(s.SealingKey), time.Now().UnixMilli())
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, "The token sealing key on this host is now the one the database expects. Recreate the dashboard container. "+
+		"Google accounts whose tokens were sealed with the previous key must be connected again.")
+	return nil
 }
 
 func migrateCmd(args []string, getenv func(string) string, stdout io.Writer) error {

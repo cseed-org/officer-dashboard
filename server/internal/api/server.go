@@ -120,7 +120,10 @@ type Server struct {
 
 	// live holds the clients built from keys an owner can replace in Settings; handlers read
 	// it through the accessors in connections_live.go and a save swaps it whole.
-	live                    atomic.Pointer[liveClients]
+	live atomic.Pointer[liveClients]
+	// sealingMismatch: the token sealing key is not the one the stored tokens were sealed
+	// with (StartGoogle). Nothing sealed is written and the Google client cannot change.
+	sealingMismatch         atomic.Bool
 	connMu                  sync.Mutex // one connection change at a time
 	connLimit               *rateLimiter
 	bg                      sync.WaitGroup // background calendar deliveries

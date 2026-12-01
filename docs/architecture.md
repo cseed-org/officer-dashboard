@@ -8,7 +8,7 @@ database. Production runs on a 64-bit Linux host, usually in Docker.
 
 ```
 server/
-  cmd/dashboard        main: serve | seed | migrate | provision-leadership | healthcheck | mcp-check | drive-backup | access-sync | setup | version
+  cmd/dashboard        main: serve | seed | migrate | accept-sealing-key | provision-leadership | healthcheck | mcp-check | drive-backup | access-sync | setup | version
   internal/api         HTTP handlers, middleware, sessions, routes
   internal/store       every SQL statement; embedded migrations 0000 onward
   internal/accounting  posting engine, journal validation, financial reports, CSV export

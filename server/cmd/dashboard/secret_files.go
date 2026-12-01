@@ -68,6 +68,11 @@ func hostSettings(getenv func(string) string) (func(string) string, error) {
 	if getenv("GOOGLE_SERVICE_ACCOUNT_JSON") != "" {
 		return nil, errors.New("GOOGLE_SERVICE_ACCOUNT_JSON must be set as GOOGLE_SERVICE_ACCOUNT_JSON_FILE, a path to the key file")
 	}
+	// The token sealing key opens every stored Google token: a file only, never a variable
+	// that `docker inspect` or compose output would show.
+	if getenv("TOKEN_SEALING_KEY") != "" {
+		return nil, errors.New("TOKEN_SEALING_KEY must be set as TOKEN_SEALING_KEY_FILE, a path to the key file")
+	}
 	// The Access sync token can edit who gets past Cloudflare: it is read from a file only.
 	if getenv("CLOUDFLARE_ACCESS_SYNC_TOKEN") != "" {
 		return nil, errors.New("CLOUDFLARE_ACCESS_SYNC_TOKEN must be set as CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE, a path to the token file")

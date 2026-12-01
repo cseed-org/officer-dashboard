@@ -90,8 +90,10 @@ const managedDir = join(work, 'app-managed');
 mkdirSync(managedDir, { mode: 0o700 });
 // The token sealing key `scripts/setup host` generates (synthetic): with it the Google
 // OAuth client can be replaced in Settings without touching stored tokens.
-const sealingKey = 'c0'.repeat(32);
-const server = resources.server = spawn(bin, ['serve'], { env: { ...env, ADDR: `127.0.0.1:${port}`, APP_URL: base, MANAGED_SECRETS_DIR: managedDir, TOKEN_SEALING_KEY: sealingKey }, stdio: ['ignore', 'ignore', verbose ? 'inherit' : 'ignore'] });
+// The server reads it from a file only.
+const sealingKeyFile = join(work, 'token-sealing-key');
+writeFileSync(sealingKeyFile, 'c0'.repeat(32) + '\n', { mode: 0o400 });
+const server = resources.server = spawn(bin, ['serve'], { env: { ...env, ADDR: `127.0.0.1:${port}`, APP_URL: base, MANAGED_SECRETS_DIR: managedDir, TOKEN_SEALING_KEY_FILE: sealingKeyFile }, stdio: ['ignore', 'ignore', verbose ? 'inherit' : 'ignore'] });
 server.on('error', (error) => resources.abort(new Error(`server spawn failed: ${error.message}`)));
 server.on('exit', (code) => code && console.error(`server exited with ${code}`));
 for (let i = 0; ; i++) {

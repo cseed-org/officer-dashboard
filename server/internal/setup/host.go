@@ -268,7 +268,17 @@ func planHost(deps Deps, in hostInputs) (p *hostfiles.Plan, generatedBearer bool
 			}
 			secrets[spec.Name] = []byte(hex.EncodeToString(b))
 		case given:
-			return nil, false, usagef("token-sealing-key already exists and is never replaced")
+			// The same value again (a restore that brings the key it already has) is a no-op.
+			// Another value is never written over it: stored Google tokens are sealed with the
+			// key there now, or the database expects the one given; the admin decides.
+			cur, err := os.ReadFile(filepath.Join(dir, spec.Path))
+			if err == nil && strings.TrimSpace(string(cur)) == strings.TrimSpace(string(secrets[spec.Name])) {
+				delete(secrets, spec.Name)
+				break
+			}
+			return nil, false, usagef("%s already exists with another value and is never replaced. To restore the key a database backup was sealed with, "+
+				"move the current one aside first (mv %s %s.replaced), then run this again with the original value; "+
+				"keep the moved file until the dashboard starts without a token sealing key error", spec.Name, spec.Path, spec.Path)
 		}
 	}
 	for name := range rotate {

@@ -181,9 +181,10 @@ plugins and `<base>` are refused. Every other response (JSON, files, redirects) 
 
 **Token sealing:** stored Google tokens are sealed with `TOKEN_SEALING_KEY` (see
 [Token sealing key](#token-sealing-key)), separate from `GOOGLE_OAUTH_CLIENT_SECRET`, so
-rotating the OAuth secret does not orphan stored tokens and one leaked secret does not
-expose both. An install that has not re-run `scripts/setup host` since the key was added
-still seals with a key derived from the client secret.
+once the dashboard has started with the key, rotating the OAuth secret does not orphan
+stored tokens, and one leaked secret does not expose both. An install that has not re-run
+`scripts/setup host` since the key was added still seals with a key derived from the
+client secret.
 
 Static files are served for every path outside `/api/` and `/auth/`, **without** a session:
 the pages are shells and the data behind them is API-protected. The frontend redirects unauthenticated users after `GET /api/me`.
@@ -772,10 +773,11 @@ with the deploy directory's own path on the host, which the launcher passes as
 `TUNNEL_TOKEN_FILE` given that way is carried, with a warning to point it at
 `./secrets/…` if the new install lives elsewhere.
 
-The Google client secret (`GOOGLE_OAUTH_CLIENT_SECRET_FILE`) also seals the Google
-tokens the dashboard stores. A bundle therefore always carries it, and export stops
-if the setting names a file it cannot carry. Changing that secret breaks every
-Google connection.
+The token sealing key (`TOKEN_SEALING_KEY_FILE`) seals the Google tokens the
+dashboard stores, and on an install that has not run `scripts/setup host` since the key
+was added the Google client secret (`GOOGLE_OAUTH_CLIENT_SECRET_FILE`) still does. A
+bundle therefore always carries both, and export stops if either setting names a file it
+cannot carry.
 
 **What it never holds:**
 - the backup age private key. Export stops if a file under the deploy directory looks
@@ -1015,11 +1017,29 @@ inside the container. `scripts/setup check` and `verify` report it when missing,
 restored without it keeps its Google grants only until they are reconnected.
 
 Tokens stored before the key existed were sealed with a key derived from the Google
-OAuth client secret. The dashboard still opens those and moves each one to the sealing
-key the first time it reads it; before the dashboard changes the client secret, it moves
-any that are left in one durable transaction. Without the sealing key, tokens stay
-sealed with the client secret: the dashboard then refuses to change the Google OAuth
-client, and a secret changed in the host file by hand leaves them unreadable.
+OAuth client secret. At every start with both the key and a client secret, before it
+serves, the dashboard moves every such token to the sealing key in one durable
+transaction (and any it reads in between). After the first start with the key, the
+client secret can therefore be changed in the dashboard or in the host file without
+disconnecting anyone. Tokens that open with neither key are left as they are and
+counted in the log; their accounts must reconnect.
+
+The database records a fingerprint of the key (an HMAC of a fixed text, not the key)
+the first time the dashboard runs with it. If a later start finds another key, for
+example after a database restore on a new machine where `scripts/setup host` made a new
+one, the dashboard rewrites nothing: Setup shows the error, Google connections and
+changes of the Google OAuth client are paused, and the log says what to do. Put the
+original key back: move the current file aside (`mv secrets/app/token-sealing-key
+secrets/app/token-sealing-key.replaced`), run `scripts/setup host --yes --secrets-stdin`
+with `{"token-sealing-key": "<original value>"}`, and recreate the dashboard container.
+Running `setup host` with the same value as the file already holds does nothing. If the
+original key is lost, `docker compose exec dashboard /app/dashboard accept-sealing-key`
+records the current key instead; recreate the container, and every connected Google
+account must be connected again.
+
+Without the sealing key, tokens stay sealed with the client secret: the dashboard then
+refuses to change the Google OAuth client, and a secret changed in the host file by hand
+leaves them unreadable.
 `BOOTSTRAP_OWNER_DISCORD_ID` and `BOOTSTRAP_OWNER_NAME` provision the initial
 owner only; absence does not remove an existing owner.
 

@@ -358,8 +358,11 @@ line before you go on.
 
 7. **Verify.** Run `$dc exec dashboard /app/dashboard healthcheck`. Sign in at
    `APP_URL`, open `/setup` as the owner, and check the Google connections. The
-   bundle carried the Google client secret unchanged; it also seals the stored Google
-   tokens, so changing it breaks every Google connection. Trigger a backup:
+   bundle carried the token sealing key (`secrets/app/token-sealing-key`), which seals the
+   stored Google tokens, and the Google client secret unchanged. If Setup reports that the
+   token sealing key does not match, the key that sealed this database is not the one on
+   this host: follow [Token sealing key](../configuration.md#token-sealing-key) to put it
+   back. Trigger a backup:
    `$dc run --rm --no-deps backup backup`.
 
 8. **Rotate the tunnel token** now that only the new host runs the tunnel. Setup does

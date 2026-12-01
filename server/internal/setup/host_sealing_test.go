@@ -110,8 +110,13 @@ func TestHostNeverReplacesTheTokenSealingKey(t *testing.T) {
 	if r := hostCmd(t, o, `{"token-sealing-key":"`+strings.Repeat("ab", 32)+`"}`, "--yes", "--deploy-dir", dir, "--rotate", "token-sealing-key", "--secrets-stdin"); r.code == 0 || !strings.Contains(r.stderr, "never rotated") {
 		t.Fatalf("--rotate: exit %d\n%s", r.code, r.stderr)
 	}
-	if r := hostCmd(t, o, `{"token-sealing-key":"`+strings.Repeat("ab", 32)+`"}`, "--yes", "--deploy-dir", dir, "--secrets-stdin"); r.code == 0 || !strings.Contains(r.stderr, "never replaced") {
+	if r := hostCmd(t, o, `{"token-sealing-key":"`+strings.Repeat("ab", 32)+`"}`, "--yes", "--deploy-dir", dir, "--secrets-stdin"); r.code == 0 || !strings.Contains(r.stderr, "never replaced") ||
+		!strings.Contains(r.stderr, "mv secrets/app/token-sealing-key secrets/app/token-sealing-key.replaced") {
 		t.Fatalf("given over an existing key: exit %d\n%s", r.code, r.stderr)
+	}
+	// The same value again (a restore that brings the key it already has) is a no-op.
+	if r := hostCmd(t, o, `{"token-sealing-key":"`+key+`"}`, "--yes", "--deploy-dir", dir, "--secrets-stdin"); r.code != 0 || !strings.Contains(r.stdout, "nothing to do") {
+		t.Fatalf("the same key again: exit %d\n%s\n%s", r.code, r.stdout, r.stderr)
 	}
 	if readSealingKey(t, dir) != key {
 		t.Fatal("the key changed")

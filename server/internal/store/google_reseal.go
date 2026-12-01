@@ -115,16 +115,54 @@ func (q *Queries) AdoptGoogleGrants(ctx context.Context, clientID string) error 
 	return nil
 }
 
-// GoogleGrantsBoundElsewhere counts the held grants issued by a client other than
-// clientID. Google refuses those with any other client: their people must reconnect.
-func (q *Queries) GoogleGrantsBoundElsewhere(ctx context.Context, clientID string) (int, error) {
+func (q *Queries) countGoogleGrants(ctx context.Context, where string, args ...any) (int, error) {
 	n := 0
 	for _, t := range grantTables {
 		var k int
-		if err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM `+t.table+` WHERE `+t.held+` AND oauth_client_id IS NOT NULL AND oauth_client_id<>?`, clientID).Scan(&k); err != nil {
+		if err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM `+t.table+` WHERE `+t.held+` AND (`+where+`)`, args...).Scan(&k); err != nil {
 			return n, err
 		}
 		n += k
 	}
 	return n, nil
+}
+
+// GoogleGrantsBoundTo counts the held grants issued by clientID.
+func (q *Queries) GoogleGrantsBoundTo(ctx context.Context, clientID string) (int, error) {
+	return q.countGoogleGrants(ctx, `oauth_client_id=?`, clientID)
+}
+
+// DormantGoogleGrantsNotFor counts, while no client is in effect, the held grants that
+// clientID cannot use: those issued by another client and those whose client was never
+// recorded. Grants already marked as needing reconnection (MarkUnrecordedGoogleGrants)
+// are not counted again.
+func (q *Queries) DormantGoogleGrantsNotFor(ctx context.Context, clientID string) (int, error) {
+	return q.countGoogleGrants(ctx, `oauth_client_id IS NULL OR (oauth_client_id<>'' AND oauth_client_id<>?)`, clientID)
+}
+
+// MarkUnrecordedGoogleGrants marks the held grants whose client was never recorded as
+// issued by an unknown client (”), so they report that they need reconnecting instead
+// of being used with a client that may not have issued them.
+func (q *Queries) MarkUnrecordedGoogleGrants(ctx context.Context) error {
+	for _, t := range grantTables {
+		if _, err := q.q.ExecContext(ctx, `UPDATE `+t.table+` SET oauth_client_id='' WHERE oauth_client_id IS NULL AND `+t.held); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SealingKeyFingerprint is the recorded check value of the token sealing key, or
+// ErrNotFound before a server first ran with one.
+func (q *Queries) SealingKeyFingerprint(ctx context.Context) (string, error) {
+	var fp string
+	err := q.q.QueryRowContext(ctx, `SELECT fingerprint FROM token_sealing_key_check WHERE id=1`).Scan(&fp)
+	return fp, notFound(err)
+}
+
+// SetSealingKeyFingerprint records the check value of the key in use.
+func (q *Queries) SetSealingKeyFingerprint(ctx context.Context, fingerprint string, at int64) error {
+	_, err := q.q.ExecContext(ctx, `INSERT INTO token_sealing_key_check(id,fingerprint,recorded_at) VALUES(1,?,?)
+		ON CONFLICT(id) DO UPDATE SET fingerprint=excluded.fingerprint,recorded_at=excluded.recorded_at`, fingerprint, at)
+	return err
 }

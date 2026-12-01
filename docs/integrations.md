@@ -140,7 +140,8 @@ uses the `GOOGLE_OAUTH_CLIENT_ID` client with state and PKCE, asks for
 `openid email https://www.googleapis.com/auth/drive` (Drive only, never the calendar
 scopes), and refuses a grant without the Drive scope. The full `drive` scope is needed
 because `drive.file` cannot see a shared drive somebody else made. The refresh and access
-tokens are sealed with the OAuth client secret, like the org calendar's, in
+tokens are sealed with the token sealing key (see
+[Token sealing key](configuration.md#token-sealing-key)), like the org calendar's, in
 `drive_google_account`; they never appear in a response, log or audit row. Disconnecting
 revokes the grant at Google. Audit actions: `drive.google_connected`, `drive.root_set`,
 `drive.google_disconnected`.

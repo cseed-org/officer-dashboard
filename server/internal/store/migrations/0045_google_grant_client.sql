@@ -8,3 +8,13 @@ ALTER TABLE google_calendar_tokens ADD COLUMN oauth_client_id TEXT;
 ALTER TABLE org_google_account ADD COLUMN oauth_client_id TEXT;
 --> statement-breakpoint
 ALTER TABLE drive_google_account ADD COLUMN oauth_client_id TEXT;
+--> statement-breakpoint
+-- A check value of the token sealing key the stored Google tokens are sealed with
+-- (calendar.SealingKeyFingerprint: an HMAC of a fixed text, not the key). The server
+-- records it the first time it runs with a key and refuses to rewrite tokens under any
+-- other key, which would make them unreadable once the right key is back.
+CREATE TABLE token_sealing_key_check (
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ fingerprint TEXT NOT NULL,
+ recorded_at INTEGER NOT NULL
+);
