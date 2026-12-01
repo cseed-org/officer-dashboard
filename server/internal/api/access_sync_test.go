@@ -54,7 +54,7 @@ func TestAccessSyncOffMakesNoRequestAndChangesNothing(t *testing.T) {
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": "priya.new@example.org"}, d))
 	e.mustOK(e.post("/api/invites", map[string]any{"name": "Sam Lee", "discordId": "100000000000000777", "subteamId": "team-events", "accessEmail": "sam@example.org"}, d))
 	// With the sync off an invite still needs its sign-in email: it is stored for the day the sync is on.
-	if r := e.post("/api/invites", map[string]any{"name": "No Email", "discordId": "100000000000000778", "subteamId": "team-events"}, d); r.Status != 400 || !strings.Contains(string(r.Raw), "accessEmail") {
+	if r := e.post("/api/invites", map[string]any{"name": "No Email", "discordId": "100000000000000778", "subteamId": "team-events"}, d); r.Status != 400 || !strings.Contains(string(r.Raw), "schoolEmail") {
 		t.Fatalf("invite without an email, sync off: %d %s", r.Status, r.Raw)
 	}
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"active": false}, d))
@@ -167,7 +167,7 @@ func TestAccessSyncThroughTheAPI(t *testing.T) {
 
 	// An invite always needs the email; with it, the invitee gets access,
 	// audited as an invite grant.
-	if r := s.post("/api/invites", map[string]any{"name": "No Email", "discordId": "100000000000000778", "subteamId": "team-events"}, d); r.Status != 400 || !strings.Contains(string(r.Raw), "accessEmail") {
+	if r := s.post("/api/invites", map[string]any{"name": "No Email", "discordId": "100000000000000778", "subteamId": "team-events"}, d); r.Status != 400 || !strings.Contains(string(r.Raw), "schoolEmail") {
 		t.Fatalf("invite without an email: %d %s", r.Status, r.Raw)
 	}
 	inv := s.mustOK(s.post("/api/invites", map[string]any{"name": "Sam Lee", "discordId": "100000000000000777", "subteamId": "team-events", "accessEmail": "sam@example.org"}, d))

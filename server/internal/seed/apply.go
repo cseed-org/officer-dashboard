@@ -126,8 +126,15 @@ func apply(ctx context.Context, w *store.Queries) error {
 		} else if !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
-		if err := w.Exec(ctx, `INSERT INTO officer_profiles(user_id,phone,birthday,title,personal_email,start_term) VALUES(?,?,?,?,?,?)`, u.ID, fmt.Sprintf("+120655501%02d", i), "01-15", u.Title, u.Email, "Fall 2026"); err != nil {
+		if err := w.Exec(ctx, `INSERT INTO officer_profiles(user_id,phone,birthday,title,start_term) VALUES(?,?,?,?,?)`, u.ID, fmt.Sprintf("+120655501%02d", i), "01-15", u.Title, "Fall 2026"); err != nil {
 			return err
+		}
+		// The sample people have a personal email and no school email, so none of them has a
+		// sign-in email: a dev server shows leadership the list of people who need one.
+		if strings.Contains(u.Email, "@") {
+			if err := w.Exec(ctx, `UPDATE users SET personal_email=lower(trim(?)) WHERE id=? AND personal_email IS NULL`, u.Email, u.ID); err != nil {
+				return err
+			}
 		}
 		if err := w.SetUserSubteams(ctx, u.ID, teams); err != nil {
 			return err

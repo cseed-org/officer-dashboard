@@ -1,31 +1,48 @@
 /**
- * The sign-in email (accessEmail in the API): where Cloudflare Access sends a person's
- * one-time code each time they sign in. Everyone has one: it is required wherever a person
- * is invited or added, and it can be changed but not removed. When the server has the
- * Cloudflare Access sync configured, the dashboard keeps its own sign-in list (an Access
- * group) in step with these emails. Without it the email is stored, and the UI says that
- * someone still has to add the address in Cloudflare by hand.
+ * The sign-in email (accessEmail in the API, read-only): where Cloudflare Access sends a
+ * person's one-time code each time they sign in. Nobody types it: it is the person's school
+ * email, unless an admin ticks "Use personal email for sign-in", in which case it is their
+ * personal email. A school email is required wherever a person is invited or added, and it
+ * can be changed but not removed. When the server has the Cloudflare Access sync configured,
+ * the dashboard keeps its own sign-in list (an Access group) in step with these emails.
+ * Without it the email is stored, and the UI says that someone still has to add the address
+ * in Cloudflare by hand.
  */
 import type { AccessState, AccessStateName } from './contracts';
 import type { Hue } from './colors';
 
-export const ACCESS_EMAIL_LABEL = 'Sign-in email';
+export const SCHOOL_EMAIL_LABEL = 'School email';
+export const PERSONAL_EMAIL_LABEL = 'Personal email';
 
-/** The help text under the field in the invite and add-officer dialogs. */
-export const ACCESS_EMAIL_HELP = 'They will receive a one-time code at this address each time they sign in.';
+/** The help text under the school email in the invite and add-officer dialogs. */
+export const SCHOOL_EMAIL_HELP = 'They will receive a one-time code at this address each time they sign in.';
 
-/** The error for an empty field, matching the server's. */
-export const ACCESS_EMAIL_REQUIRED = 'Enter their sign-in email: it is where their one-time code goes';
+/** The error for an empty school email, matching the server's. */
+export const SCHOOL_EMAIL_REQUIRED = 'Enter their school email: it is where their one-time code goes';
+
+/** The tick box in the officer drawer, and its one line of help. */
+export const USE_PERSONAL_LABEL = 'Use personal email for sign-in';
+export const USE_PERSONAL_HELP = 'Cloudflare sends this person’s one-time code to their school email. Tick to send it to their personal email instead.';
+
+/** What a person sees on their own locked email. */
+export const OWN_SIGN_IN_EMAIL_NOTE = 'This is your sign-in email. Ask an admin to change it.';
+
+/** Which of a person's emails is their sign-in email, in words. */
+export function signInUsesText(uses: 'school' | 'personal' | '' | undefined | null): string {
+  if (uses === 'personal') return 'Signs in with their personal email';
+  if (uses === 'school') return 'Signs in with their school email';
+  return 'No sign-in email yet';
+}
 
 const ALIASES = 'Aliases count as different addresses (name+club@ and name@ are two), as they do in Cloudflare.';
 
 /** The hint while the sync is off: the address is stored, and Cloudflare is still managed by hand. */
 export const ACCESS_EMAIL_HINT =
-  `${ACCESS_EMAIL_HELP} The dashboard isn’t managing the Cloudflare sign-in list on this server yet, so saving this changes nothing in Cloudflare: still add them to the Officers group there by hand. Only directors and leadership see it. ${ALIASES}`;
+  `${SCHOOL_EMAIL_HELP} The dashboard isn’t managing the Cloudflare sign-in list on this server yet, so saving this changes nothing in Cloudflare: still add them to the Officers group there by hand. Only directors and leadership see it. ${ALIASES}`;
 
 /** The hint while the sync is on: this address is let in, and taken out when they're turned off. */
 export const ACCESS_EMAIL_HINT_SYNCED =
-  `${ACCESS_EMAIL_HELP} The dashboard adds this address to its Cloudflare sign-in list and removes it when they’re turned off or the email changes. Only directors and leadership see it. ${ALIASES}`;
+  `${SCHOOL_EMAIL_HELP} The dashboard adds this address to its Cloudflare sign-in list and removes it when they’re turned off or the email changes. Only directors and leadership see it. ${ALIASES}`;
 
 export const accessEmailHint = (syncOn: boolean) => (syncOn ? ACCESS_EMAIL_HINT_SYNCED : ACCESS_EMAIL_HINT);
 

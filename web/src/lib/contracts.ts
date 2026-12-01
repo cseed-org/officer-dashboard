@@ -105,7 +105,7 @@ export const ApiError = z.object({
       'onboarding_required',
       /** 409 on adding people (invites, add officer) until leadership finishes organization setup. */
       'org_setup_required',
-      /** 409 on POST /api/org-setup/complete; details.missing lists 'orgName', 'teams' and/or 'signInEmail'. */
+      /** 409 on POST /api/org-setup/complete; details.missing lists 'orgName', 'teams' and/or 'schoolEmail'. */
       'org_setup_incomplete',
       /** 409: another team already has the name, ignoring letter case. */
       'team_name_taken',
@@ -875,12 +875,31 @@ export type ChartOfAccountsResponse = z.infer<typeof ChartOfAccountsResponse>;
 // ───────────────────────────── Admin: users ─────────────────────────────
 
 /**
- * Where Cloudflare Access sends this person's sign-in PIN. Director-set, stored trimmed and
- * lower-case, unique across accounts and pending invites. Never shown to officers or agents.
- * While the Access sync is configured, the dashboard keeps its own Access group in step with
- * these emails; without it the email is only stored.
+ * An email address as the sign-in email rules store it: trimmed and lower-case. The sign-in
+ * email (accessEmail in responses) is where Cloudflare Access sends a person's one-time code.
+ * It is derived, never typed: the school email, or the personal email when an admin ticks
+ * "Use personal email for sign-in". It is unique across accounts and pending invites. While
+ * the Access sync is configured, the dashboard keeps its own Access group in step with these
+ * emails; without it the email is only stored.
  */
 export const AccessEmail = z.email().max(254);
+
+/**
+ * The emails a sign-in email is derived from. `schoolEmail` is the sign-in email unless
+ * `usePersonalEmail` is true, in which case `personalEmail` is. Writes may still send
+ * `accessEmail` as another name for `schoolEmail` for one release (deprecated).
+ * `usePersonalEmail` needs a personal email (400), is set only by someone who may change
+ * that person's sign-in email (403), and never by the person for themself (403). The school
+ * email cannot be emptied for an active person or an open invite, and the personal email
+ * cannot be emptied while it is in use (400).
+ */
+const SignInEmailFields = {
+  schoolEmail: AccessEmail.nullable().optional(),
+  personalEmail: AccessEmail.nullable().optional(),
+  usePersonalEmail: z.boolean().optional(),
+  /** @deprecated Another name for schoolEmail, accepted on writes for one release. */
+  accessEmail: AccessEmail.nullable().optional(),
+};
 
 /** A person's Cloudflare access as directors see it (Officers page chip). */
 export const AccessStateName = z.enum(['sync_off', 'no_email', 'paused', 'not_started', 'has_access', 'adding', 'removing', 'waiting', 'held', 'removed_by_hand', 'by_hand', 'unmanaged_in_group', 'not_checked', 'none']);
@@ -994,6 +1013,10 @@ export const AccessTakeOverRefusal = z.object({
 export const AccessSyncReleaseRequest = z.object({ accessEmail: AccessEmail });
 export const AdminUser = CurrentUser.extend({
   email: z.string().nullable(),
+  schoolEmail: z.string().nullable(),
+  personalEmail: z.string().nullable(),
+  usePersonalEmail: z.boolean(),
+  /** The sign-in email: schoolEmail, or personalEmail when usePersonalEmail. Read-only. */
   accessEmail: z.string().nullable(),
   active: z.boolean(),
   lastLoginAt: IsoDateTime.nullable(),
@@ -1016,11 +1039,11 @@ export const AdminUserCreateRequest = z.object({
   title: z.string().trim().max(100).nullable().optional(),
   email: z.email().nullable().optional(),
   /**
-   * Their sign-in email, where Cloudflare sends their one-time code. Required: 400 without
-   * one, unless the Discord ID has an expired invite whose email is then kept. 409 naming the
-   * holder when another account or pending invite has it.
+   * schoolEmail is required (400 without one), unless the Discord ID has an expired invite
+   * whose emails are then kept. 409 naming the holder when another account or pending invite
+   * already has the resulting sign-in email.
    */
-  accessEmail: AccessEmail.optional(),
+  ...SignInEmailFields,
 });
 export type AdminUserCreateRequest = z.infer<typeof AdminUserCreateRequest>;
 
@@ -1035,11 +1058,10 @@ export const AdminUserUpdateRequest = z.object({
   title: z.string().trim().max(100).nullable().optional(),
   email: z.email().nullable().optional(),
   /**
-   * Directors for officers, leadership for directors and leadership, owners for owners. It
-   * can be changed but not emptied while the person is active (400), and reactivating
-   * someone who has none needs one in the same request (400).
+   * Directors for officers, leadership for directors and leadership, owners for owners.
+   * Reactivating someone who has no school email needs one in the same request (400).
    */
-  accessEmail: AccessEmail.nullable().optional(),
+  ...SignInEmailFields,
 });
 export type AdminUserUpdateRequest = z.infer<typeof AdminUserUpdateRequest>;
 
@@ -1226,13 +1248,15 @@ export type TeamUsage = z.infer<typeof TeamUsage>;
 export const OrgSetupCompleteResponse = z.object({ orgSetupRequired: z.literal(false) });
 export type OrgSetupCompleteResponse = z.infer<typeof OrgSetupCompleteResponse>;
 /**
- * GET and PUT /api/org-setup/sign-in-email — leadership's own sign-in email. `verified`: the
- * server checks Cloudflare Access sign-ins, so `email` is the address the caller signed in
- * with and PUT refuses to replace it (409); otherwise the caller types it.
+ * GET and PUT /api/org-setup/sign-in-email — leadership's own school email, which is their
+ * sign-in email unless an admin switched them to their personal one (`usesPersonal`).
+ * `verified`: the server checks Cloudflare Access sign-ins, so `email` is the address the
+ * caller signed in with and PUT refuses to replace it (409); otherwise the caller types it.
  */
-export const SignInEmailResponse = z.object({ email: z.string().nullable(), verified: z.boolean() });
+export const SignInEmailResponse = z.object({ email: z.string().nullable(), verified: z.boolean(), usesPersonal: z.boolean() });
 export type SignInEmailResponse = z.infer<typeof SignInEmailResponse>;
-export const SignInEmailPutRequest = z.object({ accessEmail: AccessEmail });
+/** One of schoolEmail or its deprecated alias accessEmail is required. */
+export const SignInEmailPutRequest = z.object({ schoolEmail: AccessEmail.optional(), /** @deprecated */ accessEmail: AccessEmail.optional() });
 export type SignInEmailPutRequest = z.infer<typeof SignInEmailPutRequest>;
 export const TimezoneMode = z.enum(['club', 'auto', 'manual']);
 /** Left nav width in px: 0 = never resized (default), else 64 (icons only) to 320. The Go handler enforces the same bounds. */
@@ -1293,17 +1317,20 @@ export const CalendarEmailCreateRequest = z.object({ email: z.email().max(254), 
 export const CalendarEmailUpdateRequest = CalendarEmailCreateRequest.partial();
 export const InviteMethod = z.enum(['dm', 'link', 'both']);
 /**
- * accessEmail is the invitee's sign-in email and is required (400 without one), whether or
- * not the Cloudflare Access sync is on. A re-invite (same Discord ID) that leaves it out
- * keeps the invite's current one.
+ * schoolEmail is required (400 without one), whether or not the Cloudflare Access sync is
+ * on: the invitee's sign-in code goes there, or to personalEmail when usePersonalEmail. A
+ * re-invite (same Discord ID) that leaves a field out keeps the invite's current value. The
+ * emails move to the account when the invite is accepted, and prefill the profile.
  */
-export const InviteCreateRequest = z.object({ name: z.string().trim().min(1).max(100), discordId: DiscordId, /** One of `subteamIds` or `subteamId` is required for a new invite; a re-invite that sends neither keeps the invite's teams. */ subteamIds: SubteamIds.optional(), subteamId: LegacySubteamId, method: InviteMethod.default('link'), accessEmail: AccessEmail.optional() });
+export const InviteCreateRequest = z.object({ name: z.string().trim().min(1).max(100), discordId: DiscordId, /** One of `subteamIds` or `subteamId` is required for a new invite; a re-invite that sends neither keeps the invite's teams. */ subteamIds: SubteamIds.optional(), subteamId: LegacySubteamId, method: InviteMethod.default('link'), ...SignInEmailFields });
 export const Invite = z.object({
   id: Id, name: z.string(), discordId: DiscordId, subteams: z.array(Subteam), invitedBy: UserSummary.nullable(), method: InviteMethod,
   status: z.enum(['pending', 'expired', 'accepted', 'onboarded']),
   dmSentAt: IsoDateTime.nullable(), dmError: z.string().nullable(), createdAt: IsoDateTime, expiresAt: IsoDateTime.nullable(),
   acceptedAt: IsoDateTime.nullable(), onboardedAt: IsoDateTime.nullable(), userId: Id.nullable(),
   /** Copied to the account when the invite is accepted. */
+  schoolEmail: z.string().nullable(), personalEmail: z.string().nullable(), usePersonalEmail: z.boolean(),
+  /** The sign-in email derived from them. Read-only. */
   accessEmail: z.string().nullable(),
   /** Its Cloudflare access state, on GET /api/invites for invites not yet accepted and on the reply to POST /api/invites. */
   access: AccessState.optional(),
@@ -1317,8 +1344,8 @@ export type InviteResponse = z.infer<typeof InviteResponse>;
 /** accessSync: the Cloudflare Access sync is configured, so the dashboard puts each invite's accessEmail on the sign-in list itself. */
 export const InvitesResponse = z.object({ invites: z.array(Invite), dmConfigured: z.boolean(), accessSync: z.boolean() });
 /** PATCH /api/invites/:id — fix the details of an invite that hasn't finished onboarding. */
-/** accessEmail can change only before the invite is accepted (409 after), and can never be removed (400). */
-export const InviteUpdateRequest = z.object({ name: z.string().trim().min(1).max(100).optional(), subteamIds: SubteamIds.optional(), subteamId: LegacySubteamId, accessEmail: AccessEmail.optional() });
+/** The emails can change only before the invite is accepted (409 after); the school email can never be removed (400). */
+export const InviteUpdateRequest = z.object({ name: z.string().trim().min(1).max(100).optional(), subteamIds: SubteamIds.optional(), subteamId: LegacySubteamId, ...SignInEmailFields });
 export const InviteUpdateResponse = z.object({ invite: Invite });
 
 /** Birthday is month-day (MM-DD); no year is collected. */
@@ -1332,20 +1359,27 @@ export const Officer = UserSummary.extend({
   profileComplete: z.boolean(),
   onboarding: z.enum(['none', 'pending', 'done']),
   lastLoginAt: IsoDateTime.nullable().optional(),
-  /** Director+ in the browser only, and only when set; never for officers or agents. */
+  /**
+   * The sign-in email, and which of the two emails it is. Director+ in the browser only, and
+   * only when set; never for other officers or agents.
+   */
   accessEmail: z.string().optional(),
+  signInUses: z.enum(['school', 'personal']).optional(),
   /** Their Cloudflare access state, under the same rule as accessEmail. */
   access: AccessState.optional(),
 });
 export type Officer = z.infer<typeof Officer>;
 /**
  * An active person who cannot be sent a sign-in code. `missing`: they have no sign-in email.
- * `conflict`: they signed in to Cloudflare with `email`, which `heldByName` (an account, or
- * an open invite when `heldBy` is 'invite') already has, so nothing was stored.
+ * `conflict`: `email` could not become it. `source` 'cloudflare_access': they signed in to
+ * Cloudflare with it; 'migration': it is their school email. `heldByName` (an account, or an
+ * open invite when `heldBy` is 'invite') already has it; `heldBy` is '' when the address they
+ * signed in with is neither their school nor their personal email.
  */
 export const SignInAttention = z.object({
   userId: Id, name: z.string(), kind: z.enum(['missing', 'conflict']),
-  email: z.string().nullable(), heldBy: z.enum(['user', 'invite']).nullable(), heldByName: z.string().nullable(),
+  email: z.string().nullable(), heldBy: z.enum(['user', 'invite', '']).nullable(), heldByName: z.string().nullable(),
+  source: z.enum(['cloudflare_access', 'migration']).nullable(),
 });
 export type SignInAttention = z.infer<typeof SignInAttention>;
 /** signInAttention is present only for leadership in the browser (never an agent). */
@@ -1366,6 +1400,11 @@ export const ProfileResponse = z.object({ profile: MyProfile.nullable(), subteam
   subteamLocked: z.boolean(),
   /** The invite's teams, before the first save. */
   defaultSubteams: z.array(Subteam),
+  /**
+   * The caller's own emails, present before the first save (the invite carried them).
+   * signInUses names the one that is their sign-in email: they cannot change it (400).
+   */
+  emails: z.object({ schoolEmail: z.string().nullable(), personalEmail: z.string().nullable(), signInUses: z.enum(['school', 'personal', '']) }),
 });
 export type ProfileResponse = z.infer<typeof ProfileResponse>;
 const optText = (max: number) => z.string().trim().max(max).nullable().optional();
@@ -1377,7 +1416,13 @@ export const ProfileUpsertRequest = z.object({
    */
   subteamIds: SubteamIds.optional(),
   subteamId: LegacySubteamId,
-  preferredName: optText(60), pronouns: optText(40), personalEmail: optText(254), schoolEmail: optText(254),
+  preferredName: optText(60), pronouns: optText(40),
+  /**
+   * Left out: kept. null or '': removed. Whichever is the sign-in email cannot be changed
+   * here (400 "This is your sign-in email. Ask an admin to change it."), and a school email
+   * is never removed.
+   */
+  personalEmail: optText(254), schoolEmail: optText(254),
   gradDate: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).nullable().optional(), title: optText(100), team: optText(60), linkedin: optText(300),
   calendarDeliveryMode: DeliveryMode.optional(),
 });

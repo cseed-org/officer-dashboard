@@ -361,7 +361,7 @@ func (c *Ctx) accessSyncRelease() error {
 		return err
 	}
 	var email string
-	if err := c.jsonBody(func(r *validate.Reader) { email = accessEmailField(r).V }); err != nil {
+	if err := c.jsonBody(func(r *validate.Reader) { email = emailField(r, "accessEmail").V }); err != nil {
 		return err
 	}
 	if email == "" {
@@ -515,7 +515,7 @@ func (c *Ctx) accessSyncRestore() error {
 	}
 	var email string
 	if err := c.jsonBody(func(r *validate.Reader) {
-		email = accessEmailField(r).V
+		email = emailField(r, "accessEmail").V
 	}); err != nil {
 		return err
 	}

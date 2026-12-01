@@ -177,8 +177,9 @@ database change, the safe route is a restore from a backup taken before the upda
 
 ## One-time step: sign-in emails for an install that already runs
 
-From the version in which every officer needs a **sign-in email**, the dashboard puts
-that email on Cloudflare's allow list itself, and reads from Cloudflare which email each
+From the version in which every officer needs a **sign-in email** (their school email,
+or their personal email when an admin ticks **Use personal email for sign-in**), the
+dashboard puts that email on Cloudflare's allow list itself, and reads from Cloudflare which email each
 person signed in with. An install made before that version needs the Cloudflare side
 set up once. Until you do, everything keeps working as before: people get a sign-in
 code only if their email is in the `Officers` group you keep by hand.
@@ -241,8 +242,12 @@ not touched: it stays your break-glass list, so keep your own email in it.
    ```
 
 6. **Sign in, and start the sync.** Open `https://<your-hostname>` and pass the email
-   code as usual. From that sign-in on, the dashboard knows your sign-in email; the same
-   happens for each officer the next time they sign in. As an owner, open the **Setup**
+   code as usual. From that sign-in on, the dashboard knows your sign-in email: it becomes
+   your school email if you had none, or switches you to your personal email if that is
+   the one you signed in with. The same happens for each officer the next time they sign
+   in. People who had already typed a school email in their profile get it as their
+   sign-in email when the update runs; anyone it could not be given to (someone else has
+   that address) is listed at the top of the Officers page. As an owner, open the **Setup**
    page (or **Officers** → **Cloudflare access**): the sync is waiting for you, shows
    who it would add, and starts when you press **Start syncing**
    ([details](cloudflare.md#start-syncing)).

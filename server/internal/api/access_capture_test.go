@@ -114,8 +114,10 @@ func TestBootstrapOwnerGetsTheirSignInEmailAtFirstSignIn(t *testing.T) {
 	if got := accessEmailOf(e, ownerID); got != "first.owner@example.org" {
 		t.Fatalf("a later sign-in overwrote the access email with %v", got)
 	}
-	if n := auditActions(e, "access_email.captured", ownerID) + auditActions(e, "access_email.conflict", ownerID); n != 1 {
-		t.Fatalf("%d capture audit rows after later sign-ins, want 1", n)
+	// The other address is neither their school nor their personal email: one conflict entry,
+	// however often they sign in with it.
+	if c, n := auditActions(e, "access_email.captured", ownerID), auditActions(e, "access_email.conflict", ownerID); c != 1 || n != 1 {
+		t.Fatalf("%d capture and %d conflict audit rows after later sign-ins, want 1 and 1", c, n)
 	}
 	// Organization setup shows it read-only: it is the address they signed in with.
 	got := e.mustOK(e.get("/api/org-setup/sign-in-email", through(owner, a.person("first.owner@example.org"))))
@@ -287,7 +289,9 @@ func TestCaptureConflictIsReportedToLeadershipNotOverwritten(t *testing.T) {
 	}
 	// Only leadership gets the list, and never an agent.
 	for name, who := range map[string]actor{"director": director, "officer": through(e.as("user-ava"), a.sign(captureAud, map[string]any{"sub": "s"}))} {
-		if raw := string(e.mustOK(e.get("/api/officers", who)).Raw); strings.Contains(raw, "signInAttention") || strings.Contains(raw, "shared@example.org") && name == "officer" {
+		// (Marcus's school email is shared@example.org and is his sign-in email: officers see
+		// school emails in the directory, as they always have. The list itself stays hidden.)
+		if raw := string(e.mustOK(e.get("/api/officers", who)).Raw); strings.Contains(raw, "signInAttention") {
 			t.Fatalf("%s sees the sign-in attention list: %s", name, raw)
 		}
 	}

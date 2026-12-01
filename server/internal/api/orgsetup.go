@@ -86,14 +86,15 @@ func (c *Ctx) orgSetupComplete() error {
 			return err
 		}
 		// The person finishing setup is usually the bootstrap owner, who was created without a
-		// sign-in email. They have one by now from their Cloudflare sign-in, or type it in step 1.
+		// school email, and so without a sign-in email. They have one by now from their
+		// Cloudflare sign-in, or type it in step 1.
 		if me, err := q.UserByID(ctx, c.User.ID); err != nil {
 			return err
-		} else if me.AccessEmail == nil {
-			missing = append(missing, "signInEmail")
+		} else if me.SchoolEmail == nil || me.AccessEmail == nil {
+			missing = append(missing, "schoolEmail")
 		}
 		if len(missing) > 0 {
-			e := fail(409, "org_setup_incomplete", "Name the organization, add at least one team and give your sign-in email before finishing")
+			e := fail(409, "org_setup_incomplete", "Name the organization, add at least one team and give your school email before finishing")
 			e.Details = map[string]any{"missing": missing}
 			return e
 		}
@@ -114,19 +115,21 @@ func (c *Ctx) orgSetupComplete() error {
 	return nil
 }
 
-// SignInEmailDTO is the caller's own sign-in email, for organization setup. Verified says
-// the server checks Cloudflare Access assertions: the email then comes from the caller's
-// own sign-in and is shown read-only; without it the caller types it.
+// SignInEmailDTO is the caller's own school email, for organization setup: it is their
+// sign-in email unless an admin has switched them to their personal one (UsesPersonal).
+// Verified says the server checks Cloudflare Access assertions: the email then comes from
+// the caller's own sign-in and is shown read-only; without it the caller types it.
 type SignInEmailDTO struct {
-	Email    *string `json:"email"`
-	Verified bool    `json:"verified"`
+	Email        *string `json:"email"`
+	Verified     bool    `json:"verified"`
+	UsesPersonal bool    `json:"usesPersonal"`
 }
 
 func (c *Ctx) signInEmailDTO(u *store.User) SignInEmailDTO {
-	return SignInEmailDTO{Email: u.AccessEmail, Verified: c.S.cfg.Access != nil}
+	return SignInEmailDTO{Email: u.SchoolEmail, Verified: c.S.cfg.Access != nil, UsesPersonal: u.AccessUsePersonal}
 }
 
-// orgSetupSignInEmail reads leadership's own sign-in email.
+// orgSetupSignInEmail reads leadership's own school email.
 func (c *Ctx) orgSetupSignInEmail() error {
 	if _, err := c.requireLeadership(); err != nil {
 		return err
@@ -139,7 +142,7 @@ func (c *Ctx) orgSetupSignInEmail() error {
 	return nil
 }
 
-// orgSetupSignInEmailPut sets leadership's own sign-in email by hand. It is for an install
+// orgSetupSignInEmailPut sets leadership's own school email by hand. It is for an install
 // without Access verification, where the server cannot learn the address from the sign-in.
 // With verification on, an email that was captured is not replaced here: changing it is the
 // Officers page's job (PATCH /api/admin/users/:id), which holds the owner rule.
@@ -147,13 +150,17 @@ func (c *Ctx) orgSetupSignInEmailPut() error {
 	if _, err := c.requireLeadership(); err != nil {
 		return err
 	}
-	var accessEmail validate.Field[string]
-	if err := c.jsonBody(func(r *validate.Reader) { accessEmail = accessEmailField(r) }); err != nil {
+	var ch emailChange
+	if err := c.jsonBody(func(r *validate.Reader) {
+		ch = emailChangeFields(r)
+		// Only the school email is set here.
+		ch.Personal, ch.UsePersonal = validate.Field[string]{}, validate.Field[bool]{}
+	}); err != nil {
 		return err
 	}
-	email := accessEmailPtr(accessEmail)
+	email := emailPtr(ch.School)
 	if email == nil {
-		return accessEmailIssue("Required: you will receive a one-time code at this address each time you sign in")
+		return fieldIssue(ch.schoolKey, "Required: you will receive a one-time code at this address each time you sign in")
 	}
 	ctx := c.Context()
 	var out SignInEmailDTO
@@ -162,20 +169,18 @@ func (c *Ctx) orgSetupSignInEmailPut() error {
 		if err != nil {
 			return err
 		}
-		if sameEmail(email, me.AccessEmail) {
+		if sameEmail(email, me.SchoolEmail) {
 			out = c.signInEmailDTO(me)
 			return nil
 		}
-		if c.S.cfg.Access != nil && me.AccessEmail != nil {
-			return conflict("Your sign-in email is the address you signed in to Cloudflare with. To change it, edit your own record on the Officers page.")
+		if c.S.cfg.Access != nil && me.SchoolEmail != nil {
+			return conflict("Your school email is the address you signed in to Cloudflare with. To change it, edit your own record on the Officers page.")
 		}
-		if err := c.canSetAccessEmail(q, me); err != nil {
+		patch, _, err := c.userEmailPatch(ctx, q, me, ch, true)
+		if err != nil {
 			return err
 		}
-		if err := checkAccessEmailFree(ctx, q, email, me.DiscordID); err != nil {
-			return err
-		}
-		if err := q.UpdateUser(ctx, me.ID, store.UserPatch{AccessEmail: optOf(accessEmail)}, c.S.nowMs()); err != nil {
+		if err := q.UpdateUser(ctx, me.ID, patch, c.S.nowMs()); err != nil {
 			return err
 		}
 		got, err := q.UserByID(ctx, me.ID)

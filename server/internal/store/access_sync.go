@@ -458,12 +458,17 @@ func (q *Queries) ResetAccessMembers(ctx context.Context) error {
 	return err
 }
 
-// AccessEmailConflict is an active account with no sign-in email whose holder signed in to
-// Cloudflare with an address someone else already has (audit action access_email.conflict).
+// AccessEmailConflict is an active account with no sign-in email, and an address that could
+// not become it (audit action access_email.conflict).
 type AccessEmailConflict struct {
 	UserID, Email string
-	// HeldBy is "user" or "invite"; HeldByName is that account's or invite's name.
+	// HeldBy is "user" or "invite", and HeldByName that account's or invite's name, when
+	// someone else already has Email. Both are empty when the person signed in to Cloudflare
+	// with an address that is neither their school nor their personal email.
 	HeldBy, HeldByName string
+	// Source is "cloudflare_access" (Email is what they signed in with) or "migration"
+	// (Email is their school email, which migration 0045 could not use).
+	Source string
 }
 
 // AccessEmailConflictReported reports whether that conflict is already in the audit log.
@@ -478,7 +483,7 @@ func (q *Queries) AccessEmailConflictReported(ctx context.Context, userID, email
 // sign-in email. Setting the email by hand makes the account drop out.
 func (q *Queries) AccessEmailConflicts(ctx context.Context) ([]AccessEmailConflict, error) {
 	rows, err := q.q.QueryContext(ctx, `SELECT u.id, coalesce(json_extract(a.after_json,'$.accessEmail'),''), coalesce(json_extract(a.after_json,'$.heldBy'),''),
- coalesce(json_extract(a.after_json,'$.heldByName'),'')
+ coalesce(json_extract(a.after_json,'$.heldByName'),''), coalesce(json_extract(a.after_json,'$.source'),'cloudflare_access')
  FROM users u JOIN audit_log a ON a.entity_type='user' AND a.entity_id=u.id AND a.action='access_email.conflict'
  WHERE u.active=1 AND u.access_email IS NULL
  AND a.rowid=(SELECT max(b.rowid) FROM audit_log b WHERE b.entity_type='user' AND b.entity_id=u.id AND b.action='access_email.conflict')
@@ -490,7 +495,7 @@ func (q *Queries) AccessEmailConflicts(ctx context.Context) ([]AccessEmailConfli
 	out := []AccessEmailConflict{}
 	for rows.Next() {
 		var c AccessEmailConflict
-		if err := rows.Scan(&c.UserID, &c.Email, &c.HeldBy, &c.HeldByName); err != nil {
+		if err := rows.Scan(&c.UserID, &c.Email, &c.HeldBy, &c.HeldByName, &c.Source); err != nil {
 			return nil, err
 		}
 		out = append(out, c)

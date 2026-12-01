@@ -137,9 +137,9 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 			switch {
 			case err == nil:
 				p = principal{user: &sess.User, sessionID: id}
-				// A browser session that came through Cloudflare Access: keep the address they
-				// signed in with when the account has none (access_capture.go).
-				if email, ok := r.Context().Value(accessEmailKey{}).(string); ok && sess.User.AccessEmail == nil {
+				// A browser session that came through Cloudflare Access: compare the address they
+				// signed in with against their sign-in email (access_capture.go).
+				if email, ok := r.Context().Value(accessEmailKey{}).(string); ok && (sess.User.AccessEmail == nil || *sess.User.AccessEmail != email) {
 					s.captureAccessEmail(r.Context(), &sess.User, email)
 				}
 				w.Header().Set(permVersionHeader, permVersion(sess))

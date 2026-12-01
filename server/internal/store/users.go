@@ -47,8 +47,13 @@ type User struct {
 	DiscordID string
 	Name      string
 	Email     *string
-	// AccessEmail is where Cloudflare Access sends this person's sign-in PIN. Director-set;
-	// never shown to officers.
+	// SchoolEmail and PersonalEmail are the person's own addresses. One of them is their
+	// sign-in email: the school email, or the personal email while AccessUsePersonal is on.
+	SchoolEmail       *string
+	PersonalEmail     *string
+	AccessUsePersonal bool
+	// AccessEmail is where Cloudflare Access sends this person's sign-in PIN: the stored
+	// result of the rule above (access_email.go). Read-only everywhere else.
 	AccessEmail *string
 	AvatarURL   *string
 	IsOwner     bool
@@ -60,12 +65,12 @@ type User struct {
 	UpdatedAt   Ms
 }
 
-const userCols = `id, discord_id, name, email, access_email, avatar_url, role, is_owner, active, title, last_login_at, created_at, updated_at`
+const userCols = `id, discord_id, name, email, school_email, personal_email, access_use_personal, access_email, avatar_url, role, is_owner, active, title, last_login_at, created_at, updated_at`
 
 func scanUser(s interface{ Scan(...any) error }) (*User, error) {
 	var u User
 	var last *Ms
-	if err := s.Scan(&u.ID, &u.DiscordID, &u.Name, &u.Email, &u.AccessEmail, &u.AvatarURL, &u.Role, &u.IsOwner, &u.Active, &u.Title, &last, &u.CreatedAt, &u.UpdatedAt); err != nil {
+	if err := s.Scan(&u.ID, &u.DiscordID, &u.Name, &u.Email, &u.SchoolEmail, &u.PersonalEmail, &u.AccessUsePersonal, &u.AccessEmail, &u.AvatarURL, &u.Role, &u.IsOwner, &u.Active, &u.Title, &last, &u.CreatedAt, &u.UpdatedAt); err != nil {
 		return nil, err
 	}
 	if last != nil {
@@ -112,11 +117,15 @@ func (q *Queries) FirstActiveUserWithRole(ctx context.Context, role string) (*Us
 	return u, notFound(err)
 }
 
-// InsertUser adds a user.
+// InsertUser adds a user. The sign-in email is derived from the school email, the personal
+// email and the flag; u.AccessEmail is ignored.
 func (q *Queries) InsertUser(ctx context.Context, u User) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO users (id, discord_id, name, email, access_email, avatar_url, role, is_owner, active, title, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-		u.ID, u.DiscordID, u.Name, u.Email, u.AccessEmail, u.AvatarURL, u.Role, u.IsOwner, u.Active, u.Title, int64(u.CreatedAt), int64(u.UpdatedAt))
-	return err
+	_, err := q.q.ExecContext(ctx, `INSERT INTO users (id, discord_id, name, email, school_email, personal_email, access_use_personal, avatar_url, role, is_owner, active, title, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		u.ID, u.DiscordID, u.Name, u.Email, u.SchoolEmail, u.PersonalEmail, u.AccessUsePersonal, u.AvatarURL, u.Role, u.IsOwner, u.Active, u.Title, int64(u.CreatedAt), int64(u.UpdatedAt))
+	if err != nil {
+		return err
+	}
+	return q.recomputeAccessEmail(ctx, "users", u.ID)
 }
 
 // UserPatch lists the user fields a director may change.
@@ -126,8 +135,11 @@ type UserPatch struct {
 	Active Opt[bool]
 	Title  Opt[string]
 	Email  Opt[string]
-	// AccessEmail must already be trimmed and lower-case (the schema refuses anything else).
-	AccessEmail Opt[string]
+	// SchoolEmail and PersonalEmail must already be trimmed and lower-case (the schema refuses
+	// anything else). Setting any of these three recomputes the sign-in email.
+	SchoolEmail       Opt[string]
+	PersonalEmail     Opt[string]
+	AccessUsePersonal Opt[bool]
 }
 
 // UpdateUser applies a patch and stamps updated_at.
@@ -144,11 +156,18 @@ func (q *Queries) UpdateUser(ctx context.Context, id string, p UserPatch, now in
 	add("active", p.Active.Set, p.Active.val())
 	add("title", p.Title.Set, p.Title.val())
 	add("email", p.Email.Set, p.Email.val())
-	add("access_email", p.AccessEmail.Set, p.AccessEmail.val())
+	add("school_email", p.SchoolEmail.Set, p.SchoolEmail.val())
+	add("personal_email", p.PersonalEmail.Set, p.PersonalEmail.val())
+	add("access_use_personal", p.AccessUsePersonal.Set, p.AccessUsePersonal.val())
 	sets = append(sets, "updated_at = ?")
 	args = append(args, now, id)
-	_, err := q.q.ExecContext(ctx, `UPDATE users SET `+strings.Join(sets, ", ")+` WHERE id = ?`, args...)
-	return err
+	if _, err := q.q.ExecContext(ctx, `UPDATE users SET `+strings.Join(sets, ", ")+` WHERE id = ?`, args...); err != nil {
+		return err
+	}
+	if p.SchoolEmail.Set || p.PersonalEmail.Set || p.AccessUsePersonal.Set {
+		return q.recomputeAccessEmail(ctx, "users", id)
+	}
+	return nil
 }
 
 // SetAvatar refreshes the avatar from Discord on login.
@@ -187,14 +206,14 @@ func (q *Queries) InsertSession(ctx context.Context, idHash, userID string, expi
 
 // SessionByHash returns the live session and its active user, or ErrNotFound.
 func (q *Queries) SessionByHash(ctx context.Context, idHash string, now int64) (*Session, error) {
-	row := q.queryRow(ctx, `SELECT s.id, s.expires_at, s.created_at, u.id, u.discord_id, u.name, u.email, u.avatar_url, u.role, u.is_owner, u.active, u.title, u.last_login_at, u.created_at, u.updated_at,
+	row := q.queryRow(ctx, `SELECT s.id, s.expires_at, s.created_at, u.id, u.discord_id, u.name, u.email, u.school_email, u.personal_email, u.access_use_personal, u.access_email, u.avatar_url, u.role, u.is_owner, u.active, u.title, u.last_login_at, u.created_at, u.updated_at,
 		COALESCE((SELECT group_concat(x, ',') FROM (SELECT m.subteam_id || ':' || t.handles_design AS x FROM officer_subteams m JOIN subteams t ON t.id = m.subteam_id WHERE m.user_id = u.id ORDER BY m.subteam_id)), '')
 		|| '|' || COALESCE((SELECT group_concat(id, ',') FROM (SELECT id FROM subteams WHERE handles_design = 1 ORDER BY id)), '')
 		FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.expires_at > ? AND u.active = 1`, idHash, now)
 	var s Session
 	var last *Ms
 	var exp, created Ms
-	err := row.Scan(&s.ID, &exp, &created, &s.User.ID, &s.User.DiscordID, &s.User.Name, &s.User.Email, &s.User.AvatarURL, &s.User.Role, &s.User.IsOwner, &s.User.Active, &s.User.Title, &last, &s.User.CreatedAt, &s.User.UpdatedAt, &s.Teams)
+	err := row.Scan(&s.ID, &exp, &created, &s.User.ID, &s.User.DiscordID, &s.User.Name, &s.User.Email, &s.User.SchoolEmail, &s.User.PersonalEmail, &s.User.AccessUsePersonal, &s.User.AccessEmail, &s.User.AvatarURL, &s.User.Role, &s.User.IsOwner, &s.User.Active, &s.User.Title, &last, &s.User.CreatedAt, &s.User.UpdatedAt, &s.Teams)
 	if err != nil {
 		return nil, notFound(err)
 	}

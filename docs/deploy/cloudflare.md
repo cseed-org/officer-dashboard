@@ -118,8 +118,9 @@ Removing an email stops new sign-ins, but a browser already signed in stays in u
 ends (up to a month). So also turn the person off in the dashboard (**Officers**, or the Launchpad
 **Invites** tab): the dashboard checks its own accounts on every request.
 
-The officer invite and the person's **Manage** tab have a **Cloudflare sign-in email** field.
-Fill it in with the email you add here. On its own the dashboard only stores it, so keep adding
+The officer invite and the person's **Manage** tab ask for a **School email** and an optional
+**Personal email**. Cloudflare sends the one-time code to the school email, unless **Use personal
+email for sign-in** is ticked on the person's **Manage** tab. Add that address here. On its own the dashboard only stores it, so keep adding
 and removing people by hand as described above. To have the dashboard do this for officers, set
 up [step 11](#11-optional-let-the-dashboard-manage-officers).
 
@@ -376,7 +377,8 @@ sign-in, then the dashboard's sign-in, then **Allow** ([MCP agents](../mcp.md#co
 by-hand sections after it are the fallback, and the reference for what setup does.
 
 Off until its token is on the host. Once on, inviting, adding, turning off or removing an
-officer, or changing their **Cloudflare sign-in email**, updates Cloudflare by itself: the email
+officer, or changing the email they sign in with (their **School email**, or their **Personal
+email** when **Use personal email for sign-in** is ticked), updates Cloudflare by itself: the email
 goes into, or out of, an Access group of the dashboard's own, and someone turned off also has
 their open Cloudflare session ended. It is for officers only. It never reads or changes the
 `Officers` or `Launchpad` groups or any other.
@@ -576,14 +578,14 @@ missing migrations; run it inside the running container, on the live database.
 
 Setup never starts the sync: an owner does, in the dashboard, after looking at the first pass.
 
-Fill in **Cloudflare sign-in emails** on the Officers page first: the **Cloudflare access** panel
-there counts who still has none. People with no email are left alone, and Cloudflare stays managed
+Fill in each officer's **School email** on the Officers page first: the **Cloudflare access** panel
+there counts who still has no sign-in email. People with no email are left alone, and Cloudflare stays managed
 by hand for them.
 
 The first pass after you turn it on is a preview. As an owner, open **Cloudflare access** on the
 Officers page, check who it would add (emails from invites, and addresses that look like another
-person's alias, are marked), and press **Start syncing**. While the sync is on, inviting someone
-needs their sign-in email.
+person's alias, are marked), and press **Start syncing**. Inviting someone always needs their
+school email.
 
 ### Take over emails after a restore
 
@@ -642,11 +644,11 @@ What the take-over does and doesn't do:
   holds can be released at any time. A hand removal made in the instant between that read and
   the release is not seen.
 - If the dashboard has since recorded the email as its own (it added it again, or confirmed it in
-  the group after a pass stopped part-way), it can't be released: turn the person off or clear
-  their sign-in email to take access away.
+  the group after a pass stopped part-way), it can't be released: turn the person off to take
+  access away.
 - Once an email is removed, there is nothing to release: give the person access again by setting
-  their Cloudflare sign-in email on the Officers page (turning them back on, if they were turned
-  off), or by sending an invite with it.
+  their school email (or ticking **Use personal email for sign-in**) on the Officers page (turning
+  them back on, if they were turned off), or by sending an invite with it.
 
 ### Pause, roll the token, turn it off
 

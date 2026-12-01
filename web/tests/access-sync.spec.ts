@@ -199,7 +199,7 @@ test('until the first sync is approved an invite still saves, and the dialog say
   await d.getByLabel('Name').fill('Waiting Invitee');
   await d.getByLabel('Discord ID').fill(id);
   await d.locator('#inv-team input[type=checkbox]').first().check();
-  await d.locator('[data-invite-access-email]').fill(`waiting.${id}@example.org`);
+  await d.locator('[data-invite-school-email]').fill(`waiting.${id}@example.org`);
   await d.locator('[data-send-invite]').click();
   await expect(d.locator('[data-invite-link] code')).toContainText('/login?invite=');
   await expect(d.locator('[data-invite-no-code="not_started"]')).toContainText('will not get a sign-in code yet: an owner has to approve the first sync');
@@ -219,16 +219,20 @@ test('the officers table says in words where each sign-in email stands; leadersh
         const m = (marks as Record<string, { email: string; state: string }>)[o.id];
         if (m) {
           o.accessEmail = m.email;
+          o.schoolEmail = m.email;
+          o.signInUses = 'school';
           o.access = { email: m.email, state: m.state };
         } else if (o.access) {
           delete o.accessEmail;
+          delete o.signInUses;
+          o.schoolEmail = null;
           o.access = { email: null, state: 'no_email' };
         }
       }
       if (json.signInAttention)
         json.signInAttention = [
-          { userId: 'user-riley', name: 'Riley Park', kind: 'missing', email: null, heldBy: null, heldByName: null },
-          { userId: 'user-director', name: 'Jordan Lee', kind: 'conflict', email: 'shared@example.org', heldBy: 'user', heldByName: 'Priya Shah' },
+          { userId: 'user-riley', name: 'Riley Park', kind: 'missing', email: null, heldBy: null, heldByName: null, source: null },
+          { userId: 'user-director', name: 'Jordan Lee', kind: 'conflict', email: 'shared@example.org', heldBy: 'user', heldByName: 'Priya Shah', source: 'cloudflare_access' },
         ];
       return json;
     }),
@@ -238,11 +242,13 @@ test('the officers table says in words where each sign-in email stands; leadersh
   await settle(page);
   const cell = (id: string) => page.locator(`[data-officer="${id}"] [data-cell="sign-in"]`);
   if ((page.viewportSize()?.width ?? 0) > 640) {
-    await expect(cell('user-priya').locator('[data-sign-in-email]')).toHaveText('priya.access@example.org');
+    await expect(cell('user-priya').locator('[data-school-email]')).toHaveText('School email: priya.access@example.org');
+    await expect(cell('user-priya').locator('[data-sign-in-uses="school"]')).toHaveText('Signs in with their school email');
     await expect(cell('user-priya').locator('[data-sign-in-status]')).toHaveText('On the sign-in list');
     await expect(cell('user-marcus').locator('[data-sign-in-status]')).toHaveText('Waiting for sync: an owner has not approved the first sync');
     await expect(cell('user-ava').locator('[data-sign-in-status]')).toHaveText('Not on the list: removed in Cloudflare by hand');
-    await expect(cell('user-riley')).toContainText('None');
+    await expect(cell('user-riley').locator('[data-school-email]')).toContainText('none');
+    await expect(cell('user-riley').locator('[data-sign-in-uses=""]')).toHaveText('No sign-in email yet');
     await expect(cell('user-riley').locator('[data-sign-in-status]')).toHaveText('Not on the list: no sign-in email');
   }
   const list = page.locator('[data-sign-in-attention]');
@@ -327,13 +333,13 @@ test('while the sync is on: state chips, Restore access, and an invite needs the
   await settle(page);
   await page.locator('[data-open-invite]').click();
   const inv = openDialog(page);
-  await expect(inv.locator('label[for="inv-access"]')).toContainText('(required)');
-  await expect(inv.locator('#inv-access-hint')).toHaveText('They will receive a one-time code at this address each time they sign in.');
+  await expect(inv.locator('label[for="inv-school"]')).toContainText('(required)');
+  await expect(inv.locator('#inv-school-hint')).toHaveText('They will receive a one-time code at this address each time they sign in.');
   await inv.getByLabel('Name').fill('Needs Email');
   await inv.getByLabel('Discord ID').fill('900000000000000123');
   await inv.locator('#inv-team input[type=checkbox]').first().check();
   await inv.locator('[data-send-invite]').click();
-  await expect(inv.locator('#inv-accessEmail-error')).toContainText('Enter their sign-in email');
+  await expect(inv.locator('#inv-schoolEmail-error')).toContainText('Enter their school email');
   expect(errors).toEqual([]);
 });
 
@@ -452,7 +458,7 @@ test('an owner takes over emails one by one, sees what each leads to, confirms b
   const taken = section.locator('[data-takeover-taken-item="marcus@example.org"]');
   await expect(taken.locator('[data-access-source="taken_over"]')).toHaveText('Taken over by Sam Rivera');
   await expect(taken).toContainText('Its removal is held');
-  await expect(section.locator('[data-takeover-removed]')).toContainText('set their Cloudflare sign-in email');
+  await expect(section.locator('[data-takeover-removed]')).toContainText('set their school or personal email');
   await expect(section.locator('[data-takeover-removed]')).toContainText('turn them back on if they were turned off');
   // Added by the dashboard itself since: its own, nothing to release (review F-5).
   const since = section.locator('[data-takeover-taken-item="ava.back@example.org"]');

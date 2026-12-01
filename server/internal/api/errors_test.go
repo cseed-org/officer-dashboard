@@ -64,9 +64,9 @@ func TestToAPIErrorMatchesConstraintCodeNotText(t *testing.T) {
 		{"closed period trigger", raised(t, "closed period cannot reopen or change dates"), 409, "Conflicting state, closed period, or duplicate record"},
 		{"last director", raised(t, "cannot remove last active director"), 409, "Cannot remove the last active director"},
 		{"last owner", raised(t, "cannot remove last owner"), 409, "Cannot remove the last owner"},
-		{"access email trigger", raised(t, "access email belongs to a pending invite"), 409, "That access email is already in use by another person or pending invite."},
-		{"access email unique index", constraintErr(t, `CREATE TABLE users (access_email TEXT); CREATE UNIQUE INDEX u ON users(access_email); INSERT INTO users VALUES ('a@b.org')`, `INSERT INTO users VALUES ('a@b.org')`), 409, "That access email is already in use by another person or pending invite."},
-		{"access email check", constraintErr(t, `CREATE TABLE users (access_email TEXT CHECK(access_email = lower(access_email)))`, `INSERT INTO users VALUES ('A@b.org')`), 400, "That access email isn't valid: use a lower-case address with an @."},
+		{"access email trigger", raised(t, "access email belongs to a pending invite"), 409, "That email is already the sign-in email of another person or pending invite."},
+		{"access email unique index", constraintErr(t, `CREATE TABLE users (access_email TEXT); CREATE UNIQUE INDEX u ON users(access_email); INSERT INTO users VALUES ('a@b.org')`, `INSERT INTO users VALUES ('a@b.org')`), 409, "That email is already the sign-in email of another person or pending invite."},
+		{"access email check", constraintErr(t, `CREATE TABLE users (access_email TEXT CHECK(access_email = lower(access_email)))`, `INSERT INTO users VALUES ('A@b.org')`), 400, "That email isn't valid: use a lower-case address with an @."},
 		{"engine open period", errors.New("entry requires an open period"), 409, "Conflicting state, closed period, or duplicate record"},
 	}
 	for _, c := range cases {

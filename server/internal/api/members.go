@@ -173,7 +173,7 @@ func (c *Ctx) memberOfficers(ctx context.Context, q *store.Queries) ([]MemberOff
 			for _, t := range people.teams(p.SubteamIDs) {
 				o.Subteams = append(o.Subteams, t.Name)
 			}
-			emails = append(emails, deref(p.SchoolEmail), deref(p.PersonalEmail))
+			emails = append(emails, deref(u.SchoolEmail), deref(u.PersonalEmail))
 			if p.Title != nil && o.Title == nil {
 				o.Title = p.Title
 			}

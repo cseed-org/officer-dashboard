@@ -33,7 +33,7 @@ export async function openIntro(page: Page, o: Open = {}) {
   await devLoginSkipTour(page, 'director');
   await expect(page.locator('.app')).toBeVisible();
   const shell = await shellLogo(page);
-  const r = await page.request.post('/api/invites', { data: { name: 'Intro Tester', discordId: id, subteamIds: ['team-events'], method: 'link' } });
+  const r = await page.request.post('/api/invites', { data: { name: 'Intro Tester', discordId: id, subteamIds: ['team-events'], method: 'link', schoolEmail: `invitee.${id}@school.example` } });
   expect(r.ok()).toBe(true);
   await page.goto('about:blank');
   await page.context().clearCookies();

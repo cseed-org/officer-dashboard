@@ -120,7 +120,7 @@ export default function OrgSetupPage() {
     if (!zone.trim()) errs.clubTimezone = 'Choose a time zone.';
     // With verified Cloudflare sign-ins the address is already known; without, it is typed.
     const typeEmail = !!data && !(data.signIn.verified && data.signIn.email);
-    if (typeEmail && !signInEmail.trim()) errs.signInEmail = 'Enter your sign-in email: it is where your one-time code goes.';
+    if (typeEmail && !signInEmail.trim()) errs.signInEmail = 'Enter your school email: it is where your one-time code goes.';
     else if (typeEmail && !EMAIL_RE.test(signInEmail.trim())) errs.signInEmail = 'That isn’t an email address.';
     setErrors(errs);
     const first = ['orgName', 'location', 'clubTimezone', 'signInEmail'].find((k) => errs[k]);
@@ -135,14 +135,15 @@ export default function OrgSetupPage() {
       const club = await api('clubSettingsPut', { body: { orgName: orgName.trim(), location: place.trim(), clubTimezone: zone.trim() } });
       setData((d) => (d ? { ...d, club } : d));
       if (typeEmail && signInEmail.trim().toLowerCase() !== (data?.signIn.email ?? '')) {
-        const signIn = await api('orgSetupSignInEmailPut', { body: { accessEmail: signInEmail.trim().toLowerCase() } });
+        const signIn = await api('orgSetupSignInEmailPut', { body: { schoolEmail: signInEmail.trim().toLowerCase() } });
         setData((d) => (d ? { ...d, signIn } : d));
       }
       show(2);
     } catch (e) {
       const raw = fieldErrors(e);
-      // The server names the field accessEmail; here it is "Your sign-in email".
-      const fe: Record<string, string> = raw.accessEmail ? { ...raw, signInEmail: raw.accessEmail } : raw;
+      // The server names the field schoolEmail (or accessEmail, its older name); here it is "Your school email".
+      const school = raw.schoolEmail ?? raw.accessEmail;
+      const fe: Record<string, string> = school ? { ...raw, signInEmail: school } : raw;
       setErrors(fe);
       const bad = ['orgName', 'location', 'clubTimezone', 'signInEmail'].find((k) => fe[k]);
       if (bad) document.getElementById(`org-${bad}`)?.focus();
@@ -166,9 +167,9 @@ export default function OrgSetupPage() {
       setStep(4);
     } catch (e) {
       const missing = e instanceof ApiCallError && e.code === 'org_setup_incomplete' ? ((e.details as { missing?: string[] } | undefined)?.missing ?? []) : null;
-      if (missing?.includes('signInEmail')) {
+      if (missing?.includes('schoolEmail')) {
         show(1);
-        setError('Give your sign-in email before finishing.');
+        setError('Give your school email before finishing.');
       } else if (missing?.includes('orgName')) {
         show(1);
         setError('Name your organization before finishing.');
@@ -271,13 +272,13 @@ export default function OrgSetupPage() {
           <input {...describe('org-clubTimezone', errors.clubTimezone, true)} class="input" list="iana-timezones" value={zone} autocomplete="off" disabled={busy} onInput={edit('clubTimezone', setZone)} />
         </Field>
         {data.signIn.verified && data.signIn.email ? (
-          <Field id="org-signInEmail" label="Your sign-in email" hint="This is the address you signed in with. You will receive a one-time code at this address each time you sign in.">
+          <Field id="org-signInEmail" label="Your school email" hint="This is the address you signed in with. You will receive a one-time code at this address each time you sign in.">
             <input id="org-signInEmail" aria-describedby="org-signInEmail-hint" class="input" type="email" value={data.signIn.email} readOnly data-org-sign-in-email="verified" />
           </Field>
         ) : (
           <Field
             id="org-signInEmail"
-            label="Your sign-in email"
+            label="Your school email"
             error={errors.signInEmail}
             hint={
               data.signIn.verified
@@ -321,7 +322,7 @@ export default function OrgSetupPage() {
             <dd>{teams.map((t) => t.name).join(', ')}</dd>
           </div>
           <div>
-            <dt>Your sign-in email</dt>
+            <dt>Your school email</dt>
             <dd data-org-summary-sign-in>{data.signIn.email ?? 'Not set'}</dd>
           </div>
         </dl>

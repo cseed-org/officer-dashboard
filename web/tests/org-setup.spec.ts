@@ -18,7 +18,7 @@ const OWNER_EMAIL = 'owner.signin@example.org';
 async function restore(request: APIRequestContext, before: { orgName: string; location: string; clubTimezone: string }, discordId: string) {
   await request.put('/api/club/settings', { data: { orgName: before.orgName || 'CSEED', location: before.location, clubTimezone: before.clubTimezone } });
   // Finishing needs the owner's sign-in email, whether or not the test got as far as typing it.
-  await request.put('/api/org-setup/sign-in-email', { data: { accessEmail: OWNER_EMAIL } });
+  await request.put('/api/org-setup/sign-in-email', { data: { schoolEmail: OWNER_EMAIL } });
   await request.post('/api/org-setup/complete');
   const invites = (await (await request.get('/api/invites')).json()) as { invites: { id: string; discordId: string }[] };
   for (const i of invites.invites.filter((i) => i.discordId === discordId)) await request.delete(`/api/invites/${i.id}`);
@@ -53,7 +53,7 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       await expect(page.locator('#step-title')).toContainText('organization');
 
       // Nobody can be added yet. (The refusal is the expected 409.)
-      const refused = await page.request.post('/api/invites', { data: { name: 'Too Soon', discordId, subteamIds: ['team-events'], accessEmail: 'too.soon@example.org' } });
+      const refused = await page.request.post('/api/invites', { data: { name: 'Too Soon', discordId, subteamIds: ['team-events'], schoolEmail: 'too.soon@example.org' } });
       expect(refused.status()).toBe(409);
       expect((await refused.json()).error.code).toBe('org_setup_required');
 
@@ -73,7 +73,7 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       await expect(signIn).toHaveAttribute('data-org-sign-in-email', 'typed');
       await signIn.fill('');
       await next(page).click();
-      await expect(page.locator('#org-signInEmail-error')).toContainText('Enter your sign-in email');
+      await expect(page.locator('#org-signInEmail-error')).toContainText('Enter your school email');
       await expect(signIn).toBeFocused();
       await signIn.fill('owner');
       await next(page).click();
@@ -147,9 +147,9 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       await dialog.locator('#inv-team').getByLabel('Operations', { exact: true }).check();
       // The invite step uses the same dialog, so the sign-in email is required here too.
       await dialog.locator('[data-send-invite]').click();
-      await expect(dialog.locator('#inv-accessEmail-error')).toContainText('Enter their sign-in email');
+      await expect(dialog.locator('#inv-schoolEmail-error')).toContainText('Enter their school email');
       await expect(dialog.getByText(/The link expires/)).toHaveCount(0);
-      await dialog.locator('[data-invite-access-email]').fill(`sam.lee.${info.project.name}@example.org`);
+      await dialog.locator('[data-invite-school-email]').fill(`sam.lee.${info.project.name}@example.org`);
       await shot('4-invite-dialog');
       await dialog.locator('[data-send-invite]').click();
       await expect(dialog.getByText(/The link expires/)).toBeVisible();

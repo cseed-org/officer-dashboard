@@ -2,7 +2,20 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import type { Contact, CurrentUser, DMResult, Invite, InviteResponse, Officer, OfficerActivityResponse, ProfileResponse, SignInAttention, SubteamOption } from '../../lib/contracts';
-import { ACCESS_EMAIL_HELP, ACCESS_EMAIL_LABEL, ACCESS_EMAIL_REQUIRED, accessEmailHint, canSetAccessEmail, inviteCodeNotice, normalizeAccessEmail, signInStatus } from '../../lib/accessEmail';
+import {
+  PERSONAL_EMAIL_LABEL,
+  SCHOOL_EMAIL_HELP,
+  SCHOOL_EMAIL_LABEL,
+  SCHOOL_EMAIL_REQUIRED,
+  USE_PERSONAL_HELP,
+  USE_PERSONAL_LABEL,
+  accessEmailHint,
+  canSetAccessEmail,
+  inviteCodeNotice,
+  normalizeAccessEmail,
+  signInStatus,
+  signInUsesText,
+} from '../../lib/accessEmail';
 import { AccessChip, AccessSyncBanner, AccessSyncPanel } from './AccessSyncPanel';
 import { ROLE_HUE, type Hue } from '../../lib/colors';
 import { setParams } from '../../lib/nav';
@@ -50,12 +63,12 @@ const OFFICER_COLUMNS: Column<OfficerSort>[] = [
   { label: 'Since', sort: 'since', width: '14%' },
   { label: 'Contact', width: '16%' },
 ];
-/** Directors and leadership also see each person's sign-in email and where it stands. */
+/** Directors and leadership also see each person's emails, which one they sign in with, and where it stands. */
 const OFFICER_COLUMNS_MANAGE: Column<OfficerSort>[] = [
   { label: 'Name', sort: 'name', width: '27%' },
   { label: 'Teams', width: '13%' },
   { label: 'Role', width: '17%' },
-  { label: ACCESS_EMAIL_LABEL, width: '22%' },
+  { label: 'Emails and sign-in', width: '22%' },
   { label: 'Since', sort: 'since', width: '9%' },
   { label: 'Contact', width: '12%' },
 ];
@@ -92,7 +105,13 @@ function OfficerRow({ o, onOpen, manage }: { o: Officer; onOpen: () => void; man
       {manage && (
         <td data-cell="sign-in" data-sign-in={signIn.kind}>
           <span class="people-cell">
-            {o.accessEmail ? <span data-sign-in-email>{o.accessEmail}</span> : <span class="muted">None</span>}
+            <span data-school-email>
+              {SCHOOL_EMAIL_LABEL}: {o.schoolEmail ?? <span class="muted">none</span>}
+            </span>
+            {o.personalEmail && <span class="cell-sub" data-personal-email>{PERSONAL_EMAIL_LABEL}: {o.personalEmail}</span>}
+            <span class="cell-sub" data-sign-in-uses={o.signInUses ?? ''}>
+              {signInUsesText(o.signInUses)}
+            </span>
             <span class="cell-sub" data-sign-in-status>
               {signIn.text}
             </span>
@@ -119,7 +138,7 @@ function SignInAttentionList({ items, onOpen }: { items: SignInAttention[]; onOp
         <strong>
           {items.length === 1 ? '1 active person has' : `${items.length} active people have`} no usable sign-in email.
         </strong>{' '}
-        They cannot be sent a one-time code. Open each one and set it under Manage, or it is filled in the next time they sign in through Cloudflare.
+        They cannot be sent a one-time code. Open each one and give them a school email under Manage, or it is filled in the next time they sign in through Cloudflare.
       </p>
       <ul class="access-sync-list">
         {items.map((a) => (
@@ -130,7 +149,10 @@ function SignInAttentionList({ items, onOpen }: { items: SignInAttention[]; onOp
             {a.kind === 'conflict' ? (
               <span class="small">
                 {' '}
-                signed in to Cloudflare as <span class="mono">{a.email}</span>, which is already the sign-in email {a.heldBy === 'invite' ? `on the open invite for ${a.heldByName}` : `of ${a.heldByName}`}. Nothing was changed: give one of them a different address.
+                {a.source === 'migration' ? 'has the school email' : 'signed in to Cloudflare as'} <span class="mono">{a.email}</span>
+                {a.heldBy
+                  ? `, which is already the sign-in email ${a.heldBy === 'invite' ? `on the open invite for ${a.heldByName}` : `of ${a.heldByName}`}. Nothing was changed: give one of them a different address.`
+                  : ', which is neither their school nor their personal email. Nothing was changed: set the right one under Manage.'}
               </span>
             ) : (
               <span class="small"> has no sign-in email.</span>
@@ -249,13 +271,14 @@ export function InviteDialog({
   onClose: () => void;
   subteams: SubteamOption[];
   dmConfigured: boolean | null;
-  prefill: { name: string; discordId: string; subteamIds: string[]; accessEmail: string | null } | null;
+  prefill: { name: string; discordId: string; subteamIds: string[]; schoolEmail: string | null; personalEmail: string | null } | null;
   onSent: () => void;
 }) {
   const [name, setName] = useState('');
   const [discordId, setDiscordId] = useState('');
   const [subteamIds, setSubteamIds] = useState<string[]>([]);
-  const [accessEmail, setAccessEmail] = useState('');
+  const [schoolEmail, setSchoolEmail] = useState('');
+  const [personalEmail, setPersonalEmail] = useState('');
   const [dm, setDm] = useState(!!dmConfigured);
   const [link, setLink] = useState(true);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -269,7 +292,8 @@ export function InviteDialog({
     setDiscordId(prefill?.discordId ?? '');
     // One team: nothing to choose. Several: the inviter picks.
     setSubteamIds(prefill?.subteamIds ?? (subteams.length === 1 ? [subteams[0]!.id] : []));
-    setAccessEmail(prefill?.accessEmail ?? '');
+    setSchoolEmail(prefill?.schoolEmail ?? '');
+    setPersonalEmail(prefill?.personalEmail ?? '');
     setDm(!!dmConfigured);
     setLink(true);
     setErrors({});
@@ -286,26 +310,32 @@ export function InviteDialog({
     if (!name.trim()) errs.name = 'Enter their name';
     if (!/^\d{17,20}$/.test(discordId.trim())) errs.discordId = 'Discord IDs are 17–20 digits';
     if (!subteamIds.length) errs.subteamIds = 'Choose at least one team';
-    if (accessEmail.trim() && !EMAIL_RE.test(accessEmail.trim())) errs.accessEmail = 'That isn’t an email address';
-    // Everyone has a sign-in email (a re-invite keeps the one the invite already has).
-    else if (!accessEmail.trim() && !prefill?.accessEmail) errs.accessEmail = ACCESS_EMAIL_REQUIRED;
+    if (schoolEmail.trim() && !EMAIL_RE.test(schoolEmail.trim())) errs.schoolEmail = 'That isn’t an email address';
+    // Everyone has a school email (a re-invite keeps the one the invite already has).
+    else if (!schoolEmail.trim() && !prefill?.schoolEmail) errs.schoolEmail = SCHOOL_EMAIL_REQUIRED;
+    if (personalEmail.trim() && !EMAIL_RE.test(personalEmail.trim())) errs.personalEmail = 'That isn’t an email address';
     if (!dm && !link) errs.method = 'Choose one or both';
     setErrors(errs);
     setError(null);
     if (Object.keys(errs).length) {
       if (!errs.name && !errs.discordId && errs.subteamIds) focusTeamPicker('inv-team');
-      else if (!errs.name && !errs.discordId && errs.accessEmail) document.getElementById('inv-access')?.focus();
+      else if (!errs.name && !errs.discordId && errs.schoolEmail) document.getElementById('inv-school')?.focus();
+      else if (!errs.name && !errs.discordId && errs.personalEmail) document.getElementById('inv-personal')?.focus();
       return;
     }
     setBusy(true);
     try {
       // An empty field is left out: a re-invite then keeps the email the pending invite has.
-      const email = normalizeAccessEmail(accessEmail);
-      const r = await api('inviteCreate', { body: { name: name.trim(), discordId: discordId.trim(), subteamIds, method, ...(email ? { accessEmail: email } : {}) } });
+      const school = normalizeAccessEmail(schoolEmail);
+      const personal = normalizeAccessEmail(personalEmail);
+      const r = await api('inviteCreate', {
+        body: { name: name.trim(), discordId: discordId.trim(), subteamIds, method, ...(school ? { schoolEmail: school } : {}), ...(personal ? { personalEmail: personal } : {}) },
+      });
       setResult(r);
       onSent();
     } catch (err) {
       const fe = fieldErrors(err);
+      if (fe.accessEmail && !fe.schoolEmail) fe.schoolEmail = fe.accessEmail;
       if (Object.keys(fe).length) setErrors(fe);
       else setError(errText(err, 'The invite could not be created.'));
     } finally {
@@ -356,27 +386,44 @@ export function InviteDialog({
           {fe('discordId')}
         </div>
         <div class="field">
-          <label class="field-label" for="inv-access">
-            {ACCESS_EMAIL_LABEL} <span class="muted">(required)</span>
+          <label class="field-label" for="inv-school">
+            {SCHOOL_EMAIL_LABEL} <span class="muted">(required)</span>
           </label>
           <input
             class="input"
-            id="inv-access"
+            id="inv-school"
             type="email"
             required
             aria-required="true"
             autocomplete="off"
-            value={accessEmail}
+            value={schoolEmail}
             disabled={!!result}
-            onInput={(e) => setAccessEmail((e.target as HTMLInputElement).value)}
-            aria-invalid={errors.accessEmail ? true : undefined}
-            aria-describedby={`inv-access-hint${errors.accessEmail ? ' inv-accessEmail-error' : ''}`}
-            data-invite-access-email
+            onInput={(e) => setSchoolEmail((e.target as HTMLInputElement).value)}
+            aria-invalid={errors.schoolEmail ? true : undefined}
+            aria-describedby={`inv-school-hint${errors.schoolEmail ? ' inv-schoolEmail-error' : ''}`}
+            data-invite-school-email
           />
-          <p class="field-hint" id="inv-access-hint">
-            {ACCESS_EMAIL_HELP}
+          <p class="field-hint" id="inv-school-hint">
+            {SCHOOL_EMAIL_HELP}
           </p>
-          {fe('accessEmail')}
+          {fe('schoolEmail')}
+        </div>
+        <div class="field">
+          <label class="field-label" for="inv-personal">
+            {PERSONAL_EMAIL_LABEL} <span class="muted">(optional)</span>
+          </label>
+          <input
+            class="input"
+            id="inv-personal"
+            type="email"
+            autocomplete="off"
+            value={personalEmail}
+            disabled={!!result}
+            onInput={(e) => setPersonalEmail((e.target as HTMLInputElement).value)}
+            {...d('personalEmail')}
+            data-invite-personal-email
+          />
+          {fe('personalEmail')}
         </div>
         <fieldset class="fieldset" disabled={!!result}>
           <legend>Send invitation by</legend>
@@ -410,9 +457,9 @@ export function InviteDialog({
         {result && (
           <>
             {result.reinvited && <p class="notice">They already had a pending invite. It now has these details and a new link; the old link stopped working.</p>}
-            {result.reinvited && !accessEmail.trim() && result.invite.accessEmail && (
+            {result.reinvited && !schoolEmail.trim() && result.invite.schoolEmail && (
               <p class="small muted" data-invite-access-kept>
-                Their sign-in email stays {result.invite.accessEmail}. To change it, use Edit details on the invite.
+                Their school email stays {result.invite.schoolEmail}. To change it, use Edit details on the invite.
               </p>
             )}
             {inviteCodeNotice(result.invite.access) && (
@@ -452,17 +499,21 @@ export function InviteDialog({
 function InviteEditDialog({ invite, subteams, onClose, onSaved }: { invite: Invite | null; subteams: SubteamOption[]; onClose: () => void; onSaved: (i: Invite) => void }) {
   const [name, setName] = useState('');
   const [subteamIds, setSubteamIds] = useState<string[]>([]);
-  const [accessEmail, setAccessEmail] = useState('');
+  const [schoolEmail, setSchoolEmail] = useState('');
+  const [personalEmail, setPersonalEmail] = useState('');
+  const [usePersonal, setUsePersonal] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // Once accepted, the account holds the access email: change it on the person instead.
+  // Once accepted, the account holds the emails: change them on the person instead.
   const emailLocked = invite?.status !== 'pending' && invite?.status !== 'expired';
   useEffect(() => {
     if (!invite) return;
     setName(invite.name);
     setSubteamIds(invite.subteams.map((t) => t.id));
-    setAccessEmail(invite.accessEmail ?? '');
+    setSchoolEmail(invite.schoolEmail ?? '');
+    setPersonalEmail(invite.personalEmail ?? '');
+    setUsePersonal(invite.usePersonalEmail);
     setErrors({});
     setError(null);
   }, [invite?.id]);
@@ -476,25 +527,44 @@ function InviteEditDialog({ invite, subteams, onClose, onSaved }: { invite: Invi
     }
     // The email can be changed, never removed. An invite from before it was required may
     // have none: then it has to be given before anything else is saved.
-    if (!emailLocked && (!accessEmail.trim() || !EMAIL_RE.test(accessEmail.trim()))) {
-      setErrors({ accessEmail: accessEmail.trim() ? 'That isn’t an email address' : ACCESS_EMAIL_REQUIRED });
-      document.getElementById('inv-edit-access')?.focus();
+    if (!emailLocked && (!schoolEmail.trim() || !EMAIL_RE.test(schoolEmail.trim()))) {
+      setErrors({ schoolEmail: schoolEmail.trim() ? 'That isn’t an email address' : SCHOOL_EMAIL_REQUIRED });
+      document.getElementById('inv-edit-school')?.focus();
+      return;
+    }
+    if (!emailLocked && personalEmail.trim() && !EMAIL_RE.test(personalEmail.trim())) {
+      setErrors({ personalEmail: 'That isn’t an email address' });
+      document.getElementById('inv-edit-personal')?.focus();
+      return;
+    }
+    if (!emailLocked && usePersonal && !personalEmail.trim()) {
+      setErrors({ personalEmail: 'Add a personal email before using it for sign-in' });
+      document.getElementById('inv-edit-personal')?.focus();
       return;
     }
     setErrors({});
     setError(null);
     setBusy(true);
     try {
-      // The email is sent only when it changed, so saving a name never puts back an email
+      // Each email is sent only when it changed, so saving a name never puts back an email
       // another director changed since this list loaded.
-      const nextEmail = normalizeAccessEmail(accessEmail);
-      const emailChanged = !emailLocked && !!nextEmail && nextEmail !== (invite.accessEmail ?? null);
+      const school = normalizeAccessEmail(schoolEmail);
+      const personal = normalizeAccessEmail(personalEmail);
+      const changes = emailLocked
+        ? {}
+        : {
+            ...(school && school !== (invite.schoolEmail ?? null) ? { schoolEmail: school } : {}),
+            ...(personal !== (invite.personalEmail ?? null) ? { personalEmail: personal } : {}),
+            ...(usePersonal !== invite.usePersonalEmail ? { usePersonalEmail: usePersonal } : {}),
+          };
       // Teams likewise, so a name fix never puts back a team another director removed.
       const teamsChanged = !sameTeamIds(subteamIds, invite.subteams.map((t) => t.id));
-      const r = await api('inviteUpdate', { params: { id: invite.id }, body: { name: name.trim(), ...(teamsChanged ? { subteamIds } : {}), ...(emailChanged ? { accessEmail: nextEmail } : {}) } });
+      const r = await api('inviteUpdate', { params: { id: invite.id }, body: { name: name.trim(), ...(teamsChanged ? { subteamIds } : {}), ...changes } });
       onSaved(r.invite);
     } catch (err) {
       const fe = fieldErrors(err);
+      if (fe.accessEmail && !fe.schoolEmail) fe.schoolEmail = fe.accessEmail;
+      if (fe.usePersonalEmail && !fe.personalEmail) fe.personalEmail = fe.usePersonalEmail;
       if (Object.keys(fe).length) setErrors(fe);
       else setError(errText(err, 'The invite could not be updated.'));
     } finally {
@@ -527,28 +597,55 @@ function InviteEditDialog({ invite, subteams, onClose, onSaved }: { invite: Invi
         </div>
         <TeamPicker id="inv-edit-team" teams={subteams} value={subteamIds} error={errors.subteamIds ?? errors.subteamId} onChange={setSubteamIds} />
         <div class="field">
-          <label class="field-label" for="inv-edit-access">
-            {ACCESS_EMAIL_LABEL} {!emailLocked && <span class="muted">(required)</span>}
+          <label class="field-label" for="inv-edit-school">
+            {SCHOOL_EMAIL_LABEL} {!emailLocked && <span class="muted">(required)</span>}
           </label>
           <input
             class="input"
-            id="inv-edit-access"
+            id="inv-edit-school"
             type="email"
             required={!emailLocked}
             aria-required={emailLocked ? undefined : 'true'}
             autocomplete="off"
-            value={accessEmail}
+            value={schoolEmail}
             disabled={emailLocked}
-            onInput={(e) => setAccessEmail((e.target as HTMLInputElement).value)}
-            aria-invalid={errors.accessEmail ? true : undefined}
-            aria-describedby={`inv-edit-access-hint${errors.accessEmail ? ' inv-edit-accessEmail-error' : ''}`}
-            data-invite-edit-access-email
+            onInput={(e) => setSchoolEmail((e.target as HTMLInputElement).value)}
+            aria-invalid={errors.schoolEmail ? true : undefined}
+            aria-describedby={`inv-edit-school-hint${errors.schoolEmail ? ' inv-edit-schoolEmail-error' : ''}`}
+            data-invite-edit-school-email
           />
-          <p class="field-hint" id="inv-edit-access-hint">
-            {emailLocked ? 'They’ve accepted, so this is on their account now. Change it from their page in the directory.' : `${ACCESS_EMAIL_HELP} It can be changed, not removed.`}
+          <p class="field-hint" id="inv-edit-school-hint">
+            {emailLocked ? 'They’ve accepted, so their emails are on their account now. Change them from their page in the directory.' : 'It can be changed, not removed.'}
           </p>
-          {fe('accessEmail')}
+          {fe('schoolEmail')}
         </div>
+        <div class="field">
+          <label class="field-label" for="inv-edit-personal">
+            {PERSONAL_EMAIL_LABEL} {!emailLocked && <span class="muted">(optional)</span>}
+          </label>
+          <input
+            class="input"
+            id="inv-edit-personal"
+            type="email"
+            autocomplete="off"
+            value={personalEmail}
+            disabled={emailLocked}
+            onInput={(e) => setPersonalEmail((e.target as HTMLInputElement).value)}
+            {...d('personalEmail')}
+            data-invite-edit-personal-email
+          />
+          {fe('personalEmail')}
+        </div>
+        <fieldset class="fieldset" disabled={emailLocked}>
+          <legend>Sign-in</legend>
+          <label class="choice">
+            <input type="checkbox" checked={usePersonal} onChange={(e) => setUsePersonal((e.target as HTMLInputElement).checked)} aria-describedby="inv-edit-use-personal-hint" data-invite-edit-use-personal />
+            <span class="choice-title">{USE_PERSONAL_LABEL}</span>
+          </label>
+          <p class="field-hint" id="inv-edit-use-personal-hint">
+            {USE_PERSONAL_HELP}
+          </p>
+        </fieldset>
         {error && (
           <p class="notice notice--negative" role="alert">
             {error}
@@ -619,9 +716,9 @@ function InvitesSection({
     setPendingIds(new Set(pendingInvites.current));
     setNote(null);
     try {
-      // An invite from before the sign-in email was required has none, and cannot be resent without it.
-      if (!i.accessEmail) {
-        setNote(`${i.name}’s invite has no sign-in email. Add one with Edit details, then resend.`);
+      // An invite from before the school email was required has none, and cannot be resent without it.
+      if (!i.schoolEmail) {
+        setNote(`${i.name}’s invite has no school email. Add one with Edit details, then resend.`);
         return;
       }
       // No teams: a reissue only rotates the link and keeps the teams the invite has now.
@@ -678,9 +775,19 @@ function InvitesSection({
                       <span class="cell-sub">
                         {teamNames(i.subteams, '—')} · <span class="mono">{i.discordId}</span>
                       </span>
+                      {i.schoolEmail && (
+                        <span class="cell-sub" data-invite-school-email>
+                          {SCHOOL_EMAIL_LABEL}: {i.schoolEmail}
+                        </span>
+                      )}
+                      {i.personalEmail && (
+                        <span class="cell-sub" data-invite-personal-email>
+                          {PERSONAL_EMAIL_LABEL}: {i.personalEmail}
+                        </span>
+                      )}
                       {i.accessEmail && (
-                        <span class="cell-sub" data-invite-access-email>
-                          {ACCESS_EMAIL_LABEL}: {i.accessEmail}
+                        <span class="cell-sub" data-invite-sign-in-uses={i.usePersonalEmail ? 'personal' : 'school'}>
+                          {signInUsesText(i.usePersonalEmail ? 'personal' : 'school')}
                         </span>
                       )}
                       {i.access && i.access.state !== 'sync_off' && (
@@ -813,7 +920,9 @@ function OfficerDrawer({
   const [team, setTeam] = useState<string[]>([]);
   const [title, setTitle] = useState('');
   const [term, setTerm] = useState('');
-  const [accessEmail, setAccessEmail] = useState('');
+  const [schoolEmail, setSchoolEmail] = useState('');
+  const [personalEmail, setPersonalEmail] = useState('');
+  const [usePersonal, setUsePersonal] = useState(false);
   const [accessNote, setAccessNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -825,8 +934,10 @@ function OfficerDrawer({
     setTeam(officer?.subteams.map((t) => t.id) ?? []);
     setTitle(officer?.title ?? '');
     setTerm(officer?.startTerm ?? '');
-    setAccessEmail(officer?.accessEmail ?? '');
-  }, [officer?.id, officer?.role, officer?.subteams.map((t) => t.id).join(','), officer?.title, officer?.startTerm, officer?.accessEmail]);
+    setSchoolEmail(officer?.schoolEmail ?? '');
+    setPersonalEmail(officer?.personalEmail ?? '');
+    setUsePersonal(officer?.signInUses === 'personal');
+  }, [officer?.id, officer?.role, officer?.subteams.map((t) => t.id).join(','), officer?.title, officer?.startTerm, officer?.schoolEmail, officer?.personalEmail, officer?.signInUses]);
   // "Saved ✓" survives the list refresh that the save triggers; a different person clears it.
   useEffect(() => {
     setNote(null);
@@ -853,22 +964,35 @@ function OfficerDrawer({
   const canEditAccess = canManage && !!o && canSetAccessEmail(me, o);
   const hasManage = !!o && ((canEditTeam && o.profileComplete) || (canDeactivate && !self) || (me.isOwner && !self && o.active) || canEditAccess);
 
+  const nextSchool = normalizeAccessEmail(schoolEmail);
+  const nextPersonal = normalizeAccessEmail(personalEmail);
+  const emailsChanged =
+    !!o && (nextSchool !== (o.schoolEmail ?? null) || nextPersonal !== (o.personalEmail ?? null) || usePersonal !== (o.signInUses === 'personal'));
   const saveAccess = async () => {
     if (!o) return;
-    const next = normalizeAccessEmail(accessEmail);
-    if (next && !EMAIL_RE.test(next)) {
+    if ((nextSchool && !EMAIL_RE.test(nextSchool)) || (nextPersonal && !EMAIL_RE.test(nextPersonal))) {
       setAccessNote({ ok: false, text: 'That isn’t an email address.' });
       return;
     }
-    // An active person always has one: it is where their one-time code goes.
-    if (!next && o.active) {
-      setAccessNote({ ok: false, text: 'A sign-in email can be changed but not removed: it is where their one-time code goes.' });
+    // An active person always has a school email: it is where their one-time code goes.
+    if (!nextSchool && o.active && o.schoolEmail) {
+      setAccessNote({ ok: false, text: 'A school email can be changed but not removed: it is where their one-time code goes.' });
+      return;
+    }
+    if (usePersonal && !nextPersonal) {
+      setAccessNote({ ok: false, text: 'Add a personal email before using it for sign-in.' });
       return;
     }
     setBusy(true);
     setAccessNote(null);
     try {
-      await api('adminUserUpdate', { params: { id: o.id }, body: { accessEmail: next } });
+      // Only what changed is sent, so a save never puts back what another admin changed.
+      const body = {
+        ...(nextSchool !== (o.schoolEmail ?? null) ? { schoolEmail: nextSchool } : {}),
+        ...(nextPersonal !== (o.personalEmail ?? null) ? { personalEmail: nextPersonal } : {}),
+        ...(usePersonal !== (o.signInUses === 'personal') ? { usePersonalEmail: usePersonal } : {}),
+      };
+      await api('adminUserUpdate', { params: { id: o.id }, body });
       setAccessNote({
         ok: true,
         text: syncOn
@@ -878,12 +1002,8 @@ function OfficerDrawer({
               ? 'Saved ✓ Cloudflare changes once an owner starts the Cloudflare access sync.'
               : syncPhase === 'held'
                 ? 'Saved ✓ Cloudflare changes are held for an owner to review; the chip shows where this one stands.'
-                : next
-                  ? 'Saved ✓ Cloudflare changes when the sync next runs, usually within seconds; the chip shows where it stands.'
-                  : 'Removed ✓ Cloudflare changes when the sync next runs, usually within seconds; the chip shows where it stands.'
-          : next
-            ? 'Saved ✓ Nothing changed in Cloudflare.'
-            : 'Removed ✓ Nothing changed in Cloudflare.',
+                : 'Saved ✓ Cloudflare changes when the sync next runs, usually within seconds; the chip shows where it stands.'
+          : 'Saved ✓ Nothing changed in Cloudflare.',
       });
       onChanged();
     } catch (e) {
@@ -1021,7 +1141,11 @@ function OfficerDrawer({
 
           {canEditAccess && (
             <section class="stack" data-access-email>
-              <h3>{ACCESS_EMAIL_LABEL}</h3>
+              <h3>Sign-in</h3>
+              <p class="small" data-drawer-sign-in-uses={o.signInUses ?? ''}>
+                {signInUsesText(o.signInUses)}
+                {o.accessEmail ? <> (<span class="mono">{o.accessEmail}</span>)</> : null}.
+              </p>
               {o.access && o.access.state !== 'sync_off' && (
                 <div class="stack" data-access-drawer-state={o.access.state}>
                   <p class="small">
@@ -1038,26 +1162,58 @@ function OfficerDrawer({
                 </div>
               )}
               <div class="field">
-                <label class="field-label" for="pd-access">
-                  Email
+                <label class="field-label" for="pd-school">
+                  {SCHOOL_EMAIL_LABEL}
                 </label>
                 <input
                   class="input"
-                  id="pd-access"
+                  id="pd-school"
                   type="email"
                   autocomplete="off"
-                  value={accessEmail}
+                  value={schoolEmail}
                   maxLength={254}
                   aria-describedby="pd-access-hint"
-                  onInput={(e) => setAccessEmail((e.target as HTMLInputElement).value)}
+                  onInput={(e) => setSchoolEmail((e.target as HTMLInputElement).value)}
+                  data-drawer-school-email
                 />
-                <p class="field-hint" id="pd-access-hint">
-                  {accessEmailHint(syncOn)}
+              </div>
+              <div class="field">
+                <label class="field-label" for="pd-personal">
+                  {PERSONAL_EMAIL_LABEL}
+                </label>
+                <input
+                  class="input"
+                  id="pd-personal"
+                  type="email"
+                  autocomplete="off"
+                  value={personalEmail}
+                  maxLength={254}
+                  onInput={(e) => setPersonalEmail((e.target as HTMLInputElement).value)}
+                  data-drawer-personal-email
+                />
+              </div>
+              <div class="field">
+                <label class="choice">
+                  <input
+                    type="checkbox"
+                    checked={usePersonal}
+                    disabled={self}
+                    aria-describedby="pd-use-personal-hint"
+                    onChange={(e) => setUsePersonal((e.target as HTMLInputElement).checked)}
+                    data-use-personal-email
+                  />
+                  <span class="choice-title">{USE_PERSONAL_LABEL}</span>
+                </label>
+                <p class="field-hint" id="pd-use-personal-hint">
+                  {self ? 'You can’t switch your own sign-in email. Ask another admin.' : USE_PERSONAL_HELP}
                 </p>
               </div>
+              <p class="field-hint" id="pd-access-hint">
+                {accessEmailHint(syncOn)}
+              </p>
               <div class="action-row">
-                <button class="btn" onClick={saveAccess} disabled={busy || normalizeAccessEmail(accessEmail) === (o.accessEmail ?? null)} data-access-email-save>
-                  Save email
+                <button class="btn" onClick={saveAccess} disabled={busy || !emailsChanged} data-access-email-save>
+                  Save sign-in
                 </button>
               </div>
               {accessNote && (
@@ -1326,7 +1482,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
   const [sort, setSort] = useState<Sort<OfficerSort> | null>(null);
   const person = usePersonParam();
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [prefill, setPrefill] = useState<{ name: string; discordId: string; subteamIds: string[]; accessEmail: string | null } | null>(null);
+  const [prefill, setPrefill] = useState<{ name: string; discordId: string; subteamIds: string[]; schoolEmail: string | null; personalEmail: string | null } | null>(null);
   const [mine, setMine] = useState(() => typeof location !== 'undefined' && new URLSearchParams(location.search).get('profile') === 'me');
   const [confirm, setConfirm] = useState<Confirm | null>(null);
 
@@ -1478,7 +1634,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
           confirm={setConfirm}
           subteams={subteams}
           onResend={(i) => {
-            setPrefill({ name: i.name, discordId: i.discordId, subteamIds: i.subteams.map((t) => t.id), accessEmail: i.accessEmail });
+            setPrefill({ name: i.name, discordId: i.discordId, subteamIds: i.subteams.map((t) => t.id), schoolEmail: i.schoolEmail, personalEmail: i.personalEmail });
             setInviteOpen(true);
           }}
         />

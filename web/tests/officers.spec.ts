@@ -17,7 +17,7 @@ async function invite(page: Page, name: string, discordId: string) {
   const d = openDialog(page);
   await d.getByLabel('Name').fill(name);
   await d.getByLabel('Discord ID').fill(discordId);
-  await d.locator('[data-invite-access-email]').fill(`invitee.${discordId}@example.org`);
+  await d.locator('[data-invite-school-email]').fill(`invitee.${discordId}@example.org`);
   // Two teams: a person can be on several.
   await d.locator('#inv-team').getByLabel('Build', { exact: true }).check();
   await d.locator('#inv-team').getByLabel('Events', { exact: true }).check();
@@ -42,7 +42,7 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   const d = openDialog(page);
   await d.getByLabel('Name').fill('Priya');
   await d.getByLabel('Discord ID').fill('100000000000000002');
-  await d.locator('[data-invite-access-email]').fill('priya.again@example.org');
+  await d.locator('[data-invite-school-email]').fill('priya.again@example.org');
   await d.locator('#inv-team input[type=checkbox]').first().check();
   await d.locator('[data-send-invite]').click();
   await expect(d.getByRole('alert')).toContainText('already belongs to');

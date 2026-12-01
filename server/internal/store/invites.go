@@ -20,19 +20,23 @@ type Invite struct {
 	AcceptedAt  *int64   `json:"acceptedAt,omitempty"`
 	OnboardedAt *int64   `json:"onboardedAt,omitempty"`
 	UserID      *string  `json:"userId,omitempty"`
-	// AccessEmail moves to the account when the invite is accepted.
-	AccessEmail *string `json:"accessEmail"`
-	Step        int     `json:"step"`
-	CreatedAt   int64   `json:"createdAt"`
+	// SchoolEmail, PersonalEmail and AccessUsePersonal move to the account when the invite is
+	// accepted. AccessEmail is the sign-in email derived from them (access_email.go).
+	SchoolEmail       *string `json:"schoolEmail"`
+	PersonalEmail     *string `json:"personalEmail"`
+	AccessUsePersonal bool    `json:"usePersonalEmail"`
+	AccessEmail       *string `json:"accessEmail"`
+	Step              int     `json:"step"`
+	CreatedAt         int64   `json:"createdAt"`
 }
 
-const inviteCols = `id,name,discord_id,invited_by,method,token_hash,dm_sent_at,dm_error,expires_at,accepted_at,onboarded_at,user_id,onboarding_step,access_email,created_at`
+const inviteCols = `id,name,discord_id,invited_by,method,token_hash,dm_sent_at,dm_error,expires_at,accepted_at,onboarded_at,user_id,onboarding_step,school_email,personal_email,access_use_personal,access_email,created_at`
 
 func scanInvite(s interface{ Scan(...any) error }) (*Invite, error) {
 	var i Invite
 	var dm, exp, acc, onb *Ms
 	var created Ms
-	if err := s.Scan(&i.ID, &i.Name, &i.DiscordID, &i.InvitedBy, &i.Method, &i.TokenHash, &dm, &i.DMError, &exp, &acc, &onb, &i.UserID, &i.Step, &i.AccessEmail, &created); err != nil {
+	if err := s.Scan(&i.ID, &i.Name, &i.DiscordID, &i.InvitedBy, &i.Method, &i.TokenHash, &dm, &i.DMError, &exp, &acc, &onb, &i.UserID, &i.Step, &i.SchoolEmail, &i.PersonalEmail, &i.AccessUsePersonal, &i.AccessEmail, &created); err != nil {
 		return nil, err
 	}
 	i.DMSentAt, i.ExpiresAt, i.AcceptedAt, i.OnboardedAt = msPtr(dm), msPtr(exp), msPtr(acc), msPtr(onb)
@@ -82,7 +86,10 @@ func msPtr(m *Ms) *int64 {
 }
 
 func (q *Queries) InsertInvite(ctx context.Context, i Invite, now int64) error {
-	if err := q.Exec(ctx, `INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,expires_at,access_email,created_at) VALUES(?,?,?,?,?,?,?,?,?)`, i.ID, i.Name, i.DiscordID, i.InvitedBy, i.Method, i.TokenHash, i.ExpiresAt, i.AccessEmail, now); err != nil {
+	if err := q.Exec(ctx, `INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,expires_at,school_email,personal_email,access_use_personal,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, i.ID, i.Name, i.DiscordID, i.InvitedBy, i.Method, i.TokenHash, i.ExpiresAt, i.SchoolEmail, i.PersonalEmail, i.AccessUsePersonal, now); err != nil {
+		return err
+	}
+	if err := q.recomputeAccessEmail(ctx, "invites", i.ID); err != nil {
 		return err
 	}
 	return q.setInviteSubteams(ctx, i.ID, i.SubteamIDs)
@@ -91,9 +98,12 @@ func (q *Queries) InsertInvite(ctx context.Context, i Invite, now int64) error {
 // ReissueInvite replaces a pending invite's details and token (a re-invite). The old
 // link stops working and any earlier DM status is cleared.
 func (q *Queries) ReissueInvite(ctx context.Context, i Invite, now int64) error {
-	res, err := q.q.ExecContext(ctx, `UPDATE invites SET name=?,invited_by=?,method=?,token_hash=?,expires_at=?,access_email=?,dm_sent_at=NULL,dm_error=NULL,created_at=? WHERE id=? AND accepted_at IS NULL`,
-		i.Name, i.InvitedBy, i.Method, i.TokenHash, i.ExpiresAt, i.AccessEmail, now, i.ID)
+	res, err := q.q.ExecContext(ctx, `UPDATE invites SET name=?,invited_by=?,method=?,token_hash=?,expires_at=?,school_email=?,personal_email=?,access_use_personal=?,dm_sent_at=NULL,dm_error=NULL,created_at=? WHERE id=? AND accepted_at IS NULL`,
+		i.Name, i.InvitedBy, i.Method, i.TokenHash, i.ExpiresAt, i.SchoolEmail, i.PersonalEmail, i.AccessUsePersonal, now, i.ID)
 	if err != nil {
+		return err
+	}
+	if err := q.recomputeAccessEmail(ctx, "invites", i.ID); err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
@@ -189,12 +199,6 @@ func (q *Queries) UpdateInviteDetails(ctx context.Context, id, name string, subt
 		return err
 	}
 	return q.setInviteSubteams(ctx, id, subteamIDs)
-}
-
-// SetInviteAccessEmail changes the access email of an invite nobody has accepted yet.
-func (q *Queries) SetInviteAccessEmail(ctx context.Context, id string, email *string) error {
-	res, err := q.q.ExecContext(ctx, `UPDATE invites SET access_email=? WHERE id=? AND accepted_at IS NULL`, email, id)
-	return oneRow(res, err)
 }
 
 // AccessEmailHolder names who already uses an access email, other than the Discord account

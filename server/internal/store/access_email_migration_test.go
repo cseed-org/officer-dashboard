@@ -62,8 +62,14 @@ func TestAccessEmailUpgradeKeepsPeopleAndFillsNothingIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	var n int
-	if err := db.QueryRow(`SELECT count(*) FROM users WHERE access_email IS NULL`).Scan(&n); err != nil || n != 3 {
-		t.Fatalf("users without an access email = %d (%v), want all 3: nothing is copied from the calendar email", n, err)
+	// 0039 fills nothing in; 0045 later derives Jordan's from the school email in their
+	// profile. Nothing is ever copied from the calendar email.
+	if err := db.QueryRow(`SELECT count(*) FROM users WHERE access_email IS NULL`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("users without an access email = %d (%v), want 2: nothing is copied from the calendar email", n, err)
+	}
+	var derived string
+	if err := db.QueryRow(`SELECT access_email FROM users WHERE id='u-dir'`).Scan(&derived); err != nil || derived != "jl@uw.edu" {
+		t.Fatalf("Jordan's access email = %q (%v), want the school email from their profile", derived, err)
 	}
 	if err := db.QueryRow(`SELECT count(*) FROM invites WHERE access_email IS NULL`).Scan(&n); err != nil || n != 3 {
 		t.Fatalf("invites without an access email = %d (%v), want all 3", n, err)

@@ -14,7 +14,7 @@ const TERM = /^(Spring|Summer|Fall) \d{4}$/;
 async function newInvitee(page: Page) {
   const id = discordId();
   await devLogin(page, 'director');
-  const r = await page.request.post('/api/invites', { data: { name: 'Quinn Intake', discordId: id, subteamIds: ['team-events'], method: 'link' } });
+  const r = await page.request.post('/api/invites', { data: { name: 'Quinn Intake', discordId: id, subteamIds: ['team-events'], method: 'link', schoolEmail: `invitee.${id}@school.example` } });
   expect(r.ok()).toBe(true);
   await page.goto('about:blank');
   await page.context().clearCookies();

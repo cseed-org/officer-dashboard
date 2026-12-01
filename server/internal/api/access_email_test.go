@@ -223,12 +223,15 @@ func TestAccessEmailInviteClashes(t *testing.T) {
 }
 
 // TestAccessEmailNeverReachesOfficersOrAgents walks every read surface that carries
-// officer or user data. Directors see it on the Officers page; nothing else does.
+// officer or user data. The sign-in email is one of the person's own two emails, which
+// officers see in the directory as before; what stays with directors in the browser is
+// which of the two it is (accessEmail, signInUses) and the sign-in state. A person sees
+// which of their own is theirs, in their own profile, so they know which one is locked.
 func TestAccessEmailNeverReachesOfficersOrAgents(t *testing.T) {
 	e := newEnv(t)
 	const secret = "zz-access-only@example.org" // appears nowhere else in the seed
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": secret}, e.director()))
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"accessEmail": "zz-marcus@example.org"}, e.director()))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"schoolEmail": "priya@school.edu", "personalEmail": secret, "usePersonalEmail": true}, e.director()))
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"schoolEmail": "zz-marcus@example.org"}, e.director()))
 
 	// Directors in the browser: the Officers list and drawer carry it.
 	dir := e.mustOK(e.get("/api/officers", e.director()))
@@ -241,14 +244,14 @@ func TestAccessEmailNeverReachesOfficersOrAgents(t *testing.T) {
 
 	leaks := func(label string, raw []byte) {
 		t.Helper()
-		if strings.Contains(string(raw), "accessEmail") || strings.Contains(string(raw), "zz-") {
-			t.Errorf("%s exposes an access email: %s", label, raw)
+		if strings.Contains(string(raw), "accessEmail") || strings.Contains(string(raw), "signInUses") || strings.Contains(string(raw), `"access":`) {
+			t.Errorf("%s exposes which email is the sign-in email: %s", label, raw)
 		}
 	}
 	// Officers, about others and about themselves (user-priya is the officer actor).
 	off := e.officer()
 	for _, path := range []string{"/api/officers", "/api/officers/user-priya", "/api/officers/user-marcus", "/api/officers/user-priya/activity",
-		"/api/me", "/api/me/profile", "/api/search?q=zz-", "/api/search?q=Priya", "/api/members", "/api/members/export"} {
+		"/api/me", "/api/search?q=zz-", "/api/search?q=Priya", "/api/members", "/api/members/export"} {
 		r := e.get(path, off)
 		leaks("officer GET "+path, r.Raw)
 	}
@@ -257,9 +260,16 @@ func TestAccessEmailNeverReachesOfficersOrAgents(t *testing.T) {
 		refused(t, "officer GET "+path, r, "director role")
 		leaks("officer GET "+path, r.Raw)
 	}
-	// The officer's own profile save and an officer-reachable write echo nothing either.
+	// Their own profile says which of their emails is the sign-in one, and nothing about the
+	// sync. An accessEmail sent with a profile save is ignored.
+	own := e.mustOK(e.get("/api/me/profile", off))
+	if own.str("emails", "signInUses") != "personal" || strings.Contains(string(own.Raw), "accessEmail") {
+		t.Errorf("officer's own profile: %s", own.Raw)
+	}
 	p := e.do("PUT", "/api/me/profile", map[string]any{"phone": "+1 206 555 0100", "birthday": "01-15", "accessEmail": "mine@example.org"}, off)
-	leaks("officer PUT /api/me/profile", p.Raw)
+	if strings.Contains(string(p.Raw), "accessEmail") {
+		t.Errorf("officer PUT /api/me/profile echoes accessEmail: %s", p.Raw)
+	}
 	if got := e.scalar(`SELECT access_email FROM users WHERE id='user-priya'`); got != secret {
 		t.Errorf("the profile save changed the access email to %v", got)
 	}

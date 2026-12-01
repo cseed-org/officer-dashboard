@@ -72,7 +72,7 @@ func TestOrgSetupOnANewInstall(t *testing.T) {
 	// Completion says what is missing, one thing at a time.
 	r := e.post("/api/org-setup/complete", nil, owner)
 	expectCode(t, "complete with nothing set", r, 409, "org_setup_incomplete")
-	if got := r.list("error", "details", "missing"); len(got) != 3 || got[0] != "orgName" || got[1] != "teams" || got[2] != "signInEmail" {
+	if got := r.list("error", "details", "missing"); len(got) != 3 || got[0] != "orgName" || got[1] != "teams" || got[2] != "schoolEmail" {
 		t.Fatalf("missing = %v", got)
 	}
 	// The bootstrap owner has no sign-in email, and this server does not verify Cloudflare

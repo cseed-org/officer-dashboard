@@ -399,9 +399,9 @@ func TestDirectorsDeactivateOfficersOnlyLeadershipDeactivatesDirectors(t *testin
 	e := newEnv(t)
 	second := e.mustOK(e.post("/api/admin/users", map[string]any{"name": "Second Director", "discordId": "100000000000000555", "accessEmail": "u100000000000000555@signin.example", "role": "director", "subteamId": "team-events"}, e.as("user-leadership"))).str("user", "id")
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"active": false}, e.director()))
-	// Marcus predates the sign-in email rule and has none: he needs one to come back.
-	if r := e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"active": true}, e.director()); r.Status != 400 || !strings.Contains(string(r.Raw), "accessEmail") {
-		t.Fatalf("reactivating someone with no sign-in email → %d %s, want a 400 on accessEmail", r.Status, r.Raw)
+	// Marcus predates the sign-in email rule and has no school email: he needs one to come back.
+	if r := e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"active": true}, e.director()); r.Status != 400 || !strings.Contains(string(r.Raw), "schoolEmail") {
+		t.Fatalf("reactivating someone with no school email → %d %s, want a 400 on schoolEmail", r.Status, r.Raw)
 	}
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"active": true, "accessEmail": "marcus@signin.example"}, e.director()))
 	expectStatus(t, "director deactivates director", e.do("PATCH", "/api/admin/users/"+second, map[string]any{"active": false}, e.director()), 403)

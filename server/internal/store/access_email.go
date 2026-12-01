@@ -1,0 +1,48 @@
+package store
+
+import (
+	"context"
+	"fmt"
+)
+
+// The sign-in email (users.access_email, invites.access_email) is derived: the school email,
+// or the personal email while access_use_personal is on. The column is the stored result the
+// Access sync reads. recomputeAccessEmail is the only code that writes it; every write of
+// one of the three inputs calls it in the same transaction (InsertUser, UpdateUser,
+// InsertInvite, ReissueInvite, SetInviteEmails). TestOnlyOneFunctionWritesAccessEmail holds
+// the rest of the server to that.
+
+// AccessEmailOf is the rule itself, for code that needs the result before it is stored.
+func AccessEmailOf(school, personal *string, usePersonal bool) *string {
+	if usePersonal {
+		return personal
+	}
+	return school
+}
+
+// recomputeAccessEmail stores the derived sign-in email of one users or invites row. The
+// unique index and the clash triggers of migration 0039 still apply to the result.
+func (q *Queries) recomputeAccessEmail(ctx context.Context, table, id string) error {
+	if table != "users" && table != "invites" {
+		return fmt.Errorf("recomputeAccessEmail: unknown table %q", table)
+	}
+	_, err := q.q.ExecContext(ctx, `UPDATE `+table+` SET access_email = CASE WHEN access_use_personal = 1 THEN personal_email ELSE school_email END
+ WHERE id = ? AND access_email IS NOT (CASE WHEN access_use_personal = 1 THEN personal_email ELSE school_email END)`, id)
+	return err
+}
+
+// InviteEmails are the three inputs of an invite's sign-in email.
+type InviteEmails struct {
+	SchoolEmail   *string
+	PersonalEmail *string
+	UsePersonal   bool
+}
+
+// SetInviteEmails changes the emails of an invite nobody has accepted yet.
+func (q *Queries) SetInviteEmails(ctx context.Context, id string, e InviteEmails) error {
+	res, err := q.q.ExecContext(ctx, `UPDATE invites SET school_email=?, personal_email=?, access_use_personal=? WHERE id=? AND accepted_at IS NULL`, e.SchoolEmail, e.PersonalEmail, e.UsePersonal, id)
+	if err := oneRow(res, err); err != nil {
+		return err
+	}
+	return q.recomputeAccessEmail(ctx, "invites", id)
+}

@@ -33,8 +33,13 @@ type InviteDTO struct {
 	AcceptedAt  *string      `json:"acceptedAt"`
 	OnboardedAt *string      `json:"onboardedAt"`
 	UserID      *string      `json:"userId"`
-	// AccessEmail is where the invitee's Cloudflare sign-in PIN will go. Invites are director-only.
-	AccessEmail *string `json:"accessEmail"`
+	// The invitee's school and personal email, and whether the personal one is used for
+	// sign-in. AccessEmail is the result: where their Cloudflare sign-in PIN will go.
+	// Read-only. Invites are director-only.
+	SchoolEmail      *string `json:"schoolEmail"`
+	PersonalEmail    *string `json:"personalEmail"`
+	UsePersonalEmail bool    `json:"usePersonalEmail"`
+	AccessEmail      *string `json:"accessEmail"`
 	// Access is the invite's Cloudflare access state (set when the list is read).
 	Access *AccessStateDTO `json:"access,omitempty"`
 }
@@ -108,7 +113,7 @@ func (p *peopleIndex) teams(ids []string) []SubteamDTO {
 func (p *peopleIndex) invite(i *store.Invite, now int64) InviteDTO {
 	d := InviteDTO{ID: i.ID, Name: i.Name, DiscordID: i.DiscordID, Subteams: p.teams(i.SubteamIDs), Method: i.Method,
 		Status: inviteStatus(i, now), DMSentAt: isoPtr(i.DMSentAt), DMError: i.DMError, CreatedAt: isoMs(i.CreatedAt),
-		ExpiresAt: isoPtr(i.ExpiresAt), AcceptedAt: isoPtr(i.AcceptedAt), OnboardedAt: isoPtr(i.OnboardedAt), UserID: i.UserID, AccessEmail: i.AccessEmail}
+		ExpiresAt: isoPtr(i.ExpiresAt), AcceptedAt: isoPtr(i.AcceptedAt), OnboardedAt: isoPtr(i.OnboardedAt), UserID: i.UserID, SchoolEmail: i.SchoolEmail, PersonalEmail: i.PersonalEmail, UsePersonalEmail: i.AccessUsePersonal, AccessEmail: i.AccessEmail}
 	if u, ok := p.users[i.InvitedBy]; ok {
 		s := userSummary(u)
 		d.InvitedBy = &s
@@ -154,14 +159,14 @@ func (c *Ctx) inviteCreate() error {
 		return err
 	}
 	i := store.Invite{InvitedBy: u.ID}
-	var accessEmail validate.Field[string]
+	var emails emailChange
 	var teamsSet bool
 	if err := c.jsonBody(func(r *validate.Reader) {
 		i.Name = r.Str("name", validate.S{Req: true, Trim: true, Min: 1, Max: 100}).V
 		i.DiscordID = r.Str("discordId", validate.S{Req: true, Trim: true, Format: "discord"}).V
 		i.SubteamIDs, teamsSet = teamIDsField(r, false)
 		i.Method = r.Str("method", validate.S{Enum: []string{"dm", "link", "both"}, HasDef: true, Default: "link"}).V
-		accessEmail = accessEmailField(r)
+		emails = emailChangeFields(r)
 	}); err != nil {
 		return err
 	}
@@ -193,31 +198,38 @@ func (c *Ctx) inviteCreate() error {
 			return err
 		}
 		prior, err := q.PendingInviteByDiscordID(ctx, i.DiscordID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
 		// A re-invite that leaves the teams out keeps the invite's teams (a resend only
 		// rotates the link); a new invite needs them.
 		if !teamsSet && err == nil {
 			i.SubteamIDs = prior.SubteamIDs
 		}
 		// A new invite, or a stored one with no team rows, never goes out with no team.
-		if !teamsSet && (err == nil || errors.Is(err, store.ErrNotFound)) && len(i.SubteamIDs) == 0 {
+		if !teamsSet && len(i.SubteamIDs) == 0 {
 			issues := &validate.Issues{}
 			issues.Add("subteamIds", "Choose at least one team")
 			return validationError(issues)
 		}
-		// A re-invite that leaves the field out keeps the email the invite already has.
-		i.AccessEmail = accessEmailPtr(accessEmail)
-		if err == nil && !accessEmail.Set {
-			i.AccessEmail = prior.AccessEmail
+		// A re-invite keeps each email (and the flag) the invite already has, unless this
+		// request sets it.
+		var had signInEmails
+		if err == nil {
+			had = inviteEmails(prior)
 		}
-		// Every invite carries the email its invitee will get their sign-in code at, whether or
-		// not the Access sync is on: it moves to the account when they accept.
-		if i.AccessEmail == nil && (err == nil || errors.Is(err, store.ErrNotFound)) {
-			return accessEmailRequired()
+		set, _ := emails.apply(had)
+		// Every invite carries the invitee's school email, whether or not the Access sync is
+		// on: their sign-in code goes there, and it moves to the account when they accept.
+		if set.School == nil {
+			return fieldIssue(emails.schoolKey, schoolEmailRequiredMsg)
 		}
-		if err == nil || errors.Is(err, store.ErrNotFound) {
-			if err := checkAccessEmailFree(ctx, q, i.AccessEmail, i.DiscordID); err != nil {
-				return err
-			}
+		if err := emails.check(had, set, true); err != nil {
+			return err
+		}
+		i.SchoolEmail, i.PersonalEmail, i.AccessUsePersonal, i.AccessEmail = set.School, set.Personal, set.UsePersonal, set.effective()
+		if err := checkAccessEmailFree(ctx, q, i.AccessEmail, i.DiscordID); err != nil {
+			return err
 		}
 		switch {
 		case err == nil:
@@ -339,13 +351,14 @@ func (c *Ctx) inviteUpdate() error {
 	if err != nil {
 		return err
 	}
-	var name, accessEmail validate.Field[string]
+	var name validate.Field[string]
+	var emails emailChange
 	var teams []string
 	var teamsSet bool
 	if err := c.jsonBody(func(r *validate.Reader) {
 		name = r.Str("name", validate.S{Trim: true, Min: 1, Max: 100})
 		teams, teamsSet = teamIDsField(r, false)
-		accessEmail = accessEmailField(r)
+		emails = emailChangeFields(r)
 	}); err != nil {
 		return err
 	}
@@ -402,20 +415,23 @@ func (c *Ctx) inviteUpdate() error {
 		if err := q.UpdateInviteDetails(ctx, before.ID, after.Name, after.SubteamIDs); err != nil {
 			return err
 		}
-		// An invite's email can be changed, never removed: it is how the invitee signs in.
-		if accessEmail.Set && accessEmailPtr(accessEmail) == nil && before.AcceptedAt == nil {
-			return accessEmailRequired()
-		}
-		if accessEmail.Set && !sameEmail(accessEmailPtr(accessEmail), before.AccessEmail) {
-			// Once accepted, the account holds the email (copied at sign-in).
+		// An open invite's school email can be changed, never removed: it is how the invitee
+		// signs in, unless the invite says to use their personal email.
+		if had, set, changed := inviteEmailChange(before, emails); changed {
+			// Once accepted, the account holds the emails (copied at sign-in).
 			if before.AcceptedAt != nil {
-				return conflict("They've accepted this invite, so their access email is on their account now. Change it on the Officers page.")
+				return conflict("They've accepted this invite, so their emails are on their account now. Change them on the Officers page.")
 			}
-			after.AccessEmail = accessEmailPtr(accessEmail)
-			if err := checkAccessEmailFree(ctx, q, after.AccessEmail, before.DiscordID); err != nil {
+			if err := emails.check(had, set, true); err != nil {
 				return err
 			}
-			if err := q.SetInviteAccessEmail(ctx, before.ID, after.AccessEmail); err != nil {
+			after.SchoolEmail, after.PersonalEmail, after.AccessUsePersonal, after.AccessEmail = set.School, set.Personal, set.UsePersonal, set.effective()
+			if !sameEmail(after.AccessEmail, before.AccessEmail) {
+				if err := checkAccessEmailFree(ctx, q, after.AccessEmail, before.DiscordID); err != nil {
+					return err
+				}
+			}
+			if err := q.SetInviteEmails(ctx, before.ID, store.InviteEmails{SchoolEmail: set.School, PersonalEmail: set.Personal, UsePersonal: set.UsePersonal}); err != nil {
 				return err
 			}
 		}
@@ -437,7 +453,7 @@ func (c *Ctx) inviteUpdate() error {
 			}
 		}
 		snap := func(i *store.Invite) map[string]any {
-			return map[string]any{"name": i.Name, "subteamIds": i.SubteamIDs, "accessEmail": i.AccessEmail}
+			return map[string]any{"name": i.Name, "subteamIds": i.SubteamIDs, "schoolEmail": i.SchoolEmail, "personalEmail": i.PersonalEmail, "usePersonalEmail": i.AccessUsePersonal, "accessEmail": i.AccessEmail}
 		}
 		if err := c.audit(ctx, q, "invite.updated", "invite", before.ID, snap(before), snap(&after)); err != nil {
 			return err
@@ -512,7 +528,7 @@ func (s *Server) acceptInvite(ctx context.Context, q *store.Queries, discordID s
 		return "", "invite_unavailable", nil
 	}
 	id := auth.UUID()
-	u := store.User{ID: id, DiscordID: discordID, Name: inv.Name, AvatarURL: avatar, Role: auth.RoleOfficer, Active: true, AccessEmail: inv.AccessEmail, CreatedAt: store.Ms(now), UpdatedAt: store.Ms(now)}
+	u := store.User{ID: id, DiscordID: discordID, Name: inv.Name, AvatarURL: avatar, Role: auth.RoleOfficer, Active: true, SchoolEmail: inv.SchoolEmail, PersonalEmail: inv.PersonalEmail, AccessUsePersonal: inv.AccessUsePersonal, CreatedAt: store.Ms(now), UpdatedAt: store.Ms(now)}
 	if err := q.InsertUser(ctx, u); err != nil {
 		return "", "", err
 	}
@@ -530,8 +546,15 @@ func (s *Server) acceptInvite(ctx context.Context, q *store.Queries, discordID s
 		return q.InsertAudit(ctx, store.AuditEntry{ID: auth.UUID(), Action: action, EntityType: typ, EntityID: &eid, ActorUserID: &id,
 			BeforeJSON: snapshot(before), AfterJSON: snapshot(after), CreatedAt: store.Ms(now)})
 	}
-	if err := entry("user.created", "user", id, nil, map[string]any{"discordId": discordID, "name": inv.Name, "role": auth.RoleOfficer, "accessEmail": inv.AccessEmail, "via": "invite"}); err != nil {
+	if err := entry("user.created", "user", id, nil, map[string]any{"discordId": discordID, "name": inv.Name, "role": auth.RoleOfficer, "schoolEmail": inv.SchoolEmail, "personalEmail": inv.PersonalEmail, "usePersonalEmail": inv.AccessUsePersonal, "accessEmail": inv.AccessEmail, "via": "invite"}); err != nil {
 		return "", "", err
 	}
 	return id, "", entry("invite.accepted", "invite", inv.ID, nil, map[string]any{"userId": id})
+}
+
+// inviteEmailChange applies a request's email fields to an invite.
+func inviteEmailChange(before *store.Invite, ch emailChange) (had, set signInEmails, changed bool) {
+	had = inviteEmails(before)
+	set, changed = ch.apply(had)
+	return had, set, changed
 }

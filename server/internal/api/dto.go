@@ -176,11 +176,16 @@ type FulfillmentJob struct {
 type AdminUser struct {
 	CurrentUser
 	Email *string `json:"email"`
-	// AccessEmail is director-only: this DTO is served only on /api/admin/users.
-	AccessEmail *string `json:"accessEmail"`
-	Active      bool    `json:"active"`
-	LastLoginAt *string `json:"lastLoginAt"`
-	CreatedAt   string  `json:"createdAt"`
+	// The person's school and personal email, and whether the personal one is used for
+	// sign-in. AccessEmail is the result: the address their one-time code goes to. Read-only.
+	// Director-only: this DTO is served only on /api/admin/users.
+	SchoolEmail      *string `json:"schoolEmail"`
+	PersonalEmail    *string `json:"personalEmail"`
+	UsePersonalEmail bool    `json:"usePersonalEmail"`
+	AccessEmail      *string `json:"accessEmail"`
+	Active           bool    `json:"active"`
+	LastLoginAt      *string `json:"lastLoginAt"`
+	CreatedAt        string  `json:"createdAt"`
 }
 
 type ServiceTokenDTO struct {
@@ -224,7 +229,7 @@ func currentUser(u *store.User) CurrentUser {
 }
 
 func adminUser(u *store.User) AdminUser {
-	return AdminUser{CurrentUser: currentUser(u), Email: u.Email, AccessEmail: u.AccessEmail, Active: u.Active, LastLoginAt: isoPtr(u.LastLoginAt), CreatedAt: isoMs(int64(u.CreatedAt))}
+	return AdminUser{CurrentUser: currentUser(u), Email: u.Email, SchoolEmail: u.SchoolEmail, PersonalEmail: u.PersonalEmail, UsePersonalEmail: u.AccessUsePersonal, AccessEmail: u.AccessEmail, Active: u.Active, LastLoginAt: isoPtr(u.LastLoginAt), CreatedAt: isoMs(int64(u.CreatedAt))}
 }
 
 func accountOption(a accounting.Account) AccountOption {

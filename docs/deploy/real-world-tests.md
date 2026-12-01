@@ -558,6 +558,22 @@ hand-typed Officers group throughout.
   repeats after each restart.
 - [ ] `scripts/setup verify` reports both sets of settings and the token file as ok.
 
+The sign-in email is the school email unless an admin ticks "Use personal email for
+sign-in" (added 2026-12-01, amendment to the same pull request). **Not proven on a real
+account yet:** only the Go tests and the simulated Cloudflare API have run it.
+
+- [ ] On the real install, the update's migration gives each person who had typed a
+  school email in their profile that address as their sign-in email, and lists anyone
+  it could not (another person has it) at the top of the Officers page.
+- [ ] The owner's first sign-in after the update: with no school email on record, the
+  address Cloudflare sent the code to becomes their school email (the read-only field
+  in organization setup step 1 and the Officers drawer show it).
+- [ ] An officer who signs in to Cloudflare with their personal email is switched to
+  it (the drawer then says "Signs in with their personal email"), and the sync puts that
+  address in the group and takes the school email out.
+- [ ] Ticking and unticking "Use personal email for sign-in" moves the address in the
+  Cloudflare group within one pass, and the removed address's Cloudflare session ends.
+
 ## 7. Export and import (#131, merged)
 
 - [ ] Export writes one encrypted file, mode 0600, and shows a generated passphrase

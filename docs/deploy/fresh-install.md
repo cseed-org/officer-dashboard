@@ -229,8 +229,8 @@ refuses.
 
 *Check:* `ls -l <values-dir>` shows each file with `-rw-------`.
 
-Two more things are asked for later and are not files: your own sign-in email
-(step D), and where you will keep the backup key (step E).
+Two more things are asked for later and are not files: your own school email, which
+is your sign-in email (step D), and where you will keep the backup key (step E).
 
 ### A. Check the host
 
@@ -485,7 +485,7 @@ changes anything, and it never deletes.
 by hand, and the one the dashboard never touches: whoever is in it can always get a
 sign-in code, even if the dashboard's own list is ever wrong, paused or out of date.
 Keep yourself and the other owners in it. Everyone else gets in through the dashboard:
-once the stack runs, inviting or adding an officer with their sign-in email is enough,
+once the stack runs, inviting or adding an officer with their school email is enough,
 so you do not need to list every officer here. **Both groups need at least one email.**
 If you have nobody for Launchpad yet, give your own.
 
@@ -711,7 +711,9 @@ setup** (from version 0.16.0). It runs once and has four steps:
 4. **Invite your first officers.** You can skip this and invite people later.
 
 **Your sign-in email and the first pass of the sync.** The dashboard records the email
-you passed Cloudflare with as your own sign-in email; you do not type it. When step D
+you passed Cloudflare with as your own school email, which is your sign-in email; you do
+not type it. (An admin can later switch anyone but themself to their personal email with
+**Use personal email for sign-in**.) When step D
 wrote the sign-in sync's settings, the sync starts as a preview and adds nobody: the
 **Review** step and the **Setup** page say that it is waiting, show who it would add,
 and have the button to start it. Only an owner can. Until you start it, an invitation

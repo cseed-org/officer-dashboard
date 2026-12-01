@@ -13,7 +13,7 @@ const LOOK_AGAIN = new Set(['list_changed', 'preview_changed']);
 /** A refused take-over or release carries its reason in details (AccessTakeOverRefusal). */
 const refusalReason = (e: unknown) => (e instanceof ApiCallError ? ((e.details as { reason?: string } | undefined)?.reason ?? '') : '');
 
-const WAY_BACK = 'give access back by setting the person’s Cloudflare sign-in email (and turning them back on if they were turned off), or by sending an invite with it';
+const WAY_BACK = 'give access back by setting the person’s school email, or ticking “Use personal email for sign-in”, on the Officers page (and turning them back on if they were turned off), or by sending an invite with it';
 
 /** What the owner reviewed: the emails and both fingerprints the preview was made with. */
 interface Reviewed {
@@ -320,7 +320,7 @@ export function AccessTakeOverSection({ s, onChanged }: { s: AccessSyncStatus; o
       {t.removed.length > 0 && (
         <div class="stack" data-takeover-removed>
           <h4 class="small">Removed after a take-over, last 7 days ({t.removed.length})</h4>
-          <p class="small muted">Out of the group, so there is nothing to release. To give someone access again, set their Cloudflare sign-in email on the Officers page (and turn them back on if they were turned off), or send an invite with it.</p>
+          <p class="small muted">Out of the group, so there is nothing to release. To give someone access again, set their school or personal email on the Officers page (and turn them back on if they were turned off), or send an invite with it.</p>
           <ul class="access-sync-list">
             {t.removed.map((r) => (
               <li key={r.email + r.removedAt}>

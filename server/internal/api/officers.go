@@ -41,9 +41,11 @@ type OfficerDTO struct {
 	ProfileComplete bool    `json:"profileComplete"`
 	Onboarding      string  `json:"onboarding"` // none | pending | done
 	LastLoginAt     *string `json:"lastLoginAt,omitempty"`
-	// AccessEmail is present only for a director+ in the browser (never an agent, never an
-	// officer, their own included), and only when one is set.
+	// AccessEmail is their sign-in email: the school email, or the personal email when
+	// SignInUses is "personal". Both are present only for a director+ in the browser (never
+	// an agent, never another officer), and only when the person has a sign-in email.
 	AccessEmail *string `json:"accessEmail,omitempty"`
+	SignInUses  *string `json:"signInUses,omitempty"`
 	// Access is their Cloudflare access state, under the same rule as AccessEmail.
 	Access *AccessStateDTO `json:"access,omitempty"`
 }
@@ -59,7 +61,7 @@ func officerDTO(u *store.User, p *store.Profile, people *peopleIndex, inv *store
 	if p != nil {
 		o.ProfileComplete = true
 		o.Subteams = people.teams(p.SubteamIDs)
-		o.PreferredName, o.Pronouns, o.PersonalEmail, o.SchoolEmail = p.PreferredName, p.Pronouns, p.PersonalEmail, p.SchoolEmail
+		o.PreferredName, o.Pronouns = p.PreferredName, p.Pronouns
 		o.GradDate, o.StartTerm, o.LinkedIn, o.Team = p.GradDate, p.StartTerm, p.LinkedIn, p.Team
 		b := p.Birthday
 		o.Birthday = &b
@@ -70,11 +72,20 @@ func officerDTO(u *store.User, p *store.Profile, people *peopleIndex, inv *store
 	} else if inv != nil {
 		o.Subteams = people.teams(inv.SubteamIDs)
 	}
+	// The emails live on the account, so admins see them before a profile exists (an invite
+	// or the Add person dialog set them). Other officers see them once there is a profile,
+	// as before.
+	if p != nil || privileged {
+		o.PersonalEmail, o.SchoolEmail = u.PersonalEmail, u.SchoolEmail
+	}
 	if privileged {
 		o.LastLoginAt = isoPtr(u.LastLoginAt)
 	}
 	if privileged && showAccess {
 		o.AccessEmail = u.AccessEmail
+		if uses := signInUses(userEmails(u)); uses != "" {
+			o.SignInUses = &uses
+		}
 	}
 	return o
 }
@@ -161,9 +172,11 @@ func (c *Ctx) officersList() error {
 }
 
 // SignInAttentionDTO is one active person without a usable sign-in email. Kind "missing":
-// they have none yet. Kind "conflict": they signed in to Cloudflare with Email, which
-// HeldByName (an account, or an open invite when HeldBy is "invite") already has, so
-// nothing was stored.
+// they have none yet. Kind "conflict": Email could not become their sign-in email. Source
+// says where Email came from: "cloudflare_access" (they signed in to Cloudflare with it) or
+// "migration" (it is their school email). HeldByName (an account, or an open invite when
+// HeldBy is "invite") already has it; HeldBy is empty when they signed in with an address
+// that is neither their school nor their personal email.
 type SignInAttentionDTO struct {
 	UserID     string  `json:"userId"`
 	Name       string  `json:"name"`
@@ -171,6 +184,7 @@ type SignInAttentionDTO struct {
 	Email      *string `json:"email"`
 	HeldBy     *string `json:"heldBy"`
 	HeldByName *string `json:"heldByName"`
+	Source     *string `json:"source"`
 }
 
 func signInAttention(ctx context.Context, q *store.Queries, users []store.User) ([]SignInAttentionDTO, error) {
@@ -191,7 +205,7 @@ func signInAttention(ctx context.Context, q *store.Queries, users []store.User) 
 		a := SignInAttentionDTO{UserID: u.ID, Name: u.Name, Kind: "missing"}
 		if c, ok := byUser[u.ID]; ok {
 			c := c
-			a.Kind, a.Email, a.HeldBy, a.HeldByName = "conflict", &c.Email, &c.HeldBy, &c.HeldByName
+			a.Kind, a.Email, a.HeldBy, a.HeldByName, a.Source = "conflict", &c.Email, &c.HeldBy, &c.HeldByName, &c.Source
 		}
 		out = append(out, a)
 	}
@@ -369,12 +383,12 @@ type MyProfile struct {
 	CalendarDeliveryMode string  `json:"calendarDeliveryMode"`
 }
 
-func myProfile(p *store.Profile, people *peopleIndex) *MyProfile {
+func myProfile(p *store.Profile, u *store.User, people *peopleIndex) *MyProfile {
 	if p == nil {
 		return nil
 	}
 	return &MyProfile{Subteams: people.teams(p.SubteamIDs), Phone: p.Phone, Birthday: p.Birthday, PreferredName: p.PreferredName, Pronouns: p.Pronouns,
-		PersonalEmail: p.PersonalEmail, SchoolEmail: p.SchoolEmail, GradDate: p.GradDate, Title: p.Title, StartTerm: p.StartTerm, Team: p.Team, LinkedIn: p.LinkedIn,
+		PersonalEmail: u.PersonalEmail, SchoolEmail: u.SchoolEmail, GradDate: p.GradDate, Title: p.Title, StartTerm: p.StartTerm, Team: p.Team, LinkedIn: p.LinkedIn,
 		CalendarDeliveryMode: p.DeliveryMode}
 }
 
@@ -399,11 +413,59 @@ func (c *Ctx) profileResponse(ctx context.Context, q *store.Queries, userID stri
 		return nil, err
 	}
 	free := choosesOwnTeams(u)
+	emails := myEmails(u)
 	if inv, err := q.InviteForUser(ctx, userID); err == nil && p == nil {
-		return map[string]any{"profile": nil, "subteams": teams, "subteamLocked": !free, "defaultSubteams": people.teams(inv.SubteamIDs)}, nil
+		return map[string]any{"profile": nil, "subteams": teams, "subteamLocked": !free, "defaultSubteams": people.teams(inv.SubteamIDs), "emails": emails}, nil
 	}
 	locked := !free && p != nil && len(p.SubteamIDs) > 0
-	return map[string]any{"profile": myProfile(p, people), "subteams": teams, "subteamLocked": locked, "defaultSubteams": []SubteamDTO{}}, nil
+	return map[string]any{"profile": myProfile(p, u, people), "subteams": teams, "subteamLocked": locked, "defaultSubteams": []SubteamDTO{}, "emails": emails}, nil
+}
+
+// MyEmails are the caller's own school and personal email, present before a profile exists
+// (their invite carried them, so they are not typed again). SignInUses names the one that
+// is their sign-in email ("school", "personal" or ""): the caller cannot change that one.
+type MyEmails struct {
+	SchoolEmail   *string `json:"schoolEmail"`
+	PersonalEmail *string `json:"personalEmail"`
+	SignInUses    string  `json:"signInUses"`
+}
+
+func myEmails(u *store.User) MyEmails {
+	return MyEmails{SchoolEmail: u.SchoolEmail, PersonalEmail: u.PersonalEmail, SignInUses: signInUses(userEmails(u))}
+}
+
+// ownEmails applies what a person sent for their own school and personal email. Whichever
+// of the two is their sign-in email is locked: only an admin changes it. The other one is
+// theirs to edit, except that a school email is never removed. Someone with no school email
+// yet may give one, which becomes their sign-in email.
+func ownEmails(cur *store.User, school, personal validate.Field[string]) (signInEmails, error) {
+	before := userEmails(cur)
+	after := before
+	locked := signInUses(before)
+	set := func(key string, f validate.Field[string], stored **string, isLocked bool) error {
+		if !f.Set {
+			return nil
+		}
+		v := emailPtr(f)
+		switch {
+		case sameEmail(v, *stored):
+		case isLocked:
+			return fieldIssue(key, ownSignInEmailMsg)
+		default:
+			*stored = v
+		}
+		return nil
+	}
+	if err := set("schoolEmail", school, &after.School, locked == "school"); err != nil {
+		return after, err
+	}
+	if err := set("personalEmail", personal, &after.Personal, locked == "personal"); err != nil {
+		return after, err
+	}
+	if before.School != nil && after.School == nil {
+		return after, fieldIssue("schoolEmail", "Your school email can be changed but not removed")
+	}
+	return after, nil
 }
 
 // choosesOwnTeams: leadership and owners set their own teams, including ones that handle
@@ -459,6 +521,7 @@ func (c *Ctx) profilePut() error {
 	var mode validate.Field[string]
 	var teams []string
 	var teamsSet bool
+	var personalEmail, schoolEmail validate.Field[string]
 	if err := c.jsonBody(func(r *validate.Reader) {
 		phone := r.Str("phone", validate.S{Req: true, Trim: true, Min: 1, Max: 32})
 		if phone.Has() {
@@ -491,8 +554,8 @@ func (c *Ctx) profilePut() error {
 		}
 		p.PreferredName = opt("preferredName", validate.S{Max: 60})
 		p.Pronouns = opt("pronouns", validate.S{Max: 40})
-		p.PersonalEmail = opt("personalEmail", validate.S{Format: "email", Max: 254})
-		p.SchoolEmail = opt("schoolEmail", validate.S{Format: "email", Max: 254})
+		// An empty value means none; leaving a field out keeps what is stored.
+		personalEmail, schoolEmail = emailField(r, "personalEmail"), emailField(r, "schoolEmail")
 		p.GradDate = opt("gradDate", validate.S{Max: 7})
 		if p.GradDate != nil && !gradDateRE.MatchString(*p.GradDate) {
 			r.Issues.Add("gradDate", "Enter a month, like 2028-05")
@@ -512,18 +575,10 @@ func (c *Ctx) profilePut() error {
 	}); err != nil {
 		return err
 	}
-	if p.PersonalEmail != nil {
-		v := strings.ToLower(*p.PersonalEmail)
-		p.PersonalEmail = &v
-	}
-	if p.SchoolEmail != nil {
-		v := strings.ToLower(*p.SchoolEmail)
-		p.SchoolEmail = &v
-	}
 	p.UserID = u.ID
 	ctx := c.Context()
 	var resp map[string]any
-	created, modeChanged := false, false
+	created, modeChanged, signInChanged := false, false, false
 	err = c.S.db.Write(ctx, func(q *store.Queries) error {
 		before, err := q.ProfileByUser(ctx, u.ID)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -642,11 +697,42 @@ func (c *Ctx) profilePut() error {
 			return err
 		}
 		// The profile title is the officer's display title too.
-		if err := q.UpdateUser(ctx, u.ID, store.UserPatch{Title: store.Opt[string]{Set: true, Null: p.Title == nil, V: deref(p.Title)}}, c.S.nowMs()); err != nil {
+		patch := store.UserPatch{Title: store.Opt[string]{Set: true, Null: p.Title == nil, V: deref(p.Title)}}
+		// Their own emails: the one that is their sign-in email is locked (ownEmails).
+		had := userEmails(cur)
+		emails, err := ownEmails(cur, schoolEmail, personalEmail)
+		if err != nil {
+			return err
+		}
+		emailsChanged := !sameEmail(emails.School, had.School) || !sameEmail(emails.Personal, had.Personal)
+		if emailsChanged {
+			// Only someone who had no school email reaches a new sign-in email here.
+			if eff := emails.effective(); !sameEmail(eff, cur.AccessEmail) {
+				if eff != nil {
+					if _, _, err := q.AccessEmailHolder(ctx, *eff, cur.DiscordID); err == nil {
+						return fieldIssue("schoolEmail", "That email is already someone else's sign-in email. Ask an admin.")
+					} else if !errors.Is(err, store.ErrNotFound) {
+						return err
+					}
+				}
+				signInChanged = true
+			}
+			patch.SchoolEmail = store.Opt[string]{Set: true, Null: emails.School == nil, V: deref(emails.School)}
+			patch.PersonalEmail = store.Opt[string]{Set: true, Null: emails.Personal == nil, V: deref(emails.Personal)}
+		}
+		if err := q.UpdateUser(ctx, u.ID, patch, c.S.nowMs()); err != nil {
 			return err
 		}
 		if err := c.audit(ctx, q, "profile.updated", "officer_profile", u.ID, redactProfile(before), redactProfile(&p)); err != nil {
 			return err
+		}
+		if emailsChanged {
+			snap := func(e signInEmails) map[string]any {
+				return map[string]any{"schoolEmail": e.School, "personalEmail": e.Personal, "accessEmail": e.effective()}
+			}
+			if err := c.audit(ctx, q, "profile.emails_updated", "user", u.ID, snap(had), snap(emails)); err != nil {
+				return err
+			}
 		}
 		// A new recipient, or one whose delivery mode just changed, needs the upcoming events
 		// sent to the destination they now use.
@@ -663,6 +749,9 @@ func (c *Ctx) profilePut() error {
 	}
 	if created || modeChanged {
 		c.S.kickCalendar()
+	}
+	if signInChanged {
+		c.S.kickAccessSync()
 	}
 	writeJSON(c.W, 200, resp)
 	return nil

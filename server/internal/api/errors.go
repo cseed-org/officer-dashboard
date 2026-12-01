@@ -101,9 +101,9 @@ func toAPIError(err error, log *slog.Logger) *APIError {
 	}
 	// A CHECK failure is a server fault everywhere else; for the access email it means input
 	// the handler's validation let through, so say what's wrong with it.
-	if store.IsCheckViolation(err) && strings.Contains(msg, "access_email") {
-		log.Warn("access email refused by the schema", "error", msg)
-		return badRequest("That access email isn't valid: use a lower-case address with an @.")
+	if store.IsCheckViolation(err) && (strings.Contains(msg, "access_email") || strings.Contains(msg, "school_email") || strings.Contains(msg, "personal_email")) {
+		log.Warn("email refused by the schema", "error", msg)
+		return badRequest("That email isn't valid: use a lower-case address with an @.")
 	}
 	if !store.IsConflict(err) {
 		log.Error("API operation failed", "error", msg)
@@ -124,7 +124,7 @@ func toAPIError(err error, log *slog.Logger) *APIError {
 	// The handlers name the holder first (checkAccessEmailFree); this is the schema's backstop:
 	// the unique indexes and the clash triggers only.
 	if (strings.Contains(msg, "UNIQUE constraint failed") && strings.Contains(msg, "access_email")) || strings.Contains(msg, "access email belongs") {
-		return conflict("That access email is already in use by another person or pending invite.")
+		return conflict("That email is already the sign-in email of another person or pending invite.")
 	}
 	if strings.Contains(msg, "at most 5 calendar emails") {
 		return conflict("You can save at most 5 calendar emails")
