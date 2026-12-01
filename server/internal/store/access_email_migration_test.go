@@ -113,8 +113,8 @@ func TestAccessEmailRulesInTheSchema(t *testing.T) {
 	refused("two users, one email", `UPDATE users SET access_email='sam@example.org' WHERE id='u-dir'`)
 
 	invite := func(id, discord, email string, accepted any) error {
-		_, err := db.Exec(`INSERT INTO invites(id,name,discord_id,subteam_id,invited_by,method,token_hash,expires_at,accepted_at,access_email,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,1)`,
-			id, "Name "+id, discord, "team-events", "u-dir", "link", "h-"+id, 9999999999999, accepted, email)
+		_, err := db.Exec(`INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,expires_at,accepted_at,access_email,created_at) VALUES(?,?,?,?,?,?,?,?,?,1)`,
+			id, "Name "+id, discord, "u-dir", "link", "h-"+id, 9999999999999, accepted, email)
 		return err
 	}
 	if err := invite("i1", "100000000000000777", "alex@example.org", nil); err != nil {
@@ -145,13 +145,12 @@ func TestAccessEmailRulesInTheSchema(t *testing.T) {
 // TestAccessEmailRollbackToPreviousImage replays what the image before this migration does
 // against an upgraded database: its migration runner skips 0039 (it only runs files it
 // ships), and its user and invite statements, which never name access_email, still work.
+// The database stops before 0044: that migration drops invites.subteam_id, which those
+// statements name, so no image older than 0044 runs against a database it has upgraded.
 func TestAccessEmailRollbackToPreviousImage(t *testing.T) {
-	db, must := upgradeFrom(t, "0039")
+	db, must := upgradeFrom(t, "0044")
 	must(`INSERT INTO subteams VALUES('team-events','Events')`)
 	must(`INSERT INTO users(id,discord_id,name,role,is_owner,active) VALUES('u-owner','100000000000000005','Sam Rivera','leadership',1,1)`)
-	if err := migrate(context.Background(), db); err != nil {
-		t.Fatal(err)
-	}
 	must(`UPDATE users SET access_email='sam@example.org' WHERE id='u-owner'`)
 	// The previous image's statements, verbatim from store/users.go and store/invites.go.
 	must(`INSERT INTO invites(id,name,discord_id,subteam_id,invited_by,method,token_hash,expires_at,created_at) VALUES(?,?,?,?,?,?,?,?,?)`,

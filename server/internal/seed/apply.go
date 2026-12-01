@@ -2,6 +2,7 @@ package seed
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -92,8 +93,13 @@ func apply(ctx context.Context, w *store.Queries) error {
 	if err := w.Exec(ctx, `UPDATE users SET is_owner=1 WHERE id='user-leadership' AND NOT EXISTS(SELECT 1 FROM users WHERE is_owner=1)`); err != nil {
 		return err
 	}
-	for _, team := range []struct{ id, name string }{{"team-operations", "Operations"}, {"team-events", "Events"}, {"team-build", "Build"}, {"team-design", "Design"}} {
-		if err := insert(ctx, w, "subteams", "id,name", team.id, team.name); err != nil {
+	// A new install has no teams; the sample organization has four, and its Design team
+	// handles design requests.
+	for _, team := range []struct {
+		id, name string
+		design   int
+	}{{"team-operations", "Operations", 0}, {"team-events", "Events", 0}, {"team-build", "Build", 0}, {"team-design", "Design", 1}} {
+		if err := insert(ctx, w, "subteams", "id,name,handles_design", team.id, team.name, team.design); err != nil {
 			return err
 		}
 	}
@@ -105,17 +111,25 @@ func apply(ctx context.Context, w *store.Queries) error {
 		return err
 	}
 	for i, u := range Users {
-		team := "team-operations"
-		if u.ID == "user-priya" {
-			team = "team-events"
+		teams := []string{"team-operations"}
+		switch u.ID {
+		case "user-priya":
+			teams = []string{"team-events"}
+		case "user-ava":
+			// One sample officer is on two teams.
+			teams = []string{"team-build", "team-events"}
+		case "user-riley":
+			teams = []string{"team-design"}
 		}
-		if u.ID == "user-ava" {
-			team = "team-build"
+		if _, err := w.ProfileByUser(ctx, u.ID); err == nil {
+			continue
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return err
 		}
-		if u.ID == "user-riley" {
-			team = "team-design"
+		if err := w.Exec(ctx, `INSERT INTO officer_profiles(user_id,phone,birthday,title,personal_email,start_term) VALUES(?,?,?,?,?,?)`, u.ID, fmt.Sprintf("+120655501%02d", i), "01-15", u.Title, u.Email, "Fall 2026"); err != nil {
+			return err
 		}
-		if err := w.Exec(ctx, `INSERT INTO officer_profiles(user_id,subteam_id,phone,birthday,title,personal_email,start_term) SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM officer_profiles WHERE user_id=?)`, u.ID, team, fmt.Sprintf("+120655501%02d", i), "01-15", u.Title, u.Email, "Fall 2026", u.ID); err != nil {
+		if err := w.SetUserSubteams(ctx, u.ID, teams); err != nil {
 			return err
 		}
 	}

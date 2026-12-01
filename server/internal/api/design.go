@@ -18,7 +18,7 @@ import (
 	"officerdashboard/internal/validate"
 )
 
-// Design requests: one board every officer sees. Members of the Design subteam (and
+// Design requests: one board every officer sees. Members of any team that handles design requests (and
 // director+, as an administrative override) assign and move work; only the requester
 // approves a version in review. Leadership may explicitly confirm an audited delivery override.
 
@@ -608,7 +608,7 @@ func (c *Ctx) designAssign() error {
 		}
 		if !dc.isDesigner(assignee.V) {
 			issues := &validate.Issues{}
-			issues.Add("assigneeId", "Assignee must be on the Design subteam")
+			issues.Add("assigneeId", "Assignee must be on a team that handles design requests")
 			return validationError(issues)
 		}
 		v := assignee.V

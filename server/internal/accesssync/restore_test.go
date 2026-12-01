@@ -117,8 +117,8 @@ func TestConcurrentEditsRunOnePassAtATime(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			e.exec(`UPDATE users SET title=? WHERE id='user-ava'`, fmt.Sprint(i))
-			e.exec(`INSERT INTO invites(id,name,discord_id,subteam_id,invited_by,method,token_hash,expires_at,access_email,created_at)
- SELECT ?,'Invitee',?,id,'user-director','link',?,?,?,? FROM subteams LIMIT 1`, fmt.Sprintf("inv-%d", i), fmt.Sprintf("10000000000000080%d", i), fmt.Sprintf("h%d", i), exp, fmt.Sprintf("new%d@example.org", i), time.Now().UnixMilli())
+			e.exec(`INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,expires_at,access_email,created_at)
+ SELECT ?,'Invitee',?,'user-director','link',?,?,?,?`, fmt.Sprintf("inv-%d", i), fmt.Sprintf("10000000000000080%d", i), fmt.Sprintf("h%d", i), exp, fmt.Sprintf("new%d@example.org", i), time.Now().UnixMilli())
 			e.svc.Kick()
 			_ = e.svc.RunPass(ctx)
 		}(i)

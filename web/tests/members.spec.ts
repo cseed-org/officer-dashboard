@@ -194,10 +194,10 @@ for (const theme of THEMES) {
       return route.fulfill({
         json: {
           officers: [
-            { id: "u-1", name: "Priya Shah", title: "Treasurer", subteam: "Finance", email: "priya@uw.example", memberId: matched.person_id },
-            { id: "u-2", name: "Sam Rivera", title: null, subteam: null, email: "sam@uw.example", memberId: null },
+            { id: "u-1", name: "Priya Shah", title: "Treasurer", subteams: ["Finance"], email: "priya@uw.example", memberId: matched.person_id },
+            { id: "u-2", name: "Sam Rivera", title: null, subteams: [], email: "sam@uw.example", memberId: null },
           ],
-          officerRows: filtered ? [] : [{ id: "u-2", name: "Sam Rivera", title: null, subteam: null, email: "sam@uw.example", memberId: null }],
+          officerRows: filtered ? [] : [{ id: "u-2", name: "Sam Rivera", title: null, subteams: [], email: "sam@uw.example", memberId: null }],
           items: [matched, other],
           total: filtered ? 2 : 3,
           limit: 25,

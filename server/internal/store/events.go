@@ -264,11 +264,13 @@ func (q *Queries) DeleteEventCover(ctx context.Context, eventID string) (bool, e
 type Subteam struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// HandlesDesign: members of this team run the design desk.
+	HandlesDesign bool `json:"handlesDesign"`
 }
 
 // Subteams lists subteams by name.
 func (q *Queries) Subteams(ctx context.Context) ([]Subteam, error) {
-	rows, err := q.query(ctx, `SELECT id, name FROM subteams ORDER BY name`)
+	rows, err := q.query(ctx, `SELECT id, name, handles_design FROM subteams ORDER BY name COLLATE NOCASE, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -276,7 +278,7 @@ func (q *Queries) Subteams(ctx context.Context) ([]Subteam, error) {
 	out := []Subteam{}
 	for rows.Next() {
 		var t Subteam
-		if err := rows.Scan(&t.ID, &t.Name); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &t.HandlesDesign); err != nil {
 			return nil, err
 		}
 		out = append(out, t)

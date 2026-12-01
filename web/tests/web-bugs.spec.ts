@@ -372,20 +372,20 @@ test('M-065: closing a pending purchase form with Cancel or Escape never reopens
   }
 });
 test('M-067: an invite reissue disables every action for that invite until completion', async ({ page }) => {
-  const invite = { id: 'i', name: 'Invitee', discordId: '900000000000000001', subteam: lookups.subteams[0], invitedBy: me, method: 'link', status: 'pending', dmSentAt: null, dmError: null, createdAt: new Date().toISOString(), expiresAt: null, acceptedAt: null, onboardedAt: null, userId: null };
+  const invite = { id: 'i', name: 'Invitee', discordId: '900000000000000001', subteams: [lookups.subteams[0]], invitedBy: me, method: 'link', status: 'pending', dmSentAt: null, dmError: null, createdAt: new Date().toISOString(), expiresAt: null, acceptedAt: null, onboardedAt: null, userId: null };
   const hold = gate(); let writes = 0;
   await page.route('**/api/invites', async (r) => { if (r.request().method() === 'GET') return json(r, { invites: [invite], dmConfigured: true }); writes++; await hold.promise; return json(r, { invite, token: 'new', link: base + '/login?invite=new', reinvited: true, dm: { status: 'skipped', sentAt: null, message: null } }); });
   await mount(page, 'Officers', { me, section: 'invites' }); const row = page.locator('[data-invite="900000000000000001"]'); await row.getByRole('button', { name: 'Copy link', exact: true }).click();
   await expect(row.getByRole('button', { name: 'Copy link', exact: true })).toBeDisabled(); await expect(row.getByRole('button', { name: 'Resend DM', exact: true })).toBeDisabled(); expect(writes).toBe(1); hold.resolve();
 });
-test('M-068 M-112: role writes disable other rows and Add officer retries failed subteams', async ({ page }) => {
+test('M-068 M-112: role writes disable other rows and Add officer retries failed teams', async ({ page }) => {
   const hold = gate(); let writes = 0;
   await page.route('**/api/admin/users/*', async (r) => { writes++; await hold.promise; return json(r, { user: data['/api/admin/users'].users[0] }); });
   await mount(page, 'Admin', { meId: me.id, isOwner: false, canChangeRoles: true, adding: false });
   const toggles = page.locator('.role-toggle'); await expect(toggles.first()).toBeVisible(); const buttons = toggles.locator('button:not([disabled])[aria-pressed=false]'); await buttons.first().click();
   await expect(toggles.locator('button:not([disabled])')).toHaveCount(0); expect(writes).toBe(1); hold.resolve();
   let fail = true; await page.route('**/api/lookups', (r) => json(r, fail ? error : lookups, fail ? 500 : 200)); await mount(page, 'Admin', { meId: me.id, isOwner: false, canChangeRoles: true, adding: true });
-  await expect(page.locator('dialog[open]')).toContainText('Temporary failure'); fail = false; await page.getByRole('button', { name: /try again/i }).click(); await expect(page.locator('dialog[open] select')).toBeVisible();
+  await expect(page.locator('dialog[open]')).toContainText('Temporary failure'); fail = false; await page.getByRole('button', { name: /try again/i }).click(); await expect(page.locator('dialog[open] [data-team-picker]')).toBeVisible();
 });
 test('M-073: renaming an explicitly selected cohort refreshes its unchanged query', async ({ page }) => {
   const register = clone(b); let reads = 0;

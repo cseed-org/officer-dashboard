@@ -30,7 +30,8 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
   429 `rate_limited` (with `Retry-After`). Rate-limited `/auth/*` and `/oauth/*` responses are
   plain text; `/mcp` rate-limit errors use JSON-RPC.
 - Every response to a signed-in session carries `X-Perm-Version`, a 16-hex fingerprint of the
-  user's role, owner flag and subteam, computed on each request. The web client compares it with
+  user's role, owner flag, team memberships and every team's design switch, computed on each
+  request. The web client compares it with
   the version its `/api/me` was loaded with and refetches `/api/me` when it differs (see
   [roles and permissions](roles-and-permissions.md#permission-changes-apply-at-once)).
 - CI validates seeded Go responses against these schemas with `scripts/contract-check.mjs`;
@@ -64,7 +65,7 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | PUT | `/api/club/settings` | leadership | — | `ClubSettingsUpdate` | `ClubSettings` |
 | GET | `/api/subteams` | officer | — | — | `TeamsResponse` |
 | POST | `/api/subteams` | leadership | — | `TeamWriteRequest` | 201 `TeamResponse` |
-| PATCH | `/api/subteams/:id` | leadership | — | `TeamWriteRequest` | `TeamResponse` |
+| PATCH | `/api/subteams/:id` | leadership | — | `TeamUpdateRequest` | `TeamResponse` |
 | DELETE | `/api/subteams/:id` | leadership | `reassignTo` | — | 204, no body |
 | POST | `/api/org-setup/complete` | leadership | — | — | `OrgSetupCompleteResponse` |
 | GET | `/api/me/prefs` | officer | — | — | `WidgetPrefs` |
@@ -248,8 +249,10 @@ is `{ "results": [] }`. A missing or blank `q`, or a `limit` outside 1–50, is 
   The agent's queue (`GET /api/agent/jobs`) lists a queued job only while its request is `approved`.
   Settlement amounts are capped at $1,000,000,000.00 (`actualTotalCents` ≤ 100000000000).
 - **Design requests.** Every officer sees the whole board (`GET /api/design-requests`) and
-  can create a request, comment, and attach reference files. The design team is the active
-  users whose officer profile is on the subteam named **Design** (migration 0008 creates it).
+  can create a request, comment, and attach reference files. The designers are the active
+  users on any team whose **handles design requests** switch is on (`handlesDesign`, see
+  [Organization setup and teams](#organization-setup-and-teams)). Any team can have the switch,
+  several can, and a team's name gives nothing. With no such team the board has no designers.
   - Designers assign any designer (themselves included) and move cards between New,
     Accepted, In progress and In review. Moving an unassigned card past New assigns the
     designer who moved it. Designers must move work back to New before unassigning (409).
@@ -456,7 +459,8 @@ for a pending, unexpired invite (below).
 
 ## V0.3 officers
 
-**Invites.** POST `/api/invites` (director+) takes `{name, discordId, subteamId, method}`
+**Invites.** POST `/api/invites` (director+) takes `{name, discordId, subteamIds, method}`
+(`subteamIds`: one or more team ids; see [teams on a write](#teams-on-a-write))
 with `method` `dm`, `link` (default) or `both`. It returns the invite, a one-time
 `token`, the full `link` (`/login?invite=<token>`), `reinvited`, and `dm`:
 `{status: sent|failed|not_configured|skipped, sentAt, message}`. The link is always
@@ -468,16 +472,16 @@ SHA-256 is stored. Invites expire after 7 days.
   can sign in now"; deactivated: "reactivate them on the Officers page"). A database
   trigger enforces the same rule.
 - A Discord ID with a pending invite is **re-invited**: same invite id, new token, name,
-  subteam, inviter and expiry; the old link and DM status are cleared.
+  teams, inviter and expiry; the old link and DM status are cleared.
 - GET lists the newest 200 invites with `status` pending | expired | accepted |
   onboarded and `dmConfigured`. DELETE revokes a pending invite (409 once accepted).
-- PATCH `/api/invites/:id {name?, subteamId?}` fixes the details of any invite that is
+- PATCH `/api/invites/:id {name?, subteamIds?}` fixes the details of any invite that is
   not yet onboarded: pending, expired or accepted (409 once onboarded). The link, token
   and Discord ID stay the same. When the account it created is leadership or an owner,
   only leadership may edit it (403 for directors), as on PATCH `/api/officers/:id`. For an accepted invite it also renames the account
-  and moves a saved profile to the new subteam, so the invitee's Confirm step shows the
+  and gives a saved profile the new teams, so the invitee's Confirm step shows the
   fix at once. Audited as `invite.updated`.
-- POST `/api/admin/users` (Access tab, "add officer") now requires `subteamId` and
+- POST `/api/admin/users` (Access tab, "add officer") now requires `subteamIds` and
   records an accepted invite for the new account, so it goes through the same setup as
   an invitee. A Discord ID with a pending invite is refused (409): revoke the invite or
   let them accept it.
@@ -672,7 +676,7 @@ sign-in page uses it when an invite link opens in a browser where someone else i
 signed in: it shows "Signed in as X" with a sign-out button instead of continuing as X.
 
 **Onboarding** is the first-login flow (welcome intro, five-stage intake, then the Home tour). `/api/me`
-carries `onboarding` (step to resume, the account's name and subteam, `hasProfile`, `returning`,
+carries `onboarding` (step to resume, the account's name and `subteams`, `hasProfile`, `returning`,
 `startTerm`) or `null`. It is present for invitees and admin-created accounts until they finish,
 and for every account below the server's onboarding version (existing officers see it once).
 PUT `/api/me/onboarding {step}` (1–5) saves where to resume ("Finish later"). POST
@@ -683,16 +687,25 @@ idempotent. Only unfinished invitees are blocked from the rest of the API.
 (7–15 digits; `+ ( ) . -` and spaces allowed) and `birthday` as **MM-DD** (no year is
 collected; Feb 29 allowed). Optional (null or omitted clears): preferredName, pronouns,
 personalEmail, schoolEmail (lower-cased), gradDate (`YYYY-MM`), title (also the
-user's display title), team (team or committee), linkedin (https on linkedin.com). The subteam comes
+user's display title), linkedin (https on linkedin.com). `team` (free text, "team or committee")
+is **deprecated**: the web app no longer shows or writes it, the field stays in the API and
+the database, and a save that leaves it out keeps what is stored.
+
+A person's teams are `subteams` on the profile (one or more; all equal, none is primary).
+Leadership and owners choose their own with `subteamIds` on any save, including teams that
+handle design requests; leaving it out keeps what they have. For everyone else the teams come
 from the invite while onboarding (so an inviter's fix applies), then from the existing
-profile; changing it is 403 ("ask a director"). Officers
-with neither pick one with `subteamId` on first save. Phone is redacted from the audit log. `startTerm` is automatic (the club-calendar term, filled in on the first save if empty) and read-only for officers; directors and leadership set it with PATCH `/api/officers/:id`.
+profile, and sending a different list is 403 ("ask a director"). An officer with neither
+picks with `subteamIds` on the first save, and may not pick a team that handles design
+requests (403). `GET /api/me/profile` returns the team options (`subteams`, each with
+`handlesDesign`), `subteamLocked` (true when the person cannot change their own teams) and
+`defaultSubteams` (the invite's teams before the first save). Phone is redacted from the audit log. `startTerm` is automatic (the club-calendar term, filled in on the first save if empty) and read-only for officers; directors and leadership set it with PATCH `/api/officers/:id`.
 
 **Officers directory.** GET `/api/officers` lists active officers (director+ also see
-deactivated accounts) with subteam, profile fields and onboarding state, plus
+deactivated accounts) with their `subteams`, profile fields and onboarding state, plus
 `subteams`, `canManage` and `canChangeRoles`. **Phone is only present for director+
 viewers.** Birthday (month-day) is visible to every officer. PATCH
-`/api/officers/:id` (director+) changes `subteamId` and `title`; editing a leadership
+`/api/officers/:id` (director+) changes `subteamIds` (the whole list) and `title`; editing a leadership
 user requires leadership. Role and active status stay on PATCH `/api/admin/users/:id`. Making someone a co-owner
 (POST `/api/admin/owners/:userId`) also promotes them to leadership.
 
@@ -951,30 +964,51 @@ complete and names it "CSEED", so it is never sent through setup.
 - Until setup is finished, `POST /api/invites` and `POST /api/admin/users` answer
   **409 `org_setup_required`**, checked inside the write transaction.
 - `POST /api/org-setup/complete` needs a non-empty organization name and at least one team
-  other than Design; otherwise **409 `org_setup_incomplete`** with
+  (any team); otherwise **409 `org_setup_incomplete`** with
   `details.missing` listing `orgName` and/or `teams`. It completes once: repeating it
   returns `{orgSetupRequired:false}` and changes nothing. Audited as `org_setup.completed`.
 - `PUT /api/club/settings` takes an optional `orgName` (trimmed, 1 to 80 characters); a
   save that leaves it out keeps the current name. `GET` always returns `orgName`, which is
   empty on a new install. Invite DMs name the organization, or "the officer team" without one.
 
-Teams are the `subteams` table. `GET /api/subteams` returns
-`{subteams:[{id,name,members}]}`, where `members` counts officer profiles on the team.
-Leadership creates, renames and removes teams; each change is audited
-(`subteam.created`, `subteam.renamed`, `subteam.deleted`).
+Teams are the `subteams` table. A new install has none: leadership creates every team.
+`GET /api/subteams` returns `{subteams:[{id,name,members,handlesDesign}]}`, where `members`
+counts the people on the team (someone on several teams counts on each). Leadership creates
+(`POST {name, handlesDesign?}`), changes (`PATCH {name?, handlesDesign?}`, at least one) and
+removes teams; each change is audited (`subteam.created`, `subteam.renamed`,
+`subteam.updated` for a switch-only change, `subteam.deleted`).
 
 - Names are trimmed, 1 to 60 characters, and unique ignoring letter case:
-  **409 `team_name_taken`**.
-- **Design is protected.** Design-desk powers follow the team named "Design", so it cannot
-  be renamed or removed, and no other team may be named Design in any letter case:
-  **409 `design_team_protected`**.
-- `DELETE` refuses the only team besides Design (**409 `last_team`**). A team that still
-  has profiles, invites, hosted events or calendar invitees answers
-  **409 `team_in_use`** with `details` `{profiles, invites, events, calendarInvitees}`;
-  pass `?reassignTo=<team id>` to move all four to another team and delete in one
-  transaction. An unknown or identical `reassignTo` is a 400.
-- Only leadership may choose Design for their own first profile; everyone else is
-  assigned to it by a director or leadership.
+  **409 `team_name_taken`**. No name is reserved.
+- **Handles design requests** (`handlesDesign`) is a switch on any team; several teams may
+  have it. A person is a designer when any of their teams has it on. Before 0.17 the powers
+  followed the team named "Design", which could not be renamed or removed; that team, where an
+  install has one, is now an ordinary team with the switch on. The
+  `design_team_protected` error is gone.
+- A person may be on several teams (`officer_subteams`), and an invite may give several
+  (`invite_subteams`). An event still has one host team, and a calendar team invitee is one
+  team; it reaches everyone on that team, once each.
+- `DELETE` refuses the last remaining team once organization setup is complete
+  (**409 `last_team`**). A team that still has people, invites, hosted events or calendar
+  invitees answers **409 `team_in_use`** with `details`
+  `{profiles, invites, events, calendarInvitees}`; pass `?reassignTo=<team id>` to remove it
+  in one transaction: people and invites that would be left with no team are put on that
+  team, the others just lose this one, and its events and calendar invitees move there. If
+  the target handles design requests, the people moved onto it become designers. An unknown
+  or identical `reassignTo` is a 400.
+- Nobody without leadership adds themselves to a team that handles design requests; a
+  director or leadership adds them.
+
+### Teams on a write
+
+Invites (`POST`, `PATCH /api/invites`), `POST /api/admin/users`, `PATCH /api/officers/:id` and
+`PUT /api/me/profile` take `subteamIds`: an array of one or more team ids (at most 50, repeats
+ignored), which replaces the whole list. An unknown id is a 400. The single `subteamId` these
+requests took before 0.17 is **deprecated** and still accepted for one release as a list of
+one, so the MCP tools and scripts keep working; `subteamIds` wins when both are sent. Responses
+carry `subteams: [{id, name}]`, ordered by name, where they carried one `subteam`: on officers,
+invites, the own profile and `onboarding`. `GET /api/members` lists each officer's team names
+as `subteams: string[]`.
 
 ### Owner setup status
 

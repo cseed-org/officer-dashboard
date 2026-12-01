@@ -456,7 +456,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
           </p>
           {section ? (
             <div ref={profileWrap} data-onb-profile>
-              <ProfileForm data={profile} brand showSave={false} handle={profileRef} onSaved={setProfile} section={section} />
+              <ProfileForm data={profile} brand showSave={false} handle={profileRef} onSaved={setProfile} section={section} canPickDesign={data.user.isOwner || data.user.role === 'leadership'} />
               {step === 3 && (
                 <p class="field-hint" data-start-term>
                   Start term: {ob.startTerm}. It’s set automatically when you join; a director can change it later.

@@ -9,6 +9,7 @@ import { ROLE_HUE } from '../../lib/colors';
 import { fmtDateTime, relative } from '../../lib/format';
 import { Drawer } from '../components/Drawer';
 import { describe, Field } from '../components/kit';
+import { focusTeamPicker, TeamPicker } from '../components/TeamPicker';
 import { Avatar, CopyText, RoleToggle, RowMenu } from '../components/people';
 import { Async, Empty, ErrorState, errorMessage, Loading, Notice } from '../components/states';
 
@@ -275,16 +276,16 @@ function UserList({
 }
 
 function AddUser({ onAdded, onCancel, canChangeRoles, syncOn }: { canChangeRoles: boolean; syncOn: boolean; onAdded: (u: AdminUser, typedAccess: boolean) => void; onCancel: () => void }) {
-  const empty = { discordId: '', name: '', subteamId: '', role: 'officer' as Role, title: '', email: '', accessEmail: '' };
+  const empty = { discordId: '', name: '', subteamIds: [] as string[], role: 'officer' as Role, title: '', email: '', accessEmail: '' };
   const lookups = useApi('lookups');
   const subteams = lookups.status === 'ready' ? lookups.data.subteams : [];
   const [f, setF] = useState(empty);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const set = (k: keyof typeof f, v: string) => setF((s) => ({ ...s, [k]: v }));
+  const set = (k: Exclude<keyof typeof f, 'subteamIds'>, v: string) => setF((s) => ({ ...s, [k]: v }));
   if (lookups.status === 'error') return <ErrorState error={lookups.error} onRetry={lookups.reload} />;
-  if (lookups.status === 'loading') return <Loading label="Loading subteams" />;
+  if (lookups.status === 'loading') return <Loading label="Loading teams" />;
 
   return (
     <form
@@ -296,7 +297,7 @@ function AddUser({ onAdded, onCancel, canChangeRoles, syncOn }: { canChangeRoles
         const parsed = AdminUserCreateRequest.safeParse({
           discordId: f.discordId.trim(),
           name: f.name,
-          subteamId: f.subteamId,
+          subteamIds: f.subteamIds,
           role: f.role,
           title: f.title.trim() || null,
           email: f.email.trim() || null,
@@ -305,10 +306,11 @@ function AddUser({ onAdded, onCancel, canChangeRoles, syncOn }: { canChangeRoles
         });
         if (!parsed.success) {
           const fe = flattenError(parsed.error).fieldErrors as Record<string, string[] | undefined>;
-          const next = Object.fromEntries(Object.entries(fe).map(([k, v]) => [k, k === 'name' ? 'Enter their name.' : k === 'email' || k === 'accessEmail' ? 'That is not an email address.' : k === 'subteamId' ? 'Choose their subteam.' : v![0]!]));
+          const next = Object.fromEntries(Object.entries(fe).map(([k, v]) => [k, k === 'name' ? 'Enter their name.' : k === 'email' || k === 'accessEmail' ? 'That is not an email address.' : k === 'subteamIds' ? 'Choose at least one team.' : v![0]!]));
           setErrors(next);
-          const first = ['discordId', 'name', 'subteamId', 'title', 'email', 'accessEmail'].find((k) => next[k]);
-          if (first) document.getElementById(`au-${first === 'discordId' ? 'discord' : first === 'subteamId' ? 'subteam' : first === 'accessEmail' ? 'access' : first}`)?.focus();
+          const first = ['discordId', 'name', 'subteamIds', 'title', 'email', 'accessEmail'].find((k) => next[k]);
+          if (first === 'subteamIds') focusTeamPicker('au-subteam');
+          else if (first) document.getElementById(`au-${first === 'discordId' ? 'discord' : first === 'accessEmail' ? 'access' : first}`)?.focus();
           return;
         }
         setErrors({});
@@ -331,16 +333,15 @@ function AddUser({ onAdded, onCancel, canChangeRoles, syncOn }: { canChangeRoles
       <Field id="au-name" label="name" error={errors.name}>
         <input class="input" autoComplete="off" {...describe('au-name', errors.name)} value={f.name} onInput={(e) => set('name', e.currentTarget.value)} />
       </Field>
-      <Field id="au-subteam" label="subteam" error={errors.subteamId} hint="They confirm it during setup, before the rest of the dashboard opens.">
-        <select class="select" {...describe('au-subteam', errors.subteamId, true)} value={f.subteamId} onChange={(e) => set('subteamId', e.currentTarget.value)}>
-          <option value="">Choose a subteam</option>
-          {subteams.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </select>
-      </Field>
+      <TeamPicker
+        id="au-subteam"
+        label="teams"
+        teams={subteams}
+        value={f.subteamIds}
+        error={errors.subteamIds ?? errors.subteamId}
+        hint="They confirm them during setup, before the rest of the dashboard opens."
+        onChange={(ids) => setF((s) => ({ ...s, subteamIds: ids }))}
+      />
       <Field id="au-title" label="title" optional error={errors.title}>
         <input class="input" placeholder="e.g. VP Events" {...describe('au-title', errors.title)} value={f.title} onInput={(e) => set('title', e.currentTarget.value)} />
       </Field>

@@ -224,6 +224,7 @@ test('while the sync is on: state chips, Restore access, and an invite needs the
   await expect(inv.locator('#inv-access-hint')).toContainText('The dashboard adds this address');
   await inv.getByLabel('Name').fill('Needs Email');
   await inv.getByLabel('Discord ID').fill('900000000000000123');
+  await inv.locator('#inv-team input[type=checkbox]').first().check();
   await inv.locator('[data-send-invite]').click();
   await expect(inv.locator('#inv-accessEmail-error')).toContainText('Required while the Cloudflare access sync is on');
   expect(errors).toEqual([]);

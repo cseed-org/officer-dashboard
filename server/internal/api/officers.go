@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,25 +20,27 @@ import (
 // viewers (and on your own profile); birthday is month-day and visible to every officer.
 type OfficerDTO struct {
 	UserSummary
-	DiscordID       string      `json:"discordId"`
-	Role            string      `json:"role"`
-	IsOwner         bool        `json:"isOwner"`
-	Active          bool        `json:"active"`
-	Title           *string     `json:"title"`
-	Subteam         *SubteamDTO `json:"subteam"`
-	PreferredName   *string     `json:"preferredName"`
-	Pronouns        *string     `json:"pronouns"`
-	Birthday        *string     `json:"birthday"`
-	PersonalEmail   *string     `json:"personalEmail"`
-	SchoolEmail     *string     `json:"schoolEmail"`
-	GradDate        *string     `json:"gradDate"`
-	StartTerm       *string     `json:"startTerm"`
-	Team            *string     `json:"team"`
-	LinkedIn        *string     `json:"linkedin"`
-	Phone           *string     `json:"phone,omitempty"`
-	ProfileComplete bool        `json:"profileComplete"`
-	Onboarding      string      `json:"onboarding"` // none | pending | done
-	LastLoginAt     *string     `json:"lastLoginAt,omitempty"`
+	DiscordID string  `json:"discordId"`
+	Role      string  `json:"role"`
+	IsOwner   bool    `json:"isOwner"`
+	Active    bool    `json:"active"`
+	Title     *string `json:"title"`
+	// Subteams are the person's teams: from their profile, or from their invite until one exists.
+	Subteams      []SubteamDTO `json:"subteams"`
+	PreferredName *string      `json:"preferredName"`
+	Pronouns      *string      `json:"pronouns"`
+	Birthday      *string      `json:"birthday"`
+	PersonalEmail *string      `json:"personalEmail"`
+	SchoolEmail   *string      `json:"schoolEmail"`
+	GradDate      *string      `json:"gradDate"`
+	StartTerm     *string      `json:"startTerm"`
+	// Team is deprecated free text ("Team or committee"); the web app no longer shows or writes it.
+	Team            *string `json:"team"`
+	LinkedIn        *string `json:"linkedin"`
+	Phone           *string `json:"phone,omitempty"`
+	ProfileComplete bool    `json:"profileComplete"`
+	Onboarding      string  `json:"onboarding"` // none | pending | done
+	LastLoginAt     *string `json:"lastLoginAt,omitempty"`
 	// AccessEmail is present only for a director+ in the browser (never an agent, never an
 	// officer, their own included), and only when one is set.
 	AccessEmail *string `json:"accessEmail,omitempty"`
@@ -46,7 +49,7 @@ type OfficerDTO struct {
 }
 
 func officerDTO(u *store.User, p *store.Profile, people *peopleIndex, inv *store.Invite, privileged, showAccess bool) OfficerDTO {
-	o := OfficerDTO{UserSummary: userSummary(u), DiscordID: u.DiscordID, Role: u.Role, IsOwner: u.IsOwner, Active: u.Active, Title: u.Title, Onboarding: "none"}
+	o := OfficerDTO{UserSummary: userSummary(u), DiscordID: u.DiscordID, Role: u.Role, IsOwner: u.IsOwner, Active: u.Active, Title: u.Title, Onboarding: "none", Subteams: []SubteamDTO{}}
 	if inv != nil {
 		o.Onboarding = "pending"
 		if inv.OnboardedAt != nil {
@@ -55,7 +58,7 @@ func officerDTO(u *store.User, p *store.Profile, people *peopleIndex, inv *store
 	}
 	if p != nil {
 		o.ProfileComplete = true
-		o.Subteam = people.subteam(p.SubteamID)
+		o.Subteams = people.teams(p.SubteamIDs)
 		o.PreferredName, o.Pronouns, o.PersonalEmail, o.SchoolEmail = p.PreferredName, p.Pronouns, p.PersonalEmail, p.SchoolEmail
 		o.GradDate, o.StartTerm, o.LinkedIn, o.Team = p.GradDate, p.StartTerm, p.LinkedIn, p.Team
 		b := p.Birthday
@@ -65,7 +68,7 @@ func officerDTO(u *store.User, p *store.Profile, people *peopleIndex, inv *store
 			o.Phone = &ph
 		}
 	} else if inv != nil {
-		o.Subteam = people.subteam(inv.SubteamID)
+		o.Subteams = people.teams(inv.SubteamIDs)
 	}
 	if privileged {
 		o.LastLoginAt = isoPtr(u.LastLoginAt)
@@ -191,15 +194,17 @@ func (c *Ctx) officerDetail() error {
 	return nil
 }
 
-// officerUpdate lets director+ change someone's subteam and title. Role and active go
+// officerUpdate lets director+ change someone's teams and title. Role and active go
 // through PATCH /api/admin/users/:id, which holds the leadership and owner rules.
 func (c *Ctx) officerUpdate() error {
 	if _, err := c.director(); err != nil {
 		return err
 	}
-	var subteam, title, startTerm validate.Field[string]
+	var title, startTerm validate.Field[string]
+	var teams []string
+	var teamsSet bool
 	if err := c.jsonBody(func(r *validate.Reader) {
-		subteam = r.Str("subteamId", validate.S{Min: 1, Max: 64})
+		teams, teamsSet = teamIDsField(r, false)
 		title = r.Str("title", validate.S{Null: true, Trim: true, Max: 100})
 		startTerm = r.Str("startTerm", validate.S{Null: true, Trim: true, Max: 40})
 	}); err != nil {
@@ -220,18 +225,12 @@ func (c *Ctx) officerUpdate() error {
 				return err
 			}
 		}
-		if subteam.Set {
-			ok, err := q.SubteamExists(ctx, subteam.V)
-			if err != nil {
+		if teamsSet {
+			if err := teamsExist(ctx, q, teams); err != nil {
 				return err
 			}
-			if !ok {
-				issues := &validate.Issues{}
-				issues.Add("subteamId", "Subteam not found")
-				return validationError(issues)
-			}
 			if !before.ProfileComplete {
-				return conflict(before.Name + " hasn't filled in their profile yet, so there's no subteam to change.")
+				return conflict(before.Name + " hasn't filled in their profile yet, so there are no teams to change.")
 			}
 		}
 		if title.Set {
@@ -239,15 +238,18 @@ func (c *Ctx) officerUpdate() error {
 				return err
 			}
 		}
-		patch := store.ProfilePatch{SubteamID: optOf(subteam)}
-		// Until setup is finished the invite holds the subteam (each setup save copies it back),
-		// so a director's move goes on the invite too or the next save would undo it.
-		if subteam.Set {
-			if inv, err := q.InviteForUser(ctx, before.ID); err == nil && inv.OnboardedAt == nil && inv.SubteamID != subteam.V {
-				if err := q.UpdateInviteDetails(ctx, inv.ID, inv.Name, subteam.V); err != nil {
+		patch := store.ProfilePatch{}
+		// Until setup is finished the invite holds the teams (each setup save copies them back),
+		// so a director's change goes on the invite too or the next save would undo it.
+		if teamsSet {
+			if inv, err := q.InviteForUser(ctx, before.ID); err == nil && inv.OnboardedAt == nil && !sameTeams(inv.SubteamIDs, teams) {
+				if err := q.UpdateInviteDetails(ctx, inv.ID, inv.Name, teams); err != nil {
 					return err
 				}
 			} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+			if err := q.SetUserSubteams(ctx, before.ID, teams); err != nil {
 				return err
 			}
 		}
@@ -276,11 +278,11 @@ func (c *Ctx) officerUpdate() error {
 		}
 		// Only the editable fields: the full DTO carries phone, which stays out of the log.
 		snap := func(o *OfficerDTO) map[string]any {
-			var team *string
-			if o.Subteam != nil {
-				team = &o.Subteam.ID
+			ids := make([]string, len(o.Subteams))
+			for i, t := range o.Subteams {
+				ids[i] = t.ID
 			}
-			return map[string]any{"subteamId": team, "title": o.Title, "startTerm": o.StartTerm}
+			return map[string]any{"subteamIds": ids, "title": o.Title, "startTerm": o.StartTerm}
 		}
 		return c.audit(ctx, q, "officer.updated", "user", before.ID, snap(before), snap(out))
 	})
@@ -295,26 +297,27 @@ func (c *Ctx) officerUpdate() error {
 
 // MyProfile is the signed-in officer's own profile, phone included.
 type MyProfile struct {
-	Subteam              *SubteamDTO `json:"subteam"`
-	Phone                string      `json:"phone"`
-	Birthday             string      `json:"birthday"`
-	PreferredName        *string     `json:"preferredName"`
-	Pronouns             *string     `json:"pronouns"`
-	PersonalEmail        *string     `json:"personalEmail"`
-	SchoolEmail          *string     `json:"schoolEmail"`
-	GradDate             *string     `json:"gradDate"`
-	Title                *string     `json:"title"`
-	StartTerm            *string     `json:"startTerm"`
-	Team                 *string     `json:"team"`
-	LinkedIn             *string     `json:"linkedin"`
-	CalendarDeliveryMode string      `json:"calendarDeliveryMode"`
+	Subteams      []SubteamDTO `json:"subteams"`
+	Phone         string       `json:"phone"`
+	Birthday      string       `json:"birthday"`
+	PreferredName *string      `json:"preferredName"`
+	Pronouns      *string      `json:"pronouns"`
+	PersonalEmail *string      `json:"personalEmail"`
+	SchoolEmail   *string      `json:"schoolEmail"`
+	GradDate      *string      `json:"gradDate"`
+	Title         *string      `json:"title"`
+	StartTerm     *string      `json:"startTerm"`
+	// Team is deprecated free text; the web app no longer shows or writes it.
+	Team                 *string `json:"team"`
+	LinkedIn             *string `json:"linkedin"`
+	CalendarDeliveryMode string  `json:"calendarDeliveryMode"`
 }
 
 func myProfile(p *store.Profile, people *peopleIndex) *MyProfile {
 	if p == nil {
 		return nil
 	}
-	return &MyProfile{Subteam: people.subteam(p.SubteamID), Phone: p.Phone, Birthday: p.Birthday, PreferredName: p.PreferredName, Pronouns: p.Pronouns,
+	return &MyProfile{Subteams: people.teams(p.SubteamIDs), Phone: p.Phone, Birthday: p.Birthday, PreferredName: p.PreferredName, Pronouns: p.Pronouns,
 		PersonalEmail: p.PersonalEmail, SchoolEmail: p.SchoolEmail, GradDate: p.GradDate, Title: p.Title, StartTerm: p.StartTerm, Team: p.Team, LinkedIn: p.LinkedIn,
 		CalendarDeliveryMode: p.DeliveryMode}
 }
@@ -332,14 +335,25 @@ func (c *Ctx) profileResponse(ctx context.Context, q *store.Queries, userID stri
 	if err != nil {
 		return nil, err
 	}
-	// Invitees and anyone with a profile already have a subteam; others pick one once.
-	subteamLocked := p != nil
-	if inv, err := q.InviteForUser(ctx, userID); err == nil && p == nil {
-		subteamLocked = true
-		p0 := people.subteam(inv.SubteamID)
-		return map[string]any{"profile": nil, "subteams": teams, "subteamLocked": subteamLocked, "defaultSubteam": p0}, nil
+	// Leadership and owners choose their own teams at any time. Anyone else has theirs from
+	// their invite or their profile and cannot change them; only an account with neither
+	// picks, once.
+	u, err := q.UserByID(ctx, userID)
+	if err != nil {
+		return nil, err
 	}
-	return map[string]any{"profile": myProfile(p, people), "subteams": teams, "subteamLocked": subteamLocked, "defaultSubteam": nil}, nil
+	free := choosesOwnTeams(u)
+	if inv, err := q.InviteForUser(ctx, userID); err == nil && p == nil {
+		return map[string]any{"profile": nil, "subteams": teams, "subteamLocked": !free, "defaultSubteams": people.teams(inv.SubteamIDs)}, nil
+	}
+	locked := !free && p != nil && len(p.SubteamIDs) > 0
+	return map[string]any{"profile": myProfile(p, people), "subteams": teams, "subteamLocked": locked, "defaultSubteams": []SubteamDTO{}}, nil
+}
+
+// choosesOwnTeams: leadership and owners set their own teams, including ones that handle
+// design requests.
+func choosesOwnTeams(u *store.User) bool {
+	return u.IsOwner || auth.HasRole(u.Role, auth.RoleLeadership)
 }
 
 func (c *Ctx) profileGet() error {
@@ -385,7 +399,10 @@ func (c *Ctx) profilePut() error {
 		return err
 	}
 	var p store.Profile
-	var subteam, mode validate.Field[string]
+	keepTeamText := false
+	var mode validate.Field[string]
+	var teams []string
+	var teamsSet bool
 	if err := c.jsonBody(func(r *validate.Reader) {
 		phone := r.Str("phone", validate.S{Req: true, Trim: true, Min: 1, Max: 32})
 		if phone.Has() {
@@ -425,12 +442,16 @@ func (c *Ctx) profilePut() error {
 			r.Issues.Add("gradDate", "Enter a month, like 2028-05")
 		}
 		p.Title = opt("title", validate.S{Max: 100})
+		// Deprecated free text: still accepted, so an older client's save doesn't fail. A save
+		// that leaves it out keeps what is stored.
+		teamText := r.Has("team")
 		p.Team = opt("team", validate.S{Max: 60})
+		keepTeamText = !teamText
 		p.LinkedIn = opt("linkedin", validate.S{Max: 300})
 		if p.LinkedIn != nil && !isLinkedIn(*p.LinkedIn) {
 			r.Issues.Add("linkedin", "Use your https://linkedin.com/in/… address")
 		}
-		subteam = r.Str("subteamId", validate.S{Min: 1, Max: 64})
+		teams, teamsSet = teamIDsField(r, false)
 		mode = r.Str("calendarDeliveryMode", validate.S{Enum: []string{"ics", "google"}})
 	}); err != nil {
 		return err
@@ -465,63 +486,80 @@ func (c *Ctx) profilePut() error {
 				p.Title = cur.Title
 			}
 		}
+		if before != nil && keepTeamText {
+			p.Team = before.Team
+		}
+		cur, err := q.UserByID(ctx, u.ID)
+		if err != nil {
+			return err
+		}
 		inv, invErr := q.InviteForUser(ctx, u.ID)
+		if invErr != nil && !errors.Is(invErr, store.ErrNotFound) {
+			return invErr
+		}
 		onboarding := invErr == nil && inv.OnboardedAt == nil
+		p.DeliveryMode = "ics"
+		if before != nil {
+			p.DeliveryMode = before.DeliveryMode
+		}
+		// The role is re-read above: a demotion committed mid-request is honoured.
 		switch {
-		case onboarding:
-			// During setup the invite holds the subteam; an inviter's fix moves it.
-			if subteam.Set && subteam.V != inv.SubteamID {
-				return forbidden("Your subteam was set by your invite. Ask your inviter to change it.")
-			}
-			p.SubteamID, p.DeliveryMode = inv.SubteamID, "ics"
-			if before != nil {
-				p.DeliveryMode = before.DeliveryMode
-			}
-		case before != nil:
-			if subteam.Set && subteam.V != before.SubteamID {
-				return forbidden("Ask a director to change your subteam")
-			}
-			p.SubteamID, p.DeliveryMode = before.SubteamID, before.DeliveryMode
-		default:
-			if invErr == nil {
-				if subteam.Set && subteam.V != inv.SubteamID {
-					return forbidden("Your subteam was set by your invite. Ask your inviter to change it.")
-				}
-				p.SubteamID = inv.SubteamID
-			} else if subteam.Set {
-				ok, err := q.SubteamExists(ctx, subteam.V)
-				if err != nil {
+		case choosesOwnTeams(cur):
+			// Leadership and owners choose their own teams; leaving them out keeps what they have.
+			switch {
+			case teamsSet:
+				if err := teamsExist(ctx, q, teams); err != nil {
 					return err
 				}
-				if !ok {
-					issues := &validate.Issues{}
-					issues.Add("subteamId", "Subteam not found")
-					return validationError(issues)
-				}
-				// Design carries design-desk powers, so only leadership may pick it for themselves.
-				// The role is re-read here: a demotion committed mid-request is honoured.
-				cur, err := q.UserByID(ctx, u.ID)
-				if err != nil {
-					return err
-				}
-				if !auth.HasRole(cur.Role, auth.RoleLeadership) {
-					teams, err := q.Subteams(ctx)
-					if err != nil {
-						return err
-					}
-					for _, team := range teams {
-						if team.ID == subteam.V && store.IsDesignTeam(team.Name) {
-							return forbidden("Ask a director to assign the Design subteam")
-						}
-					}
-				}
-				p.SubteamID = subteam.V
-			} else {
+				p.SubteamIDs = teams
+			case before != nil && len(before.SubteamIDs) > 0:
+				p.SubteamIDs = before.SubteamIDs
+			case invErr == nil && len(inv.SubteamIDs) > 0:
+				p.SubteamIDs = inv.SubteamIDs
+			default:
 				issues := &validate.Issues{}
-				issues.Add("subteamId", "Choose your subteam")
+				issues.Add("subteamIds", "Choose at least one team")
 				return validationError(issues)
 			}
-			p.DeliveryMode = "ics"
+			// Until setup is finished the invite holds the teams, so it follows the choice.
+			if onboarding && !sameTeams(inv.SubteamIDs, p.SubteamIDs) {
+				if err := q.UpdateInviteDetails(ctx, inv.ID, inv.Name, p.SubteamIDs); err != nil {
+					return err
+				}
+			}
+		case onboarding || (before == nil && invErr == nil):
+			// The invite holds the teams (during setup, an inviter's fix changes them there).
+			if teamsSet && !sameTeams(teams, inv.SubteamIDs) {
+				return forbidden("Your teams were set by your invite. Ask your inviter to change them.")
+			}
+			p.SubteamIDs = inv.SubteamIDs
+		case before != nil && len(before.SubteamIDs) > 0:
+			if teamsSet && !sameTeams(teams, before.SubteamIDs) {
+				return forbidden("Ask a director to change your teams")
+			}
+			p.SubteamIDs = before.SubteamIDs
+		default:
+			// No invite and no teams yet: they pick, once.
+			if !teamsSet {
+				issues := &validate.Issues{}
+				issues.Add("subteamIds", "Choose at least one team")
+				return validationError(issues)
+			}
+			if err := teamsExist(ctx, q, teams); err != nil {
+				return err
+			}
+			// A team that handles design requests carries design-desk powers, so nobody
+			// without leadership adds themselves to one.
+			all, err := q.Subteams(ctx)
+			if err != nil {
+				return err
+			}
+			for _, team := range all {
+				if team.HandlesDesign && slices.Contains(teams, team.ID) {
+					return forbidden("Ask a director to add you to " + team.Name + ": it handles design requests")
+				}
+			}
+			p.SubteamIDs = teams
 		}
 		if mode.Set {
 			if mode.V == "google" {
@@ -542,6 +580,9 @@ func (c *Ctx) profilePut() error {
 		}
 		modeChanged = before != nil && before.DeliveryMode != p.DeliveryMode
 		if err := q.SaveProfile(ctx, p); err != nil {
+			return err
+		}
+		if err := q.SetUserSubteams(ctx, u.ID, p.SubteamIDs); err != nil {
 			return err
 		}
 		// The profile title is the officer's display title too.
@@ -623,10 +664,10 @@ func (s *Server) clubTerm(ctx context.Context, q *store.Queries) string {
 
 // OnboardingState is present on /api/me while the account still has the intro + intake ahead.
 type OnboardingState struct {
-	Step       int         `json:"step"`
-	Name       string      `json:"name"`
-	Subteam    *SubteamDTO `json:"subteam"`
-	HasProfile bool        `json:"hasProfile"`
+	Step       int          `json:"step"`
+	Name       string       `json:"name"`
+	Subteams   []SubteamDTO `json:"subteams"`
+	HasProfile bool         `json:"hasProfile"`
 	// Returning: an existing account seeing the flow once (it has no unfinished invite).
 	Returning bool `json:"returning"`
 	// StartTerm is the term the profile has (or will get), shown read-only.
@@ -654,16 +695,16 @@ func (s *Server) onboardingState(ctx context.Context, q *store.Queries, userID s
 	if step < 1 || step > 5 {
 		step = 1
 	}
-	st := &OnboardingState{Step: step, Returning: !invPending, StartTerm: s.clubTerm(ctx, q)}
+	st := &OnboardingState{Step: step, Returning: !invPending, StartTerm: s.clubTerm(ctx, q), Subteams: []SubteamDTO{}}
 	if u, ok := people.users[userID]; ok {
 		st.Name = u.Name
 	}
 	if invited {
-		st.Subteam = people.subteam(inv.SubteamID)
+		st.Subteams = people.teams(inv.SubteamIDs)
 	}
 	if p, err := q.ProfileByUser(ctx, userID); err == nil {
 		st.HasProfile = true
-		st.Subteam = people.subteam(p.SubteamID)
+		st.Subteams = people.teams(p.SubteamIDs)
 		if p.StartTerm != nil {
 			st.StartTerm = *p.StartTerm
 		}

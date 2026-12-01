@@ -438,7 +438,7 @@
     {
       "name": "whoami",
       "title": "Who am I",
-      "description": "The signed-in officer this agent acts as: id, name, role (officer < director < leadership), owner flag, subteam and time zone. Call first: role decides which other tools will succeed.",
+      "description": "The signed-in officer this agent acts as: id, name, role (officer < director < leadership), owner flag and time zone. Call first: role decides which other tools will succeed.",
       "endpoint": "me",
       "method": "GET",
       "path": "/api/me",
@@ -2941,7 +2941,7 @@
     {
       "name": "assign_design_request",
       "title": "Assign design request",
-      "description": "Assign or unassign the designer (Design subteam or director+).",
+      "description": "Assign or unassign the designer (a member of a team that handles design requests, or director+).",
       "endpoint": "designRequestAssign",
       "method": "POST",
       "path": "/api/design-requests/:id/assign",
@@ -2996,7 +2996,7 @@
     {
       "name": "move_design_request",
       "title": "Move design request",
-      "description": "Move a design request to another board stage (Design subteam or director+).",
+      "description": "Move a design request to another board stage (a member of a team that handles design requests, or director+).",
       "endpoint": "designRequestMove",
       "method": "POST",
       "path": "/api/design-requests/:id/move",
@@ -3961,7 +3961,7 @@
     {
       "name": "list_officers",
       "title": "List officers",
-      "description": "The officer directory: names, roles, titles, subteams, contact details.",
+      "description": "The officer directory: names, roles, titles, teams (subteams), contact details.",
       "endpoint": "officersList",
       "method": "GET",
       "path": "/api/officers",
@@ -4053,7 +4053,7 @@
     {
       "name": "update_officer",
       "title": "Update officer",
-      "description": "Change an officer's title, subteam or start term (director+). Requires the director role.",
+      "description": "Change an officer's title, teams (subteamIds: the whole list of team ids) or start term (director+). Requires the director role.",
       "endpoint": "officerUpdate",
       "method": "PATCH",
       "path": "/api/officers/:id",
@@ -4079,6 +4079,16 @@
           "body": {
             "type": "object",
             "properties": {
+              "subteamIds": {
+                "minItems": 1,
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              },
               "subteamId": {
                 "type": "string",
                 "minLength": 1,
@@ -5409,6 +5419,16 @@
               "birthday": {
                 "type": "string",
                 "pattern": "^(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$"
+              },
+              "subteamIds": {
+                "minItems": 1,
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
               },
               "subteamId": {
                 "type": "string",

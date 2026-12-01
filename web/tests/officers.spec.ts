@@ -17,6 +17,9 @@ async function invite(page: Page, name: string, discordId: string) {
   const d = openDialog(page);
   await d.getByLabel('Name').fill(name);
   await d.getByLabel('Discord ID').fill(discordId);
+  // Two teams: a person can be on several.
+  await d.locator('#inv-team').getByLabel('Build', { exact: true }).check();
+  await d.locator('#inv-team').getByLabel('Events', { exact: true }).check();
   // No bot token: DM is unavailable and the dialog says so.
   await expect(d.locator('[data-invite-dm]')).toBeDisabled();
   await expect(d).toContainText('copy-link only');
@@ -38,6 +41,7 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   const d = openDialog(page);
   await d.getByLabel('Name').fill('Priya');
   await d.getByLabel('Discord ID').fill('100000000000000002');
+  await d.locator('#inv-team input[type=checkbox]').first().check();
   await d.locator('[data-send-invite]').click();
   await expect(d.getByRole('alert')).toContainText('already belongs to');
   await d.getByRole('button', { name: 'Cancel' }).click();
@@ -104,6 +108,8 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   await settle(page);
   await page.getByRole('button', { name: 'Robin Park' }).first().click();
   await expect(openDialog(page).locator('[data-phone]')).toHaveText('+1 206 555 0177');
+  // Both teams from the invite are on the profile.
+  await expect(openDialog(page)).toContainText('Build, Events');
   // Directors deactivate officers, but don't change roles (both live on the Manage tab).
   await openDialog(page).getByRole('tab', { name: 'Manage', exact: true }).click();
   await expect(openDialog(page).getByRole('button', { name: 'Deactivate officer' })).toBeVisible();
@@ -124,6 +130,21 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   await expect(openDialog(page)).toContainText('Apr 21');
   // The only failed request is the deliberate re-invite of an existing account.
   expect(errors).toEqual(['http: /api/invites → 409']);
+});
+
+test('the team filter matches any of a person’s teams', async ({ page }) => {
+  // Seed: Ava Romero is on Build and Events, Priya Shah on Events only.
+  await devLogin(page, 'officer');
+  await page.goto('/officers');
+  await settle(page);
+  const pills = page.getByRole('group', { name: 'Team', exact: true });
+  const section = page.locator('[data-section="officers"]');
+  await pills.getByRole('button', { name: 'Events', exact: true }).click();
+  await expect(section.getByRole('button', { name: 'Ava Romero' }).first()).toBeVisible();
+  await expect(section.getByRole('button', { name: 'Priya Shah' }).first()).toBeVisible();
+  await pills.getByRole('button', { name: 'Build', exact: true }).click();
+  await expect(section.getByRole('button', { name: 'Ava Romero' }).first()).toBeVisible();
+  await expect(section.getByRole('button', { name: 'Priya Shah' })).toHaveCount(0);
 });
 
 test('an unknown account from an invite link sees the unavailable screen', async ({ page }) => {

@@ -14,7 +14,7 @@ const TERM = /^(Spring|Summer|Fall) \d{4}$/;
 async function newInvitee(page: Page) {
   const id = discordId();
   await devLogin(page, 'director');
-  const r = await page.request.post('/api/invites', { data: { name: 'Quinn Intake', discordId: id, subteamId: 'team-events', method: 'link' } });
+  const r = await page.request.post('/api/invites', { data: { name: 'Quinn Intake', discordId: id, subteamIds: ['team-events'], method: 'link' } });
   expect(r.ok()).toBe(true);
   await page.goto('about:blank');
   await page.context().clearCookies();
@@ -67,9 +67,10 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   await page.fill('#pf-pronouns', 'they/them');
   await next(page);
 
-  // Stage 3: team or committee; the start term is shown, never an input.
+  // Stage 3: title; the free-text "Team or committee" is gone (teams come from the invite),
+  // and the start term is shown, never an input.
   await stage(page, 3);
-  await page.selectOption('#pf-team', 'Marketing and outreach');
+  await expect(page.locator('#pf-team')).toHaveCount(0);
   await page.fill('#pf-title', 'Outreach lead');
   await expect(page.locator('[data-start-term]')).toContainText(/Start term: (Spring|Summer|Fall) \d{4}/);
   await expect(page.locator('#pf-startTerm')).toHaveCount(0);
@@ -79,7 +80,7 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   await stage(page, 4);
   await page.locator('[data-onb-back]').click();
   await stage(page, 3);
-  await expect(page.locator('#pf-team')).toHaveValue('Marketing and outreach');
+  await expect(page.locator('#pf-title')).toHaveValue('Outreach lead');
   await next(page);
   await stage(page, 4);
   await next(page); // calendar is optional
@@ -91,7 +92,8 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   await expect(page.locator('[data-home-tour]')).toBeVisible();
   // Saved per stage, with the start term set for them.
   const p = await (await page.request.get('/api/me/profile')).json();
-  expect(p.profile.team).toBe('Marketing and outreach');
+  expect(p.profile.team).toBeNull();
+  expect(p.profile.subteams).toEqual([{ id: 'team-events', name: 'Events' }]);
   expect(p.profile.pronouns).toBe('they/them');
   expect(p.profile.birthday).toBe('04-21');
   expect(p.profile.startTerm).toMatch(TERM);

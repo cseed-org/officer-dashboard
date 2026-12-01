@@ -103,7 +103,7 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
         ) : profile.status === 'error' ? (
           <ErrorState error={profile.error} onRetry={profile.reload} />
         ) : (
-          <ProfileForm data={profile.data} onSaved={profile.set} />
+          <ProfileForm data={profile.data} onSaved={profile.set} canPickDesign={me.isOwner || me.role === 'leadership'} />
         )}
       </Section>
 

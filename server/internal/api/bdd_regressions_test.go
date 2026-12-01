@@ -14,7 +14,7 @@ func TestInviteeSubteamMoveSurvivesSetupSave(t *testing.T) {
 	id := e.mustOK(e.get("/api/me", alex)).str("user", "id")
 	e.mustOK(e.do("PATCH", "/api/officers/"+id, map[string]any{"subteamId": "team-design"}, e.director()))
 	e.mustOK(e.do("PUT", "/api/me/profile", validProfile, alex))
-	if got := e.mustOK(e.get("/api/me", alex)).str("onboarding", "subteam", "id"); got != "team-design" {
+	if got := e.mustOK(e.get("/api/me", alex)).str("onboarding", "subteams", 0, "id"); got != "team-design" {
 		t.Fatalf("subteam after setup save = %q, want team-design", got)
 	}
 }

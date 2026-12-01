@@ -153,7 +153,7 @@ async function validate<N extends EndpointName>(name: N, method: string, data: u
 
 /**
  * Permission changes reach open tabs: every signed-in API response carries X-Perm-Version, a
- * fingerprint of the user's role, owner flag and subteam. When a response shows a version other
+ * fingerprint of the user's role, owner flag, team memberships and every team's design switch. When a response shows a version other
  * than the one the page is rendered for, PERMISSIONS_EVENT fires and lib/session.ts refetches
  * /api/me, which updates the nav and remounts the page for the new permissions.
  */

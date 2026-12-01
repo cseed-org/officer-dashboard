@@ -7,11 +7,9 @@ import (
 	"unicode/utf8"
 )
 
-// Teams are the subteams table. Leadership creates, renames and removes them; the Design
-// team is fixed, because design-desk powers follow the team named "Design" (design.go).
-
-// DesignTeamName is the team whose members run the design desk. Matched ignoring case.
-const DesignTeamName = "Design"
+// Teams are the subteams table. Leadership creates, renames and removes them, and turns
+// on "handles design requests" for any of them: design-desk powers follow that switch
+// (design.go), never a team's name. A person may be on several teams (officer_subteams).
 
 // TeamNameMax is the longest team name, in characters.
 const TeamNameMax = 60
@@ -21,21 +19,13 @@ var (
 	ErrTeamName = errors.New("team name must be 1 to 60 characters")
 	// ErrTeamNameTaken: another team already has the name, ignoring letter case.
 	ErrTeamNameTaken = errors.New("team name taken")
-	// ErrDesignTeamProtected: the Design team cannot be renamed or removed, and no other
-	// team may take its name.
-	ErrDesignTeamProtected = errors.New("the Design team is protected")
-	// ErrLastTeam: the only team besides Design cannot be removed.
+	// ErrLastTeam: the only team cannot be removed once organization setup is complete.
 	ErrLastTeam = errors.New("last team")
 	// ErrTeamInUse: the team still has people, invites or events, and no team to move them to.
 	ErrTeamInUse = errors.New("team in use")
 	// ErrTeamReassign: the team to move everything to is missing or is the one being removed.
 	ErrTeamReassign = errors.New("reassign target not found")
 )
-
-// IsDesignTeam reports whether name is the Design team's, in any letter case.
-func IsDesignTeam(name string) bool {
-	return strings.EqualFold(strings.TrimSpace(name), DesignTeamName)
-}
 
 // SubteamUse counts what still points at a team.
 type SubteamUse struct {
@@ -51,23 +41,20 @@ func (u SubteamUse) Total() int { return u.Profiles + u.Invites + u.Events + u.C
 // SubteamByID returns ErrNotFound for an unknown id.
 func (q *Queries) SubteamByID(ctx context.Context, id string) (*Subteam, error) {
 	var t Subteam
-	if err := q.q.QueryRowContext(ctx, `SELECT id,name FROM subteams WHERE id=?`, id).Scan(&t.ID, &t.Name); err != nil {
+	if err := q.q.QueryRowContext(ctx, `SELECT id,name,handles_design FROM subteams WHERE id=?`, id).Scan(&t.ID, &t.Name, &t.HandlesDesign); err != nil {
 		return nil, notFound(err)
 	}
 	return &t, nil
 }
 
-// teamName trims and checks a name, and refuses the Design team's.
+// teamName trims and checks a name. No name is reserved.
 func (q *Queries) teamName(ctx context.Context, name, exceptID string) (string, error) {
 	name = strings.TrimSpace(name)
 	if n := utf8.RuneCountInString(name); n < 1 || n > TeamNameMax {
 		return "", ErrTeamName
 	}
-	if IsDesignTeam(name) {
-		return "", ErrDesignTeamProtected
-	}
 	var taken int
-	// NOCASE folds ASCII letters, the same rule the design desk matches its team name by.
+	// NOCASE folds ASCII letters only.
 	if err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM subteams WHERE name = ? COLLATE NOCASE AND id <> ?`, name, exceptID).Scan(&taken); err != nil {
 		return "", err
 	}
@@ -78,50 +65,64 @@ func (q *Queries) teamName(ctx context.Context, name, exceptID string) (string, 
 }
 
 // CreateSubteam adds a team. The name is trimmed, 1 to 60 characters, and unique ignoring case.
-func (q *Queries) CreateSubteam(ctx context.Context, id, name string) (*Subteam, error) {
+func (q *Queries) CreateSubteam(ctx context.Context, id, name string, handlesDesign bool) (*Subteam, error) {
 	name, err := q.teamName(ctx, name, "")
 	if err != nil {
 		return nil, err
 	}
-	if err := q.Exec(ctx, `INSERT INTO subteams(id,name) VALUES(?,?)`, id, name); err != nil {
+	if err := q.Exec(ctx, `INSERT INTO subteams(id,name,handles_design) VALUES(?,?,?)`, id, name, handlesDesign); err != nil {
 		return nil, err
 	}
-	return &Subteam{ID: id, Name: name}, nil
+	return &Subteam{ID: id, Name: name, HandlesDesign: handlesDesign}, nil
 }
 
-// RenameSubteam renames a team under the same rules as CreateSubteam. Changing only the
-// letter case of a team's own name is allowed.
-func (q *Queries) RenameSubteam(ctx context.Context, id, name string) (*Subteam, error) {
+// SubteamPatch is what leadership may change on a team.
+type SubteamPatch struct {
+	Name          *string
+	HandlesDesign *bool
+}
+
+// UpdateSubteam renames a team (under the same rules as CreateSubteam; changing only the
+// letter case of its own name is allowed) and sets its design switch.
+func (q *Queries) UpdateSubteam(ctx context.Context, id string, p SubteamPatch) (*Subteam, error) {
 	cur, err := q.SubteamByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	if IsDesignTeam(cur.Name) {
-		return nil, ErrDesignTeamProtected
+	if p.Name != nil {
+		if cur.Name, err = q.teamName(ctx, *p.Name, id); err != nil {
+			return nil, err
+		}
 	}
-	if name, err = q.teamName(ctx, name, id); err != nil {
+	if p.HandlesDesign != nil {
+		cur.HandlesDesign = *p.HandlesDesign
+	}
+	if err := q.Exec(ctx, `UPDATE subteams SET name=?,handles_design=? WHERE id=?`, cur.Name, cur.HandlesDesign, id); err != nil {
 		return nil, err
 	}
-	if err := q.Exec(ctx, `UPDATE subteams SET name=? WHERE id=?`, name, id); err != nil {
-		return nil, err
-	}
-	return &Subteam{ID: id, Name: name}, nil
+	return cur, nil
 }
 
-// SubteamUsage counts the profiles, invites, events and calendar invitees on a team.
+// RenameSubteam renames a team. See UpdateSubteam.
+func (q *Queries) RenameSubteam(ctx context.Context, id, name string) (*Subteam, error) {
+	return q.UpdateSubteam(ctx, id, SubteamPatch{Name: &name})
+}
+
+// SubteamUsage counts the people, invites, events and calendar invitees on a team.
 func (q *Queries) SubteamUsage(ctx context.Context, id string) (SubteamUse, error) {
 	var u SubteamUse
 	err := q.q.QueryRowContext(ctx, `SELECT
- (SELECT count(*) FROM officer_profiles WHERE subteam_id=?1),
- (SELECT count(*) FROM invites WHERE subteam_id=?1),
+ (SELECT count(*) FROM officer_subteams WHERE subteam_id=?1),
+ (SELECT count(*) FROM invite_subteams WHERE subteam_id=?1),
  (SELECT count(*) FROM events WHERE host_subteam_id=?1),
  (SELECT count(*) FROM org_cal_invitees WHERE kind='subteam' AND ref=?1)`, id).Scan(&u.Profiles, &u.Invites, &u.Events, &u.CalendarInvitees)
 	return u, err
 }
 
-// SubteamMembers counts the officer profiles on each team, by team id.
+// SubteamMembers counts the people on each team, by team id. A person on several teams
+// counts on each.
 func (q *Queries) SubteamMembers(ctx context.Context) (map[string]int, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT subteam_id,count(*) FROM officer_profiles GROUP BY subteam_id`)
+	rows, err := q.q.QueryContext(ctx, `SELECT subteam_id,count(*) FROM officer_subteams GROUP BY subteam_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -138,32 +139,35 @@ func (q *Queries) SubteamMembers(ctx context.Context) (map[string]int, error) {
 	return out, rows.Err()
 }
 
-// OtherTeams counts the teams besides Design.
-func (q *Queries) OtherTeams(ctx context.Context) (int, error) {
+// TeamCount counts the teams.
+func (q *Queries) TeamCount(ctx context.Context) (int, error) {
 	var n int
-	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM subteams WHERE name <> ? COLLATE NOCASE`, DesignTeamName).Scan(&n)
+	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM subteams`).Scan(&n)
 	return n, err
 }
 
-// DeleteSubteam removes a team. Design, and the only team besides Design, stay. A team
-// still in use needs reassignTo: its profiles, invites, events and calendar invitees move
-// there first. Call it inside a write transaction, so the move and the delete land together.
-// The usage it found is returned, also with ErrTeamInUse.
+// DeleteSubteam removes a team. The last remaining team stays once organization setup is
+// complete. A team still in use needs reassignTo: people and invites that would be left
+// with no team get that team, the others just lose this one, and its events and calendar
+// invitees move there. Call it inside a write transaction, so the move and the delete land
+// together. The usage it found is returned, also with ErrTeamInUse.
 func (q *Queries) DeleteSubteam(ctx context.Context, id, reassignTo string) (SubteamUse, error) {
 	var use SubteamUse
-	cur, err := q.SubteamByID(ctx, id)
+	if _, err := q.SubteamByID(ctx, id); err != nil {
+		return use, err
+	}
+	teams, err := q.TeamCount(ctx)
 	if err != nil {
 		return use, err
 	}
-	if IsDesignTeam(cur.Name) {
-		return use, ErrDesignTeamProtected
-	}
-	others, err := q.OtherTeams(ctx)
-	if err != nil {
-		return use, err
-	}
-	if others <= 1 {
-		return use, ErrLastTeam
+	if teams <= 1 {
+		done, err := q.OrgSetupCompletedAt(ctx)
+		if err != nil {
+			return use, err
+		}
+		if done != nil {
+			return use, ErrLastTeam
+		}
 	}
 	if use, err = q.SubteamUsage(ctx, id); err != nil {
 		return use, err
@@ -179,8 +183,11 @@ func (q *Queries) DeleteSubteam(ctx context.Context, id, reassignTo string) (Sub
 			return use, err
 		}
 		for _, stmt := range []string{
-			`UPDATE officer_profiles SET subteam_id=?2 WHERE subteam_id=?1`,
-			`UPDATE invites SET subteam_id=?2 WHERE subteam_id=?1`,
+			// Only someone whose one team this is moves; anyone with another team keeps those.
+			`INSERT OR IGNORE INTO officer_subteams(user_id,subteam_id) SELECT a.user_id,?2 FROM officer_subteams a WHERE a.subteam_id=?1
+ AND NOT EXISTS(SELECT 1 FROM officer_subteams b WHERE b.user_id=a.user_id AND b.subteam_id<>?1)`,
+			`INSERT OR IGNORE INTO invite_subteams(invite_id,subteam_id) SELECT a.invite_id,?2 FROM invite_subteams a WHERE a.subteam_id=?1
+ AND NOT EXISTS(SELECT 1 FROM invite_subteams b WHERE b.invite_id=a.invite_id AND b.subteam_id<>?1)`,
 			`UPDATE events SET host_subteam_id=?2 WHERE host_subteam_id=?1`,
 			// ref has no foreign key and (event_id,kind,ref) is the primary key: an event that
 			// already invites the target team keeps that one row.
@@ -193,8 +200,15 @@ func (q *Queries) DeleteSubteam(ctx context.Context, id, reassignTo string) (Sub
 	} else if use.Total() > 0 {
 		return use, ErrTeamInUse
 	}
-	if err := q.Exec(ctx, `DELETE FROM org_cal_invitees WHERE kind='subteam' AND ref=?`, id); err != nil {
-		return use, err
+	for _, stmt := range []string{
+		`DELETE FROM officer_subteams WHERE subteam_id=?`,
+		`DELETE FROM invite_subteams WHERE subteam_id=?`,
+		`DELETE FROM org_cal_invitees WHERE kind='subteam' AND ref=?`,
+		`DELETE FROM subteams WHERE id=?`,
+	} {
+		if err := q.Exec(ctx, stmt, id); err != nil {
+			return use, err
+		}
 	}
-	return use, q.Exec(ctx, `DELETE FROM subteams WHERE id=?`, id)
+	return use, nil
 }

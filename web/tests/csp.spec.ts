@@ -63,7 +63,7 @@ test('an invitee on /onboarding plays the hello intro to the end without violati
   const errors = watchErrors(page);
   await devSignIn(page, { as: 'director' });
   const id = `9${String(Date.now()).padStart(13, '0')}${Math.floor(Math.random() * 1e4).toString().padStart(4, '0')}`;
-  const r = await page.request.post('/api/invites', { data: { name: 'CSP Intro', discordId: id, subteamId: 'team-events', method: 'link' } });
+  const r = await page.request.post('/api/invites', { data: { name: 'CSP Intro', discordId: id, subteamIds: ['team-events'], method: 'link' } });
   expect(r.ok()).toBe(true);
   await page.goto('about:blank');
   await page.context().clearCookies();

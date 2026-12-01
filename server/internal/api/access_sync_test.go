@@ -327,8 +327,8 @@ func TestInviteChipUsesTheWorkersExpiryRule(t *testing.T) {
 	s := newSyncEnv(t)
 	d := s.director()
 	created := s.clock.Add(-8 * 24 * time.Hour).UnixMilli()
-	s.exec(`INSERT INTO invites(id,name,discord_id,subteam_id,invited_by,method,token_hash,expires_at,access_email,created_at)
- VALUES('inv-old','Old Invite','100000000000000780','team-events','user-director','link','h-old',NULL,'old.invite@example.org',?)`, created)
+	s.exec(`INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,expires_at,access_email,created_at)
+ VALUES('inv-old','Old Invite','100000000000000780','user-director','link','h-old',NULL,'old.invite@example.org',?)`, created)
 	s.pass() // the switch-on preview: a plan exists
 	raw := string(s.mustOK(s.get("/api/invites", d)).Raw)
 	if !strings.Contains(raw, `"access":{"email":"old.invite@example.org","state":"none"}`) {

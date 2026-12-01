@@ -55,7 +55,7 @@ func TestAdminCreatedUsersGoThroughOnboarding(t *testing.T) {
 	created := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000099", "name": "Sam Lee", "subteamId": "team-build"}, e.director()))
 	sam := e.as(created.str("user", "id"))
 	me := e.mustOK(e.get("/api/me", sam))
-	if me.num("onboarding", "step") != 1 || me.str("onboarding", "name") != "Sam Lee" || me.str("onboarding", "subteam", "id") != "team-build" {
+	if me.num("onboarding", "step") != 1 || me.str("onboarding", "name") != "Sam Lee" || me.str("onboarding", "subteams", 0, "id") != "team-build" {
 		t.Fatalf("me %s", me.Raw)
 	}
 	expectStatus(t, "gated", e.get("/api/events", sam), 403)
@@ -77,23 +77,23 @@ func TestEditingAnInviteUpdatesTheOnboardingDetails(t *testing.T) {
 	expectStatus(t, "officer edits", e.do("PATCH", "/api/invites/"+id, map[string]any{"name": "Alexandra Chen"}, e.officer()), 403)
 	expectStatus(t, "bad subteam", e.do("PATCH", "/api/invites/"+id, map[string]any{"subteamId": "team-nope"}, e.director()), 400)
 	r := e.mustOK(e.do("PATCH", "/api/invites/"+id, map[string]any{"name": "Alexandra Chen", "subteamId": "team-build"}, e.director()))
-	if r.str("invite", "name") != "Alexandra Chen" || r.str("invite", "subteam", "id") != "team-build" {
+	if r.str("invite", "name") != "Alexandra Chen" || r.str("invite", "subteams", 0, "id") != "team-build" {
 		t.Fatalf("patch %s", r.Raw)
 	}
 	me := e.mustOK(e.get("/api/me", alex))
-	if me.str("user", "name") != "Alexandra Chen" || me.str("onboarding", "name") != "Alexandra Chen" || me.str("onboarding", "subteam", "id") != "team-build" {
+	if me.str("user", "name") != "Alexandra Chen" || me.str("onboarding", "name") != "Alexandra Chen" || me.str("onboarding", "subteams", 0, "id") != "team-build" {
 		t.Fatalf("me after edit %s", me.Raw)
 	}
 	// The profile takes the new subteam, and a later edit moves the saved profile too.
 	p := e.mustOK(e.do("PUT", "/api/me/profile", validProfile, alex))
-	if p.str("profile", "subteam", "id") != "team-build" {
+	if p.str("profile", "subteams", 0, "id") != "team-build" {
 		t.Fatalf("profile %s", p.Raw)
 	}
 	e.mustOK(e.do("PATCH", "/api/invites/"+id, map[string]any{"subteamId": "team-design"}, e.director()))
-	if me := e.mustOK(e.get("/api/me", alex)); me.str("onboarding", "subteam", "id") != "team-design" {
+	if me := e.mustOK(e.get("/api/me", alex)); me.str("onboarding", "subteams", 0, "id") != "team-design" {
 		t.Fatalf("me %s", me.Raw)
 	}
-	if p := e.mustOK(e.do("PUT", "/api/me/profile", validProfile, alex)); p.str("profile", "subteam", "id") != "team-design" {
+	if p := e.mustOK(e.do("PUT", "/api/me/profile", validProfile, alex)); p.str("profile", "subteams", 0, "id") != "team-design" {
 		t.Fatalf("profile after second edit %s", p.Raw)
 	}
 	if e.scalar(`SELECT count(*) FROM audit_log WHERE action='invite.updated' AND entity_id=?`, id) != int64(2) {

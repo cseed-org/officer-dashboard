@@ -142,7 +142,7 @@ func (q *Queries) OrgACLGeneration(ctx context.Context) (int64, error) {
 // Expand invitees against the live People/Officers roster when a job is sent.
 func (q *Queries) OrgInviteeEmails(ctx context.Context, id string) ([]string, error) {
 	rows, err := q.q.QueryContext(ctx, `SELECT lower(trim(ref)) FROM org_cal_invitees WHERE event_id=? AND kind='email'
- UNION SELECT lower(trim(u.email)) FROM users u JOIN org_cal_invitees i ON i.event_id=? AND ((i.kind='user' AND i.ref=u.id) OR (i.kind='subteam' AND EXISTS(SELECT 1 FROM officer_profiles p WHERE p.user_id=u.id AND p.subteam_id=i.ref))) WHERE u.active=1 AND u.email IS NOT NULL`, id, id)
+ UNION SELECT lower(trim(u.email)) FROM users u JOIN org_cal_invitees i ON i.event_id=? AND ((i.kind='user' AND i.ref=u.id) OR (i.kind='subteam' AND EXISTS(SELECT 1 FROM officer_subteams p WHERE p.user_id=u.id AND p.subteam_id=i.ref))) WHERE u.active=1 AND u.email IS NOT NULL`, id, id)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +171,7 @@ func (q *Queries) OrgFullResync(ctx context.Context, key string, ids []string, n
 // emails it expands to at push time. Groups with no active members are absent.
 func (q *Queries) OrgInviteeExpansion(ctx context.Context, id string) (map[string][]string, error) {
 	rows, err := q.q.QueryContext(ctx, `SELECT i.kind, i.ref, lower(trim(u.email)) FROM org_cal_invitees i JOIN users u
- ON (i.kind='user' AND i.ref=u.id) OR (i.kind='subteam' AND EXISTS(SELECT 1 FROM officer_profiles p WHERE p.user_id=u.id AND p.subteam_id=i.ref))
+ ON (i.kind='user' AND i.ref=u.id) OR (i.kind='subteam' AND EXISTS(SELECT 1 FROM officer_subteams p WHERE p.user_id=u.id AND p.subteam_id=i.ref))
  WHERE i.event_id=? AND u.active=1 AND u.email IS NOT NULL`, id)
 	if err != nil {
 		return nil, err

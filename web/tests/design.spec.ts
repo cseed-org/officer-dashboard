@@ -3,7 +3,7 @@ import { overflow, settle, THEMES, useTheme, watchErrors, devSignIn } from './he
 
 /**
  * Design requests against the seeded Go server (DEV_AUTH=1): Priya (officer) requests,
- * Riley (Design subteam) takes it and moves it to review, only Priya approves it.
+ * Riley (on Design, the team that handles design requests) takes it and moves it to review, only Priya approves it.
  */
 async function signIn(page: Page, user: 'user-priya' | 'user-riley' | 'user-director') {
   const as = user === 'user-director' ? 'director' : 'officer';

@@ -316,7 +316,7 @@ export default function DesignView({ me }: { me: CurrentUser }) {
                   ))}
                 </div>
               </div>
-              {d.designers.length === 0 && d.items.length > 0 && <p class="notice notice--attention">Nobody is on the Design subteam yet, so no one can pick these up.</p>}
+              {d.designers.length === 0 && <NoDesignTeam leadership={me.role === 'leadership' || me.isOwner} />}
               {d.items.length === 0 ? (
                 <div class="state state--brand" data-state="empty">
                   <p class="state-title">No design requests yet</p>
@@ -1062,4 +1062,26 @@ function List({ data, items, menu }: { data: DesignRequestsListResponse; items: 
     },
   ];
   return <DataTable rows={rows} columns={columns} rowKey={(i) => i.id} caption="Design requests list" />;
+}
+
+/**
+ * Nobody can pick up design requests: either no team has "handles design requests" on, or
+ * the teams that do have no members. Leadership gets a link to where teams are managed.
+ */
+function NoDesignTeam({ leadership }: { leadership: boolean }) {
+  const [hasTeam, setHasTeam] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    api('subteamsList').then((r) => live && setHasTeam(r.subteams.some((t) => t.handlesDesign)), () => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (hasTeam === null) return null;
+  return (
+    <p class="notice notice--attention" data-no-design-team>
+      {hasTeam ? 'Nobody is on a team that handles design requests yet, so no one can pick these up.' : 'No team handles design requests yet, so no one can pick these up.'}{' '}
+      {leadership ? <a href="/settings#teams">Manage teams in Settings</a> : 'Ask leadership to set one up.'}
+    </p>
+  );
 }

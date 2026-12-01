@@ -55,7 +55,7 @@ test('Board Members: open from the list, stats and activity, edit, Esc, Back and
   await page.goForward();
   await expect(openDialog(page).getByRole('heading', { level: 2, name: 'Priya Shah' })).toBeVisible();
 
-  // Edit from the Manage tab (same rules as before: directors change subteam, title, term).
+  // Edit from the Manage tab (same rules as before: directors change teams, title, term).
   await openDialog(page).getByRole('tab', { name: 'Manage', exact: true }).click();
   const title = openDialog(page).getByLabel('Title', { exact: true });
   await title.fill('VP Events (acting)');
@@ -109,7 +109,7 @@ test('Members: a row opens the drawer and old ?id= links land on ?person=', asyn
 });
 
 test('Members: an officer with no membership record opens in the drawer, not on another page', async ({ page }) => {
-  const officer = { id: 'user-solo', name: 'Sol Okafor', title: 'VP Outreach', subteam: 'Outreach', email: 'sol@uw.example', memberId: null };
+  const officer = { id: 'user-solo', name: 'Sol Okafor', title: 'VP Outreach', subteams: ['Outreach'], email: 'sol@uw.example', memberId: null };
   await page.route('**/api/members?*', (route) =>
     route.fulfill({ json: { officers: [officer], officerRows: [officer], items: [], total: 1, offset: 0, limit: 25, connected: true, lastSync: Date.now(), syncError: '', facets: { campus: [], grad_year: [] } } }),
   );

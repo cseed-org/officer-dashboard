@@ -3,14 +3,14 @@ import type { Ref } from 'preact';
 import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
 import type { MyProfile, ProfileResponse, ProfileUpsertRequest } from '../../lib/contracts';
 import { isEmail, isGradMonth, isLinkedIn, PROFILE_MAX } from '../../lib/profileRules';
-import { OFFICER_TEAMS } from '../../lib/officerTeams';
+import { sameTeamIds, teamNames, TeamPicker, focusTeamPicker } from '../components/TeamPicker';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DAYS_IN = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const pad = (n: number) => String(n).padStart(2, '0');
 
 type Values = Record<
-  'phone' | 'month' | 'day' | 'preferredName' | 'pronouns' | 'personalEmail' | 'schoolEmail' | 'gradDate' | 'title' | 'team' | 'linkedin' | 'subteamId',
+  'phone' | 'month' | 'day' | 'preferredName' | 'pronouns' | 'personalEmail' | 'schoolEmail' | 'gradDate' | 'title' | 'linkedin',
   string
 >;
 
@@ -26,26 +26,24 @@ function initial(p: MyProfile | null): Values {
     schoolEmail: p?.schoolEmail ?? '',
     gradDate: p?.gradDate ?? '',
     title: p?.title ?? '',
-    team: p?.team ?? '',
     linkedin: p?.linkedin ?? '',
-    subteamId: p?.subteam?.id ?? '',
   };
 }
 
-const OPTIONAL = ['preferredName', 'pronouns', 'personalEmail', 'schoolEmail', 'gradDate', 'title', 'team', 'linkedin'] as const;
+const OPTIONAL = ['preferredName', 'pronouns', 'personalEmail', 'schoolEmail', 'gradDate', 'title', 'linkedin'] as const;
 
 /** The intake form shows the profile in three stages; Settings shows all of it (no section). */
 export type ProfileSection = 'basics' | 'about' | 'role';
 const SECTION_FIELDS: Record<ProfileSection, string[]> = {
-  basics: ['phone', 'birthday', 'subteamId'],
+  basics: ['phone', 'birthday', 'subteamIds'],
   about: ['preferredName', 'pronouns', 'personalEmail', 'schoolEmail'],
-  role: ['team', 'title', 'gradDate', 'linkedin'],
+  role: ['title', 'gradDate', 'linkedin'],
 };
 
 const MAX: Partial<Record<keyof Values, number>> = PROFILE_MAX;
 
 /** Client checks with the same copy as the server, so errors read the same either way. */
-function check(v: Values, needsSubteam: boolean, section?: ProfileSection): Record<string, string> {
+function check(v: Values, teamIds: string[], needsSubteam: boolean, section?: ProfileSection): Record<string, string> {
   const e: Record<string, string> = {};
   const digits = v.phone.replace(/\D/g, '').length;
   if (!v.phone.trim()) e.phone = 'Enter your phone number';
@@ -56,7 +54,7 @@ function check(v: Values, needsSubteam: boolean, section?: ProfileSection): Reco
   if (v.schoolEmail && !isEmail(v.schoolEmail.trim())) e.schoolEmail = 'Enter a valid email, like you@school.edu';
   if (v.gradDate.trim() && !isGradMonth(v.gradDate.trim())) e.gradDate = 'Enter a month, like 2028-05';
   if (v.linkedin.trim() && !isLinkedIn(v.linkedin.trim())) e.linkedin = 'Use your https://linkedin.com/in/… address';
-  if (needsSubteam && !v.subteamId) e.subteamId = 'Choose your subteam';
+  if (needsSubteam && teamIds.length === 0) e.subteamIds = 'Choose at least one team';
   if (!section) return e;
   // A stage only reports its own fields; earlier stages were saved when they were left.
   return Object.fromEntries(Object.entries(e).filter(([k]) => SECTION_FIELDS[section].includes(k)));
@@ -80,6 +78,7 @@ export function ProfileForm({
   handle,
   showSave = true,
   section,
+  canPickDesign = false,
 }: {
   data: ProfileResponse;
   onSaved?: (r: ProfileResponse) => void;
@@ -88,6 +87,8 @@ export function ProfileForm({
   showSave?: boolean;
   /** Intake only: show one stage of the form. The other stages stay mounted, so nothing typed is lost. */
   section?: ProfileSection;
+  /** Leadership and owners may put themselves on a team that handles design requests. */
+  canPickDesign?: boolean;
 }) {
   const [v, setV] = useState<Values>(() => initial(data.profile));
   const savedValues = useRef<Values>(initial(data.profile));
@@ -98,7 +99,10 @@ export function ProfileForm({
   const [moreOpen, setMoreOpen] = useState(() => OPTIONAL.some((k) => !!initial(data.profile)[k]));
   const form = useRef<HTMLFormElement>(null);
   const needsSubteam = !data.subteamLocked;
-  const subteamName = data.profile?.subteam?.name ?? data.defaultSubteam?.name ?? null;
+  const startTeams = () => (data.profile?.subteams.length ? data.profile.subteams : data.defaultSubteams).map((t) => t.id);
+  const [teamIds, setTeamIds] = useState<string[]>(startTeams);
+  const savedTeams = useRef<string[]>(startTeams());
+  const subteamName = teamNames(data.profile?.subteams.length ? data.profile.subteams : data.defaultSubteams) || null;
 
   const set = (k: keyof Values) => (e: Event) => {
     const val = (e.target as HTMLInputElement).value;
@@ -109,15 +113,15 @@ export function ProfileForm({
   };
 
   const focusFirst = (errs: Record<string, string>) => {
-    const order = ['phone', 'birthday', 'subteamId', ...OPTIONAL];
+    const order = ['phone', 'birthday', 'subteamIds', ...OPTIONAL];
     const first = order.find((k) => errs[k]);
     if (!first) return;
     if ((OPTIONAL as readonly string[]).includes(first)) setMoreOpen(true);
-    requestAnimationFrame(() => form.current?.querySelector<HTMLElement>(`#pf-${first === 'birthday' ? 'month' : first}`)?.focus());
+    requestAnimationFrame(() => (first === 'subteamIds' ? focusTeamPicker('pf-subteamIds') : form.current?.querySelector<HTMLElement>(`#pf-${first === 'birthday' ? 'month' : first}`)?.focus()));
   };
 
   const submit = async (): Promise<boolean> => {
-    const errs = check(v, needsSubteam, section);
+    const errs = check(v, teamIds, needsSubteam, section);
     setErrors(errs);
     setFormError(null);
     if (Object.keys(errs).length) {
@@ -134,19 +138,22 @@ export function ProfileForm({
       schoolEmail: opt(v.schoolEmail),
       gradDate: opt(v.gradDate),
       title: opt(v.title),
-      team: opt(v.team),
       linkedin: opt(v.linkedin),
-      ...(needsSubteam ? { subteamId: v.subteamId } : {}),
+      ...(needsSubteam ? { subteamIds: teamIds } : {}),
     };
     setBusy(true);
     try {
       const r = await api('profilePut', { body });
       savedValues.current = v;
+      savedTeams.current = teamIds;
       setSaved(true);
       onSaved?.(r);
       return true;
     } catch (e) {
       const fe = fieldErrors(e);
+      // The server may name the single-team alias.
+      if (fe.subteamId && !fe.subteamIds) fe.subteamIds = fe.subteamId;
+      delete fe.subteamId;
       if (Object.keys(fe).length) {
         setErrors(fe);
         const hidden = section && Object.keys(fe).filter((field) => !SECTION_FIELDS[section].includes(field));
@@ -158,8 +165,8 @@ export function ProfileForm({
       setBusy(false);
     }
   };
-  const dirty = () => (Object.keys(v) as (keyof Values)[]).some((k) => v[k].trim() !== savedValues.current[k].trim());
-  useImperativeHandle(handle as Ref<ProfileFormHandle>, () => ({ submit, dirty }), [v, needsSubteam, section]);
+  const dirty = () => (Object.keys(v) as (keyof Values)[]).some((k) => v[k].trim() !== savedValues.current[k].trim()) || !sameTeamIds(teamIds, savedTeams.current);
+  useImperativeHandle(handle as Ref<ProfileFormHandle>, () => ({ submit, dirty }), [v, teamIds, needsSubteam, section]);
 
   const desc = (id: string, hint = false) => {
     const ids = [hint && `pf-${id}-hint`, errors[id] && `pf-${id}-error`].filter(Boolean).join(' ');
@@ -191,24 +198,8 @@ export function ProfileForm({
       {text('schoolEmail', 'School email', 'email', 'email')}
     </>
   );
-  const teams: string[] = [...OFFICER_TEAMS];
-  if (v.team && !teams.includes(v.team)) teams.unshift(v.team);
   const roleFields = (
     <>
-      <div class="field">
-        <label class="field-label" for="pf-team">
-          Team or committee
-        </label>
-        <select class="select" id="pf-team" value={v.team} onChange={set('team')} {...desc('team')}>
-          <option value="">Choose one</option>
-          {teams.map((t) => (
-            <option key={t} value={t}>
-              {t}
-            </option>
-          ))}
-        </select>
-        {err('team')}
-      </div>
       {text('title', 'Title', 'text', 'organization-title')}
       <div class="field">
         <label class="field-label" for="pf-gradDate">
@@ -283,20 +274,20 @@ export function ProfileForm({
           {err('birthday')}
         </fieldset>
         {needsSubteam && (
-          <div class="field">
-            <label class="field-label" for="pf-subteamId">
-              Subteam · required
-            </label>
-            <select class="select" id="pf-subteamId" value={v.subteamId} onChange={set('subteamId')} {...desc('subteamId')}>
-              <option value="">Choose a subteam</option>
-              {data.subteams.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-            {err('subteamId')}
-          </div>
+          <TeamPicker
+            id="pf-subteamIds"
+            label="Teams · required"
+            teams={data.subteams}
+            value={teamIds}
+            blockDesign={!canPickDesign}
+            error={errors.subteamIds}
+            hint="Choose every team you are on."
+            onChange={(ids) => {
+              setTeamIds(ids);
+              setSaved(false);
+              if (errors.subteamIds) setErrors(({ subteamIds: _, ...rest }) => rest);
+            }}
+          />
         )}
       </div>
       {section ? (
@@ -323,7 +314,7 @@ export function ProfileForm({
         </details>
       )}
       <p class="field-hint" hidden={!!section && section !== 'basics'}>
-        {subteamName ? `Name, Discord and subteam (${subteamName}) come from your invitation or a director.` : 'Name and Discord come from your account.'}
+        {needsSubteam || !subteamName ? 'Name and Discord come from your account.' : `Name, Discord and teams (${subteamName}) come from your invitation or a director.`}
       </p>
       {formError && (
         <p class="notice notice--negative" role="alert">

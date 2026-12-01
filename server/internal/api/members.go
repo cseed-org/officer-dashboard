@@ -101,12 +101,13 @@ func (c *Ctx) membersList() error {
 // existing member row shares one of the officer's emails; that row gets the badge instead of
 // a second line. Display only: nothing is written to member records.
 type MemberOfficerDTO struct {
-	ID       string  `json:"id"`
-	Name     string  `json:"name"`
-	Title    *string `json:"title"`
-	Subteam  *string `json:"subteam"`
-	Email    string  `json:"email"`
-	MemberID *string `json:"memberId"`
+	ID    string  `json:"id"`
+	Name  string  `json:"name"`
+	Title *string `json:"title"`
+	// Subteams are the names of the officer's teams.
+	Subteams []string `json:"subteams"`
+	Email    string   `json:"email"`
+	MemberID *string  `json:"memberId"`
 }
 
 // officerOnlyRows are active officers with no member row, narrowed by the same filters the
@@ -166,11 +167,11 @@ func (c *Ctx) memberOfficers(ctx context.Context, q *store.Queries) ([]MemberOff
 		if !u.Active {
 			continue
 		}
-		o := MemberOfficerDTO{ID: u.ID, Name: u.Name, Title: u.Title}
+		o := MemberOfficerDTO{ID: u.ID, Name: u.Name, Title: u.Title, Subteams: []string{}}
 		emails := []string{}
 		if p, ok := profiles[u.ID]; ok {
-			if t := people.subteam(p.SubteamID); t != nil {
-				o.Subteam = &t.Name
+			for _, t := range people.teams(p.SubteamIDs) {
+				o.Subteams = append(o.Subteams, t.Name)
 			}
 			emails = append(emails, deref(p.SchoolEmail), deref(p.PersonalEmail))
 			if p.Title != nil && o.Title == nil {

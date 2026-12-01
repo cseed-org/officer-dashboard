@@ -31,7 +31,7 @@ func requireOrgSetup(ctx context.Context, q *store.Queries) error {
 	return nil
 }
 
-// orgSetupMissing lists what completion still needs: a name, and a team besides Design.
+// orgSetupMissing lists what completion still needs: a name, and at least one team.
 func orgSetupMissing(ctx context.Context, q *store.Queries) ([]string, error) {
 	missing := []string{}
 	s, err := q.ClubSettings(ctx)
@@ -41,7 +41,7 @@ func orgSetupMissing(ctx context.Context, q *store.Queries) ([]string, error) {
 	if strings.TrimSpace(s.OrgName) == "" {
 		missing = append(missing, "orgName")
 	}
-	teams, err := q.OtherTeams(ctx)
+	teams, err := q.TeamCount(ctx)
 	if err != nil {
 		return nil, err
 	}

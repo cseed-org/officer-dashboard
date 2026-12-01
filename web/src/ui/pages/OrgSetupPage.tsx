@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
-import type { ClubSettings, CurrentUser, Subteam, Team } from '../../lib/contracts';
+import type { ClubSettings, CurrentUser, SubteamOption, Team } from '../../lib/contracts';
 import { clearCachedRole } from '../../lib/session';
 import { browserTimezone, timezoneOptions } from '../../lib/timezone';
 import { Field, describe } from '../components/kit';
 import { LogoImages } from '../onboarding/LogoMark';
 import { markGreetingSignedOut } from '../views/home/browserGreeting';
 import { InviteDialog } from '../views/OfficersView';
-import { isDesignTeam, TeamsPanel } from '../views/TeamsPanel';
+import { TeamsPanel } from '../views/TeamsPanel';
 import { SetupChecklist } from './SetupPage';
 
 /**
@@ -100,7 +100,6 @@ export default function OrgSetupPage() {
     setStep(to);
   };
 
-  const others = teams.filter((t) => !isDesignTeam(t.name));
   /** A field's error goes away as soon as it is edited. */
   const edit = (field: string, set: (v: string) => void) => (e: { currentTarget: HTMLInputElement }) => {
     set(e.currentTarget.value);
@@ -165,7 +164,7 @@ export default function OrgSetupPage() {
   const next = () => {
     if (step === 1) return void saveOrganization();
     if (step === 2) {
-      if (!others.length) return setError('Add at least one team. Design alone isn’t enough: it only runs the design desk.');
+      if (!teams.length) return setError('Add at least one team.');
       return show(3);
     }
     if (step === 3) return void finish();
@@ -226,12 +225,12 @@ export default function OrgSetupPage() {
   ];
   const ledes = [
     'This dashboard is new, so start with the basics. Officers see the name on their invitations, and the time zone on every date. You can change all of it later in Settings.',
-    'Teams are the groups officers belong to, like Operations or Events. Everyone picks one when they join, so add at least one. The Design team is already here: its members run the design desk.',
+    'Teams are the groups officers belong to, like Operations or Events. Everyone is on at least one, so add at least one. Turn on “Handles design requests” for any team whose members should run the design desk.',
     'Check what you’ve set, and what the install still needs. Nothing below has to be done before you finish. Finishing lets you start inviting people.',
     `${club.orgName || 'Your organization'} is set up. Invite your first officers now, or skip this and do it from Board/Officers whenever you’re ready.`,
   ];
   const nextLabel = step === 3 ? 'Finish setup' : step === 4 ? (sent ? (data.onboarding ? 'Continue to your profile' : 'Go to dashboard') : 'Skip for now') : 'Continue';
-  const subteams: Subteam[] = teams.map(({ id, name }) => ({ id, name }));
+  const subteams: SubteamOption[] = teams.map(({ id, name, handlesDesign }) => ({ id, name, handlesDesign }));
 
   let body: preact.ComponentChildren = null;
   if (step === 1)
@@ -260,7 +259,7 @@ export default function OrgSetupPage() {
   if (step === 2)
     body = (
       <div class="onb-form">
-        <TeamsPanel onChange={(list) => { setTeams(list); if (list.some((t) => !isDesignTeam(t.name))) setError(''); }} />
+        <TeamsPanel keepLast={false} onChange={(list) => { setTeams(list); if (list.length) setError(''); }} />
       </div>
     );
   if (step === 3)
