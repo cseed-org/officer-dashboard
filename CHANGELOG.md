@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.0](https://github.com/cseed-org/officer-dashboard/compare/v0.15.1...v0.16.0) (2026-12-01)
+
+
+### Features
+
+* organization setup and team management ([#145](https://github.com/cseed-org/officer-dashboard/issues/145)) ([853e42e](https://github.com/cseed-org/officer-dashboard/commit/853e42ec37409aec000ca76d13bf559e33d9a9ee))
+
 ## [0.15.1](https://github.com/cseed-org/officer-dashboard/compare/v0.15.0...v0.15.1) (2026-11-30)
 
 
