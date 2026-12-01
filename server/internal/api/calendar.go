@@ -209,12 +209,13 @@ func (c *Ctx) googleCallback() error {
 	}
 	now := c.S.nowMs()
 	exp := now + tok.ExpiresIn*1000
-	sealedAccess := c.S.sealer().Seal(tok.AccessToken)
-	t := store.GoogleToken{UserID: c.User.ID, AccountSub: &acct.Sub, SealedRefresh: c.S.sealer().Seal(tok.RefreshToken), SealedAccess: &sealedAccess, AccessExpires: &exp, ConnectedAt: now}
+	t := store.GoogleToken{UserID: c.User.ID, AccountSub: &acct.Sub, AccessExpires: &exp, ConnectedAt: now}
 	if acct.Email != "" {
 		t.AccountEmail = &acct.Email
 	}
-	err = c.S.db.Write(ctx, func(w *store.Queries) error {
+	err = c.S.sealedWrite(ctx, func(sl *calendar.Sealer, w *store.Queries) error {
+		sealedAccess := sl.Seal(tok.AccessToken)
+		t.SealedRefresh, t.SealedAccess = sl.Seal(tok.RefreshToken), &sealedAccess
 		if err := w.SaveGoogleToken(ctx, t); err != nil {
 			return err
 		}
@@ -260,9 +261,7 @@ func (c *Ctx) googleDisconnect() error {
 		if err != nil {
 			return err
 		}
-		if c.S.sealer() != nil {
-			refresh, _ = c.S.sealer().Open(t.SealedRefresh)
-		}
+		refresh, _ = c.S.sealer().Open(t.SealedRefresh) // a nil sealer opens nothing
 		if err := q.DeleteGoogleToken(ctx, u.ID); err != nil {
 			return err
 		}
@@ -288,9 +287,9 @@ func (c *Ctx) googleDisconnect() error {
 	if switched {
 		c.S.kickCalendar()
 	}
-	if refresh != "" && c.S.google() != nil {
+	if g := c.S.google(); refresh != "" && g != nil {
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		c.S.google().Revoke(rctx, refresh)
+		g.Revoke(rctx, refresh)
 		cancel()
 	}
 	writeJSON(c.W, 200, out)
@@ -340,7 +339,8 @@ func (s *Server) deliverOne(ctx context.Context, r recipient, ev calendar.Event,
 	res := func(status, msg string) deliveryResult { return deliveryResult{Status: status, Message: msg} }
 	switch r.Mode {
 	case "google":
-		if s.google() == nil {
+		g := s.google() // read once: an owner can remove the client meanwhile
+		if g == nil {
 			return res("not_configured", "Google Calendar sync is not configured on this dashboard.")
 		}
 		access, err := s.googleAccess(ctx, r.UserID)
@@ -357,7 +357,7 @@ func (s *Server) deliverOne(ctx context.Context, r recipient, ev calendar.Event,
 		// A new event gets the dashboard's own stable id for this calendar, so repeating an
 		// insert whose result was lost updates the first copy instead of adding another.
 		dest, _ := s.destination(ctx, r)
-		id, err := s.google().UpsertEvent(ctx, access, known, calendar.EventID(ev.UID, dest), ev)
+		id, err := g.UpsertEvent(ctx, access, known, calendar.EventID(ev.UID, dest), ev)
 		if err != nil {
 			return deliveryResult{Status: "failed", Message: googleMessage(err), Revoked: errors.Is(err, calendar.ErrGoogleRevoked)}
 		}
@@ -404,22 +404,26 @@ func (s *Server) googleAccess(ctx context.Context, userID string) (string, error
 		return "", err
 	}
 	now := s.nowMs()
+	sl, g := s.sealer(), s.google() // each read once: an owner can replace or remove them
 	if t.SealedAccess != nil && t.AccessExpires != nil && *t.AccessExpires-60_000 > now {
-		if a, err := s.sealer().Open(*t.SealedAccess); err == nil {
+		if a, err := sl.Open(*t.SealedAccess); err == nil {
 			return a, nil
 		}
 	}
-	refresh, err := s.sealer().Open(t.SealedRefresh)
+	refresh, err := sl.Open(t.SealedRefresh)
 	if err != nil {
 		return "", err
 	}
-	tok, err := s.google().Refresh(ctx, refresh)
+	if g == nil {
+		return "", errGoogleNotConfigured
+	}
+	tok, err := g.Refresh(ctx, refresh)
 	if err != nil {
 		return "", err
 	}
 	exp := now + tok.ExpiresIn*1000
-	err = s.db.Write(ctx, func(q *store.Queries) error {
-		return q.UpdateGoogleAccess(ctx, userID, s.sealer().Seal(tok.AccessToken), exp)
+	err = s.sealedWrite(ctx, func(sl *calendar.Sealer, q *store.Queries) error {
+		return q.UpdateGoogleAccess(ctx, userID, sl.Seal(tok.AccessToken), exp)
 	})
 	return tok.AccessToken, err
 }

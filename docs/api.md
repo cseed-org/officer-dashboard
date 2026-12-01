@@ -1044,15 +1044,21 @@ token 401, and an agent acting for an owner 403. None is an MCP tool.
   client ID and the Drive root folder ID are returned in full. `writable` is false when the
   server has no managed secrets directory it can write; `enableCommands` then lists the host
   commands that add it.
-- `PUT /api/settings/connections/{name}` `{values: {<field>: string}, force?}` → checks the
+- `PUT /api/settings/connections/{name}` `{values: {<field>: string}, force?, reconnect?}` → checks the
   format, tests the values, writes the files, swaps the affected client in and returns
-  `{connection, test: {ok, message}}`. Every field of the connection is required. 400 for a
+  `{connection, test: {ok, message}, reconnectRequired}`. Every field of the connection is required. 400 for a
   malformed value (never bypassed by `force`); 409 `conflict` with
   `details: {reason: "test_failed", test}` when the test fails and `force` is not true; 503
   `not_configured` with `details.enableCommands` when the page is read-only; 429 past 20
   tests and saves a minute per owner.
-- `DELETE /api/settings/connections/{name}` → removes the saved files; the host value is in
-  effect again. Returns `{connection}`.
+- `DELETE /api/settings/connections/{name}` `?reconnect=true` → removes the saved files; the
+  host value is in effect again. Returns `{connection, reconnectRequired}`.
+- For `google-oauth`, a save or removal after which some stored Google tokens could not be
+  opened (no client is left, or the new secret and the ones the server still knows do not
+  open them) is refused with 409 `conflict`, `details: {reason: "reconnect_required",
+  accounts}`, and nothing changes. `reconnect: true` (PUT body) or `?reconnect=true`
+  (DELETE) confirms it; `reconnectRequired` then counts the accounts that must reconnect
+  (0 otherwise).
 - `POST /api/settings/connections/{name}/test` `{values?}` → `{ok, message}` for the given
   values, or for the values in effect when none are given. It never changes anything.
 

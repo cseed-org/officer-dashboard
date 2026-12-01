@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -9,6 +11,7 @@ import (
 	"officerdashboard/internal/files"
 	"officerdashboard/internal/managed"
 	"officerdashboard/internal/notify"
+	"officerdashboard/internal/store"
 )
 
 // Connections is what the server needs to let an owner replace the Discord and Google
@@ -52,6 +55,25 @@ func (s *Server) notifier() notify.Notifier { return s.live.Load().notifier }
 
 // dm sends invite DMs through the Discord bot; nil without a bot token.
 func (s *Server) dm() notify.DirectMessenger { return s.live.Load().dm }
+
+// errGoogleNotConfigured is returned when the OAuth client was removed while a Google
+// operation was under way.
+var errGoogleNotConfigured = errors.New("the Google OAuth client is not configured")
+
+// sealedWrite runs fn in one write transaction with the sealer in use, for every write of
+// a sealed Google token. It holds sealMu for reading from sealing to commit, so a change
+// of the client secret (which holds it for writing) either re-seals what fn wrote or
+// happens before fn seals: a token is never written under a key that was just replaced.
+// Without a sealer nothing is written.
+func (s *Server) sealedWrite(ctx context.Context, fn func(sl *calendar.Sealer, q *store.Queries) error) error {
+	s.sealMu.RLock()
+	defer s.sealMu.RUnlock()
+	sl := s.sealer()
+	if sl == nil {
+		return errGoogleNotConfigured
+	}
+	return s.db.Write(ctx, func(q *store.Queries) error { return fn(sl, q) })
+}
 
 func (s *Server) driveRootEnv() string { return s.live.Load().driveRoot }
 func (s *Server) webhookSet() bool     { return s.live.Load().webhook }

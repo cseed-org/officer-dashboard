@@ -138,7 +138,11 @@ func (s *Server) syncOrgLocked(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	client := orgcal.Client{OAuth: s.orgGoogle()}
+	g := s.orgGoogle()
+	if g == nil {
+		return errGoogleNotConfigured // removed since the token was read
+	}
+	client := orgcal.Client{OAuth: g}
 	cals, err := s.db.Read().OrgCalendars(ctx)
 	if err != nil {
 		return err

@@ -49,10 +49,19 @@ type connFake struct {
 	goodBots    map[string]bool
 	goodHooks   map[string]bool
 	tokenStatus int
+	// onToken, when set, runs before the token endpoint answers (outside the lock), so a
+	// test can change the connection while a refresh waits for Google.
+	onToken func()
 }
 
 func (f *connFake) RoundTrip(r *http.Request) (*http.Response, error) {
 	f.mu.Lock()
+	if hook := f.onToken; hook != nil && r.URL.Host == "oauth2.googleapis.com" {
+		f.onToken = nil
+		f.mu.Unlock()
+		hook()
+		f.mu.Lock()
+	}
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, r.Method+" "+r.URL.Host+r.URL.Path)
 	answer := func(status int, body string) (*http.Response, error) {
@@ -550,9 +559,6 @@ func TestConnectionsWithoutAWritableDirectory(t *testing.T) {
 // Replacing the secret seals every stored token again in the same transaction, so the
 // accounts stay connected, now and after a restart; a failed save changes nothing.
 func TestReplacingTheGoogleClientSecretKeepsStoredTokens(t *testing.T) {
-	saved := resealGrace
-	resealGrace = time.Hour // the later sweep is exercised by hand below
-	t.Cleanup(func() { resealGrace = saved })
 	ce := newConnEnv(t, map[string]string{managed.GoogleClientID: connClientID, managed.GoogleClientSecret: connOldSecret})
 	ctx := context.Background()
 	old := calendar.NewSealer(connOldSecret)
@@ -662,29 +668,12 @@ func TestReplacingTheGoogleClientSecretKeepsStoredTokens(t *testing.T) {
 		t.Fatalf("calendar status: %s", r.Raw)
 	}
 
-	// A token refresh that started under the old secret and is written after the change is
-	// still readable by the running server, and the later sweep seals it under the new key.
-	late := old.Seal("late-access")
-	if err := ce.db.Write(ctx, func(q *store.Queries) error {
-		return q.UpdateGoogleAccess(ctx, "user-priya", late, expires)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if plain, err := ce.srv.sealer().Open(late); err != nil || plain != "late-access" {
-		t.Fatalf("a token written under the old secret after the change is unreadable: %v", err)
-	}
-	ce.srv.resealSweep(ce.srv.sealer())
-	u, _ := ce.db.Read().GoogleTokenFor(ctx, "user-priya")
-	if plain, err := calendar.NewSealer(connSecret).Open(*u.SealedAccess); err != nil || plain != "late-access" {
-		t.Fatalf("the sweep did not seal the late token under the new secret: %v", err)
-	}
-
 	// Removing the saved client falls back to the host's secret, and seals back to it.
 	ce.mustOK(ce.do("DELETE", "/api/settings/connections/google-oauth", nil, ce.owner))
 	if ce.srv.google().ClientSecret != connOldSecret {
 		t.Fatal("the host secret is not back in use")
 	}
-	u, _ = ce.db.Read().GoogleTokenFor(ctx, "user-priya")
+	u, _ := ce.db.Read().GoogleTokenFor(ctx, "user-priya")
 	if plain, err := old.Open(u.SealedRefresh); err != nil || plain != "user-refresh" {
 		t.Fatalf("after falling back, the token is not sealed under the host secret: %v", err)
 	}

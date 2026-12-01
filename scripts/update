@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -38,29 +39,59 @@ MANAGED_DIR = 'secrets/app-managed'  # hostfiles.ManagedDir: keys saved in the d
 APP_UID = 10001                      # server/Dockerfile: the dashboard's user
 
 
+class ManagedDirError(RuntimeError):
+    """The writable secrets directory the new compose file binds is missing or unsafe.
+    Raised before anything is pulled or stopped; its message names the fix."""
+
+
+MANAGED_FIX = 'On the host, as root, run scripts/setup host --yes, then run the update again. Nothing was stopped.'
+
+
 def ensure_managed_dir(deploy):
-    """compose.cloudflare.yml binds ./secrets/app-managed into the dashboard and Docker
-    refuses to start it when the directory is missing. A checkout brought up to date with
-    `git pull` before `scripts/setup host --yes` ran has none, and an update would then
-    stop the dashboard without being able to start either image. Create it the way setup
-    does (owner 10001, mode 0700); anything already there is left alone."""
+    """compose.cloudflare.yml binds ./secrets/app-managed read-write into the dashboard,
+    and Docker refuses to start it when the source is missing. A checkout brought up to
+    date with `git pull` before `scripts/setup host --yes` ran has none. Create it the way
+    setup does (owner 10001, mode 0700), or raise ManagedDirError before any service is
+    touched: an update that stopped the dashboard could start neither image.
+
+    A symbolic link is refused, dangling or not: Docker would mount its target read-write,
+    which could be the read-only host secrets (secrets/app) or anything else on the host.
+    An existing real directory is left as it is."""
     path = deploy / MANAGED_DIR
     try:
         compose_file = (deploy / 'compose.cloudflare.yml').read_text()
     except OSError:
         return
+    if MANAGED_DIR not in compose_file:
+        return
     try:
-        if MANAGED_DIR not in compose_file:
-            return
-        if path.is_symlink() or path.exists() or not (deploy / 'secrets').is_dir():
-            return
+        info = os.lstat(path)
+    except FileNotFoundError:
+        info = None
+    except OSError as error:
+        raise ManagedDirError('Cannot inspect ' + MANAGED_DIR + ' (' + (error.strerror or 'error') + '). ' + MANAGED_FIX)
+    if info is not None:
+        if stat.S_ISLNK(info.st_mode):
+            raise ManagedDirError(MANAGED_DIR + ' is a symbolic link; the dashboard would mount its target read-write. Remove the link. ' + MANAGED_FIX)
+        if not stat.S_ISDIR(info.st_mode):
+            raise ManagedDirError(MANAGED_DIR + ' exists but is not a directory. Move it aside. ' + MANAGED_FIX)
+        return
+    try:
         os.mkdir(path, 0o700)
+    except OSError as error:
+        raise ManagedDirError('Cannot create ' + MANAGED_DIR + ' (' + (error.strerror or 'error') + '). ' + MANAGED_FIX)
+    info = os.lstat(path)
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+        raise ManagedDirError(MANAGED_DIR + ' changed while it was created. ' + MANAGED_FIX)
+    try:
         os.chown(path, APP_UID, APP_UID)
         os.chmod(path, 0o700)
-        sync_directory(path.parent)
-        print('Created ' + MANAGED_DIR + ' (keys saved in the dashboard live here).')
     except OSError:
-        print('Cannot create ' + MANAGED_DIR + '; run scripts/setup host --yes', file=sys.stderr)
+        # The bind source exists, so both images can start; the dashboard only cannot
+        # save keys until setup gives the directory to its user.
+        print('Created ' + MANAGED_DIR + ' but cannot give it to UID ' + str(APP_UID) + '; keys cannot be saved in the dashboard until scripts/setup host --yes runs as root.', file=sys.stderr)
+    sync_directory(path.parent)
+    print('Created ' + MANAGED_DIR + ' (keys saved in the dashboard live here).')
 
 
 def clear_transaction(marker):
@@ -124,7 +155,13 @@ def main():
         stopped = swapped = checkpoint = candidate_owned = False
         snapshot = ''
         try:
+            # Before anything is pulled or stopped: the new compose file needs it to start.
             ensure_managed_dir(deploy)
+        except ManagedDirError as error:
+            print(str(error), file=sys.stderr)
+            notify('Production update not started: ' + str(error), settings)
+            raise
+        try:
             compose('pull', 'dashboard', image=candidate)
             persist(marker, json.dumps({'previous': previous, 'candidate': candidate}) + '\n')
             stopped = True  # stop can partially succeed before reporting failure

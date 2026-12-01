@@ -381,6 +381,11 @@ func serve(args []string, getenv func(string) string, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	// Before any worker reads a Google token: finish or undo a change of saved keys that a
+	// stop interrupted, and re-seal stored tokens under the client secret in effect.
+	if err := srv.RecoverConnections(context.Background()); err != nil {
+		log.Error("an interrupted change of keys saved in Settings, Connections could not be settled; the server keeps both keys and retries at the next change or start", "error", err)
+	}
 	if accessOn {
 		// Off unless configured: without the three settings no Access code path exists.
 		worker := accesssync.New(accessCfg, db, log, srv.Alerts())

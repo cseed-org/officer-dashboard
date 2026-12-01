@@ -280,8 +280,13 @@ keys, are still set on the host only.
   key whose token address is Google's.
 - **Google client secret.** Stored Google tokens are sealed with a key derived from it.
   Replacing it in the dashboard seals every stored token again in the same transaction, so
-  connected accounts stay connected. Changing `GOOGLE_OAUTH_CLIENT_SECRET_FILE` on the host
-  by hand still makes stored tokens unreadable, as before.
+  connected accounts stay connected. The change is journaled in the managed directory
+  (`.pending-change`) before any file is touched; if the dashboard stops part-way, the next
+  start finishes or undoes it and re-seals the stored tokens with both secrets known.
+  Removing the only client, or saving one that cannot open the stored tokens, is refused
+  with the number of Google accounts affected; the owner can confirm, and those accounts
+  must then reconnect. Changing `GOOGLE_OAUTH_CLIENT_SECRET_FILE` on the host by hand still
+  makes stored tokens unreadable, as before.
 - **The webhook on the host.** The backup service (`backup.env`) and `scripts/update` read
   the host's webhook files and keep doing so. `scripts/setup discord connect` sets them when
   there is none; `scripts/setup host --yes --rotate discord-webhook-url --rotate

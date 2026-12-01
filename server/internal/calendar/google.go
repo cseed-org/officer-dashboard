@@ -333,16 +333,23 @@ func (s *Sealer) open(sealed string) (plain string, current bool, err error) {
 	return "", false, ErrGoogleRevoked
 }
 
-// Reseal returns sealed under the current key. changed is false when it already is, when
-// it is empty, or when no key this sealer knows opens it (the value is then left as it
-// is: it was unusable before and stays so).
-func (s *Sealer) Reseal(sealed string) (out string, changed bool) {
-	if s == nil || sealed == "" {
-		return sealed, false
+// Reseal returns sealed under the current key. changed is true when it was sealed under
+// an earlier key and is now sealed under the current one. ok is false when no key this
+// sealer knows opens it (the value is then returned as it is, and whoever re-seals must
+// not report that the token was kept). An empty value is ok and unchanged.
+func (s *Sealer) Reseal(sealed string) (out string, changed, ok bool) {
+	if sealed == "" {
+		return sealed, false, true
+	}
+	if s == nil {
+		return sealed, false, false
 	}
 	plain, current, err := s.open(sealed)
-	if err != nil || current {
-		return sealed, false
+	if err != nil {
+		return sealed, false, false
 	}
-	return s.Seal(plain), true
+	if current {
+		return sealed, false, true
+	}
+	return s.Seal(plain), true, true
 }

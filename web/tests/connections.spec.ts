@@ -174,7 +174,7 @@ test('a failed test refuses the save until the owner chooses Save anyway', async
         return route.fulfill({ status: 409, json: { error: { code: 'conflict', message: 'The test failed, so nothing was saved: Discord rejected the bot token. Reset it in the Developer Portal and paste the new one.',
           details: { reason: 'test_failed', test: { ok: false, message: 'Discord rejected the bot token.' } } } } });
       }
-      return route.fulfill({ json: { connection: SAMPLE[0], test: { ok: false, message: 'Discord rejected the bot token. Reset it in the Developer Portal and paste the new one.' } } });
+      return route.fulfill({ json: { connection: SAMPLE[0], test: { ok: false, message: 'Discord rejected the bot token. Reset it in the Developer Portal and paste the new one.' }, reconnectRequired: 0 } });
     },
   });
   await openConnections(page);
@@ -199,6 +199,34 @@ test('a failed test refuses the save until the owner chooses Save anyway', async
   await expect(row(page, 'discord-webhook').locator('[data-connection-remove]')).toBeDisabled();
   await expect(row(page, 'google-service-account').locator('[data-connection-replace]')).toHaveText('Add');
   await expect(row(page, 'google-service-account').locator('[data-connection-test]')).toBeDisabled();
+});
+
+test('removing the only Google OAuth client asks before connected accounts must reconnect', async ({ page }) => {
+  test.skip(!ownerLoginAvailable, 'owner dev login requires an unkeyed loopback server');
+  const urls: string[] = [];
+  await mockConnections(page);
+  await page.route('**/api/settings/connections/google-oauth*', async (route) => {
+    if (route.request().method() !== 'DELETE') return route.fallback();
+    urls.push(route.request().url());
+    if (!route.request().url().includes('reconnect=true')) {
+      return route.fulfill({ status: 409, json: { error: { code: 'conflict',
+        message: 'Nothing was changed. Removing the Google OAuth client discards the key that 3 connected Google accounts (officers\' calendars, the organization calendar or Drive) are sealed with.',
+        details: { reason: 'reconnect_required', accounts: 3 } } } });
+    }
+    return route.fulfill({ json: { connection: { ...SAMPLE[2]!, state: 'unset', source: 'none', updatedAt: null, updatedBy: null,
+      fields: SAMPLE[2]!.fields.map((f) => ({ ...f, set: false, value: null })) }, reconnectRequired: 3 } });
+  });
+  await openConnections(page);
+  const oauth = row(page, 'google-oauth');
+  await oauth.locator('[data-connection-remove]').click();
+  await page.locator('[data-confirm-connection-remove]').click();
+  // Refused: the dialog stays open, says why, and offers the explicit choice.
+  await expect(page.locator('[data-connection-remove-refused]')).toContainText('3 connected Google accounts');
+  await expect(oauth.locator('[data-connection-source]')).toHaveText('Dashboard');
+  await page.locator('[data-confirm-connection-remove-reconnect]').click();
+  await expect(oauth.locator('[data-connection-note]')).toContainText('3 connected Google accounts must be connected again');
+  await expect(oauth.locator('[data-connection-source]')).toHaveText('Not set');
+  expect(urls.map((u) => new URL(u).search)).toEqual(['', '?reconnect=true']);
 });
 
 /** PR screenshots: CONNECTION_SHOTS=1 writes docs/evidence/connections/<width>-<theme>-<name>.png. */

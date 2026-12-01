@@ -215,6 +215,52 @@ class UpdateTests(unittest.TestCase):
         update.ensure_managed_dir(other)
         self.assertEqual([p.name for p in (other / 'secrets').iterdir()], [])
 
+    def assert_refused_before_stopping(self, reason):
+        (self.deploy / 'compose.cloudflare.yml').write_text('        source: ./secrets/app-managed\n')
+        messages = []
+        with patch.object(update, 'notify', lambda message, settings: messages.append(message)):
+            with self.assertRaises(update.ManagedDirError) as raised:
+                with patch.object(update, 'run', self.run_command), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW]):
+                    cwd = Path.cwd()
+                    try:
+                        update.main()
+                    finally:
+                        os.chdir(cwd)
+        # Nothing was pulled, stopped or started, and the running image stays pinned.
+        self.assertEqual(self.calls, [], reason)
+        self.assertIn(OLD, self.state.read_text())
+        self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
+        self.assertIn('scripts/setup host --yes', str(raised.exception))
+        self.assertTrue(any('scripts/setup host --yes' in m for m in messages), messages)
+        return str(raised.exception)
+
+    def test_update_refuses_a_dangling_managed_directory_symlink(self):
+        (self.deploy / 'secrets').mkdir()
+        (self.deploy / 'secrets' / 'app-managed').symlink_to(self.deploy / 'secrets' / 'gone')
+        self.assertIn('symbolic link', self.assert_refused_before_stopping('dangling symlink'))
+
+    def test_update_refuses_a_symlink_to_the_read_only_secrets(self):
+        (self.deploy / 'secrets' / 'app').mkdir(parents=True)
+        (self.deploy / 'secrets' / 'app-managed').symlink_to('app')
+        self.assertIn('symbolic link', self.assert_refused_before_stopping('symlink to secrets/app'))
+        self.assertTrue((self.deploy / 'secrets' / 'app-managed').is_symlink(), 'the symlink was changed')
+
+    def test_update_refuses_a_file_in_place_of_the_managed_directory(self):
+        (self.deploy / 'secrets').mkdir()
+        (self.deploy / 'secrets' / 'app-managed').write_text('not a directory')
+        self.assert_refused_before_stopping('regular file')
+
+    def test_update_stops_nothing_when_the_managed_directory_cannot_be_created(self):
+        (self.deploy / 'secrets').mkdir()
+        def denied(path, mode=0o777):
+            raise PermissionError(13, 'Permission denied', str(path))
+        with patch.object(update.os, 'mkdir', denied):
+            self.assert_refused_before_stopping('mkdir denied')
+        self.assertFalse((self.deploy / 'secrets' / 'app-managed').exists())
+
+    def test_update_stops_nothing_without_a_secrets_directory(self):
+        self.assert_refused_before_stopping('no secrets directory')
+
     def test_dotenv_quotes_comments_and_literal_hash(self):
         self.state.write_text('export DASHBOARD_IMAGE = "' + OLD + '" # pin\nA=foo#bar\nB=hello # note\nC=\'quoted value\'\n')
         self.assertEqual(update.dotenv(self.state), {'DASHBOARD_IMAGE': OLD, 'A': 'foo#bar', 'B': 'hello', 'C': 'quoted value'})

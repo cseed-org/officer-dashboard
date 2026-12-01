@@ -14,10 +14,11 @@ import (
 )
 
 func (s *Server) orgGoogle() *calendar.Google {
-	if s.google() == nil {
+	cur := s.google() // read once: the client can be removed at any moment
+	if cur == nil {
 		return nil
 	}
-	g := *s.google()
+	g := *cur
 	g.RedirectURL = strings.TrimRight(s.cfg.AppURL, "/") + "/auth/org-google/callback"
 	return &g
 }
@@ -111,8 +112,9 @@ func (c *Ctx) orgGoogleCallback() error {
 	}
 	c.S.cancelOrgPass()
 	c.S.orgMu.Lock()
-	a := store.OrgGoogleAccount{Subject: account.Sub, Email: account.Email, SealedRefresh: c.S.sealer().Seal(tok.RefreshToken), SealedAccess: c.S.sealer().Seal(tok.AccessToken), ExpiresAt: c.S.nowMs() + tok.ExpiresIn*1000, ConnectedBy: &c.User.ID}
-	err = c.S.db.Write(c.Context(), func(q *store.Queries) error {
+	a := store.OrgGoogleAccount{Subject: account.Sub, Email: account.Email, ExpiresAt: c.S.nowMs() + tok.ExpiresIn*1000, ConnectedBy: &c.User.ID}
+	err = c.S.sealedWrite(c.Context(), func(sl *calendar.Sealer, q *store.Queries) error {
+		a.SealedRefresh, a.SealedAccess = sl.Seal(tok.RefreshToken), sl.Seal(tok.AccessToken)
 		if _, err := c.ownerIn(q); err != nil {
 			return err
 		}
@@ -165,28 +167,46 @@ func (c *Ctx) orgGoogleDisconnect() error {
 	return c.orgGoogleStatus()
 }
 
-// orgMu serializes token refresh with account replacement/disconnect.
+// orgMu serializes token refresh with account replacement/disconnect. The OAuth client
+// and the sealer are each read once: an owner can remove or replace them meanwhile.
 func (s *Server) orgAccess(ctx context.Context) (string, error) {
 	a, err := s.db.Read().OrgGoogleAccount(ctx)
 	if err != nil {
 		return "", err
 	}
+	sl := s.sealer()
 	if a.ExpiresAt > s.nowMs()+60000 {
-		return s.sealer().Open(a.SealedAccess)
+		return sl.Open(a.SealedAccess)
 	}
-	refresh, err := s.sealer().Open(a.SealedRefresh)
+	refresh, err := sl.Open(a.SealedRefresh)
 	if err != nil {
 		return "", err
 	}
-	tok, err := s.orgGoogle().Refresh(ctx, refresh)
+	g := s.orgGoogle()
+	if g == nil {
+		return "", errGoogleNotConfigured
+	}
+	tok, err := g.Refresh(ctx, refresh)
 	if err != nil {
 		return "", err
 	}
-	a.SealedAccess = s.sealer().Seal(tok.AccessToken)
-	a.ExpiresAt = s.nowMs() + tok.ExpiresIn*1000
-	if tok.RefreshToken != "" {
-		a.SealedRefresh = s.sealer().Seal(tok.RefreshToken)
-	}
-	err = s.db.Write(ctx, func(q *store.Queries) error { return q.SaveOrgGoogleAccount(ctx, *a) })
+	// Only what the refresh produced is written, onto the row as it is now: a client
+	// secret change that committed meanwhile re-sealed the stored refresh token, and the
+	// copy read above must not overwrite it.
+	err = s.sealedWrite(ctx, func(sl *calendar.Sealer, q *store.Queries) error {
+		cur, err := q.OrgGoogleAccount(ctx)
+		if err != nil {
+			return err
+		}
+		if cur.Subject != a.Subject {
+			return nil // replaced meanwhile; the new account has its own tokens
+		}
+		cur.SealedAccess = sl.Seal(tok.AccessToken)
+		cur.ExpiresAt = s.nowMs() + tok.ExpiresIn*1000
+		if tok.RefreshToken != "" {
+			cur.SealedRefresh = sl.Seal(tok.RefreshToken)
+		}
+		return q.SaveOrgGoogleAccount(ctx, *cur)
+	})
 	return tok.AccessToken, err
 }

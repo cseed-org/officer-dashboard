@@ -83,7 +83,13 @@ func (c *catalog) user(id string) (*store.User, error) {
 
 // audit appends an audit row attributing the change to the signed-in user or service token.
 func (c *Ctx) audit(ctx context.Context, q *store.Queries, action, entityType, entityID string, before, after any) error {
-	a := store.AuditEntry{ID: auth.UUID(), Action: action, EntityType: entityType, BeforeJSON: snapshot(before), AfterJSON: snapshot(after), CreatedAt: store.Ms(c.S.nowMs())}
+	return c.auditWithID(ctx, q, auth.UUID(), action, entityType, entityID, before, after)
+}
+
+// auditWithID is audit with the row's ID chosen by the caller, which can then look the
+// row up to learn whether its transaction committed.
+func (c *Ctx) auditWithID(ctx context.Context, q *store.Queries, id, action, entityType, entityID string, before, after any) error {
+	a := store.AuditEntry{ID: id, Action: action, EntityType: entityType, BeforeJSON: snapshot(before), AfterJSON: snapshot(after), CreatedAt: store.Ms(c.S.nowMs())}
 	if entityID != "" {
 		a.EntityID = &entityID
 	}

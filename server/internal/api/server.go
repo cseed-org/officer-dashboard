@@ -115,8 +115,14 @@ type Server struct {
 
 	// live holds the clients built from keys an owner can replace in Settings; handlers read
 	// it through the accessors in connections_live.go and a save swaps it whole.
-	live                    atomic.Pointer[liveClients]
-	connMu                  sync.Mutex // one connection change at a time
+	live   atomic.Pointer[liveClients]
+	connMu sync.Mutex // one connection change at a time
+	// sealMu orders sealing Google tokens against replacing the key they are sealed with.
+	// Every write of a sealed token holds it for reading from sealing to commit
+	// (sealedWrite); a change of the OAuth client secret holds it for writing from its
+	// re-seal until the new sealer is in use, so no token sealed under the old key is
+	// written after the re-seal.
+	sealMu                  sync.RWMutex
 	connLimit               *rateLimiter
 	bg                      sync.WaitGroup // background calendar deliveries
 	calMu                   sync.Mutex     // guards calRunning, calKicked and calAll
