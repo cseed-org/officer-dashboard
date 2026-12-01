@@ -5,23 +5,24 @@ account, its Discord application's records, and the files on its host. This page
 says plainly how far each part has been tested, so you can decide how much to trust
 it, and what to check by hand.
 
-**In short: the Cloudflare and Discord steps have so far run only against
-simulations of Cloudflare and Discord, never against a real account.** The host
-steps have run in tests on Linux, in Docker, with the real file owners and modes; `export` and
-`import` only with Docker simulated.
-The list of what still has to be tried on a real account is
-[Real-world tests](real-world-tests.md).
+**In short: the whole fresh-install route has run once on real accounts** (real
+Cloudflare, Discord and GitHub, on a Raspberry Pi, November 2026), from `check` to
+`verify`, and worked, with one false alarm in `verify`. One successful run on one
+account is not proof for every account. What has still run only against
+simulations: `export` and `import`, the access sync, a non-empty account with
+`--name-prefix`, and every failure path. The run's findings are in the run log at
+the top of [Real-world tests](real-world-tests.md), with the list of what is left.
 
 ## How each part has been tested
 
 | Part | Tested against | Not yet tried |
 | --- | --- | --- |
-| `scripts/setup check`, `host`, `install-units` | Unit tests, and file writes with real owners and modes as root in Docker | A real host end to end, rootless Docker, SELinux enforcing |
-| `scripts/setup preview` | A simulated Cloudflare API whose answers were copied from a real account during a read-only check, and recorded outputs (goldens) | A run on each club's account. It only reads, so it is the safe first step |
-| `scripts/setup apply` (tunnel, DNS, Access, rules, backup database and Worker) | A simulated Cloudflare API that keeps state between calls, and tests that each write happens in the safe order and that nothing is deleted | **Every create call.** None has been sent to real Cloudflare. Request bodies come from Cloudflare's API reference |
-| `scripts/setup discord` and `discord connect` | A simulated Discord API, and a real terminal for the questions | **Every call to real Discord**, including whether one approval returns both your account and the webhook |
-| `scripts/setup kit` | Unit tests, a real terminal (pseudo-terminal), and the real `age` command-line tool | Pasting the key from real terminals (Windows Terminal, PuTTY, macOS Terminal) over SSH |
-| `scripts/setup verify` | A simulated dashboard behind simulated Access, a simulated backup Worker and a simulated Discord | Real Cloudflare Access in front of a real dashboard and Worker |
+| `scripts/setup check`, `host`, `install-units` | Unit tests, and file writes with real owners and modes as root in Docker | Rootless Docker, SELinux enforcing. A real host end to end passed once (Raspberry Pi, Debian 13) |
+| `scripts/setup preview` | A simulated Cloudflare API whose answers were copied from a real account during a read-only check, and recorded outputs (goldens) | A run on each club's account. It only reads, so it is the safe first step. One real account passed |
+| `scripts/setup apply` (tunnel, DNS, Access, rules, backup database and Worker) | A simulated Cloudflare API that keeps state between calls, and tests that each write happens in the safe order and that nothing is deleted | One real run created everything on an account that already had a tunnel, route, DNS record and backup Access application. Not tried: a completely empty account, `--name-prefix`, a refused request midway, the two opt-in flags |
+| `scripts/setup discord` and `discord connect` | A simulated Discord API, and a real terminal for the questions | One real run of each passed. Not tried: a refused secret, an expired link |
+| `scripts/setup kit` | Unit tests, a real terminal (pseudo-terminal), and the real `age` command-line tool | One real run passed (key made on the host). Not tried: other terminals (Windows Terminal, PuTTY, macOS Terminal), the `--age-recipient` way |
+| `scripts/setup verify` | A simulated dashboard behind simulated Access, a simulated backup Worker and a simulated Discord | One real run: 25 of 26 checks right; the backup-store check reports a false problem because real Access answers a JSON request with JSON |
 | The setup page's install steps (`/setup`) | Tests of the server and of the page in a browser | A real backup service writing its status note |
 | `scripts/setup export` and `import` | Unit tests of the bundle (round trip, wrong passphrase, tampering, every path and mode rule), launcher tests with Docker faked; the review of #131 also ran the move runbook's commands in BusyBox and on a real systemd | A real `docker run` with the real image, and a move between two real hosts |
 | The access sync (`dashboard access-sync`, the Officers page card) | A simulated Cloudflare Access API that keeps state, including refusals, surprises and a restored database | **Every call to real Cloudflare**: writing the group, reading it back, ending sessions, and which token permission each needs |
@@ -37,9 +38,10 @@ The list of what still has to be tried on a real account is
 - **Setup never deletes and never changes what exists.** If a real Cloudflare
   answer differs from the simulation, the tool is built to stop, write nothing
   further, and print what to do. That is a design promise checked against the
-  simulation, not yet against Cloudflare.
+  simulation; the one real run met no such difference.
 - **Check two things by hand after apply**, because setup cannot read them back:
-  the cache rule must say **Bypass cache**, and Bot Fight Mode must be **Off**.
+  the cache rule must say **Bypass cache** (it did on the real run), and Bot Fight
+  Mode must be **Off** unless you keep it on knowingly.
 - **The manual steps stay the reference.** [Cloudflare setup](cloudflare.md) and the
   [manual steps of Fresh install](fresh-install.md#the-manual-steps-reference-and-fallback)
   describe the same result by hand. If setup stops in a way you do not understand,

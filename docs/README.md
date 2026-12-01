@@ -12,7 +12,8 @@
 | --- | --- |
 | **Install on a new server or Raspberry Pi** | **[Fresh install](deploy/fresh-install.md)** |
 | Run locally with sample data, edit the app, or run checks | [Development](development.md) |
-| Update, roll back, or recover an existing server | [Updates and recovery](deploy/upgrade-existing.md) |
+| **Update a running server to a newer version** | **[Update the dashboard](deploy/updating.md)** |
+| Recover an existing server, test restores, or move machines | [Updates and recovery](deploy/upgrade-existing.md) |
 | Fix a deployment problem | [Troubleshooting](deploy/troubleshooting.md) |
 | Contribute a change | [Contributing](../CONTRIBUTING.md) |
 

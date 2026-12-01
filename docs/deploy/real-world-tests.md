@@ -1,8 +1,9 @@
 # Real-world tests for `scripts/setup`
 
-Everything in this list has only ever run against simulated Cloudflare and
-simulated Discord. Nothing here is proven on a real account. Work through it once
-the build is finished, on a **test** install first, then on the real one. See
+Until November 2026 everything in this list had only run against simulated Cloudflare
+and simulated Discord. The run log below records the first real install; lines it
+proved are marked `[x]`. Every line still marked `[ ]` is unproven on a real account.
+Work through those on a **test** install first, then on the real one. See
 [What setup has and has not been tested against](setup-testing.md) for what this
 means for you.
 
@@ -12,14 +13,172 @@ Mark each line: `[ ]` not run, `[x]` passed, `[!]` failed (write what happened).
 
 - Merged: #119 paths, #124 preview, #125 and #127 Cloudflare apply, #126 host
   files, #128 Discord, #129 backup Worker, database and backup sign-in, #130 access
-  email, #131 export and import, #132 access sync, #133 recovery kit.
-- In review: #134, `scripts/setup verify`, the setup-page steps and this
-  documentation.
-- Planned: an owner take-over of leftover emails after a restore.
+  email, #131 export and import, #132 access sync, #133 recovery kit, #134
+  `scripts/setup verify`, the setup-page steps and this documentation, #135 an owner
+  take-over of leftover emails after a restore.
 
 Keep this file up to date: add a line whenever a pull request's status lists
 something under "Unproven until the first real run". Items added from a review say
 which one, for example "(review of #129)".
+
+## Run log: first real install (2026-11-30)
+
+The first run on real accounts, following [Fresh install](fresh-install.md) step by
+step. Host: Raspberry Pi (aarch64), Debian 13, Docker 29.10.1 (rootful), Compose
+v5.8.0, buildx v0.39.1, Python 3.13.5. Image: commit `3d855f9` (#138), approved as
+`:prod`. It is the real install, not a `--name-prefix` test install, so lines that
+need a test prefix stay `[ ]`.
+
+What the run found, in order. Each line says where the fix went.
+
+1. **Step A failed before anything else:** "Cannot resolve
+   ghcr.io/cseed-org/officer-dashboard:prod". No image had ever been approved (the
+   **Approve production image** workflow had no runs) and root had no registry
+   login. The guide listed both as prerequisite 4 of 4, behind two links into the
+   manual steps. *Fixed in the guide:* "Before you start" is now six ordered steps,
+   each with a check, and the image comes before step A with the commands inline.
+2. **The newest commit on `main` could not be approved.** Three Dependabot merges had
+   no CI run for the push, so the approval workflow would have refused them. The
+   newest commit with a green push run was three commits back. *Fixed in the guide:*
+   it now says how to find that commit. (#142 is about the missing CI runs.)
+3. **The guide never said where a value goes before you run anything.** There was no
+   example values folder, no command to create it, and the value files were named
+   only inside steps B and C. *Fixed in the guide:* a table of every value file, what
+   goes in it, where the value comes from and which step reads it.
+4. **The registry login must be root's.** The guide said "the same OS identity"; a
+   login as the ordinary user leaves `scripts/setup` (root) unable to pull. *Fixed in
+   the guide.*
+5. **`host` prints advice that belongs to the manual route.** Its `missing` lines say
+   "pass --discord-client-id", "pass --owner-discord-id" and "give tunnel-token with
+   `scripts/setup host --secret …`", and after writing it says to run
+   `npx wrangler secret put BACKUP_BEARER_SECRET`. On the normal route none of that
+   is done by hand: steps B (`discord`), D, E and G fill each one. *Fixed in the
+   guide:* step B now says which later step fills each `missing` line and to ignore
+   the wrangler line. *Still to fix in the setup program* (needs a new image): the
+   messages themselves.
+6. **The backup hostname is chosen silently.** `host` wrote
+   `BACKUP_SINK_URL=https://backups.<domain>` without the guide having mentioned it.
+   *Fixed in the guide:* named in "Before you start", item 2.
+7. Value files made with `nano` under `sudo` came out mode 0644. `discord` would
+   have warned; the folder is 0700, so nothing was exposed. The guide's `chmod 600`
+   line now sits right under the `nano` line.
+
+8. **The token permission names in step C did not match Cloudflare's token form.**
+   Some account names showed as Legacy and several zone names were hard to find.
+   Cloudflare's API reference (read 2026-11-30) lists, for each call setup makes, an
+   older and a newer name that both work: "Cloudflare Tunnel" or "Cloudflare One
+   Connector: cloudflared" (or "Cloudflare One Connectors"); "Access: Apps and
+   Policies" or "Access: Apps" and "Access: Policies"; "Access: Organizations,
+   Identity Providers, and Groups" or the three separate ones. The API reference
+   says "Write" where the form says "Edit", and calls "Cache Rules" and "Config
+   Rules" "Cache Settings" and "Config Settings". "Zero Trust Write" also covers
+   every Access call but is far wider. *Fixed in the guide:* step C is now two
+   tables with both names. The zone names could not be found at all at first: the
+   form groups permissions into policies of type Account, User or Zone, and an
+   Account policy lists only account permissions (a search for DNS there shows
+   "Account DNS Settings", "DNS Firewall", "DNS View" and the Registrar entries).
+   The token needs a second policy of type Zone; step C now says so. The setup
+   program's own text ("Account: …, Zone: …" on one line) gives no hint of this.
+   *Not yet confirmed on a real token:* which name the form
+   shows today for each row, and whether attaching the Worker's hostname needs
+   anything beyond Workers Scripts (the reference lists only that). *Still to fix in
+   the setup program* (needs a new image): `ApplyPermissions` in
+   `server/internal/setup/apply_cmd.go`, the names in the "token lacks …" messages
+   (`cfprovision/apply.go`), `dashboard setup -h` and
+   `docs/configuration.md` all carry the old list and should name both.
+9. **First real `preview` (step C) ran and exited 0:** 8 ok, 17 create, 1 drift,
+   1 unknowable, 1 manual, and no area reported as unreadable. The token was made
+   with an Account policy and a Zone policy, using the names the form showed
+   ("Cache Settings", "Config Settings", "Zone WAF Rules"); reads worked, writes
+   are not proven until `apply`. It found the hand-made tunnel, route, DNS record,
+   `dashboard-backups-host` service token and the backup Access application
+   (named "backups", matched by hostname), and wants to create the D1 database and
+   Worker. What the guide did not prepare the reader for:
+   - **Launchpad cannot be left empty.** `apply` refuses to create an Access group
+     without a member, so a club with nobody for Launchpad yet must still pass one
+     `--launchpad-email`. Step D should say so.
+   - **A service token made by hand has no secret on a new host.** The preview
+     calls it `unknowable`; `apply` then asks for a rotation by hand and two files
+     written by hand. The guide should say this before `apply`, with the commands.
+   - **Global session duration** (`manual`) and **Bot Fight Mode** (`drift`) each
+     need a by-hand change or an extra token permission and flag; the guide's
+     step C mentions the flags but not that a typical account hits both.
+   - The token file again came out 0644 (finding 7); the launcher warned.
+10. **First real `apply` (step D) ran to the end: 15 steps, 18 writes, every step
+    read back ok**, with `--officers-email` and `--launchpad-email` and the hostname
+    typed at the prompt. Token names that proved enough for the writes: the Account
+    list in step C plus, in a Zone policy, Zone Read, DNS Edit, "Zone WAF Rules"
+    Edit, "Cache Settings" Edit, "Config Settings" Edit, Bot Management Read. So the
+    first real `POST` to each of the three rule phases, the D1 create and migrations,
+    the Worker upload, the tunnel-token fetch and the Worker custom domain all work.
+    Checked afterwards, independently of the tool:
+    - `preview` again: 24 ok, 0 create, 1 drift (Bot Fight Mode, left on by choice),
+      4 unknowable, 0 manual.
+    - From outside with no credentials: `https://<hostname>/` answers 302 to
+      `<team>.cloudflareaccess.com`; `/api/ingest` 401; the backup hostname 403;
+      `/mcp` and the discovery path 530 (bypass works, no connector running yet).
+    - Backup hostname with the hand-pasted service token: reaches the Worker, which
+      answers its own JSON 401 for the missing bearer; with a wrong secret Access
+      itself answers an HTML 401. Service token secrets are no longer 64 hex
+      characters (this one is 54 characters).
+    - Secret files: `secrets` 0711, `tunnel-token` 65532 0400, `secrets/admin` 0700
+      with both services files root 0400, backup and app files 10001 0400.
+    Found on the way:
+    - The plan's "People sign in to <hostname> today … everyone else is locked out"
+      warning appears on a brand-new install where nobody can sign in (route and DNS
+      exist, no connector). The guide should say to expect it.
+    - Hand-written secret files came out root 0644; `apply` accepted them as "already
+      on the host" without remarking on owner or mode. They were fixed by hand.
+    - A zone with an existing rate limiting rule gets a `manual` item (tick "All
+      rate limiting rules" on the skip rule) that only appears in the apply plan,
+      not in `preview`.
+    - Checked by eye by the operator: the cache rule reads **Bypass cache** (first
+      confirmation that `cache: false` gives that on real Cloudflare). After ticking
+      "All rate limiting rules" by hand, the rule read back from the API with
+      `phases: ["http_ratelimit"]`.
+11. **First real `kit` (step E), key made on the host and shown once: worked.**
+    `BACKUP_AGE_RECIPIENT` was written to `backup.env`. Found on the way:
+    - The operator read the long closing output ("Setup restarted nothing …") as a
+      failure and pasted it into a chat to ask. That output prints the bearer and
+      both service token secrets in full, so they were exposed. The guide's step E
+      should say what a successful end looks like and that everything after "The rest
+      of the recovery kit" is secret; the tool could end with one plain "Done" line.
+    - Service token secrets now start `cfast_` (54 characters).
+12. **Step F as written worked on the first try:** pull, `migrate` (43 migrations),
+    `up -d`; dashboard healthy, cloudflared registered 4 connections. From outside:
+    `/` still 302 to Access, `/mcp` 405 and the discovery path 200 JSON from the
+    dashboard (no challenge, with Bot Fight Mode still on), `/api/ingest/…` 401,
+    backup hostname 403. A manual `run --rm --no-deps backup backup` exited 0 and
+    printed a snapshot id. The backup container logs nothing on a successful
+    backup, so "the backup service backs up at once" cannot be seen in its log;
+    the guide should give the manual command as the check. Docker on Raspberry Pi
+    OS prints "Your kernel does not support memory limit capabilities" for every
+    container; harmless, worth one line in the guide.
+
+13. **First real `verify` (step H): 25 ok, 1 problem, exit 1. The problem is a false
+    alarm.** "backup store without Access credentials: the request reached the Worker
+    (HTTP 403)". Access did stop it: the reply carries `cf-access-domain` and
+    `cf-access-aud`. But `verify` sends `Accept: application/json`, real Access then
+    answers 403 with a JSON body, and `accessStopped()`
+    (`server/internal/setup/verify/probes.go`) treats any JSON 401/403 as the Worker's
+    own. The HTML form of the same Access page contains "challenge-platform", so
+    `challenged()` would misread that one as a bot challenge. *Still to fix in the
+    setup program:* recognise Access by the `Cf-Access-Domain` / `Cf-Access-Aud`
+    response headers (or the `aud` key in the JSON) before the other tests. The guide's
+    step H names the false alarm meanwhile. Everything else passed with Bot Fight Mode
+    still on, including the agent paths.
+14. **`install-units --no-enable-updates`, then one manual start: worked.** Both units
+    created, timer left disabled, `systemctl start officer-dashboard-update.service`
+    finished in 3 seconds with nothing to do and printed nothing but systemd's three
+    lines. A no-op and a successful update look almost the same in the journal; the
+    new [Update the dashboard](updating.md) page says how to tell (the version).
+15. **In the app, the first owner cannot finish onboarding on a new database.** The
+    only team is Design, nobody may choose it for themselves, and nothing can create a
+    team. Not a setup fault; fixed by the organization setup feature (separate pull
+    request). Until that version is installed, a new install's owner is held on
+    `/onboarding`.
+
+Findings 9 to 12 are now in the guide (steps C to G rewritten 2026-11-30).
 
 ## 0. Before you start
 
@@ -43,17 +202,17 @@ which one, for example "(review of #129)".
 
 ## 1. Host and launcher (real Linux host, real Docker, real image)
 
-- [ ] `scripts/setup host --dry-run` prints a plan and changes nothing (check the
+- [x] `scripts/setup host --dry-run` prints a plan and changes nothing (check the
   file times before and after).
-- [ ] `scripts/setup host --yes` writes `.env`, `dashboard.env`, `backup.env` and
+- [x] `scripts/setup host --yes` writes `.env`, `dashboard.env`, `backup.env` and
   the secret directories. Check owners and modes:
   `secrets/app/*` owner 10001, mode 0400; `secrets/backup/*` owner 10001, mode
   0400; `secrets/tunnel-token` (later) owner 65532, mode 0400.
-- [ ] Run `host --yes` a second time: it reports nothing to do, and no file's
+- [x] Run `host --yes` a second time: it reports nothing to do, and no file's
   content, mode, owner or modified time changes.
 - [ ] Run from a directory that is not `/opt/officer-dashboard`, and from a path
   with a space in its name.
-- [ ] `prod-image.env` is written once and never replaced on a later run.
+- [x] `prod-image.env` is written once and never replaced on a later run.
 - [ ] `scripts/setup install-units` renders the systemd units for the real path;
   `systemd-analyze verify` accepts them; the update timer is **not** enabled
   unless you asked for it.
@@ -178,10 +337,11 @@ Different-format checks (on the test prefix):
 
 Nothing here has run against real Discord.
 
-- [ ] `scripts/setup discord`: a correct client ID and secret are accepted; a wrong
-  secret is refused and nothing is written.
+- [ ] `scripts/setup discord`: a correct client ID and secret are accepted (passed
+  2026-11-30, with a bot token); a wrong secret is refused and nothing is written
+  (not tried yet).
 - [ ] A bot token from a different application is refused.
-- [ ] With a bot token, the tool says whether the redirect address
+- [x] With a bot token, the tool says whether the redirect address
   `<APP_URL>/auth/callback` is registered in the Discord application.
 - [ ] The values typed are never shown on screen or left in a file other than the
   documented secret files.

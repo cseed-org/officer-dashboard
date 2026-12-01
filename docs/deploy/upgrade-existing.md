@@ -90,6 +90,9 @@ says; setup leaves it to you. Run `scripts/setup verify` again at the end.
 
 ## Approved updates and rollback
 
+*For the commands to update, see [Update the dashboard](updating.md). This section
+explains what the updater does and why.*
+
 Every five minutes `scripts/update` compares `:prod` to `prod-image.env`. On change it
 pulls the candidate by digest, stops the app and backup service to freeze writes, and requires a fresh
 encrypted D1 snapshot plus download verification. Snapshot failure restarts the old app.

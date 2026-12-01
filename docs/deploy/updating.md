@@ -1,0 +1,182 @@
+# Update the dashboard
+
+How a running install gets a newer version, by hand or automatically. All commands
+run on the host as root (`sudo -i`). `<install-dir>` is where the code lives, for
+example `/opt/officer-dashboard`.
+
+For a first install, see [Fresh install](fresh-install.md). For recovery after a lost
+host, restore drills and moving machines, see
+[Updates and recovery](upgrade-existing.md).
+
+**In short**
+
+1. A maintainer approves a new version in GitHub ([step 2](#2-approve-the-new-version-in-github)).
+2. On the host: `systemctl start officer-dashboard-update.service`
+   ([step 3](#3-update-now)).
+3. The updater backs up, tests the new version, switches to it, and goes back by
+   itself if the new version is unhealthy.
+
+## How updates work
+
+The host never follows the newest code by itself. It runs one exact image, written in
+`<install-dir>/server/deploy/prod-image.env`. A new version reaches it in two moves:
+
+- **Approval, in GitHub.** A maintainer picks a commit and approves it. That marks its
+  image as `:prod`.
+- **Pickup, on the host.** The updater compares `:prod` with the image the host runs.
+  If they differ, it updates. You start the updater by hand, or a timer starts it
+  every five minutes when automatic updates are on.
+
+`git pull` on the host does **not** update the dashboard. It only refreshes the
+scripts and unit files ([step 5](#5-refresh-the-scripts-on-the-host)).
+
+## 1. See which version is running
+
+```sh
+cd <install-dir>/server/deploy
+docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml \
+  logs dashboard | grep -o 'version=[0-9a-f]*' | tail -1
+```
+
+*You should see* something like `version=3d855f9`: the first seven characters of the
+commit the running image was built from. Compare it with the commits on `main` in
+GitHub to see how far behind the host is. *If nothing is printed,* the dashboard is
+not running; see [step 6](#6-when-an-update-fails).
+
+## 2. Approve the new version in GitHub
+
+A repository maintainer does this, in the browser:
+
+1. Open **Actions** → **CI**, filter to branch `main` and event `push`, open the newest
+   green run, and copy its full 40-character commit SHA. A commit merged by Dependabot
+   may have no such run; use the newest commit that does.
+2. Open **Actions** → **Approve production image** → **Run workflow**, on `main`, and
+   paste the SHA.
+3. The run waits for a person. Open it, choose **Review deployments**, tick
+   `production`, then **Approve and deploy**.
+
+*You should see* the run finish green in about a minute. *If it fails on "CI",* that
+commit has no green push run: pick another.
+
+## 3. Update now
+
+```sh
+systemctl start officer-dashboard-update.service
+journalctl -u officer-dashboard-update.service -n 20 --no-pager
+```
+
+The command returns when the update is over. It can take a few minutes: the
+dashboard is stopped while a backup is taken and the new version is tested.
+
+*You should see* in the journal:
+
+```text
+Starting officer-dashboard-update.service - Apply an approved dashboard prod digest...
+officer-dashboard-update.service: Deactivated successfully.
+Finished officer-dashboard-update.service - Apply an approved dashboard prod digest.
+```
+
+and, if a notification channel was chosen during install, a Discord message
+"Production update succeeded". **The journal alone does not prove it worked:** a line
+`Update failed: …` above "Finished" means it did not. The sure test is the version:
+check it again ([step 1](#1-see-which-version-is-running)); it should now be the commit
+you approved.
+
+**If nothing changed,** the journal shows the same three lines within a few seconds
+and the version is the same. That means the host already runs the approved image:
+either nothing new was approved (step 2), or this exact version failed here before and
+is being skipped ([step 6](#6-when-an-update-fails)).
+
+*If the command says the unit is not found,* the updater was never installed:
+
+```sh
+<install-dir>/scripts/setup install-units --no-enable-updates
+```
+
+## 4. Turn automatic updates on or off
+
+With automatic updates on, the host checks every five minutes and updates by itself
+whenever a maintainer approves a version. Approval in GitHub is then the only step.
+
+```sh
+# on
+<install-dir>/scripts/setup install-units --enable-updates
+
+# off
+systemctl disable --now officer-dashboard-update.timer
+
+# which is it?
+systemctl is-enabled officer-dashboard-update.timer
+```
+
+Turn them on only after one manual update ([step 3](#3-update-now)) has worked on this
+host, so you know the updater can reach the image registry unattended.
+
+## 5. Refresh the scripts on the host
+
+The scripts in `<install-dir>` (`scripts/setup`, `scripts/update`, the unit files and
+this documentation) are a copy of the repository, separate from the image. Refresh
+them when the [release notes](https://github.com/cseed-org/officer-dashboard/releases)
+mention the scripts or the updater, or twice a year:
+
+```sh
+git -C <install-dir> pull
+<install-dir>/scripts/setup install-units --no-enable-updates
+```
+
+*You should see* `exists` for both unit files when nothing changed. A `conflict` line
+means the installed unit differs from the new one; it is left alone and the line says
+what to do. Your settings and secrets in `server/deploy` are not tracked by git and
+are not touched.
+
+Installed from a release package instead of git? See
+[Install from a release package](fresh-install.md#install-from-a-release-package-instead-of-git-clone).
+
+## 6. When an update fails
+
+The updater is built to leave you where you were:
+
+- **Before switching,** it takes an encrypted backup and keeps a local copy of the
+  database.
+- **If the new version does not become healthy,** it stops it, puts the database copy
+  back, starts the previous version, and sends "Production update failed; previous
+  image and pre-update database restored" to Discord.
+- **It then skips that version** until a different one is approved, so a bad version
+  is not retried every five minutes.
+
+What to do:
+
+| What you see | What to do |
+| --- | --- |
+| Discord says the update failed and was rolled back | Nothing urgent: the old version is running. Get the problem fixed and a new version approved. To try the same version again after fixing a cause on the host: `python3 <install-dir>/scripts/update --retry` |
+| The journal says `Update failed: RuntimeError`, and Discord says "recovery required" or "rollback FAILED" | The update was interrupted halfway. **Do not delete any file to make it go again.** Follow [Interrupted update recovery](upgrade-existing.md#interrupted-update-recovery) |
+| The journal shows a registry or login error | Root's registry login expired: `docker login ghcr.io --username <your GitHub user>`, then step 3 again |
+| The dashboard is down and nothing was reported | `cd <install-dir>/server/deploy`, then `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml ps`, then [Troubleshooting](troubleshooting.md) |
+
+## 7. Going back to an older version on purpose
+
+Prefer fixing forward: get the problem fixed on `main` and approve the fixed version.
+That path is the tested one.
+
+Going back by approving an older commit (step 2 with an older SHA, then step 3) is
+possible but **has not been tested**, and it is only safe when no database change
+was made between the two versions. Database changes only go forward: an older version
+may not understand a database a newer one has changed. If you must go back across a
+database change, the safe route is a restore from a backup taken before the update
+([Updates and recovery](upgrade-existing.md)), which loses what was entered since.
+
+## What the updater does, step by step
+
+For the curious, and for reading its messages. `scripts/update`:
+
+1. Stops if another update is running, or if an earlier one needs recovery.
+2. Reads the approved image. Same as the running one: done, silently.
+3. Downloads the new image.
+4. Stops the dashboard and the backup service, so nothing is written.
+5. Takes an encrypted backup and a local copy of the database.
+6. Tries the new version's database changes on a second copy.
+7. Starts the new version and checks its health for up to a minute.
+8. Starts the backup service, records the new image in `prod-image.env`, and cleans up.
+9. On any failure after step 4, goes back as described in step 6 above.
+
+The tunnel is not restarted by an update.
