@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.17.0](https://github.com/cseed-org/officer-dashboard/compare/v0.16.1...v0.17.0) (2026-12-01)
+
+
+### Features
+
+* manage Discord and Google keys in the dashboard ([#149](https://github.com/cseed-org/officer-dashboard/issues/149)) ([46d9dde](https://github.com/cseed-org/officer-dashboard/commit/46d9ddeffdb7ee36c05fe238b5791dd7242ba3aa))
+* redesign organization setup, onboarding and connections ([#156](https://github.com/cseed-org/officer-dashboard/issues/156)) ([d633c79](https://github.com/cseed-org/officer-dashboard/commit/d633c79d6001bc0843521996f458e1966330844a))
+* require a sign-in email and sync it to Cloudflare Access ([#151](https://github.com/cseed-org/officer-dashboard/issues/151)) ([4de6034](https://github.com/cseed-org/officer-dashboard/commit/4de6034eca2dc854f6fc2d19026186196cb03d95))
+* several teams per person, no preset team, design switch per team ([#150](https://github.com/cseed-org/officer-dashboard/issues/150)) ([01a2703](https://github.com/cseed-org/officer-dashboard/commit/01a2703a52550fe374e63b3abe332aa2012beb1b))
+
+
+### Bug Fixes
+
+* close design-team self-assignment and stale invite team writes ([#154](https://github.com/cseed-org/officer-dashboard/issues/154)) ([ca4ff50](https://github.com/cseed-org/officer-dashboard/commit/ca4ff5030402a10f22523614838f723362d6eba2))
+* seal Google tokens with a host key and harden the managed secrets directory ([#153](https://github.com/cseed-org/officer-dashboard/issues/153)) ([b480cc4](https://github.com/cseed-org/officer-dashboard/commit/b480cc45264d7a075f2fde15cb1b94a0de53b63c))
+* sealing key checks fail closed and are audited ([#155](https://github.com/cseed-org/officer-dashboard/issues/155)) ([7336e7f](https://github.com/cseed-org/officer-dashboard/commit/7336e7f7d661d9feea622eb9dcd499a2bad4dc45))
+
 ## [0.16.1](https://github.com/cseed-org/officer-dashboard/compare/v0.16.0...v0.16.1) (2026-12-01)
 
 
