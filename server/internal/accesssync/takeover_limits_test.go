@@ -497,8 +497,8 @@ func TestTakenOverInviteEmailStays(t *testing.T) {
 	e := newEnv(t)
 	e.started(five)
 	e.fake.HandAdd(`{"email":{"email":"sam@example.org"}}`)
-	e.exec(`INSERT INTO invites(id,name,discord_id,subteam_id,invited_by,method,token_hash,expires_at,access_email,created_at)
- VALUES('inv-sam','Sam Lee','100000000000000777','team-events','user-director','link','h-sam',?,'sam@example.org',?)`, e.clock.Add(7*24*time.Hour).UnixMilli(), e.clock.UnixMilli())
+	e.exec(`INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,expires_at,access_email,created_at)
+ VALUES('inv-sam','Sam Lee','100000000000000777','user-director','link','h-sam',?,'sam@example.org',?)`, e.clock.Add(7*24*time.Hour).UnixMilli(), e.clock.UnixMilli())
 	_ = e.pass()
 	c := e.candidate(e.takeOverList(), "sam@example.org")
 	if c == nil || c.Match != MatchInvite || c.Outcome != OutcomeStays || c.Name != "Sam Lee" {

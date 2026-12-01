@@ -38,7 +38,7 @@ const TOOLS = {
   orgEventDelete: { name: 'orgcal_delete', title: 'Delete meeting', hint: 'destructive', description: 'Delete an Internal or External meeting. Locked calendars cannot be changed here.' },
   programsList: { name: 'programs_list', title: 'List weekly programs', hint: 'read', description: 'Read all weekly programs, tracks, schedules and skip/move exceptions.' },
   // ── context ──
-  me: { name: 'whoami', title: 'Who am I', hint: 'read', description: 'The signed-in officer this agent acts as: id, name, role (officer < director < leadership), owner flag, subteam and time zone. Call first: role decides which other tools will succeed.' },
+  me: { name: 'whoami', title: 'Who am I', hint: 'read', description: 'The signed-in officer this agent acts as: id, name, role (officer < director < leadership), owner flag and time zone. Call first: role decides which other tools will succeed.' },
   meStats: { name: 'my_stats', title: 'My hosting stats', hint: 'read', description: "The officer's own hosting stats: events hosted, attendees, last event." },
   search: { name: 'search', title: 'Search the dashboard', hint: 'read', description: 'Full-text search across events, purchase requests, officers/users, accounts and external contacts. Use it to turn a name into an id before calling other tools.' },
   overview: { name: 'dashboard_overview', title: 'Dashboard overview', hint: 'read', description: 'Home-page overview: upcoming events, counts and items needing attention.' },
@@ -85,8 +85,8 @@ const TOOLS = {
   designRequestDetail: { name: 'get_design_request', title: 'Get design request', hint: 'read', description: 'One design request with brief, comments, files and what you may do with it.' },
   designRequestCreate: { name: 'create_design_request', title: 'Create design request', description: 'Ask the Design team for a design (poster, social post, slides…).' },
   designRequestUpdate: { name: 'update_design_request', title: 'Update design request', description: 'Edit a design request (partial update).' },
-  designRequestAssign: { name: 'assign_design_request', title: 'Assign design request', description: 'Assign or unassign the designer (Design subteam or director+).' },
-  designRequestMove: { name: 'move_design_request', title: 'Move design request', description: 'Move a design request to another board stage (Design subteam or director+).' },
+  designRequestAssign: { name: 'assign_design_request', title: 'Assign design request', description: 'Assign or unassign the designer (a member of a team that handles design requests, or director+).' },
+  designRequestMove: { name: 'move_design_request', title: 'Move design request', description: 'Move a design request to another board stage (a member of a team that handles design requests, or director+).' },
   designRequestApprove: { name: 'approve_design_request', title: 'Approve design', description: 'Approve the version in review (requester only).' },
   designRequestComment: { name: 'comment_on_design_request', title: 'Comment on design request', description: 'Add a comment to a design request.' },
   designRequestUpload: { name: 'upload_design_file', title: 'Upload design file', multipart: 'file', description: 'Attach a reference or deliverable file to a design request. Pass base64 in `contentBase64` with `mimeType` and `filename`.' },
@@ -107,10 +107,10 @@ const TOOLS = {
   membersExport: { name: 'export_members_csv', title: 'Export members CSV', hint: 'read', description: 'Members as CSV text, with the same filters as list_members (director+).' },
 
   // ── officers ──
-  officersList: { name: 'list_officers', title: 'List officers', hint: 'read', description: 'The officer directory: names, roles, titles, subteams, contact details.' },
+  officersList: { name: 'list_officers', title: 'List officers', hint: 'read', description: 'The officer directory: names, roles, titles, teams (subteams), contact details.' },
   officerDetail: { name: 'get_officer', title: 'Get officer', hint: 'read', description: 'One officer profile.' },
   officerActivity: { name: 'get_officer_activity', title: 'Officer activity', hint: 'read', description: "An officer's recent activity across the dashboard." },
-  officerUpdate: { name: 'update_officer', title: 'Update officer', description: "Change an officer's title, subteam or start term (director+)." },
+  officerUpdate: { name: 'update_officer', title: 'Update officer', description: "Change an officer's title, teams (subteamIds: the whole list of team ids) or start term (director+)." },
 
   // ── Buildspace Launchpad ──
   buildspaceList: { name: 'buildspace_overview', title: 'Buildspace overview', hint: 'read', description: 'Buildspace Launchpad: cohorts, projects, people, mentors (with availability and load), builder/mentor accounts, activity and weekly schedule. Filter by `cohort` id; `archived` "1" includes archived projects and people.' },

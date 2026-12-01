@@ -313,13 +313,13 @@ await call('lookups', { expect: 401 });
 }
 
 // ───────────── 3. purchase lifecycle: club purchase settled below the estimate ─────────────
-const createdB = await call('adminUserCreate', { who: leadership, body: { discordId: '100000000000000077', name: 'Second Director', subteamId: 'team-operations', role: 'director', title: 'Treasurer', email: 'second@example.org' } });
+const createdB = await call('adminUserCreate', { who: leadership, body: { discordId: '100000000000000077', name: 'Second Director', subteamIds: ['team-operations', 'team-events'], role: 'director', title: 'Treasurer', email: 'second@example.org' } });
 const directorB = sessionFor(createdB.json.user.id);
 // Accounts added from Access finish setup before the rest of the API opens (V0.4).
 {
   const gated = await call('eventsList', { who: directorB, expect: 403 });
   must(gated.json.error.code === 'onboarding_required', 'new account is held on setup', gated.json);
-  must((await call('me', { who: directorB })).json.onboarding?.subteam?.id === 'team-operations', 'admin-created account has an onboarding invite');
+  must((await call('me', { who: directorB })).json.onboarding?.subteams?.map((t) => t.id).join() === 'team-events,team-operations', 'admin-created account has an onboarding invite with both teams');
   await call('profilePut', { who: directorB, body: { phone: '+1 206 555 0123', birthday: '01-15' } });
   await call('onboardingComplete', { who: directorB });
 }
@@ -508,10 +508,16 @@ must(teamsBefore.some((t) => t.name === 'Design') && teamsBefore.some((t) => t.m
 await call('subteamCreate', { who: directorA, body: { name: 'Contract team' }, expect: 403 });
 const contractTeam = (await call('subteamCreate', { who: leadership, body: { name: 'Contract team' }, expect: 201 })).json.subteam;
 must((await call('subteamCreate', { who: leadership, body: { name: 'contract TEAM' }, expect: 409 })).json.error.code === 'team_name_taken', 'team names are unique ignoring case');
-must((await call('subteamCreate', { who: leadership, body: { name: 'design' }, expect: 409 })).json.error.code === 'design_team_protected', 'no second Design team');
+must((await call('subteamCreate', { who: leadership, body: { name: 'design' }, expect: 409 })).json.error.code === 'team_name_taken', 'Design is a name like any other: taken while a team has it');
 await call('subteamRename', { who: officer, params: { id: contractTeam.id }, body: { name: 'Contract crew' }, expect: 403 });
 must((await call('subteamRename', { who: leadership, params: { id: contractTeam.id }, body: { name: 'Contract crew' } })).json.subteam.name === 'Contract crew', 'team renames');
-must((await call('subteamRename', { who: leadership, params: { id: 'team-design' }, body: { name: 'Creative' }, expect: 409 })).json.error.code === 'design_team_protected', 'Design cannot be renamed');
+must(teamsBefore.find((t) => t.id === 'team-design')?.handlesDesign === true && teamsBefore.find((t) => t.id === 'team-events')?.handlesDesign === false, 'teams list the design switch');
+await call('subteamRename', { who: directorA, params: { id: contractTeam.id }, body: { handlesDesign: true }, expect: 403 });
+must((await call('subteamRename', { who: leadership, params: { id: contractTeam.id }, body: { handlesDesign: true } })).json.subteam.handlesDesign === true, 'any team can handle design requests');
+must((await call('subteamRename', { who: leadership, params: { id: contractTeam.id }, body: { handlesDesign: false } })).json.subteam.name === 'Contract crew', 'the switch changes without a name');
+const renamedDesign = (await call('subteamRename', { who: leadership, params: { id: 'team-design' }, body: { name: 'Creative' } })).json.subteam;
+must(renamedDesign.name === 'Creative' && renamedDesign.handlesDesign === true, 'the Design team can be renamed and keeps its switch');
+await call('subteamRename', { who: leadership, params: { id: 'team-design' }, body: { name: 'Design' } });
 const teamInUse = (await call('subteamDelete', { who: leadership, params: { id: 'team-events' }, expect: 409 })).json.error;
 must(teamInUse.code === 'team_in_use' && teamInUse.details.profiles > 0, 'a team in use reports its counts', teamInUse);
 await call('subteamDelete', { who: directorA, params: { id: contractTeam.id }, expect: 403 });
@@ -558,7 +564,8 @@ await call('calendarEmailDelete', { who: officer, params: { id: savedEmail.json.
   must((await rpc({ jsonrpc: '2.0', id: 2, method: 'ping' })).status === 401, 'disconnected agent is refused');
 }
 await call('inviteCreate', { who: officer, body: {}, expect: 403 });
-const invited = await call('inviteCreate', { who: directorA, body: { name:'New officer',discordId:'100000000000000088',subteamId:'team-events',method:'link' } });
+const invited = await call('inviteCreate', { who: directorA, body: { name:'New officer',discordId:'100000000000000088',subteamIds:['team-events','team-build'],method:'link' } });
+must(invited.json.invite.subteams.map((t) => t.name).join() === 'Build,Events', 'an invite carries several teams', invited.json.invite);
 // V0.3 officers: invites, directory, profile, onboarding and calendar delivery (no bot, SMTP or Google configured).
 const dmLess = await call('inviteCreate', { who: directorA, body: { name:'DM officer',discordId:'100000000000000089',subteamId:'team-build',method:'both' } });
 must(dmLess.json.dm.status === 'not_configured' && dmLess.json.link.includes('/login?invite='), 'no bot token falls back to copy-link');
@@ -600,8 +607,8 @@ await call('accessSyncRelease', { who: directorA, body: { accessEmail: 'stranger
 await call('accessSyncRelease', { who: syncOwner, body: { accessEmail: 'stranger@example.org' }, expect: 409 });
 await call('invitesList', { who: officer, expect: 403 });
 await call('inviteUpdate', { who: officer, params: { id: invited.json.invite.id }, body: { name: 'x' }, expect: 403 });
-const edited = await call('inviteUpdate', { who: directorA, params: { id: invited.json.invite.id }, body: { name: 'New officer (fixed)', subteamId: 'team-build' } });
-must(edited.json.invite.name === 'New officer (fixed)' && edited.json.invite.subteam?.id === 'team-build', 'invite details edited', edited.json.invite);
+const edited = await call('inviteUpdate', { who: directorA, params: { id: invited.json.invite.id }, body: { name: 'New officer (fixed)', subteamIds: ['team-build'] } });
+must(edited.json.invite.name === 'New officer (fixed)' && edited.json.invite.subteams.map((t) => t.id).join() === 'team-build', 'invite details edited', edited.json.invite);
 await call('inviteRevoke', { who: directorA, params: { id: dmLess.json.invite.id } });
 const officersOfficer = await call('officersList', { who: officer });
 must(officersOfficer.json.officers.every((o) => o.phone === undefined), 'officers never see phone');
@@ -609,7 +616,7 @@ must((await call('officersList', { who: directorA })).json.officers.some((o) => 
 await call('officerDetail', { who: officer, params: { id: 'user-ava' } });
 const activity = await call('officerActivity', { who: officer, params: { id: 'user-priya' } });
 must(activity.json.stats.openDesign >= 1 && activity.json.items.some((i) => i.kind === 'design'), 'person activity lists the design requests an officer requested', activity.json);
-await call('officerUpdate', { who: directorA, params: { id: 'user-marcus' }, body: { subteamId: 'team-events', title: 'Events crew' } });
+await call('officerUpdate', { who: directorA, params: { id: 'user-marcus' }, body: { subteamIds: ['team-events', 'team-build'], title: 'Events crew' } });
 await call('officerUpdate', { who: officer, params: { id: 'user-marcus' }, body: { title: 'x' }, expect: 403 });
 await call('profileGet', { who: officer });
 await call('profilePut', { who: officer, body: { phone: '+1 206 555 0199', birthday: '04-21', pronouns: 'she/her' } });

@@ -13,8 +13,8 @@ import (
 // subteamWithMembers returns a subteam with at least n active officers that have emails.
 func subteamWithMembers(t *testing.T, e *testEnv, n int) (string, []string) {
 	t.Helper()
-	rows, err := e.db.R.Query(`SELECT p.subteam_id, u.id FROM officer_profiles p JOIN users u ON u.id=p.user_id
-		WHERE u.active=1 AND u.email LIKE '%@%' AND p.subteam_id IS NOT NULL ORDER BY p.subteam_id, u.id`)
+	rows, err := e.db.R.Query(`SELECT p.subteam_id, u.id FROM officer_subteams p JOIN users u ON u.id=p.user_id
+		WHERE u.active=1 AND u.email LIKE '%@%' ORDER BY p.subteam_id, u.id`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestOrgCalendarPushExpandsSubteamAndHonoursSendInvites(t *testing.T) {
 	}
 	active := members[(gone+1)%len(members)]
 	e.mustOK(e.post("/api/orgcal/events", map[string]any{"calendarKey": "external", "title": "Team sync", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": false,
-		"invitees": []any{map[string]any{"kind": "subteam", "ref": team}, map[string]any{"kind": "email", "ref": "Guest@Example.org"}}}, e.officer()))
+		"invitees": []any{map[string]any{"kind": "subteam", "ref": team}, map[string]any{"kind": "email", "ref": "Guest@Example.org"}}}, e.as("user-leadership"))) // the owner: never the member deactivated above
 	e.srv.WaitBackground()
 	r := lastPush(t, f, "/calendars/external/events")
 	if r.Query != "sendUpdates=none" {

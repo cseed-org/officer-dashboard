@@ -458,6 +458,10 @@ body:has(dialog[open]){overflow:hidden}
 .teams-add-row {display:flex;gap:8px;}
 .teams-add-row .input {flex:1 1 auto;min-width:0;}
 .teams [data-teams-note]:empty {display:none;}
+.teams-design .check-sub, .team-picker .check-sub {margin-left:0;}
+.teams-add .teams-design {margin-top:8px;}
+.onb .teams-design .check-sub {color:var(--brand-ink-soft);}
+.team-cell {overflow-wrap:anywhere;}
 .onb .teams-list {border-color:var(--brand-line);background:var(--paper-raised);}
 .onb .teams-row + .teams-row {border-top-color:var(--brand-line);}
 .onb .teams-sub {color:var(--brand-ink-soft);}

@@ -50,7 +50,7 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       await expect(page.locator('#step-title')).toContainText('organization');
 
       // Nobody can be added yet. (The refusal is the expected 409.)
-      const refused = await page.request.post('/api/invites', { data: { name: 'Too Soon', discordId, subteamId: 'team-events' } });
+      const refused = await page.request.post('/api/invites', { data: { name: 'Too Soon', discordId, subteamIds: ['team-events'] } });
       expect(refused.status()).toBe(409);
       expect((await refused.json()).error.code).toBe('org_setup_required');
 
@@ -68,11 +68,13 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       await shot('1-organization');
       await next(page).click();
 
-      // 2 · Teams. Design is fixed; names are unique ignoring case.
+      // 2 · Teams. No team is special: any can be renamed or removed, and any can handle design
+      // requests. Names are unique ignoring case.
       await expect(page.locator('#step-title')).toContainText('team');
       const teams = page.locator('[data-teams]');
-      await expect(teams.locator('[data-team="Design"]')).toContainText('runs the design desk');
-      await expect(teams.locator('[data-team="Design"] button')).toHaveCount(0);
+      await expect(teams.locator('[data-team="Design"]')).toContainText('handles design requests');
+      await expect(teams.getByRole('button', { name: 'Rename Design' })).toBeEnabled();
+      await expect(teams.getByRole('button', { name: 'Remove Design' })).toBeEnabled();
       await teams.locator('#team-new').fill(TEAM);
       await teams.locator('[data-team-add]').click();
       await expect(teams.locator(`[data-team="${TEAM}"]`)).toBeVisible();
@@ -81,8 +83,15 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       await expect(teams.locator('#team-new-error')).toHaveText('Another team already has that name.');
       await teams.locator('#team-new').fill('design');
       await teams.locator('[data-team-add]').click();
-      await expect(teams.locator('#team-new-error')).toContainText('Design is reserved');
+      await expect(teams.locator('#team-new-error')).toHaveText('Another team already has that name.');
       await teams.locator('#team-new').fill('');
+      // The design switch goes on any team, and comes off again.
+      const row = teams.locator(`[data-team="${TEAM}"]`);
+      await expect(row).toHaveAttribute('data-team-design', 'off');
+      await row.getByRole('switch', { name: /Handles design requests/ }).check();
+      await expect(teams.locator(`[data-team="${TEAM}"][data-team-design="on"]`)).toContainText('handles design requests');
+      await teams.locator(`[data-team="${TEAM}"]`).getByRole('switch', { name: /Handles design requests/ }).uncheck();
+      await expect(teams.locator(`[data-team="${TEAM}"][data-team-design="off"]`)).toBeVisible();
       await teams.getByRole('button', { name: `Rename ${TEAM}` }).click();
       await teams.getByLabel(`New name for ${TEAM}`).fill(TEAM_RENAMED);
       await teams.getByRole('button', { name: 'Save' }).click();
@@ -116,7 +125,8 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       const dialog = openDialog(page);
       await dialog.locator('#inv-name').fill('Sam Lee');
       await dialog.locator('#inv-discord').fill(discordId);
-      await dialog.locator('#inv-team').selectOption({ label: TEAM_RENAMED });
+      await dialog.locator('#inv-team').getByLabel(TEAM_RENAMED, { exact: true }).check();
+      await dialog.locator('#inv-team').getByLabel('Operations', { exact: true }).check();
       await shot('4-invite-dialog');
       await dialog.locator('[data-send-invite]').click();
       await expect(dialog.getByText(/The link expires/)).toBeVisible();
@@ -139,18 +149,19 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       const panel = page.locator('[data-teams]');
       await panel.getByRole('button', { name: `Remove ${TEAM_RENAMED}` }).click();
       await panel.locator('[data-team-remove-confirm]').click();
-      await expect(panel.getByText(`${TEAM_RENAMED} still has 1 invite.`)).toBeVisible();
+      await expect(panel.getByText(`${TEAM_RENAMED} still has 1 invite.`, { exact: false })).toBeVisible();
       await panel.getByLabel('Move them to').selectOption({ label: 'Operations' });
       await page.locator('#teams').scrollIntoViewIfNeeded();
       expect(await overflow(page)).toEqual([]);
       if (process.env.SHOTS) await page.locator('section[aria-labelledby="teams"]').screenshot({ path: `tmp/shots/org-setup-${info.project.name}-${theme}-5-settings-teams.png` });
       await panel.locator('[data-team-remove-confirm]').click();
-      await expect(panel.locator('[data-teams-note]')).toHaveText(`Removed ${TEAM_RENAMED}. Everything on it moved to Operations.`);
+      await expect(panel.locator('[data-teams-note]')).toHaveText(`Removed ${TEAM_RENAMED}. Its events, and anyone with no other team, moved to Operations.`);
       await expect(panel.locator(`[data-team="${TEAM_RENAMED}"]`)).toHaveCount(0);
-      const moved = (await (await page.request.get('/api/invites')).json()) as { invites: { discordId: string; subteam: { name: string } }[] };
-      expect(moved.invites.find((i) => i.discordId === discordId)?.subteam.name).toBe('Operations');
+      const moved = (await (await page.request.get('/api/invites')).json()) as { invites: { discordId: string; subteams: { name: string }[] }[] };
+      // The invite was on two teams, so it just lost the removed one.
+      expect(moved.invites.find((i) => i.discordId === discordId)?.subteams.map((t) => t.name)).toEqual(['Operations']);
 
-      // Expected refusals: the early invite, the duplicate and reserved team names, the team in use.
+      // Expected refusals: the early invite, the duplicate team names, the team in use.
       expect(errors.filter((e) => !/\/api\/(invites|subteams(\/[\w-]+)?) → 409$/.test(e))).toEqual([]);
     } finally {
       await devSignIn(page, { as: 'owner' }).catch(() => {});

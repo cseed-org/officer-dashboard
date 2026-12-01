@@ -112,8 +112,8 @@ func TestOnlyAccountRemovalsAreHeldAndTheRestGoesOn(t *testing.T) {
 	e.started(five)
 	for i := 0; i < 4; i++ {
 		exp := e.clock.Add(time.Duration(i+1) * time.Hour).UnixMilli()
-		e.exec(`INSERT INTO invites(id,name,discord_id,subteam_id,invited_by,method,token_hash,expires_at,access_email,created_at)
- SELECT ?,'Inv',?,id,'user-director','link',?,?,?,? FROM subteams LIMIT 1`, fmt.Sprintf("pi%d", i), fmt.Sprintf("10000000000000090%d", i), fmt.Sprintf("hh%d", i), exp, fmt.Sprintf("inv%d@example.org", i), e.clock.UnixMilli())
+		e.exec(`INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,expires_at,access_email,created_at)
+ SELECT ?,'Inv',?,'user-director','link',?,?,?,?`, fmt.Sprintf("pi%d", i), fmt.Sprintf("10000000000000090%d", i), fmt.Sprintf("hh%d", i), exp, fmt.Sprintf("inv%d@example.org", i), e.clock.UnixMilli())
 	}
 	_ = e.pass()
 	e.later(11 * time.Minute)
@@ -133,8 +133,8 @@ func TestOnlyAccountRemovalsAreHeldAndTheRestGoesOn(t *testing.T) {
 	e.later(time.Hour)
 	e.exec(`UPDATE users SET active=0 WHERE id='user-ava'`)
 	exp := e.clock.Add(time.Hour).UnixMilli()
-	e.exec(`INSERT INTO invites(id,name,discord_id,subteam_id,invited_by,method,token_hash,expires_at,access_email,created_at)
- SELECT 'late','Late',?,id,'user-director','link','hl',?,'late@example.org',? FROM subteams LIMIT 1`, "100000000000000999", exp, e.clock.UnixMilli())
+	e.exec(`INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,expires_at,access_email,created_at)
+ SELECT 'late','Late',?,'user-director','link','hl',?,'late@example.org',?`, "100000000000000999", exp, e.clock.UnixMilli())
 	_ = e.pass()
 	if !has(e.fake.Emails(), "ava@example.org") || !has(e.heldGuards(), "G3") {
 		t.Fatalf("the second account removal within 24 hours wasn't held: %v %v", e.fake.Emails(), e.heldGuards())
@@ -211,8 +211,8 @@ func TestConcurrentEditsWithRemovals(t *testing.T) {
 				case i == 0:
 					e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
 				default: // additions alongside it
-					e.exec(`INSERT INTO invites(id,name,discord_id,subteam_id,invited_by,method,token_hash,expires_at,access_email,created_at)
- SELECT ?,'Invitee',?,id,'user-director','link',?,?,?,? FROM subteams LIMIT 1`, fmt.Sprintf("inv-%d-%d", round, i), fmt.Sprintf("1000000000000008%d%d", round, i), fmt.Sprintf("h%d%d", round, i), exp(), fmt.Sprintf("new%d.%d@example.org", round, i), e.clock.UnixMilli())
+					e.exec(`INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,expires_at,access_email,created_at)
+ SELECT ?,'Invitee',?,'user-director','link',?,?,?,?`, fmt.Sprintf("inv-%d-%d", round, i), fmt.Sprintf("1000000000000008%d%d", round, i), fmt.Sprintf("h%d%d", round, i), exp(), fmt.Sprintf("new%d.%d@example.org", round, i), e.clock.UnixMilli())
 				}
 				e.svc.Kick()
 				_ = e.svc.RunPass(ctx)

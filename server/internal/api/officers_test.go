@@ -64,7 +64,7 @@ func TestInviteDMSentFallbackAndFailure(t *testing.T) {
 		t.Fatalf("dm %s", r.Raw)
 	}
 	link := r.str("link")
-	if !strings.HasPrefix(link, "http://localhost:8090/login?invite=") || r.str("invite", "status") != "pending" || r.str("invite", "subteam", "name") != "Events" {
+	if !strings.HasPrefix(link, "http://localhost:8090/login?invite=") || r.str("invite", "status") != "pending" || r.str("invite", "subteams", 0, "name") != "Events" {
 		t.Fatalf("invite %s", r.Raw)
 	}
 	if len(dm.sent) != 1 || dm.sent[0].to != inviteeID || !strings.Contains(dm.sent[0].content, link) || !strings.Contains(dm.sent[0].content, "Events") {
@@ -148,7 +148,7 @@ func TestInviteeSignInOnboardingAndProfile(t *testing.T) {
 	}
 	alex := actor{cookie: cookieNamed(setCookies(cb), e.srv.sessionCookieName())}
 	me := e.mustOK(e.get("/api/me", alex))
-	if me.str("user", "role") != "officer" || me.str("user", "name") != "Alex Chen" || me.num("onboarding", "step") != 1 || me.str("onboarding", "subteam", "id") != "team-events" {
+	if me.str("user", "role") != "officer" || me.str("user", "name") != "Alex Chen" || me.num("onboarding", "step") != 1 || me.str("onboarding", "subteams", 0, "id") != "team-events" {
 		t.Fatalf("me %s", me.Raw)
 	}
 	if e.scalar(`SELECT count(*) FROM audit_log WHERE action IN ('user.created','invite.accepted') AND actor_user_id=?`, me.str("user", "id")) != int64(2) {
@@ -170,7 +170,7 @@ func TestInviteeSignInOnboardingAndProfile(t *testing.T) {
 	}
 	expectStatus(t, "other subteam", e.do("PUT", "/api/me/profile", map[string]any{"phone": "+1 206 555 0100", "birthday": "02-29", "subteamId": "team-build"}, alex), 403)
 	p := e.mustOK(e.do("PUT", "/api/me/profile", map[string]any{"phone": "+1 206 555 0100", "birthday": "02-29", "pronouns": "they/them", "personalEmail": "Alex@Example.org"}, alex))
-	if p.str("profile", "subteam", "id") != "team-events" || p.str("profile", "birthday") != "02-29" || p.str("profile", "personalEmail") != "alex@example.org" {
+	if p.str("profile", "subteams", 0, "id") != "team-events" || p.str("profile", "birthday") != "02-29" || p.str("profile", "personalEmail") != "alex@example.org" {
 		t.Fatalf("profile %s", p.Raw)
 	}
 	if strings.Contains(e.scalar(`SELECT after_json FROM audit_log WHERE action='profile.updated' ORDER BY created_at DESC LIMIT 1`).(string), "0100") {
@@ -202,12 +202,12 @@ func TestOfficersDirectoryPhoneVisibilityAndSubteamEdits(t *testing.T) {
 		t.Fatalf("director view %s", dirView.Raw)
 	}
 	detail := e.mustOK(e.get("/api/officers/user-priya", e.officer()))
-	if detail.at("officer", "phone") != nil || detail.str("officer", "subteam", "id") != "team-events" {
+	if detail.at("officer", "phone") != nil || detail.str("officer", "subteams", 0, "id") != "team-events" {
 		t.Fatalf("detail %s", detail.Raw)
 	}
 	expectStatus(t, "officer edit", e.do("PATCH", "/api/officers/user-priya", map[string]any{"subteamId": "team-build"}, e.officer()), 403)
 	up := e.mustOK(e.do("PATCH", "/api/officers/user-priya", map[string]any{"subteamId": "team-build", "title": "Build lead"}, e.director()))
-	if up.str("officer", "subteam", "id") != "team-build" || up.str("officer", "title") != "Build lead" {
+	if up.str("officer", "subteams", 0, "id") != "team-build" || up.str("officer", "title") != "Build lead" {
 		t.Fatalf("update %s", up.Raw)
 	}
 	expectStatus(t, "director edits leadership", e.do("PATCH", "/api/officers/user-leadership", map[string]any{"title": "x"}, e.director()), 403)

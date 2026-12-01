@@ -3,8 +3,6 @@ import { api, ApiCallError } from '../../lib/api/client';
 import { TeamUsage, type Team } from '../../lib/contracts';
 import { ErrorState, Loading } from '../components/states';
 
-/** The team whose members run the design desk. It is fixed: the server refuses to rename or remove it. */
-export const isDesignTeam = (name: string) => name.trim().toLowerCase() === 'design';
 const NAME_MAX = 60;
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -25,8 +23,7 @@ function usageText(u: TeamUsage): string {
 function teamErrorText(e: unknown): string {
   if (e instanceof ApiCallError) {
     if (e.code === 'team_name_taken') return 'Another team already has that name.';
-    if (e.code === 'design_team_protected') return 'Design is reserved: that team runs the design desk.';
-    if (e.code === 'last_team') return 'Keep at least one team besides Design.';
+    if (e.code === 'last_team') return 'Keep at least one team.';
     if (e.code === 'bad_request') return `Use 1 to ${NAME_MAX} characters.`;
   }
   return e instanceof Error ? e.message : 'That didn’t work. Try again.';
@@ -36,18 +33,22 @@ type Editing = { id: string; name: string; error?: string };
 type Removing = { id: string; usage?: TeamUsage; to: string; error?: string };
 
 /**
- * Teams (the subteams officers belong to): add, rename and remove. Leadership only; the server
- * enforces it. Shared by organization setup and Settings. `onChange` reports the list after
- * every load and change.
+ * Teams (the subteams officers belong to): add, rename, remove, and say which handle design
+ * requests. Leadership only; the server enforces it. Shared by organization setup and Settings.
+ * `onChange` reports the list after every load and change. `keepLast`: the last remaining team
+ * can't be removed (true once organization setup is complete).
  */
-export function TeamsPanel({ onChange }: { onChange?: (teams: Team[]) => void }) {
+export function TeamsPanel({ onChange, keepLast = true }: { onChange?: (teams: Team[]) => void; keepLast?: boolean }) {
   const [teams, setTeams] = useState<Team[] | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
+  const [newDesign, setNewDesign] = useState(false);
   const [addError, setAddError] = useState('');
   const [editing, setEditing] = useState<Editing | null>(null);
   const [removing, setRemoving] = useState<Removing | null>(null);
+  // The switch being saved: it shows what was chosen until the list comes back.
+  const [switching, setSwitching] = useState<{ id: string; on: boolean } | null>(null);
   const [note, setNote] = useState('');
   const addInput = useRef<HTMLInputElement>(null);
   const report = useRef(onChange);
@@ -66,7 +67,7 @@ export function TeamsPanel({ onChange }: { onChange?: (teams: Team[]) => void })
   if (loadError) return <ErrorState error={loadError} onRetry={() => void load()} />;
   if (!teams) return <Loading rows={3} label="Loading teams" />;
 
-  const others = teams.filter((t) => !isDesignTeam(t.name));
+  const last = keepLast && teams.length <= 1;
 
   const add = async (e: Event) => {
     e.preventDefault();
@@ -80,8 +81,9 @@ export function TeamsPanel({ onChange }: { onChange?: (teams: Team[]) => void })
     setAddError('');
     setNote('');
     try {
-      await api('subteamCreate', { body: { name: value } });
+      await api('subteamCreate', { body: { name: value, ...(newDesign ? { handlesDesign: true } : {}) } });
       setName('');
+      setNewDesign(false);
       setNote(`Added ${value}.`);
       await load();
     } catch (err) {
@@ -111,6 +113,22 @@ export function TeamsPanel({ onChange }: { onChange?: (teams: Team[]) => void })
     }
   };
 
+  const setDesign = async (team: Team, on: boolean) => {
+    setSwitching({ id: team.id, on });
+    setBusy(true);
+    setNote('');
+    try {
+      await api('subteamRename', { params: { id: team.id }, body: { handlesDesign: on } });
+      setNote(on ? `${team.name} now handles design requests.` : `${team.name} no longer handles design requests.`);
+      await load();
+    } catch (err) {
+      setNote(teamErrorText(err));
+    } finally {
+      setSwitching(null);
+      setBusy(false);
+    }
+  };
+
   const remove = async (team: Team, to: string) => {
     setBusy(true);
     setNote('');
@@ -118,12 +136,12 @@ export function TeamsPanel({ onChange }: { onChange?: (teams: Team[]) => void })
       await api('subteamDelete', { params: { id: team.id }, query: to ? { reassignTo: to } : {} });
       setRemoving(null);
       const target = teams.find((t) => t.id === to);
-      setNote(target ? `Removed ${team.name}. Everything on it moved to ${target.name}.` : `Removed ${team.name}.`);
+      setNote(target ? `Removed ${team.name}. Its events, and anyone with no other team, moved to ${target.name}.` : `Removed ${team.name}.`);
       await load();
     } catch (err) {
       // In use: the server says what still points at the team, and we ask where it should go.
       const usage = err instanceof ApiCallError && err.code === 'team_in_use' ? TeamUsage.safeParse(err.details) : null;
-      if (usage?.success) setRemoving({ id: team.id, usage: usage.data, to: to || (teams.find((t) => t.id !== team.id && !isDesignTeam(t.name))?.id ?? '') });
+      if (usage?.success) setRemoving({ id: team.id, usage: usage.data, to: to || (teams.find((t) => t.id !== team.id)?.id ?? '') });
       else setRemoving({ id: team.id, to, error: teamErrorText(err) });
     } finally {
       setBusy(false);
@@ -134,11 +152,10 @@ export function TeamsPanel({ onChange }: { onChange?: (teams: Team[]) => void })
     <div class="teams" data-teams>
       <ul class="teams-list">
         {teams.map((team) => {
-          const design = isDesignTeam(team.name);
           const edit = editing?.id === team.id ? editing : null;
           const rm = removing?.id === team.id ? removing : null;
           return (
-            <li class="teams-row" key={team.id} data-team={team.name}>
+            <li class="teams-row" key={team.id} data-team={team.name} data-team-design={team.handlesDesign ? 'on' : 'off'}>
               {edit ? (
                 <form class="teams-edit" onSubmit={rename} noValidate>
                   <label class="visually-hidden" for={`team-name-${team.id}`}>
@@ -180,34 +197,41 @@ export function TeamsPanel({ onChange }: { onChange?: (teams: Team[]) => void })
                     <strong>{team.name}</strong>
                     <span class="teams-sub">
                       {plural(team.members, 'member')}
-                      {design && ' · runs the design desk, so it can’t be renamed or removed'}
+                      {team.handlesDesign && ' · handles design requests'}
                     </span>
                   </span>
-                  {!design && (
-                    <span class="action-row">
+                  <span class="action-row">
                       <button class="btn btn--small" type="button" disabled={busy} onClick={() => { setRemoving(null); setEditing({ id: team.id, name: team.name }); }} aria-label={`Rename ${team.name}`}>
                         Rename
                       </button>
                       <button
                         class="btn btn--small btn--danger"
                         type="button"
-                        disabled={busy || others.length <= 1}
-                        title={others.length <= 1 ? 'Keep at least one team besides Design' : undefined}
+                        disabled={busy || last}
+                        title={last ? 'Keep at least one team' : undefined}
                         onClick={() => { setEditing(null); setRemoving({ id: team.id, to: '' }); }}
                         aria-label={`Remove ${team.name}`}
                       >
                         Remove
                       </button>
-                    </span>
-                  )}
+                  </span>
                 </div>
+              )}
+              {!edit && (
+                <label class="check teams-design">
+                  <input type="checkbox" role="switch" checked={switching?.id === team.id ? switching.on : team.handlesDesign} disabled={busy} onChange={(e) => void setDesign(team, e.currentTarget.checked)} data-team-design-switch />
+                  <span>
+                    Handles design requests
+                    <span class="muted small check-sub">Members can take and move design requests.</span>
+                  </span>
+                </label>
               )}
               {rm && (
                 <div class="teams-remove notice notice--attention" role="group" aria-label={`Remove ${team.name}`}>
                   {rm.usage ? (
                     <>
                       <p>
-                        {team.name} still has {usageText(rm.usage)}. Choose the team they move to.
+                        {team.name} still has {usageText(rm.usage)}. People and invites with another team just lose this one. Choose the team that takes its events and anyone left with no team.
                       </p>
                       <label class="field-label" for={`team-move-${team.id}`}>
                         Move them to
@@ -271,6 +295,10 @@ export function TeamsPanel({ onChange }: { onChange?: (teams: Team[]) => void })
               {addError}
             </p>
           )}
+          <label class="check teams-design">
+            <input type="checkbox" checked={newDesign} disabled={busy} onChange={(e) => setNewDesign(e.currentTarget.checked)} data-team-new-design />
+            <span>This team handles design requests</span>
+          </label>
         </div>
       </form>
       <p class="field-hint" role="status" data-teams-note>

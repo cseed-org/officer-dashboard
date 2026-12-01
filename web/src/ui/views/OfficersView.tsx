@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
-import type { Contact, CurrentUser, DMResult, Invite, InviteResponse, Officer, OfficerActivityResponse, ProfileResponse, Subteam } from '../../lib/contracts';
+import type { Contact, CurrentUser, DMResult, Invite, InviteResponse, Officer, OfficerActivityResponse, ProfileResponse, SubteamOption } from '../../lib/contracts';
 import { ACCESS_EMAIL_LABEL, accessEmailHint, canSetAccessEmail, normalizeAccessEmail } from '../../lib/accessEmail';
 import { AccessChip, AccessSyncBanner, AccessSyncPanel } from './AccessSyncPanel';
 import { ROLE_HUE, type Hue } from '../../lib/colors';
@@ -13,6 +13,7 @@ import { Drawer } from '../components/Drawer';
 import { ErrorState, Loading } from '../components/states';
 import { CalendarPanel } from './CalendarPanel';
 import { ProfileForm } from './ProfileForm';
+import { focusTeamPicker, sameTeamIds, teamNames, TeamPicker } from '../components/TeamPicker';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const birthday = (md: string | null) => {
@@ -44,7 +45,7 @@ const displayName = (o: Officer) => (o.preferredName && o.preferredName !== o.na
 
 const OFFICER_COLUMNS: Column<OfficerSort>[] = [
   { label: 'Name', sort: 'name', width: '34%' },
-  { label: 'Subteam', width: '16%' },
+  { label: 'Teams', width: '16%' },
   { label: 'Role', width: '20%' },
   { label: 'Since', sort: 'since', width: '14%' },
   { label: 'Contact', width: '16%' },
@@ -59,7 +60,7 @@ const termValue = (t: string | null) => {
 const sortOfficers = (rows: Officer[], sort: Sort<OfficerSort> | null) =>
   sortBy(rows, sort, (o, k) => (k === 'name' ? o.name : termValue(o.startTerm)));
 
-/** One directory row: avatar and name (opens the drawer), subteam, role, start term, contact. */
+/** One directory row: avatar and name (opens the drawer), teams, role, start term, contact. */
 function OfficerRow({ o, onOpen }: { o: Officer; onOpen: () => void }) {
   const [status] = statusOf(o);
   const sub = [o.title, o.active && status !== 'Active' ? status : null].filter(Boolean).join(' · ');
@@ -68,7 +69,7 @@ function OfficerRow({ o, onOpen }: { o: Officer; onOpen: () => void }) {
       <td>
         <PersonCell id={o.id} name={displayName(o)} avatarUrl={o.avatarUrl} sub={sub || '—'} onOpen={onOpen} />
       </td>
-      <td>{o.subteam?.name ?? <span class="muted">—</span>}</td>
+      <td class="team-cell" data-cell="teams">{teamNames(o.subteams) || <span class="muted">—</span>}</td>
       <td data-cell="chip">
         <RoleChip o={o} />
         {o.access && !['has_access', 'none', 'sync_off', 'no_email'].includes(o.access.state) && (
@@ -192,15 +193,15 @@ export function InviteDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  subteams: Subteam[];
+  subteams: SubteamOption[];
   dmConfigured: boolean | null;
-  prefill: { name: string; discordId: string; subteamId: string; accessEmail: string | null } | null;
+  prefill: { name: string; discordId: string; subteamIds: string[]; accessEmail: string | null } | null;
   onSent: () => void;
   syncOn: boolean;
 }) {
   const [name, setName] = useState('');
   const [discordId, setDiscordId] = useState('');
-  const [subteamId, setSubteamId] = useState('');
+  const [subteamIds, setSubteamIds] = useState<string[]>([]);
   const [accessEmail, setAccessEmail] = useState('');
   const [dm, setDm] = useState(!!dmConfigured);
   const [link, setLink] = useState(true);
@@ -213,7 +214,8 @@ export function InviteDialog({
     if (!open) return;
     setName(prefill?.name ?? '');
     setDiscordId(prefill?.discordId ?? '');
-    setSubteamId(prefill?.subteamId ?? subteams[0]?.id ?? '');
+    // One team: nothing to choose. Several: the inviter picks.
+    setSubteamIds(prefill?.subteamIds ?? (subteams.length === 1 ? [subteams[0]!.id] : []));
     setAccessEmail(prefill?.accessEmail ?? '');
     setDm(!!dmConfigured);
     setLink(true);
@@ -223,27 +225,30 @@ export function InviteDialog({
   }, [open]);
 
   const method = dm && link ? 'both' : dm ? 'dm' : 'link';
-  const team = subteams.find((t) => t.id === subteamId)?.name ?? 'their subteam';
+  const team = teamNames(subteams.filter((t) => subteamIds.includes(t.id))) || 'their team';
 
   const send = async (e: Event) => {
     e.preventDefault();
     const errs: Record<string, string> = {};
     if (!name.trim()) errs.name = 'Enter their name';
     if (!/^\d{17,20}$/.test(discordId.trim())) errs.discordId = 'Discord IDs are 17–20 digits';
-    if (!subteamId) errs.subteamId = 'Choose a subteam';
+    if (!subteamIds.length) errs.subteamIds = 'Choose at least one team';
     if (accessEmail.trim() && !EMAIL_RE.test(accessEmail.trim())) errs.accessEmail = 'That isn’t an email address';
     // While the sync is on the email is how they reach the invite link (a re-invite keeps the one it has).
     else if (syncOn && !accessEmail.trim() && !prefill?.accessEmail) errs.accessEmail = 'Required while the Cloudflare access sync is on: it’s where they get their sign-in code';
     if (!dm && !link) errs.method = 'Choose one or both';
     setErrors(errs);
     setError(null);
-    if (Object.keys(errs).length) return;
+    if (Object.keys(errs).length) {
+      if (!errs.name && !errs.discordId && errs.subteamIds) focusTeamPicker('inv-team');
+      return;
+    }
     setBusy(true);
     try {
       // An empty field is left out, so re-inviting someone never clears the email their
       // pending invite already has. Removing it is done in Edit invite details.
       const email = normalizeAccessEmail(accessEmail);
-      const r = await api('inviteCreate', { body: { name: name.trim(), discordId: discordId.trim(), subteamId, method, ...(email ? { accessEmail: email } : {}) } });
+      const r = await api('inviteCreate', { body: { name: name.trim(), discordId: discordId.trim(), subteamIds, method, ...(email ? { accessEmail: email } : {}) } });
       setResult(r);
       onSent();
     } catch (err) {
@@ -275,20 +280,8 @@ export function InviteDialog({
             <input class="input" id="inv-name" value={name} autocomplete="off" disabled={!!result} onInput={(e) => setName((e.target as HTMLInputElement).value)} {...d('name')} />
             {fe('name')}
           </div>
-          <div class="field">
-            <label class="field-label" for="inv-team">
-              Subteam
-            </label>
-            <select class="select" id="inv-team" value={subteamId} disabled={!!result} onChange={(e) => setSubteamId((e.target as HTMLSelectElement).value)} {...d('subteamId')}>
-              {subteams.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-            {fe('subteamId')}
-          </div>
         </div>
+        <TeamPicker id="inv-team" teams={subteams} value={subteamIds} disabled={!!result} error={errors.subteamIds ?? errors.subteamId} onChange={setSubteamIds} />
         <div class="field">
           <label class="field-label" for="inv-discord">
             Discord ID
@@ -395,10 +388,10 @@ export function InviteDialog({
 
 // ─────────────────────────── edit invite details ───────────────────────────
 
-/** Fix the name or subteam of an invite before setup is finished (an invitee's correction). */
-function InviteEditDialog({ invite, subteams, onClose, onSaved, syncOn }: { invite: Invite | null; subteams: Subteam[]; onClose: () => void; onSaved: (i: Invite) => void; syncOn: boolean }) {
+/** Fix the name or teams of an invite before setup is finished (an invitee's correction). */
+function InviteEditDialog({ invite, subteams, onClose, onSaved, syncOn }: { invite: Invite | null; subteams: SubteamOption[]; onClose: () => void; onSaved: (i: Invite) => void; syncOn: boolean }) {
   const [name, setName] = useState('');
-  const [subteamId, setSubteamId] = useState('');
+  const [subteamIds, setSubteamIds] = useState<string[]>([]);
   const [accessEmail, setAccessEmail] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -408,7 +401,7 @@ function InviteEditDialog({ invite, subteams, onClose, onSaved, syncOn }: { invi
   useEffect(() => {
     if (!invite) return;
     setName(invite.name);
-    setSubteamId(invite.subteam?.id ?? subteams[0]?.id ?? '');
+    setSubteamIds(invite.subteams.map((t) => t.id));
     setAccessEmail(invite.accessEmail ?? '');
     setErrors({});
     setError(null);
@@ -434,7 +427,7 @@ function InviteEditDialog({ invite, subteams, onClose, onSaved, syncOn }: { invi
       // another director changed since this list loaded.
       const nextEmail = normalizeAccessEmail(accessEmail);
       const emailChanged = !emailLocked && nextEmail !== (invite.accessEmail ?? null);
-      const r = await api('inviteUpdate', { params: { id: invite.id }, body: { name: name.trim(), subteamId, ...(emailChanged ? { accessEmail: nextEmail } : {}) } });
+      const r = await api('inviteUpdate', { params: { id: invite.id }, body: { name: name.trim(), subteamIds, ...(emailChanged ? { accessEmail: nextEmail } : {}) } });
       onSaved(r.invite);
     } catch (err) {
       const fe = fieldErrors(err);
@@ -467,20 +460,8 @@ function InviteEditDialog({ invite, subteams, onClose, onSaved, syncOn }: { invi
             <input class="input" id="inv-edit-name" value={name} maxLength={100} autocomplete="off" onInput={(e) => setName((e.target as HTMLInputElement).value)} {...d('name')} />
             {fe('name')}
           </div>
-          <div class="field">
-            <label class="field-label" for="inv-edit-team">
-              Subteam
-            </label>
-            <select class="select" id="inv-edit-team" value={subteamId} onChange={(e) => setSubteamId((e.target as HTMLSelectElement).value)} {...d('subteamId')}>
-              {subteams.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-            {fe('subteamId')}
-          </div>
         </div>
+        <TeamPicker id="inv-edit-team" teams={subteams} value={subteamIds} error={errors.subteamIds ?? errors.subteamId} onChange={setSubteamIds} />
         <div class="field">
           <label class="field-label" for="inv-edit-access">
             {ACCESS_EMAIL_LABEL} <span class="muted">(optional)</span>
@@ -556,7 +537,7 @@ function InvitesSection({
   onChanged: () => void;
   onResend: (i: Invite) => void;
   confirm: (c: Confirm) => void;
-  subteams: Subteam[];
+  subteams: SubteamOption[];
   syncOn: boolean;
 }) {
   const [note, setNote] = useState<string | null>(null);
@@ -574,7 +555,7 @@ function InvitesSection({
     setPendingIds(new Set(pendingInvites.current));
     setNote(null);
     try {
-      const r = await api('inviteCreate', { body: { name: i.name, discordId: i.discordId, subteamId: i.subteam?.id ?? '', method } });
+      const r = await api('inviteCreate', { body: { name: i.name, discordId: i.discordId, subteamIds: i.subteams.map((t) => t.id), method } });
       if (method === 'link') {
         setFreshLink({ id: i.id, link: r.link });
         const ok = await copy(r.link);
@@ -625,7 +606,7 @@ function InvitesSection({
                     <span class="people-cell">
                       <span class="cell-title">{i.name}</span>
                       <span class="cell-sub">
-                        {i.subteam?.name ?? '—'} · <span class="mono">{i.discordId}</span>
+                        {teamNames(i.subteams, '—')} · <span class="mono">{i.discordId}</span>
                       </span>
                       {i.accessEmail && (
                         <span class="cell-sub" data-invite-access-email>
@@ -749,7 +730,7 @@ function OfficerDrawer({
 }: {
   officer: Officer | null;
   me: CurrentUser;
-  subteams: Subteam[];
+  subteams: SubteamOption[];
   canManage: boolean;
   canChangeRoles: boolean;
   onClose: () => void;
@@ -760,7 +741,7 @@ function OfficerDrawer({
   syncPhase: 'off' | 'paused' | 'not_started' | 'held' | 'running';
 }) {
   const [role, setRole] = useState('');
-  const [team, setTeam] = useState('');
+  const [team, setTeam] = useState<string[]>([]);
   const [title, setTitle] = useState('');
   const [term, setTerm] = useState('');
   const [accessEmail, setAccessEmail] = useState('');
@@ -772,11 +753,11 @@ function OfficerDrawer({
   const [copied, copyText] = useCopied();
   useEffect(() => {
     setRole(officer?.role ?? '');
-    setTeam(officer?.subteam?.id ?? '');
+    setTeam(officer?.subteams.map((t) => t.id) ?? []);
     setTitle(officer?.title ?? '');
     setTerm(officer?.startTerm ?? '');
     setAccessEmail(officer?.accessEmail ?? '');
-  }, [officer?.id, officer?.role, officer?.subteam?.id, officer?.title, officer?.startTerm, officer?.accessEmail]);
+  }, [officer?.id, officer?.role, officer?.subteams.map((t) => t.id).join(','), officer?.title, officer?.startTerm, officer?.accessEmail]);
   // "Saved ✓" survives the list refresh that the save triggers; a different person clears it.
   useEffect(() => {
     setNote(null);
@@ -862,12 +843,13 @@ function OfficerDrawer({
     }
   };
 
+  const teamsChanged = !!o && !sameTeamIds(team, o.subteams.map((t) => t.id));
   const saveTeam = async () => {
     if (!o) return;
     setBusy(true);
     setNote(null);
     try {
-      await api('officerUpdate', { params: { id: o.id }, body: { ...(team !== o.subteam?.id ? { subteamId: team } : {}), title: title.trim() || null, ...(term.trim() !== (o.startTerm ?? '') ? { startTerm: term.trim() || null } : {}) } });
+      await api('officerUpdate', { params: { id: o.id }, body: { ...(teamsChanged ? { subteamIds: team } : {}), title: title.trim() || null, ...(term.trim() !== (o.startTerm ?? '') ? { startTerm: term.trim() || null } : {}) } });
       setNote({ ok: true, text: 'Saved ✓' });
       onChanged();
     } catch (e) {
@@ -909,10 +891,9 @@ function OfficerDrawer({
           <PersonSection title="Role and team">
             <PersonFacts
               facts={[
-                ['Subteam', o.subteam?.name],
+                ['Teams', teamNames(o.subteams)],
                 ['Title', o.title],
                 ['Officer since', o.startTerm],
-                ['Team or committee', o.team],
                 ['Preferred name', o.preferredName],
                 ['Graduation', o.gradDate],
                 ...(o.lastLoginAt !== undefined ? [['Last sign-in', o.lastLoginAt ? fmtDateTime(o.lastLoginAt) : 'Never'] as [string, string]] : []),
@@ -939,20 +920,9 @@ function OfficerDrawer({
               <div class="stack" data-officer-manage>
           {canEditTeam && o.profileComplete && (
             <section class="stack" data-officer-edit>
-              <h3>Subteam, title and start term</h3>
+              <h3>Teams, title and start term</h3>
               <div class="grid-fields">
-                <div class="field">
-                  <label class="field-label" for="pd-team">
-                    Subteam
-                  </label>
-                  <select class="select" id="pd-team" value={team} onChange={(e) => setTeam((e.target as HTMLSelectElement).value)}>
-                    {subteams.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <TeamPicker id="pd-team" teams={subteams} value={team} onChange={setTeam} error={team.length ? undefined : 'Choose at least one team'} />
                 <div class="field">
                   <label class="field-label" for="pd-title">
                     Title
@@ -968,7 +938,7 @@ function OfficerDrawer({
                 </div>
               </div>
               <div class="action-row">
-                <button class="btn" onClick={saveTeam} disabled={busy || (team === (o.subteam?.id ?? '') && title.trim() === (o.title ?? '') && term.trim() === (o.startTerm ?? ''))}>
+                <button class="btn" onClick={saveTeam} disabled={busy || team.length === 0 || (!teamsChanged && title.trim() === (o.title ?? '') && term.trim() === (o.startTerm ?? ''))}>
                   Save changes
                 </button>
               </div>
@@ -1175,7 +1145,7 @@ function OfficerDrawer({
       name={o.name}
       avatarUrl={o.avatarUrl}
       eyebrow={o.active ? 'Officer' : 'Ex-officer'}
-      subtitle={[o.title, o.subteam?.name, o.pronouns].filter(Boolean).join(' · ') || 'No profile yet'}
+      subtitle={[o.title, teamNames(o.subteams), o.pronouns].filter(Boolean).join(' · ') || 'No profile yet'}
       chips={
         <>
           <RoleChip o={o} />
@@ -1240,7 +1210,7 @@ function SupportDrawer({ contact, onClose }: { contact: Contact | null; onClose:
   );
 }
 
-function MyProfileDrawer({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void }) {
+function MyProfileDrawer({ open, onClose, onSaved, canPickDesign }: { open: boolean; onClose: () => void; onSaved: () => void; canPickDesign: boolean }) {
   const [data, setData] = useState<ProfileResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
@@ -1255,7 +1225,7 @@ function MyProfileDrawer({ open, onClose, onSaved }: { open: boolean; onClose: (
   return (
     <Drawer open={open} onClose={onClose} id="own-profile" title="My profile" size="lg">
       <div class="stack">
-        {error ? <ErrorState error={error} onRetry={() => setAttempt((n) => n + 1)} /> : !data ? <Loading rows={4} label="Loading your profile" /> : <ProfileForm data={data} onSaved={(r) => (setData(r), onSaved())} />}
+        {error ? <ErrorState error={error} onRetry={() => setAttempt((n) => n + 1)} /> : !data ? <Loading rows={4} label="Loading your profile" /> : <ProfileForm data={data} onSaved={(r) => (setData(r), onSaved())} canPickDesign={canPickDesign} />}
         <section class="stack" id="calendar">
           <h3>Calendar</h3>
           <CalendarPanel next="/officers?profile=me" removable />
@@ -1282,7 +1252,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
   const [sort, setSort] = useState<Sort<OfficerSort> | null>(null);
   const person = usePersonParam();
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [prefill, setPrefill] = useState<{ name: string; discordId: string; subteamId: string; accessEmail: string | null } | null>(null);
+  const [prefill, setPrefill] = useState<{ name: string; discordId: string; subteamIds: string[]; accessEmail: string | null } | null>(null);
   const [mine, setMine] = useState(() => typeof location !== 'undefined' && new URLSearchParams(location.search).get('profile') === 'me');
   const [confirm, setConfirm] = useState<Confirm | null>(null);
 
@@ -1293,7 +1263,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
     () =>
       officers.filter((o) => {
         if (needle && ![o.name, o.preferredName ?? '', o.title ?? '', o.schoolEmail ?? '', o.personalEmail ?? ''].some((v) => v.toLowerCase().includes(needle))) return false;
-        if (team && (o.subteam?.id ?? '') !== team) return false;
+        if (team && !o.subteams.some((t) => t.id === team)) return false;
         return true;
       }),
     [officers, needle, team],
@@ -1326,7 +1296,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
     <div class="stack" data-officers>
       <div class="toolbar">
         <span class="small muted" data-officer-count>
-          {active} active{isDirector && officers.length > active ? ` · ${officers.length - active} ex-officers` : ''} · {subteams.length} subteams
+          {active} active{isDirector && officers.length > active ? ` · ${officers.length - active} ex-officers` : ''} · {subteams.length} {subteams.length === 1 ? 'team' : 'teams'}
         </span>
         <div class="toolbar-actions">
           <button class="btn" onClick={openMine} data-open-own>
@@ -1352,7 +1322,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
         <PeopleCard label="Board Members directory" data="officers">
           <div class="people-tools">
             <PeopleSearch label="Find a person" value={q} placeholder="Name, title or email" onInput={setQ} data={{ 'data-officer-search': '' }} />
-            <PeoplePills label="Subteam" value={team} options={[{ key: '', label: 'All' }, ...subteams.map((t) => ({ key: t.id, label: t.name }))]} onChange={setTeam} />
+            <PeoplePills label="Team" value={team} options={[{ key: '', label: 'All' }, ...subteams.map((t) => ({ key: t.id, label: t.name }))]} onChange={setTeam} />
           </div>
           <div data-directory>
             <PeopleGroup
@@ -1434,7 +1404,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
           subteams={subteams}
           syncOn={syncOn}
           onResend={(i) => {
-            setPrefill({ name: i.name, discordId: i.discordId, subteamId: i.subteam?.id ?? '', accessEmail: i.accessEmail });
+            setPrefill({ name: i.name, discordId: i.discordId, subteamIds: i.subteams.map((t) => t.id), accessEmail: i.accessEmail });
             setInviteOpen(true);
           }}
         />
@@ -1469,6 +1439,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
         />
       )}
       <MyProfileDrawer
+        canPickDesign={me.isOwner || me.role === 'leadership'}
         open={mine}
         onClose={() => {
           setMine(false);

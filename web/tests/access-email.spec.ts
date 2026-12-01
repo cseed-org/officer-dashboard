@@ -27,6 +27,7 @@ test('a director invites with a Cloudflare sign-in email and edits it before acc
   const d = openDialog(page);
   await d.getByLabel('Name').fill('Robin Access');
   await d.getByLabel('Discord ID').fill(id);
+  await d.locator('#inv-team input[type=checkbox]').first().check();
   const field = d.locator('[data-invite-access-email]');
   await expect(field).toHaveValue(''); // never filled in for them
   await expect(d.locator('#inv-access-hint')).toContainText(NOT_YET);
@@ -165,6 +166,7 @@ test('re-inviting with the field empty keeps the stored email; clearing is done 
     const d = openDialog(page);
     await d.getByLabel('Name').fill('Kept Email');
     await d.getByLabel('Discord ID').fill(id);
+    await d.locator('#inv-team input[type=checkbox]').first().check();
     await d.locator('[data-invite-access-email]').fill(accessEmail);
     const req = page.waitForRequest((r) => r.url().endsWith('/api/invites') && r.method() === 'POST');
     await d.locator('[data-send-invite]').click();
@@ -210,7 +212,7 @@ test('add account over an expired invite says where the carried-over email came 
   const d = openDialog(page);
   await d.getByLabel('Discord user id').fill(`9${Date.now()}${Math.floor(1000 + Math.random() * 9000)}`);
   await d.getByLabel('name', { exact: true }).fill(`Carried ${stamp()}`);
-  await d.getByLabel('subteam').selectOption({ label: 'Events' });
+  await d.locator('#au-subteam').getByLabel('Events', { exact: true }).check();
   await d.getByRole('button', { name: 'add officer' }).click();
   await expect(page.locator('[data-access-email-carried]')).toContainText('carried@example.org');
   await expect(page.locator('[data-access-email-carried]')).toContainText('expired invite');

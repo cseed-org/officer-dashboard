@@ -1,18 +1,82 @@
 package api
 
 import (
+	"context"
 	"errors"
+	"slices"
 
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/store"
 	"officerdashboard/internal/validate"
 )
 
-// TeamDTO is a team (a subteams row) with how many officer profiles are on it.
+// TeamDTO is a team (a subteams row) with how many people are on it. A person on several
+// teams counts on each.
 type TeamDTO struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Members int    `json:"members"`
+	// HandlesDesign: the team's members run the design desk.
+	HandlesDesign bool `json:"handlesDesign"`
+}
+
+// maxTeamsPerPerson bounds a subteamIds list; no organization has this many teams.
+const maxTeamsPerPerson = 50
+
+// teamIDsField reads the teams of a person or invite: "subteamIds", an array of team ids.
+// The single "subteamId" this replaced is still accepted for one release, as a list of
+// one, when "subteamIds" is absent. set is false when neither key was sent. The list is
+// returned without repeats, in the order sent.
+func teamIDsField(r *validate.Reader, req bool) (ids []string, set bool) {
+	switch {
+	case r.Has("subteamIds"):
+		ids = r.Strings("subteamIds", true, 1, maxTeamsPerPerson, nil, 64)
+	case r.Has("subteamId"):
+		if one := r.Str("subteamId", validate.S{Req: true, Min: 1, Max: 64}); one.Has() {
+			ids = []string{one.V}
+		}
+	default:
+		if req {
+			r.Issues.Add("subteamIds", "Choose at least one team")
+		}
+		return nil, false
+	}
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out, true
+}
+
+// teamsExist answers a validation error on subteamIds when any id is not a team.
+func teamsExist(ctx context.Context, q *store.Queries, ids []string) error {
+	for _, id := range ids {
+		ok, err := q.SubteamExists(ctx, id)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			issues := &validate.Issues{}
+			issues.Add("subteamIds", "Team not found")
+			return validationError(issues)
+		}
+	}
+	return nil
+}
+
+// sameTeams reports whether two team lists hold the same teams, in any order.
+func sameTeams(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for _, id := range a {
+		if !slices.Contains(b, id) {
+			return false
+		}
+	}
+	return true
 }
 
 // teamError turns the store's team rules into the API's errors.
@@ -26,10 +90,8 @@ func teamError(err error, use store.SubteamUse) error {
 		return validationError(issues)
 	case errors.Is(err, store.ErrTeamNameTaken):
 		return fail(409, "team_name_taken", "Another team already has that name")
-	case errors.Is(err, store.ErrDesignTeamProtected):
-		return fail(409, "design_team_protected", "The Design team runs the design desk: it can't be renamed or removed, and no other team can take its name")
 	case errors.Is(err, store.ErrLastTeam):
-		return fail(409, "last_team", "Keep at least one team besides Design")
+		return fail(409, "last_team", "Keep at least one team")
 	case errors.Is(err, store.ErrTeamInUse):
 		e := fail(409, "team_in_use", "This team still has people, invites or events. Choose a team to move them to.")
 		e.Details = use
@@ -58,7 +120,7 @@ func (c *Ctx) subteamsList() error {
 		}
 		out = make([]TeamDTO, len(teams))
 		for i, t := range teams {
-			out[i] = TeamDTO{ID: t.ID, Name: t.Name, Members: members[t.ID]}
+			out[i] = TeamDTO{ID: t.ID, Name: t.Name, Members: members[t.ID], HandlesDesign: t.HandlesDesign}
 		}
 		return nil
 	})
@@ -69,20 +131,29 @@ func (c *Ctx) subteamsList() error {
 	return nil
 }
 
-// teamName reads {name}. Length and uniqueness are the store's to judge, after trimming.
-func (c *Ctx) teamName() (string, error) {
-	var name string
+// teamBody reads {name, handlesDesign}. Length and uniqueness of the name are the store's
+// to judge, after trimming. A new team needs a name; a change needs at least one field.
+func (c *Ctx) teamBody(create bool) (store.SubteamPatch, error) {
+	var p store.SubteamPatch
 	err := c.jsonBody(func(r *validate.Reader) {
-		name = r.Str("name", validate.S{Req: true, Trim: true, Min: 1, Max: store.TeamNameMax}).V
+		if name := r.Str("name", validate.S{Req: create, Trim: true, Min: 1, Max: store.TeamNameMax}); name.Set {
+			p.Name = &name.V
+		}
+		if design := r.BoolField("handlesDesign"); design.Set {
+			p.HandlesDesign = &design.V
+		}
+		if !create && p.Name == nil && p.HandlesDesign == nil {
+			r.Issues.Add("name", "Send a name, handlesDesign, or both")
+		}
 	})
-	return name, err
+	return p, err
 }
 
 func (c *Ctx) subteamCreate() error {
 	if _, err := c.requireLeadership(); err != nil {
 		return err
 	}
-	name, err := c.teamName()
+	body, err := c.teamBody(true)
 	if err != nil {
 		return err
 	}
@@ -92,7 +163,7 @@ func (c *Ctx) subteamCreate() error {
 		if _, err := c.requireLeadershipIn(q); err != nil {
 			return err
 		}
-		if team, err = q.CreateSubteam(ctx, auth.UUID(), name); err != nil {
+		if team, err = q.CreateSubteam(ctx, auth.UUID(), *body.Name, body.HandlesDesign != nil && *body.HandlesDesign); err != nil {
 			return teamError(err, store.SubteamUse{})
 		}
 		return c.audit(ctx, q, "subteam.created", "subteam", team.ID, nil, team)
@@ -100,15 +171,16 @@ func (c *Ctx) subteamCreate() error {
 	if err != nil {
 		return err
 	}
-	writeJSON(c.W, 201, map[string]any{"subteam": TeamDTO{ID: team.ID, Name: team.Name}})
+	writeJSON(c.W, 201, map[string]any{"subteam": TeamDTO{ID: team.ID, Name: team.Name, HandlesDesign: team.HandlesDesign}})
 	return nil
 }
 
+// subteamRename changes a team's name, its "handles design requests" switch, or both.
 func (c *Ctx) subteamRename() error {
 	if _, err := c.requireLeadership(); err != nil {
 		return err
 	}
-	name, err := c.teamName()
+	body, err := c.teamBody(false)
 	if err != nil {
 		return err
 	}
@@ -123,7 +195,7 @@ func (c *Ctx) subteamRename() error {
 		if err != nil {
 			return teamError(err, store.SubteamUse{})
 		}
-		team, err := q.RenameSubteam(ctx, id, name)
+		team, err := q.UpdateSubteam(ctx, id, body)
 		if err != nil {
 			return teamError(err, store.SubteamUse{})
 		}
@@ -131,8 +203,12 @@ func (c *Ctx) subteamRename() error {
 		if err != nil {
 			return err
 		}
-		out = TeamDTO{ID: team.ID, Name: team.Name, Members: use.Profiles}
-		return c.audit(ctx, q, "subteam.renamed", "subteam", id, before, team)
+		out = TeamDTO{ID: team.ID, Name: team.Name, Members: use.Profiles, HandlesDesign: team.HandlesDesign}
+		action := "subteam.renamed"
+		if before.Name == team.Name {
+			action = "subteam.updated"
+		}
+		return c.audit(ctx, q, action, "subteam", id, before, team)
 	})
 	if err != nil {
 		return err
@@ -142,7 +218,8 @@ func (c *Ctx) subteamRename() error {
 }
 
 // subteamDelete removes a team. One still in use answers 409 team_in_use with the counts,
-// unless ?reassignTo=<team id> says where its people, invites and events go.
+// unless ?reassignTo=<team id> says where its events go, and which team people and invites
+// with no other team get.
 func (c *Ctx) subteamDelete() error {
 	if _, err := c.requireLeadership(); err != nil {
 		return err

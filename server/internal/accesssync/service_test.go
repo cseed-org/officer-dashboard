@@ -117,8 +117,8 @@ func TestInviteEmailsGrantAccessAuditedAsInvitesAndExpire(t *testing.T) {
 	e := newEnv(t)
 	e.started(five)
 	exp := e.clock.Add(7 * 24 * time.Hour).UnixMilli()
-	e.exec(`INSERT INTO invites(id,name,discord_id,subteam_id,invited_by,method,token_hash,expires_at,access_email,created_at)
- SELECT 'inv-1','Sam Lee','100000000000000777',id,'user-director','link','h1',?,'sam@example.org',? FROM subteams LIMIT 1`, exp, e.clock.UnixMilli())
+	e.exec(`INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,expires_at,access_email,created_at)
+ SELECT 'inv-1','Sam Lee','100000000000000777','user-director','link','h1',?,'sam@example.org',?`, exp, e.clock.UnixMilli())
 	if err := e.pass(); err != nil {
 		t.Fatal(err)
 	}

@@ -33,12 +33,13 @@ func (c *Ctx) adminUserCreate() error {
 	if _, err := c.director(); err != nil {
 		return err
 	}
-	var discordID, name, role, subteamID string
+	var discordID, name, role string
+	var subteamIDs []string
 	var title, email, accessEmail validate.Field[string]
 	if err := c.jsonBody(func(r *validate.Reader) {
 		discordID = r.Str("discordId", validate.S{Req: true, Format: "discord"}).V
 		name = r.Str("name", validate.S{Req: true, Trim: true, Min: 1, Max: 100}).V
-		subteamID = r.Str("subteamId", validate.S{Req: true, Min: 1, Max: 64}).V
+		subteamIDs, _ = teamIDsField(r, true)
 		role = r.Str("role", validate.S{Enum: []string{"leadership", "director", "officer"}, HasDef: true, Default: "officer"}).V
 		title = r.Str("title", validate.S{Null: true, Trim: true, Max: 100})
 		email = r.Str("email", validate.S{Null: true, Format: "email"})
@@ -65,12 +66,8 @@ func (c *Ctx) adminUserCreate() error {
 		if err := requireOrgSetup(ctx, w); err != nil {
 			return err
 		}
-		if ok, err := w.SubteamExists(ctx, subteamID); err != nil {
+		if err := teamsExist(ctx, w, subteamIDs); err != nil {
 			return err
-		} else if !ok {
-			issues := &validate.Issues{}
-			issues.Add("subteamId", "Subteam not found")
-			return validationError(issues)
 		}
 		// An expired invite can't be accepted any more, so it doesn't block adding the account.
 		pending, err := w.PendingInviteByDiscordID(ctx, discordID)
@@ -103,7 +100,7 @@ func (c *Ctx) adminUserCreate() error {
 		now := store.Ms(c.S.nowMs())
 		// An accepted invite row puts admin-created accounts through the same setup as
 		// invitees (profile, calendar, widgets) before the rest of the API opens up.
-		inv := store.Invite{ID: auth.UUID(), Name: name, DiscordID: discordID, SubteamID: subteamID, InvitedBy: c.User.ID, Method: "link", TokenHash: auth.SHA256Hex(auth.RandomToken(32))}
+		inv := store.Invite{ID: auth.UUID(), Name: name, DiscordID: discordID, SubteamIDs: subteamIDs, InvitedBy: c.User.ID, Method: "link", TokenHash: auth.SHA256Hex(auth.RandomToken(32))}
 		if err := w.InsertInvite(ctx, inv, int64(now)); err != nil {
 			return err
 		}
@@ -114,7 +111,7 @@ func (c *Ctx) adminUserCreate() error {
 		if err := w.AcceptInvite(ctx, inv.ID, id, int64(now)); err != nil {
 			return err
 		}
-		if err := c.audit(ctx, w, "user.created", "user", id, nil, map[string]any{"discordId": discordID, "name": name, "role": role, "title": u.Title, "email": u.Email, "accessEmail": u.AccessEmail, "accessEmailFrom": accessFrom, "subteamId": subteamID, "inviteId": inv.ID}); err != nil {
+		if err := c.audit(ctx, w, "user.created", "user", id, nil, map[string]any{"discordId": discordID, "name": name, "role": role, "title": u.Title, "email": u.Email, "accessEmail": u.AccessEmail, "accessEmailFrom": accessFrom, "subteamIds": subteamIDs, "inviteId": inv.ID}); err != nil {
 			return err
 		}
 		got, err := w.UserByID(ctx, id)

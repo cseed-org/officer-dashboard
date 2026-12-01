@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,7 +22,7 @@ type InviteDTO struct {
 	ID          string       `json:"id"`
 	Name        string       `json:"name"`
 	DiscordID   string       `json:"discordId"`
-	Subteam     *SubteamDTO  `json:"subteam"`
+	Subteams    []SubteamDTO `json:"subteams"`
 	InvitedBy   *UserSummary `json:"invitedBy"`
 	Method      string       `json:"method"`
 	Status      string       `json:"status"` // pending | expired | accepted | onboarded
@@ -93,8 +94,19 @@ func (p *peopleIndex) subteam(id string) *SubteamDTO {
 	return nil
 }
 
+// teams resolves team ids to their names, skipping any that no longer exist. Never nil.
+func (p *peopleIndex) teams(ids []string) []SubteamDTO {
+	out := make([]SubteamDTO, 0, len(ids))
+	for _, id := range ids {
+		if t := p.subteam(id); t != nil {
+			out = append(out, *t)
+		}
+	}
+	return out
+}
+
 func (p *peopleIndex) invite(i *store.Invite, now int64) InviteDTO {
-	d := InviteDTO{ID: i.ID, Name: i.Name, DiscordID: i.DiscordID, Subteam: p.subteam(i.SubteamID), Method: i.Method,
+	d := InviteDTO{ID: i.ID, Name: i.Name, DiscordID: i.DiscordID, Subteams: p.teams(i.SubteamIDs), Method: i.Method,
 		Status: inviteStatus(i, now), DMSentAt: isoPtr(i.DMSentAt), DMError: i.DMError, CreatedAt: isoMs(i.CreatedAt),
 		ExpiresAt: isoPtr(i.ExpiresAt), AcceptedAt: isoPtr(i.AcceptedAt), OnboardedAt: isoPtr(i.OnboardedAt), UserID: i.UserID, AccessEmail: i.AccessEmail}
 	if u, ok := p.users[i.InvitedBy]; ok {
@@ -146,7 +158,7 @@ func (c *Ctx) inviteCreate() error {
 	if err := c.jsonBody(func(r *validate.Reader) {
 		i.Name = r.Str("name", validate.S{Req: true, Trim: true, Min: 1, Max: 100}).V
 		i.DiscordID = r.Str("discordId", validate.S{Req: true, Trim: true, Format: "discord"}).V
-		i.SubteamID = r.Str("subteamId", validate.S{Req: true, Min: 1, Max: 64}).V
+		i.SubteamIDs, _ = teamIDsField(r, true)
 		i.Method = r.Str("method", validate.S{Enum: []string{"dm", "link", "both"}, HasDef: true, Default: "link"}).V
 		accessEmail = accessEmailField(r)
 	}); err != nil {
@@ -168,14 +180,8 @@ func (c *Ctx) inviteCreate() error {
 		if err := requireOrgSetup(ctx, q); err != nil {
 			return err
 		}
-		exists, err := q.SubteamExists(ctx, i.SubteamID)
-		if err != nil {
+		if err := teamsExist(ctx, q, i.SubteamIDs); err != nil {
 			return err
-		}
-		if !exists {
-			issues := &validate.Issues{}
-			issues.Add("subteamId", "Subteam not found")
-			return validationError(issues)
 		}
 		if owner, err := q.UserByDiscordID(ctx, i.DiscordID); err == nil {
 			if owner.Active {
@@ -276,10 +282,16 @@ func (c *Ctx) sendInviteDM(i *store.Invite, inviter *store.User, link string) DM
 		msg := "Discord DMs aren't set up (no DISCORD_BOT_TOKEN). Copy the link and send it yourself."
 		return DMResult{Status: "not_configured", Message: &msg}
 	}
-	team := i.SubteamID
+	team := strings.Join(i.SubteamIDs, ", ")
 	if people, err := loadPeople(c.Context(), c.S.db.Read()); err == nil {
-		if t := people.subteam(i.SubteamID); t != nil {
-			team = t.Name
+		names := []string{}
+		for _, t := range people.teams(i.SubteamIDs) {
+			names = append(names, t.Name)
+		}
+		if len(names) > 0 {
+			// By name, the order every list of a person's teams uses.
+			slices.SortFunc(names, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+			team = strings.Join(names, ", ")
 		}
 	}
 	org := "the officer team"
@@ -301,7 +313,7 @@ func (c *Ctx) sendInviteDM(i *store.Invite, inviter *store.User, link string) DM
 	return DMResult{Status: "sent", SentAt: &at}
 }
 
-// inviteUpdate fixes the name or subteam of an invite that hasn't finished onboarding:
+// inviteUpdate fixes the name or teams of an invite that hasn't finished onboarding:
 // a pending invite keeps its link, and an accepted one also renames the account and moves
 // a saved profile, so the invitee's Confirm step shows the fix straight away.
 func (c *Ctx) inviteUpdate() error {
@@ -309,10 +321,12 @@ func (c *Ctx) inviteUpdate() error {
 	if err != nil {
 		return err
 	}
-	var name, subteam, accessEmail validate.Field[string]
+	var name, accessEmail validate.Field[string]
+	var teams []string
+	var teamsSet bool
 	if err := c.jsonBody(func(r *validate.Reader) {
 		name = r.Str("name", validate.S{Trim: true, Min: 1, Max: 100})
-		subteam = r.Str("subteamId", validate.S{Min: 1, Max: 64})
+		teams, teamsSet = teamIDsField(r, false)
 		accessEmail = accessEmailField(r)
 	}); err != nil {
 		return err
@@ -347,19 +361,13 @@ func (c *Ctx) inviteUpdate() error {
 		if name.Set {
 			after.Name = name.V
 		}
-		if subteam.Set {
-			ok, err := q.SubteamExists(ctx, subteam.V)
-			if err != nil {
+		if teamsSet {
+			if err := teamsExist(ctx, q, teams); err != nil {
 				return err
 			}
-			if !ok {
-				issues := &validate.Issues{}
-				issues.Add("subteamId", "Subteam not found")
-				return validationError(issues)
-			}
-			after.SubteamID = subteam.V
+			after.SubteamIDs = teams
 		}
-		if err := q.UpdateInviteDetails(ctx, before.ID, after.Name, after.SubteamID); err != nil {
+		if err := q.UpdateInviteDetails(ctx, before.ID, after.Name, after.SubteamIDs); err != nil {
 			return err
 		}
 		if accessEmail.Set && !sameEmail(accessEmailPtr(accessEmail), before.AccessEmail) {
@@ -381,14 +389,19 @@ func (c *Ctx) inviteUpdate() error {
 					return err
 				}
 			}
-			if subteam.Set {
-				if err := q.PatchProfile(ctx, *before.UserID, store.ProfilePatch{SubteamID: optOf(subteam)}); err != nil && !errors.Is(err, store.ErrNotFound) {
+			if teamsSet {
+				// A saved profile moves too; before one exists the invite alone holds the teams.
+				if _, err := q.ProfileByUser(ctx, *before.UserID); err == nil {
+					if err := q.SetUserSubteams(ctx, *before.UserID, teams); err != nil {
+						return err
+					}
+				} else if !errors.Is(err, store.ErrNotFound) {
 					return err
 				}
 			}
 		}
 		snap := func(i *store.Invite) map[string]any {
-			return map[string]any{"name": i.Name, "subteamId": i.SubteamID, "accessEmail": i.AccessEmail}
+			return map[string]any{"name": i.Name, "subteamIds": i.SubteamIDs, "accessEmail": i.AccessEmail}
 		}
 		if err := c.audit(ctx, q, "invite.updated", "invite", before.ID, snap(before), snap(&after)); err != nil {
 			return err

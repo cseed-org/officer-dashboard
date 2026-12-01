@@ -5,10 +5,13 @@ import (
 	"strings"
 )
 
-// Profile is an officer_profiles row. Optional text fields are nil when unset.
+// Profile is an officer_profiles row with the person's teams. Optional text fields are nil
+// when unset.
 type Profile struct {
-	UserID        string
-	SubteamID     string
+	UserID string
+	// SubteamIDs are the person's teams (officer_subteams), ordered by team name. Read with
+	// the row; written by SetUserSubteams, not SaveProfile.
+	SubteamIDs    []string
 	Phone         string
 	Birthday      string
 	PreferredName *string
@@ -23,11 +26,11 @@ type Profile struct {
 	DeliveryMode  string
 }
 
-const profileCols = `user_id,subteam_id,phone,birthday,preferred_name,pronouns,personal_email,school_email,grad_date,title,start_term,linkedin,calendar_delivery_mode,team`
+const profileCols = `user_id,phone,birthday,preferred_name,pronouns,personal_email,school_email,grad_date,title,start_term,linkedin,calendar_delivery_mode,team`
 
 func scanProfile(s interface{ Scan(...any) error }) (*Profile, error) {
 	var p Profile
-	err := s.Scan(&p.UserID, &p.SubteamID, &p.Phone, &p.Birthday, &p.PreferredName, &p.Pronouns, &p.PersonalEmail, &p.SchoolEmail, &p.GradDate, &p.Title, &p.StartTerm, &p.LinkedIn, &p.DeliveryMode, &p.Team)
+	err := s.Scan(&p.UserID, &p.Phone, &p.Birthday, &p.PreferredName, &p.Pronouns, &p.PersonalEmail, &p.SchoolEmail, &p.GradDate, &p.Title, &p.StartTerm, &p.LinkedIn, &p.DeliveryMode, &p.Team)
 	return &p, err
 }
 
@@ -35,6 +38,9 @@ func (q *Queries) ProfileByUser(ctx context.Context, userID string) (*Profile, e
 	p, err := scanProfile(q.q.QueryRowContext(ctx, `SELECT `+profileCols+` FROM officer_profiles WHERE user_id=?`, userID))
 	if err != nil {
 		return nil, notFound(err)
+	}
+	if p.SubteamIDs, err = q.UserSubteams(ctx, userID); err != nil {
+		return nil, err
 	}
 	return p, nil
 }
@@ -52,35 +58,100 @@ func (q *Queries) Profiles(ctx context.Context) (map[string]Profile, error) {
 		if err != nil {
 			return nil, err
 		}
+		p.SubteamIDs = []string{}
 		out[p.UserID] = *p
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	teams, err := q.teamSets(ctx, `SELECT m.user_id, m.subteam_id FROM officer_subteams m JOIN subteams t ON t.id = m.subteam_id ORDER BY t.name COLLATE NOCASE, t.id`)
+	if err != nil {
+		return nil, err
+	}
+	for id, ids := range teams {
+		if p, ok := out[id]; ok {
+			p.SubteamIDs = ids
+			out[id] = p
+		}
+	}
+	return out, nil
+}
+
+// teamSets runs a two-column (owner id, team id) query and groups the team ids by owner,
+// in row order.
+func (q *Queries) teamSets(ctx context.Context, query string, args ...any) (map[string][]string, error) {
+	rows, err := q.q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]string{}
+	for rows.Next() {
+		var owner, team string
+		if err := rows.Scan(&owner, &team); err != nil {
+			return nil, err
+		}
+		out[owner] = append(out[owner], team)
 	}
 	return out, rows.Err()
 }
 
-// SaveProfile inserts or replaces the whole row.
+// UserSubteams lists a person's team ids, ordered by team name. Empty for none.
+func (q *Queries) UserSubteams(ctx context.Context, userID string) ([]string, error) {
+	sets, err := q.teamSets(ctx, `SELECT m.user_id, m.subteam_id FROM officer_subteams m JOIN subteams t ON t.id = m.subteam_id WHERE m.user_id = ? ORDER BY t.name COLLATE NOCASE, t.id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	if ids := sets[userID]; ids != nil {
+		return ids, nil
+	}
+	return []string{}, nil
+}
+
+// SetUserSubteams replaces a person's teams with ids. Call it inside a write transaction.
+func (q *Queries) SetUserSubteams(ctx context.Context, userID string, ids []string) error {
+	if err := q.Exec(ctx, `DELETE FROM officer_subteams WHERE user_id=?`, userID); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := q.Exec(ctx, `INSERT OR IGNORE INTO officer_subteams(user_id,subteam_id) VALUES(?,?)`, userID, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// AddUserSubteam puts a person on one more team; already being on it changes nothing.
+func (q *Queries) AddUserSubteam(ctx context.Context, userID, subteamID string) error {
+	return q.Exec(ctx, `INSERT OR IGNORE INTO officer_subteams(user_id,subteam_id) VALUES(?,?)`, userID, subteamID)
+}
+
+// RemoveUserSubteam takes a person off one team; not being on it changes nothing.
+func (q *Queries) RemoveUserSubteam(ctx context.Context, userID, subteamID string) error {
+	return q.Exec(ctx, `DELETE FROM officer_subteams WHERE user_id=? AND subteam_id=?`, userID, subteamID)
+}
+
+// SaveProfile inserts or replaces the whole row. The person's teams are not part of it:
+// see SetUserSubteams.
 func (q *Queries) SaveProfile(ctx context.Context, p Profile) error {
 	if p.DeliveryMode == "" {
 		p.DeliveryMode = "ics"
 	}
-	return q.Exec(ctx, `INSERT INTO officer_profiles(`+profileCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-		ON CONFLICT(user_id) DO UPDATE SET subteam_id=excluded.subteam_id,phone=excluded.phone,birthday=excluded.birthday,
+	return q.Exec(ctx, `INSERT INTO officer_profiles(`+profileCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(user_id) DO UPDATE SET phone=excluded.phone,birthday=excluded.birthday,
 		preferred_name=excluded.preferred_name,pronouns=excluded.pronouns,personal_email=excluded.personal_email,
 		school_email=excluded.school_email,grad_date=excluded.grad_date,title=excluded.title,start_term=excluded.start_term,
 		linkedin=excluded.linkedin,calendar_delivery_mode=excluded.calendar_delivery_mode,team=excluded.team`,
-		p.UserID, p.SubteamID, p.Phone, p.Birthday, p.PreferredName, p.Pronouns, p.PersonalEmail, p.SchoolEmail, p.GradDate, p.Title, p.StartTerm, p.LinkedIn, p.DeliveryMode, p.Team)
+		p.UserID, p.Phone, p.Birthday, p.PreferredName, p.Pronouns, p.PersonalEmail, p.SchoolEmail, p.GradDate, p.Title, p.StartTerm, p.LinkedIn, p.DeliveryMode, p.Team)
 }
 
 // ProfilePatch is what a director may change on someone else's profile.
 type ProfilePatch struct {
-	SubteamID Opt[string]
-	Title     Opt[string]
+	Title Opt[string]
 }
 
 func (q *Queries) PatchProfile(ctx context.Context, userID string, p ProfilePatch) error {
 	sets, args := []string{}, []any{}
-	if p.SubteamID.Set {
-		sets, args = append(sets, "subteam_id=?"), append(args, p.SubteamID.val())
-	}
 	if p.Title.Set {
 		sets, args = append(sets, "title=?"), append(args, p.Title.val())
 	}

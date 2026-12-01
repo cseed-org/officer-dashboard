@@ -42,7 +42,11 @@ On a new install, leadership first completes **organization setup** (`/org-setup
 organization's name, location and time zone, and its teams. Until it is finished nobody can
 be invited or added, and leadership is sent there after sign-in. An install that was already
 in use is never sent through it. The same settings stay editable in Settings afterwards.
-Leadership may pick the Design team for their own profile; other roles are assigned to it.
+A new install has no teams; leadership creates them all. A person may be on several teams.
+The inviter picks an invitee's teams; directors (and leadership) change anyone's, except that
+only leadership changes a leadership member's; leadership and owners choose their own.
+Design-desk powers follow a switch on the team, **Handles design requests**, which leadership
+may turn on for any team: nobody without leadership adds themselves to such a team.
 
 ### Onboarding version (V0.9)
 
@@ -60,13 +64,13 @@ officer **team/committee** (`profile.team`), chosen from the list in `web/src/li
 ## Permission changes apply at once
 
 The server reads the signed-in user's role, owner flag, active status, onboarding state and
-subteam (Design membership) from the database on every request; nothing caches them. Service
+teams (and whether any of them handles design requests) from the database on every request; nothing caches them. Service
 tokens recheck their creator's active director access on every call. So a change made in
 Officers → Access applies on the person's very next request.
 
 - **Deactivation** ends all of the person's sessions (and revokes their service tokens): the next
   request answers 401 and the tab goes to sign-in.
-- **Role, owner and subteam changes** keep the person signed in (since V0.7; before, a role
+- **Role, owner, team and design-switch changes** keep the person signed in (since V0.7; before, a role
   change signed them out). Their open tab follows on its next API request, any 403, or when the
   tab regains focus: every signed-in response carries `X-Perm-Version`, and when it no longer
   matches, the client refetches `/api/me`, updates the navigation and user chip, remounts the
@@ -106,7 +110,7 @@ Roles rank `leadership > director > officer`; unknown roles are denied. Owner is
 | Manage own profile/calendar and submit purchases | Yes | Yes | Yes | Yes |
 | Approve/settle purchases, manage budgets/periods | No | Yes | Yes | Yes |
 | Officers Access, service tokens, audit history | No | Yes | Yes | Yes |
-| Invite officers, fix a not-yet-onboarded invite's name/subteam, manage officer subteam/title | No | Yes, except leadership targets | Yes | Yes |
+| Invite officers, fix a not-yet-onboarded invite's name/teams, manage officer teams/title | No | Yes, except leadership targets | Yes | Yes |
 | Change roles / director active status / edit leadership | No | No | Yes | Yes |
 | Set someone's Cloudflare sign-in email (updates Cloudflare only when the Access sync is configured) | No | Officers only | Everyone except owners | Everyone, owners included |
 | See the Cloudflare access sync status and each person's access state; Restore access for someone removed in Cloudflare by hand | No | Yes (Restore: officers only) | Yes (Restore: everyone except owners) | Yes |

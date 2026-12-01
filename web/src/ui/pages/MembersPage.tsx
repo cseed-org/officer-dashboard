@@ -280,7 +280,7 @@ function Members({ me }: { me: CurrentUser }) {
                 {extras.map((o) => (
                   <PersonRow key={o.id} onOpen={() => person.open(o.id)} data={{ "data-officer-row": o.id, "data-person-row": o.id }}>
                     <td>
-                      <PersonCell id={o.id} name={o.name} sub={[o.title, o.subteam].filter(Boolean).join(" · ") || "Officer"} onOpen={() => person.open(o.id)} />
+                      <PersonCell id={o.id} name={o.name} sub={[o.title, o.subteams.join(", ")].filter(Boolean).join(" · ") || "Officer"} onOpen={() => person.open(o.id)} />
                     </td>
                     <td>{o.email || "—"}</td>
                     <td>—</td>
@@ -467,7 +467,7 @@ function OfficerSummaryDrawer({ officer: o, onClose }: { officer: ResponseOf<"me
       personKey={o.id}
       name={o.name}
       eyebrow="Officer"
-      subtitle={[o.title, o.subteam].filter(Boolean).join(" · ") || undefined}
+      subtitle={[o.title, o.subteams.join(", ")].filter(Boolean).join(" · ") || undefined}
       chips={<PeopleChip hue="blue">Officer</PeopleChip>}
       actions={[
         ...(o.email ? [{ label: "Email", icon: "mail" as const, href: `mailto:${o.email}`, primary: true }] : []),
@@ -488,7 +488,7 @@ function OfficerSummaryDrawer({ officer: o, onClose }: { officer: ResponseOf<"me
                 <PersonFacts
                   facts={[
                     ["Title", o.title || "Not set"],
-                    ["Subteam", o.subteam || "Not set"],
+                    ["Teams", o.subteams.join(", ") || "Not set"],
                     ["Email", o.email || "Not provided"],
                   ]}
                 />

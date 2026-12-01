@@ -187,6 +187,20 @@ export type EventCounts = z.infer<typeof EventCounts>;
 /** GET /api/me */
 export const Subteam = z.object({ id: Id, name: z.string() });
 export type Subteam = z.infer<typeof Subteam>;
+/** A team as the pickers list it. `handlesDesign`: its members run the design desk. */
+export const SubteamOption = z.object({ id: Id, name: z.string(), handlesDesign: z.boolean() });
+export type SubteamOption = z.infer<typeof SubteamOption>;
+/**
+ * The teams of a person or an invite on a write: one or more team ids. A person may be on
+ * several teams; all are equal.
+ */
+export const SubteamIds = z.array(Id).min(1).max(50);
+/**
+ * Deprecated alias of `subteamIds`, accepted for one release (0.17): the single team id
+ * these requests took before a person could be on several teams. Ignored when `subteamIds`
+ * is sent.
+ */
+export const LegacySubteamId = Id.optional();
 /**
  * Present on /api/me while the account still has the first-login flow ahead: it is below the
  * current onboarding version (existing accounts see it once) or an invite is unfinished.
@@ -194,7 +208,8 @@ export type Subteam = z.infer<typeof Subteam>;
 export const OnboardingState = z.object({
   step: z.number().int().min(1).max(5),
   name: z.string(),
-  subteam: Subteam.nullable(),
+  /** From the profile, or from the invite until one exists. */
+  subteams: z.array(Subteam),
   hasProfile: z.boolean(),
   /** An existing account seeing the V0.9 intro + intake once (no unfinished invite). */
   returning: z.boolean(),
@@ -994,8 +1009,9 @@ export type AdminUsersResponse = z.infer<typeof AdminUsersResponse>;
 export const AdminUserCreateRequest = z.object({
   discordId: DiscordId,
   name: z.string().trim().min(1).max(100),
-  /** The account goes through onboarding with this subteam, like an invitee. */
-  subteamId: Id,
+  /** The account goes through onboarding with these teams, like an invitee. One of `subteamIds` or `subteamId` is required. */
+  subteamIds: SubteamIds.optional(),
+  subteamId: LegacySubteamId,
   role: Role.default('officer'),
   title: z.string().trim().max(100).nullable().optional(),
   email: z.email().nullable().optional(),
@@ -1173,17 +1189,27 @@ export type ClubSettingsUpdate = z.infer<typeof ClubSettingsUpdate>;
 
 // ───────────────────────────── Teams and organization setup ─────────────────────────────
 
-/** A team (subteam) with the number of officer profiles on it. */
-export const Team = z.object({ id: Id, name: z.string(), members: z.number().int().nonnegative() });
+/**
+ * A team (subteam) with the number of people on it; a person on several teams counts on
+ * each. `handlesDesign`: its members run the design desk. Any team may have it, and several may.
+ */
+export const Team = z.object({ id: Id, name: z.string(), members: z.number().int().nonnegative(), handlesDesign: z.boolean() });
 export type Team = z.infer<typeof Team>;
 export const TeamsResponse = z.object({ subteams: z.array(Team) });
 export type TeamsResponse = z.infer<typeof TeamsResponse>;
-/** Names are trimmed, 1 to 60 characters and unique ignoring letter case; "Design" is reserved. */
-export const TeamWriteRequest = z.object({ name: z.string().trim().min(1).max(60) });
+/** Names are trimmed, 1 to 60 characters and unique ignoring letter case. No name is reserved. */
+export const TeamWriteRequest = z.object({ name: z.string().trim().min(1).max(60), handlesDesign: z.boolean().optional() });
 export type TeamWriteRequest = z.infer<typeof TeamWriteRequest>;
+/** PATCH /api/subteams/:id: a new name, the design switch, or both (at least one). */
+export const TeamUpdateRequest = z.object({ name: z.string().trim().min(1).max(60).optional(), handlesDesign: z.boolean().optional() });
+export type TeamUpdateRequest = z.infer<typeof TeamUpdateRequest>;
 export const TeamResponse = z.object({ subteam: Team });
 export type TeamResponse = z.infer<typeof TeamResponse>;
-/** DELETE /api/subteams/:id. `reassignTo` moves the team's profiles, invites, events and calendar invitees to another team first. */
+/**
+ * DELETE /api/subteams/:id. `reassignTo` names the team that takes its events and calendar
+ * invitees, and that people and invites with no other team are put on. People and invites
+ * with another team just lose this one.
+ */
 export const TeamDeleteQuery = z.object({ reassignTo: Id.optional() });
 export type TeamDeleteQuery = z.infer<typeof TeamDeleteQuery>;
 /** `details` of a 409 team_in_use. */
@@ -1250,9 +1276,9 @@ export const CalendarEmailCreateRequest = z.object({ email: z.email().max(254), 
 export const CalendarEmailUpdateRequest = CalendarEmailCreateRequest.partial();
 export const InviteMethod = z.enum(['dm', 'link', 'both']);
 /** A re-invite (same Discord ID) that leaves out accessEmail keeps the invite's current one. */
-export const InviteCreateRequest = z.object({ name: z.string().trim().min(1).max(100), discordId: DiscordId, subteamId: Id, method: InviteMethod.default('link'), accessEmail: AccessEmail.nullable().optional() });
+export const InviteCreateRequest = z.object({ name: z.string().trim().min(1).max(100), discordId: DiscordId, /** One of `subteamIds` or `subteamId` is required. */ subteamIds: SubteamIds.optional(), subteamId: LegacySubteamId, method: InviteMethod.default('link'), accessEmail: AccessEmail.nullable().optional() });
 export const Invite = z.object({
-  id: Id, name: z.string(), discordId: DiscordId, subteam: Subteam.nullable(), invitedBy: UserSummary.nullable(), method: InviteMethod,
+  id: Id, name: z.string(), discordId: DiscordId, subteams: z.array(Subteam), invitedBy: UserSummary.nullable(), method: InviteMethod,
   status: z.enum(['pending', 'expired', 'accepted', 'onboarded']),
   dmSentAt: IsoDateTime.nullable(), dmError: z.string().nullable(), createdAt: IsoDateTime, expiresAt: IsoDateTime.nullable(),
   acceptedAt: IsoDateTime.nullable(), onboardedAt: IsoDateTime.nullable(), userId: Id.nullable(),
@@ -1271,13 +1297,13 @@ export type InviteResponse = z.infer<typeof InviteResponse>;
 export const InvitesResponse = z.object({ invites: z.array(Invite), dmConfigured: z.boolean(), accessSync: z.boolean() });
 /** PATCH /api/invites/:id — fix the details of an invite that hasn't finished onboarding. */
 /** accessEmail can change only before the invite is accepted (409 after). */
-export const InviteUpdateRequest = z.object({ name: z.string().trim().min(1).max(100).optional(), subteamId: Id.optional(), accessEmail: AccessEmail.nullable().optional() });
+export const InviteUpdateRequest = z.object({ name: z.string().trim().min(1).max(100).optional(), subteamIds: SubteamIds.optional(), subteamId: LegacySubteamId, accessEmail: AccessEmail.nullable().optional() });
 export const InviteUpdateResponse = z.object({ invite: Invite });
 
 /** Birthday is month-day (MM-DD); no year is collected. */
 export const MonthDay = z.string().regex(/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, 'Enter a month and day, like 04-21');
 export const Officer = UserSummary.extend({
-  discordId: DiscordId, role: Role, isOwner: z.boolean(), active: z.boolean(), title: z.string().nullable(), subteam: Subteam.nullable(),
+  discordId: DiscordId, role: Role, isOwner: z.boolean(), active: z.boolean(), title: z.string().nullable(), subteams: z.array(Subteam),
   preferredName: z.string().nullable(), pronouns: z.string().nullable(), birthday: MonthDay.nullable(),
   personalEmail: z.string().nullable(), schoolEmail: z.string().nullable(), gradDate: z.string().nullable(), startTerm: z.string().nullable(), team: z.string().nullable(), linkedin: z.string().nullable(),
   /** Director+ viewers only; absent otherwise. */
@@ -1291,25 +1317,34 @@ export const Officer = UserSummary.extend({
   access: AccessState.optional(),
 });
 export type Officer = z.infer<typeof Officer>;
-export const OfficersResponse = z.object({ officers: z.array(Officer), subteams: z.array(Subteam), canManage: z.boolean(), canChangeRoles: z.boolean() });
+export const OfficersResponse = z.object({ officers: z.array(Officer), subteams: z.array(SubteamOption), canManage: z.boolean(), canChangeRoles: z.boolean() });
 export type OfficersResponse = z.infer<typeof OfficersResponse>;
 export const OfficerResponse = z.object({ officer: Officer });
-export const OfficerUpdateRequest = z.object({ subteamId: Id.optional(), title: z.string().trim().max(100).nullable().optional(), startTerm: z.string().trim().max(40).nullable().optional() });
+export const OfficerUpdateRequest = z.object({ subteamIds: SubteamIds.optional(), subteamId: LegacySubteamId, title: z.string().trim().max(100).nullable().optional(), startTerm: z.string().trim().max(40).nullable().optional() });
 export const DeliveryMode = z.enum(['ics', 'google']);
 export const MyProfile = z.object({
-  subteam: Subteam.nullable(), phone: z.string(), birthday: MonthDay,
+  subteams: z.array(Subteam), phone: z.string(), birthday: MonthDay,
   preferredName: z.string().nullable(), pronouns: z.string().nullable(), personalEmail: z.string().nullable(), schoolEmail: z.string().nullable(),
   gradDate: z.string().nullable(), title: z.string().nullable(), startTerm: z.string().nullable(), team: z.string().nullable(), linkedin: z.string().nullable(),
   calendarDeliveryMode: DeliveryMode,
 });
 export type MyProfile = z.infer<typeof MyProfile>;
-export const ProfileResponse = z.object({ profile: MyProfile.nullable(), subteams: z.array(Subteam), subteamLocked: z.boolean(), defaultSubteam: Subteam.nullable() });
+export const ProfileResponse = z.object({ profile: MyProfile.nullable(), subteams: z.array(SubteamOption),
+  /** True when the person cannot change their own teams (leadership and owners always can). */
+  subteamLocked: z.boolean(),
+  /** The invite's teams, before the first save. */
+  defaultSubteams: z.array(Subteam),
+});
 export type ProfileResponse = z.infer<typeof ProfileResponse>;
 const optText = (max: number) => z.string().trim().max(max).nullable().optional();
 export const ProfileUpsertRequest = z.object({
   phone: z.string().trim().min(1).max(32), birthday: MonthDay,
-  /** Only for officers without a profile or invite; otherwise must match (directors change it). */
-  subteamId: Id.optional(),
+  /**
+   * Leadership and owners choose their own teams. Anyone else sends them only without a profile
+   * or invite (and never a team that handles design requests); otherwise they must match.
+   */
+  subteamIds: SubteamIds.optional(),
+  subteamId: LegacySubteamId,
   preferredName: optText(60), pronouns: optText(40), personalEmail: optText(254), schoolEmail: optText(254),
   gradDate: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).nullable().optional(), title: optText(100), team: optText(60), linkedin: optText(300),
   calendarDeliveryMode: DeliveryMode.optional(),
@@ -1328,7 +1363,7 @@ export const CalendarModeRequest = z.object({ mode: DeliveryMode });
 export const CalendarTestResponse = z.object({ status: z.enum(['sent', 'failed', 'skipped', 'not_configured']), message: z.string() });
 
 // ───────────────────────────── Design requests ─────────────────────────────
-// One board everyone sees. Design-subteam members (and director+) assign and move work;
+// One board everyone sees. Members of a team that handles design requests (and director+) assign and move work;
 // only the requester approves in review, which is the only way to reach Delivered.
 
 export const DesignStage = z.enum(DESIGN_STAGES);
@@ -1494,7 +1529,7 @@ export const Member = z.object({
 });
 export type Member = z.infer<typeof Member>;
 export const MembersQuery = z.object({q:z.string().max(200).optional(),campus:z.string().max(100).optional(),gradYear:z.string().max(20).optional(),officer:z.enum(['yes','no']).optional(),limit:QueryInt.min(1).max(200).default(50),offset:QueryInt.min(0).max(1000000).default(0)});
-export const MemberOfficer = z.object({id:Id,name:z.string(),title:z.string().nullable(),subteam:z.string().nullable(),email:z.string(),memberId:z.string().nullable()});
+export const MemberOfficer = z.object({id:Id,name:z.string(),title:z.string().nullable(),subteams:z.array(z.string()),email:z.string(),memberId:z.string().nullable()});
 export const MembersResponse = z.object({officers:z.array(MemberOfficer),officerRows:z.array(MemberOfficer),items:z.array(Member),total:z.number().int(),limit:z.number().int(),offset:z.number().int(),connected:z.boolean(),lastSync:z.number().nullable(),syncError:z.string(),facets:z.object({campus:z.array(z.string()),grad_year:z.array(z.string())})});
 export const MemberResponse = z.object({member:Member});
 export const MemberUpdateRequest = z.object({first_name:z.string().trim().min(1).max(254).optional(),last_name:z.string().trim().min(1).max(254).optional(),preferred_name:z.string().max(254).nullable().optional(),uw_email:z.email().max(254).nullable().optional(),cs_email:z.email().max(254).nullable().optional(),personal_email:z.email().max(254).nullable().optional(),major:z.string().max(254).nullable().optional(),grad_year:z.string().max(254).nullable().optional(),campus:z.string().max(254).nullable().optional(),pronouns:z.string().max(254).nullable().optional(),auditNote:z.string().trim().min(1).max(2000)}).strict();
@@ -1863,7 +1898,7 @@ export const ENDPOINTS = {
   clubSettingsPut: { method: 'PUT', path: '/api/club/settings', auth: 'leadership', body: ClubSettingsUpdate, response: ClubSettings },
   subteamsList: { method: 'GET', path: '/api/subteams', auth: 'officer', response: TeamsResponse },
   subteamCreate: { method: 'POST', path: '/api/subteams', auth: 'leadership', body: TeamWriteRequest, response: TeamResponse },
-  subteamRename: { method: 'PATCH', path: '/api/subteams/:id', auth: 'leadership', body: TeamWriteRequest, response: TeamResponse },
+  subteamRename: { method: 'PATCH', path: '/api/subteams/:id', auth: 'leadership', body: TeamUpdateRequest, response: TeamResponse },
   /** Answers 204; clients read it as `{ ok: true }`. */
   subteamDelete: { method: 'DELETE', path: '/api/subteams/:id', auth: 'leadership', query: TeamDeleteQuery, response: OkResponse },
   orgSetupComplete: { method: 'POST', path: '/api/org-setup/complete', auth: 'leadership', response: OrgSetupCompleteResponse },

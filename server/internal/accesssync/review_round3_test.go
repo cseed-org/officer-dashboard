@@ -66,8 +66,8 @@ func TestSourceIsRecordedAndInviteBecomesAccountOnAcceptance(t *testing.T) {
 	e := newEnv(t)
 	e.started(five)
 	exp := e.clock.Add(7 * 24 * time.Hour).UnixMilli()
-	e.exec(`INSERT INTO invites(id,name,discord_id,subteam_id,invited_by,method,token_hash,expires_at,access_email,created_at)
- SELECT 'inv-s','Sam',?,id,'user-director','link','hs',?,'sam@example.org',? FROM subteams LIMIT 1`, "100000000000000777", exp, e.clock.UnixMilli())
+	e.exec(`INSERT INTO invites(id,name,discord_id,invited_by,method,token_hash,expires_at,access_email,created_at)
+ SELECT 'inv-s','Sam',?,'user-director','link','hs',?,'sam@example.org',?`, "100000000000000777", exp, e.clock.UnixMilli())
 	_ = e.pass()
 	if got := e.scalar(`SELECT source FROM access_sync_members WHERE email='sam@example.org'`); got != "invite" {
 		t.Fatalf("invite source = %v", got)
