@@ -3,7 +3,7 @@ import type { Ref } from 'preact';
 import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
 import type { MyProfile, ProfileResponse, ProfileUpsertRequest } from '../../lib/contracts';
 import { isEmail, isGradMonth, isLinkedIn, PROFILE_MAX } from '../../lib/profileRules';
-import { OWN_SIGN_IN_EMAIL_NOTE } from '../../lib/accessEmail';
+import { OWN_SIGN_IN_EMAIL_NOTE, OWN_SIGN_IN_EMAIL_UNSET } from '../../lib/accessEmail';
 import { sameTeamIds, teamNames, TeamPicker, focusTeamPicker } from '../components/TeamPicker';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -98,7 +98,9 @@ export function ProfileForm({
   const [v, setV] = useState<Values>(() => initial(data.profile, data.emails));
   const savedValues = useRef<Values>(initial(data.profile, data.emails));
   // Whichever email is their sign-in email is shown read-only: only an admin changes it.
-  const lockedEmail: 'schoolEmail' | 'personalEmail' | null = data.emails?.signInUses === 'school' ? 'schoolEmail' : data.emails?.signInUses === 'personal' ? 'personalEmail' : null;
+  // It stays read-only while they have none yet: an admin, not the person, sets it.
+  const lockedEmail: 'schoolEmail' | 'personalEmail' | null = data.emails?.locked === 'personal' ? 'personalEmail' : data.emails ? 'schoolEmail' : null;
+  const lockNote = data.emails?.signInUses ? OWN_SIGN_IN_EMAIL_NOTE : OWN_SIGN_IN_EMAIL_UNSET;
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -208,7 +210,7 @@ export function ProfileForm({
         />
         {locked && (
           <p class="field-hint" id={`pf-${id}-hint`}>
-            {OWN_SIGN_IN_EMAIL_NOTE}
+            {lockNote}
           </p>
         )}
         {err(id)}

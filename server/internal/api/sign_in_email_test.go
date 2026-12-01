@@ -178,24 +178,8 @@ func TestInviteEmailsPrefillTheProfileAndTheSignInOneIsLocked(t *testing.T) {
 	}
 }
 
-// Someone who predates the rule and has no school email may give one in their own profile:
-// it becomes their sign-in email.
-func TestOwnProfileMayGiveAMissingSchoolEmail(t *testing.T) {
-	e := newEnv(t)
-	off := e.officer()
-	r := e.mustOK(e.do("PUT", "/api/me/profile", map[string]any{"phone": "+1 206 555 0100", "birthday": "01-15", "schoolEmail": "priya@school.edu"}, off))
-	if r.str("emails", "signInUses") != "school" || signInRow(e, "user-priya") != "priya@school.edu|priya@example.org|0|priya@school.edu" {
-		t.Fatalf("%s / %s", r.Raw, signInRow(e, "user-priya"))
-	}
-	// Not one someone else already signs in with.
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-ava", map[string]any{"schoolEmail": "taken@school.edu"}, e.director()))
-	e.exec(`UPDATE users SET school_email=NULL, access_email=NULL WHERE id='user-priya'`)
-	if r := e.do("PUT", "/api/me/profile", map[string]any{"phone": "+1 206 555 0100", "birthday": "01-15", "schoolEmail": "taken@school.edu"}, off); r.Status != 400 || strings.Contains(string(r.Raw), "Ava") {
-		t.Fatalf("taken school email → %d %s", r.Status, r.Raw)
-	}
-}
-
-// Capture maps the verified Cloudflare address onto the person's two emails.
+// Capture fills an account that has no sign-in address from the verified Cloudflare
+// address, and only records anything else.
 func TestCaptureMapsOntoSchoolAndPersonalEmail(t *testing.T) {
 	a := newAccessSigner(t)
 	e := newEnv(t, func(c *Config) { c.Access = a.verifier })
@@ -212,12 +196,14 @@ func TestCaptureMapsOntoSchoolAndPersonalEmail(t *testing.T) {
 	if a := e.scalar(`SELECT after_json FROM audit_log WHERE action='access_email.captured' AND entity_id='user-priya'`).(string); !strings.Contains(a, `"schoolEmail":"priya@school.edu"`) {
 		t.Errorf("captured audit: %s", a)
 	}
-	// 2. Their personal email: the flag goes on.
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-ava", map[string]any{"schoolEmail": "ava@school.edu"}, d))
+	// 2. No sign-in address yet, and the address is their personal email on record: that is
+	// used (Ava has a personal email from the seed and no school email).
 	sign("user-ava", "ava@example.org")
-	if got := signInRow(e, "user-ava"); got != "ava@school.edu|ava@example.org|1|ava@example.org" {
+	if got := signInRow(e, "user-ava"); got != "-|ava@example.org|1|ava@example.org" {
 		t.Fatalf("personal email: %s", got)
 	}
+	// An account that already has a sign-in address is never switched: see
+	// TestReview151CaptureNeverReversesAnAdminsChoice.
 	// 3. Their school email: nothing to do.
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-riley", map[string]any{"schoolEmail": "riley@school.edu"}, d))
 	before := e.scalar(`SELECT count(*) FROM audit_log`).(int64)

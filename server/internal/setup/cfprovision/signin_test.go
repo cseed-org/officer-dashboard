@@ -396,3 +396,59 @@ func TestPolicyWritableFieldsFollowTheReference(t *testing.T) {
 		}
 	}
 }
+
+// Review of #151, finding 5: Cloudflare offers no conditional update for Access policies
+// (no ETag or If-Match on either PUT endpoint, checked 2026-12-01), so setup reads the
+// policy again just before it writes and refuses on any difference. A restriction someone
+// adds between setup's first read and that check is never overwritten.
+func TestPolicyRestrictionAddedBeforeTheWriteIsNotOverwritten(t *testing.T) {
+	r := existingRig(t, cffake.BeforeSignIn())
+	armed, reads := false, 0
+	r.acct.OnWrite(func(req cffake.Request) {
+		if req.Method == http.MethodPost && req.Path == acctGroups {
+			armed = true
+		}
+	})
+	r.acct.OnRead(func(req cffake.Request) {
+		if !armed || (req.Path != acctPolicies && req.Path != acctApps) {
+			return
+		}
+		reads++
+		// Read 1 finds the application, read 2 is the policy setup builds its write from;
+		// the change lands before the next read.
+		if reads != 3 {
+			return
+		}
+		// An administrator adds a require rule in the Cloudflare dashboard.
+		rule := map[string]any{"email_domain": map[string]any{"domain": "example.org"}}
+		for _, path := range []string{acctPolicies, acctApps} {
+			res, _ := r.acct.Route(path)
+			raw, _ := json.Marshal(res.Result)
+			var list []any
+			_ = json.Unmarshal(raw, &list)
+			for _, item := range list {
+				m := item.(map[string]any)
+				if m["id"] == "pol-site" {
+					m["require"] = []any{rule}
+				}
+				if pols, ok := m["policies"].([]any); ok && m["id"] == "app-site" {
+					pols[0].(map[string]any)["require"] = []any{rule}
+				}
+			}
+			r.acct.Set(path, cffake.Response{Result: list})
+		}
+	})
+	_, err := r.apply(context.Background())
+	var rej *RejectedError
+	if !errors.As(err, &rej) || !strings.Contains(err.Error(), "changed in Cloudflare") {
+		t.Fatalf("err = %v\n%s", err, r.out.String())
+	}
+	for _, w := range writesOf(r) {
+		if strings.HasPrefix(w, "PUT ") {
+			t.Fatalf("the policy was written over a concurrent change: %v", writesOf(r))
+		}
+	}
+	if got := storedPolicy(t, r, acctPolicies, "pol-site")["require"]; got == nil {
+		t.Fatalf("the restriction is gone: %v", storedPolicy(t, r, acctPolicies, "pol-site"))
+	}
+}

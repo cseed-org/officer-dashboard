@@ -171,8 +171,9 @@ func (c *Ctx) officersList() error {
 	return nil
 }
 
-// SignInAttentionDTO is one active person without a usable sign-in email. Kind "missing":
-// they have none yet. Kind "conflict": Email could not become their sign-in email. Source
+// SignInAttentionDTO is one active person whose sign-in email needs a look. Kind "missing":
+// they have none yet. Kind "conflict": Email could not become their sign-in email, or they
+// signed in to Cloudflare with Email although their sign-in email is another address. Source
 // says where Email came from: "cloudflare_access" (they signed in to Cloudflare with it) or
 // "migration" (it is their school email). HeldByName (an account, or an open invite when
 // HeldBy is "invite") already has it; HeldBy is empty when they signed in with an address
@@ -199,7 +200,9 @@ func signInAttention(ctx context.Context, q *store.Queries, users []store.User) 
 	out := []SignInAttentionDTO{}
 	for i := range users {
 		u := &users[i]
-		if !u.Active || u.AccessEmail != nil {
+		// Everyone active with no sign-in email, and anyone with an open conflict: an
+		// address they signed in with that is not their sign-in email.
+		if _, conflict := byUser[u.ID]; !u.Active || (u.AccessEmail != nil && !conflict) {
 			continue
 		}
 		a := SignInAttentionDTO{UserID: u.ID, Name: u.Name, Kind: "missing"}
@@ -423,25 +426,47 @@ func (c *Ctx) profileResponse(ctx context.Context, q *store.Queries, userID stri
 
 // MyEmails are the caller's own school and personal email, present before a profile exists
 // (their invite carried them, so they are not typed again). SignInUses names the one that
-// is their sign-in email ("school", "personal" or ""): the caller cannot change that one.
+// is their sign-in email ("school", "personal" or "" for none yet). Locked names the one
+// they cannot change themselves: the one that decides their sign-in address, which is the
+// school email unless an administrator ticked "Use personal email for sign-in". It is locked
+// even while they have no sign-in address, so nobody chooses their own.
 type MyEmails struct {
 	SchoolEmail   *string `json:"schoolEmail"`
 	PersonalEmail *string `json:"personalEmail"`
 	SignInUses    string  `json:"signInUses"`
+	Locked        string  `json:"locked"`
+}
+
+// lockedEmail is "personal" when the personal email decides the sign-in address, and
+// "school" otherwise.
+func lockedEmail(e signInEmails) string {
+	if e.UsePersonal {
+		return "personal"
+	}
+	return "school"
 }
 
 func myEmails(u *store.User) MyEmails {
-	return MyEmails{SchoolEmail: u.SchoolEmail, PersonalEmail: u.PersonalEmail, SignInUses: signInUses(userEmails(u))}
+	e := userEmails(u)
+	return MyEmails{SchoolEmail: u.SchoolEmail, PersonalEmail: u.PersonalEmail, SignInUses: signInUses(e), Locked: lockedEmail(e)}
 }
 
-// ownEmails applies what a person sent for their own school and personal email. Whichever
-// of the two is their sign-in email is locked: only an admin changes it. The other one is
-// theirs to edit, except that a school email is never removed. Someone with no school email
-// yet may give one, which becomes their sign-in email.
+// ownEmailLockedMsg is what someone with no sign-in address yet is told about their own
+// school email.
+const ownEmailLockedMsg = "Your sign-in email is set by an admin. Ask one to add your school email."
+
+// ownEmails applies what a person sent for their own school and personal email. The one
+// that decides their sign-in address is locked: only an administrator (or, for an account
+// with no sign-in address, a verified Cloudflare sign-in) changes it. The other one is theirs
+// to edit.
 func ownEmails(cur *store.User, school, personal validate.Field[string]) (signInEmails, error) {
 	before := userEmails(cur)
 	after := before
-	locked := signInUses(before)
+	locked := lockedEmail(before)
+	msg := ownSignInEmailMsg
+	if cur.AccessEmail == nil {
+		msg = ownEmailLockedMsg
+	}
 	set := func(key string, f validate.Field[string], stored **string, isLocked bool) error {
 		if !f.Set {
 			return nil
@@ -450,7 +475,7 @@ func ownEmails(cur *store.User, school, personal validate.Field[string]) (signIn
 		switch {
 		case sameEmail(v, *stored):
 		case isLocked:
-			return fieldIssue(key, ownSignInEmailMsg)
+			return fieldIssue(key, msg)
 		default:
 			*stored = v
 		}
@@ -578,7 +603,7 @@ func (c *Ctx) profilePut() error {
 	p.UserID = u.ID
 	ctx := c.Context()
 	var resp map[string]any
-	created, modeChanged, signInChanged := false, false, false
+	created, modeChanged := false, false
 	err = c.S.db.Write(ctx, func(q *store.Queries) error {
 		before, err := q.ProfileByUser(ctx, u.ID)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -706,16 +731,10 @@ func (c *Ctx) profilePut() error {
 		}
 		emailsChanged := !sameEmail(emails.School, had.School) || !sameEmail(emails.Personal, had.Personal)
 		if emailsChanged {
-			// Only someone who had no school email reaches a new sign-in email here.
-			if eff := emails.effective(); !sameEmail(eff, cur.AccessEmail) {
-				if eff != nil {
-					if _, _, err := q.AccessEmailHolder(ctx, *eff, cur.DiscordID); err == nil {
-						return fieldIssue("schoolEmail", "That email is already someone else's sign-in email. Ask an admin.")
-					} else if !errors.Is(err, store.ErrNotFound) {
-						return err
-					}
-				}
-				signInChanged = true
+			// The locked email is the only one that decides the sign-in address, so a change
+			// that reaches here never moves it.
+			if !sameEmail(emails.effective(), had.effective()) {
+				return fieldIssue("schoolEmail", ownEmailLockedMsg)
 			}
 			patch.SchoolEmail = store.Opt[string]{Set: true, Null: emails.School == nil, V: deref(emails.School)}
 			patch.PersonalEmail = store.Opt[string]{Set: true, Null: emails.Personal == nil, V: deref(emails.Personal)}
@@ -749,9 +768,6 @@ func (c *Ctx) profilePut() error {
 	}
 	if created || modeChanged {
 		c.S.kickCalendar()
-	}
-	if signInChanged {
-		c.S.kickAccessSync()
 	}
 	writeJSON(c.W, 200, resp)
 	return nil

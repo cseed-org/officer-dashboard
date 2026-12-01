@@ -471,6 +471,13 @@ Cases setup leaves to you, each with its own line saying what to do:
 - **The allow policy is not the one this guide describes** (another group or an email rule was
   added by hand). Setup adds nothing to it: add the group yourself as in the by-hand section
   below, then run `apply` again.
+- **Someone edits the policy while setup runs.** Cloudflare's API offers no conditional
+  update for Access policies (no ETag, If-Match or version on either policy endpoint; API
+  reference checked 2026-12-01). So setup reads the policy, prepares its write, reads it
+  again just before sending, and refuses with nothing sent if anything differs. A rule added
+  in the dashboard after that last read and before the write lands would still be
+  overwritten: the window is narrowed to that one round trip, not closed. Do not edit the
+  policy while `apply` runs.
 - **You already set the sync up by hand** on a group with another name, such as
   `Officers (dashboard)`. Pass `--signin-group "Officers (dashboard)"` to `preview` and `apply`
   and setup adopts that group. Settings already in `dashboard.env` are kept, never replaced.

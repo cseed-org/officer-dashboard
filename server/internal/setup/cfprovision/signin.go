@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"reflect"
 	"sort"
+	"strings"
 
 	"officerdashboard/internal/setup/cfapi"
 	"officerdashboard/internal/setup/plan"
@@ -185,6 +186,19 @@ func (e *Engine) signInInclude(ctx context.Context, s Step) error {
 	wantInclude, _ := json.Marshal(append(rules, rule))
 	body := writable(before, t.fields)
 	body["include"] = wantInclude
+	// Cloudflare's policy PUT has no precondition (no ETag, If-Match or version on either
+	// endpoint; API reference read 2026-12-01), so a rule someone adds in the dashboard
+	// after the read above would be overwritten by this write and the read-back below would
+	// not notice. Read once more just before writing and refuse on any difference. This
+	// narrows the window to the time between this read and the PUT; it does not close it.
+	again, err := e.rawPolicy(ctx, t)
+	if err != nil {
+		return err
+	}
+	if changed, added := changedKeys(before, again); len(changed) > 0 || len(added) > 0 {
+		return &RejectedError{Step: s.Title, Method: "PUT", Path: t.path,
+			Cause: fmt.Sprintf("the policy changed in Cloudflare while setup was preparing its write (%s); nothing was sent. Check the change, then run setup again", strings.Join(append(changed, added...), ", "))}
+	}
 	read := func() (map[string]json.RawMessage, error) { return e.rawPolicy(ctx, t) }
 	after, err := e.modifyAndCompare(ctx, s, t.path, read, "Access: Policies Edit", t.ref, "access-policy", before, body, "include", "updated_at")
 	if err != nil {

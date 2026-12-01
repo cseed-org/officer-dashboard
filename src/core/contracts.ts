@@ -1378,8 +1378,10 @@ export const Officer = UserSummary.extend({
 });
 export type Officer = z.infer<typeof Officer>;
 /**
- * An active person who cannot be sent a sign-in code. `missing`: they have no sign-in email.
- * `conflict`: `email` could not become it. `source` 'cloudflare_access': they signed in to
+ * An active person whose sign-in email needs a look. `missing`: they have no sign-in email.
+ * `conflict`: `email` could not become it, or they signed in to Cloudflare with `email`
+ * although their sign-in email is another address (capture never changes it); it stays
+ * listed until an administrator changes that person's emails. `source` 'cloudflare_access': they signed in to
  * Cloudflare with it; 'migration': it is their school email. `heldByName` (an account, or an
  * open invite when `heldBy` is 'invite') already has it; `heldBy` is '' when the address they
  * signed in with is neither their school nor their personal email.
@@ -1410,9 +1412,11 @@ export const ProfileResponse = z.object({ profile: MyProfile.nullable(), subteam
   defaultSubteams: z.array(Subteam),
   /**
    * The caller's own emails, present before the first save (the invite carried them).
-   * signInUses names the one that is their sign-in email: they cannot change it (400).
+   * signInUses names the one that is their sign-in email ('' when they have none yet).
+   * locked names the one they cannot change (400): the one that decides their sign-in
+   * address, locked even while they have none, so nobody chooses their own.
    */
-  emails: z.object({ schoolEmail: z.string().nullable(), personalEmail: z.string().nullable(), signInUses: z.enum(['school', 'personal', '']) }),
+  emails: z.object({ schoolEmail: z.string().nullable(), personalEmail: z.string().nullable(), signInUses: z.enum(['school', 'personal', '']), locked: z.enum(['school', 'personal']) }),
 });
 export type ProfileResponse = z.infer<typeof ProfileResponse>;
 const optText = (max: number) => z.string().trim().max(max).nullable().optional();
@@ -1426,9 +1430,9 @@ export const ProfileUpsertRequest = z.object({
   subteamId: LegacySubteamId,
   preferredName: optText(60), pronouns: optText(40),
   /**
-   * Left out: kept. null or '': removed. Whichever is the sign-in email cannot be changed
-   * here (400 "This is your sign-in email. Ask an admin to change it."), and a school email
-   * is never removed.
+   * Left out: kept. null or '': removed. The one named by `emails.locked` cannot be changed
+   * here (400), even when the person has no sign-in email yet, and a school email is never
+   * removed.
    */
   personalEmail: optText(254), schoolEmail: optText(254),
   gradDate: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).nullable().optional(), title: optText(100), team: optText(60), linkedin: optText(300),

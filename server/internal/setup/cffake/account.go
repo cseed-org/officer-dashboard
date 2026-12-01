@@ -51,6 +51,7 @@ type accountState struct {
 	next       int
 	injections []*Injection
 	onWrite    func(Request)
+	onRead     func(Request)
 	// dropAnswer and refuse are the two crash modes (CrashAfterWrite).
 	dropAnswer, refuse func(Request) bool
 	// TunnelTokenInCreate makes a tunnel create answer include "token", as the
@@ -93,6 +94,14 @@ func (a *Account) OnWrite(f func(Request)) {
 	a.acct.mu.Lock()
 	defer a.acct.mu.Unlock()
 	a.acct.onWrite = f
+}
+
+// OnRead calls f before each GET is answered. A test uses it to simulate someone editing
+// an object in Cloudflare between two of setup's reads.
+func (a *Account) OnRead(f func(Request)) {
+	a.acct.mu.Lock()
+	defer a.acct.mu.Unlock()
+	a.acct.onRead = f
 }
 
 // CrashMode says where a simulated crash falls around one write.
@@ -284,6 +293,14 @@ type errReply struct {
 // intercept handles injections and writes. It returns false to let the read-only
 // handler serve the request (every GET without an injection).
 func (st *accountState) intercept(s *Server, req Request, w http.ResponseWriter, fail func(int, int, string)) bool {
+	if req.Method == http.MethodGet {
+		st.mu.Lock()
+		hook := st.onRead
+		st.mu.Unlock()
+		if hook != nil {
+			hook(req)
+		}
+	}
 	in := st.injection(req)
 	if in != nil && in.Status != 0 && !in.Apply {
 		fail(in.Status, in.Code, orDefault(in.Message, fmt.Sprintf("HTTP %d from the fake", in.Status)))

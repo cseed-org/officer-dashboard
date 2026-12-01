@@ -527,43 +527,57 @@ the organization calendar shares events with) are separate and are never used fo
 - **The flag** is set only by someone who may change that person's sign-in email (the rules
   in "Who may change it" below), and **never by the person for themself** (403, owners
   included).
-- **Self-edit lock.** In their own profile (PUT `/api/me/profile`) a person cannot change
-  whichever of their two emails is currently their sign-in email: 400 on that field with
-  "This is your sign-in email. Ask an admin to change it." The other one stays editable
+- **Self-edit lock.** In their own profile or onboarding (PUT `/api/me/profile`) a person
+  cannot change the email that decides their sign-in address: the school email, or the
+  personal email while the flag is on. That holds even when they have no sign-in address yet,
+  so nobody chooses their own; only someone with edit rights, or a verified Cloudflare
+  sign-in (Capture, below), sets it. A change is refused with 400 on that field ("This is your
+  sign-in email. Ask an admin to change it.", or "Your sign-in email is set by an admin. Ask
+  one to add your school email." when they have none). The other email stays editable
   (leaving a field out keeps it; `null` or `''` removes it), but a school email is never
-  removed. Someone with no school email yet may give one here; it becomes their sign-in email
-  if no one else has it (400 otherwise). `GET /api/me/profile` returns `emails:
-  {schoolEmail, personalEmail, signInUses}` with `signInUses` `school`, `personal` or `''`.
+  removed. `GET /api/me/profile` returns `emails: {schoolEmail, personalEmail, signInUses,
+  locked}` with `signInUses` `school`, `personal` or `''`, and `locked` `school` or
+  `personal`.
 - **Accounts from before the rule** (the bootstrap owner, and anyone created earlier) may
   still have none. There is deliberately no `NOT NULL` constraint: such a row exists until
   the person's next sign-in. Migration `0045_sign_in_email_source.sql` moves the school and
-  personal email from `officer_profiles` to the account. Everyone keeps the sign-in email
+  personal email from `officer_profiles` to the account. A profile value that fails the
+  application's email rule (the same check requests get) is not used; its original is kept in
+  an `access_email.migration_rejected` audit entry (`field`, `value`). Everyone keeps the sign-in email
   they had: if it equals their school email nothing changes, if they had no school email it
   becomes their school email, and otherwise it becomes their personal email with the flag on
   (a different personal email they had typed is kept in an `access_email.migrated` audit
   entry). Anyone with a school email and no sign-in email gets the school email, except when
-  another account or an open invite already has that address, or an earlier account has the
-  same school email: those are skipped and listed as `access_email.conflict` with
+  another account or an open invite already signs in with that address, or an earlier account
+  that is also waiting for it has the same school email (one that signs in with its personal
+  email does not count): those are skipped and listed as `access_email.conflict` with
   `source: "migration"`. Then:
   - **Capture.** When the server verifies Cloudflare Access (`CLOUDFLARE_ACCESS_TEAM_DOMAIN`,
     `CLOUDFLARE_ACCESS_AUD`, `CLOUDFLARE_ACCESS_SERVICE_AUD`), a signed-in browser request
-    whose verified assertion carries an `email` claim is compared with the account: **no
-    school email** → the address becomes it; **equal to the personal email** → the flag goes
-    on; **equal to the school email** (or to the sign-in email) → nothing; **anything else** →
-    one `access_email.conflict` entry, nothing changes. A change is audited as
-    `access_email.captured` on the user, and the sync's roster generation moves. Capture
-    never replaces an email someone has and never takes an address another account or an
-    open invite holds (that is a conflict too). The email is taken only from an assertion
+    whose verified assertion carries an `email` claim is compared with the account (rules
+    below). A change is audited as `access_email.captured` on the user, and the sync's
+    roster generation moves. Capture never replaces an email someone has and never takes an
+    address another account or an open invite holds (that is a conflict too). The email is taken only from an assertion
     whose signature, issuer, expiry and audience (the site application's) were verified. A
     header such as `Cf-Access-Authenticated-User-Email`, an unverified token, a service
     token's assertion (`common_name`, empty `sub`), the service paths' audience and an MCP
     agent's call are all ignored.
+    A verified email proves which mailbox the person holds; it never carries authority to
+    choose or change which address lets them through Cloudflare. So capture only **fills an
+    account that has no sign-in address** (enrolment), decided inside the write transaction
+    on the row as it is then. An account that has one is never changed: an address that is
+    not its sign-in email is only recorded as a conflict. Without a sign-in address: no school
+    email → the address becomes the school email; it is the personal email on record → that
+    is used; it is the school email the migration could not use → that is used once free;
+    anything else, or an address someone else holds → a conflict.
   - **By hand.** Without Access verification nothing can be captured, so directors and
     leadership set the school email with PATCH `/api/admin/users/:id`.
 - **Leadership's attention list.** `GET /api/officers` carries `signInAttention` for
   leadership in the browser only (never directors, officers or agents): each active person
-  with no sign-in email, as `kind: "missing"`, or `kind: "conflict"` with the address and who
-  holds it (`heldBy` is `user` or `invite`, `heldByName` the name; `heldBy` is `''` when the
+  with no sign-in email, as `kind: "missing"`, and each active person with an open conflict,
+  as `kind: "conflict"`, whether or not they have a sign-in email. A conflict stays listed
+  until an administrator changes that person's emails or the flag (or a capture fills the
+  account); it gives the address and who holds it (`heldBy` is `user` or `invite`, `heldByName` the name; `heldBy` is `''` when the
   person signed in with an address that is neither of their emails). `source` says where the
   address came from: `cloudflare_access` or `migration`.
 - **What directors see.** `Officer` carries `schoolEmail` and `personalEmail` (as before), and,
@@ -625,8 +639,9 @@ call is made.
   still be lost: Cloudflare offers no ETag or If-Match.
 - **What it touches:** only the group named by ID, only plain email rules, and only emails it
   recorded as added itself. Every other rule and field goes back exactly as received. An owner's
-  email is never removed, and neither is the address an owner had before changing it (read
-  from that owner's `user.updated` audit rows): both are listed as `kept`, and come out only
+  email is never removed, and neither is any address an owner has had, however it changed (an
+  administrator's edit, a capture, the flag, migration 0045): triggers on `users` record each
+  one in `owner_access_emails`, so no code path can forget to. Both are listed as `kept`, and come out only
   by hand in Cloudflare. An old address that has since gone to someone who is not an owner,
   or to an invite, follows that person instead. The one member `scripts/setup` creates the
   group with (`nobody@officer-dashboard.invalid`, because Cloudflare refuses an empty group)

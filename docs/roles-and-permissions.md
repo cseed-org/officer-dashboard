@@ -114,7 +114,7 @@ Roles rank `leadership > director > officer`; unknown roles are denied. Owner is
 | Change roles / director active status / edit leadership | No | No | Yes | Yes |
 | Set or change someone's school email, personal email, or "Use personal email for sign-in" (the sign-in email is the school email unless that is ticked; a school email is required and can be changed, not removed; updates Cloudflare only when the Access sync is configured) | No | Officers only | Everyone except owners | Everyone, owners included |
 | Tick "Use personal email for sign-in" for yourself | No | No | No | No |
-| Change your own school or personal email in your profile | The one that is not your sign-in email | Same | Same | Same |
+| Change your own school or personal email in your profile | Only the one that does not decide your sign-in address (with none yet: the personal email only) | Same | Same | Same |
 | See the list of active people with no usable sign-in email (none yet, or a conflict at sign-in) | No | No | Yes | Yes |
 | See the Cloudflare access sync status and each person's access state; Restore access for someone removed in Cloudflare by hand | No | Yes (Restore: officers only) | Yes (Restore: everyone except owners) | Yes |
 | Approve held Cloudflare access changes (and Start syncing), pause or resume the sync | No | No | No | Yes |

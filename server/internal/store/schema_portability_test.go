@@ -19,7 +19,7 @@ func TestMigratedSchemaHasNoAppFunctions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	appFunction := regexp.MustCompile(`(?i)\b(fold|instant_[a-z0-9_]+)\s*\(`)
+	appFunction := regexp.MustCompile(`(?i)\b(fold|app_is_email|instant_[a-z0-9_]+)\s*\(`)
 	for rows.Next() {
 		var kind, name, definition string
 		if err := rows.Scan(&kind, &name, &definition); err != nil {

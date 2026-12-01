@@ -537,6 +537,9 @@ hand-typed Officers group throughout.
 - [ ] A policy that belongs to the application alone (made in the dashboard before
   reusable policies) is updated on `…/access/apps/<app>/policies/<id>`.
 - [ ] A second `apply` sends no write and changes no byte of `dashboard.env`.
+- [ ] The re-read just before the policy write (review of #151): an edit made in the
+  Cloudflare dashboard while `apply` waits at its confirmation question is caught, and
+  nothing is sent. The remaining window (between that re-read and the write) is not closed.
 - [ ] The narrow token (**Account** → **Access: Groups** → **Edit** only) is enough:
   `dashboard access-sync check` in the container reads the group, and the first
   approved pass adds an email.

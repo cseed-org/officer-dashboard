@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devLogin, openDialog, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { devLogin, devSignIn, openDialog, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
 
 /**
  * The sign-in email: where a person's one-time code goes. Nobody types it as such: it is the
@@ -258,4 +258,22 @@ test('add account over an expired invite says where the carried-over email came 
   await d.getByRole('button', { name: 'add officer' }).click();
   await expect(page.locator('[data-access-email-carried]')).toContainText('carried@example.org');
   await expect(page.locator('[data-access-email-carried]')).toContainText('expired invite');
+});
+
+// Review of #151, finding 2: someone with no sign-in email cannot choose one in their own
+// profile: the school email is read-only, and only an admin (or a verified Cloudflare
+// sign-in) fills it.
+test('with no sign-in email yet, an officer cannot set their own school email', async ({ page }) => {
+  // Riley (seeded) has no school email and so no sign-in email; no spec gives her one.
+  await devSignIn(page, { as: 'officer', user: 'user-riley' });
+  const me = 'user-riley';
+  const profile = (await (await page.request.get('/api/me/profile')).json()) as { emails: { signInUses: string; locked: string } };
+  expect(profile.emails).toMatchObject({ signInUses: '', locked: 'school' });
+  await page.goto('/settings');
+  await settle(page);
+  const school = page.locator('#pf-schoolEmail');
+  await expect(school).toHaveAttribute('readonly', '');
+  await expect(page.locator('#pf-schoolEmail-hint')).toHaveText('Your sign-in email is set by an admin. Ask one to add your school email.');
+  const r = await page.request.put('/api/me/profile', { data: { phone: '+1 206 555 0100', birthday: '01-15', schoolEmail: `self.${me}@example.org` } });
+  expect(r.status()).toBe(400);
 });

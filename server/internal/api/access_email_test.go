@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -362,7 +363,8 @@ func TestAnOwnersFormerSignInEmailIsRecordedForTheSync(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(snap.FormerOwnerEmails) != 1 || snap.FormerOwnerEmails[0] != "sam@example.org" {
-		t.Fatalf("former owner emails = %v, want only the owner's old address", snap.FormerOwnerEmails)
+	// Every address the owner has had (the current one included); never a non-owner's.
+	if !slices.Equal(snap.FormerOwnerEmails, []string{"sam.new@example.org", "sam@example.org"}) {
+		t.Fatalf("former owner emails = %v, want the owner's addresses only", snap.FormerOwnerEmails)
 	}
 }

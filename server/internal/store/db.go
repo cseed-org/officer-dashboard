@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"net/url"
 	"officerdashboard/internal/luma"
+	"officerdashboard/internal/validate"
 	"os"
 	"runtime"
 	"sort"
@@ -55,6 +56,19 @@ func init() {
 			}
 		}
 
+		// app_is_email is the application's own email rule (validate.IsEmail), for migrations
+		// that must judge stored text the way a request would be judged.
+		if err := c.RegisterFunc("app_is_email", func(v any) bool {
+			switch t := v.(type) {
+			case string:
+				return validate.IsEmail(t)
+			case []byte:
+				return validate.IsEmail(string(t))
+			}
+			return false // NULL and numbers are not addresses
+		}, true); err != nil {
+			return err
+		}
 		return c.RegisterFunc("fold", func(s string) string { return Fold(s) }, true)
 	}})
 }

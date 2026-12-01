@@ -252,7 +252,7 @@ test('the officers table says in words where each sign-in email stands; leadersh
     await expect(cell('user-riley').locator('[data-sign-in-status]')).toHaveText('Not on the list: no sign-in email');
   }
   const list = page.locator('[data-sign-in-attention]');
-  await expect(list).toContainText('2 active people have no usable sign-in email');
+  await expect(list).toContainText('2 active people’s sign-in emails need a look');
   await expect(list.locator('[data-sign-in-attention-item="missing"]')).toContainText('Riley Park has no sign-in email.');
   await expect(list.locator('[data-sign-in-attention-item="conflict"]')).toContainText('signed in to Cloudflare as shared@example.org, which is already the sign-in email of Priya Shah');
   expect(await overflow(page)).toEqual([]);

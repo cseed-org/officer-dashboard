@@ -136,9 +136,9 @@ function SignInAttentionList({ items, onOpen }: { items: SignInAttention[]; onOp
     <div class="notice notice--attention stack" role="status" data-sign-in-attention>
       <p>
         <strong>
-          {items.length === 1 ? '1 active person has' : `${items.length} active people have`} no usable sign-in email.
+          {items.length === 1 ? '1 active person’s sign-in email needs' : `${items.length} active people’s sign-in emails need`} a look.
         </strong>{' '}
-        They cannot be sent a one-time code. Open each one and give them a school email under Manage, or it is filled in the next time they sign in through Cloudflare.
+        Someone with no sign-in email cannot be sent a one-time code: give them a school email under Manage, or it is filled in the next time they sign in through Cloudflare. A conflict stays here until you change that person’s emails.
       </p>
       <ul class="access-sync-list">
         {items.map((a) => (
@@ -152,7 +152,7 @@ function SignInAttentionList({ items, onOpen }: { items: SignInAttention[]; onOp
                 {a.source === 'migration' ? 'has the school email' : 'signed in to Cloudflare as'} <span class="mono">{a.email}</span>
                 {a.heldBy
                   ? `, which is already the sign-in email ${a.heldBy === 'invite' ? `on the open invite for ${a.heldByName}` : `of ${a.heldByName}`}. Nothing was changed: give one of them a different address.`
-                  : ', which is neither their school nor their personal email. Nothing was changed: set the right one under Manage.'}
+                  : ', which is not their sign-in email. Nothing was changed: if it is the right address, set it under Manage.'}
               </span>
             ) : (
               <span class="small"> has no sign-in email.</span>
