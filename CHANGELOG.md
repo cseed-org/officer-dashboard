@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.1](https://github.com/cseed-org/officer-dashboard/compare/v0.16.0...v0.16.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **docs:** correct the update page after the first real update, describe organization setup ([#147](https://github.com/cseed-org/officer-dashboard/issues/147)) ([50e6481](https://github.com/cseed-org/officer-dashboard/commit/50e64818e7800dc3a1ce482b64d8163285173157))
+
 ## [0.16.0](https://github.com/cseed-org/officer-dashboard/compare/v0.15.1...v0.16.0) (2026-12-01)
 
 
