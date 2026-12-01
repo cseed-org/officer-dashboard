@@ -32,6 +32,10 @@ func TestDesiredMatchesTheDeployDocs(t *testing.T) {
 			"**Service URL:** `" + d.Tunnel.Service + "`",
 			"Name `" + d.Groups[0].Name + "`",
 			"Name `" + d.Groups[1].Name + "`",
+			// The dashboard's own group (step 11), by hand and in the "Done by setup" table.
+			"Name it `" + d.Groups[2].Name + "`",
+			"Creates `" + d.Groups[2].Name + "`",
+			"`" + SignInPlaceholderEmail + "`",
 			"**Application name:** `" + d.Apps[0].Name + "`",
 			"Name `" + d.Apps[0].Policy.Name + "`, Action **Allow**",
 			"**Application name:** `" + d.Apps[1].Name + "`",

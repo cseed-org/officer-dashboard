@@ -10,12 +10,30 @@ import (
 	"officerdashboard/internal/validate"
 )
 
-// The access email is where Cloudflare Access will send a person's sign-in PIN once the
-// Access sync is turned on (a later release). Until then it is only stored. Directors type
-// it when adding or inviting someone; it is never read from the officer's own profile or
-// the calendar email, and officers never set or see it, their own included.
+// The access email (shown as "Sign-in email") is where Cloudflare Access sends a person's
+// one-time code each time they sign in. Everyone has one: it is required wherever a person
+// or an invite is created, it can be changed but never emptied while the person is active,
+// and an account that predates the rule gets it from their own verified Cloudflare sign-in
+// (access_capture.go) or from leadership by hand. Directors type it when adding or inviting
+// someone; it is never read from the officer's own profile or the calendar email, and
+// officers never set or see it, their own included. The one exception is organization
+// setup, where leadership sees and, without Access verification, types their own
+// (orgsetup.go).
 
-// accessEmailField reads the optional accessEmail body field: trimmed, lower-cased, null clears.
+// accessEmailRequiredMsg is the field error wherever the email is missing.
+const accessEmailRequiredMsg = "Required: they will receive a one-time code at this address each time they sign in"
+
+func accessEmailIssue(msg string) error {
+	issues := &validate.Issues{}
+	issues.Add("accessEmail", msg)
+	return validationError(issues)
+}
+
+// accessEmailRequired is the 400 for a person or invite that would be saved without one.
+func accessEmailRequired() error { return accessEmailIssue(accessEmailRequiredMsg) }
+
+// accessEmailField reads the accessEmail body field: trimmed and lower-cased. Each handler
+// decides whether leaving it out or sending null is allowed.
 func accessEmailField(r *validate.Reader) validate.Field[string] {
 	f := r.Str("accessEmail", validate.S{Null: true, Trim: true, Format: "email", Max: 254})
 	if f.Has() {

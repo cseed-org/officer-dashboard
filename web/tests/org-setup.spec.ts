@@ -12,10 +12,13 @@ test.skip(!ownerLoginAvailable, 'owner dev sign-in needs a local server without 
 const ORG = 'Playwright Builders';
 const TEAM = 'QA Crew';
 const TEAM_RENAMED = 'QA Team';
+const OWNER_EMAIL = 'owner.signin@example.org';
 
 /** Put the install back: named, set up, and without what this test added. */
 async function restore(request: APIRequestContext, before: { orgName: string; location: string; clubTimezone: string }, discordId: string) {
   await request.put('/api/club/settings', { data: { orgName: before.orgName || 'CSEED', location: before.location, clubTimezone: before.clubTimezone } });
+  // Finishing needs the owner's sign-in email, whether or not the test got as far as typing it.
+  await request.put('/api/org-setup/sign-in-email', { data: { accessEmail: OWNER_EMAIL } });
   await request.post('/api/org-setup/complete');
   const invites = (await (await request.get('/api/invites')).json()) as { invites: { id: string; discordId: string }[] };
   for (const i of invites.invites.filter((i) => i.discordId === discordId)) await request.delete(`/api/invites/${i.id}`);
@@ -50,7 +53,7 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       await expect(page.locator('#step-title')).toContainText('organization');
 
       // Nobody can be added yet. (The refusal is the expected 409.)
-      const refused = await page.request.post('/api/invites', { data: { name: 'Too Soon', discordId, subteamIds: ['team-events'] } });
+      const refused = await page.request.post('/api/invites', { data: { name: 'Too Soon', discordId, subteamIds: ['team-events'], accessEmail: 'too.soon@example.org' } });
       expect(refused.status()).toBe(409);
       expect((await refused.json()).error.code).toBe('org_setup_required');
 
@@ -64,6 +67,18 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       await page.locator('#org-orgName').fill(ORG);
       await page.locator('#org-location').fill('Austin, TX');
       await page.locator('#org-clubTimezone').fill('America/Chicago');
+      // This dev server does not verify Cloudflare sign-ins, so the owner types their own
+      // sign-in email. It is required: empty and malformed are refused.
+      const signIn = page.locator('#org-signInEmail');
+      await expect(signIn).toHaveAttribute('data-org-sign-in-email', 'typed');
+      await signIn.fill('');
+      await next(page).click();
+      await expect(page.locator('#org-signInEmail-error')).toContainText('Enter your sign-in email');
+      await expect(signIn).toBeFocused();
+      await signIn.fill('owner');
+      await next(page).click();
+      await expect(page.locator('#org-signInEmail-error')).toHaveText('That isn’t an email address.');
+      await signIn.fill(` ${OWNER_EMAIL.toUpperCase()} `);
       expect(await overflow(page)).toEqual([]);
       await shot('1-organization');
       await next(page).click();
@@ -104,7 +119,10 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       await expect(page.locator('[data-org-summary]')).toContainText(ORG);
       await expect(page.locator('[data-org-summary]')).toContainText('America/Chicago');
       await expect(page.locator('[data-org-summary]')).toContainText(TEAM_RENAMED);
+      await expect(page.locator('[data-org-summary-sign-in]')).toHaveText(OWNER_EMAIL);
       await expect(page.locator('[data-install-steps]')).toBeVisible();
+      // The review says where the sign-in list stands. Here the dashboard does not manage it.
+      await expect(page.locator('[data-sign-in-list="off"]')).toContainText('isn’t managing the Cloudflare sign-in list');
       await expect(next(page)).toHaveText(/Finish setup/);
       // Back keeps what was entered.
       await page.locator('[data-onb-back]').click();
@@ -127,6 +145,11 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       await dialog.locator('#inv-discord').fill(discordId);
       await dialog.locator('#inv-team').getByLabel(TEAM_RENAMED, { exact: true }).check();
       await dialog.locator('#inv-team').getByLabel('Operations', { exact: true }).check();
+      // The invite step uses the same dialog, so the sign-in email is required here too.
+      await dialog.locator('[data-send-invite]').click();
+      await expect(dialog.locator('#inv-accessEmail-error')).toContainText('Enter their sign-in email');
+      await expect(dialog.getByText(/The link expires/)).toHaveCount(0);
+      await dialog.locator('[data-invite-access-email]').fill(`sam.lee.${info.project.name}@example.org`);
       await shot('4-invite-dialog');
       await dialog.locator('[data-send-invite]').click();
       await expect(dialog.getByText(/The link expires/)).toBeVisible();

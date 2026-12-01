@@ -5,6 +5,7 @@ import { Gate } from '../shell/Gate';
 import { Section } from '../components/kit';
 import { ErrorState, Loading } from '../components/states';
 import { ConnectionsPanel } from '../views/ConnectionsPanel';
+import { SignInListSetup } from '../views/AccessSyncPanel';
 import { DrivePanel } from '../views/DrivePanel';
 import { OrgGooglePanel } from '../views/OrgGooglePanel';
 
@@ -17,7 +18,7 @@ function OwnerSetup({ me }: { me: CurrentUser }) {
 const MANAGED_IN_CONNECTIONS = new Set(['discord-bot', 'discord-webhook']);
 
 const stepBadge = { done: 'badge--positive', todo: 'badge--attention', unknown: 'badge--neutral', off: 'badge--neutral' } as const;
-const stepWord = { done: 'looks done', todo: 'to do', unknown: 'not known here', off: 'off (optional)' } as const;
+const stepWord = { done: 'looks done', todo: 'to do', unknown: 'not known here', off: 'off' } as const;
 
 /** The scripts/setup steps, as far as the dashboard can tell by itself, each with its host command. */
 function InstallSteps({ steps }: { steps: SetupStep[] }) {
@@ -46,7 +47,7 @@ export function SetupChecklist() {
     <div><button type="button" class="btn" onClick={status.reload}>Refresh status</button></div>
     <Section title="Connections" id="connections"><ConnectionsPanel /></Section>
     {status.status === 'loading' ? <Loading rows={5} label="Loading integration status" /> : status.status === 'error' ?
-      <ErrorState error={status.error} onRetry={status.reload} /> : [<InstallSteps key="install-steps" steps={status.data.steps} />, ...status.data.integrations.filter((item) => !MANAGED_IN_CONNECTIONS.has(item.key)).map((item) => (
+      <ErrorState error={status.error} onRetry={status.reload} /> : [<SignInListSetup key="sign-in-list" />, <InstallSteps key="install-steps" steps={status.data.steps} />, ...status.data.integrations.filter((item) => !MANAGED_IN_CONNECTIONS.has(item.key)).map((item) => (
         <Section key={item.key} title={item.label} id={item.key}>
           <div class="stack stack--tight">
             <div><span class={`badge ${item.state === 'connected' || item.state === 'configured' ? 'badge--positive' : item.state === 'error' ? 'badge--negative' : 'badge--attention'}`} role="status">{item.state}</span></div>

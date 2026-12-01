@@ -42,6 +42,12 @@ const (
 	HoldWindow = 24 * time.Hour
 )
 
+// SetupPlaceholderEmail is the one member `dashboard setup` creates the sync's group with
+// (internal/setup/plan.SignInPlaceholderEmail): Cloudflare refuses an empty group, and a
+// reserved .invalid address can never receive a code. The sync leaves it where it is and
+// never reports it: it is not a person, not "unrecorded", and nothing to remove by hand.
+const SetupPlaceholderEmail = "nobody@officer-dashboard.invalid"
+
 // Person is one email that should be in the group.
 type Person struct {
 	Email, Name, Source      string
@@ -52,9 +58,11 @@ type Person struct {
 
 // Input is everything one plan is made from.
 type Input struct {
-	Wanted      map[string]Person
-	Members     map[string]store.AccessMember
-	OwnerEmails map[string]bool // access emails of every owner account, active or not
+	Wanted  map[string]Person
+	Members map[string]store.AccessMember
+	// OwnerEmails are the access emails of every owner account, active or not, and the
+	// addresses those owners had before changing them.
+	OwnerEmails map[string]bool
 	// RecentRemovals is how many account emails the dashboard removed in the last HoldWindow.
 	RecentRemovals int
 	// QueuedRevocations is how many session endings are still waiting to be sent.
@@ -278,6 +286,9 @@ func Build(in *Input) *Plan {
 	}
 	managed := 0
 	for _, email := range sortedSet(present) {
+		if email == SetupPlaceholderEmail {
+			continue
+		}
 		m, recorded := in.Members[email]
 		if g1Ours(m, recorded) {
 			managed++

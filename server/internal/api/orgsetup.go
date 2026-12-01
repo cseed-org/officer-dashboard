@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 
+	"officerdashboard/internal/validate"
+
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/store"
 )
@@ -83,8 +85,15 @@ func (c *Ctx) orgSetupComplete() error {
 		if err != nil {
 			return err
 		}
+		// The person finishing setup is usually the bootstrap owner, who was created without a
+		// sign-in email. They have one by now from their Cloudflare sign-in, or type it in step 1.
+		if me, err := q.UserByID(ctx, c.User.ID); err != nil {
+			return err
+		} else if me.AccessEmail == nil {
+			missing = append(missing, "signInEmail")
+		}
 		if len(missing) > 0 {
-			e := fail(409, "org_setup_incomplete", "Name the organization and add at least one team before finishing")
+			e := fail(409, "org_setup_incomplete", "Name the organization, add at least one team and give your sign-in email before finishing")
 			e.Details = map[string]any{"missing": missing}
 			return e
 		}
@@ -102,5 +111,87 @@ func (c *Ctx) orgSetupComplete() error {
 		return err
 	}
 	writeJSON(c.W, 200, map[string]any{"orgSetupRequired": false})
+	return nil
+}
+
+// SignInEmailDTO is the caller's own sign-in email, for organization setup. Verified says
+// the server checks Cloudflare Access assertions: the email then comes from the caller's
+// own sign-in and is shown read-only; without it the caller types it.
+type SignInEmailDTO struct {
+	Email    *string `json:"email"`
+	Verified bool    `json:"verified"`
+}
+
+func (c *Ctx) signInEmailDTO(u *store.User) SignInEmailDTO {
+	return SignInEmailDTO{Email: u.AccessEmail, Verified: c.S.cfg.Access != nil}
+}
+
+// orgSetupSignInEmail reads leadership's own sign-in email.
+func (c *Ctx) orgSetupSignInEmail() error {
+	if _, err := c.requireLeadership(); err != nil {
+		return err
+	}
+	me, err := c.S.db.Read().UserByID(c.Context(), c.User.ID)
+	if err != nil {
+		return err
+	}
+	writeJSON(c.W, 200, c.signInEmailDTO(me))
+	return nil
+}
+
+// orgSetupSignInEmailPut sets leadership's own sign-in email by hand. It is for an install
+// without Access verification, where the server cannot learn the address from the sign-in.
+// With verification on, an email that was captured is not replaced here: changing it is the
+// Officers page's job (PATCH /api/admin/users/:id), which holds the owner rule.
+func (c *Ctx) orgSetupSignInEmailPut() error {
+	if _, err := c.requireLeadership(); err != nil {
+		return err
+	}
+	var accessEmail validate.Field[string]
+	if err := c.jsonBody(func(r *validate.Reader) { accessEmail = accessEmailField(r) }); err != nil {
+		return err
+	}
+	email := accessEmailPtr(accessEmail)
+	if email == nil {
+		return accessEmailIssue("Required: you will receive a one-time code at this address each time you sign in")
+	}
+	ctx := c.Context()
+	var out SignInEmailDTO
+	err := c.S.db.Write(ctx, func(q *store.Queries) error {
+		me, err := c.requireLeadershipIn(q)
+		if err != nil {
+			return err
+		}
+		if sameEmail(email, me.AccessEmail) {
+			out = c.signInEmailDTO(me)
+			return nil
+		}
+		if c.S.cfg.Access != nil && me.AccessEmail != nil {
+			return conflict("Your sign-in email is the address you signed in to Cloudflare with. To change it, edit your own record on the Officers page.")
+		}
+		if err := c.canSetAccessEmail(q, me); err != nil {
+			return err
+		}
+		if err := checkAccessEmailFree(ctx, q, email, me.DiscordID); err != nil {
+			return err
+		}
+		if err := q.UpdateUser(ctx, me.ID, store.UserPatch{AccessEmail: optOf(accessEmail)}, c.S.nowMs()); err != nil {
+			return err
+		}
+		got, err := q.UserByID(ctx, me.ID)
+		if err != nil {
+			return err
+		}
+		if err := c.audit(ctx, q, "user.updated", "user", me.ID, userSnapshot(me), userSnapshot(got)); err != nil {
+			return err
+		}
+		out = c.signInEmailDTO(got)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	c.S.kickAccessSync()
+	writeJSON(c.W, 200, out)
 	return nil
 }

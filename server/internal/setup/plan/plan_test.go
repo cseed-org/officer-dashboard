@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -38,7 +39,7 @@ func complete(d Desired) Observed {
 		Ingress: []Ingress{{Hostname: d.Hostname, Service: d.Tunnel.Service}, {Service: "http_status:404"}}}
 	o.DNS = DNS{Records: []DNSRecord{{ID: "dns1", Type: "CNAME", Content: "tun1.cfargotunnel.com", Proxied: yes()}}}
 	o.IdP = Seen{Found: true, ID: "otp1"}
-	o.Groups = map[string]Seen{GroupOfficers: {Found: true, ID: "g-off"}, GroupLaunchpad: {Found: true, ID: "g-lp"}}
+	o.Groups = map[string]Seen{GroupOfficers: {Found: true, ID: "g-off"}, GroupLaunchpad: {Found: true, ID: "g-lp"}, GroupSignIn: {Found: true, ID: "g-in"}}
 	o.ServiceTokens = map[string]ServiceToken{
 		TokenServices: {Seen: Seen{Found: true, ID: "st-svc"}, ExpiresAt: "2027-11-01T00:00:00Z"},
 		TokenBackups:  {Seen: Seen{Found: true, ID: "st-bak"}},
@@ -46,7 +47,7 @@ func complete(d Desired) Observed {
 	o.Apps = map[string]App{
 		AppSite: {Seen: Seen{Found: true, ID: "app-site"}, Name: "Officer Dashboard", MatchedBy: "destinations", Destinations: []string{d.Hostname},
 			SessionDuration: "730h", AllowedIdPs: []string{"otp1"}, AutoRedirect: yes(),
-			Policies: []Policy{{ID: "p1", Name: "Officers and Launchpad", Decision: "allow", Include: []Include{{"group", "g-off"}, {"group", "g-lp"}}}}},
+			Policies: []Policy{{ID: "p1", Name: "Officers and Launchpad", Decision: "allow", Reusable: true, Include: []Include{{"group", "g-off"}, {"group", "g-lp"}, {"group", "g-in"}}}}},
 		AppAgents: {Seen: Seen{Found: true, ID: "app-agents"}, Name: "Officer Dashboard: agents (bypass)", MatchedBy: "destinations",
 			Policies: []Policy{{ID: "p2", Name: "Bypass", Decision: "bypass", Include: []Include{{Type: "everyone"}}}}},
 		AppServices: {Seen: Seen{Found: true, ID: "app-svc"}, Name: "Officer Dashboard: services (service token)", MatchedBy: "destinations", ServiceAuth401: yes(),
@@ -109,7 +110,8 @@ func TestDiffFreshAccountCreatesEverything(t *testing.T) {
 	s := Summary(got)
 	// The unset global session is the one manual line: setup does not write the
 	// organization unless the apply engine is explicitly allowed to.
-	if s[Drift] != 0 || s[Manual] != 1 || s[Unknowable] != 0 {
+	// The sync token is the one unknowable line: a preview cannot see the host's files.
+	if s[Drift] != 0 || s[Manual] != 1 || s[Unknowable] != 1 {
 		t.Fatalf("summary %v", s)
 	}
 	for _, a := range got {
@@ -119,6 +121,10 @@ func TestDiffFreshAccountCreatesEverything(t *testing.T) {
 			want = OK
 		case "zero_trust.session":
 			want = Manual
+		case SyncTokenID:
+			want = Unknowable
+		case SignInPolicyID:
+			t.Errorf("%s is listed before the site application exists: the application gets the group in its policy when setup creates it", a.ID)
 		}
 		if a.Kind != want {
 			t.Errorf("%s: %s, want %s (%v)", a.ID, a.Kind, want, a.Detail)
@@ -131,15 +137,15 @@ func TestDiffCompleteAccountChangesNothing(t *testing.T) {
 	got := Diff(d, complete(d))
 	for _, a := range got {
 		switch {
-		case strings.HasSuffix(a.ID, ".secret"):
-			if a.Kind != Unknowable {
+		case strings.HasSuffix(a.ID, ".secret"), a.ID == SyncTokenID:
+			if a.Kind != Unknowable || (a.ID == SyncTokenID && !a.Info) {
 				t.Errorf("%s: %s, want unknowable", a.ID, a.Kind)
 			}
 		case a.Kind != OK:
 			t.Errorf("%s: %s %v", a.ID, a.Kind, a.Detail)
 		}
 	}
-	if s := Summary(got); s[Create] != 0 || s[Drift] != 0 || s[Unknowable] != 3 {
+	if s := Summary(got); s[Create] != 0 || s[Drift] != 0 || s[Unknowable] != 4 {
 		t.Fatalf("summary %v", s)
 	}
 }
@@ -370,7 +376,9 @@ func TestNewDesired(t *testing.T) {
 		d.ServiceTokens[0].Name != "stg-officer-dashboard services" {
 		t.Fatalf("prefix not applied everywhere: %+v", d)
 	}
-	if len(d.Groups) != 1 || len(d.Apps[0].Policy.Groups) != 1 || d.Apps[0].Policy.Name != "stg-Officers" {
+	// Officers and the sign-in group the dashboard's sync writes; no Launchpad.
+	if len(d.Groups) != 2 || d.Groups[1] != (GroupSpec{Key: GroupSignIn, Name: "stg-" + SignInGroupName}) ||
+		!reflect.DeepEqual(d.Apps[0].Policy.Groups, []string{GroupOfficers, GroupSignIn}) || d.Apps[0].Policy.Name != "stg-Officers" {
 		t.Fatalf("Launchpad should be omitted without --launchpad-group: %+v %+v", d.Groups, d.Apps[0].Policy)
 	}
 	// The doc expression, filled in (cloudflare.md step 8).
@@ -426,5 +434,120 @@ func TestAttentionDropsCoveredLines(t *testing.T) {
 	items := Without(AttentionFrom(acts, false), []string{"zone.bot_fight_mode"})
 	if len(items) != 1 || items[0].Title != "X y" {
 		t.Fatalf("%+v", items)
+	}
+}
+
+// The sign-in group in the site's allow policy: the one include setup adds to a policy
+// that already exists, and only to the policy the docs describe.
+func TestSignInGroupInAnExistingPolicy(t *testing.T) {
+	d := desired(t)
+	before := func() Observed {
+		o := complete(d)
+		site := o.Apps[AppSite]
+		site.Policies = []Policy{{ID: "p1", Name: "Officers and Launchpad", Decision: "allow", Reusable: true, Include: []Include{{"group", "g-off"}, {"group", "g-lp"}}}}
+		o.Apps[AppSite] = site
+		return o
+	}
+	t.Run("a finished install without the group", func(t *testing.T) {
+		o := before()
+		delete(o.Groups, GroupSignIn)
+		got := byID(Diff(d, o))
+		if a := got["access.group."+GroupSignIn]; a.Kind != Create {
+			t.Errorf("group: %s %v", a.Kind, a.Detail)
+		}
+		// The application is as the docs described it: nothing there for a person to fix.
+		if a := got["access.app."+AppSite]; a.Kind != OK || !strings.Contains(strings.Join(a.Detail, " "), "does not include the sign-in group yet") {
+			t.Errorf("site application: %s %v", a.Kind, a.Detail)
+		}
+		a := got[SignInPolicyID]
+		if a.Kind != Create || !strings.Contains(strings.Join(a.Detail, " "), `adds the group to policy "Officers and Launchpad"`) || !strings.Contains(strings.Join(a.Detail, " "), "never removes") {
+			t.Errorf("include line: %s %v", a.Kind, a.Detail)
+		}
+		if _, pol, ok := SignInPolicy(d, o); !ok || pol.ID != "p1" {
+			t.Errorf("SignInPolicy = %+v %v", pol, ok)
+		}
+	})
+	t.Run("the group exists, the policy lacks it", func(t *testing.T) {
+		got := byID(Diff(d, before()))
+		if a := got[SignInPolicyID]; a.Kind != Create {
+			t.Errorf("include line: %s %v", a.Kind, a.Detail)
+		}
+		if a := got["access.group."+GroupSignIn]; a.Kind != OK {
+			t.Errorf("group: %s", a.Kind)
+		}
+	})
+	t.Run("already included", func(t *testing.T) {
+		o := complete(d)
+		got := byID(Diff(d, o))
+		if a := got[SignInPolicyID]; a.Kind != OK || a.ExistingID != "g-in" {
+			t.Errorf("include line: %+v", a)
+		}
+		if _, _, ok := SignInPolicy(d, o); ok {
+			t.Error("SignInPolicy found a policy to edit although the group is already allowed")
+		}
+	})
+	t.Run("included by a second allow policy made by hand", func(t *testing.T) {
+		o := before()
+		site := o.Apps[AppSite]
+		site.Policies = append(site.Policies, Policy{ID: "p9", Name: "Sign-in emails", Decision: "allow", Include: []Include{{"group", "g-in"}}})
+		o.Apps[AppSite] = site
+		if a := byID(Diff(d, o))[SignInPolicyID]; a.Kind != OK {
+			t.Errorf("include line: %s %v", a.Kind, a.Detail)
+		}
+		if _, _, ok := SignInPolicy(d, o); ok {
+			t.Error("SignInPolicy would edit a policy although another allow policy already includes the group")
+		}
+	})
+	// Any policy other than the doc's is the admin's: setup adds nothing to it.
+	for name, pol := range map[string]Policy{
+		"another group beside them": {ID: "p1", Name: "Officers and Launchpad", Decision: "allow", Include: []Include{{"group", "g-off"}, {"group", "g-lp"}, {"group", "g-other"}}},
+		"one group missing":         {ID: "p1", Name: "Officers and Launchpad", Decision: "allow", Include: []Include{{"group", "g-off"}}},
+		"an email rule":             {ID: "p1", Name: "Officers and Launchpad", Decision: "allow", Include: []Include{{"group", "g-off"}, {"group", "g-lp"}, {Type: "other"}}},
+		"everyone":                  {ID: "p1", Name: "Officers and Launchpad", Decision: "allow", Include: []Include{{Type: "everyone"}}},
+	} {
+		t.Run("left alone: "+name, func(t *testing.T) {
+			o := before()
+			site := o.Apps[AppSite]
+			site.Policies = []Policy{pol}
+			o.Apps[AppSite] = site
+			got := byID(Diff(d, o))
+			a := got[SignInPolicyID]
+			if a.Kind != Drift || a.Reach || !strings.Contains(strings.Join(a.Detail, " "), "add it yourself") {
+				t.Errorf("include line: %s reach=%v %v", a.Kind, a.Reach, a.Detail)
+			}
+			if got["access.app."+AppSite].Kind != Drift {
+				t.Errorf("the application line should still report the policy: %+v", got["access.app."+AppSite])
+			}
+			if _, _, ok := SignInPolicy(d, o); ok {
+				t.Error("SignInPolicy found a policy to edit")
+			}
+		})
+	}
+	t.Run("only an allow policy counts", func(t *testing.T) {
+		o := before()
+		site := o.Apps[AppSite]
+		site.Policies = append(site.Policies, Policy{ID: "p9", Name: "Blocked", Decision: "deny", Include: []Include{{"group", "g-in"}}})
+		o.Apps[AppSite] = site
+		if a := byID(Diff(d, o))[SignInPolicyID]; a.Kind == OK {
+			t.Errorf("a deny policy that names the group made the line ok")
+		}
+	})
+}
+
+func TestSignInGroupIsNeverOfficersOrLaunchpad(t *testing.T) {
+	for _, name := range []string{"Officers", "officers", "Launchpad", " launchpad "} {
+		if _, err := NewDesired(Inputs{AppURL: "https://officers.example.org", LaunchpadGroup: "Launchpad", SignInGroup: name}); err == nil {
+			t.Errorf("accepted %q as the sign-in group", name)
+		}
+	}
+	if _, err := NewDesired(Inputs{AppURL: "https://officers.example.org", OfficersGroup: "Board", SignInGroup: "board"}); err == nil {
+		t.Error("accepted the Officers group under its own name as the sign-in group")
+	}
+	d, err := NewDesired(Inputs{AppURL: "https://officers.example.org", SignInGroup: "Officers (dashboard)"})
+	if err != nil || d.Groups[len(d.Groups)-1].Name != "Officers (dashboard)" {
+		t.Fatalf("a hand-made sync group is adopted by name: %v %+v", err, d.Groups)
+	}
+	if !strings.HasSuffix(SignInPlaceholderEmail, ".invalid") || SignInPlaceholderEmail != strings.ToLower(SignInPlaceholderEmail) {
+		t.Errorf("the placeholder must be a lower-case address under .invalid, which cannot receive mail: %s", SignInPlaceholderEmail)
 	}
 }

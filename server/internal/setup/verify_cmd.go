@@ -109,6 +109,7 @@ func runVerify(ctx context.Context, args []string, deps Deps) int {
 	v.backups(ctx)
 	v.tokens()
 	v.discord(ctx)
+	v.accessSettings()
 	v.accessSync()
 	if err := v.report.Write(deps.Stdout, v.hide...); err != nil {
 		fmt.Fprintln(deps.Stderr, "setup verify:", err)
@@ -553,6 +554,104 @@ func (v *verifyRun) discord(ctx context.Context) {
 	v.add(own)
 }
 
+// accessSettings checks the two sets of Access settings an apply writes into dashboard.env
+// (access_host.go), from the host files alone: each set is whole or absent, the sync's
+// token file is the app user's, mode 0400, and is neither the analytics token nor missing
+// while the settings name it, and the group is the one setup recorded. Whether the group
+// and its place in the policy still exist in Cloudflare is the preview's to say: verify
+// carries no Cloudflare token.
+func (v *verifyRun) accessSettings() {
+	sec := verify.SectionSync
+	get := func(key string) string { return realValue(v.dir, "dashboard.env", key) }
+	again := "run `scripts/setup apply`, which writes them together once Cloudflare reads back as planned"
+
+	c := verify.Check{Section: sec, Name: "Access verification settings", Expected: envAccessTeam + ", " + envAccessAUD + " and " + envAccessSvcAUD + " all set in dashboard.env"}
+	team, aud, svc := get(envAccessTeam), get(envAccessAUD), get(envAccessSvcAUD)
+	switch n := count(team, aud, svc); {
+	case n == 0:
+		c.Status, c.Found = verify.OK, "off: none of the three is set, so the dashboard does not check Cloudflare's assertion and cannot learn the email a person signed in with; "+again
+	case n < 3:
+		c.Status, c.Found = verify.Problem, fmt.Sprintf("only %d of the three are set: the dashboard does not start with a partial set", n)
+		c.Do = []string{again, "or remove the ones that are set, to leave verification off"}
+	case !accessDomainShape.MatchString(team) || aud == svc:
+		c.Status, c.Found = verify.Problem, "the team domain is not a <team>.cloudflareaccess.com hostname, or both audiences are the same application's"
+		c.Do = []string{"`scripts/setup preview` and then `scripts/setup apply` show the values Cloudflare has; replace all three by hand (setup never replaces a value)"}
+	default:
+		c.Status, c.Found = verify.OK, "all three set for "+team
+	}
+	v.add(c)
+
+	spec := hostfiles.AccessSyncToken
+	file, group, account := get(spec.EnvKey), get(envSyncGroup), get(envSyncAccount)
+	s := verify.Check{Section: sec, Name: "sign-in sync settings", Expected: spec.EnvKey + ", " + envSyncGroup + " and " + envSyncAccount + " all set in dashboard.env, or neither of the first two"}
+	switch {
+	case file == "" && group == "":
+		// CLOUDFLARE_ACCOUNT_ID alone is the analytics setting; it never turns the sync on.
+		s.Status, s.Found = verify.OK, "off: not set. New officers get a sign-in code only once someone adds them to the Officers group by hand. To turn it on: "+strings.ToLower(syncTokenHowTo[:1])+syncTokenHowTo[1:]
+	case count(file, group, account) < 3:
+		s.Status, s.Found = verify.Problem, "only some of the three are set: the dashboard does not start with a partial set"
+		s.Do = []string{"run `scripts/setup apply --access-sync-token-file <file>`, which writes them together", "or remove " + spec.EnvKey + " and " + envSyncGroup + " to leave the sync off"}
+	case !uuidShape.MatchString(group) || !accountIDShape.MatchString(account):
+		s.Status, s.Found = verify.Problem, envSyncGroup+" is not a group ID (a UUID) or "+envSyncAccount+" is not a 32-character account ID: the dashboard does not start"
+		s.Do = []string{"fix them by hand as docs/deploy/cloudflare.md step 11 describes; `scripts/setup preview` shows the group's ID"}
+	default:
+		s.Status, s.Found = verify.OK, "all three set"
+		if recorded, _ := v.stateString(stateSignInGroup); recorded != "" && !strings.EqualFold(recorded, group) {
+			s.Found += "; the group is not the one setup created (" + recorded + "), so it was set by hand: `scripts/setup preview` shows whether the Officer Dashboard policy includes it"
+		}
+	}
+	v.add(s)
+	if file == "" && group == "" {
+		return
+	}
+
+	t := verify.Check{Section: sec, Name: spec.Path, Expected: fmt.Sprintf("the sync's own token: a file owned by %d:%d, mode %04o, holding a token that is not the analytics one", spec.Owner.UID, spec.Owner.GID, hostfiles.SecretMode)}
+	rel, managed := hostfiles.HostPath("dashboard.env", file)
+	switch {
+	case file != "" && (!managed || rel != spec.Path):
+		t.Status, t.Found = verify.Unchecked, spec.EnvKey+" points at "+file+", a file you manage"
+		t.Do = []string{"check by hand that the app user (UID 10001) alone can read it and that it is not the analytics token"}
+	default:
+		raw, err := os.ReadFile(filepath.Join(v.dir, spec.Path))
+		tok := strings.TrimSpace(string(raw))
+		if tok != "" {
+			v.hide = append(v.hide, tok)
+		}
+		switch {
+		case err != nil || tok == "":
+			t.Status, t.Found = verify.Problem, "missing or empty, though dashboard.env names it: the dashboard does not start"
+			t.Do = []string{"run `scripts/setup apply --access-sync-token-file <file>` with the sync's token"}
+		case sameAsAnalyticsToken(v.dir, tok):
+			t.Status, t.Found = verify.Problem, "holds the same token as "+envAnalyticsFile+": the dashboard refuses to start that way"
+			t.Do = []string{"create a token for the sync alone, with only " + syncTokenPermission + ", and replace this file's content with it (docs/deploy/cloudflare.md step 11)"}
+		default:
+			// Its owner and mode are in the Host files section, with every other secret's.
+			t.Status, t.Found = verify.OK, "present, and not the analytics token; its expiry shows on the Officers page"
+		}
+	}
+	v.add(t)
+}
+
+func count(values ...string) int {
+	n := 0
+	for _, s := range values {
+		if s != "" {
+			n++
+		}
+	}
+	return n
+}
+
+// stateString reads one string from setup-state.json ("" when the file or key is absent).
+func (v *verifyRun) stateString(key string) (string, error) {
+	state, err := v.readState()
+	if err != nil {
+		return "", err
+	}
+	s, _ := state[key].(string)
+	return s, nil
+}
+
 // accessSync reports the optional access sync, from the dashboard's own saved state
 // (`dashboard access-sync status`, run by scripts/setup in the dashboard container: the
 // database only, no call to Cloudflare). Its token's expiry is known to the running
@@ -583,7 +682,7 @@ func (v *verifyRun) accessSync() {
 	case "running":
 		c.Status, c.Found = verify.OK, sum.Detail+" Its token's expiry shows on the Officers page."
 	case "misconfigured":
-		c.Status, c.Do = verify.Problem, []string{"fix the CLOUDFLARE_ACCESS_SYNC_* settings in dashboard.env as docs/deploy/cloudflare.md step 11 says; the dashboard does not start with a partial set"}
+		c.Status, c.Do = verify.Problem, []string{"run `scripts/setup apply --access-sync-token-file <file>`, which writes the CLOUDFLARE_ACCESS_SYNC_* settings together (docs/deploy/cloudflare.md step 11); the dashboard does not start with a partial set"}
 	default:
 		c.Status, c.Do = verify.Problem, []string{where + " (docs/deploy/cloudflare.md step 11)"}
 	}

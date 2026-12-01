@@ -224,8 +224,10 @@ values they send as headers.
 
 You should see three applications now.
 
-**Optional origin assertion verification:** after creating both protected applications, copy
-their Application Audience (AUD) values into `dashboard.env`. Set
+**Origin assertion verification:** `scripts/setup apply` writes these three settings for you once
+both protected applications exist, and leaves them alone if they are already set. By hand: after
+creating both protected applications, copy their Application Audience (AUD) values into
+`dashboard.env`. Set
 `CLOUDFLARE_ACCESS_TEAM_DOMAIN=<team>.cloudflareaccess.com`,
 `CLOUDFLARE_ACCESS_AUD=<Officer Dashboard browser application AUD>` and
 `CLOUDFLARE_ACCESS_SERVICE_AUD=<Officer Dashboard services application AUD>` together.
@@ -370,11 +372,20 @@ sign-in, then the dashboard's sign-in, then **Allow** ([MCP agents](../mcp.md#co
 
 ## 11. Optional: let the dashboard manage officers
 
-Off unless you set it up. Once on, inviting, adding, turning off or removing an officer, or
-changing their **Cloudflare sign-in email**, updates Cloudflare by itself: the email goes into, or
-out of, an Access group of the dashboard's own, and someone turned off also has their open
-Cloudflare session ended. It is for officers only. It never reads or changes the `Officers` or
-`Launchpad` groups or any other.
+`scripts/setup apply` now does this step: see [Done by setup](#done-by-setup) just below. The
+by-hand sections after it are the fallback, and the reference for what setup does.
+
+Off until its token is on the host. Once on, inviting, adding, turning off or removing an
+officer, or changing their **Cloudflare sign-in email**, updates Cloudflare by itself: the email
+goes into, or out of, an Access group of the dashboard's own, and someone turned off also has
+their open Cloudflare session ended. It is for officers only. It never reads or changes the
+`Officers` or `Launchpad` groups or any other.
+
+**`Officers` stays your break-glass list.** The dashboard writes only its own group. The
+`Officers` group you typed by hand is never read or changed by the dashboard or by setup, and the
+`Officer Dashboard` policy keeps allowing it. Keep your own email and the other owners' in it: if
+the sync ever makes a mistake, is paused, or its token expires, the people in `Officers` still
+get their sign-in code.
 
 How it stays safe:
 
@@ -400,10 +411,77 @@ How it stays safe:
 - Someone you remove from the group by hand stays removed and is flagged on the Officers page. A
   director can press **Restore access**.
 
+### Done by setup
+
+`scripts/setup preview` shows these pieces and `scripts/setup apply` makes them, on a new install
+and on one that is already running:
+
+| Piece | What setup does |
+| --- | --- |
+| The dashboard's own Access group | Creates `Officer Dashboard sign-in emails`. Cloudflare will not create an empty group, so it starts with one placeholder, `nobody@officer-dashboard.invalid`: an address that cannot receive mail, so it lets nobody in. The dashboard never removes it, because it only removes emails it added itself, and lists it under **Still in the group, not managed by the dashboard**. Leave it there: editing the group by hand makes the dashboard hold its next removals for an owner |
+| The `Officer Dashboard` allow policy | A new install gets the group in the policy when setup creates it. On an existing install setup **adds this one group** to the policy, beside `Officers` and `Launchpad`, and changes nothing else. It is the only change setup ever makes to an Access policy that exists; it never removes an include |
+| The sync's token | You create it (setup cannot: see below) and pass its file with `--access-sync-token-file`. Setup installs it as `secrets/app/cloudflare-access-sync-token`, owner `10001:10001`, mode `0400`. It is never printed and never given on a command line |
+| `dashboard.env` | Writes `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE`, `CLOUDFLARE_ACCESS_SYNC_GROUP_ID` and `CLOUDFLARE_ACCOUNT_ID` together, only once the group, the policy and the token file are all in place, so the dashboard is never left with a partial set |
+| Access verification | Writes `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD` and `CLOUDFLARE_ACCESS_SERVICE_AUD` together (step 5, "origin assertion verification"). With them the dashboard also learns which email a person signed in to Cloudflare with |
+
+**Why you create the token.** A token that can create other tokens needs Cloudflare's
+**API Tokens: Edit** permission (the "Create Additional Tokens" template) or **Account API
+Tokens: Edit**. Either lets its holder mint a token with any permission you have, which is far
+more than setup's token should carry. So setup never mints the sync's token: you make it once,
+with the single permission in [Create its token](#create-its-token), and hand setup the file.
+The setup token itself needs nothing new for this step: **Access: Groups Edit** and
+**Access: Policies Edit** were already on its list.
+
+Make the token as [Create its token](#create-its-token) says, then:
+
+```sh
+nano <values-dir>/cloudflare-access-sync-token      # paste the token, one line
+chmod 600 <values-dir>/cloudflare-access-sync-token
+<install-dir>/scripts/setup preview --token-file <values-dir>/cloudflare-token
+<install-dir>/scripts/setup apply --token-file <values-dir>/cloudflare-token \
+  --access-sync-token-file <values-dir>/cloudflare-access-sync-token
+```
+
+`--token-file` is setup's own token ([fresh-install step C](fresh-install.md#c-preview-cloudflare-preview));
+the two must be different tokens, and setup refuses the same one twice, or the analytics token
+(`CLOUDFLARE_API_TOKEN`). On an existing install the plan has two steps and nothing else:
+
+```text
+ 1. create Access group Officer Dashboard sign-in emails for the dashboard's sync, holding only the placeholder nobody@officer-dashboard.invalid
+ 2. add Access group Officer Dashboard sign-in emails in Officer Dashboard, to its allow policy, keeping every rule it has
+```
+
+After the steps it prints two sections, **Access verification in dashboard.env** and **Sign-in
+email sync**, with one line per setting (`update`, `exists`, or why it was not written). Run it
+again at any time: a second run changes nothing. Then restart the dashboard
+([fresh-install step F](fresh-install.md#f-start-the-stack)) and go to
+[Start syncing](#start-syncing).
+
+Cases setup leaves to you, each with its own line saying what to do:
+
+- **Without `--access-sync-token-file`** it still makes the group and adds it to the policy, and
+  prints `missing  secrets/app/cloudflare-access-sync-token`. The sync stays off and nothing of
+  it is written; run `apply` again with the file when you have the token.
+- **The allow policy is shared.** If `Officers and Launchpad` is a reusable policy that other
+  Access applications use too, adding the group there would let those people into the other
+  applications. Setup does not edit it and says so: add a second **Allow** policy to
+  `Officer Dashboard` that includes only the new group, then run `apply` again.
+- **The allow policy is not the one this guide describes** (another group or an email rule was
+  added by hand). Setup adds nothing to it: add the group yourself as in the by-hand section
+  below, then run `apply` again.
+- **You already set the sync up by hand** on a group with another name, such as
+  `Officers (dashboard)`. Pass `--signin-group "Officers (dashboard)"` to `preview` and `apply`
+  and setup adopts that group. Settings already in `dashboard.env` are kept, never replaced.
+
+`scripts/setup verify` checks the host side afterwards: both sets of settings are whole, the
+token file is there for UID 10001 with mode 0400, and it is not the analytics token.
+
 ### Create the group and add it to the policy
 
+By hand, when you are not using setup:
+
 1. **Access controls** → **Policies** → **Rule groups** → **Add a group**. Name it
-   `Officers (dashboard)`. Leave **Include** empty for now: the dashboard fills it. **Save**.
+   `Officer Dashboard sign-in emails`. Leave **Include** empty for now: the dashboard fills it. **Save**.
    If Cloudflare won't save a group with no rule, add your own email under **Include** →
    **Emails**. The dashboard leaves it alone: it isn't one the dashboard added, so it's never
    removed, and the switch-on preview lists it as already in the group. Don't add anything that
@@ -413,13 +491,15 @@ How it stays safe:
    UUID such as `3f2c1a9e-…`).
 3. **Access controls** → **Applications** → `Officer Dashboard` → **Policies** →
    `Officers and Launchpad` → add one more **Include** → **Rule group** →
-   `Officers (dashboard)` → **Save**. Include rules are alternatives, so `Officers` keeps working.
+   `Officer Dashboard sign-in emails` → **Save**. Include rules are alternatives, so `Officers` keeps working.
 
 Keep everyone you already have in `Officers` for now. When the sync is running you can take
 officers out of `Officers` by hand so the dashboard fully controls them. Keep yourself and the
 other owners in `Officers`.
 
 ### Create its token
+
+You do this part with or without setup.
 
 **My Profile** → **API Tokens** → **Create Token** → **Create Custom Token**
 ([docs](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)):
@@ -448,7 +528,11 @@ allowed.
 Use a new token for this. Never reuse `CLOUDFLARE_API_TOKEN` (analytics) or setup's token: the
 dashboard refuses to start if the two are the same.
 
-Put the token in a file beside the other app secrets, readable only by the app user:
+With setup, save the token in `<values-dir>/cloudflare-access-sync-token` and pass it to
+`scripts/setup apply --access-sync-token-file` ([Done by setup](#done-by-setup)); skip the rest
+of this section and [Turn it on](#turn-it-on).
+
+By hand, put the token in a file beside the other app secrets, readable only by the app user:
 
 ```sh
 cd <install-dir>/server/deploy
@@ -459,7 +543,8 @@ sudo chmod 0400 secrets/app/cloudflare-access-sync-token
 
 ### Turn it on
 
-Add three lines to `dashboard.env` (all three, or none: a partial set stops startup):
+By hand (setup writes these three lines itself). Add three lines to `dashboard.env` (all three,
+or none: a partial set stops startup):
 
 ```sh
 CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE=/run/secrets/app/cloudflare-access-sync-token
@@ -488,6 +573,8 @@ the database file up to date, so on a database copy from an older version it app
 missing migrations; run it inside the running container, on the live database.
 
 ### Start syncing
+
+Setup never starts the sync: an owner does, in the dashboard, after looking at the first pass.
 
 Fill in **Cloudflare sign-in emails** on the Officers page first: the **Cloudflare access** panel
 there counts who still has none. People with no email are left alone, and Cloudflare stays managed

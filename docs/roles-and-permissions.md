@@ -39,7 +39,7 @@ setup. Accounts with no invite record (seeded, bootstrap owner, created before V
 locked out of the API, but see the same flow once (below).
 
 On a new install, leadership first completes **organization setup** (`/org-setup`): the
-organization's name, location and time zone, and its teams. Until it is finished nobody can
+organization's name, location and time zone, their own sign-in email, and its teams. Until it is finished nobody can
 be invited or added, and leadership is sent there after sign-in. An install that was already
 in use is never sent through it. The same settings stay editable in Settings afterwards.
 A new install has no teams; leadership creates them all. A person may be on several teams.
@@ -112,7 +112,8 @@ Roles rank `leadership > director > officer`; unknown roles are denied. Owner is
 | Officers Access, service tokens, audit history | No | Yes | Yes | Yes |
 | Invite officers, fix a not-yet-onboarded invite's name/teams, manage officer teams/title | No | Yes, except leadership targets | Yes | Yes |
 | Change roles / director active status / edit leadership | No | No | Yes | Yes |
-| Set someone's Cloudflare sign-in email (updates Cloudflare only when the Access sync is configured) | No | Officers only | Everyone except owners | Everyone, owners included |
+| Set or change someone's sign-in email (required for everyone; it can be changed, not removed; updates Cloudflare only when the Access sync is configured) | No | Officers only | Everyone except owners | Everyone, owners included |
+| See the list of active people with no usable sign-in email (none yet, or a conflict at sign-in) | No | No | Yes | Yes |
 | See the Cloudflare access sync status and each person's access state; Restore access for someone removed in Cloudflare by hand | No | Yes (Restore: officers only) | Yes (Restore: everyone except owners) | Yes |
 | Approve held Cloudflare access changes (and Start syncing), pause or resume the sync | No | No | No | Yes |
 | Take over emails in the dashboard's Cloudflare group that it has no record of (after a restore), and release them | No | No | No | Yes, in the browser only |

@@ -209,11 +209,10 @@ func (c *Ctx) inviteCreate() error {
 		if err == nil && !accessEmail.Set {
 			i.AccessEmail = prior.AccessEmail
 		}
-		// While the Access sync is on, the email is how the invitee reaches the invite link.
-		if c.S.cfg.AccessSync != nil && i.AccessEmail == nil && (err == nil || errors.Is(err, store.ErrNotFound)) {
-			issues := &validate.Issues{}
-			issues.Add("accessEmail", "Required while the Cloudflare Access sync is on: it's where they get their sign-in code")
-			return validationError(issues)
+		// Every invite carries the email its invitee will get their sign-in code at, whether or
+		// not the Access sync is on: it moves to the account when they accept.
+		if i.AccessEmail == nil && (err == nil || errors.Is(err, store.ErrNotFound)) {
+			return accessEmailRequired()
 		}
 		if err == nil || errors.Is(err, store.ErrNotFound) {
 			if err := checkAccessEmailFree(ctx, q, i.AccessEmail, i.DiscordID); err != nil {
@@ -278,6 +277,12 @@ func (c *Ctx) inviteCreate() error {
 			return err
 		}
 		out = people.invite(got, c.S.nowMs())
+		// The sign-in list state, so the dialog can say whether they get a code yet.
+		access, err := c.accessIndex(ctx, q)
+		if err != nil {
+			return err
+		}
+		out.Access = accessState(access, got.AccessEmail, inviteWanted(got, c.S.nowMs()))
 		return nil
 	})
 	if err != nil {
@@ -396,6 +401,10 @@ func (c *Ctx) inviteUpdate() error {
 		}
 		if err := q.UpdateInviteDetails(ctx, before.ID, after.Name, after.SubteamIDs); err != nil {
 			return err
+		}
+		// An invite's email can be changed, never removed: it is how the invitee signs in.
+		if accessEmail.Set && accessEmailPtr(accessEmail) == nil && before.AcceptedAt == nil {
+			return accessEmailRequired()
 		}
 		if accessEmail.Set && !sameEmail(accessEmailPtr(accessEmail), before.AccessEmail) {
 			// Once accepted, the account holds the email (copied at sign-in).

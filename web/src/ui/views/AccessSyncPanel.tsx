@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { api, ApiCallError } from '../../lib/api/client';
+import { useApi } from '../../lib/api/useApi';
 import type { AccessState, AccessSyncItem, AccessSyncStatus } from '../../lib/contracts';
 import { ACCESS_SOURCE_LABEL, ACCESS_STATE } from '../../lib/accessEmail';
 import { fmtDateTime } from '../../lib/format';
@@ -147,9 +148,9 @@ export function AccessSyncPanel({ s, onChanged }: { s: AccessSyncStatus; onChang
       {!s.configured ? (
         <div class="stack">
           <p class="small">
-            The Cloudflare access sync isn’t configured on this server. Access emails are only stored: add and remove people in the Officers group in Cloudflare by hand.
+            The Cloudflare access sync isn’t configured on this server. Sign-in emails are only stored: add and remove people in the Officers group in Cloudflare by hand.
           </p>
-          {s.noAccessEmail > 0 && <p class="small muted">{s.noAccessEmail} active people have no Cloudflare sign-in email yet.</p>}
+          {s.noAccessEmail > 0 && <p class="small muted">{s.noAccessEmail} active people have no sign-in email yet.</p>}
         </div>
       ) : (
         <div class="stack">
@@ -165,7 +166,7 @@ export function AccessSyncPanel({ s, onChanged }: { s: AccessSyncStatus; onChang
             {s.token && (
               <Fact label="Token">{s.token.error ? `Couldn’t check: ${s.token.error}` : `${s.token.status}${s.token.expiresOn ? `, expires ${fmtDateTime(s.token.expiresOn)}` : ', no expiry'}`}</Fact>
             )}
-            <Fact label="No access email">{s.noAccessEmail} active people (Cloudflare is managed by hand for them)</Fact>
+            <Fact label="No sign-in email">{s.noAccessEmail} active people (they cannot be sent a code until they have one)</Fact>
           </dl>
           {s.revokeRefusedAt && (
             <p class="notice notice--attention small" data-access-revoke-warning>
@@ -283,5 +284,41 @@ export function AccessSyncPanel({ s, onChanged }: { s: AccessSyncStatus; onChang
         </div>
       )}
     </details>
+  );
+}
+
+/**
+ * The sign-in list on the Setup page and in organization setup's review step: whether the
+ * dashboard manages it, and, when the first sync is waiting for an owner, the preview with
+ * the approve action right there.
+ */
+export function SignInListSetup() {
+  const st = useApi('accessSyncStatus');
+  if (st.status !== 'ready') return null;
+  const s = st.data;
+  const phase = !s.configured ? 'off' : !s.started ? 'waiting' : s.paused ? 'paused' : 'on';
+  return (
+    <section class="section" aria-labelledby="sign-in-list" data-sign-in-list={phase}>
+      <div class="section-head">
+        <h2 id="sign-in-list">Sign-in list</h2>
+      </div>
+      <div class="stack stack--tight">
+        {phase === 'off' && (
+          <p>
+            The dashboard isn’t managing the Cloudflare sign-in list on this server. People you invite are saved with their sign-in email, but they will not get a one-time code until someone adds the address to the Officers group in Cloudflare by hand.
+            To have the dashboard do it, run <span class="mono">scripts/setup preview</span> and <span class="mono">scripts/setup apply</span> on the host with the sign-in list token.
+          </p>
+        )}
+        {phase === 'waiting' && (
+          <p class="notice notice--attention" role="status" data-sign-in-list-waiting>
+            <strong>The sign-in list is waiting for an owner’s approval.</strong> The dashboard has not put anyone on the Cloudflare sign-in list yet. Invitations still save, but a new person will not get a one-time code until the first sync is approved.{' '}
+            {s.held ? (s.canManage ? 'Review who it would add below, then press Start syncing.' : 'An owner reviews who it would add, then presses Start syncing.') : 'The preview is being prepared: refresh in a few seconds.'}
+          </p>
+        )}
+        {phase === 'paused' && <p class="notice notice--attention" role="status">The sign-in list sync is paused. New people will not get a one-time code until an owner resumes it.</p>}
+        {phase === 'on' && <p>The dashboard keeps the Cloudflare sign-in list in step with everyone’s sign-in email: a new person can get a one-time code within seconds of being invited.</p>}
+        {s.configured && <AccessSyncPanel s={s} onChanged={st.reload} />}
+      </div>
+    </section>
   );
 }

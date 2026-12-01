@@ -667,6 +667,44 @@ class ApplyTests(LauncherCase):
         self.assertEqual(tail[tail.index('--officers-email') + 1], 'p@club.example')
         self.assertEqual((self.deploy / 'prod-image.env').read_text(), before, 'the pin is never touched by apply')
 
+    def test_apply_mounts_the_sync_token_file_read_only_and_never_passes_its_value(self):
+        sync_value = 'SENTINEL-' + 'cf-sync-' + 'Yw7' * 6
+        sync = self.deploy.parent / 'cloudflare-access-sync-token'
+        sync.write_text(sync_value + '\n')
+        sync.chmod(0o600)
+        self.assertEqual(self.launch('apply', '--yes', '--token-file', str(self.token), '--access-sync-token-file', str(sync)), 0, self.err)
+        args, stdin = self.container()
+        self.assertIsNone(stdin)
+        for call in self.docker.calls:
+            self.assertFalse(any(sync_value in a for a in call), 'sync token on a command line: %r' % call)
+        self.assertNotIn(sync_value, self.out + self.err)
+        mounts = [mount_fields(args[i + 1]) for i, a in enumerate(args) if a == '--mount']
+        self.assertIn({'type': 'bind', 'source': str(sync), 'target': '/run/setup/cloudflare-access-sync-token', 'readonly': True}, mounts)
+        tail = args[args.index(PIN) + 1:]
+        self.assertEqual(tail[tail.index('--access-sync-token-file') + 1], '/run/setup/cloudflare-access-sync-token')
+        self.assertNotIn(str(sync), tail, 'the host path means nothing inside the container')
+        self.assert_token_never_leaves_the_file()
+
+    def test_apply_refuses_a_sync_token_file_it_cannot_mount(self):
+        sync = self.deploy.parent / 'cloudflare-access-sync-token'
+        sync.write_text('SENTINEL-' + 'cf-sync-' + 'Yw7' * 6 + '\n')
+        link = self.deploy.parent / 'sync link'
+        link.symlink_to(sync)
+        for args, want in ((['--access-sync-token-file', str(link)], 'symbolic link'),
+                           (['--access-sync-token-file', str(self.deploy.parent / 'none')], 'not a file'),
+                           (['-access-sync-token-file=' + str(sync)], 'two dashes')):
+            self.docker.containers.clear()
+            self.assertEqual(self.launch('apply', '--yes', '--token-file', str(self.token), *args), 1, args)
+            self.assertIn(want, self.err, args)
+            self.assertEqual(self.docker.containers, [], args)
+
+    def test_apply_warns_about_a_sync_token_file_others_can_read(self):
+        sync = self.deploy.parent / 'cloudflare-access-sync-token'
+        sync.write_text('SENTINEL-' + 'cf-sync-' + 'Yw7' * 6 + '\n')
+        sync.chmod(0o644)
+        self.assertEqual(self.launch('apply', '--yes', '--token-file', str(self.token), '--access-sync-token-file', str(sync)), 0, self.err)
+        self.assertIn('0644', self.err)
+
     def test_apply_without_yes_gets_a_terminal_to_confirm_on(self):
         self.assertEqual(self.launch('apply', '--token-file', str(self.token), tty=True), 0, self.err)
         args, stdin = self.container()

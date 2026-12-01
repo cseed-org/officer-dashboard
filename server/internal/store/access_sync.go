@@ -74,8 +74,11 @@ type AccessSyncState struct {
 
 // AccessSnapshot is everything the planner reads from the database, from one read transaction.
 type AccessSnapshot struct {
-	People                    []AccessPerson
-	Invites                   []AccessInvite
+	People  []AccessPerson
+	Invites []AccessInvite
+	// FormerOwnerEmails are the sign-in emails today's owners had before a change (from the
+	// audit log's user.updated rows): the sync keeps those too.
+	FormerOwnerEmails         []string
 	Members                   []AccessMember
 	ActiveUsers, ActiveOwners int
 	// RecentRemovals is how many account emails the sync removed since the time AccessSnapshot was given.
@@ -148,6 +151,25 @@ func (q *Queries) AccessSnapshot(ctx context.Context, removedSince int64) (*Acce
 		return nil, err
 	}
 	if out.Members, err = q.AccessMembers(ctx); err != nil {
+		return nil, err
+	}
+	// Filtering on entity_type and entity_id uses audit_entity_idx, one probe per owner.
+	rows, err = q.q.QueryContext(ctx, `SELECT DISTINCT json_extract(a.before_json,'$.accessEmail') FROM users u
+ JOIN audit_log a ON a.entity_type='user' AND a.entity_id=u.id AND a.action='user.updated'
+ WHERE u.is_owner=1 AND json_extract(a.before_json,'$.accessEmail') IS NOT NULL ORDER BY 1`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var email string
+		if err := rows.Scan(&email); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out.FormerOwnerEmails = append(out.FormerOwnerEmails, email)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	if err := q.q.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(is_owner),0) FROM users WHERE active=1`).Scan(&out.ActiveUsers, &out.ActiveOwners); err != nil {
@@ -434,4 +456,44 @@ func (q *Queries) ResetAccessMembers(ctx context.Context) error {
 	}
 	_, err := q.q.ExecContext(ctx, `DELETE FROM access_sync_revocations`)
 	return err
+}
+
+// AccessEmailConflict is an active account with no sign-in email whose holder signed in to
+// Cloudflare with an address someone else already has (audit action access_email.conflict).
+type AccessEmailConflict struct {
+	UserID, Email string
+	// HeldBy is "user" or "invite"; HeldByName is that account's or invite's name.
+	HeldBy, HeldByName string
+}
+
+// AccessEmailConflictReported reports whether that conflict is already in the audit log.
+func (q *Queries) AccessEmailConflictReported(ctx context.Context, userID, email string) (bool, error) {
+	var n int
+	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM audit_log WHERE entity_type='user' AND entity_id=? AND action='access_email.conflict'
+ AND json_extract(after_json,'$.accessEmail')=?`, userID, email).Scan(&n)
+	return n > 0, err
+}
+
+// AccessEmailConflicts lists the latest conflict of each active account that still has no
+// sign-in email. Setting the email by hand makes the account drop out.
+func (q *Queries) AccessEmailConflicts(ctx context.Context) ([]AccessEmailConflict, error) {
+	rows, err := q.q.QueryContext(ctx, `SELECT u.id, coalesce(json_extract(a.after_json,'$.accessEmail'),''), coalesce(json_extract(a.after_json,'$.heldBy'),''),
+ coalesce(json_extract(a.after_json,'$.heldByName'),'')
+ FROM users u JOIN audit_log a ON a.entity_type='user' AND a.entity_id=u.id AND a.action='access_email.conflict'
+ WHERE u.active=1 AND u.access_email IS NULL
+ AND a.rowid=(SELECT max(b.rowid) FROM audit_log b WHERE b.entity_type='user' AND b.entity_id=u.id AND b.action='access_email.conflict')
+ ORDER BY u.rowid`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AccessEmailConflict{}
+	for rows.Next() {
+		var c AccessEmailConflict
+		if err := rows.Scan(&c.UserID, &c.Email, &c.HeldBy, &c.HeldByName); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }

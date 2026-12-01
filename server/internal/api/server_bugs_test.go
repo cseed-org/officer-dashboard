@@ -44,7 +44,7 @@ func TestRestrictedAvailabilityIgnoresFutureDatedGifts(t *testing.T) {
 // M-020: the first profile save during setup keeps the title a director gave the account.
 func TestFirstProfileSaveKeepsDirectorTitle(t *testing.T) {
 	e := newEnv(t)
-	created := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000098", "name": "Tess Reyes", "subteamId": "team-events", "title": "Treasurer"}, e.director()))
+	created := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000098", "accessEmail": "u100000000000000098@signin.example", "name": "Tess Reyes", "subteamId": "team-events", "title": "Treasurer"}, e.director()))
 	id := created.str("user", "id")
 	if id == "" {
 		t.Fatalf("created %s", created.Raw)

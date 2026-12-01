@@ -14,12 +14,16 @@ import (
 	"officerdashboard/internal/setup/plan"
 )
 
+// stateSignInGroup is the setup-state.json key holding the ID of the sign-in group setup
+// found or created, so `setup verify` can tell a group ID set by hand from setup's own.
+const stateSignInGroup = "signin_group_id"
+
 // writeSetupState records the non-secret facts the recovery kit shows in setup-state.json
 // in the deploy directory (git-ignored, mode 0600, owner root): the name prefix, the
 // service tokens' names and, when Cloudflare gave them, their expiry dates (review N-5 of
-// #133). Keys it does not set are kept. A file that is not a regular JSON object is left
+// #133), and the sign-in group's ID. Keys it does not set are kept. A file that is not a regular JSON object is left
 // alone and reported.
-func writeSetupState(dir string, owner hostfiles.Owner, d plan.Desired, servicesExpiry, backupsExpiry string) error {
+func writeSetupState(dir string, owner hostfiles.Owner, d plan.Desired, servicesExpiry, backupsExpiry, signInGroup string) error {
 	path := filepath.Join(dir, kit.StateFile)
 	state := map[string]any{}
 	info, err := os.Lstat(path)
@@ -47,6 +51,7 @@ func writeSetupState(dir string, owner hostfiles.Owner, d plan.Desired, services
 	set(kit.StateBackupsName, tokenName(d, plan.TokenBackups))
 	set(kit.StateServicesExpiry, servicesExpiry)
 	set(kit.StateBackupsExpiry, backupsExpiry)
+	set(stateSignInGroup, signInGroup)
 	data, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {
 		return err
@@ -59,7 +64,7 @@ func writeSetupState(dir string, owner hostfiles.Owner, d plan.Desired, services
 // and changes nothing else: the file only helps the kit say when the tokens expire.
 func recordState(deps Deps, dir string, owner hostfiles.Owner, d plan.Desired, eng *cfprovision.Engine) {
 	services, backups := eng.TokenExpiry()
-	if err := writeSetupState(dir, owner, d, services, backups); err != nil {
+	if err := writeSetupState(dir, owner, d, services, backups, eng.AccessIDs().SignInGroupID); err != nil {
 		fmt.Fprintf(deps.Stderr, "setup: could not record the service tokens' names and expiry dates (%v); `scripts/setup kit` will say where Cloudflare shows them\n", err)
 	}
 }

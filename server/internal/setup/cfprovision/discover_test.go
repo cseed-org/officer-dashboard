@@ -65,7 +65,8 @@ func TestDiscoverFreshAccount(t *testing.T) {
 		t.Fatalf("bot fight mode %+v", o.BotFightMode)
 	}
 	for id, k := range kinds(plan.Diff(d, o)) {
-		if k != plan.Create && id != "zone" && id != "token" && id != "zero_trust" && id != "zone.bot_fight_mode" && !(id == "zero_trust.session" && k == plan.Manual) {
+		if k != plan.Create && id != "zone" && id != "token" && id != "zero_trust" && id != "zone.bot_fight_mode" && !(id == "zero_trust.session" && k == plan.Manual) &&
+			!(id == plan.SyncTokenID && k == plan.Unknowable) {
 			t.Errorf("%s: %s, want create", id, k)
 		}
 	}
@@ -100,7 +101,9 @@ func TestDiscoverWithPrefixDoesNotMatchRealNames(t *testing.T) {
 		// (TestReviewPrefixOnRealHostnameIsFlagged). Everything matched by name is new.
 		"access.app.site": true, "access.app.agents": true, "access.app.services": true, "access.app.backups": true,
 		"rule.firewall.skip": true, "rule.cache.bypass": true, "rule.config.consent": true,
-		"tunnel": true, "tunnel.route": true, "dns": true, "worker.domain": true}
+		"tunnel": true, "tunnel.route": true, "dns": true, "worker.domain": true,
+		// Read with the site application, which is the real install's; the token is a host file.
+		plan.SignInPolicyID: true, plan.SyncTokenID: true}
 	for _, a := range plan.Diff(d, o) {
 		if !shared[a.ID] && a.Kind != plan.Create {
 			t.Errorf("%s: %s, want create (prefixed name must not match the real one)", a.ID, a.Kind)

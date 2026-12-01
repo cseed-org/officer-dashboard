@@ -383,6 +383,9 @@ func planHost(deps Deps, in hostInputs) (p *hostfiles.Plan, generatedBearer bool
 			Hint: fmt.Sprintf("give %s with `scripts/setup host --secret %s=FILE`", s.Name, s.Name),
 		})
 	}
+	// The sign-in sync's token (hostfiles.AccessSyncToken): only its file is checked here,
+	// when it is there. Its env key is the apply's to write, with the other two.
+	planned = append(planned, hostfiles.Secret{Path: hostfiles.AccessSyncToken.Path, Owner: hostfiles.AccessSyncToken.Owner, Optional: true})
 	for _, name := range []string{".env", "dashboard.env", "backup.env"} {
 		pl.Env(name, name+".example", files[name])
 		if name == ".env" {

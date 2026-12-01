@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { AccessSyncStatus, AccessTakeOverPreview, AccessTakeOverRefusal, ApiError, type AccessSyncPlan, type AccessTakeOver } from '../src/lib/contracts';
-import { devLogin, openDialog, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { devLogin, devSignIn, openDialog, overflow, ownerLoginAvailable, settle, THEMES, useTheme, watchErrors } from './helpers';
 
 /**
  * The Cloudflare access sync on the Officers page. The dev stack runs without the sync's
@@ -162,6 +162,113 @@ test('an owner reviews the switch-on preview, sees invite grants and aliases, an
   expect(errors).toEqual([]);
 });
 
+test('the Setup page says the sign-in list is waiting for approval, and the owner approves it there', async ({ page }) => {
+  test.skip(!ownerLoginAvailable, 'owner dev sign-in needs a local server without DEV_AUTH_KEY');
+  const errors = watchErrors(page);
+  let current = preview(true);
+  const sent = await mockSync(page, () => current);
+  await devSignIn(page, { as: 'owner' }, '/setup');
+  await settle(page);
+  const section = page.locator('[data-sign-in-list]');
+  await expect(section).toHaveAttribute('data-sign-in-list', 'waiting');
+  await expect(section.locator('[data-sign-in-list-waiting]')).toContainText('waiting for an owner’s approval');
+  await expect(section.locator('[data-sign-in-list-waiting]')).toContainText('will not get a one-time code until the first sync is approved');
+  // The preview of who it would add is right there, with the action.
+  await expect(section.locator('[data-access-item="priya.access@example.org"]')).toBeVisible();
+  expect(await overflow(page)).toEqual([]);
+  current = base({ canManage: true });
+  await section.locator('[data-access-approve]').click();
+  await expect(section).toHaveAttribute('data-sign-in-list', 'on');
+  await expect(section).toContainText('can get a one-time code within seconds');
+  expect(sent).toEqual([{ path: '/api/admin/access-sync/approve', body: { fingerprint: previewPlan.fingerprint } }]);
+  expect(errors).toEqual([]);
+});
+
+test('until the first sync is approved an invite still saves, and the dialog says no code is sent yet', async ({ page }) => {
+  await mockSync(page, () => preview(false));
+  // The real server saves the invite; its reply is marked as this (mocked) sync would mark it.
+  await page.route('**/api/invites', (r) =>
+    r.request().method() === 'POST' ? patchJson(r, (json) => ({ ...json, invite: { ...json.invite, access: { email: json.invite.accessEmail, state: 'not_started' } } })) : r.fallback(),
+  );
+  await devLogin(page, 'director');
+  await page.goto('/officers');
+  await settle(page);
+  await page.locator('[data-open-invite]').click();
+  const d = openDialog(page);
+  const id = `9${String(Date.now()).padStart(13, '0')}${Math.floor(Math.random() * 1e4).toString().padStart(4, '0')}`;
+  await d.getByLabel('Name').fill('Waiting Invitee');
+  await d.getByLabel('Discord ID').fill(id);
+  await d.locator('#inv-team input[type=checkbox]').first().check();
+  await d.locator('[data-invite-access-email]').fill(`waiting.${id}@example.org`);
+  await d.locator('[data-send-invite]').click();
+  await expect(d.locator('[data-invite-link] code')).toContainText('/login?invite=');
+  await expect(d.locator('[data-invite-no-code="not_started"]')).toContainText('will not get a sign-in code yet: an owner has to approve the first sync');
+});
+
+test('the officers table says in words where each sign-in email stands; leadership gets the list of people without one', async ({ page }) => {
+  const marks = {
+    'user-priya': { email: 'priya.access@example.org', state: 'has_access' },
+    'user-marcus': { email: 'marcus@example.org', state: 'not_started' },
+    'user-ava': { email: 'ava@example.org', state: 'removed_by_hand' },
+  };
+  await mockSync(page, () => base({}), marks);
+  await page.route('**/api/officers', (r) =>
+    patchJson(r, (json) => {
+      // This handler replaces mockSync's for /api/officers, so it marks everyone itself.
+      for (const o of json.officers) {
+        const m = (marks as Record<string, { email: string; state: string }>)[o.id];
+        if (m) {
+          o.accessEmail = m.email;
+          o.access = { email: m.email, state: m.state };
+        } else if (o.access) {
+          delete o.accessEmail;
+          o.access = { email: null, state: 'no_email' };
+        }
+      }
+      if (json.signInAttention)
+        json.signInAttention = [
+          { userId: 'user-riley', name: 'Riley Park', kind: 'missing', email: null, heldBy: null, heldByName: null },
+          { userId: 'user-director', name: 'Jordan Lee', kind: 'conflict', email: 'shared@example.org', heldBy: 'user', heldByName: 'Priya Shah' },
+        ];
+      return json;
+    }),
+  );
+  await devLogin(page, 'leadership');
+  await page.goto('/officers');
+  await settle(page);
+  const cell = (id: string) => page.locator(`[data-officer="${id}"] [data-cell="sign-in"]`);
+  if ((page.viewportSize()?.width ?? 0) > 640) {
+    await expect(cell('user-priya').locator('[data-sign-in-email]')).toHaveText('priya.access@example.org');
+    await expect(cell('user-priya').locator('[data-sign-in-status]')).toHaveText('On the sign-in list');
+    await expect(cell('user-marcus').locator('[data-sign-in-status]')).toHaveText('Waiting for sync: an owner has not approved the first sync');
+    await expect(cell('user-ava').locator('[data-sign-in-status]')).toHaveText('Not on the list: removed in Cloudflare by hand');
+    await expect(cell('user-riley')).toContainText('None');
+    await expect(cell('user-riley').locator('[data-sign-in-status]')).toHaveText('Not on the list: no sign-in email');
+  }
+  const list = page.locator('[data-sign-in-attention]');
+  await expect(list).toContainText('2 active people have no usable sign-in email');
+  await expect(list.locator('[data-sign-in-attention-item="missing"]')).toContainText('Riley Park has no sign-in email.');
+  await expect(list.locator('[data-sign-in-attention-item="conflict"]')).toContainText('signed in to Cloudflare as shared@example.org, which is already the sign-in email of Priya Shah');
+  expect(await overflow(page)).toEqual([]);
+  await list.getByRole('button', { name: 'Riley Park' }).click();
+  await expect(openDialog(page).getByRole('heading', { level: 2, name: 'Riley Park' })).toBeVisible();
+
+  // A director sees the column but not the list; an officer sees neither.
+  await page.context().clearCookies();
+  await devLogin(page, 'director');
+  await page.goto('/officers');
+  await settle(page);
+  await expect(page.locator('[data-sign-in-attention]')).toHaveCount(0);
+  if ((page.viewportSize()?.width ?? 0) > 640) await expect(cell('user-priya').locator('[data-sign-in-status]')).toHaveText('On the sign-in list');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await page.context().clearCookies();
+  await devLogin(page, 'officer');
+  await page.goto('/officers');
+  await settle(page);
+  await expect(page.locator('[data-cell="sign-in"]')).toHaveCount(0);
+  await expect(page.locator('[data-sign-in-attention]')).toHaveCount(0);
+});
+
 test('a director sees held changes and warnings but can’t approve or pause', async ({ page }) => {
   const held = emptyPlan({
     removes: [
@@ -221,12 +328,12 @@ test('while the sync is on: state chips, Restore access, and an invite needs the
   await page.locator('[data-open-invite]').click();
   const inv = openDialog(page);
   await expect(inv.locator('label[for="inv-access"]')).toContainText('(required)');
-  await expect(inv.locator('#inv-access-hint')).toContainText('The dashboard adds this address');
+  await expect(inv.locator('#inv-access-hint')).toHaveText('They will receive a one-time code at this address each time they sign in.');
   await inv.getByLabel('Name').fill('Needs Email');
   await inv.getByLabel('Discord ID').fill('900000000000000123');
   await inv.locator('#inv-team input[type=checkbox]').first().check();
   await inv.locator('[data-send-invite]').click();
-  await expect(inv.locator('#inv-accessEmail-error')).toContainText('Required while the Cloudflare access sync is on');
+  await expect(inv.locator('#inv-accessEmail-error')).toContainText('Enter their sign-in email');
   expect(errors).toEqual([]);
 });
 

@@ -19,7 +19,11 @@ test('owner can inspect integrations; other officers cannot open Setup', async (
   await expect(page.locator('#step-owner .mono')).toHaveText('scripts/setup discord connect');
   await expect(page.locator('#step-tokens')).toContainText('not known here');
   await expect(page.locator('#step-tokens .mono')).toHaveText('scripts/setup verify');
-  await expect(page.locator('#step-access-sync')).toContainText('off (optional)');
+  await expect(page.locator('#step-access-sync')).toContainText('off');
+  await expect(page.locator('#step-access-sync')).toContainText('not managing the Cloudflare sign-in list');
+  await expect(page.locator('#step-access-sync .mono')).toContainText('scripts/setup apply');
+  // The same thing, said where an owner looks first.
+  await expect(page.locator('[data-sign-in-list="off"]')).toContainText('isn’t managing the Cloudflare sign-in list');
   await devSignIn(page, { as: 'officer' }, '/setup');
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator('[data-nav="setup"]')).toBeHidden();

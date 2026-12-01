@@ -44,7 +44,7 @@ Compose also sets the dashboard's `APP_URL`, `ADDR` (`:8090`) and `TRUSTED_PROXI
 | `SETUP_DOCS_URL` | optional | CSEED repository configuration guide | setup page documentation link; override for your own documentation |
 | `DB_PATH` (`-db`) | set for you | `./data/dashboard.db` | the SQLite file (its folder is created); resolved to an absolute path and logged at server startup. The container sets `/data/dashboard.db`, the systemd unit `/var/lib/officer-dashboard/dashboard.db` |
 | `TRUSTED_PROXIES` | set for you in compose | loopback (`127.0.0.0/8`, `::1`) | comma-separated addresses or ranges of reverse proxies whose `X-Forwarded-For` names the visitor, for per-visitor rate limits. Read right to left, skipping trusted hops, so a visitor can't fake it. A malformed entry stops startup. Set it when your proxy is not on the same machine's loopback (a Docker network, for example `172.16.0.0/12`). A request a trusted proxy forwards with a host other than `APP_URL`'s is logged once as a warning |
-| `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD`, `CLOUDFLARE_ACCESS_SERVICE_AUD` | optional, set all three together | unset | enables Cloudflare Access RS256 assertion verification on browser/API paths. Use the bare team hostname (`team.cloudflareaccess.com`) and the browser application audience in `CLOUDFLARE_ACCESS_AUD`. Set `CLOUDFLARE_ACCESS_SERVICE_AUD` to the separate service application audience for `/api/ingest`, `/api/agent` and their descendants; other protected paths use the browser audience. Missing, invalid, expired or wrong-audience assertions return 401. Team HTTPS signing keys are cached; redirects and token-provided key URLs are refused. OAuth discovery, registration, token and MCP paths retain their own authentication; `/api/health` stays open for probes. Dashboard sessions and service/OAuth tokens remain required. Assertions for one application cannot authorize the other route group. Existing installations enabling verification must add the service audience before restarting; partial configuration refuses startup. Live ingress and Access policy were not verified |
+| `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD`, `CLOUDFLARE_ACCESS_SERVICE_AUD` | written by `scripts/setup apply`; set all three together | unset | enables Cloudflare Access RS256 assertion verification on browser/API paths. [`scripts/setup apply`](#setup-apply-scriptssetup-apply) writes all three once the Officer Dashboard application and its services application exist (team domain from the Zero Trust organization, audiences from the two applications), and keeps values that are already set. Use the bare team hostname (`team.cloudflareaccess.com`) and the browser application audience in `CLOUDFLARE_ACCESS_AUD`. Set `CLOUDFLARE_ACCESS_SERVICE_AUD` to the separate service application audience for `/api/ingest`, `/api/agent` and their descendants; other protected paths use the browser audience. Missing, invalid, expired or wrong-audience assertions return 401. Team HTTPS signing keys are cached; redirects and token-provided key URLs are refused. OAuth discovery, registration, token and MCP paths retain their own authentication; `/api/health` stays open for probes. Dashboard sessions and service/OAuth tokens remain required. Assertions for one application cannot authorize the other route group. Existing installations enabling verification must add the service audience before restarting; partial configuration refuses startup. Live ingress and Access policy were not verified |
 
 ### Optional features
 
@@ -66,7 +66,7 @@ Each is off until set; the log says "not configured" at startup for each one tha
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | – | SMTP sign-in |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | – | the membership mirror and analytics widgets, from Cloudflare's API. Only for these widgets: backups don't use them |
 | `CLOUDFLARE_ZONE_ID` | – | limits analytics to one domain |
-| `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE`, `CLOUDFLARE_ACCESS_SYNC_GROUP_ID` | – | the officer Cloudflare Access sync: the dashboard keeps its own Access group (by ID) in step with officers' Cloudflare sign-in emails ([setup](deploy/cloudflare.md#11-optional-let-the-dashboard-manage-officers)). Needs both plus `CLOUDFLARE_ACCOUNT_ID`; setting only some of them stops startup, and `CLOUDFLARE_ACCOUNT_ID` alone never turns it on. The token (Access: Groups Edit, plus a permission that can revoke sessions if you want them ended) is accepted **only** as a file, never shared with `CLOUDFLARE_API_TOKEN`, never logged, and not in backups (they hold the database only) |
+| `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE`, `CLOUDFLARE_ACCESS_SYNC_GROUP_ID` | – | the officer Cloudflare Access sync: the dashboard keeps its own Access group (by ID) in step with officers' Cloudflare sign-in emails ([setup](deploy/cloudflare.md#11-optional-let-the-dashboard-manage-officers)). `scripts/setup apply --access-sync-token-file FILE` creates the group, installs the token as `secrets/app/cloudflare-access-sync-token` and writes both with `CLOUDFLARE_ACCOUNT_ID`, all three together. Needs both plus `CLOUDFLARE_ACCOUNT_ID`; setting only some of them stops startup, and `CLOUDFLARE_ACCOUNT_ID` alone never turns it on. The token (Access: Groups Edit, plus a permission that can revoke sessions if you want them ended) is accepted **only** as a file, never shared with `CLOUDFLARE_API_TOKEN`, never logged, and not in backups (they hold the database only) |
 | `D1_DATABASE_ID` | – | the existing membership D1 database, separate from backups. Sync reads it; director-authorized member edits update its `People` rows. The dashboard does not create this database. Use a token with D1 Edit permission when enabling member edits |
 | `AGENT_SETTLEMENT_TOLERANCE_PERCENT`, `AGENT_SETTLEMENT_TOLERANCE_CENTS` | `10`, `2500` | the purchasing agent's hold ceiling: the larger of estimate × 1.10 and estimate + $25 |
 | `STATIC_DIR` (`-static`) | the built-in front end | serve the front end from this folder instead. Only release builds (`embedweb`, as in the image) have one built in |
@@ -338,7 +338,7 @@ updater, which restarts the stack).
 | `check` | nothing | anything | 0 the host is ready; 1 a prerequisite is missing (the message says which) |
 | [`host`](#host-files-scriptssetup) | with `--yes`: `.env`, `dashboard.env`, `backup.env` from their templates, the `secrets/` directories and files, the backup bearer, and `prod-image.env` once | a value or secret file that exists (only `--rotate <name>` replaces a secret), an image pin, the Compose project name and tunnel subnet of an existing install, `BACKUP_AGE_RECIPIENT` | 0 done (`missing` and `conflict` lines may remain); 1 failed; 2 usage |
 | [`preview`](#setup-preview-dashboard-setup---dry-run) | nothing, locally or in Cloudflare | anything | 0 read (drift lines included); 1 the token is refused or the read failed; 2 usage |
-| [`apply`](#setup-apply-scriptssetup-apply) | in Cloudflare, only the missing pieces, after you confirm; on the host, the secrets Cloudflare hands out (`secrets/tunnel-token`, `secrets/admin/`, `secrets/backup/`), `BACKUP_SINK_URL` and the backup `*_FILE` keys, and `setup-state.json` | anything in Cloudflare that exists; the global session length and Bot Fight Mode unless you pass `--allow-org-session-write` or `--allow-bot-fight-mode-off`; a host value that is set | 0 you may start the stack; 1 stopped or not confirmed; 2 usage; 3 a line that decides who can reach the hostname is left, or a local tunnel route must be checked by hand |
+| [`apply`](#setup-apply-scriptssetup-apply) | in Cloudflare, only the missing pieces, after you confirm, and the sign-in group added to the Officer Dashboard allow policy of an existing install; on the host, the secrets Cloudflare hands out (`secrets/tunnel-token`, `secrets/admin/`, `secrets/backup/`), `BACKUP_SINK_URL` and the backup `*_FILE` keys, the Access verification and sign-in sync settings in `dashboard.env`, the sync's token given with `--access-sync-token-file` (`secrets/app/cloudflare-access-sync-token`), and `setup-state.json` | anything else in Cloudflare that exists (it never removes an include from a policy); the global session length and Bot Fight Mode unless you pass `--allow-org-session-write` or `--allow-bot-fight-mode-off`; a host value that is set | 0 you may start the stack; 1 stopped or not confirmed; 2 usage; 3 a line that decides who can reach the hostname is left, or a local tunnel route must be checked by hand |
 | [`discord`](#discord-setup-scriptssetup-discord) | with `--yes`: `DISCORD_CLIENT_ID`, `secrets/app/discord-client-secret` and the optional bot token; `connect`: `BOOTSTRAP_OWNER_DISCORD_ID` and the two webhook files | a value that is set (reported as a conflict); the Discord application itself | 0 done; 1 failed or refused by Discord; 2 usage |
 | [`kit`](#recovery-kit-scriptssetup-kit) | `BACKUP_AGE_RECIPIENT` only, and only while it is unset | a recipient that is set, in any spelling | 0 done; 1 refused or failed (nothing written); 2 usage; 130 interrupted |
 | [`export`](#move-to-another-machine-scriptssetup-export-and-import) | one new encrypted bundle file, mode 0600 | the install (it only reads); a file already at the bundle's path | 0 done; 1 refused or failed (no bundle kept); 2 usage |
@@ -406,23 +406,36 @@ docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.y
 
 `dashboard setup` without `--dry-run` creates what the preview lists as `create`
 for the tunnel, its route, the DNS record, the One-time PIN login, the two Access
-groups, the `officer-dashboard services` service token, the three Access
+groups you fill by hand, the sign-in group the dashboard fills
+(`Officer Dashboard sign-in emails`), the `officer-dashboard services` service token, the three Access
 applications, the three zone rules, and the off-site backup: its D1 database and
 tables, the backup Worker, the `dashboard-backups-host` service token, the backup
 hostname's Access application and the Worker's custom domain (see
 [The backup Worker](#the-backup-worker)). It never deletes anything, never changes
 what exists (`drift` is only reported), and never starts or restarts a service.
 
+There is one exception to "never changes what exists". On an install whose
+`Officer Dashboard` application was made before setup managed the sign-in group, the
+allow policy lacks that group, and `apply` adds it: one more include, beside the
+groups already there. It does that only when the policy is exactly the one the guide
+describes (Allow, including Officers and Launchpad and nothing else), sends every
+other field back as it read it, compares the policy before and after, and saves a
+restore record if anything else changed. It never removes an include. A reusable
+policy that other Access applications also use is not edited (the group would be let
+into those too): the plan prints the step to do by hand instead. Any other policy
+shows as `drift` with what to add yourself.
+
 Run it through the launcher, after `scripts/setup host --yes`:
 
 ```sh
 <install-dir>/scripts/setup preview --token-file <values-dir>/cloudflare-token
 <install-dir>/scripts/setup apply --token-file <values-dir>/cloudflare-token \
+  --access-sync-token-file <values-dir>/cloudflare-access-sync-token \
   --officers-email you@example.org --launchpad-email mentor@example.org
 ```
 
 Replace `<values-dir>` with the absolute path of the folder you saved the token
-file in.
+files in.
 
 How it runs:
 
@@ -448,7 +461,12 @@ How it runs:
   is refused, and a file other users can read gets a warning. The launcher stops
   on rootless Docker, `userns-remap` and SELinux enforcing, as `host` does.
 - **Options.** `--officers-email` and `--launchpad-email` (repeatable) are the
-  members a group is created with; existing groups are never changed.
+  members a group is created with; existing groups are never changed. The sign-in
+  group needs none: it is created with one placeholder,
+  `nobody@officer-dashboard.invalid`, an address that cannot receive mail.
+  `--signin-group NAME` adopts a sync group you made by hand under another name
+  (never Officers or Launchpad).
+  `--access-sync-token-file FILE` is the dashboard's own Cloudflare token (below).
   `--name-prefix` works as in the preview, and refuses to apply on another
   install's hostname. Two zone- and account-wide settings stay manual unless you
   allow them: `--allow-bot-fight-mode-off` and `--allow-org-session-write`.
@@ -466,6 +484,32 @@ Where the secrets go (mode 0400; an existing file is never replaced):
 The backup bearer (`secrets/backup/bearer`) is `scripts/setup host`'s: `apply`
 only reads it, never writes or regenerates it, and stops pointing at
 `scripts/setup host --yes` when it is missing.
+
+**The sign-in sync and Access verification.** After the Cloudflare steps, `apply`
+writes two sets of three settings into `dashboard.env` and prints a line for each.
+Each set is written whole or not at all, because the dashboard does not start on a
+partial set, and a setting that already holds another value is reported as a
+`conflict` and kept (then nothing of its set is written):
+
+| Set | Settings | Written when |
+| --- | --- | --- |
+| Access verification | `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD`, `CLOUDFLARE_ACCESS_SERVICE_AUD` | the Officer Dashboard application and its services application read back, with a team domain and two different audience tags |
+| Sign-in sync | `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE`, `CLOUDFLARE_ACCESS_SYNC_GROUP_ID`, `CLOUDFLARE_ACCOUNT_ID` | the sign-in group exists, an allow policy of the Officer Dashboard application includes it, and the sync's token file is on the host with owner 10001 and mode 0400 |
+
+The sync's token is one you create, with only **Account** → **Access: Groups** →
+**Edit** ([Cloudflare setup, step 11](deploy/cloudflare.md#create-its-token)). Setup
+does not create it: a token that can create tokens could create one with any
+permission you hold, so setup's token is never given that. Pass its file with
+`--access-sync-token-file`; the launcher mounts it read-only, and setup installs it
+as `secrets/app/cloudflare-access-sync-token` (owner 10001, mode 0400). It is never
+printed, never an argument value and never in the environment. Setup refuses, before
+it reads Cloudflare, a file holding the setup token itself or the token in
+`CLOUDFLARE_API_TOKEN_FILE`, and never replaces a token file that exists. Without
+the flag everything else is still done, the output says
+`missing  secrets/app/cloudflare-access-sync-token`, and none of the sync's settings
+is written. `setup-state.json` records the sign-in group's ID. Restart the dashboard
+to load new settings; the sync's first pass is a preview an owner starts in the
+dashboard.
 
 The services token is for the Discord bot, the Luma import and the purchasing
 agent; no container reads it. It does not expire (setup creates it with the
@@ -610,7 +654,7 @@ host, pins the image, and runs `dashboard setup` from that image with
 | `scripts/setup host --dry-run` | prints what `host --yes` would write. The deploy directory is mounted read-only, and the container keeps only the read capability it needs to compare the secret files |
 | `scripts/setup host --yes [--secret NAME=FILE]…` | writes `prod-image.env` when it is missing, then the env files and secret files listed below. Only this phase can write: it runs as root in the container with just `CHOWN`, `DAC_OVERRIDE` and `FOWNER`, and no network |
 | `scripts/setup preview [--token-file FILE]` | the read-only [Cloudflare preview](#setup-preview-dashboard-setup---dry-run). It runs as cloudflared's UID 65532 with no capabilities, and sees only `APP_URL`, `BACKUP_SINK_URL` and the tunnel token file (read-only, for the tunnel ID); neither the deploy directory nor `secrets/` is mounted. The API token goes to it on standard input. Without a token file, setup asks for the token in a terminal |
-| `scripts/setup apply [--yes] [--token-file FILE]` | the [Cloudflare apply](#setup-apply-scriptssetup-apply): prints the plan, then creates the missing Cloudflare pieces once you confirm. Runs as root with the `host --yes` capabilities and network, the deploy directory mounted read-write, and the token file read-only. Needs `host --yes` first |
+| `scripts/setup apply [--yes] [--token-file FILE] [--access-sync-token-file FILE]` | the [Cloudflare apply](#setup-apply-scriptssetup-apply): prints the plan, then creates the missing Cloudflare pieces once you confirm. Runs as root with the `host --yes` capabilities and network, the deploy directory mounted read-write, and the token file read-only. Needs `host --yes` first |
 | `scripts/setup discord [--dry-run \| --yes]`, `scripts/setup discord connect` | the [Discord setup](#discord-setup-scriptssetup-discord): checks the client ID, secret and bot token with Discord and stores them, then sets the first owner and the notification webhook from one Discord consent. Runs as root with network; the deploy directory is writable only with `--yes` and for `connect`. Needs `host --yes` first |
 | `scripts/setup kit [--age-recipient age1… \| --only-list]` | the [recovery kit](#recovery-kit-scriptssetup-kit): writes `BACKUP_AGE_RECIPIENT` once the key is checked, never over an existing one, and shows what a restore needs. Runs as root with the `host --yes` capabilities (read-only with `--only-list`), no network and no Docker log, with a terminal only when both input and output are one |
 | `scripts/setup install-units [--enable-updates]` | installs the updater service, rendered for this checkout's path, and its timer. It does not turn on automatic updates unless you pass `--enable-updates` or answer yes |
@@ -650,6 +694,12 @@ input.
 | `backup-bearer` | `secrets/backup/bearer` (generated: 32 random bytes, hex) | 10001 |
 | `backup-access-client-id` | `secrets/backup/access-client-id` | 10001 |
 | `backup-access-client-secret` | `secrets/backup/access-client-secret` | 10001 |
+
+One more secret file is not on this list, because `host` never writes it or its env
+key: `secrets/app/cloudflare-access-sync-token` (owner 10001), the dashboard's own
+Cloudflare token, which [`apply`](#setup-apply-scriptssetup-apply) installs. When the
+file is there, `host` lists it and reports a wrong owner or mode like any other
+secret's.
 
 Secret files get mode 0400. `secrets/` gets 0711 and is owned by root.
 `secrets/app` and `secrets/backup` get 0700 and are owned by 10001, and so does
@@ -904,9 +954,14 @@ runs with the deploy directory mounted read-only.
 - **Checks:** the host files (owners, modes, lines setup cannot read), the services,
   the dashboard through its hostname with Access in front, the backup store and when
   the last backup succeeded, `BACKUP_AGE_RECIPIENT`, the service tokens' expiry
-  dates in `setup-state.json`, the Discord credentials and first-owner setting, and
+  dates in `setup-state.json`, the Discord credentials and first-owner setting, the
+  two sets of Access settings in `dashboard.env` (each whole or absent; the sync's
+  token file present, not the analytics token, with its owner and mode in the host
+  section), and
   the access sync when it is configured (paused, held, failing, a group changed by
   hand, or its token; the token's expiry date is shown on the Officers page).
+  Whether the sign-in group and its place in the allow policy still exist in
+  Cloudflare is what `scripts/setup preview` shows: verify carries no Cloudflare token.
 - **Never changes:** anything, on the host, in Cloudflare or in Discord.
 - **Exit codes:** 0 every check ok; 1 a problem; 2 usage; 3 no problem, but something
   could not be checked. Each item under "Needs your attention" says what was found,

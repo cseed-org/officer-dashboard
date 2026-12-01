@@ -51,12 +51,14 @@ const (
 	StepGroup        StepKind = "group"
 	StepServiceToken StepKind = "service_token"
 	StepApp          StepKind = "app"
-	StepRule         StepKind = "rule"
-	StepTunnel       StepKind = "tunnel"
-	StepTunnelToken  StepKind = "tunnel_token"
-	StepRoute        StepKind = "route"
-	StepDNS          StepKind = "dns"
-	StepBotFightMode StepKind = "bot_fight_mode"
+	// StepPolicyInclude adds the sign-in group to the site application's allow policy.
+	StepPolicyInclude StepKind = "policy_include"
+	StepRule          StepKind = "rule"
+	StepTunnel        StepKind = "tunnel"
+	StepTunnelToken   StepKind = "tunnel_token"
+	StepRoute         StepKind = "route"
+	StepDNS           StepKind = "dns"
+	StepBotFightMode  StepKind = "bot_fight_mode"
 	// The backup Worker's pieces.
 	StepD1              StepKind = "d1"
 	StepMigration       StepKind = "d1_migration"
@@ -119,6 +121,9 @@ type Facts struct {
 	// one is to be created, to check the Free-plan limits first.
 	D1Count, ScriptCount               int
 	D1CountUnknown, ScriptCountUnknown string
+	// SignInPolicyShared says, when the site's allow policy must gain the sign-in group, why
+	// setup will not edit it: it is a reusable policy other applications use too.
+	SignInPolicyShared string
 }
 
 // Free-plan limits: "Free: 10" D1 databases per account
@@ -184,6 +189,12 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 		if !creating(id) {
 			continue
 		}
+		if g.Key == plan.GroupSignIn {
+			// The dashboard's sync fills this group; setup gives it only the placeholder
+			// Cloudflare needs to create a group at all.
+			add(Step{Kind: StepGroup, ActionID: id, Key: g.Key, Title: "create Access group " + g.Name + " for the dashboard's sync, holding only the placeholder " + plan.SignInPlaceholderEmail})
+			continue
+		}
 		add(Step{Kind: StepGroup, ActionID: id, Key: g.Key, Title: "create Access group " + g.Name})
 		emails := opt.GroupEmails[g.Key]
 		if len(emails) == 0 {
@@ -226,6 +237,20 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 		}
 		if creating(id) {
 			add(Step{Kind: StepApp, ActionID: id, Key: spec.Key, Title: "create Access application " + spec.Name + " with policy " + spec.Policy.Name, Needs: appNeeds[spec.Key]})
+		}
+	}
+
+	// The sign-in group in an allow policy that already exists: the one change setup makes
+	// to an Access policy, and only an addition. A policy other applications share is left
+	// to the admin, because the group would be let into those applications too.
+	if creating(plan.SignInPolicyID) {
+		a := by[plan.SignInPolicyID]
+		if f.SignInPolicyShared != "" {
+			p.Covers = append(p.Covers, plan.SignInPolicyID)
+			p.Manual = append(p.Manual, f.SignInPolicyShared)
+		} else {
+			add(Step{Kind: StepPolicyInclude, ActionID: plan.SignInPolicyID, Title: "add Access group " + a.Name + ", to its allow policy, keeping every rule it has",
+				Needs: []string{"access.group." + plan.GroupSignIn}})
 		}
 	}
 

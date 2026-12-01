@@ -23,7 +23,7 @@ func TestSummarizeEachState(t *testing.T) {
 		tokenErr   string
 		want, word string
 	}{
-		{"not configured", false, store.AccessSyncState{}, nil, "", SummaryOff, "optional"},
+		{"not configured", false, store.AccessSyncState{}, nil, "", SummaryOff, "by hand"},
 		{"not started", true, store.AccessSyncState{}, nil, "", SummaryNotStarted, "waiting for an owner"},
 		{"started for another group", true, store.AccessSyncState{GroupID: str("g-old")}, nil, "", SummaryNotStarted, "waiting for an owner"},
 		{"paused", true, started(store.AccessSyncState{Paused: true, PausedReason: str("more than three removals")}), nil, "", SummaryPaused, "more than three removals"},

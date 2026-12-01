@@ -144,6 +144,24 @@ func InputFrom(snap *store.AccessSnapshot, groupID string, g *Group, now int64) 
 		}
 		in.Wanted[i.Email] = Person{Email: i.Email, Name: i.Name, Source: SourceInvite, InviteID: i.InviteID, InvitedBy: i.InvitedBy, InvitedByName: by}
 	}
+	// An owner's email is never removed, and that covers the address an owner had before
+	// changing it: a mistyped new address must not cost the owner the one that worked. It
+	// stays until someone removes it in Cloudflare by hand. An address that has since gone
+	// to someone who is not an owner, or to an invite, follows that person instead.
+	elsewhere := map[string]bool{}
+	for _, p := range snap.People {
+		if !p.IsOwner {
+			elsewhere[p.Email] = true
+		}
+	}
+	for _, i := range snap.Invites {
+		elsewhere[i.Email] = true
+	}
+	for _, email := range snap.FormerOwnerEmails {
+		if !elsewhere[email] {
+			in.OwnerEmails[email] = true
+		}
+	}
 	// Records from another group mean nothing for this one: the switch-on preview starts over.
 	if snap.State.GroupID == nil || *snap.State.GroupID == groupID {
 		for _, m := range snap.Members {

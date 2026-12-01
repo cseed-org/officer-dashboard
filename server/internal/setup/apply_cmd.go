@@ -29,8 +29,10 @@ import (
 const ApplyPermissions = `Account (your account only):
   Cloudflare Tunnel Edit            create the tunnel, fetch its token, route the hostname
   Access: Apps Edit                 the four Access applications (three for the dashboard, one for backups)
-  Access: Policies Edit             their reusable policies
-  Access: Groups Edit               the Officers and Launchpad groups
+  Access: Policies Edit             their reusable policies, and the sign-in group added to the
+                                    Officer Dashboard allow policy of an existing install
+  Access: Groups Edit               the Officers and Launchpad groups, and the sign-in group
+                                    the dashboard's sync writes
   Access: Identity Providers Edit   the One-time PIN login
   Access: Service Tokens Edit       the "officer-dashboard services" and "dashboard-backups-host" tokens
   Access: Organizations Read        the team domain and global session
@@ -55,6 +57,8 @@ type applyArgs struct {
 	allowBotFightModeOff bool
 	allowOrgSessionWrite bool
 	tunnelTokenFileSet   bool
+	// syncTokenFile is --access-sync-token-file: the narrow token of the dashboard's sync.
+	syncTokenFile string
 }
 
 // NewEngineFunc builds the apply engine; tests point it at the fake API.
@@ -122,6 +126,18 @@ func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 	if err != nil {
 		return failf("%v", err)
 	}
+	// The sync's token is checked before anything is read or changed, so a wrong file
+	// stops the run while nothing has happened.
+	syncToken := ""
+	if a.syncTokenFile != "" {
+		if syncToken, err = readSyncToken(deps, a.syncTokenFile, token); err != nil {
+			return failf("%v", err)
+		}
+		if sameAsAnalyticsToken(a.dir, syncToken) {
+			return failf("--access-sync-token-file holds the same token as %s in dashboard.env; the dashboard refuses to start that way. The sync needs its own token, with only %s. Nothing was changed",
+				envAnalyticsFile, syncTokenPermission)
+		}
+	}
 	owner := deps.Owner
 	if owner == nil {
 		owner = hostfiles.SystemOwner()
@@ -146,7 +162,7 @@ func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 		Bundle:               bundle,
 	})
 	stopped := func(err error) int {
-		msg := scrub(err.Error(), token)
+		msg := scrub(scrub(err.Error(), token), syncToken)
 		fmt.Fprintln(deps.Stderr, "setup:", msg)
 		if needsPermission(err, msg) {
 			fmt.Fprintf(deps.Stderr, "\nAn apply token needs these permissions:\n%s\n", ApplyPermissions)
@@ -196,8 +212,11 @@ func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 	}
 	if len(reviewed.Plan.Steps) == 0 {
 		final := cfprovision.Outputs{Final: reviewed.Actions}
-		left := writeApplyReport(deps.Stdout, final, reviewed, sink)
+		left := writeApplyReport(deps.Stdout, final, reviewed, sink, a.dir)
 		if code := backupHostValues(deps, a.dir, owner, desired, final); code != 0 {
+			return code
+		}
+		if code := accessHostValues(deps, a.dir, owner, final.Final, eng.AccessIDs(), syncToken, token); code != 0 {
 			return code
 		}
 		recordState(deps, a.dir, owner, desired, eng)
@@ -225,7 +244,7 @@ func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 	actx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 	out, err := eng.ApplyReviewed(actx, reviewed)
-	left := writeApplyReport(deps.Stdout, out, reviewed, sink)
+	left := writeApplyReport(deps.Stdout, out, reviewed, sink, a.dir)
 	if err != nil {
 		writeAttention(deps.Stdout, left.attention)
 		code := stopped(err)
@@ -233,6 +252,9 @@ func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 		return code
 	}
 	if code := backupHostValues(deps, a.dir, owner, desired, out); code != 0 {
+		return code
+	}
+	if code := accessHostValues(deps, a.dir, owner, out.Final, eng.AccessIDs(), syncToken, token); code != 0 {
 		return code
 	}
 	recordState(deps, a.dir, owner, desired, eng)
@@ -377,7 +399,7 @@ func needsPermission(err error, msg string) bool {
 // writeApplyReport prints what the run created, where the secrets are and the two
 // settings setup cannot read back, and returns what is left for the admin, which finish
 // prints last.
-func writeApplyReport(w io.Writer, out cfprovision.Outputs, reviewed cfprovision.Reviewed, sink *hostSecretSink) leftover {
+func writeApplyReport(w io.Writer, out cfprovision.Outputs, reviewed cfprovision.Reviewed, sink *hostSecretSink, dir string) leftover {
 	var left leftover
 	var b strings.Builder
 	b.WriteString("\nCreated in Cloudflare:\n")
@@ -419,7 +441,10 @@ func writeApplyReport(w io.Writer, out cfprovision.Outputs, reviewed cfprovision
 		// secret. When the sink holds it, the secrets list above already says where it is.
 		if (a.ID == "access.service_token."+plan.TokenServices+".secret" && sink.holds[cfprovision.SecretServicesToken]) ||
 			(a.ID == "access.service_token."+plan.TokenBackups+".secret" && sink.holds[cfprovision.SecretBackupsToken]) ||
-			(a.ID == "worker.secret" && out.UploadedWorker) {
+			(a.ID == "worker.secret" && out.UploadedWorker) ||
+			// The apply can see the host: its "Sign-in email sync" section says whether the
+			// token is there and what to do when it is not.
+			a.ID == plan.SyncTokenID {
 			continue
 		}
 		switch {

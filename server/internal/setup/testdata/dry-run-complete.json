@@ -78,6 +78,16 @@
       ]
     },
     {
+      "id": "access.group.signin",
+      "kind": "ok",
+      "resource": "Access group",
+      "name": "Officer Dashboard sign-in emails",
+      "existing_id": "0a1b2c3d-1111-4222-8333-444455556666",
+      "detail": [
+        "setup never compares or changes its members: the dashboard's own sync writes them (docs/deploy/cloudflare.md step 11)"
+      ]
+    },
+    {
       "id": "access.service_token.services",
       "kind": "ok",
       "resource": "Service token",
@@ -149,6 +159,23 @@
       "detail": [
         "named \"Backup sink\" (matched by hostname and paths)"
       ]
+    },
+    {
+      "id": "access.policy.signin",
+      "kind": "ok",
+      "resource": "Sign-in group in the policy",
+      "name": "Officer Dashboard sign-in emails in Officer Dashboard",
+      "existing_id": "0a1b2c3d-1111-4222-8333-444455556666"
+    },
+    {
+      "id": "access.sync_token",
+      "kind": "unknowable",
+      "resource": "Access sync token",
+      "name": "secrets/app/cloudflare-access-sync-token",
+      "detail": [
+        "a preview cannot see the host's secret files: an apply reports whether the file is there. The token is yours to make, with only Access: Groups Edit on this account (docs/deploy/cloudflare.md step 11); give it with `scripts/setup apply --access-sync-token-file <file>`. Until then the sign-in emails are not synced"
+      ],
+      "informational": true
     },
     {
       "id": "rule.firewall.skip",
@@ -242,7 +269,7 @@
     "create": 0,
     "drift": 0,
     "manual": 0,
-    "ok": 24,
-    "unknowable": 5
+    "ok": 26,
+    "unknowable": 6
   }
 }

@@ -397,7 +397,8 @@ func (st *accountState) write(s *Server, req Request, body map[string]any) (any,
 			if inc, _ := body["include"].([]any); len(inc) == 0 {
 				return nil, &errReply{http.StatusBadRequest, 12130, "include is required"}
 			}
-			g := map[string]any{"id": st.id("g"), "name": body["name"], "include": body["include"], "exclude": []any{}, "require": []any{},
+			// A group's ID is a UUID, which the dashboard requires of CLOUDFLARE_ACCESS_SYNC_GROUP_ID.
+			g := map[string]any{"id": st.uuid(), "name": body["name"], "include": body["include"], "exclude": []any{}, "require": []any{},
 				"created_at": "2026-11-27T00:00:00Z", "updated_at": "2026-11-27T00:00:00Z"}
 			s.appendTo(p, g)
 			return g, nil
@@ -466,6 +467,11 @@ func (st *accountState) write(s *Server, req Request, body map[string]any) (any,
 			return cfg, nil
 		case p == acct("/workers/domains"):
 			return st.attachDomain(s, body)
+		case strings.HasPrefix(p, acct("/access/policies/")):
+			return st.updatePolicy(s, acct("/access/policies"), strings.TrimPrefix(p, acct("/access/policies/")), body)
+		case strings.HasPrefix(p, acct("/access/apps/")) && strings.Contains(p, "/policies/"):
+			i := strings.LastIndex(p, "/policies/")
+			return st.updatePolicy(s, p[:i]+"/policies", p[i+len("/policies/"):], body)
 		case p == acct("/access/organizations"), p == zone("/bot_management"):
 			cur, _ := s.routes[p].Result.(map[string]any)
 			next := map[string]any{}
@@ -483,6 +489,91 @@ func (st *accountState) write(s *Server, req Request, body map[string]any) (any,
 		}
 	}
 	return nil, notModelled
+}
+
+// policyKept are the fields of a stored policy a PUT does not set: the update replaces
+// every other field with the body's, so a writable field the body leaves out is gone.
+// (The reference lists decision, include and name as required and does not say what an
+// omitted optional field becomes; replacing is the stricter reading.)
+var policyKept = []string{"id", "uid", "reusable", "app_count", "created_at"}
+
+// updatePolicy is PUT …/access/policies/{id} (reusable) or …/access/apps/{app}/policies/{id}.
+// A policy is also embedded in each application that uses it, as the live applications
+// list showed, so those copies change with it.
+func (st *accountState) updatePolicy(s *Server, listPath, id string, body map[string]any) (any, *errReply) {
+	switch body["decision"] {
+	case "allow", "deny", "non_identity", "bypass":
+	default:
+		return nil, &errReply{http.StatusBadRequest, 12130, "invalid decision"}
+	}
+	if inc, _ := body["include"].([]any); len(inc) == 0 || orStr(body["name"]) == "" {
+		return nil, &errReply{http.StatusBadRequest, 12130, "name and include are required"}
+	}
+	list := s.list(listPath)
+	for i, p := range list {
+		cur, ok := p.(map[string]any)
+		if !ok || cur["id"] != id {
+			continue
+		}
+		next := map[string]any{}
+		for _, k := range policyKept {
+			if v, ok := cur[k]; ok {
+				next[k] = v
+			}
+		}
+		for k, v := range body {
+			if !slices.Contains(policyKept, k) {
+				next[k] = v
+			}
+		}
+		next["updated_at"] = "2026-12-01T00:00:00Z"
+		out := append([]any(nil), list...)
+		out[i] = next
+		s.routes[listPath] = Response{Result: out}
+		// Either kind is embedded in the applications list, as the live list showed.
+		st.reembed(s, next)
+		return next, nil
+	}
+	return nil, &errReply{http.StatusNotFound, 12130, "policy not found"}
+}
+
+// reembed replaces the copies of a reusable policy embedded in the applications list.
+func (st *accountState) reembed(s *Server, pol map[string]any) {
+	apps := s.list(acct("/access/apps"))
+	out := make([]any, len(apps))
+	for i, a := range apps {
+		out[i] = a
+		app, ok := a.(map[string]any)
+		if !ok {
+			continue
+		}
+		pols, _ := app["policies"].([]any)
+		changed := false
+		next := make([]any, len(pols))
+		for j, p := range pols {
+			next[j] = p
+			if m, ok := p.(map[string]any); ok && m["id"] == pol["id"] {
+				e := map[string]any{}
+				for k, v := range pol {
+					if k != "app_count" {
+						e[k] = v
+					}
+				}
+				e["precedence"] = m["precedence"]
+				next[j] = e
+				changed = true
+			}
+		}
+		if changed {
+			copyApp := map[string]any{}
+			for k, v := range app {
+				copyApp[k] = v
+			}
+			copyApp["policies"] = next
+			out[i] = copyApp
+		}
+	}
+	s.routes[acct("/access/apps")] = Response{Result: out}
 }
 
 func orEmpty(v any) any {

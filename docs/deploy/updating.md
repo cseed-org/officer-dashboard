@@ -175,6 +175,102 @@ may not understand a database a newer one has changed. If you must go back acros
 database change, the safe route is a restore from a backup taken before the update
 ([Updates and recovery](upgrade-existing.md)), which loses what was entered since.
 
+## One-time step: sign-in emails for an install that already runs
+
+From the version in which every officer needs a **sign-in email**, the dashboard puts
+that email on Cloudflare's allow list itself, and reads from Cloudflare which email each
+person signed in with. An install made before that version needs the Cloudflare side
+set up once. Until you do, everything keeps working as before: people get a sign-in
+code only if their email is in the `Officers` group you keep by hand.
+
+Do this after the update itself ([step 3](#3-update-now)), so the host runs the new
+image. It takes about fifteen minutes. Nothing is deleted, and the `Officers` group is
+not touched: it stays your break-glass list, so keep your own email in it.
+
+1. **Refresh the scripts,** which gained a flag for this:
+
+   ```sh
+   git -C <install-dir> pull
+   ```
+
+2. **Make two Cloudflare tokens** and save each in its own file. Both are described in
+   [Fresh install, step C](fresh-install.md#c-preview-cloudflare-preview):
+   - *Setup's token:* the two permission tables of step C, with a one-week expiry. It
+     needs nothing it did not need at install time: adding the group uses
+     **Access: Groups Edit** and **Access: Policies Edit**, which are in the table.
+   - *The dashboard's token,* named `officer-dashboard access sync`: only **Account** →
+     **Access: Groups** → **Edit**, your account only, one year.
+
+   ```sh
+   mkdir -p <values-dir> && chmod 700 <values-dir>
+   nano <values-dir>/cloudflare-token
+   nano <values-dir>/cloudflare-access-sync-token
+   chmod 600 <values-dir>/cloudflare-token <values-dir>/cloudflare-access-sync-token
+   ```
+
+3. **Preview.** It changes nothing.
+
+   ```sh
+   <install-dir>/scripts/setup preview --token-file <values-dir>/cloudflare-token
+   ```
+
+   *You should see* everything `ok` as before, plus `create` beside **Access group**
+   `Officer Dashboard sign-in emails` and beside **Sign-in group in the policy**. If the
+   second of those says `drift` instead, your allow policy is not the one the install
+   guide describes; the line says what to add by hand
+   ([Cloudflare setup, step 11](cloudflare.md#done-by-setup)).
+
+4. **Apply.** No `--officers-email` is needed: the groups exist.
+
+   ```sh
+   <install-dir>/scripts/setup apply --token-file <values-dir>/cloudflare-token \
+     --access-sync-token-file <values-dir>/cloudflare-access-sync-token
+   ```
+
+   *You should see* a plan with exactly two steps, the group and its place in the
+   policy, the question to type the hostname, `read back: ok` for both, and then
+   `update` beside six settings under **Access verification in dashboard.env** and
+   **Sign-in email sync**. Run the same command a second time if you like: it reports
+   `Nothing to create` and `exists` six times, and changes nothing.
+
+5. **Restart the dashboard** so it reads the new settings:
+
+   ```sh
+   cd <install-dir>/server/deploy
+   docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d --force-recreate dashboard
+   ```
+
+6. **Sign in, and start the sync.** Open `https://<your-hostname>` and pass the email
+   code as usual. From that sign-in on, the dashboard knows your sign-in email; the same
+   happens for each officer the next time they sign in. As an owner, open the **Setup**
+   page (or **Officers** → **Cloudflare access**): the sync is waiting for you, shows
+   who it would add, and starts when you press **Start syncing**
+   ([details](cloudflare.md#start-syncing)).
+
+7. **Check, then tidy up.**
+
+   ```sh
+   <install-dir>/scripts/setup verify
+   rm -r <values-dir>
+   ```
+
+   Delete setup's token in Cloudflare (**Manage account** → **Account API tokens**).
+   Keep `officer-dashboard access sync`: the dashboard uses it every day.
+
+*If the dashboard does not start after step 5,* read its log
+(`docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml logs --tail 30 dashboard`):
+it names the setting it refuses. `scripts/setup verify` names it too.
+
+*If every page answers "Cloudflare Access authentication required" (401) after step 5,*
+requests are reaching the dashboard without passing through its Cloudflare Access
+application, or the application was made again and has a new audience tag. To go back
+at once, comment out the three `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD`
+and `CLOUDFLARE_ACCESS_SERVICE_AUD` lines in `server/deploy/dashboard.env` (all three)
+and repeat step 5. Then run `preview` and compare.
+
+*To turn the sync off again,* see
+[Pause, roll the token, turn it off](cloudflare.md#pause-roll-the-token-turn-it-off).
+
 ## What the updater does, step by step
 
 For the curious, and for reading its messages. `scripts/update`:

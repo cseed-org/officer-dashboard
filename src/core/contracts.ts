@@ -98,7 +98,7 @@ export const ApiError = z.object({
       'onboarding_required',
       /** 409 on adding people (invites, add officer) until leadership finishes organization setup. */
       'org_setup_required',
-      /** 409 on POST /api/org-setup/complete; details.missing lists 'orgName' and/or 'teams'. */
+      /** 409 on POST /api/org-setup/complete; details.missing lists 'orgName', 'teams' and/or 'signInEmail'. */
       'org_setup_incomplete',
       /** 409: another team already has the name, ignoring letter case. */
       'team_name_taken',
@@ -1041,8 +1041,12 @@ export const AdminUserCreateRequest = z.object({
   role: Role.default('officer'),
   title: z.string().trim().max(100).nullable().optional(),
   email: z.email().nullable().optional(),
-  /** 409 naming the holder when another account or pending invite has it. */
-  accessEmail: AccessEmail.nullable().optional(),
+  /**
+   * Their sign-in email, where Cloudflare sends their one-time code. Required: 400 without
+   * one, unless the Discord ID has an expired invite whose email is then kept. 409 naming the
+   * holder when another account or pending invite has it.
+   */
+  accessEmail: AccessEmail.optional(),
 });
 export type AdminUserCreateRequest = z.infer<typeof AdminUserCreateRequest>;
 
@@ -1056,7 +1060,11 @@ export const AdminUserUpdateRequest = z.object({
   active: z.boolean().optional(),
   title: z.string().trim().max(100).nullable().optional(),
   email: z.email().nullable().optional(),
-  /** Directors for officers, leadership for directors and leadership, owners for owners. */
+  /**
+   * Directors for officers, leadership for directors and leadership, owners for owners. It
+   * can be changed but not emptied while the person is active (400), and reactivating
+   * someone who has none needs one in the same request (400).
+   */
   accessEmail: AccessEmail.nullable().optional(),
 });
 export type AdminUserUpdateRequest = z.infer<typeof AdminUserUpdateRequest>;
@@ -1225,6 +1233,15 @@ export const TeamUsage = z.object({ profiles: z.number().int(), invites: z.numbe
 export type TeamUsage = z.infer<typeof TeamUsage>;
 export const OrgSetupCompleteResponse = z.object({ orgSetupRequired: z.literal(false) });
 export type OrgSetupCompleteResponse = z.infer<typeof OrgSetupCompleteResponse>;
+/**
+ * GET and PUT /api/org-setup/sign-in-email — leadership's own sign-in email. `verified`: the
+ * server checks Cloudflare Access sign-ins, so `email` is the address the caller signed in
+ * with and PUT refuses to replace it (409); otherwise the caller types it.
+ */
+export const SignInEmailResponse = z.object({ email: z.string().nullable(), verified: z.boolean() });
+export type SignInEmailResponse = z.infer<typeof SignInEmailResponse>;
+export const SignInEmailPutRequest = z.object({ accessEmail: AccessEmail });
+export type SignInEmailPutRequest = z.infer<typeof SignInEmailPutRequest>;
 export const TimezoneMode = z.enum(['club', 'auto', 'manual']);
 /** Left nav width in px: 0 = never resized (default), else 64 (icons only) to 320. The Go handler enforces the same bounds. */
 export const SidebarWidth = z.number().int().refine((v) => v === 0 || (v >= 64 && v <= 320), 'Sidebar width must be 0 (default) or 64 to 320 px');
@@ -1283,8 +1300,12 @@ export const CalendarEmailResponse = z.object({ email: CalendarEmail });
 export const CalendarEmailCreateRequest = z.object({ email: z.email().max(254), active: z.boolean().optional() });
 export const CalendarEmailUpdateRequest = CalendarEmailCreateRequest.partial();
 export const InviteMethod = z.enum(['dm', 'link', 'both']);
-/** A re-invite (same Discord ID) that leaves out accessEmail keeps the invite's current one. */
-export const InviteCreateRequest = z.object({ name: z.string().trim().min(1).max(100), discordId: DiscordId, /** One of `subteamIds` or `subteamId` is required for a new invite; a re-invite that sends neither keeps the invite's teams. */ subteamIds: SubteamIds.optional(), subteamId: LegacySubteamId, method: InviteMethod.default('link'), accessEmail: AccessEmail.nullable().optional() });
+/**
+ * accessEmail is the invitee's sign-in email and is required (400 without one), whether or
+ * not the Cloudflare Access sync is on. A re-invite (same Discord ID) that leaves it out
+ * keeps the invite's current one.
+ */
+export const InviteCreateRequest = z.object({ name: z.string().trim().min(1).max(100), discordId: DiscordId, /** One of `subteamIds` or `subteamId` is required for a new invite; a re-invite that sends neither keeps the invite's teams. */ subteamIds: SubteamIds.optional(), subteamId: LegacySubteamId, method: InviteMethod.default('link'), accessEmail: AccessEmail.optional() });
 export const Invite = z.object({
   id: Id, name: z.string(), discordId: DiscordId, subteams: z.array(Subteam), invitedBy: UserSummary.nullable(), method: InviteMethod,
   status: z.enum(['pending', 'expired', 'accepted', 'onboarded']),
@@ -1292,7 +1313,7 @@ export const Invite = z.object({
   acceptedAt: IsoDateTime.nullable(), onboardedAt: IsoDateTime.nullable(), userId: Id.nullable(),
   /** Copied to the account when the invite is accepted. */
   accessEmail: z.string().nullable(),
-  /** Its Cloudflare access state, on GET /api/invites for invites not yet accepted. */
+  /** Its Cloudflare access state, on GET /api/invites for invites not yet accepted and on the reply to POST /api/invites. */
   access: AccessState.optional(),
 });
 export type Invite = z.infer<typeof Invite>;
@@ -1301,11 +1322,11 @@ export type DMResult = z.infer<typeof DMResult>;
 /** `link` is always returned so a failed or unconfigured DM can fall back to copy-link. */
 export const InviteResponse = z.object({ invite: Invite, token: z.string(), link: z.url(), reinvited: z.boolean(), dm: DMResult });
 export type InviteResponse = z.infer<typeof InviteResponse>;
-/** accessSync: the Cloudflare Access sync is configured, so a new invite needs accessEmail (400 without). */
+/** accessSync: the Cloudflare Access sync is configured, so the dashboard puts each invite's accessEmail on the sign-in list itself. */
 export const InvitesResponse = z.object({ invites: z.array(Invite), dmConfigured: z.boolean(), accessSync: z.boolean() });
 /** PATCH /api/invites/:id — fix the details of an invite that hasn't finished onboarding. */
-/** accessEmail can change only before the invite is accepted (409 after). */
-export const InviteUpdateRequest = z.object({ name: z.string().trim().min(1).max(100).optional(), subteamIds: SubteamIds.optional(), subteamId: LegacySubteamId, accessEmail: AccessEmail.nullable().optional() });
+/** accessEmail can change only before the invite is accepted (409 after), and can never be removed (400). */
+export const InviteUpdateRequest = z.object({ name: z.string().trim().min(1).max(100).optional(), subteamIds: SubteamIds.optional(), subteamId: LegacySubteamId, accessEmail: AccessEmail.optional() });
 export const InviteUpdateResponse = z.object({ invite: Invite });
 
 /** Birthday is month-day (MM-DD); no year is collected. */
@@ -1325,7 +1346,18 @@ export const Officer = UserSummary.extend({
   access: AccessState.optional(),
 });
 export type Officer = z.infer<typeof Officer>;
-export const OfficersResponse = z.object({ officers: z.array(Officer), subteams: z.array(SubteamOption), canManage: z.boolean(), canChangeRoles: z.boolean() });
+/**
+ * An active person who cannot be sent a sign-in code. `missing`: they have no sign-in email.
+ * `conflict`: they signed in to Cloudflare with `email`, which `heldByName` (an account, or
+ * an open invite when `heldBy` is 'invite') already has, so nothing was stored.
+ */
+export const SignInAttention = z.object({
+  userId: Id, name: z.string(), kind: z.enum(['missing', 'conflict']),
+  email: z.string().nullable(), heldBy: z.enum(['user', 'invite']).nullable(), heldByName: z.string().nullable(),
+});
+export type SignInAttention = z.infer<typeof SignInAttention>;
+/** signInAttention is present only for leadership in the browser (never an agent). */
+export const OfficersResponse = z.object({ officers: z.array(Officer), subteams: z.array(SubteamOption), canManage: z.boolean(), canChangeRoles: z.boolean(), signInAttention: z.array(SignInAttention).optional() });
 export type OfficersResponse = z.infer<typeof OfficersResponse>;
 export const OfficerResponse = z.object({ officer: Officer });
 export const OfficerUpdateRequest = z.object({ subteamIds: SubteamIds.optional(), subteamId: LegacySubteamId, title: z.string().trim().max(100).nullable().optional(), startTerm: z.string().trim().max(40).nullable().optional() });
@@ -1945,6 +1977,8 @@ export const ENDPOINTS = {
   /** Answers 204; clients read it as `{ ok: true }`. */
   subteamDelete: { method: 'DELETE', path: '/api/subteams/:id', auth: 'leadership', query: TeamDeleteQuery, response: OkResponse },
   orgSetupComplete: { method: 'POST', path: '/api/org-setup/complete', auth: 'leadership', response: OrgSetupCompleteResponse },
+  orgSetupSignInEmail: { method: 'GET', path: '/api/org-setup/sign-in-email', auth: 'leadership', response: SignInEmailResponse },
+  orgSetupSignInEmailPut: { method: 'PUT', path: '/api/org-setup/sign-in-email', auth: 'leadership', body: SignInEmailPutRequest, response: SignInEmailResponse },
   prefsGet: { method: 'GET', path: '/api/me/prefs', auth: 'officer', response: WidgetPrefs },
   prefsPut: { method: 'PUT', path: '/api/me/prefs', auth: 'officer', body: PrefsUpdate, response: WidgetPrefs },
   calendarEmailsList: { method: 'GET', path: '/api/me/calendar-emails', auth: 'officer', response: CalendarEmailsResponse },

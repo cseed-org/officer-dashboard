@@ -103,6 +103,10 @@ type Server struct {
 	relaySeen relaySeen
 	startedAt time.Time
 
+	// captureSeen holds the person-and-address pairs whose sign-in email capture was already
+	// tried by this process (access_capture.go).
+	captureSeen sync.Map
+
 	// inner is the routed handler behind withAuth; MCP tool calls run through it in-process.
 	inner http.Handler
 

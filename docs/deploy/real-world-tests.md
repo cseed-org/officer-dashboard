@@ -17,6 +17,9 @@ Mark each line: `[ ]` not run, `[x]` passed, `[!]` failed (write what happened).
   `scripts/setup verify`, the setup-page steps and this documentation, #135 an owner
   take-over of leftover emails after a restore.
 
+- Not merged yet (2026-12-01): setup provisions the sign-in sync and the Access
+  verification settings; see "Setup provisions the sign-in sync" in section 6.
+
 Keep this file up to date: add a line whenever a pull request's status lists
 something under "Unproven until the first real run". Items added from a review say
 which one, for example "(review of #129)".
@@ -505,6 +508,55 @@ you control in place of anyone real):
   record. A hand removal made in the instant between that read and the forget is not
   seen, and the next pass adds the email back (Cloudflare offers no conditional
   request to close this). Remove by hand **after** releasing, or turn the person off.
+
+Setup provisions the sign-in sync (added 2026-12-01). **None of this is proven on a
+real account yet:** it has only run against the simulated Cloudflare API. Try it on a
+test install (`--name-prefix`) before the real one, and keep your own email in the
+hand-typed Officers group throughout.
+
+- [ ] Cloudflare accepts the new group with its placeholder member
+  `nobody@officer-dashboard.invalid` (an address under `.invalid`, which cannot
+  receive mail). If it refuses that address, note the error: setup then needs another
+  placeholder.
+- [ ] The group's ID comes back as a UUID and the account ID as 32 hex characters,
+  the shapes the dashboard requires before it starts the sync.
+- [ ] New install: the Officer Dashboard policy is created with three groups
+  (Officers, Launchpad, the sign-in group) and reads back `ok`.
+- [ ] Existing install: `preview` shows exactly two `create` lines (the group, and
+  **Sign-in group in the policy**), and `apply` sends exactly one `POST …/access/groups`
+  and one `PUT …/access/policies/<id>`.
+- [ ] That `PUT` keeps every other field of the policy: name, decision, the existing
+  includes in their order, exclude and require rules, session duration, approval
+  settings. Setup sends back every field the API reference lists as writable and
+  compares the policy before and after; whether Cloudflare resets a field the
+  reference does not list has not been seen. If a restore record
+  (`cloudflare-restore-access-policy-…json`) appears, record which field changed.
+- [ ] Cloudflare's list of reusable policies returns `app_count`, and it is 1 for a
+  policy only the Officer Dashboard application uses. (With another number, or
+  without the field, setup leaves the policy alone and prints the manual step.)
+- [ ] A policy that belongs to the application alone (made in the dashboard before
+  reusable policies) is updated on `…/access/apps/<app>/policies/<id>`.
+- [ ] A second `apply` sends no write and changes no byte of `dashboard.env`.
+- [ ] The narrow token (**Account** → **Access: Groups** → **Edit** only) is enough:
+  `dashboard access-sync check` in the container reads the group, and the first
+  approved pass adds an email.
+- [ ] The token file is `secrets/app/cloudflare-access-sync-token`, owner
+  `10001:10001`, mode `0400`, and the token appears nowhere in the terminal, the
+  journal or `docker logs`.
+- [ ] Giving setup's own token, or the analytics token, as
+  `--access-sync-token-file` is refused before anything is read or written.
+- [ ] Access verification on a live install: after `apply` writes
+  `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD` and
+  `CLOUDFLARE_ACCESS_SERVICE_AUD` and the dashboard restarts, pages still load through
+  the hostname, `scripts/setup verify` still passes (agent paths, service token),
+  the container stays healthy, and a request that does not come through Cloudflare
+  gets 401. This was off on the one real install until now.
+- [ ] The audience tags setup reads from the applications list (`aud`) are the ones in
+  the assertion Cloudflare sends.
+- [ ] After the sync is started, how the placeholder shows on the Officers page
+  (**Still in the group, not managed by the dashboard**) and whether its alert
+  repeats after each restart.
+- [ ] `scripts/setup verify` reports both sets of settings and the token file as ok.
 
 ## 7. Export and import (#131, merged)
 

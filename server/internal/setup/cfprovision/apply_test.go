@@ -90,7 +90,7 @@ func byID(actions []plan.Action) map[string]plan.Action {
 // inScope are the action IDs this version creates.
 // The global session duration is not among them: by default setup does not write the
 // organization (TestOrgSessionIsManualByDefault).
-var inScope = []string{"access.idp", "access.group.officers", "access.group.launchpad",
+var inScope = []string{"access.idp", "access.group.officers", "access.group.launchpad", "access.group.signin", plan.SignInPolicyID,
 	"access.service_token.services", "access.app.site", "access.app.agents", "access.app.services",
 	"rule.firewall.skip", "rule.cache.bypass", "rule.config.consent", "tunnel", "tunnel.route", "dns",
 	"access.service_token.backups", "access.app.backups", "d1", "worker", "worker.version", "worker.subdomain", "worker.domain"}

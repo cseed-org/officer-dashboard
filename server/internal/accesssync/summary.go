@@ -8,7 +8,7 @@ import (
 
 // The sync's overall state in one word, for the setup page's step and `setup verify`.
 const (
-	SummaryOff        = "off"         // not configured on this server (it is optional)
+	SummaryOff        = "off"         // not configured on this server: Cloudflare is managed by hand
 	SummaryNotStarted = "not_started" // configured, waiting for an owner to start it
 	SummaryPaused     = "paused"      // an owner, or a surprise, paused it
 	SummaryHeld       = "held"        // a change waits for an owner to approve it
@@ -36,7 +36,7 @@ const failingAfter = 15 * time.Minute
 // no call to Cloudflare. token and tokenErr are nil and "" when no check is known.
 func Summarize(configured bool, st store.AccessSyncState, groupID string, token *TokenInfo, tokenErr string, now time.Time) Summary {
 	if !configured {
-		return Summary{SummaryOff, "Not configured. It is optional and off by default: officers are managed in Cloudflare by hand."}
+		return Summary{SummaryOff, "Not set up. The dashboard is not managing the Cloudflare sign-in list, so a new person gets no one-time code until someone adds their sign-in email to the Officers group in Cloudflare by hand."}
 	}
 	reason := func(p *string) string {
 		if p != nil && *p != "" {

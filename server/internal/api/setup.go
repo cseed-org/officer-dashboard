@@ -202,7 +202,7 @@ func (c *Ctx) setupSteps() ([]setupStep, error) {
 	default:
 		step("backups", "Backups", "done", "The last backup succeeded "+at(note.LastSuccess)+".", verify)
 	}
-	// The access sync (optional): its saved state and the running server's last token check,
+	// The access sync (the sign-in list): its saved state and the running server's last token check,
 	// never a call to Cloudflare.
 	sync := s.cfg.AccessSync
 	st, err := s.db.Read().AccessSyncState(c.Context())
@@ -222,7 +222,7 @@ func (c *Ctx) setupSteps() ([]setupStep, error) {
 	}
 	where := accesssync.Where
 	if sum.State == accesssync.SummaryOff {
-		where = "optional: docs/deploy/cloudflare.md step 11, once the install works"
+		where = "scripts/setup apply --token-file <values-dir>/cloudflare-token --access-sync-token-file <values-dir>/cloudflare-access-sync-token (docs/deploy/updating.md, the one-time sign-in emails step)"
 	}
 	step("tokens", "Service token expiry", "unknown",
 		"The expiry dates are in setup-state.json on the host, which only root can read, so the dashboard cannot check them. The command warns 30 days before a token expires.", verify)

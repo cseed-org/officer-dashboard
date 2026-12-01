@@ -212,7 +212,8 @@ shell history. These are all of them, and the step that reads each:
 | `<values-dir>/discord-client-id` | Discord Client ID | Developer Portal → your application → **OAuth2** | Step B |
 | `<values-dir>/discord-client-secret` | Discord Client Secret | Same page, **Reset Secret** (shown once) | Step B |
 | `<values-dir>/discord-bot-token` | Bot token. Optional: only for invitation DMs | Same application → **Bot** → **Reset Token** | Step B |
-| `<values-dir>/cloudflare-token` | Cloudflare API token | You create it in step C, which lists its permissions | Steps C and D |
+| `<values-dir>/cloudflare-token` | Cloudflare API token for setup | You create it in step C, which lists its permissions | Steps C and D |
+| `<values-dir>/cloudflare-access-sync-token` | A second, narrow Cloudflare API token, for the dashboard itself | You create it in step C with one permission | Step D |
 
 Create each file with an editor, never with `echo`, then close it to other users:
 
@@ -228,8 +229,8 @@ refuses.
 
 *Check:* `ls -l <values-dir>` shows each file with `-rw-------`.
 
-Two more things are asked for later and are not files: the sign-in emails of your
-officers (step D), and where you will keep the backup key (step E).
+Two more things are asked for later and are not files: your own sign-in email
+(step D), and where you will keep the backup key (step E).
 
 ### A. Check the host
 
@@ -349,8 +350,8 @@ marked **Legacy**. Either name in a row works; prefer the one not marked Legacy.
 | --- | --- | --- | --- |
 | Cloudflare One Connector: cloudflared | Edit | Cloudflare Tunnel | The tunnel, its token and its route |
 | Access: Apps | Edit | Access: Apps and Policies | The Access applications |
-| Access: Policies | Edit | Access: Apps and Policies | Their policies |
-| Access: Groups | Edit | Access: Organizations, Identity Providers, and Groups | The Officers and Launchpad groups |
+| Access: Policies | Edit | Access: Apps and Policies | Their policies. On an install that already runs, also adding the sign-in group to the Officer Dashboard allow policy |
+| Access: Groups | Edit | Access: Organizations, Identity Providers, and Groups | The Officers and Launchpad groups, and the sign-in group the dashboard keeps up to date |
 | Access: Identity Providers | Edit | Access: Organizations, Identity Providers, and Groups | The one-time PIN sign-in |
 | Access: Organizations | Read | Access: Organizations, Identity Providers, and Groups | The team name and session length |
 | Access: Service Tokens | Edit | none | The two service tokens |
@@ -380,13 +381,38 @@ Only if you will use one of the two opt-in flags of step D, raise its permission
 - Zone: Bot Management Edit (in place of Read), for `--allow-bot-fight-mode-off`. It lets the token turn
   Bot Fight Mode off for the whole zone, including its other hostnames.
 
-**Save the token and run the preview.**
+**Create the second token, for the dashboard.** The dashboard adds each officer's
+sign-in email to an Access group of its own, so a new officer gets their one-time code
+without anyone opening Cloudflare. It does that with a token of its own, which has one
+permission and stays on the host after setup is done. Setup cannot make this token for
+you: a token that can create tokens could create one with any permission you have, so
+setup's token is never given that. Create it in **My Profile** → **API Tokens** →
+**Create Token** → **Create Custom Token**:
+
+| Field | Value |
+| --- | --- |
+| Token name | `officer-dashboard access sync` |
+| Permissions | **Account** → **Access: Groups** → **Edit** (shown as "Access: Groups Write" in the API). Nothing else |
+| Account Resources | **Include** → your account only |
+| Client IP Address Filtering | Your server's public address, if it has a fixed one |
+| TTL | One year. The Officers page warns 30 days before it ends |
+
+With only that permission the dashboard cannot end the open Cloudflare session of
+someone it removes; [Cloudflare setup, step 11](cloudflare.md#optional-let-it-end-sessions-too)
+says what the broader permission for that would allow. It must be a different token
+from the first one: setup refuses the same token twice.
+
+**Save both tokens and run the preview.**
 
 ```sh
 nano <values-dir>/cloudflare-token
 chmod 600 <values-dir>/cloudflare-token
+nano <values-dir>/cloudflare-access-sync-token
+chmod 600 <values-dir>/cloudflare-access-sync-token
 <install-dir>/scripts/setup preview --token-file <values-dir>/cloudflare-token
 ```
+
+The preview reads Cloudflare with the first token only. The second is used in step D.
 
 *You should see* one line per piece, each marked with one of five words, then a
 summary line. The numbers depend on what your account already holds; one real account
@@ -399,6 +425,12 @@ gave `8 ok, 17 create, 1 drift, 1 unknowable, 1 manual`:
 | `drift` | Exists but differs from what the dashboard expects | Read it and decide (below) |
 | `manual` | Setup will not change it for you | Do it by hand, or pass the flag it names |
 | `unknowable` | Cloudflare will not show it (a secret, usually) | Read it (below) |
+
+Among the lines are three for the sign-in emails: an **Access group** named
+`Officer Dashboard sign-in emails`; on an install that already runs, **Sign-in group in
+the policy**, marked `create` when step D will add that group to the Officer Dashboard
+allow policy; and **Access sync token**, always `unknowable` in a preview, because a
+preview cannot see the host's files (step D reports it).
 
 It closes with **Needs your attention**, which says for each item what was found, what
 was expected, why setup will not change it, and what to do. On a typical account,
@@ -444,13 +476,18 @@ changes anything, and it never deletes.
 
 ```sh
 <install-dir>/scripts/setup apply --token-file <values-dir>/cloudflare-token \
+  --access-sync-token-file <values-dir>/cloudflare-access-sync-token \
   --officers-email <your email> \
   --launchpad-email <your email>
 ```
 
-Repeat `--officers-email` for each officer who should be able to sign in from day one;
-you can add more later in Cloudflare. **Both groups need at least one email.** If you
-have nobody for Launchpad yet, give your own.
+**Give your own email with `--officers-email`.** The Officers group is the list you keep
+by hand, and the one the dashboard never touches: whoever is in it can always get a
+sign-in code, even if the dashboard's own list is ever wrong, paused or out of date.
+Keep yourself and the other owners in it. Everyone else gets in through the dashboard:
+once the stack runs, inviting or adding an officer with their sign-in email is enough,
+so you do not need to list every officer here. **Both groups need at least one email.**
+If you have nobody for Launchpad yet, give your own.
 
 *You should see,* in order:
 
@@ -471,10 +508,25 @@ have nobody for Launchpad yet, give your own.
    Cloudflare is set up for <your-hostname>: every step read back ok, except the items under Needs your attention above.
    ```
 
-It creates the one-time PIN sign-in, the Officers and Launchpad groups, the Access
+It creates the one-time PIN sign-in, the Officers and Launchpad groups, the sign-in
+group the dashboard keeps up to date, the Access
 applications (three for the dashboard and one for the backups), the services token,
 three rules, the backup database and Worker with its hostname, and it fetches the tunnel's token. Each secret Cloudflare hands out goes
 straight into its file under `secrets/`; none is printed.
+
+After the Cloudflare steps it writes six settings into `dashboard.env`, and prints one
+line for each under two headings:
+
+| Heading in the output | Settings | Written when |
+| --- | --- | --- |
+| **Access verification in dashboard.env** | `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD`, `CLOUDFLARE_ACCESS_SERVICE_AUD` | The Officer Dashboard application and its services application exist. The dashboard then checks that each request really came through Cloudflare Access, and learns which email the person signed in with |
+| **Sign-in email sync** | `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE`, `CLOUDFLARE_ACCESS_SYNC_GROUP_ID`, `CLOUDFLARE_ACCOUNT_ID` | The sign-in group exists, the allow policy includes it, and the second token is installed as `secrets/app/cloudflare-access-sync-token` (owner `10001:10001`, mode `0400`) |
+
+Each set is written whole or not at all, and a setting that already has a value is
+kept. *You should see* `update` (or, on a later run, `exists`) beside all six. The
+second token is copied from your value file into `secrets/app/`; it is never printed.
+Nothing is synced yet: once the stack runs, you approve the first pass in the dashboard
+(step G).
 
 **Then check three things by hand** in the Cloudflare dashboard, because setup cannot
 read them back:
@@ -492,6 +544,9 @@ read them back:
 | --- | --- | --- |
 | Exit 1 or 2, "token lacks …" or a refused request | A permission is missing | Add it to the token (step C) and run the same command again; it continues where it stopped and makes nothing twice |
 | "must be created, and Cloudflare needs at least one member" | A group has no email | Add `--officers-email` or `--launchpad-email` |
+| "`--access-sync-token-file` holds the setup token itself", or "the same token as CLOUDFLARE_API_TOKEN_FILE" | The second token must be its own | Create it as step C says, save it in its own file, run `apply` again. Nothing was changed |
+| `missing  secrets/app/cloudflare-access-sync-token` under **Sign-in email sync** | No second token was given. Everything else is done | Run `apply` again with `--access-sync-token-file`. Until then people get a sign-in code only if they are in the Officers group |
+| `conflict` or `not written` under either heading | A setting already holds another value, or the allow policy is not one setup will add to | The line says which, and what to do. Setup never replaces a setting. Details: [Cloudflare setup, step 11](cloudflare.md#done-by-setup) |
 | Exit 3, "Do not start the stack yet" | Something that decides who can reach the hostname is unresolved | Resolve the line it names, run `apply` again |
 | Exit 3, "check by hand" about a local cloudflared `config.yml` | The tunnel is configured on a machine, which setup cannot read | Check that its ingress sends the hostname to `http://dashboard:8090` |
 
@@ -631,7 +686,7 @@ that receives its notifications.
 2. Sign in to Discord as yourself, pick the server and channel for dashboard
    notifications, and approve.
 3. The browser goes to your dashboard's hostname. Cloudflare asks for your email and
-   sends a code; use an email you gave in step D.
+   sends a code; use the email you gave with `--officers-email` in step D.
 4. The dashboard shows a **setup code**. Paste it into the terminal. It is a secret:
    never send it to anyone.
 5. The terminal shows which Discord account approved. Check it is yours and type `yes`.
@@ -654,6 +709,13 @@ setup** (from version 0.16.0). It runs once and has four steps:
 3. **Review:** the install checklist (backups, notifications, Google). Nothing here
    blocks you. Choose **Finish setup**.
 4. **Invite your first officers.** You can skip this and invite people later.
+
+**Your sign-in email and the first pass of the sync.** The dashboard records the email
+you passed Cloudflare with as your own sign-in email; you do not type it. When step D
+wrote the sign-in sync's settings, the sync starts as a preview and adds nobody: the
+**Review** step and the **Setup** page say that it is waiting, show who it would add,
+and have the button to start it. Only an owner can. Until you start it, an invitation
+still saves, and the page says the invited person will not get a sign-in code yet.
 
 Then you fill in your own profile. Until you finish step 3, nobody can be invited or
 added. Everything you entered can be changed later in **Settings**, by owners and
@@ -710,10 +772,12 @@ expires.
    *You should see* "Finished officer-dashboard-update.service". Automatic updates stay
    off until you turn them on. How to update, by hand or automatically:
    [Update the dashboard](updating.md).
-2. **Delete the value files, now.** The Discord values are stored where the dashboard
-   reads them, so the copies can go. Delete the Cloudflare token as well, both in
-   Cloudflare (**Manage account** → **Account API tokens**) and on the host. If you ever
-   need `preview` again, make a new token then:
+2. **Delete the value files, now.** The Discord values and the dashboard's own
+   Cloudflare token are stored where the dashboard reads them, so the copies can go.
+   Delete setup's Cloudflare token as well, both in
+   Cloudflare (**Manage account** → **Account API tokens**) and on the host. Keep the
+   second token, `officer-dashboard access sync`, in Cloudflare: the dashboard uses it
+   every day. If you ever need `preview` again, make a new setup token then:
 
    ```sh
    rm -r <values-dir>
@@ -722,8 +786,9 @@ expires.
    you have never restored is a hope, not a backup.
 4. **Connect Google services** from the **Setup** page, if you use them
    ([step 7](#7-sign-in-and-connect-services)).
-5. Optional, off by default: let the dashboard keep the officers' Cloudflare sign-in
-   emails in step with its own officers list
+5. If step D printed `missing` for the second token, the dashboard does not yet keep
+   the officers' Cloudflare sign-in emails in step with its own officers list: create
+   the token and run `apply` again
    ([Cloudflare setup, step 11](cloudflare.md#11-optional-let-the-dashboard-manage-officers)).
 
 That is the end of the normal install.

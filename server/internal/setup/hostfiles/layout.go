@@ -82,6 +82,19 @@ var Secrets = []SecretSpec{
 	{Name: "backup-access-client-secret", Path: "secrets/backup/access-client-secret", Owner: AppIDs, EnvFile: "backup.env", EnvKey: "BACKUP_ACCESS_CLIENT_SECRET_FILE", EnvValue: "/run/secrets/backup/access-client-secret"},
 }
 
+// AccessSyncToken is the narrow Cloudflare API token the dashboard's sign-in sync writes
+// its Access group with (docs/deploy/cloudflare.md step 11): the admin creates it,
+// `setup apply --access-sync-token-file` installs it here, and the dashboard reads it
+// through CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE.
+//
+// It is deliberately not in Secrets: `setup host` writes each secret's env key as soon as
+// its file exists, but the dashboard refuses to start when this key is set without
+// CLOUDFLARE_ACCESS_SYNC_GROUP_ID and CLOUDFLARE_ACCOUNT_ID. Only the apply writes the
+// three, together, once the group exists. `setup host` and `setup verify` still check the
+// file's owner and mode when it is there.
+var AccessSyncToken = SecretSpec{Name: "cloudflare-access-sync-token", Path: "secrets/app/cloudflare-access-sync-token", Owner: AppIDs,
+	EnvFile: "dashboard.env", EnvKey: "CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE", EnvValue: "/run/secrets/app/cloudflare-access-sync-token", Optional: true}
+
 // LookupSecret finds a secret by name.
 func LookupSecret(name string) (SecretSpec, bool) {
 	for _, s := range Secrets {

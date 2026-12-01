@@ -142,9 +142,11 @@ var workerSubresource = regexp.MustCompile(`^/accounts/[^/]+/workers/scripts/[^/
 
 // Fixture IDs.
 const (
-	Host      = "officers.example.org"
-	Backup    = "backups.example.org"
-	AccountID = "acct-1"
+	Host   = "officers.example.org"
+	Backup = "backups.example.org"
+	// AccountID has the shape of a real account ID (32 hex characters), which the
+	// dashboard requires of CLOUDFLARE_ACCOUNT_ID before it starts the sign-in sync.
+	AccountID = "acc0000000000000000000000000acc1"
 	ZoneID    = "zone-1"
 	TunnelID  = "6ff42ae2-765d-4adf-8112-31c55c1551ef"
 )
@@ -397,8 +399,19 @@ func LiveEmptyD1() map[string]Response {
 	return r
 }
 
-// Complete is an account set up exactly as the docs describe, by hand in the dashboard.
-func Complete() map[string]Response {
+// SignInGroupID is the dashboard's own sync group in Complete.
+const SignInGroupID = "0a1b2c3d-1111-4222-8333-444455556666"
+
+// Complete is an account set up exactly as the docs describe, by hand in the dashboard,
+// the sign-in group the dashboard's sync writes included (cloudflare.md step 11).
+func Complete() map[string]Response { return complete(true) }
+
+// BeforeSignIn is Complete as a finished install was before setup managed the sign-in
+// group: the group does not exist, and the site's allow policy includes only the
+// hand-typed Officers and Launchpad groups.
+func BeforeSignIn() map[string]Response { return complete(false) }
+
+func complete(signIn bool) map[string]Response {
 	r := Fresh()
 	tunnelAndBackups(r)
 	r[acct("/access/organizations")] = Response{Result: map[string]any{"auth_domain": "club.cloudflareaccess.com", "name": "club", "session_duration": "730h"}}
@@ -411,6 +424,12 @@ func Complete() map[string]Response {
 		map[string]any{"id": "g-officers", "name": "Officers", "include": []any{map[string]any{"email": map[string]any{"email": "a@example.org"}}}},
 		map[string]any{"id": "g-launchpad", "name": "Launchpad"},
 	}}
+	siteGroups := []any{group("g-officers"), group("g-launchpad")}
+	if signIn {
+		r[acct("/access/groups")] = Response{Result: append(r[acct("/access/groups")].Result.([]any),
+			map[string]any{"id": SignInGroupID, "name": "Officer Dashboard sign-in emails", "include": []any{map[string]any{"email": map[string]any{"email": "nobody@officer-dashboard.invalid"}}}})}
+		siteGroups = append(siteGroups, group(SignInGroupID))
+	}
 	r[acct("/access/service_tokens")] = Response{Result: []any{
 		serviceToken("st-services", "officer-dashboard services", "2027-11-20T00:00:00Z"),
 		serviceToken("st-backups", "dashboard-backups-host", "2126-11-20T00:00:00Z"),
@@ -418,7 +437,7 @@ func Complete() map[string]Response {
 	r[acct("/access/apps")] = Response{Result: []any{
 		app("app-x", "Wiki", nil, []any{}, "wiki.example.org"),
 		app("app-site", "Officer Dashboard", map[string]any{"session_duration": "730h", "allowed_idps": []any{"idp-otp"}, "auto_redirect_to_identity": true},
-			[]any{policy("pol-site", "Officers and Launchpad", "allow", group("g-officers"), group("g-launchpad"))}, Host),
+			[]any{policy("pol-site", "Officers and Launchpad", "allow", siteGroups...)}, Host),
 		app("app-agents", "Officer Dashboard: agents (bypass)", nil,
 			[]any{policy("pol-agents", "Bypass", "bypass", map[string]any{"everyone": map[string]any{}})},
 			Host+"/mcp", Host+"/oauth/register", Host+"/oauth/token", Host+"/.well-known/oauth-protected-resource",
@@ -428,7 +447,7 @@ func Complete() map[string]Response {
 		app("app-backups", "Backup sink", nil, []any{policy("pol-backups", "backup host only", "non_identity", token("st-backups"))}, Backup),
 	}}
 	r[acct("/access/policies")] = Response{Result: []any{
-		withCount(policy("pol-site", "Officers and Launchpad", "allow", group("g-officers"), group("g-launchpad")), 1),
+		withCount(policy("pol-site", "Officers and Launchpad", "allow", siteGroups...), 1),
 		withCount(policy("pol-agents", "Bypass", "bypass", map[string]any{"everyone": map[string]any{}}), 1),
 		withCount(policy("pol-services", "Service token", "non_identity", token("st-services")), 1),
 		withCount(policy("pol-backups", "backup host only", "non_identity", token("st-backups")), 1),

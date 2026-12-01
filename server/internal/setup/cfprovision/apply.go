@@ -205,6 +205,22 @@ func (e *Engine) apply(ctx context.Context, actions []plan.Action, reviewed *App
 	return e.outputs, nil
 }
 
+// AccessIDs are the non-secret Access identifiers the dashboard's settings name, as the
+// last reading of the account showed them ("" for what was not found): the team domain,
+// the audience tags of the site and services applications, the sign-in group and the account.
+type AccessIDs struct {
+	TeamDomain, SiteAUD, ServicesAUD, SignInGroupID, AccountID string
+}
+
+// AccessIDs returns them from the last reading of the account.
+func (e *Engine) AccessIDs() AccessIDs {
+	ids := AccessIDs{TeamDomain: e.o.Org.AuthDomain, SiteAUD: e.o.Apps[plan.AppSite].AUD, ServicesAUD: e.o.Apps[plan.AppServices].AUD, AccountID: e.o.Zone.AccountID}
+	if g := e.o.Groups[plan.GroupSignIn]; g.Found && g.Unknown == "" {
+		ids.SignInGroupID = g.ID
+	}
+	return ids
+}
+
 // TokenExpiry is each service token's expires_at as Cloudflare listed it in the last
 // reading of the account ("" when not found or not given). It is no secret.
 func (e *Engine) TokenExpiry() (services, backups string) {
@@ -318,6 +334,13 @@ func (e *Engine) facts(ctx context.Context, actions []plan.Action) (Facts, error
 		return f, err
 	}
 	f.RateLimitRules, f.RateLimitUnknown = e.rateLimitRules(ctx)
+	for _, a := range actions {
+		if a.ID == plan.SignInPolicyID && a.Kind == plan.Create {
+			if f.SignInPolicyShared, err = e.signInShared(ctx); err != nil {
+				return f, err
+			}
+		}
+	}
 	if e.opt.AllowBotFightModeOff && e.o.BotFightMode.On != nil && *e.o.BotFightMode.On {
 		// GET /zones/{zone_id}/dns_records: every record name, to show what else the
 		// zone-wide switch affects.
@@ -357,6 +380,12 @@ func (e *Engine) preflight(ctx context.Context, ap ApplyPlan) []string {
 				out = append(out, err.Error())
 			} else if problem != "" {
 				out = append(out, problem)
+			}
+		case StepPolicyInclude:
+			if t, ok := e.signInTarget(); ok {
+				if _, err := e.rawPolicy(ctx, t); err != nil {
+					out = append(out, err.Error())
+				}
 			}
 		case StepRoute:
 			if !e.o.Tunnel.Found {
@@ -418,6 +447,8 @@ func (e *Engine) run(ctx context.Context, s Step) (string, error) {
 		return e.serviceToken(ctx, s)
 	case StepApp:
 		return e.createApp(ctx, s)
+	case StepPolicyInclude:
+		return e.o.Groups[plan.GroupSignIn].ID, e.signInInclude(ctx, s)
 	case StepRule:
 		return e.createRule(ctx, s)
 	case StepTunnel:
@@ -600,12 +631,23 @@ func writable(obj map[string]json.RawMessage, fields []string) map[string]json.R
 // later run refuses to start while that record exists.
 func (e *Engine) readModifyWrite(ctx context.Context, s Step, path, readPerm, writePerm, ref, record string,
 	before, body map[string]json.RawMessage, skip ...string) error {
-	if err := e.send(ctx, s, "PUT", path, ref, writePerm, body, nil); err != nil {
+	read := func() (map[string]json.RawMessage, error) { return e.rawObject(ctx, readPerm, path) }
+	if _, err := e.modifyAndCompare(ctx, s, path, read, writePerm, ref, record, before, body, skip...); err != nil {
 		return err
 	}
-	after, err := e.rawObject(ctx, readPerm, path)
+	return e.verify(ctx, s, "")
+}
+
+// modifyAndCompare is readModifyWrite without the plan check at its end: it PUTs body,
+// reads the object back with read and returns it once nothing but the skip keys changed.
+func (e *Engine) modifyAndCompare(ctx context.Context, s Step, path string, read func() (map[string]json.RawMessage, error), writePerm, ref, record string,
+	before, body map[string]json.RawMessage, skip ...string) (map[string]json.RawMessage, error) {
+	if err := e.send(ctx, s, "PUT", path, ref, writePerm, body, nil); err != nil {
+		return nil, err
+	}
+	after, err := read()
 	if err != nil {
-		return fmt.Errorf("%s: the write succeeded, but reading it back failed: %w", s.Title, err)
+		return nil, fmt.Errorf("%s: the write succeeded, but reading it back failed: %w", s.Title, err)
 	}
 	changed, added := changedKeys(before, after, skip...)
 	for _, k := range added {
@@ -622,9 +664,9 @@ func (e *Engine) readModifyWrite(ctx context.Context, s Step, path, readPerm, wr
 		} else {
 			got = append(got, "old values saved to "+file+"; setup will not run again until you restore them and delete that file")
 		}
-		return &VerifyError{Step: s.Title, Expected: "only " + skip[0] + " to change", Got: got}
+		return nil, &VerifyError{Step: s.Title, Expected: "only " + skip[0] + " to change", Got: got}
 	}
-	return e.verify(ctx, s, "")
+	return after, nil
 }
 
 func orMissing(v json.RawMessage) string {
@@ -705,8 +747,14 @@ func (e *Engine) idp(ctx context.Context, s Step) (string, error) {
 // (name; "include: array of AccessRule"; "EmailRule object { email }" → {"email":{"email":…}})
 func (e *Engine) createGroup(ctx context.Context, s Step) (string, error) {
 	g := e.group(s.Key)
+	members := e.opt.GroupEmails[s.Key]
+	if s.Key == plan.GroupSignIn {
+		// The dashboard's sync fills this group. The placeholder is there only because a
+		// group needs one include rule; it is at a domain that cannot receive mail.
+		members = []string{plan.SignInPlaceholderEmail}
+	}
 	var include []any
-	for _, m := range e.opt.GroupEmails[s.Key] {
+	for _, m := range members {
 		include = append(include, map[string]any{"email": map[string]any{"email": m}})
 	}
 	body := map[string]any{"name": g.Name, "include": include}

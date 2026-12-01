@@ -306,7 +306,7 @@ func TestSetupStatusStepsFromWhatTheServerKnows(t *testing.T) {
 		t.Fatalf("fresh: %v", st)
 	}
 	// The access sync is optional and not configured here: off, with where to read about it.
-	if st["access-sync"]["state"] != "off" || !strings.Contains(st["access-sync"]["command"].(string), "cloudflare.md step 11") {
+	if st["access-sync"]["state"] != "off" || !strings.Contains(st["access-sync"]["command"].(string), "scripts/setup apply") || !strings.Contains(st["access-sync"]["command"].(string), "--access-sync-token-file") {
 		t.Fatalf("access sync: %v", st["access-sync"])
 	}
 	if st["tokens"]["command"] != "scripts/setup verify" {

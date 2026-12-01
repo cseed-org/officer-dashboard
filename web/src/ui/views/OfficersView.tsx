@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
-import type { Contact, CurrentUser, DMResult, Invite, InviteResponse, Officer, OfficerActivityResponse, ProfileResponse, SubteamOption } from '../../lib/contracts';
-import { ACCESS_EMAIL_LABEL, accessEmailHint, canSetAccessEmail, normalizeAccessEmail } from '../../lib/accessEmail';
+import type { Contact, CurrentUser, DMResult, Invite, InviteResponse, Officer, OfficerActivityResponse, ProfileResponse, SignInAttention, SubteamOption } from '../../lib/contracts';
+import { ACCESS_EMAIL_HELP, ACCESS_EMAIL_LABEL, ACCESS_EMAIL_REQUIRED, accessEmailHint, canSetAccessEmail, inviteCodeNotice, normalizeAccessEmail, signInStatus } from '../../lib/accessEmail';
 import { AccessChip, AccessSyncBanner, AccessSyncPanel } from './AccessSyncPanel';
 import { ROLE_HUE, type Hue } from '../../lib/colors';
 import { setParams } from '../../lib/nav';
@@ -50,6 +50,15 @@ const OFFICER_COLUMNS: Column<OfficerSort>[] = [
   { label: 'Since', sort: 'since', width: '14%' },
   { label: 'Contact', width: '16%' },
 ];
+/** Directors and leadership also see each person's sign-in email and where it stands. */
+const OFFICER_COLUMNS_MANAGE: Column<OfficerSort>[] = [
+  { label: 'Name', sort: 'name', width: '27%' },
+  { label: 'Teams', width: '13%' },
+  { label: 'Role', width: '17%' },
+  { label: ACCESS_EMAIL_LABEL, width: '22%' },
+  { label: 'Since', sort: 'since', width: '9%' },
+  { label: 'Contact', width: '12%' },
+];
 type OfficerSort = 'name' | 'since';
 /** "Fall 2026" → 2026.75 so terms sort in calendar order; anything else sorts as text. */
 const termValue = (t: string | null) => {
@@ -61,8 +70,9 @@ const sortOfficers = (rows: Officer[], sort: Sort<OfficerSort> | null) =>
   sortBy(rows, sort, (o, k) => (k === 'name' ? o.name : termValue(o.startTerm)));
 
 /** One directory row: avatar and name (opens the drawer), teams, role, start term, contact. */
-function OfficerRow({ o, onOpen }: { o: Officer; onOpen: () => void }) {
+function OfficerRow({ o, onOpen, manage }: { o: Officer; onOpen: () => void; manage: boolean }) {
   const [status] = statusOf(o);
+  const signIn = signInStatus(o.access, !!o.accessEmail);
   const sub = [o.title, o.active && status !== 'Active' ? status : null].filter(Boolean).join(' · ');
   return (
     <PersonRow onOpen={onOpen} data={{ 'data-officer': o.id, 'data-person-row': o.id }}>
@@ -79,11 +89,56 @@ function OfficerRow({ o, onOpen }: { o: Officer; onOpen: () => void }) {
           </>
         )}
       </td>
+      {manage && (
+        <td data-cell="sign-in" data-sign-in={signIn.kind}>
+          <span class="people-cell">
+            {o.accessEmail ? <span data-sign-in-email>{o.accessEmail}</span> : <span class="muted">None</span>}
+            <span class="cell-sub" data-sign-in-status>
+              {signIn.text}
+            </span>
+          </span>
+        </td>
+      )}
       <td class="muted">{o.startTerm ?? '—'}</td>
       <td>
         <ContactLinks email={o.schoolEmail || o.personalEmail} discordId={o.discordId} linkedin={safeUrl(o.linkedin)} />
       </td>
     </PersonRow>
+  );
+}
+
+/**
+ * Leadership's short list of active people who cannot be sent a sign-in code: no sign-in
+ * email, or one that clashed when they signed in. Each name opens the person to fix it.
+ */
+function SignInAttentionList({ items, onOpen }: { items: SignInAttention[]; onOpen: (id: string) => void }) {
+  if (!items.length) return null;
+  return (
+    <div class="notice notice--attention stack" role="status" data-sign-in-attention>
+      <p>
+        <strong>
+          {items.length === 1 ? '1 active person has' : `${items.length} active people have`} no usable sign-in email.
+        </strong>{' '}
+        They cannot be sent a one-time code. Open each one and set it under Manage, or it is filled in the next time they sign in through Cloudflare.
+      </p>
+      <ul class="access-sync-list">
+        {items.map((a) => (
+          <li key={a.userId} data-sign-in-attention-item={a.kind}>
+            <button type="button" class="btn btn--text" onClick={() => onOpen(a.userId)}>
+              {a.name}
+            </button>
+            {a.kind === 'conflict' ? (
+              <span class="small">
+                {' '}
+                signed in to Cloudflare as <span class="mono">{a.email}</span>, which is already the sign-in email {a.heldBy === 'invite' ? `on the open invite for ${a.heldByName}` : `of ${a.heldByName}`}. Nothing was changed: give one of them a different address.
+              </span>
+            ) : (
+              <span class="small"> has no sign-in email.</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -189,7 +244,6 @@ export function InviteDialog({
   dmConfigured,
   prefill,
   onSent,
-  syncOn,
 }: {
   open: boolean;
   onClose: () => void;
@@ -197,7 +251,6 @@ export function InviteDialog({
   dmConfigured: boolean | null;
   prefill: { name: string; discordId: string; subteamIds: string[]; accessEmail: string | null } | null;
   onSent: () => void;
-  syncOn: boolean;
 }) {
   const [name, setName] = useState('');
   const [discordId, setDiscordId] = useState('');
@@ -234,19 +287,19 @@ export function InviteDialog({
     if (!/^\d{17,20}$/.test(discordId.trim())) errs.discordId = 'Discord IDs are 17–20 digits';
     if (!subteamIds.length) errs.subteamIds = 'Choose at least one team';
     if (accessEmail.trim() && !EMAIL_RE.test(accessEmail.trim())) errs.accessEmail = 'That isn’t an email address';
-    // While the sync is on the email is how they reach the invite link (a re-invite keeps the one it has).
-    else if (syncOn && !accessEmail.trim() && !prefill?.accessEmail) errs.accessEmail = 'Required while the Cloudflare access sync is on: it’s where they get their sign-in code';
+    // Everyone has a sign-in email (a re-invite keeps the one the invite already has).
+    else if (!accessEmail.trim() && !prefill?.accessEmail) errs.accessEmail = ACCESS_EMAIL_REQUIRED;
     if (!dm && !link) errs.method = 'Choose one or both';
     setErrors(errs);
     setError(null);
     if (Object.keys(errs).length) {
       if (!errs.name && !errs.discordId && errs.subteamIds) focusTeamPicker('inv-team');
+      else if (!errs.name && !errs.discordId && errs.accessEmail) document.getElementById('inv-access')?.focus();
       return;
     }
     setBusy(true);
     try {
-      // An empty field is left out, so re-inviting someone never clears the email their
-      // pending invite already has. Removing it is done in Edit invite details.
+      // An empty field is left out: a re-invite then keeps the email the pending invite has.
       const email = normalizeAccessEmail(accessEmail);
       const r = await api('inviteCreate', { body: { name: name.trim(), discordId: discordId.trim(), subteamIds, method, ...(email ? { accessEmail: email } : {}) } });
       setResult(r);
@@ -304,12 +357,14 @@ export function InviteDialog({
         </div>
         <div class="field">
           <label class="field-label" for="inv-access">
-            {ACCESS_EMAIL_LABEL} <span class="muted">{syncOn ? '(required)' : '(optional)'}</span>
+            {ACCESS_EMAIL_LABEL} <span class="muted">(required)</span>
           </label>
           <input
             class="input"
             id="inv-access"
             type="email"
+            required
+            aria-required="true"
             autocomplete="off"
             value={accessEmail}
             disabled={!!result}
@@ -319,7 +374,7 @@ export function InviteDialog({
             data-invite-access-email
           />
           <p class="field-hint" id="inv-access-hint">
-            {accessEmailHint(syncOn)}
+            {ACCESS_EMAIL_HELP}
           </p>
           {fe('accessEmail')}
         </div>
@@ -357,7 +412,12 @@ export function InviteDialog({
             {result.reinvited && <p class="notice">They already had a pending invite. It now has these details and a new link; the old link stopped working.</p>}
             {result.reinvited && !accessEmail.trim() && result.invite.accessEmail && (
               <p class="small muted" data-invite-access-kept>
-                Their Cloudflare sign-in email stays {result.invite.accessEmail}. To remove it, use Edit details on the invite.
+                Their sign-in email stays {result.invite.accessEmail}. To change it, use Edit details on the invite.
+              </p>
+            )}
+            {inviteCodeNotice(result.invite.access) && (
+              <p class="notice notice--attention" role="status" data-invite-no-code={result.invite.access?.state ?? 'sync_off'}>
+                {inviteCodeNotice(result.invite.access)}
               </p>
             )}
             <DMStatus dm={result.dm} />
@@ -389,7 +449,7 @@ export function InviteDialog({
 // ─────────────────────────── edit invite details ───────────────────────────
 
 /** Fix the name or teams of an invite before setup is finished (an invitee's correction). */
-function InviteEditDialog({ invite, subteams, onClose, onSaved, syncOn }: { invite: Invite | null; subteams: SubteamOption[]; onClose: () => void; onSaved: (i: Invite) => void; syncOn: boolean }) {
+function InviteEditDialog({ invite, subteams, onClose, onSaved }: { invite: Invite | null; subteams: SubteamOption[]; onClose: () => void; onSaved: (i: Invite) => void }) {
   const [name, setName] = useState('');
   const [subteamIds, setSubteamIds] = useState<string[]>([]);
   const [accessEmail, setAccessEmail] = useState('');
@@ -414,8 +474,10 @@ function InviteEditDialog({ invite, subteams, onClose, onSaved, syncOn }: { invi
       document.getElementById('inv-edit-name')?.focus();
       return;
     }
-    if (!emailLocked && accessEmail.trim() && !EMAIL_RE.test(accessEmail.trim())) {
-      setErrors({ accessEmail: 'That isn’t an email address' });
+    // The email can be changed, never removed. An invite from before it was required may
+    // have none: then it has to be given before anything else is saved.
+    if (!emailLocked && (!accessEmail.trim() || !EMAIL_RE.test(accessEmail.trim()))) {
+      setErrors({ accessEmail: accessEmail.trim() ? 'That isn’t an email address' : ACCESS_EMAIL_REQUIRED });
       document.getElementById('inv-edit-access')?.focus();
       return;
     }
@@ -426,7 +488,7 @@ function InviteEditDialog({ invite, subteams, onClose, onSaved, syncOn }: { invi
       // The email is sent only when it changed, so saving a name never puts back an email
       // another director changed since this list loaded.
       const nextEmail = normalizeAccessEmail(accessEmail);
-      const emailChanged = !emailLocked && nextEmail !== (invite.accessEmail ?? null);
+      const emailChanged = !emailLocked && !!nextEmail && nextEmail !== (invite.accessEmail ?? null);
       // Teams likewise, so a name fix never puts back a team another director removed.
       const teamsChanged = !sameTeamIds(subteamIds, invite.subteams.map((t) => t.id));
       const r = await api('inviteUpdate', { params: { id: invite.id }, body: { name: name.trim(), ...(teamsChanged ? { subteamIds } : {}), ...(emailChanged ? { accessEmail: nextEmail } : {}) } });
@@ -466,12 +528,14 @@ function InviteEditDialog({ invite, subteams, onClose, onSaved, syncOn }: { invi
         <TeamPicker id="inv-edit-team" teams={subteams} value={subteamIds} error={errors.subteamIds ?? errors.subteamId} onChange={setSubteamIds} />
         <div class="field">
           <label class="field-label" for="inv-edit-access">
-            {ACCESS_EMAIL_LABEL} <span class="muted">(optional)</span>
+            {ACCESS_EMAIL_LABEL} {!emailLocked && <span class="muted">(required)</span>}
           </label>
           <input
             class="input"
             id="inv-edit-access"
             type="email"
+            required={!emailLocked}
+            aria-required={emailLocked ? undefined : 'true'}
             autocomplete="off"
             value={accessEmail}
             disabled={emailLocked}
@@ -481,7 +545,7 @@ function InviteEditDialog({ invite, subteams, onClose, onSaved, syncOn }: { invi
             data-invite-edit-access-email
           />
           <p class="field-hint" id="inv-edit-access-hint">
-            {emailLocked ? 'They’ve accepted, so this is on their account now. Change it from their page in the directory.' : `${accessEmailHint(syncOn)} Clear the field and save to remove it.`}
+            {emailLocked ? 'They’ve accepted, so this is on their account now. Change it from their page in the directory.' : `${ACCESS_EMAIL_HELP} It can be changed, not removed.`}
           </p>
           {fe('accessEmail')}
         </div>
@@ -532,7 +596,6 @@ function InvitesSection({
   onResend,
   confirm,
   subteams,
-  syncOn,
 }: {
   invites: Invite[];
   dmConfigured: boolean;
@@ -540,7 +603,6 @@ function InvitesSection({
   onResend: (i: Invite) => void;
   confirm: (c: Confirm) => void;
   subteams: SubteamOption[];
-  syncOn: boolean;
 }) {
   const [note, setNote] = useState<string | null>(null);
   const [editing, setEditing] = useState<Invite | null>(null);
@@ -557,6 +619,11 @@ function InvitesSection({
     setPendingIds(new Set(pendingInvites.current));
     setNote(null);
     try {
+      // An invite from before the sign-in email was required has none, and cannot be resent without it.
+      if (!i.accessEmail) {
+        setNote(`${i.name}’s invite has no sign-in email. Add one with Edit details, then resend.`);
+        return;
+      }
       // No teams: a reissue only rotates the link and keeps the teams the invite has now.
       const r = await api('inviteCreate', { body: { name: i.name, discordId: i.discordId, method } });
       if (method === 'link') {
@@ -704,7 +771,6 @@ function InvitesSection({
       <InviteEditDialog
         invite={editing}
         subteams={subteams}
-        syncOn={syncOn}
         onClose={() => setEditing(null)}
         onSaved={(i) => {
           setEditing(null);
@@ -792,6 +858,11 @@ function OfficerDrawer({
     const next = normalizeAccessEmail(accessEmail);
     if (next && !EMAIL_RE.test(next)) {
       setAccessNote({ ok: false, text: 'That isn’t an email address.' });
+      return;
+    }
+    // An active person always has one: it is where their one-time code goes.
+    if (!next && o.active) {
+      setAccessNote({ ok: false, text: 'A sign-in email can be changed but not removed: it is where their one-time code goes.' });
       return;
     }
     setBusy(true);
@@ -1280,7 +1351,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
 
   if (list.status === 'loading') return <Loading rows={8} label="Loading officers" />;
   if (list.status === 'error') return <ErrorState error={list.error} onRetry={list.reload} />;
-  const { subteams, canManage, canChangeRoles } = list.data;
+  const { subteams, canManage, canChangeRoles, signInAttention = [] } = list.data;
   const activeRows = sortOfficers(filtered.filter((o) => o.active), sort);
   const ex = sortOfficers(filtered.filter((o) => !o.active), sort);
   const active = officers.filter((o) => o.active).length;
@@ -1319,6 +1390,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
           )}
         </div>
       </div>
+      {section === 'directory' && <SignInAttentionList items={signInAttention} onOpen={person.open} />}
       {isDirector && section === 'directory' && <AccessSyncBanner s={sync} />}
       {isDirector && section === 'directory' && sync && <AccessSyncPanel s={sync} onChanged={refresh} />}
       {section === 'directory' && (
@@ -1332,7 +1404,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
               section="officers"
               title="Officers"
               count={activeRows.length}
-              columns={OFFICER_COLUMNS}
+              columns={canManage ? OFFICER_COLUMNS_MANAGE : OFFICER_COLUMNS}
               sort={sort}
               onSort={setSort}
               empty={
@@ -1344,7 +1416,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
               }
             >
               {activeRows.map((o) => (
-                <OfficerRow key={o.id} o={o} onOpen={() => person.open(o.id)} />
+                <OfficerRow key={o.id} o={o} onOpen={() => person.open(o.id)} manage={canManage} />
               ))}
             </PeopleGroup>
 
@@ -1388,7 +1460,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
             {ex.length > 0 && (
               <PeopleGroup section="ex-officers" title="Ex-Officers" caption="Ex-officers (access ended)" count={ex.length} columns={OFFICER_COLUMNS} sort={sort} onSort={setSort}>
                 {ex.map((o) => (
-                  <OfficerRow key={o.id} o={o} onOpen={() => person.open(o.id)} />
+                  <OfficerRow key={o.id} o={o} onOpen={() => person.open(o.id)} manage={false} />
                 ))}
               </PeopleGroup>
             )}
@@ -1405,7 +1477,6 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
           onChanged={refresh}
           confirm={setConfirm}
           subteams={subteams}
-          syncOn={syncOn}
           onResend={(i) => {
             setPrefill({ name: i.name, discordId: i.discordId, subteamIds: i.subteams.map((t) => t.id), accessEmail: i.accessEmail });
             setInviteOpen(true);
@@ -1438,7 +1509,6 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
           dmConfigured={invites?.dmConfigured ?? null}
           prefill={prefill}
           onSent={refresh}
-          syncOn={syncOn}
         />
       )}
       <MyProfileDrawer

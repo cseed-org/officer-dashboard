@@ -352,7 +352,7 @@ await call('lookups', { expect: 401 });
 }
 
 // ───────────── 3. purchase lifecycle: club purchase settled below the estimate ─────────────
-const createdB = await call('adminUserCreate', { who: leadership, body: { discordId: '100000000000000077', name: 'Second Director', subteamIds: ['team-operations', 'team-events'], role: 'director', title: 'Treasurer', email: 'second@example.org' } });
+const createdB = await call('adminUserCreate', { who: leadership, body: { discordId: '100000000000000077', name: 'Second Director', subteamIds: ['team-operations', 'team-events'], role: 'director', title: 'Treasurer', email: 'second@example.org', accessEmail: 'second.signin@example.org' } });
 const directorB = sessionFor(createdB.json.user.id);
 // Accounts added from Access finish setup before the rest of the API opens (V0.4).
 {
@@ -603,13 +603,17 @@ await call('calendarEmailDelete', { who: officer, params: { id: savedEmail.json.
   must((await rpc({ jsonrpc: '2.0', id: 2, method: 'ping' })).status === 401, 'disconnected agent is refused');
 }
 await call('inviteCreate', { who: officer, body: {}, expect: 403 });
-const invited = await call('inviteCreate', { who: directorA, body: { name:'New officer',discordId:'100000000000000088',subteamIds:['team-events','team-build'],method:'link' } });
+// Everyone has a sign-in email: an invite or a new account without one is refused, sync on or off.
+await call('inviteCreate', { who: directorA, body: { name:'New officer',discordId:'100000000000000088',subteamIds:['team-events','team-build'],method:'link' }, expect: 400 });
+await call('adminUserCreate', { who: directorA, body: { name:'No email',discordId:'100000000000000087',subteamIds:['team-events'] }, expect: 400 });
+const invited = await call('inviteCreate', { who: directorA, body: { name:'New officer',discordId:'100000000000000088',subteamIds:['team-events','team-build'],method:'link',accessEmail:'new.officer@example.org' } });
+must(invited.json.invite.access?.state === 'sync_off', 'the invite reply says the sign-in list sync is off', invited.json.invite);
 must(invited.json.invite.subteams.map((t) => t.name).join() === 'Build,Events', 'an invite carries several teams', invited.json.invite);
 // V0.3 officers: invites, directory, profile, onboarding and calendar delivery (no bot, SMTP or Google configured).
-const dmLess = await call('inviteCreate', { who: directorA, body: { name:'DM officer',discordId:'100000000000000089',subteamId:'team-build',method:'both' } });
+const dmLess = await call('inviteCreate', { who: directorA, body: { name:'DM officer',discordId:'100000000000000089',subteamId:'team-build',method:'both',accessEmail:'dm.officer@example.org' } });
 must(dmLess.json.dm.status === 'not_configured' && dmLess.json.link.includes('/login?invite='), 'no bot token falls back to copy-link');
 await call('inviteCreate', { who: directorA, body: { name:'Priya again',discordId:'100000000000000002',subteamId:'team-events' }, expect: 409 });
-// Access email (stored only; the Cloudflare sync is a later release): directors set it, officers never see it.
+// Sign-in email: directors set it, officers never see it; it changes but is never emptied.
 const withAccess = await call('inviteCreate', { who: directorA, body: { name:'Access officer',discordId:'100000000000000090',subteamId:'team-events',method:'link',accessEmail:'Access.Officer@example.org' } });
 must(withAccess.json.invite.accessEmail === 'access.officer@example.org', 'invite access email stored lower-case', withAccess.json.invite);
 await call('adminUserUpdate', { who: directorA, params:{id:'user-marcus'}, body:{accessEmail:'access.officer@example.org'}, expect:409 });
@@ -617,7 +621,17 @@ const marcusAccess = await call('adminUserUpdate', { who: directorA, params:{id:
 must(marcusAccess.json.user.accessEmail === 'marcus.access@example.org', 'account access email set', marcusAccess.json.user);
 must((await call('officersList', { who: officer })).json.officers.every((o) => o.accessEmail === undefined), 'officers never see access emails');
 must((await call('officersList', { who: directorA })).json.officers.some((o) => o.accessEmail === 'marcus.access@example.org'), 'directors see access emails');
-await call('inviteUpdate', { who: directorA, params: { id: withAccess.json.invite.id }, body: { accessEmail: null } });
+await call('adminUserUpdate', { who: directorA, params:{id:'user-marcus'}, body:{accessEmail:null}, expect:400 });
+await call('inviteUpdate', { who: directorA, params: { id: withAccess.json.invite.id }, body: { accessEmail: 'access.officer2@example.org' } });
+// Leadership (never directors or officers) gets the list of active people with no sign-in email.
+const attention = (await call('officersList', { who: leadership })).json.signInAttention;
+must(Array.isArray(attention) && attention.every((a) => a.kind === 'missing') && !attention.some((a) => a.userId === 'user-marcus'), 'leadership sees who has no sign-in email', attention);
+must((await call('officersList', { who: directorA })).json.signInAttention === undefined, 'directors do not get the sign-in attention list');
+// Leadership's own sign-in email, for organization setup: typed by hand when the server does not verify Cloudflare Access.
+await call('orgSetupSignInEmail', { who: directorA, expect: 403 });
+must((await call('orgSetupSignInEmail', { who: leadership })).json.verified === false, 'this server does not verify Cloudflare Access');
+await call('orgSetupSignInEmailPut', { who: leadership, body: { accessEmail: 'not-an-email' }, expect: 400 });
+must((await call('orgSetupSignInEmailPut', { who: leadership, body: { accessEmail: 'Sam.Signin@example.org' } })).json.email === 'sam.signin@example.org', 'leadership sets their own sign-in email');
 must((await call('invitesList', { who: directorA })).json.invites.length >= 2, 'invites listed');
 // The Cloudflare Access sync is off on this server (no CLOUDFLARE_ACCESS_SYNC_*): the status says so,
 // officers can't read it, and the owner actions refuse without touching Cloudflare.

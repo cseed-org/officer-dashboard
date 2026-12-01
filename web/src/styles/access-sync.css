@@ -1,0 +1,8 @@
+/* Cloudflare access: the sync panel, on the Officers page, the Setup page and organization setup. */
+.access-sync { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 14px 18px; }
+.access-sync > summary { cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
+.access-sync[open] > summary { margin-bottom: 12px; }
+.access-sync-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.access-sync-list li { overflow-wrap: anywhere; }
+.access-sync h4 { margin: 0; }
+.access-sync .stack p { margin: 0; }

@@ -278,7 +278,7 @@ func TestLiveWarningNamesTheSiteStep(t *testing.T) {
 	if _, err := r.apply(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(r.out.String(), "creates its Access application at step 5") {
+	if !strings.Contains(r.out.String(), "creates its Access application at step 6") {
 		t.Errorf("warning:\n%s", r.out.String())
 	}
 }

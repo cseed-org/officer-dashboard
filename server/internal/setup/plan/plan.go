@@ -465,7 +465,11 @@ func Diff(d Desired, o Observed) []Action {
 	for _, g := range d.Groups {
 		c := &check{a: Action{ID: "access.group." + g.Key, Resource: "Access group", Name: g.Name}}
 		if c.seen(o.Groups[g.Key]) {
-			c.notef("membership is never compared or changed")
+			if g.Key == GroupSignIn {
+				c.notef("setup never compares or changes its members: the dashboard's own sync writes them (docs/deploy/cloudflare.md step 11)")
+			} else {
+				c.notef("membership is never compared or changed")
+			}
 		}
 		c.todof(permissions)
 		add(c)
@@ -498,6 +502,10 @@ func Diff(d Desired, o Observed) []Action {
 	for _, spec := range d.Apps {
 		out = append(out, diffApp(d, spec, o))
 	}
+	if a, ok := diffSignInInclude(d, o); ok {
+		out = append(out, a)
+	}
+	out = append(out, syncTokenLine())
 
 	for _, spec := range d.Rules {
 		out = append(out, diffRule(d, spec, o.Rules[spec.Key]))
@@ -1102,6 +1110,15 @@ func diffApp(d Desired, spec AppSpec, o Observed) Action {
 		}
 	}
 	if matched < 0 {
+		// The doc's policy as it was before setup managed the sign-in group: every other
+		// include is there, only that group is missing. It is no drift for a person to fix:
+		// the "Sign-in group in the policy" line below adds the group.
+		if i := beforeSignIn(d, spec, o); i >= 0 {
+			matched = i
+			c.notef("policy %q does not include the sign-in group yet; the Sign-in group in the policy line below adds it", app.Policies[i].Name)
+		}
+	}
+	if matched < 0 {
 		for i, p := range app.Policies { // else the first with the doc's decision
 			if p.Decision == spec.Policy.Decision {
 				matched = i
@@ -1130,6 +1147,126 @@ func diffApp(d Desired, spec AppSpec, o Observed) Action {
 		}
 	}
 	return finish()
+}
+
+// SignInPolicyID is the plan line for the sign-in group's place in the site policy.
+const SignInPolicyID = "access.policy.signin"
+
+// SyncTokenID is the plan line for the narrow token the dashboard's sync uses.
+const SyncTokenID = "access.sync_token"
+
+// beforeSignIn returns the index of the app's policy that is the doc's policy without the
+// sign-in group (same decision, exactly the other includes), or -1. Only a spec whose
+// policy includes that group has one.
+func beforeSignIn(d Desired, spec AppSpec, o Observed) int {
+	if !slices.Contains(spec.Policy.Groups, GroupSignIn) {
+		return -1
+	}
+	before := spec.Policy
+	before.Groups = slices.DeleteFunc(slices.Clone(spec.Policy.Groups), func(g string) bool { return g == GroupSignIn })
+	want := wantIncludes(d, before, o)
+	for i, p := range o.Apps[spec.Key].Policies {
+		if p.Decision == spec.Policy.Decision && reflect.DeepEqual(includeKeys(p.Include), want.keys) {
+			return i
+		}
+	}
+	return -1
+}
+
+// SignInPolicy is the site application's policy that apply adds the sign-in group to: the
+// doc's allow policy, exactly as the docs described it before that group existed. ok is
+// false when there is none (the group is already allowed, or the policy differs).
+func SignInPolicy(d Desired, o Observed) (app App, pol Policy, ok bool) {
+	for _, spec := range d.Apps {
+		if spec.Key != AppSite {
+			continue
+		}
+		app = o.Apps[spec.Key]
+		if !app.Found || app.Unknown != "" || app.PoliciesUnknown != "" || signInAllowed(app, o) {
+			return app, Policy{}, false
+		}
+		if i := beforeSignIn(d, spec, o); i >= 0 {
+			return app, app.Policies[i], true
+		}
+	}
+	return app, Policy{}, false
+}
+
+// signInAllowed reports whether an allow policy of the app already includes the sign-in group.
+func signInAllowed(app App, o Observed) bool {
+	g := o.Groups[GroupSignIn]
+	if !g.Found || g.Unknown != "" || g.ID == "" {
+		return false
+	}
+	for _, p := range app.Policies {
+		if p.Decision == "allow" && slices.Contains(p.Include, Include{Type: "group", ID: g.ID}) {
+			return true
+		}
+	}
+	return false
+}
+
+// diffSignInInclude is the line for the sign-in group in the site application's allow
+// policy. It is listed once the application exists: an application setup creates gets the
+// group in its policy at creation. Adding the group to an existing policy is the one
+// change setup makes to an Access policy: it only ever adds this one include, and only to
+// the policy the docs describe; any other policy is left to the admin.
+func diffSignInInclude(d Desired, o Observed) (Action, bool) {
+	var spec AppSpec
+	for _, a := range d.Apps {
+		if a.Key == AppSite {
+			spec = a
+		}
+	}
+	app := o.Apps[AppSite]
+	if spec.Key == "" || !slices.Contains(spec.Policy.Groups, GroupSignIn) || !app.Found || app.Unknown != "" {
+		return Action{}, false
+	}
+	name := SignInGroupName
+	for _, g := range d.Groups {
+		if g.Key == GroupSignIn {
+			name = g.Name
+		}
+	}
+	c := &check{a: Action{ID: SignInPolicyID, Resource: "Sign-in group in the policy", Name: name + " in " + app.Name}}
+	g := o.Groups[GroupSignIn]
+	switch {
+	case app.PoliciesUnknown != "":
+		c.unknownf("the application's policies could not be read")
+		c.mild++
+		c.todof("resolve the Access application line first; this one is read with it")
+	case g.Unknown != "":
+		c.unknownf("the sign-in group could not be read")
+		c.mild++
+		c.todof("resolve the Access group line first; this one is read with it")
+	case signInAllowed(app, o):
+		c.a.ExistingID = g.ID
+	default:
+		if _, pol, ok := SignInPolicy(d, o); ok {
+			c.create = true
+			c.notef("apply adds the group to policy %q, beside the groups it includes now, and changes nothing else in it; it never removes an include", pol.Name)
+			break
+		}
+		// It decides nothing about who reaches the hostname today, so it does not hold the stack.
+		c.mildf("no allow policy of %q includes the sign-in group, and its allow policy is not the one the docs describe, so setup will not add it there: "+
+			"the people the dashboard's sync adds would get no sign-in code", app.Name)
+		c.todof("add it yourself: Zero Trust → Access controls → Applications → %q → Policies → the Allow policy → Include → add Rule group %q, then run setup again to check "+
+			"(docs/deploy/cloudflare.md step 11)", app.Name, name)
+	}
+	return c.done(), true
+}
+
+// syncTokenLine is the narrow API token the dashboard's sync writes the sign-in group
+// with. Setup cannot make it (creating a token needs a permission that can create any
+// token), and neither Cloudflare nor a preview can show whether the host holds it.
+func syncTokenLine() Action {
+	c := &check{a: Action{ID: SyncTokenID, Resource: "Access sync token", Name: "secrets/app/cloudflare-access-sync-token"}}
+	c.unknownf("a preview cannot see the host's secret files: an apply reports whether the file is there. " +
+		"The token is yours to make, with only Access: Groups Edit on this account (docs/deploy/cloudflare.md step 11); " +
+		"give it with `scripts/setup apply --access-sync-token-file <file>`. Until then the sign-in emails are not synced")
+	c.info = true
+	c.mild++ // it decides nothing about who reaches the hostname
+	return c.done()
 }
 
 // appDocStep is the docs/deploy/cloudflare.md step that describes each dashboard application.

@@ -94,6 +94,10 @@ func (c *Ctx) adminUserCreate() error {
 		} else if !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
+		// Nobody is added without the email their sign-in code goes to.
+		if access == nil {
+			return accessEmailRequired()
+		}
 		if err := checkAccessEmailFree(ctx, w, access, discordID); err != nil {
 			return err
 		}
@@ -176,6 +180,24 @@ func (c *Ctx) adminUserUpdate() error {
 			}
 		}
 		patch := store.UserPatch{Name: optOf(name), Role: optOf(role), Active: optOf(active), Title: optOf(title), Email: optOf(email)}
+		// An active person always has a sign-in email: it can be changed, not emptied, and a
+		// deactivated person without one needs it before they are turned back on.
+		nowActive := before.Active
+		if active.Set {
+			nowActive = active.V
+		}
+		emailAfter := before.AccessEmail
+		if accessEmail.Set {
+			emailAfter = accessEmailPtr(accessEmail)
+		}
+		if nowActive && emailAfter == nil {
+			switch {
+			case accessEmail.Set:
+				return accessEmailIssue("A sign-in email can be changed but not removed: it is where their one-time code goes")
+			case !before.Active:
+				return accessEmailIssue("Give them a sign-in email before turning them back on: it is where their one-time code goes")
+			}
+		}
 		if accessEmail.Set && !sameEmail(accessEmailPtr(accessEmail), before.AccessEmail) {
 			if err := c.canSetAccessEmail(w, before); err != nil {
 				return err

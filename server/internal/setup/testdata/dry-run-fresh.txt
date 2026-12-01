@@ -12,12 +12,15 @@ Cloudflare setup for officers.example.org (dry run: nothing was changed)
   create      Identity provider                    One-time PIN
   create      Access group                         Officers
   create      Access group                         Launchpad
+  create      Access group                         Officer Dashboard sign-in emails
   create      Service token                        officer-dashboard services
   create      Service token                        dashboard-backups-host
   create      Access application                   Officer Dashboard
   create      Access application                   Officer Dashboard: agents (bypass)
   create      Access application                   Officer Dashboard: services (service token)
   create      Access application                   Dashboard backups (service token)
+  unknowable  Access sync token                    secrets/app/cloudflare-access-sync-token
+                                                     - a preview cannot see the host's secret files: an apply reports whether the file is there. The token is yours to make, with only Access: Groups Edit on this account (docs/deploy/cloudflare.md step 11); give it with `scripts/setup apply --access-sync-token-file <file>`. Until then the sign-in emails are not synced
   create      Rule (http_request_firewall_custom)  Agents and services: skip bot checks
                                                      - the zone has no http_request_firewall_custom ruleset yet; the first write creates it
   create      Rule (http_request_cache_settings)   Agents and services: bypass cache
@@ -36,4 +39,7 @@ Needs your attention (1):
   - manual: Global session duration 730h (1 month)
       not set (Cloudflare's default is 24h). Setup does not write the Zero Trust organization unless allowed. In Zero Trust: Access controls → Access settings → Set your global session duration → Edit → 1 month → Save (docs/deploy/cloudflare.md step 3); or run `scripts/setup apply --allow-org-session-write`, which sets it only while it is unset
 
-4 ok, 22 create, 0 drift, 0 unknowable, 1 manual
+For information (1; nothing to do):
+  - Access sync token secrets/app/cloudflare-access-sync-token: a preview cannot see the host's secret files: an apply reports whether the file is there. The token is yours to make, with only Access: Groups Edit on this account (docs/deploy/cloudflare.md step 11); give it with `scripts/setup apply --access-sync-token-file <file>`. Until then the sign-in emails are not synced
+
+4 ok, 23 create, 0 drift, 1 unknowable, 1 manual

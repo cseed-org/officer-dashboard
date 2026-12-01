@@ -57,7 +57,14 @@ database and custom domain) only once you confirm, by typing
 the dashboard hostname at a terminal, or with --yes. Without a terminal and without
 --yes it changes nothing and exits 1. It writes the secrets Cloudflare hands out into
 --deploy-dir, so run ` + "`dashboard setup host --yes`" + ` there first. It never deletes, never
-changes what exists, and never starts a service. It exits 0 only when you may start the
+changes what exists, and never starts a service. One exception to "never changes what
+exists": on an install whose Officer Dashboard application was made before setup managed
+the sign-in group, it adds that one group to the application's allow policy, beside the
+groups already there. It never removes an include and changes nothing else in a policy.
+Once Cloudflare reads back as planned it also writes the Access settings into
+dashboard.env: the three Access verification values, and, when the sync's own token is on
+the host (--access-sync-token-file), the three sign-in sync values. Each set is written
+whole or not at all, and a value that is already there is kept. It exits 0 only when you may start the
 stack; it exits 3 when every step read back ok but a line it leaves decides who can reach
 the hostname ("Do not start the stack yet"), or when the tunnel's local cloudflared file
 must be checked by hand first. A setting such as a session length does not hold it.
@@ -163,6 +170,8 @@ func Run(ctx context.Context, args []string, deps Deps) int {
 		ap.launchpad = append(ap.launchpad, s)
 		return nil
 	})
+	fs.StringVar(&in.SignInGroup, "signin-group", "", "Access group the dashboard's sync writes (default: \""+plan.SignInGroupName+"\"); give the name of a sync group you made by hand to adopt it. Never Officers or Launchpad")
+	fs.StringVar(&ap.syncTokenFile, "access-sync-token-file", "", "apply: file holding the Cloudflare API token of the dashboard's sign-in sync (only Access: Groups Edit; never the setup token). It is installed as secrets/app/cloudflare-access-sync-token; never printed, never given as a value")
 	fs.BoolVar(&ap.allowBotFightModeOff, "allow-bot-fight-mode-off", false, "apply: turn Bot Fight Mode off for the whole zone (default: print the manual step)")
 	fs.BoolVar(&ap.allowOrgSessionWrite, "allow-org-session-write", false, "apply: set the Zero Trust organization's global session duration when unset (default: print the manual step)")
 	if err := fs.Parse(args); err != nil {
@@ -186,6 +195,10 @@ func Run(ctx context.Context, args []string, deps Deps) int {
 	if !dryRun {
 		fs.Visit(func(f *flag.Flag) { ap.tunnelTokenFileSet = ap.tunnelTokenFileSet || f.Name == "tunnel-token-file" })
 		return runApply(ctx, in, ap, deps)
+	}
+	if ap.syncTokenFile != "" {
+		fmt.Fprintln(deps.Stderr, "setup: --access-sync-token-file is for an apply, which installs the token on the host; a dry run reads Cloudflare only")
+		return 2
 	}
 	if in.TunnelID == "" && tunnelTokenFile != "" {
 		if id, err := tunnelIDFromFile(deps.ReadFile, tunnelTokenFile); err != nil {

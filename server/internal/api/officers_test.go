@@ -52,8 +52,11 @@ func (f *fakeMailer) all() []calendar.Message {
 
 const inviteeID = "100000000000000777"
 
+// inviteeEmail is the sign-in email every test invite for inviteeID carries.
+const inviteeEmail = "alex.chen@signin.example"
+
 func inviteBody(method string) map[string]any {
-	return map[string]any{"name": "Alex Chen", "discordId": inviteeID, "subteamId": "team-events", "method": method}
+	return map[string]any{"name": "Alex Chen", "discordId": inviteeID, "subteamId": "team-events", "method": method, "accessEmail": inviteeEmail}
 }
 
 func TestInviteDMSentFallbackAndFailure(t *testing.T) {
@@ -100,7 +103,7 @@ func TestInviteWithoutBotIsLinkOnlyAndExistingAccountsAreRefused(t *testing.T) {
 	if r.str("dm", "status") != "not_configured" || !strings.Contains(r.str("dm", "message"), "DISCORD_BOT_TOKEN") || r.str("link") == "" {
 		t.Fatalf("no bot %s", r.Raw)
 	}
-	taken := e.post("/api/invites", map[string]any{"name": "Priya", "discordId": "100000000000000002", "subteamId": "team-events"}, e.director())
+	taken := e.post("/api/invites", map[string]any{"name": "Priya", "discordId": "100000000000000002", "accessEmail": "u100000000000000002@signin.example", "subteamId": "team-events"}, e.director())
 	expectStatus(t, "existing user", taken, 409)
 	if !strings.Contains(taken.str("error", "message"), "already belongs") {
 		t.Errorf("message %s", taken.Raw)
@@ -394,9 +397,13 @@ func TestReissuedInviteLinkReplacesTheOldOneAndCorrectionsAreRateLimited(t *test
 
 func TestDirectorsDeactivateOfficersOnlyLeadershipDeactivatesDirectors(t *testing.T) {
 	e := newEnv(t)
-	second := e.mustOK(e.post("/api/admin/users", map[string]any{"name": "Second Director", "discordId": "100000000000000555", "role": "director", "subteamId": "team-events"}, e.as("user-leadership"))).str("user", "id")
+	second := e.mustOK(e.post("/api/admin/users", map[string]any{"name": "Second Director", "discordId": "100000000000000555", "accessEmail": "u100000000000000555@signin.example", "role": "director", "subteamId": "team-events"}, e.as("user-leadership"))).str("user", "id")
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"active": false}, e.director()))
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"active": true}, e.director()))
+	// Marcus predates the sign-in email rule and has none: he needs one to come back.
+	if r := e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"active": true}, e.director()); r.Status != 400 || !strings.Contains(string(r.Raw), "accessEmail") {
+		t.Fatalf("reactivating someone with no sign-in email → %d %s, want a 400 on accessEmail", r.Status, r.Raw)
+	}
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"active": true, "accessEmail": "marcus@signin.example"}, e.director()))
 	expectStatus(t, "director deactivates director", e.do("PATCH", "/api/admin/users/"+second, map[string]any{"active": false}, e.director()), 403)
 	expectStatus(t, "director deactivates leadership", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"active": false}, e.director()), 403)
 	e.mustOK(e.do("PATCH", "/api/admin/users/"+second, map[string]any{"active": false}, e.as("user-leadership")))

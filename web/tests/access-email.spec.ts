@@ -2,21 +2,23 @@ import { expect, test, type Page } from '@playwright/test';
 import { devLogin, openDialog, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
 
 /**
- * The Cloudflare sign-in email (access email): directors type it when inviting or adding
- * someone and edit it on the person; the UI says it changes nothing in Cloudflare yet;
- * officers never see it.
+ * The sign-in email (accessEmail): where a person's one-time code goes. It is required when
+ * inviting or adding someone and can be changed but not removed; directors edit it on the
+ * person; on this dev server (no Cloudflare sync) the UI says Cloudflare is still managed by
+ * hand; officers never see it.
  */
 
 const stamp = () => `${Date.now()}${Math.floor(Math.random() * 1e4)}`;
 const inviteeId = () => `9${String(Date.now()).padStart(13, '0')}${Math.floor(Math.random() * 1e4).toString().padStart(4, '0')}`;
-const NOT_YET = 'isn’t switched on yet';
+const NOT_YET = 'isn’t managing the Cloudflare sign-in list';
+const HELP = 'They will receive a one-time code at this address each time they sign in.';
 
 async function openPerson(page: Page, id: string) {
   await page.goto(`/officers?person=${id}`);
   await expect(openDialog(page).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
-test('a director invites with a Cloudflare sign-in email and edits it before acceptance', async ({ page }) => {
+test('the invite dialog refuses an empty sign-in email; a director gives one and edits it before acceptance', async ({ page }) => {
   const errors = watchErrors(page);
   const id = inviteeId();
   const email = `robin.${stamp()}@example.org`;
@@ -30,32 +32,51 @@ test('a director invites with a Cloudflare sign-in email and edits it before acc
   await d.locator('#inv-team input[type=checkbox]').first().check();
   const field = d.locator('[data-invite-access-email]');
   await expect(field).toHaveValue(''); // never filled in for them
-  await expect(d.locator('#inv-access-hint')).toContainText(NOT_YET);
+  await expect(d.locator('label[for="inv-access"]')).toHaveText('Sign-in email (required)');
+  await expect(field).toHaveAttribute('aria-required', 'true');
+  await expect(d.locator('#inv-access-hint')).toHaveText(HELP);
+  // Empty is refused in the dialog: nothing is sent, the field says why and takes focus.
+  let posted = 0;
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/invites') && r.method() === 'POST') posted++;
+  });
+  await d.locator('[data-send-invite]').click();
+  await expect(d.locator('#inv-accessEmail-error')).toContainText('Enter their sign-in email');
+  await expect(field).toBeFocused();
+  await expect(d.locator('[data-invite-link]')).toHaveCount(0);
+  expect(posted).toBe(0);
+  await field.fill('   ');
+  await d.locator('[data-send-invite]').click();
+  await expect(d.locator('#inv-accessEmail-error')).toContainText('Enter their sign-in email');
+  expect(posted).toBe(0);
   await field.fill('not-an-email');
   await d.locator('[data-send-invite]').click();
   await expect(d.locator('#inv-accessEmail-error')).toBeVisible();
   await field.fill(`  ${email.toUpperCase()} `);
   await d.locator('[data-send-invite]').click();
   await expect(d.locator('[data-invite-link] code')).toContainText('/login?invite=');
+  expect(posted).toBe(1);
+  // This server does not manage the Cloudflare sign-in list, and the dialog says what that means.
+  await expect(d.locator('[data-invite-no-code="sync_off"]')).toContainText('will not get a sign-in code yet');
   await d.getByRole('button', { name: 'Done' }).click();
 
   await page.getByRole('tab', { name: 'Invites', exact: true }).click();
   const row = page.locator(`[data-invite="${id}"]`);
-  await expect(row.locator('[data-invite-access-email]')).toHaveText(`Cloudflare sign-in email: ${email}`);
+  await expect(row.locator('[data-invite-access-email]')).toHaveText(`Sign-in email: ${email}`);
   await row.locator('[data-invite-edit]').click();
   const edit = openDialog(page);
   const editField = edit.locator('[data-invite-edit-access-email]');
   await expect(editField).toHaveValue(email);
-  await expect(edit.locator('#inv-edit-access-hint')).toContainText(NOT_YET);
+  await expect(edit.locator('#inv-edit-access-hint')).toContainText(HELP);
   const changed = `robin.${stamp()}@example.org`;
   await editField.fill(changed);
   await edit.locator('[data-invite-edit-save]').click();
   await expect(openDialog(page)).toHaveCount(0);
-  await expect(row.locator('[data-invite-access-email]')).toHaveText(`Cloudflare sign-in email: ${changed}`);
+  await expect(row.locator('[data-invite-access-email]')).toHaveText(`Sign-in email: ${changed}`);
   expect(errors).toEqual([]);
 });
 
-test('a director sets, refuses a duplicate of, and clears an officer’s sign-in email in the drawer', async ({ page }) => {
+test('a director sets and changes an officer’s sign-in email in the drawer; a duplicate and an empty one are refused', async ({ page }) => {
   const errors = watchErrors(page);
   const email = `ava.${stamp()}@example.org`;
   await devLogin(page, 'director');
@@ -63,7 +84,7 @@ test('a director sets, refuses a duplicate of, and clears an officer’s sign-in
   const d = openDialog(page);
   await d.getByRole('tab', { name: 'Manage', exact: true }).click();
   const section = d.locator('[data-access-email]');
-  await expect(section.getByRole('heading', { name: 'Cloudflare sign-in email' })).toBeVisible();
+  await expect(section.getByRole('heading', { name: 'Sign-in email' })).toBeVisible();
   await expect(section.locator('#pd-access-hint')).toContainText(NOT_YET);
   const input = section.getByLabel('Email', { exact: true });
   await input.fill(email);
@@ -82,13 +103,16 @@ test('a director sets, refuses a duplicate of, and clears an officer’s sign-in
   await riley.locator('[data-access-email-save]').click();
   await expect(riley.getByRole('alert')).toContainText('Ava Romero');
 
-  // Clearing it.
+  // It can be changed, never removed: clearing is refused and the email stays.
   await openPerson(page, 'user-ava');
   await openDialog(page).getByRole('tab', { name: 'Manage', exact: true }).click();
   const ava = openDialog(page).locator('[data-access-email]');
   await ava.getByLabel('Email', { exact: true }).fill('');
   await ava.locator('[data-access-email-save]').click();
-  await expect(ava.getByRole('status')).toHaveText('Removed ✓ Nothing changed in Cloudflare.');
+  await expect(ava.getByRole('alert')).toContainText('can be changed but not removed');
+  await page.reload();
+  await openDialog(page).getByRole('tab', { name: 'Manage', exact: true }).click();
+  await expect(openDialog(page).locator('[data-access-email]').getByLabel('Email', { exact: true })).toHaveValue(email);
   // The duplicate's 409 is the refusal this test asked for; nothing else may fail.
   expect(errors.filter((e) => e !== 'http: /api/admin/users/user-riley → 409')).toEqual([]);
 });
@@ -112,7 +136,7 @@ test('officers never see anyone’s sign-in email, their own included', async ({
   for (const id of ['user-marcus', 'user-priya', 'user-ava']) {
     await openPerson(page, id);
     await expect(openDialog(page).getByRole('tab', { name: 'Manage' })).toHaveCount(0);
-    await expect(openDialog(page)).not.toContainText('Cloudflare sign-in email');
+    await expect(openDialog(page)).not.toContainText('Sign-in email');
   }
   await page.goto('/officers');
   await settle(page);
@@ -149,13 +173,14 @@ test('add account: the calendar email is copied to the sign-in email only on req
   await d.locator('#au-email').fill(email);
   const access = d.locator('[data-access-email]');
   await expect(access).toHaveValue('');
-  await expect(d.locator('#au-access-hint')).toContainText(NOT_YET);
+  await expect(d.locator('#au-access-hint')).toHaveText(HELP);
+  await expect(d.locator('label[for="au-access"]')).toContainText('(required)');
   await d.locator('[data-access-email-copy]').click();
   await expect(access).toHaveValue(email);
   await expect(d.locator('[data-access-email-copy]')).toHaveCount(0);
 });
 
-test('re-inviting with the field empty keeps the stored email; clearing is done in Edit invite details', async ({ page }) => {
+test('a fresh link keeps the invite’s sign-in email; Edit invite details refuses to remove it', async ({ page }) => {
   const id = inviteeId();
   const email = `kept.${stamp()}@example.org`;
   await devLogin(page, 'director');
@@ -175,24 +200,28 @@ test('re-inviting with the field empty keeps the stored email; clearing is done 
     return { d, body };
   };
   await send(email).then(({ d }) => d.getByRole('button', { name: 'Done' }).click());
-  // The normal Invite button again, same Discord ID, field left empty: nothing is cleared.
-  const { d, body } = await send('');
-  expect('accessEmail' in body).toBe(false);
-  await expect(d.locator('[data-invite-access-kept]')).toContainText(email);
-  await d.getByRole('button', { name: 'Done' }).click();
+  // A fresh link from the invite's row re-invites without naming the email: the invite keeps it.
   await page.getByRole('tab', { name: 'Invites', exact: true }).click();
   const row = page.locator(`[data-invite="${id}"]`);
+  const again = page.waitForRequest((r) => r.url().endsWith('/api/invites') && r.method() === 'POST');
+  await row.getByRole('button', { name: 'Copy link' }).click();
+  expect('accessEmail' in ((await again).postDataJSON() as Record<string, unknown>)).toBe(false);
+  await expect(page.locator('[data-invite-note]')).toContainText('New link for Kept Email');
   await expect(row.locator('[data-invite-access-email]')).toContainText(email);
-  // Removing it is deliberate: clear the prefilled field in Edit invite details and save.
+  // It can be changed, not removed: an empty field is refused and nothing is sent.
   await row.locator('[data-invite-edit]').click();
   const edit = openDialog(page);
-  await expect(edit.locator('#inv-edit-access-hint')).toContainText('Clear the field and save to remove it');
+  await expect(edit.locator('#inv-edit-access-hint')).toContainText('It can be changed, not removed');
   await edit.locator('[data-invite-edit-access-email]').fill('');
-  const req = page.waitForRequest((r) => r.url().includes('/api/invites/') && r.method() === 'PATCH');
+  let patched = 0;
+  page.on('request', (r) => {
+    if (r.url().includes('/api/invites/') && r.method() === 'PATCH') patched++;
+  });
   await edit.locator('[data-invite-edit-save]').click();
-  expect((await req).postDataJSON()).toMatchObject({ accessEmail: null });
-  await expect(openDialog(page)).toHaveCount(0);
-  await expect(row.locator('[data-invite-access-email]')).toHaveCount(0);
+  await expect(edit.locator('#inv-edit-accessEmail-error')).toContainText('Enter their sign-in email');
+  expect(patched).toBe(0);
+  await edit.getByRole('button', { name: 'Cancel' }).click();
+  await expect(row.locator('[data-invite-access-email]')).toContainText(email);
 });
 
 test('add account over an expired invite says where the carried-over email came from', async ({ page }) => {
@@ -200,7 +229,9 @@ test('add account over an expired invite says where the carried-over email came 
   // here the response is shaped that way to check what the director is told.
   await page.route('**/api/admin/users', async (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
-    const res = await route.fetch();
+    // The form leaves the field empty; the real server needs an email to make the account,
+    // which here stands in for the one it would have kept from the expired invite.
+    const res = await route.fetch({ postData: JSON.stringify({ ...route.request().postDataJSON(), accessEmail: `carried.${stamp()}@example.org` }) });
     const json = await res.json();
     json.user.accessEmail = 'carried@example.org';
     await route.fulfill({ response: res, json });

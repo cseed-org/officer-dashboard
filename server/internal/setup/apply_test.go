@@ -353,7 +353,7 @@ func TestMissingPermissionReachesTheAdminIntact(t *testing.T) {
 		t.Fatal("exit 0")
 	}
 	for _, want := range []string{
-		`the setup token lacks the "Access: Groups Edit" permission: Cloudflare refused POST /accounts/acct-1/access/groups`,
+		`the setup token lacks the "Access: Groups Edit" permission: Cloudflare refused POST /accounts/` + cffake.AccountID + `/access/groups`,
 		"Add it to the token and run setup again",
 		"An apply token needs",
 	} {

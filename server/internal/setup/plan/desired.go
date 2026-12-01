@@ -16,6 +16,7 @@ type Inputs struct {
 	BackupHostname string // empty: "backups." + the parent of the APP_URL host
 	OfficersGroup  string // empty: "Officers"
 	LaunchpadGroup string // empty: no Launchpad group (not every club runs Launchpad)
+	SignInGroup    string // empty: SignInGroupName; set to adopt a sync group made by hand under another name
 	NamePrefix     string // prefixed to every resource name, for a staging install
 	TunnelID       string // optional: match the tunnel by ID before name
 }
@@ -49,6 +50,21 @@ type TunnelSpec struct{ Name, Service string }
 // GroupSpec is an Access rule group. Setup only checks that it exists: membership is
 // never compared or edited.
 type GroupSpec struct{ Key, Name string }
+
+// SignInGroupName is the Access group the dashboard's own sync writes
+// (CLOUDFLARE_ACCESS_SYNC_GROUP_ID): one plain email rule per officer and per open
+// invite. It is never the hand-typed Officers group, which stays as the break-glass list
+// (the owner's email is in it), so a mistake of the sync cannot lock the owner out. The
+// sync itself refuses a group named Officers or Launchpad (accesssync, gWrongGroup).
+const SignInGroupName = "Officer Dashboard sign-in emails"
+
+// SignInPlaceholderEmail is the one member setup gives the sign-in group when it creates
+// it, because Cloudflare needs at least one include rule to create a group. The domain
+// is under .invalid, which RFC 2606 reserves and which never resolves, so no one-time
+// code can be delivered to it and it lets nobody in. It is a plain email rule on
+// purpose: the sync refuses to start on a group holding any other kind of rule, and
+// never removes an email it did not add itself, so the placeholder simply stays.
+const SignInPlaceholderEmail = "nobody@officer-dashboard.invalid"
 
 type ServiceTokenSpec struct {
 	Key, Name string
@@ -113,6 +129,7 @@ const WorkerSetupUploadBinding = sinkbundle.SetupUploadBinding
 const (
 	GroupOfficers  = "officers"
 	GroupLaunchpad = "launchpad"
+	GroupSignIn    = "signin"
 	TokenServices  = "services"
 	TokenBackups   = "backups"
 	AppSite        = "site"
@@ -207,6 +224,17 @@ func NewDesired(in Inputs) (Desired, error) {
 		d.Groups = append(d.Groups, GroupSpec{Key: GroupLaunchpad, Name: n(launchpad)})
 		siteGroups = append(siteGroups, GroupLaunchpad)
 	}
+	// cloudflare.md §11: the group the dashboard keeps in step with its officers. It is
+	// allowed by the same policy, beside the hand-typed groups.
+	signIn := strings.TrimSpace(in.SignInGroup)
+	if signIn == "" {
+		signIn = SignInGroupName
+	}
+	if lower := strings.ToLower(signIn); lower == strings.ToLower(officers) || (launchpad != "" && lower == strings.ToLower(launchpad)) || lower == "officers" || lower == "launchpad" {
+		return Desired{}, fmt.Errorf("the sign-in group cannot be %q: the dashboard's sync must write a group of its own, never Officers or Launchpad, which stay yours to edit by hand", signIn)
+	}
+	d.Groups = append(d.Groups, GroupSpec{Key: GroupSignIn, Name: n(signIn)})
+	siteGroups = append(siteGroups, GroupSignIn)
 
 	d.ServiceTokens = []ServiceTokenSpec{
 		// cloudflare.md §5.1: "Name it `officer-dashboard services`." No container reads it:

@@ -1,7 +1,9 @@
 package api
 
 // Optional defense in depth behind Cloudflare Access. Application sessions and
-// bearer authorization remain mandatory; an Access identity never becomes a user.
+// bearer authorization remain mandatory; an Access identity never becomes a user. The one
+// thing taken from a verified assertion is the email the person signed in with, which
+// fills an account's empty sign-in email (access_capture.go); it never signs anyone in.
 import (
 	"context"
 	"crypto"
@@ -18,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"officerdashboard/internal/validate"
 )
 
 var accessDomain = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*\.cloudflareaccess\.com$`)
@@ -97,14 +101,21 @@ func (v *AccessVerifier) key(ctx context.Context, kid string, now time.Time) *rs
 	return keys[kid]
 }
 
-func (v *AccessVerifier) verify(ctx context.Context, token, audience string, now time.Time) error {
+// accessIdentity is what a verified Access assertion says about who signed in. Email is the
+// address Cloudflare sent the one-time code to; it is empty for a service token, whose
+// assertion carries a common_name and an empty sub instead of a person.
+type accessIdentity struct {
+	Email string
+}
+
+func (v *AccessVerifier) verify(ctx context.Context, token, audience string, now time.Time) (identity accessIdentity, _ error) {
 	invalid := errors.New("invalid Access assertion")
 	if len(token) > 16<<10 {
-		return invalid
+		return identity, invalid
 	}
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
-		return invalid
+		return identity, invalid
 	}
 	decode := func(s string, out any) error {
 		b, err := base64.RawURLEncoding.DecodeString(s)
@@ -118,7 +129,7 @@ func (v *AccessVerifier) verify(ctx context.Context, token, audience string, now
 		Crit     []string
 	}
 	if decode(parts[0], &header) != nil || header.Alg != "RS256" || header.Kid == "" || len(header.Crit) > 0 {
-		return invalid
+		return identity, invalid
 	}
 	var claims struct {
 		Iss string
@@ -126,15 +137,19 @@ func (v *AccessVerifier) verify(ctx context.Context, token, audience string, now
 		Exp int64
 		Nbf int64
 		Iat int64
+		// Email and Sub name the person on an identity sign-in; a service token has neither.
+		Email      string
+		Sub        string
+		CommonName string `json:"common_name"`
 	}
 	if decode(parts[1], &claims) != nil || claims.Iss != v.issuer || claims.Exp <= now.Unix() || claims.Nbf > now.Unix() || claims.Iat > now.Unix() {
-		return invalid
+		return identity, invalid
 	}
 	var audiences []string
 	if json.Unmarshal(claims.Aud, &audiences) != nil {
 		var aud string
 		if json.Unmarshal(claims.Aud, &aud) != nil {
-			return invalid
+			return identity, invalid
 		}
 		audiences = []string{aud}
 	}
@@ -145,21 +160,28 @@ func (v *AccessVerifier) verify(ctx context.Context, token, audience string, now
 		}
 	}
 	if !match {
-		return invalid
+		return identity, invalid
 	}
 	key := v.key(ctx, header.Kid, now)
 	if key == nil {
-		return invalid
+		return identity, invalid
 	}
 	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
 	if err != nil {
-		return invalid
+		return identity, invalid
 	}
 	digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
 	if rsa.VerifyPKCS1v15(key, crypto.SHA256, digest[:], signature) != nil {
-		return invalid
+		return identity, invalid
 	}
-	return nil
+	// Only now, with the signature checked, is any claim believed. A service token's
+	// assertion (common_name set, sub empty) never yields a person's email.
+	if claims.Sub != "" && claims.CommonName == "" {
+		if email := strings.ToLower(strings.TrimSpace(claims.Email)); len(email) <= 254 && validate.IsEmail(email) {
+			identity.Email = email
+		}
+	}
+	return identity, nil
 }
 
 // Access bypasses match the agent paths in docs/deploy/cloudflare.md. Health is
@@ -186,10 +208,17 @@ func (v *AccessVerifier) audienceForPath(path string) string {
 func (s *Server) withAccess(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if v := s.cfg.Access; v != nil && !accessBypass(r.URL.Path) {
-			if err := v.verify(r.Context(), r.Header.Get("Cf-Access-Jwt-Assertion"), v.audienceForPath(r.URL.Path), s.now()); err != nil {
+			audience := v.audienceForPath(r.URL.Path)
+			who, err := v.verify(r.Context(), r.Header.Get("Cf-Access-Jwt-Assertion"), audience, s.now())
+			if err != nil {
 				w.Header().Set("Cache-Control", "no-store")
 				writeError(w, fail(401, "unauthenticated", "Cloudflare Access authentication required"))
 				return
+			}
+			// The email a person signed in to Cloudflare with, for capture (access_capture.go).
+			// Only the site application's assertions carry one: the service paths never do.
+			if audience == v.audience && who.Email != "" {
+				r = r.WithContext(context.WithValue(r.Context(), accessEmailKey{}, who.Email))
 			}
 		}
 		next.ServeHTTP(w, r)

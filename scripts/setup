@@ -4,7 +4,7 @@
   scripts/setup check [--image IMAGE]
   scripts/setup host [--dry-run | --yes] [--image IMAGE] [--secret NAME=FILE | NAME=-]... [flags]
   scripts/setup preview [--image IMAGE] [--token-file FILE] [flags]
-  scripts/setup apply [--yes] [--token-file FILE] [flags]
+  scripts/setup apply [--yes] [--token-file FILE] [--access-sync-token-file FILE] [flags]
   scripts/setup discord [--dry-run | --yes] [--client-id-file F] [--client-secret-file F] [--bot-token-file F]
   scripts/setup discord connect [--dry-run]
   scripts/setup kit [--age-recipient age1...] [--only-list]
@@ -47,6 +47,7 @@ DEFAULT_NET = '10.250.89'              # compose.cloudflare.yml: ${TUNNEL_NET:-1
 CONTAINER_DEPLOY = '/deploy'
 CONTAINER_TUNNEL_TOKEN = '/run/setup/tunnel-token'
 CONTAINER_CF_TOKEN = '/run/setup/cloudflare-token'
+CONTAINER_SYNC_TOKEN = '/run/setup/cloudflare-access-sync-token'
 CLOUDFLARED_IDS = '65532:65532'  # compose.cloudflare.yml, cloudflared: user: "65532:65532"
 UPDATE_UNITS = ['officer-dashboard-update.service', 'officer-dashboard-update.timer']
 
@@ -539,12 +540,16 @@ def cmd_apply(deploy, opts, rest):
     secrets Cloudflare hands out into the deploy directory (mounted read-write) as soon as
     they arrive. The API token reaches it only as a read-only file mount (or typed in the
     container), never in argv, the environment or stdin, so a terminal stays free for the
-    confirmation. Go prints the plan and writes only after --yes or the hostname typed
+    confirmation. The dashboard's own sync token (--access-sync-token-file) reaches it the
+    same way, as a second read-only file mount; Go installs it under secrets/app. Go prints the plan and writes only after --yes or the hostname typed
     at that terminal; it never starts a service."""
     check(deploy)
     for arg in rest:
         if flag_name(arg) in APPLY_REFUSED:
             raise SetupError(f'apply does not take {arg.split("=", 1)[0]}: {APPLY_REFUSED[flag_name(arg)]}.')
+        if flag_name(arg) == '--access-sync-token-file':
+            # Only the single-dash spelling gets here; Go would look for the path in the container.
+            raise SetupError('write --access-sync-token-file with two dashes, so the file is mounted into the container.')
     if not (deploy / 'prod-image.env').exists():
         raise SetupError('No image pin yet (prod-image.env). Run `scripts/setup host --yes` first: it pins the image and '
                          'writes the env files and secret directories the apply writes into (docs/deploy/fresh-install.md).')
@@ -559,8 +564,12 @@ def cmd_apply(deploy, opts, rest):
     elif not stdin_is_tty():
         raise SetupError('apply needs the Cloudflare API token: pass --token-file FILE (or set CLOUDFLARE_SETUP_TOKEN_FILE '
                          'in .env), or run it in a terminal to type it.')
-    go = ['--deploy-dir', CONTAINER_DEPLOY] + (['--yes'] if opts.yes else []) + rest
-    return container(image, go, user='0:0', caps=WRITE_CAPS, network=True, mounts=mounts, env=env, tty=stdin_is_tty())
+    go = ['--deploy-dir', CONTAINER_DEPLOY] + (['--yes'] if opts.yes else [])
+    if opts.access_sync_token_file:
+        # The narrow token of the dashboard's sign-in sync: a value file like Discord's.
+        mounts.append((value_file('--access-sync-token-file', opts.access_sync_token_file), CONTAINER_SYNC_TOKEN, True))
+        go += ['--access-sync-token-file', CONTAINER_SYNC_TOKEN]
+    return container(image, go + rest, user='0:0', caps=WRITE_CAPS, network=True, mounts=mounts, env=env, tty=stdin_is_tty())
 
 
 # `discord` passes nothing on unparsed: a Discord value must never be an argument (it would
@@ -571,7 +580,7 @@ FLAG_NAME = re.compile(r'--?[a-z][a-z0-9]*(-[a-z0-9]+)*')
 
 
 def value_file(flag, value):
-    """A Discord value file on this host: relative to the current directory, not a symbolic
+    """A value file on this host (a Discord value, or the sync's Cloudflare token): relative to the current directory, not a symbolic
     link (Docker would mount whatever it points at); one other users can read gets a warning."""
     path = Path(value).absolute()
     if path.is_symlink():
@@ -927,12 +936,18 @@ def parser():
                        epilog='Run `scripts/setup host --yes` and `scripts/setup preview` first. Prints the plan, then '
                               'writes only after --yes or the dashboard hostname typed at the terminal. Passed on to '
                               '`dashboard setup`: --officers-email EMAIL and --launchpad-email EMAIL (repeatable; the '
-                              'groups\' members when setup creates them), --name-prefix P, --allow-bot-fight-mode-off, '
-                              '--allow-org-session-write. The token needs the permissions listed in '
-                              'docs/deploy/fresh-install.md and `dashboard setup -h`.')
+                              'groups\' members when setup creates them), --name-prefix P, --signin-group NAME, '
+                              '--allow-bot-fight-mode-off, --allow-org-session-write. The token needs the permissions '
+                              'listed in docs/deploy/fresh-install.md and `dashboard setup -h`. On an install made before '
+                              'setup managed the sign-in group, apply adds that one group to the Officer Dashboard allow '
+                              'policy; it never removes anything.')
     a.add_argument('--yes', action='store_true', help='apply without asking (the plan is still printed first)')
     a.add_argument('--token-file', help='file holding an edit-capable Cloudflare API token, relative to the current directory (default: CLOUDFLARE_SETUP_TOKEN_FILE '
                                         'from .env, relative to the deploy directory; else it is asked for in the terminal)')
+    a.add_argument('--access-sync-token-file', metavar='FILE',
+                   help="file holding the token of the dashboard's sign-in sync: a second Cloudflare API token you create with only "
+                        'Access: Groups Edit (never the setup token). Installed as secrets/app/cloudflare-access-sync-token, '
+                        'owner 10001, mode 0400; without it the sync stays off')
     d = sub.add_parser('discord', allow_abbrev=False, help='check and store the Discord values; then `discord connect`',
                        epilog='Create the Discord application and register the redirect it prints by hand first (Discord '
                               'has no API for either). `discord` checks the client ID, client secret and optional bot token '

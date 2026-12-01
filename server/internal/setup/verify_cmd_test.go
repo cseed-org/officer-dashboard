@@ -15,6 +15,7 @@ import (
 
 	"officerdashboard/internal/setup/discord"
 	"officerdashboard/internal/setup/discord/discordfake"
+	"officerdashboard/internal/setup/hostfiles"
 	"officerdashboard/internal/setup/kit"
 	"officerdashboard/internal/setup/verify/verifytest"
 )
@@ -94,6 +95,21 @@ func (v *verifyInstall) write(rel, body string, mode os.FileMode) {
 	if err := os.Chmod(p, mode); err != nil {
 		v.t.Fatal(err)
 	}
+}
+
+// syncGroup is a sign-in group ID as dashboard.env holds it.
+const syncGroup = "3f2c1a9e-0000-4000-8000-00000000abcd"
+
+// syncOn sets the sign-in sync up as `setup apply --access-sync-token-file` leaves it: the
+// three settings together and the token file, owned by the app user.
+func (v *verifyInstall) syncOn() {
+	v.t.Helper()
+	spec := hostfiles.AccessSyncToken
+	v.write(spec.Path, "sync-token-"+strings.Repeat("s", 30), 0o400)
+	if err := v.owner.Chown(filepath.Join(v.dir, spec.Path), spec.Owner); err != nil {
+		v.t.Fatal(err)
+	}
+	v.edit("dashboard.env", "APP_URL=", spec.EnvKey+"="+spec.EnvValue+"\nCLOUDFLARE_ACCESS_SYNC_GROUP_ID="+syncGroup+"\nCLOUDFLARE_ACCOUNT_ID="+strings.Repeat("a", 32)+"\nAPP_URL=")
 }
 
 func (v *verifyInstall) state(m map[string]any) {
@@ -317,12 +333,38 @@ func TestVerifyNamesEachFailure(t *testing.T) {
 		{"stack state not given", func(v *verifyInstall) { v.ps = "-" },
 			[]string{"could not check: Services: the stack", "scripts/setup verify"}, 3},
 		{"access sync held", func(v *verifyInstall) {
-			v.edit("dashboard.env", "APP_URL=", "CLOUDFLARE_ACCESS_SYNC_GROUP_ID=3f2c1a9e-0000-4000-8000-00000000abcd\nAPP_URL=")
+			v.syncOn()
 			v.sync = `{"state":"held","detail":"A change is held for an owner to approve on the Officers page, Cloudflare access card."}`
 		}, []string{"problem: Access sync: state", "A change is held for an owner to approve", "Officers page, Cloudflare access card"}, 1},
 		{"access sync configured, state unread", func(v *verifyInstall) {
-			v.edit("dashboard.env", "APP_URL=", "CLOUDFLARE_ACCESS_SYNC_GROUP_ID=3f2c1a9e-0000-4000-8000-00000000abcd\nAPP_URL=")
+			v.syncOn()
 		}, []string{"could not check: Access sync: state", "configured in dashboard.env, but its state could not be read"}, 3},
+		{"only part of the sign-in sync is set", func(v *verifyInstall) {
+			v.edit("dashboard.env", "APP_URL=", "CLOUDFLARE_ACCESS_SYNC_GROUP_ID="+syncGroup+"\nAPP_URL=")
+			v.sync = `{"state":"misconfigured","detail":"The settings are incomplete."}`
+		}, []string{"problem: Access sync: sign-in sync settings", "only some of the three are set", "scripts/setup apply --access-sync-token-file"}, 1},
+		{"the sync's token file is gone", func(v *verifyInstall) {
+			v.syncOn()
+			v.sync = `{"state":"running","detail":"Running."}`
+			_ = os.Remove(filepath.Join(v.dir, hostfiles.AccessSyncToken.Path))
+		}, []string{"problem: Access sync: secrets/app/cloudflare-access-sync-token", "missing or empty, though dashboard.env names it"}, 1},
+		{"the sync shares the analytics token", func(v *verifyInstall) {
+			v.syncOn()
+			v.sync = `{"state":"running","detail":"Running."}`
+			raw, _ := os.ReadFile(filepath.Join(v.dir, hostfiles.AccessSyncToken.Path))
+			v.write("secrets/app/cloudflare-api-token", string(raw), 0o400)
+			v.edit("dashboard.env", "APP_URL=", "CLOUDFLARE_API_TOKEN_FILE=/run/secrets/app/cloudflare-api-token\nAPP_URL=")
+		}, []string{"problem: Access sync: secrets/app/cloudflare-access-sync-token", "the same token as CLOUDFLARE_API_TOKEN_FILE", "Account → Access: Groups → Edit"}, 1},
+		{"the sync's token file belongs to root", func(v *verifyInstall) {
+			v.syncOn()
+			v.sync = `{"state":"running","detail":"Running."}`
+			if err := v.owner.Chown(filepath.Join(v.dir, hostfiles.AccessSyncToken.Path), hostfiles.Root); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"problem: Host files: secrets/app/cloudflare-access-sync-token", "the containers need 0400, 10001:10001"}, 1},
+		{"only part of Access verification is set", func(v *verifyInstall) {
+			v.edit("dashboard.env", "APP_URL=", "CLOUDFLARE_ACCESS_TEAM_DOMAIN=club.cloudflareaccess.com\nCLOUDFLARE_ACCESS_AUD=aud-site\nAPP_URL=")
+		}, []string{"problem: Access sync: Access verification settings", "only 2 of the three are set", "scripts/setup apply"}, 1},
 		{"no setup-state.json", func(v *verifyInstall) { _ = os.Remove(filepath.Join(v.dir, kit.StateFile)) },
 			[]string{"could not check: Service tokens: officer-dashboard services", "records no expiry date", "scripts/setup apply"}, 3},
 	} {
@@ -359,5 +401,27 @@ func TestVerifyTakesNoToken(t *testing.T) {
 	code := Run(context.Background(), []string{"verify", "--deploy-dir", v.dir, "--token-file", "x"}, Deps{Stdout: &out, Stderr: &errb})
 	if code != 2 {
 		t.Fatalf("exit %d", code)
+	}
+}
+
+// The settings an apply writes for Access read as fine when whole: verify says the sync
+// runs, names no problem, and never prints the sync's token.
+func TestVerifyAccessSettingsWhole(t *testing.T) {
+	v := newVerifyInstall(t)
+	v.syncOn()
+	v.sync = `{"state":"running","detail":"Running: the last pass succeeded."}`
+	v.edit("dashboard.env", "APP_URL=", "CLOUDFLARE_ACCESS_TEAM_DOMAIN=club.cloudflareaccess.com\nCLOUDFLARE_ACCESS_AUD=aud-site\nCLOUDFLARE_ACCESS_SERVICE_AUD=aud-services\nAPP_URL=")
+	r := v.run()
+	if r.code != 0 {
+		t.Fatalf("exit %d\n%s\n%s", r.code, r.stdout, r.stderr)
+	}
+	for _, want := range []string{"all three set for club.cloudflareaccess.com", "sign-in sync settings", "present, and not the analytics token"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("verify does not say %q:\n%s", want, r.stdout)
+		}
+	}
+	raw, _ := os.ReadFile(filepath.Join(v.dir, hostfiles.AccessSyncToken.Path))
+	if strings.Contains(r.stdout+r.stderr, strings.TrimSpace(string(raw))) {
+		t.Fatal("verify printed the sync's token")
 	}
 }

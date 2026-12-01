@@ -146,8 +146,56 @@ func (c *Ctx) officersList() error {
 	if err != nil {
 		return err
 	}
-	writeJSON(c.W, 200, map[string]any{"officers": out, "subteams": teams, "canManage": privileged, "canChangeRoles": auth.HasRole(me.Role, auth.RoleLeadership)})
+	res := map[string]any{"officers": out, "subteams": teams, "canManage": privileged, "canChangeRoles": auth.HasRole(me.Role, auth.RoleLeadership)}
+	// Leadership, in the browser, also gets the short list of people who cannot be sent a
+	// sign-in code: anyone active with no sign-in email, or with a conflict to settle.
+	if auth.HasRole(me.Role, auth.RoleLeadership) && c.Agent == "" {
+		attention, err := signInAttention(ctx, q, users)
+		if err != nil {
+			return err
+		}
+		res["signInAttention"] = attention
+	}
+	writeJSON(c.W, 200, res)
 	return nil
+}
+
+// SignInAttentionDTO is one active person without a usable sign-in email. Kind "missing":
+// they have none yet. Kind "conflict": they signed in to Cloudflare with Email, which
+// HeldByName (an account, or an open invite when HeldBy is "invite") already has, so
+// nothing was stored.
+type SignInAttentionDTO struct {
+	UserID     string  `json:"userId"`
+	Name       string  `json:"name"`
+	Kind       string  `json:"kind"`
+	Email      *string `json:"email"`
+	HeldBy     *string `json:"heldBy"`
+	HeldByName *string `json:"heldByName"`
+}
+
+func signInAttention(ctx context.Context, q *store.Queries, users []store.User) ([]SignInAttentionDTO, error) {
+	conflicts, err := q.AccessEmailConflicts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byUser := map[string]store.AccessEmailConflict{}
+	for _, c := range conflicts {
+		byUser[c.UserID] = c
+	}
+	out := []SignInAttentionDTO{}
+	for i := range users {
+		u := &users[i]
+		if !u.Active || u.AccessEmail != nil {
+			continue
+		}
+		a := SignInAttentionDTO{UserID: u.ID, Name: u.Name, Kind: "missing"}
+		if c, ok := byUser[u.ID]; ok {
+			c := c
+			a.Kind, a.Email, a.HeldBy, a.HeldByName = "conflict", &c.Email, &c.HeldBy, &c.HeldByName
+		}
+		out = append(out, a)
+	}
+	return out, nil
 }
 
 func (c *Ctx) loadOfficer(ctx context.Context, q *store.Queries, id string, privileged bool) (*OfficerDTO, error) {
