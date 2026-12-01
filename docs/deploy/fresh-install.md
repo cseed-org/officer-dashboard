@@ -643,8 +643,22 @@ that receives its notifications.
    ```
 
 *You should see* the services recreated. Then open `https://<your-hostname>`, pass the
-email code, and sign in with Discord. The **Setup** page (`/setup`) shows which install
-steps look done and the command for each one that does not.
+email code, and sign in with Discord.
+
+On a new install the dashboard takes you, the first owner, straight to **Organization
+setup** (from version 0.16.0). It runs once and has four steps:
+
+1. **Organization:** its name, time zone and location.
+2. **Teams:** add the teams your officers belong to. You need at least one. The
+   built-in Design team does not count and cannot be renamed or removed.
+3. **Review:** the install checklist (backups, notifications, Google). Nothing here
+   blocks you. Choose **Finish setup**.
+4. **Invite your first officers.** You can skip this and invite people later.
+
+Then you fill in your own profile. Until you finish step 3, nobody can be invited or
+added. Everything you entered can be changed later in **Settings**, by owners and
+leadership. The **Setup** page (`/setup`) shows the install checklist again at any
+time, with the command for each step that does not look done.
 
 *If the link expired or you closed the page,* run the command again for a new link.
 *If the terminal shows someone else's Discord account,* type anything but `yes` and

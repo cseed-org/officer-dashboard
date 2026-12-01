@@ -4,6 +4,10 @@ How a running install gets a newer version, by hand or automatically. All comman
 run on the host as root (`sudo -i`). `<install-dir>` is where the code lives, for
 example `/opt/officer-dashboard`.
 
+Steps 1 to 4 were run exactly as written on a real host on 2026-11-30 (0.15.1 to
+0.16.0). Steps 6 and 7 describe what the updater is built to do and have not yet been
+needed on a real host.
+
 For a first install, see [Fresh install](fresh-install.md). For recovery after a lost
 host, restore drills and moving machines, see
 [Updates and recovery](upgrade-existing.md).
@@ -65,25 +69,27 @@ systemctl start officer-dashboard-update.service
 journalctl -u officer-dashboard-update.service -n 20 --no-pager
 ```
 
-The command returns when the update is over. It can take a few minutes: the
-dashboard is stopped while a backup is taken and the new version is tested.
+The command returns when the update is over. On a small database that is under a
+minute (12 seconds on the first real update); allow a few minutes on a large one. The
+dashboard is stopped meanwhile, while a backup is taken and the new version is tested.
 
 *You should see* in the journal:
 
 ```text
 Starting officer-dashboard-update.service - Apply an approved dashboard prod digest...
+Production update succeeded: ghcr.io/cseed-org/officer-dashboard@sha256:…
 officer-dashboard-update.service: Deactivated successfully.
 Finished officer-dashboard-update.service - Apply an approved dashboard prod digest.
 ```
 
-and, if a notification channel was chosen during install, a Discord message
-"Production update succeeded". **The journal alone does not prove it worked:** a line
-`Update failed: …` above "Finished" means it did not. The sure test is the version:
+and, if a notification channel was chosen during install, the same "Production update
+succeeded" message in Discord. A line `Update failed: …` instead means it did not
+work, even though "Finished" still follows it. The sure test is the version:
 check it again ([step 1](#1-see-which-version-is-running)); it should now be the commit
 you approved.
 
-**If nothing changed,** the journal shows the same three lines within a few seconds
-and the version is the same. That means the host already runs the approved image:
+**If nothing changed,** the journal shows only the three systemd lines, with no
+"Production update succeeded" line, within a few seconds, and the version is the same. That means the host already runs the approved image:
 either nothing new was approved (step 2), or this exact version failed here before and
 is being skipped ([step 6](#6-when-an-update-fails)).
 
@@ -108,6 +114,10 @@ systemctl disable --now officer-dashboard-update.timer
 # which is it?
 systemctl is-enabled officer-dashboard-update.timer
 ```
+
+*You should see,* after turning them on, `Automatic updates are on
+(officer-dashboard-update.timer).` The timer runs the updater once straight away; with
+nothing new approved, that run does nothing.
 
 Turn them on only after one manual update ([step 3](#3-update-now)) has worked on this
 host, so you know the updater can reach the image registry unattended.

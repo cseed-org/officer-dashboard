@@ -177,6 +177,15 @@ What the run found, in order. Each line says where the fix went.
     team. Not a setup fault; fixed by the organization setup feature (separate pull
     request). Until that version is installed, a new install's owner is held on
     `/onboarding`.
+16. **First real update, following [Update the dashboard](updating.md) exactly:
+    worked.** 0.15.1 (`3d855f9`) to 0.16.0 (`314c9e8`), which carries the fix for
+    finding 15. Approval in GitHub, then `systemctl start
+    officer-dashboard-update.service`: 12 seconds, journal line "Production update
+    succeeded", version changed, dashboard healthy, backup service back. Then
+    `install-units --enable-updates`: timer enabled, its first run did nothing. The
+    page said an update "can take a few minutes" and did not show the success line;
+    both corrected. Not yet exercised on a real host: a failed update and its
+    rollback, and going back to an older version.
 
 Findings 9 to 12 are now in the guide (steps C to G rewritten 2026-11-30).
 
