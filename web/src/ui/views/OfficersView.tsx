@@ -427,7 +427,9 @@ function InviteEditDialog({ invite, subteams, onClose, onSaved, syncOn }: { invi
       // another director changed since this list loaded.
       const nextEmail = normalizeAccessEmail(accessEmail);
       const emailChanged = !emailLocked && nextEmail !== (invite.accessEmail ?? null);
-      const r = await api('inviteUpdate', { params: { id: invite.id }, body: { name: name.trim(), subteamIds, ...(emailChanged ? { accessEmail: nextEmail } : {}) } });
+      // Teams likewise, so a name fix never puts back a team another director removed.
+      const teamsChanged = !sameTeamIds(subteamIds, invite.subteams.map((t) => t.id));
+      const r = await api('inviteUpdate', { params: { id: invite.id }, body: { name: name.trim(), ...(teamsChanged ? { subteamIds } : {}), ...(emailChanged ? { accessEmail: nextEmail } : {}) } });
       onSaved(r.invite);
     } catch (err) {
       const fe = fieldErrors(err);
@@ -555,7 +557,8 @@ function InvitesSection({
     setPendingIds(new Set(pendingInvites.current));
     setNote(null);
     try {
-      const r = await api('inviteCreate', { body: { name: i.name, discordId: i.discordId, subteamIds: i.subteams.map((t) => t.id), method } });
+      // No teams: a reissue only rotates the link and keeps the teams the invite has now.
+      const r = await api('inviteCreate', { body: { name: i.name, discordId: i.discordId, method } });
       if (method === 'link') {
         setFreshLink({ id: i.id, link: r.link });
         const ok = await copy(r.link);

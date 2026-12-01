@@ -45,14 +45,13 @@ export function TeamPicker({
     <fieldset class={`fieldset team-picker${error ? ' field--error' : ''}`} id={id} aria-describedby={describedBy} data-team-picker>
       <legend class="field-label">{label}</legend>
       {teams.length === 0 && <p class="field-hint">No teams yet.</p>}
-      {teams.map((t, i) => {
+      {teams.map((t) => {
         const checked = value.includes(t.id);
         const blocked = !!blockDesign && !!t.handlesDesign && !checked;
         return (
           <label class="check" key={t.id}>
             <input
               type="checkbox"
-              id={i === 0 ? `${id}-first` : undefined}
               checked={checked}
               disabled={disabled || blocked}
               aria-invalid={error ? true : undefined}
@@ -80,5 +79,5 @@ export function TeamPicker({
   );
 }
 
-/** Move focus to the picker's first checkbox (for form error focus). */
-export const focusTeamPicker = (id: string) => (document.getElementById(`${id}-first`) as HTMLElement | null)?.focus();
+/** Move focus to the picker's first enabled checkbox (for form error focus). */
+export const focusTeamPicker = (id: string) => document.getElementById(id)?.querySelector<HTMLInputElement>('input[type="checkbox"]:not(:disabled)')?.focus();

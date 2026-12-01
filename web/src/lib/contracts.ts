@@ -1276,7 +1276,7 @@ export const CalendarEmailCreateRequest = z.object({ email: z.email().max(254), 
 export const CalendarEmailUpdateRequest = CalendarEmailCreateRequest.partial();
 export const InviteMethod = z.enum(['dm', 'link', 'both']);
 /** A re-invite (same Discord ID) that leaves out accessEmail keeps the invite's current one. */
-export const InviteCreateRequest = z.object({ name: z.string().trim().min(1).max(100), discordId: DiscordId, /** One of `subteamIds` or `subteamId` is required. */ subteamIds: SubteamIds.optional(), subteamId: LegacySubteamId, method: InviteMethod.default('link'), accessEmail: AccessEmail.nullable().optional() });
+export const InviteCreateRequest = z.object({ name: z.string().trim().min(1).max(100), discordId: DiscordId, /** One of `subteamIds` or `subteamId` is required for a new invite; a re-invite that sends neither keeps the invite's teams. */ subteamIds: SubteamIds.optional(), subteamId: LegacySubteamId, method: InviteMethod.default('link'), accessEmail: AccessEmail.nullable().optional() });
 export const Invite = z.object({
   id: Id, name: z.string(), discordId: DiscordId, subteams: z.array(Subteam), invitedBy: UserSummary.nullable(), method: InviteMethod,
   status: z.enum(['pending', 'expired', 'accepted', 'onboarded']),

@@ -155,10 +155,11 @@ func (c *Ctx) inviteCreate() error {
 	}
 	i := store.Invite{InvitedBy: u.ID}
 	var accessEmail validate.Field[string]
+	var teamsSet bool
 	if err := c.jsonBody(func(r *validate.Reader) {
 		i.Name = r.Str("name", validate.S{Req: true, Trim: true, Min: 1, Max: 100}).V
 		i.DiscordID = r.Str("discordId", validate.S{Req: true, Trim: true, Format: "discord"}).V
-		i.SubteamIDs, _ = teamIDsField(r, true)
+		i.SubteamIDs, teamsSet = teamIDsField(r, false)
 		i.Method = r.Str("method", validate.S{Enum: []string{"dm", "link", "both"}, HasDef: true, Default: "link"}).V
 		accessEmail = accessEmailField(r)
 	}); err != nil {
@@ -192,6 +193,15 @@ func (c *Ctx) inviteCreate() error {
 			return err
 		}
 		prior, err := q.PendingInviteByDiscordID(ctx, i.DiscordID)
+		// A re-invite that leaves the teams out keeps the invite's teams (a resend only
+		// rotates the link); a new invite needs them.
+		if !teamsSet && err == nil {
+			i.SubteamIDs = prior.SubteamIDs
+		} else if !teamsSet && errors.Is(err, store.ErrNotFound) {
+			issues := &validate.Issues{}
+			issues.Add("subteamIds", "Choose at least one team")
+			return validationError(issues)
+		}
 		// A re-invite that leaves the field out keeps the email the invite already has.
 		i.AccessEmail = accessEmailPtr(accessEmail)
 		if err == nil && !accessEmail.Set {
@@ -364,6 +374,11 @@ func (c *Ctx) inviteUpdate() error {
 		if teamsSet {
 			if err := teamsExist(ctx, q, teams); err != nil {
 				return err
+			}
+			if before.UserID != nil {
+				if err := refuseDesignSelfAdd(ctx, q, me, *before.UserID, before.SubteamIDs, teams); err != nil {
+					return err
+				}
 			}
 			after.SubteamIDs = teams
 		}

@@ -213,7 +213,8 @@ func (c *Ctx) officerUpdate() error {
 	ctx := c.Context()
 	var out *OfficerDTO
 	err := c.S.db.Write(ctx, func(q *store.Queries) error {
-		if _, err := c.directorIn(q); err != nil {
+		me, err := c.directorIn(q)
+		if err != nil {
 			return err
 		}
 		before, err := c.loadOfficer(ctx, q, c.R.PathValue("id"), true)
@@ -231,6 +232,13 @@ func (c *Ctx) officerUpdate() error {
 			}
 			if !before.ProfileComplete {
 				return conflict(before.Name + " hasn't filled in their profile yet, so there are no teams to change.")
+			}
+			had := make([]string, len(before.Subteams))
+			for i, t := range before.Subteams {
+				had[i] = t.ID
+			}
+			if err := refuseDesignSelfAdd(ctx, q, me, before.ID, had, teams); err != nil {
+				return err
 			}
 		}
 		if title.Set {

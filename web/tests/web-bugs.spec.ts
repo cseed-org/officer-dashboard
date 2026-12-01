@@ -480,3 +480,24 @@ test('M-099: functional-expenses footer uses accounting parentheses in every neg
   await page.route('**/api/finance/reports/*', (r) => json(r, { report: 'statement-of-functional-expenses', fiscalYear: 2027, startDate: '2026-07-01', endDate: '2027-06-30', asOf: '2026-11-18', rows: [{ account, ...totals }], totals }));
   await mount(page, 'Report', { name: 'statement-of-functional-expenses', query: { fiscalYear: 2027 } }); await expect(page.locator('tfoot td.num')).toHaveText(['($1.00)', '($2.00)', '($3.00)', '($6.00)']);
 });
+test('PR-150 F3: an invite name fix and a reissue send no teams, so a stale view never restores a removed team', async ({ page }) => {
+  const [t1, t2] = lookups.subteams.map((t: any) => ({ id: t.id, name: t.name }));
+  const invite = { id: 'i', name: 'Invitee', discordId: '900000000000000001', subteams: [t1, t2], invitedBy: me, method: 'link', status: 'pending', dmSentAt: null, dmError: null, createdAt: new Date().toISOString(), expiresAt: null, acceptedAt: null, onboardedAt: null, userId: null, accessEmail: null };
+  const bodies: any[] = [];
+  await page.route('**/api/invites', (r) => { if (r.request().method() === 'GET') return json(r, { invites: [invite], dmConfigured: true, accessSync: false }); bodies.push(r.request().postDataJSON()); return json(r, { invite, token: 'new', link: base + '/login?invite=new', reinvited: true, dm: { status: 'skipped', sentAt: null, message: null } }); });
+  await page.route('**/api/invites/i', (r) => { bodies.push(r.request().postDataJSON()); return json(r, { invite: { ...invite, name: 'Invitee Fixed' } }); });
+  await mount(page, 'Officers', { me, section: 'invites' }); const row = page.locator('[data-invite="900000000000000001"]');
+  await row.locator('[data-invite-edit]').click(); await page.locator('#inv-edit-name').fill('Invitee Fixed'); await page.locator('[data-invite-edit-save]').click(); await expect.poll(() => bodies.length).toBe(1);
+  expect(bodies[0]).toMatchObject({ name: 'Invitee Fixed' }); expect(bodies[0]).not.toHaveProperty('subteamIds');
+  await expect(page.locator('#invite-edit[open]')).toHaveCount(0);
+  await row.getByRole('button', { name: 'Copy link', exact: true }).click(); await expect.poll(() => bodies.length).toBe(2);
+  expect(bodies[1]).not.toHaveProperty('subteamIds');
+});
+test('PR-150 F4: a missing team focuses the first team the person may pick, not a blocked design team', async ({ page }) => {
+  const profile = data['/api/me/profile'];
+  const teams = [{ id: 'team-a', name: 'Art', handlesDesign: true, members: 1 }, { id: 'team-b', name: 'Build', handlesDesign: false, members: 1 }];
+  await mount(page, 'ProfileForm', { data: { ...profile, profile: { ...profile.profile, subteams: [] }, subteams: teams, subteamLocked: false, defaultSubteams: [] } });
+  await expect(page.locator('[data-team-option="Art"]')).toBeDisabled();
+  await page.getByRole('button', { name: 'Save profile', exact: true }).click();
+  await expect(page.locator('[data-team-option="Build"]')).toBeFocused();
+});

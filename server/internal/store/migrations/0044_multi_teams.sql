@@ -4,7 +4,7 @@
 -- switch on run the design desk. An existing team named Design keeps its powers.
 ALTER TABLE subteams ADD COLUMN handles_design INTEGER NOT NULL DEFAULT 0 CHECK(handles_design IN (0,1));
 --> statement-breakpoint
-UPDATE subteams SET handles_design=1 WHERE trim(name)='Design' COLLATE NOCASE;
+UPDATE subteams SET handles_design=1 WHERE name='Design' COLLATE NOCASE;
 --> statement-breakpoint
 -- A person's teams. Rows exist once the person has a profile; all teams are equal.
 CREATE TABLE officer_subteams (

@@ -373,7 +373,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
   const ledes = [
     returning ? 'We’ve added a few things since you joined. Check what we have and fill in the gaps. It takes a minute.' : 'Start with how your team can reach you. Phone and birthday are required; everything else can wait.',
     'All optional. It helps officers get to know each other.',
-    'Pick your team or committee, and add your title and graduation date if you like.',
+    'Add your title, graduation date and LinkedIn if you like.',
     'Keep club events alongside everything else in your life. You can change this in Settings.',
     'Start with what’s useful. Add, remove and resize widgets on Home whenever you like.',
   ];

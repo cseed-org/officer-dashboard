@@ -472,7 +472,9 @@ SHA-256 is stored. Invites expire after 7 days.
   can sign in now"; deactivated: "reactivate them on the Officers page"). A database
   trigger enforces the same rule.
 - A Discord ID with a pending invite is **re-invited**: same invite id, new token, name,
-  teams, inviter and expiry; the old link and DM status are cleared.
+  teams, inviter and expiry; the old link and DM status are cleared. A re-invite that
+  leaves `subteamIds` (and `subteamId`) out keeps the invite's teams, so resending a link
+  never puts back a team someone removed; a new invite without them is a 400.
 - GET lists the newest 200 invites with `status` pending | expired | accepted |
   onboarded and `dmConfigured`. DELETE revokes a pending invite (409 once accepted).
 - PATCH `/api/invites/:id {name?, subteamIds?}` fixes the details of any invite that is
@@ -480,7 +482,8 @@ SHA-256 is stored. Invites expire after 7 days.
   and Discord ID stay the same. When the account it created is leadership or an owner,
   only leadership may edit it (403 for directors), as on PATCH `/api/officers/:id`. For an accepted invite it also renames the account
   and gives a saved profile the new teams, so the invitee's Confirm step shows the
-  fix at once. Audited as `invite.updated`.
+  fix at once. Leaving `subteamIds` out keeps the invite's teams; the web app sends them
+  only when they changed. Audited as `invite.updated`.
 - POST `/api/admin/users` (Access tab, "add officer") now requires `subteamIds` and
   records an accepted invite for the new account, so it goes through the same setup as
   an invitee. A Discord ID with a pending invite is refused (409): revoke the invite or
@@ -997,7 +1000,10 @@ removes teams; each change is audited (`subteam.created`, `subteam.renamed`,
   the target handles design requests, the people moved onto it become designers. An unknown
   or identical `reassignTo` is a 400.
 - Nobody without leadership adds themselves to a team that handles design requests; a
-  director or leadership adds them.
+  director or leadership adds them. This holds on every route that writes a person's
+  teams: their own profile, `PATCH /api/officers/:id` on themselves (`subteamIds` or the old
+  `subteamId`) and `PATCH /api/invites/:id` on the invite that created their account (403).
+  A design team someone else gave them may be kept.
 
 ### Teams on a write
 

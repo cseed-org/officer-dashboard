@@ -128,14 +128,17 @@ func TestMultiTeamsMigrationKeepsEveryTeamAsAMembership(t *testing.T) {
 	if _, err := db.Exec(`DELETE FROM subteams WHERE id='team-build'`); err == nil {
 		t.Error("a team with members was deleted from under them")
 	}
-	// A team named "design" in any letter case had the powers before, so it keeps them.
+	// A team named "design" in any letter case had the powers before, so it keeps them. The
+	// old designer queries compared the name with NOCASE alone, so a padded " Design " never
+	// had them and must not gain them.
 	db2, must2 := upgradeFrom(t, "0044")
-	must2(`UPDATE subteams SET name=' DESIGN ' WHERE id='team-design'`)
+	must2(`UPDATE subteams SET name='DESIGN' WHERE id='team-design'`)
+	must2(`INSERT INTO subteams(id,name) VALUES('t-padded',' Design ')`)
 	must2(`UPDATE club_settings SET org_setup_completed_at=5 WHERE id=1`)
 	if err := migrate(context.Background(), db2); err != nil {
 		t.Fatal(err)
 	}
-	if got := column(t, db2, `SELECT handles_design FROM subteams`); got != "1" {
-		t.Errorf("renamed-case Design switch = %q", got)
+	if got := column(t, db2, `SELECT id||':'||handles_design FROM subteams ORDER BY id`); got != "t-padded:0,team-design:1" {
+		t.Errorf("design switch after the migration = %q, want t-padded:0,team-design:1", got)
 	}
 }

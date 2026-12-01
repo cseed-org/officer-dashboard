@@ -251,3 +251,24 @@ func (c *Ctx) subteamDelete() error {
 	c.W.WriteHeader(204)
 	return nil
 }
+
+// refuseDesignSelfAdd answers 403 when actor, without leadership (owners count, as in
+// choosesOwnTeams), adds themself to a team that handles design requests: those teams carry
+// design-desk powers. had is the target's current teams and want the new list; only teams
+// want adds are checked, so keeping a design team someone else gave them is fine. Call it
+// inside the write transaction with the actor read there.
+func refuseDesignSelfAdd(ctx context.Context, q *store.Queries, actor *store.User, targetID string, had, want []string) error {
+	if actor.ID != targetID || choosesOwnTeams(actor) {
+		return nil
+	}
+	all, err := q.Subteams(ctx)
+	if err != nil {
+		return err
+	}
+	for _, team := range all {
+		if team.HandlesDesign && slices.Contains(want, team.ID) && !slices.Contains(had, team.ID) {
+			return forbidden("Ask another director to add you to " + team.Name + ": it handles design requests")
+		}
+	}
+	return nil
+}
