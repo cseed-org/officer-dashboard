@@ -272,8 +272,8 @@ export const SearchResult = z.object({
 export type SearchResult = z.infer<typeof SearchResult>;
 
 /**
- * Users need Edit officers; accounts and other officers' drafts need Approve purchases (owners
- * hold both). Best matches first, at most `limit` results.
+ * Users need Edit officers or Deactivate accounts; accounts and other officers' drafts need
+ * Approve purchases (owners hold all three). Best matches first, at most `limit` results.
  */
 export const SearchResponse = z.object({ results: z.array(SearchResult) });
 export type SearchResponse = z.infer<typeof SearchResponse>;
@@ -541,7 +541,7 @@ export const PurchaseRequestsListQuery = PageQuery.extend({
   status: z
     .union([PurchaseStatus, z.literal('pending')])
     .optional()
-    .describe('`pending` = submitted (awaiting a director)'),
+    .describe('`pending` = submitted (awaiting someone with Approve purchases)'),
   eventId: Id.optional(),
   q: z.string().max(100).optional(),
   /** `deadline` lists only requests with a needed-by date, soonest first. */

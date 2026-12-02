@@ -27,7 +27,8 @@ var kindOrder = map[string]int{"event": 0, "request": 1, "user": 2, "account": 3
 // search is the sidebar search: GET /api/search?q=&limit=. Everyone signed in finds events,
 // contacts, submitted purchase requests and their own drafts. Each other kind follows the
 // permission that guards it elsewhere: other officers' drafts and chart-of-accounts rows
-// need Approve purchases, people need Edit officers. Owners hold every permission.
+// need Approve purchases; people need Edit officers or Deactivate accounts, as the admin
+// user list. Owners hold every permission.
 func (c *Ctx) search() error {
 	u, err := c.officer()
 	if err != nil {
@@ -44,7 +45,7 @@ func (c *Ctx) search() error {
 	hits, err := c.S.db.Read().Search(c.Context(), text, int(limit), store.SearchScope{
 		ViewerID:  u.ID,
 		AllDrafts: c.has(auth.ApprovePurchases),
-		People:    c.has(auth.EditOfficers),
+		People:    c.has(auth.EditOfficers) || c.has(auth.DeactivateAccounts),
 		Accounts:  c.has(auth.ApprovePurchases),
 	})
 	if err != nil {

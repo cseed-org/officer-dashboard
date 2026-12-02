@@ -131,7 +131,8 @@ func TestSearchValidatesAndRequiresSignIn(t *testing.T) {
 
 // Each kind follows the permission that guards it elsewhere: another officer's draft and
 // the chart of accounts need Approve purchases (as the request list and the accounts
-// route), people need Edit officers. Holding one never reveals the other's records.
+// route), people need Edit officers or Deactivate accounts (as GET /api/admin/users).
+// Holding one never reveals the other's records.
 func TestSearchFollowsThePermissionOfEachKind(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -175,6 +176,9 @@ func TestSearchFollowsThePermissionOfEachKind(t *testing.T) {
 	grant(auth.EditOfficers, true)
 	check("Edit officers only", e.officer(), false, false, true)
 	grant(auth.EditOfficers, false)
+	grant(auth.DeactivateAccounts, true)
+	check("Deactivate accounts only", e.officer(), false, false, true)
+	grant(auth.DeactivateAccounts, false)
 	grant(auth.ApprovePurchases, true)
 	check("Approve purchases only", e.officer(), true, true, false)
 	grant(auth.ApprovePurchases, false)

@@ -33,7 +33,7 @@ type SearchScope struct {
 	// AllDrafts lets other officers' draft requests match (Approve purchases, as in the
 	// request list).
 	AllDrafts bool
-	// People adds user accounts (Edit officers, as GET /api/admin/users).
+	// People adds user accounts (Edit officers or Deactivate accounts, as GET /api/admin/users).
 	People bool
 	// Accounts adds chart-of-accounts rows (Approve purchases, as GET /api/finance/accounts).
 	Accounts bool

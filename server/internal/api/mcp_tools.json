@@ -1511,7 +1511,7 @@
             ]
           },
           "status": {
-            "description": "`pending` = submitted (awaiting a director)",
+            "description": "`pending` = submitted (awaiting someone with Approve purchases)",
             "anyOf": [
               {
                 "type": "string",
