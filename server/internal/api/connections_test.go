@@ -248,6 +248,41 @@ func TestConnectionsAreOwnerOnlyAndClosedToAgentsAndServices(t *testing.T) {
 	expectStatus(t, "unknown connection", ce.put("discord-login", map[string]any{"clientSecret": "x"}), 404)
 }
 
+func TestDiscordMessageSettingsRequireBrowserManageConnections(t *testing.T) {
+	ce := newConnEnv(t, nil)
+	ce.mustOK(ce.do("PUT", "/api/subteams/team-build/permissions/manage_connections", nil, ce.owner))
+	delegate := ce.as("user-ava")
+	service := bearer(ce.mustOK(ce.post("/api/admin/tokens", map[string]any{"name": "discord-settings-test", "scopes": []string{"agent:jobs"}}, ce.owner)).str("plaintext"))
+	mux := http.NewServeMux()
+	ce.srv.routes(mux)
+	owner, err := ce.db.Read().UserByID(context.Background(), "user-leadership")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, call := range []struct {
+		method, path string
+		body         any
+	}{
+		{"GET", discordSettingsPath, nil},
+		{"PUT", discordSettingsPath, discordSettingsBody(map[string]bool{"request.submitted": false})},
+		{"POST", discordSettingsPath + "/request.submitted/test", nil},
+	} {
+		for _, who := range []actor{ce.owner, delegate} {
+			expectStatus(t, "browser with permission", ce.do(call.method, call.path, call.body, who), 200)
+		}
+		expectStatus(t, "officer without permission", ce.do(call.method, call.path, call.body, ce.officer()), 403)
+		expectStatus(t, "service token", ce.do(call.method, call.path, call.body, service), 401)
+		expectStatus(t, "anonymous", ce.do(call.method, call.path, call.body, anon), 401)
+		req := httptest.NewRequest(call.method, "http://localhost:8090"+call.path, nil)
+		req = req.WithContext(context.WithValue(req.Context(), principalKey{}, principal{user: owner, agentID: "grant-1"}))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != 403 {
+			t.Errorf("agent %s %s: got %d", call.method, call.path, rec.Code)
+		}
+	}
+}
+
 // A saved secret is in no response, no log line, no audit row and no error message; the
 // only place it exists is its 0400 file.
 func TestConnectionSecretsNeverLeave(t *testing.T) {

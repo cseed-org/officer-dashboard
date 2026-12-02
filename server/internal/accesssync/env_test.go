@@ -34,7 +34,7 @@ type alerts struct {
 	list []string // "key: message"
 }
 
-func (a *alerts) Alert(_ context.Context, key, msg string) bool {
+func (a *alerts) AlertFor(_ context.Context, _, key, msg string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.list = append(a.list, key+": "+msg)

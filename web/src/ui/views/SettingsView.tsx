@@ -2,10 +2,11 @@ import { markGreetingSignedOut } from './home/browserGreeting';
 import { ClubLinksPanel } from './ClubLinksPanel';
 import { TimezonePanel } from './TimezonePanel';
 import { TeamsPanel } from './TeamsPanel';
+import { DiscordPanel } from './DiscordPanel';
 import { h } from 'preact';
 import { useState } from 'preact/hooks';
 import { type Density, getDensity, getTheme, setDensity, setTheme, type ThemePref } from '../../lib/prefs';
-import { clearCachedSession, initials, type CurrentUser } from '../../lib/session';
+import { can, clearCachedSession, initials, type CurrentUser } from '../../lib/session';
 import { SettingsSection as Section } from '../components/SettingsSection';
 import { AdvancedSettings } from '../pages/SetupPage';
 import type { CalendarSettings, Team } from '../../lib/contracts';
@@ -170,6 +171,11 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
       <Section title="Calendar" id="calendar" attention={!calendar && calendarState.status === "error" ? "Calendar settings unavailable" : undefined} summary={calendar ? (calendar.mode === "google" ? "Google Calendar" : "Email invitations") : "Calendar delivery"}>
         <CalendarPanel next="/settings" removable onState={setCalendar} />
       </Section>
+      {can(me, 'manage_connections') && (
+        <Section title="Discord" id="discord" summary="Channel posts, direct messages and host alerts">
+          <DiscordPanel />
+        </Section>
+      )}
       <AgentsPanel />
 
       <AdvancedSettings me={me}>

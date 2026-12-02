@@ -80,16 +80,16 @@ func (s *Service) Run(ctx context.Context) (err error) {
 		if err == nil || parent.Err() != nil || disconnected(err) {
 			return
 		}
-		key, msg := "drive-export", "Google Drive readable event/program export failed; the next hourly pass will retry. Check the dashboard logs."
+		id, key, msg := "drive-export", "drive-export", "Google Drive readable event/program export failed; the next hourly pass will retry. Check the dashboard logs."
 		switch {
 		case errors.Is(err, context.DeadlineExceeded):
-			msg = "Google Drive readable export timed out; completed files are saved and the next hourly pass will retry."
+			id, msg = "drive-export-timeout", "Google Drive readable export timed out; completed files are saved and the next hourly pass will retry."
 		case errors.Is(err, files.ErrQuota):
-			key, msg = "drive-quota-full", "Google Drive refused a readable dashboard export: the shared drive is out of storage. Free space; the next hourly export will retry."
+			id, key, msg = "drive-export-quota", "drive-quota-full", "Google Drive refused a readable dashboard export: the shared drive is out of storage. Free space; the next hourly export will retry."
 		case errors.Is(err, files.ErrRateLimited):
-			key, msg = "drive-rate-limited", "Google Drive is rate limiting the dashboard; a readable export failed after retries. The next hourly export will retry."
+			id, key, msg = "drive-export-rate", "drive-rate-limited", "Google Drive is rate limiting the dashboard; a readable export failed after retries. The next hourly export will retry."
 		}
-		s.Alerts.Alert(parent, key, msg)
+		s.Alerts.AlertFor(parent, id, key, msg)
 	}()
 	drive, err := s.Drive(ctx)
 	if err != nil {

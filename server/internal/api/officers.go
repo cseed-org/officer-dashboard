@@ -282,6 +282,7 @@ func (c *Ctx) officerUpdate() error {
 	}
 	ctx := c.Context()
 	var out *OfficerDTO
+	var messages []optionalDM
 	err := c.S.db.Write(ctx, func(q *store.Queries) error {
 		me, err := c.canIn(q, auth.EditOfficers)
 		if err != nil {
@@ -309,6 +310,9 @@ func (c *Ctx) officerUpdate() error {
 			}
 			if err := canAssignTeams(ctx, q, me, had, teams); err != nil {
 				return err
+			}
+			if before.Active {
+				messages = c.teamChangeDMs(q, before.DiscordID, had, teams)
 			}
 		}
 		if title.Set {
@@ -367,6 +371,7 @@ func (c *Ctx) officerUpdate() error {
 	if err != nil {
 		return err
 	}
+	c.deliverDiscordDMs(messages)
 	writeJSON(c.W, 200, map[string]any{"officer": out})
 	return nil
 }
@@ -608,6 +613,7 @@ func (c *Ctx) profilePut() error {
 	p.UserID = u.ID
 	ctx := c.Context()
 	var resp map[string]any
+	var messages []optionalDM
 	created, modeChanged := false, false
 	err = c.S.db.Write(ctx, func(q *store.Queries) error {
 		before, err := q.ProfileByUser(ctx, u.ID)
@@ -715,6 +721,11 @@ func (c *Ctx) profilePut() error {
 		if err := q.SaveProfile(ctx, p); err != nil {
 			return err
 		}
+		var previousTeams []string
+		if before != nil {
+			previousTeams = before.SubteamIDs
+		}
+		messages = c.teamChangeDMs(q, u.DiscordID, previousTeams, p.SubteamIDs)
 		if err := q.SetUserSubteams(ctx, u.ID, p.SubteamIDs); err != nil {
 			return err
 		}
@@ -763,6 +774,7 @@ func (c *Ctx) profilePut() error {
 	if err != nil {
 		return err
 	}
+	c.deliverDiscordDMs(messages)
 	if created || modeChanged {
 		c.S.kickCalendar()
 	}

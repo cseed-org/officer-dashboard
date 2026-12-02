@@ -310,6 +310,10 @@ func (c *Ctx) inviteCreate() error {
 }
 
 func (c *Ctx) sendInviteDM(i *store.Invite, inviter *store.User, link string) DMResult {
+	if !c.S.discordEnabled(c.Context(), discordInvite) {
+		msg := "Discord invitation messages are turned off."
+		return DMResult{Status: "skipped", Message: &msg}
+	}
 	dm := c.S.dm() // read once: an owner can remove the bot token meanwhile
 	if dm == nil {
 		msg := "Discord DMs aren't set up."
@@ -369,6 +373,7 @@ func (c *Ctx) inviteUpdate() error {
 	}
 	ctx := c.Context()
 	var out InviteDTO
+	var messages []optionalDM
 	err = c.S.db.Write(ctx, func(q *store.Queries) error {
 		me, err := c.canIn(q, auth.InviteOfficers)
 		if err != nil {
@@ -414,6 +419,9 @@ func (c *Ctx) inviteUpdate() error {
 				if p, err := q.ProfileByUser(ctx, *before.UserID); err == nil {
 					if err := canAssignTeams(ctx, q, me, p.SubteamIDs, teams); err != nil {
 						return err
+					}
+					if u, err := q.UserByID(ctx, *before.UserID); err == nil && u.Active {
+						messages = c.teamChangeDMs(q, u.DiscordID, p.SubteamIDs, teams)
 					}
 				} else if !errors.Is(err, store.ErrNotFound) {
 					return err
@@ -481,6 +489,7 @@ func (c *Ctx) inviteUpdate() error {
 	if err != nil {
 		return err
 	}
+	c.deliverDiscordDMs(messages)
 	c.S.kickAccessSync()
 	writeJSON(c.W, 200, map[string]any{"invite": out})
 	return nil

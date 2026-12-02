@@ -556,7 +556,7 @@ func (c *Ctx) accessSyncRestore() error {
 	// Someone removed this address in Cloudflare on purpose: owners hear that it is going back (F-4).
 	// Each restore gets its own alert key, so a second one within the hour isn't swallowed by
 	// the alerter's hourly limit (N-5). The key carries no email.
-	c.S.cfg.Alerts.Alert(context.WithoutCancel(c.Context()), "access-sync-restored-"+auth.UUID(), "Someone with Approve sign-in changes pressed Restore access for an email removed from the Cloudflare Access group by hand. The audit log says who and which.")
+	c.S.cfg.Alerts.AlertFor(context.WithoutCancel(c.Context()), "access-sync-restored", "access-sync-restored-"+auth.UUID(), "Someone with Approve sign-in changes pressed Restore access for an email removed from the Cloudflare Access group by hand. The audit log says who and which.")
 	c.S.kickAccessSync()
 	writeJSON(c.W, 200, map[string]any{"ok": true})
 	return nil
