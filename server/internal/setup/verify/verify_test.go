@@ -146,7 +146,7 @@ func TestAccessStoppedIsOnlyAccess(t *testing.T) {
 		{"service auth 401", answer{status: 401, body: []byte("<title>Unauthorized</title>"), host: host}, true, false},
 		{"managed challenge", answer{status: 403, mitigated: "challenge", body: []byte("<title>Just a moment...</title>"), host: host}, false, true},
 		{"WAF block", answer{status: 403, body: []byte("<title>Attention Required! | Cloudflare</title> Sorry, you have been blocked"), host: host}, false, true},
-		{"app JSON 401", answer{status: 401, body: []byte(`{"error":"unauthorized"}`), host: host}, false, false},
+		{"app JSON 401", answer{status: 401, body: []byte(`{"error":"unauthorized"}`), json: map[string]any{"error": "unauthorized"}, host: host}, false, false},
 	} {
 		if got := c.a.accessStopped(); got != c.access {
 			t.Errorf("%s: accessStopped = %v, want %v", c.name, got, c.access)
