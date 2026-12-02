@@ -1166,6 +1166,12 @@ credentials or webhook URLs. Missing optional export/backup integrations are
 identified in the detail text. Host secrets are configured outside the UI, except the
 connections below.
 
+### Backup schedules
+
+Dashboard owners use `GET /api/settings/backups` to read the schedules and
+`PUT /api/settings/backups` to save and audit changes. Both return
+`{d1Schedule, d1UtcHour, driveSchedule}`. PUT preserves `d1UtcHour` when omitted.
+
 ### Connections (owner only)
 
 Four keys can be replaced from the dashboard: `discord-bot` (field `token`),
