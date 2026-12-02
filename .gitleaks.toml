@@ -15,6 +15,11 @@ regexTarget = "secret"
 regexes = ['''^c0ffee5ecret0123456789abcdef0123456789abcdef0123456789abcdef0123$''']
 
 [[allowlists]]
+description = "identity_nonce from Cloudflare's published example Access token, used in Cloudflare-shaped test tokens"
+regexTarget = "secret"
+regexes = ['''^6ei69kawdKzMIAPF$''']
+
+[[allowlists]]
 description = "Historical test constructs a PEM from a runtime-generated key"
 regexTarget = "match"
 regexes = ['''-----BEGIN PRIVATE KEY-----\\n\$\{btoa\(String\.fromCharCode\(\.\.\.new Uint8Array\(exported\)\)\)\}\\n-----END PRIVATE KEY-----''']

@@ -26,12 +26,15 @@ import (
 // Signing keys come from a fixed HTTPS endpoint, never from a token's jku/x5u.
 type AccessVerifier struct {
 	domain, issuer, audience, serviceAudience string
-	client                                    *http.Client
-	mu                                        sync.Mutex
-	keys                                      map[string]*rsa.PublicKey
-	fetched                                   time.Time
-	nextFetch                                 time.Time
-	refusals                                  refusalLog
+	// client only carries the Transport (tests swap it). The fetch policy (5 s timeout,
+	// no redirects) lives in cloudflare.FetchAccessSigningKeys; setting Timeout or
+	// CheckRedirect here has no effect.
+	client    *http.Client
+	mu        sync.Mutex
+	keys      map[string]*rsa.PublicKey
+	fetched   time.Time
+	nextFetch time.Time
+	refusals  refusalLog
 }
 
 // accessClockLeeway is how far the host clock may differ from Cloudflare's before a token
