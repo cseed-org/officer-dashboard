@@ -9,10 +9,7 @@ import (
 )
 
 func (c *Ctx) backupSettingsAccess(q *store.Queries) error {
-	if c.Agent != "" {
-		return forbidden("Backup settings require an owner session")
-	}
-	_, err := c.ownerIn(q)
+	_, err := c.canManageConnections(q)
 	return err
 }
 
@@ -62,7 +59,7 @@ func (c *Ctx) backupSettingsPut() error {
 		if hour.Set {
 			s.D1UTCHour = int(hour.V)
 		}
-		// Even a save equal to the defaults establishes the owner's selection before
+		// Even a save equal to the defaults establishes the selection before
 		// an uninitialized sidecar has a chance to seed its environment defaults.
 		if err := q.SaveBackupSettings(ctx, s); err != nil {
 			return err

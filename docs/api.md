@@ -1168,8 +1168,9 @@ connections below.
 
 ### Backup schedules
 
-Dashboard owners use `GET /api/settings/backups` to read the schedules and
-`PUT /api/settings/backups` to save and audit changes. Both return
+Use `GET /api/settings/backups` to read the schedules and
+`PUT /api/settings/backups` to save and audit changes. Both require a dashboard
+browser session with Manage connections (`manage_connections`) and return
 `{d1Schedule, d1UtcHour, driveSchedule}`. PUT preserves `d1UtcHour` when omitted.
 
 ### Connections (owner only)

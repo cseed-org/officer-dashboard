@@ -1,11 +1,64 @@
 package api
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"officerdashboard/internal/backupcadence"
 )
+
+func TestBackupSettingsAuthorization(t *testing.T) {
+	e := newEnv(t)
+	const path = "/api/settings/backups"
+	update := map[string]any{"d1Schedule": "daily", "driveSchedule": "monthly"}
+	raw, err := json.Marshal(update)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := e.owner()
+	e.mustOK(e.do("PUT", "/api/subteams/team-operations/permissions/manage_connections", nil, owner))
+	service := bearer(e.mustOK(e.post("/api/admin/tokens", map[string]any{
+		"name": "backup-settings-test", "scopes": []string{"agent:jobs"},
+	}, owner)).str("plaintext"))
+	for _, call := range []struct {
+		method string
+		body   any
+	}{{"GET", nil}, {"PUT", update}} {
+		for _, c := range []struct {
+			name string
+			who  actor
+			want int
+		}{
+			{"without permission", e.officer(), http.StatusForbidden},
+			{"manage_connections", e.as("user-marcus"), http.StatusOK},
+			{"owner", owner, http.StatusOK},
+			{"service token", service, http.StatusUnauthorized},
+		} {
+			expectStatus(t, call.method+" "+c.name, e.do(call.method, path, call.body, c.who), c.want)
+		}
+	}
+
+	// Exercise the same principal that MCP uses when it dispatches as an owner.
+	mux := http.NewServeMux()
+	e.srv.routes(mux)
+	ownerUser, err := e.db.Read().UserByID(context.Background(), "user-leadership")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range []string{"GET", "PUT"} {
+		req := httptest.NewRequest(method, path, bytes.NewReader(raw))
+		req = req.WithContext(context.WithValue(req.Context(), principalKey{}, principal{user: ownerUser, agentID: "grant-1"}))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("%s as MCP agent: %d, want %d", method, rec.Code, http.StatusForbidden)
+		}
+	}
+}
 
 func TestBackupSettingsValidationAndAudit(t *testing.T) {
 	e := newEnv(t)
@@ -17,8 +70,6 @@ func TestBackupSettingsValidationAndAudit(t *testing.T) {
 		t.Fatalf("wrong saved settings: %s", current.Raw)
 	}
 	update := map[string]any{"d1Schedule": "6h", "driveSchedule": "weekly"}
-	expectStatus(t, "officer read", e.get(path, e.officer()), 403)
-	expectStatus(t, "officer update", e.do("PUT", path, update, e.officer()), 403)
 	for _, body := range []map[string]any{
 		{"d1Schedule": "weekly", "driveSchedule": "monthly"},
 		{"d1Schedule": "daily", "driveSchedule": "daily"},
