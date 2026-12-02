@@ -851,7 +851,7 @@ GET `/api/officers/:id/activity` (V0.10 person drawer) returns `stats` (`eventsH
   under another client than the one now in effect is refused with `?google=failed`.
   `google.needsReconnect` is true when the stored grant was issued by a client the
   dashboard no longer uses. Tokens are sealed with the token sealing key, so replacing the
-  client secret in Settings keeps them; on an install without that key they are sealed
+  client secret in Setup → Connections keeps them; on an install without that key they are sealed
   with the client secret, which the dashboard then refuses to change.
 - Without configuration, `ics.configured`/`google.configured` are false and the UI shows
   "not configured"; choosing google then is 409.

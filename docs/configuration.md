@@ -54,7 +54,7 @@ Each is off until set; the log says "not configured" at startup for each one tha
 | --- | --- | --- |
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | – | Google sign-in for calendars, per-officer sync (callback `${APP_URL}/auth/google/callback`) and the org calendar (callback `${APP_URL}/auth/org-google/callback`), set up in [Google calendar setup](deploy/google-calendar.md); and the Google account the dashboard stores files as (callback `${APP_URL}/auth/drive-google/callback`, connected by an owner in Setup → Google Drive; see [Integrations](integrations.md#files-in-a-google-shared-drive)). On an install without `TOKEN_SEALING_KEY` the secret also seals stored Google tokens, so it cannot be changed without every Google connection being made again |
 | `TOKEN_SEALING_KEY` | – | the key stored Google tokens are sealed with: 32 random bytes in hex, as a file (`TOKEN_SEALING_KEY_FILE=/run/secrets/app/token-sealing-key`). `scripts/setup host` generates it once and never replaces it; see [Token sealing key](#token-sealing-key). Without it the Google OAuth client cannot be changed in Settings |
-| `DRIVE_ROOT_FOLDER_ID` | – | the Shared Drive folder the dashboard files everything under. Usually chosen in Settings instead; when set here it wins and Settings shows it read-only |
+| `DRIVE_ROOT_FOLDER_ID` | – | the Shared Drive folder the dashboard files everything under. Usually chosen on the Setup page (`/setup` → Google Drive) instead; when set here it wins and Setup shows it read-only |
 | `DRIVE_QUOTA_BYTES` | `100e9` (100 GB) | the storage the daily Drive check measures usage against; owners get a Discord alert (through `DISCORD_WEBHOOK_URL`, else the log) at 70 %. A plain byte count or `e` notation |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | – | the alternative to a connected account: a Google service-account key, accepted **only** as `GOOGLE_SERVICE_ACCOUNT_JSON_FILE` (a path to the key file). A direct value stops startup. It needs `DRIVE_ROOT_FOLDER_ID`, and is used only while no account is connected in Settings |
 | `GOOGLE_DRIVE_FOLDER_ID` | – | old name for `DRIVE_ROOT_FOLDER_ID`, which wins |
@@ -74,8 +74,8 @@ Each is off until set; the log says "not configured" at startup for each one tha
 
 File storage (receipts and design files) is chosen on every upload, in this order:
 
-1. the Google account an owner connected in Settings, once a root folder is chosen (in
-   Settings, or `DRIVE_ROOT_FOLDER_ID`);
+1. the Google account connected on the Setup page (`/setup` → Google Drive, **Manage
+   connections**), once a root folder is chosen (there, or `DRIVE_ROOT_FOLDER_ID`);
 2. the service account (`GOOGLE_SERVICE_ACCOUNT_JSON_FILE` plus `DRIVE_ROOT_FOLDER_ID`);
 3. `RECEIPTS_DIR`;
 4. in a development build with `DEV_AUTH=1`, a `receipts/` folder beside the database.

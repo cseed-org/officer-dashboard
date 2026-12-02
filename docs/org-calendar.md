@@ -150,8 +150,8 @@ Someone with **Manage connections** connects the dedicated org Gmail once, from 
   URI ([configuration](configuration.md)). No Connect button.
 - **Not connected:** **Connect org Google account**, a plain link (navigation, not a fetch) to
   `GET /api/settings/org-google/connect`. Google consent returns to
-  `/settings?orgGoogle=connected|failed|scope_required|not_configured`, and the card says what
-  happened.
+  `/settings?orgGoogle=connected|failed|scope_required|not_configured`, which forwards to this
+  card on `/setup`, and the card says what happened.
 - **Connected:** the account email and **Disconnect**, behind a confirmation dialog
   (`DELETE /api/settings/org-google`; local meetings and the Google calendars are kept).
 - **Needs attention** (`needsReconnect` or `lastSyncError`): a warning with the error text and

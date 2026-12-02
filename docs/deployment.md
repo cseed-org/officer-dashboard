@@ -224,9 +224,10 @@ repository can do them:
 5. **The account.** Choose the Google account the dashboard stores files as (a UW account
    that outlives one officer's term is best) and give it **Content manager** on the
    Shared Drive. Officers need no Drive access; they open files through the dashboard.
-6. **Connect it.** Signed in to the dashboard as an owner, open Settings → Google Drive file
-   storage, choose **Connect Google Drive**, sign in as that account and allow Drive access.
-   Then paste the root folder's link and choose **Use this folder**. The status shows the
+6. **Connect it.** Signed in to the dashboard as an owner (or with **Manage connections**),
+   open the Setup page (`/setup` → Google Drive), choose **Connect Google Drive**, sign in as
+   that account and allow Drive access. Then paste the root folder's link under **Shared drive
+   folder** and choose **Check and use folder**. The status shows the
    account, the folder, and the storage used.
 7. **Alerts.** Set `DISCORD_WEBHOOK_URL` so owners hear when the drive is 70 % full
    (`DRIVE_QUOTA_BYTES`, default 100 GB), full, or the account's access was revoked.

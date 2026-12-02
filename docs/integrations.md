@@ -85,7 +85,7 @@ matching its type), so a file changed in Drive is not served.
 ### Folder tree
 
 ```text
-<root folder>/                                   DRIVE_ROOT_FOLDER_ID, or chosen in Settings
+<root folder>/                                   DRIVE_ROOT_FOLDER_ID, or chosen on /setup
   Finance/FY<year>/<request id>/<receipt>        receipts and quotes (this PR)
   Events/<YYYY-MM-DD> <event name> [<event id>]/
     Design/<design request id>/<file>            design files of an event's request (this PR)
@@ -121,8 +121,9 @@ once. Large files (backups) use resumable uploads in 8 MiB chunks.
   `DISCORD_WEBHOOK_URL`, else the log).
 - **Running low:** once a day the dashboard sums the shared drive's file sizes (trashed
   files included, since they count until purged) and alerts at 70 % of
-  `DRIVE_QUOTA_BYTES` (default 100 GB). Settings shows that figure with its time, and
-  measures again only when an owner presses Refresh or the figure is a day old, because
+  `DRIVE_QUOTA_BYTES` (default 100 GB). The Setup page (`/setup` → Google Drive) shows that figure with its time,
+  and measures again only when someone with **Manage connections** presses Refresh or the
+  figure is a day old, because
   each measurement lists the whole drive.
 - **Access revoked or expired** (Google answers `invalid_grant`): the account is marked
   disconnected, owners are alerted once, and uploads and downloads answer 503 until someone with
