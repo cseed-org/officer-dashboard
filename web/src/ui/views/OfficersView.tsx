@@ -78,6 +78,13 @@ function OfficerRow({ o, onOpen, manage }: { o: Officer; onOpen: () => void; man
       <td>
         <PersonCell id={o.id} name={displayName(o)} avatarUrl={o.avatarUrl} sub={sub || '—'} onOpen={onOpen} />
         {o.isOwner && <PeopleChip ghost>Owner</PeopleChip>}
+        {/* Kept from the removed Role column: where a sign-in email stands in Cloudflare, when it needs a look. */}
+        {o.access && !['has_access', 'none', 'sync_off', 'no_email'].includes(o.access.state) && (
+          <>
+            {' '}
+            <AccessChip access={o.access} />
+          </>
+        )}
       </td>
       <td class="team-cell" data-cell="teams">{teamNames(o.subteams) || <span class="muted">—</span>}</td>
       {manage && (
@@ -1113,7 +1120,12 @@ function OfficerDrawer({
             />
           </PersonSection>
           <PersonSection title="What this person can do">
-            {o.isOwner ? <p>Owner: every permission</p> : (() => {
+            {o.isOwner ? (
+              <>
+                <p>Owner: every permission</p>
+                {ownerLocked && <p class="small muted" data-owner-locked>Only an owner can manage another owner.</p>}
+              </>
+            ) : (() => {
               const memberships = subteams.filter((team) => o.subteams.some(({ id }) => id === team.id));
               const facts = TEAM_PERMISSION_KEYS.flatMap((permission) => {
                 const sources = memberships.filter((team) => team.permissions.includes(permission));
@@ -1551,7 +1563,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
       </div>
       {section === 'directory' && <SignInAttentionList items={signInAttention} onOpen={person.open} />}
       {canSync && section === 'directory' && <AccessSyncBanner s={sync} />}
-      {canSync && section === 'directory' && sync && <AccessSyncPanel s={sync} onChanged={refresh} />}
+      {canSync && section === 'directory' && sync && <AccessSyncPanel s={sync} isOwner={me.isOwner} onChanged={refresh} />}
       {section === 'directory' && (
         <PeopleCard label="Board Members directory" data="officers">
           <div class="people-tools">

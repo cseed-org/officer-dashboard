@@ -102,7 +102,7 @@ function SetupChecklist({ me }: { me: CurrentUser }) {
             </div>
           </Section>
         )),
-        can(me, 'approve_sign_in_changes') && <SignInListSetup key="sign-in-list" />,
+        can(me, 'approve_sign_in_changes') && <SignInListSetup key="sign-in-list" isOwner={me.isOwner} />,
         <Section key="install-steps" title="Install steps" id="install-steps"><InstallSteps steps={status.data.steps} /></Section>,
       ]}
   </div>;

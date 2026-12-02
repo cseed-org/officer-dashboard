@@ -29,7 +29,7 @@ async function fixture(page: Page, { owner = false, held = [] as Permission[] } 
     '/api/officers/alex/activity': { stats: { eventsHosted: 0, openDesign: 0, openPurchases: 0 }, items: [] },
     '/api/officers/owner/activity': { stats: { eventsHosted: 0, openDesign: 0, openPurchases: 0 }, items: [] },
     '/api/admin/users': { users: [] },
-    '/api/invites': { invites: [], dmConfigured: false },
+    '/api/invites': { invites: [], dmConfigured: false, accessSync: false },
     '/api/contacts': { items: [] },
     '/api/search': { results: [] },
     '/api/admin/audit': { items: [], nextCursor: null },
@@ -39,7 +39,8 @@ async function fixture(page: Page, { owner = false, held = [] as Permission[] } 
     '/api/me/calendar': { mode: 'ics', hasProfile: false, activeEmail: null, ics: { configured: false }, google: { configured: false, connected: false, accountEmail: null, connectedAt: null, needsReconnect: false } },
     '/api/me/prefs': { timezoneMode: 'club', timezone: '', effectiveTimezone: club.clubTimezone, widgetLayout: [] },
   };
-  await page.route('**/api/**', async (route) => {
+  // Only the API: under the dev server, modules such as /src/lib/api/client.ts also contain /api/.
+  await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
     const path = new URL(route.request().url()).pathname;
     const headers = { 'X-Perm-Version': String(version) };
     if (path === '/api/me') {
@@ -75,7 +76,7 @@ for (const theme of THEMES) {
     const team = page.locator('[data-team="Events"]');
     await team.getByText('Events permissions', { exact: true }).click();
     await expect(team.getByRole('switch')).toHaveCount(12);
-    const designSwitch = team.getByRole('switch', { name: 'Handles design requests' });
+    const designSwitch = team.getByRole('switch', { name: 'Events: Handles design requests', exact: true });
     await expect(designSwitch).not.toBeChecked();
     await designSwitch.focus();
     await page.keyboard.press('Space');
@@ -107,8 +108,8 @@ test('team permission controls require Admin and the permission being changed', 
   await page.goto('/settings');
   const events = page.locator('[data-team="Events"]');
   await events.getByText('Events permissions', { exact: true }).click();
-  await expect(events.getByRole('switch', { name: 'Invite and add officers' })).toBeEnabled();
-  const design = events.getByRole('switch', { name: 'Handles design requests' });
+  await expect(events.getByRole('switch', { name: 'Events: Invite and add officers', exact: true })).toBeEnabled();
+  const design = events.getByRole('switch', { name: 'Events: Handles design requests', exact: true });
   await expect(design).toBeDisabled();
   await expect(design).toHaveAccessibleDescription(/You must hold this permission/);
   await expect(events.getByRole('button', { name: 'Rename Events' })).toHaveCount(0);
@@ -119,7 +120,7 @@ test('officer permission sources and disabled team assignments', async ({ page }
   await page.goto('/settings');
   const team = page.locator('[data-team="Events"]');
   await team.getByText('Events permissions', { exact: true }).click();
-  const inviteSwitch = team.getByRole('switch', { name: 'Invite and add officers' });
+  const inviteSwitch = team.getByRole('switch', { name: 'Events: Invite and add officers', exact: true });
   await expect(inviteSwitch).toBeDisabled();
   await expect(inviteSwitch).toHaveAccessibleDescription(/Requires Admin/);
 
@@ -135,6 +136,7 @@ test('officer permission sources and disabled team assignments', async ({ page }
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Morgan Hale', exact: true }).click();
   await expect(openDialog(page)).toContainText('Owner: every permission');
+  await expect(openDialog(page).locator('[data-owner-locked]')).toHaveText('Only an owner can manage another owner.');
   await expect(openDialog(page).getByRole('tab', { name: 'Manage' })).toHaveCount(0);
   await page.keyboard.press('Escape');
 
@@ -152,6 +154,37 @@ test('officer permission sources and disabled team assignments', async ({ page }
   await page.getByRole('tab', { name: 'Access', exact: true }).click();
   await page.getByRole('button', { name: 'add officer', exact: true }).click();
   await checkTeams();
+});
+
+test('choosing your own teams disables every team carrying a permission you lack', async ({ page }) => {
+  // An account with no profile and no invite picks its teams once; the server refuses any team
+  // with a permission the person does not hold, not only design teams (#164 review F-2).
+  await fixture(page, { held: ['invite_officers'] });
+  const teams: Team[] = [
+    { ...events, permissions: ['invite_officers'] },
+    design,
+    { id: 'finance', name: 'Finance', members: 1, handlesDesign: false, permissions: ['approve_purchases', 'invite_officers'] },
+  ];
+  const headers = { 'X-Perm-Version': '1' };
+  await page.route('**/api/subteams', (route) => route.fulfill({ headers, json: { subteams: teams } }));
+  await page.route('**/api/me/profile', (route) =>
+    route.fulfill({
+      headers,
+      json: {
+        profile: null, subteams: teams.map(({ id, name, handlesDesign }) => ({ id, name, handlesDesign })), subteamLocked: false, defaultSubteams: [],
+        emails: { schoolEmail: null, personalEmail: null, signInUses: '', locked: 'school' },
+      },
+    }),
+  );
+  await page.goto('/settings');
+  const picker = page.locator('#pf-subteamIds');
+  await expect(picker.getByRole('checkbox', { name: 'Events', exact: true })).toBeEnabled();
+  const designTeam = picker.getByRole('checkbox', { name: 'Design', exact: true });
+  await expect(designTeam).toBeDisabled();
+  await expect(designTeam).toHaveAccessibleDescription(/Requires permissions you do not hold \(Handles design requests\)/);
+  const finance = picker.getByRole('checkbox', { name: 'Finance', exact: true });
+  await expect(finance).toBeDisabled();
+  await expect(finance).toHaveAccessibleDescription(/Requires permissions you do not hold \(Approve purchases\)/);
 });
 
 test('an API version change grants and revokes access in the open page', async ({ page }, info) => {

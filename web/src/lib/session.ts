@@ -92,7 +92,9 @@ export function refreshMe(): Promise<void> {
   refreshing = api('me')
     .then((me) => {
       const user: CurrentUser = { ...me.user, permissions: me.permissions };
-      const changed = permissions.accept(me);
+      // The version also moves when a team the viewer is on changes without changing what the
+      // viewer may do (an owner editing their own team): only a real change remounts the page.
+      const changed = permissions.accept(me) && !sameAccess(user, current);
       const to = setupRedirect(me);
       if (to) {
         location.replace(to);
@@ -113,6 +115,13 @@ export function refreshMe(): Promise<void> {
       if (again) void refreshMe();
     });
   return refreshing;
+}
+
+/** Same owner flag and the same permissions, in any order. */
+function sameAccess(a: CurrentUser, b: CurrentUser | null): boolean {
+  if (!b || a.isOwner !== b.isOwner) return false;
+  const key = (u: CurrentUser) => [...(u.permissions ?? [])].sort().join(',');
+  return key(a) === key(b);
 }
 
 let lastCheck = 0;

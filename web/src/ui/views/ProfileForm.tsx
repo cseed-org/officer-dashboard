@@ -1,10 +1,12 @@
 import { useImperativeHandle, useRef, useState } from 'preact/hooks';
 import type { Ref } from 'preact';
 import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
-import type { MyProfile, ProfileResponse, ProfileUpsertRequest } from '../../lib/contracts';
+import type { MyProfile, Permission, ProfileResponse, ProfileUpsertRequest, SubteamOption } from '../../lib/contracts';
+import { useApi } from '../../lib/api/useApi';
 import { isEmail, isGradMonth, isLinkedIn, PROFILE_MAX } from '../../lib/profileRules';
 import { OWN_SIGN_IN_EMAIL_NOTE, OWN_SIGN_IN_EMAIL_UNSET, OWNER_SIGN_IN_EMAIL_NOTE, OWNER_SIGN_IN_EMAIL_UNSET } from '../../lib/accessEmail';
-import { can, useMe } from '../../lib/session';
+import { useMe } from '../../lib/session';
+import { teamAssignmentReason } from '../../lib/teamPermissions';
 import { sameTeamIds, teamNames, TeamPicker, focusTeamPicker } from '../components/TeamPicker';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -113,6 +115,13 @@ export function ProfileForm({
   const [teamIds, setTeamIds] = useState<string[]>(startTeams);
   const savedTeams = useRef<string[]>(startTeams());
   const subteamName = teamNames(data.profile?.subteams.length ? data.profile.subteams : data.defaultSubteams) || null;
+  // The server refuses a team carrying any permission the person lacks (as for invites and add
+  // officer); the profile's team list names only the design switch, so read each team's permissions.
+  const teamList = useApi('subteamsList', {}, null, needsSubteam && me.status === 'ready' && !owner);
+  const teamPermissions = (team: SubteamOption): readonly Permission[] =>
+    (teamList.status === 'ready' ? teamList.data.subteams.find(({ id }) => id === team.id)?.permissions : undefined) ?? (team.handlesDesign ? ['handles_design'] : []);
+  const teamBlocked = (team: SubteamOption) =>
+    savedTeams.current.includes(team.id) ? undefined : teamAssignmentReason(me.status === 'ready' ? me.user : null, { permissions: teamPermissions(team) });
 
   const set = (k: keyof Values) => (e: Event) => {
     const val = (e.target as HTMLInputElement).value;
@@ -312,7 +321,7 @@ export function ProfileForm({
             label={<>Teams <span class="field-req">(required)</span></>}
             teams={data.subteams}
             value={teamIds}
-            blockedReason={(team) => team.handlesDesign && !savedTeams.current.includes(team.id) && !can(me.status === 'ready' ? me.user : null, 'handles_design') ? 'Requires Handles design requests.' : undefined}
+            blockedReason={teamBlocked}
             error={errors.subteamIds}
             hint="Select every team you belong to. At least one team is required."
             onChange={(ids) => {

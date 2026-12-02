@@ -130,7 +130,7 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       const row = teams.locator(`[data-team="${TEAM}"]`);
       await expect(row).toHaveAttribute('data-team-design', 'off');
       await row.locator('summary').click();
-      const sw = row.getByRole('switch', { name: 'Handles design requests', exact: true });
+      const sw = row.getByRole('switch', { name: `${TEAM}: Handles design requests`, exact: true });
       await expect(sw).not.toBeChecked();
       await expect(sw.locator('xpath=../..').locator('.badge')).toHaveText('Off');
       await sw.focus();
@@ -458,7 +458,9 @@ test('officers and directors are not sent to organization setup and cannot manag
   await page.goto('/settings');
   await settle(page);
   await expect(page.locator('#club-location')).toBeVisible();
-  await expect(page.locator('[data-teams]')).toHaveCount(0);
+  // Everyone reads the teams and their permissions; only Manage teams adds, renames or removes them.
+  await expect(page.locator('[data-teams]')).toBeVisible();
+  await expect(page.locator('[data-team-add], [data-teams] button[aria-label^="Rename "]')).toHaveCount(0);
   for (const as of ['officer', 'coordinator'] as const) {
     await devLogin(page, as);
     expect((await page.request.post('/api/subteams', { data: { name: 'Rogue' } })).status()).toBe(403);

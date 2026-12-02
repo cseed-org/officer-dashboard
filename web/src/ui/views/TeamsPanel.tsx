@@ -205,7 +205,7 @@ export function TeamsPanel({ me, onChange, keepLast = true, ruled = false }: { m
                                   <span class="cell-sub" id={detailId}>{description}{reason && <> {reason}</>}</span>
                                 </div>
                                 <div class="team-permission-state">
-                                  <Switch checked={on} disabled={busy || !!reason} label={label} describedBy={detailId} onChange={(value) => void setPermission(team, permission, value)} />
+                                  <Switch checked={on} disabled={busy || !!reason} label={`${team.name}: ${label}`} describedBy={detailId} onChange={(value) => void setPermission(team, permission, value)} />
                                   <span class={on ? 'badge badge--positive' : 'badge'}>{on ? 'Granted' : 'Off'}</span>
                                 </div>
                               </li>

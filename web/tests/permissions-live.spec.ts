@@ -36,7 +36,7 @@ test('team permission grants and revocations reach an open tab', async ({ browse
 
     const row = owner.locator('[data-team="Events"]');
     await row.locator('summary').click();
-    const permission = row.getByRole('switch', { name: 'Audit log and tokens', exact: true });
+    const permission = row.getByRole('switch', { name: 'Events: Audit log and tokens', exact: true });
     const change = async (grant: boolean) => {
       const response = owner.waitForResponse((r) => new URL(r.url()).pathname === path && r.request().method() === (grant ? 'PUT' : 'DELETE'));
       await permission.focus();
