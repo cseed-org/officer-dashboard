@@ -84,13 +84,13 @@ func TestKitCtrlCOnARealTerminalWritesNothing(t *testing.T) {
 		return true
 	}
 	if !waitFor("Type yes: ") {
-		t.Fatalf("no private-screen question:\n%s", seen.String())
+		t.Fatal("no private-screen question")
 	}
 	if _, err := io.WriteString(stdin, "yes\n"); err != nil {
 		t.Fatal(err)
 	}
 	if !waitFor("Press Enter once it is saved") {
-		t.Fatalf("the key was not shown:\n%s", seen.String())
+		t.Fatal("no prompt to save the key")
 	}
 	if _, err := io.WriteString(stdin, "\x03"); err != nil { // Ctrl-C: SIGINT from the terminal
 		t.Fatal(err)
@@ -100,17 +100,20 @@ func TestKitCtrlCOnARealTerminalWritesNothing(t *testing.T) {
 	err = cmd.Wait()
 	out := seen.String()
 	if !strings.Contains(out, "interrupted. Nothing was written, and the key is discarded") {
-		t.Errorf("no interrupt message:\n%s", out)
+		t.Error("no interrupt message")
 	}
 	if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 130 {
 		t.Errorf("exit = %v, want 130", err)
 	}
-	after, _ := os.ReadFile(filepath.Join(dir, "backup.env"))
+	after, err := os.ReadFile(filepath.Join(dir, "backup.env"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if string(after) != string(before) {
 		t.Error("backup.env changed after Ctrl-C")
 	}
 	if strings.Contains(out, "Wrote BACKUP_AGE_RECIPIENT") {
-		t.Errorf("the recipient was written:\n%s", out)
+		t.Error("the recipient was written")
 	}
 }
 
@@ -179,22 +182,22 @@ func TestKitTypedAheadEnterDoesNotSkipTheKeyOnARealTerminal(t *testing.T) {
 		return false
 	}
 	if !waitFor("Type yes: ") {
-		t.Fatalf("no private-screen question:\n%s", out.String())
+		t.Fatal("no private-screen question")
 	}
 	if _, err := io.WriteString(stdin, "yes\n\n"); err != nil { // an extra Enter, typed ahead
 		t.Fatal(err)
 	}
 	if !waitFor("Press Enter once it is saved") {
-		t.Fatalf("the key was not shown:\n%s", out.String())
+		t.Fatal("no prompt to save the key")
 	}
 	time.Sleep(700 * time.Millisecond)
 	if s := out.String(); strings.Contains(s, clearScreen) || strings.Contains(s, "Paste the private key back") {
-		t.Fatalf("the typed-ahead Enter skipped past the key:\n%q", s)
+		t.Fatal("the typed-ahead Enter skipped past the key")
 	}
 	_, _ = io.WriteString(stdin, "\x03")
 	_ = cmd.Wait()
 	if !strings.Contains(out.String(), "Destroy the copy you saved") {
-		t.Errorf("no interrupt message after the key was shown:\n%s", out.String())
+		t.Error("no interrupt message after the key was shown")
 	}
 }
 
@@ -232,7 +235,6 @@ func TestKitRetriesABadPasteAndReadsABracketedPasteOnARealTerminal(t *testing.T)
 	waitFor := func(marker string) bool {
 		for i := 0; i < 3000; i++ {
 			if strings.Contains(out.String(), marker) {
-				time.Sleep(300 * time.Millisecond) // past the flush that follows the prompt
 				return true
 			}
 			time.Sleep(10 * time.Millisecond)
@@ -245,27 +247,27 @@ func TestKitRetriesABadPasteAndReadsABracketedPasteOnARealTerminal(t *testing.T)
 		}
 	}
 	if !waitFor("Type yes: ") {
-		t.Fatalf("no private-screen question:\n%s", out.String())
+		t.Fatal("no private-screen question")
 	}
 	send("yes\n")
 	if !waitFor("Press Enter once it is saved") {
-		t.Fatalf("the key was not shown:\n%s", out.String())
+		t.Fatal("no prompt to save the key")
 	}
 	key := anyPrivateKey.FindString(out.String())
 	if key == "" {
-		t.Fatalf("no key on screen:\n%s", out.String())
+		t.Fatal("no key on screen")
 	}
 	send("ECHOPROBE-at-enter\n")
 	if !waitFor("paste it here (input hidden): ") {
-		t.Fatalf("no paste question:\n%s", out.String())
+		t.Fatal("no paste question")
 	}
 	send(strings.ToLower(key) + "\n")
 	if !waitFor("(attempt 2 of 3, input hidden): ") {
-		t.Fatalf("no second attempt after a wrong paste:\n%s", out.String())
+		t.Fatal("no second attempt after a wrong paste")
 	}
 	send("\x1b[200~" + key + "\x1b[201~\n")
 	if !waitFor("Press Enter to clear the screen.") {
-		t.Fatalf("the bracketed paste was not read as the key:\n%s", out.String())
+		t.Fatal("the bracketed paste was not read as the key")
 	}
 	send("\n")
 	_ = cmd.Wait()
@@ -274,12 +276,12 @@ func TestKitRetriesABadPasteAndReadsABracketedPasteOnARealTerminal(t *testing.T)
 		t.Errorf("what was typed at the Enter question was echoed")
 	}
 	if !strings.Contains(s, "not all in capital letters") || !strings.Contains(s, "The key is kept for now") {
-		t.Errorf("the wrong paste is not explained:\n%s", s)
+		t.Error("the wrong paste is not explained")
 	}
 	if strings.Count(s, key) != 1 {
 		t.Errorf("the key appears %d times on screen, want once", strings.Count(s, key))
 	}
 	if got := recipientIn(t, dir); got == "" {
-		t.Fatalf("no recipient written:\n%s", s)
+		t.Fatal("no recipient written")
 	}
 }

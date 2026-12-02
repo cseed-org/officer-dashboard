@@ -102,9 +102,12 @@ func runKitTestWith(t *testing.T, dir string, opts kitOpts, sig chan os.Signal, 
 	res := &kitResult{}
 	var mu sync.Mutex
 	savedNewKey, savedTerm, savedNotify, savedExit, savedProve, savedHarden := kitNewKey, kitStdoutTerminal, kitNotify, kitExit, kitProve, kitHardenFn
+	savedHideInput := kitHideInput
 	t.Cleanup(func() {
 		kitNewKey, kitStdoutTerminal, kitNotify, kitExit, kitProve, kitHardenFn = savedNewKey, savedTerm, savedNotify, savedExit, savedProve, savedHarden
+		kitHideInput = savedHideInput
 	})
+	kitHideInput = func(int) (func(), error) { return func() {}, nil }
 	kitNewKey = func() (*kit.Key, error) {
 		k, err := kit.NewKey()
 		mu.Lock()
@@ -173,7 +176,7 @@ func runKitTestWith(t *testing.T, dir string, opts kitOpts, sig chan os.Signal, 
 		IsTerminal: func(int) bool { return opts.inTerm },
 		ReadPassword: func(int) ([]byte, error) {
 			// The "Press Enter once it is saved" read is hidden too (review N2-6 of #133).
-			if strings.HasSuffix(strings.TrimSuffix(out.String(), flushMark), enterPrompt) {
+			if strings.HasSuffix(out.String(), enterPrompt) {
 				mu.Lock()
 				res.enterReads++
 				mu.Unlock()
@@ -464,14 +467,11 @@ func TestKitFlushesBeforeEveryRead(t *testing.T) {
 		t.Helper()
 		at := 0
 		for _, p := range prompts {
-			i := strings.Index(out[at:], p)
+			i := strings.Index(out[at:], flushMark+p)
 			if i < 0 {
-				t.Fatalf("prompt %q missing (after offset %d):\n%s", p, at, out)
+				t.Fatalf("no flush immediately before prompt %q (after offset %d)", p, at)
 			}
-			at += i + len(p)
-			if !strings.HasPrefix(out[at:], flushMark) {
-				t.Fatalf("no flush right after the prompt %q", p)
-			}
+			at += i + len(flushMark) + len(p)
 		}
 	}
 	t.Run("default", func(t *testing.T) {
@@ -480,8 +480,8 @@ func TestKitFlushesBeforeEveryRead(t *testing.T) {
 		if res.code != 0 {
 			t.Fatalf("exit %d\n%s", res.code, res.stderr)
 		}
-		assertFlushes(t, res.stdout, []string{"Type yes: ", "Setup then clears the screen and asks you to paste the key back from that file.",
-			"paste it here (input hidden): ", "Press Enter to clear the screen."})
+		assertFlushes(t, res.stdout, []string{privateQuestion, "Press Enter once it is saved",
+			"Paste the private key back", "\nPress Enter to clear the screen."})
 	})
 	t.Run("recipient", func(t *testing.T) {
 		dir, _ := kitDir(t)
@@ -492,7 +492,7 @@ func TestKitFlushesBeforeEveryRead(t *testing.T) {
 		if res.code != 0 {
 			t.Fatalf("exit %d\n%s", res.code, res.stderr)
 		}
-		assertFlushes(t, res.stdout, []string{"Type the code here: ", "Type yes: ", "Press Enter to clear the screen."})
+		assertFlushes(t, res.stdout, []string{"Type the code here: ", "\n" + privateQuestion, "\nPress Enter to clear the screen."})
 	})
 }
 
@@ -906,10 +906,8 @@ func TestKitDefaultAllowsThreePastesAgainstTheSameKey(t *testing.T) {
 		dir, _ := kitDir(t)
 		res := runKitTest(t, dir, kitOpts{inTerm: true, outTerm: true, stdin: strings.NewReader("yes\n\n"),
 			password: func(k *kit.Key) ([]byte, error) { return wrong(k), nil }}, nil)
-		for _, p := range []string{"paste it here (input hidden): ", "(attempt 2 of 3, input hidden): ", "(attempt 3 of 3, input hidden): "} {
-			if !strings.Contains(res.stdout, p+flushMark) {
-				t.Errorf("no flush right after %q", p)
-			}
+		if got := strings.Count(res.stdout, flushMark+"Paste the "); got != kitAttempts {
+			t.Errorf("flushes before paste prompts = %d, want %d", got, kitAttempts)
 		}
 	})
 	t.Run("no answer ends the run at once", func(t *testing.T) {

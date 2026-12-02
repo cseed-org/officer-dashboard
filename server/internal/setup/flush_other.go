@@ -9,3 +9,7 @@ import "errors"
 func flushInput(int) error {
 	return errors.New("discarding pending terminal input is supported on Linux only")
 }
+
+func hideInput(int) (func(), error) {
+	return nil, errors.New("preparing hidden terminal input is supported on Linux only")
+}

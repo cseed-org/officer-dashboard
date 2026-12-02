@@ -57,6 +57,7 @@ var (
 	kitNewKey         = kit.NewKey
 	kitProve          = func(recipient string, id age.Identity) error { return kit.Prove(recipient, id) }
 	kitHardenFn       = kitHarden
+	kitHideInput      = hideInput
 	kitStdoutTerminal = func(w io.Writer) bool {
 		f, ok := w.(*os.File)
 		return ok && term.IsTerminal(int(f.Fd()))
@@ -248,11 +249,12 @@ func (k *kitRun) flush() error {
 	return nil
 }
 
-// line flushes, then reads one typed line, a byte at a time so nothing after it is consumed.
-func (k *kitRun) line() (string, error) {
+// line flushes before showing the prompt, then reads one line without consuming later input.
+func (k *kitRun) line(prompt string) (string, error) {
 	if err := k.flush(); err != nil {
 		return "", err
 	}
+	k.out("%s", prompt)
 	var b []byte
 	one := make([]byte, 1)
 	for len(b) < 4096 {
@@ -271,11 +273,18 @@ func (k *kitRun) line() (string, error) {
 	return "", errors.New("line too long")
 }
 
-// hidden flushes, then reads one line without echo.
-func (k *kitRun) hidden() ([]byte, error) {
+// hidden disables echo and flushes before showing the prompt. On Linux, a flush
+// can discard a freshly typed Ctrl-C before the terminal turns it into SIGINT.
+func (k *kitRun) hidden(prompt string) ([]byte, error) {
+	restore, err := kitHideInput(k.deps.StdinFD)
+	if err != nil {
+		return nil, err
+	}
+	defer restore()
 	if err := k.flush(); err != nil {
 		return nil, err
 	}
+	k.out("%s", prompt)
 	b, err := k.deps.ReadPassword(k.deps.StdinFD)
 	k.out("\n")
 	return b, err
@@ -283,8 +292,7 @@ func (k *kitRun) hidden() ([]byte, error) {
 
 // ask asks for a typed "yes", after flushing what is waiting.
 func (k *kitRun) ask(question string) bool {
-	k.out("%s Type yes: ", question)
-	answer, err := k.line()
+	answer, err := k.line(question + " Type yes: ")
 	if err != nil {
 		k.out("\n%v, so setup does not go on.\n", err)
 		return false
@@ -345,11 +353,10 @@ func (k *kitRun) generate() int {
 	k.out("Its public recipient: %s\n\n", key.Recipient())
 	k.out("Save that line exactly as it is, as the only line of a file (for example dashboard.agekey) in offline recovery\n" +
 		"storage, with a second offline copy: from AGE-SECRET-KEY-1 to its last character, nothing before or after it.\n" +
-		"Whoever holds it can read every backup. If it is lost, every backup is lost.\n" +
-		"Press Enter once it is saved. Setup then clears the screen and asks you to paste the key back from that file.")
+		"Whoever holds it can read every backup. If it is lost, every backup is lost.\n")
 	// Read with echo off, so a key pasted here to test the paste is not shown a second time
 	// (review N2-6 of #133). What was typed is discarded.
-	enter, err := k.hidden()
+	enter, err := k.hidden("Press Enter once it is saved. Setup then clears the screen and asks you to paste the key back from that file.")
 	for i := range enter {
 		enter[i] = 0
 	}
@@ -363,13 +370,12 @@ func (k *kitRun) generate() int {
 	// Up to kitAttempts pastes against the same key, each checked in full after what was
 	// waiting is discarded; the key is discarded only after the last (review N2-2 of #133).
 	for attempt := 1; ; attempt++ {
-		if attempt == 1 {
-			k.out("Paste the private key back from the file you saved, not from this screen: open the file, copy its one line,\n" +
-				"and paste it here (input hidden): ")
-		} else {
-			k.out("Paste the line from your saved file again, after fixing the file if it needs it (attempt %d of %d, input hidden): ", attempt, kitAttempts)
+		prompt := "Paste the private key back from the file you saved, not from this screen: open the file, copy its one line,\n" +
+			"and paste it here (input hidden): "
+		if attempt > 1 {
+			prompt = fmt.Sprintf("Paste the line from your saved file again, after fixing the file if it needs it (attempt %d of %d, input hidden): ", attempt, kitAttempts)
 		}
-		typed, err := k.hidden()
+		typed, err := k.hidden(prompt)
 		if err != nil {
 			return k.fail("no key was read back (%v). %s", err, kitDiscarded)
 		}
@@ -419,9 +425,8 @@ func (k *kitRun) withRecipient(recipient string) int {
 	k.out("Before backups are encrypted to %s, check that it is the recipient of your key.\n"+
 		"On the workstation that holds the private key, run:\n\n  age -d -i <your key file>\n\n"+
 		"and paste this whole block into it, from the BEGIN line to the END line. Then end the input: Ctrl-D on Linux\n"+
-		"and macOS; Ctrl-Z, then Enter, on Windows. age prints a 10-character code.\n\n%s\n\n"+
-		"Type the code here: ", recipient, ch.Armored)
-	typed, err := k.line()
+		"and macOS; Ctrl-Z, then Enter, on Windows. age prints a 10-character code.\n\n%s\n\n", recipient, ch.Armored)
+	typed, err := k.line("Type the code here: ")
 	if err != nil || !ch.Matches(typed) {
 		return k.fail("that is not the code, so this recipient may not match your key. Nothing was written. " +
 			"Check that you copied the age1… line for that key file (age-keygen -y <your key file> prints it again), then run again. " +
@@ -544,8 +549,7 @@ func (k *kitRun) showRest(confirmed bool) int {
 	}
 	k.out("\nThe rest of the recovery kit. Copy the values to your offline recovery storage, beside the private key:\n")
 	_ = kit.WriteList(k.deps.Stdout, kit.Read(k.dir, true), true)
-	k.out("\nPress Enter to clear the screen.")
-	_, _ = k.line()
+	_, _ = k.line("\nPress Enter to clear the screen.")
 	k.out(clearScreen)
 	k.out("Screen cleared. `scripts/setup kit --only-list` shows where each item lives, without values.\n")
 	return 0
