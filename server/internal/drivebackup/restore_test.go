@@ -175,12 +175,12 @@ func TestRestoreSelectionAndNoOverwrite(t *testing.T) {
 		t.Fatalf("latest: %+v, %v", latest.Entry.Name, err)
 	}
 	// --name picks an exact file.
-	named, err := Restore(ctx, drive, RestoreOptions{Name: "dashboard-2026-11-19.db.gz.age", Kind: "daily", Output: filepath.Join(dir, "named.age")})
+	named, err := Restore(ctx, drive, RestoreOptions{Name: "dashboard-2026-11-19.db.gz.age", Output: filepath.Join(dir, "named.age")})
 	if err != nil || named.Entry.Name != "dashboard-2026-11-19.db.gz.age" {
 		t.Fatalf("named: %+v, %v", named.Entry.Name, err)
 	}
 	// Monthly restores come from the monthly folder.
-	monthly, err := Restore(ctx, drive, RestoreOptions{Latest: true, Kind: "monthly", Output: filepath.Join(dir, "monthly.age")})
+	monthly, err := Restore(ctx, drive, RestoreOptions{Latest: true, Output: filepath.Join(dir, "monthly.age")})
 	if err != nil || monthly.Entry.Name != "dashboard-2026-11.db.gz.age" {
 		t.Fatalf("monthly: %+v, %v", monthly.Entry.Name, err)
 	}

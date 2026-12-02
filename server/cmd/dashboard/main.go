@@ -458,8 +458,8 @@ func serve(args []string, getenv func(string) string, log *slog.Logger) error {
 	go calendarRetry(ctx, srv)
 	go srv.CloudflareDaily(ctx)
 	srv.StartAccessSync(ctx)
-	// Upload the sidecar's encrypted daily snapshots to Drive (Backups/daily plus a monthly
-	// copy). The service resolves the current Drive each pass and idles while the outbox is
+	// Upload the sidecar's encrypted snapshots to Drive according to its outbox schedule.
+	// The service resolves the current Drive each pass and idles while the outbox is
 	// empty or Drive is not connected. Like the exporter, it stops within ShutdownBudget.
 	backupDone := make(chan struct{})
 	go func() {

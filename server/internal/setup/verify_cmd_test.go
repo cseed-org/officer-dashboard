@@ -17,6 +17,7 @@ import (
 	"officerdashboard/internal/setup/discord/discordfake"
 	"officerdashboard/internal/setup/hostfiles"
 	"officerdashboard/internal/setup/kit"
+	"officerdashboard/internal/setup/verify"
 	"officerdashboard/internal/setup/verify/verifytest"
 )
 
@@ -26,6 +27,37 @@ const (
 )
 
 var verifyNow = time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+
+func TestVerifyBackupFreshnessFollowsSchedule(t *testing.T) {
+	for _, c := range []struct {
+		name, setting string
+		age           time.Duration
+		want          verify.Status
+	}{
+		{"default", "", 5 * time.Hour, verify.OK},
+		{"daily at the threshold", "daily", 26 * time.Hour, verify.OK},
+		{"daily past the threshold", "daily", 26*time.Hour + time.Second, verify.Problem},
+		{"hourly at the threshold", "hourly", 3 * time.Hour, verify.OK},
+		{"hourly past the threshold", "hourly", 3*time.Hour + time.Second, verify.Problem},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v := newVerifyInstall(t)
+			v.edit("backup.env", "BACKUP_SINK_URL=", "BACKUP_D1_SCHEDULE="+c.setting+"\nBACKUP_SINK_URL=")
+			v.world.Worker.Snapshots = []string{verifyNow.Add(-c.age).Format(time.RFC3339)}
+			run := verifyRun{dir: v.dir, now: verifyNow, deps: Deps{HTTPClient: v.world.Client()}}
+			run.backups(context.Background())
+			for _, check := range run.report.Checks {
+				if check.Name == "last backup" {
+					if check.Status != c.want {
+						t.Fatalf("last backup = %+v, want %v", check, c.want)
+					}
+					return
+				}
+			}
+			t.Fatal("last backup check missing")
+		})
+	}
+}
 
 // verifyInstall is a finished install as setup leaves it, and the world it talks to.
 type verifyInstall struct {
@@ -215,7 +247,7 @@ func TestVerifyHealthyInstallIsAllOK(t *testing.T) {
 		"Host files:", "Services:", "Dashboard and Access:", "Backups:", "Service tokens:", "Discord:",
 		"the site without signing in: Access stops it (HTTP 302 to https://club.cloudflareaccess.com/cdn-cgi/access/login/dash.club.example)",
 		"backup store without Access credentials: Access stops it", `backup store without the bearer: the Worker's 401 {"error":"unauthorized"}`,
-		"backup Worker revision: revision 4", "last backup: 2026-11-28 11:20 UTC (40m0s ago)", "officer-dashboard services: expires on 2027-09-24, in 300 days",
+		"backup Worker revision: revision 5", "last backup: 2026-11-28 11:20 UTC (40m0s ago)", "officer-dashboard services: expires on 2027-09-24, in 300 days",
 		"client ID and secret: accepted", "dashboard: running healthy",
 		"POST /api/ingest/luma", "Access let the service token through",
 		"Access sync:", "state: off: not configured in dashboard.env (it is optional)",
@@ -304,8 +336,8 @@ func TestVerifyNamesEachFailure(t *testing.T) {
 		{"no backup yet", func(v *verifyInstall) { v.world.Worker.Snapshots = nil },
 			[]string{"problem: Backups: last backup", "no backup has succeeded yet", "--force-recreate backup"}, 1},
 		{"last backup too old", func(v *verifyInstall) {
-			v.world.Worker.Snapshots = []string{verifyNow.Add(-5 * time.Hour).Format("2006-01-02T15:04:05.000Z")}
-		}, []string{"problem: Backups: last backup", "(5h0m0s ago)", "logs --tail 50 backup"}, 1},
+			v.world.Worker.Snapshots = []string{verifyNow.Add(-27 * time.Hour).Format("2006-01-02T15:04:05.000Z")}
+		}, []string{"problem: Backups: last backup", "(27h0m0s ago)", "logs --tail 50 backup"}, 1},
 		{"no recipient", func(v *verifyInstall) {
 			r, _ := kit.ReadRecipient(v.dir)
 			v.edit("backup.env", "BACKUP_AGE_RECIPIENT="+r, "BACKUP_AGE_RECIPIENT=age1...")

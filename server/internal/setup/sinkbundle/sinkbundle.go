@@ -30,10 +30,10 @@ import (
 // Revision is the backup Worker's revision. Raise it, with SINK_REVISION in
 // server/deploy/backup-sink/src/index.ts, whenever the Worker's source, migrations or
 // wrangler.toml settings change; TestSourceMatchesThePinnedRevision says when.
-const Revision = 4
+const Revision = 5
 
 // SourceDigest is Digest over the Worker's source files (SourceFiles) at Revision.
-const SourceDigest = "sha256:b84a8f2ec4fcc54d7d964bae4798abb75880f69ec3cea0962193ccb9a67ad6cc"
+const SourceDigest = "sha256:2cca9afc7684a972856218dda2431444c80206e5aa340d50f566a287ec54fd6e"
 
 // MinRevision is the oldest Worker revision the backup service can work with. The upload
 // protocol has not changed since revision 1 (revision 2 only added GET /version), so it is

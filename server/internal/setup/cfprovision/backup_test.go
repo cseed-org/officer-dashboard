@@ -150,7 +150,7 @@ func TestUploadMetadata(t *testing.T) {
 	want := map[string]map[string]any{
 		"BACKUPS":              {"type": "d1", "name": "BACKUPS", "database_id": d1},
 		"BACKUP_BEARER_SECRET": {"type": "secret_text", "name": "BACKUP_BEARER_SECRET", "text": testBearer},
-		"SINK_REVISION":        {"type": "plain_text", "name": "SINK_REVISION", "text": "4"},
+		"SINK_REVISION":        {"type": "plain_text", "name": "SINK_REVISION", "text": "5"},
 		// Review F-5 of #129: setup's own upload is marked, apart from the revision label.
 		"DASHBOARD_SETUP_UPLOAD": {"type": "plain_text", "name": "DASHBOARD_SETUP_UPLOAD", "text": "1"},
 	}
@@ -204,7 +204,7 @@ func TestOlderWorkerIsDriftWithTheUpgradeStep(t *testing.T) {
 	}
 	setRevisionLabel(r, "1")
 	a := byID(r.preview())["worker.version"]
-	if a.Kind != plan.Drift || !strings.Contains(strings.Join(a.Detail, " "), "never uploads over an existing Worker") || !strings.Contains(strings.Join(a.Detail, " "), "--var SINK_REVISION:4") {
+	if a.Kind != plan.Drift || !strings.Contains(strings.Join(a.Detail, " "), "never uploads over an existing Worker") || !strings.Contains(strings.Join(a.Detail, " "), "--var SINK_REVISION:5") {
 		t.Fatalf("worker.version %s %v", a.Kind, a.Detail)
 	}
 	n := len(r.acct.Writes())
@@ -587,7 +587,7 @@ func TestLabelledWranglerWorkerGetsNoSwitchOff(t *testing.T) {
 	c[scriptP+"/settings"] = cffake.Response{Result: map[string]any{"bindings": []any{
 		map[string]any{"type": "d1", "name": "BACKUPS", "database_id": "d1-backups"},
 		map[string]any{"type": "secret_text", "name": "BACKUP_BEARER_SECRET"},
-		map[string]any{"type": "plain_text", "name": "SINK_REVISION", "text": "4"},
+		map[string]any{"type": "plain_text", "name": "SINK_REVISION", "text": "5"},
 	}}}
 	c[scriptP+"/subdomain"] = cffake.Response{Result: map[string]any{"enabled": true, "previews_enabled": false}}
 	r := newRig(t, c)

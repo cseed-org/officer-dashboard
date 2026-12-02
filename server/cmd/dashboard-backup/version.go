@@ -17,7 +17,7 @@ import (
 // (sinkbundle.MinRevision); a variable only so tests can raise it.
 var minSinkRevision = sinkbundle.MinRevision
 
-// versionTimeout bounds the version check, so a hung Worker or Access delays the hourly
+// versionTimeout bounds the version check, so a hung Worker or Access delays the scheduled
 // backup by at most this (the sink client's own timeout is two minutes).
 var versionTimeout = 10 * time.Second
 

@@ -86,7 +86,7 @@ func TestBackupAlertProcess(t *testing.T) {
 					t.Fatal("backup did not reach the sink")
 				}
 				if test.command == "loop" {
-					// Let the successful first iteration finish and enter the hourly pause.
+					// Let the successful first iteration finish and enter the scheduled pause.
 					time.Sleep(50 * time.Millisecond)
 				}
 				if err := proc.Process.Signal(syscall.SIGTERM); err != nil {
@@ -107,6 +107,17 @@ func TestBackupAlertProcess(t *testing.T) {
 			}
 			if !strings.Contains(stderr.String(), test.want) || strings.Contains(stderr.String(), "synthetic") {
 				t.Errorf("stderr must include the safe diagnostic %q", test.want)
+			}
+		})
+	}
+}
+
+func TestLoopRejectsInvalidScheduleAtStartup(t *testing.T) {
+	for _, key := range []string{"BACKUP_D1_SCHEDULE", "BACKUP_D1_UTC_HOUR", "BACKUP_DRIVE_SCHEDULE"} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, "invalid-value")
+			if err := run([]string{"loop"}); err == nil || !strings.Contains(err.Error(), key) || strings.Contains(err.Error(), "invalid-value") {
+				t.Fatalf("invalid schedule returned %v", err)
 			}
 		})
 	}

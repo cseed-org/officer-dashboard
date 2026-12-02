@@ -7,9 +7,9 @@ const CHUNK = 1_900_000;
 // server/internal/setup/sinkbundle (a Go test fails until both match the source). The
 // backup service alerts when the Worker reports an older revision than it was built
 // with. 1 is every Worker deployed before this endpoint existed (GET /version is 404).
-const SINK_REVISION = 4;
+const SINK_REVISION = 5;
 const REJECT_ALERT_INTERVAL = 5 * 60_000;
-// An ordinary prune can age out one snapshot of each kind.
+// Ordinary pruning advances the hourly, daily and monthly retention windows.
 const NORMAL_PRUNE_COUNT = 3;
 let nextRejectCheck = 0;
 let rejected = 0;
@@ -127,13 +127,22 @@ export default {
    }
    if (method==='POST' && path==='/prune') {
     const m=await manifest(request), hourly=m.hourly===24?24:48;
+    const expireHourly=m.hourly_max_age_hours===48;
     const reserve=m.reserve ?? 0;
     if (!Number.isSafeInteger(reserve) || reserve<0 || reserve>50000000) fail(400,'invalid reservation');
     // Bounded count/expiry cleanup; all deletion writes were reserved at creation.
     const countDeleted = webhook ? ' RETURNING 1 AS deleted' : '';
-    const expired = await db.prepare(`DELETE FROM snapshots WHERE (committed=0 AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 hours'))
-     OR id IN (SELECT id FROM (SELECT id,row_number() OVER(PARTITION BY kind ORDER BY created_at DESC,id DESC) AS rn,kind FROM snapshots WHERE committed=1)
-       WHERE rn > CASE kind WHEN 'hourly' THEN ? WHEN 'daily' THEN 30 ELSE 4 END)${countDeleted}`).bind(hourly).run();
+    const expired = await db.prepare(`WITH ranked AS (
+      SELECT id,kind,created_at,row_number() OVER(PARTITION BY kind ORDER BY created_at DESC,id DESC) AS rn,
+       row_number() OVER(PARTITION BY kind,substr(created_at,1,7) ORDER BY created_at,id) AS month_first,
+       dense_rank() OVER(PARTITION BY kind ORDER BY substr(created_at,1,7) DESC) AS month_rank
+      FROM snapshots WHERE committed=1
+    ) DELETE FROM snapshots WHERE (committed=0 AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 hours'))
+     OR id IN (SELECT id FROM ranked WHERE
+       (kind='hourly' AND (rn>? OR (? AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-48 hours')
+         AND (rn>1 OR EXISTS(SELECT 1 FROM ranked AS daily WHERE daily.kind='daily' AND daily.created_at>ranked.created_at)))))
+       OR (kind='daily' AND rn>30 AND (month_first>1 OR month_rank>12))
+       OR (kind='d1-weekly' AND rn>4))${countDeleted}`).bind(hourly, expireHourly ? 1 : 0).run();
     // Preserve the newest copy of each kind; evict older committed copies by
     // reservation as well as count so a growing database can keep backing up.
     let deleted = expired.results.length;

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"officerdashboard/internal/auth"
+	"officerdashboard/internal/backupcadence"
 	"officerdashboard/internal/backupstatus"
 	"officerdashboard/internal/calendar"
 	"officerdashboard/internal/cfsync"
@@ -122,13 +123,13 @@ func TestSetupStatusBackupOutbox(t *testing.T) {
 				}
 				want = "Outbox exists: true ; Pending files: false"
 				// Temporary, rejected and unrelated files must not count as pending.
-				for _, name := range []string{"dashboard-2026-11-22.db.gz.age.tmp", "dashboard-2026-11-22.db.gz.age.rejected", "synthetic-private-file"} {
+				for _, name := range []string{"dashboard-2026-11-22.db.gz.age.tmp", "dashboard-2026-11-22.db.gz.age.rejected", "dashboard-2026-11-22.db.gz.age", "synthetic-private-file"} {
 					if err := os.WriteFile(filepath.Join(outbox, name), nil, 0600); err != nil {
 						t.Fatal(err)
 					}
 				}
 				if state == "pending" {
-					for i, name := range []string{"dashboard-2026-11-24.db.gz.age", "dashboard-2026-11-23.db.gz.age"} {
+					for i, name := range []string{"dashboard-2026-11.db.gz.age", "dashboard-2026-10.db.gz.age"} {
 						path := filepath.Join(outbox, name)
 						if err := os.WriteFile(path, []byte("synthetic ciphertext"), 0600); err != nil {
 							t.Fatal(err)
@@ -326,11 +327,11 @@ func TestSetupStatusStepsFromWhatTheServerKnows(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			_ = os.Remove(filepath.Join(dir, backupstatus.File))
 			if !c.success.IsZero() {
-				if err := backupstatus.Record(dir, c.success, true, true); err != nil {
+				if err := backupstatus.Record(dir, c.success, true, true, backupcadence.D1{Hourly: true}); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if err := backupstatus.Record(dir, testNow.Add(-10*time.Minute), !c.success.IsZero() && c.success.After(testNow.Add(-10*time.Minute)), c.recipient); err != nil {
+			if err := backupstatus.Record(dir, testNow.Add(-10*time.Minute), !c.success.IsZero() && c.success.After(testNow.Add(-10*time.Minute)), c.recipient, backupcadence.D1{Hourly: true}); err != nil {
 				t.Fatal(err)
 			}
 			b := steps()["backups"]

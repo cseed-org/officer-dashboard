@@ -15,7 +15,7 @@ import (
 func testBundle(t *testing.T) *sinkbundle.Bundle {
 	t.Helper()
 	dir := filepath.Join("..", "..", "..", "deploy", "backup-sink")
-	fsys := fstest.MapFS{sinkbundle.MainModule: {Data: []byte("var SINK_REVISION = 4;\nexport default { fetch() { return new Response(null, {status: 401}) } };\n")}}
+	fsys := fstest.MapFS{sinkbundle.MainModule: {Data: []byte("var SINK_REVISION = 5;\nexport default { fetch() { return new Response(null, {status: 401}) } };\n")}}
 	src, err := sinkbundle.ReadSources(os.DirFS(dir))
 	if err != nil {
 		t.Fatal(err)

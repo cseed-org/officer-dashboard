@@ -109,7 +109,7 @@ func TestApplyCreatesTheBackupPiecesAndTheDryRunAfterIsOK(t *testing.T) {
 		"ok          Access application                   Dashboard backups (service token)",
 		"ok          D1 database                          dashboard-backups",
 		"ok          Worker                               dashboard-backup-sink",
-		"ok          Worker version                       revision 4",
+		"ok          Worker version                       revision 5",
 		"ok          workers.dev and preview URLs         off",
 		"ok          Worker custom domain                 backups.example.org",
 	} {
@@ -152,7 +152,7 @@ func TestLiveAccountKeepsItsWorkerAndDatabase(t *testing.T) {
 	if !strings.Contains(info, "  - Worker secret BACKUP_BEARER_SECRET: set, but") {
 		t.Errorf("the Wrangler-made Worker's secret line is hidden:\n%s", res.stdout)
 	}
-	if !strings.Contains(info, "  - Worker version revision 4: Cloudflare shows no SINK_REVISION binding") {
+	if !strings.Contains(info, "  - Worker version revision 5: Cloudflare shows no SINK_REVISION binding") {
 		t.Errorf("the Wrangler-made Worker's revision is not reported unknowable:\n%s", res.stdout)
 	}
 }

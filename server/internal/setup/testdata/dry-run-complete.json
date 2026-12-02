@@ -233,10 +233,10 @@
       "id": "worker.version",
       "kind": "unknowable",
       "resource": "Worker version",
-      "name": "revision 4",
+      "name": "revision 5",
       "detail": [
         "Cloudflare shows no SINK_REVISION binding on it (it was deployed with Wrangler, or before this version of setup), so its revision is not known here",
-        "What to do: nothing, unless you want setup to see the revision: backups keep working, and the backup service alerts if the Worker is ever too old for it. To label it, redeploy it with Wrangler: in this release's server/deploy/backup-sink, set database_id in wrangler.toml to d1-backups, run npm ci, then npx wrangler deploy --var SINK_REVISION:4 (docs/deploy/fresh-install.md step 4, item 6)."
+        "What to do: nothing, unless you want setup to see the revision: backups keep working, and the backup service alerts if the Worker is ever too old for it. To label it, redeploy it with Wrangler: in this release's server/deploy/backup-sink, set database_id in wrangler.toml to d1-backups, run npm ci, then npx wrangler deploy --var SINK_REVISION:5 (docs/deploy/fresh-install.md step 4, item 6)."
       ],
       "informational": true
     },

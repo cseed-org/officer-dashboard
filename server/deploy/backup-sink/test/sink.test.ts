@@ -66,7 +66,7 @@ test('retention falls back to 24 hourly copies and keeps the daily snapshot', as
  expect(snapshots.filter(s=>s.kind==='hourly')).toHaveLength(24);
  expect(snapshots.filter(s=>s.kind==='daily')).toHaveLength(1);
 });
-test('daily and weekly retention preserves 30 and 4 committed snapshots', async () => {
+test('daily and weekly retention preserves 30 recent dailies, a monthly recovery point and 4 weeklies', async () => {
  for (const [kind,total] of [['daily',32],['d1-weekly',6]] as const) {
   for (let n=0;n<total;n++) {
    const id=kind+n;
@@ -77,7 +77,7 @@ test('daily and weekly retention preserves 30 and 4 committed snapshots', async 
  }
  await call('/prune','POST',{hourly:48});
  const snapshots=await (await call('/snapshots')).json() as any[];
- expect(snapshots.filter(s=>s.kind==='daily')).toHaveLength(30);
+ expect(snapshots.filter(s=>s.kind==='daily')).toHaveLength(31);
  expect(snapshots.filter(s=>s.kind==='d1-weekly')).toHaveLength(4);
 });
 test('concurrent reservations cannot overcommit storage', async () => {
@@ -107,6 +107,51 @@ test('space pruning admits the next large copy below retention counts', async ()
  expect(snapshots.some(s=>s.id==='space10')).toBe(true);
  expect((await call('/snapshots','POST',{id:'next-large',kind:'hourly',size:20000000,chunks:11,sha256:'0'.repeat(64)})).status).toBe(201);
  expect((await call('/prune','POST',{reserve:50000001})).status).toBe(400);
+});
+test('daily mode ages out legacy hourlies only when a newer dashboard copy exists', async () => {
+ const db=await mf.getD1Database('BACKUPS');
+ await db.prepare('DELETE FROM snapshots').run();
+ await db.prepare('DELETE FROM budgets').run();
+ const seed = (id: string, kind: string, age: string) => db.prepare(
+  `INSERT INTO snapshots(id,kind,size,chunks,sha256,allocation,write_cost,committed,created_at)
+   VALUES(?,?,3,1,?,1,1,1,strftime('%Y-%m-%dT%H:%M:%fZ','now',?))`
+ ).bind(id,kind,'0'.repeat(64),age).run();
+ const ids = async () => (await (await call('/snapshots')).json() as {id: string}[]).map(s => s.id);
+ await seed('old-hourly', 'hourly', '-80 hours');
+ await seed('newest-hourly', 'hourly', '-55 hours');
+ await seed('membership-only-newer', 'd1-weekly', '-5 hours');
+ expect((await call('/prune','POST',{hourly_max_age_hours:48})).status).toBe(200);
+ expect(await ids()).toEqual(['membership-only-newer', 'newest-hourly']);
+ await seed('recent-hourly', 'hourly', '-20 hours');
+ await seed('first-daily', 'daily', '-1 hours');
+ expect((await call('/prune','POST',{hourly_max_age_hours:48})).status).toBe(200);
+ expect(await ids()).toEqual(['first-daily', 'membership-only-newer', 'recent-hourly']);
+
+ await db.prepare('DELETE FROM snapshots WHERE id=?').bind('recent-hourly').run();
+ await seed('older-hourly', 'hourly', '-60 hours');
+ expect((await call('/prune','POST',{hourly_max_age_hours:48})).status).toBe(200);
+ expect(await ids()).toEqual(['first-daily', 'membership-only-newer']);
+});
+test('daily retention keeps 30 recent copies and the first copy of the last 12 months', async () => {
+ const db=await mf.getD1Database('BACKUPS');
+ await db.prepare('DELETE FROM snapshots').run();
+ await db.prepare('DELETE FROM budgets').run();
+ const insert=db.prepare(`INSERT INTO snapshots(id,kind,size,chunks,sha256,allocation,write_cost,committed,created_at)
+  VALUES(?,'daily',3,1,?,1,1,1,?)`);
+ const seed=(id: string, day: string) => insert.bind(id,'0'.repeat(64),day+'T03:00:00.000Z');
+ const monthly: string[] = [];
+ for (let i=0;i<13;i++) {
+  const month=new Date(Date.UTC(2025,i,1)).toISOString().slice(0,7);
+  monthly.push(month);
+  await seed(month,month+'-01').run();
+  if (i<12) await seed(month+'-extra',month+'-02').run();
+ }
+ const daily=Array.from({length:30},(_,i)=>`2026-01-${String(i+2).padStart(2,'0')}`);
+ await db.batch(daily.map(day=>seed(day,day)));
+ expect((await call('/prune','POST')).status).toBe(400);
+ expect((await call('/prune','POST',{})).status).toBe(200);
+ const snapshots=await (await call('/snapshots')).json() as {id: string}[];
+ expect(snapshots.map(s=>s.id).sort()).toEqual([...monthly.slice(1),...daily].sort());
 });
 test('reports its revision only to an authenticated caller, without touching storage', async () => {
  // The revision is SINK_REVISION in src/index.ts; the Go side pins the same number

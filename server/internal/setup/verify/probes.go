@@ -317,7 +317,7 @@ func BackupStore(ctx context.Context, hc *http.Client, b Backup) []Check {
 	out = append(out, rev)
 
 	// 4. The last backup.
-	last := Check{Section: SectionBackups, Name: "last backup", Expected: fmt.Sprintf("a committed snapshot less than %s old (the backup service runs every hour)", b.MaxAge)}
+	last := Check{Section: SectionBackups, Name: "last backup", Expected: fmt.Sprintf("a committed dashboard snapshot no more than %s old", b.MaxAge)}
 	var snaps []struct {
 		Kind      string `json:"kind"`
 		CreatedAt string `json:"created_at"`
@@ -363,8 +363,8 @@ func lastBackup(c Check, snaps []struct {
 			c.Status, c.Found, c.Do = Unchecked, "the newest snapshot's date cannot be read", []string{"list them by hand: GET /snapshots with the backup credentials"}
 			return c
 		}
-		age := b.Now.Sub(t).Round(time.Minute)
-		c.Found = fmt.Sprintf("%s (%s ago)", t.UTC().Format("2006-01-02 15:04 UTC"), age)
+		age := b.Now.Sub(t)
+		c.Found = fmt.Sprintf("%s (%s ago)", t.UTC().Format("2006-01-02 15:04 UTC"), age.Round(time.Minute))
 		if age > b.MaxAge {
 			c.Status = Problem
 			c.Do = []string{"read the backup service's log: `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml logs --tail 50 backup` " +

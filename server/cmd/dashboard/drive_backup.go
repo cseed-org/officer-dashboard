@@ -33,7 +33,7 @@ func driveBackupCmd(args []string, getenv func(string) string, stdout io.Writer)
 		return fmt.Errorf("unknown drive-backup command %q (list or restore)", cmd)
 	}
 	fs := flag.NewFlagSet("drive-backup", flag.ContinueOnError)
-	kind := fs.String("kind", "daily", "which copies: daily or monthly")
+	kind := fs.String("kind", "", "which copies: daily or monthly (default)")
 	name := fs.String("name", "", "exact Drive file name to restore (default: the newest)")
 	latest := fs.Bool("latest", false, "restore the newest copy")
 	output := fs.String("output", "", "new file for the verified ciphertext; never overwritten")
@@ -70,6 +70,9 @@ func driveBackupCmd(args []string, getenv func(string) string, stdout io.Writer)
 	}
 	switch cmd {
 	case "list":
+		if *kind == "" {
+			*kind = "monthly"
+		}
 		kinds := []string{*kind}
 		if *kind == "all" {
 			kinds = []string{"daily", "monthly"}

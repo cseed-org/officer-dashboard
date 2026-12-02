@@ -20,7 +20,15 @@ import (
 	"time"
 
 	"filippo.io/age"
+
+	"officerdashboard/internal/backupcadence"
 )
+
+func runRecoveryPass() error {
+	return locked(func() error {
+		return scheduled(backupcadence.D1{UTCHour: 3}, backupcadence.DriveMonthly, time.Now())
+	})
+}
 
 func TestRecoveryVerifiesExistingArtifactAndPublishesOnlyCompleteDownload(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing.db")
@@ -48,7 +56,7 @@ func TestRecoveryVerifiesExistingArtifactAndPublishesOnlyCompleteDownload(t *tes
 		t.Fatal(err)
 	}
 	output := path + ".recovery.age"
-	if err := locked(scheduled); err == nil {
+	if err := runRecoveryPass(); err == nil {
 		t.Fatal("truncated download accepted")
 	}
 	if _, err := os.Stat(output); !os.IsNotExist(err) {
@@ -58,7 +66,7 @@ func TestRecoveryVerifiesExistingArtifactAndPublishesOnlyCompleteDownload(t *tes
 	os.WriteFile(output, nil, 0600)
 	os.WriteFile(filepath.Join(filepath.Dir(path), ".dashboard-download-1234"), []byte("partial"), 0600)
 	broken.Store(false)
-	if err := locked(scheduled); err != nil {
+	if err := runRecoveryPass(); err != nil {
 		t.Fatal(err)
 	}
 	body, _ := os.ReadFile(output)
@@ -67,7 +75,7 @@ func TestRecoveryVerifiesExistingArtifactAndPublishesOnlyCompleteDownload(t *tes
 	}
 	// An existing matching artifact needs no chunks, but must be rechecked against D1.
 	broken.Store(true)
-	if err := locked(scheduled); err != nil {
+	if err := runRecoveryPass(); err != nil {
 		t.Fatal(err)
 	}
 	files, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".dashboard-download-*"))
@@ -182,7 +190,7 @@ func TestKilledRecoveryDownloadRestartsWithoutAcceptingPartialFile(t *testing.T)
 	if err := loadSecretFiles(); err != nil {
 		t.Fatal(err)
 	}
-	if err := locked(scheduled); err != nil {
+	if err := runRecoveryPass(); err != nil {
 		t.Fatal(err)
 	}
 	result, _ := os.ReadFile(path + ".recovery.age")

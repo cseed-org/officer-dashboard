@@ -1,4 +1,4 @@
-// Package drivebackup uploads the encrypted daily database snapshots the backup sidecar
+// Package drivebackup uploads the encrypted database snapshots the backup sidecar
 // publishes in the data volume's drive-outbox to the shared Google Drive
 // (Backups/daily/<date>.db.gz.age, plus a first-of-month copy in Backups/monthly), verifies
 // each upload against Drive's metadata, and prunes old copies. The sidecar encrypts; the
@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"officerdashboard/internal/backupcadence"
 	"officerdashboard/internal/files"
 )
 
@@ -32,8 +33,7 @@ const (
 )
 
 // stuckAfter is how long a snapshot may wait in the outbox before uploads are considered
-// stuck and an alert goes out. The sidecar keeps three daily files (oldest about two days,
-// evicted by the third publish after it), so the alert must fire well inside that window.
+// stuck and an alert goes out. The alert applies only to snapshots queued for upload.
 const stuckAfter = 36 * time.Hour
 
 // Manifest is the sidecar's description of one published ciphertext (dashboard-<day>.json).
@@ -57,6 +57,21 @@ type Store interface {
 // sidecar over the data volume.
 func OutboxDir(dbPath string) string {
 	return filepath.Join(filepath.Dir(dbPath), "drive-outbox")
+}
+
+// OutboxSchedule reads the sidecar's policy, defaulting to monthly for an older outbox.
+func OutboxSchedule(dir string) (backupcadence.Drive, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, backupcadence.DrivePolicyFile))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	return backupcadence.ParseDrive(string(raw))
+}
+
+// IsQueuedSnapshot reports whether the uploader handles a ciphertext under this policy.
+func IsQueuedSnapshot(name string, schedule backupcadence.Drive) bool {
+	return schedule != backupcadence.DriveOff &&
+		(monthNameRE.MatchString(name) || (schedule == backupcadence.DriveDaily && dayNameRE.MatchString(name)))
 }
 
 // Service runs the hourly upload pass.
@@ -98,7 +113,8 @@ func (s *Service) alert(ctx context.Context, key, message string) {
 
 var (
 	dayNameRE  = regexp.MustCompile(`^dashboard-(\d{4}-\d{2}-\d{2})\.db\.gz\.age$`)
-	manifestRE = regexp.MustCompile(`^dashboard-\d{4}-\d{2}-\d{2}\.json$`)
+	manifestRE = regexp.MustCompile(`^dashboard-\d{4}-\d{2}(-\d{2})?\.json$`)
+	shaRE      = regexp.MustCompile(`^[a-f0-9]{64}$`)
 	backupMIME = "application/octet-stream"
 )
 
@@ -116,13 +132,16 @@ func (p pending) manifestPath() string {
 
 // monthName is the Backups/monthly file name for this snapshot's month.
 func (p pending) monthName() string {
+	if monthNameRE.MatchString(p.name) {
+		return p.name
+	}
 	day := dayNameRE.FindStringSubmatch(p.name)[1]
 	return "dashboard-" + day[:7] + ".db.gz.age"
 }
 
 // scan lists the upload-ready outbox files (oldest first) and drops manifests whose
 // ciphertext is gone, which a finished upload can leave behind.
-func (s *Service) scan() ([]pending, error) {
+func (s *Service) scan(schedule backupcadence.Drive) ([]pending, error) {
 	entries, err := os.ReadDir(s.Outbox)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -140,7 +159,7 @@ func (s *Service) scan() ([]pending, error) {
 			}
 			continue
 		}
-		if dayNameRE.FindStringSubmatch(name) == nil {
+		if !IsQueuedSnapshot(name, schedule) {
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join(s.Outbox, strings.TrimSuffix(name, ".db.gz.age")+".json"))
@@ -170,10 +189,21 @@ func (s *Service) scan() ([]pending, error) {
 // RunOnce uploads every waiting snapshot, verifies it, then applies retention. A failure
 // alerts (rate-limited) and keeps the outbox files for the next hourly pass.
 func (s *Service) RunOnce(ctx context.Context) error {
-	waiting, err := s.scan()
+	schedule, err := OutboxSchedule(s.Outbox)
+	if err != nil {
+		s.alert(ctx, "drive-backup-scan", "Google Drive backups: cannot read the outbox schedule")
+		return err
+	}
+	if schedule == backupcadence.DriveOff {
+		return nil
+	}
+	waiting, err := s.scan(schedule)
 	if err != nil {
 		s.alert(ctx, "drive-backup-scan", "Google Drive backups: cannot read the outbox: "+err.Error())
 		return err
+	}
+	if len(waiting) == 0 {
+		return nil
 	}
 	for _, p := range waiting {
 		if !p.created.IsZero() && s.now().Sub(p.created) > stuckAfter {
@@ -184,20 +214,16 @@ func (s *Service) RunOnce(ctx context.Context) error {
 	if s.Drive != nil {
 		st, err := s.Drive(ctx)
 		if err != nil {
-			if len(waiting) > 0 {
-				s.log().Info("Google Drive backups waiting, but Drive is not connected", "count", len(waiting), "error", err)
-			}
+			s.log().Info("Google Drive backups waiting, but Drive is not connected", "count", len(waiting), "error", err)
 			return nil
 		}
 		store = st
 	}
 	if store == nil {
-		if len(waiting) > 0 {
-			s.log().Info("Google Drive backups waiting, but Drive is not connected", "count", len(waiting))
-		}
+		s.log().Info("Google Drive backups waiting, but Drive is not connected", "count", len(waiting))
 		return nil
 	}
-	uploaded := false
+	var uploaded []pending
 	for _, p := range waiting {
 		if err := s.upload(ctx, store, p); err != nil {
 			if ctx.Err() != nil {
@@ -210,13 +236,18 @@ func (s *Service) RunOnce(ctx context.Context) error {
 			}
 			continue
 		}
-		uploaded = true
+		uploaded = append(uploaded, p)
 	}
-	if uploaded {
-		// Retention runs only after a verified upload.
-		if err := s.retention(ctx, store); err != nil {
+	if len(uploaded) > 0 {
+		// Keep the pairs until retention also succeeds so the next pass can retry.
+		if err := s.retention(ctx, store, schedule); err != nil {
 			s.alert(ctx, "drive-backup-retention", "Google Drive backup retention failed: "+err.Error())
 			return err
+		}
+		for _, p := range uploaded {
+			if err := s.removeUploaded(p); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -277,9 +308,7 @@ func findByName(ctx context.Context, store Store, folderID, name string) (*files
 	return nil, nil
 }
 
-// upload moves one snapshot to Backups/daily and, if the month has no copy yet, to
-// Backups/monthly, verifies the remote metadata, and removes the local pair. A snapshot
-// already in Drive under the same name and sha is recognised and only deleted locally.
+// upload sends the snapshot to its configured Drive destinations.
 func (s *Service) upload(ctx context.Context, store Store, p pending) error {
 	sha, size, err := digest(p.path)
 	if err != nil {
@@ -288,53 +317,54 @@ func (s *Service) upload(ctx context.Context, store Store, p pending) error {
 	if sha != p.manifest.SHA256 || size != p.manifest.Size {
 		return fmt.Errorf("outbox file %s does not match its manifest: %w", p.name, errPermanent)
 	}
-	dailyID, err := store.EnsureFolder(ctx, []string{"Backups", "daily"})
-	if err != nil {
-		return err
-	}
-	existing, err := findByName(ctx, store, dailyID, p.name)
-	if err != nil {
-		return err
-	}
-	if existing != nil {
-		if existing.AppProperties["sha256"] != sha {
-			return fmt.Errorf("Drive already holds a different %s: %w", p.name, errPermanent)
-		}
-	} else {
-		props := map[string]string{"sha256": sha, "size": strconv.FormatInt(size, 10), "kind": p.manifest.Kind}
-		if err := s.uploadStream(ctx, store, []string{"Backups", "daily"}, p, size, props); err != nil {
-			return err
-		}
-		if err := verify(ctx, store, dailyID, p.name, size, sha); err != nil {
+	if dayNameRE.MatchString(p.name) {
+		if err := s.uploadCopy(ctx, store, p, p.name, "daily"); err != nil {
 			return err
 		}
 	}
-	monthlyID, err := store.EnsureFolder(ctx, []string{"Backups", "monthly"})
-	if err != nil {
+	if err := s.uploadCopy(ctx, store, p, p.monthName(), "monthly"); err != nil {
 		return err
 	}
-	month := p.monthName()
-	monthly, err := findByName(ctx, store, monthlyID, month)
-	if err != nil {
-		return err
-	}
-	if monthly == nil {
-		props := map[string]string{"sha256": sha, "size": strconv.FormatInt(size, 10), "kind": "monthly"}
-		if err := s.uploadStream(ctx, store, []string{"Backups", "monthly"}, pending{name: month, path: p.path}, size, props); err != nil {
-			return err
-		}
-		if err := verify(ctx, store, monthlyID, month, size, sha); err != nil {
-			return err
-		}
-	}
+	return nil
+}
+
+func (s *Service) removeUploaded(p pending) error {
 	// The sidecar's outbox cap may have evicted the pair while it uploaded; that is fine.
 	if err := os.Remove(p.path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := os.Remove(p.manifestPath()); err != nil {
+	if err := os.Remove(p.manifestPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		s.log().Warn("uploaded snapshot's manifest not removed", "path", p.manifestPath(), "error", err)
 	}
 	return nil
+}
+
+func (s *Service) uploadCopy(ctx context.Context, store Store, p pending, name, kind string) error {
+	folder := []string{"Backups", kind}
+	id, err := store.EnsureFolder(ctx, folder)
+	if err != nil {
+		return err
+	}
+	existing, err := findByName(ctx, store, id, name)
+	if err != nil {
+		return err
+	}
+	sha, size := p.manifest.SHA256, p.manifest.Size
+	if existing != nil {
+		if kind == "monthly" && existing.Size > 0 && shaRE.MatchString(existing.AppProperties["sha256"]) && existing.AppProperties["sha256"] != sha {
+			// Preserve an earlier monthly copy, including one uploaded under the old cadence.
+			return nil
+		}
+		if existing.AppProperties["sha256"] != sha || existing.Size != size {
+			return fmt.Errorf("Drive already holds a different %s: %w", name, errPermanent)
+		}
+		return nil
+	}
+	props := map[string]string{"sha256": sha, "size": strconv.FormatInt(size, 10), "kind": kind}
+	if err := s.uploadStream(ctx, store, folder, pending{name: name, path: p.path}, size, props); err != nil {
+		return err
+	}
+	return verify(ctx, store, id, name, size, sha)
 }
 
 func (s *Service) uploadStream(ctx context.Context, store Store, folder []string, p pending, size int64, props map[string]string) error {
@@ -364,16 +394,19 @@ func verify(ctx context.Context, store Store, folderID, name string, size int64,
 
 // retention keeps the newest DailyKeep daily and MonthlyKeep monthly copies by name and
 // trashes the rest. Only dashboard-* files are touched.
-func (s *Service) retention(ctx context.Context, store Store) error {
+func (s *Service) retention(ctx context.Context, store Store, schedule backupcadence.Drive) error {
 	for _, job := range []struct {
-		folder []string
-		keep   int
-		match  func(string) bool
+		kind  string
+		keep  int
+		match func(string) bool
 	}{
-		{[]string{"Backups", "daily"}, DailyKeep, dayNameRE.MatchString},
-		{[]string{"Backups", "monthly"}, MonthlyKeep, monthNameRE.MatchString},
+		{"daily", DailyKeep, dayNameRE.MatchString},
+		{"monthly", MonthlyKeep, monthNameRE.MatchString},
 	} {
-		id, err := store.EnsureFolder(ctx, job.folder)
+		if job.kind == "daily" && schedule != backupcadence.DriveDaily {
+			continue
+		}
+		id, err := store.EnsureFolder(ctx, []string{"Backups", job.kind})
 		if err != nil {
 			return err
 		}

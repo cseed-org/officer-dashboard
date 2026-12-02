@@ -62,7 +62,7 @@ type RestoreOptions struct {
 	// the newest copy when Name is empty.
 	Name   string
 	Latest bool
-	// Kind is "daily" (default) or "monthly".
+	// Kind is "daily" or "monthly". A named copy can infer its kind. Latest defaults to monthly.
 	Kind string
 	// Output is the new file to write. It must not exist; the verified download is
 	// published atomically, never replacing anything.
@@ -75,7 +75,10 @@ type RestoreOptions struct {
 func Restore(ctx context.Context, store Store, opts RestoreOptions) (Backup, error) {
 	kind := opts.Kind
 	if kind == "" {
-		kind = "daily"
+		kind = "monthly"
+		if dayNameRE.MatchString(opts.Name) {
+			kind = "daily"
+		}
 	}
 	if opts.Output == "" {
 		return Backup{}, errors.New("restore needs an output path")

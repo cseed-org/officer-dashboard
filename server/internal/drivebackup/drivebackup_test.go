@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"officerdashboard/internal/backupcadence"
 	"officerdashboard/internal/files"
 	"officerdashboard/internal/files/drivefake"
 )
@@ -49,6 +50,11 @@ func writeOutbox(t *testing.T, dir, name string, body []byte, created time.Time)
 		t.Fatal(err)
 	}
 	m := Manifest{SHA256: sha, Size: int64(len(body)), Created: created.UTC().Format(time.RFC3339), Kind: "daily"}
+	if monthNameRE.MatchString(name) {
+		m.Kind = "monthly"
+	} else if err := os.WriteFile(filepath.Join(dir, backupcadence.DrivePolicyFile), []byte("daily\n"), 0640); err != nil {
+		t.Fatal(err)
+	}
 	raw, _ := json.Marshal(m)
 	manifest := strings.TrimSuffix(name, ".db.gz.age") + ".json"
 	if err := os.WriteFile(filepath.Join(dir, manifest), raw, 0640); err != nil {
@@ -67,7 +73,9 @@ func outboxFiles(t *testing.T, dir string) []string {
 	}
 	var names []string
 	for _, e := range entries {
-		names = append(names, e.Name())
+		if e.Name() != backupcadence.DrivePolicyFile {
+			names = append(names, e.Name())
+		}
 	}
 	return names
 }
@@ -153,6 +161,50 @@ func TestMonthlyUploadedOncePerMonth(t *testing.T) {
 	}
 	if left := outboxFiles(t, outbox); len(left) != 0 {
 		t.Fatalf("outbox not cleaned: %v", left)
+	}
+}
+
+func TestDefaultUploadsOnlyDueMonthlyCopies(t *testing.T) {
+	outbox := t.TempDir()
+	now := time.Date(2026, 11, 2, 3, 0, 0, 0, time.UTC)
+	policy := filepath.Join(outbox, backupcadence.DrivePolicyFile)
+	// A daily file left by the previous release should neither upload nor alert.
+	writeOutbox(t, outbox, "dashboard-2026-10-31.db.gz.age", []byte("legacy"), now.Add(-72*time.Hour))
+	if err := os.Remove(policy); err != nil {
+		t.Fatal(err)
+	}
+	fake := drivefake.New()
+	resolved := 0
+	ctx := context.Background()
+	svc := &Service{
+		Drive: func(context.Context) (Store, error) {
+			resolved++
+			return testDrive(fake), nil
+		},
+		Outbox: outbox, Now: func() time.Time { return now },
+		Alert: func(_ context.Context, key, message string) { t.Errorf("unexpected alert %s: %s", key, message) },
+	}
+	if err := svc.RunOnce(ctx); err != nil || resolved != 0 {
+		t.Fatalf("default monthly pass with nothing due = %v, Drive resolved %d times", err, resolved)
+	}
+	writeOutbox(t, outbox, "dashboard-2026-11.db.gz.age", []byte("current month"), now.Add(-24*time.Hour))
+	if err := os.WriteFile(policy, []byte("off\n"), 0640); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RunOnce(ctx); err != nil || resolved != 0 {
+		t.Fatalf("disabled pass = %v, Drive resolved %d times", err, resolved)
+	}
+	if err := os.Remove(policy); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RunOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if fake.Path("Backups", "daily") != nil || fake.Path("Backups", "monthly", "dashboard-2026-11.db.gz.age") == nil {
+		t.Fatal("default upload must create only the monthly copy")
+	}
+	if err := svc.RunOnce(ctx); err != nil || resolved != 1 {
+		t.Fatalf("pass after monthly upload = %v, Drive resolved %d times", err, resolved)
 	}
 }
 
@@ -394,7 +446,7 @@ func (s *stubStore) DeleteByID(_ context.Context, id string) error {
 func TestRetentionListError(t *testing.T) {
 	st := &stubStore{listErr: errors.New("drive unreachable")}
 	svc := &Service{}
-	if err := svc.retention(context.Background(), st); err == nil {
+	if err := svc.retention(context.Background(), st, backupcadence.DriveDaily); err == nil {
 		t.Fatal("List error not surfaced")
 	}
 	if len(st.deleted) != 0 {
@@ -411,7 +463,7 @@ func TestRetentionIgnoresForeignFiles(t *testing.T) {
 	}
 	st := &stubStore{entries: entries}
 	svc := &Service{}
-	if err := svc.retention(context.Background(), st); err != nil {
+	if err := svc.retention(context.Background(), st, backupcadence.DriveDaily); err != nil {
 		t.Fatal(err)
 	}
 	if len(st.deleted) != 1 || st.deleted[0] != "f01" {

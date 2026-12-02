@@ -25,9 +25,6 @@ type setupStep struct {
 	Command string `json:"command"`
 }
 
-// setupBackupMaxAge is how old the last backup may be: the backup service runs hourly.
-const setupBackupMaxAge = 3 * time.Hour
-
 // SetupConfig records integration presence and the public documentation URL, never credentials or secret file paths.
 type SetupConfig struct {
 	BootstrapOwner, DiscordWebhook bool
@@ -191,14 +188,14 @@ func (c *Ctx) setupSteps() ([]setupStep, error) {
 	case err != nil:
 		step("backups", "Backups", "unknown", "The backup service's status note cannot be read.", verify)
 	case note == nil:
-		step("backups", "Backups", "unknown", "The backup service has not reported yet. It does after each run: when it starts, then every hour.", verify)
+		step("backups", "Backups", "unknown", "The backup service reports after each scheduled run. It has not reported yet.", verify)
 	case !note.RecipientSet:
 		step("backups", "Backups", "todo", "BACKUP_AGE_RECIPIENT is not set, so every backup fails. Last attempt "+at(note.LastAttempt)+".",
 			"scripts/setup kit --age-recipient age1…")
 	case note.LastSuccess.IsZero():
 		step("backups", "Backups", "todo", "No backup has succeeded yet. Last attempt "+at(note.LastAttempt)+".", verify)
-	case s.now().Sub(note.LastSuccess) > setupBackupMaxAge:
-		step("backups", "Backups", "todo", "The last backup succeeded "+at(note.LastSuccess)+", more than 3 hours ago. Last attempt "+at(note.LastAttempt)+".", verify)
+	case s.now().Sub(note.LastSuccess) > note.MaxAge():
+		step("backups", "Backups", "todo", fmt.Sprintf("The last backup succeeded %s, more than %.0f hours ago. Last attempt %s.", at(note.LastSuccess), note.MaxAge().Hours(), at(note.LastAttempt)), verify)
 	default:
 		step("backups", "Backups", "done", "The last backup succeeded "+at(note.LastSuccess)+".", verify)
 	}
@@ -247,10 +244,13 @@ func setupOutbox(dir string) string {
 	if err != nil {
 		return "Outbox exists: true ; Outbox readable: false"
 	}
+	schedule, err := drivebackup.OutboxSchedule(dir)
+	if err != nil {
+		return "Outbox exists: true ; Outbox readable: false"
+	}
 	var oldest time.Time
 	for _, entry := range entries {
-		match, _ := filepath.Match("dashboard-????-??-??.db.gz.age", entry.Name())
-		if !match || !entry.Type().IsRegular() {
+		if !drivebackup.IsQueuedSnapshot(entry.Name(), schedule) || !entry.Type().IsRegular() {
 			continue
 		}
 		info, err := entry.Info()

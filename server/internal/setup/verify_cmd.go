@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"officerdashboard/internal/backupcadence"
 	"officerdashboard/internal/cloudflare"
 	"officerdashboard/internal/managed"
 	"officerdashboard/internal/setup/discord"
@@ -44,9 +45,6 @@ Flags:
 
 // verifyExpiryWarning is how far ahead a service token's expiry is a problem (plan risk 16).
 const verifyExpiryWarning = 30 * 24 * time.Hour
-
-// verifyBackupMaxAge is the oldest the last backup may be: the service runs every hour.
-const verifyBackupMaxAge = 3 * time.Hour
 
 var pinnedImage = regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`)
 
@@ -432,13 +430,25 @@ func (v *verifyRun) dashboard(ctx context.Context, app string) {
 
 func (v *verifyRun) backups(ctx context.Context) {
 	sec := verify.SectionBackups
+	schedule, err := backupcadence.ParseD1(func(key string) string {
+		return realValue(v.dir, "backup.env", key)
+	})
+	if err != nil {
+		v.add(verify.Check{Section: sec, Name: "backup schedule", Status: verify.Problem, Found: err.Error(),
+			Do: []string{"correct the setting in backup.env and recreate the backup service"}})
+		return
+	}
+	if _, err := backupcadence.ParseDrive(realValue(v.dir, "backup.env", backupcadence.DriveKey)); err != nil {
+		v.add(verify.Check{Section: sec, Name: "Drive backup schedule", Status: verify.Problem, Found: err.Error(),
+			Do: []string{"correct the setting in backup.env and recreate the backup service"}})
+	}
 	rc := verify.Check{Section: sec, Name: kit.RecipientKey, Expected: "set to the club's age recipient, so the backup service can encrypt"}
 	switch r, err := kit.ReadRecipient(v.dir); {
 	case err != nil:
 		rc.Status, rc.Found = verify.Problem, err.Error()
 		rc.Do = []string{"fix backup.env by hand as the message says; then run `scripts/setup verify` again"}
 	case r == "":
-		rc.Status, rc.Found = verify.Problem, "not set: the backup service fails and alerts every hour"
+		rc.Status, rc.Found = verify.Problem, "not set: scheduled backups cannot encrypt"
 		rc.Do = []string{"run `scripts/setup kit --age-recipient age1…` with a key made on the recovery workstation (recommended)",
 			"or `scripts/setup kit`, which makes the key on this host and shows it once"}
 	default:
@@ -471,7 +481,7 @@ func (v *verifyRun) backups(ctx context.Context) {
 		*s.to = val
 	}
 	b.MinRevision, b.ImageRevision = sinkbundle.MinRevision, sinkbundle.Revision
-	b.Now, b.MaxAge = v.now, verifyBackupMaxAge
+	b.Now, b.MaxAge = v.now, schedule.MaxAge()
 	v.add(verify.BackupStore(ctx, v.deps.HTTPClient, b)...)
 }
 

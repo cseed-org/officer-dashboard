@@ -93,8 +93,9 @@ const kitPlaceholderRecipient = "age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq
 
 // kitFirstBackup says when backups start once the recipient is written.
 const kitFirstBackup = `Setup restarted nothing. The backup service reads backup.env only when its container is
-created, and then backs up at once and every hour after. So the first backup encrypted to
-this recipient happens at the first of these:
+created. Once the recipient is set, it catches up when a backup is due and then follows
+the configured schedule. The first scheduled backup encrypted to
+this recipient can happen after any of these:
   - any ` + "`docker compose … up -d`" + ` in the deploy directory (server/deploy), which recreates a service
     whose env file changed, for example:
       docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d --force-recreate backup
