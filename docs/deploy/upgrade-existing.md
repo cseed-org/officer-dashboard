@@ -127,7 +127,8 @@ and pin intact. Never push a deliberately broken image to production's `:prod` t
 Keep these together in offline recovery storage, with a second offline copy.
 `scripts/setup kit` shows each one at the end of setup, and
 `scripts/setup kit --only-list` lists them later without values. A restore on a
-new machine needs the first four rows.
+new machine needs the first four rows; the next two keep its Google sign-ins and
+pasted keys working.
 
 | Item | Where it lives | What it is for |
 | --- | --- | --- |
@@ -135,6 +136,8 @@ new machine needs the first four rows.
 | Backup sink URL | `backup.env`, `BACKUP_SINK_URL` | Where backups are uploaded and downloaded |
 | Backup bearer | `secrets/backup/bearer` | The Worker's `BACKUP_BEARER_SECRET`, sent with every backup request |
 | Backup Access client ID and secret (`dashboard-backups-host`) | `secrets/backup/access-client-id`, `secrets/backup/access-client-secret` | Get the backup service and a restore past Cloudflare Access on the backup hostname |
+| Token sealing key | `secrets/app/token-sealing-key` | Opens the Google sign-ins stored in the database. A restore without it keeps them only until each is connected again. Never replace it ([Token sealing key](../configuration.md#token-sealing-key)) |
+| Keys saved in the dashboard (Settings, Connections) | `secrets/app-managed/` | The Discord and Google keys an owner pasted. They are files on the host, so no backup holds them: bring them with `scripts/setup export` and `import`, or paste them again |
 | Age public recipient (`age1…`) | `backup.env`, `BACKUP_AGE_RECIPIENT` | The backup service encrypts to it. It decrypts nothing |
 | Services token client ID and secret (`officer-dashboard services`) | `secrets/admin/services-access-client-id`, `secrets/admin/services-access-client-secret` | Let bots and agents past Cloudflare Access. No container reads them, so these files are the only copy on the host |
 | Service token expiry dates | Zero Trust → Access controls → Service credentials → Service Tokens | An expired backup token stops every backup |

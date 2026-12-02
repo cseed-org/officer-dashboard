@@ -109,6 +109,25 @@ it alerts through `DISCORD_WEBHOOK_URL`, once for each pair of revisions (record
 enough, so nothing alerts today; a Worker from before the endpoint (which answers
 404) is never alerted on. The check never stops a backup.
 
+From revision 3 the backup Worker sends its own Discord alerts, when it holds the
+`DISCORD_WEBHOOK_URL` secret (`scripts/setup apply` sets it from
+`secrets/backup/discord-webhook-url`; without it the Worker sends none):
+
+- **A snapshot is read:** "Backup snapshot read", with the snapshot ID, kind and
+  creation time, each time the first chunk of a committed snapshot is downloaded. A
+  restore drill therefore sends one.
+- **A request reaches the Worker with a missing or wrong bearer:** at most one alert
+  per five minutes, with a count of such requests.
+- **A prune deletes more than three snapshots:** one per kind is the normal hourly
+  turnover. More means a bulk deletion, or a growing database pushing old copies out
+  of the storage budget.
+
+Each alert gives the time and the caller's country and network number (ASN), never a
+full IP address, header or URL. Nothing else alerts: listing snapshots, `/usage`,
+`/version` and uploads are silent. A request without the backup service token is
+stopped by Cloudflare Access before it reaches the Worker, so it never alerts; it shows
+only in Cloudflare's Access authentication logs in Zero Trust.
+
 The same ciphertext also goes to Google Drive: once per UTC day the sidecar publishes
 `dashboard-<date>.db.gz.age` plus a sha256 manifest to `drive-outbox/` beside the database,
 and the dashboard uploads it to `Backups/daily` (plus a first-of-month `Backups/monthly`
@@ -222,7 +241,9 @@ Files must be readable by the consumer UID: 10001 for app/backup, 65532 for clou
 Use mode 0400 on files and 0700 on their host directories with the corresponding owner.
 The read-only filesystem still permits SQLite and temporary snapshot work in `/data`,
 and bounded scratch work in tmpfs `/tmp`. Limits: app 512 MB/128 PIDs, backup 256 MB/64
-PIDs, cloudflared 128 MB/64 PIDs. Adjust deliberately if workload measurements justify it.
+PIDs, cloudflared 128 MB/64 PIDs. A kernel without the memory cgroup (Raspberry Pi OS
+unless `cgroup_enable=memory` is set) ignores the memory limits. Adjust deliberately if
+workload measurements justify it.
 
 Use file paths in env files, not secret values. The binary resolves app file credentials
 in memory under both systemd and Docker,
@@ -588,7 +609,7 @@ account and zone, give it a short expiry, and delete it when setup is done.
 ### The backup Worker
 
 The image carries the Worker from `server/deploy/backup-sink`, bundled at build
-time, so the host needs no Node. Its version is a revision number (2 in this
+time, so the host needs no Node. Its version is a revision number (3 in this
 release), which the Worker reports on `GET /version` (with the bearer, like every
 other path) and which setup also uploads as the plain-text binding
 `SINK_REVISION`, so the preview can read it.
@@ -626,7 +647,10 @@ other path) and which setup also uploads as the plain-text binding
   `drift` (older or newer, with the upgrade step) or `unknowable` (deployed with
   Wrangler, which uploads no revision label). An existing Worker without the
   bearer is a `manual` step. Upgrading an existing Worker is by hand in this
-  release. Before uploading, setup asks for the Worker's settings and uploads
+  release ([Update the dashboard](deploy/updating.md#one-time-step-after-updating-to-0180-backup-worker-revision-3)).
+  The one write setup makes to an existing Worker is to add its `DISCORD_WEBHOOK_URL`
+  secret, from `secrets/backup/discord-webhook-url`, when that file exists and the
+  Worker has no secret of that name; an existing one is kept. Before uploading, setup asks for the Worker's settings and uploads
   only when Cloudflare answers 404 with code 10007 (Worker not found); any other
   answer stops the run. It turns the workers.dev and preview URLs off only on a
   Worker it uploaded itself, which carries the plain-text binding

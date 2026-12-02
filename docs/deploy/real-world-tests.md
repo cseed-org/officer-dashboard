@@ -15,7 +15,9 @@ Mark each line: `[ ]` not run, `[x]` passed, `[!]` failed (write what happened).
   files, #128 Discord, #129 backup Worker, database and backup sign-in, #130 access
   email, #131 export and import, #132 access sync, #133 recovery kit, #134
   `scripts/setup verify`, the setup-page steps and this documentation, #135 an owner
-  take-over of leftover emails after a restore.
+  take-over of leftover emails after a restore, #159 clear backup and update alerts and
+  the restore tool on Windows, #160 `verify` recognises Access on the backup store,
+  #162 backup Worker revision 3 and its alerts.
 
 - Not merged yet (2026-12-01): setup provisions the sign-in sync and the Access
   verification settings; see "Setup provisions the sign-in sync" in section 6.
@@ -165,11 +167,10 @@ What the run found, in order. Each line says where the fix went.
     answers 403 with a JSON body, and `accessStopped()`
     (`server/internal/setup/verify/probes.go`) treats any JSON 401/403 as the Worker's
     own. The HTML form of the same Access page contains "challenge-platform", so
-    `challenged()` would misread that one as a bot challenge. *Still to fix in the
-    setup program:* recognise Access by the `Cf-Access-Domain` / `Cf-Access-Aud`
-    response headers (or the `aud` key in the JSON) before the other tests. The guide's
-    step H names the false alarm meanwhile. Everything else passed with Bot Fight Mode
-    still on, including the agent paths.
+    `challenged()` would misread that one as a bot challenge. *Fixed in the setup
+    program* (#160): Access is recognised by the `Cf-Access-Domain` / `Cf-Access-Aud`
+    response headers; not yet rerun on a real host. Everything else passed with Bot
+    Fight Mode still on, including the agent paths.
 14. **`install-units --no-enable-updates`, then one manual start: worked.** Both units
     created, timer left disabled, `systemctl start officer-dashboard-update.service`
     finished in 3 seconds with nothing to do and printed nothing but systemd's three
@@ -191,6 +192,49 @@ What the run found, in order. Each line says where the fix went.
     rollback, and going back to an older version.
 
 Findings 9 to 12 are now in the guide (steps C to G rewritten 2026-11-30).
+
+## Run log: 0.17.0 on the production host and the first restore drill (2026-12-01)
+
+The same Raspberry Pi, now running 0.17.0 (`86b8600`), which the automatic updater
+had installed that day. Then a manual backup, `verify`, and a restore drill on a
+separate Windows computer. Each line says where the fix went.
+
+1. **A false "Backup operation failed" alert in Discord.** The host had restarted
+   (the journal is not kept across restarts, so why is not recorded). The backup
+   service treated its own shutdown as a failure, and the alert dropped the real
+   error. *Fixed in the code* (#159): stopping the hourly loop now sends "Backups
+   paused: the backup service is stopping …", and a real failure names the command
+   and a safe reason. The update's success message named the image digest, which
+   says nothing to a reader; it now names the version (#159).
+2. **The [0.17.0 one-time step](updating.md#one-time-step-after-updating-to-0170-host-folders-for-saved-keys)
+   as written: worked.** `git pull`, then `host --yes` created `secrets/app-managed`
+   and `secrets/app/token-sealing-key` and left everything else `exists`. The
+   dashboard was recreated and came back healthy on the same version.
+3. **`install-units --no-enable-updates` left the units unchanged and the timer on,**
+   as the guide says, but printed "Automatic updates stay off" although they were on.
+   *Still to fix in the setup program:* the message.
+4. **Manual backup** (`run --rm --no-deps backup backup`): exit 0, printed one
+   snapshot ID.
+5. **`verify`: 27 ok, 1 problem, exit 1.** The problem was the false alarm of the
+   first run's finding 13; fixed in #160.
+6. **Docker warns that the kernel has no memory cgroup,** so the compose memory limits
+   are ignored (`cgroup_enable=memory` is not set). Not changed on the host. *Fixed in
+   the guide:* step F and [Configuration](../configuration.md) now say the limits are
+   not enforced there.
+7. **[Restore drill](upgrade-existing.md#monthly-restore-drill) from a separate Windows
+   recovery computer: passed,** with two bugs worked around in a local copy of the
+   restore tool. age 1.4.0, Python 3.14. The saved key's public half matched
+   `BACKUP_AGE_RECIPIENT`. The latest hourly snapshot (2026-12-01 23:00 UTC, one of
+   36 in the store): `sha256 verified; integrity ok`, `PRAGMA integrity_check = ok`,
+   tables `users`, `subteams`, `officer_subteams` and `owner_access_emails` present
+   (81 tables), 2 seconds. The restored copy and the copied credentials were deleted
+   afterwards; nothing was written to the host. The bugs, both *fixed in the code*
+   (#159):
+   - The restore tool sent no User-Agent, so Cloudflare refused the documented
+     restore with `403 error code: 1010`.
+   - `backup.py` imported `fcntl`, so the restore tool could not start on Windows.
+8. age 1.4 prints a notice that X25519 backups could be read by a future quantum
+   computer. Informational; nothing changed.
 
 ## 0. Before you start
 
@@ -664,8 +708,9 @@ account yet:** only the Go tests and the simulated Cloudflare API have run it.
 - [ ] After apply, the kit shows the service tokens' expiry dates, also on a
   `--name-prefix` install (review of #133).
 - [ ] On an existing install the key is never regenerated.
-- [ ] A restore from a backup made after setup works using only what the recovery
-  kit told you to save.
+- [x] A restore from a backup made after setup works using only what the recovery
+  kit told you to save (2026-12-01, from a Windows computer, with the two restore-tool
+  bugs since fixed in #159 worked around).
 - [ ] `scripts/setup verify` passes (exit 0, no "Needs your attention") on a
   healthy install, and names the problem on a broken one: stop cloudflared, then
   the backup service, then change a secret file's mode, one at a time (PR 9).
