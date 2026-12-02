@@ -3,8 +3,12 @@ import { Miniflare } from 'miniflare';
 import { build } from 'esbuild';
 import { readFileSync } from 'node:fs';
 let mf: Miniflare;
+const bundleWorker = () => build({
+ stdin:{ contents:readFileSync('src/index.ts','utf8'), sourcefile:'src/index.ts', loader:'ts' },
+ bundle:true,write:false,format:'esm',platform:'node',external:['node:crypto'],
+});
 beforeAll(async () => {
- const bundle = await build({entryPoints:['src/index.ts'],bundle:true,write:false,format:'esm',platform:'node',external:['node:crypto']});
+ const bundle = await bundleWorker();
  mf = new Miniflare({modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-07-30',compatibilityFlags:['nodejs_compat'],d1Databases:['BACKUPS'],bindings:{BACKUP_BEARER_SECRET:'test-secret-at-least-32-bytes-long'}});
  await (await mf.getD1Database('BACKUPS')).exec(readFileSync('migrations/0001.sql','utf8').replace(/--[^\n]*/g,'').replace(/\s+/g,' '));
 }, 60000);
@@ -17,7 +21,7 @@ test('bearer authentication stands alone and fails closed for short secrets', as
  // No Access headers or assertions are supplied by call().
  expect((await call('/usage')).status).toBe(200);
  expect((await mf.dispatchFetch('http://sink/usage',{headers:{Authorization:'Bearer wrong-secret-at-least-32-bytes-long'}})).status).toBe(401);
- const bundle=await build({entryPoints:['src/index.ts'],bundle:true,write:false,format:'esm',platform:'node',external:['node:crypto']});
+ const bundle=await bundleWorker();
  const short=new Miniflare({modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-07-30',compatibilityFlags:['nodejs_compat'],bindings:{BACKUP_BEARER_SECRET:'short'}});
  try {
   // No D1 binding: auth must reject before accessing storage.
@@ -108,9 +112,9 @@ test('reports its revision only to an authenticated caller, without touching sto
  // The revision is SINK_REVISION in src/index.ts; the Go side pins the same number
  // (server/internal/setup/sinkbundle), so the backup service can tell an older Worker.
  const revision=Number(/const SINK_REVISION = (\d+);/.exec(readFileSync('src/index.ts','utf8'))?.[1]);
- expect(revision).toBeGreaterThanOrEqual(2);
+ expect(revision).toBeGreaterThanOrEqual(3);
  expect((await mf.dispatchFetch('http://sink/version')).status).toBe(401);
- const bundle=await build({entryPoints:['src/index.ts'],bundle:true,write:false,format:'esm',platform:'node',external:['node:crypto']});
+ const bundle=await bundleWorker();
  // No D1 binding: the version answer must not need the database.
  const bare=new Miniflare({modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-07-30',compatibilityFlags:['nodejs_compat'],bindings:{BACKUP_BEARER_SECRET:'test-secret-at-least-32-bytes-long'}});
  try {

@@ -13,9 +13,10 @@ import (
 // TestDefinitionsMatchTheMigrations pins them to the migration files.
 var (
 	TableDefinitions = map[string]string{
-		"budgets":   "create table budgets(day text primary key,writes integer not null default 0,uploads integer not null default 0)",
-		"chunks":    "create table chunks(snapshot_id text not null references snapshots(id)on delete cascade,n integer not null,blob blob not null check(length(blob)between 1 and 1900000),primary key(snapshot_id,n))",
-		"snapshots": "create table snapshots(id text primary key,kind text not null check(kind in('hourly','daily','d1-weekly')),created_at text not null default(strftime('%Y-%m-%dT%H:%M:%fZ','now')),sha256 text not null,size integer not null check(size between 1 and 24700000),chunks integer not null check(chunks between 1 and 13),committed integer not null default 0,allocation integer not null,write_cost integer not null)",
+		"rejected_alert": "create table rejected_alert(id integer primary key check(id=1),next_at integer not null)",
+		"budgets":        "create table budgets(day text primary key,writes integer not null default 0,uploads integer not null default 0)",
+		"chunks":         "create table chunks(snapshot_id text not null references snapshots(id)on delete cascade,n integer not null,blob blob not null check(length(blob)between 1 and 1900000),primary key(snapshot_id,n))",
+		"snapshots":      "create table snapshots(id text primary key,kind text not null check(kind in('hourly','daily','d1-weekly')),created_at text not null default(strftime('%Y-%m-%dT%H:%M:%fZ','now')),sha256 text not null,size integer not null check(size between 1 and 24700000),chunks integer not null check(chunks between 1 and 13),committed integer not null default 0,allocation integer not null,write_cost integer not null)",
 	}
 	TriggerDefinitions = map[string]string{
 		"reserve": "create trigger reserve before insert on snapshots begin select case when(select count(*)from snapshots)>= 100 or coalesce((select sum(allocation)from snapshots),0)+ new.allocation > 450000000 or coalesce((select writes from budgets where day=date('now')),0)+ new.write_cost > 40000 or coalesce((select uploads from budgets where day=date('now')),0)>= 200 then raise(abort,'backup budget exhausted')end;insert into budgets(day,writes,uploads)values(date('now'),new.write_cost,1)on conflict(day)do update set writes=writes+new.write_cost,uploads=uploads+1;end",

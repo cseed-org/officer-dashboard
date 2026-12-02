@@ -17,6 +17,56 @@ import (
 
 const acctPath = "/accounts/" + cffake.AccountID
 
+func TestApplyInstallsBackupWebhook(t *testing.T) {
+	const path = acctPath + "/workers/scripts/dashboard-backup-sink/secrets"
+	const token = "synthetic-webhook-token"
+	const hook = "https://discord.invalid/api/webhooks/123/" + token
+	for _, existing := range []bool{false, true} {
+		t.Run(fmt.Sprintf("existing=%t", existing), func(t *testing.T) {
+			routes := cffake.Fresh()
+			if existing {
+				routes = cffake.Live()
+			}
+			r := newApplyRig(t, routes)
+			if err := os.WriteFile(filepath.Join(r.dir, "secrets/backup/discord-webhook-url"), []byte(hook+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				res := r.run(append([]string{"--yes"}, groupArgs...)...)
+				if strings.Contains(res.stdout+res.stderr, token) {
+					t.Fatal("apply printed webhook secret material")
+				}
+				if res.code != 0 {
+					t.Fatalf("exit %d\n%s\n%s", res.code, res.stdout, res.stderr)
+				}
+			}
+			if existing {
+				writes := 0
+				for _, w := range r.acct.Writes() {
+					if w.Method == http.MethodPut && w.Path == path && strings.Contains(w.Body, hook) {
+						writes++
+					}
+				}
+				if len(r.acct.Uploads()) != 0 || writes != 1 {
+					t.Fatal("expected a single secret write to the existing Worker")
+				}
+				return
+			}
+			uploads := r.acct.Uploads()
+			if len(uploads) != 1 {
+				t.Fatalf("got %d Worker uploads", len(uploads))
+			}
+			for _, raw := range uploads[0].Metadata["bindings"].([]any) {
+				b := raw.(map[string]any)
+				if b["name"] == "DISCORD_WEBHOOK_URL" && b["type"] == "secret_text" && b["text"] == hook {
+					return
+				}
+			}
+			t.Fatal("fresh Worker upload lacks the webhook secret")
+		})
+	}
+}
+
 // bearer is the backup bearer `setup host` generated in the rig's deploy directory.
 func (r *applyRig) bearer() string { return strings.TrimSpace(r.file("secrets/backup/bearer")) }
 
@@ -59,7 +109,7 @@ func TestApplyCreatesTheBackupPiecesAndTheDryRunAfterIsOK(t *testing.T) {
 		"ok          Access application                   Dashboard backups (service token)",
 		"ok          D1 database                          dashboard-backups",
 		"ok          Worker                               dashboard-backup-sink",
-		"ok          Worker version                       revision 2",
+		"ok          Worker version                       revision 3",
 		"ok          workers.dev and preview URLs         off",
 		"ok          Worker custom domain                 backups.example.org",
 	} {
@@ -102,7 +152,7 @@ func TestLiveAccountKeepsItsWorkerAndDatabase(t *testing.T) {
 	if !strings.Contains(info, "  - Worker secret BACKUP_BEARER_SECRET: set, but") {
 		t.Errorf("the Wrangler-made Worker's secret line is hidden:\n%s", res.stdout)
 	}
-	if !strings.Contains(info, "  - Worker version revision 2: Cloudflare shows no SINK_REVISION binding") {
+	if !strings.Contains(info, "  - Worker version revision 3: Cloudflare shows no SINK_REVISION binding") {
 		t.Errorf("the Wrangler-made Worker's revision is not reported unknowable:\n%s", res.stdout)
 	}
 }
@@ -298,9 +348,8 @@ func TestBackupHostOutsideTheZoneBlocksWithTheFlag(t *testing.T) {
 	}
 }
 
-// Review F-9/M11 of #129: the host sink loads only the backup bearer, never another secret,
-// even when its file is there.
-func TestHostSinkLoadsOnlyTheBearer(t *testing.T) {
+// Issued secrets remain write-only even when their files are already there.
+func TestHostSinkKeepsIssuedSecretsWriteOnly(t *testing.T) {
 	r := newApplyRig(t, cffake.Fresh())
 	if res := r.run(append([]string{"--yes"}, groupArgs...)...); res.code != 0 {
 		t.Fatalf("exit %d", res.code)

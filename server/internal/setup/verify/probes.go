@@ -338,6 +338,11 @@ func revision(c Check, n int, b Backup, found string) Check {
 		c.Do = []string{"redeploy the Worker from this image's server/deploy/backup-sink (docs/deploy/fresh-install.md step 4.6); the backup service alerts until then"}
 		return c
 	}
+	if n < b.ImageRevision {
+		c.Status = Problem
+		c.Do = []string{"deploy the backup Worker from this release to enable its current features"}
+		return c
+	}
 	c.Status = OK
 	return c
 }

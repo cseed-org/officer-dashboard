@@ -134,7 +134,7 @@ func TestApplyFreshAccountEndsAllOK(t *testing.T) {
 	if st, ok := r.sink.Get(SecretBackupsToken); !ok || st.ClientID == "" || st.Value == "" || st.ResourceID != m["access.service_token.backups"].ExistingID {
 		t.Errorf("backup token not kept: %v", st)
 	}
-	if out.BackupSinkURL != "https://"+cffake.Backup || out.D1ID == "" || out.WorkerRevision != "2" {
+	if out.BackupSinkURL != "https://"+cffake.Backup || out.D1ID == "" || out.WorkerRevision != "3" {
 		t.Errorf("backup outputs %+v", out)
 	}
 	if tok, ok := r.sink.Get(SecretTunnelToken); !ok || tok.ResourceID != out.TunnelID || !strings.HasPrefix(tok.Value, "eyJ") {

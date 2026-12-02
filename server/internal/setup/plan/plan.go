@@ -683,8 +683,9 @@ func diffMigrations(d Desired, o Observed) Action {
 		// A migration applied only in part (a batch that stopped between statements) leaves
 		// some of these out; only all of them is ok.
 		var gaps []string
-		if m := missing(d.D1Tables, have); len(m) > 0 {
-			gaps = append(gaps, "tables "+list(m))
+		missingTables := missing(d.D1Tables, have)
+		if len(missingTables) > 0 {
+			gaps = append(gaps, "tables "+list(missingTables))
 		}
 		if m := missing(d.D1Triggers, triggers); len(m) > 0 {
 			gaps = append(gaps, "triggers "+list(m))
@@ -724,14 +725,15 @@ func diffMigrations(d Desired, o Observed) Action {
 		}
 		recorded := slices.Contains(have, wranglerMigrations)
 		unreadRecord := false
+		var pending []string
 		switch {
 		case !recorded:
 		case t.AppliedUnknown != "":
 			mig.unknownf("%s", t.AppliedUnknown)
 			unreadRecord = true
 		default:
-			if m := missing(d.D1Migrations, t.Applied); len(m) > 0 {
-				gaps = append(gaps, wranglerMigrations+" rows "+list(m))
+			if pending = missing(d.D1Migrations, t.Applied); len(pending) > 0 {
+				gaps = append(gaps, wranglerMigrations+" rows "+list(pending))
 			}
 		}
 		if len(undefined) > 0 {
@@ -746,12 +748,16 @@ func diffMigrations(d Desired, o Observed) Action {
 			mig.driftf("found tables %s; expected the Worker's schema, but it lacks %s. Setup never alters a database that already has tables, so it cannot lose data",
 				list(have), strings.Join(gaps, " and "))
 		}
+		if len(gaps) == 2 && len(undefined) == 0 && slices.Equal(missingTables, []string{"rejected_alert"}) && slices.Equal(pending, []string{"0002.sql"}) {
+			mig.todof("apply the pending alert migration with `npx wrangler d1 migrations apply %s --remote` (%s)", d.D1Database, wranglerHere(o))
+			break
+		}
 		if len(gaps) > 0 || len(undefined) > 0 || unreadRecord {
 			mig.todof("%s", keepDatabaseStep(d, o))
 			if len(shapes) > 0 {
 				mig.todof("%s", rebuildStep(d, o))
 			} else if len(gaps) > 0 {
-				mig.todof("%s", finishMigrationStep(d, o, recorded))
+				mig.todof("%s", finishMigrationStep(d, o, recorded, pending))
 			}
 			mig.todof("%s", deleteDatabaseStep(d, o))
 			mig.todof("%s", separateInstall)
@@ -782,26 +788,33 @@ func d1Command(d Desired, sql string) string {
 // the admin deploys the Worker, and setup adopts it (the custom domain needs only the
 // Worker and the backup app, not this line).
 func keepDatabaseStep(d Desired, o Observed) string {
-	return fmt.Sprintf("if the tables are the Worker's, leave the database as it is: compare the output of %s (%s) with server/deploy/backup-sink/migrations/0001.sql; "+
+	return fmt.Sprintf("if the tables are the Worker's, leave the database as it is: compare the output of %s (%s) with server/deploy/backup-sink/migrations; "+
 		"if they match, deploy the Worker yourself (docs/deploy/fresh-install.md step 4, items 5 and 6) and run setup again: it adopts the Worker and continues.",
 		d1Command(d, "SELECT name, sql FROM sqlite_master"), wranglerHere(o))
 }
 
 // finishMigrationStep adds only what is missing; it removes nothing.
-func finishMigrationStep(d Desired, o Observed, recorded bool) string {
-	record := d1Command(d, "INSERT INTO d1_migrations (name) VALUES ('0001.sql')")
+func finishMigrationStep(d Desired, o Observed, recorded bool, pending []string) string {
+	var record []string
 	if !recorded {
-		record = d1Command(d, "CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)") +
-			" and then " + record
+		record = append(record, d1Command(d, "CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)"))
+		pending = d.D1Migrations
 	}
-	return fmt.Sprintf("to finish it in place, run only the CREATE statements of server/deploy/backup-sink/migrations/0001.sql that the line says are missing, each with %s (%s), "+
-		"then record the migration with %s. This only adds; it removes nothing.", d1Command(d, "<the statement>"), wranglerHere(o), record)
+	for _, name := range pending {
+		record = append(record, d1Command(d, fmt.Sprintf("INSERT INTO d1_migrations (name) VALUES ('%s')", name)))
+	}
+	step := fmt.Sprintf("to finish it in place, run only the CREATE statements in server/deploy/backup-sink/migrations that the line says are missing, each with %s (%s)",
+		d1Command(d, "<the statement>"), wranglerHere(o))
+	if len(record) > 0 {
+		step += ", then record the migrations with " + strings.Join(record, " and then ")
+	}
+	return step + ". This only adds; it removes nothing."
 }
 
 // rebuildStep: a table of another shape cannot be fixed in place.
 func rebuildStep(d Desired, o Observed) string {
 	return fmt.Sprintf("a table of another shape can only be rebuilt, which means exporting its data first: `npx wrangler d1 export %s --remote --output %s-export.sql` (%s), "+
-		"then replacing the table with the one in migrations/0001.sql and loading back what still fits. Setup never does this.", d.D1Database, d.D1Database, wranglerHere(o))
+		"then replacing the table with the one in its migration and loading back what still fits. Setup never does this.", d.D1Database, d.D1Database, wranglerHere(o))
 }
 
 // deleteDatabaseStep is destructive, so it is never first, and it says what it costs.

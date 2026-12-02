@@ -209,7 +209,7 @@ func NewDesired(in Inputs) (Desired, error) {
 			CompatibilityFlags: sinkbundle.CompatibilityFlags,
 			MainModule:         sinkbundle.MainModule,
 		},
-		// server/deploy/backup-sink/migrations/0001.sql: CREATE TABLE snapshots, chunks, budgets.
+		// The schema in server/deploy/backup-sink/migrations.
 		D1Tables:      sinkbundle.Tables,
 		D1Triggers:    sinkbundle.Triggers,
 		D1Migrations:  sinkbundle.MigrationNames,

@@ -106,7 +106,7 @@ func New(t *testing.T, appHost, sinkHost string) *World {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	w := &World{AppHost: appHost, SinkHost: sinkHost, Site: &Site{}, Worker: &Worker{Revision: 2}}
+	w := &World{AppHost: appHost, SinkHost: sinkHost, Site: &Site{}, Worker: &Worker{Revision: 3}}
 	w.dash = api.New(api.Config{DB: db, AppURL: "https://" + appHost, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}).Handler()
 	w.ts = httptest.NewTLSServer(http.HandlerFunc(w.serve))
 	t.Cleanup(w.ts.Close)

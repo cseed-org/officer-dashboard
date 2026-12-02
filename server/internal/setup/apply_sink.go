@@ -46,6 +46,9 @@ var engineSecretFiles = map[cfprovision.SecretName][]hostSecretFile{
 	cfprovision.SecretBackupBearer: {
 		{"backup-bearer", "backup bearer", nil},
 	},
+	cfprovision.SecretBackupWebhook: {
+		{"backup-discord-webhook-url", "backup Discord webhook", nil},
+	},
 }
 
 // tokenLabels name each service token as the missing-file lines say it.
@@ -151,7 +154,7 @@ func (s *hostSecretSink) copyIDStep(name cfprovision.SecretName, rel string) str
 
 func (s *hostSecretSink) Store(_ context.Context, sec cfprovision.Secret) error {
 	files, ok := engineSecretFiles[sec.Name]
-	if !ok || sec.Name == cfprovision.SecretBackupBearer {
+	if !ok || files[0].value == nil {
 		return fmt.Errorf("setup has no host file for the %s", sec.Name)
 	}
 	var aside []string
@@ -238,13 +241,13 @@ func (s *hostSecretSink) Has(_ context.Context, name cfprovision.SecretName) (bo
 	return true, nil
 }
 
-// Load returns the backup bearer `setup host` generated, trimmed as the backup service
-// reads it (dashboard-backup trims its secret files). Nothing else is ever loaded.
+// Load returns a host-provided Worker secret, trimmed as dashboard-backup reads it.
 func (s *hostSecretSink) Load(_ context.Context, name cfprovision.SecretName) (string, error) {
-	if name != cfprovision.SecretBackupBearer {
+	if name != cfprovision.SecretBackupBearer && name != cfprovision.SecretBackupWebhook {
 		return "", fmt.Errorf("setup never reads the %s back from the host", name)
 	}
-	rel := mustRel("backup-bearer")
+	file := engineSecretFiles[name][0]
+	rel := mustRel(file.name)
 	switch found, err := s.regular(rel); {
 	case err != nil:
 		return "", err
@@ -257,9 +260,16 @@ func (s *hostSecretSink) Load(_ context.Context, name cfprovision.SecretName) (s
 	}
 	v := strings.TrimSpace(string(raw))
 	if v == "" {
+		if name == cfprovision.SecretBackupWebhook {
+			return "", cfprovision.ErrNotKept
+		}
 		return "", fmt.Errorf("%s is empty; run `scripts/setup host --yes --rotate backup-bearer`", rel)
 	}
-	s.note(fmt.Sprintf("backup bearer: %s (written by setup host; setup only reads it)", rel))
+	if name == cfprovision.SecretBackupBearer {
+		s.note(fmt.Sprintf("backup bearer: %s (written by setup host; setup only reads it)", rel))
+	} else {
+		s.note(fmt.Sprintf("%s: %s (setup only reads it)", file.label, rel))
+	}
 	return v, nil
 }
 

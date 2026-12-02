@@ -193,6 +193,29 @@ func (a *Account) Uploads() []Uploaded {
 	return append([]Uploaded(nil), a.acct.uploads...)
 }
 
+func (st *accountState) putWorkerSecret(s *Server, path string, body map[string]any) (any, *errReply) {
+	settingsPath := strings.TrimSuffix(path, "/secrets") + "/settings"
+	settings, ok := s.routes[settingsPath].Result.(map[string]any)
+	if !ok {
+		return nil, &errReply{http.StatusNotFound, 10007, "Worker not found"}
+	}
+	name := orStr(body["name"])
+	if name == "" || body["type"] != "secret_text" || orStr(body["text"]) == "" {
+		return nil, &errReply{http.StatusBadRequest, 10021, "invalid Worker secret"}
+	}
+	secret := map[string]any{"name": name, "type": "secret_text"}
+	upsert := func(values []any) []any {
+		return append(slices.DeleteFunc(slices.Clone(values), func(v any) bool {
+			m, _ := v.(map[string]any)
+			return m["name"] == name
+		}), secret)
+	}
+	bindings, _ := settings["bindings"].([]any)
+	settings["bindings"] = upsert(bindings)
+	s.routes[path] = Response{Result: upsert(s.list(path))}
+	return secret, nil
+}
+
 // upload: PUT /accounts/{a}/workers/scripts/{name}, multipart/form-data with a JSON
 // "metadata" part whose main_module names the entry part, of type
 // application/javascript+module (upload reference page). Bindings: d1 with database_id

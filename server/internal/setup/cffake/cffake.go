@@ -168,10 +168,11 @@ func D1MigrationsKey(uuid string) string { return "fake:d1/" + uuid + "/migratio
 func D1SQLKey(uuid string) string { return "fake:d1/" + uuid + "/sql" }
 
 // MigratedBackupSQL is what sqlite_master shows for the backup tables and trigger after
-// `wrangler d1 migrations apply`: the statements of server/deploy/backup-sink/migrations/0001.sql,
+// `wrangler d1 migrations apply`: the statements of server/deploy/backup-sink/migrations,
 // written out here, not read from the file.
 func MigratedBackupSQL() map[string]any {
 	return map[string]any{
+		"rejected_alert": "CREATE TABLE rejected_alert (id INTEGER PRIMARY KEY CHECK(id=1), next_at INTEGER NOT NULL)",
 		"snapshots": `CREATE TABLE snapshots (
  id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('hourly','daily','d1-weekly')),
  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
@@ -316,9 +317,9 @@ func tunnelAndBackups(r map[string]Response) {
 	}}
 	// What `wrangler d1 migrations apply` leaves (fresh-install.md §4.5): the three backup
 	// tables, Wrangler's d1_migrations with its AUTOINCREMENT sequence, and D1's own table.
-	r[D1TablesKey("d1-backups")] = Response{Result: []any{"_cf_KV", "budgets", "chunks", "d1_migrations", "snapshots", "sqlite_sequence"}}
+	r[D1TablesKey("d1-backups")] = Response{Result: []any{"_cf_KV", "budgets", "chunks", "d1_migrations", "rejected_alert", "snapshots", "sqlite_sequence"}}
 	r[D1TriggersKey("d1-backups")] = Response{Result: []any{"reserve"}}
-	r[D1MigrationsKey("d1-backups")] = Response{Result: []any{"0001.sql"}}
+	r[D1MigrationsKey("d1-backups")] = Response{Result: []any{"0001.sql", "0002.sql"}}
 	r[D1SQLKey("d1-backups")] = Response{Result: MigratedBackupSQL()}
 	r[D1TablesKey("d1-members")] = Response{Result: []any{"_cf_KV", "members", "payments", "terms"}}
 	r[acct("/workers/scripts")] = Response{Result: []any{map[string]any{"id": "something-else"}, map[string]any{"id": "dashboard-backup-sink", "has_modules": true, "usage_model": "standard",
