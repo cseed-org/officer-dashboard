@@ -98,7 +98,8 @@ design delivery override.
 
 Resource rules still apply on top: nobody approves or settles their own purchase request (no
 self-payout), only the requester approves a design version in review, purchase drafts stay
-private to the requester and to **Approve purchases**, and receipts open for the uploader, the
+private to the requester and to **Approve purchases** (search also shows them to **Edit
+officers**), and receipts open for the uploader, the
 requester and **Approve purchases**. Holders of **Approve purchases** settle up to the approved
 estimate plus the agent tolerance; larger amounts need an owner. A service token cannot buy or
 settle its creator's own requests. See [API reference](api.md) for endpoint-specific behavior
