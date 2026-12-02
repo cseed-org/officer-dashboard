@@ -453,8 +453,8 @@ keep it paused until each step passes):
 - [ ] Remove someone by hand in Cloudflare: the dashboard flags it and does
   **not** add them back.
 - [ ] Add an email by hand to the Officers group: the dashboard never touches it.
-- [ ] Turn off more than three people at once: the change is held for an owner to
-  approve.
+- [ ] Turn off more than three people at once: the change is held for someone with
+  **Approve sign-in changes** to approve.
 - [ ] Stop the dashboard's access to Cloudflare (wrong token): turning someone off
   still locks them out of the dashboard at once, and the page shows the Cloudflare
   part as waiting.
@@ -468,7 +468,7 @@ keep it paused until each step passes):
   read-back check pass? If not it should pause with a warning, not retry.
 - [ ] Does Cloudflare let you save the dashboard's group empty? If not, put your own
   email in it; the dashboard leaves it alone.
-- [ ] Clear or change four officers' emails at once: held for an owner.
+- [ ] Clear or change four officers' emails at once: held for **Approve sign-in changes**.
 - [ ] Let an invite with an email expire: its email leaves within the hour, with no
   hold.
 - [ ] Edit the group by hand in Cloudflare: the next removal is held.
@@ -517,7 +517,7 @@ you control in place of anyone real):
   "not recorded" and the next pass removes nothing. After a removal, the panel says
   to give access back with the sign-in email or an invite, and Release is gone.
 - [ ] Take over four emails that match no one at once: the confirmation says the
-  removal will be held, and it is, until an owner approves.
+  removal will be held, and it is, until someone with **Approve sign-in changes** approves.
 - [ ] Wait more than 15 minutes with no pass, then press **Review take-over**: it is
   refused as stale, and a fresh read follows within a minute.
 - [ ] Pause the sync: the take-over is refused, and says why.

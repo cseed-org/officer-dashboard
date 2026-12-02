@@ -68,8 +68,7 @@ Before connecting, complete the [Drive provider setup](deployment.md#file-storag
 including enabling the Drive API, adding the Drive OAuth callback URI and publishing the consent screen.
 
 Receipts and design files live in one Google **Shared Drive** (made by a UW advisor). The
-dashboard reaches it as a **member Google account**: an owner or an officer with **Manage connections** connects that account once in
-Settings → Google Drive file storage, and chooses the folder the dashboard files everything
+dashboard reaches it as a **member Google account**: an owner or an officer with **Manage connections** connects that account once on the Setup page (`/setup` → Google Drive), and chooses the folder the dashboard files everything
 under (or pins it with `DRIVE_ROOT_FOLDER_ID`). The account needs the drive's **Content
 manager** role, so it can add, rename and trash files. Officers need no access to the drive.
 

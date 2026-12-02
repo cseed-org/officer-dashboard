@@ -678,7 +678,7 @@ call is made.
   audit). It must be removed in Cloudflare by hand, or an owner takes it over (below). A state never claims "No access" without a
   read of the group to vouch for it: before the first read since a restart it is `not_checked`,
   and while reads fail it is `waiting`.
-- **Held for an owner** (`held` in the status, with each guard's reason): the first pass for a
+- **Held for approval** by someone with `approve_sign_in_changes` (`held` in the status, with each guard's reason): the first pass for a
   group (a preview; approving it is "Start syncing"); more than 3 account removals or a quarter
   of the dashboard's emails in one pass, or more than 10 additions (everything waits); more than
   3 account removals or a quarter within 24 hours, counting this pass's and the `access.removed`
