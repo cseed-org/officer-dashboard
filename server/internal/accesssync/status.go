@@ -122,7 +122,7 @@ func (x *StateIndex) For(email *string, wanted bool) PersonState {
 	if wanted {
 		switch {
 		case m == StateMissing:
-			return PersonState{State: PersonRemovedByHand, Detail: "Someone removed this email from the dashboard's Access group in Cloudflare. It stays removed until a director presses Restore access."}
+			return PersonState{State: PersonRemovedByHand, Detail: "Someone removed this email from the dashboard's Access group in Cloudflare. It stays removed until someone with Approve sign-in changes presses Restore access."}
 		case m == StateAdded:
 			return PersonState{State: PersonHasAccess}
 		case x.byHand[e]:

@@ -1,3 +1,4 @@
+import { can } from '../../lib/session';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { BudgetLine, BudgetsResponse, CurrentUser, LookupsResponse, PurchaseRequestsListQuery } from '../../lib/contracts';
 import { FINANCE_REPORTS, OFFICER_FINANCE_REPORTS, type FinanceReport, type PurchaseStatus } from '../../core/constants';
@@ -20,9 +21,9 @@ import RequestFormView from './RequestForm';
 const TAB_LABEL: Record<FinanceTab, string> = { requests: 'requests', budgets: 'budgets', reports: 'reports', periods: 'fiscal periods' };
 
 export default function FinanceView({ me }: { me: CurrentUser }) {
-  const director = me.role !== 'officer';
+  const canApprove = can(me, 'approve_purchases');
   const search = useSearch();
-  const tabs: FinanceTab[] = ['requests', 'budgets', 'reports', ...(director ? (['periods'] as const) : [])];
+  const tabs: FinanceTab[] = ['requests', 'budgets', 'reports', ...(canApprove ? (['periods'] as const) : [])];
   const t = search.get('tab') as FinanceTab | null;
   const tab: FinanceTab = t && tabs.includes(t) ? t : 'requests';
 
@@ -53,7 +54,7 @@ export default function FinanceView({ me }: { me: CurrentUser }) {
       </div>
 
       <div key={tab} id="fin-panel" role="tabpanel" aria-labelledby={`fin-tab-${tab}`} class="tab-panel">
-        {tab === 'requests' && <RequestsPanel director={director} tick={listTick} fy={fy} fyFailed={lookups.status === 'error'} onRetryFy={lookups.reload} />}
+        {tab === 'requests' && <RequestsPanel canApprove={canApprove} tick={listTick} fy={fy} fyFailed={lookups.status === 'error'} onRetryFy={lookups.reload} />}
         {tab !== 'requests' && (
           <>
             {tab !== 'periods' && <YearFundFilters lookups={lookups.status === 'ready' ? lookups.data : null} fy={fy} fundId={fundId} />}
@@ -63,9 +64,9 @@ export default function FinanceView({ me }: { me: CurrentUser }) {
             ) : !query ? (
               <Loading rows={6} label="Loading" />
             ) : tab === 'budgets' ? (
-              <BudgetsPanel query={query} director={director} lookups={lookups.status === 'ready' ? lookups.data : null} />
+              <BudgetsPanel query={query} canApprove={canApprove} lookups={lookups.status === 'ready' ? lookups.data : null} />
             ) : tab === 'reports' ? (
-              <ReportsPanel query={query} director={director} active={search.get('report')} />
+              <ReportsPanel query={query} canApprove={canApprove} active={search.get('report')} />
             ) : (
               <Periods fiscalYear={query.fiscalYear} />
             )}
@@ -89,7 +90,7 @@ export default function FinanceView({ me }: { me: CurrentUser }) {
             key={openId}
             id={openId}
             meId={me.id}
-            director={director}
+            canApprove={canApprove}
             flash={flash}
             onTitle={setTitle}
             onChanged={() => setListTick((n) => n + 1)}
@@ -156,7 +157,7 @@ function YearFundFilters({ lookups, fy, fundId }: { lookups: LookupsResponse | n
 type Scope = 'mine' | 'all';
 type StatusFilter = NonNullable<PurchaseRequestsListQuery['status']> | 'any';
 
-/** Filter chips, in lifecycle order. `pending` = submitted, awaiting a director. */
+/** Filter chips, in lifecycle order. `pending` = submitted, awaiting approval. */
 const FILTERS: { key: StatusFilter; label: string; statuses: PurchaseStatus[] }[] = [
   { key: 'any', label: 'any status', statuses: [] },
   { key: 'pending', label: 'pending', statuses: ['submitted'] },
@@ -170,7 +171,7 @@ const FILTERS: { key: StatusFilter; label: string; statuses: PurchaseStatus[] }[
   { key: 'cancelled', label: 'cancelled', statuses: ['cancelled'] },
 ];
 
-type StatCounts = { pending: number; approved: number; awaiting: number; director: boolean; loading: boolean };
+type StatCounts = { pending: number; approved: number; awaiting: number; canApprove: boolean; loading: boolean };
 type Totals = { budgetCents: number; spentCents: number; committedCents: number };
 /** The budget tile: figures, a skeleton, or "unavailable" with a retry. */
 type Budget = { kind: 'ready'; totals: Totals } | { kind: 'loading' } | { kind: 'error'; retry: () => void };
@@ -187,7 +188,7 @@ function RequestStats({ fy, tick, fyFailed, onRetryFy, ...c }: StatCounts & { fy
   return <StatRowFor {...c} budget={fyFailed ? { kind: 'error', retry: onRetryFy } : { kind: 'loading' }} />;
 }
 
-function StatRowFor({ pending, approved, awaiting, director, loading, budget }: StatCounts & { budget: Budget }) {
+function StatRowFor({ pending, approved, awaiting, canApprove, loading, budget }: StatCounts & { budget: Budget }) {
   const t = budget.kind === 'ready' ? budget.totals : null;
   const used = t && t.budgetCents ? (t.spentCents + t.committedCents) / t.budgetCents : null;
   const spend =
@@ -200,7 +201,7 @@ function StatRowFor({ pending, approved, awaiting, director, loading, budget }: 
     <StatRow
       label="Requests summary"
       tiles={[
-        { label: 'Pending', icon: 'inbox', hue: 'amber', value: pending, sub: 'awaiting approval', alert: pending > 0 && director, loading, href: '/finance?status=pending' },
+        { label: 'Pending', icon: 'inbox', hue: 'amber', value: pending, sub: 'awaiting approval', alert: pending > 0 && canApprove, loading, href: '/finance?status=pending' },
         { label: 'Approved', icon: 'check', hue: 'green', value: approved, sub: 'being bought or delivered', loading },
         { label: 'Awaiting payment', icon: 'wallet', hue: 'teal', value: awaiting, sub: 'reimbursement due', loading },
         { label: 'Spend vs budget', icon: 'pie', hue: 'green', ...spend, alert: used !== null && used > 1, loading: budget.kind === 'loading' },
@@ -209,10 +210,10 @@ function StatRowFor({ pending, approved, awaiting, director, loading, budget }: 
   );
 }
 
-function RequestsPanel({ director, tick, fy, fyFailed, onRetryFy }: { director: boolean; tick: number; fy: number | null; fyFailed: boolean; onRetryFy: () => void }) {
+function RequestsPanel({ canApprove, tick, fy, fyFailed, onRetryFy }: { canApprove: boolean; tick: number; fy: number | null; fyFailed: boolean; onRetryFy: () => void }) {
   const search = useSearch();
-  // Directors land on everyone's requests (they approve them); officers on their own.
-  const scope: Scope = (search.get('scope') as Scope | null) ?? (director ? 'all' : 'mine');
+  // Approvers start with all requests.
+  const scope: Scope = (search.get('scope') as Scope | null) ?? (canApprove ? 'all' : 'mine');
   const s = search.get('status') as StatusFilter | null;
   const status: StatusFilter = s && FILTERS.some((f) => f.key === s) ? s : 'any';
   const sort: 'newest' | 'deadline' = search.get('sort') === 'deadline' ? 'deadline' : 'newest';
@@ -257,13 +258,13 @@ function RequestsPanel({ director, tick, fy, fyFailed, onRetryFy }: { director: 
   return (
     <div class="stack">
       {state.status !== 'error' && (
-        <RequestStats fy={fy} pending={n('submitted')} approved={n('approved', 'fulfilling', 'fulfilled')} awaiting={n('reimbursed')} director={director} loading={loading} tick={tick} fyFailed={fyFailed} onRetryFy={onRetryFy} />
+        <RequestStats fy={fy} pending={n('submitted')} approved={n('approved', 'fulfilling', 'fulfilled')} awaiting={n('reimbursed')} canApprove={canApprove} loading={loading} tick={tick} fyFailed={fyFailed} onRetryFy={onRetryFy} />
       )}
       <div class="toolbar toolbar--wrap">
         <div class="segmented" role="group" aria-label="Whose requests">
           {(['mine', 'all'] as const).map((k) => (
             <button type="button" class="segment" key={k} aria-pressed={scope === k} onClick={() => setParams({ scope: k }, { replace: true })}>
-              {k === 'mine' ? 'mine' : director ? 'all officers' : 'everyone'}
+              {k === 'mine' ? 'mine' : canApprove ? 'all officers' : 'everyone'}
             </button>
           ))}
         </div>
@@ -338,7 +339,7 @@ function RequestsPanel({ director, tick, fy, fyFailed, onRetryFy }: { director: 
 
 // ───────────────────────────── Budgets ─────────────────────────────
 
-function BudgetsPanel({ query, director, lookups }: { query: Q; director: boolean; lookups: LookupsResponse | null }) {
+function BudgetsPanel({ query, canApprove, lookups }: { query: Q; canApprove: boolean; lookups: LookupsResponse | null }) {
   const lines = useApi('budgetsGet', { query: { fiscalYear: query.fiscalYear } });
   const [summaryTick, setSummaryTick] = useState(0);
   return (
@@ -347,7 +348,7 @@ function BudgetsPanel({ query, director, lookups }: { query: Q; director: boolea
       <Section title={`budget lines · FY${query.fiscalYear}`} id="budget-lines">
         <Async state={lines} loading={<Loading rows={5} label="Loading budget lines" />}>
           {(d) =>
-            director && lookups ? (
+            canApprove && lookups ? (
               <BudgetEditor data={d} lookups={lookups} onSaved={(next) => { lines.set(next); setSummaryTick((n) => n + 1); }} key={`${d.fiscalYear}-${d.lines.length}`} />
             ) : d.lines.length === 0 ? (
               <Empty title="No budget set">Setting the annual budget requires Approve purchases.</Empty>
@@ -374,7 +375,7 @@ function BudgetsPanel({ query, director, lookups }: { query: Q; director: boolea
 type Draft = { key: string; accountId: string; fundId: string; amount: string; notes: string };
 const toDraft = (l: BudgetLine, i: number): Draft => ({ key: `${l.id}-${i}`, accountId: l.account.id, fundId: l.fund?.id ?? '', amount: (l.amountCents / 100).toFixed(2), notes: l.notes ?? '' });
 
-/** Director: edit the whole fiscal year's budget (PUT replaces every line). */
+/** Edit the whole fiscal year's budget (PUT replaces every line). */
 function BudgetEditor({ data, lookups, onSaved }: { data: BudgetsResponse; lookups: LookupsResponse; onSaved: (d: BudgetsResponse) => void }) {
   const [rows, setRows] = useState<Draft[]>(() => data.lines.map(toDraft));
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -525,8 +526,8 @@ function BudgetEditor({ data, lookups, onSaved }: { data: BudgetsResponse; looku
 
 // ───────────────────────────── Reports ─────────────────────────────
 
-function ReportsPanel({ query, director, active }: { query: Q; director: boolean; active: string | null }) {
-  const allowed: FinanceReport[] = director ? [...FINANCE_REPORTS].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)) : [...OFFICER_FINANCE_REPORTS];
+function ReportsPanel({ query, canApprove, active }: { query: Q; canApprove: boolean; active: string | null }) {
+  const allowed: FinanceReport[] = canApprove ? [...FINANCE_REPORTS].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)) : [...OFFICER_FINANCE_REPORTS];
   const report: FinanceReport = active && (allowed as string[]).includes(active) ? (active as FinanceReport) : allowed[0]!;
   return (
     <div class="stack">

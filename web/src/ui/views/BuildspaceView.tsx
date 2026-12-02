@@ -26,7 +26,7 @@ import { InvitesPanel, type InviteLinks } from "./buildspace/Invites";
 import { AutoAssignDialog, MentorRoster } from "./buildspace/Mentors";
 import { ProgramsPanel } from "./buildspace/Programs";
 import { lifecycleActions } from "./buildspace/lifecycle";
-import { ACCOUNT_HUE, accountLabel, isDirector } from "./buildspace/launchpad";
+import { ACCOUNT_HUE, accountLabel } from "./buildspace/launchpad";
 import { PeopleChip } from "../components/PeopleTable";
 import {
   absenceThisWeek,
@@ -123,7 +123,7 @@ export default function BuildspaceView({ me }: { me: CurrentUser }) {
   const state = useApi("buildspaceList", { query });
   const [notice, setNotice] = useState("");
   const [links, setLinks] = useState<InviteLinks>({});
-  const canDirector = isDirector(me);
+  const canManageLaunchpad = can(me, 'manage_launchpad');
   const data = state.status === "ready" ? state.data : null;
   const cohort = data?.cohorts.find((c) => c.id === data.cohortId) ?? null;
   const readOnly = cohort?.status === "archived";
@@ -143,7 +143,7 @@ export default function BuildspaceView({ me }: { me: CurrentUser }) {
           <CohortBar
             cohorts={data.cohorts}
             cohortId={data.cohortId}
-            canManage={canDirector}
+            canManage={canManageLaunchpad}
             changed={(message, select) => {
               setNotice(message);
               if (select !== undefined && select !== (params.get("cohort") || null)) setParams({ cohort: select, person: null, project: null });
@@ -203,7 +203,7 @@ export default function BuildspaceView({ me }: { me: CurrentUser }) {
         {(b) => (
           b.cohortId === null ? (
             <Empty title="No cohort yet">
-              {canDirector
+              {canManageLaunchpad
                 ? "Create the first cohort with New cohort above, then invite builders to it."
                 : "Creating a cohort requires Manage Launchpad."}
             </Empty>
@@ -214,7 +214,7 @@ export default function BuildspaceView({ me }: { me: CurrentUser }) {
               reload={state.reload}
               loadOlder={loadOlder}
               setNotice={setNotice}
-              canDirector={canDirector}
+              canManageLaunchpad={canManageLaunchpad}
               readOnly={b.cohorts.find((c) => c.id === b.cohortId)?.status === "archived"}
               links={links}
               addLinks={(l) => setLinks((old) => ({ ...old, ...l }))}
@@ -231,7 +231,7 @@ function BuildspaceContent({
   reload,
   loadOlder,
   setNotice,
-  canDirector,
+  canManageLaunchpad,
   readOnly,
   links,
   addLinks,
@@ -240,7 +240,7 @@ function BuildspaceContent({
   reload: () => void;
   loadOlder: (signal: AbortSignal) => Promise<void>;
   setNotice: (s: string) => void;
-  canDirector: boolean;
+  canManageLaunchpad: boolean;
   readOnly: boolean;
   links: InviteLinks;
   addLinks: (l: InviteLinks) => void;
@@ -251,7 +251,7 @@ function BuildspaceContent({
   const [lifecycleError, setLifecycleError] = useState("");
   const showArchived = qs.get("archived") === "1";
   const lifecycleOpts = {
-    canDirector,
+    canManageLaunchpad,
     readOnly,
     done: (message: string, closed?: boolean) => {
       setLifecycleError("");
@@ -423,7 +423,7 @@ function BuildspaceContent({
       {lifecycleError && <Notice tone="negative">{lifecycleError}</Notice>}
       {tab === "invites" ? (
         <div id="bs-panel" role="tabpanel" aria-labelledby="bs-tab-invites" class="tab-panel">
-          <InvitesPanel b={b} canDirector={canDirector} readOnly={readOnly} links={links} addLinks={addLinks} reload={reload} setNotice={setNotice} />
+          <InvitesPanel b={b} canManageLaunchpad={canManageLaunchpad} readOnly={readOnly} links={links} addLinks={addLinks} reload={reload} setNotice={setNotice} />
         </div>
       ) : (<>
       <div class="bs-filters">
@@ -622,7 +622,7 @@ function BuildspaceContent({
                 )}
             </div>
           ) : tab === "mentors" ? (
-            <MentorRoster b={b} mentors={mentors} canDirector={canDirector} readOnly={readOnly} reload={reload} setNotice={setNotice} />
+            <MentorRoster b={b} mentors={mentors} canManageLaunchpad={canManageLaunchpad} readOnly={readOnly} reload={reload} setNotice={setNotice} />
           ) : (
             <div
               class="table-wrap bs-wrap"

@@ -316,13 +316,13 @@ func (c *Ctx) eventUpdate() error {
 		if endsAt != nil && endsBeforeStarts(startsAt, *endsAt) {
 			return badRequest("Event ends before it starts")
 		}
-		// Once an event has a host, only that host or a director+ hands it to someone else;
+		// Once an event has a host, only that host or an Organization settings holder hands it to someone else;
 		// otherwise any officer could make themselves host and then rule out design.
 		// Clearing the host (null) counts as a change too.
 		if in.HostUserID.Set && e.HostUserID != nil && (in.HostUserID.Null || in.HostUserID.V != *e.HostUserID) && !canSkipDesign(c.User, c.hasIn(w, auth.OrganizationSettings), e.HostUserID) {
 			return forbidden("Only the current host or someone with Organization settings can change the host")
 		}
-		// Ruling an event out of design is director+ or the host's call (the host as it was).
+		// Ruling an event out of design is the host's call (the host as it was) or a Handles design requests holder's.
 		if in.DesignNeed.V == "not_needed" && e.DesignNeed != "not_needed" && !canSkipDesign(c.User, c.hasIn(w, auth.HandlesDesign), e.HostUserID) {
 			return forbidden(skipDesignDenied)
 		}

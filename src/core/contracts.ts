@@ -271,7 +271,10 @@ export const SearchResult = z.object({
 });
 export type SearchResult = z.infer<typeof SearchResult>;
 
-/** Users and accounts appear only for directors. Best matches first, at most `limit` results. */
+/**
+ * Users need Edit officers or Deactivate accounts; accounts and other officers' drafts need
+ * Approve purchases (owners hold all three). Best matches first, at most `limit` results.
+ */
 export const SearchResponse = z.object({ results: z.array(SearchResult) });
 export type SearchResponse = z.infer<typeof SearchResponse>;
 
@@ -538,7 +541,7 @@ export const PurchaseRequestsListQuery = PageQuery.extend({
   status: z
     .union([PurchaseStatus, z.literal('pending')])
     .optional()
-    .describe('`pending` = submitted (awaiting a director)'),
+    .describe('`pending` = submitted (awaiting someone with Approve purchases)'),
   eventId: Id.optional(),
   q: z.string().max(100).optional(),
   /** `deadline` lists only requests with a needed-by date, soonest first. */
@@ -1011,7 +1014,7 @@ export const AccessTakeOver = z.object({
   removed: z.array(z.object({ email: z.string(), removedAt: IsoDateTime })),
 });
 export type AccessTakeOver = z.infer<typeof AccessTakeOver>;
-/** GET /api/admin/access-sync — directors read; canManage says the viewer is an owner. */
+/** GET /api/admin/access-sync — read with Approve sign-in changes; canManage says the viewer holds Approve sign-in changes. */
 export const AccessSyncStatus = z.object({
   configured: z.boolean(), groupId: z.string().nullable(), groupName: z.string().nullable(), started: z.boolean(),
   paused: z.boolean(), pausedReason: z.string().nullable(), lastSuccessAt: IsoDateTime.nullable(), lastError: z.string().nullable(),

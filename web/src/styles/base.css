@@ -29,4 +29,4 @@ button, a, input, select, textarea {-webkit-tap-highlight-color: transparent;}
 @media (prefers-reduced-motion: reduce) {*, *::before, *::after {animation: none !important;transition: none !important;scroll-behavior: auto !important;}}
 
 /* Ownership is confirmed by /api/me before owner navigation appears. */
-html:not([data-owner="true"]) [data-owner-only] { display: none; }
+html:not([data-manage-connections="true"]) [data-manage-connections-only] { display: none; }

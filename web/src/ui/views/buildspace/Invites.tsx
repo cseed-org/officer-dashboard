@@ -30,7 +30,7 @@ type Method = "email" | "link" | "both";
 
 export function InvitesPanel({
   b,
-  canDirector,
+  canManageLaunchpad,
   readOnly,
   links,
   addLinks,
@@ -38,7 +38,7 @@ export function InvitesPanel({
   setNotice,
 }: {
   b: BuildspaceData;
-  canDirector: boolean;
+  canManageLaunchpad: boolean;
   readOnly: boolean;
   links: InviteLinks;
   addLinks: (l: InviteLinks) => void;
@@ -130,7 +130,7 @@ export function InvitesPanel({
                       void act(() => api("launchpadAccountRevoke", { params: { id: a.id } }), `Invite for ${a.email} revoked.`);
                     },
                   });
-                if (canDirector && a.status === "active")
+                if (canManageLaunchpad && a.status === "active")
                   items.push({
                     label: "Disable portal access",
                     danger: true,
@@ -139,7 +139,7 @@ export function InvitesPanel({
                       void act(() => api("launchpadAccountDisable", { params: { id: a.id } }), `${a.email} disabled.`);
                     },
                   });
-                if (canDirector && a.status === "disabled")
+                if (canManageLaunchpad && a.status === "disabled")
                   items.push({ label: "Enable portal access", onSelect: () => void act(() => api("launchpadAccountEnable", { params: { id: a.id } }), `${a.email} enabled.`) });
                 return (
                   <tr key={a.id} data-account={a.id} data-status={a.status}>

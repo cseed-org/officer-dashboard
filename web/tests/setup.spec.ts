@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { devSignIn, ownerLoginAvailable } from './helpers';
 
-test('owner can inspect integrations; other officers cannot open Setup', async ({ page }) => {
+test('an owner can inspect integrations and an officer without Manage connections cannot', async ({ page }) => {
   test.skip(!ownerLoginAvailable, 'owner dev login requires an unkeyed loopback server');
   await devSignIn(page, { as: 'owner' }, '/setup');
   await expect(page.getByRole('heading', { name: 'Google Drive', exact: true })).toBeVisible();
@@ -29,7 +29,7 @@ test('owner can inspect integrations; other officers cannot open Setup', async (
   // The same thing, said where an owner looks first.
   await expect(page.locator('[data-sign-in-list="off"]')).toContainText('isn’t managing the Cloudflare sign-in list');
   await devSignIn(page, { as: 'officer' }, '/setup');
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByText('Opening Setup requires Manage connections.')).toBeVisible();
   await expect(page.locator('[data-nav="setup"]')).toBeHidden();
   expect((await page.request.get('/api/setup/status')).status()).toBe(403);
 });

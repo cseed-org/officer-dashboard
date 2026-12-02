@@ -8,7 +8,7 @@ import { fmtDateTime } from '../../lib/format';
 import { PeopleChip } from '../components/PeopleTable';
 import { AccessTakeOverSection } from './AccessTakeOver';
 
-/** A person's Cloudflare access chip (directors only). */
+/** A person's Cloudflare access chip. */
 export function AccessChip({ access }: { access: AccessState | undefined }) {
   if (!access || access.state === 'sync_off') return null;
   const s = ACCESS_STATE[access.state];
@@ -121,8 +121,12 @@ function EmailList({ emails, label, hint, data }: { emails: string[]; label: str
   );
 }
 
-/** The collapsed "Cloudflare access" section of the Officers page. Owners approve, pause and resume. */
-export function AccessSyncPanel({ s, onChanged }: { s: AccessSyncStatus; onChanged: () => void }) {
+/**
+ * The collapsed "Cloudflare access" section of the Officers page. Approve sign-in changes
+ * (`s.canManage`) approves, pauses and resumes; taking over and releasing emails is for owners
+ * only, as on the server.
+ */
+export function AccessSyncPanel({ s, isOwner, onChanged }: { s: AccessSyncStatus; isOwner: boolean; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = async (fn: () => Promise<unknown>) => {
@@ -140,6 +144,7 @@ export function AccessSyncPanel({ s, onChanged }: { s: AccessSyncStatus; onChang
   };
   const summary = !s.configured ? 'Off' : s.paused ? 'Paused' : s.held ? (s.held.plan.preview ? 'Ready to start' : 'Changes held') : !s.started ? 'Not started' : s.failing ? 'Failing' : 'On';
   const held = s.held;
+  const takeOverHint = isOwner ? 'Remove them by hand, or take them over below.' : 'Remove them by hand; only an owner can take them over.';
   return (
     <details class="card access-sync" data-access-sync open={!!(s.configured && (held || s.paused))}>
       <summary>
@@ -220,11 +225,11 @@ export function AccessSyncPanel({ s, onChanged }: { s: AccessSyncStatus; onChang
           {/* After switch-on too: emails the dashboard can't remove must never be invisible (review F-1). */}
           {s.plan && !s.plan.preview && (
             <>
-              <EmailList emails={s.plan.unrecorded} label="Still in the group, not managed by the dashboard" hint="Still in Cloudflare; the dashboard doesn’t manage these. Remove them by hand, or an owner can take them over below. This includes anyone turned off whose email the dashboard never recorded, for example after a database restore." data="unmanaged" />
-              <EmailList emails={s.plan.byHand} label="In the group, not recorded by the dashboard (for example after a restore)" hint="Still in Cloudflare; the dashboard doesn’t manage these. Remove them by hand, or an owner can take them over below. The dashboard won’t remove these when the person is turned off." data="unmanaged-wanted" />
+              <EmailList emails={s.plan.unrecorded} label="Still in the group, not managed by the dashboard" hint={`Still in Cloudflare; the dashboard doesn’t manage these. ${takeOverHint} This includes anyone turned off whose email the dashboard never recorded, for example after a database restore.`} data="unmanaged" />
+              <EmailList emails={s.plan.byHand} label="In the group, not recorded by the dashboard (for example after a restore)" hint={`Still in Cloudflare; the dashboard doesn’t manage these. ${takeOverHint} The dashboard won’t remove these when the person is turned off.`} data="unmanaged-wanted" />
             </>
           )}
-          {s.started && <AccessTakeOverSection s={s} onChanged={onChanged} />}
+          {s.started && isOwner && <AccessTakeOverSection s={s} onChanged={onChanged} />}
           {s.inviteGrants.length > 0 && (
             <div class="stack" data-access-invite-grants>
               <h4 class="small">Granted through invites, before anyone signed in ({s.inviteGrants.length})</h4>
@@ -292,7 +297,7 @@ export function AccessSyncPanel({ s, onChanged }: { s: AccessSyncStatus; onChang
  * dashboard manages it, and, when the first sync is waiting for an owner, the preview with
  * the approve action right there.
  */
-export function SignInListSetup() {
+export function SignInListSetup({ isOwner }: { isOwner: boolean }) {
   const st = useApi('accessSyncStatus');
   if (st.status !== 'ready') return null;
   const s = st.data;
@@ -317,7 +322,7 @@ export function SignInListSetup() {
         )}
         {phase === 'paused' && <p class="notice notice--attention" role="status">The sign-in list sync is paused. New people will not get a one-time code until an owner resumes it.</p>}
         {phase === 'on' && <p>The dashboard keeps the Cloudflare sign-in list in step with everyone’s sign-in email: a new person can get a one-time code within seconds of being invited.</p>}
-        {s.configured && <AccessSyncPanel s={s} onChanged={st.reload} />}
+        {s.configured && <AccessSyncPanel s={s} isOwner={isOwner} onChanged={st.reload} />}
       </div>
     </section>
   );

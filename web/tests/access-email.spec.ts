@@ -176,9 +176,12 @@ test('in their own profile, an officer sees their sign-in email read-only and ca
   await expect(other).not.toHaveAttribute('readonly', '');
   const personal = `officer.${stamp()}@home.example`;
   await other.fill(personal);
-  const put = page.waitForRequest((r) => r.url().endsWith('/api/me/profile') && r.method() === 'PUT');
+  // Wait for the answer, not just the request: reloading while it is in flight cancels the save.
+  const put = page.waitForResponse((r) => r.url().endsWith('/api/me/profile') && r.request().method() === 'PUT');
   await page.getByRole('button', { name: /^Save/ }).first().click();
-  const body = (await put).postDataJSON() as Record<string, unknown>;
+  const saved = await put;
+  expect(saved.status()).toBe(200);
+  const body = saved.request().postDataJSON() as Record<string, unknown>;
   expect(body.personalEmail).toBe(personal);
   expect('schoolEmail' in body).toBe(false);
   await page.reload();

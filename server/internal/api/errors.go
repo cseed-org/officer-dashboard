@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"regexp"
 	"strings"
 
 	"officerdashboard/internal/files"
@@ -56,8 +55,6 @@ func writeError(w http.ResponseWriter, e *APIError) {
 	}
 	writeJSON(w, e.Status, map[string]any{"error": body})
 }
-
-var lastDirRE = regexp.MustCompile(`last active director`)
 
 // errNoOpenPeriod is the accounting engine's own refusal (not a SQLite error) when an entry
 // date falls outside every open period; it answers 409 like the trigger that guards the same rule.
@@ -115,9 +112,6 @@ func toAPIError(err error, log *slog.Logger) *APIError {
 	if strings.Contains(msg, "replace an owner") {
 		return conflict("Cannot replace an owner")
 	}
-	if strings.Contains(msg, "last active leadership") {
-		return conflict("Cannot remove the last active leadership user")
-	}
 	if strings.Contains(msg, "invites.discord_id") {
 		return conflict("An invite for this Discord ID is already pending")
 	}
@@ -130,8 +124,5 @@ func toAPIError(err error, log *slog.Logger) *APIError {
 		return conflict("You can save at most 5 calendar emails")
 	}
 	log.Warn("database conflict mapped to 409", "error", msg)
-	if lastDirRE.MatchString(msg) {
-		return conflict("Cannot remove the last active director")
-	}
 	return conflict("Conflicting state, closed period, or duplicate record")
 }

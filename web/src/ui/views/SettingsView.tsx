@@ -4,9 +4,8 @@ import { TimezonePanel } from './TimezonePanel';
 import { TeamsPanel } from './TeamsPanel';
 import { h } from 'preact';
 import { useState } from 'preact/hooks';
-import type { CurrentUser } from '../../lib/contracts';
 import { type Density, getDensity, getTheme, setDensity, setTheme, type ThemePref } from '../../lib/prefs';
-import { clearCachedRole, initials } from '../../lib/session';
+import { can, clearCachedSession, initials, type CurrentUser } from '../../lib/session';
 import { Section } from '../components/kit';
 import { StatRow } from '../components/StatRow';
 import { fmtDate } from '../../lib/format';
@@ -103,7 +102,7 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
         ) : profile.status === 'error' ? (
           <ErrorState error={profile.error} onRetry={profile.reload} />
         ) : (
-          <ProfileForm data={profile.data} onSaved={profile.set} canPickDesign={me.isOwner || me.role === 'leadership'} />
+          <ProfileForm data={profile.data} onSaved={profile.set} />
         )}
       </Section>
 
@@ -154,12 +153,10 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
       </Section>
 
       <TimezonePanel me={me} between={<p class="settings-group">Club</p>} />
-      {me.role === 'leadership' && (
-        <Section title="teams" id="teams">
-          <p class="small muted">The teams officers belong to. People with Manage teams add, rename and remove them; removing a team moves its people, invites and events to one you choose.</p>
-          <TeamsPanel />
-        </Section>
-      )}
+      <Section title="Teams" id="teams">
+        <p class="small muted">The teams officers belong to and what each team’s members may do. People with Manage teams add, rename and remove teams; removing a team moves its people, invites and events to one you choose.</p>
+        <TeamsPanel me={me} />
+      </Section>
       <ClubLinksPanel me={me} />
 
       <p class="settings-group">Calendar &amp; dashboard</p>
@@ -172,9 +169,9 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
           <a class="btn" href="/setup#connections" data-open-connections>Manage connections</a>
         </Section>
       )}
-      {me.isOwner && (
+      {can(me, 'manage_connections') && (
         <Section title="Integration setup" id="integrations">
-          <p>Connect Google accounts and check host configuration on the owner Setup page.</p>
+          <p>Connect Google accounts and check host configuration on the Setup page.</p>
           <a class="btn" href="/setup">Open Setup</a>
         </Section>
       )}
@@ -203,9 +200,8 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
           method="post"
           action="/auth/logout"
           onSubmit={() => {
-            // The next person on this browser must not inherit a cached director role.
             markGreetingSignedOut(me.id);
-            clearCachedRole();
+            clearCachedSession();
           }}
         >
           <button type="submit" class="btn btn--danger" data-sign-out>

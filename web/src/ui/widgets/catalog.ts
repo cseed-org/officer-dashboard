@@ -1,3 +1,4 @@
+import { can } from '../../lib/session';
 import type { CurrentUser, WidgetBlockSize } from '../../lib/contracts';
 import type { useApi } from '../../lib/api/useApi';
 import type { Hue } from '../../lib/colors';
@@ -28,24 +29,22 @@ export interface WidgetCatalogItem {
   external?: boolean;
 }
 
-const leadership = (me: CurrentUser) => me.role === 'leadership' || me.isOwner;
-const director = (me: CurrentUser) => me.role !== 'officer';
 const CLOUDFLARE = 'https://dash.cloudflare.com';
 const pending = () => href.requests({ scope: 'all', status: 'pending' });
 
 /** Feature Panes can extend this catalog. Keep defaults in step with server/internal/api/preferences.go. */
 export const widgetCatalog: WidgetCatalogItem[] = [
   { id: 'calendar', title: 'Calendar', sizes: ['2x1', '2x2', '4x2'], size: '2x2', icon: 'calendar', accent: 'blue', href: () => href.events() },
-  { id: 'links', title: 'Links', sizes: ['2x1', '1x2', '2x2'], size: '2x1', icon: 'link', accent: 'teal', href: (me) => (leadership(me) ? '/settings#club-links' : null) },
+  { id: 'links', title: 'Links', sizes: ['2x1', '1x2', '2x2'], size: '2x1', icon: 'link', accent: 'teal', href: (me) => (can(me, 'organization_settings') ? '/settings#club-links' : null) },
   { id: 'kpi-upcoming', title: 'Upcoming events', sizes: ['1x1', '2x1'], size: '1x1', group: 'kpis', icon: 'clock', accent: 'blue', href: () => href.events({ when: 'upcoming' }) },
   { id: 'kpi-checkin', title: 'Avg check-in rate', sizes: ['1x1', '2x1'], size: '1x1', group: 'kpis', icon: 'check', accent: 'teal', href: () => href.events({ when: 'past' }) },
   { id: 'kpi-reflection', title: 'Reflection rate', sizes: ['1x1', '2x1'], size: '1x1', group: 'kpis', icon: 'message', accent: 'violet', href: () => href.events({ when: 'past' }) },
   { id: 'kpi-budget', title: 'Budget remaining', sizes: ['1x1', '2x1'], size: '1x1', group: 'kpis', icon: 'wallet', accent: 'green', href: () => href.finance('budgets') },
   { id: 'kpi-pending', title: 'Pending requests', sizes: ['1x1', '2x1'], size: '1x1', group: 'kpis', icon: 'inbox', accent: 'amber', href: pending },
-  { id: 'my-action', title: 'My actions', sizes: ['2x1', '2x2', '4x2'], size: '2x1', icon: 'flag', accent: 'amber', href: (me) => (director(me) ? pending() : href.requests({ scope: 'mine' })) },
+  { id: 'my-action', title: 'My actions', sizes: ['2x1', '2x2', '4x2'], size: '2x1', icon: 'flag', accent: 'amber', href: (me) => (can(me, 'approve_purchases') ? pending() : href.requests({ scope: 'mine' })) },
   { id: 'recent-events', title: 'Recent events', sizes: ['2x2', '4x2'], size: '2x2', icon: 'ticket', accent: 'blue', href: () => href.events() },
   { id: 'budget', title: 'Budget vs actual', sizes: ['1x1', '2x2', '4x2'], size: '2x2', icon: 'pie', accent: 'green', href: () => href.finance('budgets') },
-  { id: 'activity', title: 'Activity', sizes: ['2x1', '1x2', '2x2', '4x2'], size: '2x1', icon: 'activity', accent: 'coral', href: (me) => (director(me) ? href.admin('audit') : href.requests({ scope: 'all' })) },
+  { id: 'activity', title: 'Activity', sizes: ['2x1', '1x2', '2x2', '4x2'], size: '2x1', icon: 'activity', accent: 'coral', href: (me) => (can(me, 'audit_log_and_tokens') ? href.admin('audit') : href.requests({ scope: 'all' })) },
   { id: 'web-analytics', title: 'Web Analytics', sizes: ['1x1', '2x2', '4x2'], size: '1x1', icon: 'globe', accent: 'blue', href: () => CLOUDFLARE, external: true },
   { id: 'traffic-security', title: 'Traffic & security', sizes: ['1x1', '2x2'], size: '1x1', icon: 'shield', accent: 'coral', href: () => CLOUDFLARE, external: true },
   { id: 'performance', title: 'Performance', sizes: ['1x1', '2x2'], size: '1x1', icon: 'gauge', accent: 'teal', href: () => CLOUDFLARE, external: true },

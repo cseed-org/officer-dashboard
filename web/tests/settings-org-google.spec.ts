@@ -163,7 +163,7 @@ test('org Google card: officers do not see it; /calendar tells every role when s
   const notice = page.locator('.orgcal-google');
   await expect(notice).toHaveAttribute('data-google', 'not-connected');
   await expect(notice).toContainText('no invites go out');
-  await expect(notice).toContainText('Ask an owner to connect Google Calendar.');
+  await expect(notice).toContainText('Ask someone with Manage connections to connect Google Calendar.');
   await expect(page.locator('[data-google-settings]')).toHaveCount(0);
 
   // The owner disconnected after a first connect (calendar IDs still set): still not connected.
@@ -182,14 +182,14 @@ test('org Google card: officers do not see it; /calendar tells every role when s
   await page.reload();
   await settle(page);
   await expect(notice).toHaveAttribute('data-google', 'sync-problem');
-  await expect(notice).toContainText('tell an owner');
+  await expect(notice).toContainText('tell someone with Manage connections');
   // Healthy: no notice.
   await mockSync(page, true, false);
   await page.reload();
   await settle(page);
   await expect(notice).toHaveCount(0);
 
-  // The owner gets a link to the Settings card instead. Drop the mocks (and any fetch still in
+  // Manage connections (the owner here) gets a link to the Setup card instead. Drop the mocks (and any fetch still in
   // flight) first: on keyed runs the skip below ends the test here.
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   test.skip(!ownerLoginAvailable, 'Requires local owner sign-in');
@@ -199,16 +199,16 @@ test('org Google card: officers do not see it; /calendar tells every role when s
   await page.goto('/calendar');
   await settle(page);
   const link = page.locator('[data-google-settings]');
-  await expect(link).toHaveText('Connect it in Settings →');
-  await expect(link).toHaveAttribute('href', '/settings#org-google');
+  await expect(link).toHaveText('Connect it in Setup →');
+  await expect(link).toHaveAttribute('href', '/setup#org-calendar');
   await link.click();
-  await expect(page).toHaveURL(/\/settings#org-google$/);
+  await expect(page).toHaveURL(/\/setup#org-calendar$/);
   await settle(page);
   await expect(card(page).locator('[data-org-google="not-connected"]')).toBeVisible();
   await mockSync(page, true, true);
   await page.goto('/calendar');
   await settle(page);
   await expect(notice).toHaveAttribute('data-google', 'sync-problem');
-  await expect(link).toHaveText('Check it in Settings →');
+  await expect(link).toHaveText('Check it in Setup →');
   expect(errors).toEqual([]);
 });

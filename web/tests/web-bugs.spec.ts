@@ -23,7 +23,7 @@ test.beforeAll(async ({ playwright }) => {
   const api = await playwright.request.newContext({ baseURL: base });
   await api.post('/auth/dev', { form: { as: 'coordinator', key: process.env.E2E_DEV_AUTH_KEY ?? 'local-docker-development-only' }, maxRedirects: 0 });
   data = {};
-  for (const path of ['/api/me', '/api/me/prefs', '/api/club/settings', '/api/lookups', '/api/officers', '/api/invites', '/api/contacts', '/api/me/profile', '/api/me/calendar', '/api/me/calendar-emails', '/api/buildspace-launchpad', '/api/design-requests', '/api/events?when=all&limit=200', '/api/requests?scope=all&limit=200', '/api/finance/budgets?fiscalYear=2027', '/api/finance/summary?fiscalYear=2027', '/api/admin/users', '/api/overview']) {
+  for (const path of ['/api/me', '/api/me/prefs', '/api/club/settings', '/api/lookups', '/api/subteams', '/api/officers', '/api/invites', '/api/contacts', '/api/me/profile', '/api/me/calendar', '/api/me/calendar-emails', '/api/buildspace-launchpad', '/api/design-requests', '/api/events?when=all&limit=200', '/api/requests?scope=all&limit=200', '/api/finance/budgets?fiscalYear=2027', '/api/finance/summary?fiscalYear=2027', '/api/admin/users', '/api/overview']) {
     const r = await api.get(path); expect(r.ok(), path).toBeTruthy(); data[path.split('?')[0]!] = await r.json();
   }
   me = { ...data['/api/me'].user, permissions: data['/api/me'].permissions }; lookups = data['/api/lookups']; b = data['/api/buildspace-launchpad'];
@@ -232,17 +232,17 @@ test('M-010 M-035 M-119: uploads preserve a newer approval, reject overlapping b
   await page.route('**/api/requests/' + r.id, (route) => json(route, { request: r }));
   await page.route('**/api/requests/*/attachments', async (route) => { uploads++; await hold.promise; await json(route, { attachment: { id: 'receipt', kind: 'receipt', filename: 'receipt.png', sizeBytes: 1, mimeType: 'image/png', storage: 'local', url: '/api/attachments/receipt', uploadedBy: r.requester, createdAt: new Date().toISOString() } }); });
   await page.route(/\/api\/requests\/[^/]+\/(?:transition|approve)$/, (route) => { sent = route.request().postDataJSON(); return json(route, { request: { ...r, status: 'approved', allowedTransitions: ['reimbursed'], attachments: r.attachments } }); });
-  await mount(page, 'Request', { id: r.id, meId: me.id, director: true });
+  await mount(page, 'Request', { id: r.id, meId: me.id, canApprove: true });
   await page.locator('#att-files').setInputFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: Buffer.from('a') });
   await page.locator('.dropzone').evaluate((el) => { const dt = new DataTransfer(); dt.items.add(new File(['b'], 'second.png', { type: 'image/png' })); el.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: dt })); });
   await page.getByRole('button', { name: /^approve \$/ }).click(); await expect(page.locator('[data-request-detail]')).toContainText('approved'); hold.resolve();
   await expect(page.getByText('receipt.png', { exact: true })).toBeVisible(); await expect(page.getByRole('button', { name: /^approve \$/ })).toHaveCount(0); expect(uploads).toBe(1);
   const lots = clone(r); lots.status = 'approved'; lots.allowedTransitions = ['reimbursed']; lots.attachments = Array.from({ length: 21 }, (_, i) => ({ id: 'att-' + i, kind: 'receipt', filename: 'file-' + i, mimeType: 'image/png', sizeBytes: 1, storage: 'local', url: null, uploadedBy: r.requester, createdAt: new Date().toISOString() }));
-  await page.route('**/api/requests/' + r.id, (route) => json(route, { request: lots })); await mount(page, 'Request', { id: r.id, meId: me.id, director: true });
+  await page.route('**/api/requests/' + r.id, (route) => json(route, { request: lots })); await mount(page, 'Request', { id: r.id, meId: me.id, canApprove: true });
   await page.getByRole('button', { name: 'approve payout', exact: true }).click(); await expect.poll(() => sent.attachmentIds?.length).toBe(20);
 });
-for (const [own, director, permitted] of [[true, false, true], [false, false, false], [false, true, true]]) test(`M-119: upload permission own=${own} director=${director}`, async ({ page }) => {
-  await mount(page, 'Request', { id: request.id, meId: own ? request.requester.id : 'other-officer', director });
+for (const [own, canApprove, permitted] of [[true, false, true], [false, false, false], [false, true, true]]) test(`M-119: upload permission own=${own} canApprove=${canApprove}`, async ({ page }) => {
+  await mount(page, 'Request', { id: request.id, meId: own ? request.requester.id : 'other-officer', canApprove });
   await expect(page.locator('[data-request-detail]')).toBeVisible(); await expect(page.locator('#att-files')).toHaveCount(permitted ? 1 : 0);
 });
 
@@ -296,7 +296,7 @@ test('M-069: sidebar writes serialize and coalesce to the latest width', async (
 test('M-077: My open requests finds older pending work beyond 50 closed purchases and uses all counts', async ({ page }) => {
   const sample = data['/api/requests'].items[0]; let pending = 0;
   await page.route('**/api/requests?*', (r) => { const q = new URL(r.request().url()).searchParams; const status = q.get('status'); if (status) pending++; return json(r, { items: status ? [{ ...sample, status: 'submitted', title: 'Older outstanding request' }] : Array.from({ length: 50 }, (_, i) => ({ ...sample, id: 'closed-' + i, status: 'closed' })), nextCursor: status ? null : 'older', counts: { closed: 50, submitted: 4 } }); });
-  await mount(page, 'MyAction', { ...widget('my-action'), me: { ...me, role: 'officer' } }); await expect(page.getByText('Older outstanding request', { exact: true })).toBeVisible(); await expect(page.locator('.wc-aside')).toContainText('4 open'); expect(pending).toBe(1); await expect(page.getByText('No open requests', { exact: true })).toHaveCount(0);
+  await mount(page, 'MyAction', { ...widget('my-action'), me: { ...me, isOwner: false, permissions: [] } }); await expect(page.getByText('Older outstanding request', { exact: true })).toBeVisible(); await expect(page.locator('.wc-aside')).toContainText('4 open'); expect(pending).toBe(1); await expect(page.getByText('No open requests', { exact: true })).toHaveCount(0);
 });
 test('M-101: New cohort defaults to the selected-zone day in a Pacific evening', async ({ page }) => {
   await page.clock.setFixedTime('2026-11-18T03:30:00Z'); await mount(page, 'CohortBar', { cohorts: b.cohorts, cohortId: b.cohortId, canManage: true }); await page.getByRole('button', { name: 'New cohort', exact: true }).click(); await expect(page.locator('input[name=startsOn]')).toHaveValue('2026-11-17');
@@ -325,14 +325,14 @@ test('M-110 M-146: archived builder portal has no Past due prompt and filters un
   await expect(page.locator('[data-builder-dashboard]')).toBeVisible(); await expect(page.getByText('Past due', { exact: true })).toHaveCount(0); await expect(page.locator('a[href^="javascript:"]')).toHaveCount(0); await expect(page.locator('a[href="https://example.com/"]')).toBeVisible();
 });
 
-test('M-037 M-064: calendar caches by role, refreshes on expired focus, and ignores resize', async ({ page }) => {
+test('M-037 M-064: calendar caches by viewer and approval permission, refreshes on expired focus, and ignores resize', async ({ page }) => {
   let reads = 0;
   await page.route('**/api/calendar/feed?*', (r) => json(r, { items: [{ id: 'item', source: 'events', type: 'event', title: `Feed ${++reads}`, date: new Date().toISOString().slice(0, 10), startsAt: null, endsAt: null, href: '/events?id=item', lumaUrl: null, location: null }], sources: [], timezone: 'America/Los_Angeles' }));
-  await mount(page, 'Calendar', { ...widget('calendar'), me: { ...me, role: 'officer' } }); await expect(page.locator('.cal-chip')).toContainText('Feed 1');
-  await rerender(page, 'Calendar', widget('calendar')); await expect(page.locator('.cal-chip')).toContainText('Feed 2');
+  await mount(page, 'Calendar', { ...widget('calendar'), me: { ...me, isOwner: false, permissions: [] } }); await expect(page.locator('.cal-chip')).toContainText('Feed 1');
+  await rerender(page, 'Calendar', { ...widget('calendar'), me: { ...me, isOwner: false, permissions: ['approve_purchases'] } }); await expect(page.locator('.cal-chip')).toContainText('Feed 2');
   await page.setViewportSize({ width: 1200, height: 900 }); expect(reads).toBe(2);
   await page.clock.install(); await page.clock.fastForward(61_000); await page.evaluate(() => dispatchEvent(new Event('focus'))); await expect(page.locator('.cal-chip')).toContainText('Feed 3');
-  await rerender(page, 'Calendar', { ...widget('calendar'), me: { ...me, role: 'officer' } }); await expect.poll(() => reads).toBe(4);
+  await rerender(page, 'Calendar', { ...widget('calendar'), me: { ...me, isOwner: false, permissions: [] } }); await expect.poll(() => reads).toBe(4);
 });
 test('M-045: Budget observers attach after full to compact to full and compact initial mount', async ({ page }) => {
   await page.addInitScript(() => {
@@ -380,15 +380,16 @@ test('M-067: an invite reissue disables every action for that invite until compl
 });
 test('M-068 M-112: account writes disable other rows and Add officer retries failed teams', async ({ page }) => {
   const hold = gate(); let writes = 0;
+  const deactivator = { ...me, isOwner: false, permissions: [...new Set([...(me.permissions ?? []), 'deactivate_accounts'])] };
   await page.route('**/api/admin/users/*', async (r) => { writes++; await hold.promise; return json(r, { user: data['/api/admin/users'].users[0] }); });
-  await mount(page, 'Admin', { meId: me.id, isOwner: false, canDeactivate: true, adding: false });
+  await mount(page, 'Admin', { me: deactivator, adding: false });
   const rows = page.locator('tr[data-officer]').filter({ has: page.locator('[aria-haspopup=menu]') });
   await rows.first().locator('[aria-haspopup=menu]').click();
   await page.getByRole('menuitem', { name: 'deactivate', exact: true }).click();
   await expect.poll(() => writes).toBe(1);
   await expect(rows).toHaveCount(0);
   hold.resolve();
-  let fail = true; await page.route('**/api/lookups', (r) => json(r, fail ? error : lookups, fail ? 500 : 200)); await mount(page, 'Admin', { meId: me.id, isOwner: false, canDeactivate: true, adding: true });
+  let fail = true; await page.route('**/api/subteams', (r) => json(r, fail ? error : data['/api/subteams'], fail ? 500 : 200)); await mount(page, 'Admin', { me, adding: true });
   await expect(page.locator('dialog[open]')).toContainText('Temporary failure'); fail = false; await page.getByRole('button', { name: /try again/i }).click(); await expect(page.locator('dialog[open] [data-team-picker]')).toBeVisible();
 });
 test('M-073: renaming an explicitly selected cohort refreshes its unchanged query', async ({ page }) => {
@@ -404,7 +405,7 @@ test('M-074: failed mentor invite copy keeps its one-time URL visible', async ({
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('denied')) } }));
   const mentor = { ...b.mentors[0], account: null };
   await page.route('**/api/buildspace-launchpad/mentors/*/invite', (r) => json(r, { account: b.accounts[0], link: { url: base + '/launchpad/join?token=one-time' }, email: { status: 'skipped' } }));
-  await mount(page, 'MentorRoster', { b, mentors: [mentor], canDirector: true, readOnly: false }); await page.locator('[data-mentor-invite]').click(); await page.getByRole('radio', { name: 'Just give me the link', exact: true }).check(); await page.getByRole('button', { name: 'Send invite', exact: true }).click();
+  await mount(page, 'MentorRoster', { b, mentors: [mentor], canManageLaunchpad: true, readOnly: false }); await page.locator('[data-mentor-invite]').click(); await page.getByRole('radio', { name: 'Just give me the link', exact: true }).check(); await page.getByRole('button', { name: 'Send invite', exact: true }).click();
   await page.getByRole('button', { name: 'Copy link and close', exact: true }).click(); await expect(page.locator('[data-mentor-invite-result]')).toContainText('one-time'); await expect(page.locator('[data-mentor-invite-result]')).toContainText('Couldn’t copy');
 });
 test('M-102 M-124: palette page matches lead results and shortcuts track live permission changes', async ({ page }) => {
@@ -424,8 +425,10 @@ test('M-117: mixed-offset events sort by instant in both calendars and Event hea
   await page.route('**/api/events?*', (r) => json(r, { items: [earlier, later], nextCursor: null })); await mount(page, 'Events'); await expect(page.locator('#health h2')).toContainText('Later instant');
 });
 test('M-128: Make co-owner confirmation says the promoted person stays signed in', async ({ page }) => {
-  let text = ''; page.on('dialog', (d) => { text = d.message(); }); await mount(page, 'Admin', { meId: me.id, isOwner: true, canDeactivate: true, adding: false });
-  const row = page.locator('tr[data-officer="Jordan Lee"]'); await row.locator('[aria-haspopup=menu]').click(); await page.getByRole('menuitem', { name: 'Make co-owner', exact: true }).click();
+  let text = ''; page.on('dialog', (d) => { text = d.message(); }); await mount(page, 'Admin', { me: { ...me, isOwner: true }, adding: false });
+  const target = data['/api/admin/users'].users.find((u: { isOwner: boolean; active: boolean; id: string }) => u.active && !u.isOwner && u.id !== me.id);
+  await page.getByRole('button', { name: `Actions for ${target.name}`, exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Make co-owner', exact: true }).click();
   expect(text).toContain('They stay signed in'); expect(text).not.toContain('signs them out');
 });
 

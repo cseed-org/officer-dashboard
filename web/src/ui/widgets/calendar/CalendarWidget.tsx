@@ -3,6 +3,7 @@ import { api } from '../../../lib/api/client';
 import type { CalendarFeedItem, CalendarFeedSource } from '../../../lib/contracts';
 import { addDays, dayNumber, monthGrid, monthLabel, monthOf, mondayOf, pacificParts, pacificToday, shortDay, weekdayShort, weekLabel } from '../../../lib/calendar';
 import { effectiveTimezone } from '../../../lib/timezone';
+import { can } from '../../../lib/session';
 import WidgetCard from '../shell/WidgetCard';
 import type { WidgetProps } from '../registry';
 import { shortTime } from './CalendarChip';
@@ -11,9 +12,9 @@ import { WeekView } from './WeekView';
 
 type Feed = { items: CalendarFeedItem[]; timezone: string; sources: CalendarFeedSource[] };
 const cache = new Map<string, { at: number; data: Feed }>();
-/** One read per month range and time zone, shared by remounts for a minute. Sources: the server's role defaults. */
-async function loadFeed(start: string, end: string, zone: string, role: string, fresh = false): Promise<Feed> {
-  const key = JSON.stringify([start, end, zone, role]);
+/** One read per month range and time zone, shared by remounts for a minute. Sources: the server defaults. */
+async function loadFeed(start: string, end: string, zone: string, viewer: string, fresh = false): Promise<Feed> {
+  const key = JSON.stringify([start, end, zone, viewer]);
   const hit = cache.get(key);
   if (!fresh && hit && Date.now() - hit.at < 60_000) return hit.data;
   const data = await api('calendarFeed', { query: { start, end } });
@@ -82,13 +83,14 @@ export default function CalendarWidget({ me, size }: WidgetProps) {
   const dates = sixWeeks(month);
   const start = dates[0]!;
   const end = addDays(dates[dates.length - 1]!, 1);
+  const viewer = `${me.id}:${can(me, 'approve_purchases')}`;
   useEffect(() => {
     let alive = true;
     setError(false);
     // Keep showing the current feed while a new range or zone loads.
-    loadFeed(start, end, zone, me.role).then((d) => alive && setFeed(d), () => alive && setError(true));
+    loadFeed(start, end, zone, viewer).then((d) => alive && setFeed(d), () => alive && setError(true));
     return () => { alive = false; };
-  }, [start, end, zone, me.role, tick]);
+  }, [start, end, zone, viewer, tick]);
 
   const sources = useMemo(() => new Map((feed?.sources ?? fallbackSources).map((source) => [source.id, source])), [feed?.sources]);
   const items = useMemo(() => (feed?.items ?? []).filter((item) => item.type !== 'cancelled'), [feed?.items]);
@@ -105,7 +107,7 @@ export default function CalendarWidget({ me, size }: WidgetProps) {
   const noun = inRange.every((item) => item.source === 'events') ? (inRange.length === 1 ? 'event' : 'events') : inRange.length === 1 ? 'item' : 'items';
   // A one-line summary when the calendar is sparse (a few items) or empty.
   const summary = error
-    ? <>Couldn’t load the calendar. <button type="button" class="btn btn--small" onClick={() => { cache.delete(JSON.stringify([start, end, zone, me.role])); setTick((t) => t + 1); }}>Retry</button></>
+    ? <>Couldn’t load the calendar. <button type="button" class="btn btn--small" onClick={() => { cache.delete(JSON.stringify([start, end, zone, viewer])); setTick((t) => t + 1); }}>Retry</button></>
     : !feed ? null
       : !inRange.length ? `Nothing scheduled ${period}`
         : inRange.length <= (monthView ? 6 : 4) ? `${inRange.length} ${noun} ${period}${next ? ` · next: ${next.title}, ${weekdayShort(next.date)} ${shortTime(next.startsAt)}` : ''}` : null;

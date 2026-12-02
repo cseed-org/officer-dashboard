@@ -15,7 +15,7 @@ export default function UserChip() {
     );
   const u = me.user;
   return (
-    <a class="user-chip" href="/settings" data-user-chip={u.role}>
+    <a class="user-chip" href="/settings" data-user-chip={u.isOwner ? 'owner' : 'officer'}>
       {safeImageUrl(u.avatarUrl) ? <img class="avatar" src={safeImageUrl(u.avatarUrl)!} alt="" width={28} height={28} /> : <span class="avatar" aria-hidden="true">{initials(u.name)}</span>}
       <span class="user-chip-text">
         <span class="user-chip-name">{u.name}</span>

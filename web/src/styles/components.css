@@ -14,7 +14,6 @@
 .nav-link {display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:4px;color:var(--text);text-decoration:none;}
 .nav-link:hover {background:var(--hover);}
 .nav-link[aria-current='page'] {background:var(--surface);font-weight:600;box-shadow:inset 2px 0 0 var(--brand);}
-html:not([data-role='director']):not([data-role='leadership']) [data-director-only] {display:none;}
 .sidebar-foot {margin-top:auto;display:grid;grid-template-rows:44px 48px;gap:4px;}
 .user-chip {display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:4px;color:var(--text);text-decoration:none;min-height:40px;}
 .user-chip-text {display:grid;line-height:1.2;min-width:0;}
@@ -518,15 +517,6 @@ th.people-menu, td.people-menu {width:48px;text-align:right;}
 .dt--people tr.is-inactive .people-who, .dt--people tr.is-inactive .people-role, .dt--people tr.is-inactive .people-seen {opacity:.55;}
 
 /* Role toggle: two quiet options, the current one raised with its dot. */
-.role-toggle {display:inline-flex;padding:2px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--sunken);}
-.role-toggle-opt {display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:2px 10px;border:0;border-radius:6px;background:transparent;font:inherit;font-size:12px;color:var(--muted);cursor:pointer;transition:background-color var(--dur-1) ease, transform var(--dur-1) var(--ease-out);}
-.role-toggle-opt::before {content:'';width:6px;height:6px;border-radius:50%;background:var(--hue);opacity:.35;}
-.role-toggle-opt[aria-pressed='true'] {background:var(--surface);color:var(--text);font-weight:500;box-shadow:0 0 0 1px var(--line);}
-.role-toggle-opt[aria-pressed='true']::before {opacity:1;}
-.role-toggle-opt:hover:not([aria-pressed='true']):not(:disabled) {color:var(--text);}
-.role-toggle-opt:disabled {cursor:not-allowed;}
-.role-toggle-opt:active:not(:disabled) {transform:scale(.98);}
-.role-toggle-opt:disabled {cursor:not-allowed;}
 
 /* Row ⋯ menu */
 .row-menu {position:relative;display:inline-block;}
@@ -574,7 +564,6 @@ th.people-menu, td.people-menu {width:48px;text-align:right;}
   .dt.dt--people td.people-seen {display:none;}
   .dt.dt--people tbody tr:last-child td {border-bottom:0;}
   .dt--people .dot-labels {justify-content:flex-end;max-width:120px;}
-  .role-toggle-opt {min-height:32px;padding:2px 8px;}
   .audit-row {grid-template-columns:24px minmax(0,1fr);}
   .audit-time {grid-column:2;}
   .audit-action {display:none;}
@@ -608,7 +597,6 @@ td.people-who-cell {min-width:0;}
   .dt.dt--people td.people-menu {display:flex;align-items:center;flex-wrap:wrap;gap:8px;}
   .dt--people .people-menu > .stack {flex-direction:row;flex-wrap:wrap;gap:8px;}
   .dt--people .people-who {width:100%;}
-  .dt--people .role-toggle {max-width:100%;flex-wrap:wrap;}
 }
 
 /* Placeholder text meets 4.5:1 in both themes (the browser default measured 3.61:1 on the dark surface). */

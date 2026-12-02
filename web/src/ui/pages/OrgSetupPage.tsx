@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
-import type { ClubSettings, CurrentUser, Invite, OrgSetupStep, SignInEmailResponse, SubteamOption, Team } from '../../lib/contracts';
+import type { ClubSettings, CurrentUser, Invite, OrgSetupStep, SignInEmailResponse, Team } from '../../lib/contracts';
 import { fmtDate } from '../../lib/format';
 import { signInUsesText } from '../../lib/accessEmail';
-import { clearCachedRole } from '../../lib/session';
+import { clearCachedSession } from '../../lib/session';
 import { browserTimezone, timezoneOptions } from '../../lib/timezone';
 import { Field, describe } from '../components/kit';
 import { StepHead, StepSection, Stepper, type StepItem } from '../components/SetupShell';
@@ -18,7 +18,7 @@ import { TeamsPanel } from '../views/TeamsPanel';
 import { InstallSteps } from './SetupPage';
 
 /**
- * Organization setup: the one-time setup of a new install, for leadership. Five named steps:
+ * Organization setup: the one-time setup of a new install, for the owner. Five named steps:
  * Organization, Teams, Connections (optional), Review, then Invite officers. Finishing happens
  * at the end of Review, because the server refuses invitations until then.
  *
@@ -142,7 +142,7 @@ export default function OrgSetupPage() {
       setTeams(list.subteams);
       setData({ user: me.user, onboarding: !!me.onboarding, club, signIn });
       // A new install has no name yet, and its location and time zone are placeholders: start
-      // those from this device instead of asking leadership to correct someone else's.
+      // those from this device instead of asking the owner to correct someone else's.
       const fresh = !club.orgName;
       setOrgName(club.orgName);
       setPlace(fresh ? '' : club.location);
@@ -299,7 +299,7 @@ export default function OrgSetupPage() {
   /** Leaves the wizard for good once setup is finished: the owner's own profile is next, or Home. */
   const leave = async () => {
     setBusy(true);
-    // Only an owner closes setup for everyone; other leadership just move on.
+    // Only an owner closes setup for everyone.
     if (data?.user.isOwner) {
       try {
         await api('orgSetupProgressPut', { body: { step: 'done' } });
@@ -345,7 +345,7 @@ export default function OrgSetupPage() {
 
   const signOut = () => {
     if (data) markGreetingSignedOut(data.user.id);
-    clearCachedRole();
+    clearCachedSession();
     const f = document.createElement('form');
     f.method = 'post';
     f.action = '/auth/logout';
@@ -417,7 +417,7 @@ export default function OrgSetupPage() {
 
   const { club, user } = data;
   const key: StepKey = STEPS[step]!.key;
-  const subteams: SubteamOption[] = teams.map(({ id, name, handlesDesign }) => ({ id, name, handlesDesign }));
+  const subteams = teams;
   const orgLabel = club.orgName || 'The organization';
   const head: Record<StepKey, { title: string; lede: string; required: string }> = {
     organization: {
@@ -519,7 +519,7 @@ export default function OrgSetupPage() {
         </form>
       </StepSection>
     );
-  if (key === 'teams') body = <TeamsPanel ruled keepLast={false} onChange={(list) => { setTeams(list); if (list.length) setStepError(null); }} />;
+  if (key === 'teams') body = <TeamsPanel me={user} ruled keepLast={false} onChange={(list) => { setTeams(list); if (list.length) setStepError(null); }} />;
   if (key === 'connections')
     body = user.isOwner ? (
       <>
@@ -591,7 +591,7 @@ export default function OrgSetupPage() {
           </StepSection>
         )}
         <div class="onb-sec" data-org-sign-in-sync>
-          <SignInListSetup />
+          <SignInListSetup isOwner={data.user.isOwner} />
         </div>
         {completed && data.onboarding && (
           <p class="notice notice--info" role="status" data-org-settings-later>
@@ -658,7 +658,7 @@ export default function OrgSetupPage() {
             {count ? `${count} invitation${count === 1 ? '' : 's'} sent. Invite another officer, or continue.` : ''}
           </p>
         </StepSection>
-        <InviteDialog open={inviting} onClose={() => setInviting(false)} subteams={subteams} dmConfigured={dmConfigured} prefill={null} onSent={() => void loadInvites()} />
+        <InviteDialog me={user} open={inviting} onClose={() => setInviting(false)} subteams={subteams} dmConfigured={dmConfigured} prefill={null} onSent={() => void loadInvites()} />
       </>
     );
   }

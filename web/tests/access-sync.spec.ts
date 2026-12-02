@@ -362,7 +362,7 @@ test('after switch-on, emails the dashboard can’t remove stay visible, and inv
   await panel.locator('summary').click();
   const unmanaged = panel.locator('[data-access-unmanaged]');
   await expect(unmanaged).toContainText('marcus@example.org');
-  await expect(unmanaged).toContainText('the dashboard doesn’t manage these. Remove them by hand, or an owner can take them over below.');
+  await expect(unmanaged).toContainText('the dashboard doesn’t manage these. Remove them by hand; only an owner can take them over.');
   await expect(panel.locator('[data-access-unmanaged-wanted]')).toContainText('not recorded by the dashboard (for example after a restore)');
   const grant = panel.locator('[data-access-grant="sam@example.org"]');
   await expect(grant).toContainText('reissued 3 times');
@@ -395,7 +395,8 @@ test('an owner takes over emails one by one, sees what each leads to, confirms b
     '/api/admin/access-sync/take-over/preview': () => preview,
     '/api/admin/access-sync/take-over': () => ({ ok: true, result: preview }),
   });
-  await devLogin(page, 'coordinator'); // the controls follow canManage in the (mocked) status
+  test.skip(!ownerLoginAvailable, 'the take-over is owner-only; owner dev sign-in needs a local server without DEV_AUTH_KEY');
+  await devLogin(page, 'owner');
   await page.goto('/officers');
   await settle(page);
   const panel = page.locator('[data-access-sync]');
@@ -470,6 +471,32 @@ test('an owner takes over emails one by one, sees what each leads to, confirms b
   expect(errors).toEqual([]);
 });
 
+test('Approve sign-in changes without being an owner approves and pauses, but is not offered the take-over', async ({ page }) => {
+  // The take-over, its preview and release are owner-only on the server; canManage is Approve sign-in changes (#164 review F-1).
+  const errors = watchErrors(page);
+  const plan = emptyPlan({ unrecorded: ['marcus@example.org', 'stranger@example.org'], byHand: ['riley.hand@example.org'] });
+  const held = emptyPlan({ removes: [{ email: 'a@example.org', source: 'account' }] });
+  const sent = await mockSync(page, () =>
+    base({
+      canManage: true, plan,
+      held: { plan: held, holds: [], fingerprint: held.fingerprint, approvable: true, heldAt: '2026-11-28T18:00:00.000Z' },
+      takeOver: takeOver({ takenOver: [{ email: 'jo@example.org', by: 'Sam Rivera', at: '2026-11-28T18:00:00.000Z', state: 'added', outcome: 'removed', match: 'nobody', held: false, addedSince: false, releasable: true }] }),
+    }),
+  );
+  await devLogin(page, 'coordinator'); // the seeded coordinator holds Approve sign-in changes and is not an owner
+  await page.goto('/officers');
+  await settle(page);
+  const panel = page.locator('[data-access-sync]');
+  await expect(panel.locator('[data-access-approve]')).toBeVisible();
+  await expect(panel.locator('[data-access-pause]')).toBeVisible();
+  await expect(panel.locator('[data-access-takeover], [data-takeover-pick], [data-takeover-review], [data-takeover-release]')).toHaveCount(0);
+  await expect(panel.locator('[data-access-unmanaged]')).toContainText('Remove them by hand; only an owner can take them over.');
+  await expect(panel.locator('[data-access-unmanaged-wanted]')).toContainText('Remove them by hand; only an owner can take them over.');
+  await expect(panel).not.toContainText('take them over below');
+  expect(sent.filter((x) => x.path.includes('take-over'))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test('a take-over whose consequences changed since the review is refused, and the owner is asked to look again', async ({ page }) => {
   const errors = watchErrors(page);
   const plan = emptyPlan({ unrecorded: ['stranger@example.org'] });
@@ -482,7 +509,8 @@ test('a take-over whose consequences changed since the review is refused, and th
     '/api/admin/access-sync/take-over/preview': () => preview,
     '/api/admin/access-sync/take-over': () => new Refusal(409, 'preview_changed', 'What this take-over would lead to has changed since you reviewed it (for example a hold has lapsed or applies now). Look at it again before confirming.'),
   });
-  await devLogin(page, 'coordinator');
+  test.skip(!ownerLoginAvailable, 'the take-over is owner-only; owner dev sign-in needs a local server without DEV_AUTH_KEY');
+  await devLogin(page, 'owner');
   await page.goto('/officers');
   await settle(page);
   await page.locator('[data-access-sync] summary').click();
@@ -507,7 +535,8 @@ test('while the sync is paused, an email someone holds waits for a resume before
     { email: 'stranger@example.org', by: 'Sam Rivera', at: '2026-11-28T18:05:00.000Z', state: 'added', outcome: 'removed', match: 'nobody', held: false, addedSince: false, releasable: true },
   ];
   await mockSync(page, () => base({ canManage: true, paused: true, pausedReason: 'owner', plan: emptyPlan(), takeOver: takeOver({ candidates: [], takenOver }) }));
-  await devLogin(page, 'coordinator');
+  test.skip(!ownerLoginAvailable, 'the take-over is owner-only; owner dev sign-in needs a local server without DEV_AUTH_KEY');
+  await devLogin(page, 'owner');
   await page.goto('/officers');
   await settle(page);
   const held = page.locator('[data-takeover-taken-item="riley.hand@example.org"]');
@@ -517,7 +546,7 @@ test('while the sync is paused, an email someone holds waits for a resume before
   await expect(page.locator('[data-takeover-taken-item="stranger@example.org"] [data-takeover-release]')).toBeVisible();
 });
 
-test('a coordinator sees what could be taken over, but only an owner can, and a stale list says why', async ({ page }) => {
+test('a coordinator is told only an owner can take emails over, and an owner sees why a stale list is refused', async ({ page }) => {
   const plan = emptyPlan({ unrecorded: ['marcus@example.org', 'stranger@example.org'] });
   let current = base({ plan, takeOver: takeOver() });
   const sent = await mockSync(page, () => current);
@@ -526,17 +555,17 @@ test('a coordinator sees what could be taken over, but only an owner can, and a 
   await settle(page);
   const panel = page.locator('[data-access-sync]');
   await panel.locator('summary').click();
-  const section = panel.locator('[data-access-takeover]');
-  await expect(section.locator('[data-takeover-candidate="marcus@example.org"]')).toContainText('a turned-off account’s email');
-  await expect(section).toContainText('Only an owner can take these over.');
-  await expect(section.locator('input[type="checkbox"], [data-takeover-review], [data-takeover-release]')).toHaveCount(0);
+  await expect(panel.locator('[data-access-unmanaged]')).toContainText('only an owner can take them over');
+  await expect(panel.locator('[data-access-takeover]')).toHaveCount(0);
   expect(sent).toEqual([]);
 
   current = base({
     canManage: true, plan,
     takeOver: takeOver({ allowed: false, refused: 'stale', reason: 'This list is from a read of the group more than 15 minutes ago. The dashboard is reading the group again: look again in a minute.' }),
   });
-  await page.reload();
+  test.skip(!ownerLoginAvailable, 'Requires local owner sign-in'); // the take-over is owner-only
+  await devLogin(page, 'owner');
+  await page.goto('/officers');
   await settle(page);
   await page.locator('[data-access-sync] summary').click();
   await expect(page.locator('[data-takeover-refused="stale"]')).toContainText('more than 15 minutes ago');
@@ -569,7 +598,8 @@ for (const theme of THEMES) {
       takeOver: takeOver({ takenOver: [{ email: 'jo@example.org', by: 'Sam Rivera', at: '2026-11-28T18:05:00.000Z', state: 'added', outcome: 'removed', match: 'nobody', held: false, addedSince: false, releasable: true }] }),
     });
     await mockSync(page, () => status, {}, { '/api/admin/access-sync/take-over/preview': () => preview });
-    await devLogin(page, 'coordinator');
+    test.skip(!ownerLoginAvailable, 'the take-over is owner-only; owner dev sign-in needs a local server without DEV_AUTH_KEY');
+    await devLogin(page, 'owner');
     await page.goto('/officers');
     await settle(page);
     await page.locator('[data-access-sync] summary').click();

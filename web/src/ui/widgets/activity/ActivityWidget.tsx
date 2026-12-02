@@ -1,3 +1,4 @@
+import { can } from '../../../lib/session';
 import type { AuditLogEntry } from '../../../lib/contracts';
 import { useApi } from '../../../lib/api/useApi';
 import { relative } from '../../../lib/format';
@@ -74,10 +75,10 @@ function RequestFeed({ size }: { size: BlockSize }) {
 }
 
 export default function ActivityWidget({ me, size }: WidgetProps) {
-  const director = me.role !== 'officer';
+  const canReadAudit = can(me, 'audit_log_and_tokens');
   return (
-    <WidgetCard id="activity" me={me} title={director ? 'Recent activity' : 'Latest requests'}>
-      {director ? <AuditFeed size={size} /> : <RequestFeed size={size} />}
+    <WidgetCard id="activity" me={me} title={canReadAudit ? 'Recent activity' : 'Latest requests'}>
+      {canReadAudit ? <AuditFeed size={size} /> : <RequestFeed size={size} />}
     </WidgetCard>
   );
 }

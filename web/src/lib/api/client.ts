@@ -153,26 +153,30 @@ async function validate<N extends EndpointName>(name: N, method: string, data: u
 
 /**
  * Permission changes reach open tabs: every signed-in API response carries X-Perm-Version, a
- * fingerprint of the user's role, owner flag, team memberships and every team's design switch. When a response shows a version other
+ * fingerprint of the user's ownership, team memberships and permissions. When a response shows a version other
  * than the one the page is rendered for, PERMISSIONS_EVENT fires and lib/session.ts refetches
  * /api/me, which updates the nav and remounts the page for the new permissions.
  */
 export const PERMISSIONS_EVENT = 'cseed-permissions';
 let pageVersion: string | null = null; // the version of the /api/me the page last applied
-let meVersion: string | null = null; // the version on the latest /api/me response
+const meVersions = new WeakMap<object, string>();
 
 function notePermissions(name: EndpointName, res: Response) {
   const v = res.headers.get('x-perm-version');
   if (!v) return;
-  if (name === 'me') meVersion = v;
+  // The session accepts /api/me itself. Only other responses need to signal a refresh.
+  if (name === 'me') return;
   if (pageVersion !== null && v !== pageVersion && typeof window !== 'undefined') window.dispatchEvent(new Event(PERMISSIONS_EVENT));
 }
 
 export const permissions = {
-  /** The latest /api/me shows other permissions than the page was rendered for. */
-  changed: () => pageVersion !== null && meVersion !== null && meVersion !== pageVersion,
-  /** The page now renders the latest /api/me. */
-  accept: () => { pageVersion = meVersion; },
+  /** Apply the version from the exact /api/me response the page now renders. */
+  accept(me: object) {
+    const version = meVersions.get(me);
+    const changed = pageVersion !== null && version !== undefined && version !== pageVersion;
+    if (version !== undefined) pageVersion = version;
+    return changed;
+  },
 };
 
 export const PERMISSIONS_CHANGED_MESSAGE = 'Your permissions changed, so this is no longer allowed. The page now shows what you can do.';
@@ -219,6 +223,8 @@ export async function api<N extends EndpointName>(name: N, opts: CallOptions<N> 
   const ct = res.headers.get('content-type') ?? '';
   if (!ct.includes('json')) throw new ApiCallError(res.status, 'internal', `Unexpected ${ct || 'empty'} response from ${spec.path}`);
   const result = await validate(name, spec.method, await res.json());
+  const version = name === 'me' ? res.headers.get('x-perm-version') : null;
+  if (version && result && typeof result === 'object') meVersions.set(result, version);
   saved();
   return result;
 }
@@ -228,11 +234,6 @@ let redirecting = false;
 export function redirectToLogin() {
   if (redirecting || typeof location === 'undefined') return;
   redirecting = true;
-  try {
-    localStorage.removeItem('cseed-role');
-  } catch {
-    /* storage blocked */
-  }
   location.replace(href.login(location.pathname + location.search));
 }
 

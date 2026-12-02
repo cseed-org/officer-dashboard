@@ -201,7 +201,7 @@ function takenOverStatus(t: TakenOverRow, paused: boolean) {
   return 'Will be removed at the next pass. Until then, you can release it.';
 }
 
-/** The owner take-over: emails in the group with no record, picked one by one. */
+/** The owner take-over: emails in the group with no record, picked one by one. Rendered for owners only: the server's take-over and release routes are owner-only. */
 export function AccessTakeOverSection({ s, onChanged }: { s: AccessSyncStatus; onChanged: () => void }) {
   const t = s.takeOver;
   const [picked, setPicked] = useState<string[]>([]);
@@ -209,7 +209,6 @@ export function AccessTakeOverSection({ s, onChanged }: { s: AccessSyncStatus; o
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!t || (t.candidates.length === 0 && t.takenOver.length === 0 && t.removed.length === 0)) return null;
-  const owner = s.canManage;
   const live = picked.filter((e) => t.candidates.some((c) => c.email === e));
   const review = async () => {
     setBusy(true);
@@ -258,38 +257,30 @@ export function AccessTakeOverSection({ s, onChanged }: { s: AccessSyncStatus; o
           <ul class="access-sync-list access-takeover-list">
             {t.candidates.map((c) => (
               <li key={c.email} data-takeover-candidate={c.email}>
-                {owner ? (
-                  <label class="check">
-                    <input
-                      type="checkbox"
-                      data-takeover-pick={c.email}
-                      checked={live.includes(c.email)}
-                      disabled={!live.includes(c.email) && live.length >= t.max}
-                      onChange={(e) => setPicked(e.currentTarget.checked ? [...live, c.email] : live.filter((x) => x !== c.email))}
-                    />
-                    <span>
-                      <Who c={c} />
-                    </span>
-                  </label>
-                ) : (
-                  <Who c={c} />
-                )}{' '}
+                <label class="check">
+                  <input
+                    type="checkbox"
+                    data-takeover-pick={c.email}
+                    checked={live.includes(c.email)}
+                    disabled={!live.includes(c.email) && live.length >= t.max}
+                    onChange={(e) => setPicked(e.currentTarget.checked ? [...live, c.email] : live.filter((x) => x !== c.email))}
+                  />
+                  <span>
+                    <Who c={c} />
+                  </span>
+                </label>{' '}
                 <PeopleChip hue={OUTCOME[c.outcome].hue} data={{ 'data-takeover-outcome': c.outcome }}>
                   {OUTCOME[c.outcome].label}
                 </PeopleChip>
               </li>
             ))}
           </ul>
-          {owner ? (
-            <div class="action-row">
-              <button class="btn" disabled={busy || live.length === 0 || (!t.allowed && t.refused !== 'stale')} data-takeover-review onClick={review}>
-                Review take-over{live.length ? ` (${live.length})` : ''}
-              </button>
-              <span class="small muted">Pick each email by name; at most {t.max} at a time.</span>
-            </div>
-          ) : (
-            <p class="small muted">Only an owner can take these over.</p>
-          )}
+          <div class="action-row">
+            <button class="btn" disabled={busy || live.length === 0 || (!t.allowed && t.refused !== 'stale')} data-takeover-review onClick={review}>
+              Review take-over{live.length ? ` (${live.length})` : ''}
+            </button>
+            <span class="small muted">Pick each email by name; at most {t.max} at a time.</span>
+          </div>
         </div>
       )}
       {t.takenOver.length > 0 && (
@@ -304,7 +295,7 @@ export function AccessTakeOverSection({ s, onChanged }: { s: AccessSyncStatus; o
                 </PeopleChip>
                 <span class="small muted"> · {fmtDateTime(x.at)}</span>
                 <span class="small"> {takenOverStatus(x, s.paused)}</span>
-                {owner && x.releasable && !waitsForResume(x, s.paused) && (
+                {x.releasable && !waitsForResume(x, s.paused) && (
                   <>
                     {' '}
                     <button class="btn btn--small" disabled={busy} data-takeover-release={x.email} onClick={() => release(x.email)}>

@@ -6,7 +6,7 @@ import { useApi } from '../../../lib/api/useApi';
 import { fromLocalInput, toLocalInput } from '../../../lib/calendar';
 import type { DesignNeed, EventDetailResponse, EventStatus, EventUpsertRequest } from '../../../lib/contracts';
 import { safeUrl } from '../../../lib/format';
-import { isDirector, useMe } from '../../../lib/session';
+import { can, useMe } from '../../../lib/session';
 import { describe, Field } from '../../components/kit';
 import { errorMessage, ErrorState, Loading, Notice } from '../../components/states';
 
@@ -122,10 +122,10 @@ function EditorForm({
   const fileRef = useRef<HTMLInputElement>(null);
   const me = useMe();
   const user = me.status === 'ready' ? me.user : null;
-  // Ruling an event out of design is director+ or the host's call (the server checks the saved host).
-  const canSkipDesign = isDirector(user) || (!!user && (event ? event.host?.id === user.id : d.hostUserId === user.id));
-  // Once an event has a host, only that host or a director+ changes it (the server checks too).
-  const canChangeHost = !event?.host || isDirector(user) || event.host.id === user?.id;
+  // Ruling an event out of design is a design team member or the host's call (the server checks the saved host).
+  const canSkipDesign = can(user, 'handles_design') || (!!user && (event ? event.host?.id === user.id : d.hostUserId === user.id));
+  // Once an event has a host, the host or someone with Organization settings can change it (the server checks too).
+  const canChangeHost = !event?.host || can(user, 'organization_settings') || event.host.id === user?.id;
   const savedNeed = event?.designNeed ?? 'unknown';
   const hostTouched = useRef(false);
   const set = (k: keyof Draft) => (e: Event) => {
@@ -133,7 +133,7 @@ function EditorForm({
     setD({ ...d, [k]: (e.currentTarget as HTMLInputElement).value });
   };
   // Whoever creates an event usually hosts it: preselect them (they can pick someone else or
-  // "No one yet"), which also lets them rule the event out of design without a director.
+  // "No one yet"), which also lets them rule the event out of design on their own.
   useEffect(() => {
     if (!event && user && !hostTouched.current) setD((cur) => (cur.hostUserId ? cur : { ...cur, hostUserId: user.id }));
   }, [event, user?.id]);

@@ -95,7 +95,7 @@ export function BudgetSummary({ query, onOpen, refresh = 0 }: { query: Q; onOpen
 
 const PERIOD_TONE = { open: 'positive', closed: 'neutral', locked: 'attention' } as const;
 
-/** Director-only: create a fiscal year's monthly periods and close or lock them. */
+/** Create a fiscal year's monthly periods and close or lock them. */
 export function Periods({ fiscalYear }: { fiscalYear: number }) {
   const state = useApi('periods');
   const today = pacificDate(new Date());

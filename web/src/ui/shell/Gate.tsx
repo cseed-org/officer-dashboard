@@ -1,10 +1,9 @@
 import { TimezonePendingNotice } from '../components/TimezonePendingNotice';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { CurrentUser } from '../../lib/contracts';
 import { interceptSamePageLinks } from '../../lib/nav';
 import { CONTRACT_ERROR_EVENT } from '../../lib/api/client';
-import { useMe } from '../../lib/session';
+import { useMe, type CurrentUser } from '../../lib/session';
 import { hasUnsavedEdits } from '../../lib/unsaved';
 import { ErrorState, Loading } from '../components/states';
 

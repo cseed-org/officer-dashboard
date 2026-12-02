@@ -1,6 +1,7 @@
 import { useEffect } from 'preact/hooks';
-import type { CurrentUser, SetupStep } from '../../lib/contracts';
+import type { SetupStep } from '../../lib/contracts';
 import { useApi } from '../../lib/api/useApi';
+import { can, type CurrentUser } from '../../lib/session';
 import { Gate } from '../shell/Gate';
 import { Section } from '../components/kit';
 import { ErrorState, Loading } from '../components/states';
@@ -23,9 +24,9 @@ function SetupUnfinishedNotice() {
   );
 }
 
-function OwnerSetup({ me }: { me: CurrentUser }) {
-  useEffect(() => { if (!me.isOwner) location.replace('/'); }, [me.isOwner]);
-  return me.isOwner ? <><SetupUnfinishedNotice /><SetupChecklist /></> : null;
+function Setup({ me }: { me: CurrentUser }) {
+  if (!can(me, 'manage_connections')) return <p class="notice">Opening Setup requires Manage connections.</p>;
+  return <>{me.isOwner && <SetupUnfinishedNotice />}<SetupChecklist me={me} /></>;
 }
 
 /** Shown in the two Connections tables instead of as their own sections. */
@@ -78,15 +79,15 @@ export function InstallSteps({ steps }: { steps: SetupStep[] }) {
   );
 }
 
-export function SetupChecklist() {
+function SetupChecklist({ me }: { me: CurrentUser }) {
   const status = useApi('setupStatus');
   useEffect(() => {
     if (status.status === 'ready' && location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: 'start' });
   }, [status.status]);
   return <div class="stack settings settings--ledger">
-    <p class="page-sub">The keys and accounts this dashboard uses, and the state of the install. Discord and Google keys are managed here; everything else is managed on the server.</p>
+    <p class="page-sub">Review integration status and manage the dashboard’s Google accounts.</p>
     <div><button type="button" class="btn" onClick={status.reload}>Refresh status</button></div>
-    <Section title="Connections" id="connections"><ConnectionsPanel /></Section>
+    {me.isOwner && <Section title="Connections" id="connections"><ConnectionsPanel /></Section>}
     {status.status === 'loading' ? <Loading rows={5} label="Loading integration status" /> : status.status === 'error' ?
       <ErrorState error={status.error} onRetry={status.reload} /> : [
         <Section key="managed" title="Managed on the server" id="managed-on-server"><ManagedOnServer integrations={status.data.integrations.filter((item) => !HAS_OWN_SECTION.has(item.key))} /></Section>,
@@ -101,12 +102,12 @@ export function SetupChecklist() {
             </div>
           </Section>
         )),
-        <SignInListSetup key="sign-in-list" />,
+        can(me, 'approve_sign_in_changes') && <SignInListSetup key="sign-in-list" isOwner={me.isOwner} />,
         <Section key="install-steps" title="Install steps" id="install-steps"><InstallSteps steps={status.data.steps} /></Section>,
       ]}
   </div>;
 }
 
 export default function SetupPage() {
-  return <Gate label="setup">{(me) => <OwnerSetup me={me} />}</Gate>;
+  return <Gate label="setup">{(me) => <Setup me={me} />}</Gate>;
 }

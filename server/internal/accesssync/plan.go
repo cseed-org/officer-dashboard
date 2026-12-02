@@ -275,7 +275,7 @@ func Build(in *Input) *Plan {
 			}
 		case g6RemovedByHand(m, recorded):
 			it := item(email)
-			it.Note = "Removed in Cloudflare by hand. A director can press Restore access."
+			it.Note = "Removed in Cloudflare by hand. Someone with Approve sign-in changes can press Restore access."
 			p.Missing = append(p.Missing, it)
 			if m.State == StateAdded {
 				p.NewMissing = append(p.NewMissing, email)

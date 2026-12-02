@@ -1,7 +1,7 @@
 /**
  * The mentor roster (Mentors tab, table layout) and the Auto-assign mentors dialog
  * (docs/launchpad-cohorts.md). Availability and caps are officer settings; portal invites for
- * mentors are director-only. Auto-assign previews a random, even spread and applies exactly
+ * mentors are restricted to Manage Launchpad. Auto-assign previews a random, even spread and applies exactly
  * the pairs shown, all or none.
  */
 import { useEffect, useState } from "preact/hooks";
@@ -19,14 +19,14 @@ type Preview = ResponseOf<"launchpadAutoAssignPreview">;
 export function MentorRoster({
   b,
   mentors,
-  canDirector,
+  canManageLaunchpad,
   readOnly,
   reload,
   setNotice,
 }: {
   b: BuildspaceData;
   mentors: LaunchpadMentor[];
-  canDirector: boolean;
+  canManageLaunchpad: boolean;
   readOnly: boolean;
   reload: () => void;
   setNotice: (s: string) => void;
@@ -89,7 +89,7 @@ export function MentorRoster({
                     ) : (
                       <span class="bs-muted">No account</span>
                     )}
-                    {canDirector && !readOnly && (!m.account || m.account.status === "invited") && (
+                    {canManageLaunchpad && !readOnly && (!m.account || m.account.status === "invited") && (
                       <button
                         type="button"
                         class="linkish lp-copy"

@@ -48,11 +48,11 @@ type DesignUpcomingEvent struct {
 	DesignNeed  string               `json:"designNeed"`
 	Indicator   string               `json:"indicator"`
 	Requests    []DesignEventRequest `json:"requests"`
-	// CanSetNotNeeded: director+ or the event's host may rule the event out of design.
+	// CanSetNotNeeded: the event's host or a Handles design requests holder may rule the event out of design.
 	CanSetNotNeeded bool `json:"canSetNotNeeded"`
 }
 
-// canSkipDesign is who may set design_need to not_needed: director+ or the event's host.
+// canSkipDesign is who may set design_need to not_needed: the event's host or a holder of the permission passed in.
 func canSkipDesign(u *store.User, hasDesignPermission bool, hostID *string) bool {
 	return u != nil && (hasDesignPermission || (hostID != nil && *hostID == u.ID))
 }
@@ -133,7 +133,7 @@ func (d *designCtx) upcomingEvents(now time.Time, rows []store.DesignRequest) []
 }
 
 // eventDesignNeed sets whether an event needs design (PUT /api/events/{id}/design-need).
-// Any officer may say an event needs design; not needed is director+ or the host's call.
+// Any officer may say an event needs design; not needed is the host's or a Handles design requests holder's call.
 func (c *Ctx) eventDesignNeed() error {
 	u, err := c.officer()
 	if err != nil {

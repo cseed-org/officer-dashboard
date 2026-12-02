@@ -5,10 +5,6 @@
 import type { CurrentUser, LaunchpadAccount } from "../../../lib/contracts";
 import type { Hue } from "../../../lib/colors";
 
-/** Director-or-higher UI (cohorts, mentor invites, account disable, hard delete). */
-export const isDirector = (me: CurrentUser) =>
-  me.isOwner || me.role === "director" || me.role === "leadership";
-
 export type ParsedInvite = {
   line: number;
   raw: string;

@@ -46,11 +46,11 @@ test('legacy Admin links map to Officers tabs', async ({ page }) => {
   }
 });
 
-test('directors manage officers only and cannot change roles or ownership', async ({ page }) => {
+test('a coordinator can deactivate non-owners and cannot manage ownership', async ({ page }) => {
   await devLogin(page, 'coordinator');
   await page.goto('/officers?tab=access');
   await settle(page);
-  await expect(page.getByRole('group', { name: 'Role for Priya Shah' }).getByRole('button').first()).toBeDisabled();
+  await expect(page.getByRole('columnheader', { name: 'Role', exact: true })).toHaveCount(0);
   await expect(page.locator('tr[data-officer="Sam Rivera"] .row-menu-btn')).toHaveCount(0);
   await page.locator('tr[data-officer="Priya Shah"] .row-menu-btn').click();
   await expect(page.getByRole('menuitem', { name: 'deactivate' })).toBeVisible();

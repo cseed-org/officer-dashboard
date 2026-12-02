@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
-import type { Contact, CurrentUser, DMResult, Invite, InviteResponse, Officer, OfficerActivityResponse, ProfileResponse, SignInAttention, SubteamOption } from '../../lib/contracts';
+import type { Contact, DMResult, Invite, InviteResponse, Officer, OfficerActivityResponse, ProfileResponse, SignInAttention, Team } from '../../lib/contracts';
 import {
   PERSONAL_EMAIL_HELP,
   PERSONAL_EMAIL_LABEL,
@@ -11,14 +11,15 @@ import {
   USE_PERSONAL_HELP,
   USE_PERSONAL_LABEL,
   accessEmailHint,
-  canSetAccessEmail,
   inviteCodeNotice,
   normalizeAccessEmail,
   signInStatus,
   signInUsesText,
 } from '../../lib/accessEmail';
 import { AccessChip, AccessSyncBanner, AccessSyncPanel } from './AccessSyncPanel';
-import { ROLE_HUE, type Hue } from '../../lib/colors';
+import type { Hue } from '../../lib/colors';
+import { can, type CurrentUser } from '../../lib/session';
+import { TEAM_PERMISSIONS, TEAM_PERMISSION_KEYS, teamAssignmentReason } from '../../lib/teamPermissions';
 import { setParams } from '../../lib/nav';
 import { ActivityList, PersonDrawer, PersonFacts, PersonSection, useCopied, usePersonParam, type PersonTab } from '../components/PersonDrawer';
 import { ContactLinks, PeopleCard, PeopleChip, PeopleGroup, PeoplePills, PeopleSearch, PersonCell, PersonRow, sortBy, type Column, type Sort } from '../components/PeopleTable';
@@ -38,34 +39,22 @@ const birthday = (md: string | null) => {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const errText = (e: unknown, fallback: string) => (e instanceof ApiCallError || e instanceof Error ? e.message : fallback);
 
-// Ranks no longer grant anything, so every account reads as an officer; owners add a chip.
-function RoleChip({ o }: { o: Pick<Officer, 'isOwner'> }) {
-  return (
-    <span class="people-chips">
-      <PeopleChip hue={ROLE_HUE.officer}>Officer</PeopleChip>
-      {o.isOwner && <PeopleChip ghost>Owner</PeopleChip>}
-    </span>
-  );
-}
-
 const statusOf = (o: Officer): [string, Hue | null] =>
   !o.active ? ['Deactivated', null] : o.onboarding === 'pending' ? ['Setting up', 'amber'] : !o.profileComplete ? ['Profile incomplete', 'amber'] : ['Active', 'green'];
 
 const displayName = (o: Officer) => (o.preferredName && o.preferredName !== o.name.split(' ')[0] ? `${o.name} (${o.preferredName})` : o.name);
 
 const OFFICER_COLUMNS: Column<OfficerSort>[] = [
-  { label: 'Name', sort: 'name', width: '34%' },
-  { label: 'Teams', width: '16%' },
-  { label: 'Role', width: '20%' },
+  { label: 'Name', sort: 'name', width: '42%' },
+  { label: 'Teams', width: '22%' },
   { label: 'Since', sort: 'since', width: '14%' },
   { label: 'Contact', width: '16%' },
 ];
-/** Directors and leadership also see each person's emails, which one they sign in with, and where it stands. */
+/** Viewers with Edit officers also see each person's emails, which one they sign in with, and where it stands. */
 const OFFICER_COLUMNS_MANAGE: Column<OfficerSort>[] = [
-  { label: 'Name', sort: 'name', width: '27%' },
-  { label: 'Teams', width: '13%' },
-  { label: 'Role', width: '17%' },
-  { label: 'Emails and sign-in', width: '22%' },
+  { label: 'Name', sort: 'name', width: '33%' },
+  { label: 'Teams', width: '20%' },
+  { label: 'Emails and sign-in', width: '26%' },
   { label: 'Since', sort: 'since', width: '9%' },
   { label: 'Contact', width: '12%' },
 ];
@@ -79,7 +68,7 @@ const termValue = (t: string | null) => {
 const sortOfficers = (rows: Officer[], sort: Sort<OfficerSort> | null) =>
   sortBy(rows, sort, (o, k) => (k === 'name' ? o.name : termValue(o.startTerm)));
 
-/** One directory row: avatar and name (opens the drawer), teams, role, start term, contact. */
+/** One directory row: avatar and name (opens the drawer), teams, start term, contact. */
 function OfficerRow({ o, onOpen, manage }: { o: Officer; onOpen: () => void; manage: boolean }) {
   const [status] = statusOf(o);
   const signIn = signInStatus(o.access, !!o.accessEmail);
@@ -88,10 +77,8 @@ function OfficerRow({ o, onOpen, manage }: { o: Officer; onOpen: () => void; man
     <PersonRow onOpen={onOpen} data={{ 'data-officer': o.id, 'data-person-row': o.id }}>
       <td>
         <PersonCell id={o.id} name={displayName(o)} avatarUrl={o.avatarUrl} sub={sub || '—'} onOpen={onOpen} />
-      </td>
-      <td class="team-cell" data-cell="teams">{teamNames(o.subteams) || <span class="muted">—</span>}</td>
-      <td data-cell="chip">
-        <RoleChip o={o} />
+        {o.isOwner && <PeopleChip ghost>Owner</PeopleChip>}
+        {/* Kept from the removed Role column: where a sign-in email stands in Cloudflare, when it needs a look. */}
         {o.access && !['has_access', 'none', 'sync_off', 'no_email'].includes(o.access.state) && (
           <>
             {' '}
@@ -99,6 +86,7 @@ function OfficerRow({ o, onOpen, manage }: { o: Officer; onOpen: () => void; man
           </>
         )}
       </td>
+      <td class="team-cell" data-cell="teams">{teamNames(o.subteams) || <span class="muted">—</span>}</td>
       {manage && (
         <td data-cell="sign-in" data-sign-in={signIn.kind}>
           <span class="people-cell">
@@ -124,7 +112,7 @@ function OfficerRow({ o, onOpen, manage }: { o: Officer; onOpen: () => void; man
 }
 
 /**
- * Leadership's short list of active people who cannot be sent a sign-in code: no sign-in
+ * The short list of active people who cannot be sent a sign-in code: no sign-in
  * email, or one that clashed when they signed in. Each name opens the person to fix it.
  */
 function SignInAttentionList({ items, onOpen }: { items: SignInAttention[]; onOpen: (id: string) => void }) {
@@ -260,13 +248,6 @@ function InviteLink({ link }: { link: string }) {
   );
 }
 
-/** A role an invitation can give. Invitations create officers today (POST /api/invites takes no role). */
-export interface InviteRole {
-  value: string;
-  label: string;
-}
-const INVITE_ROLES: InviteRole[] = [{ value: 'officer', label: 'Officer' }];
-
 export function InviteDialog({
   open,
   onClose,
@@ -274,13 +255,12 @@ export function InviteDialog({
   dmConfigured,
   prefill,
   onSent,
-  roles = INVITE_ROLES,
+  me,
 }: {
   open: boolean;
   onClose: () => void;
-  /** The roles an invitation can give, as data: the select lists whatever it is handed. */
-  roles?: InviteRole[];
-  subteams: SubteamOption[];
+  me: CurrentUser;
+  subteams: Team[];
   dmConfigured: boolean | null;
   prefill: { name: string; discordId: string; subteamIds: string[]; schoolEmail: string | null; personalEmail: string | null } | null;
   onSent: () => void;
@@ -290,7 +270,6 @@ export function InviteDialog({
   const [subteamIds, setSubteamIds] = useState<string[]>([]);
   const [schoolEmail, setSchoolEmail] = useState('');
   const [personalEmail, setPersonalEmail] = useState('');
-  const [role, setRole] = useState(roles[0]?.value ?? '');
   const [dm, setDm] = useState(!!dmConfigured);
   const [link, setLink] = useState(true);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -302,8 +281,9 @@ export function InviteDialog({
     if (!open) return;
     setName(prefill?.name ?? '');
     setDiscordId(prefill?.discordId ?? '');
-    // One team: nothing to choose. Several: the inviter picks.
-    setSubteamIds(prefill?.subteamIds ?? (subteams.length === 1 ? [subteams[0]!.id] : []));
+    const assignable = subteams.filter((team) => !teamAssignmentReason(me, team));
+    const defaults = prefill?.subteamIds ?? (subteams.length === 1 ? [subteams[0]!.id] : []);
+    setSubteamIds(defaults.filter((id) => assignable.some((team) => team.id === id)));
     setSchoolEmail(prefill?.schoolEmail ?? '');
     setPersonalEmail(prefill?.personalEmail ?? '');
     setDm(!!dmConfigured);
@@ -321,6 +301,7 @@ export function InviteDialog({
     if (!name.trim()) errs.name = 'Enter their full name';
     if (!/^\d{17,20}$/.test(discordId.trim())) errs.discordId = 'Enter the Discord user ID: a number of 17 to 20 digits';
     if (!subteamIds.length) errs.subteamIds = 'Choose at least one team';
+    else if (subteams.some((team) => subteamIds.includes(team.id) && teamAssignmentReason(me, team))) errs.subteamIds = 'Choose teams whose permissions you hold.';
     if (schoolEmail.trim() && !EMAIL_RE.test(schoolEmail.trim())) errs.schoolEmail = 'That isn’t an email address';
     // Everyone has a school email (a re-invite keeps the one the invite already has).
     else if (!schoolEmail.trim() && !prefill?.schoolEmail) errs.schoolEmail = SCHOOL_EMAIL_REQUIRED;
@@ -450,25 +431,11 @@ export function InviteDialog({
             teams={subteams}
             value={subteamIds}
             disabled={!!result}
+            blockedReason={(team) => teamAssignmentReason(me, team)}
             error={errors.subteamIds ?? errors.subteamId}
             hint="Select every team this officer belongs to. At least one team is required."
             onChange={setSubteamIds}
           />
-          <div class="field" data-invite-role>
-            <label class="field-label" for="inv-role">
-              Role
-            </label>
-            <select class="select" id="inv-role" value={role} disabled={!!result} aria-describedby="inv-role-hint" onChange={(e) => setRole(e.currentTarget.value)}>
-              {roles.map((r) => (
-                <option key={r.value} value={r.value}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
-            <p class="field-hint" id="inv-role-hint">
-              {roles.length === 1 ? 'The role every invitation gives. It can be changed on the Officers page after the person has signed in.' : 'The role this person starts with.'}
-            </p>
-          </div>
         </div>
         <fieldset class="fieldset" disabled={!!result} aria-describedby="inv-method-hint">
           <legend class="field-label">How to send</legend>
@@ -540,7 +507,7 @@ export function InviteDialog({
 // ─────────────────────────── edit invite details ───────────────────────────
 
 /** Fix the name or teams of an invite before setup is finished (an invitee's correction). */
-function InviteEditDialog({ invite, subteams, onClose, onSaved }: { invite: Invite | null; subteams: SubteamOption[]; onClose: () => void; onSaved: (i: Invite) => void }) {
+function InviteEditDialog({ me, invite, subteams, onClose, onSaved }: { me: CurrentUser; invite: Invite | null; subteams: Team[]; onClose: () => void; onSaved: (i: Invite) => void }) {
   const [name, setName] = useState('');
   const [subteamIds, setSubteamIds] = useState<string[]>([]);
   const [schoolEmail, setSchoolEmail] = useState('');
@@ -591,7 +558,7 @@ function InviteEditDialog({ invite, subteams, onClose, onSaved }: { invite: Invi
     setBusy(true);
     try {
       // Each email is sent only when it changed, so saving a name never puts back an email
-      // another director changed since this list loaded.
+      // another editor changed since this list loaded.
       const school = normalizeAccessEmail(schoolEmail);
       const personal = normalizeAccessEmail(personalEmail);
       const changes = emailLocked
@@ -601,7 +568,7 @@ function InviteEditDialog({ invite, subteams, onClose, onSaved }: { invite: Invi
             ...(personal !== (invite.personalEmail ?? null) ? { personalEmail: personal } : {}),
             ...(usePersonal !== invite.usePersonalEmail ? { usePersonalEmail: usePersonal } : {}),
           };
-      // Teams likewise, so a name fix never puts back a team another director removed.
+      // Teams likewise, so a name fix never puts back a team another editor removed.
       const teamsChanged = !sameTeamIds(subteamIds, invite.subteams.map((t) => t.id));
       const r = await api('inviteUpdate', { params: { id: invite.id }, body: { name: name.trim(), ...(teamsChanged ? { subteamIds } : {}), ...changes } });
       onSaved(r.invite);
@@ -639,7 +606,7 @@ function InviteEditDialog({ invite, subteams, onClose, onSaved }: { invite: Invi
             {fe('name')}
           </div>
         </div>
-        <TeamPicker id="inv-edit-team" teams={subteams} value={subteamIds} error={errors.subteamIds ?? errors.subteamId} onChange={setSubteamIds} />
+        <TeamPicker id="inv-edit-team" teams={subteams} blockedReason={(team) => invite?.subteams.some(({ id }) => id === team.id) ? undefined : teamAssignmentReason(me, team)} value={subteamIds} error={errors.subteamIds ?? errors.subteamId} onChange={setSubteamIds} />
         <div class="field">
           <label class="field-label" for="inv-edit-school">
             {SCHOOL_EMAIL_LABEL} {!emailLocked && <span class="muted">(required)</span>}
@@ -737,13 +704,15 @@ function InvitesSection({
   onResend,
   confirm,
   subteams,
+  me,
 }: {
   invites: Invite[];
   dmConfigured: boolean;
   onChanged: () => void;
   onResend: (i: Invite) => void;
   confirm: (c: Confirm) => void;
-  subteams: SubteamOption[];
+  subteams: Team[];
+  me: CurrentUser;
 }) {
   const [note, setNote] = useState<string | null>(null);
   const [editing, setEditing] = useState<Invite | null>(null);
@@ -920,6 +889,7 @@ function InvitesSection({
       )}
       <p class="small muted">Invites expire after 7 days. Only the matching Discord account can accept, then completes onboarding after sign-in.</p>
       <InviteEditDialog
+        me={me}
         invite={editing}
         subteams={subteams}
         onClose={() => setEditing(null)}
@@ -939,8 +909,6 @@ function OfficerDrawer({
   officer,
   me,
   subteams,
-  canManage,
-  canChangeRoles,
   onClose,
   onChanged,
   confirm,
@@ -950,9 +918,7 @@ function OfficerDrawer({
 }: {
   officer: Officer | null;
   me: CurrentUser;
-  subteams: SubteamOption[];
-  canManage: boolean;
-  canChangeRoles: boolean;
+  subteams: Team[];
   onClose: () => void;
   onChanged: () => void;
   confirm: (c: Confirm) => void;
@@ -979,7 +945,7 @@ function OfficerDrawer({
     setSchoolEmail(officer?.schoolEmail ?? '');
     setPersonalEmail(officer?.personalEmail ?? '');
     setUsePersonal(officer?.signInUses === 'personal');
-  }, [officer?.id, officer?.role, officer?.subteams.map((t) => t.id).join(','), officer?.title, officer?.startTerm, officer?.schoolEmail, officer?.personalEmail, officer?.signInUses]);
+  }, [officer?.id, officer?.subteams.map((t) => t.id).join(','), officer?.title, officer?.startTerm, officer?.schoolEmail, officer?.personalEmail, officer?.signInUses]);
   // "Saved ✓" survives the list refresh that the save triggers; a different person clears it.
   useEffect(() => {
     setNote(null);
@@ -1000,10 +966,10 @@ function OfficerDrawer({
   const o = officer;
   const self = o?.id === me.id;
   const ownerLocked = !!o?.isOwner && !me.isOwner;
-  const canEditTeam = canManage && !!o && (o.role !== 'leadership' || canChangeRoles);
-  // Directors deactivate officers; only leadership deactivates directors or leadership.
-  const canDeactivate = !!o && (canChangeRoles || (canManage && o.role === 'officer'));
-  const canEditAccess = canManage && !!o && canSetAccessEmail(me, o);
+  const canEditTeam = !!o && can(me, 'edit_officers') && !ownerLocked;
+  const canDeactivate = !!o && can(me, 'deactivate_accounts') && !ownerLocked;
+  const canEditAccess = canEditTeam;
+  const canRestoreAccess = can(me, 'approve_sign_in_changes');
   const hasManage = !!o && ((canEditTeam && o.profileComplete) || (canDeactivate && !self) || (me.isOwner && !self && o.active) || canEditAccess);
 
   const nextSchool = normalizeAccessEmail(schoolEmail);
@@ -1141,7 +1107,7 @@ function OfficerDrawer({
               ]}
             />
           </PersonSection>
-          <PersonSection title="Role and team">
+          <PersonSection title="Teams and profile">
             <PersonFacts
               facts={[
                 ['Teams', teamNames(o.subteams)],
@@ -1152,6 +1118,21 @@ function OfficerDrawer({
                 ...(o.lastLoginAt !== undefined ? [['Last sign-in', o.lastLoginAt ? fmtDateTime(o.lastLoginAt) : 'Never'] as [string, string]] : []),
               ]}
             />
+          </PersonSection>
+          <PersonSection title="What this person can do">
+            {o.isOwner ? (
+              <>
+                <p>Owner: every permission</p>
+                {ownerLocked && <p class="small muted" data-owner-locked>Only an owner can manage another owner.</p>}
+              </>
+            ) : (() => {
+              const memberships = subteams.filter((team) => o.subteams.some(({ id }) => id === team.id));
+              const facts = TEAM_PERMISSION_KEYS.flatMap((permission) => {
+                const sources = memberships.filter((team) => team.permissions.includes(permission));
+                return sources.length ? [[TEAM_PERMISSIONS[permission][0], teamNames(sources)] as [string, string]] : [];
+              });
+              return facts.length ? <PersonFacts facts={facts} /> : <p>No team permissions.</p>;
+            })()}
           </PersonSection>
           <PersonSection title="Recent activity">
             {activity ? <ActivityList items={activity.items.slice(0, 3)} /> : activityError ? <ErrorState error={activityError} /> : <Loading rows={2} label="Loading activity" />}
@@ -1175,7 +1156,7 @@ function OfficerDrawer({
             <section class="stack" data-officer-edit>
               <h3>Teams, title and start term</h3>
               <div class="grid-fields">
-                <TeamPicker id="pd-team" teams={subteams} value={team} onChange={setTeam} error={team.length ? undefined : 'Choose at least one team'} />
+                <TeamPicker id="pd-team" teams={subteams} value={team} blockedReason={(team) => o.subteams.some(({ id }) => id === team.id) ? undefined : teamAssignmentReason(me, team)} onChange={setTeam} error={team.length ? undefined : 'Choose at least one team'} />
                 <div class="field">
                   <label class="field-label" for="pd-title">
                     Title
@@ -1211,7 +1192,7 @@ function OfficerDrawer({
                     Cloudflare access: <AccessChip access={o.access} />
                   </p>
                   {o.access.detail && <p class="small muted">{o.access.detail}</p>}
-                  {o.access.state === 'removed_by_hand' && (
+                  {o.access.state === 'removed_by_hand' && canRestoreAccess && (
                     <div class="action-row">
                       <button class="btn" onClick={restoreAccess} disabled={busy} data-access-restore>
                         Restore access
@@ -1291,12 +1272,7 @@ function OfficerDrawer({
           {canDeactivate && !self && (
             <section class="stack" data-access>
               <h3>Workspace access</h3>
-              {ownerLocked ? (
-                <p class="notice">Only an owner can change an owner’s role or deactivate them.</p>
-              ) : (
-                <>
-
-                  <div class="action-row">
+              <div class="action-row">
 
                     <button
                       class={`btn${o.active ? ' btn--danger' : ''}`}
@@ -1317,16 +1293,14 @@ function OfficerDrawer({
                     >
                       {o.active ? 'Deactivate officer' : 'Reactivate officer'}
                     </button>
-                  </div>
-                </>
-              )}
+              </div>
             </section>
           )}
 
           {me.isOwner && !self && o.active && (
             <section class="stack" data-owner-controls>
               <h3>Owner controls</h3>
-              <p class="small muted">Ownership is separate from roles. Owners can add co-owners and transfer ownership. At least one owner must remain.</p>
+              <p class="small muted">Owners can add co-owners and transfer ownership. At least one owner must remain.</p>
               <div class="action-row">
                 {!o.isOwner ? (
                   <>
@@ -1410,7 +1384,7 @@ function OfficerDrawer({
       subtitle={[o.title, teamNames(o.subteams), o.pronouns].filter(Boolean).join(' · ') || 'No profile yet'}
       chips={
         <>
-          <RoleChip o={o} />
+          {o.isOwner && <PeopleChip ghost>Owner</PeopleChip>}
           <PeopleChip hue={statusHue}>{statusText}</PeopleChip>
         </>
       }
@@ -1472,7 +1446,7 @@ function SupportDrawer({ contact, onClose }: { contact: Contact | null; onClose:
   );
 }
 
-function MyProfileDrawer({ open, onClose, onSaved, canPickDesign }: { open: boolean; onClose: () => void; onSaved: () => void; canPickDesign: boolean }) {
+function MyProfileDrawer({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void }) {
   const [data, setData] = useState<ProfileResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
@@ -1487,7 +1461,7 @@ function MyProfileDrawer({ open, onClose, onSaved, canPickDesign }: { open: bool
   return (
     <Drawer open={open} onClose={onClose} id="own-profile" title="My profile" size="lg">
       <div class="stack">
-        {error ? <ErrorState error={error} onRetry={() => setAttempt((n) => n + 1)} /> : !data ? <Loading rows={4} label="Loading your profile" /> : <ProfileForm data={data} onSaved={(r) => (setData(r), onSaved())} canPickDesign={canPickDesign} />}
+        {error ? <ErrorState error={error} onRetry={() => setAttempt((n) => n + 1)} /> : !data ? <Loading rows={4} label="Loading your profile" /> : <ProfileForm data={data} onSaved={(r) => (setData(r), onSaved())} />}
         <section class="stack" id="calendar">
           <h3>Calendar</h3>
           <CalendarPanel next="/officers?profile=me" removable />
@@ -1501,12 +1475,12 @@ function MyProfileDrawer({ open, onClose, onSaved, canPickDesign }: { open: bool
 
 export default function OfficersView({ me, section = 'directory' }: { me: CurrentUser; section?: 'directory' | 'invites' }) {
   const list = useApi('officersList');
-  const isDirector = me.role !== 'officer';
-  const invitesState = useApi('invitesList', {}, null, isDirector);
-  const syncState = useApi('accessSyncStatus', {}, null, isDirector);
+  const teams = useApi('subteamsList');
+  const canInvite = can(me, 'invite_officers');
+  const canSync = can(me, 'approve_sign_in_changes');
+  const invitesState = useApi('invitesList', {}, null, canInvite);
+  const syncState = useApi('accessSyncStatus', {}, null, canSync);
   const sync = syncState.status === 'ready' ? syncState.data : null;
-  const syncOn = !!sync?.configured;
-  const syncPhase = !sync?.configured ? 'off' : sync.paused ? 'paused' : !sync.started ? 'not_started' : sync.held ? 'held' : 'running';
   const invites = invitesState.status === 'ready' ? invitesState.data : null;
   const loadInvites = invitesState.reload;
   const [q, setQ] = useState('');
@@ -1539,18 +1513,27 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
 
   if (list.status === 'loading') return <Loading rows={8} label="Loading officers" />;
   if (list.status === 'error') return <ErrorState error={list.error} onRetry={list.reload} />;
-  const { subteams, canManage, canChangeRoles, signInAttention = [] } = list.data;
+  if (teams.status === 'loading') return <Loading rows={3} label="Loading team permissions" />;
+  if (teams.status === 'error') return <ErrorState error={teams.error} onRetry={teams.reload} />;
+  const { subteams } = teams.data;
+  const { canManage, signInAttention = [] } = list.data;
   const activeRows = sortOfficers(filtered.filter((o) => o.active), sort);
   const ex = sortOfficers(filtered.filter((o) => !o.active), sort);
   const active = officers.filter((o) => o.active).length;
   const supportLoaded = supportList.status === 'ready';
   const current = officers.find((o) => o.id === person.personId) ?? null;
+  const accessState = current?.access?.state;
+  const syncOn = sync?.configured ?? (!!accessState && accessState !== 'sync_off');
+  const syncPhase = !syncOn ? 'off'
+    : sync?.paused || accessState === 'paused' ? 'paused'
+    : (sync && !sync.started) || accessState === 'not_started' ? 'not_started'
+    : sync?.held || accessState === 'held' ? 'held' : 'running';
   const currentSupport = current ? null : (supportAll.find((c) => c.id === person.personId) ?? null);
   const filtering = !!(q || team);
   const refresh = () => {
     list.reload();
-    loadInvites();
-    if (isDirector) syncState.reload();
+    if (canInvite) loadInvites();
+    if (canSync) syncState.reload();
   };
   const openMine = () => setMine(true);
 
@@ -1558,13 +1541,13 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
     <div class="stack" data-officers>
       <div class="toolbar">
         <span class="small muted" data-officer-count>
-          {active} active{isDirector && officers.length > active ? ` · ${officers.length - active} ex-officers` : ''} · {subteams.length} {subteams.length === 1 ? 'team' : 'teams'}
+          {active} active{canManage && officers.length > active ? ` · ${officers.length - active} ex-officers` : ''} · {subteams.length} {subteams.length === 1 ? 'team' : 'teams'}
         </span>
         <div class="toolbar-actions">
           <button class="btn" onClick={openMine} data-open-own>
             My profile
           </button>
-          {canManage && (
+          {canInvite && (
             <button
               class="btn btn--primary"
               data-open-invite
@@ -1579,8 +1562,8 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
         </div>
       </div>
       {section === 'directory' && <SignInAttentionList items={signInAttention} onOpen={person.open} />}
-      {isDirector && section === 'directory' && <AccessSyncBanner s={sync} />}
-      {isDirector && section === 'directory' && sync && <AccessSyncPanel s={sync} onChanged={refresh} />}
+      {canSync && section === 'directory' && <AccessSyncBanner s={sync} />}
+      {canSync && section === 'directory' && sync && <AccessSyncPanel s={sync} isOwner={me.isOwner} onChanged={refresh} />}
       {section === 'directory' && (
         <PeopleCard label="Board Members directory" data="officers">
           <div class="people-tools">
@@ -1656,10 +1639,11 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
         </PeopleCard>
       )}
 
-      {section === 'invites' && isDirector && invitesState.status === 'loading' && <Loading label="Loading invites" />}
-      {section === 'invites' && isDirector && invitesState.status === 'error' && <ErrorState error={invitesState.error} onRetry={loadInvites} />}
-      {section === 'invites' && isDirector && invites && (
+      {section === 'invites' && canInvite && invitesState.status === 'loading' && <Loading label="Loading invites" />}
+      {section === 'invites' && canInvite && invitesState.status === 'error' && <ErrorState error={invitesState.error} onRetry={loadInvites} />}
+      {section === 'invites' && canInvite && invites && (
         <InvitesSection
+          me={me}
           invites={invites.invites}
           dmConfigured={invites.dmConfigured}
           onChanged={refresh}
@@ -1679,8 +1663,6 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
           officer={section === 'directory' ? current : null}
           me={me}
           subteams={subteams}
-          canManage={canManage}
-          canChangeRoles={canChangeRoles}
           onClose={person.close}
           onChanged={refresh}
           confirm={setConfirm}
@@ -1689,8 +1671,9 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
           syncPhase={syncPhase}
         />
       )}
-      {canManage && (
+      {canInvite && (
         <InviteDialog
+          me={me}
           open={inviteOpen}
           onClose={() => setInviteOpen(false)}
           subteams={subteams}
@@ -1700,7 +1683,6 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
         />
       )}
       <MyProfileDrawer
-        canPickDesign={me.isOwner || me.role === 'leadership'}
         open={mine}
         onClose={() => {
           setMine(false);

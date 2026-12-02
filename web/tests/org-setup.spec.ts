@@ -112,7 +112,7 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       expect((await progress(page)).step).toBe('teams');
       const teams = page.locator('[data-teams]');
       await expect(teams.locator('[data-team="Design"]')).toHaveAttribute('data-team-design', 'on');
-      await expect(teams.locator('[data-team="Design"]')).toContainText('can take and move design requests');
+      await expect(teams.locator('[data-team="Design"]')).toContainText('Handles design requests');
       await expect(teams.getByRole('button', { name: 'Rename Design' })).toBeEnabled();
       await expect(teams.getByRole('button', { name: 'Remove Design' })).toBeEnabled();
       await teams.locator('#team-new').fill(TEAM);
@@ -129,14 +129,17 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       // state in words, that the keyboard operates.
       const row = teams.locator(`[data-team="${TEAM}"]`);
       await expect(row).toHaveAttribute('data-team-design', 'off');
-      const sw = row.getByRole('switch', { name: `${TEAM} handles design requests` });
+      await row.locator('summary').click();
+      const sw = row.getByRole('switch', { name: `${TEAM}: Handles design requests`, exact: true });
       await expect(sw).not.toBeChecked();
-      await expect(row.locator('.switch-word')).toHaveText('Off');
+      await expect(sw.locator('xpath=../..').locator('.badge')).toHaveText('Off');
       await sw.focus();
       await page.keyboard.press('Space');
-      await expect(teams.locator(`[data-team="${TEAM}"][data-team-design="on"] .switch-word`)).toHaveText('On');
-      await expect(teams.locator(`[data-team="${TEAM}"]`).getByRole('switch')).toBeChecked();
-      await teams.locator(`[data-team="${TEAM}"]`).getByRole('switch').uncheck({ force: true });
+      await expect(row).toHaveAttribute('data-team-design', 'on');
+      await expect(sw).toBeChecked();
+      await expect(sw).toBeEnabled();
+      await sw.focus();
+      await page.keyboard.press('Space');
       await expect(teams.locator(`[data-team="${TEAM}"][data-team-design="off"]`)).toBeVisible();
       await teams.getByRole('button', { name: `Rename ${TEAM}` }).click();
       await teams.getByLabel(`New name for ${TEAM}`).fill(TEAM_RENAMED);
@@ -268,8 +271,7 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       await expect(dialog.locator('#inv-schoolEmail-error')).toContainText('Enter their school email');
       await expect(dialog.locator('#inv-personalEmail-error')).toHaveCount(0); // optional
       await expect(dialog.locator('#inv-team-error')).toHaveText('Choose at least one team');
-      // The role is a plain select fed by data.
-      await expect(dialog.getByLabel('Role')).toHaveValue('officer');
+      await expect(dialog.getByLabel('Role', { exact: true })).toHaveCount(0);
       await expect(dialog.locator('#inv-name')).toBeFocused();
       await dialog.locator('#inv-name').fill('Sam Lee');
       await dialog.locator('#inv-discord').fill(discordId);
@@ -456,7 +458,9 @@ test('officers and directors are not sent to organization setup and cannot manag
   await page.goto('/settings');
   await settle(page);
   await expect(page.locator('#club-location')).toBeVisible();
-  await expect(page.locator('[data-teams]')).toHaveCount(0);
+  // Everyone reads the teams and their permissions; only Manage teams adds, renames or removes them.
+  await expect(page.locator('[data-teams]')).toBeVisible();
+  await expect(page.locator('[data-team-add], [data-teams] button[aria-label^="Rename "]')).toHaveCount(0);
   for (const as of ['officer', 'coordinator'] as const) {
     await devLogin(page, as);
     expect((await page.request.post('/api/subteams', { data: { name: 'Rogue' } })).status()).toBe(403);

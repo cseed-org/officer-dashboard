@@ -29,7 +29,7 @@ const { title, page, bare = false, customHeader = false, description = 'CSEED of
 // Signed-in pages start their first API reads while the HTML parses (lib/early.ts).
 const EARLY = bare ? null : earlyScript([...EARLY_SHARED, ...((page && EARLY_PAGE[page]) ?? [])]);
 
-type NavItem = { key: PageKey; label: string; href: string; icon: IconName; directorOnly?: boolean };
+type NavItem = { key: PageKey; label: string; href: string; icon: IconName };
 const NAV: NavItem[] = [
   { key: 'home', label: 'Home', href: '/', icon: 'home' },
   { key: 'buildspace', label: 'Buildspace + Launchpad', href: '/buildspace-launchpad', icon: 'rocket' },
@@ -45,7 +45,7 @@ const PEOPLE: NavItem[] = [
   { key: 'contacts', label: 'External Contacts', href: '/contacts', icon: 'contact' },
 ];
 const peopleCurrent = PEOPLE.find((n) => n.key === page);
-const PREPAINT = `(function(){var d=document.documentElement,t,n,r,w;try{t=localStorage.getItem('cseed-theme');n=localStorage.getItem('cseed-density');r=localStorage.getItem('cseed-role');w=+localStorage.getItem('cseed-sidebar');if(localStorage.getItem('cseed-people')==='0')d.dataset.people='closed'}catch(e){}t=t==='dark'||t==='system'?t:'light';var k=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light';d.dataset.themePref=t;d.dataset.theme=k;d.style.colorScheme=k;d.dataset.density=n==='compact'?'compact':'comfortable';if(r)d.dataset.role=r;if(w>=64&&w<=320){d.dataset.sidebar=w<=64?'rail':'wide';d.style.setProperty('--sidebar',w+'px')}})();`;
+const PREPAINT = `(function(){var d=document.documentElement,t,n,w;try{t=localStorage.getItem('cseed-theme');n=localStorage.getItem('cseed-density');w=+localStorage.getItem('cseed-sidebar');if(localStorage.getItem('cseed-people')==='0')d.dataset.people='closed'}catch(e){}t=t==='dark'||t==='system'?t:'light';var k=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light';d.dataset.themePref=t;d.dataset.theme=k;d.style.colorScheme=k;d.dataset.density=n==='compact'?'compact':'comfortable';if(w>=64&&w<=320){d.dataset.sidebar=w<=64?'rail':'wide';d.style.setProperty('--sidebar',w+'px')}})();`;
 /**
  * First paint with the user's saved sidebar width. A device that already has a local copy paints
  * immediately; only a new device (or cleared storage) waits briefly for the early prefs read.
@@ -151,7 +151,7 @@ const NAVSCRIPT = `(function () {
             <ul class="nav-list" role="list">
               {
                 NAV.map((n) => (
-                  <li data-director-only={n.directorOnly ? '' : undefined}>
+                  <li>
                     <a class="nav-link" href={n.href} aria-current={page === n.key ? 'page' : undefined} title={n.label} data-nav={n.key}>
                       <Icon name={n.icon} />
                       <span class="nav-label">{n.label}</span>
@@ -182,7 +182,7 @@ const NAVSCRIPT = `(function () {
               </li>
             </ul>
             <div class="sidebar-foot">
-              <a class="nav-link" href="/setup" aria-current={page === 'setup' ? 'page' : undefined} title="Setup" data-nav="setup" data-owner-only>
+              <a class="nav-link" href="/setup" aria-current={page === 'setup' ? 'page' : undefined} title="Setup" data-nav="setup" data-manage-connections-only>
                 <Icon name="settings" /><span class="nav-label">Setup</span>
               </a>
               <a class="nav-link" href="/settings" aria-current={page === 'settings' ? 'page' : undefined} title="Settings" data-nav="settings">

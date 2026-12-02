@@ -1,3 +1,4 @@
+import { can } from '../../lib/session';
 import { fmtDateTime } from '../../lib/format';
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Gate } from "../shell/Gate";
@@ -44,7 +45,7 @@ const MEMBER_COLUMNS: Column[] = [
   { label: "Officer", width: "6%" },
 ];
 function Members({ me }: { me: CurrentUser }) {
-  const director = me.role !== "officer";
+  const canEditMembers = can(me, 'edit_officers');
   const [filters, setFilters] = useState<Filters>(EMPTY),
     [search, setSearch] = useState(""),
     [offset, setOffset] = useState(0),
@@ -150,7 +151,7 @@ function Members({ me }: { me: CurrentUser }) {
       <header class="page-header">
         <h1>Members</h1>
         <div class="action-row">
-          {director && (
+          {canEditMembers && (
             <>
               <a
                 class="btn"
@@ -412,11 +413,11 @@ function Members({ me }: { me: CurrentUser }) {
                       <PersonSection title="Contact and profile">
                         <PersonFacts facts={fields.map(([key, label]) => [label, member[key] || "Not provided", key])} />
                       </PersonSection>
-                      {!director && <p class="muted small">Editing member records requires Edit officers.</p>}
+                      {!canEditMembers && <p class="muted small">Editing member records requires Edit officers.</p>}
                     </>
                   ),
                 },
-                ...(director
+                ...(canEditMembers
                   ? [
                       {
                         key: "manage",
