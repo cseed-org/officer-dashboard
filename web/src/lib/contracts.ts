@@ -1230,6 +1230,13 @@ const ClubLink = z.string().max(2048).refine(v => { if (!v) return true; try { c
 /** `orgName` is the organization's own name: empty until leadership sets it in organization setup. */
 export const ClubSettings = z.object({ websiteUrl: ClubLink, notionUrl: ClubLink, driveUrl: ClubLink, clubTimezone: IanaTimezone, location: z.string().trim().min(1).max(200), orgName: z.string().max(80) });
 export type ClubSettings = z.infer<typeof ClubSettings>;
+export const BackupSettings = z.object({
+  d1Schedule: z.enum(['hourly', '6h', 'daily']),
+  d1UtcHour: z.number().int().min(0).max(23),
+  driveSchedule: z.enum(['off', 'weekly', 'monthly']),
+});
+export type BackupSettings = z.infer<typeof BackupSettings>;
+export const BackupSettingsPut = BackupSettings.partial({ d1UtcHour: true });
 /** PUT /api/club/settings. `orgName` is optional: a save that leaves it out keeps the current name. */
 export const ClubSettingsUpdate = ClubSettings.omit({ orgName: true }).extend({ orgName: z.string().trim().min(1).max(80).optional() });
 export type ClubSettingsUpdate = z.infer<typeof ClubSettingsUpdate>;
@@ -2039,6 +2046,8 @@ export const ENDPOINTS = {
   ownerRemove: { method: 'DELETE', path: '/api/admin/owners/:userId', auth: 'owner', response: AdminUserResponse },
   ownerTransfer: { method: 'POST', path: '/api/admin/owners/transfer', auth: 'owner', body: OwnerTransferRequest, response: AdminUsersResponse },
   clubSettingsGet: { method: 'GET', path: '/api/club/settings', auth: 'officer', response: ClubSettings },
+  backupSettingsGet: { method: 'GET', path: '/api/settings/backups', auth: 'owner', response: BackupSettings },
+  backupSettingsPut: { method: 'PUT', path: '/api/settings/backups', auth: 'owner', body: BackupSettingsPut, response: BackupSettings },
   clubSettingsPut: { method: 'PUT', path: '/api/club/settings', auth: 'organization_settings', body: ClubSettingsUpdate, response: ClubSettings },
   subteamsList: { method: 'GET', path: '/api/subteams', auth: 'officer', response: TeamsResponse },
   subteamCreate: { method: 'POST', path: '/api/subteams', auth: 'manage_teams', body: TeamWriteRequest, response: TeamResponse },

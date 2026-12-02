@@ -16,11 +16,12 @@ import (
 
 // Backup is one restorable copy held in Drive.
 type Backup struct {
-	Kind  string // "daily" or "monthly"
+	Kind  string // "daily", "weekly" or "monthly"
 	Entry files.Entry
 }
 
 var monthNameRE = regexp.MustCompile(`^dashboard-\d{4}-\d{2}\.db\.gz\.age$`)
+var weekNameRE = regexp.MustCompile(`^dashboard-\d{4}-W\d{2}\.db\.gz\.age$`)
 
 func kindFolder(kind string) ([]string, func(string) bool, error) {
 	switch kind {
@@ -28,11 +29,13 @@ func kindFolder(kind string) ([]string, func(string) bool, error) {
 		return []string{"Backups", "daily"}, func(name string) bool { return dayNameRE.MatchString(name) }, nil
 	case "monthly":
 		return []string{"Backups", "monthly"}, monthNameRE.MatchString, nil
+	case "weekly":
+		return []string{"Backups", "weekly"}, weekNameRE.MatchString, nil
 	}
-	return nil, nil, fmt.Errorf("unknown backup kind %q (daily or monthly)", kind)
+	return nil, nil, fmt.Errorf("unknown backup kind %q (daily, weekly or monthly)", kind)
 }
 
-// List returns the backup copies of one kind ("daily" or "monthly"), oldest first.
+// List returns the backup copies of one kind, oldest first.
 func List(ctx context.Context, store Store, kind string) ([]Backup, error) {
 	folder, match, err := kindFolder(kind)
 	if err != nil {
@@ -62,7 +65,7 @@ type RestoreOptions struct {
 	// the newest copy when Name is empty.
 	Name   string
 	Latest bool
-	// Kind is "daily" or "monthly". A named copy can infer its kind. Latest defaults to monthly.
+	// Kind is "daily", "weekly" or "monthly". A named copy can infer its kind.
 	Kind string
 	// Output is the new file to write. It must not exist; the verified download is
 	// published atomically, never replacing anything.
@@ -76,8 +79,11 @@ func Restore(ctx context.Context, store Store, opts RestoreOptions) (Backup, err
 	kind := opts.Kind
 	if kind == "" {
 		kind = "monthly"
-		if dayNameRE.MatchString(opts.Name) {
+		switch {
+		case dayNameRE.MatchString(opts.Name):
 			kind = "daily"
+		case weekNameRE.MatchString(opts.Name):
+			kind = "weekly"
 		}
 	}
 	if opts.Output == "" {

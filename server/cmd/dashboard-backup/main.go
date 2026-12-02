@@ -34,6 +34,7 @@ import (
 	"officerdashboard/internal/backupcadence"
 	"officerdashboard/internal/backupstatus"
 	discord "officerdashboard/internal/notify"
+	"officerdashboard/internal/store"
 )
 
 const chunkSize = 1900000
@@ -241,7 +242,7 @@ func (s *sink) upload(path, kind string, schedule backupcadence.D1) (snapshot, e
 	var u usage
 	prune := map[string]int64{"hourly": 48, "reserve": allocation}
 	history := int64(46) // 30 daily, 12 monthly recovery points and four membership exports
-	if schedule.Hourly {
+	if schedule.Mode != backupcadence.D1Daily {
 		history += 48
 	} else {
 		prune["hourly_max_age_hours"] = 48
@@ -252,7 +253,7 @@ func (s *sink) upload(path, kind string, schedule backupcadence.D1) (snapshot, e
 	if err = s.request("/usage", "GET", nil, &u); err != nil {
 		return snapshot{}, err
 	}
-	if schedule.Hourly && (u.Bytes+allocation > 350000000 || allocation*history > 450000000) {
+	if schedule.Mode != backupcadence.D1Daily && (u.Bytes+allocation > 350000000 || allocation*history > 450000000) {
 		notify("Backup storage pressure: falling back to 24 hourly snapshots")
 		prune["hourly"] = 24
 		if err = s.request("/prune", "POST", prune, &u); err != nil {
@@ -306,21 +307,18 @@ func dbPath() string {
 	}
 	return "/data/dashboard.db"
 }
-func openDB(path string, readOnly bool) (*sql.DB, error) {
+func openDB(path, mode string) (*sql.DB, error) {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
 	}
 	u := url.URL{Scheme: "file", Path: absolute}
-	q := url.Values{"_busy_timeout": {"5000"}}
-	if readOnly {
-		q.Set("mode", "ro")
-	}
+	q := url.Values{"_busy_timeout": {"5000"}, "mode": {mode}}
 	u.RawQuery = q.Encode()
 	return sql.Open("sqlite3", u.String())
 }
 func integrity(path string) error {
-	db, err := openDB(path, true)
+	db, err := openDB(path, "ro")
 	if err != nil {
 		return err
 	}
@@ -335,12 +333,12 @@ func integrity(path string) error {
 	return nil
 }
 func copyDatabase(source, target string) error {
-	src, err := openDB(source, true)
+	src, err := openDB(source, "ro")
 	if err != nil {
 		return err
 	}
 	defer src.Close()
-	dst, err := openDB(target, false)
+	dst, err := openDB(target, "rwc")
 	if err != nil {
 		return err
 	}
@@ -486,9 +484,9 @@ func driveOutboxDir() string {
 
 // The marker survives the uploader deleting the files for a completed period.
 func driveOutboxMarker(schedule backupcadence.Drive) string {
-	period := "day"
-	if schedule == backupcadence.DriveMonthly {
-		period = "month"
+	period := "month"
+	if schedule == backupcadence.DriveWeekly {
+		period = "week"
 	}
 	return filepath.Join(filepath.Dir(dbPath()), ".drive-outbox-"+period)
 }
@@ -502,12 +500,9 @@ func driveOutboxPeriod(schedule backupcadence.Drive) string {
 }
 
 func driveOutboxPublisher(schedule backupcadence.Drive, now time.Time) func(string) error {
-	if schedule == backupcadence.DriveOff {
+	period := schedule.Period(now)
+	if period == "" {
 		return nil
-	}
-	period := now.UTC().Format("2006-01-02")
-	if schedule == backupcadence.DriveMonthly {
-		period = period[:7]
 	}
 	if driveOutboxPeriod(schedule) == period {
 		return nil
@@ -768,18 +763,18 @@ func scheduled(schedule backupcadence.D1, drive backupcadence.Drive, now time.Ti
 		checkSinkRevision(s) // alerts only; never stops the backup
 	}
 	kind := "daily"
-	if schedule.Hourly {
+	if schedule.Mode != backupcadence.D1Daily {
 		kind = "hourly"
 	}
 	m, err := backupWithPublish(schedule, kind, driveOutboxPublisher(drive, now))
 	// The note the setup page reads (internal/backupstatus): advisory, so a failure to
 	// write it never fails the backup.
-	_ = backupstatus.Record(filepath.Dir(dbPath()), now, err == nil, recipientSet(), schedule)
+	_ = backupstatus.Record(filepath.Dir(dbPath()), now, err == nil, recipientSet())
 	if err != nil {
 		return err
 	}
 	membershipConfigured := setting("BACKUP_MEMBERSHIP_API_TOKEN") != ""
-	if !schedule.Hourly && !membershipConfigured {
+	if schedule.Mode == backupcadence.D1Daily && !membershipConfigured {
 		return nil
 	}
 	s, err := newSink()
@@ -803,7 +798,7 @@ func scheduled(schedule backupcadence.D1, drive backupcadence.Drive, now time.Ti
 			weekly = true
 		}
 	}
-	if schedule.Hourly && !daily {
+	if schedule.Mode != backupcadence.D1Daily && !daily {
 		if err = s.request("/snapshots/"+m.ID+"/promote", "POST", nil, nil); err != nil {
 			return err
 		}
@@ -813,52 +808,96 @@ func scheduled(schedule backupcadence.D1, drive backupcadence.Drive, now time.Ti
 	}
 	return nil
 }
-func loop(schedule backupcadence.D1, drive backupcadence.Drive) error {
-	var lastAlert time.Time
-	policyPublished := false
+func currentBackupSettings(initialize bool) (backupcadence.Settings, bool, error) {
+	path := dbPath()
+	_, err := os.Stat(path)
+	if os.IsNotExist(err) {
+		s, err := initialBackupSettings()
+		return s, false, err
+	}
+	if err != nil {
+		return backupcadence.Settings{}, false, err
+	}
+	db, err := openDB(path, "ro")
+	if err != nil {
+		return backupcadence.Settings{}, true, err
+	}
+	s, installed, initialized, err := store.ReadBackupSettings(operationContext, db)
+	db.Close()
+	if err != nil || initialized {
+		return s, true, err
+	}
+	s, err = initialBackupSettings()
+	if err != nil || !installed || !initialize {
+		return s, true, err
+	}
+	db, err = openDB(path, "rw")
+	if err != nil {
+		return s, true, err
+	}
+	defer db.Close()
+	s, err = store.InitializeBackupSettings(operationContext, db, s)
+	return s, true, err
+}
+
+func initialBackupSettings() (backupcadence.Settings, error) {
+	s, err := backupcadence.FromEnv(setting)
+	if err != nil {
+		return s, diagnostic(err.Error())
+	}
+	return s, nil
+}
+
+func loop() error {
+	var lastAlert, retryAt, lastSnapshot, lastRecovery time.Time
+	var previous backupcadence.Settings
 	for {
-		var next time.Time
-		err := locked(func() error {
-			if !policyPublished {
-				dir := driveOutboxDir()
-				err := os.MkdirAll(dir, 0750)
-				if err == nil {
-					err = publishBytes([]byte(string(drive)+"\n"), filepath.Join(dir, backupcadence.DrivePolicyFile), 0640)
-				}
-				if err != nil {
-					notify("Drive backup schedule publish failed: " + sanitize(err, os.Stderr))
-				}
-				policyPublished = err == nil
-			}
-			now := time.Now()
-			if _, err := os.Stat(dbPath()); err == nil {
-				if note, err := backupstatus.Read(filepath.Dir(dbPath())); err == nil && note != nil && note.RecipientSet == recipientSet() {
-					next = schedule.Next(now, note.LastSuccess)
-					if next.After(now) {
-						return nil
-					}
-				}
-			}
-			next = schedule.Slot(now).Add(schedule.Interval())
-			return scheduled(schedule, drive, now)
-		})
+		current, hasDB, err := currentBackupSettings(true)
 		if err != nil {
-			if errors.Is(err, context.Canceled) {
-				return err
-			}
-			now := time.Now()
-			slot := schedule.Slot(now)
-			if !lastAlert.Equal(slot) {
-				notify(failureMessage("loop", err))
-				lastAlert = slot
-			}
-			// Retry within the daily period without issuing another alert for it.
-			retry := now.Truncate(time.Hour).Add(time.Hour)
-			if next.IsZero() || retry.Before(next) {
-				next = retry
+			return err
+		}
+		if current.D1() != previous.D1() {
+			retryAt, lastAlert = time.Time{}, time.Time{}
+		}
+		previous = current
+		schedule, now := current.D1(), time.Now()
+		lastSuccess := lastRecovery
+		if hasDB {
+			lastSuccess = lastSnapshot
+			if note, err := backupstatus.Read(filepath.Dir(dbPath())); err == nil && note != nil &&
+				note.RecipientSet == recipientSet() && note.LastSuccess.After(lastSuccess) {
+				lastSuccess = note.LastSuccess
 			}
 		}
-		if err := pause(time.Until(next)); err != nil {
+		next := schedule.Next(now, lastSuccess)
+		if retryAt.After(next) {
+			next = retryAt
+		}
+		if !next.After(now) {
+			err := locked(func() error { return scheduled(schedule, current.DriveSchedule, now) })
+			if err != nil {
+				if errors.Is(err, context.Canceled) {
+					return err
+				}
+				slot := schedule.Slot(now)
+				if !lastAlert.Equal(slot) {
+					notify(failureMessage("loop", err))
+					lastAlert = slot
+				}
+				retryAt = time.Now().Truncate(time.Hour).Add(time.Hour)
+				next = retryAt
+			} else {
+				if hasDB {
+					lastSnapshot = now
+				} else {
+					lastRecovery = now
+				}
+				retryAt = time.Time{}
+				next = schedule.Slot(now).Add(schedule.Interval())
+			}
+		}
+		// Poll the saved setting even when the next backup is hours away.
+		if err := pause(min(time.Minute, time.Until(next))); err != nil {
 			return err
 		}
 	}
@@ -889,19 +928,18 @@ func locked(fn func() error) error {
 	return fn()
 }
 func run(args []string) error {
+	if len(args) == 0 {
+		return diagnostic("usage: dashboard-backup backup|loop|download|checkpoint|rollback|cleanup|membership|schedule")
+	}
+	if args[0] == "schedule" {
+		s, _, err := currentBackupSettings(false)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(s)
+	}
 	if err := loadSecretFiles(); err != nil {
 		return err
-	}
-	if len(args) == 0 {
-		return diagnostic("usage: dashboard-backup backup|loop|download|checkpoint|rollback|cleanup|membership")
-	}
-	schedule, err := backupcadence.ParseD1(setting)
-	if err != nil {
-		return diagnostic(err.Error())
-	}
-	drive, err := backupcadence.ParseDrive(setting(backupcadence.DriveKey))
-	if err != nil {
-		return diagnostic(err.Error())
 	}
 	switch args[0] {
 	case "verify-discord":
@@ -925,18 +963,28 @@ func run(args []string) error {
 		}
 		return nil
 	case "loop":
-		return loop(schedule, drive)
+		return loop()
 	case "backup":
 		return locked(func() error {
+			s, _, err := currentBackupSettings(false)
+			if err != nil {
+				return err
+			}
 			// The updater always takes a fresh snapshot outside the scheduled cadence.
-			m, err := backupWithPublish(schedule, "hourly", nil)
+			m, err := backupWithPublish(s.D1(), "hourly", nil)
 			if err == nil {
 				fmt.Println(m.ID)
 			}
 			return err
 		})
 	case "membership":
-		return locked(func() error { return membership(schedule) })
+		return locked(func() error {
+			s, _, err := currentBackupSettings(false)
+			if err != nil {
+				return err
+			}
+			return membership(s.D1())
+		})
 	case "download":
 		flags := flag.NewFlagSet("download", flag.ContinueOnError)
 		flags.SetOutput(io.Discard)

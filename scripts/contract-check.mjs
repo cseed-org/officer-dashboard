@@ -534,6 +534,14 @@ const layout = { widgetLayout: [{ id: 'budget', size: 'L' }] };
 await call('prefsPut', { who: officer, body: layout });
 must(JSON.stringify((await call('prefsGet', { who: officer })).json.widgetLayout) === JSON.stringify(layout.widgetLayout), 'layout persists');
 const club = (await call('clubSettingsGet', { who: officer })).json;
+await call('backupSettingsGet', { who: officer, expect: 403 });
+await call('backupSettingsGet', { who: leadership });
+const savedBackups = (await call('backupSettingsPut', {
+  who: leadership, body: { d1Schedule: '6h', driveSchedule: 'weekly' },
+})).json;
+if (savedBackups.d1Schedule !== '6h' || savedBackups.driveSchedule !== 'weekly' || savedBackups.d1UtcHour !== 3) {
+  fail('backup settings', 'expected saved schedules and preserved UTC hour', savedBackups);
+}
 await call('clubSettingsPut', { who: officer, body: club, expect: 403 });
 await call('clubSettingsPut', { who: syncOwner, body: { location: 'Seattle, WA', clubTimezone: 'America/Los_Angeles' } });
 // Organization name, teams and organization setup (leadership only). The seeded install is

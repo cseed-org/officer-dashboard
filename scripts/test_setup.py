@@ -1453,18 +1453,23 @@ class VerifyTests(LauncherCase):
 
     PS = '{"Service":"dashboard","State":"running","Health":"healthy"}'
     SYNC = '{"state":"off","detail":"Not configured."}'
+    BACKUP = '{"d1Schedule":"6h","d1UtcHour":3,"driveSchedule":"weekly"}'
 
     def setUp(self):
         super().setUp()
         self.pin()
         self.compose_ps = []
         self.sync_calls = []
+        self.schedule_calls = []
         self.ps_fails = False
         run = self.docker.run
 
         def fake_run(args, env=None):
             if args[:2] == ['docker', 'compose'] and 'exec' in args:
                 self.docker.calls.append(list(args))
+                if args[-2:] == ['/app/dashboard-backup', 'schedule']:
+                    self.schedule_calls.append(list(args))
+                    return self.BACKUP
                 self.sync_calls.append(list(args))
                 return self.SYNC
             if args[:2] == ['docker', 'compose'] and 'ps' in args:
@@ -1483,9 +1488,10 @@ class VerifyTests(LauncherCase):
         before = self.files()
         self.assertEqual(self.launch('verify'), 0, self.err)
         args, stdin = self.container()
-        self.assertEqual(json.loads(stdin), {'ps': self.PS, 'access_sync': self.SYNC})
+        self.assertEqual(json.loads(stdin), {'ps': self.PS, 'access_sync': self.SYNC, 'backup_schedule': self.BACKUP})
         # The sync's state comes from the dashboard container, read-only (PR 9 final pass).
         self.assertEqual(self.sync_calls[0][-6:], ['exec', '-T', 'dashboard', '/app/dashboard', 'access-sync', 'status'])
+        self.assertEqual(self.schedule_calls[0][-5:], ['exec', '-T', 'backup', '/app/dashboard-backup', 'schedule'])
         self.assertEqual(args[args.index('--network') + 1], 'bridge')
         self.assertEqual(args[args.index('--user') + 1], '0:0')
         self.assertEqual([args[i + 1] for i, a in enumerate(args) if a == '--cap-add'], setup.READ_CAPS)

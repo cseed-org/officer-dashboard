@@ -114,6 +114,8 @@ DELETE /api/subteams/missing/permissions/admin
 		{"", `
 PUT /api/org-setup/sign-in-email
 GET /api/settings/connections
+GET /api/settings/backups
+PUT /api/settings/backups
 PUT /api/settings/connections/discord-bot
 DELETE /api/settings/connections/discord-bot
 POST /api/settings/connections/discord-bot/test

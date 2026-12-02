@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"officerdashboard/internal/backupcadence"
 	"officerdashboard/internal/calendar"
 	"officerdashboard/internal/drivebackup"
 	"officerdashboard/internal/files"
@@ -33,7 +34,7 @@ func driveBackupCmd(args []string, getenv func(string) string, stdout io.Writer)
 		return fmt.Errorf("unknown drive-backup command %q (list or restore)", cmd)
 	}
 	fs := flag.NewFlagSet("drive-backup", flag.ContinueOnError)
-	kind := fs.String("kind", "", "which copies: daily or monthly (default)")
+	kind := fs.String("kind", "", "which copies: daily, weekly or monthly (defaults to the saved schedule)")
 	name := fs.String("name", "", "exact Drive file name to restore (default: the newest)")
 	latest := fs.Bool("latest", false, "restore the newest copy")
 	output := fs.String("output", "", "new file for the verified ciphertext; never overwritten")
@@ -53,7 +54,7 @@ func driveBackupCmd(args []string, getenv func(string) string, stdout io.Writer)
 	// is missing, and creating an empty one would defeat the entrypoint's missing-DB boot
 	// guard. The total-loss path is the Drive web UI plus backup.py restore --input.
 	if _, err := os.Stat(s.DBPath); errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("%s is missing: without the dashboard database there is no stored Drive sign-in to use. Download the snapshot from the Drive web UI (Backups/daily or Backups/monthly) and restore it offline with: backup.py restore --input <file> --identity <age identity> --output <new db>", s.DBPath)
+		return fmt.Errorf("%s is missing: without the dashboard database there is no stored Drive sign-in to use. Download the snapshot from the Drive web UI (Backups) and restore it offline with: backup.py restore --input <file> --identity <age identity> --output <new db>", s.DBPath)
 	} else if err != nil {
 		return err
 	}
@@ -64,6 +65,16 @@ func driveBackupCmd(args []string, getenv func(string) string, stdout io.Writer)
 	defer db.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
+	if *kind == "" && *name == "" {
+		saved, err := db.Read().BackupSettings(ctx)
+		if err != nil {
+			return err
+		}
+		*kind = string(saved.DriveSchedule)
+		if saved.DriveSchedule == backupcadence.DriveOff {
+			*kind = string(backupcadence.DriveMonthly)
+		}
+	}
 	drive, err := connectDrive(ctx, s, db, nil)
 	if err != nil {
 		return err
@@ -75,7 +86,7 @@ func driveBackupCmd(args []string, getenv func(string) string, stdout io.Writer)
 		}
 		kinds := []string{*kind}
 		if *kind == "all" {
-			kinds = []string{"daily", "monthly"}
+			kinds = []string{"daily", "weekly", "monthly"}
 		}
 		for _, k := range kinds {
 			copies, err := drivebackup.List(ctx, drive, k)

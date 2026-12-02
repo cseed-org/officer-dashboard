@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"officerdashboard/internal/accesssync"
+	"officerdashboard/internal/backupcadence"
 	"officerdashboard/internal/backupstatus"
 	"officerdashboard/internal/drivebackup"
 )
@@ -52,6 +53,10 @@ func (c *Ctx) setupStatus() error {
 		docsURL = setupDocs
 	}
 	history, err := s.db.Read().SetupHistory(c.Context())
+	if err != nil {
+		return err
+	}
+	backupSettings, err := s.db.Read().BackupSettings(c.Context())
 	if err != nil {
 		return err
 	}
@@ -100,7 +105,7 @@ func (c *Ctx) setupStatus() error {
 	}
 	detail += " ; Last export: " + lastExport
 	// The uploader verifies uploads but does not persist their timestamps.
-	detail += " ; Last verified backup upload: managed by the backup container ; " + setupOutbox(drivebackup.OutboxDir(s.db.Path))
+	detail += " ; Last verified backup upload: managed by the backup container ; " + setupOutbox(drivebackup.OutboxDir(s.db.Path), backupSettings.DriveSchedule)
 	entries = append(entries, setupIntegration{"drive", "Google Drive", state, detail, "connect", docsURL})
 	email, reconnect, last, err := c.orgGoogleState()
 	if err != nil {
@@ -140,7 +145,7 @@ func (c *Ctx) setupStatus() error {
 	} else {
 		add("sealing-key", "Token sealing key", len(s.cfg.SealingKey) > 0, "Run scripts/setup host --yes on the host, then recreate the dashboard container. Until then the Google OAuth client can't be changed in Settings.")
 	}
-	steps, err := c.setupSteps()
+	steps, err := c.setupSteps(backupSettings.D1().MaxAge())
 	if err != nil {
 		return err
 	}
@@ -151,7 +156,7 @@ func (c *Ctx) setupStatus() error {
 
 // setupSteps lists the scripts/setup steps in install order, each with whether it looks
 // done and the command that does it.
-func (c *Ctx) setupSteps() ([]setupStep, error) {
+func (c *Ctx) setupSteps(backupMaxAge time.Duration) ([]setupStep, error) {
 	s := c.S
 	const verify = "scripts/setup verify"
 	steps := []setupStep{}
@@ -194,8 +199,8 @@ func (c *Ctx) setupSteps() ([]setupStep, error) {
 			"scripts/setup kit --age-recipient age1…")
 	case note.LastSuccess.IsZero():
 		step("backups", "Backups", "todo", "No backup has succeeded yet. Last attempt "+at(note.LastAttempt)+".", verify)
-	case s.now().Sub(note.LastSuccess) > note.MaxAge():
-		step("backups", "Backups", "todo", fmt.Sprintf("The last backup succeeded %s, more than %.0f hours ago. Last attempt %s.", at(note.LastSuccess), note.MaxAge().Hours(), at(note.LastAttempt)), verify)
+	case s.now().Sub(note.LastSuccess) > backupMaxAge:
+		step("backups", "Backups", "todo", fmt.Sprintf("The last backup succeeded %s, more than %.0f hours ago. Last attempt %s.", at(note.LastSuccess), backupMaxAge.Hours(), at(note.LastAttempt)), verify)
 	default:
 		step("backups", "Backups", "done", "The last backup succeeded "+at(note.LastSuccess)+".", verify)
 	}
@@ -236,15 +241,11 @@ func setupRun(ms int64) string {
 
 // setupOutbox reads local metadata only. Never include paths, filenames or raw errors
 // in the response. The oldest timestamp shows how long a pending file has waited.
-func setupOutbox(dir string) string {
+func setupOutbox(dir string, schedule backupcadence.Drive) string {
 	entries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
 		return "Outbox exists: false"
 	}
-	if err != nil {
-		return "Outbox exists: true ; Outbox readable: false"
-	}
-	schedule, err := drivebackup.OutboxSchedule(dir)
 	if err != nil {
 		return "Outbox exists: true ; Outbox readable: false"
 	}

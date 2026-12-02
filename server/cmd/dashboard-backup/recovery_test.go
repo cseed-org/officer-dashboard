@@ -26,7 +26,7 @@ import (
 
 func runRecoveryPass() error {
 	return locked(func() error {
-		return scheduled(backupcadence.D1{UTCHour: 3}, backupcadence.DriveMonthly, time.Now())
+		return scheduled(backupcadence.DefaultSettings().D1(), backupcadence.DriveMonthly, time.Now())
 	})
 }
 
@@ -105,7 +105,7 @@ func TestDownloadDoesNotReplaceConcurrentDestination(t *testing.T) {
 func TestRelativeDatabasePathsAndCheckpointPreservation(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("DB_PATH", "./relative%20?#.db")
-	db, err := openDB(dbPath(), false)
+	db, err := openDB(dbPath(), "rwc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestKilledRecoveryDownloadRestartsWithoutAcceptingPartialFile(t *testing.T)
 func TestSIGTERMCleansPlaintextAndRestartReclaimsAbandonedWork(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("DB_PATH", filepath.Join(dir, "dashboard.db"))
-	db, err := openDB(dbPath(), false)
+	db, err := openDB(dbPath(), "rwc")
 	if err != nil {
 		t.Fatal(err)
 	}

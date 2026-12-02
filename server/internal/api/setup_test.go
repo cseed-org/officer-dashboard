@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"officerdashboard/internal/auth"
-	"officerdashboard/internal/backupcadence"
 	"officerdashboard/internal/backupstatus"
 	"officerdashboard/internal/calendar"
 	"officerdashboard/internal/cfsync"
@@ -281,6 +280,7 @@ func TestSetupDocsURLCanBeConfigured(t *testing.T) {
 func TestSetupStatusStepsFromWhatTheServerKnows(t *testing.T) {
 	e := newEnv(t)
 	dir := filepath.Dir(e.db.Path)
+	e.exec(`INSERT INTO backup_settings VALUES (1, 'hourly', 3, 'monthly')`)
 	steps := func() map[string]map[string]any {
 		t.Helper()
 		r := e.mustOK(e.get("/api/setup/status", e.as("user-leadership")))
@@ -327,11 +327,11 @@ func TestSetupStatusStepsFromWhatTheServerKnows(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			_ = os.Remove(filepath.Join(dir, backupstatus.File))
 			if !c.success.IsZero() {
-				if err := backupstatus.Record(dir, c.success, true, true, backupcadence.D1{Hourly: true}); err != nil {
+				if err := backupstatus.Record(dir, c.success, true, true); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if err := backupstatus.Record(dir, testNow.Add(-10*time.Minute), !c.success.IsZero() && c.success.After(testNow.Add(-10*time.Minute)), c.recipient, backupcadence.D1{Hourly: true}); err != nil {
+			if err := backupstatus.Record(dir, testNow.Add(-10*time.Minute), !c.success.IsZero() && c.success.After(testNow.Add(-10*time.Minute)), c.recipient); err != nil {
 				t.Fatal(err)
 			}
 			b := steps()["backups"]

@@ -1,8 +1,8 @@
 // Package backupstatus is the note the backup service leaves in the data volume after
 // each scheduled backup, so that the dashboard's setup page can say when backups last
 // succeeded without seeing backup.env or the backup store. Both containers mount the same
-// volume (compose.cloudflare.yml), as for the Drive outbox. The note holds times,
-// the D1 schedule and whether a recipient is set.
+// volume (compose.cloudflare.yml), as for the Drive outbox. The note holds times and
+// whether a recipient is set: never a path, a credential or an error text.
 package backupstatus
 
 import (
@@ -13,8 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-
-	"officerdashboard/internal/backupcadence"
 )
 
 // File is the note's name, beside the database.
@@ -28,12 +26,6 @@ type Status struct {
 	LastAttempt  time.Time `json:"last_attempt"`
 	LastSuccess  time.Time `json:"last_success,omitzero"`
 	RecipientSet bool      `json:"recipient_set"`
-	Schedule     string    `json:"schedule,omitempty"`
-}
-
-// MaxAge follows the recorded cadence. Notes from earlier releases came from an hourly loop.
-func (s Status) MaxAge() time.Duration {
-	return (backupcadence.D1{Hourly: s.Schedule != "daily"}).MaxAge()
 }
 
 // Read returns the note in dataDir, or nil when the backup service has not written one.
@@ -62,16 +54,12 @@ func Read(dataDir string) (*Status, error) {
 // Record notes one scheduled attempt at now: it succeeded or not, and whether
 // BACKUP_AGE_RECIPIENT is set. The last success of an earlier run is kept. The note is
 // replaced atomically, so a reader never sees half of it.
-func Record(dataDir string, now time.Time, succeeded, recipientSet bool, schedule backupcadence.D1) error {
+func Record(dataDir string, now time.Time, succeeded, recipientSet bool) error {
 	s := Status{}
 	if old, err := Read(dataDir); err == nil && old != nil {
 		s.LastSuccess = old.LastSuccess
 	}
 	s.LastAttempt, s.RecipientSet = now.UTC(), recipientSet
-	s.Schedule = "daily"
-	if schedule.Hourly {
-		s.Schedule = "hourly"
-	}
 	if succeeded {
 		s.LastSuccess = now.UTC()
 	}

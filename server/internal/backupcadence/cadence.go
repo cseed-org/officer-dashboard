@@ -3,6 +3,7 @@ package backupcadence
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -15,18 +16,29 @@ const (
 )
 
 type D1 struct {
-	Hourly  bool
+	Mode    D1Mode
 	UTCHour int
 }
 
+type D1Mode string
+
+const (
+	D1Hourly   D1Mode = "hourly"
+	D1SixHours D1Mode = "6h"
+	D1Daily    D1Mode = "daily"
+)
+
+func (m D1Mode) Valid() bool {
+	return m == D1Hourly || m == D1SixHours || m == D1Daily
+}
+
 func ParseD1(getenv func(string) string) (D1, error) {
-	s := D1{UTCHour: 3}
-	switch strings.TrimSpace(getenv(D1ScheduleKey)) {
-	case "", "daily":
-	case "hourly":
-		s.Hourly = true
-	default:
-		return D1{}, errors.New(D1ScheduleKey + " must be daily or hourly")
+	s := DefaultSettings().D1()
+	if mode := D1Mode(strings.TrimSpace(getenv(D1ScheduleKey))); mode != "" {
+		if !mode.Valid() {
+			return D1{}, errors.New(D1ScheduleKey + " must be hourly, 6h or daily")
+		}
+		s.Mode = mode
 	}
 	if value := strings.TrimSpace(getenv(D1HourKey)); value != "" {
 		hour, err := strconv.Atoi(value)
@@ -39,17 +51,21 @@ func ParseD1(getenv func(string) string) (D1, error) {
 }
 
 func (s D1) Interval() time.Duration {
-	if s.Hourly {
+	switch s.Mode {
+	case D1Hourly:
 		return time.Hour
+	case D1SixHours:
+		return 6 * time.Hour
+	default:
+		return 24 * time.Hour
 	}
-	return 24 * time.Hour
 }
 
 // Slot returns the start of the backup period that contains now.
 func (s D1) Slot(now time.Time) time.Time {
 	now = now.UTC()
-	if s.Hourly {
-		return now.Truncate(time.Hour)
+	if s.Mode != D1Daily {
+		return now.Truncate(s.Interval())
 	}
 	start := time.Date(now.Year(), now.Month(), now.Day(), s.UTCHour, 0, 0, 0, time.UTC)
 	if now.Before(start) {
@@ -76,22 +92,64 @@ type Drive string
 
 const (
 	DriveMonthly Drive = "monthly"
-	DriveDaily   Drive = "daily"
+	DriveWeekly  Drive = "weekly"
 	DriveOff     Drive = "off"
-
-	// DrivePolicyFile carries the backup.env policy to the uploader via the outbox.
-	DrivePolicyFile = ".schedule"
 )
 
+func (d Drive) Valid() bool {
+	return d == DriveMonthly || d == DriveWeekly || d == DriveOff
+}
+
 func ParseDrive(value string) (Drive, error) {
-	switch Drive(strings.TrimSpace(value)) {
-	case "", DriveMonthly:
-		return DriveMonthly, nil
-	case DriveDaily:
-		return DriveDaily, nil
-	case DriveOff:
-		return DriveOff, nil
-	default:
-		return "", errors.New(DriveKey + " must be monthly, daily or off")
+	d := Drive(strings.TrimSpace(value))
+	if d == "" {
+		d = DefaultSettings().DriveSchedule
 	}
+	if !d.Valid() {
+		return "", errors.New(DriveKey + " must be off, weekly or monthly")
+	}
+	return d, nil
+}
+
+func (d Drive) Period(now time.Time) string {
+	now = now.UTC()
+	switch d {
+	case DriveWeekly:
+		year, week := now.ISOWeek()
+		return fmt.Sprintf("%04d-W%02d", year, week)
+	case DriveMonthly:
+		return now.Format("2006-01")
+	default:
+		return ""
+	}
+}
+
+type Settings struct {
+	D1Schedule    D1Mode `json:"d1Schedule"`
+	D1UTCHour     int    `json:"d1UtcHour"`
+	DriveSchedule Drive  `json:"driveSchedule"`
+}
+
+func DefaultSettings() Settings {
+	return Settings{D1Schedule: D1Daily, D1UTCHour: 3, DriveSchedule: DriveMonthly}
+}
+
+func (s Settings) D1() D1 {
+	return D1{Mode: s.D1Schedule, UTCHour: s.D1UTCHour}
+}
+
+func (s Settings) Valid() bool {
+	return s.D1Schedule.Valid() && s.D1UTCHour >= 0 && s.D1UTCHour <= 23 && s.DriveSchedule.Valid()
+}
+
+func FromEnv(getenv func(string) string) (Settings, error) {
+	d1, err := ParseD1(getenv)
+	if err != nil {
+		return Settings{}, err
+	}
+	drive, err := ParseDrive(getenv(DriveKey))
+	if err != nil {
+		return Settings{}, err
+	}
+	return Settings{D1Schedule: d1.Mode, D1UTCHour: d1.UTCHour, DriveSchedule: drive}, nil
 }

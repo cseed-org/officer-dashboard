@@ -49,12 +49,14 @@ func writeOutbox(t *testing.T, dir, name string, body []byte, created time.Time)
 	if err := os.WriteFile(filepath.Join(dir, name), body, 0640); err != nil {
 		t.Fatal(err)
 	}
-	m := Manifest{SHA256: sha, Size: int64(len(body)), Created: created.UTC().Format(time.RFC3339), Kind: "daily"}
-	if monthNameRE.MatchString(name) {
-		m.Kind = "monthly"
-	} else if err := os.WriteFile(filepath.Join(dir, backupcadence.DrivePolicyFile), []byte("daily\n"), 0640); err != nil {
-		t.Fatal(err)
+	kind := "daily"
+	switch {
+	case monthNameRE.MatchString(name):
+		kind = "monthly"
+	case weekNameRE.MatchString(name):
+		kind = "weekly"
 	}
+	m := Manifest{SHA256: sha, Size: int64(len(body)), Created: created.UTC().Format(time.RFC3339), Kind: kind}
 	raw, _ := json.Marshal(m)
 	manifest := strings.TrimSuffix(name, ".db.gz.age") + ".json"
 	if err := os.WriteFile(filepath.Join(dir, manifest), raw, 0640); err != nil {
@@ -73,106 +75,69 @@ func outboxFiles(t *testing.T, dir string) []string {
 	}
 	var names []string
 	for _, e := range entries {
-		if e.Name() != backupcadence.DrivePolicyFile {
-			names = append(names, e.Name())
-		}
+		names = append(names, e.Name())
 	}
 	return names
 }
 
-func TestUploadPublishesDailyAndMonthly(t *testing.T) {
-	dir := t.TempDir()
-	outbox := filepath.Join(dir, "drive-outbox")
+func TestUploadPublishesOnlyWeeklyWhenSelected(t *testing.T) {
+	outbox := t.TempDir()
 	now := time.Date(2026, 11, 21, 8, 0, 0, 0, time.UTC)
-	writeOutbox(t, outbox, "dashboard-2026-11-20.db.gz.age", []byte("ciphertext day one"), now.Add(-24*time.Hour))
+	body := []byte("weekly ciphertext")
+	name := "dashboard-2026-W47.db.gz.age"
+	writeOutbox(t, outbox, name, body, now.Add(-24*time.Hour))
+	writeOutbox(t, outbox, "dashboard-2026-11.db.gz.age", []byte("monthly ciphertext"), now.Add(-24*time.Hour))
 	fake := drivefake.New()
-	svc := &Service{Drive: staticDrive(testDrive(fake)), Outbox: outbox, Now: func() time.Time { return now }}
+	svc := &Service{Drive: staticDrive(testDrive(fake)), Outbox: outbox, Now: func() time.Time { return now },
+		Schedule: func(context.Context) (backupcadence.Drive, error) { return backupcadence.DriveWeekly, nil }}
 	if err := svc.RunOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	sum := sha256.Sum256([]byte("ciphertext day one"))
-	sha := hex.EncodeToString(sum[:])
-	daily := fake.Path("Backups", "daily", "dashboard-2026-11-20.db.gz.age")
-	if daily == nil {
-		t.Fatal("daily copy missing in Drive")
+	sum := sha256.Sum256(body)
+	weekly := fake.Path("Backups", "weekly", name)
+	if weekly == nil || string(weekly.Body) != string(body) || weekly.AppProperties["kind"] != "weekly" ||
+		weekly.AppProperties["sha256"] != hex.EncodeToString(sum[:]) {
+		t.Fatal("weekly copy with its metadata is missing")
 	}
-	if daily.AppProperties["sha256"] != sha || daily.AppProperties["kind"] != "daily" || daily.AppProperties["size"] == "" {
-		t.Fatalf("daily appProperties: %v", daily.AppProperties)
+	if fake.Path("Backups", "monthly") != nil {
+		t.Fatal("weekly mode uploaded a monthly copy")
 	}
-	if string(daily.Body) != "ciphertext day one" {
-		t.Fatal("daily content mismatch")
-	}
-	monthly := fake.Path("Backups", "monthly", "dashboard-2026-11.db.gz.age")
-	if monthly == nil {
-		t.Fatal("monthly copy missing in Drive")
-	}
-	if monthly.AppProperties["kind"] != "monthly" || monthly.AppProperties["sha256"] != sha {
-		t.Fatalf("monthly appProperties: %v", monthly.AppProperties)
-	}
-	if left := outboxFiles(t, outbox); len(left) != 0 {
-		t.Fatalf("outbox not cleaned: %v", left)
+	if left := outboxFiles(t, outbox); len(left) != 2 || left[0] != "dashboard-2026-11.db.gz.age" {
+		t.Fatalf("the unused monthly pair should wait: %v", left)
 	}
 }
 
-func TestIdenticalRemoteIsSkipped(t *testing.T) {
-	dir := t.TempDir()
-	outbox := filepath.Join(dir, "drive-outbox")
-	now := time.Date(2026, 11, 21, 8, 0, 0, 0, time.UTC)
-	body := []byte("ciphertext day one")
-	writeOutbox(t, outbox, "dashboard-2026-11-20.db.gz.age", body, now.Add(-24*time.Hour))
+func TestExistingMonthlyCopyIsPreserved(t *testing.T) {
+	outbox := t.TempDir()
+	now := time.Date(2026, 11, 22, 8, 0, 0, 0, time.UTC)
 	fake := drivefake.New()
-	sum := sha256.Sum256(body)
-	backups := fake.Add(drivefake.File{Name: "Backups", MimeType: drivefake.FolderMIME})
-	dailyID := fake.Add(drivefake.File{Name: "daily", MimeType: drivefake.FolderMIME, Parent: backups})
-	monthlyID := fake.Add(drivefake.File{Name: "monthly", MimeType: drivefake.FolderMIME, Parent: backups})
-	fake.Add(drivefake.File{Name: "dashboard-2026-11-20.db.gz.age", Parent: dailyID, Body: body,
-		AppProperties: map[string]string{"sha256": hex.EncodeToString(sum[:]), "kind": "daily"}})
-	fake.Add(drivefake.File{Name: "dashboard-2026-11.db.gz.age", Parent: monthlyID, Body: body,
-		AppProperties: map[string]string{"sha256": hex.EncodeToString(sum[:]), "kind": "monthly"}})
 	svc := &Service{Drive: staticDrive(testDrive(fake)), Outbox: outbox, Now: func() time.Time { return now }}
-	if err := svc.RunOnce(context.Background()); err != nil {
-		t.Fatal(err)
+	name := "dashboard-2026-11.db.gz.age"
+	for _, body := range []string{"first ciphertext", "first ciphertext", "replacement attempt"} {
+		writeOutbox(t, outbox, name, []byte(body), now.Add(-24*time.Hour))
+		if err := svc.RunOnce(context.Background()); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if n := fake.Count(http.MethodPost, "/upload/"); n != 0 {
-		t.Fatalf("identical remote was re-uploaded (%d uploads)", n)
+	monthly := fake.Path("Backups", "monthly", name)
+	if monthly == nil || string(monthly.Body) != "first ciphertext" {
+		t.Fatal("the first monthly copy was lost")
+	}
+	if n := fake.Count(http.MethodPost, "/upload/"); n != 1 {
+		t.Fatalf("expected one upload, got %d", n)
 	}
 	if left := outboxFiles(t, outbox); len(left) != 0 {
 		t.Fatalf("outbox not cleaned after skip: %v", left)
 	}
 }
 
-func TestMonthlyUploadedOncePerMonth(t *testing.T) {
-	dir := t.TempDir()
-	outbox := filepath.Join(dir, "drive-outbox")
-	now := time.Date(2026, 11, 22, 8, 0, 0, 0, time.UTC)
-	writeOutbox(t, outbox, "dashboard-2026-11-20.db.gz.age", []byte("ciphertext day one"), now.Add(-48*time.Hour))
-	writeOutbox(t, outbox, "dashboard-2026-11-21.db.gz.age", []byte("ciphertext day two"), now.Add(-24*time.Hour))
-	fake := drivefake.New()
-	svc := &Service{Drive: staticDrive(testDrive(fake)), Outbox: outbox, Now: func() time.Time { return now }}
-	if err := svc.RunOnce(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if monthly := fake.Path("Backups", "monthly", "dashboard-2026-11.db.gz.age"); monthly == nil {
-		t.Fatal("monthly copy missing")
-	}
-	monthlyID := fake.Path("Backups", "monthly").ID
-	if n := len(fake.Children(monthlyID)); n != 1 {
-		t.Fatalf("monthly copies after two same-month days: %d, want 1", n)
-	}
-	if left := outboxFiles(t, outbox); len(left) != 0 {
-		t.Fatalf("outbox not cleaned: %v", left)
-	}
-}
-
 func TestDefaultUploadsOnlyDueMonthlyCopies(t *testing.T) {
 	outbox := t.TempDir()
 	now := time.Date(2026, 11, 2, 3, 0, 0, 0, time.UTC)
-	policy := filepath.Join(outbox, backupcadence.DrivePolicyFile)
+	selected := backupcadence.DriveMonthly
 	// A daily file left by the previous release should neither upload nor alert.
 	writeOutbox(t, outbox, "dashboard-2026-10-31.db.gz.age", []byte("legacy"), now.Add(-72*time.Hour))
-	if err := os.Remove(policy); err != nil {
-		t.Fatal(err)
-	}
+
 	fake := drivefake.New()
 	resolved := 0
 	ctx := context.Background()
@@ -182,21 +147,18 @@ func TestDefaultUploadsOnlyDueMonthlyCopies(t *testing.T) {
 			return testDrive(fake), nil
 		},
 		Outbox: outbox, Now: func() time.Time { return now },
-		Alert: func(_ context.Context, key, message string) { t.Errorf("unexpected alert %s: %s", key, message) },
+		Schedule: func(context.Context) (backupcadence.Drive, error) { return selected, nil },
+		Alert:    func(_ context.Context, key, message string) { t.Errorf("unexpected alert %s: %s", key, message) },
 	}
 	if err := svc.RunOnce(ctx); err != nil || resolved != 0 {
 		t.Fatalf("default monthly pass with nothing due = %v, Drive resolved %d times", err, resolved)
 	}
 	writeOutbox(t, outbox, "dashboard-2026-11.db.gz.age", []byte("current month"), now.Add(-24*time.Hour))
-	if err := os.WriteFile(policy, []byte("off\n"), 0640); err != nil {
-		t.Fatal(err)
-	}
+	selected = backupcadence.DriveOff
 	if err := svc.RunOnce(ctx); err != nil || resolved != 0 {
 		t.Fatalf("disabled pass = %v, Drive resolved %d times", err, resolved)
 	}
-	if err := os.Remove(policy); err != nil {
-		t.Fatal(err)
-	}
+	selected = backupcadence.DriveMonthly
 	if err := svc.RunOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -209,38 +171,41 @@ func TestDefaultUploadsOnlyDueMonthlyCopies(t *testing.T) {
 }
 
 func TestRetentionKeepsNewest(t *testing.T) {
-	dir := t.TempDir()
-	outbox := filepath.Join(dir, "drive-outbox")
-	now := time.Date(2026, 11, 21, 8, 0, 0, 0, time.UTC)
-	writeOutbox(t, outbox, "dashboard-2026-11-20.db.gz.age", []byte("today ciphertext"), now.Add(-24*time.Hour))
-	fake := drivefake.New()
-	backups := fake.Add(drivefake.File{Name: "Backups", MimeType: drivefake.FolderMIME})
-	dailyID := fake.Add(drivefake.File{Name: "daily", MimeType: drivefake.FolderMIME, Parent: backups})
-	monthlyID := fake.Add(drivefake.File{Name: "monthly", MimeType: drivefake.FolderMIME, Parent: backups})
-	for day := 1; day <= 30; day++ {
-		fake.Add(drivefake.File{Name: fmt.Sprintf("dashboard-2026-09-%02d.db.gz.age", day), Parent: dailyID, Body: []byte("old")})
-	}
-	months := []string{"2025-11", "2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10"}
-	for _, month := range months {
-		fake.Add(drivefake.File{Name: "dashboard-" + month + ".db.gz.age", Parent: monthlyID, Body: []byte("old")})
-	}
-	svc := &Service{Drive: staticDrive(testDrive(fake)), Outbox: outbox, Now: func() time.Time { return now }}
-	if err := svc.RunOnce(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	daily := fake.Children(dailyID)
-	if len(daily) != DailyKeep {
-		t.Fatalf("daily copies after retention: %d, want %d", len(daily), DailyKeep)
-	}
-	if daily[0].Name != "dashboard-2026-09-02.db.gz.age" {
-		t.Fatalf("oldest kept daily: %s", daily[0].Name)
-	}
-	monthly := fake.Children(monthlyID)
-	if len(monthly) != MonthlyKeep {
-		t.Fatalf("monthly copies after retention: %d, want %d", len(monthly), MonthlyKeep)
-	}
-	if monthly[0].Name != "dashboard-2025-12.db.gz.age" || monthly[len(monthly)-1].Name != "dashboard-2026-11.db.gz.age" {
-		t.Fatalf("kept monthly range: %s .. %s", monthly[0].Name, monthly[len(monthly)-1].Name)
+	for _, schedule := range []backupcadence.Drive{backupcadence.DriveMonthly, backupcadence.DriveWeekly} {
+		t.Run(string(schedule), func(t *testing.T) {
+			outbox := t.TempDir()
+			now := time.Date(2026, 11, 21, 8, 0, 0, 0, time.UTC)
+			fake := drivefake.New()
+			backups := fake.Add(drivefake.File{Name: "Backups", MimeType: drivefake.FolderMIME})
+			folder := fake.Add(drivefake.File{Name: string(schedule), MimeType: drivefake.FolderMIME, Parent: backups})
+			legacy := fake.Add(drivefake.File{Name: "daily", MimeType: drivefake.FolderMIME, Parent: backups})
+			fake.Add(drivefake.File{Name: "dashboard-2025-01-01.db.gz.age", Parent: legacy, Body: []byte("legacy")})
+			keep := MonthlyKeep
+			previous := func(n int) time.Time { return now.AddDate(0, -n, 0) }
+			if schedule == backupcadence.DriveWeekly {
+				keep = WeeklyKeep
+				previous = func(n int) time.Time { return now.AddDate(0, 0, -7*n) }
+			}
+			name := func(n int) string { return "dashboard-" + schedule.Period(previous(n)) + ".db.gz.age" }
+			for n := 1; n <= keep; n++ {
+				fake.Add(drivefake.File{Name: name(n), Parent: folder, Body: []byte("old")})
+			}
+			writeOutbox(t, outbox, name(0), []byte("new"), now)
+			svc := &Service{Drive: staticDrive(testDrive(fake)), Outbox: outbox, Now: func() time.Time { return now },
+				Schedule: func(context.Context) (backupcadence.Drive, error) { return schedule, nil }}
+			if err := svc.RunOnce(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if n := len(fake.Children(folder)); n != keep {
+				t.Fatalf("kept %d backups, want %d", n, keep)
+			}
+			if fake.Path("Backups", string(schedule), name(keep)) != nil || fake.Path("Backups", string(schedule), name(0)) == nil {
+				t.Fatal("retention should remove the oldest backup and keep the newest")
+			}
+			if len(fake.Children(legacy)) != 1 {
+				t.Fatal("retention modified legacy daily backups")
+			}
+		})
 	}
 }
 
@@ -248,7 +213,7 @@ func TestQuotaErrorKeepsOutboxAndAlerts(t *testing.T) {
 	dir := t.TempDir()
 	outbox := filepath.Join(dir, "drive-outbox")
 	now := time.Date(2026, 11, 21, 8, 0, 0, 0, time.UTC)
-	writeOutbox(t, outbox, "dashboard-2026-11-20.db.gz.age", []byte("ciphertext"), now.Add(-24*time.Hour))
+	writeOutbox(t, outbox, "dashboard-2026-11.db.gz.age", []byte("ciphertext"), now.Add(-24*time.Hour))
 	fake := drivefake.New()
 	fake.Fail = func(req *http.Request) *http.Response {
 		if req.Method == http.MethodPost && strings.HasPrefix(req.URL.Path, "/upload/") {
@@ -285,8 +250,8 @@ func TestFailingFileDoesNotBlockNewer(t *testing.T) {
 	outbox := filepath.Join(dir, "drive-outbox")
 	now := time.Date(2026, 11, 21, 8, 0, 0, 0, time.UTC)
 	// The older pair's manifest lies about the sha: a permanent failure.
-	writeOutbox(t, outbox, "dashboard-2026-11-19.db.gz.age", []byte("older ciphertext"), now.Add(-30*time.Hour))
-	manifestPath := filepath.Join(outbox, "dashboard-2026-11-19.json")
+	writeOutbox(t, outbox, "dashboard-2026-10.db.gz.age", []byte("older ciphertext"), now.Add(-30*time.Hour))
+	manifestPath := filepath.Join(outbox, "dashboard-2026-10.json")
 	raw, _ := os.ReadFile(manifestPath)
 	var m Manifest
 	if err := json.Unmarshal(raw, &m); err != nil {
@@ -298,7 +263,7 @@ func TestFailingFileDoesNotBlockNewer(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The newer pair is fine.
-	writeOutbox(t, outbox, "dashboard-2026-11-20.db.gz.age", []byte("newer ciphertext"), now.Add(-24*time.Hour))
+	writeOutbox(t, outbox, "dashboard-2026-11.db.gz.age", []byte("newer ciphertext"), now.Add(-24*time.Hour))
 	fake := drivefake.New()
 	var alerts []string
 	svc := &Service{
@@ -308,17 +273,17 @@ func TestFailingFileDoesNotBlockNewer(t *testing.T) {
 	if err := svc.RunOnce(context.Background()); err != nil {
 		t.Fatalf("one bad file failed the pass: %v", err)
 	}
-	if daily := fake.Path("Backups", "daily", "dashboard-2026-11-20.db.gz.age"); daily == nil {
+	if monthly := fake.Path("Backups", "monthly", "dashboard-2026-11.db.gz.age"); monthly == nil {
 		t.Fatal("newer snapshot was blocked by the older failure")
 	}
-	if daily := fake.Path("Backups", "daily", "dashboard-2026-11-19.db.gz.age"); daily != nil {
+	if monthly := fake.Path("Backups", "monthly", "dashboard-2026-10.db.gz.age"); monthly != nil {
 		t.Fatal("corrupt file was uploaded")
 	}
-	if len(alerts) != 1 || !strings.Contains(alerts[0], "dashboard-2026-11-19") {
+	if len(alerts) != 1 || !strings.Contains(alerts[0], "dashboard-2026-10") {
 		t.Fatalf("alerts: %v", alerts)
 	}
 	// The rejected pair is set aside and no longer scanned.
-	for _, name := range []string{"dashboard-2026-11-19.db.gz.age.rejected", "dashboard-2026-11-19.json.rejected"} {
+	for _, name := range []string{"dashboard-2026-10.db.gz.age.rejected", "dashboard-2026-10.json.rejected"} {
 		if _, err := os.Stat(filepath.Join(outbox, name)); err != nil {
 			t.Fatalf("rejected pair not set aside: %v", err)
 		}
@@ -335,15 +300,14 @@ func TestStuckOutboxAlerts(t *testing.T) {
 	dir := t.TempDir()
 	outbox := filepath.Join(dir, "drive-outbox")
 	now := time.Date(2026, 11, 25, 8, 0, 0, 0, time.UTC)
-	// 60h old: inside the sidecar's real cadence (cap 3, one publish per day), where the
-	// oldest waiting file reaches about 72h before eviction.
-	writeOutbox(t, outbox, "dashboard-2026-11-20.db.gz.age", []byte("ciphertext"), now.Add(-60*time.Hour))
+	// An actual pending monthly snapshot older than the stuck threshold should alert.
+	writeOutbox(t, outbox, "dashboard-2026-11.db.gz.age", []byte("ciphertext"), now.Add(-60*time.Hour))
 	var alerts []string
 	svc := &Service{
 		Outbox: outbox, Now: func() time.Time { return now },
 		Alert: func(_ context.Context, _, message string) { alerts = append(alerts, message) },
 	}
-	// Even with Drive disconnected, a snapshot waiting over 3 days alerts.
+	// The alert also fires when Drive is disconnected.
 	if err := svc.RunOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -356,7 +320,7 @@ func TestFreshOutboxDoesNotAlert(t *testing.T) {
 	dir := t.TempDir()
 	outbox := filepath.Join(dir, "drive-outbox")
 	now := time.Date(2026, 11, 21, 8, 0, 0, 0, time.UTC)
-	writeOutbox(t, outbox, "dashboard-2026-11-20.db.gz.age", []byte("ciphertext"), now.Add(-24*time.Hour))
+	writeOutbox(t, outbox, "dashboard-2026-11.db.gz.age", []byte("ciphertext"), now.Add(-24*time.Hour))
 	var alerts []string
 	svc := &Service{
 		Outbox: outbox, Now: func() time.Time { return now },
@@ -375,13 +339,13 @@ func TestMidPublishAndManifestMismatch(t *testing.T) {
 	outbox := filepath.Join(dir, "drive-outbox")
 	now := time.Date(2026, 11, 21, 8, 0, 0, 0, time.UTC)
 	// A ciphertext without its manifest yet is mid-publish and must be left alone.
-	writeOutbox(t, outbox, "dashboard-2026-11-19.db.gz.age", []byte("partial"), now.Add(-48*time.Hour))
-	if err := os.Remove(filepath.Join(outbox, "dashboard-2026-11-19.json")); err != nil {
+	writeOutbox(t, outbox, "dashboard-2026-10.db.gz.age", []byte("partial"), now.Add(-48*time.Hour))
+	if err := os.Remove(filepath.Join(outbox, "dashboard-2026-10.json")); err != nil {
 		t.Fatal(err)
 	}
 	// A manifest that does not match its file fails and keeps the pair for inspection.
-	writeOutbox(t, outbox, "dashboard-2026-11-20.db.gz.age", []byte("real ciphertext"), now.Add(-24*time.Hour))
-	manifestPath := filepath.Join(outbox, "dashboard-2026-11-20.json")
+	writeOutbox(t, outbox, "dashboard-2026-11.db.gz.age", []byte("real ciphertext"), now.Add(-24*time.Hour))
+	manifestPath := filepath.Join(outbox, "dashboard-2026-11.json")
 	raw, _ := os.ReadFile(manifestPath)
 	var m Manifest
 	if err := json.Unmarshal(raw, &m); err != nil {
@@ -405,10 +369,10 @@ func TestMidPublishAndManifestMismatch(t *testing.T) {
 		t.Fatalf("corrupt file uploaded (%d uploads)", n)
 	}
 	// The mid-publish file waits; the mismatched pair is set aside as .rejected.
-	if _, err := os.Stat(filepath.Join(outbox, "dashboard-2026-11-19.db.gz.age")); err != nil {
+	if _, err := os.Stat(filepath.Join(outbox, "dashboard-2026-10.db.gz.age")); err != nil {
 		t.Fatal("mid-publish file was touched")
 	}
-	for _, name := range []string{"dashboard-2026-11-20.db.gz.age.rejected", "dashboard-2026-11-20.json.rejected"} {
+	for _, name := range []string{"dashboard-2026-11.db.gz.age.rejected", "dashboard-2026-11.json.rejected"} {
 		if _, err := os.Stat(filepath.Join(outbox, name)); err != nil {
 			t.Fatalf("mismatched pair not set aside: %v", err)
 		}
@@ -446,7 +410,7 @@ func (s *stubStore) DeleteByID(_ context.Context, id string) error {
 func TestRetentionListError(t *testing.T) {
 	st := &stubStore{listErr: errors.New("drive unreachable")}
 	svc := &Service{}
-	if err := svc.retention(context.Background(), st, backupcadence.DriveDaily); err == nil {
+	if err := svc.retention(context.Background(), st, backupcadence.DriveWeekly); err == nil {
 		t.Fatal("List error not surfaced")
 	}
 	if len(st.deleted) != 0 {
@@ -458,12 +422,12 @@ func TestRetentionIgnoresForeignFiles(t *testing.T) {
 	// dashboard-notes.txt is not a backup copy: it must not count toward the cap, and a
 	// real copy must not be trashed early because of it.
 	entries := []files.Entry{{ID: "notes", Name: "dashboard-notes.txt"}}
-	for day := 1; day <= 31; day++ {
-		entries = append(entries, files.Entry{ID: fmt.Sprintf("f%02d", day), Name: fmt.Sprintf("dashboard-2026-09-%02d.db.gz.age", day)})
+	for day := 1; day <= WeeklyKeep+1; day++ {
+		entries = append(entries, files.Entry{ID: fmt.Sprintf("f%02d", day), Name: fmt.Sprintf("dashboard-2026-W%02d.db.gz.age", day)})
 	}
 	st := &stubStore{entries: entries}
 	svc := &Service{}
-	if err := svc.retention(context.Background(), st, backupcadence.DriveDaily); err != nil {
+	if err := svc.retention(context.Background(), st, backupcadence.DriveWeekly); err != nil {
 		t.Fatal(err)
 	}
 	if len(st.deleted) != 1 || st.deleted[0] != "f01" {

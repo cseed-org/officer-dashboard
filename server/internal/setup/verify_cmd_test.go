@@ -39,12 +39,18 @@ func TestVerifyBackupFreshnessFollowsSchedule(t *testing.T) {
 		{"daily past the threshold", "daily", 26*time.Hour + time.Second, verify.Problem},
 		{"hourly at the threshold", "hourly", 3 * time.Hour, verify.OK},
 		{"hourly past the threshold", "hourly", 3*time.Hour + time.Second, verify.Problem},
+		{"six-hour at the threshold", "6h", 8 * time.Hour, verify.OK},
+		{"six-hour past the threshold", "6h", 8*time.Hour + time.Second, verify.Problem},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			v := newVerifyInstall(t)
-			v.edit("backup.env", "BACKUP_SINK_URL=", "BACKUP_D1_SCHEDULE="+c.setting+"\nBACKUP_SINK_URL=")
 			v.world.Worker.Snapshots = []string{verifyNow.Add(-c.age).Format(time.RFC3339)}
 			run := verifyRun{dir: v.dir, now: verifyNow, deps: Deps{HTTPClient: v.world.Client()}}
+			if c.setting != "" {
+				// A valid saved setting takes precedence even over an invalid environment value.
+				v.edit("backup.env", "BACKUP_SINK_URL=", "BACKUP_D1_SCHEDULE=invalid\nBACKUP_SINK_URL=")
+				run.stack = &servicesInput{BackupSchedule: fmt.Sprintf(`{"d1Schedule":%q,"d1UtcHour":3,"driveSchedule":"monthly"}`, c.setting)}
+			}
 			run.backups(context.Background())
 			for _, check := range run.report.Checks {
 				if check.Name == "last backup" {

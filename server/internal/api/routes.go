@@ -70,6 +70,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	h("GET /auth/org-google/callback", (*Ctx).orgGoogleCallback)
 	h("DELETE /api/settings/org-google", (*Ctx).orgGoogleDisconnect)
 	h("GET /api/setup/status", (*Ctx).setupStatus)
+	h("GET /api/settings/backups", (*Ctx).backupSettingsGet)
+	h("PUT /api/settings/backups", (*Ctx).backupSettingsPut)
 	// Owner only, never an agent or a service token (connections.go). Not MCP tools.
 	h("GET /api/settings/connections", (*Ctx).connectionsList)
 	h("PUT /api/settings/connections/{name}", (*Ctx).connectionPut)

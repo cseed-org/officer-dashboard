@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"officerdashboard/internal/backupcadence"
 )
 
 func TestRecordKeepsTheLastSuccessAcrossFailures(t *testing.T) {
@@ -16,11 +14,11 @@ func TestRecordKeepsTheLastSuccessAcrossFailures(t *testing.T) {
 		t.Fatalf("no note yet: %v %v", s, err)
 	}
 	t1 := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
-	if err := Record(dir, t1, true, true, backupcadence.D1{UTCHour: 3}); err != nil {
+	if err := Record(dir, t1, true, true); err != nil {
 		t.Fatal(err)
 	}
 	t2 := t1.Add(time.Hour)
-	if err := Record(dir, t2, false, false, backupcadence.D1{UTCHour: 3}); err != nil {
+	if err := Record(dir, t2, false, false); err != nil {
 		t.Fatal(err)
 	}
 	s, err := Read(dir)
@@ -29,9 +27,6 @@ func TestRecordKeepsTheLastSuccessAcrossFailures(t *testing.T) {
 	}
 	if !s.LastSuccess.Equal(t1) || !s.LastAttempt.Equal(t2) || s.RecipientSet {
 		t.Fatalf("got %+v", s)
-	}
-	if s.MaxAge() != 26*time.Hour {
-		t.Fatalf("daily max age = %v", s.MaxAge())
 	}
 	info, err := os.Stat(filepath.Join(dir, File))
 	if err != nil || info.Mode().Perm() != 0o600 {

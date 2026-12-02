@@ -817,6 +817,11 @@ def compose_ps(deploy):
         state['access_sync'] = run(['docker', 'compose', *files, 'exec', '-T', 'dashboard', '/app/dashboard', 'access-sync', 'status'])
     except subprocess.CalledProcessError as error:
         state['access_sync_error'] = f'dashboard access-sync status exited with code {error.returncode}'
+    # Read the effective schedule without changing the shared database.
+    try:
+        state['backup_schedule'] = run(['docker', 'compose', *files, 'exec', '-T', 'backup', '/app/dashboard-backup', 'schedule'])
+    except subprocess.CalledProcessError as error:
+        state['backup_schedule_error'] = f'dashboard-backup schedule exited with code {error.returncode}'
     return state
 
 
