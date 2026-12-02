@@ -81,7 +81,7 @@ func TestExistingInstallGetsTheSignInSyncAndNothingElse(t *testing.T) {
 	for _, want := range []string{"create Access group Officer Dashboard sign-in emails for the dashboard's sync",
 		"add Access group Officer Dashboard sign-in emails in Officer Dashboard, to its allow policy, keeping every rule it has",
 		"create       secrets/app/cloudflare-access-sync-token  mode 0400, owner 10001:10001",
-		"The first pass is a preview: an owner approves it", "New: restart the dashboard to load them. From then on it answers 401"} {
+		"The first pass is a preview: someone with Approve sign-in changes approves it", "New: restart the dashboard to load them. From then on it answers 401"} {
 		if !strings.Contains(res.stdout, want) {
 			t.Errorf("the output does not say %q:\n%s", want, res.stdout)
 		}

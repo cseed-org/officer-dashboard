@@ -97,10 +97,10 @@ func accessSyncCmd(args []string, getenv func(string) string, stdout, stderr io.
 func printPlan(w io.Writer, p *accesssync.Plan, paused bool) {
 	fmt.Fprintf(w, "group: %d rules now, %d after this plan\n", p.RulesBefore, p.RulesAfter)
 	if paused {
-		fmt.Fprintln(w, "the sync is PAUSED: it makes no Cloudflare call until an owner resumes it")
+		fmt.Fprintln(w, "the sync is PAUSED: it makes no Cloudflare call until someone with Approve sign-in changes resumes it")
 	}
 	if p.Preview {
-		fmt.Fprintln(w, "not started yet: the first pass is a preview an owner starts on the Officers page")
+		fmt.Fprintln(w, "not started yet: the first pass is a preview someone with Approve sign-in changes starts on the Officers page")
 	}
 	list := func(title string, items []accesssync.Item) {
 		fmt.Fprintf(w, "%s (%d):\n", title, len(items))
@@ -141,7 +141,7 @@ func printPlan(w io.Writer, p *accesssync.Plan, paused bool) {
 	plain("in the group, not recorded by the dashboard, for example after a restore (it won't remove these: remove them in Cloudflare by hand when they no longer belong)", p.ByHand)
 	plain("still in the group, not managed by the dashboard (remove them in Cloudflare by hand; includes anyone turned off whose email the dashboard never recorded)", p.Unrecorded)
 	if p.Drift {
-		fmt.Fprintln(w, "the group changed outside the dashboard since its last write: removals wait for an owner")
+		fmt.Fprintln(w, "the group changed outside the dashboard since its last write: removals wait for someone with Approve sign-in changes")
 	}
 	if len(p.Holds) == 0 {
 		fmt.Fprintln(w, "held: nothing; a pass would write this plan")

@@ -167,7 +167,7 @@ func (s *Service) safeRun(ctx context.Context) {
 			defer func() { _ = recover() }()
 			_ = s.pause(context.WithoutCancel(ctx), "internal_error", "The sync stopped on an internal error (see the server log) and paused itself.")
 		}()
-		s.alert(context.WithoutCancel(ctx), "access-sync-paused", "The Cloudflare Access sync stopped on an internal error and paused itself; the rest of the dashboard keeps running. See the server log, then an owner can resume it on the Officers page.")
+		s.alert(context.WithoutCancel(ctx), "access-sync-paused", "The Cloudflare Access sync stopped on an internal error and paused itself; the rest of the dashboard keeps running. See the server log, then someone with Approve sign-in changes can resume it on the Officers page.")
 	}()
 	if err := s.RunPass(ctx); err != nil && ctx.Err() == nil {
 		s.Log.Warn("access sync pass failed; will retry", "error", err)
@@ -355,10 +355,10 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 		s.alert(ctx, "access-sync-drift", "Someone removed people the dashboard had added from its Cloudflare Access group by hand. The dashboard leaves them removed; someone with Approve sign-in changes can press Restore access on the Officers page.")
 	}
 	if plan.Drift && st.DriftAt == nil && !lifted {
-		s.alert(ctx, "access-sync-drift", "The dashboard's Cloudflare Access group changed outside the dashboard (a hand edit, or a restored database). Removals now wait for an owner on the Officers page.")
+		s.alert(ctx, "access-sync-drift", "The dashboard's Cloudflare Access group changed outside the dashboard (a hand edit, or a restored database). Removals now wait for someone with Approve sign-in changes on the Officers page.")
 	}
 	if len(held) > 0 {
-		s.alert(ctx, "access-sync-held", "The Cloudflare Access sync is holding changes for an owner to review on the Officers page.")
+		s.alert(ctx, "access-sync-held", "The Cloudflare Access sync is holding changes for someone with Approve sign-in changes to review on the Officers page.")
 	}
 
 	if len(add)+len(remove) == 0 {
@@ -667,10 +667,10 @@ func (s *Service) failed(ctx context.Context, op string, err error) error {
 		s.alert(ctx, "access-group-missing", "The Access group in CLOUDFLARE_ACCESS_SYNC_GROUP_ID no longer exists (HTTP 404). The Cloudflare Access sync is paused; check the group ID, then resume it on the Officers page.")
 		return s.pause(ctx, "group_missing", err.Error())
 	case status == http.StatusBadRequest && op == "write":
-		s.alert(ctx, "access-sync-paused", "Cloudflare refused the dashboard's write to its Access group as malformed (HTTP 400). The sync is paused until an owner resumes it.")
+		s.alert(ctx, "access-sync-paused", "Cloudflare refused the dashboard's write to its Access group as malformed (HTTP 400). The sync is paused until someone with Approve sign-in changes resumes it.")
 		return s.pause(ctx, "rejected_write", err.Error())
 	case status >= 200 && status < 300:
-		s.alert(ctx, "access-sync-paused", "Cloudflare answered the Access sync with something it didn't expect. The sync is paused until an owner resumes it.")
+		s.alert(ctx, "access-sync-paused", "Cloudflare answered the Access sync with something it didn't expect. The sync is paused until someone with Approve sign-in changes resumes it.")
 		return s.pause(ctx, "unexpected_answer", err.Error())
 	}
 	now := s.now()
@@ -728,7 +728,7 @@ func (s *Service) pause(ctx context.Context, reason, detail string) error {
 	})
 	s.Log.Warn("access sync paused", "reason", reason)
 	if reason == "verify" {
-		s.alert(ctx, "access-sync-paused", "The dashboard's write to its Cloudflare Access group didn't read back as planned. The sync is paused and won't write again until an owner checks the group and resumes it.")
+		s.alert(ctx, "access-sync-paused", "The dashboard's write to its Cloudflare Access group didn't read back as planned. The sync is paused and won't write again until someone with Approve sign-in changes checks the group and resumes it.")
 	}
 	if werr != nil {
 		return werr

@@ -334,8 +334,8 @@ func TestVerifyNamesEachFailure(t *testing.T) {
 			[]string{"could not check: Services: the stack", "scripts/setup verify"}, 3},
 		{"access sync held", func(v *verifyInstall) {
 			v.syncOn()
-			v.sync = `{"state":"held","detail":"A change is held for an owner to approve on the Officers page, Cloudflare access card."}`
-		}, []string{"problem: Access sync: state", "A change is held for an owner to approve", "Officers page, Cloudflare access card"}, 1},
+			v.sync = `{"state":"held","detail":"A change is held for someone with Approve sign-in changes to approve on the Officers page, Cloudflare access card."}`
+		}, []string{"problem: Access sync: state", "A change is held for someone with Approve sign-in changes to approve", "Officers page, Cloudflare access card"}, 1},
 		{"access sync configured, state unread", func(v *verifyInstall) {
 			v.syncOn()
 		}, []string{"could not check: Access sync: state", "configured in dashboard.env, but its state could not be read"}, 3},

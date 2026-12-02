@@ -901,9 +901,29 @@ def cmd_install_units(deploy, opts):
         run(['systemctl', 'enable', '--now', 'officer-dashboard-update.timer'])
         print('Automatic updates are on (officer-dashboard-update.timer).')
     else:
-        print('Automatic updates stay off. Run `systemctl start officer-dashboard-update.service` once and check '
-              'its journal, then turn them on with `scripts/setup install-units --enable-updates`.')
+        state = update_timer_state()
+        if state in ('enabled', 'enabled-runtime'):
+            print('Automatic updates left as they are: on (officer-dashboard-update.timer is enabled).')
+        elif state:
+            print(f'Automatic updates left as they are: off (officer-dashboard-update.timer is {state}). Run '
+                  '`systemctl start officer-dashboard-update.service` once and check its journal, then turn them on '
+                  'with `scripts/setup install-units --enable-updates`.')
+        else:
+            print('Automatic updates left as they are; setup could not read whether they are on (check '
+                  '`systemctl is-enabled officer-dashboard-update.timer`). To turn them on, run '
+                  '`scripts/setup install-units --enable-updates`.')
     return 0
+
+
+def update_timer_state():
+    """What `systemctl is-enabled` says of the update timer ('enabled', 'disabled', ...), or ''
+    when it cannot be read. It exits non-zero when the timer is off (disabled, masked, not-found), still printing the state."""
+    try:
+        return run(['systemctl', 'is-enabled', 'officer-dashboard-update.timer'])
+    except subprocess.CalledProcessError as error:
+        return (error.stdout or '').strip()
+    except OSError:
+        return ''
 
 
 def parser():
@@ -1005,7 +1025,7 @@ def parser():
     u.add_argument('--install-dir', help='the checkout the units run from (default: two levels above --deploy-dir)')
     enable = u.add_mutually_exclusive_group()
     enable.add_argument('--enable-updates', dest='enable', action='store_const', const=True, help='turn the update timer on')
-    enable.add_argument('--no-enable-updates', dest='enable', action='store_const', const=False, help='leave it off without asking')
+    enable.add_argument('--no-enable-updates', dest='enable', action='store_const', const=False, help='leave automatic updates as they are without asking')
     return p
 
 

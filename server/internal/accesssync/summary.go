@@ -46,11 +46,11 @@ func Summarize(configured bool, st store.AccessSyncState, groupID string, token 
 	}
 	switch {
 	case st.Paused:
-		return Summary{SummaryPaused, "Paused" + reason(st.PausedReason) + ". Changes to officers are saved and wait. An owner resumes it on " + Where + "."}
+		return Summary{SummaryPaused, "Paused" + reason(st.PausedReason) + ". Changes to officers are saved and wait. Someone with Approve sign-in changes resumes it on " + Where + "."}
 	case st.GroupID == nil || *st.GroupID != groupID:
-		return Summary{SummaryNotStarted, "Configured, waiting for an owner to start it on " + Where + "."}
+		return Summary{SummaryNotStarted, "Configured, waiting for someone with Approve sign-in changes to start it on " + Where + "."}
 	case st.HeldPlan != nil:
-		return Summary{SummaryHeld, "A change is held for an owner to approve" + reason(st.HeldReason) + " on " + Where + "."}
+		return Summary{SummaryHeld, "A change is held for someone with Approve sign-in changes to approve" + reason(st.HeldReason) + " on " + Where + "."}
 	case st.FailingSince != nil && now.Sub(time.UnixMilli(*st.FailingSince)) >= failingAfter:
 		return Summary{SummaryFailing, "Cloudflare has been failing since " + time.UnixMilli(*st.FailingSince).UTC().Format("2006-01-02 15:04 UTC") + reason(st.LastError) +
 			". Changes are saved and retried; " + Where + " shows what fails."}

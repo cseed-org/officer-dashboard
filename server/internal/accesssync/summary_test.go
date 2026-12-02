@@ -24,10 +24,10 @@ func TestSummarizeEachState(t *testing.T) {
 		want, word string
 	}{
 		{"not configured", false, store.AccessSyncState{}, nil, "", SummaryOff, "by hand"},
-		{"not started", true, store.AccessSyncState{}, nil, "", SummaryNotStarted, "waiting for an owner"},
-		{"started for another group", true, store.AccessSyncState{GroupID: str("g-old")}, nil, "", SummaryNotStarted, "waiting for an owner"},
+		{"not started", true, store.AccessSyncState{}, nil, "", SummaryNotStarted, "waiting for someone with Approve sign-in changes to start"},
+		{"started for another group", true, store.AccessSyncState{GroupID: str("g-old")}, nil, "", SummaryNotStarted, "waiting for someone with Approve sign-in changes to start"},
 		{"paused", true, started(store.AccessSyncState{Paused: true, PausedReason: str("more than three removals")}), nil, "", SummaryPaused, "more than three removals"},
-		{"held", true, started(store.AccessSyncState{HeldPlan: str("{}")}), nil, "", SummaryHeld, "approve"},
+		{"held", true, started(store.AccessSyncState{HeldPlan: str("{}")}), nil, "", SummaryHeld, "held for someone with Approve sign-in changes to approve"},
 		{"failing 20 minutes", true, started(store.AccessSyncState{FailingSince: ms(now.Add(-20 * time.Minute)), LastError: str("HTTP 503")}), nil, "", SummaryFailing, "HTTP 503"},
 		{"failing 5 minutes is still running", true, started(store.AccessSyncState{FailingSince: ms(now.Add(-5 * time.Minute))}), nil, "", SummaryRunning, "Running"},
 		{"drift", true, started(store.AccessSyncState{DriftAt: ms(now)}), nil, "", SummaryDrift, "by hand"},

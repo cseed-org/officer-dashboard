@@ -69,7 +69,7 @@ export const ACCESS_STATE: Record<AccessStateName, { label: string; hue: Hue | n
   adding: { label: 'Adding…', hue: 'blue' },
   removing: { label: 'Removing…', hue: 'blue' },
   waiting: { label: 'Waiting for Cloudflare', hue: 'amber' },
-  held: { label: 'Held for owner review', hue: 'amber' },
+  held: { label: 'Held for review', hue: 'amber' },
   removed_by_hand: { label: 'Removed in Cloudflare by hand', hue: 'coral' },
   by_hand: { label: 'In the group, not recorded by the dashboard', hue: 'violet' },
   unmanaged_in_group: { label: 'Still in Cloudflare: remove by hand', hue: 'coral' },
@@ -92,9 +92,9 @@ export function signInStatus(access: AccessState | undefined, hasEmail: boolean)
     case 'adding':
       return { kind: 'waiting', text: 'Waiting for sync' };
     case 'not_started':
-      return { kind: 'waiting', text: 'Waiting for sync: an owner has not approved the first sync' };
+      return { kind: 'waiting', text: 'Waiting for sync: the first sync has not been approved yet' };
     case 'held':
-      return { kind: 'waiting', text: 'Waiting for sync: the change is held for an owner to review' };
+      return { kind: 'waiting', text: 'Waiting for sync: the change is held for someone with Approve sign-in changes to review' };
     case 'paused':
       return { kind: 'waiting', text: 'Waiting for sync: the sync is paused' };
     case 'waiting':
@@ -124,11 +124,11 @@ export function inviteCodeNotice(access: AccessState | undefined): string | null
     case 'by_hand':
       return null;
     case 'not_started':
-      return 'Saved, but they will not get a sign-in code yet: an owner has to approve the first sync of the sign-in list (Officers page, Cloudflare access, or the Setup page).';
+      return 'Saved, but they will not get a sign-in code yet: someone with Approve sign-in changes has to approve the first sync of the sign-in list (Officers page, Cloudflare access, or the Setup page).';
     case 'held':
-      return 'Saved, but they will not get a sign-in code yet: this change is held for an owner to review on the Officers page.';
+      return 'Saved, but they will not get a sign-in code yet: this change is held for someone with Approve sign-in changes to review on the Officers page.';
     case 'paused':
-      return 'Saved, but they will not get a sign-in code yet: the sign-in list sync is paused until an owner resumes it.';
+      return 'Saved, but they will not get a sign-in code yet: the sign-in list sync is paused until someone with Approve sign-in changes resumes it.';
     case 'waiting':
     case 'not_checked':
       return 'Saved. They will get a sign-in code once the dashboard reaches Cloudflare; until then they cannot sign in.';

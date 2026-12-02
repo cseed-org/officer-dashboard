@@ -38,6 +38,7 @@ class FakeDocker:
         self.calls = []
         self.containers = []
         self.exit = 0
+        self.timer = 'disabled'  # what `systemctl is-enabled` says of the update timer; None: it fails
 
     def run(self, args, env=None):
         self.calls.append(list(args))
@@ -65,6 +66,12 @@ class FakeDocker:
             return '\n'.join(str(i) for i in range(len(self.networks)))
         if args[:3] == ['docker', 'network', 'inspect']:
             return '\n'.join(json.dumps(n) for n in self.networks)
+        if args[:2] == ['systemctl', 'is-enabled']:
+            if self.timer is None:
+                raise OSError('systemctl could not run')
+            if self.timer != 'enabled':
+                raise subprocess.CalledProcessError(1, args, output=self.timer + '\n')
+            return self.timer
         if args[:1] == ['systemctl']:
             return ''
         raise AssertionError('unexpected command: %r' % args)
@@ -559,6 +566,21 @@ class SetupTests(LauncherCase):
         self.assertIn(['systemctl', 'daemon-reload'], self.docker.calls)
         self.assertFalse(any(c[:2] == ['systemctl', 'enable'] for c in self.docker.calls), 'timer enabled without being asked')
         self.assertIn('--enable-updates', self.out)
+        self.assertIn('Automatic updates left as they are: off (officer-dashboard-update.timer is disabled)', self.out)
+
+    def test_units_without_enabling_leave_an_enabled_timer_on_and_say_so(self):
+        self.docker.timer = 'enabled'
+        self.assertEqual(self.install_units('--no-enable-updates'), 0, self.err)
+        self.assertFalse(any(c[:2] in (['systemctl', 'enable'], ['systemctl', 'disable']) for c in self.docker.calls))
+        self.assertIn('Automatic updates left as they are: on', self.out)
+        self.assertNotIn('stay off', self.out)
+        self.assertNotIn(': off', self.out)
+
+    def test_units_without_enabling_say_when_the_timer_state_is_unknown(self):
+        self.docker.timer = None
+        self.assertEqual(self.install_units('--no-enable-updates'), 0, self.err)
+        self.assertIn('could not read whether they are on', self.out)
+        self.assertIn('systemctl is-enabled officer-dashboard-update.timer', self.out)
 
     def test_units_enable_the_timer_only_when_asked(self):
         self.assertEqual(self.install_units('--enable-updates'), 0, self.err)

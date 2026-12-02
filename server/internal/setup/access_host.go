@@ -216,9 +216,9 @@ func accessHostValues(deps Deps, dir string, owner hostfiles.Owner, final []plan
 		}
 		if !done {
 			fmt.Fprintln(out, "  Nothing of it was written: a setting above already holds another value (a sync set up by hand, for example, which writes another group). "+
-				"Setup leaves it. To move to the group above, replace the three by hand; the dashboard then asks an owner to approve the first pass again.")
+				"Setup leaves it. To move to the group above, replace the three by hand; the dashboard then asks someone with Approve sign-in changes to approve the first pass again.")
 		} else if wrote {
-			fmt.Fprintln(out, "  New: restart the dashboard to load them. The first pass is a preview: an owner approves it in the dashboard (Officers page, Cloudflare access) before any email is added.")
+			fmt.Fprintln(out, "  New: restart the dashboard to load them. The first pass is a preview: someone with Approve sign-in changes approves it in the dashboard (Officers page, Cloudflare access) before any email is added.")
 		}
 	}
 	return 0

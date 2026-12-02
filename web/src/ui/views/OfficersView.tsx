@@ -1005,11 +1005,11 @@ function OfficerDrawer({
         ok: true,
         text: syncOn
           ? syncPhase === 'paused'
-            ? 'Saved ✓ The Cloudflare access sync is paused: Cloudflare changes when an owner resumes it.'
+            ? 'Saved ✓ The Cloudflare access sync is paused: Cloudflare changes when someone with Approve sign-in changes resumes it.'
             : syncPhase === 'not_started'
-              ? 'Saved ✓ Cloudflare changes once an owner starts the Cloudflare access sync.'
+              ? 'Saved ✓ Cloudflare changes once someone with Approve sign-in changes starts the Cloudflare access sync.'
               : syncPhase === 'held'
-                ? 'Saved ✓ Cloudflare changes are held for an owner to review; the chip shows where this one stands.'
+                ? 'Saved ✓ Cloudflare changes are held for someone with Approve sign-in changes to review; the chip shows where this one stands.'
                 : 'Saved ✓ Cloudflare changes when the sync next runs, usually within seconds; the chip shows where it stands.'
           : 'Saved ✓ Nothing changed in Cloudflare.',
       });

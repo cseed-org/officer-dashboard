@@ -171,7 +171,7 @@ test('the Setup page says the sign-in list is waiting for approval, and the owne
   await settle(page);
   const section = page.locator('[data-sign-in-list]');
   await expect(section).toHaveAttribute('data-sign-in-list', 'waiting');
-  await expect(section.locator('[data-sign-in-list-waiting]')).toContainText('waiting for an owner’s approval');
+  await expect(section.locator('[data-sign-in-list-waiting]')).toContainText('waiting for approval');
   await expect(section.locator('[data-sign-in-list-waiting]')).toContainText('will not get a one-time code until the first sync is approved');
   // The preview of who it would add is right there, with the action.
   await expect(section.locator('[data-access-item="priya.access@example.org"]')).toBeVisible();
@@ -202,7 +202,7 @@ test('until the first sync is approved an invite still saves, and the dialog say
   await d.locator('[data-invite-school-email]').fill(`waiting.${id}@example.org`);
   await d.locator('[data-send-invite]').click();
   await expect(d.locator('[data-invite-link] code')).toContainText('/login?invite=');
-  await expect(d.locator('[data-invite-no-code="not_started"]')).toContainText('will not get a sign-in code yet: an owner has to approve the first sync');
+  await expect(d.locator('[data-invite-no-code="not_started"]')).toContainText('will not get a sign-in code yet: someone with Approve sign-in changes has to approve the first sync');
 });
 
 test('the officers table says in words where each sign-in email stands; approval permissions govern who receives the attention list', async ({ page }) => {
@@ -245,7 +245,7 @@ test('the officers table says in words where each sign-in email stands; approval
     await expect(cell('user-priya').locator('[data-school-email]')).toHaveText('School email: priya.access@example.org');
     await expect(cell('user-priya').locator('[data-sign-in-uses="school"]')).toHaveText('Signs in with their school email');
     await expect(cell('user-priya').locator('[data-sign-in-status]')).toHaveText('On the sign-in list');
-    await expect(cell('user-marcus').locator('[data-sign-in-status]')).toHaveText('Waiting for sync: an owner has not approved the first sync');
+    await expect(cell('user-marcus').locator('[data-sign-in-status]')).toHaveText('Waiting for sync: the first sync has not been approved yet');
     await expect(cell('user-ava').locator('[data-sign-in-status]')).toHaveText('Not on the list: removed in Cloudflare by hand');
     await expect(cell('user-riley').locator('[data-school-email]')).toContainText('none');
     await expect(cell('user-riley').locator('[data-sign-in-uses=""]')).toHaveText('No sign-in email yet');
@@ -282,7 +282,7 @@ test('a coordinator sees held changes and warnings but can’t approve or pause'
       { email: 'b@example.org', source: 'account' },
     ],
     // The 24-hour hold's scope: base() parses the status with the contract, which once lacked it (#135 review F-7).
-    holds: [{ guard: 'G3', scope: 'account_removals', approvable: true, reason: 'Turning off the Cloudflare access of 2 more accounts would make 4 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard’s emails). Those removals wait for an owner; additions and invite emails leaving still go through.' }],
+    holds: [{ guard: 'G3', scope: 'account_removals', approvable: true, reason: 'Turning off the Cloudflare access of 2 more accounts would make 4 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard’s emails). Those removals wait for someone with Approve sign-in changes; additions and invite emails leaving still go through.' }],
   });
   await mockSync(page, () =>
     base({ plan: held, held: { plan: held, holds: held.holds, fingerprint: held.fingerprint, approvable: true, heldAt: '2026-11-28T18:00:00.000Z' }, failing: true, failingSince: '2026-11-28T17:00:00.000Z', failures: 4, lastError: 'Cloudflare Access group read: HTTP 503', revokeRefusedAt: '2026-11-28T17:30:00.000Z' }),
@@ -291,12 +291,12 @@ test('a coordinator sees held changes and warnings but can’t approve or pause'
   await page.goto('/officers');
   await settle(page);
   const banner = page.locator('[data-access-sync-banner]');
-  await expect(banner).toContainText('held for an owner');
+  await expect(banner).toContainText('held for someone with Approve sign-in changes to review');
   await expect(banner).toContainText('failing since');
   await expect(banner).toContainText('can’t revoke sessions');
   const panel = page.locator('[data-access-sync]');
   await expect(panel.locator('[data-access-held-removes]')).toContainText('a@example.org');
-  await expect(panel).toContainText('Only an owner can approve held changes.');
+  await expect(panel).toContainText('Only someone with Approve sign-in changes can approve held changes.');
   await expect(panel.locator('[data-access-approve], [data-access-pause], [data-access-resume]')).toHaveCount(0);
   await expect(panel.locator('[data-access-revoke-warning]')).toBeVisible();
 });
@@ -310,7 +310,7 @@ test('while the sync is on: state chips, Restore access, and an invite needs the
   await devLogin(page, 'coordinator');
   await page.goto('/officers');
   await settle(page);
-  await expect(page.locator('[data-officer="user-ava"] [data-access-state="held"]')).toHaveText('Held for owner review');
+  await expect(page.locator('[data-officer="user-ava"] [data-access-state="held"]')).toHaveText('Held for review');
   await expect(page.locator('[data-officer="user-priya"] [data-access-state="removed_by_hand"]')).toBeVisible();
 
   await page.goto('/officers?person=user-priya');
@@ -380,7 +380,7 @@ const takeOver = (over: Partial<AccessTakeOver> = {}): AccessTakeOver => ({
   ],
   takenOver: [], removed: [], ...over,
 });
-const driftReason = 'The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for an owner; additions still go through.';
+const driftReason = 'The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for someone with Approve sign-in changes; additions still go through.';
 
 test('an owner takes over emails one by one, sees what each leads to, confirms by typing, and can release', async ({ page }) => {
   const errors = watchErrors(page);
