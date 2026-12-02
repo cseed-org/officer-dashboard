@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -159,7 +160,7 @@ func sanitize(err error, journal io.Writer) string {
 		for cause := errors.Unwrap(err); cause != nil; cause = errors.Unwrap(err) {
 			err = cause
 		}
-		fmt.Fprintf(journal, "backup error type: %T\n", err)
+		fmt.Fprintf(journal, "backup error type: %s\n", reflect.TypeOf(err))
 		return "unexpected error; check the backup configuration and local storage"
 	}
 }

@@ -133,9 +133,17 @@ type unlistedBackupError string
 
 func (e unlistedBackupError) Error() string { return string(e) }
 
+func (e unlistedBackupError) Format(state fmt.State, _ rune) {
+	io.WriteString(state, string(e))
+}
+
 func TestSanitizeLogsOnlyTheTypeOfAnUnexpectedError(t *testing.T) {
 	const secret = "synthetic secret in error text"
-	err := fmt.Errorf("backup stage: %w", unlistedBackupError(secret))
+	cause := unlistedBackupError(secret)
+	if fmt.Sprintf("%v", cause) != secret {
+		t.Fatal("expected the custom formatter to emit the planted text")
+	}
+	err := fmt.Errorf("backup stage: %w", cause)
 	var stderr bytes.Buffer
 	reason := sanitize(err, &stderr)
 	if reason != "unexpected error; check the backup configuration and local storage" {
