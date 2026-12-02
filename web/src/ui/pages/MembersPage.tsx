@@ -183,7 +183,7 @@ function Members({ me }: { me: CurrentUser }) {
           </strong>
           <span>Synced daily, last {stamp(data?.lastSync ?? null)}</span>
           {data && !data.connected && (
-            <span>Someone with Manage connections can add the server credentials to begin daily sync.</span>
+            <span>Membership sync is set up in the server configuration: once whoever runs the server adds the Cloudflare credentials, daily sync begins.</span>
           )}
           {data?.syncError && (
             <span role="status" class="warn">The latest sync failed. Showing the last successful mirror.</span>

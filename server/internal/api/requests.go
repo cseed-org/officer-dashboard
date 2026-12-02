@@ -910,7 +910,7 @@ func (c *Ctx) lifecycle(action string) error {
 		}
 		if in.Settle != nil {
 			if ceiling := settlementCeiling(u, r, c.S.cfg.Tolerance); ceiling != nil && in.Settle.ActualCents > *ceiling {
-				return fail(409, "over_tolerance", fmt.Sprintf("Actual %s exceeds the approved %s plus tolerance (max %s); leadership must settle it",
+				return fail(409, "over_tolerance", fmt.Sprintf("Actual %s exceeds the approved %s plus tolerance (max %s); an owner must settle it",
 					money.Format(in.Settle.ActualCents), money.Format(r.TotalCents), money.Format(*ceiling)))
 			}
 			if err := c.settleWrites(ctx, w, r, *in.Settle); err != nil {

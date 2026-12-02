@@ -375,8 +375,8 @@ func requestDetail(ctx context.Context, q *store.Queries, cat *catalog, r *store
 // never make these moves on their own request, whatever their role.
 func paysOut(to string) bool { return to == "fulfilled" || to == "reimbursed" || to == "closed" }
 
-// settlementCeiling is the most a viewer may record as the actual total: directors get
-// the approved estimate plus the agent tolerance, leadership is uncapped (nil).
+// settlementCeiling is the most a viewer may record as the actual total: purchase approvers
+// get the approved estimate plus the agent tolerance, owners are uncapped (nil).
 func settlementCeiling(viewer *store.User, r *store.Request, tol purchases.Tolerance) *int64 {
 	if viewer.IsOwner {
 		return nil
