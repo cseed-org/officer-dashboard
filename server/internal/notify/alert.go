@@ -1,7 +1,6 @@
 package notify
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -68,28 +67,22 @@ func (a *Alerter) Alert(ctx context.Context, key, msg string) bool {
 	if log == nil {
 		log = slog.Default()
 	}
-	log.Warn("ops alert", "key", key, "message", msg)
+	log.Warn("ops alert", "key", key, "message", msg, "webhook_configured", url != "")
 	if url == "" {
 		return true
 	}
-	payload, _ := json.Marshal(map[string]any{"content": trunc(msg, 1900), "allowed_mentions": map[string]any{"parse": []string{}}})
-	req, err := http.NewRequestWithContext(context.WithoutCancel(ctx), http.MethodPost, url, bytes.NewReader(payload))
-	if err != nil {
-		return true
-	}
-	req.Header.Set("Content-Type", "application/json")
-	client := a.HTTP
-	if client == nil {
-		client = &http.Client{Timeout: 5 * time.Second}
-	}
-	res, err := client.Do(req)
-	if err != nil {
-		log.Warn("ops alert delivery failed", "key", key)
-		return true
-	}
-	res.Body.Close()
-	if res.StatusCode/100 != 2 {
-		log.Warn("ops alert delivery failed", "key", key, "status", res.StatusCode)
+	if err := a.deliver(ctx, url, msg); err != nil {
+		log.Warn("ops alert delivery failed", "key", key, "error", err)
 	}
 	return true
+}
+
+func (a *Alerter) deliver(ctx context.Context, url, msg string) error {
+	return PostContent(context.WithoutCancel(ctx), a.HTTP, url, msg)
+}
+
+// PostContent sends an operations message and checks Discord's acknowledgement.
+func PostContent(ctx context.Context, client *http.Client, url, msg string) error {
+	payload, _ := json.Marshal(map[string]any{"content": trunc(msg, 1900), "allowed_mentions": map[string]any{"parse": []string{}}})
+	return postWebhook(ctx, client, url, payload)
 }

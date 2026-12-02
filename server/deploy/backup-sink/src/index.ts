@@ -7,7 +7,7 @@ const CHUNK = 1_900_000;
 // server/internal/setup/sinkbundle (a Go test fails until both match the source). The
 // backup service alerts when the Worker reports an older revision than it was built
 // with. 1 is every Worker deployed before this endpoint existed (GET /version is 404).
-const SINK_REVISION = 3;
+const SINK_REVISION = 4;
 const REJECT_ALERT_INTERVAL = 5 * 60_000;
 // An ordinary prune can age out one snapshot of each kind.
 const NORMAL_PRUNE_COUNT = 3;
@@ -21,19 +21,32 @@ function alertContext(request: Request, now: number) {
  return `at ${new Date(now).toISOString()} (country ${country}, ASN ${asn})`;
 }
 
+let deliveryFailures = 0;
+
 async function discord(webhook: string, content: string) {
+ let status = 0;
  try {
-  const response = await fetch(webhook, {
+  const url = new URL(webhook);
+  url.searchParams.set('wait', 'true');
+  const response = await fetch(url, {
    method: 'POST',
-   headers: { 'Content-Type': 'application/json' },
+   headers: { 'Content-Type': 'application/json', 'User-Agent': 'dashboard-backup-sink' },
    body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
    redirect: 'error',
    signal: AbortSignal.timeout(5_000),
   });
-  await response.body?.cancel();
+  status = response.status;
+  if (response.ok) {
+   const message = await response.json() as { id?: string };
+   if (typeof message?.id === 'string' && message.id) return true;
+  } else {
+   await response.body?.cancel();
+  }
  } catch {
-  // Fetch errors may contain the webhook URL. Delivery is best effort.
+  // Exception text and response bodies can contain credentials.
  }
+ console.warn("Discord delivery failed", { status, failures: ++deliveryFailures });
+ return false;
 }
 
 async function alertRejected(db: D1Database, webhook: string, request: Request, now: number) {
@@ -48,10 +61,9 @@ async function alertRejected(db: D1Database, webhook: string, request: Request, 
    .bind(nextRejectCheck, now).run();
   if (!claim.meta.changes) return;
   const count = rejected;
-  rejected = 0;
-  await discord(webhook, `Backup store rejected ${count} ${count === 1 ? 'request' : 'requests'} in this Worker instance (missing or wrong bearer) ${alertContext(request, now)}.`);
+  if (await discord(webhook, `Backup store rejected ${count} ${count === 1 ? 'request' : 'requests'} in this Worker instance (missing or wrong bearer) ${alertContext(request, now)}.`)) rejected -= count;
  } catch {
-  // A database failure must leave the authentication response intact.
+  console.warn('Rejected alert database claim failed');
  }
 }
 const json = (data: unknown, status = 200) => Response.json(data, {status, headers:{'Cache-Control':'no-store'}});
@@ -91,6 +103,11 @@ export default {
   }
   try {
    const db = env.BACKUPS, path = new URL(request.url).pathname, method=request.method;
+   if (method==='POST' && path==='/verify-discord') {
+    if (!webhook) return json({error:'Discord webhook unconfigured'},503);
+    const delivered = await discord(webhook, 'TEST: Backup Worker alert delivery test.');
+    return delivered ? json({ok:true}) : json({error:'Discord delivery failed'},502);
+   }
    if (method==='GET' && path==='/version') return json({revision:SINK_REVISION});
    if (method==='GET' && path==='/usage') return json(await usage(db));
    if (method==='GET' && path==='/snapshots') return json((await db.prepare('SELECT id,kind,created_at,sha256,size,chunks FROM snapshots WHERE committed=1 ORDER BY created_at DESC,id DESC LIMIT 100').all()).results);

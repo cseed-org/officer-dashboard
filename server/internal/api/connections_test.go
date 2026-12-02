@@ -147,6 +147,7 @@ func newConnEnv(t *testing.T, host map[string]string, mutate ...func(*Config)) *
 			c.DM = notify.NewDiscordBot(token)
 		}
 	}}, mutate...)...)
+	ce.srv.Alerts().HTTP = &http.Client{Transport: ce.fake}
 	ce.h = AccessLog(ce.h, ce.cfg.Log) // as serve wraps it, so the access log is searched too
 	ce.owner = ce.as("user-leadership")
 	return ce
@@ -257,6 +258,7 @@ func TestConnectionSecretsNeverLeave(t *testing.T) {
 
 	ce.mustOK(note(ce.put("discord-bot", map[string]any{"token": connBot})))
 	ce.mustOK(note(ce.put("discord-webhook", map[string]any{"url": connHook})))
+	ce.srv.Alerts().Alert(context.Background(), "delivery-test", "TEST: ops alert")
 	ce.mustOK(note(ce.put("google-oauth", map[string]any{"clientId": connClientID, "clientSecret": connSecret})))
 	ce.mustOK(note(ce.put("google-service-account", map[string]any{"key": sa, "driveRootFolderId": connRoot})))
 	// Refusals and failures carry the value in the request, and must not echo it.

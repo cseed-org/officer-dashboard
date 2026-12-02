@@ -358,3 +358,30 @@ func TestServeLogsAbsoluteDatabasePath(t *testing.T) {
 		t.Fatalf("startup did not log absolute database path %q: %s", want, errb.String())
 	}
 }
+
+func TestVerifyDiscordFromProductionFileSettings(t *testing.T) {
+	var payloads []string
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.Path != "/private-hook" || r.URL.Query().Get("wait") != "true" {
+			t.Error("unexpected delivery request")
+		}
+		b, _ := io.ReadAll(r.Body)
+		payloads = append(payloads, string(b))
+		fmt.Fprint(w, `{"id":"123"}`)
+	}))
+	defer hook.Close()
+	path := filepath.Join(t.TempDir(), "webhook")
+	if err := os.WriteFile(path, []byte(hook.URL+"/private-hook"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	if run([]string{"verify-discord"}, env(map[string]string{"DISCORD_WEBHOOK_URL_FILE": path}), io.Discard, &logs) != 0 {
+		t.Fatal("verification failed")
+	}
+	if len(payloads) != 2 || !strings.Contains(payloads[0], `"embeds"`) || !strings.Contains(payloads[1], `"content"`) {
+		t.Fatal("missing purchase or operations test message")
+	}
+	if strings.Contains(logs.String(), "private-hook") {
+		t.Fatal("logged webhook path")
+	}
+}

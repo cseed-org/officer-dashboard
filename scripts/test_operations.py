@@ -46,6 +46,17 @@ class UpdateTests(unittest.TestCase):
         self.revision = '86b8600' + 'a' * 33
         self.managed_source = None  # the managed bind source `docker compose config` reports
 
+    def test_discord_check_only_executes_delivery_commands(self):
+        with contextlib.chdir(self.deploy), patch.object(update, 'notify', return_value=True) as notify, patch.object(
+                subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)) as compose, patch(
+                'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--verify-discord']):
+            update.main()
+        self.assertIn('TEST', notify.call_args.args[0])
+        self.assertEqual([call.args[0][-5:] for call in compose.call_args_list], [
+            ['exec', '-T', 'dashboard', '/app/dashboard', 'verify-discord'],
+            ['exec', '-T', 'backup', '/app/dashboard-backup', 'verify-discord']])
+        self.assertFalse((self.deploy / '.update.lock').exists())
+
     def compose_config(self):
         """What `docker compose config --format json` prints for the deploy directory: the
         read-only secrets bind and, when set, the writable managed directory's."""

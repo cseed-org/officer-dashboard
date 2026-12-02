@@ -87,6 +87,13 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	err = nil
 	switch cmd {
+	case "verify-discord":
+		var s settings
+		s, err = loadSettings(flag.NewFlagSet(cmd, flag.ContinueOnError), args, getenv)
+		if err == nil {
+			n, a := discordSenders(s, log)
+			err = notify.VerifyDelivery(context.Background(), n, a, s.AppURL)
+		}
 	case "serve":
 		err = serve(args, getenv, log)
 	case "seed":
@@ -108,7 +115,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 	case "version":
 		fmt.Fprintln(stdout, version)
 	default:
-		fmt.Fprintf(stderr, "unknown command %q\n\nusage: dashboard [serve|seed|migrate|accept-sealing-key|provision-leadership|healthcheck|mcp-check|drive-backup|access-sync|setup|version]\n", cmd)
+		fmt.Fprintf(stderr, "unknown command %q\n\nusage: dashboard [serve|seed|migrate|accept-sealing-key|provision-leadership|healthcheck|mcp-check|drive-backup|access-sync|setup|verify-discord|version]\n", cmd)
 		return 2
 	}
 	if err != nil {
@@ -241,6 +248,17 @@ func openDB(path string) (*store.DB, error) {
 	return store.Open(path)
 }
 
+func discordSenders(s settings, log *slog.Logger) (notify.Notifier, *notify.Alerter) {
+	var n notify.Notifier
+	if s.WebhookURL != "" {
+		n = notify.NewDiscord(s.WebhookURL)
+	} else {
+		n = notify.Console{Log: log}
+	}
+	// Ops alerts (Drive full, Drive disconnected) go to the same webhook, or the log.
+	return n, notify.NewAlerter(s.WebhookURL, log)
+}
+
 // buildServer wires configuration into an api.Server.
 func buildServer(s settings, db *store.DB, log *slog.Logger) (*api.Server, error) {
 	mismatch, err := db.BootstrapOwner(context.Background(), s.BootstrapDirector, s.BootstrapOwnerName, time.Now().UnixMilli())
@@ -286,13 +304,7 @@ func buildServer(s settings, db *store.DB, log *slog.Logger) (*api.Server, error
 	} else {
 		log.Warn("Discord sign-in is not configured (DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET)")
 	}
-	if s.WebhookURL != "" {
-		cfg.Notifier = notify.NewDiscord(s.WebhookURL)
-	} else {
-		cfg.Notifier = notify.Console{Log: log}
-	}
-	// Ops alerts (Drive full, Drive disconnected) go to the same webhook, or the log.
-	cfg.Alerts = notify.NewAlerter(s.WebhookURL, log)
+	cfg.Notifier, cfg.Alerts = discordSenders(s, log)
 	cfg.DriveRootEnv, cfg.DriveQuotaBytes = s.DriveRoot, s.DriveQuotaBytes
 	if s.DiscordBotToken != "" {
 		cfg.DM = notify.NewDiscordBot(s.DiscordBotToken)

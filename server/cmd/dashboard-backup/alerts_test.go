@@ -153,3 +153,38 @@ func TestSanitizeLogsOnlyTheTypeOfAnUnexpectedError(t *testing.T) {
 		t.Error("expected only the unwrapped error type in stderr")
 	}
 }
+
+func TestVerifyDiscordUsesBothBackupSenders(t *testing.T) {
+	oldSecrets := secretValues
+	t.Cleanup(func() { secretValues = oldSecrets })
+	var paths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		switch r.URL.Path {
+		case "/alert":
+			if r.URL.Query().Get("wait") != "true" || r.Header.Get("Authorization") != "" {
+				t.Error("unexpected webhook request")
+			}
+			fmt.Fprint(w, `{"id":"123"}`)
+		case "/verify-discord":
+			if r.Header.Get("Authorization") != "Bearer synthetic" || r.Method != "POST" {
+				t.Error("unexpected Worker probe")
+			}
+			fmt.Fprint(w, `{"ok":true}`)
+		default:
+			t.Error("unexpected route")
+		}
+	}))
+	defer server.Close()
+	t.Setenv("BACKUP_SINK_URL", server.URL)
+	t.Setenv("BACKUP_BEARER_SECRET", "synthetic")
+	t.Setenv("BACKUP_BEARER_SECRET_FILE", "")
+	t.Setenv("DISCORD_WEBHOOK_URL", server.URL+"/alert")
+	t.Setenv("DISCORD_WEBHOOK_URL_FILE", "")
+	if err := run([]string{"verify-discord"}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(paths, ",") != "/alert,/verify-discord" {
+		t.Fatal("expected one request from each sender")
+	}
+}

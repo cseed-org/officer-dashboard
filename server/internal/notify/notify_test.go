@@ -56,3 +56,29 @@ func TestFieldsSkipBlankAndTruncate(t *testing.T) {
 		t.Errorf("fields %+v", f)
 	}
 }
+
+func TestWebhookConfirmationAndRedaction(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		body   string
+		ok     bool
+	}{
+		{200, `{"id":"123"}`, true}, {200, `{"token":"sentinel"}`, false}, {204, "", false}, {429, "sentinel", false}, {302, "sentinel", false},
+	} {
+		hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("wait") != "true" || r.URL.Query().Get("thread_id") != "123" {
+				t.Error("lost webhook query settings")
+			}
+			w.WriteHeader(tc.status)
+			io.WriteString(w, tc.body)
+		}))
+		err := PostContent(context.Background(), hook.Client(), hook.URL+"/sentinel?thread_id=123", "test")
+		hook.Close()
+		if (err == nil) != tc.ok {
+			t.Fatalf("HTTP %d: unexpected confirmation result", tc.status)
+		}
+		if err != nil && strings.Contains(err.Error(), "sentinel") {
+			t.Fatal("webhook secret in error")
+		}
+	}
+}

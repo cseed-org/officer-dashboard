@@ -23,7 +23,7 @@ function harness(webhook = hook, handler = worker) {
  const pending: Promise<unknown>[] = [];
  const send = vi.fn(async (_url, init) => {
   sent.push(JSON.parse(init.body).content);
-  return new Response(null, { status: 204 });
+  return Response.json({ id: "123" });
  });
  vi.stubGlobal('fetch', send);
  function request(path: string, options?: RequestInit, authenticated = true) {
@@ -59,7 +59,7 @@ test('alerts on the first ciphertext chunk and stays silent on later chunks and 
  const res = await h.request('/snapshots/download/chunks/0?secret=private');
  expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
  expect(h.pending).toHaveLength(1);
- release(new Response(null, { status: 204 }));
+ release(Response.json({ id: "123" }));
  await h.flush();
  const init = h.send.mock.calls[0][1];
  expect(init.redirect).toBe('error');
@@ -120,7 +120,7 @@ test('missing or failing webhook leaves the backup response intact', async () =>
  const h = harness();
  h.send.mockRejectedValueOnce(new Error('private'));
  expect((await h.request('/snapshots/hook-failure/chunks/0')).status).toBe(200);
- await expect(h.flush()).resolves.toEqual([undefined]);
+ await expect(h.flush()).resolves.toEqual([false]);
 });
 
 test('a second isolate shares the persisted rejection cooldown', async () => {
@@ -135,4 +135,35 @@ test('a second isolate shares the persisted rejection cooldown', async () => {
  expect((await other.request('/snapshots', undefined, false)).status).toBe(401);
  await other.flush();
  expect(other.sent).toHaveLength(0);
+});
+
+test('delivery probe requires a Discord message receipt and logs only safe failure details', async () => {
+ const h = harness();
+ const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+ const probe = () => h.request('/verify-discord', {method:'POST'});
+ expect((await probe()).status).toBe(200);
+ const [url, init] = h.send.mock.calls[0];
+ expect(url.searchParams.get('wait')).toBe('true');
+ expect(init.headers['User-Agent']).toBe('dashboard-backup-sink');
+ for (const response of [new Response('private token', {status:429}), new Response(null, {status:204})]) {
+  h.send.mockResolvedValueOnce(response);
+  expect((await probe()).status).toBe(502);
+  expect(warn).toHaveBeenLastCalledWith('Discord delivery failed', {status:response.status, failures:expect.any(Number)});
+ }
+ const [first, second] = warn.mock.calls;
+ expect(second[1].failures).toBe(first[1].failures + 1);
+});
+
+test('a failed D1 claim leaves the 401 intact and omits the exception', async () => {
+ vi.resetModules();
+ const fresh = (await import('../src/index')).default;
+ const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+ let pending;
+ const response = await fresh.fetch(new Request('https://sink.invalid'), {
+  BACKUPS: {prepare() { throw Error('private'); }} as unknown as D1Database,
+  BACKUP_BEARER_SECRET: bearer, DISCORD_WEBHOOK_URL: hook,
+ }, {waitUntil(promise) { pending = promise; }} as ExecutionContext);
+ expect(response.status).toBe(401);
+ await pending;
+ expect(warn.mock.calls).toEqual([['Rejected alert database claim failed']]);
 });

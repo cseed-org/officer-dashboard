@@ -3,7 +3,6 @@
 package notify
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -108,6 +107,12 @@ func (d *Discord) Notify(ctx context.Context, e Event, link string) {
 	if log == nil {
 		log = slog.Default()
 	}
+	if err := d.deliver(ctx, e, link); err != nil {
+		log.Error("Discord notification delivery failed", "error", err)
+	}
+}
+
+func (d *Discord) deliver(ctx context.Context, e Event, link string) error {
 	fields := Fields(e)
 	if fields == nil {
 		fields = []embedField{}
@@ -121,25 +126,5 @@ func (d *Discord) Notify(ctx context.Context, e Event, link string) {
 			"fields":      fields,
 		}},
 	})
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.URL, bytes.NewReader(payload))
-	if err != nil {
-		log.Error("Discord notification delivery failed")
-		return
-	}
-	req.Header.Set("Content-Type", "application/json")
-	client := d.HTTP
-	if client == nil {
-		client = http.DefaultClient
-	}
-	res, err := client.Do(req)
-	if err != nil {
-		log.Error("Discord notification delivery failed")
-		return
-	}
-	defer res.Body.Close()
-	if res.StatusCode/100 != 2 {
-		log.Error("Discord notification failed", "status", res.StatusCode)
-	}
+	return postWebhook(ctx, d.HTTP, d.URL, payload)
 }

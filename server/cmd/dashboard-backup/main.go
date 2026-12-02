@@ -32,6 +32,7 @@ import (
 	sqlite "github.com/mattn/go-sqlite3"
 
 	"officerdashboard/internal/backupstatus"
+	discord "officerdashboard/internal/notify"
 )
 
 const chunkSize = 1900000
@@ -172,14 +173,12 @@ func failureMessage(command string, err error) string {
 func notify(message string) {
 	fmt.Fprintln(os.Stderr, message)
 	if endpoint := setting("DISCORD_WEBHOOK_URL"); endpoint != "" {
-		body, _ := json.Marshal(map[string]string{"content": message})
-		client := &http.Client{Timeout: 20 * time.Second}
-		resp, err := client.Post(endpoint, "application/json", bytes.NewReader(body))
-		if err == nil {
-			resp.Body.Close()
+		if err := discord.PostContent(context.Background(), nil, endpoint, message); err != nil {
+			fmt.Fprintln(os.Stderr, err)
 		}
 	}
 }
+
 func digest(path string) (string, int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -826,6 +825,26 @@ func run(args []string) error {
 		return diagnostic("usage: dashboard-backup backup|loop|download|checkpoint|rollback|cleanup|membership")
 	}
 	switch args[0] {
+	case "verify-discord":
+		err := discord.PostContent(operationContext, nil, setting("DISCORD_WEBHOOK_URL"), "TEST: Backup service alert delivery test.")
+		s, workerErr := newSink()
+		if workerErr == nil {
+			var receipt struct{ OK bool }
+			workerErr = s.request("/verify-discord", "POST", nil, &receipt)
+			if workerErr == nil && !receipt.OK {
+				workerErr = diagnostic("Worker did not confirm delivery")
+			}
+		}
+		if workerErr != nil {
+			fmt.Fprintln(os.Stderr, "Worker delivery test:", sanitize(workerErr, os.Stderr))
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Backup service delivery test:", err)
+		}
+		if err != nil || workerErr != nil {
+			return diagnostic("Discord delivery check failed")
+		}
+		return nil
 	case "loop":
 		for {
 			if err := locked(scheduled); err != nil {
@@ -944,6 +963,10 @@ func main() {
 	defer cancel()
 	operationContext = ctx
 	if err := run(os.Args[1:]); err != nil {
+		if len(os.Args) > 1 && os.Args[1] == "verify-discord" {
+			fmt.Fprintln(os.Stderr, sanitize(err, os.Stderr))
+			os.Exit(1)
+		}
 		command := "command"
 		if len(os.Args) > 1 {
 			switch os.Args[1] {

@@ -114,7 +114,7 @@ func TestBuildWithoutTheBundleHasNone(t *testing.T) {
 // Load and Check on a bundle laid out as the Dockerfile writes it, from the repo sources.
 func TestLoadAndCheck(t *testing.T) {
 	bundleFS := func() fstest.MapFS {
-		fsys := fstest.MapFS{MainModule: {Data: []byte("var SINK_REVISION = 3;\nexport default {};\n")}}
+		fsys := fstest.MapFS{MainModule: {Data: []byte("var SINK_REVISION = 4;\nexport default {};\n")}}
 		for n, raw := range repoSources(t) {
 			fsys[n] = &fstest.MapFile{Data: raw}
 		}
@@ -142,7 +142,7 @@ func TestLoadAndCheck(t *testing.T) {
 	if b, err := Load(extra); err != nil || b.Check() == nil {
 		t.Fatalf("a bundle with a new source file passes the check (%v)", err)
 	}
-	if _, err := Load(fstest.MapFS{MainModule: {Data: []byte("var SINK_REVISION = 3;")}}); err == nil {
+	if _, err := Load(fstest.MapFS{MainModule: {Data: []byte("var SINK_REVISION = 4;")}}); err == nil {
 		t.Fatal("a bundle without sources loads")
 	}
 }
