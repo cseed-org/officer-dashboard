@@ -9,6 +9,16 @@ import (
 	"time"
 )
 
+func TestBackupWorkerRevisionDetectsPreviousRelease(t *testing.T) {
+	b := Backup{MinRevision: 1, ImageRevision: 3}
+	if got := revision(Check{}, 2, b, "revision 2"); got.Status != Problem || len(got.Do) == 0 {
+		t.Fatalf("revision 2 reported as %+v", got)
+	}
+	if got := revision(Check{}, 3, b, "revision 3"); got.Status != OK {
+		t.Fatalf("revision 3 reported as %+v", got)
+	}
+}
+
 func TestReportCodesAndAttention(t *testing.T) {
 	ok := Check{Section: SectionHost, Name: "a", Status: OK, Found: "fine"}
 	bad := Check{Section: SectionBackups, Name: "b", Status: Problem, Found: "broken", Expected: "whole", Do: []string{"mend it", "or replace it (this replaces it)"}}

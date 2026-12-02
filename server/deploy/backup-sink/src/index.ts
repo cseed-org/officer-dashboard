@@ -1,13 +1,59 @@
 import { timingSafeEqual, createHash } from 'node:crypto';
 
-type Env = { BACKUPS: D1Database; BACKUP_BEARER_SECRET: string };
+type Env = { BACKUPS: D1Database; BACKUP_BEARER_SECRET: string; DISCORD_WEBHOOK_URL?: string };
 const CHUNK = 1_900_000;
 // The Worker's revision. Raise it with every change to this Worker, its migrations or
 // its wrangler.toml settings, together with sinkbundle.Revision in
 // server/internal/setup/sinkbundle (a Go test fails until both match the source). The
 // backup service alerts when the Worker reports an older revision than it was built
 // with. 1 is every Worker deployed before this endpoint existed (GET /version is 404).
-const SINK_REVISION = 2;
+const SINK_REVISION = 3;
+const REJECT_ALERT_INTERVAL = 5 * 60_000;
+// An ordinary prune can age out one snapshot of each kind.
+const NORMAL_PRUNE_COUNT = 3;
+let nextRejectCheck = 0;
+let rejected = 0;
+
+function alertContext(request: Request, now: number) {
+ const cf = (request as Request & { cf?: { country?: string; asn?: number } }).cf;
+ const country = /^(?:[A-Z]{2}|T1)$/.test(cf?.country ?? '') ? cf?.country : 'unknown';
+ const asn = Number.isSafeInteger(cf?.asn) ? cf?.asn : 'unknown';
+ return `at ${new Date(now).toISOString()} (country ${country}, ASN ${asn})`;
+}
+
+async function discord(webhook: string, content: string) {
+ try {
+  const response = await fetch(webhook, {
+   method: 'POST',
+   headers: { 'Content-Type': 'application/json' },
+   body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
+   redirect: 'error',
+   signal: AbortSignal.timeout(5_000),
+  });
+  await response.body?.cancel();
+ } catch {
+  // Fetch errors may contain the webhook URL. Delivery is best effort.
+ }
+}
+
+async function alertRejected(db: D1Database, webhook: string, request: Request, now: number) {
+ rejected++;
+ if (now < nextRejectCheck) return;
+ // Count locally to avoid writing to D1 for every rejection. Only one isolate
+ // can claim the alert across all locations, even after a cold start.
+ nextRejectCheck = now + REJECT_ALERT_INTERVAL;
+ try {
+  const claim = await db.prepare(`INSERT INTO rejected_alert(id,next_at) VALUES(1,?)
+   ON CONFLICT(id) DO UPDATE SET next_at=excluded.next_at WHERE rejected_alert.next_at<=?`)
+   .bind(nextRejectCheck, now).run();
+  if (!claim.meta.changes) return;
+  const count = rejected;
+  rejected = 0;
+  await discord(webhook, `Backup store rejected ${count} ${count === 1 ? 'request' : 'requests'} in this Worker instance (missing or wrong bearer) ${alertContext(request, now)}.`);
+ } catch {
+  // A database failure must leave the authentication response intact.
+ }
+}
 const json = (data: unknown, status = 200) => Response.json(data, {status, headers:{'Cache-Control':'no-store'}});
 const fail = (status: number, message: string): never => { throw Object.assign(new Error(message), {status}); };
 const sha = (s: string) => createHash('sha256').update(s).digest();
@@ -36,9 +82,13 @@ async function usage(db: D1Database) {
  return {...q.results[0], physical_bytes:q.meta.size_after, write_limit:40000, byte_limit:450000000};
 }
 export default {
- async fetch(request: Request, env: Env): Promise<Response> {
+ async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const authorization = request.headers.get('Authorization') || '';
-  if (!env.BACKUP_BEARER_SECRET || new TextEncoder().encode(env.BACKUP_BEARER_SECRET).length < 32 || !timingSafeEqual(sha(authorization),sha('Bearer '+env.BACKUP_BEARER_SECRET))) return json({error:'unauthorized'},401);
+  const webhook = env.DISCORD_WEBHOOK_URL;
+  if (!env.BACKUP_BEARER_SECRET || new TextEncoder().encode(env.BACKUP_BEARER_SECRET).length < 32 || !timingSafeEqual(sha(authorization),sha('Bearer '+env.BACKUP_BEARER_SECRET))) {
+   if (webhook) ctx.waitUntil(alertRejected(env.BACKUPS, webhook, request, Date.now()));
+   return json({error:'unauthorized'},401);
+  }
   try {
    const db = env.BACKUPS, path = new URL(request.url).pathname, method=request.method;
    if (method==='GET' && path==='/version') return json({revision:SINK_REVISION});
@@ -63,19 +113,30 @@ export default {
     const reserve=m.reserve ?? 0;
     if (!Number.isSafeInteger(reserve) || reserve<0 || reserve>50000000) fail(400,'invalid reservation');
     // Bounded count/expiry cleanup; all deletion writes were reserved at creation.
-    await db.prepare(`DELETE FROM snapshots WHERE (committed=0 AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 hours'))
+    const countDeleted = webhook ? ' RETURNING 1 AS deleted' : '';
+    const expired = await db.prepare(`DELETE FROM snapshots WHERE (committed=0 AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 hours'))
      OR id IN (SELECT id FROM (SELECT id,row_number() OVER(PARTITION BY kind ORDER BY created_at DESC,id DESC) AS rn,kind FROM snapshots WHERE committed=1)
-       WHERE rn > CASE kind WHEN 'hourly' THEN ? WHEN 'daily' THEN 30 ELSE 4 END)`).bind(hourly).run();
+       WHERE rn > CASE kind WHEN 'hourly' THEN ? WHEN 'daily' THEN 30 ELSE 4 END)${countDeleted}`).bind(hourly).run();
     // Preserve the newest copy of each kind; evict older committed copies by
     // reservation as well as count so a growing database can keep backing up.
-    if (reserve>0) await db.prepare(`WITH ranked AS (
+    let deleted = expired.results.length;
+    try {
+     if (reserve>0) {
+      const evicted = await db.prepare(`WITH ranked AS (
       SELECT id,allocation,created_at,row_number() OVER(PARTITION BY kind ORDER BY created_at DESC,id DESC) AS rn
       FROM snapshots WHERE committed=1
     ), fitted AS (
       SELECT id,rn,sum(allocation) OVER(ORDER BY CASE WHEN rn=1 THEN 0 ELSE 1 END,created_at DESC,id DESC) AS used
       FROM ranked
     ) DELETE FROM snapshots WHERE id IN (SELECT id FROM fitted WHERE rn>1 AND used >
-      450000000 - ? - COALESCE((SELECT sum(allocation) FROM snapshots WHERE committed=0),0))`).bind(reserve).run();
+      450000000 - ? - COALESCE((SELECT sum(allocation) FROM snapshots WHERE committed=0),0))${countDeleted}`).bind(reserve).run();
+      deleted += evicted.results.length;
+     }
+    } finally {
+     if (webhook && deleted > NORMAL_PRUNE_COUNT) {
+      ctx.waitUntil(discord(webhook, `Backup store pruned ${deleted} snapshots ${alertContext(request, Date.now())}.`));
+     }
+    }
     return json(await usage(db));
    }
    const match=path.match(/^\/snapshots\/([a-zA-Z0-9_-]{1,80})(?:\/(commit|promote|chunks\/(\d{1,2})))?$/);
@@ -100,7 +161,11 @@ export default {
     }
     if (method==='GET' && s.committed) {
      const row:any=await db.prepare('SELECT blob FROM chunks WHERE snapshot_id=? AND n=?').bind(id,n).first();
-     return new Response(new Uint8Array(row.blob),{headers:{'Content-Type':'application/octet-stream','Cache-Control':'no-store'}});
+     const response = new Response(new Uint8Array(row.blob),{headers:{'Content-Type':'application/octet-stream','Cache-Control':'no-store'}});
+     if (webhook && n===0) {
+      ctx.waitUntil(discord(webhook, `Backup snapshot read: ${id} (${s.kind}, created_at ${s.created_at}) ${alertContext(request, Date.now())}.`));
+     }
+     return response;
     }
    }
    if (action==='commit' && method==='POST') {

@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -61,10 +62,10 @@ func newSink() (*sink, error) {
 	origin := strings.TrimRight(setting("BACKUP_SINK_URL"), "/")
 	u, err := url.Parse(origin)
 	if err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || u.Hostname() == "host.docker.internal"))) {
-		return nil, errors.New("sink requires HTTPS")
+		return nil, diagnostic("sink requires HTTPS")
 	}
 	if setting("BACKUP_BEARER_SECRET") == "" {
-		return nil, errors.New("missing backup bearer")
+		return nil, diagnostic("missing backup bearer")
 	}
 	return &sink{origin, &http.Client{Timeout: 120 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
@@ -93,7 +94,10 @@ func (s *sink) requestContext(ctx context.Context, path, method string, body any
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return errors.New("backup sink request failed")
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		return diagnostic("backup sink request failed; check network and sink configuration")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -102,7 +106,7 @@ func (s *sink) requestContext(ctx context.Context, path, method string, body any
 	if target, ok := result.(*[]byte); ok {
 		*target, err = io.ReadAll(io.LimitReader(resp.Body, chunkSize+1))
 		if len(*target) > chunkSize {
-			return errors.New("oversize downloaded chunk")
+			return diagnostic("oversize downloaded chunk")
 		}
 		return err
 	}
@@ -123,18 +127,46 @@ func (s *sink) list() ([]snapshot, error) {
 	return result, err
 }
 
-// sanitize trims an error for an alert line: single line, no control characters, capped.
-func sanitize(err error) string {
-	msg := strings.Map(func(r rune) rune {
-		if r < ' ' || r == 0x7f {
-			return -1
+// diagnostic is reserved for fixed, application-authored reasons.
+type diagnostic string
+
+func (e diagnostic) Error() string { return string(e) }
+
+// sanitize only renders known error types. For other errors, the host journal
+// gets the type because the message may contain sensitive data.
+func sanitize(err error, journal io.Writer) string {
+	var detail diagnostic
+	var status statusError
+	var errno syscall.Errno
+	var dbErr sqlite.Error
+	var syntax *json.SyntaxError
+	var field *json.UnmarshalTypeError
+	switch {
+	case errors.As(err, &detail):
+		return detail.Error()
+	case errors.As(err, &status):
+		return status.Error()
+	case errors.Is(err, context.DeadlineExceeded):
+		return "request timed out"
+	case errors.As(err, &dbErr):
+		return "SQLite: " + dbErr.Code.Error()
+	case errors.As(err, &errno):
+		return errno.Error()
+	case errors.As(err, &syntax), errors.As(err, &field):
+		return "invalid JSON in backup sink response"
+	case errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.EOF):
+		return "incomplete data"
+	default:
+		for cause := errors.Unwrap(err); cause != nil; cause = errors.Unwrap(err) {
+			err = cause
 		}
-		return r
-	}, err.Error())
-	if len(msg) > 200 {
-		msg = msg[:200] + "..."
+		fmt.Fprintf(journal, "backup error type: %s\n", reflect.TypeOf(err))
+		return "unexpected error; check the backup configuration and local storage"
 	}
-	return msg
+}
+
+func failureMessage(command string, err error) string {
+	return "Backup " + command + " failed: " + sanitize(err, os.Stderr)
 }
 
 func notify(message string) {
@@ -188,7 +220,7 @@ func (s *sink) download(m snapshot, path string) error {
 		err = closeErr
 	}
 	if err == nil && (total != m.Size || hex.EncodeToString(hash.Sum(nil)) != m.SHA256) {
-		err = errors.New("ciphertext checksum mismatch")
+		err = diagnostic("ciphertext checksum mismatch")
 	}
 	if err != nil {
 		return err
@@ -202,7 +234,7 @@ func (s *sink) upload(path, kind string) (snapshot, error) {
 		return snapshot{}, err
 	}
 	if size < 1 || size > 13*chunkSize {
-		return snapshot{}, errors.New("snapshot exceeds 24.7 MB; upload skipped")
+		return snapshot{}, diagnostic("snapshot exceeds 24.7 MB; upload skipped")
 	}
 	chunks := int((size + chunkSize - 1) / chunkSize)
 	allocation := 2 * ((size+4095)/4096*4096 + int64(chunks)*8192 + 16384)
@@ -225,7 +257,7 @@ func (s *sink) upload(path, kind string) (snapshot, error) {
 	}
 	if u.Bytes+allocation > u.ByteLimit || u.Writes+writes > u.WriteLimit || u.Uploads >= 200 {
 		notify("BACKUP BLOCKED: reservation or daily budget exhausted; operator action required if storage remains full")
-		return snapshot{}, errors.New("backup budget exhausted; upload skipped")
+		return snapshot{}, diagnostic("backup budget exhausted; upload skipped")
 	}
 	id := make([]byte, 16)
 	if _, err = rand.Read(id); err != nil {
@@ -254,7 +286,7 @@ func (s *sink) upload(path, kind string) (snapshot, error) {
 		return m, err
 	}
 	if committed.SHA256 != sha {
-		return m, errors.New("remote checksum mismatch")
+		return m, diagnostic("remote checksum mismatch")
 	}
 	verify := path + ".verify"
 	defer os.Remove(verify)
@@ -290,7 +322,7 @@ func integrity(path string) error {
 		return err
 	}
 	if result != "ok" {
-		return errors.New("SQLite integrity check failed")
+		return diagnostic("SQLite integrity check failed")
 	}
 	return nil
 }
@@ -368,7 +400,7 @@ func recipientSet() bool {
 func encrypt(source, target string) error {
 	recipient, err := age.ParseX25519Recipient(setting("BACKUP_AGE_RECIPIENT"))
 	if err != nil {
-		return errors.New("invalid public age recipient")
+		return diagnostic("invalid public age recipient")
 	}
 	src, err := os.Open(source)
 	if err != nil {
@@ -418,7 +450,10 @@ func backupWithPublish(publish func(string) error) (snapshot, error) {
 	}
 	if publish != nil {
 		if err := publish(encrypted); err != nil {
-			notify("Drive backup outbox publish failed (" + sanitize(err) + "); the D1 snapshot continues")
+			if errors.Is(err, context.Canceled) {
+				return snapshot{}, err
+			}
+			notify("Drive backup outbox publish failed (" + sanitize(err, os.Stderr) + "); the D1 snapshot continues")
 		}
 	}
 	s, err := newSink()
@@ -610,7 +645,10 @@ func membership() error {
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := client.Do(req)
 		if err != nil {
-			return errors.New("membership export request failed")
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return err
+			}
+			return diagnostic("membership export request failed")
 		}
 		var r struct {
 			Success bool `json:"success"`
@@ -624,13 +662,16 @@ func membership() error {
 		}
 		err = json.NewDecoder(io.LimitReader(resp.Body, 100000)).Decode(&r)
 		resp.Body.Close()
+		if errors.Is(err, context.Canceled) {
+			return err
+		}
 		if err != nil || !r.Success || r.Result.Status == "error" {
-			return errors.New("membership export rejected")
+			return diagnostic("membership export rejected")
 		}
 		if r.Result.Status == "complete" {
 			u, err := url.Parse(r.Result.Result.URL)
 			if err != nil || u.Scheme != "https" {
-				return errors.New("invalid export URL")
+				return diagnostic("invalid export URL")
 			}
 			work, err := os.MkdirTemp(filepath.Dir(dbPath()), "membership-")
 			if err != nil {
@@ -643,11 +684,14 @@ func membership() error {
 			}
 			resp, err = client.Do(downloadRequest)
 			if err != nil {
-				return errors.New("membership download failed")
+				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					return err
+				}
+				return diagnostic("membership download failed")
 			}
 			defer resp.Body.Close()
 			if resp.StatusCode != 200 {
-				return errors.New("membership download rejected")
+				return diagnostic("membership download rejected")
 			}
 			path := filepath.Join(work, "membership.sql")
 			f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -660,7 +704,7 @@ func membership() error {
 				return err
 			}
 			if size > 500000000 {
-				return errors.New("membership export too large")
+				return diagnostic("membership export too large")
 			}
 			encrypted := filepath.Join(work, "membership.age")
 			if err = encrypt(path, encrypted); err != nil {
@@ -678,7 +722,7 @@ func membership() error {
 			return err
 		}
 	}
-	return errors.New("membership export timed out")
+	return diagnostic("membership export timed out")
 }
 func scheduled() error {
 	if _, err := os.Stat(dbPath()); os.IsNotExist(err) {
@@ -707,7 +751,7 @@ func scheduled() error {
 				return s.download(m, output)
 			}
 		}
-		return errors.New("no recovery snapshot available")
+		return diagnostic("no recovery snapshot available")
 	}
 	if s, err := newSink(); err == nil {
 		checkSinkRevision(s) // alerts only; never stops the backup
@@ -779,13 +823,16 @@ func run(args []string) error {
 		return err
 	}
 	if len(args) == 0 {
-		return errors.New("usage: dashboard-backup backup|loop|download|checkpoint|rollback|cleanup|membership")
+		return diagnostic("usage: dashboard-backup backup|loop|download|checkpoint|rollback|cleanup|membership")
 	}
 	switch args[0] {
 	case "loop":
 		for {
 			if err := locked(scheduled); err != nil {
-				notify("Backup failed or skipped; inspect sink usage and configuration")
+				if errors.Is(err, context.Canceled) {
+					return err
+				}
+				notify(failureMessage("loop", err))
 			}
 			if err := pause(time.Until(time.Now().Truncate(time.Hour).Add(time.Hour))); err != nil {
 				return err
@@ -803,12 +850,13 @@ func run(args []string) error {
 		return locked(membership)
 	case "download":
 		flags := flag.NewFlagSet("download", flag.ContinueOnError)
+		flags.SetOutput(io.Discard)
 		output := flags.String("output", "", "new ciphertext destination")
 		if err := flags.Parse(args[1:]); err != nil {
-			return err
+			return diagnostic("invalid download options; use --output with a new ciphertext destination")
 		}
 		if *output == "" {
-			return errors.New("output required")
+			return diagnostic("output required")
 		}
 		return locked(func() error {
 			s, err := newSink()
@@ -824,7 +872,7 @@ func run(args []string) error {
 					return s.download(m, *output)
 				}
 			}
-			return errors.New("no committed SQLite snapshot")
+			return diagnostic("no committed SQLite snapshot")
 		})
 	case "checkpoint":
 		checkpoint := filepath.Join(filepath.Dir(dbPath()), ".update-before.db")
@@ -852,7 +900,7 @@ func run(args []string) error {
 		}
 		return nil
 	}
-	return errors.New("unknown backup command")
+	return diagnostic("unknown backup command")
 }
 func pause(duration time.Duration) error {
 	select {
@@ -896,7 +944,22 @@ func main() {
 	defer cancel()
 	operationContext = ctx
 	if err := run(os.Args[1:]); err != nil {
-		notify("Backup operation failed; check configuration, budget and snapshot availability")
+		command := "command"
+		if len(os.Args) > 1 {
+			switch os.Args[1] {
+			case "backup", "loop", "download", "checkpoint", "rollback", "cleanup", "membership":
+				command = os.Args[1]
+			}
+		}
+		if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+			if command == "loop" {
+				notify("Backups paused: the backup service is stopping (host restart, update or manual stop). They resume when it starts again.")
+				return
+			}
+			notify("Backup " + command + " stopped by shutdown.")
+		} else {
+			notify(failureMessage(command, err))
+		}
 		os.Exit(1)
 	}
 }

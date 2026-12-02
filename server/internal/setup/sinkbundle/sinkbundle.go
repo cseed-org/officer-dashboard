@@ -30,10 +30,10 @@ import (
 // Revision is the backup Worker's revision. Raise it, with SINK_REVISION in
 // server/deploy/backup-sink/src/index.ts, whenever the Worker's source, migrations or
 // wrangler.toml settings change; TestSourceMatchesThePinnedRevision says when.
-const Revision = 2
+const Revision = 3
 
 // SourceDigest is Digest over the Worker's source files (SourceFiles) at Revision.
-const SourceDigest = "sha256:2b804614d90a3c57d9571fa8a037c47f4ed71b2c83ff9e9b984298c1636c4636"
+const SourceDigest = "sha256:ae404a111d20c9a7ff0ea19b7e8757a1651621012a3ac5291848370b69734d2d"
 
 // MinRevision is the oldest Worker revision the backup service can work with. The upload
 // protocol has not changed since revision 1 (revision 2 only added GET /version), so it is
@@ -82,9 +82,9 @@ var ReadOnlySQL = []string{SchemaSQL, AppliedSQL}
 // the migration files): the tables, the triggers (reserve is the database-side budget),
 // and the names Wrangler records in d1_migrations.
 var (
-	Tables         = []string{"budgets", "chunks", "snapshots"}
+	Tables         = []string{"budgets", "chunks", "rejected_alert", "snapshots"}
 	Triggers       = []string{"reserve"}
-	MigrationNames = []string{"0001.sql"}
+	MigrationNames = []string{"0001.sql", "0002.sql"}
 )
 
 // Migration is one D1 migration file: Name is its path relative to migrations_dir, which

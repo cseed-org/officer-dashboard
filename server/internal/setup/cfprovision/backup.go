@@ -255,8 +255,7 @@ func (e *Engine) migrate(ctx context.Context, s Step) error {
 // application/javascript+module.
 //
 // An upload replaces a script whole, so it is sent only for a Worker that does not exist:
-// the plan says so, and the scripts list is read again right before. This is the only
-// request that ever carries the bearer.
+// the plan says so, and the scripts list is read again right before.
 func (e *Engine) uploadWorker(ctx context.Context, s Step) (string, error) {
 	b := e.opt.Bundle
 	script := e.accountPath("/workers/scripts/" + url.PathEscape(e.d.Worker.Script))
@@ -277,25 +276,33 @@ func (e *Engine) uploadWorker(ctx context.Context, s Step) (string, error) {
 		return "", fmt.Errorf("%s: cannot read the backup bearer from secrets/backup/bearer (%v); run `scripts/setup host --yes`, which generates it", s.Title, e.out.scrub(err.Error()))
 	}
 	e.out.add(bearer)
+	bindings := []any{
+		map[string]any{"type": "d1", "name": e.d.Worker.D1Binding, "database_id": e.o.D1.ID},
+		map[string]any{"type": "secret_text", "name": e.d.Worker.Secret, "text": bearer},
+		map[string]any{"type": "plain_text", "name": plan.WorkerRevisionBinding, "text": strconv.Itoa(e.d.Worker.Revision)},
+		map[string]any{"type": "plain_text", "name": sinkbundle.SetupUploadBinding, "text": "1"},
+	}
+	webhook, err := e.loadBackupWebhook(ctx)
+	if err != nil {
+		return "", err
+	}
+	if webhook != "" {
+		bindings = append(bindings, backupWebhookBody(webhook))
+	}
 	meta := map[string]any{
 		"main_module":         sinkbundle.MainModule,
 		"compatibility_date":  sinkbundle.CompatibilityDate,
 		"compatibility_flags": sinkbundle.CompatibilityFlags,
-		"bindings": []any{
-			map[string]any{"type": "d1", "name": e.d.Worker.D1Binding, "database_id": e.o.D1.ID},
-			map[string]any{"type": "secret_text", "name": e.d.Worker.Secret, "text": bearer},
-			map[string]any{"type": "plain_text", "name": plan.WorkerRevisionBinding, "text": strconv.Itoa(e.d.Worker.Revision)},
-			map[string]any{"type": "plain_text", "name": sinkbundle.SetupUploadBinding, "text": "1"},
-		},
+		"bindings":            bindings,
 	}
 	e.outputs.Writes = append(e.outputs.Writes, Write{Method: "PUT", Path: script,
 		Ref: "https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/update/"})
 	fmt.Fprintf(e.out, "  PUT %s (multipart: %s and the metadata)\n", script, sinkbundle.MainModule)
-	var r struct {
-		ID string `json:"id"`
-	}
-	err = e.write.PutModule(ctx, script, meta, []cfwrite.Module{{Name: sinkbundle.MainModule, ContentType: "application/javascript+module", Body: b.Script}}, &r)
+	err = e.write.PutModule(ctx, script, meta, []cfwrite.Module{{Name: sinkbundle.MainModule, ContentType: "application/javascript+module", Body: b.Script}}, nil)
 	if err != nil {
+		if webhook != "" {
+			err = secretWriteFailure(err)
+		}
 		return "", e.writeErr(s, "PUT", script, "Workers Scripts Edit", err)
 	}
 	e.outputs.UploadedWorker = true
@@ -304,7 +311,78 @@ func (e *Engine) uploadWorker(ctx context.Context, s Step) (string, error) {
 	if err := e.subdomainOff(ctx, s); err != nil {
 		return e.d.Worker.Script, err
 	}
-	return e.d.Worker.Script, e.verify(ctx, s, "", "worker.version", "worker.subdomain")
+	if err := e.verify(ctx, s, "", "worker.version", "worker.subdomain"); err != nil {
+		return e.d.Worker.Script, err
+	}
+	if webhook != "" && !slices.Contains(e.o.Worker.Secrets, backupWebhookBinding) {
+		return e.d.Worker.Script, fmt.Errorf("%s: the Worker webhook secret was not found on read-back", s.Title)
+	}
+	return e.d.Worker.Script, nil
+}
+
+const backupWebhookBinding = "DISCORD_WEBHOOK_URL"
+
+func backupWebhookBody(webhook string) map[string]any {
+	return map[string]any{"type": "secret_text", "name": backupWebhookBinding, "text": webhook}
+}
+
+func (e *Engine) loadBackupWebhook(ctx context.Context) (string, error) {
+	webhook, err := e.sink.Load(ctx, SecretBackupWebhook)
+	if errors.Is(err, ErrNotKept) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("cannot read secrets/backup/discord-webhook-url: %w", err)
+	}
+	e.out.add(webhook)
+	return webhook, nil
+}
+
+// Cloudflare may echo parts of the submitted webhook in error messages.
+func secretWriteFailure(err error) error {
+	var ce *cfapi.Error
+	if errors.As(err, &ce) {
+		messages := make([]string, len(ce.Codes))
+		for i := range messages {
+			messages[i] = "Worker secret request failed"
+		}
+		return &cfapi.Error{Method: ce.Method, Path: ce.Path, Status: ce.Status, Codes: ce.Codes, Messages: messages}
+	}
+	return err
+}
+
+func (e *Engine) installBackupWebhook(ctx context.Context, s Step) error {
+	path := e.accountPath("/workers/scripts/" + url.PathEscape(e.d.Worker.Script) + "/secrets")
+	hasWebhook := func() (bool, error) {
+		var secrets []struct{ Name string }
+		if err := e.read.Get(ctx, path, nil, &secrets); err != nil {
+			return false, fmt.Errorf("%s: cannot read the Worker's secret names", s.Title)
+		}
+		return slices.ContainsFunc(secrets, func(secret struct{ Name string }) bool {
+			return secret.Name == backupWebhookBinding
+		}), nil
+	}
+	if found, err := hasWebhook(); err != nil || found {
+		return err
+	}
+	webhook, err := e.loadBackupWebhook(ctx)
+	if err != nil {
+		return err
+	}
+	if webhook == "" {
+		return fmt.Errorf("%s: the webhook file is missing or empty", s.Title)
+	}
+	e.outputs.Writes = append(e.outputs.Writes, Write{Method: "PUT", Path: path,
+		Ref: "https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/secrets/methods/update/"})
+	fmt.Fprintf(e.out, "  PUT %s\n", path)
+	if err := e.write.Put(ctx, path, backupWebhookBody(webhook), nil); err != nil {
+		return e.writeErr(s, "PUT", path, "Workers Scripts Edit", secretWriteFailure(err))
+	}
+	found, err := hasWebhook()
+	if err == nil && !found {
+		return fmt.Errorf("%s: the Worker webhook secret was not found on read-back", s.Title)
+	}
+	return err
 }
 
 // workerAbsent is the last check before the whole-script PUT, which would replace a Worker

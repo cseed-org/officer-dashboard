@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Encrypted D1 snapshot client. Backup uses only the public age recipient."""
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager
 import datetime as dt
-import fcntl
 import gzip
 import hashlib
 import json
@@ -50,7 +49,8 @@ class Sink:
         self.url = os.environ['BACKUP_SINK_URL'].rstrip('/')
         if not self.url.startswith(('https://', 'http://127.0.0.1:', 'http://localhost:', 'http://host.docker.internal:')):
             raise ValueError('sink requires HTTPS')
-        self.headers = {'Authorization': 'Bearer ' + setting('BACKUP_BEARER_SECRET'),
+        self.headers = {'User-Agent': 'dashboard-backup',
+                        'Authorization': 'Bearer ' + setting('BACKUP_BEARER_SECRET'),
                        'CF-Access-Client-Id': setting('BACKUP_ACCESS_CLIENT_ID'),
                        'CF-Access-Client-Secret': setting('BACKUP_ACCESS_CLIENT_SECRET')}
 
@@ -229,13 +229,27 @@ def membership():
     raise ValueError('membership export timed out')
 
 
+@contextmanager
+def backup_lock(read_only=False):
+    try:
+        import fcntl
+    except ImportError:
+        if not read_only:
+            raise
+        # Restore and download publish verified files atomically without overwriting.
+        yield
+        return
+    lock = Path(os.environ.get('DB_PATH', '/data/dashboard.db')).parent / '.backup.lock'
+    with lock.open('a') as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
 def loop():
     while True:
         try:
             # One backup writer, including host update's docker compose exec invocation.
-            lock = Path(os.environ.get('DB_PATH', '/data/dashboard.db')).parent / '.backup.lock'
-            with lock.open('a') as handle:
-                fcntl.flock(handle, fcntl.LOCK_EX)
+            with backup_lock():
                 sink, now = Sink(), dt.datetime.now(dt.timezone.utc)
                 snapshot = backup()
                 snapshots = sink.list()
@@ -261,9 +275,7 @@ def main():
     if args.command == 'loop':
         loop()
         return
-    lock = Path(os.environ.get('DB_PATH', '/data/dashboard.db')).parent / '.backup.lock'
-    with lock.open('a') as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+    with backup_lock(read_only=args.command in ('restore', 'download')):
         if args.command == 'backup':
             backup()
         elif args.command == 'membership':

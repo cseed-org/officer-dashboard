@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net/mail"
+	"slices"
 	"strings"
 
 	"officerdashboard/internal/setup/plan"
@@ -63,6 +64,7 @@ const (
 	StepD1              StepKind = "d1"
 	StepMigration       StepKind = "d1_migration"
 	StepWorker          StepKind = "worker"
+	StepWorkerWebhook   StepKind = "worker_webhook"
 	StepWorkerSubdomain StepKind = "worker_subdomain"
 	StepWorkerDomain    StepKind = "worker_domain"
 )
@@ -117,6 +119,8 @@ type Facts struct {
 	// value cannot be uploaded.
 	BearerKept    bool
 	BearerProblem string
+	// BackupWebhookKept is true when the optional host Discord URL is available.
+	BackupWebhookKept bool
 	// D1Count and ScriptCount are the account's D1 databases and Workers, read only when
 	// one is to be created, to check the Free-plan limits first.
 	D1Count, ScriptCount               int
@@ -297,7 +301,11 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 		}
 	}
 	if creating("worker") {
-		add(Step{Kind: StepWorker, ActionID: "worker", Title: fmt.Sprintf("upload Worker %s (revision %d) bound to %s, then turn off its workers.dev and preview URLs", d.Worker.Script, d.Worker.Revision, d.D1Database),
+		title := fmt.Sprintf("upload Worker %s (revision %d) bound to %s", d.Worker.Script, d.Worker.Revision, d.D1Database)
+		if f.BackupWebhookKept {
+			title += " with its Discord webhook secret"
+		}
+		add(Step{Kind: StepWorker, ActionID: "worker", Title: title + ", then turn off its workers.dev and preview URLs",
 			Needs: []string{"d1", "d1.migrations"}, Fulfils: []string{"worker.secret", "worker.version", "worker.subdomain"}})
 		switch {
 		case opt.Bundle == nil:
@@ -315,6 +323,13 @@ func PlanApply(d plan.Desired, o plan.Observed, actions []plan.Action, opt Optio
 			p.Blockers = append(p.Blockers, fmt.Sprintf("the account has %d Workers, the Workers Free plan's limit of %d; delete one you do not use first", f.ScriptCount, freeWorkers))
 		}
 	} else if kind("worker") == plan.OK {
+		if f.BackupWebhookKept && !slices.Contains(o.Worker.Secrets, backupWebhookBinding) {
+			if o.Worker.SecretsUnknown != "" {
+				p.Blockers = append(p.Blockers, "cannot check whether the backup Worker already has its Discord webhook secret: "+o.Worker.SecretsUnknown)
+			} else {
+				add(Step{Kind: StepWorkerWebhook, ActionID: "worker", Title: "set the backup Worker's Discord webhook secret from secrets/backup/discord-webhook-url"})
+			}
+		}
 		if creating("worker.subdomain") {
 			add(Step{Kind: StepWorkerSubdomain, ActionID: "worker.subdomain", Title: "turn off the workers.dev and preview URLs of Worker " + d.Worker.Script + " (an earlier run left them on)"})
 		}

@@ -114,7 +114,7 @@ func TestBuildWithoutTheBundleHasNone(t *testing.T) {
 // Load and Check on a bundle laid out as the Dockerfile writes it, from the repo sources.
 func TestLoadAndCheck(t *testing.T) {
 	bundleFS := func() fstest.MapFS {
-		fsys := fstest.MapFS{MainModule: {Data: []byte("var SINK_REVISION = 2;\nexport default {};\n")}}
+		fsys := fstest.MapFS{MainModule: {Data: []byte("var SINK_REVISION = 3;\nexport default {};\n")}}
 		for n, raw := range repoSources(t) {
 			fsys[n] = &fstest.MapFile{Data: raw}
 		}
@@ -124,7 +124,7 @@ func TestLoadAndCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(b.Migrations) != 1 || b.Migrations[0].Name != "0001.sql" || !strings.Contains(b.Migrations[0].SQL, "CREATE TABLE snapshots") {
+	if len(b.Migrations) != 2 || b.Migrations[0].Name != "0001.sql" || !strings.Contains(b.Migrations[0].SQL, "CREATE TABLE snapshots") {
 		t.Fatalf("migrations %+v", b.Migrations)
 	}
 	if err := b.Check(); err != nil {
@@ -142,7 +142,7 @@ func TestLoadAndCheck(t *testing.T) {
 	if b, err := Load(extra); err != nil || b.Check() == nil {
 		t.Fatalf("a bundle with a new source file passes the check (%v)", err)
 	}
-	if _, err := Load(fstest.MapFS{MainModule: {Data: []byte("var SINK_REVISION = 2;")}}); err == nil {
+	if _, err := Load(fstest.MapFS{MainModule: {Data: []byte("var SINK_REVISION = 3;")}}); err == nil {
 		t.Fatal("a bundle without sources loads")
 	}
 }

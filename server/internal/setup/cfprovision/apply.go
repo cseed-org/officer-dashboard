@@ -329,6 +329,14 @@ func (e *Engine) facts(ctx context.Context, actions []plan.Action) (Facts, error
 	if err := e.bearerFacts(ctx, &f); err != nil {
 		return f, err
 	}
+	if e.o.Worker.Found && e.o.Worker.Unknown == "" && !slices.Contains(e.o.Worker.Secrets, backupWebhookBinding) ||
+		slices.ContainsFunc(actions, func(a plan.Action) bool { return a.ID == "worker" && a.Kind == plan.Create }) {
+		webhook, err := e.loadBackupWebhook(ctx)
+		if err != nil {
+			return f, err
+		}
+		f.BackupWebhookKept = webhook != ""
+	}
 	e.backupCounts(ctx, &f, actions)
 	if f.PendingRestores, err = pendingRestores(e.opt.StateDir); err != nil {
 		return f, err
@@ -467,6 +475,8 @@ func (e *Engine) run(ctx context.Context, s Step) (string, error) {
 		return "", e.migrate(ctx, s)
 	case StepWorker:
 		return e.uploadWorker(ctx, s)
+	case StepWorkerWebhook:
+		return "", e.installBackupWebhook(ctx, s)
 	case StepWorkerSubdomain:
 		return "", e.workerSubdomain(ctx, s)
 	case StepWorkerDomain:

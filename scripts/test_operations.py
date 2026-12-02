@@ -4,6 +4,7 @@ import gzip
 import json
 import importlib.machinery
 import importlib.util
+import io
 import os
 from pathlib import Path
 import sqlite3
@@ -40,6 +41,9 @@ class UpdateTests(unittest.TestCase):
         self.calls = []
         self.failure = None
         self.rollback_failure = False
+        self.alerts = []
+        self.new_version = '0.18.0'
+        self.revision = '86b8600' + 'a' * 33
         self.managed_source = None  # the managed bind source `docker compose config` reports
 
     def compose_config(self):
@@ -51,6 +55,11 @@ class UpdateTests(unittest.TestCase):
         return json.dumps({'services': {'dashboard': {'volumes': volumes}}})
 
     def run_command(self, args, env=None):
+        if args[:3] == ['docker', 'image', 'inspect']:
+            self.assertEqual(args[4], '--format')
+            if 'org.opencontainers.image.version' in args[5]:
+                return self.new_version if args[3] == NEW else '0.17.0'
+            return self.revision
         args = args[8:]  # docker compose and the three configuration options
         self.calls.append((args, env['DASHBOARD_IMAGE']))
         if args[0] == 'config':
@@ -65,7 +74,7 @@ class UpdateTests(unittest.TestCase):
             if self.failure == 'backup':
                 self.failure = None
                 raise RuntimeError('sink offline')
-            return 'snapshot-id'
+            return 'a' * 32
         if command == 'checkpoint':
             self.assertIsNone(self.checkpoint, 'original checkpoint overwritten')
             self.checkpoint = self.db
@@ -87,10 +96,44 @@ class UpdateTests(unittest.TestCase):
     def poll(self):
         cwd = Path.cwd()
         try:
-            with patch.object(update, 'run', self.run_command), patch.object(update, 'notify'), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW]):
+            with patch.object(update, 'run', self.run_command), patch.object(update, 'notify', lambda msg, _: self.alerts.append(msg)), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW]):
                 update.main()
         finally:
             os.chdir(cwd)
+
+    def test_success_alert_uses_release_version_and_journal_keeps_digest(self):
+        with patch('sys.stderr', new_callable=io.StringIO) as journal:
+            self.poll()
+        self.assertEqual(self.alerts, ['Production update succeeded: 0.18.0'])
+        self.assertIn(NEW, journal.getvalue())
+
+    def test_non_release_label_keeps_dev_version(self):
+        self.new_version = '0.18.0-dev+86b8600'
+        with patch.object(update, 'run', self.run_command):
+            self.assertEqual(update.image_version(NEW), self.new_version)
+
+    def test_main_and_missing_version_use_short_revision(self):
+        for label in ('main', '', '<no value>'):
+            with self.subTest(label=label):
+                self.new_version = label
+                with patch.object(update, 'run', self.run_command):
+                    self.assertEqual(update.image_version(NEW), '86b8600')
+
+    def test_image_without_oci_metadata_has_safe_fallback(self):
+        self.new_version = self.revision = '<no value>'
+        with patch.object(update, 'run', self.run_command):
+            self.assertEqual(update.image_version(NEW), 'unknown version')
+
+    def test_failed_candidate_and_restored_image_use_versions(self):
+        self.failure = 'startup'
+        with self.assertRaises(RuntimeError):
+            self.poll()
+        message, = self.alerts
+        self.assertIn('0.18.0', message)
+        self.assertIn('0.17.0', message)
+        self.assertIn('database restored', message)
+        self.assertIn('Snapshot: ' + 'a' * 32, message)
+        self.assertNotIn('@sha256:', message)
 
     def test_poll_uses_pinned_repository_and_project_env_file(self):
         self.state.write_text('DASHBOARD_IMAGE=registry.example.org/club/dashboard@sha256:' + 'a' * 64 + '\n')
@@ -99,6 +142,8 @@ class UpdateTests(unittest.TestCase):
             if args[:3] == ['docker', 'buildx', 'imagetools']:
                 self.assertEqual(args[4], 'registry.example.org/club/dashboard:prod')
                 return '{"digest":"sha256:' + 'b' * 64 + '"}'
+            if args[:3] == ['docker', 'image', 'inspect']:
+                return '0.18.0'
             if args[8:9] == ['config']:
                 return self.compose_config()
             self.assertEqual(args[2:8], ['--env-file', str(self.deploy / '.env'), '--env-file', str(self.state), '-f', str(self.deploy / 'compose.cloudflare.yml')])
@@ -168,6 +213,8 @@ class UpdateTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.poll()
         self.assertFalse((self.deploy / 'rejected-prod-image').exists())
+        self.assertIn('Original database retained.', self.alerts[0])
+        self.assertNotIn('Snapshot:', self.alerts[0])
         self.poll()
         self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
 

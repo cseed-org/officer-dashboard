@@ -468,6 +468,8 @@ func (st *accountState) write(s *Server, req Request, body map[string]any) (any,
 		}
 	case http.MethodPut:
 		switch {
+		case strings.HasPrefix(p, acct("/workers/scripts/")) && strings.HasSuffix(p, "/secrets"):
+			return st.putWorkerSecret(s, p, body)
 		case strings.HasPrefix(p, acct("/cfd_tunnel/")) && strings.HasSuffix(p, "/configurations"):
 			id := strings.TrimSuffix(strings.TrimPrefix(p, acct("/cfd_tunnel/")), "/configurations")
 			if !st.hasTunnel(s, id) {

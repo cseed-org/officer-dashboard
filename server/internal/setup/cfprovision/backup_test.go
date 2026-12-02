@@ -18,6 +18,55 @@ const (
 	scriptP = acctP + "/workers/scripts/dashboard-backup-sink"
 )
 
+func TestBackupWebhookErrorsHideSecretMaterial(t *testing.T) {
+	const token = "synthetic-webhook-token"
+	ctx := context.Background()
+	for name, routes := range map[string]map[string]cffake.Response{"fresh": cffake.Fresh(), "existing": cffake.Live()} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, routes)
+			if err := r.sink.Store(ctx, Secret{Name: SecretBackupWebhook, Value: "https://discord.invalid/api/webhooks/123/" + token}); err != nil {
+				t.Fatal(err)
+			}
+			path := scriptP
+			if name == "existing" {
+				path += "/secrets"
+			}
+			r.acct.Inject(cffake.Injection{Method: http.MethodPut, Path: path, Status: 400, Code: 10021, Message: "invalid secret " + token})
+			_, err := r.apply(ctx)
+			var rejected *RejectedError
+			if !errors.As(err, &rejected) || !strings.Contains(err.Error(), "10021") {
+				t.Fatal("apply did not surface the Cloudflare rejection code")
+			}
+			if strings.Contains(err.Error()+r.out.String(), token) {
+				t.Fatal("apply exposed webhook secret material")
+			}
+		})
+	}
+}
+
+func TestApplyAddsMissingWebhookToExistingWorker(t *testing.T) {
+	const hook = "https://discord.invalid/api/webhooks/123/synthetic-webhook-token"
+	r := newRig(t, cffake.Live())
+	ctx := context.Background()
+	if err := r.sink.Store(ctx, Secret{Name: SecretBackupWebhook, Value: hook}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := r.apply(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var writes int
+	for _, w := range r.acct.Writes() {
+		if w.Method == http.MethodPut && w.Path == scriptP+"/secrets" && strings.Contains(w.Body, hook) {
+			writes++
+		}
+	}
+	if writes != 1 || len(r.acct.Uploads()) != 0 || strings.Contains(r.out.String(), hook) {
+		t.Fatalf("expected one private secret write and no script uploads, got %d secret writes", writes)
+	}
+}
+
 func requestIndex(rs []cffake.Request, method, suffix, bodyHas string) int {
 	for i, r := range rs {
 		if r.Method == method && strings.HasSuffix(r.Path, suffix) && strings.Contains(r.Body, bodyHas) {
@@ -101,7 +150,7 @@ func TestUploadMetadata(t *testing.T) {
 	want := map[string]map[string]any{
 		"BACKUPS":              {"type": "d1", "name": "BACKUPS", "database_id": d1},
 		"BACKUP_BEARER_SECRET": {"type": "secret_text", "name": "BACKUP_BEARER_SECRET", "text": testBearer},
-		"SINK_REVISION":        {"type": "plain_text", "name": "SINK_REVISION", "text": "2"},
+		"SINK_REVISION":        {"type": "plain_text", "name": "SINK_REVISION", "text": "3"},
 		// Review F-5 of #129: setup's own upload is marked, apart from the revision label.
 		"DASHBOARD_SETUP_UPLOAD": {"type": "plain_text", "name": "DASHBOARD_SETUP_UPLOAD", "text": "1"},
 	}
@@ -155,7 +204,7 @@ func TestOlderWorkerIsDriftWithTheUpgradeStep(t *testing.T) {
 	}
 	setRevisionLabel(r, "1")
 	a := byID(r.preview())["worker.version"]
-	if a.Kind != plan.Drift || !strings.Contains(strings.Join(a.Detail, " "), "never uploads over an existing Worker") || !strings.Contains(strings.Join(a.Detail, " "), "--var SINK_REVISION:2") {
+	if a.Kind != plan.Drift || !strings.Contains(strings.Join(a.Detail, " "), "never uploads over an existing Worker") || !strings.Contains(strings.Join(a.Detail, " "), "--var SINK_REVISION:3") {
 		t.Fatalf("worker.version %s %v", a.Kind, a.Detail)
 	}
 	n := len(r.acct.Writes())
@@ -538,7 +587,7 @@ func TestLabelledWranglerWorkerGetsNoSwitchOff(t *testing.T) {
 	c[scriptP+"/settings"] = cffake.Response{Result: map[string]any{"bindings": []any{
 		map[string]any{"type": "d1", "name": "BACKUPS", "database_id": "d1-backups"},
 		map[string]any{"type": "secret_text", "name": "BACKUP_BEARER_SECRET"},
-		map[string]any{"type": "plain_text", "name": "SINK_REVISION", "text": "2"},
+		map[string]any{"type": "plain_text", "name": "SINK_REVISION", "text": "3"},
 	}}}
 	c[scriptP+"/subdomain"] = cffake.Response{Result: map[string]any{"enabled": true, "previews_enabled": false}}
 	r := newRig(t, c)

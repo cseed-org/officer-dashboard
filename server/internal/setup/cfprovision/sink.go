@@ -24,6 +24,8 @@ const (
 	// secrets/backup/bearer; the apply engine only reads it (Load), to upload it with the
 	// Worker it creates, and never stores, prints or regenerates it.
 	SecretBackupBearer SecretName = "backup-bearer"
+	// SecretBackupWebhook is the optional Discord webhook already provisioned on the host.
+	SecretBackupWebhook SecretName = "backup-discord-webhook-url"
 )
 
 // ErrNotKept is Load's answer for a secret the host does not hold.
@@ -57,8 +59,8 @@ type SecretSink interface {
 	// Has reports whether a secret is already kept, so a re-run after a crash can fetch a
 	// tunnel token Cloudflare still has, and can say which secrets need rotating.
 	Has(ctx context.Context, name SecretName) (bool, error)
-	// Load returns a secret the host already holds (only SecretBackupBearer is ever
-	// loaded), or ErrNotKept. Its error never includes the value.
+	// Load returns a Worker secret the host already holds, or ErrNotKept.
+	// Its error never includes the value.
 	Load(ctx context.Context, name SecretName) (string, error)
 }
 

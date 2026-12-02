@@ -38,7 +38,7 @@ Cloudflare setup for officers.example.org (preview)
   ok          D1 database                          dashboard-backups  [00000017-0000-4000-8000-000000000017]
   ok          D1 migrations                        dashboard-backups
   ok          Worker                               dashboard-backup-sink  [dashboard-backup-sink]
-  ok          Worker version                       revision 2
+  ok          Worker version                       revision 3
   ok          workers.dev and preview URLs         off
   unknowable  Worker secret                        BACKUP_BEARER_SECRET
                                                      - set, but Cloudflare never returns its value, and the preview cannot see the host's secret files
