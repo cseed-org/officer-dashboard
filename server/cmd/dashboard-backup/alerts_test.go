@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -116,14 +117,31 @@ func TestSanitizeOnlyReportsSafeReasons(t *testing.T) {
 	t.Setenv("BACKUP_BEARER_SECRET", secret)
 	unsafe := errors.New("Authorization: Bearer " + secret + "\nhttps://example.test/?key=" + secret + " AGE-SECRET-KEY-1TEST")
 	for _, err := range []error{unsafe, &os.PathError{Op: secret, Path: secret, Err: syscall.EACCES}} {
-		got := sanitize(err)
+		got := sanitize(err, io.Discard)
 		for _, forbidden := range []string{secret, "Authorization", "AGE-SECRET-KEY", "?key=", "\n"} {
 			if strings.Contains(got, forbidden) {
 				t.Error("unsafe diagnostic")
 			}
 		}
 	}
-	if got := sanitize(&os.PathError{Op: "open", Path: secret, Err: syscall.EACCES}); got != "permission denied" {
+	if got := sanitize(&os.PathError{Op: "open", Path: secret, Err: syscall.EACCES}, io.Discard); got != "permission denied" {
 		t.Error("expected the filesystem cause without the path")
+	}
+}
+
+type unlistedBackupError string
+
+func (e unlistedBackupError) Error() string { return string(e) }
+
+func TestSanitizeLogsOnlyTheTypeOfAnUnexpectedError(t *testing.T) {
+	const secret = "synthetic secret in error text"
+	err := fmt.Errorf("backup stage: %w", unlistedBackupError(secret))
+	var stderr bytes.Buffer
+	reason := sanitize(err, &stderr)
+	if reason != "unexpected error; check the backup configuration and local storage" {
+		t.Error("expected the safe fallback reason")
+	}
+	if stderr.String() != "backup error type: main.unlistedBackupError\n" {
+		t.Error("expected only the unwrapped error type in stderr")
 	}
 }

@@ -131,9 +131,9 @@ type diagnostic string
 
 func (e diagnostic) Error() string { return string(e) }
 
-// sanitize only renders known error types. Library and remote errors can contain
-// file paths, URLs, headers or response data in their messages.
-func sanitize(err error) string {
+// sanitize only renders known error types. For other errors, the host journal
+// gets the type because the message may contain sensitive data.
+func sanitize(err error, journal io.Writer) string {
 	var detail diagnostic
 	var status statusError
 	var errno syscall.Errno
@@ -156,12 +156,16 @@ func sanitize(err error) string {
 	case errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.EOF):
 		return "incomplete data"
 	default:
+		for cause := errors.Unwrap(err); cause != nil; cause = errors.Unwrap(err) {
+			err = cause
+		}
+		fmt.Fprintf(journal, "backup error type: %T\n", err)
 		return "unexpected error; check the backup configuration and local storage"
 	}
 }
 
 func failureMessage(command string, err error) string {
-	return "Backup " + command + " failed: " + sanitize(err)
+	return "Backup " + command + " failed: " + sanitize(err, os.Stderr)
 }
 
 func notify(message string) {
@@ -448,7 +452,7 @@ func backupWithPublish(publish func(string) error) (snapshot, error) {
 			if errors.Is(err, context.Canceled) {
 				return snapshot{}, err
 			}
-			notify("Drive backup outbox publish failed (" + sanitize(err) + "); the D1 snapshot continues")
+			notify("Drive backup outbox publish failed (" + sanitize(err, os.Stderr) + "); the D1 snapshot continues")
 		}
 	}
 	s, err := newSink()
