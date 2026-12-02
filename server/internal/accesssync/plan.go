@@ -35,7 +35,7 @@ const (
 	HoldAdditions  = 10  // more additions than this in one pass are held
 	HoldQuarterDen = 4   // more than a quarter of the dashboard's emails removed is held
 	// HoldQuarterFloor: the quarter rule counts at least this many emails, so a club with
-	// one to three emails can still turn one person off without an owner (F-11). Emptying
+	// one to three emails can still turn one person off without an approval (F-11). Emptying
 	// the group is still held, by G4.
 	HoldQuarterFloor = 4
 	// HoldWindow is how far back removals count toward G3, besides this pass's (F-10).
@@ -97,7 +97,7 @@ type Hold struct {
 	// Scope is "all" (nothing is written), "removals" (additions still go through) or
 	// "account_removals" (only removals of account emails wait).
 	Scope string `json:"scope"`
-	// Approvable: an owner can approve this exact plan. The size limit can't be approved.
+	// Approvable: someone with Approve sign-in changes can approve this exact plan. The size limit can't be approved.
 	Approvable bool `json:"approvable"`
 }
 
@@ -130,7 +130,7 @@ type Plan struct {
 	RulesBefore      int    `json:"rulesBefore"`
 	RulesAfter       int    `json:"rulesAfter"`
 	GroupFingerprint string `json:"groupFingerprint"`
-	// Fingerprint names this exact plan; an owner's approval quotes it.
+	// Fingerprint names this exact plan; the approval quotes it.
 	Fingerprint string `json:"fingerprint"`
 }
 
@@ -163,7 +163,7 @@ var (
 			}
 			return n
 		}
-		// This pass on its own: everything waits for an owner.
+		// This pass on its own: everything waits for someone with Approve sign-in changes.
 		if (r > 0 && (r > HoldRemovals || r*HoldQuarterDen > atLeast(managed))) || a > HoldAdditions {
 			return &Hold{Guard: "G3", Scope: "all", Approvable: true,
 				Reason: "This pass would add " + itoa(a) + " and turn off the Cloudflare access of " + itoa(r) + " accounts at once, more than the sync makes on its own (over 3 accounts or over a quarter of the dashboard's emails, or over 10 additions)."}
@@ -195,7 +195,7 @@ var (
 		}
 		return nil
 	}
-	// G7: the first pass for a group is a preview an owner starts.
+	// G7: the first pass for a group is a preview someone with Approve sign-in changes starts.
 	g7Preview = func(in *Input, p *Plan) *Hold {
 		if p.Preview {
 			reason := "The sync hasn't been started for this group yet. Review who it would add, then press Start syncing."
@@ -368,7 +368,7 @@ func memberSource(p Person) *string {
 	return &s
 }
 
-// Decide applies the holds an owner hasn't approved: what this pass may write.
+// Decide applies the holds no one has approved: what this pass may write.
 func (p *Plan) Decide(approved *string) (add, remove []string, held []Hold) {
 	lifted := approved != nil && *approved == p.Fingerprint
 	all, removals, accounts := false, false, false

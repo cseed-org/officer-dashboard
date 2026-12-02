@@ -245,7 +245,7 @@ test('the officers table says in words where each sign-in email stands; approval
     await expect(cell('user-priya').locator('[data-school-email]')).toHaveText('School email: priya.access@example.org');
     await expect(cell('user-priya').locator('[data-sign-in-uses="school"]')).toHaveText('Signs in with their school email');
     await expect(cell('user-priya').locator('[data-sign-in-status]')).toHaveText('On the sign-in list');
-    await expect(cell('user-marcus').locator('[data-sign-in-status]')).toHaveText('Waiting for sync: the first sync has not been approved yet');
+    await expect(cell('user-marcus').locator('[data-sign-in-status]')).toHaveText('Waiting for sync: the first sync has not been approved yet (someone with Approve sign-in changes approves it)');
     await expect(cell('user-ava').locator('[data-sign-in-status]')).toHaveText('Not on the list: removed in Cloudflare by hand');
     await expect(cell('user-riley').locator('[data-school-email]')).toContainText('none');
     await expect(cell('user-riley').locator('[data-sign-in-uses=""]')).toHaveText('No sign-in email yet');

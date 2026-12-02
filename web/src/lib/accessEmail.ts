@@ -92,7 +92,7 @@ export function signInStatus(access: AccessState | undefined, hasEmail: boolean)
     case 'adding':
       return { kind: 'waiting', text: 'Waiting for sync' };
     case 'not_started':
-      return { kind: 'waiting', text: 'Waiting for sync: the first sync has not been approved yet' };
+      return { kind: 'waiting', text: 'Waiting for sync: the first sync has not been approved yet (someone with Approve sign-in changes approves it)' };
     case 'held':
       return { kind: 'waiting', text: 'Waiting for sync: the change is held for someone with Approve sign-in changes to review' };
     case 'paused':

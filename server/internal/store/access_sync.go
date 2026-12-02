@@ -55,7 +55,7 @@ type AccessSyncState struct {
 	Generation          int64
 	Paused              bool
 	PausedReason        *string
-	GroupID             *string // the group an owner started syncing (the switch-on preview was approved)
+	GroupID             *string // the group the sync started on (the switch-on preview was approved)
 	GroupName           *string
 	GroupUpdatedAt      *string
 	GroupFingerprint    *string

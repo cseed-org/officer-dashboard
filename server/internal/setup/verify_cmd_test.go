@@ -335,10 +335,10 @@ func TestVerifyNamesEachFailure(t *testing.T) {
 		{"access sync held", func(v *verifyInstall) {
 			v.syncOn()
 			v.sync = `{"state":"held","detail":"A change is held for someone with Approve sign-in changes to approve on the Officers page, Cloudflare access card."}`
-		}, []string{"problem: Access sync: state", "A change is held for someone with Approve sign-in changes to approve", "Officers page, Cloudflare access card"}, 1},
+		}, []string{"problem: Access sync: state", "A change is held for someone with Approve sign-in changes to approve", "someone with Approve sign-in changes acts on it on the Officers page, Cloudflare access card"}, 1},
 		{"access sync configured, state unread", func(v *verifyInstall) {
 			v.syncOn()
-		}, []string{"could not check: Access sync: state", "configured in dashboard.env, but its state could not be read"}, 3},
+		}, []string{"could not check: Access sync: state", "configured in dashboard.env, but its state could not be read", "or look at the Officers page, Cloudflare access card"}, 3},
 		{"only part of the sign-in sync is set", func(v *verifyInstall) {
 			v.edit("dashboard.env", "APP_URL=", "CLOUDFLARE_ACCESS_SYNC_GROUP_ID="+syncGroup+"\nAPP_URL=")
 			v.sync = `{"state":"misconfigured","detail":"The settings are incomplete."}`

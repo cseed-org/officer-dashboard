@@ -561,7 +561,7 @@ func (s *Service) newUnmanaged(plan *Plan) []string {
 	return out
 }
 
-// boundApproval is the owner's approval only while it names the plan that is held now: an
+// boundApproval is the approval only while it names the plan that is held now: an
 // approval given for one held plan never lifts a later one, even with the same fingerprint (F-2).
 func boundApproval(st store.AccessSyncState) *string {
 	if st.ApprovedFingerprint == nil || HeldFingerprint(st.HeldPlan) != *st.ApprovedFingerprint {
@@ -570,8 +570,8 @@ func boundApproval(st store.AccessSyncState) *string {
 	return st.ApprovedFingerprint
 }
 
-// start applies an owner's approval of the switch-on preview: this group is now the one the
-// dashboard manages, and the group as the owner saw it is the baseline.
+// start applies the approval of the switch-on preview: this group is now the one the
+// dashboard manages, and the group as the approver saw it is the baseline.
 func (s *Service) start(ctx context.Context, w *store.Queries, plan *Plan, now int64) error {
 	if err := w.ResetAccessMembers(ctx); err != nil { // rows from another group mean nothing here
 		return err
@@ -579,7 +579,7 @@ func (s *Service) start(ctx context.Context, w *store.Queries, plan *Plan, now i
 	return w.PatchAccessSyncState(ctx, store.AccessStatePatch{GroupID: store.Set(s.cfg.GroupID), GroupFingerprint: store.Set(plan.GroupFingerprint), DriftAt: store.Clear[int64]()})
 }
 
-// saveHeld records what an owner must review, or clears it when nothing is held. An
+// saveHeld records what someone with Approve sign-in changes must review, or clears it when nothing is held. An
 // approval that was used (or went stale) is cleared too.
 func (s *Service) saveHeld(ctx context.Context, w *store.Queries, st store.AccessSyncState, plan *Plan, held []Hold, now int64) error {
 	approval := boundApproval(st)
@@ -590,7 +590,7 @@ func (s *Service) saveHeld(ctx context.Context, w *store.Queries, st store.Acces
 		patch.DriftAt = store.Clear[int64]()
 		patch.GroupFingerprint = store.Set(plan.GroupFingerprint)
 	} else if st.ApprovedFingerprint != nil {
-		// The plan changed since the owner approved it: the approval is spent (F-2).
+		// The plan changed since it was approved: the approval is spent (F-2).
 		patch.ApprovedFingerprint = store.Clear[string]()
 		if err := s.audit(ctx, w, "access.approval_expired", "group", map[string]any{"approved": *st.ApprovedFingerprint, "plan": plan.Fingerprint}, now); err != nil {
 			return err
@@ -716,7 +716,7 @@ func (s *Service) failed(ctx context.Context, op string, err error) error {
 	return err
 }
 
-// pause stops every Cloudflare call until an owner resumes.
+// pause stops every Cloudflare call until someone with Approve sign-in changes resumes.
 func (s *Service) pause(ctx context.Context, reason, detail string) error {
 	now := s.now().UnixMilli()
 	t := true

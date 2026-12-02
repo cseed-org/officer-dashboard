@@ -11,9 +11,10 @@ import (
 	"officerdashboard/internal/validate"
 )
 
-// The Cloudflare Access sync's endpoints (docs/api.md). Directors read the status; only an
-// owner approves held changes, pauses or resumes. With the sync not configured
-// (Config.AccessSync nil) nothing here calls Cloudflare: GET says so and the owner actions
+// The Cloudflare Access sync's endpoints (docs/api.md). Someone with Approve sign-in changes
+// reads the status, approves held changes, pauses, resumes or restores; only an owner takes
+// over or releases emails. With the sync not configured
+// (Config.AccessSync nil) nothing here calls Cloudflare: GET says so and the actions
 // answer 409.
 
 // kickAccessSync nudges the worker after a roster change. It does nothing when the sync is off.
@@ -406,7 +407,7 @@ func (c *Ctx) accessSyncConfigured() (*accesssync.Service, error) {
 	return c.S.cfg.AccessSync, nil
 }
 
-// accessSyncApprove lets an owner approve the held plan they reviewed, by its fingerprint.
+// accessSyncApprove lets someone with Approve sign-in changes approve the held plan they reviewed, by its fingerprint.
 // The next pass writes it only if it still plans exactly that.
 func (c *Ctx) accessSyncApprove() error {
 	if _, err := c.can(auth.ApproveSignInChanges); err != nil {

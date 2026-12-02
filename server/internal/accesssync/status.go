@@ -12,13 +12,13 @@ import (
 const (
 	PersonSyncOff       = "sync_off"           // the sync isn't configured on this server
 	PersonNoEmail       = "no_email"           // Cloudflare is managed by hand for this person
-	PersonPaused        = "paused"             // an owner (or a surprise) paused the sync
-	PersonNotStarted    = "not_started"        // waiting for an owner to start syncing
+	PersonPaused        = "paused"             // someone with Approve sign-in changes (or a surprise) paused the sync
+	PersonNotStarted    = "not_started"        // waiting for someone with Approve sign-in changes to start syncing
 	PersonHasAccess     = "has_access"         // in the dashboard's group
 	PersonAdding        = "adding"             // on the way in
 	PersonRemoving      = "removing"           // on the way out (or their session is being ended)
 	PersonWaiting       = "waiting"            // Cloudflare is failing; the change is saved and waits
-	PersonHeld          = "held"               // part of a plan waiting for an owner
+	PersonHeld          = "held"               // part of a plan waiting for approval
 	PersonRemovedByHand = "removed_by_hand"    // someone removed it in Cloudflare; Restore access puts it back
 	PersonByHand        = "by_hand"            // wanted and in the group, but not recorded by the dashboard (for example after a restore)
 	PersonUnmanaged     = "unmanaged_in_group" // not wanted, yet still in the group: the dashboard can't remove it (F-1)
@@ -172,7 +172,7 @@ func (s *Service) Token() (*TokenInfo, string) {
 	return s.token, s.tokenErr
 }
 
-// ClearBackoff lets the next nudge run at once (an owner resumed the sync).
+// ClearBackoff lets the next nudge run at once (someone with Approve sign-in changes resumed the sync).
 func (s *Service) ClearBackoff() {
 	s.mu.Lock()
 	s.retryAt = time.Time{}

@@ -999,7 +999,7 @@ export const AccessSyncStatus = z.object({
   takeOver: AccessTakeOver.nullable(),
 });
 export type AccessSyncStatus = z.infer<typeof AccessSyncStatus>;
-/** POST /api/admin/access-sync/approve — owners; names the held plan they reviewed (409 if it changed). */
+/** POST /api/admin/access-sync/approve — Approve sign-in changes; names the held plan they reviewed (409 if it changed). */
 export const AccessSyncApproveRequest = z.object({ fingerprint: z.string().min(1).max(128) });
 /** POST /api/admin/access-sync/restore — put back an email someone removed in Cloudflare by hand. */
 export const AccessSyncRestoreRequest = z.object({ accessEmail: AccessEmail });
@@ -1008,7 +1008,7 @@ export const AccessSyncOkResponse = z.object({ ok: z.literal(true), paused: z.bo
 export const AccessTakeOverPreviewRequest = z.object({ emails: z.array(z.string().min(1).max(254)).min(1).max(10), fingerprint: z.string().min(1).max(128) });
 export const AccessTakeOverPreview = z.object({
   stays: z.array(AccessTakeOverCandidate), removed: z.array(AccessTakeOverCandidate), kept: z.array(AccessTakeOverCandidate),
-  /** The next pass will hold these removals for an owner's approval. */
+  /** The next pass will hold these removals for approval by someone with Approve sign-in changes. */
   held: z.boolean(), holds: z.array(AccessSyncHold),
   confirmPhrase: z.string(),
   /** Names what this preview said; the take-over quotes it and is refused (preview_changed) if it would now differ. */

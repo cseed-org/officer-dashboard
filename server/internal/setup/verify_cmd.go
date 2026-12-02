@@ -659,7 +659,7 @@ func (v *verifyRun) stateString(key string) (string, error) {
 func (v *verifyRun) accessSync() {
 	sec := verify.SectionSync
 	configured := realValue(v.dir, "dashboard.env", "CLOUDFLARE_ACCESS_SYNC_GROUP_ID") != "" || realValue(v.dir, "dashboard.env", "CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE") != ""
-	where := "an owner acts on it on the Officers page, Cloudflare access card"
+	where := "someone with Approve sign-in changes acts on it on the Officers page, Cloudflare access card"
 	var sum struct{ State, Detail string }
 	switch {
 	case v.sync != nil && v.sync.AccessSync != "" && json.Unmarshal([]byte(strings.TrimSpace(v.sync.AccessSync)), &sum) == nil && sum.State != "":
@@ -672,7 +672,7 @@ func (v *verifyRun) accessSync() {
 			why = v.sync.AccessSyncError
 		}
 		v.add(verify.Check{Section: sec, Name: "state", Status: verify.Unchecked, Found: "configured in dashboard.env, but its state could not be read: " + why,
-			Expected: "the dashboard's own status of the sync", Do: []string{"start the stack, then run `scripts/setup verify` again", "or look at " + strings.TrimPrefix(where, "an owner acts on it on ")}})
+			Expected: "the dashboard's own status of the sync", Do: []string{"start the stack, then run `scripts/setup verify` again", "or look at " + strings.TrimPrefix(where, "someone with Approve sign-in changes acts on it on ")}})
 		return
 	}
 	c := verify.Check{Section: sec, Name: "state", Found: sum.Detail, Expected: "off, or running with nothing held, paused or failing"}
