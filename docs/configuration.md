@@ -67,7 +67,7 @@ Each is off until set; the log says "not configured" at startup for each one tha
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | – | the membership mirror and analytics widgets, from Cloudflare's API. Only for these widgets: backups don't use them |
 | `CLOUDFLARE_ZONE_ID` | – | limits analytics to one domain |
 | `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE`, `CLOUDFLARE_ACCESS_SYNC_GROUP_ID` | – | the officer Cloudflare Access sync: the dashboard keeps its own Access group (by ID) in step with officers' Cloudflare sign-in emails ([setup](deploy/cloudflare.md#11-optional-let-the-dashboard-manage-officers)). `scripts/setup apply --access-sync-token-file FILE` creates the group, installs the token as `secrets/app/cloudflare-access-sync-token` and writes both with `CLOUDFLARE_ACCOUNT_ID`, all three together. Needs both plus `CLOUDFLARE_ACCOUNT_ID`; setting only some of them stops startup, and `CLOUDFLARE_ACCOUNT_ID` alone never turns it on. The token (Access: Groups Edit, plus a permission that can revoke sessions if you want them ended) is accepted **only** as a file, never shared with `CLOUDFLARE_API_TOKEN`, never logged, and not in backups (they hold the database only) |
-| `D1_DATABASE_ID` | – | the existing membership D1 database, separate from backups. Sync reads it; director-authorized member edits update its `People` rows. The dashboard does not create this database. Use a token with D1 Edit permission when enabling member edits |
+| `D1_DATABASE_ID` | – | the existing membership D1 database, separate from backups. Sync reads it; member edits by officers with **Edit officers** update its `People` rows. The dashboard does not create this database. Use a token with D1 Edit permission when enabling member edits |
 | `AGENT_SETTLEMENT_TOLERANCE_PERCENT`, `AGENT_SETTLEMENT_TOLERANCE_CENTS` | `10`, `2500` | the purchasing agent's hold ceiling: the larger of estimate × 1.10 and estimate + $25 |
 | `STATIC_DIR` (`-static`) | the built-in front end | serve the front end from this folder instead. Only release builds (`embedweb`, as in the image) have one built in |
 | `STATIC_FALLBACK` (`-static-fallback`), `STATIC_FALLBACK_STATUS` (`-static-fallback-status`) | `404.html`, `404` | page for unknown non-API paths. An alternative single-page front end can set `200.html`, `200` |
@@ -168,7 +168,7 @@ don't belong in `dashboard.env`.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `DEV_AUTH` | – | `1` turns on the developer sign-in `/auth/dev`, in a `-tags dev` build only (a release build logs that it ignores it) |
-| `DEV_AUTH_KEY` | – | `-tags dev` builds only. When set, every developer sign-in (`POST /auth/dev`), its confirmation page and the login page's Developer mode panel need `key=<DEV_AUTH_KEY>`; a wrong or missing key gets the site's 404. Shareable link: `https://<host>/auth/dev?as=leadership\|director\|officer\|builder\|mentor&key=<KEY>[&next=/events]` (`builder` and `mentor` open the Launchpad portal). **Required, at least 16 characters, whenever `APP_URL` or the listen address is not loopback**: the server refuses to start otherwise. **Test deployments only**: the key signs anyone in as any role except owner, leadership included. `as=owner` works only without a key on a loopback-only local server. Use `openssl rand -hex 24`; see [development](development.md#developer-mode-on-a-test-deployment) |
+| `DEV_AUTH_KEY` | – | `-tags dev` builds only. When set, every developer sign-in (`POST /auth/dev`), its confirmation page and the login page's Developer mode panel need `key=<DEV_AUTH_KEY>`; a wrong or missing key gets the site's 404. Shareable link: `https://<host>/auth/dev?as=coordinator\|officer\|builder\|mentor&key=<KEY>[&next=/events]` (or `user=<id>` for any active non-owner account) (`builder` and `mentor` open the Launchpad portal). **Required, at least 16 characters, whenever `APP_URL` or the listen address is not loopback**: the server refuses to start otherwise. **Test deployments only**: the key signs anyone in as any active non-owner account, whatever its permissions. `as=owner` works only without a key on a loopback-only local server. Use `openssl rand -hex 24`; see [development](development.md#developer-mode-on-a-test-deployment) |
 | `API_ORIGIN` | `http://localhost:8090` | the web dev server's API backend; must match the Go server's `APP_URL`, including scheme, hostname and port |
 | `WEB_PORT` | `4340` | Playwright's dev-server port |
 | `WEB_ORIGIN` | `http://localhost:${WEB_PORT}` | an existing UI for Playwright; setting it skips starting a dev server |
@@ -210,7 +210,7 @@ the pages are shells and the data behind them is API-protected. The frontend red
 
 ## Club location and time zones
 
-In Settings, leadership and owners set the club location label and IANA default time zone. These live in SQLite (`club_settings`, migration 0012), not environment variables. The initial location is University of Washington, Seattle and the zone is `America/Los_Angeles`. Directors and officers see the values read-only; every club change is audited.
+In Settings, officers with **Organization settings** set the club location label and IANA default time zone. These live in SQLite (`club_settings`, migration 0012), not environment variables. The initial location is University of Washington, Seattle and the zone is `America/Los_Angeles`. Officers without that permission see the values read-only; every club change is audited.
 
 Each officer can choose Club default (initial preference), Automatic, or a manual IANA zone in Settings. Automatic reads the browser’s device zone on page load/focus/visibility return and saves it for server emails; if detection is unavailable, the club zone applies. Manual preferences remain fixed when travelling. The current time preview shows the saved effective zone. Club changes affect everyone using Club default immediately on their next page load or focus.
 
@@ -229,7 +229,7 @@ other settings. Setup: [Google calendar setup](deploy/google-calendar.md). How i
 
 Cloudflared and build base images are pinned to multi-platform manifest digests in Compose and the Dockerfiles. Update the tag and digest together; `CLOUDFLARED_VERSION` is no longer an override. Application release selection remains separate.
 
-Notion and Google Drive links default to empty. Leadership configures them in Settings → Club links; these values are stored in `club_settings`. Clearing either removes the link. The public club website retains its default.
+Notion and Google Drive links default to empty. Officers with **Organization settings** configure them in Settings → Club links; these values are stored in `club_settings`. Clearing either removes the link. The public club website retains its default.
 
 ## Container secret files and isolation
 

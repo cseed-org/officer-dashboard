@@ -10,7 +10,7 @@ as an informational column, not an additional deduction from the combined ending
 uses the donor restriction of its fund; expenses are always presented without donor
 restrictions. Settling a restricted-fund purchase also posts Dr 3100 / Cr 3000 in that
 same fund, releasing the actual cost from donor restriction. The transaction refuses
-to release more than the remaining restricted balance. A director's approval is the
+to release more than the remaining restricted balance. An approver's approval is the
 operational assertion that the purchase satisfies the grant purpose; time-restricted
 or otherwise conditional gifts need CPA review before being spent.
 
@@ -29,7 +29,7 @@ are immutable in both the engine and SQL triggers; correct them with reversing e
 A period can move open → closed → locked and cannot reopen. Period close is a posting
 lock, not a year-end sweep of revenue/expense accounts: cumulative trial balances retain
 prior-year nominal accounts until explicit closing entries are prepared. Fiscal years
-currently run July–June (FY2027 ends June 2027). Manual ledger/contribution entry remains an engine/adapter operation. Fiscal period creation and close are available through director APIs;
+currently run July–June (FY2027 ends June 2027). Manual ledger/contribution entry remains an engine/adapter operation. Fiscal period creation and close are available through APIs that need **Approve purchases**;
 provision future open periods before the current year ends.
 
 Pure functions are in `server/internal/accounting/`; the API persists posting statements with

@@ -25,7 +25,7 @@ remediation and coordinated disclosure timing with the reporter based on severit
 Report vulnerabilities in the dashboard and its supported deployment paths, including:
 
 - Discord OAuth, redirects, session cookies, session expiry and revocation.
-- Authorization for leadership, director and officer roles, plus owner privileges.
+- Authorization by permissions granted to teams, plus owner privileges.
 - MCP agent access: OAuth registration, consent, tokens and refresh rotation, `/mcp` tool authorization ([docs/mcp.md](docs/mcp.md)).
 - Launchpad builder/mentor portal: invite binding, portal sessions and data scoping.
 - Service tokens and the ingest/agent APIs.

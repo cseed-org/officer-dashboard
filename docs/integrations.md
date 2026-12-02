@@ -28,15 +28,17 @@ remain Pacific regardless of the club or personal display zone.
 
 ## Service tokens and purchasing agents
 
-Directors issue service tokens once, store only SHA-256 hashes, and may revoke them.
+Officers with **Audit log and tokens** issue service tokens once, store only SHA-256 hashes, and may revoke them.
 `ingest:luma` permits `/api/ingest/luma`; `agent:jobs` permits jobs list/claim/complete.
 A failed job returns its request to approved, clears its token claim and re-queues
 automatically while fewer than three total claims have been attempted. The default
 queued-job poll discovers retries. After the third failed attempt the job stays failed
-for a director to resolve manually. Only the current claiming token may complete it. Revoking a token
-prevents future use. Deactivating its creator or demoting them below director revokes every
-service token they created in the same transaction (`token.revoked_with_user` in the audit log);
-tokens also answer 401 whenever their creator is inactive or below director.
+for an approver to resolve manually. Only the current claiming token may complete it. Revoking a token
+prevents future use. Deactivating its creator revokes every service token they created in the
+same transaction (`token.revoked_with_user` in the audit log). A token acts with its creator's
+permissions, read on every call: it answers 401 while the creator is inactive or lacks
+**Audit log and tokens**, and 403 while they lack the scope's permission (`agent:jobs` needs
+**Approve purchases**, `ingest:buildspace` **Manage Launchpad**).
 
 **Behind Cloudflare Access.** `/api/ingest/*` and `/api/agent/*` sit behind an Access application
 with a Service Auth policy ([Cloudflare setup, step 5](deploy/cloudflare.md#5-create-a-service-token-for-bots)).
@@ -54,12 +56,11 @@ may post an `actualTotalCents` of up to the larger of the estimate + 10% and the
 estimate + $25 (set by `AGENT_SETTLEMENT_TOLERANCE_PERCENT` / `_CENTS`). Above that it
 gets a 409 and the job becomes `held`: its claim is cleared, so later complete, failed or
 claim calls from the agent return 409 and can never re-queue it (no second purchase).
-Directors get a `request.held` notification with the attempted vs approved amount, and
-the request page shows a "held for director review" banner (`settlementHold`). A
-director settles it with `POST /api/requests/:id/transition` (`to: 'fulfilled'`), which
-clears the hold; sending it back to `approved` cancels the held job instead. Ordinary
-directors share the estimate-plus-tolerance settlement ceiling; only leadership can settle
-above it.
+A `request.held` notification carries the attempted vs approved amount, and
+the request page shows a "Held for review" banner (`settlementHold`). An approver other
+than the requester settles it with `POST /api/requests/:id/transition` (`to: 'fulfilled'`), which
+clears the hold; sending it back to `approved` cancels the held job instead. Approvers
+share the estimate-plus-tolerance settlement ceiling; only an owner can settle above it.
 
 ## Files in a Google Shared Drive
 
@@ -74,7 +75,7 @@ manager** role, so it can add, rename and trash files. Officers need no access t
 
 **Opening a file never needs a Drive link.** `GET /api/attachments/:id` and
 `GET /api/design-files/:id` run the dashboard's own check first (receipts: the requester,
-the uploader and directors; design files: officers), then stream the bytes from Drive with
+the uploader and holders of **Approve purchases**; design files: officers), then stream the bytes from Drive with
 `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` and
 `Cache-Control: private, no-store`. Every API response carries only those
 `/api/...` URLs; no `drive.google.com` link is stored for new uploads or sent to the
@@ -176,7 +177,7 @@ organization's actual credentials.
 
 ## Discord sign-in and officer invitations
 
-Discord OAuth uses PKCE and `${APP_URL}/auth/callback`. Ordinary login only permits existing active allowlisted users; it never creates a user or grants leadership/ownership. Officer invitation acceptance is a separate flow that creates an officer account. Director+ can issue invitations and send their links via bot DM using `DISCORD_BOT_TOKEN`; a failed DM is surfaced so delivery can be retried. A webhook is only for purchase notifications, not invitation delivery.
+Discord OAuth uses PKCE and `${APP_URL}/auth/callback`. Ordinary login only permits existing active allowlisted users; it never creates a user or grants a permission or ownership. Officer invitation acceptance is a separate flow that creates an officer account. Officers with **Invite and add officers** can issue invitations and send their links via bot DM using `DISCORD_BOT_TOKEN`; a failed DM is surfaced so delivery can be retried. A webhook is only for purchase notifications, not invitation delivery.
 
 ## Cloudflare Analytics and membership D1
 

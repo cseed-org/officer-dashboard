@@ -719,12 +719,12 @@ not type it. (An admin can later switch anyone but themself to their personal em
 **Use personal email for sign-in**.) When step D
 wrote the sign-in sync's settings, the sync starts as a preview and adds nobody: the
 **Review** step and the **Setup** page say that it is waiting, show who it would add,
-and have the button to start it. Only an owner can. Until you start it, an invitation
+and have the button to start it. Only an owner, or an officer with **Approve sign-in changes**, can. Until you start it, an invitation
 still saves, and the page says the invited person will not get a sign-in code yet.
 
 Then you fill in your own profile. Until you finish step 3, nobody can be invited or
 added. Everything you entered can be changed later in **Settings**, by owners and
-leadership. The **Setup** page (`/setup`) shows the install checklist again at any
+officers with **Organization settings**. The **Setup** page (`/setup`) shows the install checklist again at any
 time, with the command for each step that does not look done.
 
 *If the link expired or you closed the page,* run the command again for a new link.
@@ -781,7 +781,8 @@ expires.
    *You should see* the step "set the backup Worker's Discord webhook secret from
    secrets/backup/discord-webhook-url" in the plan. From then on the Worker alerts when
    a backup is read ([what alerts](../configuration.md#backups-encrypted-d1-snapshots)).
-   Skip this if you chose no notification channel in step G.
+   Skip this if the install has no notification webhook (`secrets/backup/discord-webhook-url`
+   does not exist); the plan step does not appear then.
 3. **Delete the value files, now.** The Discord values and the dashboard's own
    Cloudflare token are stored where the dashboard reads them, so the copies can go.
    Delete setup's Cloudflare token as well, both in

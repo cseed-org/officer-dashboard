@@ -20,8 +20,8 @@ runtime, same origin, with the session cookie. The Go backend serves `web/dist`.
   (`src/lib/early.ts`); `api()` uses each response once. The build adds low-priority
   `modulepreload` links for each page's island modules (`integrations/modulepreload.mjs`).
 - Auth: each page calls `GET /api/me`; a 401 sends the browser to `/login?next=<here>`.
-  Director-or-higher UI (Officers Access, fiscal periods, director reports, approve/settle) is hidden for
-  officers; the server still enforces every rule.
+  UI that needs a permission is hidden from officers who lack it (`can(me, permission)` in
+  `src/lib/session.ts`: owners hold every permission); the server still enforces every rule.
 - Styles: `src/styles/{tokens,base,components}.css` and `design/` belong to the designer.
   Markup uses the class contract in `design/spec.md`.
 
@@ -73,7 +73,7 @@ for anything else (status 404).
 | `/finance?new=1[&eventId=]` | `finance/index.html` | new request drawer |
 | `/finance?tab=budgets\|reports\|periods` | `finance/index.html` | `&fy=`, `&fund=`, `&report=<FINANCE_REPORTS key>` |
 | `/members` | `members/index.html` | Members directory; `?person=<personId\|userId>` opens the person drawer |
-| `/officers` | `officers/index.html` | Board Members: `?tab=invites\|access\|tokens\|audit` (directors); directory for everyone (Officers, Club Support Contacts, Ex-Officers) |
+| `/officers` | `officers/index.html` | Board Members: `?tab=invites\|access\|tokens\|audit` (each needs its permission); directory for everyone (Officers, Club Support Contacts, Ex-Officers) |
 | `/officers?person=<userId\|contactId>` · `/contacts?person=<contactId>` | (same pages) | person drawer; old `?id=` detail links on Members and Contacts are rewritten to `?person=` |
 | `/contacts` | `contacts/index.html` | External Contacts, speaking history and outreach |
 | `/design` | `design/index.html` | Design board; query parameters select views, filters, requests and the new-request form |

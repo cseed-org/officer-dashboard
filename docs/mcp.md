@@ -35,17 +35,20 @@ agent ── POST /mcp  Authorization: Bearer … ─▶ tools
 
 - **Same permissions as the UI.** A tool call becomes an in-process request to the existing
   API route, run through the normal auth middleware with the officer as the principal. Every
-  role check, validation rule, lifecycle rule (no self-approval, payout tolerance, …) and
-  onboarding gate applies unchanged. `tools/list` hides tools above the officer's role.
+  permission check, validation rule, lifecycle rule (no self-approval, payout tolerance, …) and
+  onboarding gate applies unchanged. Each tool carries the `permission` its route needs
+  (`officer` for none); `tools/list` hides the tools whose permission the officer does not hold
+  through their teams (owners hold all), and a call reads the officer and their permissions
+  again first.
 - **Audit.** Every change is recorded as the officer, with the agent's grant in
   `audit_log.actor_agent_id`; the audit log shows "Priya Shah via Claude Code", and its
   "who" filter keeps an officer's agent actions under the officer.
   Connecting is logged as `agent.connected`, disconnecting as `agent.disconnected`.
 - **Revocation.** The user is reloaded on every call: deactivation stops the agent at once,
   and also revokes all of the officer's grants (with their sessions;
-  `agent.revoked_with_user` with the count). The operator CLI's leadership provisioning and
+  `agent.revoked_with_user` with the count). The operator CLI's owner provisioning and
   owner bootstrap sign the person out the same way and note `agentsDisconnected` in their
-  audit entry. Role changes apply on the next call. Officers disconnect agents from Settings.
+  audit entry. Owner, team and team-permission changes apply on the next call. Officers disconnect agents from Settings.
 - **Storage.** Only SHA-256 hashes of codes and tokens are stored (`oauth_clients`,
   `oauth_codes`, `oauth_grants`). Codes are single use (burned even by a failed attempt) and
   live 2 minutes. A redeemed code presented again revokes the grant it produced
@@ -93,8 +96,9 @@ officers, Buildspace Launchpad (cohorts, builder and mentor invites, mentor rost
 availability, mentor auto-assign preview and apply, archive/restore/delete of projects and
 people, activity with its portal visibility) and the officer's own profile. Deletes and
 period closes are marked `destructiveHint` so clients ask before running them. A tool
-whose endpoint needs a higher role (director-only cohort changes, account disable/enable,
-mentor invites, deletes…) is left out of `tools/list` for an officer and refused if called.
+whose endpoint needs a permission the officer lacks (cohort changes, account disable/enable,
+mentor invites and deletes need **Manage Launchpad**, finance administration **Approve
+purchases**, and so on) is left out of `tools/list` and refused if called.
 
 Launchpad invites through an agent go **by email only**: `method` must be `email`, and no
 response hands an agent a join link (`links` is empty; a resend returns `link: null`). An
@@ -102,7 +106,7 @@ invite link is a sign-up credential. When invite email is not configured, the in
 answer 409 and the officer invites from the dashboard. The dashboard itself is unchanged.
 
 Not exposed: sign-in and onboarding, Google Calendar connection, file downloads,
-`/api/admin/*` (owners, roles, accounts and service tokens: an agent never manages those
+`/api/admin/*` (owners, accounts, service tokens and the access sync: an agent never manages those
 or credentials), officer invites (an invite link is a sign-up credential), the
 builder/mentor portal (`/api/portal/*`: portal accounts have their own table, session and
 cookie; a bearer token never authenticates there, and a portal session never reaches `/mcp`
@@ -156,7 +160,7 @@ The consent flow uses the normal login page, so the dev sign-in panel works ther
 
 - `server/internal/api/mcp_test.go` contains the Go tests: OAuth, transport, permissions, revocation, purge and the security-review fixes.
 - `scripts/contract-check.mjs` runs the OAuth → MCP → Connected agents → audit flow.
-- `web/tests/mcp-agents.spec.ts` runs everything end to end against a live server: the browser connect flow, every tool for every role, protocol edge cases and the real clients. It also runs each Go test.
+- `web/tests/mcp-agents.spec.ts` runs everything end to end against a live server: the browser connect flow, every tool with and without its permission, protocol edge cases and the real clients. It also runs each Go test.
 - With `MCP_SHOTS=1`, every test saves a screenshot to [docs/evidence/mcp-agents](evidence/mcp-agents/README.md).
 
 Org calendar tools are orgcal_list, orgcal_create, orgcal_update, orgcal_delete and

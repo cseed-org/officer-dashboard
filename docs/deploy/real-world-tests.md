@@ -196,7 +196,9 @@ Findings 9 to 12 are now in the guide (steps C to G rewritten 2026-11-30).
 ## Run log: 0.17.0 on the production host and the first restore drill (2026-12-01)
 
 The same Raspberry Pi, now running 0.17.0 (`86b8600`), which the automatic updater
-had installed that day. Then a manual backup, `verify`, and a restore drill on a
+had installed that day: GitHub Actions run 46743355595 ("Approve production image" for
+`86b8600`) completed at 21:30 UTC, and the owner received "Production update succeeded"
+in Discord. Then a manual backup, `verify`, and a restore drill on a
 separate Windows computer. Each line says where the fix went.
 
 1. **A false "Backup operation failed" alert in Discord.** The host had restarted
@@ -429,8 +431,8 @@ Access email (merged):
 
 - [ ] After the update, the dashboard starts and existing officers, invites and
   sessions are unaffected.
-- [ ] A director can set the email for an officer; cannot for themselves or
-  another director; leadership and owners can as documented.
+- [ ] Someone with **Edit officers** can set the email for an officer; cannot for
+  themselves or for an owner; owners can as documented.
 - [ ] An officer cannot see anyone's access email anywhere (officers list,
   profile, search, export) and neither can a connected AI agent.
 - [ ] Re-inviting someone with the email field left empty keeps their email.
@@ -497,8 +499,8 @@ you control in place of anyone real):
   with no record, turn that person off, and resume: the Officers page lists the
   email under **Take over emails the dashboard has no record of**, as a turned-off
   account's, with "Would be removed at the next pass".
-- [ ] As a director (not an owner), the list shows with no tick boxes and no
-  buttons. As a leadership account that isn't an owner, the same.
+- [ ] As someone with **Approve sign-in changes** who isn't an owner, the list
+  shows with no tick boxes and no buttons.
 - [ ] As an owner, take that one email over. Before typing the phrase, the
   confirmation names it as removed at the next pass because it matches no active
   officer, and says the removal is held (the restore changed the group behind the
@@ -545,7 +547,7 @@ you control in place of anyone real):
 - [ ] With real Cloudflare latency, how soon after a `stale` refusal a fresh read
   lands, and a second **Review take-over** succeeds.
 - [ ] Take over one email, then check the Officers page and its Cloudflare access
-  panel still load, for a director and for an owner.
+  panel still load, for someone with **Approve sign-in changes** and for an owner.
 - [ ] A take-over held only by the 24-hour rule goes on its own once 24 hours have
   passed since the earlier removal, with no approval, as the dialog says.
 - [ ] The Release window that remains: Release reads the group, then forgets the
@@ -741,7 +743,7 @@ account yet:** only the Go tests and the simulated Cloudflare API have run it.
   over 3 hours it reads "to do" (review of #134, F-6).
 - [ ] Roll back to the previous image with `.backup-status.json` in the volume: the
   dashboard and the backup service start normally (review of #134).
-- [ ] Open the setup page as a director and as an officer: both are refused. Load it
+- [ ] Open the setup page as officers who are not owners: they are refused. Load it
   with the browser's network panel open: no request to Cloudflare or Discord
   (review of #134).
 - [ ] On the real install (live officers, no Access yet): list every officer in

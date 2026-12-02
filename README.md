@@ -25,7 +25,7 @@
 
 ## Features
 
-Discord sign-in with leadership, director, and officer roles, plus explicit owner access; Launchpad builders and mentors sign in to a separate portal.
+Discord sign-in with permissions granted to teams, plus explicit owner access; Launchpad builders and mentors sign in to a separate portal.
 
 | Page | What you can do |
 | --- | --- |
@@ -98,7 +98,7 @@ cd server
 make dev
 ```
 
-Open <http://localhost:8090/auth/dev?as=director> or <http://localhost:8090/auth/dev?as=officer> and press Continue.
+Open <http://localhost:8090/auth/dev?as=coordinator> or <http://localhost:8090/auth/dev?as=officer> and press Continue.
 
 > [!IMPORTANT]
 > `make dev` resets the sample database at `server/data/dev.db`. The dev login requires both a `-tags dev` build and `DEV_AUTH=1`; production builds have no `/auth/dev` route. Test deployments can share keyed links instead: see `DEV_AUTH_KEY` in [docs/development.md](docs/development.md#developer-mode-on-a-test-deployment).

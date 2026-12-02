@@ -119,7 +119,7 @@ they serialise without `SQLITE_BUSY` storms) and a **read pool** of read-only co
 placeholders throughout. The original schema and triggers are preserved, with later migrations from 0000 onward covering officers, onboarding, calendar, Launchpad and MCP (`internal/store/migrations`,
 applied by an embedded runner into `schema_migrations`), so the same integrity rules hold:
 posted journal entries immutable, balanced posting, closed periods, append-only audit log,
-last-director guard, one approval and one settlement per request.
+last-owner guard, one approval and one settlement per request.
 
 Each mutation uses a `BEGIN IMMEDIATE` transaction and re-reads current state
 before writing, protecting against conflicting concurrent changes.
@@ -129,4 +129,4 @@ All SQL is in `internal/store`; handlers call typed methods.
 ### Search
 
 `GET /api/search` uses a plain case-insensitive `LIKE '%q%'` over events, requests, contacts
-(all officers) and (directors) users and accounts. Search uses SQLite without an additional full-text index.
+(all officers) and, for holders of **Edit officers**, users and accounts. Search uses SQLite without an additional full-text index.

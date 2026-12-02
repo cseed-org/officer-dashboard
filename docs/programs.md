@@ -1,9 +1,9 @@
 # Weekly programs
 
 Generic tracks are seeded with buildspace and buildher (display name buildHER). Any officer
-can manage programs, matching Buildspace project editing. Leadership can add tracks.
+can manage programs, matching Buildspace project editing. **Organization settings** adds tracks.
 
-`GET /api/program-tracks` returns `{tracks}`; leadership POST takes `{key,name,hue}` and
+`GET /api/program-tracks` returns `{tracks}`; POST (**Organization settings**) takes `{key,name,hue}` and
 returns `{track}`. `GET /api/programs` returns `{programs}` including exceptions. POST and
 PATCH `/api/programs/:id` return `{program}` and accept:
 
@@ -42,7 +42,7 @@ calendar links a locked program item to `/buildspace-launchpad?tab=programs&prog
 wait for the cohort register, works when there is no cohort, and hides the cohort picker,
 summary tiles and builder/project actions.
 
-- **List.** Programs are grouped by track (buildspace, buildHER and any track leadership adds),
+- **List.** Programs are grouped by track (buildspace, buildHER and any track added since),
   with a track filter (`?ptrack=<track id>`). Each row shows the name, weekday and Pacific time
   range, location, date range and next session: the earliest session that hasn't ended and isn't
   skipped, by the date it actually happens on (a moved session counts on its new date).
@@ -58,7 +58,7 @@ summary tiles and builder/project actions.
   (new date from today on, start, end and location, in Pacific time; an end before the start is
   the next morning) write an exception for that session; **Undo** removes it. Exception writes
   answer with the whole program, which replaces the row in place. Errors show inside the drawer.
-- **Tracks.** Leadership sees **Manage tracks**: add a track with a name, key and colour. The API
+- **Tracks.** Officers with **Organization settings** see **Manage tracks**: add a track with a name, key and colour. The API
   has no rename or colour change yet, and no delete.
 - A notice on the tab says programs sync to the Weekly Programs Google calendar, which is
   read-only there: changes are made on this tab.
@@ -66,7 +66,7 @@ summary tiles and builder/project actions.
 Tests: `web/tests/programs-schedule.spec.ts` unit-tests session order (moves past the next week,
 past sessions moved later, today until the end time, sessions crossing midnight, DST).
 `web/tests/programs.spec.ts` covers create, filter, skip/undo, move/undo with the new order,
-the prune warning, edit, delete, an error shown in the drawer, and leadership adding a track
+the prune warning, edit, delete, an error shown in the drawer, and an officer with **Organization settings** adding a track
 (one fixed track per viewport, since tracks can't be deleted) on phone, tablet and desktop.
 Programs are deleted in `finally`. `SHOTS=1` writes light and dark screenshots to
 `docs/evidence/programs/`.

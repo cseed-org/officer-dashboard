@@ -6,11 +6,11 @@ meeting. Programs and Events are locked; `sourceHref` links to their source work
 These locks apply to service tokens and MCP. Existing per-officer Google/ICS delivery and
 the Home calendar feed continue independently.
 
-Leadership navigates to `GET /api/settings/org-google/connect` to connect the org account.
+Someone with **Manage connections**, in the browser, navigates to `GET /api/settings/org-google/connect` to connect the org account.
 This reuses the existing Google OAuth credentials, PKCE and AES-GCM token sealer, with
 separate user-bound state cookies and the full Calendar scope. Register
-`APP_URL/auth/org-google/callback` as an additional Google redirect URI. Leadership-only
-status/disconnect retain local data and calendar IDs. Reconnecting the same account reuses
+`APP_URL/auth/org-google/callback` as an additional Google redirect URI. Status and
+disconnect (**Manage connections** only) retain local data and calendar IDs. Reconnecting the same account reuses
 its calendars; changing accounts creates four new calendars without deleting the old ones.
 The status response adds `needsReconnect` (the org refresh token was revoked: connect again)
 and `lastSyncError` (the last failed sync pass, null when healthy). Connect and disconnect
@@ -20,8 +20,8 @@ cancel a running sync pass instead of waiting for it.
 because calendar IDs stay set after a disconnect and so cannot show whether sync is live:
 `googleConnected` is true while an org account is connected and Google has not revoked it;
 `syncProblem` is true when it needs reconnecting or the last sync pass recorded an error.
-The account email and error text stay on the leadership status endpoint. While
-`googleConnected` is false, meetings save locally and no invites go out until leadership
+The account email and error text stay on the status endpoint (**Manage connections**). While
+`googleConnected` is false, meetings save locally and no invites go out until someone
 connects again. The error flags are kept in memory, so after a restart the next pass sets them again.
 
 All active officers with an account email in People/Officers receive reader access on all
@@ -135,13 +135,13 @@ viewer's time zone (Settings), weeks starting on Monday.
   on screen) offers Create. Every role gets a notice from the calendars response's
   `googleConnected`/`syncProblem` flags: not connected or revoked (meetings save here, but
   nothing reaches Google and no invites go out), or connected with a failed last sync.
-  Leadership's notice links to the Settings card below; everyone else reads "Ask leadership to
-  connect Google Calendar" (or "tell leadership" for a failing sync).
+  An owner's notice links to the card on the Setup page; everyone else reads "Ask an owner to
+  connect Google Calendar" (or "tell an owner" for a failing sync).
 
-### Settings › org Google Calendar (leadership)
+### Setup › org Google Calendar (owners)
 
-Leadership connects the dedicated org Gmail once, from a card on `/settings` (`#org-google`,
-`ui/views/OrgGooglePanel.tsx`; officers and directors don't see it). It reads
+An owner connects the dedicated org Gmail once, from a card on `/setup` (`#org-calendar`,
+`ui/views/OrgGooglePanel.tsx`; the Setup page sends everyone else Home). It reads
 `GET /api/settings/org-google/status` and shows one of:
 
 - **Not configured** (`configured:false`): an owner must set `GOOGLE_OAUTH_CLIENT_ID` and

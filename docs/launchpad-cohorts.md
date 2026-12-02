@@ -23,7 +23,7 @@ Non-goals for this version: more than one project per builder, project transfers
 
 ## Identity model
 
-**Portal accounts are not users.** Builders and mentors live in `buildspace_launchpad_accounts` with their own session table and cookie. Officer sessions only ever resolve `users` rows, and every officer API is still guarded by `RequiredRoleForPath` (officer or above). A portal account therefore cannot reach officer data by construction, even if a portal handler is buggy. This is a stronger guarantee than adding `builder`/`mentor` roles to `users`: that table is listed in Officers, counted by the last-director trigger, used by calendar and finance foreign keys, and `c.officer()` only checks that a user is present.
+**Portal accounts are not users.** Builders and mentors live in `buildspace_launchpad_accounts` with their own session table and cookie. Officer sessions only ever resolve `users` rows, and every officer API is still guarded by the officer-session check (`RequiresOfficerSession`). A portal account therefore cannot reach officer data by construction, even if a portal handler is buggy. This is a stronger guarantee than adding `builder`/`mentor` roles to `users`: that table is listed in Officers, counted by the last-owner trigger, used by calendar and finance foreign keys, and `c.officer()` only checks that a user is present.
 
 | | Officer (users) | Builder account | Mentor account |
 | --- | --- | --- | --- |
@@ -83,11 +83,11 @@ Builders read `team` entries on their own project. Mentors read `team` and `ment
 
 ## Lifecycle rules
 
-- **Cohort**: create, rename and archive need director access. Archiving makes the cohort read-only everywhere: officer writes return 409, builder portals become read-only, its builders drop out of weekly-due calendar items and the awaiting counts, and Discord ingest for its builders returns 400. Restoring is allowed. A cohort can be deleted only when it has no projects, people or accounts.
-- **Project archive/restore** (officer): archiving also archives the project's builders (same timestamp) and ends their portal sessions; restoring brings back exactly those builders. Archived projects drop out of mentor load, auto-assign, mentor portals and calendars. **Delete** (director) needs no builders (archived builders count) and no activity.
-- **Builder archive/restore** (officer): archiving ends the linked account's portal sessions and pauses sign-in (403 `archived`); its account status is unchanged, and restoring resumes access. **Delete** (director) needs no activity. It deletes their portal account, which ends the sessions.
+- **Cohort**: create, rename and archive need **Manage Launchpad**. Archiving makes the cohort read-only everywhere: officer writes return 409, builder portals become read-only, its builders drop out of weekly-due calendar items and the awaiting counts, and Discord ingest for its builders returns 400. Restoring is allowed. A cohort can be deleted only when it has no projects, people or accounts.
+- **Project archive/restore** (officer): archiving also archives the project's builders (same timestamp) and ends their portal sessions; restoring brings back exactly those builders. Archived projects drop out of mentor load, auto-assign, mentor portals and calendars. **Delete** (**Manage Launchpad**) needs no builders (archived builders count) and no activity.
+- **Builder archive/restore** (officer): archiving ends the linked account's portal sessions and pauses sign-in (403 `archived`); its account status is unchanged, and restoring resumes access. **Delete** (**Manage Launchpad**) needs no activity. It deletes their portal account, which ends the sessions.
 - Every write that touches an archived project, builder or cohort returns 409, except restore.
-- Pending builder invites can be revoked (deleting the account row) by any officer. Disabling or enabling an active account needs director access.
+- Inviting, resending, revoking a pending invite (deleting the account row), and disabling or enabling an account need **Manage Launchpad**, as do mentor settings and auto-assign.
 
 ## Onboarding (builder)
 
@@ -127,17 +127,17 @@ All officer endpoints live under `/api/buildspace-launchpad` and need officer ac
 | Method / path | Auth | Purpose |
 | --- | --- | --- |
 | `GET /api/buildspace-launchpad?cohort=<id>&archived=1` | officer | Register for one cohort (default: newest active), plus `cohorts`, `cohortId`, `accounts`, the mentor roster (`available`, `maxProjects`, `load`, `account`). Archived rows are included only with `archived=1`. |
-| `POST /cohorts` · `PATCH /cohorts/:id` · `DELETE /cohorts/:id` | director | Create; rename/dates/archive/restore; delete when empty. |
-| `POST /cohorts/:id/invites` | officer | `{invites: [{email, name?}] (1–200), method: email\|link\|both}`. Returns `{accounts, links, skipped, emailConfigured}`. Re-inviting a pending email issues a new token. |
-| `POST /accounts/:id/resend` | officer (director for mentors) | New token and expiry; returns `{account, link?}`. |
-| `POST /accounts/:id/disable` · `/enable` | director | Ends sessions / restores access. |
-| `DELETE /accounts/:id` | officer (director for mentors) | Revokes a pending invite (invited only). |
-| `POST /mentors/:contactId/invite` | director | `{email?, method}`. Defaults to the contact's email. |
-| `PUT /mentors/:contactId/settings` | officer | `{available, maxProjects}`. |
-| `POST /cohorts/:id/auto-assign/preview` | officer | Returns `{assignments: [{projectId, mentorId}], unassigned, mentors: [{id, loadBefore, loadAfter}]}`. |
-| `POST /cohorts/:id/auto-assign` | officer | `{assignments}`. Applies all or none. |
-| `POST /projects/:id/archive` · `/restore` · `DELETE /projects/:id` | officer · officer · director | See Lifecycle rules. |
-| `POST /people/:id/archive` · `/restore` · `DELETE /people/:id` | officer · officer · director | See Lifecycle rules. |
+| `POST /cohorts` · `PATCH /cohorts/:id` · `DELETE /cohorts/:id` | `manage_launchpad` | Create; rename/dates/archive/restore; delete when empty. |
+| `POST /cohorts/:id/invites` | `manage_launchpad` | `{invites: [{email, name?}] (1–200), method: email\|link\|both}`. Returns `{accounts, links, skipped, emailConfigured}`. Re-inviting a pending email issues a new token. |
+| `POST /accounts/:id/resend` | `manage_launchpad` | New token and expiry; returns `{account, link?}`. |
+| `POST /accounts/:id/disable` · `/enable` | `manage_launchpad` | Ends sessions / restores access. |
+| `DELETE /accounts/:id` | `manage_launchpad` | Revokes a pending invite (invited only). |
+| `POST /mentors/:contactId/invite` | `manage_launchpad` | `{email?, method}`. Defaults to the contact's email. |
+| `PUT /mentors/:contactId/settings` | `manage_launchpad` | `{available, maxProjects}`. |
+| `POST /cohorts/:id/auto-assign/preview` | `manage_launchpad` | Returns `{assignments: [{projectId, mentorId}], unassigned, mentors: [{id, loadBefore, loadAfter}]}`. |
+| `POST /cohorts/:id/auto-assign` | `manage_launchpad` | `{assignments}`. Applies all or none. |
+| `POST /projects/:id/archive` · `/restore` · `DELETE /projects/:id` | officer · officer · `manage_launchpad` | See Lifecycle rules. |
+| `POST /people/:id/archive` · `/restore` · `DELETE /people/:id` | officer · officer · `manage_launchpad` | See Lifecycle rules. |
 
 Existing `PUT /projects/:id` takes `cohortId` when creating (older clients that omit it get the newest active cohort) and ignores it on update. `PUT /people/:id` additionally takes `designation`, `pronouns`, `bio` and `email`. `POST /activity` takes an optional `visibility`. The legacy `/api/buildspace/*` aliases are kept only for the original seven routes; the new routes exist only under the canonical prefix.
 
