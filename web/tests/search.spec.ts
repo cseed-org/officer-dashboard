@@ -26,7 +26,7 @@ test('sidebar search finds a seeded request and opens it', async ({ page }, info
 
 test('Ctrl+K opens the palette anywhere and arrow keys move through results', async ({ page }, info) => {
   test.skip(info.project.name === 'phone', 'no hardware keyboard on phones');
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/settings');
   await settle(page);
   await page.keyboard.press('Control+k');

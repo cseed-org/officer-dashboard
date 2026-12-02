@@ -2,8 +2,8 @@
 import { Sapling } from '../ui/brand/Sapling';
 import AppLayout from '../layouts/AppLayout.astro';
 const MESSAGES = {
-  not_allowlisted: 'That Discord account is not on the officer list. Ask a director to add you.',
-  inactive: 'Your officer account is deactivated. Ask a director to restore it.',
+  not_allowlisted: 'That Discord account is not on the officer list. Ask someone who can invite officers to add you.',
+  inactive: 'Your officer account is deactivated. Ask someone who manages account access to restore it.',
   state: 'The sign-in link expired. Try again.',
   discord: 'Discord sign-in failed. Try again.',
   invite_unavailable: 'That invitation has expired or is for a different Discord account. Ask the person who invited you for a new link.',
@@ -18,7 +18,7 @@ const SCRIPT = `(function(){function safe(r){if(!r||r.charAt(0)!=='/'||r.charAt(
     <span class="wordmark-mark" aria-hidden="true"><Sapling /></span>
     <h1 id="login-h">CSEED officers</h1>
     <p class="notice notice--negative" role="alert" data-login-error hidden></p>
-    <p class="muted" data-login-intro>Events, purchase requests and the books. Sign in with the Discord account a director added.</p>
+    <p class="muted" data-login-intro>Events, purchase requests and the books. Sign in with the Discord account registered for you.</p>
     <p class="notice" data-invite-note hidden>You've been invited to the officer team. Sign in with the Discord account the invite was sent to, and we'll get you set up.</p>
     {/* An invite link opened where someone is already signed in (a shared computer):
          say so instead of silently continuing as them. */}
@@ -47,8 +47,7 @@ const SCRIPT = `(function(){function safe(r){if(!r||r.charAt(0)!=='/'||r.charAt(
         <h2 id="dev-panel-h" class="dev-panel-title">Developer mode</h2>
         <p class="small muted flush">Skip Discord and continue as</p>
         <div class="dev-panel-roles">
-          <a class="btn btn--block" href="/auth/dev?as=leadership" data-dev-login="leadership">Leadership</a>
-          <a class="btn btn--block" href="/auth/dev?as=director" data-dev-login="director">Director</a>
+          <a class="btn btn--block" href="/auth/dev?as=coordinator" data-dev-login="coordinator">Coordinator</a>
           <a class="btn btn--block" href="/auth/dev?as=officer" data-dev-login="officer">Officer</a>
         </div>
         <p class="small muted flush">This is a test build. Sign-ins here skip Discord and are not available in production.</p>

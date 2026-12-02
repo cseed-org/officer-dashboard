@@ -130,7 +130,7 @@ for (const theme of THEMES) {
       await page.unrouteAll({ behavior: 'wait' });
 
       // ── The invite form on the Officers page, with its validation ──
-      await devLogin(page, 'director');
+      await devLogin(page, 'coordinator');
       await page.goto('/officers');
       await settle(page);
       await page.locator('[data-open-invite]').click();

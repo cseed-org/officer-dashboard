@@ -57,7 +57,7 @@ func orgSetupMissing(ctx context.Context, q *store.Queries) ([]string, error) {
 // needs it, then anyone with the intro and intake ahead to onboarding, else next.
 func (s *Server) landing(ctx context.Context, userID, next string) string {
 	q := s.db.Read()
-	if u, err := q.UserByID(ctx, userID); err == nil && auth.HasRole(u.Role, auth.RoleLeadership) {
+	if u, err := q.UserByID(ctx, userID); err == nil && u.IsOwner {
 		if required, err := orgSetupRequired(ctx, q); err == nil && required {
 			return "/org-setup"
 		}
@@ -70,12 +70,12 @@ func (s *Server) landing(ctx context.Context, userID, next string) string {
 
 // orgSetupComplete finishes organization setup. Repeating it after success changes nothing.
 func (c *Ctx) orgSetupComplete() error {
-	if _, err := c.requireLeadership(); err != nil {
+	if _, err := c.can(auth.ManageConnections); err != nil {
 		return err
 	}
 	ctx := c.Context()
 	err := c.S.db.Write(ctx, func(q *store.Queries) error {
-		if _, err := c.requireLeadershipIn(q); err != nil {
+		if _, err := c.canIn(q, auth.ManageConnections); err != nil {
 			return err
 		}
 		if required, err := orgSetupRequired(ctx, q); err != nil || !required {
@@ -146,7 +146,7 @@ func orgSetupProgress(ctx context.Context, q *store.Queries) (OrgSetupProgressDT
 // orgSetupProgressGet tells the wizard where to resume. The step is kept on the server so
 // that signing out, closing the tab or changing device never loses the place.
 func (c *Ctx) orgSetupProgressGet() error {
-	if _, err := c.requireLeadership(); err != nil {
+	if _, err := c.can(auth.ManageConnections); err != nil {
 		return err
 	}
 	out, err := orgSetupProgress(c.Context(), c.S.db.Read())
@@ -162,7 +162,7 @@ func (c *Ctx) orgSetupProgressGet() error {
 // org_setup.step. "invite" is reached by finishing setup (orgSetupComplete), never from
 // here, and "done" (the wizard was left) only after it, and only by an owner.
 func (c *Ctx) orgSetupProgressPut() error {
-	if _, err := c.requireLeadership(); err != nil {
+	if _, err := c.can(auth.ManageConnections); err != nil {
 		return err
 	}
 	var step string
@@ -174,7 +174,7 @@ func (c *Ctx) orgSetupProgressPut() error {
 	ctx := c.Context()
 	var out OrgSetupProgressDTO
 	err := c.S.db.Write(ctx, func(q *store.Queries) error {
-		me, err := c.requireLeadershipIn(q)
+		me, err := c.canIn(q, auth.ManageConnections)
 		if err != nil {
 			return err
 		}
@@ -233,7 +233,7 @@ func (c *Ctx) signInEmailDTO(u *store.User) SignInEmailDTO {
 
 // orgSetupSignInEmail reads leadership's own school email.
 func (c *Ctx) orgSetupSignInEmail() error {
-	if _, err := c.requireLeadership(); err != nil {
+	if _, err := c.can(auth.ManageConnections); err != nil {
 		return err
 	}
 	me, err := c.S.db.Read().UserByID(c.Context(), c.User.ID)
@@ -252,7 +252,7 @@ func (c *Ctx) orgSetupSignInEmail() error {
 // on, an email that was captured is not replaced here, and a new one must be the address the
 // request was verified for (userEmailPatch).
 func (c *Ctx) orgSetupSignInEmailPut() error {
-	if _, err := c.requireLeadership(); err != nil {
+	if _, err := c.ownerIn(c.S.db.Read()); err != nil {
 		return err
 	}
 	var ch emailChange
@@ -270,12 +270,9 @@ func (c *Ctx) orgSetupSignInEmailPut() error {
 	ctx := c.Context()
 	var out SignInEmailDTO
 	err := c.S.db.Write(ctx, func(q *store.Queries) error {
-		me, err := c.requireLeadershipIn(q)
+		me, err := c.ownerIn(q)
 		if err != nil {
 			return err
-		}
-		if !me.IsOwner {
-			return forbidden("Only an owner sets their own school email here. Ask an owner to set yours on the Officers page.")
 		}
 		if required, err := orgSetupRequired(ctx, q); err != nil {
 			return err

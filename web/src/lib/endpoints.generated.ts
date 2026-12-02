@@ -85,6 +85,8 @@ const ENDPOINTS: Record<EndpointName, { method: 'GET' | 'POST' | 'PUT' | 'PATCH'
   subteamCreate: { method: 'POST', path: '/api/subteams' },
   subteamRename: { method: 'PATCH', path: '/api/subteams/:id' },
   subteamDelete: { method: 'DELETE', path: '/api/subteams/:id' },
+  teamPermissionGrant: { method: 'PUT', path: '/api/subteams/:id/permissions/:permission' },
+  teamPermissionRevoke: { method: 'DELETE', path: '/api/subteams/:id/permissions/:permission' },
   orgSetupComplete: { method: 'POST', path: '/api/org-setup/complete' },
   orgSetupProgress: { method: 'GET', path: '/api/org-setup/progress' },
   orgSetupProgressPut: { method: 'PUT', path: '/api/org-setup/progress' },

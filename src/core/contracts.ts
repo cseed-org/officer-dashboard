@@ -132,6 +132,22 @@ export const UserSummary = z.object({
 });
 export type UserSummary = z.infer<typeof UserSummary>;
 
+export const Permission = z.enum([
+  'invite_officers',
+  'edit_officers',
+  'deactivate_accounts',
+  'manage_teams',
+  'organization_settings',
+  'approve_purchases',
+  'manage_launchpad',
+  'audit_log_and_tokens',
+  'manage_connections',
+  'approve_sign_in_changes',
+  'admin',
+  'handles_design',
+]);
+export type Permission = z.infer<typeof Permission>;
+
 export const CurrentUser = UserSummary.extend({
   isOwner: z.boolean(),
   discordId: z.string(),
@@ -215,7 +231,7 @@ export const OnboardingState = z.object({
 });
 export type OnboardingState = z.infer<typeof OnboardingState>;
 /** `orgSetupRequired`: the install has not finished organization setup; leadership is sent to /org-setup. */
-export const MeResponse = z.object({ user: CurrentUser, onboarding: OnboardingState.nullable(), orgSetupRequired: z.boolean() });
+export const MeResponse = z.object({ user: CurrentUser, onboarding: OnboardingState.nullable(), orgSetupRequired: z.boolean(), permissions: z.array(Permission) });
 export type MeResponse = z.infer<typeof MeResponse>;
 
 /** GET /api/lookups — dropdown options for forms. */
@@ -1061,7 +1077,6 @@ export const AdminUserCreateRequest = z.object({
   /** The account goes through onboarding with these teams, like an invitee. One of `subteamIds` or `subteamId` is required. */
   subteamIds: SubteamIds.optional(),
   subteamId: LegacySubteamId,
-  role: Role.default('officer'),
   title: z.string().trim().max(100).nullable().optional(),
   email: z.email().nullable().optional(),
   /**
@@ -1079,7 +1094,6 @@ export type AdminUserCreateRequest = z.infer<typeof AdminUserCreateRequest>;
  */
 export const AdminUserUpdateRequest = z.object({
   name: z.string().trim().min(1).max(100).optional(),
-  role: Role.optional(),
   active: z.boolean().optional(),
   title: z.string().trim().max(100).nullable().optional(),
   email: z.email().nullable().optional(),
@@ -1234,7 +1248,7 @@ export type ClubSettingsUpdate = z.infer<typeof ClubSettingsUpdate>;
  * A team (subteam) with the number of people on it; a person on several teams counts on
  * each. `handlesDesign`: its members run the design desk. Any team may have it, and several may.
  */
-export const Team = z.object({ id: Id, name: z.string(), members: z.number().int().nonnegative(), handlesDesign: z.boolean() });
+export const Team = z.object({ id: Id, name: z.string(), members: z.number().int().nonnegative(), handlesDesign: z.boolean(), permissions: z.array(Permission) });
 export type Team = z.infer<typeof Team>;
 export const TeamsResponse = z.object({ subteams: z.array(Team) });
 export type TeamsResponse = z.infer<typeof TeamsResponse>;
@@ -1645,7 +1659,7 @@ export const ConnectionTestBody = z.object({values: ConnectionValues.optional()}
 export const ConnectionSaved = z.object({connection: Connection, test: ConnectionTest, reconnectRequired: z.number().int().min(0)});
 export const ConnectionCleared = z.object({connection: Connection, reconnectRequired: z.number().int().min(0)});
 
-type Auth = 'owner' | 'leadership' | 'public' | 'officer' | 'director' | 'portal' | 'portal:builder' | 'portal:mentor' | `token:${(typeof SERVICE_TOKEN_SCOPES)[number]}`;
+type Auth = 'owner' | Permission | 'public' | 'officer' | 'portal' | 'portal:builder' | 'portal:mentor' | `token:${(typeof SERVICE_TOKEN_SCOPES)[number]}`;
 interface EndpointSpec {
   method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   path: string;
@@ -1960,27 +1974,27 @@ export const ENDPOINTS = {
   orgEventUpdate: {method:'PATCH', path:'/api/orgcal/events/:id', auth:'officer', body:OrgEventPatchRequest, response:OrgEventResponse},
   orgEventDelete: {method:'DELETE', path:'/api/orgcal/events/:id', auth:'officer', response:OkResponse},
   programTracks: {method:'GET', path:'/api/program-tracks', auth:'officer', response:ProgramTracksResponse},
-  programTrackCreate: {method:'POST', path:'/api/program-tracks', auth:'leadership', body:ProgramTrackCreateRequest, response:z.object({track:ProgramTrack})},
+  programTrackCreate: {method:'POST', path:'/api/program-tracks', auth: 'organization_settings', body:ProgramTrackCreateRequest, response:z.object({track:ProgramTrack})},
   programsList: {method:'GET', path:'/api/programs', auth:'officer', response:ProgramsResponse},
   programCreate: {method:'POST', path:'/api/programs', auth:'officer', body:ProgramWriteRequest, response:ProgramResponse},
   programUpdate: {method:'PATCH', path:'/api/programs/:id', auth:'officer', body:ProgramPatchRequest, response:ProgramResponse},
   programDelete: {method:'DELETE', path:'/api/programs/:id', auth:'officer', response:OkResponse},
   programExceptionSave: {method:'POST', path:'/api/programs/:id/exceptions', auth:'officer', body:ProgramExceptionWriteRequest, response:ProgramResponse},
   programExceptionDelete: {method:'DELETE', path:'/api/programs/:id/exceptions', auth:'officer', query:z.object({onDate:IsoDate}), response:ProgramResponse},
-  orgGoogleStatus: {method:'GET', path:'/api/settings/org-google/status', auth:'leadership', response:OrgGoogleStatus},
-  orgGoogleConnect: {method:'GET', path:'/api/settings/org-google/connect', auth:'owner', response:'redirect'},
-  orgGoogleCallback: {method:'GET', path:'/auth/org-google/callback', auth:'owner', response:'redirect'},
-  orgGoogleDisconnect: {method:'DELETE', path:'/api/settings/org-google', auth:'owner', response:OrgGoogleStatus},
-  setupStatus: {method:'GET', path:'/api/setup/status', auth:'owner', response:SetupStatus},
+  orgGoogleStatus: {method:'GET', path:'/api/settings/org-google/status', auth: 'manage_connections', response:OrgGoogleStatus},
+  orgGoogleConnect: {method:'GET', path:'/api/settings/org-google/connect', auth: 'manage_connections', response:'redirect'},
+  orgGoogleCallback: {method:'GET', path:'/auth/org-google/callback', auth: 'manage_connections', response:'redirect'},
+  orgGoogleDisconnect: {method:'DELETE', path:'/api/settings/org-google', auth: 'manage_connections', response:OrgGoogleStatus},
+  setupStatus: {method:'GET', path:'/api/setup/status', auth: 'manage_connections', response:SetupStatus},
   connectionsList: {method:'GET', path:'/api/settings/connections', auth:'owner', response:ConnectionsResponse},
   connectionPut: {method:'PUT', path:'/api/settings/connections/:name', auth:'owner', body:ConnectionPutBody, response:ConnectionSaved},
   connectionDelete: {method:'DELETE', path:'/api/settings/connections/:name', auth:'owner', query:ConnectionDeleteQuery, response:ConnectionCleared},
   connectionTest: {method:'POST', path:'/api/settings/connections/:name/test', auth:'owner', body:ConnectionTestBody, response:ConnectionTest},
-  driveStatus: {method:'GET', path:'/api/settings/drive/status', auth:'owner', query:DriveStatusQuery, response:DriveStatus},
-  driveConnect: {method:'GET', path:'/api/settings/drive/connect', auth:'owner', response:'redirect'},
-  driveCallback: {method:'GET', path:'/auth/drive-google/callback', auth:'owner', response:'redirect'},
-  driveDisconnect: {method:'DELETE', path:'/api/settings/drive', auth:'owner', response:DriveStatus},
-  driveRootPut: {method:'PUT', path:'/api/settings/drive/root', auth:'owner', body:DriveRootRequest, response:DriveStatus},
+  driveStatus: {method:'GET', path:'/api/settings/drive/status', auth: 'manage_connections', query:DriveStatusQuery, response:DriveStatus},
+  driveConnect: {method:'GET', path:'/api/settings/drive/connect', auth: 'manage_connections', response:'redirect'},
+  driveCallback: {method:'GET', path:'/auth/drive-google/callback', auth: 'manage_connections', response:'redirect'},
+  driveDisconnect: {method:'DELETE', path:'/api/settings/drive', auth: 'manage_connections', response:DriveStatus},
+  driveRootPut: {method:'PUT', path:'/api/settings/drive/root', auth: 'manage_connections', body:DriveRootRequest, response:DriveStatus},
 
  buildspaceList: {method: 'GET', path: '/api/buildspace-launchpad', auth: 'officer', query: LaunchpadQuery, response: BuildspaceResponse},
  buildspaceProjectSave: {method: 'PUT', path: '/api/buildspace-launchpad/projects/:id', auth: 'officer', body: BuildspaceProjectBody, response: z.object({project: BuildspaceProject})},
@@ -1988,25 +2002,25 @@ export const ENDPOINTS = {
  buildspaceActivityCreate: {method: 'POST', path: '/api/buildspace-launchpad/activity', auth: 'officer', body: BuildspaceActivityBody, response: BuildspaceEntryResponse},
  buildspaceActivityResolve: {method: 'POST', path: '/api/buildspace-launchpad/activity/:id/resolve', auth: 'officer', response: z.object({ok: z.literal(true)})},
  buildspaceIngest: {method: 'POST', path: '/api/ingest/buildspace-launchpad', auth: 'token:ingest:buildspace', body: BuildspaceIngest, response: BuildspaceEntryResponse},
- buildspaceSchedulePut: {method: 'PUT', path: '/api/buildspace-launchpad/schedule', auth: 'leadership', body: BuildspaceScheduleBody, response: BuildspaceSchedule},
- launchpadCohortCreate: {method: 'POST', path: '/api/buildspace-launchpad/cohorts', auth: 'director', body: LaunchpadCohortBody, response: z.object({cohort: LaunchpadCohort})},
- launchpadCohortUpdate: {method: 'PATCH', path: '/api/buildspace-launchpad/cohorts/:id', auth: 'director', body: LaunchpadCohortPatch, response: z.object({cohort: LaunchpadCohort})},
- launchpadCohortDelete: {method: 'DELETE', path: '/api/buildspace-launchpad/cohorts/:id', auth: 'director', response: LaunchpadOk},
- launchpadInvite: {method: 'POST', path: '/api/buildspace-launchpad/cohorts/:id/invites', auth: 'officer', body: LaunchpadInviteBody, response: LaunchpadInviteResponse},
- launchpadAccountResend: {method: 'POST', path: '/api/buildspace-launchpad/accounts/:id/resend', auth: 'officer', response: LaunchpadAccountResponse},
- launchpadAccountDisable: {method: 'POST', path: '/api/buildspace-launchpad/accounts/:id/disable', auth: 'director', response: LaunchpadAccountResponse},
- launchpadAccountEnable: {method: 'POST', path: '/api/buildspace-launchpad/accounts/:id/enable', auth: 'director', response: LaunchpadAccountResponse},
- launchpadAccountRevoke: {method: 'DELETE', path: '/api/buildspace-launchpad/accounts/:id', auth: 'officer', response: LaunchpadOk},
- launchpadMentorInvite: {method: 'POST', path: '/api/buildspace-launchpad/mentors/:contactId/invite', auth: 'director', body: LaunchpadMentorInviteBody, response: LaunchpadAccountResponse},
- launchpadMentorSettings: {method: 'PUT', path: '/api/buildspace-launchpad/mentors/:contactId/settings', auth: 'officer', body: LaunchpadMentorSettingsBody, response: z.object({mentor: LaunchpadMentor})},
- launchpadAutoAssignPreview: {method: 'POST', path: '/api/buildspace-launchpad/cohorts/:id/auto-assign/preview', auth: 'officer', response: LaunchpadAutoAssignPreview},
- launchpadAutoAssign: {method: 'POST', path: '/api/buildspace-launchpad/cohorts/:id/auto-assign', auth: 'officer', body: LaunchpadAutoAssignBody, response: LaunchpadAutoAssignResponse},
+ buildspaceSchedulePut: {method: 'PUT', path: '/api/buildspace-launchpad/schedule', auth: 'organization_settings', body: BuildspaceScheduleBody, response: BuildspaceSchedule},
+ launchpadCohortCreate: {method: 'POST', path: '/api/buildspace-launchpad/cohorts', auth: 'manage_launchpad', body: LaunchpadCohortBody, response: z.object({cohort: LaunchpadCohort})},
+ launchpadCohortUpdate: {method: 'PATCH', path: '/api/buildspace-launchpad/cohorts/:id', auth: 'manage_launchpad', body: LaunchpadCohortPatch, response: z.object({cohort: LaunchpadCohort})},
+ launchpadCohortDelete: {method: 'DELETE', path: '/api/buildspace-launchpad/cohorts/:id', auth: 'manage_launchpad', response: LaunchpadOk},
+ launchpadInvite: {method: 'POST', path: '/api/buildspace-launchpad/cohorts/:id/invites', auth: 'manage_launchpad', body: LaunchpadInviteBody, response: LaunchpadInviteResponse},
+ launchpadAccountResend: {method: 'POST', path: '/api/buildspace-launchpad/accounts/:id/resend', auth: 'manage_launchpad', response: LaunchpadAccountResponse},
+ launchpadAccountDisable: {method: 'POST', path: '/api/buildspace-launchpad/accounts/:id/disable', auth: 'manage_launchpad', response: LaunchpadAccountResponse},
+ launchpadAccountEnable: {method: 'POST', path: '/api/buildspace-launchpad/accounts/:id/enable', auth: 'manage_launchpad', response: LaunchpadAccountResponse},
+ launchpadAccountRevoke: {method: 'DELETE', path: '/api/buildspace-launchpad/accounts/:id', auth: 'manage_launchpad', response: LaunchpadOk},
+ launchpadMentorInvite: {method: 'POST', path: '/api/buildspace-launchpad/mentors/:contactId/invite', auth: 'manage_launchpad', body: LaunchpadMentorInviteBody, response: LaunchpadAccountResponse},
+ launchpadMentorSettings: {method: 'PUT', path: '/api/buildspace-launchpad/mentors/:contactId/settings', auth: 'manage_launchpad', body: LaunchpadMentorSettingsBody, response: z.object({mentor: LaunchpadMentor})},
+ launchpadAutoAssignPreview: {method: 'POST', path: '/api/buildspace-launchpad/cohorts/:id/auto-assign/preview', auth: 'manage_launchpad', response: LaunchpadAutoAssignPreview},
+ launchpadAutoAssign: {method: 'POST', path: '/api/buildspace-launchpad/cohorts/:id/auto-assign', auth: 'manage_launchpad', body: LaunchpadAutoAssignBody, response: LaunchpadAutoAssignResponse},
  launchpadProjectArchive: {method: 'POST', path: '/api/buildspace-launchpad/projects/:id/archive', auth: 'officer', response: LaunchpadOk},
  launchpadProjectRestore: {method: 'POST', path: '/api/buildspace-launchpad/projects/:id/restore', auth: 'officer', response: LaunchpadOk},
- launchpadProjectDelete: {method: 'DELETE', path: '/api/buildspace-launchpad/projects/:id', auth: 'director', response: LaunchpadOk},
+ launchpadProjectDelete: {method: 'DELETE', path: '/api/buildspace-launchpad/projects/:id', auth: 'manage_launchpad', response: LaunchpadOk},
  launchpadPersonArchive: {method: 'POST', path: '/api/buildspace-launchpad/people/:id/archive', auth: 'officer', response: LaunchpadOk},
  launchpadPersonRestore: {method: 'POST', path: '/api/buildspace-launchpad/people/:id/restore', auth: 'officer', response: LaunchpadOk},
- launchpadPersonDelete: {method: 'DELETE', path: '/api/buildspace-launchpad/people/:id', auth: 'director', response: LaunchpadOk},
+ launchpadPersonDelete: {method: 'DELETE', path: '/api/buildspace-launchpad/people/:id', auth: 'manage_launchpad', response: LaunchpadOk},
  portalInvitePreview: {method: 'GET', path: '/api/portal/invite', auth: 'public', query: PortalInviteQuery, response: PortalInvitePreview},
  portalMe: {method: 'GET', path: '/api/portal/me', auth: 'portal', response: PortalMe},
  portalLogout: {method: 'POST', path: '/api/portal/logout', auth: 'portal', response: LaunchpadOk},
@@ -2018,10 +2032,10 @@ export const ENDPOINTS = {
  portalMentor: {method: 'GET', path: '/api/portal/mentor', auth: 'portal:mentor', query: ActivityHistoryQuery, response: PortalMentorResponse},
  portalMentorActivity: {method: 'POST', path: '/api/portal/mentor/activity', auth: 'portal:mentor', body: PortalMentorActivityBody, response: BuildspaceEntryResponse},
   membersList: {method:'GET',path:'/api/members',auth:'officer',query:MembersQuery,response:MembersResponse},
-  membersExport: {method:'GET',path:'/api/members/export',auth:'director',query:MembersQuery,response:'csv'},
+  membersExport: {method:'GET',path:'/api/members/export',auth: 'edit_officers',query:MembersQuery,response:'csv'},
   memberDetail: {method:'GET',path:'/api/members/:id',auth:'officer',response:MemberResponse},
-  memberUpdate: {method:'PATCH',path:'/api/members/:id',auth:'director',body:MemberUpdateRequest,response:MemberResponse},
-  cloudflareSync: {method:'POST',path:'/api/cloudflare/sync',auth:'director',response:CloudflareSyncResponse},
+  memberUpdate: {method:'PATCH',path:'/api/members/:id',auth: 'edit_officers',body:MemberUpdateRequest,response:MemberResponse},
+  cloudflareSync: {method:'POST',path:'/api/cloudflare/sync',auth: 'edit_officers',response:CloudflareSyncResponse},
   cloudflareWidgets: {method:'GET',path:'/api/cloudflare/widgets',auth:'officer',response:CloudflareWidgetsResponse},
 
  contactsList: { method: 'GET', path: '/api/contacts', auth: 'officer', query: ContactsQuery, response: z.object({ items: z.array(Contact) }) },
@@ -2034,31 +2048,33 @@ export const ENDPOINTS = {
   ownerRemove: { method: 'DELETE', path: '/api/admin/owners/:userId', auth: 'owner', response: AdminUserResponse },
   ownerTransfer: { method: 'POST', path: '/api/admin/owners/transfer', auth: 'owner', body: OwnerTransferRequest, response: AdminUsersResponse },
   clubSettingsGet: { method: 'GET', path: '/api/club/settings', auth: 'officer', response: ClubSettings },
-  clubSettingsPut: { method: 'PUT', path: '/api/club/settings', auth: 'leadership', body: ClubSettingsUpdate, response: ClubSettings },
+  clubSettingsPut: { method: 'PUT', path: '/api/club/settings', auth: 'organization_settings', body: ClubSettingsUpdate, response: ClubSettings },
   subteamsList: { method: 'GET', path: '/api/subteams', auth: 'officer', response: TeamsResponse },
-  subteamCreate: { method: 'POST', path: '/api/subteams', auth: 'leadership', body: TeamWriteRequest, response: TeamResponse },
-  subteamRename: { method: 'PATCH', path: '/api/subteams/:id', auth: 'leadership', body: TeamUpdateRequest, response: TeamResponse },
+  subteamCreate: { method: 'POST', path: '/api/subteams', auth: 'manage_teams', body: TeamWriteRequest, response: TeamResponse },
+  subteamRename: { method: 'PATCH', path: '/api/subteams/:id', auth: 'manage_teams', body: TeamUpdateRequest, response: TeamResponse },
   /** Answers 204; clients read it as `{ ok: true }`. */
-  subteamDelete: { method: 'DELETE', path: '/api/subteams/:id', auth: 'leadership', query: TeamDeleteQuery, response: OkResponse },
-  orgSetupComplete: { method: 'POST', path: '/api/org-setup/complete', auth: 'leadership', response: OrgSetupCompleteResponse },
-  orgSetupProgress: { method: 'GET', path: '/api/org-setup/progress', auth: 'leadership', response: OrgSetupProgress },
-  orgSetupProgressPut: { method: 'PUT', path: '/api/org-setup/progress', auth: 'leadership', body: OrgSetupProgressPut, response: OrgSetupProgress },
-  orgSetupSignInEmail: { method: 'GET', path: '/api/org-setup/sign-in-email', auth: 'leadership', response: SignInEmailResponse },
-  orgSetupSignInEmailPut: { method: 'PUT', path: '/api/org-setup/sign-in-email', auth: 'leadership', body: SignInEmailPutRequest, response: SignInEmailResponse },
+  subteamDelete: { method: 'DELETE', path: '/api/subteams/:id', auth: 'manage_teams', query: TeamDeleteQuery, response: OkResponse },
+  teamPermissionGrant: { method: 'PUT', path: '/api/subteams/:id/permissions/:permission', auth: 'admin', response: z.object({ permissions: z.array(Permission) }) },
+  teamPermissionRevoke: { method: 'DELETE', path: '/api/subteams/:id/permissions/:permission', auth: 'admin', response: OkResponse },
+  orgSetupComplete: { method: 'POST', path: '/api/org-setup/complete', auth: 'manage_connections', response: OrgSetupCompleteResponse },
+  orgSetupProgress: { method: 'GET', path: '/api/org-setup/progress', auth: 'manage_connections', response: OrgSetupProgress },
+  orgSetupProgressPut: { method: 'PUT', path: '/api/org-setup/progress', auth: 'manage_connections', body: OrgSetupProgressPut, response: OrgSetupProgress },
+  orgSetupSignInEmail: { method: 'GET', path: '/api/org-setup/sign-in-email', auth: 'manage_connections', response: SignInEmailResponse },
+  orgSetupSignInEmailPut: { method: 'PUT', path: '/api/org-setup/sign-in-email', auth: 'owner', body: SignInEmailPutRequest, response: SignInEmailResponse },
   prefsGet: { method: 'GET', path: '/api/me/prefs', auth: 'officer', response: WidgetPrefs },
   prefsPut: { method: 'PUT', path: '/api/me/prefs', auth: 'officer', body: PrefsUpdate, response: WidgetPrefs },
   calendarEmailsList: { method: 'GET', path: '/api/me/calendar-emails', auth: 'officer', response: CalendarEmailsResponse },
   calendarEmailCreate: { method: 'POST', path: '/api/me/calendar-emails', auth: 'officer', body: CalendarEmailCreateRequest, response: CalendarEmailResponse },
   calendarEmailUpdate: { method: 'PATCH', path: '/api/me/calendar-emails/:id', auth: 'officer', body: CalendarEmailUpdateRequest, response: CalendarEmailResponse },
   calendarEmailDelete: { method: 'DELETE', path: '/api/me/calendar-emails/:id', auth: 'officer', response: OkResponse },
-  invitesList: { method: 'GET', path: '/api/invites', auth: 'director', response: InvitesResponse },
-  inviteCreate: { method: 'POST', path: '/api/invites', auth: 'director', body: InviteCreateRequest, response: InviteResponse },
-  inviteUpdate: { method: 'PATCH', path: '/api/invites/:id', auth: 'director', body: InviteUpdateRequest, response: InviteUpdateResponse },
-  inviteRevoke: { method: 'DELETE', path: '/api/invites/:id', auth: 'director', response: OkResponse },
+  invitesList: { method: 'GET', path: '/api/invites', auth: 'invite_officers', response: InvitesResponse },
+  inviteCreate: { method: 'POST', path: '/api/invites', auth: 'invite_officers', body: InviteCreateRequest, response: InviteResponse },
+  inviteUpdate: { method: 'PATCH', path: '/api/invites/:id', auth: 'invite_officers', body: InviteUpdateRequest, response: InviteUpdateResponse },
+  inviteRevoke: { method: 'DELETE', path: '/api/invites/:id', auth: 'invite_officers', response: OkResponse },
   officersList: { method: 'GET', path: '/api/officers', auth: 'officer', response: OfficersResponse },
   officerDetail: { method: 'GET', path: '/api/officers/:id', auth: 'officer', response: OfficerResponse },
   officerActivity: { method: 'GET', path: '/api/officers/:id/activity', auth: 'officer', response: OfficerActivityResponse },
-  officerUpdate: { method: 'PATCH', path: '/api/officers/:id', auth: 'director', body: OfficerUpdateRequest, response: OfficerResponse },
+  officerUpdate: { method: 'PATCH', path: '/api/officers/:id', auth: 'edit_officers', body: OfficerUpdateRequest, response: OfficerResponse },
   profileGet: { method: 'GET', path: '/api/me/profile', auth: 'officer', response: ProfileResponse },
   profilePut: { method: 'PUT', path: '/api/me/profile', auth: 'officer', body: ProfileUpsertRequest, response: ProfileResponse },
   onboardingSave: { method: 'PUT', path: '/api/me/onboarding', auth: 'officer', body: OnboardingSaveRequest, response: OnboardingResponse },
@@ -2112,9 +2128,9 @@ export const ENDPOINTS = {
   requestUpdate: { method: 'PATCH', path: '/api/requests/:id', auth: 'officer', body: PurchaseRequestUpdateRequest, response: PurchaseRequestResponse },
   requestDelete: { method: 'DELETE', path: '/api/requests/:id', auth: 'officer', response: OkResponse },
   requestSubmit: { method: 'POST', path: '/api/requests/:id/submit', auth: 'officer', response: PurchaseRequestResponse },
-  requestApprove: { method: 'POST', path: '/api/requests/:id/approve', auth: 'director', body: PurchaseDecisionRequest, response: PurchaseRequestResponse },
-  requestDeny: { method: 'POST', path: '/api/requests/:id/deny', auth: 'director', body: PurchaseDenyRequest, response: PurchaseRequestResponse },
-  requestTransition: { method: 'POST', path: '/api/requests/:id/transition', auth: 'director', body: PurchaseTransitionRequest, response: PurchaseRequestResponse },
+  requestApprove: { method: 'POST', path: '/api/requests/:id/approve', auth: 'approve_purchases', body: PurchaseDecisionRequest, response: PurchaseRequestResponse },
+  requestDeny: { method: 'POST', path: '/api/requests/:id/deny', auth: 'approve_purchases', body: PurchaseDenyRequest, response: PurchaseRequestResponse },
+  requestTransition: { method: 'POST', path: '/api/requests/:id/transition', auth: 'approve_purchases', body: PurchaseTransitionRequest, response: PurchaseRequestResponse },
   requestAttach: { method: 'POST', path: '/api/requests/:id/attachments', auth: 'officer', body: 'multipart', response: AttachmentUploadResponse },
 
   attachmentDownload: { method: 'GET', path: '/api/attachments/:id', auth: 'officer', response: 'binary' },
@@ -2122,24 +2138,24 @@ export const ENDPOINTS = {
   financeSummary: { method: 'GET', path: '/api/finance/summary', auth: 'officer', query: FinanceQuery, response: FinanceSummaryResponse },
   financeReport: { method: 'GET', path: '/api/finance/reports/:report', auth: 'officer', query: FinanceReportQuery, response: FinanceReportResponse },
   budgetsGet: { method: 'GET', path: '/api/finance/budgets', auth: 'officer', query: FinanceQuery, response: BudgetsResponse },
-  budgetsPut: { method: 'PUT', path: '/api/finance/budgets', auth: 'director', body: BudgetsUpsertRequest, response: BudgetsResponse },
-  periods: { method: 'GET', path: '/api/finance/periods', auth: 'director', response: FiscalPeriodsResponse },
-  periodsCreate: { method: 'POST', path: '/api/finance/periods', auth: 'director', body: FiscalYearPeriodsCreateRequest, response: FiscalPeriodsResponse },
-  periodClose: { method: 'POST', path: '/api/finance/periods/:id/close', auth: 'director', body: FiscalPeriodCloseRequest, response: FiscalPeriodsResponse },
-  accounts: { method: 'GET', path: '/api/finance/accounts', auth: 'director', response: ChartOfAccountsResponse },
+  budgetsPut: { method: 'PUT', path: '/api/finance/budgets', auth: 'approve_purchases', body: BudgetsUpsertRequest, response: BudgetsResponse },
+  periods: { method: 'GET', path: '/api/finance/periods', auth: 'approve_purchases', response: FiscalPeriodsResponse },
+  periodsCreate: { method: 'POST', path: '/api/finance/periods', auth: 'approve_purchases', body: FiscalYearPeriodsCreateRequest, response: FiscalPeriodsResponse },
+  periodClose: { method: 'POST', path: '/api/finance/periods/:id/close', auth: 'approve_purchases', body: FiscalPeriodCloseRequest, response: FiscalPeriodsResponse },
+  accounts: { method: 'GET', path: '/api/finance/accounts', auth: 'approve_purchases', response: ChartOfAccountsResponse },
 
-  adminUsers: { method: 'GET', path: '/api/admin/users', auth: 'director', response: AdminUsersResponse },
-  adminUserCreate: { method: 'POST', path: '/api/admin/users', auth: 'director', body: AdminUserCreateRequest, response: AdminUserResponse },
-  adminUserUpdate: { method: 'PATCH', path: '/api/admin/users/:id', auth: 'director', body: AdminUserUpdateRequest, response: AdminUserResponse },
-  adminTokens: { method: 'GET', path: '/api/admin/tokens', auth: 'director', response: ServiceTokensResponse },
-  adminTokenCreate: { method: 'POST', path: '/api/admin/tokens', auth: 'director', body: ServiceTokenCreateRequest, response: ServiceTokenCreateResponse },
-  adminTokenRevoke: { method: 'DELETE', path: '/api/admin/tokens/:id', auth: 'director', response: OkResponse },
-  adminAudit: { method: 'GET', path: '/api/admin/audit', auth: 'director', query: AuditLogQuery, response: AuditLogResponse },
-  accessSyncStatus: { method: 'GET', path: '/api/admin/access-sync', auth: 'director', response: AccessSyncStatus },
-  accessSyncApprove: { method: 'POST', path: '/api/admin/access-sync/approve', auth: 'owner', body: AccessSyncApproveRequest, response: AccessSyncOkResponse },
-  accessSyncPause: { method: 'POST', path: '/api/admin/access-sync/pause', auth: 'owner', response: AccessSyncOkResponse },
-  accessSyncResume: { method: 'POST', path: '/api/admin/access-sync/resume', auth: 'owner', response: AccessSyncOkResponse },
-  accessSyncRestore: { method: 'POST', path: '/api/admin/access-sync/restore', auth: 'director', body: AccessSyncRestoreRequest, response: AccessSyncOkResponse },
+  adminUsers: { method: 'GET', path: '/api/admin/users', auth: 'officer', response: AdminUsersResponse },
+  adminUserCreate: { method: 'POST', path: '/api/admin/users', auth: 'invite_officers', body: AdminUserCreateRequest, response: AdminUserResponse },
+  adminUserUpdate: { method: 'PATCH', path: '/api/admin/users/:id', auth: 'officer', body: AdminUserUpdateRequest, response: AdminUserResponse },
+  adminTokens: { method: 'GET', path: '/api/admin/tokens', auth: 'audit_log_and_tokens', response: ServiceTokensResponse },
+  adminTokenCreate: { method: 'POST', path: '/api/admin/tokens', auth: 'audit_log_and_tokens', body: ServiceTokenCreateRequest, response: ServiceTokenCreateResponse },
+  adminTokenRevoke: { method: 'DELETE', path: '/api/admin/tokens/:id', auth: 'audit_log_and_tokens', response: OkResponse },
+  adminAudit: { method: 'GET', path: '/api/admin/audit', auth: 'audit_log_and_tokens', query: AuditLogQuery, response: AuditLogResponse },
+  accessSyncStatus: { method: 'GET', path: '/api/admin/access-sync', auth: 'approve_sign_in_changes', response: AccessSyncStatus },
+  accessSyncApprove: { method: 'POST', path: '/api/admin/access-sync/approve', auth: 'approve_sign_in_changes', body: AccessSyncApproveRequest, response: AccessSyncOkResponse },
+  accessSyncPause: { method: 'POST', path: '/api/admin/access-sync/pause', auth: 'approve_sign_in_changes', response: AccessSyncOkResponse },
+  accessSyncResume: { method: 'POST', path: '/api/admin/access-sync/resume', auth: 'approve_sign_in_changes', response: AccessSyncOkResponse },
+  accessSyncRestore: { method: 'POST', path: '/api/admin/access-sync/restore', auth: 'approve_sign_in_changes', body: AccessSyncRestoreRequest, response: AccessSyncOkResponse },
   accessSyncTakeOverPreview: { method: 'POST', path: '/api/admin/access-sync/take-over/preview', auth: 'owner', body: AccessTakeOverPreviewRequest, response: AccessTakeOverPreview },
   accessSyncTakeOver: { method: 'POST', path: '/api/admin/access-sync/take-over', auth: 'owner', body: AccessTakeOverRequest, response: AccessTakeOverResponse },
   accessSyncRelease: { method: 'POST', path: '/api/admin/access-sync/release', auth: 'owner', body: AccessSyncReleaseRequest, response: AccessSyncOkResponse },

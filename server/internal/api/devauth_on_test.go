@@ -29,12 +29,12 @@ func TestDevLoginNeedsTheDevBuildAndDEV_AUTH(t *testing.T) {
 
 	e := newEnv(t, func(c *Config) { c.DevAuth = true })
 	expectStatus(t, "bad role", e.devPost(url.Values{"as": {"root"}}, anon), 400)
-	r := e.devPost(url.Values{"as": {"director"}, "next": {"/finance"}}, anon)
+	r := e.devPost(url.Values{"as": {"coordinator"}, "next": {"/finance"}}, anon)
 	if r.Status != 303 || r.Header.Get("Location") != "/finance" {
 		t.Fatalf("dev login → %d %s", r.Status, r.Header.Get("Location"))
 	}
 	me := e.get("/api/me", sessionFrom(e, r))
-	if me.str("user", "role") != "director" || me.str("user", "id") != "user-director" {
+	if len(me.list("permissions")) == 0 || me.str("user", "id") != "user-director" {
 		t.Errorf("me %s", me.Raw)
 	}
 	if r := e.devPost(url.Values{"as": {"officer"}, "next": {"//evil.example"}}, anon); r.Header.Get("Location") != "/" {
@@ -44,7 +44,7 @@ func TestDevLoginNeedsTheDevBuildAndDEV_AUTH(t *testing.T) {
 	if me := e.get("/api/me", sessionFrom(e, r)); me.str("user", "id") != "user-riley" {
 		t.Errorf("dev login as a chosen user: %s", me.Raw)
 	}
-	expectStatus(t, "chosen user with another role", e.devPost(url.Values{"as": {"director"}, "user": {"user-riley"}}, anon), 400)
+	expectStatus(t, "chosen user by ID", e.devPost(url.Values{"user": {"user-riley"}}, anon), 303)
 }
 
 // A GET never signs anyone in: a link (or an <img> on another site) only shows a
@@ -206,27 +206,27 @@ func TestDevInfo(t *testing.T) {
 	}
 }
 
-// Dev login never signs in as an owner: as=leadership picks (or creates) a leadership
-// account without ownership, and user= cannot name an owner.
+// The coordinator fixture selects a non-owner with team permissions and cannot target an owner.
 func TestDevLoginNeverSignsInAsAnOwner(t *testing.T) {
 	e := newEnv(t, keyed)
-	r := e.devPost(url.Values{"as": {"leadership"}, "key": {testDevKey}}, anon)
-	if r.Status != 303 {
-		t.Fatalf("as=leadership → %d %s", r.Status, r.Raw)
+	form := url.Values{"as": {"coordinator"}, "key": {testDevKey}}
+	first := e.devPost(form, anon)
+	expectStatus(t, "coordinator", first, 303)
+	firstUser := e.mustOK(e.get("/api/me", sessionFrom(e, first)))
+	if firstUser.at("user", "isOwner") != false || len(firstUser.list("permissions")) == 0 {
+		t.Fatal("coordinator is not a non-owner with team permissions")
 	}
-	me := e.get("/api/me", sessionFrom(e, r))
-	if me.str("user", "role") != "leadership" || me.at("user", "isOwner") == true || me.str("user", "id") == "user-leadership" {
-		t.Errorf("as=leadership signed in as %s", me.Raw)
+	second := e.devPost(form, anon)
+	expectStatus(t, "repeat sign in", second, 303)
+	secondUser := e.mustOK(e.get("/api/me", sessionFrom(e, second)))
+	if secondUser.str("user", "id") != firstUser.str("user", "id") {
+		t.Fatal("coordinator did not select the same account")
 	}
-	// Again: the same non-owner account, not a new one each time.
-	again := e.get("/api/me", sessionFrom(e, e.devPost(url.Values{"as": {"leadership"}, "key": {testDevKey}}, anon)))
-	if again.str("user", "id") != me.str("user", "id") {
-		t.Errorf("second leadership login %s, first %s", again.str("user", "id"), me.str("user", "id"))
-	}
-	r = e.devPost(url.Values{"as": {"leadership"}, "user": {"user-leadership"}, "key": {testDevKey}}, anon)
-	expectStatus(t, "user= an owner", r, 403)
-	if len(setCookies(r)) != 0 {
-		t.Error("refused owner login set cookies")
+	form.Set("user", "user-leadership")
+	refused := e.devPost(form, anon)
+	expectStatus(t, "owner via user selector", refused, 403)
+	if len(setCookies(refused)) != 0 {
+		t.Fatal("refused owner login set cookies")
 	}
 }
 
@@ -255,8 +255,8 @@ func TestDevLoginAsOwnerOnlyOnALocalUnkeyedServer(t *testing.T) {
 // as=owner itself, it is refused on a keyed (shared) server, and nobody else can ask for it.
 func TestDevLoginCanReplayOrgSetupLocallyOnly(t *testing.T) {
 	e := newEnv(t, func(c *Config) { c.DevAuth = true })
-	if r := e.devPost(url.Values{"as": {"leadership"}, "orgsetup": {"reset"}}, anon); r.Header.Get("Location") != "/" {
-		t.Fatalf("as=leadership reset setup: → %s", r.Header.Get("Location"))
+	if r := e.devPost(url.Values{"as": {"coordinator"}, "orgsetup": {"reset"}}, anon); r.Header.Get("Location") != "/" {
+		t.Fatalf("coordinator reset setup: → %s", r.Header.Get("Location"))
 	}
 	if e.scalar(`SELECT org_setup_completed_at IS NULL FROM club_settings`) != int64(0) {
 		t.Fatal("only as=owner may reset organization setup")
@@ -269,8 +269,8 @@ func TestDevLoginCanReplayOrgSetupLocallyOnly(t *testing.T) {
 	if me.at("orgSetupRequired") != true || e.scalar(`SELECT org_name FROM club_settings`) != "" {
 		t.Fatalf("setup was not reset: %s", me.Raw)
 	}
-	if r := e.devPost(url.Values{"as": {"leadership"}}, anon); r.Header.Get("Location") != "/org-setup" {
-		t.Errorf("leadership during setup → %s", r.Header.Get("Location"))
+	if r := e.devPost(url.Values{"as": {"owner"}}, anon); r.Header.Get("Location") != "/org-setup" {
+		t.Errorf("owner during setup → %s", r.Header.Get("Location"))
 	}
 	if r := e.devPost(url.Values{"as": {"director"}}, anon); r.Header.Get("Location") != "/" {
 		t.Errorf("a director during setup → %s", r.Header.Get("Location"))

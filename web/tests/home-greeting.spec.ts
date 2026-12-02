@@ -4,12 +4,12 @@ import { devLogin, settle } from './helpers';
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-11-11T10:00:00-08:00'));
   await page.addInitScript(() => { Math.random = () => 0.5; });
-  await page.request.post('/auth/dev', { form: { as: 'director', ...(process.env.E2E_DEV_AUTH_KEY ? { key: process.env.E2E_DEV_AUTH_KEY } : {}) }, maxRedirects: 0 });
+  await page.request.post('/auth/dev', { form: { as: 'coordinator', ...(process.env.E2E_DEV_AUTH_KEY ? { key: process.env.E2E_DEV_AUTH_KEY } : {}) }, maxRedirects: 0 });
   await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
 });
 
 test('first visit greets once, reload shows Home, next local day greets again', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await expect(page.locator('h1')).toContainText('Good morning,');
   await expect(page).toHaveTitle('Home · CSEED officers');
   await expect(page.locator('[data-home-greeting-announcement]')).toContainText('Good morning,');
@@ -22,30 +22,30 @@ test('first visit greets once, reload shows Home, next local day greets again', 
 });
 
 test('sign out and sign back in welcomes the officer back', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await expect(page.locator('h1')).toContainText('Good morning,');
   await page.goto('/settings');
   await settle(page);
   await page.locator('[data-sign-out]').click();
   await expect(page).toHaveURL(/\/login/);
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await expect(page.locator('h1')).toContainText('Welcome back,');
 });
 
 test('invite-page sign out also records a new sign-in', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await expect(page.locator('h1')).toContainText('Good morning,');
   await page.goto('/login?invite=greeting-test');
   await page.locator('[data-invite-sign-out]').click();
   await expect(page).toHaveURL(/\/login\?invite=/);
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await expect(page.locator('h1')).toContainText('Welcome back,');
 });
 
 test('02:00 overrides the rare greeting', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-11-11T02:00:00-08:00'));
   await page.addInitScript(() => { Math.random = () => 0; });
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await expect(page.locator('h1')).toContainText('Go sleep, bro');
 });
 
@@ -57,7 +57,7 @@ for (const both of [false, true]) {
       Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } });
       if (blockBoth) Object.defineProperty(window, 'sessionStorage', { get() { throw new Error('blocked'); } });
     }, both);
-    await devLogin(page, 'director');
+    await devLogin(page, 'coordinator');
     await settle(page);
     await expect(page.locator('h1')).toContainText(both ? 'Home' : 'Good morning,');
     await page.clock.setFixedTime(new Date('2026-11-12T10:00:00-08:00'));
@@ -80,7 +80,7 @@ test('reduced motion has no heading fade and long names do not move the grid', a
     body.user.name = 'Alexandertheverylongfirstname Officer';
     await route.fulfill({ response, json: body });
   });
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await settle(page);
   await expect(page.locator('.home-heading-new')).toContainText('Alexandertheverylongfirstname');
   expect(await page.locator('.home-heading-new').evaluate(el => getComputedStyle(el).animationName)).toBe('none');
@@ -102,7 +102,7 @@ test('greeting glides to its height and normal visits match the main header', as
   let release!: () => void;
   const ready = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/me', async route => { await ready; await route.continue(); }, { times: 1 });
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   const heading = page.locator('.home-heading');
   await expect(heading).toHaveText('Home');
   const headerBefore = (await page.locator('.page-header').boundingBox())!;

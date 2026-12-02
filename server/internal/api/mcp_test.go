@@ -346,11 +346,11 @@ func TestMCPToolsActAsTheOfficer(t *testing.T) {
 	if !officerTools["create_event"] || officerTools["approve_purchase_request"] || officerTools["update_member"] {
 		t.Fatalf("officer tools: %v", officerTools)
 	}
-	if !directorTools["approve_purchase_request"] || !directorTools["update_member"] || directorTools["set_buildspace_schedule"] {
+	if !directorTools["approve_purchase_request"] || !directorTools["update_member"] || !directorTools["set_buildspace_schedule"] {
 		t.Fatalf("director tools: %v", directorTools)
 	}
 	// And calling one anyway is refused.
-	if text, isErr := toolCall(e, ot, "update_member", map[string]any{"id": "x", "body": map[string]any{}}); !isErr || !strings.Contains(text, "director") {
+	if text, isErr := toolCall(e, ot, "update_member", map[string]any{"id": "x", "body": map[string]any{}}); !isErr || !strings.Contains(text, "edit_officers") {
 		t.Fatalf("officer update_member: %v %s", isErr, text)
 	}
 
@@ -534,7 +534,7 @@ func TestMCPArgumentChecks(t *testing.T) {
 	if text, isErr = toolCall(e, at, "attach_receipt", map[string]any{"id": "req-0005", "filename": "x.pdf", "mimeType": "application/pdf", "contentBase64": ""}); !isErr {
 		t.Fatalf("empty file: %s", text)
 	}
-	if text, isErr = toolCall(e, at, "finance_report", map[string]any{"report": "trial-balance"}); !isErr || !strings.Contains(text, "director") {
+	if text, isErr = toolCall(e, at, "finance_report", map[string]any{"report": "trial-balance"}); !isErr || !strings.Contains(text, "approve purchases") {
 		t.Fatalf("officer trial balance: %s", text)
 	}
 	if text, isErr = toolCall(e, at, "finance_report", map[string]any{"report": "fund-balances"}); isErr {
@@ -845,12 +845,12 @@ func TestMCPLaunchpadTools(t *testing.T) {
 	}
 	// Director-only Launchpad tools are hidden from an officer's agent and refused on call.
 	listed := toolNames(mcpRPC(e, officer, "tools/list", nil))
-	for _, name := range []string{"buildspace_overview", "invite_launchpad_builders", "archive_launchpad_project", "preview_launchpad_mentor_assignment", "set_launchpad_mentor_settings"} {
+	for _, name := range []string{"buildspace_overview", "archive_launchpad_project"} {
 		if !listed[name] {
 			t.Fatalf("officer's agent is missing %s", name)
 		}
 	}
-	for _, name := range []string{"create_launchpad_cohort", "delete_launchpad_cohort", "delete_launchpad_project", "invite_launchpad_mentor", "disable_launchpad_account"} {
+	for _, name := range []string{"create_launchpad_cohort", "delete_launchpad_cohort", "delete_launchpad_project", "invite_launchpad_mentor", "disable_launchpad_account", "invite_launchpad_builders", "preview_launchpad_mentor_assignment", "set_launchpad_mentor_settings"} {
 		if listed[name] {
 			t.Fatalf("officer's agent is offered director-only %s", name)
 		}
@@ -884,7 +884,7 @@ func TestMCPLaunchpadTools(t *testing.T) {
 
 	// Invites through an agent go by email only; a sign-up link never reaches the agent.
 	inv := func(method string) (string, bool) {
-		return toolCall(e, officer, "invite_launchpad_builders", map[string]any{"id": "cohort-fall-2026", "body": map[string]any{"invites": []any{map[string]any{"email": "agent.invite@uw.example"}}, "method": method}})
+		return toolCall(e, director, "invite_launchpad_builders", map[string]any{"id": "cohort-fall-2026", "body": map[string]any{"invites": []any{map[string]any{"email": "agent.invite@uw.example"}}, "method": method}})
 	}
 	for _, method := range []string{"link", "both"} {
 		if text, isErr := inv(method); !isErr || !strings.Contains(text, "email only") {
@@ -903,11 +903,11 @@ func TestMCPLaunchpadTools(t *testing.T) {
 	if err := e.db.R.QueryRow(`SELECT id FROM buildspace_launchpad_accounts WHERE email='agent.invite@uw.example'`).Scan(&accountID); err != nil {
 		t.Fatal(err)
 	}
-	if text, isErr := toolCall(e, officer, "resend_launchpad_invite", map[string]any{"id": accountID}); isErr || strings.Contains(text, "/launchpad/join") || !strings.Contains(text, `"link":null`) {
+	if text, isErr := toolCall(e, director, "resend_launchpad_invite", map[string]any{"id": accountID}); isErr || strings.Contains(text, "/launchpad/join") || !strings.Contains(text, `"link":null`) {
 		t.Fatalf("resend: %v %s", isErr, text)
 	}
 	// The same calls from the dashboard still hand back the link.
-	if r := e.mustOK(e.post("/api/buildspace-launchpad/accounts/"+accountID+"/resend", nil, e.officer())); !strings.Contains(string(r.Raw), "/launchpad/join") {
+	if r := e.mustOK(e.post("/api/buildspace-launchpad/accounts/"+accountID+"/resend", nil, e.director())); !strings.Contains(string(r.Raw), "/launchpad/join") {
 		t.Fatalf("dashboard resend lost its link: %s", r.Raw)
 	}
 
@@ -932,7 +932,7 @@ func TestMCPLaunchpadTools(t *testing.T) {
 // Without invite email configured, an agent cannot invite at all (it would need the link).
 func TestMCPLaunchpadInviteNeedsMailer(t *testing.T) {
 	e := newEnv(t)
-	_, tok := connectAgent(t, e, "user-priya", "Claude Code")
+	_, tok := connectAgent(t, e, "user-director", "Claude Code")
 	text, isErr := toolCall(e, tok.str("access_token"), "invite_launchpad_builders", map[string]any{"id": "cohort-fall-2026", "body": map[string]any{"invites": []any{map[string]any{"email": "x.y@uw.example"}}}})
 	if !isErr || !strings.Contains(text, "not configured") || strings.Contains(text, "/launchpad/join") {
 		t.Fatalf("%v %s", isErr, text)

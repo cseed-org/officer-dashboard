@@ -12,13 +12,13 @@ import (
 	"officerdashboard/internal/purchases"
 )
 
-func TestEnforcesRolesValidatesInputsAndProtectsTheLastDirector(t *testing.T) {
+func TestEnforcesPermissionsValidatesInputsAndProtectsTheLastOwner(t *testing.T) {
 	e := newEnv(t)
 	expectStatus(t, "officer on admin API", e.get("/api/admin/users", e.officer()), 403)
 	expectStatus(t, "officer approving", e.post("/api/requests/nope/approve", map[string]any{}, e.officer()), 403)
 	expectStatus(t, "empty event body", e.post("/api/events", map[string]any{}, e.officer()), 400)
-	expectStatus(t, "deactivate the last leadership", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"active": false}, e.as("user-leadership")), 409)
-	expectStatus(t, "demote the last director", e.do("PATCH", "/api/admin/users/user-director", map[string]any{"role": "officer"}, e.director()), 403)
+	expectStatus(t, "deactivate the last owner", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"active": false}, e.as("user-leadership")), 409)
+	expectStatus(t, "rank assignment removed", e.do("PATCH", "/api/admin/users/user-director", map[string]any{"role": "officer"}, e.director()), 400)
 	expectStatus(t, "anonymous", e.get("/api/lookups", anon), 401)
 	expectStatus(t, "unknown API path", e.get("/api/nope", e.officer()), 404)
 	expectStatus(t, "unknown API path, anonymous", e.get("/api/nope", anon), 401)

@@ -91,19 +91,22 @@ func TestServiceTokenFollowsItsCreator(t *testing.T) {
 	lead := e.as("user-leadership")
 	issue := func(userID string) (id, secret string) {
 		t.Helper()
-		e.mustOK(e.do("PATCH", "/api/admin/users/"+userID, map[string]any{"role": "director"}, lead))
+		e.mustOK(e.do("PATCH", "/api/officers/"+userID, map[string]any{"subteamIds": []string{"team-coordination"}}, lead))
 		r := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "agent " + userID, "scopes": []string{"agent:jobs"}}, e.as(userID)))
 		id, secret = r.str("token", "id"), r.str("plaintext")
 		expectStatus(t, "fresh token", e.get("/api/agent/jobs", bearer(secret)), 200)
 		return id, secret
 	}
 
-	demotedID, demoted := issue("user-marcus")
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"role": "officer"}, lead))
-	expectStatus(t, "creator demoted", e.get("/api/agent/jobs", bearer(demoted)), 401)
-	if e.scalar(`SELECT revoked_at IS NOT NULL FROM service_tokens WHERE id = ?`, demotedID) != int64(1) {
-		t.Error("demotion did not revoke the creator's token")
-	}
+	_, token := issue("user-marcus")
+	scope := "/api/subteams/team-coordination/permissions/approve_purchases"
+	expectStatus(t, "revoke the scope permission", e.do("DELETE", scope, nil, lead), 204)
+	expectStatus(t, "creator loses purchase permission", e.get("/api/agent/jobs", bearer(token)), 403)
+	e.mustOK(e.do("PUT", scope, nil, lead))
+	expectStatus(t, "same token follows the creator's restored permission", e.get("/api/agent/jobs", bearer(token)), 200)
+	expectStatus(t, "revoke token permission", e.do("DELETE", "/api/subteams/team-coordination/permissions/audit_log_and_tokens", nil, lead), 204)
+	expectStatus(t, "creator loses token permission", e.get("/api/agent/jobs", bearer(token)), 401)
+	e.mustOK(e.do("PUT", "/api/subteams/team-coordination/permissions/audit_log_and_tokens", nil, lead))
 
 	goneID, gone := issue("user-ava")
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-ava", map[string]any{"active": false}, lead))

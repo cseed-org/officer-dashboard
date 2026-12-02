@@ -14,8 +14,11 @@ import (
 var serviceScopes = []string{"ingest:luma", "ingest:buildspace", "agent:jobs", "calendar:read", "calendar:write"}
 
 func (c *Ctx) adminUsers() error {
-	if _, err := c.director(); err != nil {
+	if _, err := c.officer(); err != nil {
 		return err
+	}
+	if !c.has(auth.EditOfficers) && !c.has(auth.DeactivateAccounts) {
+		return forbidden("Requires permission to edit or deactivate officers")
 	}
 	users, err := c.S.db.Read().Users(c.Context())
 	if err != nil {
@@ -30,46 +33,46 @@ func (c *Ctx) adminUsers() error {
 }
 
 func (c *Ctx) adminUserCreate() error {
-	if _, err := c.director(); err != nil {
+	if _, err := c.can(auth.InviteOfficers); err != nil {
 		return err
 	}
-	var discordID, name, role string
+	var discordID, name string
 	var subteamIDs []string
 	var title, email validate.Field[string]
 	var emails emailChange
 	if err := c.jsonBody(func(r *validate.Reader) {
+		if r.Has("role") {
+			r.Issues.Add("role", "Assign permissions through teams")
+		}
 		discordID = r.Str("discordId", validate.S{Req: true, Format: "discord"}).V
 		name = r.Str("name", validate.S{Req: true, Trim: true, Min: 1, Max: 100}).V
 		subteamIDs, _ = teamIDsField(r, true)
-		role = r.Str("role", validate.S{Enum: []string{"leadership", "director", "officer"}, HasDef: true, Default: "officer"}).V
+
 		title = r.Str("title", validate.S{Null: true, Trim: true, Max: 100})
 		email = r.Str("email", validate.S{Null: true, Format: "email"})
 		emails = emailChangeFields(r)
 	}); err != nil {
 		return err
 	}
-	if role != auth.RoleOfficer {
-		if _, err := c.requireLeadership(); err != nil {
-			return err
-		}
-	}
 	ctx := c.Context()
 	id := auth.UUID()
 	var out AdminUser
 	err := c.S.db.Write(ctx, func(w *store.Queries) error {
-		if role != auth.RoleOfficer {
-			if _, err := c.requireLeadershipIn(w); err != nil {
-				return err
-			}
-		} else if me, err := w.UserByID(ctx, c.User.ID); err != nil || !me.Active || !auth.HasRole(me.Role, auth.RoleDirector) {
-			return forbidden("Requires director role")
+		caller, err := c.canIn(w, auth.InviteOfficers)
+		if err != nil {
+			return err
 		}
+
 		if err := requireOrgSetup(ctx, w); err != nil {
 			return err
 		}
 		if err := teamsExist(ctx, w, subteamIDs); err != nil {
 			return err
 		}
+		if err := canAssignTeams(ctx, w, caller, nil, subteamIDs); err != nil {
+			return err
+		}
+
 		// An expired invite can't be accepted any more, so it doesn't block adding the account.
 		pending, err := w.PendingInviteByDiscordID(ctx, discordID)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -115,14 +118,14 @@ func (c *Ctx) adminUserCreate() error {
 		if err := w.InsertInvite(ctx, inv, int64(now)); err != nil {
 			return err
 		}
-		u := store.User{ID: id, DiscordID: discordID, Name: name, Role: role, Active: true, Title: ptrIf(title), Email: ptrIf(email), SchoolEmail: set.School, PersonalEmail: set.Personal, AccessUsePersonal: set.UsePersonal, CreatedAt: now, UpdatedAt: now}
+		u := store.User{ID: id, DiscordID: discordID, Name: name, Role: auth.RoleOfficer, Active: true, Title: ptrIf(title), Email: ptrIf(email), SchoolEmail: set.School, PersonalEmail: set.Personal, AccessUsePersonal: set.UsePersonal, CreatedAt: now, UpdatedAt: now}
 		if err := w.InsertUser(ctx, u); err != nil {
 			return err
 		}
 		if err := w.AcceptInvite(ctx, inv.ID, id, int64(now)); err != nil {
 			return err
 		}
-		if err := c.audit(ctx, w, "user.created", "user", id, nil, map[string]any{"discordId": discordID, "name": name, "role": role, "title": u.Title, "email": u.Email, "schoolEmail": set.School, "personalEmail": set.Personal, "usePersonalEmail": set.UsePersonal, "accessEmail": set.effective(), "accessEmailFrom": accessFrom, "subteamIds": subteamIDs, "inviteId": inv.ID}); err != nil {
+		if err := c.audit(ctx, w, "user.created", "user", id, nil, map[string]any{"discordId": discordID, "name": name, "title": u.Title, "email": u.Email, "schoolEmail": set.School, "personalEmail": set.Personal, "usePersonalEmail": set.UsePersonal, "accessEmail": set.effective(), "accessEmailFrom": accessFrom, "subteamIds": subteamIDs, "inviteId": inv.ID}); err != nil {
 			return err
 		}
 		got, err := w.UserByID(ctx, id)
@@ -141,17 +144,23 @@ func (c *Ctx) adminUserCreate() error {
 }
 
 func (c *Ctx) adminUserUpdate() error {
-	if _, err := c.director(); err != nil {
+	if _, err := c.officer(); err != nil {
 		return err
 	}
+	if !c.has(auth.EditOfficers) && !c.has(auth.DeactivateAccounts) {
+		return forbidden("Requires permission to edit or deactivate officers")
+	}
 	directorWriteHook()
-	var name, role validate.Field[string]
+	var name validate.Field[string]
 	var active validate.Field[bool]
 	var title, email validate.Field[string]
 	var emails emailChange
 	if err := c.jsonBody(func(r *validate.Reader) {
+		if r.Has("role") {
+			r.Issues.Add("role", "Assign permissions through teams")
+		}
 		name = r.Str("name", validate.S{Trim: true, Min: 1, Max: 100})
-		role = r.Str("role", validate.S{Enum: []string{"leadership", "director", "officer"}})
+
 		active = r.BoolField("active")
 		title = r.Str("title", validate.S{Null: true, Trim: true, Max: 100})
 		email = r.Str("email", validate.S{Null: true, Format: "email"})
@@ -159,35 +168,38 @@ func (c *Ctx) adminUserUpdate() error {
 	}); err != nil {
 		return err
 	}
+	edit := !active.Set || name.Set || title.Set || email.Set || emails.School.Set || emails.Personal.Set || emails.UsePersonal.Set
+
 	ctx := c.Context()
 	var out AdminUser
 	err := c.S.db.Write(ctx, func(w *store.Queries) error {
-		if _, err := c.directorIn(w); err != nil {
-			return err
+		if edit {
+			if _, err := c.canIn(w, auth.EditOfficers); err != nil {
+				return err
+			}
 		}
+		if active.Set {
+			if _, err := c.canIn(w, auth.DeactivateAccounts); err != nil {
+				return err
+			}
+		}
+
 		before, err := w.UserByID(ctx, c.R.PathValue("id"))
 		if err != nil {
 			return notFoundErr("Record not found")
 		}
-		if before.IsOwner && ((role.Set && role.V != before.Role) || (active.Set && !active.V)) {
+		if before.IsOwner {
 			if _, err := c.ownerIn(w); err != nil {
 				return err
 			}
-			// Owners may remove another owner's access, but the last-owner
-			// trigger refuses the whole transaction if this strands the dashboard.
-			if err := w.SetOwner(ctx, before.ID, false, c.S.nowMs()); err != nil {
-				return err
+			if active.Set && !active.V {
+				if err := w.SetOwner(ctx, before.ID, false, c.S.nowMs()); err != nil {
+					return err
+				}
 			}
 		}
-		// Directors may deactivate or reactivate officers; only leadership changes the
-		// active status of a director or leadership account (or edits leadership at all).
-		activeChange := active.Set && active.V != before.Active
-		if before.Role == auth.RoleLeadership || (role.Set && role.V != before.Role) || (activeChange && before.Role == auth.RoleDirector) {
-			if _, err := c.requireLeadershipIn(w); err != nil {
-				return err
-			}
-		}
-		patch := store.UserPatch{Name: optOf(name), Role: optOf(role), Active: optOf(active), Title: optOf(title), Email: optOf(email)}
+		patch := store.UserPatch{Name: optOf(name), Active: optOf(active), Title: optOf(title), Email: optOf(email)}
+
 		// An active person always has a school email: it can be changed, not emptied, and a
 		// deactivated person without one needs it before they are turned back on.
 		nowActive := before.Active
@@ -204,13 +216,9 @@ func (c *Ctx) adminUserUpdate() error {
 		if emailsChanged {
 			patch.SchoolEmail, patch.PersonalEmail, patch.AccessUsePersonal, patch.Enrol = emailPatch.SchoolEmail, emailPatch.PersonalEmail, emailPatch.AccessUsePersonal, emailPatch.Enrol
 		}
-		// The users_last_director trigger refuses to demote or deactivate the last director.
 		if err := w.UpdateUser(ctx, before.ID, patch, c.S.nowMs()); err != nil {
 			return err
 		}
-		// Deactivation signs the person out everywhere. A role change does not: the role is
-		// read on every request, so it applies at once, and the open tab updates in place
-		// (X-Perm-Version, see session.go) instead of bouncing to sign-in.
 		if active.Set && !active.V {
 			agents, err := w.DeleteUserSessions(ctx, before.ID, c.S.nowMs())
 			if err != nil {
@@ -222,8 +230,7 @@ func (c *Ctx) adminUserUpdate() error {
 				}
 			}
 		}
-		// Service tokens carry their creator's director authority; losing it revokes them.
-		if (active.Set && !active.V) || (role.Has() && !auth.HasRole(role.V, auth.RoleDirector)) {
+		if active.Set && !active.V {
 			n, err := w.RevokeUserTokens(ctx, before.ID, c.S.nowMs())
 			if err != nil {
 				return err
@@ -266,7 +273,7 @@ func tokenView(cat *catalog, t *store.ServiceToken) (ServiceTokenDTO, error) {
 }
 
 func (c *Ctx) adminTokens() error {
-	if _, err := c.director(); err != nil {
+	if _, err := c.can(auth.AuditLogAndTokens); err != nil {
 		return err
 	}
 	ctx := c.Context()
@@ -290,7 +297,7 @@ func (c *Ctx) adminTokens() error {
 }
 
 func (c *Ctx) adminTokenCreate() error {
-	if _, err := c.director(); err != nil {
+	if _, err := c.can(auth.AuditLogAndTokens); err != nil {
 		return err
 	}
 	directorWriteHook()
@@ -317,9 +324,16 @@ func (c *Ctx) adminTokenCreate() error {
 	ctx := c.Context()
 	var out ServiceTokenDTO
 	err := c.S.db.Write(ctx, func(w *store.Queries) error {
-		caller, err := c.directorIn(w)
+		caller, err := c.canIn(w, auth.AuditLogAndTokens)
 		if err != nil {
 			return err
+		}
+		for _, scope := range uniq {
+			if permission := serviceScopePermission(scope); permission != "" {
+				if _, err := checkPermission(ctx, w, caller, permission); err != nil {
+					return err
+				}
+			}
 		}
 		t := store.ServiceToken{ID: id, Name: name, TokenHash: auth.SHA256Hex(plaintext), Prefix: plaintext[:12], Scopes: uniq, CreatedBy: caller.ID, CreatedAt: store.Ms(c.S.nowMs())}
 		if !days.Null {
@@ -351,13 +365,13 @@ func (c *Ctx) adminTokenCreate() error {
 }
 
 func (c *Ctx) adminTokenRevoke() error {
-	if _, err := c.director(); err != nil {
+	if _, err := c.can(auth.AuditLogAndTokens); err != nil {
 		return err
 	}
 	directorWriteHook()
 	ctx := c.Context()
 	err := c.S.db.Write(ctx, func(w *store.Queries) error {
-		if _, err := c.directorIn(w); err != nil {
+		if _, err := c.canIn(w, auth.AuditLogAndTokens); err != nil {
 			return err
 		}
 		t, err := w.TokenByID(ctx, c.R.PathValue("id"))
@@ -380,7 +394,7 @@ func (c *Ctx) adminTokenRevoke() error {
 }
 
 func (c *Ctx) adminAudit() error {
-	if _, err := c.director(); err != nil {
+	if _, err := c.can(auth.AuditLogAndTokens); err != nil {
 		return err
 	}
 	var cursor string

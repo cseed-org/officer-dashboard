@@ -257,37 +257,8 @@ func (c *Ctx) officer() (*store.User, error) {
 	return c.User, nil
 }
 
-// director requires a signed-in director.
-func (c *Ctx) director() (*store.User, error) {
-	u, err := c.officer()
-	if err != nil {
-		return nil, err
-	}
-	if !auth.HasRole(u.Role, auth.RoleDirector) {
-		return nil, forbidden("Requires director role")
-	}
-	return u, nil
-}
-
-// directorWriteHook lets race tests pause after request-time authorization but before the
-// write transaction reloads the caller's authority.
+// directorWriteHook lets race tests pause before the write rechecks authorization.
 var directorWriteHook = func() {}
-
-// directorIn reloads the caller inside a privileged write transaction so a demotion or
-// deactivation committed after request authentication takes effect before any target write.
-func (c *Ctx) directorIn(q *store.Queries) (*store.User, error) {
-	if _, err := c.director(); err != nil {
-		return nil, err
-	}
-	u, err := q.UserByID(c.Context(), c.User.ID)
-	if err != nil {
-		return nil, err
-	}
-	if !u.Active || !auth.HasRole(u.Role, auth.RoleDirector) {
-		return nil, forbidden("Requires director role")
-	}
-	return u, nil
-}
 
 type handlerFunc func(c *Ctx) error
 
@@ -363,34 +334,6 @@ func (s *Server) withAPIHygiene(next http.Handler) http.Handler {
 
 // apiCSP is the policy of every non-page response (JSON, files, redirects, errors).
 const apiCSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
-
-// requireLeadership protects role assignment, including promotions to leadership.
-func (c *Ctx) requireLeadership() (*store.User, error) {
-	u, err := c.officer()
-	if err != nil {
-		return nil, err
-	}
-	if !auth.HasRole(u.Role, auth.RoleLeadership) {
-		return nil, forbidden("Requires leadership role")
-	}
-	return u, nil
-}
-
-// requireLeadershipIn re-reads the caller inside the write transaction, so a
-// role change committed while this request was in flight is honoured.
-func (c *Ctx) requireLeadershipIn(q *store.Queries) (*store.User, error) {
-	if _, err := c.requireLeadership(); err != nil {
-		return nil, err
-	}
-	u, err := q.UserByID(c.Context(), c.User.ID)
-	if err != nil {
-		return nil, err
-	}
-	if !u.Active || !auth.HasRole(u.Role, auth.RoleLeadership) {
-		return nil, forbidden("Requires leadership role")
-	}
-	return u, nil
-}
 
 // CloudflareDaily runs the daily job until shutdown.
 func (s *Server) CloudflareDaily(ctx context.Context) { s.cfg.Cloudflare.Daily(ctx) }

@@ -13,7 +13,7 @@ const PAGES = [
 for (const p of PAGES) {
   test(`${p.path} renders its stat row above the list`, async ({ page }) => {
     const errors = watchErrors(page);
-    const res = await devSignIn(page, { as: 'director' }, p.path);
+    const res = await devSignIn(page, { as: 'coordinator' }, p.path);
     expect(res?.ok(), 'dev login failed; is the Go server running with DEV_AUTH=1 and the dev build?').toBe(true);
     await settle(page);
     const row = page.locator(`[data-stat-row][aria-label="${p.label}"]`);
@@ -33,7 +33,7 @@ for (const p of PAGES) {
 }
 
 test('Buildspace + Launchpad tiles filter the register through the query string', async ({ page }) => {
-  await devSignIn(page, { as: 'director' }, '/buildspace-launchpad');
+  await devSignIn(page, { as: 'coordinator' }, '/buildspace-launchpad');
   await settle(page);
   await page.locator('[data-stat="open-requests"]').click();
   await expect(page).toHaveURL(/\/buildspace-launchpad\?.*flag=requests/);
@@ -43,7 +43,7 @@ test('Buildspace + Launchpad tiles filter the register through the query string'
 const spendTile = (page: import('@playwright/test').Page) => page.locator('[data-stat="spend-vs-budget"]');
 
 test('Finance: a failed budget summary says unavailable and retries instead of showing 0', async ({ page }) => {
-  await devSignIn(page, { as: 'director' }, '/');
+  await devSignIn(page, { as: 'coordinator' }, '/');
   let fail = true;
   await page.route('**/api/finance/summary*', (route) => (fail ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"boom"}' }) : route.continue()));
   await page.goto('/finance');
@@ -57,7 +57,7 @@ test('Finance: a failed budget summary says unavailable and retries instead of s
 });
 
 test('Finance: the budget tile refetches after a request in the drawer changes', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   const lookups = await (await page.request.get('/api/lookups')).json();
   const res = await page.request.post('/api/requests', {
     data: { type: 'club_purchase', title: `stat-e2e ${Date.now()}`, vendor: 'E2E', quantity: 1, unitCostCents: 500, taxShipCents: 0, expenseAccountId: lookups.expenseAccounts[0].id, fundId: lookups.funds[0].id, justification: 'stat tile e2e', neededBy: null },

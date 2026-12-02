@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api } from '../../lib/api/client';
 import type { ClubSettings, CurrentUser } from '../../lib/contracts';
+import { can } from '../../lib/session';
 import { Section } from '../components/kit';
 
 export function ClubLinksPanel({ me }: { me: CurrentUser }) {
@@ -22,11 +23,11 @@ export function ClubLinksPanel({ me }: { me: CurrentUser }) {
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
   return <Section title="club links" id="club-links">
-    <p class="small muted">Shared on everyone’s Links widget. Leadership manages these URLs. Leave Notion or Google Drive blank to remove its link; a blank website restores the club website.</p>
+    <p class="small muted">Shared on everyone’s Links widget. People with the Organization settings permission manage these URLs. Leave Notion or Google Drive blank to remove its link; a blank website restores the club website.</p>
     {error && <p role="alert">{error} <button class="btn" onClick={load}>Retry</button></p>}
-    {settings && (me.role === 'leadership' || me.isOwner ? <form class="form" onSubmit={save}>
+    {settings && (can(me, 'organization_settings') ? <form class="form" onSubmit={save}>
       {([['websiteUrl', 'Club website'], ['notionUrl', 'Notion'], ['driveUrl', 'Google Drive']] as const).map(([key, label]) => <label class="field" key={key}>{label}<input class="input" type="url" placeholder="https://… (optional)" value={settings[key]} maxLength={2048} disabled={busy} onInput={e => setSettings({ ...settings, [key]: e.currentTarget.value })} /></label>)}
       <button class="btn" disabled={busy}>{busy ? 'Saving…' : 'Save club links'}</button><p role="status">{note}</p>
-    </form> : <p>Ask leadership to add or update a club link.</p>)}
+    </form> : <p>Ask someone with the Organization settings permission to add or update a club link.</p>)}
   </Section>;
 }

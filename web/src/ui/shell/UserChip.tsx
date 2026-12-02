@@ -19,7 +19,7 @@ export default function UserChip() {
       {safeImageUrl(u.avatarUrl) ? <img class="avatar" src={safeImageUrl(u.avatarUrl)!} alt="" width={28} height={28} /> : <span class="avatar" aria-hidden="true">{initials(u.name)}</span>}
       <span class="user-chip-text">
         <span class="user-chip-name">{u.name}</span>
-        <span class="user-chip-role">{u.role}</span>
+        <span class="user-chip-role">{u.isOwner ? 'Owner' : 'Officer'}</span>
       </span>
     </a>
   );

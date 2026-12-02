@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/url"
-
-	"officerdashboard/internal/auth"
 )
 
 // CalendarItem retains date-only deadlines separately from event instants.
@@ -39,30 +37,29 @@ type CalendarRange struct {
 // at startup; metadata drives the widget's source controls without a UI source switch.
 type CalendarSource struct {
 	DisabledByDefault bool `json:"-"`
-	// DefaultRole, when set, turns the source on by default only for accounts holding
-	// at least this role (auth.HasRole); everyone else can still opt in.
-	DefaultRole string                                                                 `json:"-"`
-	ID          string                                                                 `json:"id"`
-	Label       string                                                                 `json:"label"`
-	Icon        string                                                                 `json:"icon"`
-	Hue         string                                                                 `json:"hue"`
-	Load        func(context.Context, *Queries, CalendarRange) ([]CalendarItem, error) `json:"-"`
+	// PurchaseApproversByDefault makes the source opt-in for other officers.
+	PurchaseApproversByDefault bool                                                                   `json:"-"`
+	ID                         string                                                                 `json:"id"`
+	Label                      string                                                                 `json:"label"`
+	Icon                       string                                                                 `json:"icon"`
+	Hue                        string                                                                 `json:"hue"`
+	Load                       func(context.Context, *Queries, CalendarRange) ([]CalendarItem, error) `json:"-"`
 }
 
 var CalendarSources = []CalendarSource{
 	{ID: "events", Label: "Club events", Icon: "calendar", Hue: "blue", Load: loadCalendarEvents},
 	{ID: "design", Label: "Design deadlines", Icon: "pen", Hue: "amber", Load: loadCalendarDesign},
-	{ID: "purchase-deadlines", Label: "Purchase deadlines", Icon: "wallet", Hue: "green", DefaultRole: auth.RoleDirector, Load: loadPurchaseDeadlines},
+	{ID: "purchase-deadlines", Label: "Purchase deadlines", Icon: "wallet", Hue: "green", PurchaseApproversByDefault: true, Load: loadPurchaseDeadlines},
 	{ID: "buildspace-absences", Label: "Buildspace + Launchpad absences", Icon: "user", Hue: "coral", DisabledByDefault: true, Load: loadBuildspaceAbsences},
 	{ID: "buildspace-weekly", Label: "Buildspace + Launchpad weekly check-ins", Icon: "check", Hue: "teal", DisabledByDefault: true, Load: loadBuildspaceWeeklyDue},
 	{ID: "buildspace-mentor", Label: "Buildspace + Launchpad mentor check-ins", Icon: "user", Hue: "violet", DisabledByDefault: true, Load: loadBuildspaceMentorCheckIns},
 }
 
 // DefaultCalendarSourceIDs lists the sources a new account with this role sees.
-func DefaultCalendarSourceIDs(role string) []string {
+func DefaultCalendarSourceIDs(approvePurchases bool) []string {
 	ids := []string{}
 	for _, source := range CalendarSources {
-		if !source.DisabledByDefault && (source.DefaultRole == "" || auth.HasRole(role, source.DefaultRole)) {
+		if !source.DisabledByDefault && (!source.PurchaseApproversByDefault || approvePurchases) {
 			ids = append(ids, source.ID)
 		}
 	}

@@ -272,7 +272,7 @@ export function ProfileForm({
           </label>
           <input class="input" id="pf-phone" type="tel" autocomplete="tel" maxLength={MAX.phone} value={v.phone} onInput={set('phone')} required {...desc('phone', true)} />
           <p class="field-hint" id="pf-phone-hint">
-            Visible to directors, leadership and owners only.
+            Visible to people with Edit officers.
           </p>
           {err('phone')}
         </div>
@@ -344,13 +344,13 @@ export function ProfileForm({
           </div>
           {data.profile?.startTerm && (
             <p class="field-hint" data-start-term>
-              Start term: {data.profile.startTerm}. Set automatically when you joined; a director can change it.
+              Start term: {data.profile.startTerm}. Set automatically when you joined; changing it requires Edit officers.
             </p>
           )}
         </details>
       )}
       <p class="field-hint" hidden={!!section && section !== 'basics'}>
-        {needsSubteam || !subteamName ? 'Name and Discord come from your account.' : `Name, Discord and teams (${subteamName}) come from your invitation or a director.`}
+        {needsSubteam || !subteamName ? 'Name and Discord come from your account.' : `Name, Discord and teams (${subteamName}) come from your invitation or an officer who can edit your profile.`}
       </p>
       {formError && (
         <p class="notice notice--negative" role="alert">

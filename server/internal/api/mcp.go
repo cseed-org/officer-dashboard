@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/textproto"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,7 +43,7 @@ type mcpTool struct {
 	Endpoint    string          `json:"endpoint"`
 	Method      string          `json:"method"`
 	Path        string          `json:"path"`
-	MinRole     string          `json:"minRole"`
+	Permission  string          `json:"permission"`
 	QueryKeys   []string        `json:"queryKeys"`
 	FieldKeys   []string        `json:"fieldKeys"`
 	Multipart   string          `json:"multipart"` // "" | "file" | "csv"
@@ -385,9 +386,10 @@ func (c *Ctx) mcpHandle(p principal, m rpcMessage) *rpcResponse {
 		res.Result = map[string]any{}
 	case "tools/list":
 		tools := []map[string]any{}
+		user, permissions := c.mcpPermissions(p)
 		for i := range mcpTools {
 			t := &mcpTools[i]
-			if !auth.HasRole(p.user.Role, t.MinRole) {
+			if user == nil || !t.permitted(permissions) {
 				continue // the officer could not use it; do not offer it
 			}
 			tools = append(tools, map[string]any{"name": t.Name, "title": t.Title, "description": t.Description, "inputSchema": t.InputSchema, "annotations": t.Annotations})
@@ -460,9 +462,11 @@ func argString(raw json.RawMessage) ([]string, bool) {
 
 // mcpCall runs one tool as the officer and turns the API answer into a tool result.
 func (c *Ctx) mcpCall(p principal, t *mcpTool, args map[string]json.RawMessage) map[string]any {
-	if !auth.HasRole(p.user.Role, t.MinRole) {
-		return toolText(fmt.Sprintf("Not allowed: %s requires the %s role and you are %s.", t.Name, t.MinRole, p.user.Role), true)
+	user, permissions := c.mcpPermissions(p)
+	if user == nil || !t.permitted(permissions) {
+		return toolText(fmt.Sprintf("Not allowed: %s requires %s.", t.Name, t.Permission), true)
 	}
+	p.user = user
 	if msg := t.checkArgs(args); msg != "" {
 		return toolText(msg, true)
 	}
@@ -704,4 +708,21 @@ func (r *recorder) Write(p []byte) (int, error) {
 		return len(p), nil
 	}
 	return r.buf.Write(p)
+}
+
+func (c *Ctx) mcpPermissions(p principal) (*store.User, []auth.Permission) {
+	q := c.S.db.Read()
+	user, err := q.UserByID(c.Context(), p.user.ID)
+	if err != nil || !user.Active {
+		return nil, nil
+	}
+	permissions, err := q.UserPermissions(c.Context(), user)
+	if err != nil {
+		return nil, nil
+	}
+	return user, permissions
+}
+
+func (t *mcpTool) permitted(permissions []auth.Permission) bool {
+	return t.Permission == "officer" || slices.Contains(permissions, auth.Permission(t.Permission))
 }

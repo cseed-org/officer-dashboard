@@ -10,14 +10,14 @@ import { Notice } from './states';
 export function SettlementHoldNotice({ hold, canSettle, maxCents }: { hold: PurchaseRequestDetail['settlementHold']; canSettle: boolean; maxCents: number | null }) {
   if (!hold) return null;
   const next = !canSettle
-    ? 'A director other than the requester settles it.'
+    ? 'An approver other than the requester settles it.'
     : maxCents !== null && hold.attemptedCents > maxCents
-      ? `That is over the ${formatCents(maxCents)} you can record, so leadership settles it.`
+      ? `That is over the ${formatCents(maxCents)} you can record, so an owner settles it.`
       : 'Settle it below with the actual amount.';
   return (
     <div data-settlement-hold>
       <Notice tone="attention">
-        <strong>Held for director review:</strong> the purchasing agent reported {formatCents(hold.attemptedCents)} vs{' '}
+        <strong>Held for review:</strong> the purchasing agent reported {formatCents(hold.attemptedCents)} vs{' '}
         {formatCents(hold.approvedCents)} approved. {next}
       </Notice>
     </div>

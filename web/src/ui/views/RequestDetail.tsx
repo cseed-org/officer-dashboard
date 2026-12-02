@@ -86,7 +86,7 @@ export default function RequestDetail({
         <SettlementHoldNotice hold={r.settlementHold} canSettle={r.allowedTransitions.some((t) => t === 'fulfilled' || t === 'reimbursed')} maxCents={r.maxSettlementCents} />
         {(created || uploadFailed > 0 || notice) && (
           <div class="notice-stack" ref={statusRef} tabIndex={-1} data-status-region>
-            {created === 'submitted' && <Notice tone="positive">Submitted. A director has been notified and will review it.</Notice>}
+            {created === 'submitted' && <Notice tone="positive">Submitted. Your request is awaiting review.</Notice>}
             {created === 'draft' && <Notice tone="positive">Saved as a draft. Submit it when you are ready.</Notice>}
             {uploadFailed > 0 && (
               <Notice tone="negative">
@@ -313,11 +313,11 @@ function Timeline({ r }: { r: PurchaseRequestDetail }) {
   if (r.status === 'cancelled') items.push({ key: 'cancelled', title: 'cancelled', when: r.updatedAt });
   const next: Partial<Record<PurchaseStatus, string>> = {
     draft: 'submit when ready',
-    submitted: 'waiting for a director',
+    submitted: 'awaiting approval',
     approved: r.type === 'club_purchase' ? 'next: the club buys it' : 'next: reimbursement is paid',
     fulfilling: 'next: purchase confirmed with the receipt',
     fulfilled: 'next: close it out',
-    reimbursed: 'next: a director confirms the reimbursement was paid',
+    reimbursed: 'next: an approver confirms payment',
   };
   return (
     <ol class="timeline">
@@ -385,7 +385,7 @@ function Actions({
 
   const visible = [...t].filter((s) => s !== 'approved' && s !== 'denied');
   if (!canDecide && !visible.length && !r.canEdit) {
-    if (r.status === 'submitted' && mine) return <Notice tone="attention">Waiting for a director. You'll get a Discord ping when it's decided.</Notice>;
+    if (r.status === 'submitted' && mine) return <Notice tone="attention">Waiting for approval. You'll get a Discord ping when it's decided.</Notice>;
     return null;
   }
 
@@ -396,7 +396,7 @@ function Actions({
           <h2 id="decide-h" tabIndex={-1}>your decision</h2>
           {mine && !canApprove && (
             <p class="small flush" data-self-approval>
-              Another director must approve your own requests. You can still deny or cancel it.
+              Another approver must approve your own requests. You can still deny or cancel it.
             </p>
           )}
           <Field id="decision-comment" label="comment" optional={!commentError} error={commentError} hint="Required to deny. The requester sees it.">
@@ -449,7 +449,7 @@ function Actions({
           <h2 id="settle-h">{settleTo === 'reimbursed' ? 'record the reimbursement' : 'record the purchase'}</h2>
           <p class="small muted flush">
             The ledger posts what was actually paid, which can differ from the {formatCents(r.totalCents)} estimate. Attach the receipt first.
-            {r.maxSettlementCents !== null && ` You can record up to ${formatCents(r.maxSettlementCents)}; leadership settles anything above that.`}
+            {r.maxSettlementCents !== null && ` You can record up to ${formatCents(r.maxSettlementCents)}. An owner can settle larger amounts.`}
           </p>
           <div class="grid-fields">
             <Field id="settle-actual" label="actual total" error={actualError}>
@@ -473,7 +473,7 @@ function Actions({
                   return;
                 }
                 if (r.maxSettlementCents !== null && cents > r.maxSettlementCents) {
-                  setActualError(`That is over the ${formatCents(r.maxSettlementCents)} you can record. Ask leadership to settle it.`);
+                  setActualError(`That is over the ${formatCents(r.maxSettlementCents)} you can record. Ask an owner to settle it.`);
                   return;
                 }
                 setActualError(undefined);
@@ -499,7 +499,7 @@ function Actions({
       {(t.has('submitted') || t.has('fulfilling') || (r.status === 'fulfilling' && t.has('approved')) || t.has('closed') || t.has('cancelled') || r.canEdit) && (
         <div class="action-row" role="group" aria-label="Other actions">
           {t.has('submitted') && (
-            <button type="button" class="btn btn--primary" disabled={!!busy} onClick={() => run('submit', () => api('requestSubmit', { params: { id: r.id } }), 'Submitted. A director has been notified.')}>
+            <button type="button" class="btn btn--primary" disabled={!!busy} onClick={() => run('submit', () => api('requestSubmit', { params: { id: r.id } }), 'Submitted. Your request is awaiting review.')}>
               {busy === 'submit' ? 'submitting…' : 'submit for approval'}
             </button>
           )}
@@ -624,7 +624,7 @@ function Attachments({ r, authorized, onUploaded }: { r: PurchaseRequestDetail; 
   return (
     <Section title="receipts & files" id="files">
       <p class="small muted flush">
-        Receipts are filed privately in CSEED’s shared Google Drive. The requester and directors open them here; nobody needs access to the drive.
+        Receipts are filed privately in CSEED’s shared Google Drive. The requester and purchase approvers open them here; nobody needs access to the drive.
       </p>
       {r.attachments.length === 0 ? (
         <Empty title="No files yet">{r.type === 'reimbursement' ? 'Attach the receipt so the reimbursement can be paid.' : 'Attach the quote or the receipt once it is bought.'}</Empty>
@@ -643,7 +643,7 @@ function Attachments({ r, authorized, onUploaded }: { r: PurchaseRequestDetail; 
               </span>
               <span class="file-meta">
                 {a.kind} · {bytes(a.sizeBytes)} · {fmtDate(a.createdAt)}
-                {!a.url && ' · requester and directors only'}
+                {!a.url && ' · requester and purchase approvers only'}
               </span>
             </li>
           ))}

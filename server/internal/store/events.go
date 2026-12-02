@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"officerdashboard/internal/auth"
 	"officerdashboard/internal/luma"
 )
 
@@ -270,7 +271,7 @@ type Subteam struct {
 
 // Subteams lists subteams by name.
 func (q *Queries) Subteams(ctx context.Context) ([]Subteam, error) {
-	rows, err := q.query(ctx, `SELECT id, name, handles_design FROM subteams ORDER BY name COLLATE NOCASE, id`)
+	rows, err := q.query(ctx, `SELECT id, name, EXISTS(SELECT 1 FROM team_permissions WHERE subteam_id=subteams.id AND permission=?) FROM subteams ORDER BY name COLLATE NOCASE, id`, auth.HandlesDesign)
 	if err != nil {
 		return nil, err
 	}

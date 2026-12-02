@@ -138,12 +138,12 @@ func TestAccessSyncThroughTheAPI(t *testing.T) {
 
 	// The switch-on preview: directors see it, only an owner may start it.
 	st := s.mustOK(s.get("/api/admin/access-sync", d))
-	if st.at("configured") != true || st.at("canManage") != false || st.str("held", "holds", 0, "guard") != "G7" || st.at("started") != false {
+	if st.at("configured") != true || st.at("canManage") != true || st.str("held", "holds", 0, "guard") != "G7" || st.at("started") != false {
 		t.Fatalf("director status = %s", st.Raw)
 	}
 	fp := st.str("held", "fingerprint")
-	refused(t, "director approves", s.post("/api/admin/access-sync/approve", map[string]any{"fingerprint": fp}, d), "Requires dashboard owner")
-	refused(t, "officer reads status", s.get("/api/admin/access-sync", officer), "director role")
+	refused(t, "officer cannot approve", s.post("/api/admin/access-sync/approve", map[string]any{"fingerprint": fp}, officer), "approve_sign_in_changes")
+	refused(t, "officer reads status", s.get("/api/admin/access-sync", officer), "approve_sign_in_changes")
 	if r := s.post("/api/admin/access-sync/approve", map[string]any{"fingerprint": "stale"}, owner); r.Status != 409 {
 		t.Fatalf("a stale fingerprint: %d %s", r.Status, r.Raw)
 	}
@@ -213,7 +213,7 @@ func TestAccessSyncThroughTheAPI(t *testing.T) {
 	// on, so this removal isn't held with the invite's in the 24-hour count.)
 	s.later(25 * time.Hour)
 	d, owner = s.director(), s.as("user-leadership")
-	refused(t, "director pauses", s.post("/api/admin/access-sync/pause", nil, d), "Requires dashboard owner")
+	refused(t, "officer cannot pause", s.post("/api/admin/access-sync/pause", nil, s.officer()), "approve_sign_in_changes")
 	s.mustOK(s.post("/api/admin/access-sync/pause", nil, owner))
 	s.fake.Reset()
 	s.mustOK(s.do("PATCH", "/api/admin/users/user-priya", map[string]any{"active": false}, d))
@@ -236,7 +236,7 @@ func TestAccessSyncThroughTheAPI(t *testing.T) {
 	if !strings.Contains(string(s.mustOK(s.get("/api/officers/user-ava", d)).Raw), `"state":"removed_by_hand"`) {
 		t.Fatal("hand removal not shown")
 	}
-	refused(t, "officer restores", s.post("/api/admin/access-sync/restore", map[string]any{"accessEmail": "ava@example.org"}, s.as("user-riley")), "director role")
+	refused(t, "officer restores", s.post("/api/admin/access-sync/restore", map[string]any{"accessEmail": "ava@example.org"}, s.as("user-riley")), "approve_sign_in_changes")
 	if r := s.post("/api/admin/access-sync/restore", map[string]any{"accessEmail": "riley@example.org"}, d); r.Status != 409 {
 		t.Fatalf("restoring someone not removed by hand: %d", r.Status)
 	}
@@ -289,7 +289,6 @@ func TestAccessSyncAddAccountAndOwnerTurnedOffByAnotherOwner(t *testing.T) {
 	s := newSyncEnv(t)
 	d, owner := s.director(), s.as("user-leadership")
 	s.mustOK(s.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "owner@example.org"}, owner))
-	s.mustOK(s.do("PATCH", "/api/admin/users/user-director", map[string]any{"role": "leadership"}, owner))
 	s.mustOK(s.post("/api/admin/owners/user-director", nil, owner))
 	s.mustOK(s.do("PATCH", "/api/admin/users/user-director", map[string]any{"accessEmail": "second.owner@example.org"}, owner))
 	for id, email := range map[string]string{"user-priya": "priya@example.org", "user-ava": "ava@example.org", "user-riley": "riley@example.org"} {

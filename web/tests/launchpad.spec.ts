@@ -40,7 +40,7 @@ test('invite parser: emails, name,email CSV, duplicates, invalid rows and existi
 
 test('cohort switcher drives the register and keeps the URL', async ({ page }, info) => {
   const errors = watchErrors(page);
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await open(page);
   const select = page.locator('[data-cohort-select]');
   await expect(select).toBeVisible();
@@ -71,7 +71,7 @@ test('officers cannot manage cohorts', async ({ page }) => {
 
 test('invite dialog previews pasted rows before sending', async ({ page }, info) => {
   const errors = watchErrors(page);
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await open(page, '/buildspace-launchpad?tab=invites');
   await expect(page.locator('[data-invites-panel]')).toBeVisible();
   await page.locator('[data-invite-builders]').first().click();
@@ -100,7 +100,7 @@ test('invite dialog previews pasted rows before sending', async ({ page }, info)
 
 test('auto-assign shows a preview with shuffle and apply', async ({ page }, info) => {
   const errors = watchErrors(page);
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await open(page, '/buildspace-launchpad?tab=mentors');
   await expect(page.locator('[data-mentor-roster]')).toBeVisible();
   await page.locator('[data-auto-assign-open]').click();
@@ -121,7 +121,7 @@ test('auto-assign shows a preview with shuffle and apply', async ({ page }, info
 });
 
 test('show archived toggles the query and archived rows are muted', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await open(page, '/buildspace-launchpad?tab=projects');
   const toggle = page.locator('[data-show-archived]');
   await toggle.check();

@@ -244,7 +244,7 @@ func (c *Ctx) eventCreate() error {
 		if in.EndsAt.Has() && endsBeforeStarts(in.StartsAt.V, in.EndsAt.V) {
 			return badRequest("Event ends before it starts")
 		}
-		if in.DesignNeed.V == "not_needed" && !canSkipDesign(c.User, ptrIf(in.HostUserID)) {
+		if in.DesignNeed.V == "not_needed" && !canSkipDesign(c.User, c.hasIn(w, auth.HandlesDesign), ptrIf(in.HostUserID)) {
 			return forbidden(skipDesignDenied)
 		}
 		now := store.Ms(c.S.nowMs())
@@ -319,11 +319,11 @@ func (c *Ctx) eventUpdate() error {
 		// Once an event has a host, only that host or a director+ hands it to someone else;
 		// otherwise any officer could make themselves host and then rule out design.
 		// Clearing the host (null) counts as a change too.
-		if in.HostUserID.Set && e.HostUserID != nil && (in.HostUserID.Null || in.HostUserID.V != *e.HostUserID) && !canSkipDesign(c.User, e.HostUserID) {
-			return forbidden("Only the host or a director can change the host")
+		if in.HostUserID.Set && e.HostUserID != nil && (in.HostUserID.Null || in.HostUserID.V != *e.HostUserID) && !canSkipDesign(c.User, c.hasIn(w, auth.OrganizationSettings), e.HostUserID) {
+			return forbidden("Only the current host or someone with Organization settings can change the host")
 		}
 		// Ruling an event out of design is director+ or the host's call (the host as it was).
-		if in.DesignNeed.V == "not_needed" && e.DesignNeed != "not_needed" && !canSkipDesign(c.User, e.HostUserID) {
+		if in.DesignNeed.V == "not_needed" && e.DesignNeed != "not_needed" && !canSkipDesign(c.User, c.hasIn(w, auth.HandlesDesign), e.HostUserID) {
 			return forbidden(skipDesignDenied)
 		}
 		tf, tt := e.TentativeFrom, e.TentativeTo
@@ -465,7 +465,7 @@ func (c *Ctx) eventDetail() error {
 		return err
 	}
 	filter := store.RequestFilter{EventID: e.ID}
-	if !auth.HasRole(u.Role, auth.RoleDirector) {
+	if !c.has(auth.ApprovePurchases) {
 		filter.DraftsOf = u.ID
 	}
 	reqs, err := q.Requests(ctx, filter)

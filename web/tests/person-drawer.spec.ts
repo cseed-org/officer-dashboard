@@ -23,7 +23,7 @@ async function expectFullScreenOnPhone(page: Page) {
 
 test('Board Members: open from the list, stats and activity, edit, Esc, Back and Forward', async ({ page }) => {
   const errors = watchErrors(page);
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/officers');
   await settle(page);
 
@@ -55,7 +55,7 @@ test('Board Members: open from the list, stats and activity, edit, Esc, Back and
   await page.goForward();
   await expect(openDialog(page).getByRole('heading', { level: 2, name: 'Priya Shah' })).toBeVisible();
 
-  // Edit from the Manage tab (same rules as before: directors change teams, title, term).
+  // Edit from the Manage tab (Edit officers changes teams, title, term).
   await openDialog(page).getByRole('tab', { name: 'Manage', exact: true }).click();
   const title = openDialog(page).getByLabel('Title', { exact: true });
   await title.fill('VP Events (acting)');
@@ -75,7 +75,7 @@ test('Board Members: a deep link opens the drawer and closing keeps you on the p
   await expect(d.getByRole('heading', { level: 2, name: 'Riley Park' })).toBeVisible();
   // Officers see no Manage tab and no phone numbers.
   await expect(d.getByRole('tab', { name: 'Manage' })).toHaveCount(0);
-  await expect(d).toContainText('Visible to directors and leadership');
+  await expect(d).toContainText('Visible to people with Edit officers');
   await d.getByRole('button', { name: 'Close' }).click();
   await expect(openDialog(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/officers$/);
@@ -181,7 +181,7 @@ test('External Contacts: open, stats, edit from Manage, Back closes', async ({ p
 
 test('Buildspace builder: every drawer tab is reachable, with a visible cue when the strip is clipped (R-6)', async ({ page }) => {
   const errors = watchErrors(page);
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/buildspace-launchpad?person=bs-person-01');
   await settle(page);
   const d = openDialog(page);

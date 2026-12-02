@@ -32,7 +32,7 @@ async function invite(page: Page, name: string, discordId: string) {
 test('invite → sign in as the invitee → onboarding → home', async ({ page }) => {
   const errors = watchErrors(page);
   const id = inviteeId();
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await invite(page, 'Robin Park', id);
   await page.getByRole('tab', { name: 'Invites', exact: true }).click();
   await expect(page.locator(`[data-invite="${id}"]`)).toContainText('Awaiting sign-in');
@@ -112,22 +112,23 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   await page.getByRole('button', { name: 'Skip tour' }).click();
   await settle(page);
 
-  // The director sees them as an officer with a phone; officers don't see phones.
+  // The coordinator (Edit officers) sees them as an officer with a phone; officers don't see phones.
   await page.context().clearCookies();
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/officers');
   await settle(page);
   await page.getByRole('button', { name: 'Robin Park' }).first().click();
   await expect(openDialog(page).locator('[data-phone]')).toHaveText('+1 206 555 0177');
   // Both teams from the invite are on the profile.
   await expect(openDialog(page)).toContainText('Build, Events');
-  // Directors deactivate officers, but don't change roles (both live on the Manage tab).
+  // The coordinator deactivates officers, but no one changes roles (both live on the Manage tab).
   await openDialog(page).getByRole('tab', { name: 'Manage', exact: true }).click();
   await expect(openDialog(page).getByRole('button', { name: 'Deactivate officer' })).toBeVisible();
   await expect(openDialog(page).getByLabel('Role')).toHaveCount(0);
   await page.keyboard.press('Escape');
-  // Only leadership deactivates leadership (or directors).
-  await page.getByRole('button', { name: 'Sam Rivera' }).click();
+  // The drawer still keeps the coordinator off the seeded President's account (user-leadership).
+  // The coordinator also gets the sign-in attention list, which names Sam too.
+  await page.getByRole('region', { name: 'Board Members directory' }).getByRole('button', { name: 'Sam Rivera' }).click();
   await expect(openDialog(page)).toContainText('Sam Rivera');
   await expect(openDialog(page).getByRole('tab', { name: 'Manage', exact: true })).toHaveCount(0);
   await expect(openDialog(page).getByRole('button', { name: 'Deactivate officer' })).toHaveCount(0);
@@ -137,7 +138,7 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   await page.goto('/officers');
   await settle(page);
   await page.getByRole('button', { name: 'Robin Park' }).first().click();
-  await expect(openDialog(page)).toContainText('Visible to directors and leadership');
+  await expect(openDialog(page)).toContainText('Visible to people with Edit officers');
   await expect(openDialog(page)).toContainText('Apr 21');
   // The only failed request is the deliberate re-invite of an existing account.
   expect(errors).toEqual(['http: /api/invites → 409']);
@@ -167,7 +168,7 @@ test('an unknown account from an invite link sees the unavailable screen', async
 });
 
 test('Board Members shows Officers, Club Support Contacts and Ex-Officers', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   const name = `Support ${Date.now()}`;
   const made = await page.request.post('/api/contacts', { data: { name, org: 'Dept. of Things', role: 'Advisor', type: 'mentor', email: 'adviser@example.org', clubSupport: true } });
   expect(made.ok()).toBe(true);
@@ -208,7 +209,7 @@ test('Board Members shows Officers, Club Support Contacts and Ex-Officers', asyn
 });
 
 test('a single officer account still shows its Club Support Contacts', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   const name = `Solo ${Date.now()}`;
   const made = await page.request.post('/api/contacts', { data: { name, type: 'mentor', clubSupport: true } });
   const id = (await made.json()).contact.id as string;
@@ -231,7 +232,7 @@ test('a single officer account still shows its Club Support Contacts', async ({ 
 for (const theme of THEMES) {
   test(`officers page and invite dialog fit the screen (${theme})`, async ({ page }, info) => {
     await useTheme(page, theme);
-    await devLogin(page, 'director');
+    await devLogin(page, 'coordinator');
     await page.goto('/officers');
     await settle(page);
     await expect(page.locator('[data-directory]')).toBeVisible();

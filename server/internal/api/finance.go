@@ -313,7 +313,7 @@ func (c *Ctx) financeSummary() error {
 }
 
 func (c *Ctx) financeReport() error {
-	user, err := c.officer()
+	_, err := c.officer()
 	if err != nil {
 		return err
 	}
@@ -334,8 +334,8 @@ func (c *Ctx) financeReport() error {
 		iss.AddForm("Invalid option: expected one of " + strings.Join(financeReports, "|"))
 		return validationError(iss)
 	}
-	if !auth.HasRole(user.Role, auth.RoleDirector) && !officerReports[name] {
-		return forbidden("This report requires director role")
+	if !c.has(auth.ApprovePurchases) && !officerReports[name] {
+		return forbidden("This report requires permission to approve purchases")
 	}
 	data, err := c.S.reportData(c.Context(), p.AsOf)
 	if err != nil {
@@ -419,7 +419,7 @@ func (c *Ctx) budgetsGet() error {
 }
 
 func (c *Ctx) budgetsPut() error {
-	if _, err := c.director(); err != nil {
+	if _, err := c.can(auth.ApprovePurchases); err != nil {
 		return err
 	}
 	type line struct {
@@ -471,7 +471,7 @@ func (c *Ctx) budgetsPut() error {
 	}
 	ctx := c.Context()
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
-		if _, err := c.directorIn(w); err != nil {
+		if _, err := c.canIn(w, auth.ApprovePurchases); err != nil {
 			return err
 		}
 		cat, err := loadCatalog(ctx, w, false)
@@ -546,7 +546,7 @@ func (c *Ctx) periodsView(ctx context.Context, q *store.Queries) (map[string]any
 }
 
 func (c *Ctx) periods() error {
-	if _, err := c.director(); err != nil {
+	if _, err := c.can(auth.ApprovePurchases); err != nil {
 		return err
 	}
 	v, err := c.periodsView(c.Context(), c.S.db.Read())
@@ -558,7 +558,7 @@ func (c *Ctx) periods() error {
 }
 
 func (c *Ctx) periodsCreate() error {
-	if _, err := c.director(); err != nil {
+	if _, err := c.can(auth.ApprovePurchases); err != nil {
 		return err
 	}
 	var fy int
@@ -569,7 +569,7 @@ func (c *Ctx) periodsCreate() error {
 	}
 	ctx := c.Context()
 	err := c.S.db.Write(ctx, func(w *store.Queries) error {
-		if _, err := c.directorIn(w); err != nil {
+		if _, err := c.canIn(w, auth.ApprovePurchases); err != nil {
 			return err
 		}
 		n, err := w.CountPeriodsForYear(ctx, fy)
@@ -601,7 +601,7 @@ func (c *Ctx) periodsCreate() error {
 }
 
 func (c *Ctx) periodClose() error {
-	user, err := c.director()
+	user, err := c.can(auth.ApprovePurchases)
 	if err != nil {
 		return err
 	}
@@ -614,7 +614,7 @@ func (c *Ctx) periodClose() error {
 	ctx := c.Context()
 	id := c.R.PathValue("id")
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
-		user, err = c.directorIn(w)
+		user, err = c.canIn(w, auth.ApprovePurchases)
 		if err != nil {
 			return err
 		}
@@ -653,7 +653,7 @@ func (c *Ctx) periodClose() error {
 // ─── chart of accounts, lookups, overview ───
 
 func (c *Ctx) accounts() error {
-	if _, err := c.director(); err != nil {
+	if _, err := c.can(auth.ApprovePurchases); err != nil {
 		return err
 	}
 	list, err := c.S.db.Read().Accounts(c.Context())

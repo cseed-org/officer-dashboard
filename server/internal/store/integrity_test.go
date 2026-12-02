@@ -281,13 +281,13 @@ func TestBudgetsAreUniquePerAccountFundYear(t *testing.T) {
 
 func TestBackendGuards(t *testing.T) {
 	x := newTDB(t)
-	// The last active director cannot be demoted or deactivated.
+	// Historical ranks no longer impose a last-director invariant.
 	x.must(`INSERT INTO users (id, discord_id, name, role) VALUES ('dir1', '100000000000000010', 'Dir', 'director')`)
-	x.rejects("last active director", `UPDATE users SET active = 0 WHERE id = 'dir1'`)
-	x.rejects("last active director", `UPDATE users SET role = 'officer' WHERE id = 'dir1'`)
+	x.must(`UPDATE users SET active = 0 WHERE id = 'dir1'`)
+	x.must(`UPDATE users SET role = 'officer' WHERE id = 'dir1'`)
 	x.must(`INSERT INTO users (id, discord_id, name, role) VALUES ('dir2', '100000000000000011', 'Dir2', 'director')`)
 	x.must(`UPDATE users SET active = 0 WHERE id = 'dir1'`)
-	x.rejects("last active director", `UPDATE users SET active = 0 WHERE id = 'dir2'`)
+	x.must(`UPDATE users SET active = 0 WHERE id = 'dir2'`)
 
 	// A request can be approved once, and a settlement posted once.
 	x.must(`INSERT INTO purchase_requests (id, number, requester_id, type, title, vendor, quantity, unit_cost_cents, tax_ship_cents, total_cents, expense_account_id, fund_id, justification)

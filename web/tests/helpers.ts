@@ -47,7 +47,7 @@ export async function devLoginOwner(page: Page) {
   await expect(page).toHaveURL(/\/$/);
 }
 
-export async function devLogin(page: Page, as: 'director' | 'officer' | 'leadership') {
+export async function devLogin(page: Page, as: 'coordinator' | 'officer' | 'owner') {
   await devSignIn(page, { as });
   await expect(page).toHaveURL(/\/$/);
 }
@@ -56,7 +56,7 @@ export async function devLogin(page: Page, as: 'director' | 'officer' | 'leaders
  * devLogin, with the first-visit dashboard tour marked seen. The tour's dialog covers the
  * top bar and sidebar, so tests that click the menu or search button sign in with this.
  */
-export async function devLoginSkipTour(page: Page, as: 'director' | 'officer' | 'leadership') {
+export async function devLoginSkipTour(page: Page, as: 'coordinator' | 'officer' | 'owner') {
   await devLogin(page, as);
   const r = await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true }, timeout: 15_000 });
   expect(r.ok(), `PUT /api/me/prefs → ${r.status()}`).toBe(true);

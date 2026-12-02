@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { CurrentUser, WidgetPrefs, ClubSettings } from '../../lib/contracts';
+import type { WidgetPrefs, ClubSettings } from '../../lib/contracts';
+import { can, type CurrentUser } from '../../lib/session';
 import { api, fieldErrors } from '../../lib/api/client';
 import { applyTimezone, browserTimezone, dateTimeFormatter, effectiveTimezone, refreshTimezone, timezoneOptions, timezoneSnapshot } from '../../lib/timezone';
 import { Section, Field, describe } from '../components/kit';
@@ -98,7 +99,7 @@ export function TimezonePanel({ me, between }: { me: CurrentUser; between?: Comp
     </Section>
     {between}
     <Section title="club location" id="club-location">
-      {me.role === 'leadership' ? <form class="form" onSubmit={(e) => { e.preventDefault(); void saveClub(); }}>
+      {can(me, 'organization_settings') ? <form class="form" onSubmit={(e) => { e.preventDefault(); void saveClub(); }}>
         <Field id="club-org-name" label="Organization name" error={errors.orgName} hint="Shown on invitations and during officer setup."><input {...describe('club-org-name', errors.orgName, true)} class="input" value={orgName} onInput={(e) => { markDirty('orgName', e.currentTarget.value); setOrgName(e.currentTarget.value); }} maxLength={80} required disabled={busy} /></Field>
         <Field id="club-location-label" label="Club location" error={errors.location}><input {...describe('club-location-label', errors.location)} class="input" value={location} onInput={(e) => { markDirty('location', e.currentTarget.value); setLocation(e.currentTarget.value); }} maxLength={200} required disabled={busy} /></Field>
         <Field id="club-timezone" label="Club default time zone" error={errors.clubTimezone} hint="Set the IANA zone for the club’s location. Used by everyone choosing Club default."><input {...describe('club-timezone', errors.clubTimezone, true)} class="input" list="iana-timezones" value={clubZone} onInput={(e) => { markDirty('clubZone', e.currentTarget.value); setClubZone(e.currentTarget.value); }} required disabled={busy} /></Field>

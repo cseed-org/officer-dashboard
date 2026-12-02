@@ -29,7 +29,7 @@ func (e *testEnv) auditCount(action, id string) int64 {
 // approves in review, and only that approval delivers.
 func TestDesignRequestLifecycle(t *testing.T) {
 	e := newEnv(t)
-	priya, riley, director, ava := e.officer(), e.as("user-riley"), e.director(), e.as("user-ava")
+	priya, riley, director, ava := e.officer(), e.as("user-riley"), e.as("user-leadership"), e.as("user-ava")
 
 	created := e.mustOK(e.post("/api/design-requests", designBody(), priya))
 	id := created.str("request", "id")
@@ -171,7 +171,7 @@ func TestDesignRequestEditCommentsFilesAndDelete(t *testing.T) {
 	e.mustOK(e.post("/api/design-requests/"+id+"/assign", map[string]any{"assigneeId": "user-riley"}, riley))
 	e.mustOK(e.post("/api/design-requests/"+id+"/move", map[string]any{"stage": "accepted"}, riley))
 	expectStatus(t, "requester deletes accepted", e.do("DELETE", "/api/design-requests/"+id, nil, priya), 403)
-	e.mustOK(e.do("DELETE", "/api/design-requests/"+id, nil, e.director()))
+	e.mustOK(e.do("DELETE", "/api/design-requests/"+id, nil, e.as("user-leadership")))
 	expectStatus(t, "gone", e.get("/api/design-requests/"+id, priya), 404)
 	if n, _ := e.scalar(`SELECT count(*) FROM design_request_files WHERE request_id=?`, id).(int64); n != 0 {
 		t.Fatal("files left behind")
@@ -236,12 +236,12 @@ func TestLeadershipDesignOverride(t *testing.T) {
 	if e.auditCount("design_request.moved", id) != 1 || e.auditCount("design_request.delivery_overridden", id) != 1 {
 		t.Fatal("moves must be audited")
 	}
-	e.mustOK(e.post(path+"/assign", map[string]any{"assigneeId": "user-riley"}, director))
+	e.mustOK(e.post(path+"/assign", map[string]any{"assigneeId": "user-riley"}, lead))
 	e.mustOK(e.post(path+"/assign", map[string]any{"assigneeId": nil}, lead))
 	if e.auditCount("design_request.assigned", id) != 2 {
 		t.Fatal("staff assignment changes must be audited")
 	}
-	e.mustOK(e.post(path+"/move", map[string]any{"stage": "in-progress"}, director))
+	e.mustOK(e.post(path+"/move", map[string]any{"stage": "in-progress"}, lead))
 
 	// A direct delivery from To do (New or Accepted) can be undone to exactly that stage.
 	for _, from := range []string{"accepted", "new"} {

@@ -84,7 +84,7 @@ func TestLaunchpadCohortLifecycle(t *testing.T) {
 	e.mustOK(e.do("PATCH", "/api/buildspace-launchpad/cohorts/"+id, map[string]any{"status": "archived"}, director))
 	expectStatus(t, "archived cohort is read-only", e.do("PUT", "/api/buildspace-launchpad/projects/winter-p", project, officer), 409)
 	expectStatus(t, "no new projects in archived cohort", e.do("PUT", "/api/buildspace-launchpad/projects/winter-q", with(project, "cohortId", id), officer), 409)
-	expectStatus(t, "no invites to archived cohort", e.post("/api/buildspace-launchpad/cohorts/"+id+"/invites", map[string]any{"invites": []any{map[string]any{"email": "a@uw.example"}}}, officer), 409)
+	expectStatus(t, "no invites to archived cohort", e.post("/api/buildspace-launchpad/cohorts/"+id+"/invites", map[string]any{"invites": []any{map[string]any{"email": "a@uw.example"}}}, director), 409)
 	e.mustOK(e.do("PATCH", "/api/buildspace-launchpad/cohorts/"+id, map[string]any{"status": "active", "name": "Winter 2027 cohort", "endsOn": nil}, director))
 	expectStatus(t, "non-empty cohort", e.do("DELETE", "/api/buildspace-launchpad/cohorts/"+id, nil, director), 409)
 	e.mustOK(e.do("DELETE", "/api/buildspace-launchpad/projects/winter-p", nil, director))
@@ -99,13 +99,13 @@ func TestLaunchpadInvitesEmailLinksAndAccounts(t *testing.T) {
 	e := newEnv(t, func(c *Config) { c.Mailer = m })
 	officer, director := e.officer(), e.director()
 	path := "/api/buildspace-launchpad/cohorts/cohort-fall-2026/invites"
-	expectStatus(t, "invalid email", e.post(path, map[string]any{"invites": []any{map[string]any{"email": "not-an-email"}}}, officer), 400)
+	expectStatus(t, "invalid email", e.post(path, map[string]any{"invites": []any{map[string]any{"email": "not-an-email"}}}, director), 400)
 	r := e.mustOK(e.post(path, map[string]any{"invites": []any{
 		map[string]any{"email": "New.Person@uw.example", "name": "New Person"},
 		map[string]any{"email": "new.person@uw.example"},
 		map[string]any{"email": "alex.kim@example.org"},
 		map[string]any{"email": "sky.morales@example.org"},
-	}}, officer))
+	}}, director))
 	if len(r.list("accounts")) != 2 || len(r.list("links")) != 0 || r.at("emailConfigured") != true {
 		t.Fatalf("invite result %s", r.Raw)
 	}
@@ -130,7 +130,7 @@ func TestLaunchpadInvitesEmailLinksAndAccounts(t *testing.T) {
 	if old.at("valid") != false || old.str("reason") != "not_found" {
 		t.Fatalf("old token %s", old.Raw)
 	}
-	links := e.mustOK(e.post(path, map[string]any{"invites": []any{map[string]any{"email": "link.only@uw.example"}}, "method": "link"}, officer))
+	links := e.mustOK(e.post(path, map[string]any{"invites": []any{map[string]any{"email": "link.only@uw.example"}}, "method": "link"}, director))
 	token := inviteToken(t, links)
 	e.srv.WaitBackground()
 	if len(m.all()) != 2 {
@@ -141,7 +141,7 @@ func TestLaunchpadInvitesEmailLinksAndAccounts(t *testing.T) {
 		t.Fatalf("preview %s", prev.Raw)
 	}
 	accID := links.str("accounts", 0, "id")
-	resent := e.mustOK(e.post("/api/buildspace-launchpad/accounts/"+accID+"/resend", nil, officer))
+	resent := e.mustOK(e.post("/api/buildspace-launchpad/accounts/"+accID+"/resend", nil, director))
 	if resent.str("link", "url") == "" {
 		t.Fatal("resend returns a link")
 	}
@@ -153,12 +153,12 @@ func TestLaunchpadInvitesEmailLinksAndAccounts(t *testing.T) {
 	e.mustOK(e.get("/api/portal/me", alex))
 	e.mustOK(e.post("/api/buildspace-launchpad/accounts/lp-account-alex/disable", nil, director))
 	expectStatus(t, "disabled account signed out", e.get("/api/portal/me", alex), 401)
-	expectStatus(t, "revoke an active account", e.do("DELETE", "/api/buildspace-launchpad/accounts/lp-account-alex", nil, officer), 409)
+	expectStatus(t, "revoke an active account", e.do("DELETE", "/api/buildspace-launchpad/accounts/lp-account-alex", nil, director), 409)
 	en := e.mustOK(e.post("/api/buildspace-launchpad/accounts/lp-account-alex/enable", nil, director))
 	if en.str("account", "status") != "active" {
 		t.Fatal(string(en.Raw))
 	}
-	e.mustOK(e.do("DELETE", "/api/buildspace-launchpad/accounts/"+accID, nil, officer))
+	e.mustOK(e.do("DELETE", "/api/buildspace-launchpad/accounts/"+accID, nil, director))
 	expectStatus(t, "officer cannot revoke mentor accounts", e.do("DELETE", "/api/buildspace-launchpad/accounts/lp-account-maya", nil, officer), 403)
 
 	// Mentor invites default to the contact's email; directors only.
@@ -179,7 +179,7 @@ func TestLaunchpadInvitesEmailLinksAndAccounts(t *testing.T) {
 
 func TestLaunchpadInvitesWithoutMailerReturnLinks(t *testing.T) {
 	e := newEnv(t)
-	r := e.mustOK(e.post("/api/buildspace-launchpad/cohorts/cohort-fall-2026/invites", map[string]any{"invites": []any{map[string]any{"email": "a@uw.example"}}}, e.officer()))
+	r := e.mustOK(e.post("/api/buildspace-launchpad/cohorts/cohort-fall-2026/invites", map[string]any{"invites": []any{map[string]any{"email": "a@uw.example"}}}, e.director()))
 	if r.at("emailConfigured") != false || len(r.list("links")) != 1 {
 		t.Fatalf("%s", r.Raw)
 	}
@@ -199,7 +199,7 @@ func oauthPortal(t *testing.T, e *testEnv, query string, extra ...*http.Cookie) 
 
 func linkInvite(t *testing.T, e *testEnv, cohort, email string) string {
 	t.Helper()
-	return inviteToken(t, e.mustOK(e.post("/api/buildspace-launchpad/cohorts/"+cohort+"/invites", map[string]any{"invites": []any{map[string]any{"email": email}}, "method": "link"}, e.officer())))
+	return inviteToken(t, e.mustOK(e.post("/api/buildspace-launchpad/cohorts/"+cohort+"/invites", map[string]any{"invites": []any{map[string]any{"email": email}}, "method": "link"}, e.director())))
 }
 
 func TestLaunchpadInviteBindsDiscordAndRefusals(t *testing.T) {
@@ -490,7 +490,7 @@ func TestLaunchpadOnboardingProfileProjectAndReadOnly(t *testing.T) {
 
 func TestLaunchpadAutoAssignEvenCapsAndStale(t *testing.T) {
 	e := newEnv(t)
-	officer := e.officer()
+	officer := e.director()
 	for _, id := range []string{"aa-1", "aa-2", "aa-3", "aa-4"} {
 		e.mustOK(e.do("PUT", "/api/buildspace-launchpad/projects/"+id, map[string]any{"name": id, "description": "", "track": "Software", "stage": "Building", "links": []string{}, "mentorIds": []string{}}, officer))
 	}

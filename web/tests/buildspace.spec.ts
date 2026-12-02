@@ -45,7 +45,7 @@ test.beforeEach(async ({ page }) => {
 test('tabs slide one indicator and views crossfade without resizing the page', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'shared motion contract');
   const errors = watchErrors(page);
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await open(page);
   const tabs = page.getByRole('tablist', { name: 'Buildspace + Launchpad directory' });
   await expect(tabs.getByRole('tab')).toHaveCount(5); // People, Projects, Mentors, Programs, Invites
@@ -78,7 +78,7 @@ test('tabs slide one indicator and views crossfade without resizing the page', a
 test('arrow keys keep focus on the tab strip across the Programs tab', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'keyboard contract');
   const errors = watchErrors(page);
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await open(page, '/buildspace-launchpad?tab=mentors');
   // Programs renders without the cohort register; the tab strip is one instance for every tab
   // (review N-1), so focus follows the arrow keys onto and off it.
@@ -104,7 +104,7 @@ test('arrow keys keep focus on the tab strip across the Programs tab', async ({ 
 
 test('first frame is paintable and only the first eight rows stagger', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'shared CSS contract');
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await open(page);
   await page.addStyleTag({ content: '.bs-table tbody tr {animation-play-state:paused!important;animation-delay:0s!important;}' });
   const r = await page.evaluate(() => {
@@ -123,7 +123,7 @@ test('first frame is paintable and only the first eight rows stagger', async ({ 
 test('filters reflow with FLIP and board stage moves glide between lanes', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'one viewport is enough');
   await recordFlips(page);
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await open(page, '/buildspace-launchpad?tab=projects');
   await clearFlips(page);
   await page.getByLabel('Track').selectOption('Hardware');
@@ -157,7 +157,7 @@ test('reduced motion: no crossfade overlay, FLIP or entry animations', async ({ 
   test.skip(info.project.name !== 'desktop', 'one viewport is enough');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await recordFlips(page);
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await open(page);
   await page.getByRole('tab', { name: /Projects/ }).click();
   await expect(page.locator('.bs-view-out .async-outgoing')).toHaveCount(0);
@@ -170,7 +170,7 @@ test('reduced motion: no crossfade overlay, FLIP or entry animations', async ({ 
 
 test('manual entry form fields enter with the shared stagger and conditional fields animate in', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'one viewport is enough');
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await open(page, '/buildspace-launchpad?project=bs-moss');
   await page.getByRole('button', { name: 'Add entry' }).click();
   const form = page.locator('.drawer[open] form.bs-form');
@@ -184,17 +184,17 @@ test('manual entry form fields enter with the shared stagger and conditional fie
   await expect(page.locator('.drawer[open]')).toHaveCount(0);
 });
 
-test('leadership sets the due day from the Buildspace + Launchpad page; officers can only read it', async ({ page }, info) => {
+test('the coordinator sets the due day and an officer without the permission can read it', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'one viewport is enough');
   const errors = watchErrors(page);
   await devLogin(page, 'officer');
   await open(page);
   await page.getByText('Check-in schedule', { exact: true }).click();
-  await expect(page.getByText('Leadership can change the due day.')).toBeVisible();
+  await expect(page.getByText('People with the Organization settings permission can change the due day.')).toBeVisible();
   await expect(page.getByLabel('Due day')).toHaveCount(0);
   await page.keyboard.press('Escape');
 
-  await devLogin(page, 'leadership');
+  await devLogin(page, 'coordinator');
   await open(page);
   // Start from no pending change (an interrupted earlier run may have left one).
   let original = await page.request.get('/api/buildspace-launchpad').then((r) => r.json());
@@ -233,7 +233,7 @@ for (const theme of THEMES) {
     test.skip(info.project.name === 'tablet', 'desktop and phone evidence');
     const width = info.project.name === 'phone' ? 390 : 1440;
     await useTheme(page, theme);
-    await devLogin(page, 'leadership');
+    await devLogin(page, 'coordinator');
     for (const [name, path] of [['people', '/buildspace-launchpad'], ['board', '/buildspace-launchpad?tab=projects&view=board'], ['drawer', '/buildspace-launchpad?person=bs-person-01']] as const) {
       await open(page, path);
       await page.waitForTimeout(400);
@@ -253,7 +253,7 @@ for (const theme of THEMES) {
 
 test('legacy Buildspace links preserve the selected person', async ({ page }) => {
   test.skip(!process.env.WEB_ORIGIN, 'the /buildspace 301 lives in the Go server; astro dev has no redirect');
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/buildspace?person=bs-person-01');
   await expect(page).toHaveURL(/\/buildspace-launchpad\?person=bs-person-01/);
   expect(await overflow(page)).toEqual([]);
@@ -261,7 +261,7 @@ test('legacy Buildspace links preserve the selected person', async ({ page }) =>
 });
 
 test('builder opens the shared person drawer without navigating and keeps edit actions', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await open(page);
   await page.evaluate(() => { (window as any).drawerDocument = 'same-document'; });
   await page.locator('.bs-table').getByRole('button', { name: 'Alex Kim', exact: true }).click();
@@ -284,7 +284,7 @@ test('builder opens the shared person drawer without navigating and keeps edit a
 
 
 test('project check-in authors open the person drawer in place', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   const activity = await page.request.post('/api/buildspace-launchpad/activity', { data: { projectId: 'bs-moss', personId: 'bs-person-01', kind: 'weekly', date: '2026-11-13', body: 'Drawer check-in fixture', status: 'on-track' } });
   expect(activity.ok()).toBe(true);
   await open(page, '/buildspace-launchpad?project=bs-moss');
@@ -297,7 +297,7 @@ test('project check-in authors open the person drawer in place', async ({ page }
 });
 
 test('switching partners preserves the drawer history entry', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/events');
   await open(page);
   await page.locator('.bs-table').getByRole('button', { name: 'Alex Kim', exact: true }).click();
@@ -312,7 +312,7 @@ test('switching partners preserves the drawer history entry', async ({ page }) =
 });
 
 test('profile tabs, missing builder and edit cancellation use shared drawer behavior', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await open(page, '/buildspace-launchpad?person=bs-person-01');
   const drawer = page.locator('#buildspace-person');
   await expect(drawer.locator('[data-person-stats]')).toContainText('Joined');
@@ -329,7 +329,7 @@ test('profile tabs, missing builder and edit cancellation use shared drawer beha
 });
 
 test('Back after closing the Edit builder form does not reopen the form (R-4)', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/events');
   await open(page);
   await page.locator('.bs-table').getByRole('button', { name: 'Alex Kim', exact: true }).click();
@@ -361,7 +361,7 @@ test('Back after closing the Edit builder form does not reopen the form (R-4)', 
 });
 
 test('drawer shows Joined as a formatted date and the check-in chip carries its due date (R-5, R-6)', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   const data = await page.request.get('/api/buildspace-launchpad').then((r) => r.json());
   await open(page, '/buildspace-launchpad?person=bs-person-01');
   const drawer = page.locator('#buildspace-person');
@@ -399,7 +399,7 @@ test('Log check-in jumps to the Add entry tab, primary while the check-in is mis
 
 test('cards use the officer card style in every grouping, open the drawer, and fit the page', async ({ page }) => {
   const errors = watchErrors(page);
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   for (const group of ['track', 'mentor', 'project']) {
     await open(page, `/buildspace-launchpad?view=cards&group=${group}`);
     const cards = page.locator('.bs-groups [data-person-card]');
@@ -443,7 +443,7 @@ test('cards use the officer card style in every grouping, open the drawer, and f
 });
 
 test('mentor cards count the builders on the projects they list, per group and filter (F-1)', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   const data = await page.request.get('/api/buildspace-launchpad').then((r) => r.json());
   const builders = (names: string[]) =>
     data.people.filter((x: any) => data.projects.some((p: any) => names.includes(p.name) && p.id === x.projectId)).length;
@@ -468,7 +468,7 @@ test('mentor cards count the builders on the projects they list, per group and f
 });
 
 test('closing drawers and saving forms leave no dead history entry (F-2)', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   const backToEvents = async () => {
     await page.goBack();
     await expect(page).toHaveURL(/\/events$/);

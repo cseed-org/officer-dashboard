@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -107,11 +106,11 @@ func (c *Ctx) officerInvites(ctx context.Context, q *store.Queries) (map[string]
 }
 
 func (c *Ctx) officersList() error {
-	me, err := c.officer()
+	_, err := c.officer()
 	if err != nil {
 		return err
 	}
-	privileged := auth.HasRole(me.Role, auth.RoleDirector)
+	privileged := c.has(auth.EditOfficers)
 	ctx := c.Context()
 	q := c.S.db.Read()
 	people, err := loadPeople(ctx, q)
@@ -157,10 +156,10 @@ func (c *Ctx) officersList() error {
 	if err != nil {
 		return err
 	}
-	res := map[string]any{"officers": out, "subteams": teams, "canManage": privileged, "canChangeRoles": auth.HasRole(me.Role, auth.RoleLeadership)}
-	// Leadership, in the browser, also gets the short list of people who cannot be sent a
+	res := map[string]any{"officers": out, "subteams": teams, "canManage": privileged, "canChangeRoles": false}
+	// Approve sign-in changes also exposes the short list in the browser of people who cannot be sent a
 	// sign-in code: anyone active with no sign-in email, or with a conflict to settle.
-	if auth.HasRole(me.Role, auth.RoleLeadership) && c.Agent == "" {
+	if c.has(auth.ApproveSignInChanges) && c.Agent == "" {
 		attention, err := signInAttention(ctx, q, users)
 		if err != nil {
 			return err
@@ -253,11 +252,11 @@ func (c *Ctx) loadOfficer(ctx context.Context, q *store.Queries, id string, priv
 }
 
 func (c *Ctx) officerDetail() error {
-	me, err := c.officer()
+	_, err := c.officer()
 	if err != nil {
 		return err
 	}
-	o, err := c.loadOfficer(c.Context(), c.S.db.Read(), c.R.PathValue("id"), auth.HasRole(me.Role, auth.RoleDirector))
+	o, err := c.loadOfficer(c.Context(), c.S.db.Read(), c.R.PathValue("id"), c.has(auth.EditOfficers))
 	if err != nil {
 		return err
 	}
@@ -265,10 +264,10 @@ func (c *Ctx) officerDetail() error {
 	return nil
 }
 
-// officerUpdate lets director+ change someone's teams and title. Role and active go
-// through PATCH /api/admin/users/:id, which holds the leadership and owner rules.
+// officerUpdate applies team, title and start-term edits. Account status is
+// handled by PATCH /api/admin/users/:id.
 func (c *Ctx) officerUpdate() error {
-	if _, err := c.director(); err != nil {
+	if _, err := c.can(auth.EditOfficers); err != nil {
 		return err
 	}
 	var title, startTerm validate.Field[string]
@@ -284,7 +283,7 @@ func (c *Ctx) officerUpdate() error {
 	ctx := c.Context()
 	var out *OfficerDTO
 	err := c.S.db.Write(ctx, func(q *store.Queries) error {
-		me, err := c.directorIn(q)
+		me, err := c.canIn(q, auth.EditOfficers)
 		if err != nil {
 			return err
 		}
@@ -292,8 +291,8 @@ func (c *Ctx) officerUpdate() error {
 		if err != nil {
 			return err
 		}
-		if before.Role == auth.RoleLeadership {
-			if _, err := c.requireLeadershipIn(q); err != nil {
+		if before.IsOwner {
+			if _, err := c.ownerIn(q); err != nil {
 				return err
 			}
 		}
@@ -308,7 +307,7 @@ func (c *Ctx) officerUpdate() error {
 			for i, t := range before.Subteams {
 				had[i] = t.ID
 			}
-			if err := refuseDesignSelfAdd(ctx, q, me, before.ID, had, teams); err != nil {
+			if err := canAssignTeams(ctx, q, me, had, teams); err != nil {
 				return err
 			}
 		}
@@ -502,7 +501,7 @@ func ownEmails(cur *store.User, school, personal validate.Field[string]) (signIn
 // choosesOwnTeams: leadership and owners set their own teams, including ones that handle
 // design requests.
 func choosesOwnTeams(u *store.User) bool {
-	return u.IsOwner || auth.HasRole(u.Role, auth.RoleLeadership)
+	return u.IsOwner
 }
 
 func (c *Ctx) profileGet() error {
@@ -677,7 +676,7 @@ func (c *Ctx) profilePut() error {
 			p.SubteamIDs = inv.SubteamIDs
 		case before != nil && len(before.SubteamIDs) > 0:
 			if teamsSet && !sameTeams(teams, before.SubteamIDs) {
-				return forbidden("Ask a director to change your teams")
+				return forbidden("Ask someone with Edit officers to change your teams")
 			}
 			p.SubteamIDs = before.SubteamIDs
 		default:
@@ -690,16 +689,8 @@ func (c *Ctx) profilePut() error {
 			if err := teamsExist(ctx, q, teams); err != nil {
 				return err
 			}
-			// A team that handles design requests carries design-desk powers, so nobody
-			// without leadership adds themselves to one.
-			all, err := q.Subteams(ctx)
-			if err != nil {
+			if err := canAssignTeams(ctx, q, cur, nil, teams); err != nil {
 				return err
-			}
-			for _, team := range all {
-				if team.HandlesDesign && slices.Contains(teams, team.ID) {
-					return forbidden("Ask a director to add you to " + team.Name + ": it handles design requests")
-				}
 			}
 			p.SubteamIDs = teams
 		}
@@ -963,13 +954,13 @@ func (c *Ctx) onboardingComplete() error {
 // submitted. Every officer can already see these rows on the Events, Design and Finance pages;
 // ex-officers stay director-only, like GET /api/officers/{id}.
 func (c *Ctx) officerActivity() error {
-	me, err := c.officer()
+	_, err := c.officer()
 	if err != nil {
 		return err
 	}
 	ctx := c.Context()
 	q := c.S.db.Read()
-	o, err := c.loadOfficer(ctx, q, c.R.PathValue("id"), auth.HasRole(me.Role, auth.RoleDirector))
+	o, err := c.loadOfficer(ctx, q, c.R.PathValue("id"), c.has(auth.EditOfficers))
 	if err != nil {
 		return err
 	}

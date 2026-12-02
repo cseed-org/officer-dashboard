@@ -18,8 +18,8 @@ type calendarWidgetOptions struct {
 	ShowWeekends bool     `json:"showWeekends"`
 }
 
-func defaultCalendarOptions(role string) calendarWidgetOptions {
-	return calendarWidgetOptions{"auto", store.DefaultCalendarSourceIDs(role), "source", true}
+func defaultCalendarOptions(purchaseApprover bool) calendarWidgetOptions {
+	return calendarWidgetOptions{"auto", store.DefaultCalendarSourceIDs(purchaseApprover), "source", true}
 }
 func (c *Ctx) calendarWidgetGet() error {
 	u, err := c.officer()
@@ -30,7 +30,7 @@ func (c *Ctx) calendarWidgetGet() error {
 	if err != nil {
 		return err
 	}
-	out := defaultCalendarOptions(u.Role)
+	out := defaultCalendarOptions(c.has(auth.ApprovePurchases))
 	if raw != "" {
 		if err := json.Unmarshal([]byte(raw), &out); err != nil {
 			return err
@@ -44,7 +44,7 @@ func (c *Ctx) calendarWidgetPut() error {
 	if err != nil {
 		return err
 	}
-	out := defaultCalendarOptions(u.Role)
+	out := defaultCalendarOptions(c.has(auth.ApprovePurchases))
 	if err := c.jsonBody(func(r *validate.Reader) {
 		out.View = r.Str("view", validate.S{Req: true, Enum: []string{"auto", "agenda", "week", "month"}}).V
 		out.ColourBy = r.Str("colourBy", validate.S{Req: true, Enum: []string{"source", "type"}}).V
@@ -118,7 +118,7 @@ func (c *Ctx) calendarFeed() error {
 		known[source.ID] = true
 	}
 	if !query.Has("sources") {
-		for _, id := range store.DefaultCalendarSourceIDs(u.Role) {
+		for _, id := range store.DefaultCalendarSourceIDs(c.has(auth.ApprovePurchases)) {
 			selected[id] = true
 		}
 	} else if sources != "" && sources != "none" {
@@ -132,7 +132,7 @@ func (c *Ctx) calendarFeed() error {
 	items, err := c.S.db.Read().CalendarItems(c.Context(), store.CalendarRange{
 		Start: start.UTC().Format(time.RFC3339), End: end.UTC().Format(time.RFC3339),
 		FirstDate: query.Get("start"), EndDate: query.Get("end"), UserID: u.ID,
-		Director: auth.HasRole(u.Role, auth.RoleDirector),
+		Director: c.has(auth.ApprovePurchases),
 	}, selected)
 	if err != nil {
 		return err

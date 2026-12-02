@@ -120,7 +120,7 @@ for (const theme of THEMES) {
     page,
   }) => {
     await useTheme(page, theme);
-    await devLogin(page, "director");
+    await devLogin(page, "coordinator");
     const member = makeMember(1);
     let writes = 0;
     await page.route("**/api/members?*", (route) =>

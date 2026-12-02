@@ -79,7 +79,7 @@ export default function CloudflareWidget({
       <details class="cf-details">
         <summary>Connection details</summary>
         <p>
-          A director configures Cloudflare on the server. Daily sync keeps this
+          Cloudflare is configured on the server. Daily sync keeps this
           widget up to date; no credentials are stored in your browser.
         </p>
       </details>,

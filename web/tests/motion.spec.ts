@@ -3,14 +3,14 @@ import { devLogin, settle } from './helpers';
 
 // Motion checks cover returning users; tutorial behavior is exercised in home-grid.spec.
 test.beforeEach(async ({ page }) => {
-  await page.request.post('/auth/dev', { form: { as: 'director', ...(process.env.E2E_DEV_AUTH_KEY ? { key: process.env.E2E_DEV_AUTH_KEY } : {}) }, maxRedirects: 0 });
+  await page.request.post('/auth/dev', { form: { as: 'coordinator', ...(process.env.E2E_DEV_AUTH_KEY ? { key: process.env.E2E_DEV_AUTH_KEY } : {}) }, maxRedirects: 0 });
   await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
 });
 
 test('reduced motion: no entry animations and KPI figures appear at their final value', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'one viewport is enough');
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await settle(page);
   const kpi = page.locator('.kpi-value').first();
   await expect(kpi).toBeVisible();
@@ -27,7 +27,7 @@ test('reduced motion: no entry animations and KPI figures appear at their final 
 
 test('motion on: the tab underline slides with transform only', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'one viewport is enough');
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/finance');
   await settle(page);
   const bar = page.locator('.tabs .tab-indicator');
@@ -39,7 +39,7 @@ test('motion on: the tab underline slides with transform only', async ({ page },
 
 test('drawer closes with Escape without blocking the page', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'shared modal behavior');
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/events?id=event-hack-night');
   await settle(page);
   await expect(page.locator('.drawer[open]')).toBeVisible();
@@ -51,7 +51,7 @@ test('drawer closes with Escape without blocking the page', async ({ page }, inf
 
 test('first content frame stays paintable, shell holds still, and item stagger stops at eight', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'shared CSS contract');
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/events');
   await settle(page);
   await page.addStyleTag({ content: '.page-enter,.async-content,.dt tbody tr,.bs-table tbody tr {animation-play-state:paused!important;animation-delay:0s!important;}' });
@@ -83,7 +83,7 @@ test('first content frame stays paintable, shell holds still, and item stagger s
 
 test('skeleton exits over content without changing the ready box size', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'shared Async boundary');
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await settle(page);
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
@@ -126,7 +126,7 @@ test('Home commits primary widgets together and reuses the auth preference read'
     await gate;
     await route.fulfill({ response });
   });
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await expect(page.getByRole('status').filter({ hasText: 'Loading home' })).toBeVisible();
   const widgets = page.getByRole('list', { name: 'Home widgets' });
   await expect(widgets).toHaveCount(0);
@@ -142,7 +142,7 @@ test('Home commits primary widgets together and reuses the auth preference read'
 
 test('Members commits connection notices with the initial directory', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'shared loading boundary');
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await settle(page);
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
@@ -182,7 +182,7 @@ const entered = (page: import('@playwright/test').Page) => page.evaluate(() => (
 test('Home load motion plays once per browser session', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'one viewport is enough');
   await watchEntrance(page);
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await expect.poll(() => entered(page)).toBe(true);
   expect(await page.evaluate(() => sessionStorage.getItem('home-entered'))).toBe('1');
   // Tiles fade up 40ms apart; figures count up and end on their final text.
@@ -206,7 +206,7 @@ test('Home load motion never plays under reduced motion', async ({ page }, info)
   test.skip(info.project.name !== 'desktop', 'one viewport is enough');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await watchEntrance(page);
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await settle(page);
   await page.waitForTimeout(300);
   expect(await entered(page)).toBe(false);

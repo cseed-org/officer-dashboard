@@ -89,7 +89,7 @@ func TestEditingAnInviteUpdatesTheOnboardingDetails(t *testing.T) {
 	if p.str("profile", "subteams", 0, "id") != "team-build" {
 		t.Fatalf("profile %s", p.Raw)
 	}
-	e.mustOK(e.do("PATCH", "/api/invites/"+id, map[string]any{"subteamId": "team-design"}, e.director()))
+	e.mustOK(e.do("PATCH", "/api/invites/"+id, map[string]any{"subteamId": "team-design"}, e.as("user-leadership")))
 	if me := e.mustOK(e.get("/api/me", alex)); me.str("onboarding", "subteams", 0, "id") != "team-design" {
 		t.Fatalf("me %s", me.Raw)
 	}
@@ -125,9 +125,10 @@ func TestLogoutCanReturnToAnInviteLink(t *testing.T) {
 
 // Only leadership edits leadership: an invite PATCH can't rename or move a leadership
 // account that is still in setup (the same rule as PATCH /api/officers/:id).
-func TestDirectorsCannotEditALeadershipAccountsInvite(t *testing.T) {
+func TestOfficersCannotEditAnOwnersInvite(t *testing.T) {
 	e := newEnv(t)
-	created := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000099", "accessEmail": "u100000000000000099@signin.example", "name": "Lee Boss", "subteamId": "team-build", "role": "leadership"}, e.as("user-leadership")))
+	created := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000099", "accessEmail": "u100000000000000099@signin.example", "name": "Lee Boss", "subteamId": "team-build"}, e.as("user-leadership")))
+	e.mustOK(e.post("/api/admin/owners/"+created.str("user", "id"), nil, e.as("user-leadership")))
 	uid := created.str("user", "id")
 	invID := e.scalar(`SELECT id FROM invites WHERE user_id=?`, uid).(string)
 	expectStatus(t, "director edits leadership invite", e.do("PATCH", "/api/invites/"+invID, map[string]any{"name": "Renamed"}, e.director()), 403)

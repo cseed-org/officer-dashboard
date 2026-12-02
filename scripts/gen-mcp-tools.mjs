@@ -67,27 +67,27 @@ const TOOLS = {
   requestSubmit: { name: 'submit_purchase_request', title: 'Submit purchase request', description: 'Submit a draft purchase request for director approval.' },
   requestAttach: { name: 'attach_receipt', title: 'Attach receipt', multipart: 'file', description: 'Attach a receipt or quote (PDF or image, max 10 MB) to a purchase request. Pass the file as base64 in `contentBase64` with its `mimeType` and `filename`.' },
   requestApprove: { name: 'approve_purchase_request', title: 'Approve purchase request', description: 'Approve a submitted purchase request (director+, never your own). Confirm with the officer before approving money.' },
-  requestDeny: { name: 'deny_purchase_request', title: 'Deny purchase request', description: 'Deny a submitted purchase request with a reason (director+).' },
-  requestTransition: { name: 'transition_purchase_request', title: 'Advance purchase request', description: 'Move an approved purchase request through fulfilment: ordered, settled (with actual amount), closed, cancelled (director+). Confirm with the officer before settling money.' },
+  requestDeny: { name: 'deny_purchase_request', title: 'Deny purchase request', description: 'Deny a submitted purchase request with a reason.' },
+  requestTransition: { name: 'transition_purchase_request', title: 'Advance purchase request', description: 'Move an approved purchase request through fulfilment: ordered, settled (with actual amount), closed, cancelled. Confirm with the officer before settling money.' },
   requestDelete: { name: 'delete_purchase_request', title: 'Delete purchase request', hint: 'destructive', description: 'Delete a draft purchase request. Ask the officer to confirm first.' },
 
   // ── finance ──
   financeSummary: { name: 'finance_summary', title: 'Finance summary', hint: 'read', description: 'Club finance summary for a fiscal year: balances, spending by budget, pending requests.' },
-  financeReport: { name: 'finance_report', title: 'Finance report', hint: 'read', description: 'A financial report by name. Officers may read budget-vs-actual and fund-balances; the others need the director role.' },
+  financeReport: { name: 'finance_report', title: 'Finance report', hint: 'read', description: 'A financial report by name. Officers may read budget-vs-actual and fund-balances; the others require permission to approve purchases.' },
   budgetsGet: { name: 'get_budgets', title: 'Get budgets', hint: 'read', description: 'Budget lines for a fiscal year.' },
-  budgetsPut: { name: 'set_budgets', title: 'Set budgets', hint: 'idempotent', description: 'Replace budget lines for a fiscal year (director+). Confirm with the officer first.' },
-  periods: { name: 'list_fiscal_periods', title: 'List fiscal periods', hint: 'read', description: 'Fiscal periods and whether each is closed (director+).' },
-  periodsCreate: { name: 'create_fiscal_periods', title: 'Create fiscal periods', description: "Create a fiscal year's periods (director+)." },
-  periodClose: { name: 'close_fiscal_period', title: 'Close fiscal period', hint: 'destructive', description: 'Close a fiscal period so no more entries post to it (director+). Cannot be undone here; confirm first.' },
-  accounts: { name: 'list_accounts', title: 'Chart of accounts', hint: 'read', description: 'The chart of accounts (director+).' },
+  budgetsPut: { name: 'set_budgets', title: 'Set budgets', hint: 'idempotent', description: 'Replace budget lines for a fiscal year. Confirm with the officer first.' },
+  periods: { name: 'list_fiscal_periods', title: 'List fiscal periods', hint: 'read', description: 'Fiscal periods and whether each is closed.' },
+  periodsCreate: { name: 'create_fiscal_periods', title: 'Create fiscal periods', description: "Create a fiscal year's periods." },
+  periodClose: { name: 'close_fiscal_period', title: 'Close fiscal period', hint: 'destructive', description: 'Close a fiscal period so no more entries post to it. Cannot be undone here; confirm first.' },
+  accounts: { name: 'list_accounts', title: 'Chart of accounts', hint: 'read', description: 'The chart of accounts.' },
 
   // ── design board ──
   designRequestsList: { name: 'list_design_requests', title: 'List design requests', hint: 'read', description: 'All design requests on the Kanban board with stage, assignee and due date, plus upcoming events that still need design.' },
   designRequestDetail: { name: 'get_design_request', title: 'Get design request', hint: 'read', description: 'One design request with brief, comments, files and what you may do with it.' },
   designRequestCreate: { name: 'create_design_request', title: 'Create design request', description: 'Ask the Design team for a design (poster, social post, slides…).' },
   designRequestUpdate: { name: 'update_design_request', title: 'Update design request', description: 'Edit a design request (partial update).' },
-  designRequestAssign: { name: 'assign_design_request', title: 'Assign design request', description: 'Assign or unassign the designer (a member of a team that handles design requests, or director+).' },
-  designRequestMove: { name: 'move_design_request', title: 'Move design request', description: 'Move a design request to another board stage (a member of a team that handles design requests, or director+).' },
+  designRequestAssign: { name: 'assign_design_request', title: 'Assign design request', description: 'Assign or unassign the designer (a member of a team that handles design requests,).' },
+  designRequestMove: { name: 'move_design_request', title: 'Move design request', description: 'Move a design request to another board stage (a member of a team that handles design requests,).' },
   designRequestApprove: { name: 'approve_design_request', title: 'Approve design', description: 'Approve the version in review (requester only).' },
   designRequestComment: { name: 'comment_on_design_request', title: 'Comment on design request', description: 'Add a comment to a design request.' },
   designRequestUpload: { name: 'upload_design_file', title: 'Upload design file', multipart: 'file', description: 'Attach a reference or deliverable file to a design request. Pass base64 in `contentBase64` with `mimeType` and `filename`.' },
@@ -104,14 +104,14 @@ const TOOLS = {
   // ── members ──
   membersList: { name: 'list_members', title: 'List members', hint: 'read', description: 'Search club members (the D1 mirror).' },
   memberDetail: { name: 'get_member', title: 'Get member', hint: 'read', description: 'One member record.' },
-  memberUpdate: { name: 'update_member', title: 'Update member', description: 'Edit a member record (director+).' },
-  membersExport: { name: 'export_members_csv', title: 'Export members CSV', hint: 'read', description: 'Members as CSV text, with the same filters as list_members (director+).' },
+  memberUpdate: { name: 'update_member', title: 'Update member', description: 'Edit a member record.' },
+  membersExport: { name: 'export_members_csv', title: 'Export members CSV', hint: 'read', description: 'Members as CSV text, with the same filters as list_members.' },
 
   // ── officers ──
   officersList: { name: 'list_officers', title: 'List officers', hint: 'read', description: 'The officer directory: names, roles, titles, teams (subteams), contact details.' },
   officerDetail: { name: 'get_officer', title: 'Get officer', hint: 'read', description: 'One officer profile.' },
   officerActivity: { name: 'get_officer_activity', title: 'Officer activity', hint: 'read', description: "An officer's recent activity across the dashboard." },
-  officerUpdate: { name: 'update_officer', title: 'Update officer', description: "Change an officer's title, teams (subteamIds: the whole list of team ids) or start term (director+)." },
+  officerUpdate: { name: 'update_officer', title: 'Update officer', description: "Change an officer's title, teams (subteamIds: the whole list of team ids) or start term." },
 
   // ── Buildspace Launchpad ──
   buildspaceList: { name: 'buildspace_overview', title: 'Buildspace overview', hint: 'read', description: 'Buildspace Launchpad: cohorts, projects, people, mentors (with availability and load), builder/mentor accounts, activity and weekly schedule. Filter by `cohort` id; `archived` "1" includes archived projects and people.' },
@@ -119,7 +119,7 @@ const TOOLS = {
   buildspacePersonSave: { name: 'save_buildspace_person', title: 'Save Buildspace person', hint: 'idempotent', description: 'Create or update a Buildspace participant by id.' },
   buildspaceActivityCreate: { name: 'log_buildspace_activity', title: 'Log Buildspace activity', description: "Log a Buildspace weekly check-in, mentor note, request, purchase or absence. `visibility` (\"team\", \"mentors\" or \"officers\", the default) decides who sees it in the builder and mentor portals. Returns the week's summary, not the new entry's id; read buildspace_overview for ids." },
   buildspaceActivityResolve: { name: 'resolve_buildspace_activity', title: 'Resolve Buildspace request', hint: 'idempotent', description: 'Mark an open Buildspace request (activity kind "request") resolved. Find ids in buildspace_overview.' },
-  buildspaceSchedulePut: { name: 'set_buildspace_schedule', title: 'Set Buildspace schedule', hint: 'idempotent', description: 'Replace the Buildspace weekly schedule (leadership).' },
+  buildspaceSchedulePut: { name: 'set_buildspace_schedule', title: 'Set Buildspace schedule', hint: 'idempotent', description: 'Replace the Buildspace weekly schedule.' },
 
   // ── Launchpad cohorts, builder/mentor accounts, mentor roster ──
   launchpadCohortCreate: { name: 'create_launchpad_cohort', title: 'Create Launchpad cohort', description: 'Start a new Launchpad cohort (name, start date, optional end date).' },
@@ -159,8 +159,6 @@ function slim(node) {
   return out;
 }
 
-const RANK = { officer: 1, director: 2, leadership: 3 };
-
 function generate(contracts, z) {
   const { ENDPOINTS } = contracts;
   const toSchema = (s) => {
@@ -172,7 +170,7 @@ function generate(contracts, z) {
   for (const [key, t] of Object.entries(TOOLS)) {
     const ep = ENDPOINTS[key];
     if (!ep) throw new Error(`TOOLS.${key}: no such endpoint in ENDPOINTS`);
-    if (!(ep.auth in RANK)) throw new Error(`TOOLS.${key}: auth ${ep.auth} cannot be an MCP tool`);
+    if (ep.auth !== "officer" && !contracts.Permission.options.includes(ep.auth)) throw new Error(`TOOLS.${key}: auth ${ep.auth} cannot be an MCP tool`);
     if (ep.path === '/api/portal' || ep.path.startsWith('/api/portal/')) throw new Error(`TOOLS.${key}: portal endpoints are never MCP tools`);
     const properties = {};
     const required = [];
@@ -216,11 +214,11 @@ function generate(contracts, z) {
     tools.push({
       name: t.name,
       title: t.title,
-      description: t.description + (ep.auth !== 'officer' ? ` Requires the ${ep.auth} role.` : ''),
+      description: t.description + (ep.auth !== 'officer' ? ` Requires the ${ep.auth} permission.` : ''),
       endpoint: key,
       method: ep.method,
       path: ep.path,
-      minRole: ep.auth,
+      permission: ep.auth,
       queryKeys,
       fieldKeys,
       multipart: t.multipart ?? '',

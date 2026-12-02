@@ -14,7 +14,7 @@ test.afterEach(async ({ page }, info) => {
 });
 
 test('delivered history loads another page without dropping active cards', async ({ page }) => {
-  await devLoginSkipTour(page, 'director');
+  await devLoginSkipTour(page, 'coordinator');
   const response = await page.request.get('/api/design-requests');
   expect(response.ok()).toBe(true);
   const data = await response.json();
@@ -42,7 +42,7 @@ test('delivered history loads another page without dropping active cards', async
 });
 
 test('filtered Done lane counts loaded matches while Pipeline keeps the delivered total', async ({ page }) => {
-  await devLoginSkipTour(page, 'director');
+  await devLoginSkipTour(page, 'coordinator');
   const response = await page.request.get('/api/design-requests');
   expect(response.ok()).toBe(true);
   const data = await response.json();
@@ -78,7 +78,7 @@ test('filtered Done lane counts loaded matches while Pipeline keeps the delivere
 });
 
 test('a fixed-event CSV form opens without an event-picker lookup', async ({ page }) => {
-  await devLoginSkipTour(page, 'director');
+  await devLoginSkipTour(page, 'coordinator');
   const lookups: string[] = [];
   page.on('request', (request) => { if (new URL(request.url()).pathname === '/api/lookups') lookups.push(request.url()); });
   await page.goto('/events?id=event-kickoff');
@@ -88,7 +88,7 @@ test('a fixed-event CSV form opens without an event-picker lookup', async ({ pag
 });
 
 test('Buildspace exposes a cancellable older-activity page', async ({ page }) => {
-  await devLoginSkipTour(page, 'director');
+  await devLoginSkipTour(page, 'coordinator');
   const response = await page.request.get('/api/buildspace-launchpad');
   expect(response.ok()).toBe(true);
   const data = await response.json();
@@ -110,7 +110,7 @@ test('Buildspace exposes a cancellable older-activity page', async ({ page }) =>
 });
 
 test('Buildspace cards use retained last-activity dates when history is not loaded', async ({ page }) => {
-  await devLoginSkipTour(page, 'director');
+  await devLoginSkipTour(page, 'coordinator');
   const response = await page.request.get('/api/buildspace-launchpad');
   expect(response.ok()).toBe(true);
   const data = await response.json();
@@ -135,7 +135,7 @@ test('Buildspace cards use retained last-activity dates when history is not load
 });
 
 test('delivered history does not overwrite a newer board reload', async ({ page }) => {
-  await devLoginSkipTour(page, 'director');
+  await devLoginSkipTour(page, 'coordinator');
   const response = await page.request.get('/api/design-requests');
   expect(response.ok()).toBe(true);
   const data = await response.json();

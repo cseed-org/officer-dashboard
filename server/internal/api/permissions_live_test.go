@@ -1,6 +1,12 @@
 package api
 
-import "testing"
+import (
+	"context"
+	"slices"
+	"testing"
+
+	"officerdashboard/internal/store"
+)
 
 // Every permission a director or leadership can change applies on the very next request of
 // an already signed-in person, and the X-Perm-Version header tells their open tab.
@@ -14,31 +20,63 @@ func permOf(t *testing.T, r reply) string {
 	return v
 }
 
-func TestRoleChangesApplyOnTheNextRequestWithoutSigningOut(t *testing.T) {
+func TestTeamPermissionChangesApplyOnTheNextRequestWithoutSigningOut(t *testing.T) {
 	e := newEnv(t)
-	lead := e.as("user-leadership")
-	priya := e.officer()
-	v0 := permOf(t, e.mustOK(e.get("/api/me", priya)))
-	expectStatus(t, "officer reads Access", e.get("/api/admin/users", priya), 403)
+	owner := e.owner()
+	officer := e.officer()
+	base := e.mustOK(e.get("/api/me", officer))
+	v0 := permOf(t, base)
+	path := "/api/admin/audit"
+	expectStatus(t, "before grant", e.get(path, officer), 403)
 
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"role": "director"}, lead))
-	r := e.get("/api/admin/users", priya)
-	expectStatus(t, "promoted, same session", r, 200)
-	v1 := permOf(t, r)
-	if v1 == v0 {
-		t.Error("promotion did not change the permission version")
+	// The legacy rank must have no effect on the same active session.
+	if err := e.db.Write(context.Background(), func(q *store.Queries) error {
+		return q.Exec(context.Background(), "UPDATE users SET role='leadership' WHERE id='user-priya'")
+	}); err != nil {
+		t.Fatal(err)
 	}
-	if me := e.mustOK(e.get("/api/me", priya)); me.str("user", "role") != "director" {
-		t.Errorf("/api/me role = %q", me.str("user", "role"))
+	denied := e.get(path, officer)
+	expectStatus(t, "legacy rank is inert", denied, 403)
+	if permOf(t, denied) != v0 {
+		t.Fatal("legacy rank changed permission version")
 	}
 
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"role": "officer"}, lead))
-	r = e.get("/api/admin/users", priya)
-	expectStatus(t, "demoted, same session", r, 403)
-	if permOf(t, r) != v0 {
-		t.Error("demotion back to officer should restore the officer version")
+	team := "team-events"
+	grant := "/api/subteams/" + team + "/permissions/audit_log_and_tokens"
+	e.mustOK(e.do("PUT", grant, nil, owner))
+	allowed := e.mustOK(e.get(path, officer))
+	if permOf(t, allowed) == v0 {
+		t.Fatal("grant did not change the permission version")
 	}
-	expectStatus(t, "demoted officer still signed in", e.get("/api/me", priya), 200)
+	if got := e.mustOK(e.get("/api/me", officer)).list("permissions"); len(got) == 0 {
+		t.Fatal("/api/me omitted granted permissions")
+	}
+	expectStatus(t, "revoke", e.do("DELETE", grant, nil, owner), 204)
+	denied = e.get(path, officer)
+	expectStatus(t, "after revoke", denied, 403)
+	if permOf(t, denied) == permOf(t, allowed) {
+		t.Fatal("revoke did not change the permission version")
+	}
+}
+
+func TestTeamPermissionEscalationIsRefused(t *testing.T) {
+	e := newEnv(t)
+	owner := e.owner()
+	director := e.director()
+	created := e.post("/api/subteams", map[string]any{"name": "Restricted test"}, owner)
+	expectStatus(t, "create team", created, 201)
+	team := created.str("subteam", "id")
+	grant := "/api/subteams/" + team + "/permissions/admin"
+	expectStatus(t, "grant needs Admin", e.do("PUT", grant, nil, director), 403)
+	e.mustOK(e.do("PUT", grant, nil, owner))
+	e.mustOK(e.do("PUT", "/api/subteams/team-coordination/permissions/admin", nil, owner))
+	expectStatus(t, "Admin cannot grant a permission they lack",
+		e.do("PUT", "/api/subteams/team-events/permissions/manage_connections", nil, director), 403)
+	expectStatus(t, "remove temporary Admin", e.do("DELETE", "/api/subteams/team-coordination/permissions/admin", nil, owner), 204)
+	expectStatus(t, "cannot add someone else to a team with permissions you lack",
+		e.do("PATCH", "/api/officers/user-priya", map[string]any{"subteamIds": []string{team}}, director), 403)
+	expectStatus(t, "cannot add yourself to a team with permissions you lack",
+		e.do("PATCH", "/api/officers/user-director", map[string]any{"subteamIds": []string{team}}, director), 403)
 }
 
 func TestDeactivationEndsTheSessionOnTheNextRequest(t *testing.T) {
@@ -52,8 +90,7 @@ func TestDeactivationEndsTheSessionOnTheNextRequest(t *testing.T) {
 
 func TestOwnerAndSubteamChangesBumpThePermissionVersion(t *testing.T) {
 	e := newEnv(t)
-	owner := e.as("user-leadership")
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-ava", map[string]any{"role": "leadership"}, owner))
+	owner := e.owner()
 	ava := e.as("user-ava")
 	v0 := permOf(t, e.mustOK(e.get("/api/me", ava)))
 
@@ -73,7 +110,7 @@ func TestOwnerAndSubteamChangesBumpThePermissionVersion(t *testing.T) {
 
 	priya := e.officer()
 	p0 := permOf(t, e.mustOK(e.get("/api/me", priya)))
-	e.mustOK(e.do("PATCH", "/api/officers/user-priya", map[string]any{"subteamId": "team-design"}, e.director()))
+	e.mustOK(e.do("PATCH", "/api/officers/user-priya", map[string]any{"subteamId": "team-design"}, owner))
 	r := e.mustOK(e.get("/api/design-requests", priya))
 	if permOf(t, r) == p0 {
 		t.Error("joining Design did not change the permission version")
@@ -91,4 +128,44 @@ func TestPermissionVersionOnlyForSignedInResponses(t *testing.T) {
 	if permOf(t, e.get("/api/admin/users", e.officer())) == permOf(t, e.get("/api/admin/users", e.director())) {
 		t.Error("officer and director share a version")
 	}
+}
+
+func TestMCPAgentFollowsGrantedAndRevokedTeamPermissions(t *testing.T) {
+	e := newEnv(t)
+	_, tokens := connectAgent(t, e, "user-priya", "Permissions test")
+	token := tokens.str("access_token")
+	owner := e.owner()
+	path := "/api/subteams/team-events/permissions/approve_purchases"
+	const tool = "list_fiscal_periods"
+	check := func(want bool) {
+		t.Helper()
+		listed := toolNames(mcpRPC(e, token, "tools/list", nil))[tool]
+		_, failed := toolCall(e, token, tool, nil)
+		if listed != want || failed == want {
+			t.Fatalf("listed=%t, callable=%t, want %t", listed, !failed, want)
+		}
+	}
+	check(false)
+	e.mustOK(e.do("PUT", path, nil, owner))
+	check(true)
+	expectStatus(t, "revoke", e.do("DELETE", path, nil, owner), 204)
+	check(false)
+}
+
+func TestTeamPermissionsAreAUnionAcrossMemberships(t *testing.T) {
+	e := newEnv(t)
+	owner, ava := e.owner(), e.as("user-ava")
+	for _, path := range []string{
+		"/api/subteams/team-build/permissions/edit_officers",
+		"/api/subteams/team-events/permissions/audit_log_and_tokens",
+		"/api/subteams/team-events/permissions/edit_officers",
+	} {
+		e.mustOK(e.do("PUT", path, nil, owner))
+	}
+	permissions := e.mustOK(e.get("/api/me", ava)).list("permissions")
+	if !slices.Equal(permissions, []any{"audit_log_and_tokens", "edit_officers"}) {
+		t.Fatalf("effective permissions = %v", permissions)
+	}
+	e.mustOK(e.get("/api/admin/users", ava))
+	e.mustOK(e.get("/api/admin/audit", ava))
 }

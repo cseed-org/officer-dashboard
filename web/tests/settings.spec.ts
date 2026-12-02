@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { devLogin, settle, devSignIn } from './helpers';
 
 test('the theme setting persists across a reload with no flash', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   // Light is the default.
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.goto('/settings');
@@ -96,7 +96,7 @@ test('settings shows the signed-in officer\'s own hosting stats, a Discord place
 });
 
 test('a director who has hosted nothing sees zeros and the empty state', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/settings');
   await settle(page);
   const row = page.locator('[data-stat-row]');

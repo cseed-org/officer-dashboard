@@ -69,13 +69,14 @@ func TestP2PurchaseLifecycleReloadsAuthority(t *testing.T) {
 	}
 }
 
-func TestP2SettlementUsesLiveLeadershipRole(t *testing.T) {
+func TestP2SettlementUsesLiveOwnerFlag(t *testing.T) {
 	e := newEnv(t)
 	id := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.officer())).str("request", "id")
 	e.mustOK(e.post("/api/requests/"+id+"/approve", map[string]any{}, e.director()))
 	e.mustOK(e.post("/api/requests/"+id+"/transition", map[string]any{"to": "fulfilling"}, e.director()))
 	// Retain another leadership account so the last-leadership invariant is not involved.
 	e.exec(`UPDATE users SET role='leadership', is_owner=1 WHERE id='user-director'`)
+	e.exec(`INSERT INTO officer_subteams(user_id,subteam_id) VALUES('user-leadership','team-coordination')`)
 	code := pausedMutation(t, e, http.MethodPost, "/api/requests/"+id+"/transition",
 		map[string]any{"to": "fulfilled", "actualTotalCents": 12501}, e.as("user-leadership"), func() {
 			e.exec(`UPDATE users SET role='director', is_owner=0 WHERE id='user-leadership'`)

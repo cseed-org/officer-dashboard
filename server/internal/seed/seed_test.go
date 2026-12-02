@@ -35,9 +35,10 @@ func one(t *testing.T, db *store.DB, q string) int64 {
 
 func TestAppliesCleanlyOnTopOfTheMigrations(t *testing.T) {
 	db := seeded(t)
+	// Coordination grants delegated permissions without changing the original four teams.
 	for q, want := range map[string]int64{
 		`SELECT count(*) FROM users WHERE role = 'leadership'`:                                       1,
-		`SELECT count(*) FROM subteams`:                                                              4,
+		`SELECT count(*) FROM subteams`:                                                              5,
 		`SELECT count(*) FROM officer_profiles`:                                                      6,
 		`SELECT count(*) FROM users WHERE role = 'director'`:                                         1,
 		`SELECT count(*) FROM users WHERE role = 'officer'`:                                          4,

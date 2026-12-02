@@ -35,7 +35,11 @@ func (c *Ctx) me() error {
 	if err != nil {
 		return err
 	}
-	writeJSON(c.W, 200, map[string]any{"user": currentUser(u), "onboarding": st, "orgSetupRequired": required})
+	permissions, err := c.S.db.Read().UserPermissions(c.Context(), u)
+	if err != nil {
+		return err
+	}
+	writeJSON(c.W, 200, map[string]any{"user": currentUser(u), "onboarding": st, "orgSetupRequired": required, "permissions": permissions})
 	return nil
 }
 
@@ -146,7 +150,7 @@ func (c *Ctx) authCallback() error {
 		var known *auth.KnownUser
 		switch {
 		case err == nil:
-			known = &auth.KnownUser{ID: existing.ID, Role: existing.Role, Active: existing.Active}
+			known = &auth.KnownUser{ID: existing.ID, Active: existing.Active}
 		case !errors.Is(err, store.ErrNotFound):
 			return err
 		default:
@@ -160,7 +164,7 @@ func (c *Ctx) authCallback() error {
 				return nil
 			}
 			if id != "" {
-				known = &auth.KnownUser{ID: id, Role: auth.RoleOfficer, Active: true}
+				known = &auth.KnownUser{ID: id, Active: true}
 			} else if fromInvite {
 				denied = "invite_unavailable"
 				return nil

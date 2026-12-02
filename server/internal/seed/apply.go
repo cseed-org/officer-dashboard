@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"officerdashboard/internal/accounting"
+	"officerdashboard/internal/auth"
 	"officerdashboard/internal/fiscal"
 	"officerdashboard/internal/luma"
 	"officerdashboard/internal/store"
@@ -93,13 +94,24 @@ func apply(ctx context.Context, w *store.Queries) error {
 	if err := w.Exec(ctx, `UPDATE users SET is_owner=1 WHERE id='user-leadership' AND NOT EXISTS(SELECT 1 FROM users WHERE is_owner=1)`); err != nil {
 		return err
 	}
-	// A new install has no teams; the sample organization has four, and its Design team
-	// handles design requests.
-	for _, team := range []struct {
-		id, name string
-		design   int
-	}{{"team-operations", "Operations", 0}, {"team-events", "Events", 0}, {"team-build", "Build", 0}, {"team-design", "Design", 1}} {
-		if err := insert(ctx, w, "subteams", "id,name,handles_design", team.id, team.name, team.design); err != nil {
+	// The sample organization has a Design team and a separate Coordination team for
+	// delegated permissions. New installs have no preset teams.
+	for _, team := range []struct{ id, name string }{
+		{"team-operations", "Operations"}, {"team-events", "Events"}, {"team-build", "Build"},
+		{"team-design", "Design"}, {"team-coordination", "Coordination"},
+	} {
+		if err := insert(ctx, w, "subteams", "id,name", team.id, team.name); err != nil {
+			return err
+		}
+	}
+	if err := w.SetTeamPermission(ctx, "team-design", auth.HandlesDesign, true); err != nil {
+		return err
+	}
+	for _, permission := range []auth.Permission{
+		auth.InviteOfficers, auth.EditOfficers, auth.DeactivateAccounts, auth.OrganizationSettings,
+		auth.ApprovePurchases, auth.ManageLaunchpad, auth.AuditLogAndTokens, auth.ApproveSignInChanges,
+	} {
+		if err := w.SetTeamPermission(ctx, "team-coordination", permission, true); err != nil {
 			return err
 		}
 	}
@@ -116,6 +128,8 @@ func apply(ctx context.Context, w *store.Queries) error {
 	for i, u := range Users {
 		teams := []string{"team-operations"}
 		switch u.ID {
+		case "user-director":
+			teams = append(teams, "team-coordination")
 		case "user-priya":
 			teams = []string{"team-events"}
 		case "user-ava":
@@ -133,7 +147,7 @@ func apply(ctx context.Context, w *store.Queries) error {
 			return err
 		}
 		// The sample people have a personal email and no school email, so none of them has a
-		// sign-in email: a dev server shows leadership the list of people who need one.
+		// sign-in email. People with Approve sign-in changes see who still needs one.
 		if strings.Contains(u.Email, "@") {
 			if err := w.Exec(ctx, `UPDATE users SET personal_email=lower(trim(?)) WHERE id=? AND personal_email IS NULL`, u.Email, u.ID); err != nil {
 				return err

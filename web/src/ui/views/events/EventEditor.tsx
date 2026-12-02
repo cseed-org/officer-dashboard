@@ -315,7 +315,7 @@ function EditorForm({
               value={d.hostUserId}
               onChange={set('hostUserId')}
               disabled={!canChangeHost}
-              title={canChangeHost ? undefined : 'Only the host or a director can hand this event to someone else.'}
+              title={canChangeHost ? undefined : 'Changing hosts requires Organization settings or being the current host.'}
               {...describe('ev-host', errors.hostUserId)}
             >
               <option value="">No one yet</option>
@@ -362,7 +362,7 @@ function EditorForm({
               ? 'The Design page shows this event as not needing design.'
               : canSkipDesign
                 ? 'Shown on the Design page until a request is made. Untick if no poster or post is needed.'
-                : 'Shown on the Design page until a request is made. Only a director or the host can mark it not needed.'}
+                : 'Shown on the Design page until a request is made. The host or someone with Handles design requests can mark it as not needed.'}
           </p>
         </div>
         <div class={`field${errors.cover ? ' field--error' : ''}`}>

@@ -16,7 +16,7 @@ func upcomingByID(r reply) map[string]map[string]any {
 // indicator derived from design_need and the linked requests.
 func TestDesignUpcomingEvents(t *testing.T) {
 	e := newEnv(t)
-	priya, ava, director := e.officer(), e.as("user-ava"), e.director()
+	priya, ava, designer := e.officer(), e.as("user-ava"), e.as("user-riley")
 
 	// A draft Priya does not host, inside the window; one past the six weeks; one cancelled.
 	draft := e.mustOK(e.post("/api/events", map[string]any{"name": "Pitch practice", "startsAt": "2026-11-20T18:00:00-08:00", "hostUserId": "user-ava"}, priya))
@@ -54,12 +54,12 @@ func TestDesignUpcomingEvents(t *testing.T) {
 		t.Fatal("design need not audited")
 	}
 	// Repeating the same value writes nothing.
-	e.mustOK(e.do("PUT", "/api/events/"+draftID+"/design-need", map[string]any{"designNeed": "not_needed"}, director))
+	e.mustOK(e.do("PUT", "/api/events/"+draftID+"/design-need", map[string]any{"designNeed": "not_needed"}, designer))
 	if e.auditCount("event.design_need", draftID) != 1 {
 		t.Fatal("a no-op was audited")
 	}
 	e.mustOK(e.do("PUT", "/api/events/"+draftID+"/design-need", map[string]any{"designNeed": "needed"}, priya))
-	e.mustOK(e.do("PUT", "/api/events/"+draftID+"/design-need", map[string]any{"designNeed": "not_needed"}, director))
+	e.mustOK(e.do("PUT", "/api/events/"+draftID+"/design-need", map[string]any{"designNeed": "not_needed"}, designer))
 
 	// A request on a not-needed event wins: requested, then done once delivered.
 	req := e.mustOK(e.post("/api/events/"+draftID+"/design-requests", map[string]any{}, priya))

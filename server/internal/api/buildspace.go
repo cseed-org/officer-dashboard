@@ -115,7 +115,7 @@ var hhmm = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
 
 // buildspaceSchedulePut changes the weekly check-in due day. Leadership only, audited.
 func (c *Ctx) buildspaceSchedulePut() error {
-	if _, err := c.requireLeadership(); err != nil {
+	if _, err := c.can(auth.OrganizationSettings); err != nil {
 		return err
 	}
 	var weekday int
@@ -134,7 +134,7 @@ func (c *Ctx) buildspaceSchedulePut() error {
 	}
 	var out store.BuildspaceSchedule
 	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
-		u, err := c.requireLeadershipIn(q)
+		u, err := c.canIn(q, auth.OrganizationSettings)
 		if err != nil {
 			return err
 		}

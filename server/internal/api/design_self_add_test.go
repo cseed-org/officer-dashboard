@@ -17,11 +17,11 @@ func TestDirectorCannotAddThemselfToADesignTeam(t *testing.T) {
 		t.Fatalf("the director is on the design team: %v", n)
 	}
 	// An ordinary team of their own is theirs to change, as before.
-	e.mustOK(e.do("PATCH", "/api/officers/user-director", map[string]any{"subteamIds": []string{"team-operations", "team-build"}}, d))
+	e.mustOK(e.do("PATCH", "/api/officers/user-director", map[string]any{"subteamIds": []string{"team-operations", "team-build", "team-coordination"}}, d))
 	// Leadership adds itself, and the director once someone else put them there may keep it.
 	e.mustOK(e.do("PATCH", "/api/officers/user-leadership", map[string]any{"subteamIds": []string{"team-operations", "team-design"}}, lead))
-	e.mustOK(e.do("PATCH", "/api/officers/user-director", map[string]any{"subteamIds": []string{"team-operations", "team-design"}}, lead))
-	e.mustOK(e.do("PATCH", "/api/officers/user-director", map[string]any{"subteamIds": []string{"team-design"}, "title": "Director"}, d))
+	e.mustOK(e.do("PATCH", "/api/officers/user-director", map[string]any{"subteamIds": []string{"team-operations", "team-design", "team-coordination"}}, lead))
+	e.mustOK(e.do("PATCH", "/api/officers/user-director", map[string]any{"subteamIds": []string{"team-design", "team-coordination"}, "title": "Director"}, d))
 	// Another director adds a third person to the design team.
 	e.mustOK(e.do("PATCH", "/api/officers/user-priya", map[string]any{"subteamIds": []string{"team-events", "team-design"}}, d))
 }
@@ -51,7 +51,7 @@ func TestInviteEditorRefusesADesignTeamForTheEditorThemself(t *testing.T) {
 func TestInviteEditsWithoutTeamsKeepTheCurrentTeams(t *testing.T) {
 	e := newEnv(t)
 	d := e.director()
-	inv := e.mustOK(e.post("/api/invites", map[string]any{"name": "Sam", "discordId": "100000000000000911", "subteamIds": []string{"team-events", "team-design"}, "schoolEmail": "sam911@school.example"}, d))
+	inv := e.mustOK(e.post("/api/invites", map[string]any{"name": "Sam", "discordId": "100000000000000911", "subteamIds": []string{"team-events", "team-design"}, "schoolEmail": "sam911@school.example"}, e.as("user-leadership")))
 	id := inv.str("invite", "id")
 	e.mustOK(e.do("PATCH", "/api/invites/"+id, map[string]any{"subteamIds": []string{"team-events"}}, e.as("user-leadership")))
 	if got := teamIDs(e.mustOK(e.do("PATCH", "/api/invites/"+id, map[string]any{"name": "Sam Park"}, d)), "invite", "subteams"); got != "team-events" {
@@ -78,7 +78,7 @@ func TestInviteEditorRefusesADesignTeamTheProfileNoLongerHas(t *testing.T) {
  ('i-new','Jordan Lee','100000000000000802','user-leadership','link','h-new',3,4,'user-director')`)
 	e.exec(`UPDATE invites SET onboarded_at=5 WHERE id='i-new'`)
 	e.exec(`INSERT INTO invite_subteams(invite_id,subteam_id) VALUES('i-old','team-operations'),('i-old','team-design'),('i-new','team-operations')`)
-	if got := teamIDs(e.mustOK(e.get("/api/officers/user-director", d)), "officer", "subteams"); got != "team-operations" {
+	if got := teamIDs(e.mustOK(e.get("/api/officers/user-director", d)), "officer", "subteams"); got != "team-coordination,team-operations" {
 		t.Fatalf("starting profile teams = %q", got)
 	}
 	expectStatus(t, "director restores a design team through their older invite", e.do("PATCH", "/api/invites/i-old", map[string]any{"subteamIds": []string{"team-operations", "team-design"}}, d), 403)

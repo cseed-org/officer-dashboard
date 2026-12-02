@@ -7,7 +7,7 @@ const PAGES = ['/buildspace-launchpad', '/events', '/finance', '/settings', '/de
 
 for (const path of PAGES) {
   test(`${path} fits the viewport`, async ({ page }) => {
-    const res = await devSignIn(page, { as: 'director' }, path);
+    const res = await devSignIn(page, { as: 'coordinator' }, path);
     expect(res?.ok(), 'dev login failed; is the Go server running with DEV_AUTH=1?').toBe(true);
     await settle(page);
     // clientWidth, not innerWidth: Chromium's mobile zoom-out inflates innerWidth to the overflowing page's width.
@@ -38,7 +38,7 @@ for (const path of PAGES) {
 }
 
 test('StatRow tiles are styled like a Home widget card', async ({ page }) => {
-  await devSignIn(page, { as: 'director' }, '/');
+  await devSignIn(page, { as: 'coordinator' }, '/');
   await settle(page);
   const card = page.locator('[data-block].wc').first();
   await expect(card).toBeVisible();

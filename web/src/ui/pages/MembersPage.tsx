@@ -183,7 +183,7 @@ function Members({ me }: { me: CurrentUser }) {
           </strong>
           <span>Synced daily, last {stamp(data?.lastSync ?? null)}</span>
           {data && !data.connected && (
-            <span>A director can add the server credentials to begin daily sync.</span>
+            <span>Membership sync is set up in the server configuration: once whoever runs the server adds the Cloudflare credentials, daily sync begins.</span>
           )}
           {data?.syncError && (
             <span role="status" class="warn">The latest sync failed. Showing the last successful mirror.</span>
@@ -412,7 +412,7 @@ function Members({ me }: { me: CurrentUser }) {
                       <PersonSection title="Contact and profile">
                         <PersonFacts facts={fields.map(([key, label]) => [label, member[key] || "Not provided", key])} />
                       </PersonSection>
-                      {!director && <p class="muted small">Directors and leadership can edit member records.</p>}
+                      {!director && <p class="muted small">Editing member records requires Edit officers.</p>}
                     </>
                   ),
                 },

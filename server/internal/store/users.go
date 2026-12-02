@@ -57,7 +57,7 @@ type User struct {
 	AccessEmail *string
 	AvatarURL   *string
 	IsOwner     bool
-	Role        string
+	Role        string // Legacy column retained for compatibility and the historical owner constraint.
 	Active      bool
 	Title       *string
 	LastLoginAt *int64
@@ -110,13 +110,6 @@ func (q *Queries) Users(ctx context.Context) ([]User, error) {
 	return out, rows.Err()
 }
 
-// FirstActiveUserWithRole is the dev-login pick: oldest active user with the role who is not
-// a dashboard owner (dev login never grants ownership).
-func (q *Queries) FirstActiveUserWithRole(ctx context.Context, role string) (*User, error) {
-	u, err := scanUser(q.q.QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE role = ? AND active = 1 AND is_owner = 0 ORDER BY created_at, id LIMIT 1`, role))
-	return u, notFound(err)
-}
-
 // InsertUser adds a user. The sign-in email is derived from the school email, the personal
 // email and the flag; u.AccessEmail is ignored.
 func (q *Queries) InsertUser(ctx context.Context, u User) error {
@@ -129,10 +122,9 @@ func (q *Queries) InsertUser(ctx context.Context, u User) error {
 	return q.recomputeAccessEmail(ctx, "users", u.ID, true)
 }
 
-// UserPatch lists the user fields a director may change.
+// UserPatch lists editable user fields.
 type UserPatch struct {
 	Name   Opt[string]
-	Role   Opt[string]
 	Active Opt[bool]
 	Title  Opt[string]
 	Email  Opt[string]
@@ -156,7 +148,6 @@ func (q *Queries) UpdateUser(ctx context.Context, id string, p UserPatch, now in
 		}
 	}
 	add("name", p.Name.Set, p.Name.val())
-	add("role", p.Role.Set, p.Role.val())
 	add("active", p.Active.Set, p.Active.val())
 	add("title", p.Title.Set, p.Title.val())
 	add("email", p.Email.Set, p.Email.val())
@@ -211,9 +202,9 @@ func (q *Queries) InsertSession(ctx context.Context, idHash, userID string, expi
 // SessionByHash returns the live session and its active user, or ErrNotFound.
 func (q *Queries) SessionByHash(ctx context.Context, idHash string, now int64) (*Session, error) {
 	row := q.queryRow(ctx, `SELECT s.id, s.expires_at, s.created_at, u.id, u.discord_id, u.name, u.email, u.school_email, u.personal_email, u.access_use_personal, u.access_email, u.avatar_url, u.role, u.is_owner, u.active, u.title, u.last_login_at, u.created_at, u.updated_at,
-		COALESCE((SELECT group_concat(x, ',') FROM (SELECT m.subteam_id || ':' || t.handles_design AS x FROM officer_subteams m JOIN subteams t ON t.id = m.subteam_id WHERE m.user_id = u.id ORDER BY m.subteam_id)), '')
-		|| '|' || COALESCE((SELECT group_concat(id, ',') FROM (SELECT id FROM subteams WHERE handles_design = 1 ORDER BY id)), '')
-		FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.expires_at > ? AND u.active = 1`, idHash, now)
+		COALESCE((SELECT json_group_array(subteam_id) FROM (SELECT subteam_id FROM officer_subteams WHERE user_id=u.id ORDER BY subteam_id)), '[]')
+        || COALESCE((SELECT json_group_array(json_array(subteam_id, permission)) FROM (SELECT subteam_id, permission FROM team_permissions ORDER BY subteam_id, permission)), '[]')
+        FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.expires_at > ? AND u.active = 1`, idHash, now)
 	var s Session
 	var last *Ms
 	var exp, created Ms

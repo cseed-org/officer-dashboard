@@ -68,8 +68,9 @@ func TestRereview151ProfileSaveNeverEnrols(t *testing.T) {
 func TestRereview151OnlyOwnersChangeTheirOwnSignInAddress(t *testing.T) {
 	e := newEnv(t)
 	owner := e.as("user-leadership")
-	lead := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000904", "name": "Lee Kim", "subteamId": "team-events", "role": "leadership", "schoolEmail": "lee@school.edu"}, owner)).str("user", "id")
+	lead := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000904", "name": "Lee Kim", "subteamId": "team-coordination", "schoolEmail": "lee@school.edu"}, owner)).str("user", "id")
 	onboard(e, lead)
+	e.exec(`INSERT INTO officer_subteams(user_id,subteam_id) VALUES(?,'team-coordination')`, lead)
 	refused(t, "leadership changes own school email", e.do("PATCH", "/api/admin/users/"+lead, map[string]any{"schoolEmail": "lee2@school.edu"}, e.as(lead)), "your own sign-in email")
 	e.mustOK(e.do("PATCH", "/api/admin/users/"+lead, map[string]any{"personalEmail": "lee@home.example"}, e.as(lead))) // not the sign-in address
 	refused(t, "leadership ticks own box", e.do("PATCH", "/api/admin/users/"+lead, map[string]any{"usePersonalEmail": true}, e.as(lead)), "your own sign-in email")

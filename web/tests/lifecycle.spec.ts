@@ -3,7 +3,7 @@ import { devLogin, openDialog, overflow, settle, watchErrors } from './helpers';
 
 /**
  * The full purchase lifecycle through the v2 UI against the real API: an officer creates a
- * club purchase with files in the new-request drawer, a director denies-without-comment
+ * club purchase with files in the new-request drawer, an approver denies-without-comment
  * (blocked), approves, marks it bought with the actual amount, then closes it. A second run
  * covers a reimbursement through payout. Each run creates new requests (agent-e2e marker).
  */
@@ -18,7 +18,7 @@ async function fillRequiredRequest(form: Locator, title: string) {
   await form.getByLabel('justification').fill('Request form regression coverage.');
 }
 
-test('club purchase: officer submits, director approves, records the purchase and closes it', async ({ page }) => {
+test('club purchase: officer submits, an approver approves, records the purchase and closes it', async ({ page }) => {
   const errors = watchErrors(page);
   const marker = `agent-e2e-${Date.now()}`;
   await devLogin(page, 'officer');
@@ -52,7 +52,7 @@ test('club purchase: officer submits, director approves, records the purchase an
   await expect(page).toHaveURL(/\/finance\?id=/);
   const detail = openDialog(page);
   await expect(detail.getByRole('heading', { level: 2, name: `Hack Night pizza ${marker}` })).toBeVisible();
-  await expect(detail.getByText('Submitted. A director has been notified')).toBeVisible();
+  await expect(detail.getByText('Submitted. Your request is awaiting review.')).toBeVisible();
   await expect(detail.locator('[data-status-region]')).toBeFocused();
   await expect(badge(page)).toHaveText('pending');
   await expect(detail.getByText('quote.pdf')).toBeVisible();
@@ -63,8 +63,8 @@ test('club purchase: officer submits, director approves, records the purchase an
   await page.keyboard.press('Escape');
   await expect(page.locator('main').getByRole('link', { name: `Hack Night pizza ${marker}` })).toBeVisible();
 
-  // Director.
-  await devLogin(page, 'director');
+  // An approver (the coordinator).
+  await devLogin(page, 'coordinator');
   await page.goto(url);
   await settle(page);
   const d = openDialog(page);
@@ -89,7 +89,7 @@ test('club purchase: officer submits, director approves, records the purchase an
   expect(errors).toEqual([]);
 });
 
-test('reimbursement: director approves, approves the payout and confirms it was paid', async ({ page }) => {
+test('reimbursement: an approver approves, approves the payout and confirms it was paid', async ({ page }) => {
   const errors = watchErrors(page);
   const marker = `agent-e2e-${Date.now()}`;
   await devLogin(page, 'officer');
@@ -105,7 +105,7 @@ test('reimbursement: director approves, approves the payout and confirms it was 
   await expect(page).toHaveURL(/\/finance\?id=/);
   const url = page.url();
 
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto(url);
   await settle(page);
   const d = openDialog(page);

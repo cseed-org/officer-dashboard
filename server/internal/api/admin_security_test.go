@@ -34,7 +34,7 @@ func pausedDirectorRequest(t *testing.T, e *testEnv, method, path string, body a
 }
 
 func demoteDirector(e *testEnv) {
-	e.exec(`UPDATE users SET role='officer' WHERE id='user-director'`)
+	e.exec(`DELETE FROM officer_subteams WHERE user_id='user-director' AND subteam_id='team-coordination'`)
 }
 
 func TestAdminUserUpdateReloadsDirectorAuthority(t *testing.T) {

@@ -92,7 +92,7 @@ export default function KpiWidget({ id, size, me, overview }: WidgetProps) {
         side={<>{bar}<span class="split-legend"><span><i class="dot" data-hue={usageHue(used)} />{dollars(k.spentCents)} spent</span><span><i class="dot" data-hue="amber" />{dollars(k.committedCents)} committed</span></span></>} />);
     }
     default: {
-      const sub = k.pendingRequests ? `${dollars(k.pendingRequestsCents)} awaiting a director` : 'Nothing waiting';
+      const sub = k.pendingRequests ? `${dollars(k.pendingRequestsCents)} awaiting approval` : 'Nothing waiting';
       return card(wide && k.pendingRequests
         ? <Split main={<><Value>{k.pendingRequests}</Value><span class="stat-sub">{sub}</span></>} side={<PendingTop />} />
         : <div class="stat"><Value>{k.pendingRequests}</Value><span class="stat-sub">{sub}</span></div>);

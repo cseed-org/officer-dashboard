@@ -174,7 +174,7 @@ function ScheduleDetails({
             </div>
           </form>
         ) : (
-          <p class="bs-muted small">Leadership can change the due day.</p>
+          <p class="bs-muted small">People with the Organization settings permission can change the due day.</p>
         )}
       </div>
     </details>

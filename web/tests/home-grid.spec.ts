@@ -77,7 +77,7 @@ const dashed = (page: Page) =>
   );
 
 test.beforeEach(async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
 });
 test.afterEach(async ({ page }) => {
   // Best effort: leave the shared dev account on the default layout for other specs.
@@ -362,8 +362,8 @@ test('Coachmarks spotlight real controls and discard their temporary edit previe
   expect(await savedLayout(page)).toEqual(before);
 });
 
-test('Leadership configures private club links; blank values remove them', async ({ page }) => {
-  await devLogin(page, 'leadership');
+test('The coordinator configures private club links; blank values remove them', async ({ page }) => {
+  await devLogin(page, 'coordinator');
   const settings = await (await page.request.get('/api/club/settings')).json();
   try {
     await page.request.put('/api/club/settings', { data: { ...settings, websiteUrl: 'https://example.org/club', notionUrl: 'https://notion.example/club', driveUrl: 'https://drive.example/club' } });

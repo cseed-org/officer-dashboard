@@ -122,7 +122,7 @@ func (p *peopleIndex) invite(i *store.Invite, now int64) InviteDTO {
 }
 
 func (c *Ctx) invitesList() error {
-	if _, err := c.director(); err != nil {
+	if _, err := c.can(auth.InviteOfficers); err != nil {
 		return err
 	}
 	ctx := c.Context()
@@ -154,7 +154,7 @@ func (c *Ctx) invitesList() error {
 // A Discord ID that already belongs to an account is refused (reactivate them instead);
 // a Discord ID with a pending invite is re-invited: new token, details and expiry.
 func (c *Ctx) inviteCreate() error {
-	u, err := c.director()
+	u, err := c.can(auth.InviteOfficers)
 	if err != nil {
 		return err
 	}
@@ -178,10 +178,9 @@ func (c *Ctx) inviteCreate() error {
 	ctx := c.Context()
 	reinvited := false
 	err = c.S.db.Write(ctx, func(q *store.Queries) error {
-		// Re-read the caller: a director demoted mid-request must not invite.
-		me, err := q.UserByID(ctx, u.ID)
-		if err != nil || !me.Active || !auth.HasRole(me.Role, auth.RoleDirector) {
-			return forbidden("Requires director role")
+		me, err := c.canIn(q, auth.InviteOfficers)
+		if err != nil {
+			return err
 		}
 		if err := requireOrgSetup(ctx, q); err != nil {
 			return err
@@ -212,6 +211,10 @@ func (c *Ctx) inviteCreate() error {
 			issues.Add("subteamIds", "Choose at least one team")
 			return validationError(issues)
 		}
+		if assignErr := canAssignTeams(ctx, q, me, nil, i.SubteamIDs); assignErr != nil {
+			return assignErr
+		}
+
 		// A re-invite keeps each email (and the flag) the invite already has, unless this
 		// request sets it.
 		var had signInEmails
@@ -347,7 +350,7 @@ func (c *Ctx) sendInviteDM(i *store.Invite, inviter *store.User, link string) DM
 // a pending invite keeps its link, and an accepted one also renames the account and moves
 // a saved profile, so the invitee's Confirm step shows the fix straight away.
 func (c *Ctx) inviteUpdate() error {
-	u, err := c.director()
+	_, err := c.can(auth.InviteOfficers)
 	if err != nil {
 		return err
 	}
@@ -365,9 +368,9 @@ func (c *Ctx) inviteUpdate() error {
 	ctx := c.Context()
 	var out InviteDTO
 	err = c.S.db.Write(ctx, func(q *store.Queries) error {
-		me, err := q.UserByID(ctx, u.ID)
-		if err != nil || !me.Active || !auth.HasRole(me.Role, auth.RoleDirector) {
-			return forbidden("Requires director role")
+		me, err := c.canIn(q, auth.InviteOfficers)
+		if err != nil {
+			return err
 		}
 		before, err := q.InviteByID(ctx, c.R.PathValue("id"))
 		if err != nil {
@@ -382,8 +385,11 @@ func (c *Ctx) inviteUpdate() error {
 			if err != nil && !errors.Is(err, store.ErrNotFound) {
 				return err
 			}
-			if target != nil && (target.Role == auth.RoleLeadership || target.IsOwner) {
-				if _, err := c.requireLeadershipIn(q); err != nil {
+			if _, err := c.canIn(q, auth.EditOfficers); err != nil {
+				return err
+			}
+			if target != nil && target.IsOwner {
+				if _, err := c.ownerIn(q); err != nil {
 					return err
 				}
 			}
@@ -396,14 +402,15 @@ func (c *Ctx) inviteUpdate() error {
 			if err := teamsExist(ctx, q, teams); err != nil {
 				return err
 			}
+			if err := canAssignTeams(ctx, q, me, before.SubteamIDs, teams); err != nil {
+				return err
+			}
 			if before.UserID != nil {
-				if err := refuseDesignSelfAdd(ctx, q, me, *before.UserID, before.SubteamIDs, teams); err != nil {
-					return err
-				}
+
 				// The edit also moves a saved profile (below), whose teams may differ from this
 				// invite's: check the additions against those too.
 				if p, err := q.ProfileByUser(ctx, *before.UserID); err == nil {
-					if err := refuseDesignSelfAdd(ctx, q, me, *before.UserID, p.SubteamIDs, teams); err != nil {
+					if err := canAssignTeams(ctx, q, me, p.SubteamIDs, teams); err != nil {
 						return err
 					}
 				} else if !errors.Is(err, store.ErrNotFound) {
@@ -478,13 +485,13 @@ func (c *Ctx) inviteUpdate() error {
 }
 
 func (c *Ctx) inviteRevoke() error {
-	if _, err := c.director(); err != nil {
+	if _, err := c.can(auth.InviteOfficers); err != nil {
 		return err
 	}
 	directorWriteHook()
 	ctx := c.Context()
 	err := c.S.db.Write(ctx, func(q *store.Queries) error {
-		if _, err := c.directorIn(q); err != nil {
+		if _, err := c.canIn(q, auth.InviteOfficers); err != nil {
 			return err
 		}
 		before, err := q.InviteByID(ctx, c.R.PathValue("id"))

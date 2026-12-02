@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strings"
 
-	"officerdashboard/internal/auth"
 	"officerdashboard/internal/store"
 	"officerdashboard/internal/validate"
 )
@@ -222,16 +221,11 @@ func checkAccessEmailFree(ctx context.Context, q *store.Queries, email *string, 
 }
 
 // canSetAccessEmail applies who may change whose sign-in email (their school email, their
-// personal email, or which of the two is used): directors for officers, leadership for
-// directors and leadership, and only an owner for an owner. It reloads the caller inside
-// the write, like the other admin checks.
+// personal email, or which of the two is used). The caller already has Edit officers.
+// Owner targets also require ownership, checked inside the write.
 func (c *Ctx) canSetAccessEmail(q *store.Queries, target *store.User) error {
 	if target.IsOwner {
 		_, err := c.ownerIn(q)
-		return err
-	}
-	if auth.HasRole(target.Role, auth.RoleDirector) {
-		_, err := c.requireLeadershipIn(q)
 		return err
 	}
 	return nil

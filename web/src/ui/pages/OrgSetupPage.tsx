@@ -127,8 +127,8 @@ export default function OrgSetupPage() {
   const load = () => {
     setLoadError(null);
     Promise.all([api('me'), api('clubSettingsGet')]).then(async ([me, club]) => {
-      // Only leadership sets the organization up.
-      if (me.user.role !== 'leadership') {
+      // The dashboard owner completes first-time setup.
+      if (!me.user.isOwner) {
         location.replace('/');
         return;
       }

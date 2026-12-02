@@ -4,7 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test, expect, request as pwRequest, type APIRequestContext, type Page } from '@playwright/test';
-import { devSignIn, overflow, settle, useTheme, watchErrors, type Theme } from './helpers';
+import { devSignIn, overflow, settle, useTheme, watchErrors, type Theme, ownerLoginAvailable } from './helpers';
 
 /**
  * MCP agents (docs/mcp.md), end to end against a live server: the OAuth connect flow in the
@@ -265,11 +265,11 @@ for (const theme of ['light', 'dark'] as Theme[]) {
 test('audit log: agent actions read "Name via Agent", the who filter keeps them, and the AI agents filter', async ({ page, baseURL }) => {
   desktopOnly();
   const errors = watchErrors(page);
-  const a = await connectAgent(baseURL!, 'director', 'Audit Agent');
+  const a = await connectAgent(baseURL!, 'coordinator', 'Audit Agent');
   const created = await tool(a.browser, a.access, 'create_contact', { body: { name: `Audit contact ${Date.now()}`, type: 'speaker' } });
   expect(created.isError, created.text).toBe(false);
   const who = await tool(a.browser, a.access, 'whoami');
-  await devSignIn(page, { as: 'director' }, '/officers?tab=audit');
+  await devSignIn(page, { as: 'coordinator' }, '/officers?tab=audit');
   await settle(page);
   const row = page.locator('.audit-row').filter({ hasText: 'via Audit Agent' }).filter({ hasText: 'created contact' });
   await expect(row.first()).toBeVisible();
@@ -443,7 +443,7 @@ test('MCP session: initialize, role-filtered tools, acting as the officer', asyn
   const ev = new Evidence('acting-as-officer', 'Tools act as the officer, with exactly their permissions', 'Each tool call runs the dashboard API route as the signed-in officer. Officers are not offered director tools, and handler rules (no self-approval) still apply.');
   try {
     const o = await connectAgent(baseURL!, 'officer', 'Claude Code', ev);
-    const d = await connectAgent(baseURL!, 'director', 'Cursor', ev);
+    const d = await connectAgent(baseURL!, 'coordinator', 'Cursor', ev);
     const init = await rpc(o.browser, o.access, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } } });
     ev.step({ label: 'initialize', request: 'initialize (2025-06-18)', status: init.status, body: { protocolVersion: init.json.result.protocolVersion, serverInfo: init.json.result.serverInfo } });
     ev.check(init.json.result.protocolVersion === '2025-06-18', 'negotiates the client protocol version');
@@ -480,14 +480,15 @@ async function purchaseBody(api: APIRequestContext, title: string, submit = fals
   return { type: 'club_purchase', title, vendor: 'E2E vendor', quantity: 1, unitCostCents: 1234, taxShipCents: 0, expenseAccountId: account.id, fundId: lookups.funds[0].id, justification: 'MCP e2e', submit };
 }
 
-for (const role of ['leadership', 'director', 'officer'] as const) {
+for (const role of ['owner', 'coordinator', 'officer'] as const) {
   test(`every tool, live, as ${role}`, async ({ page, baseURL }) => {
     desktopOnly();
+    test.skip(role === 'owner' && !ownerLoginAvailable, 'Requires local owner sign-in');
     const ev = new Evidence(`all-tools-${role}`, `All tools called live as ${role}`, `Each tool offered to a ${role} is called with realistic arguments. "REFUSED ✓" rows are refusals the dashboard makes for this role or this data too (role, Design team, state, local D1 not connected).`);
     try {
       const a = await connectAgent(baseURL!, role, `Sweep ${role}`);
       const offered: string[] = (await rpc(a.browser, a.access, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).json.result.tools.map((t: { name: string }) => t.name);
-      const results = await sweep(a.browser, a.access, role);
+      const results = await sweep(a.browser, a.access, role, new Set(offered));
       const called = new Set(results.map((r) => r.name));
       for (const r of results) ev.step({ label: r.name, status: !r.isError ? 'OK' : r.allowed ? 'REFUSED ✓' : 'ERR', ok: !r.isError || r.allowed, request: r.args, body: r.isError ? r.text : undefined });
       ev.check(offered.every((n) => called.has(n)), `all ${offered.length} offered tools were called`);
@@ -500,12 +501,12 @@ for (const role of ['leadership', 'director', 'officer'] as const) {
 }
 
 /** Calls every tool with arguments that work on the seed data; `allowed` marks expected refusals. */
-async function sweep(api: APIRequestContext, token: string, role: string) {
+async function sweep(api: APIRequestContext, token: string, role: string, offered: Set<string>) {
   const out: { name: string; args: string; isError: boolean; text: string; allowed: boolean }[] = [];
-  const ROLE = { officer: 1, director: 2, leadership: 3 }[role]!;
-  const call = async (name: string, args: Record<string, unknown> = {}, minRole = 1, alsoRefused?: RegExp) => {
+  const fiscalYearOffset = ['officer', 'coordinator', 'owner'].indexOf(role);
+  const call = async (name: string, args: Record<string, unknown> = {}, alsoRefused?: RegExp) => {
     const r = await tool(api, token, name, args);
-    const allowed = (ROLE < minRole && /Not allowed|Unknown tool/.test(r.text)) || (!!alsoRefused && alsoRefused.test(r.text));
+    const allowed = (!offered.has(name) && /Not allowed|Unknown tool/.test(r.text)) || (!!alsoRefused && alsoRefused.test(r.text));
     out.push({ name, args: JSON.stringify(args).slice(0, 110), isError: r.isError, text: r.text.slice(0, 140), allowed });
     return r;
   };
@@ -536,30 +537,30 @@ async function sweep(api: APIRequestContext, token: string, role: string) {
   await call('update_purchase_request', { id: prId, body: { quantity: 3 } });
   await call('attach_receipt', { id: prId, kind: 'quote', filename: 'q.pdf', mimeType: 'application/pdf', contentBase64: pdf });
   await call('submit_purchase_request', { id: prId });
-  await call('approve_purchase_request', { id: prId, body: { comment: 'ok' } }, 2, /own request|self|requester/i);
-  await call('deny_purchase_request', { id: prId, body: { comment: 'no' } }, 2, /own request|self|requester/i);
-  await call('transition_purchase_request', { id: 'req-0004', body: { to: 'fulfilling' } }, 2, /transition|state/i);
+  await call('approve_purchase_request', { id: prId, body: { comment: 'ok' } }, /own request|self|requester/i);
+  await call('deny_purchase_request', { id: prId, body: { comment: 'no' } }, /own request|self|requester/i);
+  await call('transition_purchase_request', { id: 'req-0004', body: { to: 'fulfilling' } }, /transition|state/i);
   const pr3 = await call('create_purchase_request', { body: await purchaseBody(api, `Sweep delete ${stamp}`) });
   await call('delete_purchase_request', { id: pr3.json?.request?.id });
   await call('finance_summary');
   await call('finance_report', { report: role === 'officer' ? 'fund-balances' : 'trial-balance' });
   const budgets = await call('get_budgets');
-  await call('set_budgets', { body: { fiscalYear: budgets.json?.fiscalYear ?? 2027, lines: (budgets.json?.lines ?? []).map((l: any) => ({ accountId: l.account.id, fundId: l.fund?.id ?? null, amountCents: l.amountCents, notes: l.notes ?? '' })) } }, 2);
-  const periods = await call('list_fiscal_periods', {}, 2);
-  await call('create_fiscal_periods', { body: { fiscalYear: 2030 + ROLE } }, 2, /already has fiscal periods/);
+  await call('set_budgets', { body: { fiscalYear: budgets.json?.fiscalYear ?? 2027, lines: (budgets.json?.lines ?? []).map((l: any) => ({ accountId: l.account.id, fundId: l.fund?.id ?? null, amountCents: l.amountCents, notes: l.notes ?? '' })) } });
+  const periods = await call('list_fiscal_periods', {});
+  await call('create_fiscal_periods', { body: { fiscalYear: 2031 + fiscalYearOffset } }, /already has fiscal periods/);
   const open = periods.json?.periods?.find?.((p: any) => !p.closedAt && p.status !== 'closed');
-  await call('close_fiscal_period', { id: open?.id ?? 'period-none', body: { to: 'closed' } }, 2, /not found|cannot|hasn't ended/i);
-  await call('list_accounts', {}, 2);
+  await call('close_fiscal_period', { id: open?.id ?? 'period-none', body: { to: 'closed' } }, /not found|cannot|hasn't ended/i);
+  await call('list_accounts', {});
   await call('list_design_requests');
   await call('get_design_request', { id: 'design-hack-poster' });
   const dr = await call('create_design_request', { body: { title: `Sweep poster ${stamp}`, type: 'poster', brief: 'A poster for the sweep.' } });
   const drId = dr.json?.request?.id;
   await call('update_design_request', { id: drId, body: { urgency: 'high' } });
-  await call('assign_design_request', { id: drId, body: { assigneeId: 'user-riley' } }, 1, /design team/);
-  await call('move_design_request', { id: drId, body: { stage: 'accepted' } }, 1, /design team/);
+  await call('assign_design_request', { id: drId, body: { assigneeId: 'user-riley' } }, /design team/);
+  await call('move_design_request', { id: drId, body: { stage: 'accepted' } }, /design team/);
   await call('comment_on_design_request', { id: drId, body: { body: 'Looks good' } });
   await call('upload_design_file', { id: drId, kind: 'reference', filename: 'r.png', mimeType: 'image/png', contentBase64: png });
-  await call('approve_design_request', { id: drId }, 1, /requester|review|stage/i);
+  await call('approve_design_request', { id: drId }, /requester|review|stage/i);
   await call('delete_design_request', { id: dfe.json?.request?.id });
   await call('list_contacts', { q: 'Maya' });
   await call('get_contact', { id: 'bs-mentor-maya' });
@@ -569,44 +570,44 @@ async function sweep(api: APIRequestContext, token: string, role: string) {
   await call('delete_contact', { id: c.json?.contact?.id });
   const members = await call('list_members', { limit: 2 });
   const mid = members.json?.items?.[0]?.id ?? 'no-such-member';
-  await call('get_member', { id: mid }, 1, /not found|D1 is not connected/i);
-  await call('update_member', { id: mid, body: { pronouns: 'they/them', auditNote: 'sweep' } }, 2, /not found|D1 is not connected/i);
-  await call('export_members_csv', { limit: 2 }, 2);
+  await call('get_member', { id: mid }, /not found|D1 is not connected/i);
+  await call('update_member', { id: mid, body: { pronouns: 'they/them', auditNote: 'sweep' } }, /not found|D1 is not connected/i);
+  await call('export_members_csv', { limit: 2 });
   await call('list_officers');
   await call('get_officer', { id: 'user-priya' });
   await call('get_officer_activity', { id: 'user-priya' });
-  await call('update_officer', { id: 'user-priya', body: { title: 'VP Events' } }, 2);
+  await call('update_officer', { id: 'user-priya', body: { title: 'VP Events' } });
   await call('buildspace_overview');
   await call('save_buildspace_project', { id: `bs-sweep-${role}`, body: { name: 'Sweep Project', description: 'd', track: 'Software', stage: 'Building', links: [], mentorIds: [], cohortId: 'cohort-fall-2026' } });
   await call('save_buildspace_person', { id: `bs-sweep-person-${role}`, body: { name: 'Sweep Person', projectId: `bs-sweep-${role}`, joinedOn: '2026-11-01' } });
   await call('log_buildspace_activity', { body: { projectId: `bs-sweep-${role}`, personId: `bs-sweep-person-${role}`, kind: 'request', date: '2026-11-15', body: 'stuck', status: 'open' } });
-  await call('resolve_buildspace_activity', { id: 'bs-a2' }, 1, /resolved|Only requests/);
-  await call('set_buildspace_schedule', { body: { dueWeekday: 5, dueTime: '17:00' } }, 3);
+  await call('resolve_buildspace_activity', { id: 'bs-a2' }, /resolved|Only requests/);
+  await call('set_buildspace_schedule', { body: { dueWeekday: 5, dueTime: '17:00' } });
   // Launchpad cohorts, accounts and mentor roster (#83). The dev server has no invite email,
   // so the invite tools answer "not configured": through an agent invites are email-only.
-  const cohort = await call('create_launchpad_cohort', { body: { name: `Sweep ${role} ${stamp}`, startsOn: '2027-01-05' } }, 2);
+  const cohort = await call('create_launchpad_cohort', { body: { name: `Sweep ${role} ${stamp}`, startsOn: '2027-01-05' } });
   const cohortId = cohort.json?.cohort?.id ?? 'no-such-cohort';
-  await call('update_launchpad_cohort', { id: cohortId, body: { endsOn: '2027-03-20' } }, 2);
-  await call('invite_launchpad_builders', { id: 'cohort-fall-2026', body: { invites: [{ email: `sweep.${role}@uw.example` }] } }, 1, /not configured/);
-  await call('resend_launchpad_invite', { id: 'lp-invite-sky' }, 1, /not configured/);
-  await call('revoke_launchpad_invite', { id: 'lp-invite-dev' }, 1, /not found/i);
-  await call('disable_launchpad_account', { id: 'lp-account-maya' }, 2);
-  await call('enable_launchpad_account', { id: 'lp-account-maya' }, 2);
-  await call('invite_launchpad_mentor', { contactId: 'bs-mentor-maya', body: {} }, 2, /not configured/);
+  await call('update_launchpad_cohort', { id: cohortId, body: { endsOn: '2027-03-20' } });
+  await call('invite_launchpad_builders', { id: 'cohort-fall-2026', body: { invites: [{ email: `sweep.${role}@uw.example` }] } }, /not configured/);
+  await call('resend_launchpad_invite', { id: 'lp-invite-sky' }, /not configured/);
+  await call('revoke_launchpad_invite', { id: 'lp-invite-dev' }, /not found/i);
+  await call('disable_launchpad_account', { id: 'lp-account-maya' });
+  await call('enable_launchpad_account', { id: 'lp-account-maya' });
+  await call('invite_launchpad_mentor', { contactId: 'bs-mentor-maya', body: {} }, /not configured/);
   await call('set_launchpad_mentor_settings', { contactId: 'bs-mentor-maya', body: { available: true, maxProjects: null } });
   const plan = await call('preview_launchpad_mentor_assignment', { id: 'cohort-fall-2026' });
-  await call('apply_launchpad_mentor_assignment', { id: 'cohort-fall-2026', body: { assignments: plan.json?.assignments?.length ? plan.json.assignments : [{ projectId: `bs-sweep-${role}`, mentorId: 'bs-mentor-maya' }] } }, 1, /out of date/);
+  await call('apply_launchpad_mentor_assignment', { id: 'cohort-fall-2026', body: { assignments: plan.json?.assignments?.length ? plan.json.assignments : [{ projectId: `bs-sweep-${role}`, mentorId: 'bs-mentor-maya' }] } }, /out of date/);
   await call('save_buildspace_person', { id: `bs-sweep-del-${role}`, body: { name: 'Sweep Delete', projectId: `bs-sweep-${role}`, joinedOn: '2026-11-01' } });
   await call('archive_launchpad_person', { id: `bs-sweep-person-${role}` });
   await call('restore_launchpad_person', { id: `bs-sweep-person-${role}` });
-  await call('delete_launchpad_person', { id: `bs-sweep-del-${role}` }, 2);
+  await call('delete_launchpad_person', { id: `bs-sweep-del-${role}` });
   await call('archive_launchpad_project', { id: `bs-sweep-${role}` });
   await call('restore_launchpad_project', { id: `bs-sweep-${role}` });
   await call('save_buildspace_project', { id: `bs-sweep-del-${role}`, body: { name: 'Sweep Delete', description: 'd', track: 'Software', stage: 'Ideating', links: [], mentorIds: [], cohortId: 'cohort-fall-2026' } });
-  await call('delete_launchpad_project', { id: `bs-sweep-del-${role}` }, 2);
-  await call('delete_launchpad_cohort', { id: cohortId }, 2);
+  await call('delete_launchpad_project', { id: `bs-sweep-del-${role}` });
+  await call('delete_launchpad_cohort', { id: cohortId });
   const prof = await call('get_my_profile');
-  await call('update_my_profile', { body: { phone: '+1 206 555 0100', birthday: '01-15', subteamId: prof.json?.profile?.subteamId ?? undefined } }, 1, /subteam/i);
+  await call('update_my_profile', { body: { phone: '+1 206 555 0100', birthday: '01-15', subteamId: prof.json?.profile?.subteamId ?? undefined } }, /subteam/i);
   await call('delete_event', { id: evId });
   return out;
 }
@@ -680,8 +681,8 @@ test('concurrency and rate limit: 120 parallel calls, then 429 for that agent on
   desktopOnly();
   const ev = new Evidence('concurrency', '120 parallel calls, then the per-agent rate limit', 'One agent fires its whole budget at once: 90 reads and 30 contact creations (120 calls, the per-connection limit per minute). Its next calls get 429 with Retry-After; another agent of the same officer is unaffected.');
   try {
-    const a = await connectAgent(baseURL!, 'director', 'Stress');
-    const other = await connectAgent(baseURL!, 'director', 'Stress (second agent)');
+    const a = await connectAgent(baseURL!, 'coordinator', 'Stress');
+    const other = await connectAgent(baseURL!, 'coordinator', 'Stress (second agent)');
     const tag = `Stress ${Date.now()}`;
     const t0 = Date.now();
     const rs = await Promise.all(Array.from({ length: 120 }, (_, i) => (i % 4 === 0 ? tool(a.browser, a.access, 'create_contact', { body: { name: `${tag} ${i}`, type: 'speaker' } }) : tool(a.browser, a.access, ['list_events', 'whoami', 'search', 'list_design_requests'][i % 4]!, i % 4 === 2 ? { q: 'hack' } : {}))));
@@ -709,7 +710,7 @@ test('revocation: disconnect and deactivation cut the agent off at once', async 
     const mine = list.agents.find((x: { clientName: string }) => x.clientName === 'Revoke me');
     ev.step({ label: 'Connected agents', request: 'GET /api/me/agents', status: 200, body: mine });
     ev.check(!!mine, 'the agent is listed');
-    const director = await session(baseURL!, 'director');
+    const director = await session(baseURL!, 'coordinator');
     const foreign = await director.delete(`/api/me/agents/${mine.id}`);
     ev.step({ label: "another officer's disconnect", request: `DELETE /api/me/agents/${mine.id} (director)`, status: foreign.status() });
     ev.check(foreign.status() === 404, "nobody disconnects someone else's agent");
@@ -803,7 +804,7 @@ for (const name of GO_TESTS) {
 // ───────────────────────────── real clients (optional) ─────────────────────────────
 
 /** The official MCP TypeScript SDK client (scripts/mcp-sdk-e2e.mjs). MCP_SDK_E2E=1 after `npm i --no-save @modelcontextprotocol/sdk` at the root. */
-for (const role of ['officer', 'director']) {
+for (const [role, userId] of [['officer', 'user-priya'], ['coordinator', 'user-director']] as const) {
   test(`official MCP SDK client, end to end, as ${role}`, async ({ page, baseURL }) => {
     desktopOnly();
     test.skip(!process.env.MCP_SDK_E2E, 'set MCP_SDK_E2E=1 (needs @modelcontextprotocol/sdk at the root)');
@@ -815,8 +816,8 @@ for (const role of ['officer', 'director']) {
       ev.check(/registered client mcp_/.test(out), 'the SDK registered itself (RFC 7591)');
       ev.check(/Allow → .*code\? true/.test(out), 'the consent page issued a code');
       ev.check(/saved tokens, expires_in 3600/.test(out), 'the SDK exchanged it with PKCE');
-      ev.check(new RegExp(`whoami → .*\\(${role}\\)`).test(out), `tools run as the ${role}`);
-      ev.check(role === 'officer' ? /approve_purchase_request → refused/.test(out) : /approve_purchase_request → APPROVED/.test(out), role === 'officer' ? 'approval refused for an officer' : 'a director approves');
+      ev.check(new RegExp(`whoami → .*\\(${userId}\\)`).test(out), `tools run as the ${role}`);
+      ev.check(role === 'officer' ? /approve_purchase_request → refused/.test(out) : /approve_purchase_request → APPROVED/.test(out), role === 'officer' ? 'approval refused for an officer' : 'the coordinator approves');
       ev.check(res.status === 0 && /E2E OK/.test(out), 'the run completes');
     } finally {
       await ev.render(page);

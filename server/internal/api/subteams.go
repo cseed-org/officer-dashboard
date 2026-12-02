@@ -17,7 +17,8 @@ type TeamDTO struct {
 	Name    string `json:"name"`
 	Members int    `json:"members"`
 	// HandlesDesign: the team's members run the design desk.
-	HandlesDesign bool `json:"handlesDesign"`
+	HandlesDesign bool              `json:"handlesDesign"`
+	Permissions   []auth.Permission `json:"permissions"`
 }
 
 // maxTeamsPerPerson bounds a subteamIds list; no organization has this many teams.
@@ -120,7 +121,11 @@ func (c *Ctx) subteamsList() error {
 		}
 		out = make([]TeamDTO, len(teams))
 		for i, t := range teams {
-			out[i] = TeamDTO{ID: t.ID, Name: t.Name, Members: members[t.ID], HandlesDesign: t.HandlesDesign}
+			permissions, err := q.TeamPermissions(c.Context(), t.ID)
+			if err != nil {
+				return err
+			}
+			out[i] = TeamDTO{ID: t.ID, Name: t.Name, Members: members[t.ID], HandlesDesign: t.HandlesDesign, Permissions: permissions}
 		}
 		return nil
 	})
@@ -150,7 +155,7 @@ func (c *Ctx) teamBody(create bool) (store.SubteamPatch, error) {
 }
 
 func (c *Ctx) subteamCreate() error {
-	if _, err := c.requireLeadership(); err != nil {
+	if _, err := c.can(auth.ManageTeams); err != nil {
 		return err
 	}
 	body, err := c.teamBody(true)
@@ -159,25 +164,35 @@ func (c *Ctx) subteamCreate() error {
 	}
 	ctx := c.Context()
 	var team *store.Subteam
+	var permissions []auth.Permission
 	err = c.S.db.Write(ctx, func(q *store.Queries) error {
-		if _, err := c.requireLeadershipIn(q); err != nil {
+		if _, err := c.canIn(q, auth.ManageTeams); err != nil {
 			return err
+		}
+		if body.HandlesDesign != nil && *body.HandlesDesign {
+			if err := c.canGrantTeamPermission(q, auth.HandlesDesign); err != nil {
+				return err
+			}
 		}
 		if team, err = q.CreateSubteam(ctx, auth.UUID(), *body.Name, body.HandlesDesign != nil && *body.HandlesDesign); err != nil {
 			return teamError(err, store.SubteamUse{})
+		}
+		permissions, err = q.TeamPermissions(ctx, team.ID)
+		if err != nil {
+			return err
 		}
 		return c.audit(ctx, q, "subteam.created", "subteam", team.ID, nil, team)
 	})
 	if err != nil {
 		return err
 	}
-	writeJSON(c.W, 201, map[string]any{"subteam": TeamDTO{ID: team.ID, Name: team.Name, HandlesDesign: team.HandlesDesign}})
+	writeJSON(c.W, 201, map[string]any{"subteam": TeamDTO{ID: team.ID, Name: team.Name, HandlesDesign: team.HandlesDesign, Permissions: permissions}})
 	return nil
 }
 
 // subteamRename changes a team's name, its "handles design requests" switch, or both.
 func (c *Ctx) subteamRename() error {
-	if _, err := c.requireLeadership(); err != nil {
+	if _, err := c.can(auth.ManageTeams); err != nil {
 		return err
 	}
 	body, err := c.teamBody(false)
@@ -188,12 +203,17 @@ func (c *Ctx) subteamRename() error {
 	id := c.R.PathValue("id")
 	var out TeamDTO
 	err = c.S.db.Write(ctx, func(q *store.Queries) error {
-		if _, err := c.requireLeadershipIn(q); err != nil {
+		if _, err := c.canIn(q, auth.ManageTeams); err != nil {
 			return err
 		}
 		before, err := q.SubteamByID(ctx, id)
 		if err != nil {
 			return teamError(err, store.SubteamUse{})
+		}
+		if body.HandlesDesign != nil && *body.HandlesDesign != before.HandlesDesign {
+			if err := c.canGrantTeamPermission(q, auth.HandlesDesign); err != nil {
+				return err
+			}
 		}
 		team, err := q.UpdateSubteam(ctx, id, body)
 		if err != nil {
@@ -203,7 +223,11 @@ func (c *Ctx) subteamRename() error {
 		if err != nil {
 			return err
 		}
-		out = TeamDTO{ID: team.ID, Name: team.Name, Members: use.Profiles, HandlesDesign: team.HandlesDesign}
+		permissions, err := q.TeamPermissions(ctx, id)
+		if err != nil {
+			return err
+		}
+		out = TeamDTO{ID: team.ID, Name: team.Name, Members: use.Profiles, HandlesDesign: team.HandlesDesign, Permissions: permissions}
 		action := "subteam.renamed"
 		if before.Name == team.Name {
 			action = "subteam.updated"
@@ -221,18 +245,24 @@ func (c *Ctx) subteamRename() error {
 // unless ?reassignTo=<team id> says where its events go, and which team people and invites
 // with no other team get.
 func (c *Ctx) subteamDelete() error {
-	if _, err := c.requireLeadership(); err != nil {
+	if _, err := c.can(auth.ManageTeams); err != nil {
 		return err
 	}
 	ctx := c.Context()
 	id, to := c.R.PathValue("id"), c.R.URL.Query().Get("reassignTo")
 	err := c.S.db.Write(ctx, func(q *store.Queries) error {
-		if _, err := c.requireLeadershipIn(q); err != nil {
+		actor, err := c.canIn(q, auth.ManageTeams)
+		if err != nil {
 			return err
 		}
 		before, err := q.SubteamByID(ctx, id)
 		if err != nil {
 			return teamError(err, store.SubteamUse{})
+		}
+		if to != "" {
+			if err := canAssignTeams(ctx, q, actor, nil, []string{to}); err != nil {
+				return err
+			}
 		}
 		use, err := q.DeleteSubteam(ctx, id, to)
 		if err != nil {
@@ -249,26 +279,5 @@ func (c *Ctx) subteamDelete() error {
 	}
 	c.W.Header().Set("Cache-Control", "no-store")
 	c.W.WriteHeader(204)
-	return nil
-}
-
-// refuseDesignSelfAdd answers 403 when actor, without leadership (owners count, as in
-// choosesOwnTeams), adds themself to a team that handles design requests: those teams carry
-// design-desk powers. had is the target's current teams and want the new list; only teams
-// want adds are checked, so keeping a design team someone else gave them is fine. Call it
-// inside the write transaction with the actor read there.
-func refuseDesignSelfAdd(ctx context.Context, q *store.Queries, actor *store.User, targetID string, had, want []string) error {
-	if actor.ID != targetID || choosesOwnTeams(actor) {
-		return nil
-	}
-	all, err := q.Subteams(ctx)
-	if err != nil {
-		return err
-	}
-	for _, team := range all {
-		if team.HandlesDesign && slices.Contains(want, team.ID) && !slices.Contains(had, team.ID) {
-			return forbidden("Ask another director to add you to " + team.Name + ": it handles design requests")
-		}
-	}
 	return nil
 }

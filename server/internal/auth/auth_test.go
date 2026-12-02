@@ -6,43 +6,41 @@ import (
 	"testing"
 )
 
-func TestHasRole(t *testing.T) {
-	for _, tc := range []struct {
-		actual, required string
-		want             bool
-	}{
-		{"leadership", "director", true}, {"leadership", "leadership", true}, {"leadership", "officer", true},
-		{"director", "leadership", false}, {"officer", "leadership", false}, {"bogus", "bogus", false}, {"leadership", "bogus", false},
-	} {
-		if got := HasRole(tc.actual, tc.required); got != tc.want {
-			t.Errorf("HasRole(%q,%q)=%v", tc.actual, tc.required, got)
+func TestPermissionKeys(t *testing.T) {
+	keys := map[Permission]bool{}
+	for _, permission := range Permissions() {
+		if !permission.Valid() || keys[permission] {
+			t.Fatalf("invalid or repeated permission %q", permission)
 		}
+		keys[permission] = true
 	}
-
-	if !HasRole("director", "officer") || !HasRole("director", "director") || !HasRole("officer", "officer") {
-		t.Error("directors do everything officers can")
+	if len(keys) != 12 {
+		t.Fatalf("got %d permission keys", len(keys))
 	}
-	if HasRole("officer", "director") {
-		t.Error("officers stay out of director actions")
+	for _, legacy := range []Permission{"leadership", "director", "officer", "manage_members"} {
+		if legacy.Valid() {
+			t.Fatalf("unexpected permission %q", legacy)
+		}
 	}
 }
 
-func TestRequiredRoleForPath(t *testing.T) {
-	cases := map[string]string{
-		"/login": "", "/auth/callback": "", "/api/health": "",
-		"/admin/users": "officer", "/admin": "officer", "/api/admin/tokens": "director",
-		"/administrivia": "officer", "/": "officer", "/requests/new": "officer", "/api/overview": "officer",
-		"/api/ingest/luma": "", "/api/agent/jobs": "",
-	}
-	for path, want := range cases {
-		if got := RequiredRoleForPath(path); got != want {
-			t.Errorf("RequiredRoleForPath(%q) = %q want %q", path, got, want)
+func TestRequiresOfficerSession(t *testing.T) {
+	for _, tc := range []struct {
+		path string
+		want bool
+	}{
+		{"/api/admin/users", true}, {"/api/events", true}, {"/api/health", false},
+		{"/api/ingest/luma", false}, {"/api/agent/jobs", false}, {"/api/orgcal/events", false},
+		{"/api/portal/me", false}, {"/api/portalized", true},
+	} {
+		if got := RequiresOfficerSession(tc.path); got != tc.want {
+			t.Errorf("RequiresOfficerSession(%q) = %t, want %t", tc.path, got, tc.want)
 		}
 	}
 }
 
 func TestDecideLogin(t *testing.T) {
-	officer := &KnownUser{ID: "u1", Role: "officer", Active: true}
+	officer := &KnownUser{ID: "u1", Active: true}
 	if d := DecideLogin(officer); d.Kind != SignIn || d.UserID != "u1" {
 		t.Errorf("active user: %+v", d)
 	}

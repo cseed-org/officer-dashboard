@@ -31,7 +31,7 @@ func readCohortDates(r *validate.Reader, startReq bool) (name, starts validate.F
 }
 
 func (c *Ctx) launchpadCohortCreate() error {
-	if _, err := c.director(); err != nil {
+	if _, err := c.can(auth.ManageLaunchpad); err != nil {
 		return err
 	}
 	now := c.S.nowMs()
@@ -50,7 +50,7 @@ func (c *Ctx) launchpadCohortCreate() error {
 	}
 	var out store.LaunchpadCohort
 	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
-		if _, err := c.directorIn(q); err != nil {
+		if _, err := c.canIn(q, auth.ManageLaunchpad); err != nil {
 			return err
 		}
 		if taken, err := q.LaunchpadCohortNameTaken(c.Context(), co.Name, ""); err != nil || taken {
@@ -76,7 +76,7 @@ func (c *Ctx) launchpadCohortCreate() error {
 }
 
 func (c *Ctx) launchpadCohortUpdate() error {
-	if _, err := c.director(); err != nil {
+	if _, err := c.can(auth.ManageLaunchpad); err != nil {
 		return err
 	}
 	var name, starts, ends, status validate.Field[string]
@@ -89,7 +89,7 @@ func (c *Ctx) launchpadCohortUpdate() error {
 	id := c.R.PathValue("id")
 	var out store.LaunchpadCohort
 	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
-		if _, err := c.directorIn(q); err != nil {
+		if _, err := c.canIn(q, auth.ManageLaunchpad); err != nil {
 			return err
 		}
 		before, err := q.LaunchpadCohort(c.Context(), id)
@@ -143,13 +143,13 @@ func (c *Ctx) launchpadCohortUpdate() error {
 }
 
 func (c *Ctx) launchpadCohortDelete() error {
-	if _, err := c.director(); err != nil {
+	if _, err := c.can(auth.ManageLaunchpad); err != nil {
 		return err
 	}
 	directorWriteHook()
 	id := c.R.PathValue("id")
 	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
-		if _, err := c.directorIn(q); err != nil {
+		if _, err := c.canIn(q, auth.ManageLaunchpad); err != nil {
 			return err
 		}
 		before, err := q.LaunchpadCohort(c.Context(), id)
@@ -296,7 +296,7 @@ func launchpadInviteMessage(it issued, link string) calendar.Message {
 }
 
 func (c *Ctx) launchpadInvite() error {
-	u, err := c.officer()
+	u, err := c.can(auth.ManageLaunchpad)
 	if err != nil {
 		return err
 	}
@@ -330,6 +330,9 @@ func (c *Ctx) launchpadInvite() error {
 	cohortID := c.R.PathValue("id")
 	now := c.S.nowMs()
 	err = c.S.db.Write(c.Context(), func(q *store.Queries) error {
+		if _, err := c.canIn(q, auth.ManageLaunchpad); err != nil {
+			return err
+		}
 		co, err := q.LaunchpadCohort(c.Context(), cohortID)
 		if errors.Is(err, store.ErrNotFound) {
 			return notFoundErr("Cohort not found")
@@ -389,25 +392,21 @@ func (c *Ctx) launchpadInvite() error {
 	return nil
 }
 
-// accountAction loads an account in a write transaction and checks who may manage it:
-// directors for mentor accounts (and for the director-only actions), officers otherwise.
-func (c *Ctx) accountAction(directorOnly bool, fn func(q *store.Queries, a *store.LaunchpadAccount) error) error {
-	_, err := c.officer()
-	if err != nil {
+// accountAction reloads the caller's permission in the same transaction as the account.
+func (c *Ctx) accountAction(fn func(q *store.Queries, a *store.LaunchpadAccount) error) error {
+	if _, err := c.can(auth.ManageLaunchpad); err != nil {
 		return err
 	}
 	directorWriteHook()
 	return c.S.db.Write(c.Context(), func(q *store.Queries) error {
+		if _, err := c.canIn(q, auth.ManageLaunchpad); err != nil {
+			return err
+		}
 		a, err := q.LaunchpadAccount(c.Context(), c.R.PathValue("id"))
 		if errors.Is(err, store.ErrNotFound) {
 			return notFoundErr("Account not found")
 		} else if err != nil {
 			return err
-		}
-		if directorOnly || a.Kind == "mentor" {
-			if _, err := c.directorIn(q); err != nil {
-				return err
-			}
 		}
 		return fn(q, &a)
 	})
@@ -433,7 +432,7 @@ func (c *Ctx) launchpadAccountResend() error {
 		return err
 	}
 	var it issued
-	err := c.accountAction(false, func(q *store.Queries, a *store.LaunchpadAccount) error {
+	err := c.accountAction(func(q *store.Queries, a *store.LaunchpadAccount) error {
 		if a.Status != "invited" {
 			return conflict("Only pending invites can be resent")
 		}
@@ -464,7 +463,7 @@ func (c *Ctx) launchpadAccountResend() error {
 
 func (c *Ctx) launchpadAccountSetStatus(disable bool) error {
 	var out store.LaunchpadAccount
-	err := c.accountAction(true, func(q *store.Queries, a *store.LaunchpadAccount) error {
+	err := c.accountAction(func(q *store.Queries, a *store.LaunchpadAccount) error {
 		before := *a
 		if disable {
 			if a.Status == "disabled" {
@@ -506,7 +505,7 @@ func (c *Ctx) launchpadAccountDisable() error { return c.launchpadAccountSetStat
 func (c *Ctx) launchpadAccountEnable() error  { return c.launchpadAccountSetStatus(false) }
 
 func (c *Ctx) launchpadAccountRevoke() error {
-	err := c.accountAction(false, func(q *store.Queries, a *store.LaunchpadAccount) error {
+	err := c.accountAction(func(q *store.Queries, a *store.LaunchpadAccount) error {
 		if a.Status != "invited" {
 			return conflict("Only pending invites can be revoked; disable an active account instead")
 		}
@@ -525,7 +524,7 @@ func (c *Ctx) launchpadAccountRevoke() error {
 // ── mentor roster ──
 
 func (c *Ctx) launchpadMentorInvite() error {
-	u, err := c.director()
+	u, err := c.can(auth.ManageLaunchpad)
 	if err != nil {
 		return err
 	}
@@ -545,7 +544,7 @@ func (c *Ctx) launchpadMentorInvite() error {
 	contactID := c.R.PathValue("contactId")
 	var it issued
 	err = c.S.db.Write(c.Context(), func(q *store.Queries) error {
-		u, err = c.directorIn(q)
+		u, err = c.canIn(q, auth.ManageLaunchpad)
 		if err != nil {
 			return err
 		}
@@ -598,7 +597,7 @@ func (c *Ctx) launchpadMentorInvite() error {
 }
 
 func (c *Ctx) launchpadMentorSettings() error {
-	if _, err := c.officer(); err != nil {
+	if _, err := c.can(auth.ManageLaunchpad); err != nil {
 		return err
 	}
 	var available validate.Field[bool]
@@ -615,6 +614,9 @@ func (c *Ctx) launchpadMentorSettings() error {
 	contactID := c.R.PathValue("contactId")
 	var out store.BuildspaceMentor
 	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
+		if _, err := c.canIn(q, auth.ManageLaunchpad); err != nil {
+			return err
+		}
 		b, err := q.Buildspace(c.Context())
 		if err != nil {
 			return err
@@ -770,7 +772,7 @@ func liveCohort(ctx context.Context, q *store.Queries, id string) (store.Buildsp
 }
 
 func (c *Ctx) launchpadAutoAssignPreview() error {
-	if _, err := c.officer(); err != nil {
+	if _, err := c.can(auth.ManageLaunchpad); err != nil {
 		return err
 	}
 	b, err := liveCohort(c.Context(), c.S.db.Read(), c.R.PathValue("id"))
@@ -783,7 +785,7 @@ func (c *Ctx) launchpadAutoAssignPreview() error {
 }
 
 func (c *Ctx) launchpadAutoAssign() error {
-	if _, err := c.officer(); err != nil {
+	if _, err := c.can(auth.ManageLaunchpad); err != nil {
 		return err
 	}
 	var pairs []assignment
@@ -802,6 +804,9 @@ func (c *Ctx) launchpadAutoAssign() error {
 	}
 	cohortID := c.R.PathValue("id")
 	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
+		if _, err := c.canIn(q, auth.ManageLaunchpad); err != nil {
+			return err
+		}
 		b, err := liveCohort(c.Context(), q, cohortID)
 		if err != nil {
 			return err
@@ -844,22 +849,22 @@ func (c *Ctx) launchpadAutoAssign() error {
 // ── archive, restore, delete ──
 
 // registerWrite runs fn with the whole register in a write transaction.
-func (c *Ctx) registerWrite(directorOnly bool, fn func(q *store.Queries, b *store.Buildspace) error) error {
+func (c *Ctx) registerWrite(requiresManage bool, fn func(q *store.Queries, b *store.Buildspace) error) error {
 	var err error
-	if directorOnly {
-		_, err = c.director()
+	if requiresManage {
+		_, err = c.can(auth.ManageLaunchpad)
 	} else {
 		_, err = c.officer()
 	}
 	if err != nil {
 		return err
 	}
-	if directorOnly {
+	if requiresManage {
 		directorWriteHook()
 	}
 	err = c.S.db.Write(c.Context(), func(q *store.Queries) error {
-		if directorOnly {
-			if _, err := c.directorIn(q); err != nil {
+		if requiresManage {
+			if _, err := c.canIn(q, auth.ManageLaunchpad); err != nil {
 				return err
 			}
 		}

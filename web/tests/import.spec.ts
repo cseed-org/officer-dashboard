@@ -8,7 +8,7 @@ test('events: a Luma guest CSV creates a new event with the right guest counts',
   const errors = watchErrors(page);
   const stamp = Date.now().toString(36);
   const name = `agent-e2e import ${stamp}`;
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/events?import=1');
   await settle(page);
   const dialog = openDialog(page);

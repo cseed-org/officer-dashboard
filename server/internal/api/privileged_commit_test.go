@@ -143,7 +143,7 @@ func TestP2PrivilegedMutationsReloadAuthorityAtCommit(t *testing.T) {
 	}
 }
 
-func TestP2PrivilegedConditionalAccountsRetainOfficerPolicy(t *testing.T) {
+func TestP2BuilderAccountsAlsoReloadPermissionAtCommit(t *testing.T) {
 	for _, action := range []string{"resend", "revoke"} {
 		t.Run(action, func(t *testing.T) {
 			e := newEnv(t)
@@ -151,16 +151,15 @@ func TestP2PrivilegedConditionalAccountsRetainOfficerPolicy(t *testing.T) {
 			if action == "revoke" {
 				method, path = http.MethodDelete, "/api/buildspace-launchpad/accounts/lp-invite-sky"
 			}
-			// A demotion to officer still allows these builder-account operations,
-			// unlike identical operations targeting mentor accounts.
+			// Account changes require Manage Launchpad for both builders and mentors.
 			r := pausedDirectorRequest(t, e, method, path, nil, func() { demoteDirector(e) })
-			expectStatus(t, "builder operation remains officer-accessible", r, http.StatusOK)
+			expectStatus(t, "builder operation after revocation", r, http.StatusForbidden)
 			if action == "resend" {
-				if r.str("link", "url") == "" {
-					t.Fatal("allowed builder resend did not return its invite link")
+				if r.str("link", "url") != "" {
+					t.Fatal("refused builder resend returned an invite link")
 				}
-			} else if e.scalar(`SELECT count(*) FROM buildspace_launchpad_accounts WHERE id='lp-invite-sky'`) != int64(0) {
-				t.Fatal("allowed builder revoke did not delete its account")
+			} else if e.scalar(`SELECT count(*) FROM buildspace_launchpad_accounts WHERE id='lp-invite-sky'`) != int64(1) {
+				t.Fatal("refused builder revoke changed the account")
 			}
 		})
 	}

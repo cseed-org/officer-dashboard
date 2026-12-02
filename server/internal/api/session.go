@@ -97,7 +97,7 @@ func (s *Server) createSession(ctx context.Context, w http.ResponseWriter, userI
 	return nil
 }
 
-// withAuth attaches the session user, then enforces the path's minimum role: API paths
+// withAuth attaches the session user, then requires an officer session for private dashboard paths: API paths
 // answer 401/403 JSON. Static pages stay public; the data behind them is API-protected.
 func (s *Server) withAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -165,17 +165,13 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 				s.log.Error("session lookup failed", "error", err)
 			}
 		}
-		// Decide the role on the canonical path so "//" and dot segments cannot dodge a
+		// Require a session on the canonical path so "//" and dot segments cannot dodge a
 		// prefix, even if the router behind this middleware later changes.
 		path := cleanPath(r.URL.Path)
 		if strings.HasPrefix(path, "/api/") {
-			if required := auth.RequiredRoleForPath(path); required != "" {
+			if auth.RequiresOfficerSession(path) {
 				if p.user == nil {
 					writeError(w, fail(401, "unauthenticated", "Sign in first"))
-					return
-				}
-				if !auth.HasRole(p.user.Role, required) {
-					writeError(w, forbidden("Requires the "+required+" role"))
 					return
 				}
 			}
@@ -207,7 +203,7 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 
 // permVersionHeader carries a short fingerprint of everything that decides what the signed-in
 // user may see and do. It is computed from the same row every request reads, so any change
-// (role, owner flag, team memberships, any team's design switch) shows on the very next response; the web client compares it
+// (owner flag, team memberships, and team permissions) shows on the very next response; the web client compares it
 // with the value it loaded with and refetches /api/me when it differs. Deactivation needs no
 // version: the session stops resolving and the next request answers 401.
 const permVersionHeader = "X-Perm-Version"
@@ -217,7 +213,7 @@ func permVersion(s *store.Session) string {
 	if s.User.IsOwner {
 		owner = "1"
 	}
-	return auth.SHA256Hex(s.User.Role + "|" + owner + "|" + s.Teams)[:16]
+	return auth.SHA256Hex(owner + "|" + s.Teams)[:16]
 }
 
 // originOK blocks cross-site writes that ride a session cookie: an unsafe request whose
