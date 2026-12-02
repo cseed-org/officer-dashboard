@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.18.0](https://github.com/cseed-org/officer-dashboard/compare/v0.17.0...v0.18.0) (2026-12-02)
+
+
+### Features
+
+* alert Discord when backups are read or a bad request reaches the store ([#162](https://github.com/cseed-org/officer-dashboard/issues/162)) ([096686f](https://github.com/cseed-org/officer-dashboard/commit/096686fc24744bb4cf95ace1fd5c1838bda3049d))
+* manage team permissions in the dashboard ([#164](https://github.com/cseed-org/officer-dashboard/issues/164)) ([78fe954](https://github.com/cseed-org/officer-dashboard/commit/78fe95441ddaebb08a70b76277e1d049f48c758b))
+* permissions granted to teams replace ranks ([#163](https://github.com/cseed-org/officer-dashboard/issues/163)) ([895f706](https://github.com/cseed-org/officer-dashboard/commit/895f7063153c9952686808ed3a93eb2139c876d2))
+
+
+### Bug Fixes
+
+* clear Discord alerts for backups and updates ([#159](https://github.com/cseed-org/officer-dashboard/issues/159)) ([7cd76c1](https://github.com/cseed-org/officer-dashboard/commit/7cd76c1e4b4af01808868f01fd9036d0b953d6ca))
+* finish removing ranks from server messages and search ([#166](https://github.com/cseed-org/officer-dashboard/issues/166)) ([3fe3e21](https://github.com/cseed-org/officer-dashboard/commit/3fe3e21b38e22196fae73a056f35aa220b9858ef))
+* flush kit terminal input before showing prompts ([#168](https://github.com/cseed-org/officer-dashboard/issues/168)) ([dc254fe](https://github.com/cseed-org/officer-dashboard/commit/dc254fe8a281ac12f671bef53b5ef6c78cc0256e))
+* name who approves held sign-in changes and what install-units does ([#167](https://github.com/cseed-org/officer-dashboard/issues/167)) ([2dc2056](https://github.com/cseed-org/officer-dashboard/commit/2dc2056d1371f022df3366c63e6be9e7833af28f))
+* verify recognises Cloudflare Access on the backup store ([#160](https://github.com/cseed-org/officer-dashboard/issues/160)) ([c2d0e3a](https://github.com/cseed-org/officer-dashboard/commit/c2d0e3a7d2c5d8966b4e36c064a1fd1a080c99b1))
+
 ## [0.17.0](https://github.com/cseed-org/officer-dashboard/compare/v0.16.1...v0.17.0) (2026-12-01)
 
 
