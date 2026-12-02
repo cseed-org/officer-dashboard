@@ -352,7 +352,7 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 	}
 	s.alertQuick(ctx, quickRemovals)
 	if newMissing > 0 {
-		s.alert(ctx, "access-sync-drift", "Someone removed people the dashboard had added from its Cloudflare Access group by hand. The dashboard leaves them removed; a director can press Restore access on the Officers page.")
+		s.alert(ctx, "access-sync-drift", "Someone removed people the dashboard had added from its Cloudflare Access group by hand. The dashboard leaves them removed; someone with Approve sign-in changes can press Restore access on the Officers page.")
 	}
 	if plan.Drift && st.DriftAt == nil && !lifted {
 		s.alert(ctx, "access-sync-drift", "The dashboard's Cloudflare Access group changed outside the dashboard (a hand edit, or a restored database). Removals now wait for an owner on the Officers page.")

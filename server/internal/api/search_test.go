@@ -1,7 +1,11 @@
 package api
 
 import (
+	"context"
 	"testing"
+
+	"officerdashboard/internal/auth"
+	"officerdashboard/internal/store"
 )
 
 func kinds(r reply) map[string]int {
@@ -64,7 +68,7 @@ func TestSearchMatchesNumbersVendorsAndIgnoresCase(t *testing.T) {
 	}
 }
 
-func TestSearchShowsUsersAndAccountsOnlyToDirectors(t *testing.T) {
+func TestSearchShowsUsersAndAccountsOnlyToPermissionHolders(t *testing.T) {
 	e := newEnv(t)
 	if r := e.mustOK(e.get("/api/search?q=priya", e.officer())); kinds(r)["user"] != 0 {
 		t.Errorf("officer saw users: %s", r.Raw)
@@ -79,7 +83,7 @@ func TestSearchShowsUsersAndAccountsOnlyToDirectors(t *testing.T) {
 			user = m
 		}
 	}
-	if user["title"] != "Priya Shah" || user["subtitle"] != "VP Events · officer · priya@example.org" || user["href"] != "/officers?person=user-priya" {
+	if user["title"] != "Priya Shah" || user["subtitle"] != "VP Events · priya@example.org" || user["href"] != "/officers?person=user-priya" {
 		t.Errorf("user hit %v", user)
 	}
 	// By email, case-insensitively.
@@ -102,7 +106,7 @@ func TestSearchRanksPrefixMatchesFirstAndHonoursLimit(t *testing.T) {
 	e := newEnv(t)
 	// "hack": the event "Hack Night" starts with it; the request "Hack Night prizes" starts with it too,
 	// while a request merely mentioning it in the vendor would rank lower. That request is
-	// Marcus' draft, which only he and directors can find.
+	// Marcus' draft, which only he and Approve purchases holders can find.
 	r := e.mustOK(e.get("/api/search?q=hack", e.as("user-marcus")))
 	if len(r.list("results")) < 2 || r.str("results", 0, "kind") != "event" || r.str("results", 0, "title") != "Hack Night" {
 		t.Errorf("ranking: %s", r.Raw)
@@ -123,4 +127,60 @@ func TestSearchValidatesAndRequiresSignIn(t *testing.T) {
 	expectStatus(t, "limit 0", e.get("/api/search?q=a&limit=0", e.officer()), 400)
 	expectStatus(t, "limit 51", e.get("/api/search?q=a&limit=51", e.officer()), 400)
 	expectStatus(t, "limit 50", e.get("/api/search?q=a&limit=50", e.officer()), 200)
+}
+
+// Each kind follows the permission that guards it elsewhere: another officer's draft and
+// the chart of accounts need Approve purchases (as the request list and the accounts
+// route), people need Edit officers or Deactivate accounts (as GET /api/admin/users).
+// Holding one never reveals the other's records.
+func TestSearchFollowsThePermissionOfEachKind(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	grant := func(permission auth.Permission, on bool) {
+		t.Helper()
+		if err := e.db.Write(ctx, func(q *store.Queries) error {
+			return q.SetTeamPermission(ctx, "team-events", permission, on)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Priya (Events team) searches for Marcus' draft "Hack Night prizes", the account
+	// "Checking" and the person "Marcus".
+	look := func(who actor) (draft, account, person bool) {
+		t.Helper()
+		for _, q := range []string{"prizes", "checking", "marcus"} {
+			r := e.mustOK(e.get("/api/search?q="+q, who))
+			for _, it := range r.list("results") {
+				m := it.(map[string]any)
+				switch {
+				case m["kind"] == "request" && m["id"] == "req-0006":
+					draft = true
+				case m["kind"] == "account":
+					account = true
+				case m["kind"] == "user" && m["id"] == "user-marcus":
+					person = true
+				}
+			}
+		}
+		return
+	}
+	check := func(name string, who actor, wantDraft, wantAccount, wantPerson bool) {
+		t.Helper()
+		d, a, p := look(who)
+		if d != wantDraft || a != wantAccount || p != wantPerson {
+			t.Errorf("%s: draft %v account %v person %v, want %v %v %v", name, d, a, p, wantDraft, wantAccount, wantPerson)
+		}
+	}
+	check("no permission", e.officer(), false, false, false)
+	check("requester", e.as("user-marcus"), true, false, false)
+	grant(auth.EditOfficers, true)
+	check("Edit officers only", e.officer(), false, false, true)
+	grant(auth.EditOfficers, false)
+	grant(auth.DeactivateAccounts, true)
+	check("Deactivate accounts only", e.officer(), false, false, true)
+	grant(auth.DeactivateAccounts, false)
+	grant(auth.ApprovePurchases, true)
+	check("Approve purchases only", e.officer(), true, true, false)
+	grant(auth.ApprovePurchases, false)
+	check("owner", e.owner(), true, true, true)
 }

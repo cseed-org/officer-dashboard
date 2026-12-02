@@ -512,7 +512,7 @@ export const PurchaseRequestsListQuery = PageQuery.extend({
   status: z
     .union([PurchaseStatus, z.literal('pending')])
     .optional()
-    .describe('`pending` = submitted (awaiting a director)'),
+    .describe('`pending` = submitted (awaiting someone with Approve purchases)'),
   eventId: Id.optional(),
   q: z.string().max(100).optional(),
   /** `deadline` lists only requests with a needed-by date, soonest first. */

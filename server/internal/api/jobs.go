@@ -205,10 +205,10 @@ func (c *Ctx) agentJobClaim() error {
 			return conflict("Job is not available to claim")
 		}
 		if j.Attempts >= 3 {
-			return conflict("Job reached three attempts; a director must resolve the request manually")
+			return conflict("Job reached three attempts; someone who can approve purchases must resolve the request manually")
 		}
 		if r.RequesterID == tok.CreatedBy {
-			return conflict("This token's creator requested the purchase; another director's token must buy it")
+			return conflict("This token's creator requested the purchase; a token made by someone else must buy it")
 		}
 		now := c.S.nowMs()
 		before := jobSnapshot(j)
@@ -274,9 +274,9 @@ func (c *Ctx) agentJobComplete() error {
 		raw, _ := json.Marshal(in.Raw)
 		result := string(raw)
 		// The requester never settles their own request (M1), including through a token they
-		// created. Claims refuse this; one made before that rule is held for another director.
+		// created. Claims refuse this; one made before that rule is held for someone else to settle.
 		if r.RequesterID == tok.CreatedBy {
-			heldMsg = "This token's creator requested the purchase; held for another director to settle"
+			heldMsg = "This token's creator requested the purchase; held for someone else who can approve purchases to settle"
 			j.Status, j.ClaimedByTokenID, j.ClaimedAt, j.LastError, j.ResultJSON, j.UpdatedAt = "held", nil, nil, &heldMsg, &result, store.Ms(now)
 			if err := w.SaveJob(ctx, *j); err != nil {
 				return err
@@ -290,10 +290,10 @@ func (c *Ctx) agentJobComplete() error {
 		}
 		if in.Outcome == "done" {
 			// Automation may not book more than the approved estimate plus tolerance. The
-			// attempt is recorded and the request stays `fulfilling` for a director to settle.
+			// attempt is recorded and the request stays `fulfilling` for an Approve purchases holder to settle.
 			ceiling := purchases.MaxAgentSettlementCents(r.TotalCents, c.S.cfg.Tolerance)
 			if in.Done.ActualCents > ceiling {
-				heldMsg = fmt.Sprintf("Actual %s exceeds the approved %s plus tolerance (max %s); held for director review",
+				heldMsg = fmt.Sprintf("Actual %s exceeds the approved %s plus tolerance (max %s); held for review by someone who can approve purchases",
 					money.Format(in.Done.ActualCents), money.Format(r.TotalCents), money.Format(ceiling))
 				// Terminal for the agent: the claim is cleared and the job is out of `queued`,
 				// so neither a later complete/failed nor a claim can re-queue it and trigger a
