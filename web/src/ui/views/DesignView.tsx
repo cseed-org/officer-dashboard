@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, STORAGE_UNAVAILABLE_MESSAGE } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
-import { isDirector } from '../../lib/session';
+import { can } from '../../lib/session';
 import {
   DESIGN_STAGES,
   DESIGN_TYPES,
@@ -137,8 +137,8 @@ export default function DesignView({ me }: { me: CurrentUser }) {
   const viewer = (d: DesignRequestsListResponse): Viewer => ({
     id: me.id,
     isDesigner: d.viewer.isDesigner,
-    isWorker: d.viewer.canAssign || isDirector(me),
-    isLeadership: me.role === 'leadership',
+    isWorker: d.viewer.canAssign,
+    isLeadership: me.isOwner,
   });
 
   const moving = useRef(false);
@@ -146,7 +146,7 @@ export default function DesignView({ me }: { me: CurrentUser }) {
   // Toast callbacks (Undo) and delivered history read the latest list through this ref, never
   // a snapshot from the render that created them.
   const move = async (item: DesignRequestItem, to: DesignStage, opts: { undoing?: boolean } = {}) => {
-    if (to === 'delivered' && !confirm('Deliver without the requester’s approval? This leadership override will be recorded in the audit log.')) return;
+    if (to === 'delivered' && !confirm('Deliver without the requester’s approval? This owner override will be recorded in the audit log.')) return;
     const state = latest.current;
     if (state.status !== 'ready' || moving.current) return;
     moving.current = true;
@@ -237,7 +237,7 @@ export default function DesignView({ me }: { me: CurrentUser }) {
         onSelect: () => setParams({ id: item.id }),
       });
     if (!d.viewer.canAssign) {
-      items.push({ label: 'Only designers and directors can move requests', disabled: true, onSelect: () => {} });
+      items.push({ label: 'Only designers and owners can move requests', disabled: true, onSelect: () => {} });
       return items;
     }
     for (const s of designMoveTargets(item, viewer(d)))
@@ -316,7 +316,7 @@ export default function DesignView({ me }: { me: CurrentUser }) {
                   ))}
                 </div>
               </div>
-              {d.designers.length === 0 && <NoDesignTeam leadership={me.role === 'leadership' || me.isOwner} />}
+              {d.designers.length === 0 && <NoDesignTeam canManageTeams={can(me, 'manage_teams')} />}
               {d.items.length === 0 ? (
                 <div class="state state--brand" data-state="empty">
                   <p class="state-title">No design requests yet</p>
@@ -1066,9 +1066,9 @@ function List({ data, items, menu }: { data: DesignRequestsListResponse; items: 
 
 /**
  * Nobody can pick up design requests: either no team has "handles design requests" on, or
- * the teams that do have no members. Leadership gets a link to where teams are managed.
+ * the teams that do have no members. Show the Settings link to people who manage teams.
  */
-function NoDesignTeam({ leadership }: { leadership: boolean }) {
+function NoDesignTeam({ canManageTeams }: { canManageTeams: boolean }) {
   const [hasTeam, setHasTeam] = useState<boolean | null>(null);
   useEffect(() => {
     let live = true;
@@ -1081,7 +1081,7 @@ function NoDesignTeam({ leadership }: { leadership: boolean }) {
   return (
     <p class="notice notice--attention" data-no-design-team>
       {hasTeam ? 'Nobody is on a team that handles design requests yet, so no one can pick these up.' : 'No team handles design requests yet, so no one can pick these up.'}{' '}
-      {leadership ? <a href="/settings#teams">Manage teams in Settings</a> : 'Ask leadership to set one up.'}
+      {canManageTeams ? <a href="/settings#teams">Manage teams in Settings</a> : 'Ask someone who manages teams to set one up.'}
     </p>
   );
 }

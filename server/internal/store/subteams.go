@@ -3,14 +3,14 @@ package store
 import (
 	"context"
 	"errors"
-	"officerdashboard/internal/auth"
 	"strings"
 	"unicode/utf8"
+
+	"officerdashboard/internal/auth"
 )
 
-// Teams are the subteams table. Leadership creates, renames and removes them, and turns
-// on "handles design requests" for any of them: design-desk powers follow that switch
-// (design.go), never a team's name. A person may be on several teams (officer_subteams).
+// Teams live in subteams. Their permissions live in team_permissions, including
+// Handles design requests. People can belong to several teams through officer_subteams.
 
 // TeamNameMax is the longest team name, in characters.
 const TeamNameMax = 60
@@ -82,7 +82,7 @@ func (q *Queries) CreateSubteam(ctx context.Context, id, name string, handlesDes
 	return &Subteam{ID: id, Name: name, HandlesDesign: handlesDesign}, nil
 }
 
-// SubteamPatch is what leadership may change on a team.
+// SubteamPatch carries a team name change or an update to its design permission.
 type SubteamPatch struct {
 	Name          *string
 	HandlesDesign *bool

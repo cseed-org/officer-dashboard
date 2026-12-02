@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devSignIn, settle } from './helpers';
+import { devSignIn, ownerLoginAvailable, settle } from './helpers';
 
 /**
  * V0.10 review (#70): every way into Done gets the Done moment (confetti + Undo), Undo returns
@@ -23,7 +23,7 @@ async function showLane(page: Page, l: 'todo' | 'doing' | 'review' | 'done') {
 }
 
 test('a rejected Undo keeps the card where the server has it, with an error', async ({ page }) => {
-  await devSignIn(page, { as: 'director', user: 'user-director' }, '/design');
+  await devSignIn(page, { user: 'user-riley' }, '/design');
   const title = `Undo rejected ${Date.now()}`;
   const id = await create(page, title);
   try {
@@ -48,13 +48,16 @@ test('a rejected Undo keeps the card where the server has it, with an error', as
     await expect(lane(page, 'todo').locator(`[data-request="${id}"]`)).toHaveCount(0);
     expect(await stage(page, id)).toBe('in-progress');
   } finally {
+    await page.unroute(`**/api/design-requests/${id}/move`);
+    if (await stage(page, id) !== 'new') await moveTo(page, id, 'new');
     await page.request.delete(`/api/design-requests/${id}`);
   }
 });
 
 for (const how of ['menu', 'keyboard'] as const) {
   test(`Review → Done on the board (${how}) celebrates and Undo puts it back in review`, async ({ page }) => {
-    await devSignIn(page, { as: 'leadership' }, '/design');
+    test.skip(!ownerLoginAvailable, 'Delivery overrides require local owner sign-in');
+    await devSignIn(page, { as: 'owner' }, '/design');
     const title = `Done moment ${how} ${Date.now()}`;
     const id = await create(page, title);
     try {
@@ -62,7 +65,7 @@ for (const how of ['menu', 'keyboard'] as const) {
       await page.goto('/design?view=board&lane=review');
       await settle(page);
       const card = page.locator(`[data-request="${id}"]`);
-      page.once('dialog', (d) => d.accept()); // the leadership delivery override
+      page.once('dialog', (d) => d.accept()); // the owner delivery override
       if (how === 'menu') {
         await card.getByRole('button', { name: `Actions for ${title}` }).click();
         await page.getByRole('menuitem', { name: 'Move to Delivered', exact: true }).click();
@@ -94,7 +97,7 @@ test('the requester approving in the detail gets the Done moment, and Undo retur
   const title = `Approve undo ${Date.now()}`;
   const id = await create(page, title);
   try {
-    await devSignIn(page, { as: 'director', user: 'user-director' }, '/design');
+    await devSignIn(page, { user: 'user-riley' }, '/design');
     await moveTo(page, id, 'in-review');
     await devSignIn(page, { as: 'officer', user: 'user-priya' }, '/design');
     await page.goto(`/design?id=${id}`);
@@ -111,15 +114,18 @@ test('the requester approving in the detail gets the Done moment, and Undo retur
     await expect(detail).toHaveAttribute('data-stage', 'in-review');
     expect(await stage(page, id)).toBe('in-review');
   } finally {
-    await devSignIn(page, { as: 'director', user: 'user-director' }, '/design');
+    await devSignIn(page, { user: 'user-riley' }, '/design');
+    if (await stage(page, id) !== 'new') await moveTo(page, id, 'new');
+    await devSignIn(page, { user: 'user-priya' }, '/design');
     await page.request.delete(`/api/design-requests/${id}`);
   }
 });
 
-// Leadership may deliver straight from To do; Undo must restore that exact stage on the server.
+// An owner may deliver straight from To do; Undo must restore that exact stage on the server.
 for (const [from, how] of [['accepted', 'keyboard'], ['new', 'drag']] as const) {
   test(`${from} → Done on the board (${how}) and Undo restores ${from}`, async ({ page }, info) => {
-    await devSignIn(page, { as: 'leadership' }, '/design');
+    test.skip(!ownerLoginAvailable, 'Delivery overrides require local owner sign-in');
+    await devSignIn(page, { as: 'owner' }, '/design');
     const title = `To do Done ${from} ${Date.now()}`;
     const id = await create(page, title);
     try {
@@ -127,7 +133,7 @@ for (const [from, how] of [['accepted', 'keyboard'], ['new', 'drag']] as const) 
       await page.goto('/design?view=board');
       await settle(page);
       const card = page.locator(`[data-request="${id}"]`);
-      page.once('dialog', (d) => d.accept()); // the leadership delivery override
+      page.once('dialog', (d) => d.accept()); // the owner delivery override
       if (how === 'keyboard') {
         await card.focus();
         await page.keyboard.press('Space');
@@ -166,8 +172,9 @@ for (const [from, how] of [['accepted', 'keyboard'], ['new', 'drag']] as const) 
   });
 }
 
-test('leadership delivering a New request from the detail gets the Done moment, and Undo restores New', async ({ page }) => {
-  await devSignIn(page, { as: 'leadership' }, '/design');
+test('an owner delivering a New request from the detail gets the Done moment, and Undo restores New', async ({ page }) => {
+  test.skip(!ownerLoginAvailable, 'Delivery overrides require local owner sign-in');
+  await devSignIn(page, { as: 'owner' }, '/design');
   const title = `Detail New Done ${Date.now()}`;
   const id = await create(page, title);
   try {

@@ -43,8 +43,8 @@ test('automatic follows device on focus; manual and club persist independently o
   await expect(page.locator('[data-timezone-preview]')).toContainText('America/Los_Angeles');
 });
 
-test('leadership manages club location; settings fit light and dark screens', async ({ page }, info) => {
-  await devSignIn(page, { as: 'leadership' });
+test('an officer with Organization settings manages club location; settings fit light and dark screens', async ({ page }, info) => {
+  await devSignIn(page, { as: 'coordinator' });
   await page.request.put('/api/me/prefs', { data: { timezoneMode: 'club', timezone: '' } });
   await page.goto('/settings');
   await settle(page);

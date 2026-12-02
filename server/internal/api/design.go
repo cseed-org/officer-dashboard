@@ -18,9 +18,9 @@ import (
 	"officerdashboard/internal/validate"
 )
 
-// Design requests: one board every officer sees. Members of any team that handles design requests (and
-// director+, as an administrative override) assign and move work; only the requester
-// approves a version in review. Leadership may explicitly confirm an audited delivery override.
+// Every officer can see the design board. Design team members and owners can assign
+// and move requests. Requesters approve their own work in review. Owners can confirm
+// an audited delivery override.
 
 // ─── DTOs (DesignRequest* in src/core/contracts.ts) ───
 
@@ -197,7 +197,7 @@ func (d *designCtx) permissions(r *store.DesignRequest) DesignPermissions {
 		p.MoveTo = append(p.MoveTo, "in-review")
 	}
 	// References until delivery; review versions while open; delivered files any time
-	// (the design team adds finals before or after approval). Director+ share the team's rights.
+	// (the design team adds finals before or after approval). Owners share the design team's permissions.
 	if open && (requester || d.worker()) {
 		p.UploadKinds = append(p.UploadKinds, "reference")
 	}
@@ -211,7 +211,7 @@ func (d *designCtx) permissions(r *store.DesignRequest) DesignPermissions {
 }
 
 // designMoveTargets is where designers may move a card from a stage. Delivered is reached
-// only by the requester's approval (or a leadership override). The design team may reopen a
+// only by the requester's approval (or an owner override). The design team may reopen a
 // delivered card into any earlier stage, which is how the board's Undo restores the stage it
 // was delivered from (In review after an approval; New or Accepted after a direct override).
 func designMoveTargets(from string) []string {
@@ -639,7 +639,7 @@ func (c *Ctx) designMove() error {
 		}
 		if to == "delivered" {
 			if !dc.viewer.IsOwner || !override {
-				return conflict("Delivery follows requester approval; leadership must confirm a delivery override")
+				return conflict("Delivery requires requester approval or a confirmed owner override")
 			}
 		}
 		if !slices.Contains(dc.permissions(r).MoveTo, to) {

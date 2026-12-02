@@ -139,7 +139,7 @@ for (const theme of THEMES) {
       if (await detail.locator('#dr-upload-kind').count()) await detail.locator('#dr-upload-kind').selectOption('reference');
       await detail.locator('#dr-upload-file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: png });
       await expect(detail.getByRole('link', { name: 'logo.png' })).toBeVisible();
-      if (user === 'user-ava' || user === 'user-priya') await expect(detail).toContainText('Only designers and directors can move requests');
+      if (user === 'user-ava' || user === 'user-priya') await expect(detail).toContainText('Only designers and owners can move requests');
       if (role !== 'officer' || user === 'user-riley') {
         const actions = detail.locator('[data-designer-actions]');
         if (role !== 'officer') {
@@ -201,7 +201,7 @@ for (const theme of THEMES) {
       await page.request.delete(`/api/events/${eventId}`);
       if (user === 'user-ava') {
         await page.locator('.kanban-card:visible').first().getByRole('button', { name: /^Actions for / }).click();
-        await expect(page.getByRole('menuitem', { name: 'Only designers and directors can move requests' })).toHaveAttribute('aria-disabled', 'true');
+        await expect(page.getByRole('menuitem', { name: 'Only designers and owners can move requests' })).toHaveAttribute('aria-disabled', 'true');
         await page.keyboard.press('Escape');
       }
       for (const filter of ['mine', 'unassigned', 'due', 'all']) {

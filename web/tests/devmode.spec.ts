@@ -29,11 +29,11 @@ test('the login page looks like production without the key', async ({ page }) =>
     await expect(page.getByRole('link', { name: 'Sign in with Discord' })).toBeVisible();
     await expect(panel(page)).toHaveCount(0);
   }
-  expect(await page.request.get('/auth/dev?as=director&key=wrong').then((r) => r.status())).toBe(404);
+  expect(await page.request.get('/auth/dev?as=coordinator&key=wrong').then((r) => r.status())).toBe(404);
   expect(errors).toEqual([]);
 });
 
-test('with the key, the panel skips Discord: Director lands on Home', async ({ page }) => {
+test('with the key, the panel skips Discord: Coordinator lands on Home', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto(`/login?key=${encodeURIComponent(KEY)}`);
   await expect(panel(page)).toBeVisible();
@@ -41,12 +41,14 @@ test('with the key, the panel skips Discord: Director lands on Home', async ({ p
   await expect(panel(page).getByText(/test build/)).toBeVisible();
   // The key leaves the address bar once the panel is built.
   await expect(page).not.toHaveURL(/key=/);
-  await panel(page).getByRole('link', { name: 'Director' }).click();
+  await panel(page).getByRole('link', { name: 'Coordinator' }).click();
   // A link only reaches the confirmation page; its button posts the sign-in.
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page).toHaveURL(/\/$/);
   await settle(page);
-  expect(await role(page)).toBe('director');
+  const me = await (await page.request.get('/api/me')).json();
+  expect(me.user.isOwner).toBe(false);
+  expect(me.permissions).toContain('organization_settings');
   expect(errors).toEqual([]);
 });
 
@@ -67,7 +69,7 @@ test('a keyed deep link confirms, signs in and keeps the destination; nothing re
   await expect(page).toHaveURL(/\/login\?next=%2Fevents/);
   await expect(page.getByRole('link', { name: 'Sign in with Discord' })).toBeVisible();
   await expect(panel(page)).toHaveCount(0);
-  const refused = await page.request.post('/auth/dev', { form: { as: 'leadership' }, maxRedirects: 0 });
+  const refused = await page.request.post('/auth/dev', { form: { as: 'coordinator' }, maxRedirects: 0 });
   expect(refused.status()).not.toBe(303);
   expect(await role(page)).toBeNull();
   expect(errors).toEqual([]);
