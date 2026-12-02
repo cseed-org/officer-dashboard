@@ -603,7 +603,7 @@ an error. The paragraph only says that backups begin when the stack starts in st
 > service token secrets in full. Copy them into your private storage beside the key.
 > Do not paste this output anywhere else, even to ask whether it worked.
 
-**What a restore needs.** The key alone is not enough. Keep all four together:
+**What a restore needs.** The key alone is not enough. Keep these together:
 
 | Item | Why |
 | --- | --- |
@@ -611,8 +611,10 @@ an error. The paragraph only says that backups begin when the stack starts in st
 | The backup bearer | The backup Worker demands it on every request |
 | The backup client ID and client secret | Get a restore past Cloudflare Access on the backup hostname |
 | The backup address (`https://backups.<your domain>`) | Where the backups are fetched from |
+| The token sealing key (`secrets/app/token-sealing-key`) | Opens the Google sign-ins stored in the database. Without it, a restored database keeps them only until each is connected again |
+| The keys saved in the dashboard (`secrets/app-managed`) | Keys an owner pasted in **Setup** → **Connections**. They are files on the host, so no backup holds them: bring them with `scripts/setup export` and `import`, or paste them again |
 
-They bring back the data. The dashboard itself is reinstalled with this guide.
+The first four bring back the data. The dashboard itself is reinstalled with this guide.
 
 *If it writes nothing* (three failed pastes, no answer, or Ctrl-C), the key is
 discarded: destroy the copy you saved and run the command again. An existing
@@ -645,7 +647,8 @@ dashboard     Up … (healthy)
 ```
 
 On a Raspberry Pi, Docker prints "Your kernel does not support memory limit
-capabilities" for each container. It is harmless.
+capabilities" for each container. The containers run normally, but their memory
+limits are not enforced.
 
 **Check the first backup.** The backup service backs up at once and then every hour,
 but it logs nothing when a backup succeeds. To see one succeed, run one by hand:
@@ -716,12 +719,12 @@ not type it. (An admin can later switch anyone but themself to their personal em
 **Use personal email for sign-in**.) When step D
 wrote the sign-in sync's settings, the sync starts as a preview and adds nobody: the
 **Review** step and the **Setup** page say that it is waiting, show who it would add,
-and have the button to start it. Only an owner can. Until you start it, an invitation
+and have the button to start it. Only an owner, or an officer with **Approve sign-in changes**, can. Until you start it, an invitation
 still saves, and the page says the invited person will not get a sign-in code yet.
 
 Then you fill in your own profile. Until you finish step 3, nobody can be invited or
 added. Everything you entered can be changed later in **Settings**, by owners and
-leadership. The **Setup** page (`/setup`) shows the install checklist again at any
+officers with **Organization settings**. The **Setup** page (`/setup`) shows the install checklist again at any
 time, with the command for each step that does not look done.
 
 *If the link expired or you closed the page,* run the command again for a new link.
@@ -743,17 +746,11 @@ needs no Cloudflare token.
 The install works as the documentation describes.
 ```
 
-**The install passes when every line is `ok`, or when the only lines that are not are
-the two described next.** Anything else under **Needs your attention** is a real
+**The install passes when every line is `ok`, or when the only line that is not is
+the one described next.** Anything else under **Needs your attention** is a real
 finding: it says what was found, what was expected and what to do. (For scripts: it
-exits 0 when every check is ok, 1 on a problem, 3 when something could not be checked;
-the first case below makes it exit 1 for now.)
+exits 0 when every check is ok, 1 on a problem, 3 when something could not be checked.)
 
-- *"backup store without Access credentials: the request reached the Worker (HTTP
-  403)".* A known false alarm in the current release: Cloudflare Access did stop the
-  request, but answers in a form the check mistakes for the Worker. You can confirm
-  with `curl -sI https://backups.<your domain>/usage`: a `cf-access-domain` line in the
-  reply means Access answered.
 - *A challenge on the agent paths,* if you left Bot Fight Mode on in step C.
 
 A run repeated within a minute may report "could not check", because its test
@@ -774,7 +771,19 @@ expires.
    *You should see* "Finished officer-dashboard-update.service". Automatic updates stay
    off until you turn them on. How to update, by hand or automatically:
    [Update the dashboard](updating.md).
-2. **Delete the value files, now.** The Discord values and the dashboard's own
+2. **Give the backup Worker the webhook.** Step D uploaded the Worker before step G
+   wrote the webhook, so run `apply` once more:
+
+   ```sh
+   <install-dir>/scripts/setup apply --token-file <values-dir>/cloudflare-token
+   ```
+
+   *You should see* the step "set the backup Worker's Discord webhook secret from
+   secrets/backup/discord-webhook-url" in the plan. From then on the Worker alerts when
+   a backup is read ([what alerts](../configuration.md#backups-encrypted-d1-snapshots)).
+   Skip this if the install has no notification webhook (`secrets/backup/discord-webhook-url`
+   does not exist); the plan step does not appear then.
+3. **Delete the value files, now.** The Discord values and the dashboard's own
    Cloudflare token are stored where the dashboard reads them, so the copies can go.
    Delete setup's Cloudflare token as well, both in
    Cloudflare (**Manage account** → **Account API tokens**) and on the host. Keep the
@@ -784,11 +793,11 @@ expires.
    ```sh
    rm -r <values-dir>
    ```
-3. **Do the [restore drill](upgrade-existing.md#monthly-restore-drill) once.** A backup
+4. **Do the [restore drill](upgrade-existing.md#monthly-restore-drill) once.** A backup
    you have never restored is a hope, not a backup.
-4. **Connect Google services** from the **Setup** page, if you use them
+5. **Connect Google services** from the **Setup** page, if you use them
    ([step 7](#7-sign-in-and-connect-services)).
-5. If step D printed `missing` for the second token, the dashboard does not yet keep
+6. If step D printed `missing` for the second token, the dashboard does not yet keep
    the officers' Cloudflare sign-in emails in step with its own officers list: create
    the token and run `apply` again
    ([Cloudflare setup, step 11](cloudflare.md#11-optional-let-the-dashboard-manage-officers)).
@@ -946,6 +955,9 @@ it by hand.
    At the secret prompt, enter a separate random bearer secret with at least
    32 bytes. Save the same value for the host backup service. For example,
    `openssl rand -hex 32` produces a suitable value; keep its output private.
+   Optionally, `npx wrangler secret put DISCORD_WEBHOOK_URL` with the backup service's
+   webhook URL turns on the Worker's own alerts
+   ([what alerts](../configuration.md#backups-encrypted-d1-snapshots)).
 6. Add the custom domain before `[[d1_databases]]` in `wrangler.toml`, replacing
    the example domain, then deploy:
    ```toml

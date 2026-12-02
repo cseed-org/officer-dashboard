@@ -25,7 +25,7 @@
 
 ## Features
 
-Discord sign-in with leadership, director, and officer roles, plus explicit owner access; Launchpad builders and mentors sign in to a separate portal.
+Discord sign-in with permissions granted to teams, plus explicit owner access; Launchpad builders and mentors sign in to a separate portal.
 
 | Page | What you can do |
 | --- | --- |
@@ -98,7 +98,7 @@ cd server
 make dev
 ```
 
-Open <http://localhost:8090/auth/dev?as=director> or <http://localhost:8090/auth/dev?as=officer> and press Continue.
+Open <http://localhost:8090/auth/dev?as=coordinator> or <http://localhost:8090/auth/dev?as=officer> and press Continue.
 
 > [!IMPORTANT]
 > `make dev` resets the sample database at `server/data/dev.db`. The dev login requires both a `-tags dev` build and `DEV_AUTH=1`; production builds have no `/auth/dev` route. Test deployments can share keyed links instead: see `DEV_AUTH_KEY` in [docs/development.md](docs/development.md#developer-mode-on-a-test-deployment).
@@ -143,7 +143,7 @@ docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.y
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET_FILE` | Discord OAuth Client ID and path to the secret file. |
 | `BOOTSTRAP_OWNER_DISCORD_ID` | Provision the initial owner while no owner exists. |
 | `DISCORD_BOT_TOKEN_FILE` | Path to the bot token for officer invitation DMs. |
-| `DRIVE_ROOT_FOLDER_ID`, `DRIVE_QUOTA_BYTES` | Google Shared Drive file storage: the account is connected in Settings; `GOOGLE_SERVICE_ACCOUNT_JSON_FILE` is the service-account alternative. |
+| `DRIVE_ROOT_FOLDER_ID`, `DRIVE_QUOTA_BYTES` | Google Shared Drive file storage: the account is connected on the Setup page (`/setup`); `GOOGLE_SERVICE_ACCOUNT_JSON_FILE` is the service-account alternative. |
 | `RECEIPTS_DIR` | Local receipt storage alternative. |
 | `CLOUDFLARE_API_TOKEN_FILE`, `CLOUDFLARE_ACCOUNT_ID`, `D1_DATABASE_ID` | Membership sync and analytics integration. |
 

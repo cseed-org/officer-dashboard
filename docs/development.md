@@ -114,8 +114,9 @@ make dev
 
 **Every `make dev` resets `server/data/dev.db`.** It starts a development build
 on port 8090 and serves `web/dist`. Open
-<http://localhost:8090/auth/dev?as=director> and press **Continue**.
-You can also use `as=officer` or `as=leadership`.
+<http://localhost:8090/auth/dev?as=coordinator> (a seeded officer on the Coordination team,
+which holds most permissions) and press **Continue**. You can also use `as=officer`, `as=builder`,
+`as=mentor`, `user=<id>` for any active non-owner account, or `as=owner` when no `DEV_AUTH_KEY` is set.
 Stop the process with Ctrl+C.
 
 ## Live front-end development
@@ -198,6 +199,6 @@ https://test.example.org/login?key=<KEY>
 https://test.example.org/auth/dev?as=officer&key=<KEY>&next=/events
 ```
 
-Anyone with the key can sign in as a non-owner role, including leadership.
+Anyone with the key can sign in as any active non-owner account, whatever its permissions.
 Keyed deployments refuse owner login. Never use a dev build with production data.
 See [Configuration](configuration.md) for developer settings.

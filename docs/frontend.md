@@ -20,8 +20,8 @@ runtime, same origin, with the session cookie. The Go backend serves `web/dist`.
   (`src/lib/early.ts`); `api()` uses each response once. The build adds low-priority
   `modulepreload` links for each page's island modules (`integrations/modulepreload.mjs`).
 - Auth: each page calls `GET /api/me`; a 401 sends the browser to `/login?next=<here>`.
-  Director-or-higher UI (Officers Access, fiscal periods, director reports, approve/settle) is hidden for
-  officers; the server still enforces every rule.
+  UI that needs a permission is hidden from officers who lack it (`can(me, permission)` in
+  `src/lib/session.ts`: owners hold every permission); the server still enforces every rule.
 - Styles: `src/styles/{tokens,base,components}.css` and `design/` belong to the designer.
   Markup uses the class contract in `design/spec.md`.
 
@@ -73,7 +73,7 @@ for anything else (status 404).
 | `/finance?new=1[&eventId=]` | `finance/index.html` | new request drawer |
 | `/finance?tab=budgets\|reports\|periods` | `finance/index.html` | `&fy=`, `&fund=`, `&report=<FINANCE_REPORTS key>` |
 | `/members` | `members/index.html` | Members directory; `?person=<personId\|userId>` opens the person drawer |
-| `/officers` | `officers/index.html` | Board Members: `?tab=invites\|access\|tokens\|audit` (directors); directory for everyone (Officers, Club Support Contacts, Ex-Officers) |
+| `/officers` | `officers/index.html` | Board Members: `?tab=invites\|access\|tokens\|audit` (each needs its permission); directory for everyone (Officers, Club Support Contacts, Ex-Officers) |
 | `/officers?person=<userId\|contactId>` · `/contacts?person=<contactId>` | (same pages) | person drawer; old `?id=` detail links on Members and Contacts are rewritten to `?person=` |
 | `/contacts` | `contacts/index.html` | External Contacts, speaking history and outreach |
 | `/design` | `design/index.html` | Design board; query parameters select views, filters, requests and the new-request form |
@@ -83,8 +83,8 @@ for anything else (status 404).
 | `/launchpad/join` | `launchpad/join/index.html` | Public invite acceptance; `?token=` |
 | `/launchpad/login` | `launchpad/login/index.html` | Public Launchpad portal sign-in |
 | `/admin` | `admin/index.html` | Redirects to Officers Access; query/hash tabs and legacy subpaths are mapped |
-| `/settings` | `settings/index.html` | theme, density, profile, time zone, personal calendar delivery, connected agents, Replay intro, sign out; owners get a Setup link |
-| `/setup` | `setup/index.html` | owner-only Google Drive and org Google Calendar sign-ins, root-folder check, and integration configuration status; legacy Settings OAuth result links forward here |
+| `/settings` | `settings/index.html` | theme, density, profile, time zone, personal calendar delivery, connected agents, Replay intro, sign out; Teams; Setup link with **Manage connections** (owners also get Connections) |
+| `/setup` | `setup/index.html` | **Manage connections**: Google Drive and org Google Calendar sign-ins, owner-only pasted keys (Connections), root-folder check, and integration configuration status; legacy Settings OAuth result links forward here |
 | `/login` | `login/index.html` | `?next=`, `?error=not_allowlisted\|inactive\|state\|discord\|invite_unavailable` |
 | `/speakers` | Go redirect | 308 to `/contacts`, preserving the query string |
 | `/buildspace` | Go redirect | 301 to `/buildspace-launchpad`, preserving the query string |
@@ -103,8 +103,9 @@ through `normalizeHref` in `src/lib/routes.ts`. For compatibility with older bac
 
 Theme (`cseed-theme`: `light` default, `dark`, `system`) and density (`cseed-density`:
 `comfortable`, `compact`) are in `localStorage` and applied to `<html data-theme
-data-density>` by an inline script in `<head>` before first paint. The last known role
-(`cseed-role`) is cached the same way so restricted navigation doesn't flash for officers.
+data-density>` by an inline script in `<head>` before first paint. No rank is cached: the
+session removes the old `cseed-role` key, and the Setup link stays hidden until `/api/me`
+confirms **Manage connections** (`<html data-manage-connections>`).
 
 ## Check and test
 
@@ -176,6 +177,6 @@ it follows the user across devices. `lib/sidebar.ts` mirrors it into localStorag
 value applies on the next navigation (`__cseedSidebarLate`). A new or cleared device waits for
 `/api/me/prefs`, capped at 300 ms. Phones keep the menu sheet and have no handle.
 
-**Directory.** Board Members (`/officers`) has three sub-sections under one search: *Officers* (active accounts), *Club Support Contacts* (external contacts with `clubSupport`, managed from `/contacts`; migration `0021_contact_club_support.sql`) and *Ex-Officers* (deactivated accounts; only directors receive those from `/api/officers`). Members (`/members`) also lists current officers with an Officer badge: `GET /api/members` returns `officers` (active users, with `memberId` when a member row shares one of their emails), and the page shows only the unmatched ones as extra first-page rows and badges the matched member rows. Display only: no member record is written.
+**Directory.** Board Members (`/officers`) has three sub-sections under one search: *Officers* (active accounts), *Club Support Contacts* (external contacts with `clubSupport`, managed from `/contacts`; migration `0021_contact_club_support.sql`) and *Ex-Officers* (deactivated accounts; only officers with **Edit officers** receive those from `/api/officers`). Members (`/members`) also lists current officers with an Officer badge: `GET /api/members` returns `officers` (active users, with `memberId` when a member row shares one of their emails), and the page shows only the unmatched ones as extra first-page rows and badges the matched member rows. Display only: no member record is written.
 
 **People pages and PersonDrawer.** Board Members, Members and External Contacts each show one rounded card (the Home widget radius, border and shadow; `styles/people.css`) with the toolbar inside it, grouped tables with a sticky column header (`components/PeopleTable.tsx`), and rows that collapse to avatar + name + chip on phones. Clicking a person opens `components/PersonDrawer.tsx` instead of navigating: a modal `Drawer` in `bare` mode with a hero (band in the person's colour, avatar, chips, quick actions, up to three stats) and Overview / Activity / Manage tabs that the page supplies. `usePersonParam()` keeps the open person in `?person=` (Back closes a drawer opened from the list; a deep link closes in place). Officer stats and activity come from `GET /api/officers/{id}/activity` (events hosted, open design requests, purchases in flight, recent items), computed from existing rows only. An officer listed on Members without a membership record opens there as a read-only officer summary (stats, activity, a link to their Board Members profile). Buildspace can reuse the drawer by passing its own tabs.

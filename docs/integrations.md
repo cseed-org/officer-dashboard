@@ -28,15 +28,17 @@ remain Pacific regardless of the club or personal display zone.
 
 ## Service tokens and purchasing agents
 
-Directors issue service tokens once, store only SHA-256 hashes, and may revoke them.
+Officers with **Audit log and tokens** issue service tokens once, store only SHA-256 hashes, and may revoke them.
 `ingest:luma` permits `/api/ingest/luma`; `agent:jobs` permits jobs list/claim/complete.
 A failed job returns its request to approved, clears its token claim and re-queues
 automatically while fewer than three total claims have been attempted. The default
 queued-job poll discovers retries. After the third failed attempt the job stays failed
-for a director to resolve manually. Only the current claiming token may complete it. Revoking a token
-prevents future use. Deactivating its creator or demoting them below director revokes every
-service token they created in the same transaction (`token.revoked_with_user` in the audit log);
-tokens also answer 401 whenever their creator is inactive or below director.
+for an approver to resolve manually. Only the current claiming token may complete it. Revoking a token
+prevents future use. Deactivating its creator revokes every service token they created in the
+same transaction (`token.revoked_with_user` in the audit log). A token acts with its creator's
+permissions, read on every call: it answers 401 while the creator is inactive or lacks
+**Audit log and tokens**, and 403 while they lack the scope's permission (`agent:jobs` needs
+**Approve purchases**, `ingest:buildspace` **Manage Launchpad**).
 
 **Behind Cloudflare Access.** `/api/ingest/*` and `/api/agent/*` sit behind an Access application
 with a Service Auth policy ([Cloudflare setup, step 5](deploy/cloudflare.md#5-create-a-service-token-for-bots)).
@@ -54,12 +56,11 @@ may post an `actualTotalCents` of up to the larger of the estimate + 10% and the
 estimate + $25 (set by `AGENT_SETTLEMENT_TOLERANCE_PERCENT` / `_CENTS`). Above that it
 gets a 409 and the job becomes `held`: its claim is cleared, so later complete, failed or
 claim calls from the agent return 409 and can never re-queue it (no second purchase).
-Directors get a `request.held` notification with the attempted vs approved amount, and
-the request page shows a "held for director review" banner (`settlementHold`). A
-director settles it with `POST /api/requests/:id/transition` (`to: 'fulfilled'`), which
-clears the hold; sending it back to `approved` cancels the held job instead. Ordinary
-directors share the estimate-plus-tolerance settlement ceiling; only leadership can settle
-above it.
+A `request.held` notification carries the attempted vs approved amount, and
+the request page shows a "Held for review" banner (`settlementHold`). An approver other
+than the requester settles it with `POST /api/requests/:id/transition` (`to: 'fulfilled'`), which
+clears the hold; sending it back to `approved` cancels the held job instead. Approvers
+share the estimate-plus-tolerance settlement ceiling; only an owner can settle above it.
 
 ## Files in a Google Shared Drive
 
@@ -67,14 +68,13 @@ Before connecting, complete the [Drive provider setup](deployment.md#file-storag
 including enabling the Drive API, adding the Drive OAuth callback URI and publishing the consent screen.
 
 Receipts and design files live in one Google **Shared Drive** (made by a UW advisor). The
-dashboard reaches it as a **member Google account**: an owner connects that account once in
-Settings → Google Drive file storage, and chooses the folder the dashboard files everything
+dashboard reaches it as a **member Google account**: an owner or an officer with **Manage connections** connects that account once on the Setup page (`/setup` → Google Drive), and chooses the folder the dashboard files everything
 under (or pins it with `DRIVE_ROOT_FOLDER_ID`). The account needs the drive's **Content
 manager** role, so it can add, rename and trash files. Officers need no access to the drive.
 
 **Opening a file never needs a Drive link.** `GET /api/attachments/:id` and
 `GET /api/design-files/:id` run the dashboard's own check first (receipts: the requester,
-the uploader and directors; design files: officers), then stream the bytes from Drive with
+the uploader and holders of **Approve purchases**; design files: officers), then stream the bytes from Drive with
 `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` and
 `Cache-Control: private, no-store`. Every API response carries only those
 `/api/...` URLs; no `drive.google.com` link is stored for new uploads or sent to the
@@ -85,7 +85,7 @@ matching its type), so a file changed in Drive is not served.
 ### Folder tree
 
 ```text
-<root folder>/                                   DRIVE_ROOT_FOLDER_ID, or chosen in Settings
+<root folder>/                                   DRIVE_ROOT_FOLDER_ID, or chosen on /setup
   Finance/FY<year>/<request id>/<receipt>        receipts and quotes (this PR)
   Events/<YYYY-MM-DD> <event name> [<event id>]/
     Design/<design request id>/<file>            design files of an event's request (this PR)
@@ -121,12 +121,13 @@ once. Large files (backups) use resumable uploads in 8 MiB chunks.
   `DISCORD_WEBHOOK_URL`, else the log).
 - **Running low:** once a day the dashboard sums the shared drive's file sizes (trashed
   files included, since they count until purged) and alerts at 70 % of
-  `DRIVE_QUOTA_BYTES` (default 100 GB). Settings shows that figure with its time, and
-  measures again only when an owner presses Refresh or the figure is a day old, because
+  `DRIVE_QUOTA_BYTES` (default 100 GB). The Setup page (`/setup` → Google Drive) shows that figure with its time,
+  and measures again only when someone with **Manage connections** presses Refresh or the
+  figure is a day old, because
   each measurement lists the whole drive.
 - **Access revoked or expired** (Google answers `invalid_grant`): the account is marked
-  disconnected, owners are alerted once, and uploads and downloads answer 503 until an
-  owner reconnects. The OAuth consent screen must be **in Production**: in Testing mode
+  disconnected, owners are alerted once, and uploads and downloads answer 503 until someone with
+  **Manage connections** reconnects. The OAuth consent screen must be **in Production**: in Testing mode
   Google expires refresh tokens after 7 days.
 - **Not connected:** uploads answer 503 `not_configured`. Development uses local disk.
 
@@ -176,7 +177,7 @@ organization's actual credentials.
 
 ## Discord sign-in and officer invitations
 
-Discord OAuth uses PKCE and `${APP_URL}/auth/callback`. Ordinary login only permits existing active allowlisted users; it never creates a user or grants leadership/ownership. Officer invitation acceptance is a separate flow that creates an officer account. Director+ can issue invitations and send their links via bot DM using `DISCORD_BOT_TOKEN`; a failed DM is surfaced so delivery can be retried. A webhook is only for purchase notifications, not invitation delivery.
+Discord OAuth uses PKCE and `${APP_URL}/auth/callback`. Ordinary login only permits existing active allowlisted users; it never creates a user or grants a permission or ownership. Officer invitation acceptance is a separate flow that creates an officer account. Officers with **Invite and add officers** can issue invitations and send their links via bot DM using `DISCORD_BOT_TOKEN`; a failed DM is surfaced so delivery can be retried. A webhook is only for purchase notifications, not invitation delivery.
 
 ## Cloudflare Analytics and membership D1
 

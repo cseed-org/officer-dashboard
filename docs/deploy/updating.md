@@ -77,14 +77,18 @@ dashboard is stopped meanwhile, while a backup is taken and the new version is t
 
 ```text
 Starting officer-dashboard-update.service - Apply an approved dashboard prod digest...
-Production update succeeded: ghcr.io/cseed-org/officer-dashboard@sha256:…
+Production update from ghcr.io/cseed-org/officer-dashboard@sha256:… to ghcr.io/cseed-org/officer-dashboard@sha256:…
+Production update succeeded: 0.18.0
 officer-dashboard-update.service: Deactivated successfully.
 Finished officer-dashboard-update.service - Apply an approved dashboard prod digest.
 ```
 
 and, if a notification channel was chosen during install, the same "Production update
-succeeded" message in Discord. A line `Update failed: …` instead means it did not
-work, even though "Finished" still follows it. The sure test is the version:
+succeeded" message in Discord. It names the new version: a release number such as
+`0.18.0`, `<version>-dev+<commit>` for a commit between releases, or the short commit
+for an image older than 0.18.0. The image digests appear only in the journal. A line
+`Update failed: …` instead means it did not work, even though "Finished" still follows
+it. The sure test is the version:
 check it again ([step 1](#1-see-which-version-is-running)); it should now be the commit
 you approved.
 
@@ -149,8 +153,9 @@ The updater is built to leave you where you were:
 - **Before switching,** it takes an encrypted backup and keeps a local copy of the
   database.
 - **If the new version does not become healthy,** it stops it, puts the database copy
-  back, starts the previous version, and sends "Production update failed; previous
-  image and pre-update database restored" to Discord.
+  back, starts the previous version, and sends "Production update to <version>
+  failed. Previous image <version> is running. Pre-update database restored." to
+  Discord, with the snapshot ID of the backup it took.
 - **It then skips that version** until a different one is approved, so a bad version
   is not retried every five minutes.
 
@@ -174,6 +179,68 @@ was made between the two versions. Database changes only go forward: an older ve
 may not understand a database a newer one has changed. If you must go back across a
 database change, the safe route is a restore from a backup taken before the update
 ([Updates and recovery](upgrade-existing.md)), which loses what was entered since.
+
+## One-time step after updating to 0.18.0: grant permissions to teams
+
+0.18.0 replaces the officer, director and leadership ranks with permissions that
+teams hold ([Roles and permissions](../roles-and-permissions.md)). The update gives no
+team any permission, except **Handles design requests** on teams that had that switch.
+So right after it, only owners can invite, edit or deactivate officers, approve
+purchases, change settings or do anything else that needs a permission. Everyone
+else keeps what every officer can do (events, requests, contacts, design requests).
+
+Do it once, as an owner, after the update itself ([step 3](#3-update-now)): sign in
+to the dashboard and open **Settings** → **Teams**. For each team, open
+**<team> permissions** and turn on what its members should be able to do; each switch
+says what it allows ([the twelve permissions](../roles-and-permissions.md#permissions)).
+To let someone else grant permissions later, give their team **Admin** as well as the
+permissions they may hand out.
+
+Each grant is in the audit log (`subteam.permissions_updated`) and reaches the team's
+members without signing out: their open pages say "Your permissions changed" and show
+what they can do now. A person's drawer on the Officers page lists what they can do and
+which team grants it. People on no team with a permission still have
+none, so put people with responsibilities on the teams that carry them.
+
+## One-time step after updating to 0.18.0: backup Worker revision 3
+
+0.18.0 carries revision 3 of the backup Worker, which sends Discord alerts when a
+backup is read, when a request reaches it with a wrong bearer, and when many backups
+are deleted at once ([what alerts](../configuration.md#backups-encrypted-d1-snapshots)).
+Setup never uploads over an existing Worker, so an install made before 0.18.0 keeps
+its old Worker until you redeploy it. Backups keep working meanwhile, but
+`scripts/setup verify` reports **backup Worker revision** as a problem.
+
+Do it once, after the update itself ([step 3](#3-update-now)):
+
+1. **Redeploy the Worker,** on a computer with Node and Wrangler signed in to your
+   Cloudflare account. In this release's `server/deploy/backup-sink`, set
+   `database_id` in `wrangler.toml` to your backup database's ID and add your backup
+   hostname as in [fresh install step 4, item 6](fresh-install.md#4-prepare-encrypted-backups).
+   Then:
+
+   ```sh
+   npm ci
+   npx wrangler d1 migrations apply BACKUPS --remote
+   npx wrangler deploy --keep-vars --var SINK_REVISION:3
+   ```
+
+   The migration adds one table and changes nothing else. The deploy keeps the
+   Worker's secrets.
+2. **Give the Worker its webhook,** on the host, with a short-lived setup token
+   ([fresh install, step C](fresh-install.md#c-preview-cloudflare-preview)) in
+   `<values-dir>/cloudflare-token`:
+
+   ```sh
+   git -C <install-dir> pull
+   <install-dir>/scripts/setup apply --token-file <values-dir>/cloudflare-token
+   ```
+
+   *You should see* the step "set the backup Worker's Discord webhook secret from
+   secrets/backup/discord-webhook-url" in the plan. It is there only when that file
+   exists; without it the Worker sends no alerts.
+3. **Check, then tidy up:** `<install-dir>/scripts/setup verify` reports the Worker at
+   revision 3. Delete the setup token in Cloudflare and `rm -r <values-dir>`.
 
 ## One-time step after updating to 0.17.0: host folders for saved keys
 

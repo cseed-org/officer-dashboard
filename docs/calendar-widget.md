@@ -37,7 +37,7 @@ from the feed.
   returns items tagged by source and type, their local detail href and optional
   location/Luma URL, plus the effective time zone and source registry metadata.
   The end date is exclusive; the range must be 1–93 calendar days.
-  Omitting sources selects role defaults: events and design for every officer, plus purchase deadlines for directors and leadership. Buildspace sources stay off. An empty sources value (or `none`) selects none. The current Home widget omits `sources`, and neither it nor this default selection applies the saved options below.
+  Omitting sources selects the defaults: events and design for every officer, plus purchase deadlines for holders of **Approve purchases** (and owners). Buildspace sources stay off. An empty sources value (or `none`) selects none. The current Home widget omits `sources`, and neither it nor this default selection applies the saved options below.
 - `GET /api/me/calendar-widget` returns the user's saved options for API clients.
 - `PUT /api/me/calendar-widget` replaces options with
   `{view, colourBy, showWeekends, sources: string[]}`. The original
@@ -71,8 +71,8 @@ Registry metadata is returned even when every source is hidden. It drives source
 validation, item colours/icons and popover source labels. Current icon hints are calendar,
 pen, wallet, user and check; other values use a calendar fallback. Hues use the existing
 blue/amber/teal/coral/violet/green tokens. Default feeds include entries without
-`DisabledByDefault` whose optional `DefaultRole` the account holds (`auth.HasRole`, so
-leadership inherits director defaults). Saved options do not change the current Home widget's
+`DisabledByDefault`; a source with `PurchaseApproversByDefault` is included only for
+holders of **Approve purchases** (`DefaultCalendarSourceIDs`). Saved options do not change the current Home widget's
 feed; API clients opt into other sources with `sources=`. Optional `Detail` text on an item
 appears in the popover (for example an amount and status).
 Register entries once during startup; do not mutate the registry while serving
@@ -80,7 +80,7 @@ requests. **Purchase deadlines** (`purchase-deadlines`, wallet icon, green) show
 purchase requests with a `needed by` date: submitted, approved and buying, plus the
 viewer's own drafts. Denied, cancelled, bought, paid-out and closed requests are hidden.
 Each item shows the title, request number, amount and status and links to the request
-detail. It is on by default for directors and leadership (who approve and buy) and off
+detail. It is on by default for holders of **Approve purchases** (who approve and buy) and off
 for officers; any officer can select it explicitly through the feed API. See
 [Purchase deadlines](purchase-deadlines.md). Buildspace registers three optional sources: absences, weekly check-in due dates and mentor check-ins. All are off by default and require an explicit API `sources=` request under the current UI. See [Buildspace calendar policy](buildspace.md#home-calendar-sources) for dates, visibility and note redaction.
 

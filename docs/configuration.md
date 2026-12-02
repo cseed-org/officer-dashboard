@@ -53,10 +53,10 @@ Each is off until set; the log says "not configured" at startup for each one tha
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | – | Google sign-in for calendars, per-officer sync (callback `${APP_URL}/auth/google/callback`) and the org calendar (callback `${APP_URL}/auth/org-google/callback`), set up in [Google calendar setup](deploy/google-calendar.md); and the Google account the dashboard stores files as (callback `${APP_URL}/auth/drive-google/callback`, connected by an owner in Setup → Google Drive; see [Integrations](integrations.md#files-in-a-google-shared-drive)). On an install without `TOKEN_SEALING_KEY` the secret also seals stored Google tokens, so it cannot be changed without every Google connection being made again |
-| `TOKEN_SEALING_KEY` | – | the key stored Google tokens are sealed with: 32 random bytes in hex, as a file (`TOKEN_SEALING_KEY_FILE=/run/secrets/app/token-sealing-key`). `scripts/setup host` generates it once and never replaces it; see [Token sealing key](#token-sealing-key). Without it the Google OAuth client cannot be changed in Settings |
-| `DRIVE_ROOT_FOLDER_ID` | – | the Shared Drive folder the dashboard files everything under. Usually chosen in Settings instead; when set here it wins and Settings shows it read-only |
+| `TOKEN_SEALING_KEY` | – | the key stored Google tokens are sealed with: 32 random bytes in hex, as a file (`TOKEN_SEALING_KEY_FILE=/run/secrets/app/token-sealing-key`). `scripts/setup host` generates it once and never replaces it; see [Token sealing key](#token-sealing-key). Without it the Google OAuth client cannot be changed in Setup → Connections |
+| `DRIVE_ROOT_FOLDER_ID` | – | the Shared Drive folder the dashboard files everything under. Usually chosen on the Setup page (`/setup` → Google Drive) instead; when set here it wins and Setup shows it read-only |
 | `DRIVE_QUOTA_BYTES` | `100e9` (100 GB) | the storage the daily Drive check measures usage against; owners get a Discord alert (through `DISCORD_WEBHOOK_URL`, else the log) at 70 %. A plain byte count or `e` notation |
-| `GOOGLE_SERVICE_ACCOUNT_JSON` | – | the alternative to a connected account: a Google service-account key, accepted **only** as `GOOGLE_SERVICE_ACCOUNT_JSON_FILE` (a path to the key file). A direct value stops startup. It needs `DRIVE_ROOT_FOLDER_ID`, and is used only while no account is connected in Settings |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | – | the alternative to a connected account: a Google service-account key, accepted **only** as `GOOGLE_SERVICE_ACCOUNT_JSON_FILE` (a path to the key file). A direct value stops startup. It needs `DRIVE_ROOT_FOLDER_ID`, and is used only while no account is connected on the Setup page (`/setup` → Google Drive) |
 | `GOOGLE_DRIVE_FOLDER_ID` | – | old name for `DRIVE_ROOT_FOLDER_ID`, which wins |
 | `RECEIPTS_DIR` | – | receipts and design files on local disk instead of Drive, for a single machine (not in a container: the files would be lost). Back the folder up yourself. With no file storage, uploads answer 503 |
 | `DISCORD_WEBHOOK_URL` | – | purchase and other notifications to a Discord channel; without it they only go to the log |
@@ -67,15 +67,15 @@ Each is off until set; the log says "not configured" at startup for each one tha
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | – | the membership mirror and analytics widgets, from Cloudflare's API. Only for these widgets: backups don't use them |
 | `CLOUDFLARE_ZONE_ID` | – | limits analytics to one domain |
 | `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE`, `CLOUDFLARE_ACCESS_SYNC_GROUP_ID` | – | the officer Cloudflare Access sync: the dashboard keeps its own Access group (by ID) in step with officers' Cloudflare sign-in emails ([setup](deploy/cloudflare.md#11-optional-let-the-dashboard-manage-officers)). `scripts/setup apply --access-sync-token-file FILE` creates the group, installs the token as `secrets/app/cloudflare-access-sync-token` and writes both with `CLOUDFLARE_ACCOUNT_ID`, all three together. Needs both plus `CLOUDFLARE_ACCOUNT_ID`; setting only some of them stops startup, and `CLOUDFLARE_ACCOUNT_ID` alone never turns it on. The token (Access: Groups Edit, plus a permission that can revoke sessions if you want them ended) is accepted **only** as a file, never shared with `CLOUDFLARE_API_TOKEN`, never logged, and not in backups (they hold the database only) |
-| `D1_DATABASE_ID` | – | the existing membership D1 database, separate from backups. Sync reads it; director-authorized member edits update its `People` rows. The dashboard does not create this database. Use a token with D1 Edit permission when enabling member edits |
+| `D1_DATABASE_ID` | – | the existing membership D1 database, separate from backups. Sync reads it; member edits by officers with **Edit officers** update its `People` rows. The dashboard does not create this database. Use a token with D1 Edit permission when enabling member edits |
 | `AGENT_SETTLEMENT_TOLERANCE_PERCENT`, `AGENT_SETTLEMENT_TOLERANCE_CENTS` | `10`, `2500` | the purchasing agent's hold ceiling: the larger of estimate × 1.10 and estimate + $25 |
 | `STATIC_DIR` (`-static`) | the built-in front end | serve the front end from this folder instead. Only release builds (`embedweb`, as in the image) have one built in |
 | `STATIC_FALLBACK` (`-static-fallback`), `STATIC_FALLBACK_STATUS` (`-static-fallback-status`) | `404.html`, `404` | page for unknown non-API paths. An alternative single-page front end can set `200.html`, `200` |
 
 File storage (receipts and design files) is chosen on every upload, in this order:
 
-1. the Google account an owner connected in Settings, once a root folder is chosen (in
-   Settings, or `DRIVE_ROOT_FOLDER_ID`);
+1. the Google account connected on the Setup page (`/setup` → Google Drive, **Manage
+   connections**), once a root folder is chosen (there, or `DRIVE_ROOT_FOLDER_ID`);
 2. the service account (`GOOGLE_SERVICE_ACCOUNT_JSON_FILE` plus `DRIVE_ROOT_FOLDER_ID`);
 3. `RECEIPTS_DIR`;
 4. in a development build with `DEV_AUTH=1`, a `receipts/` folder beside the database.
@@ -108,6 +108,25 @@ it alerts through `DISCORD_WEBHOOK_URL`, once for each pair of revisions (record
 `.sink-revision-alert` beside the database). Every Worker deployed so far is new
 enough, so nothing alerts today; a Worker from before the endpoint (which answers
 404) is never alerted on. The check never stops a backup.
+
+From revision 3 the backup Worker sends its own Discord alerts, when it holds the
+`DISCORD_WEBHOOK_URL` secret (`scripts/setup apply` sets it from
+`secrets/backup/discord-webhook-url`; without it the Worker sends none):
+
+- **A snapshot is read:** "Backup snapshot read", with the snapshot ID, kind and
+  creation time, each time the first chunk of a committed snapshot is downloaded. A
+  restore drill therefore sends one.
+- **A request reaches the Worker with a missing or wrong bearer:** at most one alert
+  per five minutes, with a count of such requests.
+- **A prune deletes more than three snapshots:** one per kind is the normal hourly
+  turnover. More means a bulk deletion, or a growing database pushing old copies out
+  of the storage budget.
+
+Each alert gives the time and the caller's country and network number (ASN), never a
+full IP address, header or URL. Nothing else alerts: listing snapshots, `/usage`,
+`/version` and uploads are silent. A request without the backup service token is
+stopped by Cloudflare Access before it reaches the Worker, so it never alerts; it shows
+only in Cloudflare's Access authentication logs in Zero Trust.
 
 The same ciphertext also goes to Google Drive: once per UTC day the sidecar publishes
 `dashboard-<date>.db.gz.age` plus a sha256 manifest to `drive-outbox/` beside the database,
@@ -149,7 +168,7 @@ don't belong in `dashboard.env`.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `DEV_AUTH` | – | `1` turns on the developer sign-in `/auth/dev`, in a `-tags dev` build only (a release build logs that it ignores it) |
-| `DEV_AUTH_KEY` | – | `-tags dev` builds only. When set, every developer sign-in (`POST /auth/dev`), its confirmation page and the login page's Developer mode panel need `key=<DEV_AUTH_KEY>`; a wrong or missing key gets the site's 404. Shareable link: `https://<host>/auth/dev?as=leadership\|director\|officer\|builder\|mentor&key=<KEY>[&next=/events]` (`builder` and `mentor` open the Launchpad portal). **Required, at least 16 characters, whenever `APP_URL` or the listen address is not loopback**: the server refuses to start otherwise. **Test deployments only**: the key signs anyone in as any role except owner, leadership included. `as=owner` works only without a key on a loopback-only local server. Use `openssl rand -hex 24`; see [development](development.md#developer-mode-on-a-test-deployment) |
+| `DEV_AUTH_KEY` | – | `-tags dev` builds only. When set, every developer sign-in (`POST /auth/dev`), its confirmation page and the login page's Developer mode panel need `key=<DEV_AUTH_KEY>`; a wrong or missing key gets the site's 404. Shareable link: `https://<host>/auth/dev?as=coordinator\|officer\|builder\|mentor&key=<KEY>[&next=/events]` (or `user=<id>` for any active non-owner account) (`builder` and `mentor` open the Launchpad portal). **Required, at least 16 characters, whenever `APP_URL` or the listen address is not loopback**: the server refuses to start otherwise. **Test deployments only**: the key signs anyone in as any active non-owner account, whatever its permissions. `as=owner` works only without a key on a loopback-only local server. Use `openssl rand -hex 24`; see [development](development.md#developer-mode-on-a-test-deployment) |
 | `API_ORIGIN` | `http://localhost:8090` | the web dev server's API backend; must match the Go server's `APP_URL`, including scheme, hostname and port |
 | `WEB_PORT` | `4340` | Playwright's dev-server port |
 | `WEB_ORIGIN` | `http://localhost:${WEB_PORT}` | an existing UI for Playwright; setting it skips starting a dev server |
@@ -191,7 +210,7 @@ the pages are shells and the data behind them is API-protected. The frontend red
 
 ## Club location and time zones
 
-In Settings, leadership and owners set the club location label and IANA default time zone. These live in SQLite (`club_settings`, migration 0012), not environment variables. The initial location is University of Washington, Seattle and the zone is `America/Los_Angeles`. Directors and officers see the values read-only; every club change is audited.
+In Settings, officers with **Organization settings** set the club location label and IANA default time zone. These live in SQLite (`club_settings`, migration 0012), not environment variables. The initial location is University of Washington, Seattle and the zone is `America/Los_Angeles`. Officers without that permission see the values read-only; every club change is audited.
 
 Each officer can choose Club default (initial preference), Automatic, or a manual IANA zone in Settings. Automatic reads the browser’s device zone on page load/focus/visibility return and saves it for server emails; if detection is unavailable, the club zone applies. Manual preferences remain fixed when travelling. The current time preview shows the saved effective zone. Club changes affect everyone using Club default immediately on their next page load or focus.
 
@@ -210,7 +229,7 @@ other settings. Setup: [Google calendar setup](deploy/google-calendar.md). How i
 
 Cloudflared and build base images are pinned to multi-platform manifest digests in Compose and the Dockerfiles. Update the tag and digest together; `CLOUDFLARED_VERSION` is no longer an override. Application release selection remains separate.
 
-Notion and Google Drive links default to empty. Leadership configures them in Settings → Club links; these values are stored in `club_settings`. Clearing either removes the link. The public club website retains its default.
+Notion and Google Drive links default to empty. Officers with **Organization settings** configure them in Settings → Club links; these values are stored in `club_settings`. Clearing either removes the link. The public club website retains its default.
 
 ## Container secret files and isolation
 
@@ -222,7 +241,9 @@ Files must be readable by the consumer UID: 10001 for app/backup, 65532 for clou
 Use mode 0400 on files and 0700 on their host directories with the corresponding owner.
 The read-only filesystem still permits SQLite and temporary snapshot work in `/data`,
 and bounded scratch work in tmpfs `/tmp`. Limits: app 512 MB/128 PIDs, backup 256 MB/64
-PIDs, cloudflared 128 MB/64 PIDs. Adjust deliberately if workload measurements justify it.
+PIDs, cloudflared 128 MB/64 PIDs. A kernel without the memory cgroup (Raspberry Pi OS
+unless `cgroup_enable=memory` is set) ignores the memory limits. Adjust deliberately if
+workload measurements justify it.
 
 Use file paths in env files, not secret values. The binary resolves app file credentials
 in memory under both systemd and Docker,
@@ -588,7 +609,7 @@ account and zone, give it a short expiry, and delete it when setup is done.
 ### The backup Worker
 
 The image carries the Worker from `server/deploy/backup-sink`, bundled at build
-time, so the host needs no Node. Its version is a revision number (2 in this
+time, so the host needs no Node. Its version is a revision number (3 in this
 release), which the Worker reports on `GET /version` (with the bearer, like every
 other path) and which setup also uploads as the plain-text binding
 `SINK_REVISION`, so the preview can read it.
@@ -626,7 +647,10 @@ other path) and which setup also uploads as the plain-text binding
   `drift` (older or newer, with the upgrade step) or `unknowable` (deployed with
   Wrangler, which uploads no revision label). An existing Worker without the
   bearer is a `manual` step. Upgrading an existing Worker is by hand in this
-  release. Before uploading, setup asks for the Worker's settings and uploads
+  release ([Update the dashboard](deploy/updating.md#one-time-step-after-updating-to-0180-backup-worker-revision-3)).
+  The one write setup makes to an existing Worker is to add its `DISCORD_WEBHOOK_URL`
+  secret, from `secrets/backup/discord-webhook-url`, when that file exists and the
+  Worker has no secret of that name; an existing one is kept. Before uploading, setup asks for the Worker's settings and uploads
   only when Cloudflare answers 404 with code 10007 (Worker not found); any other
   answer stops the run. It turns the workers.dev and preview URLs off only on a
   Worker it uploaded itself, which carries the plain-text binding
@@ -1046,10 +1070,11 @@ it says where Cloudflare shows them instead.
 
 ## Owner integration setup
 
-Owners open `/setup` to connect Google Drive and the org Google Calendar, check the
-Drive root folder and quota, and see which host integrations are configured.
-Settings links to this page. Other officers are redirected home and cannot read
-`GET /api/setup/status` (403). Status responses are not cached and contain no
+Owners and officers with **Manage connections** open `/setup` to connect Google Drive and
+the org Google Calendar, check the Drive root folder and quota, and see which host
+integrations are configured. Its **Connections** section (pasted keys) is for owners only.
+Settings links to this page. Other officers see "Opening Setup requires Manage connections."
+and cannot read `GET /api/setup/status` (403). Status responses are not cached and contain no
 credentials, webhook URLs or secret-file paths.
 
 For Discord login, set `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET_FILE`.

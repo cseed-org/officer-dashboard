@@ -81,7 +81,7 @@ agent bypass rules must not expose it.
 
 ## Google calendar
 
-The owner can inspect the connection at `/setup` or in Settings.
+An owner or someone with **Manage connections** can inspect the connection at `/setup` (Settings links there).
 
 | You see | What to check |
 | --- | --- |

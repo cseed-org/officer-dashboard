@@ -238,7 +238,7 @@ Client ID/Secret below. Leave all three unset until both Access applications wor
 partial configuration refuses dashboard startup.
 
 **Two kinds of token.** Each bot needs this Cloudflare service token, to get past Access, and its
-own **dashboard token**, so the dashboard lets it in. A director or leadership member creates the
+own **dashboard token**, so the dashboard lets it in. An officer with **Audit log and tokens** creates the
 dashboard tokens later, in the dashboard at **Officers → Service tokens**, one per bot
 ([Integrations](../integrations.md#service-tokens-and-purchasing-agents)). Nothing to do for that
 now. Each bot sends all three headers with every request:
@@ -394,7 +394,7 @@ How it stays safe:
 - It writes **one group**, named by its ID in `CLOUDFLARE_ACCESS_SYNC_GROUP_ID`, and only removes
   emails it added itself. Your own email stays in `Officers` by hand, so the dashboard can't lock
   you out.
-- A change bigger than a few people is **held** until an owner approves it on the Officers page:
+- A change bigger than a few people is **held** until someone with **Approve sign-in changes** (owners have every permission) approves it on the Officers page:
   removing over 3 officers' emails, or over a quarter of the dashboard's emails, within 24 hours
   (one at a time counts too; so does clearing or changing an officer's email), or over 10
   additions at once. Invites expiring or being revoked don't count. While removals wait, new officers
@@ -402,7 +402,7 @@ How it stays safe:
   change that would empty the group, and any removal after the group was edited outside the
   dashboard (or the database was restored from a backup). On a very small club the quarter rule
   counts at least four emails: with one to three people, turning one off goes through on its
-  own, but a second within 24 hours, or emptying the group, waits for an owner.
+  own, but a second within 24 hours, or emptying the group, waits for approval.
 - An email in the group that the dashboard didn't record (for example after a database restore)
   is never removed by the dashboard on its own. The Officers page lists it under **Still in the
   group, not managed by the dashboard**, marks the person **Still in Cloudflare: remove by hand**,
@@ -410,8 +410,8 @@ How it stays safe:
   [take it over](#take-over-emails-after-a-restore).
 - Every write is read back. Anything unexpected **pauses** the sync and sends an alert; it never
   writes a second time to fix a surprise.
-- Someone you remove from the group by hand stays removed and is flagged on the Officers page. A
-  director can press **Restore access**.
+- Someone you remove from the group by hand stays removed and is flagged on the Officers page.
+  Someone with **Approve sign-in changes** can press **Restore access** (an owner's email needs an owner).
 
 ### Done by setup
 
@@ -583,13 +583,13 @@ missing migrations; run it inside the running container, on the live database.
 
 ### Start syncing
 
-Setup never starts the sync: an owner does, in the dashboard, after looking at the first pass.
+Setup never starts the sync: someone with **Approve sign-in changes** (owners have every permission) does, in the dashboard, after looking at the first pass.
 
 Fill in each officer's **School email** on the Officers page first: the **Cloudflare access** panel
 there counts who still has no sign-in email. People with no email are left alone, and Cloudflare stays managed
 by hand for them.
 
-The first pass after you turn it on is a preview. As an owner, open **Cloudflare access** on the
+The first pass after you turn it on is a preview. As an owner (or with **Approve sign-in changes**), open **Cloudflare access** on the
 Officers page, check who it would add (emails from invites, and addresses that look like another
 person's alias, are marked), and press **Start syncing**. Inviting someone always needs their
 school email.
@@ -627,7 +627,7 @@ What the take-over does and doesn't do:
   more than 3 at once or within 24 hours, or over a quarter of the dashboard's emails, is held.
   A held removal waits while the hold's reason applies: one held by the 24-hour rule goes on its
   own as soon as fewer removals fall within the last 24 hours, at the latest 24 hours after the
-  most recent one, which can be within hours (sooner still if an owner presses **Approve these
+  most recent one, which can be within hours (sooner still if someone presses **Approve these
   changes**); one held because the group was edited outside the dashboard or the database was
   restored waits for **Approve these changes**. Release it now if you're not sure. It never removes an owner's email while they are an owner.
 - It only offers plain email rules from the dashboard's own group, as the sync last read it (after
@@ -636,7 +636,7 @@ What the take-over does and doesn't do:
   read, so look again in a minute. If the list changed since you looked (someone new in the group,
   or someone in the list turned on or off), it refuses and asks you to look again.
 - It never touches `Officers`, `Launchpad` or any other group, or a rule that isn't a plain email.
-  Only an owner can do it, in the browser: not a director, not an agent, not a service token.
+  Only an owner can do it, in the browser: nobody else, whatever their permissions, and not an agent or a service token.
 - Every take-over is in the audit log (`access.taken_over`, with the owner, each email and what it
   leads to), and owners get an alert with the counts (no email in it). The panel shows each
   taken-over email as **Taken over by** the owner.
@@ -659,8 +659,8 @@ What the take-over does and doesn't do:
 
 ### Pause, roll the token, turn it off
 
-- **Pause:** an owner presses **Pause sync** on the Officers page. Nothing reaches Cloudflare
-  until an owner resumes it, across restarts too.
+- **Pause:** someone with **Approve sign-in changes** presses **Pause sync** on the Officers page. Nothing reaches Cloudflare
+  until someone with that permission resumes it, across restarts too.
 - **Roll the token** (a leak, or the expiry warning): **API Tokens** → the token → **Roll**,
   write the new value to the file as above, restart the dashboard.
 - **Turn it off:** remove `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE` and
