@@ -54,6 +54,12 @@ export function loadMe(): Promise<CurrentUser> {
       current = user;
       permissions.accept(me);
       document.documentElement.dataset.manageConnections = String(can(user, 'manage_connections'));
+      // Earlier versions cached the account's rank for a pre-paint nav gate; nothing reads it now.
+      try {
+        localStorage.removeItem('cseed-role');
+      } catch {
+        /* storage unavailable */
+      }
       watchPermissions();
       // Organization setup, then the person's own setup, come before anything else.
       const to = setupRedirect(me);
