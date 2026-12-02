@@ -124,6 +124,10 @@ func (v *AccessVerifier) keysLoaded() bool {
 // assertion carries a common_name and an empty sub instead of a person.
 type accessIdentity struct {
 	Email string
+	// Tolerated names each check this token passed only by a tolerance 0.18.0 did not
+	// have (clock_skew, issuer_spelling, audience_case), for the log: on re-enabling,
+	// it says which of them production needed.
+	Tolerated []string
 }
 
 // verify checks token against audience. A refusal is an *accessRefusal naming the reason.
@@ -184,10 +188,10 @@ func (v *AccessVerifier) verify(ctx context.Context, token, audience string, now
 	if normalIssuer(claims.Iss) != v.issuer {
 		return refused(refusedIssuer)
 	}
-	match := false
+	match, exact := false, false
 	for _, aud := range audiences {
 		if normalAudience(aud) == audience {
-			match = true
+			match, exact = true, exact || aud == audience
 		}
 	}
 	if !match {
@@ -218,6 +222,15 @@ func (v *AccessVerifier) verify(ctx context.Context, token, audience string, now
 		if email := strings.ToLower(strings.TrimSpace(claims.Email)); len(email) <= 254 && validate.IsEmail(email) {
 			identity.Email = email
 		}
+	}
+	if claims.Exp <= now.Unix() || claims.Nbf > now.Unix() || claims.Iat > now.Unix() {
+		identity.Tolerated = append(identity.Tolerated, "clock_skew")
+	}
+	if claims.Iss != v.issuer {
+		identity.Tolerated = append(identity.Tolerated, "issuer_spelling")
+	}
+	if !exact {
+		identity.Tolerated = append(identity.Tolerated, "audience_case")
 	}
 	return identity, nil
 }
@@ -278,6 +291,12 @@ func (s *Server) withAccess(next http.Handler) http.Handler {
 				writeError(w, fail(401, "unauthenticated", "Cloudflare Access authentication required"))
 				return
 			}
+			if source == "cookie" {
+				who.Tolerated = append(who.Tolerated, "cookie_only")
+			}
+			if len(who.Tolerated) > 0 {
+				v.logTolerated(s.log, s.now(), r.URL.Path, audience, who.Tolerated)
+			}
 			// The email a person signed in to Cloudflare with, for capture (access_capture.go).
 			// Only the site application's assertions carry one: the service paths never do.
 			if audience == v.audience && who.Email != "" {
@@ -299,6 +318,40 @@ type refusalLog struct {
 	held map[string]int
 }
 
+// allow reports whether a line for key may be written now, and how many were held back
+// since the last one.
+func (l *refusalLog) allow(key string, now time.Time) (suppressed int, ok bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.last == nil {
+		l.last, l.held = map[string]time.Time{}, map[string]int{}
+	}
+	if last, seen := l.last[key]; seen && now.Sub(last) >= 0 && now.Sub(last) < refusalLogEvery {
+		l.held[key]++
+		return 0, false
+	}
+	suppressed = l.held[key]
+	l.last[key], l.held[key] = now, 0
+	return suppressed, true
+}
+
+// logTolerated writes one rate-limited line when an assertion passed only by a tolerance
+// 0.18.0 lacked (it refused such a token): which tolerances, for which application and
+// path. It carries no claim values at all.
+func (v *AccessVerifier) logTolerated(log *slog.Logger, now time.Time, path, audience string, tolerated []string) {
+	app := "site"
+	if audience == v.serviceAudience {
+		app = "services"
+	}
+	kinds := strings.Join(tolerated, ",")
+	suppressed, ok := v.refusals.allow("tolerated/"+kinds+"/"+app, now)
+	if !ok {
+		return
+	}
+	log.Warn("Cloudflare Access assertion accepted only by a tolerance 0.18.0 lacked", "tolerated", kinds, "app", app,
+		"path", logSafe(path, 120), "suppressed", suppressed)
+}
+
 // logRefusal writes one sanitized line saying why an assertion was refused: the reason
 // code, which application's audience was required (site or services, and its tag), where
 // the token came from (header, cookie or none), whether signing keys have been read, and
@@ -312,19 +365,10 @@ func (v *AccessVerifier) logRefusal(log *slog.Logger, now time.Time, path, sourc
 	if audience == v.serviceAudience {
 		app = "services"
 	}
-	key := r.reason + "/" + app
-	v.refusals.mu.Lock()
-	if v.refusals.last == nil {
-		v.refusals.last, v.refusals.held = map[string]time.Time{}, map[string]int{}
-	}
-	if last, ok := v.refusals.last[key]; ok && now.Sub(last) >= 0 && now.Sub(last) < refusalLogEvery {
-		v.refusals.held[key]++
-		v.refusals.mu.Unlock()
+	suppressed, ok := v.refusals.allow(r.reason+"/"+app, now)
+	if !ok {
 		return
 	}
-	suppressed := v.refusals.held[key]
-	v.refusals.last[key], v.refusals.held[key] = now, 0
-	v.refusals.mu.Unlock()
 
 	attrs := []any{"reason", r.reason, "app", app, "expected_aud", audience, "expected_iss", v.issuer,
 		"path", logSafe(path, 120), "source", source, "keys_loaded", v.keysLoaded(), "suppressed", suppressed}

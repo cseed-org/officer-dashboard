@@ -146,6 +146,14 @@ func TestCloudflareShapedAssertionsFromTheThreeApplications(t *testing.T) {
 	expectStatus(t, "browser, aud as a string", e.get("/", withHeaders(anon, header(person(map[string]any{"aud": cfSiteAUD})))), 200)
 	expectStatus(t, "browser, aud upper case among others", e.get("/", withHeaders(anon, header(person(map[string]any{"aud": []string{cfServicesAUD, strings.ToUpper(cfSiteAUD)}})))), 200)
 	expectStatus(t, "browser, signed in seconds ago", e.get("/", withHeaders(anon, header(person(map[string]any{"iat": now.Unix(), "nbf": now.Unix()})))), 200)
+	// What differs between a browser token and a service token, each of which 0.18.0 could
+	// refuse before signature work: nbf (only identity tokens carry it) a second ahead of the
+	// host clock, the cookie as the only copy, several application tags, and a service
+	// token's client id riding along (the application is chosen by path, never by header).
+	expectStatus(t, "browser, nbf and iat a second ahead of the host", e.get("/", withHeaders(anon, header(person(map[string]any{"iat": now.Unix() + 1, "nbf": now.Unix() + 1})))), 200)
+	expectStatus(t, "browser, three application tags", e.get("/", withHeaders(anon, header(person(map[string]any{"aud": []string{cfServicesAUD, cfSiteAUD, "0000"}})))), 200)
+	expectStatus(t, "browser, with a service token client id header", e.get("/", withHeaders(anon, map[string]string{"Cf-Access-Jwt-Assertion": person(nil), "Cf-Access-Client-Id": cfServiceToken})), 200)
+	expectStatus(t, "browser, header beside a stale cookie", e.get("/", withHeaders(anon, map[string]string{"Cf-Access-Jwt-Assertion": person(nil), "Cookie": "CF_Authorization=" + service(nil)})), 200)
 	expectStatus(t, "browser, signed with the previous key", e.get("/", withHeaders(anon, header(cf.sign(cf.former, cfPreviousKID, map[string]any{
 		"aud": []string{cfSiteAUD}, "iss": cfIssuer, "exp": now.Unix() + 60, "iat": now.Unix(), "nbf": now.Unix(), "sub": cfPersonSub})))), 200)
 	expectStatus(t, "service token", e.post("/api/ingest/luma", map[string]any{}, withHeaders(bearer(ingest), header(service(nil)))), 400)
@@ -163,6 +171,20 @@ func TestCloudflareShapedAssertionsFromTheThreeApplications(t *testing.T) {
 	}
 	if strings.Contains(logs.String(), "assertion refused") {
 		t.Fatalf("admitted requests logged a refusal:\n%s", logs.String())
+	}
+	// Each tolerance 0.18.0 lacked is named once when it lets a request through, so
+	// re-enabling says which one production needed, even when nothing is refused.
+	for _, want := range []string{"tolerated=cookie_only app=site", "tolerated=issuer_spelling app=site", "tolerated=audience_case app=site",
+		"tolerated=clock_skew app=site", "tolerated=clock_skew app=services"} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("no %q line:\n%s", want, logs.String())
+		}
+	}
+	if n := strings.Count(logs.String(), "accepted only by a tolerance"); n != 5 {
+		t.Errorf("%d tolerance lines, want 5 (a plain header token logs nothing):\n%s", n, logs.String())
+	}
+	if strings.Contains(logs.String(), cfPersonEmail) || strings.Contains(logs.String(), cfServiceToken) {
+		t.Fatalf("a tolerance line carries a claim:\n%s", logs.String())
 	}
 
 	// Refused, each with its reason.
