@@ -35,6 +35,21 @@ def notify(message, settings):
             print('Discord notification failed', file=sys.stderr)
 
 
+def image_version(image):
+    def label(key):
+        template = '{{index .Config.Labels "org.opencontainers.image.' + key + '"}}'
+        try:
+            return run(['docker', 'image', 'inspect', image, '--format', template])
+        except (OSError, subprocess.CalledProcessError):
+            return ''
+
+    version = label('version')
+    if re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+(?:-[0-9A-Za-z.-]+)?(?:[+][0-9A-Za-z.-]+)?', version):
+        return version
+    revision = label('revision')
+    return revision[:7] if re.fullmatch(r'[a-f0-9]{7,40}', revision) else 'unknown version'
+
+
 MANAGED_DIR = 'secrets/app-managed'  # hostfiles.ManagedDir: keys saved in the dashboard
 APP_UID = 10001                      # server/Dockerfile: the dashboard's user
 
@@ -189,6 +204,8 @@ def main():
         # The previous image must include the backup client; bootstrap upgrades are manual.
         stopped = swapped = checkpoint = candidate_owned = False
         snapshot = ''
+        candidate_version = 'unknown version'
+        print(f'Production update from {previous} to {candidate}', file=sys.stderr)
         try:
             # Before anything is pulled or stopped: the new compose file needs it to start.
             try:
@@ -202,6 +219,7 @@ def main():
             raise
         try:
             compose('pull', 'dashboard', image=candidate)
+            candidate_version = image_version(candidate)
             persist(marker, json.dumps({'previous': previous, 'candidate': candidate}) + '\n')
             stopped = True  # stop can partially succeed before reporting failure
             compose('stop', 'dashboard', 'backup')
@@ -232,7 +250,7 @@ def main():
                 backup_tool('cleanup', image=candidate)
             except Exception:
                 notify('Production is healthy; temporary update file cleanup needs attention.', settings)
-            notify('Production update succeeded: ' + candidate, settings)
+            notify('Production update succeeded: ' + candidate_version, settings)
         except Exception:
             if stopped:
                 try:
@@ -246,12 +264,14 @@ def main():
                         persist(rejected, candidate + '\n')
                     backup_tool('cleanup')
                     clear_transaction(marker)
-                    notify('Production update failed; previous image and pre-update database restored. Snapshot: ' + snapshot, settings)
+                    database = 'Pre-update database restored.' if checkpoint and swapped else 'Original database retained.'
+                    snapshot_note = f' Snapshot: {snapshot}.' if re.fullmatch(r'[a-f0-9]{32}', snapshot) else ''
+                    notify(f'Production update to {candidate_version} failed. Previous image {image_version(previous)} is running. {database}{snapshot_note}', settings)
                 except Exception:
-                    notify('Production rollback FAILED; operator recovery required. Retain /data/.update-before.db and the D1 snapshot.', settings)
+                    notify(f'Production rollback FAILED after updating to {candidate_version}. Operator recovery required. Retain /data/.update-before.db and the D1 snapshot.', settings)
                     raise
             else:
-                notify('Production update failed before stopping the application.', settings)
+                notify(f'Production update to {candidate_version} failed before stopping the application.', settings)
             raise
 
 if __name__ == '__main__':
