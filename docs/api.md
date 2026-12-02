@@ -203,12 +203,12 @@ literal) against:
 | Kind | Who sees it | Matched on | `title` / `subtitle` | `href` |
 | --- | --- | --- | --- | --- |
 | `event` | all officers | name, location, Luma id | name / `<date in the viewer's time zone> · <location>` | `/events?id=<id>` |
-| `request` | all officers; other officers' drafts only with `edit_officers` | number, title, vendor | title / `<number> · <vendor> · <status>` | `/finance?id=<id>` |
+| `request` | all officers; other officers' drafts only with `approve_purchases` | number, title, vendor | title / `<number> · <vendor> · <status>` | `/finance?id=<id>` |
 | `contact` | all officers | name, organization, role, email, topics | name / `<org> · <role> · <type>` | `/contacts?id=<id>` |
-| `user` | `edit_officers` only | name, email, title | name / `<title> · <email>` | `/officers?person=<id>` |
-| `account` | `edit_officers` only | code, name | `<code> <name>` / account type | `/finance?tab=reports&report=trial-balance` |
+| `user` | `edit_officers` or `deactivate_accounts` | name, email, title | name / `<title> · <email>` | `/officers?person=<id>` |
+| `account` | `approve_purchases` only | code, name | `<code> <name>` / account type | `/finance?tab=reports&report=trial-balance` |
 
-Results are ordered best match first (the primary field starts with the query, then contains
+Owners hold every permission, so they find every kind. Results are ordered best match first (the primary field starts with the query, then contains
 it, then another field matches), ties broken by kind and recency, and cut to `limit`. No match
 is `{ "results": [] }`. A missing or blank `q`, or a `limit` outside 1–50, is a 400.
 

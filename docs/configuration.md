@@ -1070,10 +1070,11 @@ it says where Cloudflare shows them instead.
 
 ## Owner integration setup
 
-Owners open `/setup` to connect Google Drive and the org Google Calendar, check the
-Drive root folder and quota, and see which host integrations are configured.
-Settings links to this page. Other officers are redirected home and cannot read
-`GET /api/setup/status` (403). Status responses are not cached and contain no
+Owners and officers with **Manage connections** open `/setup` to connect Google Drive and
+the org Google Calendar, check the Drive root folder and quota, and see which host
+integrations are configured. Its **Connections** section (pasted keys) is for owners only.
+Settings links to this page. Other officers see "Opening Setup requires Manage connections."
+and cannot read `GET /api/setup/status` (403). Status responses are not cached and contain no
 credentials, webhook URLs or secret-file paths.
 
 For Discord login, set `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET_FILE`.

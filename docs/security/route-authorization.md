@@ -116,7 +116,7 @@ Source-traced P2 application authorization inventory for `sec/app-and-image`. Th
 | `DELETE /api/me/calendar-emails/{id}` | `calendarEmailDelete` ([preferences.go](../../server/internal/api/preferences.go)) | [routes.go](../../server/internal/api/routes.go) | S | officer | Target email ID must be found in current user's collection; store writes also receive current user ID. |
 | `GET /api/lookups` | `lookups` ([finance.go](../../server/internal/api/finance.go)) | [routes.go](../../server/internal/api/routes.go) | S | officer | Shared active expense/fund/host and event/subteam reference data; no private purchase detail. |
 | `GET /api/overview` | `overview` ([finance.go](../../server/internal/api/finance.go)) | [routes.go](../../server/internal/api/routes.go) | S | officer | Shared event/finance aggregate; pending requests restricted to submitted, not private drafts. |
-| `GET /api/search` | `search` ([search.go](../../server/internal/api/search.go)) | [routes.go](../../server/internal/api/routes.go) | S | officer | Store search gets current ID and `edit_officers`; without it, other officers' drafts are excluded and user/account results are omitted. |
+| `GET /api/search` | `search` ([search.go](../../server/internal/api/search.go)) | [routes.go](../../server/internal/api/routes.go) | S | officer | Store search gets the current ID and a scope: other officers' drafts and account results need `approve_purchases`, user results `edit_officers` or `deactivate_accounts`; otherwise they are excluded. |
 | `GET /api/contacts` | `contactsList` ([contacts.go](../../server/internal/api/contacts.go)) | [routes.go](../../server/internal/api/routes.go) | S | officer | Shared contact directory/outreach, not private per-officer records. |
 | `POST /api/contacts` | `contactCreate` ([contacts.go](../../server/internal/api/contacts.go)) | [routes.go](../../server/internal/api/routes.go) | S | officer | Shared contacts; update target exists; linked events must exist; no ownership requirement. |
 | `GET /api/contacts/{id}` | `contactDetail` ([contacts.go](../../server/internal/api/contacts.go)) | [routes.go](../../server/internal/api/routes.go) | S | officer | Shared contact directory/outreach, not private per-officer records. |
@@ -320,8 +320,9 @@ These exist only in binaries built with the `dev` tag (`devauth_on.go`); the rel
 ## Owner integration setup
 
 `GET /api/setup/status` requires `manage_connections`, read from the database, and a
-browser session: agents and service tokens are refused. The `/setup` UI redirects non-owners home;
-its navigation entry is visible only after the current user is confirmed owner.
+browser session: agents and service tokens are refused. The `/setup` UI shows other officers
+only "Opening Setup requires Manage connections."; its navigation entry is visible only with
+**Manage connections**, and its Connections section only to owners.
 The endpoint returns an allowlist of integration labels, states, setup hints
 and non-secret metadata; never credential values or raw provider errors.
 

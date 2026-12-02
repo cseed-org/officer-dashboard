@@ -98,8 +98,7 @@ design delivery override.
 
 Resource rules still apply on top: nobody approves or settles their own purchase request (no
 self-payout), only the requester approves a design version in review, purchase drafts stay
-private to the requester and to **Approve purchases** (search also shows them to **Edit
-officers**), and receipts open for the uploader, the
+private to the requester and to **Approve purchases** (in search too), and receipts open for the uploader, the
 requester and **Approve purchases**. Holders of **Approve purchases** settle up to the approved
 estimate plus the agent tolerance; larger amounts need an owner. A service token cannot buy or
 settle its creator's own requests. See [API reference](api.md) for endpoint-specific behavior
@@ -108,6 +107,14 @@ and [Route authorization](security/route-authorization.md) for every route. Sour
 `server/internal/store/permissions.go`.
 
 ### Granting permissions
+
+In the dashboard: **Settings** → **Teams**. Every officer can read it; each team's row
+summarizes its permissions ("No permissions granted" when none), and opening
+**<team> permissions** shows all twelve, each with what it allows and a switch
+(**Granted** or **Off**). A switch you may not change is disabled and says why: "Requires
+Admin." without **Admin**, "You must hold this permission to change it." for a permission
+you lack. Adding, renaming and removing teams appear only with **Manage teams**. The same
+panel is the Teams step of organization setup.
 
 Permissions are stored per team in `team_permissions` (migration 0048). Granting or
 removing one is `PUT` or `DELETE /api/subteams/:id/permissions/:permission`, and needs
@@ -122,6 +129,10 @@ own as `permissions`.
   team choice) only if you hold every permission that team has. Teams the person is already
   on are not rechecked.
 - Removing a team that is in use moves its people to `reassignTo`, which follows the same rule.
+- In the dashboard, every team picker (invite, **add officer**, the officer drawer's Manage
+  tab, a person's own profile, and the team to move people to when removing one) disables a
+  team you may not assign and says why (for example "Requires permissions you do not hold
+  (Approve purchases)."). Teams the person is already on stay selectable.
 - Turning a team's legacy `handlesDesign` field on or off needs **Admin** and **Handles design
   requests**, like any grant.
 
@@ -130,7 +141,7 @@ own as `permissions`.
 The upgrade starts everyone at nothing. Migration 0048 copies each team's **Handles design
 requests** switch into `team_permissions` and grants nothing else, so after the update **only
 owners can administer**: invite, approve purchases, manage teams and the rest. An owner then
-grants permissions to teams (above). The `users.role` column stays in the database but nothing
+grants permissions to teams in **Settings** → **Teams** (above). The `users.role` column stays in the database but nothing
 reads it for authorization.
 
 ## Permission changes apply at once
@@ -187,6 +198,11 @@ Cloudflare verification on: only to the address they are signed in with).
 Officers is the single people-management page. Its Directory is available to all officers;
 Invites, and **add officer** on Access, need **Invite and add officers**; Access needs **Edit
 officers** or **Deactivate accounts**; Service tokens and Audit log need **Audit log and tokens**, and the
-Cloudflare access card needs **Approve sign-in changes**. Owner targets require an owner.
+Cloudflare access card needs **Approve sign-in changes** (taking over and releasing emails
+there stays with owners). Owner targets require an owner.
+
+A person's drawer has a **What this person can do** section: each permission they hold with
+the teams that grant it, "No team permissions" when none, or "Owner: every permission". Someone
+who is not an owner opening an owner's drawer reads "Only an owner can manage another owner."
 The old `/admin` page redirects to Officers Access; `?tab=tokens`, `?tab=audit` and
 `#audit` links open the matching tab.

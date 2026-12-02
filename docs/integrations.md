@@ -68,7 +68,7 @@ Before connecting, complete the [Drive provider setup](deployment.md#file-storag
 including enabling the Drive API, adding the Drive OAuth callback URI and publishing the consent screen.
 
 Receipts and design files live in one Google **Shared Drive** (made by a UW advisor). The
-dashboard reaches it as a **member Google account**: an owner connects that account once in
+dashboard reaches it as a **member Google account**: an owner or an officer with **Manage connections** connects that account once in
 Settings → Google Drive file storage, and chooses the folder the dashboard files everything
 under (or pins it with `DRIVE_ROOT_FOLDER_ID`). The account needs the drive's **Content
 manager** role, so it can add, rename and trash files. Officers need no access to the drive.
@@ -126,8 +126,8 @@ once. Large files (backups) use resumable uploads in 8 MiB chunks.
   measures again only when an owner presses Refresh or the figure is a day old, because
   each measurement lists the whole drive.
 - **Access revoked or expired** (Google answers `invalid_grant`): the account is marked
-  disconnected, owners are alerted once, and uploads and downloads answer 503 until an
-  owner reconnects. The OAuth consent screen must be **in Production**: in Testing mode
+  disconnected, owners are alerted once, and uploads and downloads answer 503 until someone with
+  **Manage connections** reconnects. The OAuth consent screen must be **in Production**: in Testing mode
   Google expires refresh tokens after 7 days.
 - **Not connected:** uploads answer 503 `not_configured`. Development uses local disk.
 

@@ -135,13 +135,14 @@ viewer's time zone (Settings), weeks starting on Monday.
   on screen) offers Create. Every role gets a notice from the calendars response's
   `googleConnected`/`syncProblem` flags: not connected or revoked (meetings save here, but
   nothing reaches Google and no invites go out), or connected with a failed last sync.
-  An owner's notice links to the card on the Setup page; everyone else reads "Ask an owner to
-  connect Google Calendar" (or "tell an owner" for a failing sync).
+  With **Manage connections** the notice links to the card on the Setup page; everyone else
+  reads "Ask someone with Manage connections to connect Google Calendar" (or "tell someone with
+  Manage connections" for a failing sync).
 
-### Setup › org Google Calendar (owners)
+### Setup › org Google Calendar (Manage connections)
 
-An owner connects the dedicated org Gmail once, from a card on `/setup` (`#org-calendar`,
-`ui/views/OrgGooglePanel.tsx`; the Setup page sends everyone else Home). It reads
+Someone with **Manage connections** connects the dedicated org Gmail once, from a card on
+`/setup` (`#org-calendar`, `ui/views/OrgGooglePanel.tsx`; other officers can't open Setup). It reads
 `GET /api/settings/org-google/status` and shows one of:
 
 - **Not configured** (`configured:false`): an owner must set `GOOGLE_OAUTH_CLIENT_ID` and

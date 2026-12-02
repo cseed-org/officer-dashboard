@@ -129,4 +129,4 @@ All SQL is in `internal/store`; handlers call typed methods.
 ### Search
 
 `GET /api/search` uses a plain case-insensitive `LIKE '%q%'` over events, requests, contacts
-(all officers) and, for holders of **Edit officers**, users and accounts. Search uses SQLite without an additional full-text index.
+(all officers; other officers' drafts with **Approve purchases**), users (**Edit officers** or **Deactivate accounts**) and accounts (**Approve purchases**); owners find everything. Search uses SQLite without an additional full-text index.

@@ -190,19 +190,16 @@ purchases, change settings or do anything else that needs a permission. Everyone
 else keeps what every officer can do (events, requests, contacts, design requests).
 
 Do it once, as an owner, after the update itself ([step 3](#3-update-now)): sign in
-to the dashboard, open the browser's developer console on a dashboard page, and run
-for each team and permission it should hold:
+to the dashboard and open **Settings** → **Teams**. For each team, open
+**<team> permissions** and turn on what its members should be able to do; each switch
+says what it allows ([the twelve permissions](../roles-and-permissions.md#permissions)).
+To let someone else grant permissions later, give their team **Admin** as well as the
+permissions they may hand out.
 
-```js
-// List the teams and their ids.
-await (await fetch('/api/subteams')).json()
-// Grant one permission to one team; DELETE on the same path removes it.
-await (await fetch('/api/subteams/<team id>/permissions/approve_purchases', { method: 'PUT' })).json()
-```
-
-The twelve keys are listed under [Permissions](../roles-and-permissions.md#permissions).
-Each grant is in the audit log (`subteam.permissions_updated`) and applies to the
-team's members on their next request. People on no team with a permission still have
+Each grant is in the audit log (`subteam.permissions_updated`) and reaches the team's
+members without signing out: their open pages say "Your permissions changed" and show
+what they can do now. A person's drawer on the Officers page lists what they can do and
+which team grants it. People on no team with a permission still have
 none, so put people with responsibilities on the teams that carry them.
 
 ## One-time step after updating to 0.18.0: backup Worker revision 3

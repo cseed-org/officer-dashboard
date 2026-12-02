@@ -743,7 +743,7 @@ account yet:** only the Go tests and the simulated Cloudflare API have run it.
   over 3 hours it reads "to do" (review of #134, F-6).
 - [ ] Roll back to the previous image with `.backup-status.json` in the volume: the
   dashboard and the backup service start normally (review of #134).
-- [ ] Open the setup page as officers who are not owners: they are refused. Load it
+- [ ] Open the setup page as an officer without **Manage connections**: it is refused. Load it
   with the browser's network panel open: no request to Cloudflare or Discord
   (review of #134).
 - [ ] On the real install (live officers, no Access yet): list every officer in
