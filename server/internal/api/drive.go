@@ -258,7 +258,7 @@ func (s *Server) driveRevoked(ctx context.Context, subject string, connectedAt i
 	}
 	if changed {
 		s.log.Warn("Google refused the Drive refresh token; Drive is disconnected until an owner reconnects it")
-		s.cfg.Alerts.Alert(ctx, "drive-revoked", "Google Drive access for the dashboard was revoked or expired. Uploads are paused until an owner reconnects Google Drive in Settings.")
+		s.cfg.Alerts.Alert(ctx, "drive-revoked", "Google Drive access was revoked or expired. Uploads are paused until someone with Manage connections reconnects it in Setup.")
 	}
 }
 
@@ -290,7 +290,7 @@ func (s *Server) storeFile(ctx context.Context, in files.PutInput) (files.Stored
 	stored, err := s.cfg.Files.Put(ctx, in)
 	switch {
 	case errors.Is(err, files.ErrQuota):
-		s.cfg.Alerts.Alert(ctx, "drive-quota-full", "Google Drive refused a dashboard upload: the shared drive is out of storage. Free space or raise the drive's limit; uploads fail until then.")
+		s.cfg.Alerts.Alert(ctx, "drive-quota-full", "Google Drive is out of storage, so uploads fail. Free space or raise the shared drive's limit.")
 	case errors.Is(err, files.ErrRateLimited):
 		s.cfg.Alerts.Alert(ctx, "drive-rate-limited", "Google Drive is rate limiting the dashboard; an upload failed after retries.")
 	}
@@ -475,7 +475,7 @@ func driveProblem(err error) string {
 	case errors.Is(err, files.ErrReconnect):
 		return files.ErrReconnect.Error()
 	case errors.Is(err, files.ErrNotFound):
-		return "The connected account cannot see that folder. Check the folder id and that the account is a member of the shared drive."
+		return "The connected account can't see that folder. Check the folder ID and that the account is in the shared drive."
 	case errors.Is(err, files.ErrQuota):
 		return files.ErrQuota.Error()
 	case errors.Is(err, files.ErrRateLimited):
@@ -494,7 +494,7 @@ func (c *Ctx) driveConnect() error {
 	}
 	g := c.S.driveGoogle()
 	if g == nil {
-		return fail(503, "not_configured", "Google OAuth is not configured (GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET)")
+		return fail(503, "not_configured", "Google OAuth isn't configured on this dashboard.")
 	}
 	state, verifier := auth.RandomToken(32), auth.RandomToken(32)
 	for name, v := range map[string]string{"drive_google_state": state, "drive_google_verifier": verifier, "drive_google_user": c.User.ID, "drive_google_client": g.ClientID} {
@@ -652,7 +652,7 @@ func (c *Ctx) driveRootPut() error {
 		return badRequest(driveProblem(err))
 	}
 	if !info.CanAddChildren {
-		return badRequest("The connected account cannot add files to that folder. Give it Content manager access on the shared drive.")
+		return badRequest("The connected account can't add files to that folder. Give it Content manager access on the shared drive.")
 	}
 	err = c.S.db.Write(c.Context(), func(q *store.Queries) error {
 		if _, err := c.canManageConnections(q); err != nil {

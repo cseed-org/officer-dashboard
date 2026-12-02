@@ -45,7 +45,7 @@ func TestRestoreThenTurnOffShowsTheEmailStillInTheGroup(t *testing.T) {
 	_ = e.pass()
 	email := "marcus@example.org"
 	x, _ := Index(context.Background(), e.db.Read(), e.svc, e.clock)
-	if st := x.For(&email, true); st.State != PersonByHand || !strings.Contains(st.Detail, "not recorded by the dashboard") {
+	if st := x.For(&email, true); st.State != PersonByHand || !strings.Contains(st.Detail, "not the dashboard's") {
 		t.Fatalf("wanted but unrecorded: %+v", st)
 	}
 
@@ -270,7 +270,7 @@ func TestPreviewRefusesTheWrongGroup(t *testing.T) {
 				h = &p.Holds[i]
 			}
 		}
-		if h == nil || h.Approvable || !strings.Contains(h.Reason, g.Name) || !strings.Contains(h.Reason, "holds "+itoa(len(g.Include))+" entries") {
+		if h == nil || h.Approvable || !strings.Contains(h.Reason, g.Name) || !strings.Contains(h.Reason, "("+itoa(len(g.Include))+" entries") {
 			t.Errorf("%s: hold %+v", name, h)
 		}
 		if add, rm, _ := p.Decide(&p.Fingerprint); len(add)+len(rm) != 0 {
@@ -290,7 +290,7 @@ func TestNewGroupPreviewSaysWhatIsDropped(t *testing.T) {
 	in.State.GroupID = &old
 	in.QueuedRevocations = 2
 	p := Build(in)
-	if len(p.Holds) == 0 || !strings.Contains(p.Holds[len(p.Holds)-1].Reason, "drops 2 session endings") || !strings.Contains(p.Holds[len(p.Holds)-1].Reason, "old group keeps every email") {
+	if len(p.Holds) == 0 || !strings.Contains(p.Holds[len(p.Holds)-1].Reason, "drops 2 queued session endings") || !strings.Contains(p.Holds[len(p.Holds)-1].Reason, "old group keeps its emails") {
 		t.Fatalf("holds %+v", p.Holds)
 	}
 }

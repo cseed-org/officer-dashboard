@@ -47,7 +47,7 @@ var connEnableCommands = []string{
 	"cd server/deploy && docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d dashboard",
 }
 
-const connReadOnly = "This install cannot save keys from the dashboard yet. On the host, as root, run the commands shown, then reload this page. Until then keys stay in the host secret files."
+const connReadOnly = "This install cannot save keys from the dashboard yet. On the host, as root, run the commands shown, then reload this page."
 
 type connField struct {
 	Name, Key, Label string
@@ -157,10 +157,10 @@ func (s *Server) connection(ctx context.Context, q *store.Queries, d connDef) (c
 		out.State = "incomplete"
 	}
 	if d.Name == connGoogleOAuth && s.sealingMismatch.Load() {
-		out.Note += " The token sealing key on this host does not match the one the stored Google tokens were sealed with, so the Google OAuth client cannot be changed: see Setup."
+		out.Note += " The token sealing key does not match the stored Google tokens, so the client can't be changed. Setup says how to fix it."
 	}
 	if d.Name == connGoogleOAuth && len(s.cfg.SealingKey) == 0 {
-		out.Note += " This install has no token sealing key yet, so the Google OAuth client can only be changed on the host until `scripts/setup host --yes` has run and the dashboard container was recreated."
+		out.Note += " Without a token sealing key, the client can only be changed on the host. Run `scripts/setup host --yes` there and recreate the dashboard container."
 	}
 	switch {
 	case fromDashboard:
@@ -372,8 +372,7 @@ func errReconnect(n int) error {
 	if n == 1 {
 		accounts = "1 connected Google account"
 	}
-	msg := "Nothing was changed. " + accounts + " (officers' calendars, the organization calendar or Drive) were connected through a different OAuth client ID. " +
-		"Google accepts them only from that client, so with this one each of them must be connected again."
+	msg := "Nothing was changed. " + accounts + " (calendars or Drive) use a different client ID and would each have to connect again."
 	return &APIError{Status: http.StatusConflict, Code: "conflict", Message: msg, Details: map[string]any{"reason": "reconnect_required", "accounts": n}}
 }
 
@@ -386,8 +385,8 @@ var sealingKeyCommands = connEnableCommands
 // from the client secret, and replacing or removing it would leave them unreadable.
 func errSealingKeyMissing() error {
 	return &APIError{Status: http.StatusConflict, Code: "conflict",
-		Message: "Nothing was changed. This install has no token sealing key, so connected Google accounts are sealed with the current client secret and changing it would disconnect them. " +
-			"On the host, as root, run the commands shown (scripts/setup host --yes creates secrets/app/token-sealing-key), then change the client here.",
+		Message: "Nothing was changed. This install has no token sealing key, so changing the client would disconnect every Google account. " +
+			"On the host, as root, run the commands shown (scripts/setup host --yes adds the key), then change the client here.",
 		Details: map[string]any{"reason": "sealing_key_missing", "enableCommands": sealingKeyCommands}}
 }
 
@@ -627,7 +626,7 @@ func validateConnection(name string, values map[string]string) string {
 		}
 	case connDiscordWebhook:
 		if !validWebhookURL(values[managed.DiscordWebhookURL]) {
-			return "This is not a Discord webhook URL. It starts with https://discord.com/api/webhooks/ followed by the webhook's ID and token."
+			return "This is not a Discord webhook URL. It starts with https://discord.com/api/webhooks/."
 		}
 	case connGoogleOAuth:
 		if !googleClientRE.MatchString(values[managed.GoogleClientID]) {
@@ -703,7 +702,7 @@ func (s *Server) testConnection(ctx context.Context, name string, values map[str
 		if err != nil {
 			return connTest{false, "Discord could not be reached."}
 		}
-		return discordAnswer(client, req, "Discord recognizes the webhook. Nothing was posted.", "Discord does not recognize this webhook. It may have been deleted; create a new one in the channel's settings.")
+		return discordAnswer(client, req, "Discord recognizes the webhook. Nothing was posted.", "Discord doesn't recognize this webhook. Create a new one in the channel's settings.")
 	case connGoogleOAuth:
 		return connTest{true, "The client ID and secret have the expected format. Google verifies them when an account connects: reconnect a Google account to confirm."}
 	case connGoogleService:
@@ -717,7 +716,7 @@ func (s *Server) testConnection(ctx context.Context, name string, values map[str
 		}
 		if _, _, err := src.Token(ctx); err != nil {
 			if strings.Contains(err.Error(), "Drive token failed") {
-				return connTest{false, "Google rejected the service account key. It may have been deleted or disabled; create a new key in the Google Cloud console."}
+				return connTest{false, "Google rejected the service account key. Create a new key in the Google Cloud console."}
 			}
 			return connTest{false, "Google could not be reached to check the key."}
 		}
@@ -741,7 +740,7 @@ func discordAnswer(client *http.Client, req *http.Request, accepted, rejected st
 	case res.StatusCode == http.StatusTooManyRequests:
 		return connTest{false, "Discord is rate limiting the dashboard. Wait a minute and test again."}
 	}
-	return connTest{false, "Discord answered with an unexpected status (" + strconv.Itoa(res.StatusCode) + ")."}
+	return connTest{false, "Discord sent an unexpected answer (HTTP " + strconv.Itoa(res.StatusCode) + ")."}
 }
 
 // afterChangeCommit is a test hook run once a connection change has committed.
@@ -760,7 +759,7 @@ const sealingKeyMismatchFix = "Put the original secrets/app/token-sealing-key ba
 
 func errSealingKeyMismatchAPI() error {
 	return &APIError{Status: http.StatusConflict, Code: "conflict",
-		Message: "Nothing was changed. The token sealing key on this host (secrets/app/token-sealing-key) does not match the one the stored Google tokens were sealed with. " + sealingKeyMismatchFix,
+		Message: "Nothing was changed: the token sealing key does not match the stored Google tokens. " + sealingKeyMismatchFix,
 		Details: map[string]any{"reason": "sealing_key_mismatch"}}
 }
 

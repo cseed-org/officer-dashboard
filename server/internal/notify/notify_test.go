@@ -70,7 +70,8 @@ func TestInviteDMRefusalExplainsServerMembership(t *testing.T) {
 		if err == nil {
 			t.Fatal("refused DM reported success")
 		}
-		for _, part := range []string{"server", "members", "copy the invite link"} {
+		// What to do instead (copy the link) is the dashboard's to add, once (D-29).
+		for _, part := range []string{"server", "members"} {
 			if !strings.Contains(strings.ToLower(err.Error()), part) {
 				t.Errorf("missing advice %q", part)
 			}

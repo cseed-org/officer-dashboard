@@ -100,7 +100,7 @@ func TestInviteDMSentFallbackAndFailure(t *testing.T) {
 func TestInviteWithoutBotIsLinkOnlyAndExistingAccountsAreRefused(t *testing.T) {
 	e := newEnv(t)
 	r := e.mustOK(e.post("/api/invites", inviteBody("dm"), e.director()))
-	if r.str("dm", "status") != "not_configured" || !strings.Contains(r.str("dm", "message"), "DISCORD_BOT_TOKEN") || r.str("link") == "" {
+	if r.str("dm", "status") != "not_configured" || !strings.Contains(r.str("dm", "message"), "aren't set up") || r.str("link") == "" {
 		t.Fatalf("no bot %s", r.Raw)
 	}
 	taken := e.post("/api/invites", map[string]any{"name": "Priya", "discordId": "100000000000000002", "accessEmail": "u100000000000000002@signin.example", "subteamId": "team-events"}, e.director())

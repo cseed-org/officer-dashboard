@@ -23,21 +23,24 @@ export function AccessChip({ access }: { access: AccessState | undefined }) {
 
 const PAUSED_REASON: Record<string, string> = {
   owner: 'Someone with Approve sign-in changes paused it.',
-  verify: 'A write didn’t read back as planned, so it stopped instead of writing again. Check the group in Cloudflare, then resume.',
-  group_missing: 'The Access group in CLOUDFLARE_ACCESS_SYNC_GROUP_ID no longer exists. Check the group ID, then resume.',
-  rejected_write: 'Cloudflare refused a write as malformed. Resume after checking the group.',
-  unexpected_answer: 'Cloudflare answered with something the dashboard didn’t expect. Resume after checking the group.',
+  verify: 'A write didn’t read back as planned. Check the group in Cloudflare, then resume.',
+  group_missing: 'Its Access group no longer exists. Check the group ID, then resume.',
+  rejected_write: 'Cloudflare refused a write. Check the group, then resume.',
+  unexpected_answer: 'Cloudflare sent an unexpected answer. Check the group, then resume.',
 };
+
+/** What a refused session revoke means for people, then why. The HTTP detail stays in the card's muted line. */
+const REVOKE_REFUSED = 'Removed officers stay signed in until their session expires. The sync token can’t end sessions.';
 
 /** The banner above the list when the sync needs someone: failing, held, paused, or unable to end sessions. */
 export function AccessSyncBanner({ s }: { s: AccessSyncStatus | null }) {
   if (!s?.configured) return null;
   const lines: string[] = [];
   if (s.paused) lines.push(`The Cloudflare access sync is paused. ${PAUSED_REASON[s.pausedReason ?? ''] ?? ''}`.trim());
-  if (s.held) lines.push(s.held.plan.preview ? 'The Cloudflare access sync is ready to start: someone with Approve sign-in changes reviews who it would add, then presses Start syncing.' : 'Cloudflare access changes are held for someone with Approve sign-in changes to review.');
-  if (s.failing) lines.push(`The Cloudflare access sync has been failing since ${fmtDateTime(s.failingSince!)}. Changes are saved and will reach Cloudflare when it recovers.`);
-  if (s.revokeRefusedAt) lines.push('Cloudflare refused to end a removed officer’s session: the sync token can’t revoke sessions. People the dashboard removes are out of its group, but a session they already had lasts until it expires.');
-  if (s.token?.expiringSoon) lines.push('The Cloudflare access sync token expires within 30 days. Roll it in Cloudflare, replace the token file and restart.');
+  if (s.held) lines.push(s.held.plan.preview ? 'The Cloudflare access sync is ready to start. Someone with Approve sign-in changes reviews it, then presses Start syncing.' : 'Cloudflare access changes are waiting for someone with Approve sign-in changes.');
+  if (s.failing) lines.push(`The Cloudflare access sync has been failing since ${fmtDateTime(s.failingSince!)}. Changes are saved and go through when it recovers.`);
+  if (s.revokeRefusedAt) lines.push(REVOKE_REFUSED);
+  if (s.token?.expiringSoon) lines.push('The Cloudflare access sync token expires within 30 days. Roll it in Cloudflare, replace the token file, then restart.');
   if (!lines.length) return null;
   return (
     <div class="notice notice--attention" role="status" data-access-sync-banner>
@@ -164,7 +167,7 @@ export function AccessSyncPanel({ s, isOwner, onChanged }: { s: AccessSyncStatus
               {s.groupName ?? 'Not read yet'} <span class="mono muted">{s.groupId}</span>
             </Fact>
             <Fact label="Status" data="status">
-              {s.paused ? `Paused. ${PAUSED_REASON[s.pausedReason ?? ''] ?? ''}` : !s.started ? 'Not started: the first pass is a preview someone with Approve sign-in changes starts.' : s.failing ? 'Failing' : 'Running'}
+              {s.paused ? `Paused. ${PAUSED_REASON[s.pausedReason ?? ''] ?? ''}` : !s.started ? 'Not started: someone with Approve sign-in changes starts it after a preview.' : s.failing ? 'Failing' : 'Running'}
             </Fact>
             <Fact label="Last success">{s.lastSuccessAt ? fmtDateTime(s.lastSuccessAt) : 'Not yet'}</Fact>
             {s.lastError && <Fact label="Last error">{s.lastError}</Fact>}
@@ -175,7 +178,10 @@ export function AccessSyncPanel({ s, isOwner, onChanged }: { s: AccessSyncStatus
           </dl>
           {s.revokeRefusedAt && (
             <p class="notice notice--attention small" data-access-revoke-warning>
-              Since {fmtDateTime(s.revokeRefusedAt)}, Cloudflare refuses to end removed officers’ sessions (HTTP 403): the token lacks a permission revoke_user accepts. The dashboard skips the revoke and never asks for a broader permission.
+              {REVOKE_REFUSED} To end them, give it a permission that can.{' '}
+              <span class="muted" data-access-revoke-detail>
+                Since {fmtDateTime(s.revokeRefusedAt)} · HTTP 403 on revoke_user
+              </span>
             </p>
           )}
           {held && (
@@ -316,11 +322,11 @@ export function SignInListSetup({ isOwner }: { isOwner: boolean }) {
         )}
         {phase === 'waiting' && (
           <p class="notice notice--attention" role="status" data-sign-in-list-waiting>
-            <strong>The sign-in list is waiting for approval.</strong> The dashboard has not put anyone on the Cloudflare sign-in list yet. Invitations still save, but a new person will not get a one-time code until the first sync is approved.{' '}
-            {s.held ? (s.canManage ? 'Review who it would add below, then press Start syncing.' : 'Someone with Approve sign-in changes reviews who it would add, then presses Start syncing.') : 'The preview is being prepared: refresh in a few seconds.'}
+            <strong>The sign-in list is waiting for approval.</strong> New people get no one-time code until the first sync is approved.{' '}
+            {s.held ? (s.canManage ? 'Review who it would add below, then press Start syncing.' : 'Someone with Approve sign-in changes reviews it, then presses Start syncing.') : 'The preview is being prepared: refresh in a few seconds.'}
           </p>
         )}
-        {phase === 'paused' && <p class="notice notice--attention" role="status">The sign-in list sync is paused. New people will not get a one-time code until someone with Approve sign-in changes resumes it.</p>}
+        {phase === 'paused' && <p class="notice notice--attention" role="status">The sign-in list sync is paused. New people get no one-time code until someone with Approve sign-in changes resumes it.</p>}
         {phase === 'on' && <p>The dashboard keeps the Cloudflare sign-in list in step with everyone’s sign-in email: a new person can get a one-time code within seconds of being invited.</p>}
         {s.configured && <AccessSyncPanel s={s} isOwner={isOwner} onChanged={st.reload} />}
       </div>

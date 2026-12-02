@@ -92,7 +92,7 @@ export function CalendarPanel({ next, removable = false, onState }: { next: stri
 
   const connectHref = endpointUrl('googleConnect') + `?next=${encodeURIComponent(next)}`;
   const icsNote = !st.ics.configured
-    ? '.ics email invites are not configured on this dashboard yet (no SMTP server). Your choice is saved; invites start once an owner sets it up.'
+    ? 'Email invites aren’t set up yet. Your choice is saved; invites start once an owner sets up email.'
     : st.activeEmail
       ? `Event invitations arrive as .ics email attachments at ${st.activeEmail}.`
       : 'Add a calendar email above, or no invitations are sent.';
@@ -129,8 +129,7 @@ export function CalendarPanel({ next, removable = false, onState }: { next: stri
           ) : st.google.connected && st.google.needsReconnect ? (
             <>
               <p class="notice notice--attention" data-google-status>
-                The dashboard now uses a different Google OAuth client, so Google no longer accepts your connection
-                {st.google.accountEmail ? ` as ${st.google.accountEmail}` : ''}. Connect again to resume syncing.
+                Google no longer accepts your connection{st.google.accountEmail ? ` as ${st.google.accountEmail}` : ''}: the dashboard’s Google client changed. Reconnect to resume syncing.
               </p>
               <div class="action-row">
                 <a class="btn btn--primary" href={connectHref} data-google-connect>

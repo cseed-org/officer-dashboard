@@ -83,7 +83,8 @@
 .notice {margin:0;padding:10px 12px;border-radius:4px;border:1px solid var(--line);background:var(--surface);}
 .notice--positive {border-left:3px solid var(--positive);}
 .notice--negative {border-left:3px solid var(--negative);}
-.notice--attention {border-left:3px solid var(--attention);}
+/* Attention notices report a problem: they share the red rule of negative ones (D-29). */
+.notice--attention {border-left:3px solid var(--negative);}
 .notice--info {border-left:3px solid var(--info);}
 .permissions-notice {display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:12px;}
 .permissions-notice > span {flex:1 1 240px;}

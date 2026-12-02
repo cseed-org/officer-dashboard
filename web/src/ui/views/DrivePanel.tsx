@@ -9,7 +9,7 @@ import { fmtDateTime } from '../../lib/format';
 const RESULT: Record<string, { tone: 'positive' | 'negative' | 'info'; text: string }> = {
   connected: { tone: 'positive', text: 'Google account connected. Choose the shared drive folder below if it isn’t set yet.' },
   failed: { tone: 'negative', text: 'Google sign-in was cancelled or failed. Nothing changed; try Connect again.' },
-  scope_required: { tone: 'negative', text: 'Google did not grant Drive access. Connect again and allow “See, edit, create and delete all of your Google Drive files”.' },
+  scope_required: { tone: 'negative', text: 'Google didn’t grant Drive access. Connect again and allow access to your Drive files.' },
   not_configured: { tone: 'info', text: 'Google OAuth is not configured on this dashboard yet.' },
 };
 
@@ -58,7 +58,7 @@ export function DrivePanel() {
     }
   };
   const refreshUsage = () => run(() => api('driveStatus', { query: { refresh: '1' } }), 'Storage use measured again.');
-  const disconnect = () => run(() => api('driveDisconnect'), 'Google account disconnected. Uploads answer “not connected” until an account is connected again; stored files stay in Drive.');
+  const disconnect = () => run(() => api('driveDisconnect'), 'Google account disconnected. Uploads fail until one is connected again; stored files stay in Drive.');
   const saveRoot = (e: Event) => {
     e.preventDefault();
     run(() => api('driveRootPut', { body: { folderId: folder.trim() } }), 'Folder saved. New receipts and design files go there.');
@@ -104,9 +104,9 @@ export function DrivePanel() {
             . Officers open them through the dashboard.
           </p>
         ) : (
-          <p class="notice">
+          <p class={`notice${st.needsReconnect ? ' notice--attention' : ''}`}>
             {st.needsReconnect
-              ? `Google revoked the dashboard’s access to ${st.email ?? 'the Drive account'}. Uploads are paused until it is reconnected.`
+              ? `Google revoked access to ${st.email ?? 'the Drive account'}. Uploads are paused until you reconnect.`
               : st.storage === 'local'
                 ? 'Files are stored on this server’s disk. Connect the Google account that has Content manager access to the club’s shared drive to store them there.'
                 : 'Not connected. Connect the Google account that has Content manager access to the club’s shared drive.'}
@@ -119,7 +119,7 @@ export function DrivePanel() {
         )}
         {st.rootReachable && !st.canWrite && (
           <p class="notice notice--attention" role="status">
-            The connected account can see the folder but cannot add files. Give it Content manager access on the shared drive.
+            The connected account can’t add files to the folder. Give it Content manager access on the shared drive.
           </p>
         )}
         {st.usage && (

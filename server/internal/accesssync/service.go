@@ -167,7 +167,7 @@ func (s *Service) safeRun(ctx context.Context) {
 			defer func() { _ = recover() }()
 			_ = s.pause(context.WithoutCancel(ctx), "internal_error", "The sync stopped on an internal error (see the server log) and paused itself.")
 		}()
-		s.alert(context.WithoutCancel(ctx), "access-sync-paused", "The Cloudflare Access sync stopped on an internal error and paused itself; the rest of the dashboard keeps running. See the server log, then someone with Approve sign-in changes can resume it on the Officers page.")
+		s.alert(context.WithoutCancel(ctx), "access-sync-paused", "The Cloudflare access sync paused itself after an internal error. Check the server log; someone with Approve sign-in changes can resume it on the Officers page.")
 	}()
 	if err := s.RunPass(ctx); err != nil && ctx.Err() == nil {
 		s.Log.Warn("access sync pass failed; will retry", "error", err)
@@ -348,17 +348,17 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 		return gen, false, err
 	}
 	if len(newUnmanaged) > 0 {
-		s.alert(ctx, "access-sync-unmanaged", itoa(len(newUnmanaged))+" email(s) in the dashboard's Cloudflare Access group aren't recorded as the dashboard's (for example after a database restore), so it won't remove them, even for someone turned off. Check Cloudflare access on the Officers page and remove them in Cloudflare by hand.")
+		s.alert(ctx, "access-sync-unmanaged", itoa(len(newUnmanaged))+" email(s) in the Cloudflare Access group aren't the dashboard's, so it won't remove them. Remove them in Cloudflare by hand if they no longer belong.")
 	}
 	s.alertQuick(ctx, quickRemovals)
 	if newMissing > 0 {
-		s.alert(ctx, "access-sync-drift", "Someone removed people the dashboard had added from its Cloudflare Access group by hand. The dashboard leaves them removed; someone with Approve sign-in changes can press Restore access on the Officers page.")
+		s.alert(ctx, "access-sync-drift", "Someone removed people from the Cloudflare Access group by hand. They stay removed unless someone with Approve sign-in changes presses Restore access.")
 	}
 	if plan.Drift && st.DriftAt == nil && !lifted {
-		s.alert(ctx, "access-sync-drift", "The dashboard's Cloudflare Access group changed outside the dashboard (a hand edit, or a restored database). Removals now wait for someone with Approve sign-in changes on the Officers page.")
+		s.alert(ctx, "access-sync-drift", "The Cloudflare Access group changed outside the dashboard. Removals now wait for someone with Approve sign-in changes.")
 	}
 	if len(held) > 0 {
-		s.alert(ctx, "access-sync-held", "The Cloudflare Access sync is holding changes for someone with Approve sign-in changes to review on the Officers page.")
+		s.alert(ctx, "access-sync-held", "Cloudflare access changes are waiting for someone with Approve sign-in changes on the Officers page.")
 	}
 
 	if len(add)+len(remove) == 0 {
@@ -407,7 +407,7 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 			// Something keeps changing the group (a second server on it?): count it as a failure
 			// so the banner, the chips and the alert show it, instead of "Adding…" forever (N-2).
 			s.aborts = 0
-			s.alert(ctx, "access-sync-group-changing", "The dashboard's Cloudflare Access group kept changing between the sync's read and its write, so nothing was written. Is something else editing it, such as a second server on the same group? The sync retries with backoff.")
+			s.alert(ctx, "access-sync-group-changing", "The Cloudflare Access group kept changing during the sync, so nothing was written. Check that nothing else, such as a second server, edits it; the sync retries.")
 			return gen, false, s.failed(ctx, "write", &APIError{Op: "group write", Reason: "the group kept changing between the read and the write"})
 		}
 		s.Log.Warn("access sync: the group changed while planning; nothing written, planning again", "aborts", s.aborts)
@@ -536,7 +536,7 @@ func (s *Service) removed(ctx context.Context, w *store.Queries, email string, m
 
 func (s *Service) alertQuick(ctx context.Context, n int) {
 	if n > 0 {
-		s.alert(ctx, "access-sync-quick-removal", itoa(n)+" email(s) were removed from the dashboard's Cloudflare Access group less than 10 minutes after being added, and their sessions ended. Check the audit log for who set them.")
+		s.alert(ctx, "access-sync-quick-removal", itoa(n)+" email(s) were removed from the Cloudflare Access group within 10 minutes of being added. Check the audit log for who set them.")
 	}
 }
 
@@ -664,13 +664,13 @@ func (s *Service) failed(ctx context.Context, op string, err error) error {
 	status := statusOf(err)
 	switch {
 	case status == http.StatusNotFound && (op == "read" || op == "write"):
-		s.alert(ctx, "access-group-missing", "The Access group in CLOUDFLARE_ACCESS_SYNC_GROUP_ID no longer exists (HTTP 404). The Cloudflare Access sync is paused; check the group ID, then resume it on the Officers page.")
+		s.alert(ctx, "access-group-missing", "The Cloudflare access sync is paused: its Access group no longer exists. Check the group ID, then resume it on the Officers page.")
 		return s.pause(ctx, "group_missing", err.Error())
 	case status == http.StatusBadRequest && op == "write":
-		s.alert(ctx, "access-sync-paused", "Cloudflare refused the dashboard's write to its Access group as malformed (HTTP 400). The sync is paused until someone with Approve sign-in changes resumes it.")
+		s.alert(ctx, "access-sync-paused", "The Cloudflare access sync is paused: Cloudflare refused a write. Someone with Approve sign-in changes can resume it after checking the group.")
 		return s.pause(ctx, "rejected_write", err.Error())
 	case status >= 200 && status < 300:
-		s.alert(ctx, "access-sync-paused", "Cloudflare answered the Access sync with something it didn't expect. The sync is paused until someone with Approve sign-in changes resumes it.")
+		s.alert(ctx, "access-sync-paused", "The Cloudflare access sync is paused: Cloudflare sent an unexpected answer. Someone with Approve sign-in changes can resume it after checking the group.")
 		return s.pause(ctx, "unexpected_answer", err.Error())
 	}
 	now := s.now()
@@ -700,14 +700,14 @@ func (s *Service) failed(ctx context.Context, op string, err error) error {
 	switch {
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		wait = time.Hour
-		s.alert(ctx, "access-token-rejected", "Cloudflare rejected the Access sync token (HTTP "+itoa(status)+"): it is wrong, expired, or lacks Access: Groups Write. The sync retries hourly; replace the token file and restart.")
+		s.alert(ctx, "access-token-rejected", "Cloudflare rejected the access sync token (HTTP "+itoa(status)+"). Replace the token file with one that has Access: Groups Write, then restart.")
 	case status == http.StatusTooManyRequests:
 		if ra := retryAfter(err); ra > 0 {
 			wait = ra
 		}
 	}
 	if failures >= 3 {
-		s.alert(ctx, "access-sync-failing", "The Cloudflare Access sync has failed "+itoa(failures)+" times in a row. Changes on the Officers page are saved and will reach Cloudflare when it recovers.")
+		s.alert(ctx, "access-sync-failing", "The Cloudflare access sync has failed "+itoa(failures)+" times in a row. Changes are saved and go through when it recovers.")
 	}
 	s.mu.Lock()
 	s.retryAt = now.Add(wait)
@@ -728,7 +728,7 @@ func (s *Service) pause(ctx context.Context, reason, detail string) error {
 	})
 	s.Log.Warn("access sync paused", "reason", reason)
 	if reason == "verify" {
-		s.alert(ctx, "access-sync-paused", "The dashboard's write to its Cloudflare Access group didn't read back as planned. The sync is paused and won't write again until someone with Approve sign-in changes checks the group and resumes it.")
+		s.alert(ctx, "access-sync-paused", "The Cloudflare access sync is paused: a write didn't read back as planned. Someone with Approve sign-in changes can resume it after checking the group.")
 	}
 	if werr != nil {
 		return werr
@@ -805,9 +805,9 @@ func (s *Service) revokes(ctx context.Context, wanted map[string]Person) {
 				if err := w.PatchAccessSyncState(ctx, store.AccessStatePatch{RevokeRefused: store.Set(now.UnixMilli())}); err != nil {
 					return err
 				}
-				return s.audit(ctx, w, "access.revoke_skipped", r.Email, map[string]any{"email": r.Email, "reason": "Cloudflare refused the revoke (HTTP 403): the token lacks a permission revoke_user accepts"}, now.UnixMilli())
+				return s.audit(ctx, w, "access.revoke_skipped", r.Email, map[string]any{"email": r.Email, "reason": "The sync token can't end sessions (HTTP 403 on revoke_user)"}, now.UnixMilli())
 			})
-			s.alert(ctx, "access-revoke-refused", "Cloudflare refused to end a removed officer's Access session (HTTP 403): the sync token can't revoke sessions. They were removed from the group, but a session they already have lasts until it expires. The dashboard did not ask for a broader permission.")
+			s.alert(ctx, "access-revoke-refused", "A removed officer stays signed in until their session expires: the sync token can't end sessions. Give it a permission that can, to end them.")
 		default:
 			attempts := r.Attempts + 1
 			permanent := status >= 400 && status < 500 && status != http.StatusTooManyRequests && status != http.StatusUnauthorized
@@ -818,7 +818,7 @@ func (s *Service) revokes(ctx context.Context, wanted map[string]Person) {
 					}
 					return s.audit(ctx, w, "access.revoke_failed", r.Email, map[string]any{"email": r.Email, "error": err.Error(), "attempts": attempts}, now.UnixMilli())
 				})
-				s.alert(ctx, "access-revoke-failed", "Cloudflare kept refusing to end a removed officer's Access session. They are out of the group; see the audit log for the error.")
+				s.alert(ctx, "access-revoke-failed", "Cloudflare kept refusing to end a removed officer's session. They are out of the group; the audit log has the error.")
 				continue
 			}
 			wait := backoffFor(attempts)
@@ -858,6 +858,6 @@ func (s *Service) checkToken(ctx context.Context) {
 	}
 	s.mu.Unlock()
 	if err == nil && info.ExpiresOn != nil && info.ExpiresOn.Sub(now) < 30*24*time.Hour {
-		s.alert(ctx, "access-token-expiring", "The Cloudflare Access sync token expires within 30 days. Roll it in Cloudflare, replace the token file and restart.")
+		s.alert(ctx, "access-token-expiring", "The Cloudflare access sync token expires within 30 days. Roll it in Cloudflare, replace the token file, then restart.")
 	}
 }

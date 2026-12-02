@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -55,7 +54,7 @@ func (b *DiscordBot) call(ctx context.Context, path string, body any, out any) e
 	}
 	res, err := client.Do(req)
 	if err != nil {
-		return &DMError{Msg: "Couldn't reach Discord. Try again, or copy the link instead."}
+		return &DMError{Msg: "Couldn't reach Discord."}
 	}
 	defer res.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
@@ -75,18 +74,18 @@ func (b *DiscordBot) call(ctx context.Context, path string, body any, out any) e
 
 // dmFailure maps Discord's error codes to plain advice.
 func dmFailure(status, code int) *DMError {
-	msg := fmt.Sprintf("Discord refused the DM (HTTP %d). Copy the link instead.", status)
+	msg := "Discord couldn't deliver the invite."
 	switch {
 	case code == 50007:
-		msg = "Discord cannot deliver this invite. The bot and recipient must share a server, and the recipient must allow direct messages from members of that server. Copy the invite link to share it another way."
+		msg = "Discord couldn't deliver the invite: the bot and recipient must share a server, and they must allow DMs from its members."
 	case status == http.StatusForbidden && code == 0:
-		msg = "Discord refused this invite DM. Check that the bot is in the recipient's server and that the recipient allows DMs from server members, or copy the invite link."
+		msg = "Discord refused the invite DM. Check that the bot is in their server and that they allow DMs from server members."
 	case code == 10013:
-		msg = "Discord doesn't know that user ID. Check the ID, or copy the link instead."
+		msg = "Discord doesn't know that user ID. Check it."
 	case status == http.StatusUnauthorized:
-		msg = "The Discord bot token was rejected. Copy the link instead, and ask an owner to check DISCORD_BOT_TOKEN."
+		msg = "Discord rejected the bot token. An owner needs to replace it."
 	case status == http.StatusTooManyRequests:
-		msg = "Discord is rate-limiting the bot. Wait a minute, or copy the link instead."
+		msg = "Discord is rate-limiting the bot. Retry in a minute."
 	}
 	return &DMError{Status: status, Code: code, Msg: msg}
 }

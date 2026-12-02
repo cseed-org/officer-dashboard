@@ -13,7 +13,7 @@ const LOOK_AGAIN = new Set(['list_changed', 'preview_changed']);
 /** A refused take-over or release carries its reason in details (AccessTakeOverRefusal). */
 const refusalReason = (e: unknown) => (e instanceof ApiCallError ? ((e.details as { reason?: string } | undefined)?.reason ?? '') : '');
 
-const WAY_BACK = 'give access back by setting the person’s school email, or ticking “Use personal email for sign-in”, on the Officers page (and turning them back on if they were turned off), or by sending an invite with it';
+const WAY_BACK = 'give access back by setting their sign-in email on the Officers page (turning them back on if needed), or by inviting it';
 
 /** What the owner reviewed: the emails and both fingerprints the preview was made with. */
 interface Reviewed {
@@ -35,7 +35,7 @@ const OUTCOME: Record<AccessTakeOverCandidate['outcome'], { label: string; hue: 
   kept: { label: 'Kept while they are an owner: never removed', hue: 'blue' },
 };
 
-const WARNING = 'Don’t take over anyone you added to this group by hand on purpose: the dashboard would then remove them when they match no active officer.';
+const WARNING = 'Don’t take over anyone you added here by hand on purpose: the dashboard removes emails that match no active officer.';
 
 function Who({ c }: { c: AccessTakeOverCandidate }) {
   return (
@@ -90,7 +90,7 @@ function ConfirmTakeOver({ r, onClose, onDone, onLookAgain }: { r: Reviewed | nu
               {p.held ? (
                 <div class="notice notice--attention small" data-takeover-held>
                   <p>
-                    The next pass holds these removals for someone with Approve sign-in changes to approve on this panel, for the reason below. They wait while that reason applies: a 24-hour hold lets them go on their own as soon as fewer removals fall within the last 24 hours, at the latest 24 hours after the most recent one; that can be within hours. Release them now if you’re not sure.
+                    These removals wait for someone with Approve sign-in changes, or until the hold lapses (within 24 hours for the removal limit). Release them now if you’re not sure.
                   </p>
                   {p.holds.map((h) => (
                     <p key={h.guard} data-takeover-hold={h.guard}>
@@ -189,15 +189,15 @@ function takenOverStatus(t: TakenOverRow, paused: boolean) {
   if (t.state === 'removing') return `A pass has started removing it. Too late to release: once it is removed, ${WAY_BACK}.`;
   if (t.state === 'missing') return 'Removed in Cloudflare by hand since.';
   if (t.addedSince)
-    return 'The dashboard has since recorded this email as its own (added again, or confirmed in the group after a pass stopped part-way): nothing to release. To take access away, turn the person off or clear their Cloudflare sign-in email.';
+    return 'The dashboard has since added or confirmed it in the group, so there is nothing to release. To take access away, turn the person off or clear their sign-in email.';
   const release = waitsForResume(t, paused)
-    ? 'The sync is paused: resume it to release this email, since the dashboard first checks it is still in the group.'
+    ? 'The sync is paused. Resume it to release this email.'
     : t.match === 'active' || t.match === 'invite'
       ? 'You can release it back to “not recorded” (the dashboard first checks it is still in the group).'
       : 'You can release it back to “not recorded”.';
   if (t.outcome === 'stays') return `Managed by the dashboard. ${release}`;
   if (t.outcome === 'kept') return `An owner’s email: never removed while they are an owner. ${release}`;
-  if (t.held) return `Its removal is held: it waits while the hold’s reason applies (a 24-hour hold lets it go on its own). Until a pass starts removing it, you can release it.`;
+  if (t.held) return 'Its removal is held until approved or the hold lapses. You can release it until a pass starts removing it.';
   return 'Will be removed at the next pass. Until then, you can release it.';
 }
 

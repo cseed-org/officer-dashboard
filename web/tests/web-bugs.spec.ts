@@ -132,7 +132,7 @@ test('M-016: invite and support failures show retry, never false empty data or D
   await page.route('**/api/invites', async (r) => { await hold.promise; await json(r, fail ? error : data['/api/invites'], fail ? 500 : 200); });
   await mount(page, 'Officers', { me, section: 'invites' }); await expect(page.getByText('Loading invites', { exact: false })).toBeVisible(); hold.resolve();
   await expect(page.getByText('Temporary failure')).toBeVisible(); await expect(page.getByText('No invites yet.')).toHaveCount(0);
-  await page.locator('[data-open-invite]').click(); await expect(page.locator('[data-invite-dm]')).toBeDisabled(); await expect(page.getByText('The Discord bot’s status could not be checked.', { exact: true })).toBeVisible();
+  await page.locator('[data-open-invite]').click(); await expect(page.locator('[data-invite-dm]')).toBeDisabled(); await expect(page.getByText('Couldn’t check the Discord bot.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click(); fail = false; await page.getByRole('button', { name: /try again/i }).click(); await expect(page.locator('[data-invites]')).toBeVisible();
   await page.route('**/api/contacts?*', (r) => json(r, error, 500)); await mount(page, 'Officers', { me }); await expect(page.getByText('Temporary failure')).toBeVisible();
 });

@@ -93,7 +93,7 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   await expect(picker.locator('[data-email-count]')).toHaveText('1 of 5 saved');
   // Saving an address updates the step: Continue (not "Set up later").
   await expect(page.locator('[data-onb-next]')).toHaveText('Continue');
-  await expect(page.locator('[data-ics-status]')).toContainText('not configured');
+  await expect(page.locator('[data-ics-status]')).toContainText('aren’t set up');
   await page.getByLabel('Google Calendar sync').check();
   await expect(page.locator('[data-google-status]')).toContainText('not configured');
   await page.getByLabel('.ics email invites').check();

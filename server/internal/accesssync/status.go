@@ -122,11 +122,11 @@ func (x *StateIndex) For(email *string, wanted bool) PersonState {
 	if wanted {
 		switch {
 		case m == StateMissing:
-			return PersonState{State: PersonRemovedByHand, Detail: "Someone removed this email from the dashboard's Access group in Cloudflare. It stays removed until someone with Approve sign-in changes presses Restore access."}
+			return PersonState{State: PersonRemovedByHand, Detail: "Removed from the Access group by hand in Cloudflare. It stays removed until someone with Approve sign-in changes presses Restore access."}
 		case m == StateAdded:
 			return PersonState{State: PersonHasAccess}
 		case x.byHand[e]:
-			return PersonState{State: PersonByHand, Detail: "In the dashboard's Access group, but not recorded by the dashboard (for example after a restore): it won't remove this email when they're turned off. Remove it in Cloudflare by hand then."}
+			return PersonState{State: PersonByHand, Detail: "In the Access group, but not the dashboard's, so it won't remove it when they're turned off. Remove it in Cloudflare by hand then."}
 		case !x.started:
 			return PersonState{State: PersonNotStarted}
 		case x.heldAdd[e]:
@@ -146,7 +146,7 @@ func (x *StateIndex) For(email *string, wanted bool) PersonState {
 		}
 		return PersonState{State: PersonRemoving}
 	case x.unrecorded[e] || x.byHand[e]:
-		return PersonState{State: PersonUnmanaged, Detail: "Still in the dashboard's Cloudflare Access group, which the dashboard doesn't manage for this email (for example after a restore). Remove it in Cloudflare by hand."}
+		return PersonState{State: PersonUnmanaged, Detail: "Still in the Access group, but not the dashboard's to remove. Remove it in Cloudflare by hand."}
 	case x.revoking[e]:
 		return PersonState{State: PersonRemoving, Detail: "Out of the group; ending their Cloudflare session."}
 	// Never "No access" without a read of the group to vouch for it (review R-2).

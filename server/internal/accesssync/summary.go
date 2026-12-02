@@ -36,7 +36,7 @@ const failingAfter = 15 * time.Minute
 // no call to Cloudflare. token and tokenErr are nil and "" when no check is known.
 func Summarize(configured bool, st store.AccessSyncState, groupID string, token *TokenInfo, tokenErr string, now time.Time) Summary {
 	if !configured {
-		return Summary{SummaryOff, "Not set up. The dashboard is not managing the Cloudflare sign-in list, so a new person gets no one-time code until someone adds their sign-in email to the Officers group in Cloudflare by hand."}
+		return Summary{SummaryOff, "Not set up. Add new people to the Officers group in Cloudflare by hand, or they get no one-time code."}
 	}
 	reason := func(p *string) string {
 		if p != nil && *p != "" {
@@ -46,13 +46,13 @@ func Summarize(configured bool, st store.AccessSyncState, groupID string, token 
 	}
 	switch {
 	case st.Paused:
-		return Summary{SummaryPaused, "Paused" + reason(st.PausedReason) + ". Changes to officers are saved and wait. Someone with Approve sign-in changes resumes it on " + Where + "."}
+		return Summary{SummaryPaused, "Paused" + reason(st.PausedReason) + ". Changes wait until someone with Approve sign-in changes resumes it on " + Where + "."}
 	case st.GroupID == nil || *st.GroupID != groupID:
 		return Summary{SummaryNotStarted, "Configured, waiting for someone with Approve sign-in changes to start it on " + Where + "."}
 	case st.HeldPlan != nil:
 		return Summary{SummaryHeld, "A change is held for someone with Approve sign-in changes to approve" + reason(st.HeldReason) + " on " + Where + "."}
 	case st.FailingSince != nil && now.Sub(time.UnixMilli(*st.FailingSince)) >= failingAfter:
-		return Summary{SummaryFailing, "Cloudflare has been failing since " + time.UnixMilli(*st.FailingSince).UTC().Format("2006-01-02 15:04 UTC") + reason(st.LastError) +
+		return Summary{SummaryFailing, "Failing since " + time.UnixMilli(*st.FailingSince).UTC().Format("2006-01-02 15:04 UTC") + reason(st.LastError) +
 			". Changes are saved and retried; " + Where + " shows what fails."}
 	case st.DriftAt != nil:
 		return Summary{SummaryDrift, "Someone changed the dashboard's Access group in Cloudflare by hand. " + Where + " shows what changed."}

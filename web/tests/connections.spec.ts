@@ -148,7 +148,7 @@ async function mockConnections(page: Page, opts: { writable?: boolean; put?: (ro
   const writable = opts.writable ?? true;
   await page.route('**/api/settings/connections', (route) =>
     route.fulfill({ json: {
-      writable, readOnlyReason: writable ? null : 'This install cannot save keys from the dashboard yet. On the host, as root, run the commands shown, then reload this page. Until then keys stay in the host secret files.',
+      writable, readOnlyReason: writable ? null : 'This install cannot save keys from the dashboard yet. On the host, as root, run the commands shown, then reload this page.',
       enableCommands: writable ? [] : ['cd <install-dir> && git pull --ff-only', 'scripts/setup host --yes', 'cd server/deploy && docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d dashboard'],
       connections: SAMPLE,
     } }));

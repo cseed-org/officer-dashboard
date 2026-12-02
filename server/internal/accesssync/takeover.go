@@ -162,13 +162,13 @@ var takeOverRefusal = func(st store.AccessSyncState, groupID string, plan *Plan,
 	case st.GroupID == nil || *st.GroupID != groupID:
 		return RefusedNotStarted, "The sync hasn't been started for this group yet. Start syncing first."
 	case plan == nil || g == nil:
-		return RefusedNoRead, "The sync has no current read of the group: none since the server started, or its last write didn't finish. Look again after its next pass."
+		return RefusedNoRead, "The sync has no current read of the group (none since the server started, or its last write didn't finish). Look again after its next pass."
 	case plan.Preview:
 		return RefusedNotStarted, "The last read of the group was the switch-on preview. Look again after the sync's next pass."
 	case st.Failures > 0:
-		return RefusedReadFailed, "The sync's last attempt to reach Cloudflare failed, so this list may not be what the group holds now. Look again once it succeeds."
+		return RefusedReadFailed, "The sync couldn't reach Cloudflare, so this list may be out of date. Look again once it succeeds."
 	case now.Sub(at) > TakeOverFreshFor:
-		return RefusedStale, "This list is from a read of the group more than 15 minutes ago. The dashboard is reading the group again: look again in a minute."
+		return RefusedStale, "This list is over 15 minutes old. Look again in a minute, once the dashboard has read the group again."
 	}
 	return "", ""
 }
@@ -273,7 +273,7 @@ func (v *takeOverView) check(emails []string, fingerprint string) error {
 		}
 		seen[e] = true
 		if !plainEmailInGroup(v.group, e) {
-			return refuse(409, "not_in_group", "One of these isn't a plain email rule in the last read of the dashboard's group. Look at the list again.")
+			return refuse(409, "not_in_group", "One of these isn't a plain email in the group any more. Look at the list again.")
 		}
 		if _, ok := v.byEmail[e]; !ok {
 			return refuse(409, "already_recorded", "One of these is already recorded as the dashboard's. Look at the list again.")
@@ -435,7 +435,7 @@ func (s *Service) TakeOver(ctx context.Context, req TakeOverRequest, authorize A
 		}
 		p = v.preview(req.Emails)
 		if req.PreviewFingerprint != p.PreviewFingerprint {
-			return refuse(409, "preview_changed", "What this take-over would lead to has changed since you reviewed it (for example a hold has lapsed or applies now). Look at it again before confirming.")
+			return refuse(409, "preview_changed", "What this take-over would do has changed since you reviewed it. Look at it again before confirming.")
 		}
 		if req.Confirm != p.ConfirmPhrase {
 			return refuse(400, "confirm", "Type \""+p.ConfirmPhrase+"\" to confirm.")
@@ -466,12 +466,12 @@ func (s *Service) TakeOver(ctx context.Context, req TakeOverRequest, authorize A
 	if err != nil {
 		return nil, err
 	}
-	msg := "An owner took over " + strconv.Itoa(len(req.Emails)) + " email(s) in the dashboard's Cloudflare Access group that it had no record of: " +
-		strconv.Itoa(len(p.Stays)) + " stay, " + strconv.Itoa(len(p.Kept)) + " are owners' (never removed while they are owners), and " + strconv.Itoa(len(p.Removed)) + " will be removed at the sync's next pass"
+	msg := "An owner took over " + strconv.Itoa(len(req.Emails)) + " email(s) in the Cloudflare Access group: " +
+		strconv.Itoa(len(p.Stays)) + " stay, " + strconv.Itoa(len(p.Kept)) + " are owners' (kept), and " + strconv.Itoa(len(p.Removed)) + " will be removed at the next pass"
 	if p.Held {
-		msg += ", held for now: until someone with Approve sign-in changes approves, or until the reason for the hold no longer applies (a 24-hour hold lets them go on their own as soon as fewer removals fall within the last 24 hours, at the latest 24 hours after the most recent one, which can be within hours)"
+		msg += ", held for now: until someone with Approve sign-in changes approves or the hold lapses (within 24 hours for the removal limit)"
 	}
-	s.alert(context.WithoutCancel(ctx), "access-sync-taken-over-"+auth.UUID(), msg+". See the audit log and Cloudflare access on the Officers page.")
+	s.alert(context.WithoutCancel(ctx), "access-sync-taken-over-"+auth.UUID(), msg+". Details are in the audit log.")
 	if p.Held {
 		// The held plan should show for approval soon; nothing is removed until it is approved.
 		s.Kick()
@@ -507,7 +507,7 @@ func (s *Service) ReleaseTakeOver(ctx context.Context, email string, authorize A
 	checked := false
 	if wanted {
 		if paused {
-			return refuse(409, RefusedPaused, "The sync is paused. Releasing an email someone still holds first checks it is still in the group in Cloudflare, which a paused sync doesn't do: resume the sync, then release it.")
+			return refuse(409, RefusedPaused, "The sync is paused. Resume it, then release this email.")
 		}
 		s.mu.Lock()
 		retryAt := s.retryAt
@@ -515,16 +515,16 @@ func (s *Service) ReleaseTakeOver(ctx context.Context, email string, authorize A
 		if now.Before(retryAt) {
 			// The sync is backing off (Cloudflare asked it to wait, or refused its token): a release
 			// makes no call then either.
-			return refuse(409, RefusedReadFailed, "The sync is waiting before it calls Cloudflare again (after a failed or limited call), and releasing an email someone still holds needs a read of the group. Try again after "+retryAt.UTC().Format("15:04")+" UTC.")
+			return refuse(409, RefusedReadFailed, "The sync is waiting to call Cloudflare again. Try again after "+retryAt.UTC().Format("15:04")+" UTC.")
 		}
 		g, err := s.Client.GetGroup(ctx)
 		if err != nil {
-			return refuse(409, RefusedReadFailed, "Couldn't read the group in Cloudflare to check this email is still there, so nothing was released. Try again in a minute.")
+			return refuse(409, RefusedReadFailed, "Couldn't read the group in Cloudflare, so nothing was released. Try again in a minute.")
 		}
 		if !plainEmailInGroup(g, email) {
 			// Let the next pass mark it removed by hand soon, not at the next hourly pass (R2-5).
 			s.Kick()
-			return refuse(409, "removed_by_hand", "This email isn't in the group as a plain email rule any more (removed by hand in Cloudflare, or changed there), so there is nothing to release. The sync's next pass marks it removed by hand and leaves it out.")
+			return refuse(409, "removed_by_hand", "This email is no longer in the group, so there is nothing to release.")
 		}
 		checked = true
 	}
@@ -573,16 +573,16 @@ func (s *Service) releasableRow(ctx context.Context, q *store.Queries, email str
 		}
 		for _, r := range removed {
 			if r.Email == email && m == nil {
-				return nil, refuse(409, "removed", "The sync already removed this email from Cloudflare, so there is nothing to release. To give them access again, set their Cloudflare sign-in email on the Officers page (and turn them back on if they were turned off), or send an invite with it.")
+				return nil, refuse(409, "removed", "The sync already removed this email. To give access back, set it as their sign-in email (turning them back on if needed), or invite it.")
 			}
 		}
 		return nil, refuse(409, "not_taken_over", "That email isn't one an owner took over.")
 	case m.State == StateRemoving:
-		return nil, refuse(409, "removing", "A pass has started removing this email from Cloudflare, so it can't be released. Once it's removed, give access back by setting their Cloudflare sign-in email (and turning them back on if they were turned off), or by sending an invite with it.")
+		return nil, refuse(409, "removing", "The sync is removing this email, so it can't be released. Afterwards, set it as their sign-in email (turning them back on if needed), or invite it.")
 	case m.State != StateAdded:
-		return nil, refuse(409, "not_in_group", "This email is no longer in the group (it was removed in Cloudflare by hand), so there is nothing to release.")
+		return nil, refuse(409, "not_in_group", "This email was removed from the group by hand, so there is nothing to release.")
 	case m.AddedAt != nil:
-		return nil, refuse(409, "added_since", "The dashboard has since recorded this email as its own (it added it again, or confirmed it in the group after a pass stopped part-way), so there is nothing to release. To take access away, turn the person off or clear their Cloudflare sign-in email.")
+		return nil, refuse(409, "added_since", "The dashboard has since added or confirmed it in the group, so there is nothing to release. To take access away, turn the person off or clear their sign-in email.")
 	}
 	return m, nil
 }
