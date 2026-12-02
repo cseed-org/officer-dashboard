@@ -126,8 +126,8 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   await expect(openDialog(page).getByRole('button', { name: 'Deactivate officer' })).toBeVisible();
   await expect(openDialog(page).getByLabel('Role')).toHaveCount(0);
   await page.keyboard.press('Escape');
-  // The drawer still keeps the coordinator off the seeded President's account (user-leadership).
-  // The coordinator also gets the sign-in attention list, which names Sam too.
+  // Only owners can manage another owner. The coordinator also gets the sign-in attention
+  // list, which names Sam too, so open him from the directory.
   await page.getByRole('region', { name: 'Board Members directory' }).getByRole('button', { name: 'Sam Rivera' }).click();
   await expect(openDialog(page)).toContainText('Sam Rivera');
   await expect(openDialog(page).getByRole('tab', { name: 'Manage', exact: true })).toHaveCount(0);

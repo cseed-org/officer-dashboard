@@ -12,7 +12,7 @@ function People({ me }: { me: CurrentUser }) {
   const tabs = [
     { key: 'directory', label: 'Directory' },
     ...(can(me, 'invite_officers') ? [{ key: 'invites', label: 'Invites' }] : []),
-    ...(can(me, 'edit_officers') || can(me, 'deactivate_accounts') ? [{ key: 'access', label: 'Access' }] : []),
+    ...(can(me, 'edit_officers') || can(me, 'deactivate_accounts') || can(me, 'invite_officers') ? [{ key: 'access', label: 'Access' }] : []),
     ...(can(me, 'audit_log_and_tokens') ? [{ key: 'tokens', label: 'Service tokens' }, { key: 'audit', label: 'Audit log' }] : []),
   ];
   const tab = tabs.find((t) => t.key === search.get('tab'))?.key ?? 'directory';
@@ -35,7 +35,7 @@ function People({ me }: { me: CurrentUser }) {
       </div>
       <div key={tab} id="people-panel" role="tabpanel" aria-labelledby={`people-tab-${tab}`} class="tab-panel">
         {tab === 'access' ? (
-          <AdminUsersView meId={me.id} isOwner={me.isOwner} canDeactivate={can(me, 'deactivate_accounts')} adding={creating} onCloseAdd={closeCreate} />
+          <AdminUsersView me={me} adding={creating} onCloseAdd={closeCreate} />
         ) : tab === 'tokens' ? (
           <AdminTokensView creating={creating} onCloseCreate={closeCreate} />
         ) : tab === 'audit' ? (

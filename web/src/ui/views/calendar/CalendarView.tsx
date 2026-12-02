@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { api } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
 import { addDays, monthLabel, monthOf, mondayOf, pacificToday, weekLabel } from '../../../lib/calendar';
-import type { CalendarFeedItem, CalendarFeedSource, CurrentUser, OrgCalendar, OrgCalendarEvent, OrgCalendarKey } from '../../../lib/contracts';
+import type { CalendarFeedItem, CalendarFeedSource, OrgCalendar, OrgCalendarEvent, OrgCalendarKey } from '../../../lib/contracts';
 import { setParams, useSearch } from '../../../lib/nav';
+import { can, type CurrentUser } from '../../../lib/session';
 import {
   CAL_KEYS,
   FALLBACK_CALENDARS,
@@ -72,7 +73,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   const calendars = cals.status === 'ready' ? cals.data.calendars : FALLBACK_CALENDARS;
   const calOf = (k: OrgCalendarKey) => calendars.find((c) => c.key === k) ?? FALLBACK_CALENDARS.find((c) => c.key === k)!;
   // Every role learns whether Google sync is live (the calendars response carries booleans only;
-  // the account and error text stay on leadership's Settings card).
+  // the account and error text stay on the Connections page).
   const sync = cals.status === 'ready' ? { connected: cals.data.googleConnected, problem: cals.data.syncProblem } : null;
 
   const [flash, setFlash] = useState<string | null>(null);
@@ -220,14 +221,14 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
                   ? 'Google Calendar sync has stopped: the org account needs reconnecting. Meetings are saved here, but nothing reaches Google and no invites go out until it is reconnected.'
                   : 'Google Calendar isn’t connected. Meetings are saved here, but nothing reaches Google and no invites go out until it is.'
                 : 'The last sync with Google Calendar failed, so recent changes may not have reached Google or invitees yet.'}{' '}
-              {me.isOwner ? (
+              {can(me, 'manage_connections') ? (
                 <a href="/setup#org-calendar" data-google-settings>
                   {sync.connected ? 'Check it in Setup →' : 'Connect it in Setup →'}
                 </a>
               ) : sync.connected ? (
-                'If it keeps happening, tell an owner.'
+                'If it keeps happening, tell someone with Manage connections.'
               ) : (
-                'Ask an owner to connect Google Calendar.'
+                'Ask someone with Manage connections to connect Google Calendar.'
               )}
             </div>
           )}

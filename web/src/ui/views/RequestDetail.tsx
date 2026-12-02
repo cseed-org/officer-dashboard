@@ -37,7 +37,7 @@ export function RequestSummary({ r }: { r: PurchaseRequestDetail }) {
 export default function RequestDetail({
   id,
   meId,
-  director = false,
+  canApprove = false,
   flash = {},
   onTitle,
   onChanged,
@@ -45,7 +45,7 @@ export default function RequestDetail({
 }: {
   id: string;
   meId: string;
-  director?: boolean;
+  canApprove?: boolean;
   flash?: Flash;
   onTitle?: (title: string) => void;
   onChanged?: () => void;
@@ -158,7 +158,7 @@ export default function RequestDetail({
           </div>
         </Section>
 
-        <Attachments r={r} authorized={director || meId === r.requester.id} onUploaded={(added) => state.set((current) => ({ request: { ...current.request, attachments: [...current.request.attachments, ...added.filter((a) => !current.request.attachments.some((old) => old.id === a.id))] } }))} />
+        <Attachments r={r} authorized={canApprove || meId === r.requester.id} onUploaded={(added) => state.set((current) => ({ request: { ...current.request, attachments: [...current.request.attachments, ...added.filter((a) => !current.request.attachments.some((old) => old.id === a.id))] } }))} />
 
         <Section title="timeline" id="timeline">
           <Timeline r={r} />
@@ -175,7 +175,7 @@ export default function RequestDetail({
 
 /**
  * The server sends `url` only to viewers who may open the receipt (uploader, requester,
- * directors): always /api/attachments/:id, which streams the file after the same check,
+ * purchase approvers): always /api/attachments/:id, which streams the file after the same check,
  * wherever it is stored. null → no link.
  */
 const attachmentHref = (a: { url: string | null }) => (a.url ? safeUrl(a.url) : null);
@@ -360,7 +360,7 @@ function Actions({
   const [actualError, setActualError] = useState<string | undefined>();
   const t = new Set(r.allowedTransitions);
   // Decisions only happen on a submitted request. (A request being bought also lists
-  // `approved` — the agent's revert when buying fails — which is not a director decision.)
+  // `approved` — the agent's revert when buying fails — which is not an approval decision.)
   const deciding = r.status === 'submitted';
   const canApprove = deciding && t.has('approved');
   const canDeny = deciding && t.has('denied');

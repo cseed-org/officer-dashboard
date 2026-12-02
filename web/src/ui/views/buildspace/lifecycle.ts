@@ -1,6 +1,6 @@
 /**
  * Archive / restore / delete for projects and builders (docs/launchpad-cohorts.md, "Lifecycle
- * rules"). Archive and restore are officer actions; delete is director-only and only for
+ * rules"). Archive and restore are officer actions; delete is restricted to Manage Launchpad and only for
  * records nothing refers to, so history is never lost by accident. The server re-checks all of it.
  */
 import type { BuildspaceData, BuildspacePerson, BuildspaceProject } from "../../../lib/contracts";
@@ -20,7 +20,7 @@ export interface LifecycleAction {
 export function lifecycleActions(
   target: { kind: "project"; record: BuildspaceProject } | { kind: "person"; record: BuildspacePerson },
   b: BuildspaceData,
-  opts: { canDirector: boolean; readOnly: boolean; done: (message: string, closed?: boolean) => void; fail: (message: string) => void },
+  opts: { canManageLaunchpad: boolean; readOnly: boolean; done: (message: string, closed?: boolean) => void; fail: (message: string) => void },
 ): LifecycleAction[] {
   if (opts.readOnly) return [];
   const { kind, record } = target;
@@ -50,7 +50,7 @@ export function lifecycleActions(
             },
           },
     );
-    if (opts.canDirector) {
+    if (opts.canManageLaunchpad) {
       const reason = builders ? "Has builders: archive it, or delete its builders first." : history ? "Has activity history: archive it instead." : undefined;
       out.push({
         label: "Delete project",
@@ -78,7 +78,7 @@ export function lifecycleActions(
             },
           },
     );
-    if (opts.canDirector) {
+    if (opts.canManageLaunchpad) {
       const reason = history ? "Has activity history: archive instead." : undefined;
       out.push({
         label: "Delete builder",

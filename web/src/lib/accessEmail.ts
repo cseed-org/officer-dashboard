@@ -59,14 +59,6 @@ export const accessEmailHint = (syncOn: boolean) => (syncOn ? ACCESS_EMAIL_HINT_
 /** Trimmed and lower-cased, as the server stores it; empty means none. */
 export const normalizeAccessEmail = (s: string): string | null => s.trim().toLowerCase() || null;
 
-/** Who may change whose access email, mirroring the server: directors for officers,
- *  leadership for directors and leadership, and only an owner for an owner. */
-export function canSetAccessEmail(me: { role: string; isOwner: boolean }, target: { role: string; isOwner: boolean }): boolean {
-  if (target.isOwner) return me.isOwner;
-  if (target.role !== 'officer') return me.role === 'leadership';
-  return me.role === 'director' || me.role === 'leadership';
-}
-
 /** The chip for a person's Cloudflare access. */
 export const ACCESS_STATE: Record<AccessStateName, { label: string; hue: Hue | null }> = {
   sync_off: { label: 'Sync off', hue: null },

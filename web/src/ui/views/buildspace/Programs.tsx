@@ -42,7 +42,7 @@ export function ProgramsPanel({ me }: { me: CurrentUser }) {
   const tracks = useApi("programTracks");
   const [notice, setNotice] = useState("");
   const [managing, setManaging] = useState(false);
-  const canManageTracks = can(me, 'organization_settings');
+  const canEditPrograms = can(me, 'organization_settings');
   if (programs.status === "loading" || tracks.status === "loading") return <Loading rows={6} label="Loading programs" />;
   if (programs.status === "error") return <ErrorState error={programs.error} onRetry={programs.reload} />;
   if (tracks.status === "error") return <ErrorState error={tracks.error} onRetry={tracks.reload} />;
@@ -132,7 +132,7 @@ export function ProgramsPanel({ me }: { me: CurrentUser }) {
           </select>
         </label>
         <div class="action-row">
-          {canManageTracks && (
+          {canEditPrograms && (
             <button type="button" class="btn" data-manage-tracks onClick={() => setManaging(true)}>
               Manage tracks
             </button>

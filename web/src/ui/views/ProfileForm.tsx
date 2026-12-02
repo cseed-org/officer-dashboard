@@ -4,7 +4,7 @@ import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
 import type { MyProfile, ProfileResponse, ProfileUpsertRequest } from '../../lib/contracts';
 import { isEmail, isGradMonth, isLinkedIn, PROFILE_MAX } from '../../lib/profileRules';
 import { OWN_SIGN_IN_EMAIL_NOTE, OWN_SIGN_IN_EMAIL_UNSET, OWNER_SIGN_IN_EMAIL_NOTE, OWNER_SIGN_IN_EMAIL_UNSET } from '../../lib/accessEmail';
-import { useMe } from '../../lib/session';
+import { can, useMe } from '../../lib/session';
 import { sameTeamIds, teamNames, TeamPicker, focusTeamPicker } from '../components/TeamPicker';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -84,7 +84,6 @@ export function ProfileForm({
   handle,
   showSave = true,
   section,
-  canPickDesign = false,
 }: {
   data: ProfileResponse;
   onSaved?: (r: ProfileResponse) => void;
@@ -93,8 +92,6 @@ export function ProfileForm({
   showSave?: boolean;
   /** Intake only: show one stage of the form. The other stages stay mounted, so nothing typed is lost. */
   section?: ProfileSection;
-  /** Leadership and owners may put themselves on a team that handles design requests. */
-  canPickDesign?: boolean;
 }) {
   const [v, setV] = useState<Values>(() => initial(data.profile, data.emails));
   const savedValues = useRef<Values>(initial(data.profile, data.emails));
@@ -315,7 +312,7 @@ export function ProfileForm({
             label={<>Teams <span class="field-req">(required)</span></>}
             teams={data.subteams}
             value={teamIds}
-            blockDesign={!canPickDesign}
+            blockedReason={(team) => team.handlesDesign && !savedTeams.current.includes(team.id) && !can(me.status === 'ready' ? me.user : null, 'handles_design') ? 'Requires Handles design requests.' : undefined}
             error={errors.subteamIds}
             hint="Select every team you belong to. At least one team is required."
             onChange={(ids) => {

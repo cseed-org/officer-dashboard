@@ -2,6 +2,8 @@ import { flattenError } from 'zod';
 import { useMemo, useState } from 'preact/hooks';
 import { AdminUserCreateRequest, type AdminUser } from '../../lib/contracts';
 import { api, fieldErrors } from '../../lib/api/client';
+import { can, type CurrentUser } from '../../lib/session';
+import { teamAssignmentReason } from '../../lib/teamPermissions';
 import { useApi } from '../../lib/api/useApi';
 import { PERSONAL_EMAIL_LABEL, SCHOOL_EMAIL_HELP, SCHOOL_EMAIL_LABEL, normalizeAccessEmail } from '../../lib/accessEmail';
 import { fmtDateTime, relative } from '../../lib/format';
@@ -11,14 +13,12 @@ import { focusTeamPicker, TeamPicker } from '../components/TeamPicker';
 import { Avatar, CopyText, RowMenu } from '../components/people';
 import { Async, Empty, ErrorState, errorMessage, Loading, Notice } from '../components/states';
 
-/**
- * Officers: a quiet list with a toolbar (count, search, show deactivated), an inline
- * role toggle (confirmed), a ⋯ menu for deactivate/reactivate (confirmed) and the add form
- * in a drawer opened from the tab's "+ add officer" button.
- */
-export default function AdminUsersView({ meId, isOwner, canDeactivate, adding, onCloseAdd }: { isOwner: boolean; meId: string; canDeactivate: boolean; adding: boolean; onCloseAdd: () => void }) {
-  const state = useApi('adminUsers');
-  const sync = useApi('accessSyncStatus');
+/** Officer account access and the add-officer form. */
+export default function AdminUsersView({ me, adding, onCloseAdd }: { me: CurrentUser; adding: boolean; onCloseAdd: () => void }) {
+  const canDeactivate = can(me, 'deactivate_accounts');
+  const canList = canDeactivate || can(me, 'edit_officers');
+  const state = useApi('adminUsers', {}, null, canList);
+  const sync = useApi('accessSyncStatus', {}, null, can(me, 'approve_sign_in_changes'));
   const [notice, setNotice] = useState<{ tone: 'positive' | 'negative'; text: string; n: number; carried?: string } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [q, setQ] = useState('');
@@ -48,8 +48,7 @@ export default function AdminUsersView({ meId, isOwner, canDeactivate, adding, o
     try {
       if (action === 'transfer') await api('ownerTransfer', { body: { toUserId: u.id } });
       else await api(action === 'add' ? 'ownerAdd' : 'ownerRemove', { params: { userId: u.id } });
-      // Refresh the signed-in user's owner flag as well as the directory.
-      location.reload();
+      state.reload();
     } catch (e) { setNotice({ tone: 'negative', text: errorMessage(e), n: Date.now() }); }
     finally { setBusyId(null); }
   };
@@ -66,14 +65,14 @@ export default function AdminUsersView({ meId, isOwner, canDeactivate, adding, o
           )}
         </Notice>
       )}
-      <Async state={state} loading={<Loading rows={5} label="Loading officers" />}>
+      {canList && <Async state={state} loading={<Loading rows={5} label="Loading officers" />}>
         {(d) => (
           <div class="list-block">
           <UserList
             users={d.users}
-            meId={meId}
+            meId={me.id}
             canDeactivate={canDeactivate}
-            isOwner={isOwner}
+            isOwner={me.isOwner}
             ownership={ownership}
             busyId={busyId}
             patch={patch}
@@ -84,10 +83,11 @@ export default function AdminUsersView({ meId, isOwner, canDeactivate, adding, o
           />
           </div>
         )}
-      </Async>
+      </Async>}
 
-      <Drawer id="add-officer" open={adding} onClose={onCloseAdd} title="add an officer">
+      <Drawer id="add-officer" open={adding && can(me, 'invite_officers')} onClose={onCloseAdd} title="add an officer">
         <AddUser
+          me={me}
           onCancel={onCloseAdd}
           onAdded={(u, typedAccess) => {
             if (state.status === 'ready') state.set({ users: [...state.data.users, u] });
@@ -95,7 +95,7 @@ export default function AdminUsersView({ meId, isOwner, canDeactivate, adding, o
             const carried = !typedAccess && u.schoolEmail ? u.schoolEmail : undefined;
             // Whether Cloudflare will send them a code yet depends on the sign-in list sync.
             const s = sync.status === 'ready' ? sync.data : null;
-            const code = !s?.configured
+            const code = !s ? '' : !s.configured
               ? ' The dashboard isn’t managing the Cloudflare sign-in list on this server, so they will not get a sign-in code until you add their school email to the Officers group in Cloudflare by hand.'
               : !s.started
                 ? ' They will not get a sign-in code until an owner approves the first sync of the sign-in list (Officers page, Cloudflare access).'
@@ -142,7 +142,7 @@ function UserList({
     () =>
       [...users]
         .filter((u) => showInactive || u.active)
-        .filter((u) => !term || [u.name, u.title ?? '', u.discordId, u.role].some((s) => s.toLowerCase().includes(term)))
+        .filter((u) => !term || [u.name, u.title ?? '', u.discordId].some((s) => s.toLowerCase().includes(term)))
         .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name)),
     [users, showInactive, term],
   );
@@ -184,7 +184,6 @@ function UserList({
               <thead>
                 <tr>
                   <th scope="col">officer</th>
-                  <th scope="col">role</th>
                   <th scope="col" class="people-seen">last sign-in</th>
                   <th scope="col" class="people-menu">
                     <span class="visually-hidden">actions</span>
@@ -210,9 +209,6 @@ function UserList({
                         </span>
                       </span>
                       </span>
-                    </td>
-                    <td class="people-role">
-                      {u.isOwner ? 'Owner' : 'Officer'}
                     </td>
                     <td class="people-seen">
                       <span class="small muted" title={u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : undefined}>
@@ -261,9 +257,9 @@ function UserList({
   );
 }
 
-function AddUser({ onAdded, onCancel }: { onAdded: (u: AdminUser, typedAccess: boolean) => void; onCancel: () => void }) {
+function AddUser({ me, onAdded, onCancel }: { me: CurrentUser; onAdded: (u: AdminUser, typedAccess: boolean) => void; onCancel: () => void }) {
   const empty = { discordId: '', name: '', subteamIds: [] as string[], title: '', email: '', schoolEmail: '', personalEmail: '' };
-  const lookups = useApi('lookups');
+  const lookups = useApi('subteamsList');
   const subteams = lookups.status === 'ready' ? lookups.data.subteams : [];
   const [f, setF] = useState(empty);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -280,6 +276,11 @@ function AddUser({ onAdded, onCancel }: { onAdded: (u: AdminUser, typedAccess: b
       onSubmit={async (e) => {
         e.preventDefault();
         setError(null);
+        if (subteams.some((team) => f.subteamIds.includes(team.id) && teamAssignmentReason(me, team))) {
+          setErrors({ subteamIds: 'Choose teams whose permissions you hold.' });
+          focusTeamPicker('au-subteam');
+          return;
+        }
         const parsed = AdminUserCreateRequest.safeParse({
           discordId: f.discordId.trim(),
           name: f.name,
@@ -326,8 +327,9 @@ function AddUser({ onAdded, onCancel }: { onAdded: (u: AdminUser, typedAccess: b
       </Field>
       <TeamPicker
         id="au-subteam"
-        label="teams"
+        label="Teams"
         teams={subteams}
+        blockedReason={(team) => teamAssignmentReason(me, team)}
         value={f.subteamIds}
         error={errors.subteamIds ?? errors.subteamId}
         hint="They confirm them during setup, before the rest of the dashboard opens."

@@ -3,9 +3,9 @@ import { formatCents } from '../../lib/format';
 import { Notice } from './states';
 
 /**
- * Banner for a request whose agent settlement is held for director review (PR #6, M1). The next
+ * Banner for a request whose agent settlement is held for review (PR #6, M1). The next
  * step depends on the viewer: someone who can settle it is told to (or, above their ceiling, that
- * leadership must); everyone else, the requester included, is told who will.
+ * an owner must); everyone else, the requester included, is told who will.
  */
 export function SettlementHoldNotice({ hold, canSettle, maxCents }: { hold: PurchaseRequestDetail['settlementHold']; canSettle: boolean; maxCents: number | null }) {
   if (!hold) return null;

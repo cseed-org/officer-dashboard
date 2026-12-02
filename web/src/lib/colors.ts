@@ -51,7 +51,6 @@ export function personHue(key: string): Hue {
   return HUES[h % HUES.length]!;
 }
 
-export const ROLE_HUE = { leadership: 'amber', director: 'violet', officer: 'blue' } as const satisfies Record<string, Hue>;
 
 /** Service-token scopes as small coloured dot-labels. */
 export const SCOPE_HUE: Record<string, Hue> = { 'ingest:buildspace': 'blue', 'ingest:luma': 'teal', 'agent:jobs': 'amber', 'calendar:read': 'violet', 'calendar:write': 'green' };

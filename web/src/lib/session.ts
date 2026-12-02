@@ -3,13 +3,14 @@
  * 401 sends the browser to /login?next=<here>.
  *
  * It stays current while the tab is open: when any API response shows the user's permissions
- * changed (X-Perm-Version, lib/api/client.ts), on any 403, and when the tab regains focus,
- * /api/me is fetched again; a change updates every island and bumps `epoch`, which the page
+ * changed (X-Perm-Version, lib/api/client.ts), on a 403, on focus and periodically while visible,
+ * /api/me is fetched again. A change updates every island and bumps `epoch`, which the page
  * Gate uses to remount the page for the new permissions.
  */
 import { useEffect, useState } from 'preact/hooks';
 import { api, ApiCallError, permissions, PERMISSIONS_EVENT, redirectToLogin } from './api/client';
 import type { CurrentUser as ApiUser, Permission } from './contracts';
+import { initTimezone } from './timezone';
 
 export type CurrentUser = ApiUser & { permissions?: readonly Permission[] };
 
@@ -17,32 +18,18 @@ export function can(me: CurrentUser | null | undefined, permission: Permission):
   return !!me && (me.isOwner || (me.permissions?.includes(permission) ?? false));
 }
 
-import { initTimezone } from './timezone';
-
-const ROLE_KEY = 'cseed-role';
 let mePromise: Promise<CurrentUser> | null = null;
 let current: CurrentUser | null = null;
 /** Bumped each time the signed-in user's permissions change while the page is open. */
 let epoch = 0;
 const listeners = new Set<() => void>();
 
-function applyRole(role: string | null) {
-  try {
-    if (role) localStorage.setItem(ROLE_KEY, role);
-    else localStorage.removeItem(ROLE_KEY);
-  } catch {
-    /* storage blocked */
-  }
-  if (role) document.documentElement.dataset.role = role;
-  else delete document.documentElement.dataset.role;
-}
-
 const ORG_SETUP = '/org-setup';
 const SETUP = '/setup';
 const ONBOARDING = '/onboarding';
 const here = () => location.pathname.replace(/\/+$/, '') || '/';
 /**
- * Where a signed-in user must be instead of this page, or null. Leadership of a new install
+ * Where a signed-in user must be instead of this page, or null. The owner of a new install
  * sets the organization up first (the owner may also open the Setup page meanwhile, so an
  * unfinished setup never cuts them off from it); then anyone with the intro and intake ahead goes to
  * onboarding. Onboarding leaves /org-setup alone: its last step (inviting officers) shows
@@ -65,9 +52,8 @@ export function loadMe(): Promise<CurrentUser> {
       const user: CurrentUser = { ...me.user, permissions: me.permissions };
       await initTimezone();
       current = user;
-      permissions.accept();
-      applyRole(user.role);
-      document.documentElement.dataset.owner = String(user.isOwner);
+      permissions.accept(me);
+      document.documentElement.dataset.manageConnections = String(can(user, 'manage_connections'));
       watchPermissions();
       // Organization setup, then the person's own setup, come before anything else.
       const to = setupRedirect(me);
@@ -79,7 +65,7 @@ export function loadMe(): Promise<CurrentUser> {
     })
     .catch((err) => {
       if (err instanceof ApiCallError && err.status === 401) {
-        applyRole(null);
+        clearCachedSession();
         redirectToLogin();
         return new Promise<CurrentUser>(() => {}); // the page is going away
       }
@@ -106,8 +92,7 @@ export function refreshMe(): Promise<void> {
   refreshing = api('me')
     .then((me) => {
       const user: CurrentUser = { ...me.user, permissions: me.permissions };
-      const changed = permissions.changed();
-      permissions.accept();
+      const changed = permissions.accept(me);
       const to = setupRedirect(me);
       if (to) {
         location.replace(to);
@@ -116,8 +101,7 @@ export function refreshMe(): Promise<void> {
       if (!changed && JSON.stringify(user) === JSON.stringify(current)) return;
       current = user;
       mePromise = Promise.resolve(user);
-      applyRole(user.role);
-      document.documentElement.dataset.owner = String(user.isOwner);
+      document.documentElement.dataset.manageConnections = String(can(user, 'manage_connections'));
       if (changed) epoch++;
       for (const l of listeners) l();
     })
@@ -143,6 +127,8 @@ function watchPermissions() {
     if (document.visibilityState === 'visible' && Date.now() - lastCheck > 10_000) void refreshMe();
   };
   window.addEventListener('focus', onReturn);
+  // Keep visible pages current even when they make no other API calls.
+  window.setInterval(onReturn, 30_000);
   document.addEventListener('visibilitychange', onReturn);
 }
 
@@ -174,13 +160,9 @@ export function useMe(): MeState {
   return state;
 }
 
-/** Forget the role cached for the pre-paint script (sign-out). */
-export function clearCachedRole() {
-  applyRole(null);
-  delete document.documentElement.dataset.owner;
+export function clearCachedSession() {
+  delete document.documentElement.dataset.manageConnections;
 }
-
-export const isDirector = (u: CurrentUser | null | undefined) => !!u && u.role !== 'officer';
 
 export const initials = (name: string) =>
   name

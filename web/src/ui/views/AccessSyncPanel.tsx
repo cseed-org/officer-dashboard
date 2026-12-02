@@ -8,7 +8,7 @@ import { fmtDateTime } from '../../lib/format';
 import { PeopleChip } from '../components/PeopleTable';
 import { AccessTakeOverSection } from './AccessTakeOver';
 
-/** A person's Cloudflare access chip (directors only). */
+/** A person's Cloudflare access chip. */
 export function AccessChip({ access }: { access: AccessState | undefined }) {
   if (!access || access.state === 'sync_off') return null;
   const s = ACCESS_STATE[access.state];

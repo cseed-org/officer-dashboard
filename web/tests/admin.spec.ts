@@ -38,10 +38,12 @@ test('admin: add an officer in the drawer, deactivate and reactivate them', asyn
   await expect(page.getByText(`${name} can now sign in with Discord.`)).toBeVisible();
 
   const row = page.locator(`tr[data-officer="${name}"]`);
+  await expect(page.getByRole('columnheader', { name: 'Role', exact: true })).toHaveCount(0);
+
   // Deactivate from the ⋯ menu (keyboard), then it is hidden until "show deactivated".
   await row.getByRole('button', { name: `Actions for ${name}` }).click();
   if (ownerLoginAvailable) await expect(page.getByRole('menuitem', { name: 'Make co-owner' })).toBeFocused();
-  await page.keyboard.press('ArrowUp');
+  if (ownerLoginAvailable) await page.keyboard.press('ArrowUp');
   await expect(page.getByRole('menuitem', { name: 'deactivate' })).toBeFocused();
   page.once('dialog', (d) => void d.accept());
   await page.keyboard.press('Enter');

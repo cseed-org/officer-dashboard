@@ -102,6 +102,11 @@ button.step-item:hover .step-name {text-decoration:underline;text-underline-offs
 
 /* Teams (organization setup and Settings) */
 .teams {display:grid;gap:20px;min-width:0;}
+.team-permissions summary {cursor:pointer;font-weight:600;}
+.team-permission-list {list-style:none;margin:var(--s-2) 0;padding:0;}
+.team-permission {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:12px;padding:8px 0;border-top:1px solid var(--line);}
+.team-permission-state {display:grid;justify-items:start;gap:4px;min-width:65px;}
+.team-permission-state .switch-word {display:none;}
 .teams-table td:first-child, .teams-table tbody th {width:30%;}
 .teams-edit {display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
 .teams-edit .input {flex:1 1 180px;min-width:0;}
@@ -180,6 +185,8 @@ button.step-item:hover .step-name {text-decoration:underline;text-underline-offs
   .dt.dt--ledger tr.is-open {border-bottom:0;padding-bottom:0;}
   .dt.dt--ledger .nowrap {white-space:normal;}
   .teams-table td:first-child, .teams-table tbody th, .conn-table tbody th {width:100%;}
+  .dt.dt--ledger.teams-table td[data-label="Permissions"] {padding-left:0;}
+  .teams-table td[data-label="Permissions"]::before {content:none;}
   .row-actions {flex-wrap:wrap;white-space:normal;}
   .row-actions .linkish {min-height:32px;}
   .conn-table td[data-label="Source"] {white-space:normal;}

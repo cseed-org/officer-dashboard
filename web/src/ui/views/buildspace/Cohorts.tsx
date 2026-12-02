@@ -1,6 +1,6 @@
 /**
  * Cohort switcher, "New cohort" and the cohort settings menu (docs/launchpad-cohorts.md).
- * Everyone reads every cohort; directors and up create, rename, archive, restore and delete.
+ * Everyone reads every cohort; cohort changes follow the viewer's permissions.
  */
 import { useState } from "preact/hooks";
 import type { LaunchpadCohort } from "../../../lib/contracts";

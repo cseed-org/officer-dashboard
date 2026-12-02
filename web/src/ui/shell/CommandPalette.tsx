@@ -34,7 +34,7 @@ const pages = (accessTab: AdminTab | null): Item[] => [
 
 /** The first Officers admin tab the viewer can open (OfficersPage's tab gates), or null for none. */
 const accessTab = (me: CurrentUser | null): AdminTab | null =>
-  can(me, 'edit_officers') || can(me, 'deactivate_accounts') ? 'users' : can(me, 'audit_log_and_tokens') ? 'audit' : null;
+  can(me, 'edit_officers') || can(me, 'deactivate_accounts') || can(me, 'invite_officers') ? 'users' : can(me, 'audit_log_and_tokens') ? 'audit' : null;
 
 /** Compatibility with older backends without /api/search: query the request and event lists after a 404. */
 let fallback = false;

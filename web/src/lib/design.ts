@@ -74,10 +74,10 @@ export function dueText(item: Pick<DesignRequestItem, 'dueDate' | 'stage' | 'urg
 
 /**
  * Where the viewer may move a card: mirrors designMoveTargets + permissions in the Go API.
- * Designers and director+ move work; designers take unassigned work when moving it.
- * Leadership may deliver with explicit confirmation. Other delivery follows requester approval.
+ * Design team members and owners move work. Designers take unassigned work when moving it.
+ * Owners may deliver with explicit confirmation. Other delivery follows requester approval.
  * The design team may reopen a delivered card into any earlier stage (Undo restores the stage it
- * was delivered from: In review, or New/Accepted after a direct leadership delivery);
+ * was delivered from: In review, or New/Accepted after a direct owner delivery);
  * requesters may send work in review back to In progress. The requester who approved may also
  * undo that approval, but list items don't say who approved, so only the detail
  * (permissions.moveTo) offers that move.

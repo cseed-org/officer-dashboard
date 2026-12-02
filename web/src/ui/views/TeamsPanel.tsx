@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError } from '../../lib/api/client';
-import { TeamUsage, type Team } from '../../lib/contracts';
+import { TeamUsage, type Permission, type Team } from '../../lib/contracts';
+import { can, type CurrentUser } from '../../lib/session';
+import { TEAM_PERMISSIONS, TEAM_PERMISSION_KEYS, teamAssignmentReason } from '../../lib/teamPermissions';
 import { Switch } from '../components/SetupShell';
 import { ErrorState, Loading } from '../components/states';
 
@@ -33,18 +35,8 @@ function teamErrorText(e: unknown): string {
 type Editing = { id: string; name: string; error?: string };
 type Removing = { id: string; usage?: TeamUsage; to: string; error?: string };
 
-/**
- * Teams (the subteams officers belong to): add, rename, remove, and say which handle design
- * requests. Leadership only; the server enforces it. Shared by organization setup and Settings.
- * `onChange` reports the list after every load and change. `keepLast`: the last remaining team
- * can't be removed (true once organization setup is complete). `ruled`: the two parts are
- * ruled sections with second-level headings, as in the setup wizard; otherwise they sit
- * under the page's own section heading.
- *
- * The list is a ledger table: one row per team, the design switch with its state in words,
- * and Rename / Remove opening a panel under the row.
- */
-export function TeamsPanel({ onChange, keepLast = true, ruled = false }: { onChange?: (teams: Team[]) => void; keepLast?: boolean; ruled?: boolean }) {
+/** Team management and permission editing, shared by organization setup and Settings. */
+export function TeamsPanel({ me, onChange, keepLast = true, ruled = false }: { me: CurrentUser; onChange?: (teams: Team[]) => void; keepLast?: boolean; ruled?: boolean }) {
   const [teams, setTeams] = useState<Team[] | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -54,7 +46,7 @@ export function TeamsPanel({ onChange, keepLast = true, ruled = false }: { onCha
   const [editing, setEditing] = useState<Editing | null>(null);
   const [removing, setRemoving] = useState<Removing | null>(null);
   // The switch being saved: it shows what was chosen until the list comes back.
-  const [switching, setSwitching] = useState<{ id: string; on: boolean } | null>(null);
+  const [switching, setSwitching] = useState<{ id: string; permission: Permission; on: boolean } | null>(null);
   const [note, setNote] = useState('');
   const addInput = useRef<HTMLInputElement>(null);
   const report = useRef(onChange);
@@ -73,6 +65,10 @@ export function TeamsPanel({ onChange, keepLast = true, ruled = false }: { onCha
   if (loadError) return <ErrorState error={loadError} onRetry={() => void load()} />;
   if (!teams) return <Loading rows={3} label="Loading teams" />;
 
+  const canManage = can(me, 'manage_teams');
+  const permissionReason = (permission: Permission) => !can(me, 'admin')
+    ? 'Requires Admin.'
+    : !can(me, permission) ? 'You must hold this permission to change it.' : undefined;
   const last = keepLast && teams.length <= 1;
 
   const add = async (e: Event) => {
@@ -87,7 +83,7 @@ export function TeamsPanel({ onChange, keepLast = true, ruled = false }: { onCha
     setAddError('');
     setNote('');
     try {
-      await api('subteamCreate', { body: { name: value, ...(newDesign ? { handlesDesign: true } : {}) } });
+      await api('subteamCreate', { body: { name: value, ...(newDesign && !permissionReason('handles_design') ? { handlesDesign: true } : {}) } });
       setName('');
       setNewDesign(false);
       setNote(`Added ${value}.`);
@@ -119,13 +115,13 @@ export function TeamsPanel({ onChange, keepLast = true, ruled = false }: { onCha
     }
   };
 
-  const setDesign = async (team: Team, on: boolean) => {
-    setSwitching({ id: team.id, on });
+  const setPermission = async (team: Team, permission: Permission, on: boolean) => {
+    setSwitching({ id: team.id, permission, on });
     setBusy(true);
     setNote('');
     try {
-      await api('subteamRename', { params: { id: team.id }, body: { handlesDesign: on } });
-      setNote(on ? `${team.name} now handles design requests.` : `${team.name} no longer handles design requests.`);
+      await api(on ? 'teamPermissionGrant' : 'teamPermissionRevoke', { params: { id: team.id, permission } });
+      setNote([on ? 'Granted' : 'Revoked', TEAM_PERMISSIONS[permission][0], on ? 'for' : 'from', team.name + '.'].join(' '));
       await load();
     } catch (err) {
       setNote(teamErrorText(err));
@@ -147,7 +143,7 @@ export function TeamsPanel({ onChange, keepLast = true, ruled = false }: { onCha
     } catch (err) {
       // In use: the server says what still points at the team, and we ask where it should go.
       const usage = err instanceof ApiCallError && err.code === 'team_in_use' ? TeamUsage.safeParse(err.details) : null;
-      if (usage?.success) setRemoving({ id: team.id, usage: usage.data, to: to || (teams.find((t) => t.id !== team.id)?.id ?? '') });
+      if (usage?.success) setRemoving({ id: team.id, usage: usage.data, to: to || (teams.find((t) => t.id !== team.id && !teamAssignmentReason(me, t))?.id ?? '') });
       else setRemoving({ id: team.id, to, error: teamErrorText(err) });
     } finally {
       setBusy(false);
@@ -164,7 +160,7 @@ export function TeamsPanel({ onChange, keepLast = true, ruled = false }: { onCha
         </H>
         {teams.length === 0 ? (
           <p class="teams-empty" data-teams-empty>
-            No teams yet. Add the first team below.
+            No teams yet.{canManage && ' Add the first team below.'}
           </p>
         ) : (
           <table class="dt dt--ledger teams-table">
@@ -175,15 +171,14 @@ export function TeamsPanel({ onChange, keepLast = true, ruled = false }: { onCha
                 <th scope="col" class="num">
                   Members
                 </th>
-                <th scope="col">Handles design requests</th>
-                <th scope="col">Actions</th>
+                <th scope="col">Permissions</th>
+                {canManage && <th scope="col">Actions</th>}
               </tr>
             </thead>
             <tbody>
               {teams.map((team) => {
                 const edit = editing?.id === team.id ? editing : null;
                 const rm = removing?.id === team.id ? removing : null;
-                const on = switching?.id === team.id ? switching.on : team.handlesDesign;
                 const open = !!edit || !!rm;
                 return [
                   <tr key={team.id} class={open ? 'is-open' : undefined} data-team={team.name} data-team-design={team.handlesDesign ? 'on' : 'off'}>
@@ -193,13 +188,34 @@ export function TeamsPanel({ onChange, keepLast = true, ruled = false }: { onCha
                     <td class="num" data-label="Members">
                       <span>{team.members}</span>
                     </td>
-                    <td data-label="Handles design requests">
-                      <Switch checked={on} disabled={busy} label={`${team.name} handles design requests`} describedBy={`team-design-${team.id}`} onChange={(v) => void setDesign(team, v)} data-team-design-switch />
-                      <span class="cell-sub" id={`team-design-${team.id}`}>
-                        {on ? 'Members of this team can take and move design requests.' : 'Members of this team do not handle design requests.'}
-                      </span>
+                    <td data-label="Permissions">
+                      <details class="team-permissions">
+                        <summary>{team.name} permissions</summary>
+                        <ul class="team-permission-list">
+                          {TEAM_PERMISSION_KEYS.map((permission) => {
+                            const [label, description] = TEAM_PERMISSIONS[permission];
+                            const on = switching?.id === team.id && switching.permission === permission
+                              ? switching.on : team.permissions.includes(permission);
+                            const reason = permissionReason(permission);
+                            const detailId = ['team', team.id, permission].join('-');
+                            return (
+                              <li key={permission} class="team-permission">
+                                <div>
+                                  <span class="cell-title">{label}</span>
+                                  <span class="cell-sub" id={detailId}>{description}{reason && <> {reason}</>}</span>
+                                </div>
+                                <div class="team-permission-state">
+                                  <Switch checked={on} disabled={busy || !!reason} label={label} describedBy={detailId} onChange={(value) => void setPermission(team, permission, value)} />
+                                  <span class={on ? 'badge badge--positive' : 'badge'}>{on ? 'Granted' : 'Off'}</span>
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </details>
+                      <span class="cell-sub">{team.permissions.map((permission) => TEAM_PERMISSIONS[permission][0]).join(', ') || 'No permissions granted'}</span>
                     </td>
-                    <td data-label="Actions">
+                    {canManage && <td data-label="Actions">
                       <span class="row-actions">
                         <button class="linkish" type="button" disabled={busy} aria-expanded={!!edit} onClick={() => { setRemoving(null); setEditing(edit ? null : { id: team.id, name: team.name }); }} aria-label={`Rename ${team.name}`}>
                           Rename
@@ -216,7 +232,7 @@ export function TeamsPanel({ onChange, keepLast = true, ruled = false }: { onCha
                           Remove
                         </button>
                       </span>
-                    </td>
+                    </td>}
                   </tr>,
                   edit && (
                     <tr key={`${team.id}-edit`}>
@@ -276,11 +292,12 @@ export function TeamsPanel({ onChange, keepLast = true, ruled = false }: { onCha
                                   Move them to
                                 </label>
                                 <select class="select" id={`team-move-${team.id}`} value={rm.to} disabled={busy} onChange={(e) => setRemoving({ ...rm, to: e.currentTarget.value })}>
+                                  <option value="">Choose a team</option>
                                   {teams
                                     .filter((t) => t.id !== team.id)
                                     .map((t) => (
-                                      <option key={t.id} value={t.id}>
-                                        {t.name}
+                                      <option key={t.id} value={t.id} disabled={!!teamAssignmentReason(me, t)}>
+                                        {t.name}{teamAssignmentReason(me, t) ? ' (requires permissions you do not hold)' : ''}
                                       </option>
                                     ))}
                                 </select>
@@ -315,7 +332,7 @@ export function TeamsPanel({ onChange, keepLast = true, ruled = false }: { onCha
           {note}
         </p>
       </section>
-      <section class={sec}>
+      {canManage && <section class={sec}>
         <H>Add a team</H>
         <form class="teams-add" onSubmit={add} noValidate>
           <div class="field">
@@ -350,11 +367,11 @@ export function TeamsPanel({ onChange, keepLast = true, ruled = false }: { onCha
             )}
           </div>
           <label class="check">
-            <input type="checkbox" checked={newDesign} disabled={busy} onChange={(e) => setNewDesign(e.currentTarget.checked)} data-team-new-design />
-            <span>This team handles design requests</span>
+            <input type="checkbox" checked={newDesign} disabled={busy || !!permissionReason('handles_design')} onChange={(e) => setNewDesign(e.currentTarget.checked)} data-team-new-design />
+            <span>This team handles design requests{permissionReason('handles_design') && <span class="check-sub muted small">{permissionReason('handles_design')}</span>}</span>
           </label>
         </form>
-      </section>
+      </section>}
     </div>
   );
 }

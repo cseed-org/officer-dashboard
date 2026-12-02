@@ -1,10 +1,9 @@
 import type { ComponentChildren } from 'preact';
 
-/** A team as the picker lists it. `handlesDesign` teams carry design-desk powers. */
+/** A team as the picker lists it. */
 export interface TeamOption {
   id: string;
   name: string;
-  handlesDesign?: boolean;
 }
 
 /** "Build, Events", or the fallback when there are none. */
@@ -15,11 +14,9 @@ export const sameTeamIds = (a: string[], b: string[]): boolean => a.length === b
 
 /**
  * Choose one or more teams: a fieldset of checkboxes, so keyboard and screen-reader behavior
- * is the browser's. All teams are equal; there is no primary. With `blockDesign`, teams that
- * handle design requests are shown but can't be ticked (someone picking their own teams
- * without leadership), unless already chosen.
+ * is the browser's. All teams are equal; there is no primary.
  */
-export function TeamPicker({
+export function TeamPicker<T extends TeamOption>({
   id,
   label = 'Teams',
   teams,
@@ -28,17 +25,17 @@ export function TeamPicker({
   error,
   hint,
   disabled,
-  blockDesign,
+  blockedReason,
 }: {
   id: string;
   label?: ComponentChildren;
-  teams: TeamOption[];
+  teams: T[];
   value: string[];
   onChange: (ids: string[]) => void;
   error?: string;
   hint?: ComponentChildren;
   disabled?: boolean;
-  blockDesign?: boolean;
+  blockedReason?: (team: T) => string | undefined;
 }) {
   const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
   return (
@@ -47,20 +44,24 @@ export function TeamPicker({
       {teams.length === 0 && <p class="field-hint">No teams yet.</p>}
       {teams.map((t) => {
         const checked = value.includes(t.id);
-        const blocked = !!blockDesign && !!t.handlesDesign && !checked;
+        const reason = blockedReason?.(t);
+        const labelId = [id, t.id, 'label'].join('-');
+        const reasonId = reason ? [id, t.id, 'blocked'].join('-') : undefined;
         return (
           <label class="check" key={t.id}>
             <input
               type="checkbox"
               checked={checked}
-              disabled={disabled || blocked}
+              disabled={disabled || !!reason}
+              aria-describedby={reasonId}
+              aria-labelledby={labelId}
               aria-invalid={error ? true : undefined}
               onChange={(e) => onChange(e.currentTarget.checked ? [...value, t.id] : value.filter((x) => x !== t.id))}
               data-team-option={t.name}
             />
             <span>
-              {t.name}
-              {blocked && <span class="muted small check-sub">Handles design requests: an owner adds you, or someone with Edit officers who holds this team’s permissions.</span>}
+              <span id={labelId}>{t.name}</span>
+              {reason && <span class="muted small check-sub" id={reasonId}>{reason}</span>}
             </span>
           </label>
         );

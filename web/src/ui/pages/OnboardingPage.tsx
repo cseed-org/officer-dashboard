@@ -2,7 +2,7 @@ import { markGreetingSignedOut } from '../views/home/browserGreeting';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError } from '../../lib/api/client';
 import type { CalendarSettings, OnboardingState, ProfileResponse, WidgetPlacement, CurrentUser } from '../../lib/contracts';
-import { clearCachedRole } from '../../lib/session';
+import { clearCachedSession } from '../../lib/session';
 import { applyChoices, choiceOf, layoutForChoices, onboardingChoices } from '../widgets/catalog';
 import { ProfileForm, type ProfileFormHandle, type ProfileSection } from '../views/ProfileForm';
 import { StepHead, StepSection, Stepper, type StepItem } from '../components/SetupShell';
@@ -338,7 +338,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
       return;
     }
     markGreetingSignedOut(data.user.id);
-    clearCachedRole();
+    clearCachedSession();
     const f = document.createElement('form');
     f.method = 'post';
     f.action = '/auth/logout';
@@ -542,7 +542,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
             {/* The three profile stages share one mounted form, so nothing typed is lost between them. */}
             <div hidden={!section} data-onb-profile>
               <StepSection title={section === 'about' ? 'Name and contact' : section === 'role' ? 'Role' : 'Contact and teams'}>
-                <ProfileForm data={profile} brand showSave={false} handle={profileRef} onSaved={setProfile} section={section ?? 'basics'} canPickDesign={data.user.isOwner || data.user.role === 'leadership'} />
+                <ProfileForm data={profile} brand showSave={false} handle={profileRef} onSaved={setProfile} section={section ?? 'basics'} />
                 {step === 3 && (
                   <p class="field-hint" data-start-term>
                     Start term: {ob.startTerm}. It is set automatically when you join; an administrator can change it later.
