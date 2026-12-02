@@ -13,7 +13,7 @@ import (
 	"officerdashboard/internal/store"
 )
 
-func TestOperatorLeadershipProvisioningIsExplicitAuditedAndIdempotent(t *testing.T) {
+func TestOperatorOwnerProvisioningIsExplicitAuditedAndIdempotent(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "upgrade.db")
 	db, err := store.Open(path)
 	if err != nil {
@@ -36,7 +36,7 @@ func TestOperatorLeadershipProvisioningIsExplicitAuditedAndIdempotent(t *testing
 		t.Fatal("missing identity accepted")
 	}
 	for i := 0; i < 2; i++ {
-		if code := run([]string{"provision-leadership", "--discord-id", "123456789012345678"}, cfg, &out, &errs); code != 0 {
+		if code := run([]string{"provision-leadership", "--owner", "--discord-id", "123456789012345678"}, cfg, &out, &errs); code != 0 {
 			t.Fatalf("provision: %s", errs.String())
 		}
 	}
@@ -46,11 +46,11 @@ func TestOperatorLeadershipProvisioningIsExplicitAuditedAndIdempotent(t *testing
 	}
 	defer db.Close()
 	user, err := db.Read().UserByID(ctx, "owner")
-	if err != nil || user.Role != "leadership" {
+	if err != nil || !user.IsOwner {
 		t.Fatalf("owner: %+v %v", user, err)
 	}
 	var n int
-	if err := db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE action='user.provision_leadership'`).Scan(&n); err != nil || n != 1 {
+	if err := db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE action='user.provision_owner'`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("audits %d %v", n, err)
 	}
 	if err := db.R.QueryRow(`SELECT count(*) FROM sessions`).Scan(&n); err != nil || n != 0 {
@@ -134,7 +134,7 @@ func TestLeadershipCommandOwnerFlag(t *testing.T) {
 		t.Fatalf("recover %+v %v", u, err)
 	}
 	var n int
-	if err := db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE action='user.provision_leadership'`).Scan(&n); err != nil || n != 1 {
+	if err := db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE action='user.provision_owner'`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("recovery audit %d %v", n, err)
 	}
 }

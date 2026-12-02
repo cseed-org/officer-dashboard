@@ -14,14 +14,8 @@ import (
 // Calendar service tokens are deliberately confined to these endpoints.
 func (c *Ctx) orgOfficer(write bool) error {
 	if c.User != nil {
-		u, err := c.officer()
-		if err != nil {
-			return err
-		}
-		if !auth.HasRole(u.Role, auth.RoleOfficer) {
-			return forbidden("Requires officer role")
-		}
 		return nil
+
 	}
 	scope := "calendar:read"
 	if write {

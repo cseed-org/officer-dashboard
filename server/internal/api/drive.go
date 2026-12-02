@@ -420,7 +420,7 @@ func gb(n int64) string { return fmt.Sprintf("%.1f GB", float64(n)/1e9) }
 // ─── owner endpoints: GET status, connect, callback, DELETE, PUT root ───
 
 func (c *Ctx) driveOwner() error {
-	_, err := c.ownerIn(c.S.db.Read())
+	_, err := c.canManageConnections(c.S.db.Read())
 	return err
 }
 
@@ -564,7 +564,7 @@ func (c *Ctx) driveCallback() error {
 			return err
 		}
 		a.SealedRefresh, a.SealedAccess = sl.Seal(tok.RefreshToken), sl.Seal(tok.AccessToken)
-		if _, err := c.ownerIn(q); err != nil {
+		if _, err := c.canManageConnections(q); err != nil {
 			return err
 		}
 		if err := q.ConnectDriveGoogle(c.Context(), a); err != nil {
@@ -590,7 +590,7 @@ func (c *Ctx) driveDisconnect() error {
 		return err
 	}
 	err = c.S.db.Write(c.Context(), func(q *store.Queries) error {
-		if _, err := c.ownerIn(q); err != nil {
+		if _, err := c.canManageConnections(q); err != nil {
 			return err
 		}
 		if err := q.DisconnectDriveGoogle(c.Context()); err != nil {
@@ -655,7 +655,7 @@ func (c *Ctx) driveRootPut() error {
 		return badRequest("The connected account cannot add files to that folder. Give it Content manager access on the shared drive.")
 	}
 	err = c.S.db.Write(c.Context(), func(q *store.Queries) error {
-		if _, err := c.ownerIn(q); err != nil {
+		if _, err := c.canManageConnections(q); err != nil {
 			return err
 		}
 		if err := q.SetDriveRoot(c.Context(), id); err != nil {

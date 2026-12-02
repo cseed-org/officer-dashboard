@@ -49,7 +49,7 @@ func (c *Ctx) requestsList() error {
 		return err
 	}
 	f := store.RequestFilter{EventID: eventID.V, Q: qtext.V, ByDeadline: sortBy == "deadline"}
-	if !auth.HasRole(u.Role, auth.RoleDirector) {
+	if !c.has(auth.ApprovePurchases) {
 		f.DraftsOf = u.ID // another officer's draft is private (scope=all, counts)
 	}
 	if scope == "mine" {
@@ -124,7 +124,7 @@ func (c *Ctx) requestDetail() error {
 	}
 	// Drafts are private to their requester and directors; anyone else gets the same 404 as a
 	// missing request.
-	if r.Status == "draft" && r.RequesterID != u.ID && !auth.HasRole(u.Role, auth.RoleDirector) {
+	if r.Status == "draft" && r.RequesterID != u.ID && !c.has(auth.ApprovePurchases) {
 		return notFoundErr("Record not found")
 	}
 	cat, err := loadCatalog(ctx, q, true)
@@ -449,8 +449,8 @@ func (c *Ctx) requestAttach() error {
 	if err != nil {
 		return notFoundErr("Record not found")
 	}
-	if u.ID != r.RequesterID && !auth.HasRole(u.Role, auth.RoleDirector) {
-		return forbidden("Only requester or director may upload")
+	if u.ID != r.RequesterID && !c.has(auth.ApprovePurchases) {
+		return forbidden("Only the requester or a purchase approver may upload")
 	}
 	if r.Status == "closed" || r.Status == "cancelled" || r.Status == "denied" {
 		return conflict("Request no longer accepts attachments")
@@ -548,8 +548,8 @@ func (c *Ctx) attachmentDownload() error {
 			requesterID = r.RequesterID
 		}
 	}
-	if !canOpenReceipt(u, a.UploadedBy, requesterID) {
-		return forbidden("Only the requester and directors may open receipts")
+	if !canOpenReceipt(u, c.has(auth.ApprovePurchases), a.UploadedBy, requesterID) {
+		return forbidden("Only the uploader, requester or a purchase approver may open receipts")
 	}
 	// Drive receipts are streamed through here too, after the check above: nobody needs
 	// access to the drive, and nobody gets a link that outlives that check.
@@ -834,7 +834,7 @@ func (c *Ctx) lifecycle(action string) error {
 	case "submit":
 		in.To = "submitted"
 	case "approve", "deny":
-		if _, err := c.director(); err != nil {
+		if _, err := c.can(auth.ApprovePurchases); err != nil {
 			return err
 		}
 		if err := c.jsonBody(func(r *validate.Reader) {
@@ -848,7 +848,7 @@ func (c *Ctx) lifecycle(action string) error {
 		}
 		in.To = map[string]string{"approve": "approved", "deny": "denied"}[action]
 	case "transition":
-		if _, err := c.director(); err != nil {
+		if _, err := c.can(auth.ApprovePurchases); err != nil {
 			return err
 		}
 		if err := c.jsonBody(func(r *validate.Reader) { in = readTransition(r) }); err != nil {
@@ -862,7 +862,7 @@ func (c *Ctx) lifecycle(action string) error {
 		// Body reads may block across a demotion or deactivation. Financial writes,
 		// including leadership-only tolerance overrides, use authority at commit.
 		if action != "submit" {
-			u, err = c.directorIn(w)
+			u, err = c.canIn(w, auth.ApprovePurchases)
 			if err != nil {
 				return err
 			}
@@ -900,13 +900,13 @@ func (c *Ctx) lifecycle(action string) error {
 			return fail(409, "invalid_transition", "Approve a submitted request with Approve")
 		}
 		if action == "transition" && in.To == "approved" && r.RequesterID == u.ID {
-			return forbidden("Another director must send your own request back")
+			return forbidden("Another purchase approver must send your request back")
 		}
 		if !purchases.CanTransition(r.Type, r.Status, in.To) {
 			return fail(409, "invalid_transition", fmt.Sprintf("Cannot move %s to %s", r.Status, in.To))
 		}
 		if paysOut(in.To) && r.RequesterID == u.ID {
-			return forbidden("Another director must settle or close your own request")
+			return forbidden("Another purchase approver must settle or close your request")
 		}
 		if in.Settle != nil {
 			if ceiling := settlementCeiling(u, r, c.S.cfg.Tolerance); ceiling != nil && in.Settle.ActualCents > *ceiling {

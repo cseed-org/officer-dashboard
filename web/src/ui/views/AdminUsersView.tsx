@@ -1,30 +1,22 @@
 import { flattenError } from 'zod';
 import { useMemo, useState } from 'preact/hooks';
 import { AdminUserCreateRequest, type AdminUser } from '../../lib/contracts';
-import type { Role } from '../../lib/domain';
 import { api, fieldErrors } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import { PERSONAL_EMAIL_LABEL, SCHOOL_EMAIL_HELP, SCHOOL_EMAIL_LABEL, normalizeAccessEmail } from '../../lib/accessEmail';
-import { ROLE_HUE } from '../../lib/colors';
 import { fmtDateTime, relative } from '../../lib/format';
 import { Drawer } from '../components/Drawer';
 import { describe, Field } from '../components/kit';
 import { focusTeamPicker, TeamPicker } from '../components/TeamPicker';
-import { Avatar, CopyText, RoleToggle, RowMenu } from '../components/people';
+import { Avatar, CopyText, RowMenu } from '../components/people';
 import { Async, Empty, ErrorState, errorMessage, Loading, Notice } from '../components/states';
-
-const ROLE_OPTIONS = [
-  { key: 'officer' as const, label: 'officer', hue: ROLE_HUE.officer },
-  { key: 'director' as const, label: 'director', hue: ROLE_HUE.director },
-  { key: 'leadership' as const, label: 'leadership', hue: ROLE_HUE.leadership },
-];
 
 /**
  * Officers: a quiet list with a toolbar (count, search, show deactivated), an inline
  * role toggle (confirmed), a ⋯ menu for deactivate/reactivate (confirmed) and the add form
  * in a drawer opened from the tab's "+ add officer" button.
  */
-export default function AdminUsersView({ meId, isOwner, canChangeRoles, adding, onCloseAdd }: { isOwner: boolean; meId: string; canChangeRoles: boolean; adding: boolean; onCloseAdd: () => void }) {
+export default function AdminUsersView({ meId, isOwner, canDeactivate, adding, onCloseAdd }: { isOwner: boolean; meId: string; canDeactivate: boolean; adding: boolean; onCloseAdd: () => void }) {
   const state = useApi('adminUsers');
   const sync = useApi('accessSyncStatus');
   const [notice, setNotice] = useState<{ tone: 'positive' | 'negative'; text: string; n: number; carried?: string } | null>(null);
@@ -32,7 +24,7 @@ export default function AdminUsersView({ meId, isOwner, canChangeRoles, adding, 
   const [q, setQ] = useState('');
   const [showInactive, setShowInactive] = useState(false);
 
-  const patch = async (u: AdminUser, body: { role?: Role; active?: boolean }, msg: string) => {
+  const patch = async (u: AdminUser, body: { active?: boolean }, msg: string) => {
     if (state.status !== 'ready' || busyId !== null) return;
     setBusyId(u.id);
     setNotice(null);
@@ -80,7 +72,7 @@ export default function AdminUsersView({ meId, isOwner, canChangeRoles, adding, 
           <UserList
             users={d.users}
             meId={meId}
-            canChangeRoles={canChangeRoles}
+            canDeactivate={canDeactivate}
             isOwner={isOwner}
             ownership={ownership}
             busyId={busyId}
@@ -96,7 +88,6 @@ export default function AdminUsersView({ meId, isOwner, canChangeRoles, adding, 
 
       <Drawer id="add-officer" open={adding} onClose={onCloseAdd} title="add an officer">
         <AddUser
-          canChangeRoles={canChangeRoles}
           onCancel={onCloseAdd}
           onAdded={(u, typedAccess) => {
             if (state.status === 'ready') state.set({ users: [...state.data.users, u] });
@@ -120,12 +111,10 @@ export default function AdminUsersView({ meId, isOwner, canChangeRoles, adding, 
   );
 }
 
-const ROLE_NOUN: Record<Role, string> = { officer: 'an officer', director: 'a director', leadership: 'leadership' };
-
 function UserList({
   users,
   meId,
-  canChangeRoles,
+  canDeactivate,
   isOwner,
   ownership,
   busyId,
@@ -137,11 +126,11 @@ function UserList({
 }: {
   users: AdminUser[];
   meId: string;
-  canChangeRoles: boolean;
+  canDeactivate: boolean;
   isOwner: boolean;
   ownership: (u: AdminUser, action: 'add' | 'remove' | 'transfer') => void;
   busyId: string | null;
-  patch: (u: AdminUser, body: { role?: Role; active?: boolean }, msg: string) => void;
+  patch: (u: AdminUser, body: { active?: boolean }, msg: string) => void;
   q: string;
   setQ: (s: string) => void;
   showInactive: boolean;
@@ -223,17 +212,7 @@ function UserList({
                       </span>
                     </td>
                     <td class="people-role">
-                      <RoleToggle
-                        label={`Role for ${u.name}`}
-                        value={u.role}
-                        options={ROLE_OPTIONS}
-                        disabled={!canChangeRoles || (u.isOwner && !isOwner) || busyId !== null || !u.active}
-                        hint={!canChangeRoles ? 'Only leadership can change roles.' : u.isOwner && !isOwner ? "Only an owner can change an owner's role." : !u.active ? 'Reactivate this account to change its role.' : undefined}
-                        onChange={(role) => {
-                          if (!confirm(`Make ${u.name} ${role}? Only leadership can change roles.`)) return;
-                          patch(u, { role }, `${u.name} is now ${ROLE_NOUN[role]}.`);
-                        }}
-                      />
+                      {u.role}
                     </td>
                     <td class="people-seen">
                       <span class="small muted" title={u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : undefined}>
@@ -248,7 +227,7 @@ function UserList({
                             { label: u.isOwner ? 'Remove owner' : 'Make co-owner', disabled: busyId !== null, onSelect: () => ownership(u, u.isOwner ? 'remove' : 'add') },
                             ...(u.id !== meId ? [{ label: 'Transfer ownership', disabled: busyId !== null, onSelect: () => ownership(u, 'transfer') }] : []),
                           ] : []),
-                          ...((u.id === meId || (u.isOwner && !isOwner) || (u.role !== 'officer' && !canChangeRoles)) // directors deactivate officers only
+                          ...((u.id === meId || (u.isOwner && !isOwner) || !canDeactivate)
                             ? []
                             : [
                                 u.active
@@ -282,8 +261,8 @@ function UserList({
   );
 }
 
-function AddUser({ onAdded, onCancel, canChangeRoles }: { canChangeRoles: boolean; onAdded: (u: AdminUser, typedAccess: boolean) => void; onCancel: () => void }) {
-  const empty = { discordId: '', name: '', subteamIds: [] as string[], role: 'officer' as Role, title: '', email: '', schoolEmail: '', personalEmail: '' };
+function AddUser({ onAdded, onCancel }: { onAdded: (u: AdminUser, typedAccess: boolean) => void; onCancel: () => void }) {
+  const empty = { discordId: '', name: '', subteamIds: [] as string[], title: '', email: '', schoolEmail: '', personalEmail: '' };
   const lookups = useApi('lookups');
   const subteams = lookups.status === 'ready' ? lookups.data.subteams : [];
   const [f, setF] = useState(empty);
@@ -305,7 +284,6 @@ function AddUser({ onAdded, onCancel, canChangeRoles }: { canChangeRoles: boolea
           discordId: f.discordId.trim(),
           name: f.name,
           subteamIds: f.subteamIds,
-          role: f.role,
           title: f.title.trim() || null,
           email: f.email.trim() || null,
           // Required. Left out when empty: the server then keeps an expired invite's emails for
@@ -367,20 +345,6 @@ function AddUser({ onAdded, onCancel, canChangeRoles }: { canChangeRoles: boolea
       <Field id="au-personal" label={PERSONAL_EMAIL_LABEL} optional error={errors.personalEmail}>
         <input class="input" type="email" autoComplete="off" {...describe('au-personal', errors.personalEmail)} value={f.personalEmail} onInput={(e) => set('personalEmail', e.currentTarget.value)} data-personal-email />
       </Field>
-      <fieldset class="fieldset">
-        <legend class="field-label">role</legend>
-        <div class="choice-row choice-row--compact">
-          {ROLE_OPTIONS.filter((o) => canChangeRoles || o.key === 'officer').map((o) => (
-            <label class="choice" key={o.key}>
-              <input type="radio" name="au-role" value={o.key} checked={f.role === o.key} onChange={() => set('role', o.key)} />
-              <span class="choice-title dot-label" data-hue={o.hue}>
-                {o.label}
-              </span>
-              <span class="choice-sub">{o.key === 'leadership' ? 'owns all access and role changes' : o.key === 'director' ? 'approves requests, sees every report, manages officers' : 'requests purchases, runs events'}</span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
       {error && <Notice tone="negative">{error}</Notice>}
       <div class="form-actions">
         <button type="submit" class="btn btn--primary" disabled={busy}>

@@ -167,8 +167,8 @@ func (s *Server) registerDev(_ *http.ServeMux, h func(string, handlerFunc)) {
 			err := c.S.db.Write(ctx, func(w *store.Queries) error {
 				if u, err := w.UserByDiscordID(ctx, id); err == nil {
 					// Leadership and owners keep needing real Discord sign-in.
-					if u.IsOwner || auth.HasRole(u.Role, auth.RoleLeadership) {
-						return forbidden("Developer sign-in by Discord ID cannot target leadership")
+					if u.IsOwner {
+						return forbidden("Developer sign-in by Discord ID cannot target an owner")
 					}
 					if !u.Active {
 						reason = "inactive"
@@ -267,46 +267,33 @@ func (s *Server) registerDev(_ *http.ServeMux, h func(string, handlerFunc)) {
 			http.Redirect(c.W, c.R, next, http.StatusSeeOther)
 			return nil
 		}
-		if as != auth.RoleDirector && as != auth.RoleOfficer && as != auth.RoleLeadership {
-			http.Error(c.W, "as must be leadership, director, officer, builder or mentor", http.StatusBadRequest)
-			return nil
+		// Local fixtures select a seeded officer or a developer-created account by ID.
+		// Legacy fixture selectors map to their seeded users for existing test suites.
+		id := f.Get("user")
+		if id == "" {
+			switch as {
+			case "officer":
+				id = "user-priya"
+			case "director", "coordinator":
+				id = "user-director"
+			default:
+				return badRequest("Choose an officer by ID, coordinator, builder or mentor")
+			}
 		}
 		var userID string
 		err := c.S.db.Write(ctx, func(w *store.Queries) error {
-			if id := f.Get("user"); id != "" {
-				u, err := w.UserByID(ctx, id)
-				if err != nil || !u.Active || u.Role != as {
-					return badRequest("user must be an active " + as)
-				}
-				if u.IsOwner {
-					return forbidden("Developer sign-in cannot target a dashboard owner")
-				}
-				userID = u.ID
-				if f.Get("onboarding") == "reset" {
-					// Replays the V0.9 intro + intake for this account, as for an existing officer on the release that shipped it.
-					return w.SetOnboardingVersion(ctx, userID, 0)
-				}
-				return nil
-			}
-			u, err := w.FirstActiveUserWithRole(ctx, as)
-			if err == nil {
-				userID = u.ID
-				return nil
-			}
-			userID = "dev-" + as
-			discord := "000000000000000002"
-			if as == auth.RoleDirector {
-				discord = "000000000000000001"
-			}
-			if as == auth.RoleLeadership {
-				discord = "000000000000000003"
-			}
-			now := store.Ms(c.S.nowMs())
-			if err := w.InsertUser(ctx, store.User{ID: userID, DiscordID: discord, Name: "Dev " + as, Role: as, Active: true, CreatedAt: now, UpdatedAt: now}); err != nil {
+			u, err := w.UserByID(ctx, id)
+			if err != nil {
 				return err
 			}
-			// Placeholders stand in for existing accounts; the onboarding specs reset one on purpose.
-			return w.SetOnboardingVersion(ctx, userID, OnboardingVersion)
+			if !u.Active || u.IsOwner {
+				return forbidden("Developer sign-in requires an active non-owner account")
+			}
+			userID = u.ID
+			if f.Get("onboarding") == "reset" {
+				return w.SetOnboardingVersion(ctx, userID, 0)
+			}
+			return nil
 		})
 		if err != nil {
 			return err
@@ -318,11 +305,6 @@ func (s *Server) registerDev(_ *http.ServeMux, h func(string, handlerFunc)) {
 		if f.Get("onboarding") == "reset" {
 			if st, err := c.S.onboardingState(ctx, c.S.db.Read(), userID); err == nil && st != nil {
 				next = "/onboarding"
-			}
-		}
-		if as == auth.RoleLeadership {
-			if required, err := orgSetupRequired(ctx, c.S.db.Read()); err == nil && required {
-				next = "/org-setup"
 			}
 		}
 		http.Redirect(c.W, c.R, next, http.StatusSeeOther)

@@ -208,11 +208,14 @@ func (c *Ctx) memberDetail() error {
 	return nil
 }
 func (c *Ctx) cloudflareSync() error {
-	u, err := c.director()
+	u, err := c.can(auth.EditOfficers)
 	if err != nil {
 		return err
 	}
 	if err = c.S.db.Write(c.Context(), func(q *store.Queries) error {
+		if _, err := c.canIn(q, auth.EditOfficers); err != nil {
+			return err
+		}
 		return c.audit(c.Context(), q, "cloudflare.sync_requested", "cloudflare", "", nil, nil)
 	}); err != nil {
 		return err
@@ -230,7 +233,7 @@ func (c *Ctx) cloudflareSync() error {
 	return nil
 }
 func (c *Ctx) memberUpdate() error {
-	if _, err := c.director(); err != nil {
+	if _, err := c.can(auth.EditOfficers); err != nil {
 		return err
 	}
 	svc := c.S.cfg.Cloudflare
@@ -307,12 +310,8 @@ func (c *Ctx) memberUpdate() error {
 	// Recheck active role and commit intent before making the external mutation.
 	operation := auth.UUID()
 	err = c.S.db.Write(c.Context(), func(q *store.Queries) error {
-		u, e := q.UserByID(c.Context(), c.User.ID)
-		if e != nil {
-			return e
-		}
-		if !u.Active || !auth.HasRole(u.Role, auth.RoleDirector) {
-			return forbidden("Requires director role")
+		if _, err := c.canIn(q, auth.EditOfficers); err != nil {
+			return err
 		}
 		return c.audit(c.Context(), q, "member.update_requested", "member", id, before, map[string]any{"operation": operation, "auditNote": note, "changes": changes})
 	})
@@ -372,7 +371,7 @@ func (c *Ctx) memberUpdate() error {
 func csvCell(s string) string { return accounting.CSVCell(s) }
 
 func (c *Ctx) membersExport() error {
-	if _, err := c.director(); err != nil {
+	if _, err := c.can(auth.EditOfficers); err != nil {
 		return err
 	}
 	f, err := c.memberFilter()

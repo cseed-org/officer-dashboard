@@ -67,6 +67,8 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | POST | `/api/subteams` | leadership | — | `TeamWriteRequest` | 201 `TeamResponse` |
 | PATCH | `/api/subteams/:id` | leadership | — | `TeamUpdateRequest` | `TeamResponse` |
 | DELETE | `/api/subteams/:id` | leadership | `reassignTo` | — | 204, no body |
+| PUT | `/api/subteams/:id/permissions/:permission` | Admin and the permission being granted | — | — | `{permissions: Permission[]}` |
+| DELETE | `/api/subteams/:id/permissions/:permission` | Admin and the permission being revoked | — | — | 204, no body |
 | POST | `/api/org-setup/complete` | leadership | — | — | `OrgSetupCompleteResponse` |
 | GET | `/api/org-setup/progress` | leadership | — | — | `OrgSetupProgress` |
 | PUT | `/api/org-setup/progress` | leadership | — | `OrgSetupProgressPut` | `OrgSetupProgress` |

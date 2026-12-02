@@ -357,7 +357,7 @@ code{font-size:.85em;word-break:break-all;text-transform:none;letter-spacing:0}
 {{if .Error}}<h1>Cannot connect this app</h1><p>{{.Error}}</p><div class="row"><a class="btn" href="/">Open the dashboard</a></div>
 {{else}}<p>App name (self-declared, unverified): <strong>{{.Client}}</strong></p>
 <h1>Allow <strong>{{.Client}}</strong> to work in the dashboard as you?</h1>
-<div class="who"><div><strong>{{.User}}</strong><small>signed in as {{.Role}}</small></div></div>
+<div class="who"><div><strong>{{.User}}</strong></div></div>
 <ul>
 <li>It can read and change anything you can in the dashboard: events, purchases, design requests, contacts and more.</li>
 <li>Everything it does is recorded in the audit log as you, via {{.Client}}.</li>
@@ -440,7 +440,7 @@ func (c *Ctx) oauthAuthorizeGet() error {
 	if p, err := url.Parse(a.redirectURI); err == nil {
 		shown = p.Scheme + "://" + p.Host + p.Path
 	}
-	return c.renderConsent(200, map[string]any{"Client": a.client.Name, "User": u.Name, "Role": u.Role, "Redirect": shown, "Fields": fields})
+	return c.renderConsent(200, map[string]any{"Client": a.client.Name, "User": u.Name, "Redirect": shown, "Fields": fields})
 }
 
 // oauthAuthorizePost records the officer's decision and issues a code on Allow.

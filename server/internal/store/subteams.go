@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"officerdashboard/internal/auth"
 	"strings"
 	"unicode/utf8"
 )
@@ -41,7 +42,7 @@ func (u SubteamUse) Total() int { return u.Profiles + u.Invites + u.Events + u.C
 // SubteamByID returns ErrNotFound for an unknown id.
 func (q *Queries) SubteamByID(ctx context.Context, id string) (*Subteam, error) {
 	var t Subteam
-	if err := q.q.QueryRowContext(ctx, `SELECT id,name,handles_design FROM subteams WHERE id=?`, id).Scan(&t.ID, &t.Name, &t.HandlesDesign); err != nil {
+	if err := q.q.QueryRowContext(ctx, `SELECT id,name,EXISTS(SELECT 1 FROM team_permissions WHERE subteam_id=subteams.id AND permission=?) FROM subteams WHERE id=?`, auth.HandlesDesign, id).Scan(&t.ID, &t.Name, &t.HandlesDesign); err != nil {
 		return nil, notFound(err)
 	}
 	return &t, nil
@@ -70,8 +71,13 @@ func (q *Queries) CreateSubteam(ctx context.Context, id, name string, handlesDes
 	if err != nil {
 		return nil, err
 	}
-	if err := q.Exec(ctx, `INSERT INTO subteams(id,name,handles_design) VALUES(?,?,?)`, id, name, handlesDesign); err != nil {
+	if err := q.Exec(ctx, `INSERT INTO subteams(id,name) VALUES(?,?)`, id, name); err != nil {
 		return nil, err
+	}
+	if handlesDesign {
+		if err := q.SetTeamPermission(ctx, id, auth.HandlesDesign, true); err != nil {
+			return nil, err
+		}
 	}
 	return &Subteam{ID: id, Name: name, HandlesDesign: handlesDesign}, nil
 }
@@ -95,9 +101,12 @@ func (q *Queries) UpdateSubteam(ctx context.Context, id string, p SubteamPatch) 
 		}
 	}
 	if p.HandlesDesign != nil {
+		if err := q.SetTeamPermission(ctx, id, auth.HandlesDesign, *p.HandlesDesign); err != nil {
+			return nil, err
+		}
 		cur.HandlesDesign = *p.HandlesDesign
 	}
-	if err := q.Exec(ctx, `UPDATE subteams SET name=?,handles_design=? WHERE id=?`, cur.Name, cur.HandlesDesign, id); err != nil {
+	if err := q.Exec(ctx, `UPDATE subteams SET name=? WHERE id=?`, cur.Name, id); err != nil {
 		return nil, err
 	}
 	return cur, nil

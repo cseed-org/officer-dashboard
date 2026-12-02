@@ -287,8 +287,8 @@ func TestCaptureConflictIsReportedToLeadershipNotOverwritten(t *testing.T) {
 	if got := find(listed, "user-marcus"); got != nil {
 		t.Fatalf("someone with an email is listed: %v", got)
 	}
-	// Only leadership gets the list, and never an agent.
-	for name, who := range map[string]actor{"director": director, "officer": through(e.as("user-ava"), a.sign(captureAud, map[string]any{"sub": "s"}))} {
+	// Only officers with Approve sign-in changes get the list, and never an agent.
+	for name, who := range map[string]actor{"officer": through(e.as("user-ava"), a.sign(captureAud, map[string]any{"sub": "s"}))} {
 		// (Marcus's school email is shared@example.org and is his sign-in email: officers see
 		// school emails in the directory, as they always have. The list itself stays hidden.)
 		if raw := string(e.mustOK(e.get("/api/officers", who)).Raw); strings.Contains(raw, "signInAttention") {

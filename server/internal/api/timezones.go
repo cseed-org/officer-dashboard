@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/url"
+	"officerdashboard/internal/auth"
 	"officerdashboard/internal/store"
 	"officerdashboard/internal/validate"
 	"strings"
@@ -28,7 +29,7 @@ func (c *Ctx) clubSettingsGet() error {
 	return nil
 }
 func (c *Ctx) clubSettingsPut() error {
-	if _, err := c.requireLeadership(); err != nil {
+	if _, err := c.can(auth.OrganizationSettings); err != nil {
 		return err
 	}
 	var s store.ClubSettings
@@ -57,7 +58,7 @@ func (c *Ctx) clubSettingsPut() error {
 	}
 	ctx := c.Context()
 	if err := c.S.db.Write(ctx, func(q *store.Queries) error {
-		if _, err := c.requireLeadershipIn(q); err != nil {
+		if _, err := c.canIn(q, auth.OrganizationSettings); err != nil {
 			return err
 		}
 		prior, err := q.ClubSettings(ctx)

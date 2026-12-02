@@ -83,7 +83,7 @@ func TestInviteWithTwoTeamsLandsBothOnTheProfile(t *testing.T) {
 func TestEditingAnInvitesTeamsMovesTheSavedProfile(t *testing.T) {
 	e, alex, id := newInvitee(t, nil)
 	e.mustOK(e.do("PUT", "/api/me/profile", validProfile, alex))
-	r := e.mustOK(e.do("PATCH", "/api/invites/"+id, map[string]any{"subteamIds": []string{"team-design", "team-build"}}, e.director()))
+	r := e.mustOK(e.do("PATCH", "/api/invites/"+id, map[string]any{"subteamIds": []string{"team-design", "team-build"}}, e.as("user-leadership")))
 	if got := teamIDs(r, "invite", "subteams"); got != "team-build,team-design" {
 		t.Fatalf("invite teams = %q", got)
 	}
@@ -120,7 +120,7 @@ func TestWhoSetsTeams(t *testing.T) {
 		t.Fatalf("officer's own profile: %s", got.Raw)
 	}
 
-	up := e.mustOK(e.do("PATCH", "/api/officers/user-priya", map[string]any{"subteamIds": []string{"team-events", "team-design", "team-build"}}, d))
+	up := e.mustOK(e.do("PATCH", "/api/officers/user-priya", map[string]any{"subteamIds": []string{"team-events", "team-design", "team-build"}}, e.as("user-leadership")))
 	if got := teamIDs(up, "officer", "subteams"); got != "team-build,team-design,team-events" {
 		t.Fatalf("director sets three teams: %q", got)
 	}
@@ -131,7 +131,7 @@ func TestWhoSetsTeams(t *testing.T) {
 		t.Errorf("audit: %s", after)
 	}
 	// A title-only edit leaves the teams alone.
-	if kept := e.mustOK(e.do("PATCH", "/api/officers/user-priya", map[string]any{"title": "Events lead"}, d)); teamIDs(kept, "officer", "subteams") != "team-build,team-design,team-events" {
+	if kept := e.mustOK(e.do("PATCH", "/api/officers/user-priya", map[string]any{"title": "Events lead"}, e.as("user-leadership"))); teamIDs(kept, "officer", "subteams") != "team-build,team-design,team-events" {
 		t.Fatalf("a title edit changed teams: %s", kept.Raw)
 	}
 	list := e.mustOK(e.get("/api/officers", priya))
@@ -144,8 +144,14 @@ func TestWhoSetsTeams(t *testing.T) {
 	if !found {
 		t.Errorf("the directory lists every team: %s", list.Raw)
 	}
-	if teams := list.list("subteams"); len(teams) != 4 || list.at("subteams", 1, "handlesDesign") != true {
-		t.Errorf("directory team options carry the design switch: %v", teams)
+	foundDesign := false
+	for i := range list.list("subteams") {
+		if list.str("subteams", i, "id") == "team-design" {
+			foundDesign = list.at("subteams", i, "handlesDesign") == true
+		}
+	}
+	if !foundDesign {
+		t.Error("directory omitted the design team's permission")
 	}
 
 	// Leadership chooses their own teams, a design team included.

@@ -35,7 +35,6 @@ const birthday = (md: string | null) => {
   const [m, d] = md.split('-');
   return `${MONTHS[+m! - 1]} ${+d!}`;
 };
-const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const errText = (e: unknown, fallback: string) => (e instanceof ApiCallError || e instanceof Error ? e.message : fallback);
 
@@ -964,7 +963,6 @@ function OfficerDrawer({
   syncOn: boolean;
   syncPhase: 'off' | 'paused' | 'not_started' | 'held' | 'running';
 }) {
-  const [role, setRole] = useState('');
   const [team, setTeam] = useState<string[]>([]);
   const [title, setTitle] = useState('');
   const [term, setTerm] = useState('');
@@ -978,7 +976,6 @@ function OfficerDrawer({
   const [activityError, setActivityError] = useState<unknown>(null);
   const [copied, copyText] = useCopied();
   useEffect(() => {
-    setRole(officer?.role ?? '');
     setTeam(officer?.subteams.map((t) => t.id) ?? []);
     setTitle(officer?.title ?? '');
     setTerm(officer?.startTerm ?? '');
@@ -1301,41 +1298,9 @@ function OfficerDrawer({
                 <p class="notice">Only an owner can change an owner’s role or deactivate them.</p>
               ) : (
                 <>
-                  {canChangeRoles && (
-                  <div class="field">
-                    <label class="field-label" for="pd-role">
-                      Role
-                    </label>
-                    <select class="select" id="pd-role" value={role} aria-describedby="pd-role-hint" onChange={(e) => setRole((e.target as HTMLSelectElement).value)}>
-                      <option value="officer">Officer</option>
-                      <option value="director">Director</option>
-                      <option value="leadership">Leadership</option>
-                    </select>
-                    <p class="field-hint" id="pd-role-hint">
-                      Choose a different role to review the change.
-                    </p>
-                  </div>
-                  )}
+
                   <div class="action-row">
-                    {canChangeRoles && (
-                    <button
-                      class="btn"
-                      disabled={role === o.role}
-                      onClick={() =>
-                        confirm({
-                          title: 'Change role',
-                          body: `${o.name}: ${cap(o.role)} → ${cap(role)}. They stay signed in; their open pages switch to the new access on their next action.`,
-                          go: 'Change role',
-                          run: async () => {
-                            await api('adminUserUpdate', { params: { id: o.id }, body: { role: role as Officer['role'] } });
-                            onChanged();
-                          },
-                        })
-                      }
-                    >
-                      Review role change
-                    </button>
-                    )}
+
                     <button
                       class={`btn${o.active ? ' btn--danger' : ''}`}
                       onClick={() =>

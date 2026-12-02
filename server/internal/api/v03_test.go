@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestV03RoleMatrix(t *testing.T) {
+func TestInviteAndGrantPermissionsAreIndependent(t *testing.T) {
 	e := newEnv(t)
 	for _, tc := range []struct {
 		user         string
@@ -16,10 +16,10 @@ func TestV03RoleMatrix(t *testing.T) {
 		t.Run(tc.user, func(t *testing.T) {
 			invite := map[string]any{"name": "Invitee", "discordId": fmt.Sprintf("10000000000000%04d", tc.invite+tc.role), "subteamId": "team-events", "method": "link", "accessEmail": fmt.Sprintf("invitee%d@signin.example", tc.invite+tc.role)}
 			expectStatus(t, "invite", e.post("/api/invites", invite, e.as(tc.user)), tc.invite)
-			expectStatus(t, "grant leadership", e.do("PATCH", "/api/admin/users/user-ava", map[string]any{"role": "leadership"}, e.as(tc.user)), tc.role)
+			expectStatus(t, "grant permission", e.do("PUT", "/api/subteams/team-build/permissions/admin", nil, e.as(tc.user)), tc.role)
 		})
 	}
-	expectStatus(t, "director cannot create leadership", e.post("/api/admin/users", map[string]any{"name": "Boss", "discordId": "100000000000000099", "accessEmail": "u100000000000000099@signin.example", "role": "leadership", "subteamId": "team-events"}, e.director()), 403)
+	expectStatus(t, "legacy rank assignment rejected", e.post("/api/admin/users", map[string]any{"name": "Boss", "discordId": "100000000000000099", "accessEmail": "u100000000000000099@signin.example", "role": "leadership", "subteamId": "team-events"}, e.director()), 400)
 	expectStatus(t, "leadership admin", e.get("/api/admin/users", e.as("user-leadership")), 200)
 	expectStatus(t, "leadership finance", e.get("/api/finance/reports/trial-balance", e.as("user-leadership")), 200)
 	var hash string
@@ -83,10 +83,10 @@ func TestV03CalendarLimitOwnershipAndActiveSelection(t *testing.T) {
 	}
 }
 
-func TestV03LeadershipCannotBeStrandedAndNoopRolePatch(t *testing.T) {
+func TestLastOwnerCannotBeStrandedAndEditRemainsAvailable(t *testing.T) {
 	e := newEnv(t)
-	expectStatus(t, "last leadership demotion", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"role": "director"}, e.as("user-leadership")), 409)
-	expectStatus(t, "last leadership deactivation", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"active": false}, e.as("user-leadership")), 409)
-	expectStatus(t, "director echo existing role", e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"role": "officer", "title": "Events"}, e.director()), 200)
+	expectStatus(t, "last owner removal", e.do("DELETE", "/api/admin/owners/user-leadership", nil, e.as("user-leadership")), 409)
+	expectStatus(t, "last owner deactivation", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"active": false}, e.as("user-leadership")), 409)
+	expectStatus(t, "edit with permission", e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"title": "Events"}, e.director()), 200)
 	expectStatus(t, "unknown subteam", e.post("/api/invites", map[string]any{"name": "Unknown", "discordId": "100000000000000099", "accessEmail": "u100000000000000099@signin.example", "subteamId": "missing"}, e.director()), 400)
 }

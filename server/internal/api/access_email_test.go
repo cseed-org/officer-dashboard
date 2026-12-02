@@ -67,7 +67,7 @@ func TestAccessEmailOnAddAccountAndEdit(t *testing.T) {
 	}
 
 	expectStatus(t, "not an email", e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": "priya"}, e.director()), 400)
-	refused(t, "officer edits own", e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": "x@example.org"}, e.officer()), "director role")
+	refused(t, "officer edits own", e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": "x@example.org"}, e.officer()), "Requires permission")
 	expectStatus(t, "officer adds account", e.post("/api/admin/users", map[string]any{
 		"discordId": "100000000000000902", "name": "X", "subteamId": "team-events", "accessEmail": "x@example.org",
 	}, e.officer()), 403)
@@ -90,22 +90,23 @@ func TestAccessEmailClashNamesTheOtherPerson(t *testing.T) {
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"accessEmail": "priya@example.org"}, e.director()))
 	// An officer probing for the clash learns nothing: refused before the lookup.
 	r = e.do("PATCH", "/api/admin/users/user-marcus", map[string]any{"accessEmail": "priya@example.org"}, e.officer())
-	refused(t, "officer probe", r, "director role")
+	refused(t, "officer probe", r, "Requires permission")
 	if strings.Contains(string(r.Raw), "Priya") {
 		t.Errorf("an officer learned who holds the email: %s", r.Raw)
 	}
 }
 
-func TestAccessEmailOfDirectorsLeadershipAndOwners(t *testing.T) {
+func TestAccessEmailOfOfficersAndOwners(t *testing.T) {
 	e := newEnv(t)
 	body := map[string]any{"accessEmail": "jordan@example.org"}
 	// A director can't change a director's (their own included) or leadership's.
-	refused(t, "director edits own", e.do("PATCH", "/api/admin/users/user-director", body, e.director()), "Requires leadership role")
-	refused(t, "director edits leadership", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "sam@example.org"}, e.director()), "Requires leadership role")
+	refused(t, "director edits own", e.do("PATCH", "/api/admin/users/user-director", body, e.director()), "your own sign-in email")
+	refused(t, "director edits leadership", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "sam@example.org"}, e.director()), "Requires dashboard owner")
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-director", body, e.as("user-leadership")))
 	// Only an owner changes an owner's. user-leadership is the seeded owner.
-	lead := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000904", "name": "Lee Kim", "subteamId": "team-events", "role": "leadership", "accessEmail": "lee.kim@example.org"}, e.as("user-leadership")))
+	lead := e.mustOK(e.post("/api/admin/users", map[string]any{"discordId": "100000000000000904", "name": "Lee Kim", "subteamId": "team-coordination", "accessEmail": "lee.kim@example.org"}, e.as("user-leadership")))
 	onboard(e, lead.str("user", "id"))
+	e.exec(`INSERT INTO officer_subteams(user_id,subteam_id) VALUES(?,'team-coordination')`, lead.str("user", "id"))
 	other := e.as(lead.str("user", "id"))
 	// Non-owner leadership may set other leadership's, never their own (re-review N3), and
 	// not an owner's.
@@ -114,7 +115,7 @@ func TestAccessEmailOfDirectorsLeadershipAndOwners(t *testing.T) {
 	refused(t, "leadership edits owner", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "sam@example.org"}, other), "Requires dashboard owner")
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"accessEmail": "sam@example.org"}, e.as("user-leadership")))
 	// Adding a director with an access email needs leadership, like adding a director at all.
-	refused(t, "director adds a director", e.post("/api/admin/users", map[string]any{"discordId": "100000000000000905", "name": "D", "subteamId": "team-events", "role": "director", "accessEmail": "d@example.org"}, e.director()), "Requires leadership role")
+	expectStatus(t, "legacy rank assignment rejected", e.post("/api/admin/users", map[string]any{"discordId": "100000000000000905", "name": "D", "subteamId": "team-events", "role": "director", "accessEmail": "d@example.org"}, e.director()), 400)
 }
 
 func inviteWithEmail(method, email string) map[string]any {
@@ -220,7 +221,7 @@ func TestAccessEmailInviteClashes(t *testing.T) {
 	if got := e.scalar(`SELECT access_email FROM invites WHERE id=?`, boID); got != "bo@example.org" {
 		t.Errorf("a refused edit changed the invite's email to %v", got)
 	}
-	refused(t, "officer invites", e.post("/api/invites", other, e.officer()), "director role")
+	refused(t, "officer invites", e.post("/api/invites", other, e.officer()), "Requires permission")
 	expectStatus(t, "not an email", e.post("/api/invites", inviteWithEmail("link", "alex"), e.director()), 400)
 }
 
@@ -259,7 +260,7 @@ func TestAccessEmailNeverReachesOfficersOrAgents(t *testing.T) {
 	}
 	for _, path := range []string{"/api/admin/users", "/api/invites", "/api/admin/audit"} {
 		r := e.get(path, off)
-		refused(t, "officer GET "+path, r, "director role")
+		refused(t, "officer GET "+path, r, "Requires permission")
 		leaks("officer GET "+path, r.Raw)
 	}
 	// Their own profile says which of their emails is the sign-in one, and nothing about the

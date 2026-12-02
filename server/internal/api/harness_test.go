@@ -126,8 +126,12 @@ type actor struct {
 }
 
 func (e *testEnv) as(userID string) actor { return actor{cookie: e.login(userID)} }
-func (e *testEnv) director() actor        { return e.as("user-director") }
-func (e *testEnv) officer() actor         { return e.as("user-priya") }
+
+// The seeded coordinator exercises delegated powers through the Coordination team.
+// The fixture keeps its original user ID and helper name for existing workflow tests.
+func (e *testEnv) director() actor { return e.as("user-director") }
+func (e *testEnv) officer() actor  { return e.as("user-priya") }
+func (e *testEnv) owner() actor    { return e.as("user-leadership") }
 
 func bearer(token string) actor { return actor{token: token} }
 

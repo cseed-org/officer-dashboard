@@ -215,16 +215,17 @@ await call('health');
 // Org calendar and programs: all published JSON endpoints, including locks.
 await call('orgCalendars', {who: officer});
 await call('orgGoogleStatus', {who: leadership});
+const grant = { params: { id: 'team-events', permission: 'audit_log_and_tokens' }, who: leadership };
+await call('adminAudit', {who: officer, expect: 403});
+await call('teamPermissionGrant', grant);
+must((await call('me', {who: officer})).json.permissions.includes('audit_log_and_tokens'), 'active session gained team permission');
+await call('adminAudit', {who: officer});
+await call('teamPermissionRevoke', { ...grant, expect: 204 });
+await call('adminAudit', {who: officer, expect: 403});
 // Management of org sign-in is owner-only even for other leadership officers.
-db.prepare("UPDATE users SET role='leadership' WHERE id='user-director'").run();
-try {
-  await call('orgGoogleStatus', {who: directorA});
-  await call('orgGoogleConnect', {who: directorA, expect: 403});
-  await call('orgGoogleCallback', {who: directorA, query: {state:'synthetic-state', code:'synthetic-code'}, expect: 403});
-  await call('orgGoogleDisconnect', {who: directorA, expect: 403});
-} finally {
-  db.prepare("UPDATE users SET role='director' WHERE id='user-director'").run();
-}
+await call('orgGoogleConnect', {who: directorA, expect: 403});
+await call('orgGoogleCallback', {who: directorA, query: {state:'synthetic-state', code:'synthetic-code'}, expect: 403});
+await call('orgGoogleDisconnect', {who: directorA, expect: 403});
 await call('orgGoogleDisconnect', {who: leadership});
 // Owner setup returns only safe integration metadata.
 await call('setupStatus', {who: officer, expect: 403});
@@ -352,13 +353,13 @@ await call('lookups', { expect: 401 });
 }
 
 // ───────────── 3. purchase lifecycle: club purchase settled below the estimate ─────────────
-const createdB = await call('adminUserCreate', { who: leadership, body: { discordId: '100000000000000077', name: 'Second Director', subteamIds: ['team-operations', 'team-events'], role: 'director', title: 'Treasurer', email: 'second@example.org', schoolEmail: 'second.signin@example.org' } });
+const createdB = await call('adminUserCreate', { who: leadership, body: { discordId: '100000000000000077', name: 'Second Director', subteamIds: ['team-coordination', 'team-events'], title: 'Treasurer', email: 'second@example.org', schoolEmail: 'second.signin@example.org' } });
 const directorB = sessionFor(createdB.json.user.id);
 // Accounts added from Access finish setup before the rest of the API opens (V0.4).
 {
   const gated = await call('eventsList', { who: directorB, expect: 403 });
   must(gated.json.error.code === 'onboarding_required', 'new account is held on setup', gated.json);
-  must((await call('me', { who: directorB })).json.onboarding?.subteams?.map((t) => t.id).join() === 'team-events,team-operations', 'admin-created account has an onboarding invite with both teams');
+  must((await call('me', { who: directorB })).json.onboarding?.subteams?.map((t) => t.id).join() === 'team-coordination,team-events', 'admin-created account has an onboarding invite with both teams');
   await call('profilePut', { who: directorB, body: { phone: '+1 206 555 0123', birthday: '01-15' } });
   await call('onboardingComplete', { who: directorB });
 }
@@ -520,6 +521,7 @@ await call('ownerAdd', { who: leadership, params: { userId: 'user-ava' } });
 await call('ownerRemove', { who: leadership, params: { userId: 'user-ava' } });
 await call('ownerTransfer', { who: leadership, body: { toUserId: 'user-ava' } });
 await call('ownerAdd', { who: leadership, params: { userId: 'user-priya' }, expect: 403 });
+const syncOwner = sessionFor('user-ava'); // the new owner
 
 // Error shapes
 await call('requestDetail', { who: officer, params: { id: 'nope' }, expect: 404 });
@@ -532,38 +534,37 @@ const layout = { widgetLayout: [{ id: 'budget', size: 'L' }] };
 await call('prefsPut', { who: officer, body: layout });
 must(JSON.stringify((await call('prefsGet', { who: officer })).json.widgetLayout) === JSON.stringify(layout.widgetLayout), 'layout persists');
 const club = (await call('clubSettingsGet', { who: officer })).json;
-await call('clubSettingsPut', { who: directorA, body: club, expect: 403 });
 await call('clubSettingsPut', { who: officer, body: club, expect: 403 });
-await call('clubSettingsPut', { who: leadership, body: { location: 'Seattle, WA', clubTimezone: 'America/Los_Angeles' } });
+await call('clubSettingsPut', { who: syncOwner, body: { location: 'Seattle, WA', clubTimezone: 'America/Los_Angeles' } });
 // Organization name, teams and organization setup (leadership only). The seeded install is
 // already set up, so completing it again is a no-op.
 must(club.orgName === 'CSEED', 'the seeded organization is named');
-must((await call('clubSettingsPut', { who: leadership, body: { location: 'Seattle, WA', clubTimezone: 'America/Los_Angeles' } })).json.orgName === 'CSEED', 'a save without orgName keeps it');
-must((await call('clubSettingsPut', { who: leadership, body: { location: 'Seattle, WA', clubTimezone: 'America/Los_Angeles', orgName: 'Contract Club' } })).json.orgName === 'Contract Club', 'orgName saves');
-await call('clubSettingsPut', { who: leadership, body: { location: 'Seattle, WA', clubTimezone: 'America/Los_Angeles', orgName: 'CSEED' } });
-must((await call('me', { who: leadership })).json.orgSetupRequired === false, 'a seeded install needs no organization setup');
+must((await call('clubSettingsPut', { who: syncOwner, body: { location: 'Seattle, WA', clubTimezone: 'America/Los_Angeles' } })).json.orgName === 'CSEED', 'a save without orgName keeps it');
+must((await call('clubSettingsPut', { who: syncOwner, body: { location: 'Seattle, WA', clubTimezone: 'America/Los_Angeles', orgName: 'Contract Club' } })).json.orgName === 'Contract Club', 'orgName saves');
+await call('clubSettingsPut', { who: syncOwner, body: { location: 'Seattle, WA', clubTimezone: 'America/Los_Angeles', orgName: 'CSEED' } });
+must((await call('me', { who: syncOwner })).json.orgSetupRequired === false, 'a seeded install needs no organization setup');
 const teamsBefore = (await call('subteamsList', { who: officer })).json.subteams;
 must(teamsBefore.some((t) => t.name === 'Design') && teamsBefore.some((t) => t.members > 0), 'teams list with member counts');
 await call('subteamCreate', { who: directorA, body: { name: 'Contract team' }, expect: 403 });
-const contractTeam = (await call('subteamCreate', { who: leadership, body: { name: 'Contract team' }, expect: 201 })).json.subteam;
-must((await call('subteamCreate', { who: leadership, body: { name: 'contract TEAM' }, expect: 409 })).json.error.code === 'team_name_taken', 'team names are unique ignoring case');
-must((await call('subteamCreate', { who: leadership, body: { name: 'design' }, expect: 409 })).json.error.code === 'team_name_taken', 'Design is a name like any other: taken while a team has it');
+const contractTeam = (await call('subteamCreate', { who: syncOwner, body: { name: 'Contract team' }, expect: 201 })).json.subteam;
+must((await call('subteamCreate', { who: syncOwner, body: { name: 'contract TEAM' }, expect: 409 })).json.error.code === 'team_name_taken', 'team names are unique ignoring case');
+must((await call('subteamCreate', { who: syncOwner, body: { name: 'design' }, expect: 409 })).json.error.code === 'team_name_taken', 'Design is a name like any other: taken while a team has it');
 await call('subteamRename', { who: officer, params: { id: contractTeam.id }, body: { name: 'Contract crew' }, expect: 403 });
-must((await call('subteamRename', { who: leadership, params: { id: contractTeam.id }, body: { name: 'Contract crew' } })).json.subteam.name === 'Contract crew', 'team renames');
+must((await call('subteamRename', { who: syncOwner, params: { id: contractTeam.id }, body: { name: 'Contract crew' } })).json.subteam.name === 'Contract crew', 'team renames');
 must(teamsBefore.find((t) => t.id === 'team-design')?.handlesDesign === true && teamsBefore.find((t) => t.id === 'team-events')?.handlesDesign === false, 'teams list the design switch');
 await call('subteamRename', { who: directorA, params: { id: contractTeam.id }, body: { handlesDesign: true }, expect: 403 });
-must((await call('subteamRename', { who: leadership, params: { id: contractTeam.id }, body: { handlesDesign: true } })).json.subteam.handlesDesign === true, 'any team can handle design requests');
-must((await call('subteamRename', { who: leadership, params: { id: contractTeam.id }, body: { handlesDesign: false } })).json.subteam.name === 'Contract crew', 'the switch changes without a name');
-const renamedDesign = (await call('subteamRename', { who: leadership, params: { id: 'team-design' }, body: { name: 'Creative' } })).json.subteam;
+must((await call('subteamRename', { who: syncOwner, params: { id: contractTeam.id }, body: { handlesDesign: true } })).json.subteam.handlesDesign === true, 'any team can handle design requests');
+must((await call('subteamRename', { who: syncOwner, params: { id: contractTeam.id }, body: { handlesDesign: false } })).json.subteam.name === 'Contract crew', 'the switch changes without a name');
+const renamedDesign = (await call('subteamRename', { who: syncOwner, params: { id: 'team-design' }, body: { name: 'Creative' } })).json.subteam;
 must(renamedDesign.name === 'Creative' && renamedDesign.handlesDesign === true, 'the Design team can be renamed and keeps its switch');
-await call('subteamRename', { who: leadership, params: { id: 'team-design' }, body: { name: 'Design' } });
-const teamInUse = (await call('subteamDelete', { who: leadership, params: { id: 'team-events' }, expect: 409 })).json.error;
+await call('subteamRename', { who: syncOwner, params: { id: 'team-design' }, body: { name: 'Design' } });
+const teamInUse = (await call('subteamDelete', { who: syncOwner, params: { id: 'team-events' }, expect: 409 })).json.error;
 must(teamInUse.code === 'team_in_use' && teamInUse.details.profiles > 0, 'a team in use reports its counts', teamInUse);
 await call('subteamDelete', { who: directorA, params: { id: contractTeam.id }, expect: 403 });
-await call('subteamDelete', { who: leadership, params: { id: contractTeam.id }, query: {}, expect: 204 });
-await call('subteamDelete', { who: leadership, params: { id: contractTeam.id }, expect: 404 });
+await call('subteamDelete', { who: syncOwner, params: { id: contractTeam.id }, query: {}, expect: 204 });
+await call('subteamDelete', { who: syncOwner, params: { id: contractTeam.id }, expect: 404 });
 await call('orgSetupComplete', { who: directorA, expect: 403 });
-must((await call('orgSetupComplete', { who: leadership })).json.orgSetupRequired === false, 'completing a finished setup is a no-op');
+must((await call('orgSetupComplete', { who: syncOwner })).json.orgSetupRequired === false, 'completing a finished setup is a no-op');
 await call('prefsPut', { who: officer, body: { timezoneMode: 'manual', timezone: 'Asia/Tokyo' } });
 must((await call('prefsGet', { who: officer })).json.effectiveTimezone === 'Asia/Tokyo', 'manual time zone persists');
 await call('prefsPut', { who: officer, body: { timezoneMode: 'club', timezone: '' } });
@@ -630,34 +631,33 @@ must((await call('officersList', { who: directorA })).json.officers.some((o) => 
 await call('adminUserUpdate', { who: directorA, params:{id:'user-marcus'}, body:{schoolEmail:null}, expect:400 });
 await call('inviteUpdate', { who: directorA, params: { id: withAccess.json.invite.id }, body: { schoolEmail: 'access.officer2@example.org', usePersonalEmail: true } });
 // Leadership (never directors or officers) gets the list of active people with no sign-in email.
-const attention = (await call('officersList', { who: leadership })).json.signInAttention;
+const attention = (await call('officersList', { who: syncOwner })).json.signInAttention;
 must(Array.isArray(attention) && attention.every((a) => a.kind === 'missing') && !attention.some((a) => a.userId === 'user-marcus'), 'leadership sees who has no sign-in email', attention);
-must((await call('officersList', { who: directorA })).json.signInAttention === undefined, 'directors do not get the sign-in attention list');
+must((await call('officersList', { who: officer })).json.signInAttention === undefined, 'officers without the permission do not get sign-in attention');
 // Leadership's own sign-in email, for organization setup: typed by hand when the server does not verify Cloudflare Access.
 await call('orgSetupProgress', { who: directorA, expect: 403 });
-must((await call('orgSetupProgress', { who: leadership })).json.step === 'done', 'a seeded install has left organization setup');
-await call('orgSetupProgressPut', { who: leadership, body: { step: 'billing' }, expect: 400 });
-must((await call('orgSetupProgressPut', { who: leadership, body: { step: 'teams' } })).json.step === 'done', 'the setup step never moves back');
+must((await call('orgSetupProgress', { who: syncOwner })).json.step === 'done', 'a seeded install has left organization setup');
+await call('orgSetupProgressPut', { who: syncOwner, body: { step: 'billing' }, expect: 400 });
+must((await call('orgSetupProgressPut', { who: syncOwner, body: { step: 'teams' } })).json.step === 'done', 'the setup step never moves back');
 await call('orgSetupSignInEmail', { who: directorA, expect: 403 });
-must((await call('orgSetupSignInEmail', { who: leadership })).json.verified === false, 'this server does not verify Cloudflare Access');
-await call('orgSetupSignInEmailPut', { who: leadership, body: { schoolEmail: 'not-an-email' }, expect: 400 });
+must((await call('orgSetupSignInEmail', { who: syncOwner })).json.verified === false, 'this server does not verify Cloudflare Access');
+await call('orgSetupSignInEmailPut', { who: syncOwner, body: { schoolEmail: 'not-an-email' }, expect: 400 });
 // Only an owner sets their own here, and only during setup (this install has finished it;
 // user-leadership is no longer an owner after the ownerTransfer above).
 await call('orgSetupSignInEmailPut', { who: leadership, body: { schoolEmail: 'Sam.Signin@example.org' }, expect: 403 });
-await call('orgSetupSignInEmailPut', { who: sessionFor('user-ava'), body: { schoolEmail: 'ava.signin@example.org' }, expect: 409 });
+await call('orgSetupSignInEmailPut', { who: syncOwner, body: { schoolEmail: 'ava.signin@example.org' }, expect: 409 });
 must((await call('invitesList', { who: directorA })).json.invites.length >= 2, 'invites listed');
 // The Cloudflare Access sync is off on this server (no CLOUDFLARE_ACCESS_SYNC_*): the status says so,
 // officers can't read it, and the owner actions refuse without touching Cloudflare.
-const syncOwner = sessionFor('user-ava'); // owner since the ownerTransfer above
 const syncStatus = await call('accessSyncStatus', { who: directorA });
 must(syncStatus.json.configured === false && syncStatus.json.plan === null && syncStatus.json.held === null && syncStatus.json.canManage === false, 'access sync is off without its settings', syncStatus.json);
 must((await call('invitesList', { who: directorA })).json.accessSync === false, 'invites say the access sync is off');
 must((await call('officersList', { who: directorA })).json.officers.every((o) => o.access?.state === 'sync_off'), 'every officer shows sync off');
 must((await call('officersList', { who: officer })).json.officers.every((o) => o.access === undefined), 'officers never see access state');
 await call('accessSyncStatus', { who: officer, expect: 403 });
-await call('accessSyncApprove', { who: directorA, body: { fingerprint: 'x' }, expect: 403 });
+await call('accessSyncApprove', { who: officer, body: { fingerprint: 'x' }, expect: 403 });
 await call('accessSyncApprove', { who: syncOwner, body: { fingerprint: 'x' }, expect: 409 });
-await call('accessSyncPause', { who: directorA, expect: 403 });
+await call('accessSyncPause', { who: officer, expect: 403 });
 await call('accessSyncPause', { who: syncOwner, expect: 409 });
 await call('accessSyncResume', { who: syncOwner, expect: 409 });
 await call('accessSyncRestore', { who: officer, body: { accessEmail: 'marcus.access@example.org' }, expect: 403 });
@@ -707,8 +707,8 @@ await call('calendarTest', { who: invitee });
 await call('googleDisconnect', { who: invitee });
 await call('onboardingComplete', { who: invitee });
 must((await call('me', { who: invitee })).json.onboarding === null, 'onboarding done');
-await call('adminUserUpdate', { who: directorA, params:{id:'user-priya'}, body:{role:'leadership'}, expect:403 });
-await call('adminUserUpdate', { who: leadership, params:{id:createdB.json.user.id}, body:{role:'leadership'} });
+await call('adminUserUpdate', { who: officer, params:{id:'user-priya'}, body:{title:'Changed'}, expect:403 });
+await call('adminUserUpdate', { who: syncOwner, params:{id:createdB.json.user.id}, body:{title:'Team coordinator'} });
 
 // Design requests: board, designer flow, requester-only approval, files, prefill from an event.
 const designer = sessionFor('user-riley');
@@ -736,7 +736,7 @@ must(fromEvent.json.request.event?.id === eventId && fromEvent.json.request.titl
 await call('designRequestDelete', { who: officer, params: { id: fromEvent.json.request.id } });
 must(Array.isArray(designBoard.json.upcomingEvents), 'the board lists upcoming events');
 await call('eventDesignNeed', { who: officer, params: { id: eventId }, body: { designNeed: 'needed' } });
-const skipped = await call('eventDesignNeed', { who: directorA, params: { id: eventId }, body: { designNeed: 'not_needed' } });
+const skipped = await call('eventDesignNeed', { who: syncOwner, params: { id: eventId }, body: { designNeed: 'not_needed' } });
 must(skipped.json.event.designNeed === 'not_needed', 'a director marks an event as not needing design', skipped.json.event);
 
 // Membership mirror and disconnected Cloudflare. Remote writes are fake-server tested in Go.
@@ -794,11 +794,11 @@ await call('buildspaceIngest', {who: bsWho, body: bsUpdate, expect: 401});
 
 // The check-in due day is a leadership-only, audited Buildspace + Launchpad setting.
 await call('buildspaceSchedulePut', {who: officer, body: {dueWeekday: 3}, expect: 403});
-await call('buildspaceSchedulePut', {who: directorA, body: {dueWeekday: 3}, expect: 403});
-await call('buildspaceSchedulePut', {who: leadership, body: {dueWeekday: 3, dueTime: '25:00'}, expect: 400});
-const bsSchedule = await call('buildspaceSchedulePut', {who: leadership, body: {dueWeekday: 3, dueTime: '18:00'}});
+await call('buildspaceSchedulePut', {who: officer, body: {dueWeekday: 3}, expect: 403});
+await call('buildspaceSchedulePut', {who: syncOwner, body: {dueWeekday: 3, dueTime: '25:00'}, expect: 400});
+const bsSchedule = await call('buildspaceSchedulePut', {who: syncOwner, body: {dueWeekday: 3, dueTime: '18:00'}});
 must(bsSchedule.json.pending?.dueWeekday === 3 && bsSchedule.json.pending.effectiveFrom > bsSchedule.json.week.due, 'A due-day change starts after the current week');
-const bsReverted = await call('buildspaceSchedulePut', {who: leadership, body: {dueWeekday: bsSchedule.json.current.dueWeekday, dueTime: bsSchedule.json.current.dueTime}});
+const bsReverted = await call('buildspaceSchedulePut', {who: syncOwner, body: {dueWeekday: bsSchedule.json.current.dueWeekday, dueTime: bsSchedule.json.current.dueTime}});
 must(bsReverted.json.pending === null, 'Choosing the current due day cancels a pending change');
 
 // Launchpad cohorts, invites, roster, auto-assign, archive and the builder/mentor portal
@@ -817,34 +817,34 @@ const lpCohort = await call('launchpadCohortCreate', {who: directorA, body: {nam
 const lpCohortId = lpCohort.json.cohort.id;
 await call('launchpadCohortCreate', {who: directorA, body: {name: 'Contract cohort', startsOn: '2027-01-04'}, expect: 409});
 await call('launchpadCohortUpdate', {who: directorA, params: {id: lpCohortId}, body: {name: 'Contract cohort (winter)', endsOn: null}});
-const lpInvites = await call('launchpadInvite', {who: officer, params: {id: lpCohortId}, body: {invites: [{email: 'one@uw.example', name: 'One'}, {email: 'ONE@uw.example'}, {email: 'two@uw.example'}], method: 'link'}});
+const lpInvites = await call('launchpadInvite', {who: directorA, params: {id: lpCohortId}, body: {invites: [{email: 'one@uw.example', name: 'One'}, {email: 'ONE@uw.example'}, {email: 'two@uw.example'}], method: 'link'}});
 must(lpInvites.json.accounts.length === 2 && lpInvites.json.links.length === 2 && lpInvites.json.skipped[0]?.reason === 'duplicate', 'bulk invites dedupe and return links');
 const lpTwo = lpInvites.json.accounts.find(a => a.email === 'two@uw.example');
-await call('launchpadInvite', {who: officer, params: {id: lpCohortId}, body: {invites: [{email: 'bad'}]}, expect: 400});
+await call('launchpadInvite', {who: directorA, params: {id: lpCohortId}, body: {invites: [{email: 'bad'}]}, expect: 400});
 const lpToken = new URL(lpInvites.json.links[0].url).searchParams.get('token');
 const lpPreview = await call('portalInvitePreview', {query: {token: lpToken}});
 must(lpPreview.json.valid === true && lpPreview.json.cohortName === 'Contract cohort (winter)', 'invite preview');
 const lpSeeded = await call('portalInvitePreview', {query: {token: 'demo-launchpad-invite-sky'}});
 must(lpSeeded.json.valid === true && lpSeeded.json.kind === 'builder', 'seeded demo invite is valid');
 await call('portalInvitePreview', {query: {token: 'no-such-token'}});
-await call('launchpadAccountResend', {who: officer, params: {id: lpTwo.id}});
+await call('launchpadAccountResend', {who: directorA, params: {id: lpTwo.id}});
 await call('launchpadAccountDisable', {who: officer, params: {id: lpTwo.id}, expect: 403});
 await call('launchpadAccountDisable', {who: directorA, params: {id: lpTwo.id}});
 await call('launchpadAccountEnable', {who: directorA, params: {id: lpTwo.id}});
-await call('launchpadAccountRevoke', {who: officer, params: {id: lpTwo.id}});
+await call('launchpadAccountRevoke', {who: directorA, params: {id: lpTwo.id}});
 await call('launchpadCohortDelete', {who: directorA, params: {id: lpCohortId}, expect: 409});
 const lpOne = lpInvites.json.accounts.find(a => a.email === 'one@uw.example');
-await call('launchpadAccountRevoke', {who: officer, params: {id: lpOne.id}});
+await call('launchpadAccountRevoke', {who: directorA, params: {id: lpOne.id}});
 await call('launchpadCohortDelete', {who: directorA, params: {id: lpCohortId}});
 const lpMentorInvite = await call('launchpadMentorInvite', {who: directorA, params: {contactId: 'bs-mentor-jordan'}, body: {method: 'both'}});
 must(lpMentorInvite.json.link && lpMentorInvite.json.account.kind === 'mentor', 'mentor invite');
 await call('launchpadMentorInvite', {who: officer, params: {contactId: 'bs-mentor-amara'}, body: {}, expect: 403});
-await call('launchpadMentorSettings', {who: officer, params: {contactId: 'bs-mentor-amara'}, body: {available: true, maxProjects: null}});
-await call('launchpadMentorSettings', {who: officer, params: {contactId: 'bs-mentor-maya'}, body: {available: true, maxProjects: 0}, expect: 400});
-const lpPlan = await call('launchpadAutoAssignPreview', {who: officer, params: {id: 'cohort-fall-2026'}});
+await call('launchpadMentorSettings', {who: directorA, params: {contactId: 'bs-mentor-amara'}, body: {available: true, maxProjects: null}});
+await call('launchpadMentorSettings', {who: directorA, params: {contactId: 'bs-mentor-maya'}, body: {available: true, maxProjects: 0}, expect: 400});
+const lpPlan = await call('launchpadAutoAssignPreview', {who: directorA, params: {id: 'cohort-fall-2026'}});
 must(lpPlan.json.assignments.length >= 1, 'an unmentored project gets a proposed mentor');
-await call('launchpadAutoAssign', {who: officer, params: {id: 'cohort-fall-2026'}, body: {assignments: lpPlan.json.assignments}});
-await call('launchpadAutoAssign', {who: officer, params: {id: 'cohort-fall-2026'}, body: {assignments: lpPlan.json.assignments}, expect: 409});
+await call('launchpadAutoAssign', {who: directorA, params: {id: 'cohort-fall-2026'}, body: {assignments: lpPlan.json.assignments}});
+await call('launchpadAutoAssign', {who: directorA, params: {id: 'cohort-fall-2026'}, body: {assignments: lpPlan.json.assignments}, expect: 409});
 await call('buildspaceProjectSave', {who: officer, params: {id: 'contract-empty'}, body: {name: 'Empty', description: '', track: 'Creative', stage: 'Ideating', links: [], mentorIds: [], cohortId: 'cohort-fall-2026'}});
 await call('launchpadProjectArchive', {who: officer, params: {id: 'contract-empty'}});
 await call('launchpadProjectRestore', {who: officer, params: {id: 'contract-empty'}});

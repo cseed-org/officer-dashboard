@@ -21,7 +21,7 @@ func (c *Ctx) programTracks() error {
 	return nil
 }
 func (c *Ctx) programTrackCreate() error {
-	if _, err := c.requireLeadership(); err != nil {
+	if _, err := c.can(auth.OrganizationSettings); err != nil {
 		return err
 	}
 	v := store.ProgramTrack{ID: auth.UUID()}
@@ -33,7 +33,7 @@ func (c *Ctx) programTrackCreate() error {
 		return badRequest("Track key, name and hue are required")
 	}
 	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
-		if _, err := c.requireLeadershipIn(q); err != nil {
+		if _, err := c.canIn(q, auth.OrganizationSettings); err != nil {
 			return err
 		}
 		if err := q.SaveProgramTrack(c.Context(), v); err != nil {

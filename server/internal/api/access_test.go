@@ -133,10 +133,10 @@ func TestAccessConfigRejectsPartialAndUntrustedKeyOrigins(t *testing.T) {
 	}
 }
 
-func TestOrgCalendarRejectsUnrankedSessionRole(t *testing.T) {
+func TestOrgCalendarIgnoresLegacySessionRole(t *testing.T) {
 	e := newEnv(t)
 	who := e.officer()
 	e.exec(`PRAGMA ignore_check_constraints=ON`)
 	e.exec(`UPDATE users SET role='observer' WHERE id='user-priya'`)
-	expectStatus(t, "unranked role", e.get("/api/orgcal/calendars", who), 403)
+	expectStatus(t, "legacy role is inert", e.get("/api/orgcal/calendars", who), 200)
 }

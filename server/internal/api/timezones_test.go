@@ -14,10 +14,8 @@ func TestTimezonePreferencesAndClubPermissions(t *testing.T) {
 		t.Fatal(string(initial.Raw))
 	}
 	club := map[string]any{"location": "Tokyo campus", "clubTimezone": "Asia/Tokyo"}
-	for _, who := range []actor{e.officer(), e.director()} {
-		expectStatus(t, "club is leadership only", e.do("PUT", "/api/club/settings", club, who), 403)
-	}
-	e.mustOK(e.do("PUT", "/api/club/settings", club, e.as("user-leadership")))
+	expectStatus(t, "club update requires permission", e.do("PUT", "/api/club/settings", club, e.officer()), 403)
+	e.mustOK(e.do("PUT", "/api/club/settings", club, e.director()))
 	if got := e.mustOK(e.get("/api/me/prefs", e.officer())).str("effectiveTimezone"); got != "Asia/Tokyo" {
 		t.Fatal(got)
 	}

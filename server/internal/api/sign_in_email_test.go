@@ -64,8 +64,8 @@ func TestSignInEmailFollowsSchoolPersonalAndTheFlag(t *testing.T) {
 
 	// The flag follows the sign-in email rules: an officer can't, a director can't for a
 	// director, and only an owner switches their own.
-	refused(t, "officer sets the flag", e.do("PATCH", "/api/admin/users/user-ava", map[string]any{"usePersonalEmail": false}, e.officer()), "director role")
-	refused(t, "director sets a director's", e.do("PATCH", "/api/admin/users/user-director", map[string]any{"usePersonalEmail": true}, d), "Requires leadership role")
+	refused(t, "officer sets the flag", e.do("PATCH", "/api/admin/users/user-ava", map[string]any{"usePersonalEmail": false}, e.officer()), "Requires permission")
+	refused(t, "director sets a director's", e.do("PATCH", "/api/admin/users/user-director", map[string]any{"usePersonalEmail": true}, d), "your own sign-in email")
 	owner := e.as("user-leadership")
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"schoolEmail": "sam@school.edu"}, owner))
 	// An owner may switch their own (an install may have a single owner); see

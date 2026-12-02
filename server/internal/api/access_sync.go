@@ -45,7 +45,7 @@ type AccessSyncDTO struct {
 	Token           *AccessTokenDTO        `json:"token"`
 	NoAccessEmail   int                    `json:"noAccessEmail"`
 	Invites         []AccessInviteGrantDTO `json:"inviteGrants"`
-	CanManage       bool                   `json:"canManage"` // the viewer is an owner
+	CanManage       bool                   `json:"canManage"` // the viewer can approve sign-in changes
 	// TakeOver is the owner take-over of emails in the group the dashboard has no record of.
 	TakeOver *AccessTakeOverDTO `json:"takeOver"`
 }
@@ -134,7 +134,7 @@ type AccessTokenDTO struct {
 }
 
 func (c *Ctx) accessSyncStatus() error {
-	me, err := c.director()
+	me, err := c.can(auth.ApproveSignInChanges)
 	if err != nil {
 		return err
 	}
@@ -159,7 +159,7 @@ func (c *Ctx) accessSyncStatus() error {
 	if err != nil {
 		return err
 	}
-	out.CanManage = fresh.Active && fresh.IsOwner
+	out.CanManage = hasPermission(ctx, q, fresh, auth.ApproveSignInChanges)
 	out.Configured = true
 	gid := svc.GroupID()
 	out.GroupID = &gid
@@ -268,7 +268,8 @@ func (c *Ctx) accessSyncTakeOverCaller() error {
 	if c.Agent != "" {
 		return forbidden("Only an owner, in the browser, can take over or release Cloudflare access emails.")
 	}
-	return nil
+	_, err := c.ownerIn(c.S.db.Read())
+	return err
 }
 
 // takeOverErr answers a refused take-over or release with a code from the published ApiError
@@ -408,7 +409,7 @@ func (c *Ctx) accessSyncConfigured() (*accesssync.Service, error) {
 // accessSyncApprove lets an owner approve the held plan they reviewed, by its fingerprint.
 // The next pass writes it only if it still plans exactly that.
 func (c *Ctx) accessSyncApprove() error {
-	if _, err := c.officer(); err != nil {
+	if _, err := c.can(auth.ApproveSignInChanges); err != nil {
 		return err
 	}
 	var fingerprint string
@@ -419,7 +420,7 @@ func (c *Ctx) accessSyncApprove() error {
 	}
 	ctx := c.Context()
 	err := c.S.db.Write(ctx, func(w *store.Queries) error {
-		if _, err := c.ownerIn(w); err != nil {
+		if _, err := c.canIn(w, auth.ApproveSignInChanges); err != nil {
 			return err
 		}
 		if _, err := c.accessSyncConfigured(); err != nil {
@@ -468,12 +469,12 @@ func (c *Ctx) accessSyncResume() error { return c.accessSyncSetPaused(false) }
 // accessSyncSetPaused is the kill switch: paused, the worker makes no Cloudflare call at all,
 // and it stays paused across restarts.
 func (c *Ctx) accessSyncSetPaused(paused bool) error {
-	if _, err := c.officer(); err != nil {
+	if _, err := c.can(auth.ApproveSignInChanges); err != nil {
 		return err
 	}
 	ctx := c.Context()
 	err := c.S.db.Write(ctx, func(w *store.Queries) error {
-		if _, err := c.ownerIn(w); err != nil {
+		if _, err := c.canIn(w, auth.ApproveSignInChanges); err != nil {
 			return err
 		}
 		if _, err := c.accessSyncConfigured(); err != nil {
@@ -510,7 +511,7 @@ func (c *Ctx) accessSyncSetPaused(paused bool) error {
 // accessSyncRestore is "Restore access": an email someone removed in Cloudflare by hand may
 // go back in, because a director who may set that person's access email asks.
 func (c *Ctx) accessSyncRestore() error {
-	if _, err := c.director(); err != nil {
+	if _, err := c.can(auth.ApproveSignInChanges); err != nil {
 		return err
 	}
 	var email string
@@ -526,7 +527,7 @@ func (c *Ctx) accessSyncRestore() error {
 	}
 	ctx := c.Context()
 	err := c.S.db.Write(ctx, func(w *store.Queries) error {
-		if _, err := c.directorIn(w); err != nil {
+		if _, err := c.canIn(w, auth.ApproveSignInChanges); err != nil {
 			return err
 		}
 		if _, err := c.accessSyncConfigured(); err != nil {

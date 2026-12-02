@@ -126,8 +126,8 @@ type designCtx struct {
 
 func (d *designCtx) isDesigner(id string) bool { return slices.Contains(d.designers, id) }
 
-// staff is director+: an administrative override for assignment and moves, never for requester approval.
-func (d *designCtx) staff() bool { return auth.HasRole(d.viewer.Role, auth.RoleDirector) }
+// Owners can administer the board and override delivery.
+func (d *designCtx) staff() bool { return d.viewer.IsOwner }
 
 func (d *designCtx) worker() bool { return d.isDesigner(d.viewer.ID) || d.staff() }
 
@@ -187,7 +187,7 @@ func (d *designCtx) permissions(r *store.DesignRequest) DesignPermissions {
 	p.CanRequestChanges = p.CanApprove
 	if d.worker() {
 		p.MoveTo = designMoveTargets(r.Stage)
-		if d.viewer.Role == auth.RoleLeadership && r.Stage != "delivered" {
+		if d.viewer.IsOwner && r.Stage != "delivered" {
 			p.MoveTo = append(p.MoveTo, "delivered")
 		}
 	} else if p.CanRequestChanges {
@@ -573,7 +573,7 @@ func (c *Ctx) designUpdate() error {
 			if r.Stage == "delivered" {
 				return conflict("Delivered requests can no longer be edited")
 			}
-			return forbidden("Only the requester or a director may edit this request")
+			return forbidden("Only the requester or an owner may edit this request")
 		}
 		in.apply(r)
 		if in.EventID.Has() && dc.cat.eventByID[in.EventID.V] == nil {
@@ -638,7 +638,7 @@ func (c *Ctx) designMove() error {
 			return nil
 		}
 		if to == "delivered" {
-			if dc.viewer.Role != auth.RoleLeadership || !override {
+			if !dc.viewer.IsOwner || !override {
 				return conflict("Delivery follows requester approval; leadership must confirm a delivery override")
 			}
 		}

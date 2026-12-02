@@ -30,6 +30,8 @@ export async function devSignIn(page: Page, fields: { as?: string; user?: string
   // document first so a late 401 cannot redirect the newly authenticated page.
   if (page.url() !== 'about:blank') await page.goto('about:blank');
   const form: Record<string, string> = { ...fields, next } as Record<string, string>;
+  if (form.as === 'director') form.as = 'coordinator';
+  if (form.as === 'leadership' && ownerLoginAvailable) form.as = 'owner';
   if (process.env.E2E_DEV_AUTH_KEY) form.key = process.env.E2E_DEV_AUTH_KEY;
   const res = await page.request.post('/auth/dev', { form, maxRedirects: 0 });
   // 303 after a sign-in; 302 to /login?error=… when the account is refused.

@@ -1,4 +1,4 @@
-// Package auth holds role rules, login decisions, redirect safety, token hashing and the
+// Package auth holds permission keys, login decisions, redirect safety, token hashing and the
 // Discord OAuth2 (PKCE) client. It has no database access.
 package auth
 
@@ -18,15 +18,6 @@ const (
 	RoleOfficer    = "officer"
 )
 
-var rank = map[string]int{RoleOfficer: 1, RoleDirector: 2, RoleLeadership: 3}
-
-// HasRole ranks leadership above directors above officers; unknown roles are denied.
-func HasRole(actual, required string) bool {
-	a, ok := rank[actual]
-	r, valid := rank[required]
-	return ok && valid && a >= r
-}
-
 func under(path, prefix string) bool { return path == prefix || strings.HasPrefix(path, prefix+"/") }
 
 var (
@@ -35,25 +26,18 @@ var (
 	// The builder/mentor portal authenticates its own cookie in the handlers; it never
 	// accepts or needs an officer session (docs/launchpad-cohorts.md).
 	portalPrefixes = []string{"/api/portal"}
-	// Legacy /admin pages only redirect to Officers; the management API remains restricted.
-	directorPrefixes = []string{"/api/admin"}
 )
 
-// RequiredRoleForPath is the minimum role a signed-in user needs for a path, or "" when the
-// session layer should not enforce one (public pages, service-token APIs). Finer rules,
-// such as "only directors approve", are enforced in the handler.
-func RequiredRoleForPath(path string) string {
-	for _, p := range append(append(append([]string{}, publicPrefixes...), serviceTokenPrefixes...), portalPrefixes...) {
-		if under(path, p) {
-			return ""
+// RequiresOfficerSession leaves alternate authentication to its own handlers.
+func RequiresOfficerSession(path string) bool {
+	for _, prefixes := range [][]string{publicPrefixes, serviceTokenPrefixes, portalPrefixes} {
+		for _, prefix := range prefixes {
+			if under(path, prefix) {
+				return false
+			}
 		}
 	}
-	for _, p := range directorPrefixes {
-		if under(path, p) {
-			return RoleDirector
-		}
-	}
-	return RoleOfficer
+	return true
 }
 
 // LoginKind is the outcome of an allowlist check.
@@ -74,7 +58,6 @@ type Decision struct {
 // KnownUser is the slice of a users row that decides a login.
 type KnownUser struct {
 	ID     string
-	Role   string
 	Active bool
 }
 

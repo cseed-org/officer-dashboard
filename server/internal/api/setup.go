@@ -46,7 +46,7 @@ type setupIntegration struct {
 const setupDocs = "https://github.com/cseed-org/officer-dashboard/blob/main/docs/configuration.md"
 
 func (c *Ctx) setupStatus() error {
-	if _, err := c.ownerIn(c.S.db.Read()); err != nil {
+	if _, err := c.canManageConnections(c.S.db.Read()); err != nil {
 		return err
 	}
 	s := c.S

@@ -49,13 +49,12 @@ func TestAccessSyncTakeOverThroughTheAPI(t *testing.T) {
 		b := map[string]any{"emails": body["emails"], "fingerprint": fp, "previewFingerprint": "p", "confirm": "take over 1", "accessEmail": "stranger@example.org"}
 		refused(t, "director "+path, s.post("/api/admin/access-sync/"+path, b, d), "Requires dashboard owner")
 	}
-	s.mustOK(s.do("PATCH", "/api/admin/users/user-director", map[string]any{"role": "leadership"}, owner))
 	lead := s.as("user-director")
 	tok := s.mustOK(s.post("/api/admin/tokens", map[string]any{"name": "t", "scopes": []string{"agent:jobs"}}, lead)).str("plaintext")
 	for _, path := range []string{"take-over/preview", "take-over", "release"} {
 		b := map[string]any{"emails": body["emails"], "fingerprint": fp, "previewFingerprint": "p", "confirm": "take over 1", "accessEmail": "stranger@example.org"}
 		refused(t, "leadership "+path, s.post("/api/admin/access-sync/"+path, b, lead), "Requires dashboard owner")
-		refused(t, "officer "+path, s.post("/api/admin/access-sync/"+path, b, officer), "director role")
+		refused(t, "officer "+path, s.post("/api/admin/access-sync/"+path, b, officer), "Requires dashboard owner")
 		expectStatus(t, "token "+path, s.post("/api/admin/access-sync/"+path, b, bearer(tok)), 401)
 		expectStatus(t, "anonymous "+path, s.post("/api/admin/access-sync/"+path, b, anon), 401)
 	}
@@ -164,7 +163,6 @@ func TestAccessSyncTakeOverWithTheSyncOff(t *testing.T) {
 func TestAccessSyncTakeOverRechecksTheOwnerInsideTheWrite(t *testing.T) {
 	s := startedSync(t)
 	owner := s.as("user-leadership")
-	s.mustOK(s.do("PATCH", "/api/admin/users/user-director", map[string]any{"role": "leadership"}, owner))
 	s.mustOK(s.post("/api/admin/owners/user-director", nil, owner))
 	second := s.as("user-director")
 	s.fake.HandAdd(`{"email":{"email":"stranger@example.org"}}`)

@@ -20,7 +20,6 @@ func TestBuildspaceScheduleMidWeekChange(t *testing.T) {
 
 	wednesday := map[string]any{"dueWeekday": 3, "dueTime": nil}
 	expectStatus(t, "officer", e.do("PUT", "/api/buildspace-launchpad/schedule", wednesday, e.officer()), 403)
-	expectStatus(t, "director", e.do("PUT", "/api/buildspace-launchpad/schedule", wednesday, e.director()), 403)
 	expectStatus(t, "bad time", e.do("PUT", "/api/buildspace-launchpad/schedule", map[string]any{"dueWeekday": 3, "dueTime": "24:00"}, e.as("user-leadership")), 400)
 	expectStatus(t, "bad day", e.do("PUT", "/api/buildspace-launchpad/schedule", map[string]any{"dueWeekday": 7}, e.as("user-leadership")), 400)
 	if audits() != 0 {

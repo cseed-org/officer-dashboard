@@ -42,7 +42,7 @@ func (c *Ctx) orgGoogleState() (email *string, reconnect bool, lastErr string, e
 	return email, c.S.orgNeedsReauth || stale, c.S.orgLastError, nil
 }
 func (c *Ctx) orgGoogleStatus() error {
-	if _, err := c.requireLeadership(); err != nil {
+	if _, err := c.canManageConnections(c.S.db.Read()); err != nil {
 		return err
 	}
 	email, reconnect, last, err := c.orgGoogleState()
@@ -57,7 +57,7 @@ func (c *Ctx) orgGoogleStatus() error {
 	return nil
 }
 func (c *Ctx) orgGoogleConnect() error {
-	if _, err := c.ownerIn(c.S.db.Read()); err != nil {
+	if _, err := c.canManageConnections(c.S.db.Read()); err != nil {
 		return err
 	}
 	g := c.S.orgGoogle()
@@ -83,7 +83,7 @@ func (c *Ctx) orgGoogleCallback() error {
 		http.Redirect(c.W, c.R, "/settings?orgGoogle="+reason, http.StatusFound)
 		return nil
 	}
-	if _, err := c.ownerIn(c.S.db.Read()); err != nil {
+	if _, err := c.canManageConnections(c.S.db.Read()); err != nil {
 		return err
 	}
 	if c.User.ID != user {
@@ -124,7 +124,7 @@ func (c *Ctx) orgGoogleCallback() error {
 			return err
 		}
 		a.SealedRefresh, a.SealedAccess = sl.Seal(tok.RefreshToken), sl.Seal(tok.AccessToken)
-		if _, err := c.ownerIn(q); err != nil {
+		if _, err := c.canManageConnections(q); err != nil {
 			return err
 		}
 		old, err := q.OrgGoogleAccount(c.Context())
@@ -154,13 +154,13 @@ func (c *Ctx) orgGoogleCallback() error {
 	return back("connected")
 }
 func (c *Ctx) orgGoogleDisconnect() error {
-	if _, err := c.ownerIn(c.S.db.Read()); err != nil {
+	if _, err := c.canManageConnections(c.S.db.Read()); err != nil {
 		return err
 	}
 	c.S.cancelOrgPass()
 	c.S.orgMu.Lock()
 	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
-		if _, err := c.ownerIn(q); err != nil {
+		if _, err := c.canManageConnections(q); err != nil {
 			return err
 		}
 		if err := q.DisconnectOrgGoogle(c.Context()); err != nil {

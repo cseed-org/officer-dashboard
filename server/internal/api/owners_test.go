@@ -5,13 +5,12 @@ import "testing"
 func TestOwnersRequireOwnershipAndProtectOwnerAccounts(t *testing.T) {
 	e := newEnv(t)
 	owner := e.as("user-leadership")
-	e.mustOK(e.do("PATCH", "/api/admin/users/user-ava", map[string]any{"role": "leadership"}, owner))
 	nonowner := e.as("user-ava")
 	for _, who := range []actor{e.officer(), e.director(), nonowner} {
 		expectStatus(t, "add owner forbidden", e.post("/api/admin/owners/user-priya", nil, who), 403)
 		expectStatus(t, "remove owner forbidden", e.do("DELETE", "/api/admin/owners/user-leadership", nil, who), 403)
 		expectStatus(t, "transfer forbidden", e.post("/api/admin/owners/transfer", map[string]any{"toUserId": "user-priya"}, who), 403)
-		expectStatus(t, "demote owner forbidden", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"role": "officer"}, who), 403)
+		expectStatus(t, "edit owner forbidden", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"title": "Changed"}, who), 403)
 		expectStatus(t, "deactivate owner forbidden", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"active": false}, who), 403)
 	}
 	expectStatus(t, "remove last owner", e.do("DELETE", "/api/admin/owners/user-leadership", nil, owner), 409)
@@ -26,7 +25,7 @@ func TestOwnersRequireOwnershipAndProtectOwnerAccounts(t *testing.T) {
 	}
 }
 
-func TestOwnershipTransferIsAtomicAndCallerRemainsLeadership(t *testing.T) {
+func TestOwnershipTransferIsAtomicAndFormerOwnerRemainsSignedIn(t *testing.T) {
 	e := newEnv(t)
 	owner := e.as("user-leadership")
 	// Force a failure after both ownership writes: the entire transaction must roll back.
@@ -44,8 +43,8 @@ func TestOwnershipTransferIsAtomicAndCallerRemainsLeadership(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.mustOK(e.post("/api/admin/owners/transfer", map[string]any{"toUserId": "user-priya"}, owner))
-	if n := e.scalar(`SELECT count(*) FROM users WHERE id='user-leadership' AND is_owner=0 AND role='leadership' AND active=1`); n != int64(1) {
-		t.Fatal("caller lost leadership")
+	if n := e.scalar(`SELECT count(*) FROM users WHERE id='user-leadership' AND is_owner=0 AND active=1`); n != int64(1) {
+		t.Fatal("caller did not remain active")
 	}
 	if n := e.scalar(`SELECT count(*) FROM users WHERE id='user-priya' AND is_owner=1 AND role='leadership' AND active=1`); n != int64(1) {
 		t.Fatal("target not owner")
@@ -60,15 +59,15 @@ func TestOwnershipTransferIsAtomicAndCallerRemainsLeadership(t *testing.T) {
 	expectStatus(t, "inactive transfer target", e.post("/api/admin/owners/transfer", map[string]any{"toUserId": "user-marcus"}, e.as("user-priya")), 400)
 }
 
-func TestOwnerCanDemoteCoownerButCannotDemoteLastOwner(t *testing.T) {
+func TestOwnerCanRemoveCoownerButCannotRemoveLastOwner(t *testing.T) {
 	e := newEnv(t)
 	owner := e.as("user-leadership")
 	e.mustOK(e.post("/api/admin/owners/user-priya", nil, owner))
-	demoted := e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"role": "officer"}, owner))
-	if demoted.at("user", "isOwner") != false || demoted.str("user", "role") != "officer" {
+	demoted := e.mustOK(e.do("DELETE", "/api/admin/owners/user-priya", nil, owner))
+	if demoted.at("user", "isOwner") != false {
 		t.Fatal(string(demoted.Raw))
 	}
-	expectStatus(t, "last owner demotion blocked", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"role": "director"}, owner), 409)
+	expectStatus(t, "last owner removal blocked", e.do("DELETE", "/api/admin/owners/user-leadership", nil, owner), 409)
 	e.mustOK(e.post("/api/admin/owners/user-priya", nil, owner))
 	deactivated := e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"active": false}, owner))
 	if deactivated.at("user", "isOwner") != false || deactivated.at("user", "active") != false {
@@ -76,23 +75,14 @@ func TestOwnerCanDemoteCoownerButCannotDemoteLastOwner(t *testing.T) {
 	}
 }
 
-func TestDeactivationRequiresLeadershipForDirectorAndLeadershipTargets(t *testing.T) {
-	for _, role := range []string{"officer", "director", "leadership"} {
-		t.Run(role, func(t *testing.T) {
-			e := newEnv(t)
-			leadership := e.as("user-leadership")
-			e.mustOK(e.do("PATCH", "/api/admin/users/user-ava", map[string]any{"role": role}, leadership))
-			targetSession := e.as("user-ava")
-			expected := 403
-			if role == "officer" {
-				expected = 200
-			}
-			expectStatus(t, "director deactivation", e.do("PATCH", "/api/admin/users/user-ava", map[string]any{"active": false}, e.director()), expected)
-			if expected == 403 {
-				expectStatus(t, "denied deactivation keeps session", e.get("/api/me", targetSession), 200)
-				expectStatus(t, "leadership deactivation", e.do("PATCH", "/api/admin/users/user-ava", map[string]any{"active": false}, leadership), 200)
-			}
-			expectStatus(t, "deactivation ends session", e.get("/api/me", targetSession), 401)
-		})
-	}
+func TestDeactivationPermissionAppliesToAnyNonOwner(t *testing.T) {
+	e := newEnv(t)
+	t.Run("non-owner with permissions", func(t *testing.T) {
+		owner := e.as("user-leadership")
+		e.mustOK(e.do("PUT", "/api/subteams/team-events/permissions/deactivate_accounts", nil, owner))
+		target := e.director()
+		expectStatus(t, "deactivate officer with broader permissions", e.do("PATCH", "/api/admin/users/user-director", map[string]any{"active": false}, e.officer()), 200)
+		expectStatus(t, "session revoked", e.get("/api/me", target), 401)
+		expectStatus(t, "owner protected", e.do("PATCH", "/api/admin/users/user-leadership", map[string]any{"active": false}, e.officer()), 403)
+	})
 }

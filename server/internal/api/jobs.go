@@ -49,7 +49,7 @@ func (c *Ctx) serviceTokenIn(q *store.Queries, scope string) (*store.ServiceToke
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return nil, err
 	}
-	if creator == nil || !creator.Active || !auth.HasRole(creator.Role, auth.RoleDirector) {
+	if creator == nil || !hasPermission(c.Context(), q, creator, auth.AuditLogAndTokens) {
 		return nil, fail(401, "unauthenticated", "Invalid or expired service token")
 	}
 	has := false
@@ -59,7 +59,21 @@ func (c *Ctx) serviceTokenIn(q *store.Queries, scope string) (*store.ServiceToke
 	if !has {
 		return nil, forbidden("Service token lacks required scope")
 	}
+	if permission := serviceScopePermission(scope); permission != "" && !hasPermission(c.Context(), q, creator, permission) {
+		return nil, forbidden("Service token creator lacks the permission for this scope")
+	}
 	return t, nil
+}
+
+func serviceScopePermission(scope string) auth.Permission {
+	switch scope {
+	case "agent:jobs":
+		return auth.ApprovePurchases
+	case "ingest:buildspace":
+		return auth.ManageLaunchpad
+	default:
+		return ""
+	}
 }
 
 var jobStatuses = []string{"queued", "claimed", "held", "done", "failed", "cancelled"}

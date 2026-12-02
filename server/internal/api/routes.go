@@ -84,6 +84,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	h("POST /api/subteams", (*Ctx).subteamCreate)
 	h("PATCH /api/subteams/{id}", (*Ctx).subteamRename)
 	h("DELETE /api/subteams/{id}", (*Ctx).subteamDelete)
+	h("PUT /api/subteams/{id}/permissions/{permission}", (*Ctx).teamPermissionGrant)
+	h("DELETE /api/subteams/{id}/permissions/{permission}", (*Ctx).teamPermissionRevoke)
 	h("GET /api/settings/drive/status", (*Ctx).driveStatus)
 	h("GET /api/settings/drive/connect", (*Ctx).driveConnect)
 	h("GET /auth/drive-google/callback", (*Ctx).driveCallback)

@@ -188,7 +188,7 @@ func serviceAccountJSON(t *testing.T) string {
 
 func TestConnectionsAreOwnerOnlyAndClosedToAgentsAndServices(t *testing.T) {
 	ce := newConnEnv(t, nil)
-	ce.mustOK(ce.do("PATCH", "/api/admin/users/user-ava", map[string]any{"role": "leadership"}, ce.owner))
+	ce.mustOK(ce.do("PUT", "/api/subteams/team-build/permissions/manage_connections", nil, ce.owner))
 	service := bearer(ce.mustOK(ce.post("/api/admin/tokens", map[string]any{"name": "conn-test", "scopes": []string{"agent:jobs"}}, ce.owner)).str("plaintext"))
 	calls := []struct {
 		method, path string
@@ -200,7 +200,7 @@ func TestConnectionsAreOwnerOnlyAndClosedToAgentsAndServices(t *testing.T) {
 		{"POST", "/api/settings/connections/discord-bot/test", map[string]any{"values": map[string]any{"token": connBot}}},
 	}
 	for _, call := range calls {
-		for label, who := range map[string]actor{"leadership who is not an owner": ce.as("user-ava"), "director": ce.director(), "officer": ce.officer()} {
+		for label, who := range map[string]actor{"connections delegate": ce.as("user-ava"), "director": ce.director(), "officer": ce.officer()} {
 			expectStatus(t, label+" "+call.method+" "+call.path, ce.do(call.method, call.path, call.body, who), 403)
 		}
 		expectStatus(t, "service token "+call.method+" "+call.path, ce.do(call.method, call.path, call.body, service), 401)

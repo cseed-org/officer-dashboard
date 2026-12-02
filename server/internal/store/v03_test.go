@@ -70,11 +70,11 @@ func TestV03UpgradePreservesReferencesAndIntegrityTriggers(t *testing.T) {
 			t.Fatalf("%s count %d: %v", table, n, err)
 		}
 	}
-	if _, err := upgraded.W.Exec(`UPDATE users SET role='leadership' WHERE id='boss'`); err != nil {
+	if _, err := upgraded.W.Exec(`UPDATE users SET role='leadership',is_owner=1 WHERE id='boss'`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := upgraded.W.Exec(`UPDATE users SET active=0 WHERE id='boss'`); err == nil {
-		t.Fatal("last admin guard lost")
+		t.Fatal("last owner guard lost")
 	}
 	if _, err := upgraded.W.Exec(`UPDATE audit_log SET action='changed'`); err == nil {
 		t.Fatal("audit immutability lost")

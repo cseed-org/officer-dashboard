@@ -5,23 +5,20 @@ import AuditLog from '../views/AuditLog';
 import { Gate } from '../shell/Gate';
 import { Tabs } from '../components/kit';
 import { setParams, useSearch } from '../../lib/nav';
-import type { CurrentUser } from '../../lib/contracts';
+import { can, type CurrentUser } from '../../lib/session';
 
 function People({ me }: { me: CurrentUser }) {
   const search = useSearch();
   const tabs = [
     { key: 'directory', label: 'Directory' },
-    ...(me.role === 'officer' ? [] : [
-      { key: 'invites', label: 'Invites' },
-      { key: 'access', label: 'Access' },
-      { key: 'tokens', label: 'Service tokens' },
-      { key: 'audit', label: 'Audit log' },
-    ]),
+    ...(can(me, 'invite_officers') ? [{ key: 'invites', label: 'Invites' }] : []),
+    ...(can(me, 'edit_officers') || can(me, 'deactivate_accounts') ? [{ key: 'access', label: 'Access' }] : []),
+    ...(can(me, 'audit_log_and_tokens') ? [{ key: 'tokens', label: 'Service tokens' }, { key: 'audit', label: 'Audit log' }] : []),
   ];
   const tab = tabs.find((t) => t.key === search.get('tab'))?.key ?? 'directory';
   const creating = search.get('new') === '1';
   const closeCreate = () => setParams({ new: null });
-  const action = tab === 'access' ? 'add officer' : tab === 'tokens' ? 'create token' : null;
+  const action = tab === 'access' && can(me, 'invite_officers') ? 'add officer' : tab === 'tokens' ? 'create token' : null;
 
   return (
     <div class="stack officers-page">
@@ -38,7 +35,7 @@ function People({ me }: { me: CurrentUser }) {
       </div>
       <div key={tab} id="people-panel" role="tabpanel" aria-labelledby={`people-tab-${tab}`} class="tab-panel">
         {tab === 'access' ? (
-          <AdminUsersView meId={me.id} isOwner={me.isOwner} canChangeRoles={me.role === 'leadership'} adding={creating} onCloseAdd={closeCreate} />
+          <AdminUsersView meId={me.id} isOwner={me.isOwner} canDeactivate={can(me, 'deactivate_accounts')} adding={creating} onCloseAdd={closeCreate} />
         ) : tab === 'tokens' ? (
           <AdminTokensView creating={creating} onCloseCreate={closeCreate} />
         ) : tab === 'audit' ? (

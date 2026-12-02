@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"encoding/json"
+
+	"officerdashboard/internal/auth"
 )
 
 // DesignStages is the board order.
@@ -204,8 +206,8 @@ func (q *Queries) DesignFileByID(ctx context.Context, id string) (*DesignFile, e
 // DesignTeamIDs returns the ids of active people on any team whose design switch is on.
 func (q *Queries) DesignTeamIDs(ctx context.Context) ([]string, error) {
 	rows, err := q.q.QueryContext(ctx, `SELECT u.id FROM users u
- WHERE u.active = 1 AND EXISTS(SELECT 1 FROM officer_subteams m JOIN subteams s ON s.id = m.subteam_id WHERE m.user_id = u.id AND s.handles_design = 1)
- ORDER BY u.name, u.id`)
+ WHERE u.active = 1 AND EXISTS(SELECT 1 FROM officer_subteams m JOIN team_permissions p ON p.subteam_id = m.subteam_id WHERE m.user_id = u.id AND p.permission = ?)
+ ORDER BY u.name, u.id`, auth.HandlesDesign)
 	if err != nil {
 		return nil, err
 	}
@@ -225,6 +227,6 @@ func (q *Queries) DesignTeamIDs(ctx context.Context) ([]string, error) {
 func (q *Queries) IsDesigner(ctx context.Context, userID string) (bool, error) {
 	var n int
 	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM users u WHERE u.id = ? AND u.active = 1
- AND EXISTS(SELECT 1 FROM officer_subteams m JOIN subteams s ON s.id = m.subteam_id WHERE m.user_id = u.id AND s.handles_design = 1)`, userID).Scan(&n)
+ AND EXISTS(SELECT 1 FROM officer_subteams m JOIN team_permissions p ON p.subteam_id = m.subteam_id WHERE m.user_id = u.id AND p.permission = ?)`, userID, auth.HandlesDesign).Scan(&n)
 	return n > 0, err
 }

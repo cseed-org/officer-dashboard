@@ -1,11 +1,11 @@
 package api
 
 import (
+	"officerdashboard/internal/auth"
 	"slices"
 	"sort"
 	"time"
 
-	"officerdashboard/internal/auth"
 	"officerdashboard/internal/luma"
 	"officerdashboard/internal/store"
 	"officerdashboard/internal/validate"
@@ -21,7 +21,7 @@ import (
 // designHorizon is how far ahead the Design page looks for events being planned.
 const designHorizon = 42 * 24 * time.Hour
 
-const skipDesignDenied = "Only a director or the event's host can mark an event as not needing design"
+const skipDesignDenied = "Only the event host or an officer with Handles design requests can mark it as not needing design"
 
 // DesignIndicator values (DesignIndicator in src/core/contracts.ts).
 const (
@@ -53,8 +53,8 @@ type DesignUpcomingEvent struct {
 }
 
 // canSkipDesign is who may set design_need to not_needed: director+ or the event's host.
-func canSkipDesign(u *store.User, hostID *string) bool {
-	return u != nil && (auth.HasRole(u.Role, auth.RoleDirector) || (hostID != nil && *hostID == u.ID))
+func canSkipDesign(u *store.User, hasDesignPermission bool, hostID *string) bool {
+	return u != nil && (hasDesignPermission || (hostID != nil && *hostID == u.ID))
 }
 
 func designIndicator(need string, reqs []DesignEventRequest) string {
@@ -76,7 +76,7 @@ func designIndicator(need string, reqs []DesignEventRequest) string {
 func (d *designCtx) upcomingEvent(e *store.Event, linked []store.DesignRequest) DesignUpcomingEvent {
 	it := eventItem(d.cat, *e, nil)
 	out := DesignUpcomingEvent{ID: e.ID, Name: e.Name, StartsAt: e.StartsAt, Status: e.Status, Host: it.Host, HostSubteam: it.HostSubteam,
-		DesignNeed: e.DesignNeed, Requests: []DesignEventRequest{}, CanSetNotNeeded: canSkipDesign(d.viewer, e.HostUserID)}
+		DesignNeed: e.DesignNeed, Requests: []DesignEventRequest{}, CanSetNotNeeded: canSkipDesign(d.viewer, d.worker(), e.HostUserID)}
 	// Open work first, then most recently created.
 	sort.SliceStable(linked, func(i, j int) bool {
 		a, b := linked[i].Stage == "delivered", linked[j].Stage == "delivered"
@@ -157,7 +157,7 @@ func (c *Ctx) eventDesignNeed() error {
 		if err != nil || !viewer.Active {
 			return forbidden("Account inactive")
 		}
-		if need == "not_needed" && e.DesignNeed != "not_needed" && !canSkipDesign(viewer, e.HostUserID) {
+		if need == "not_needed" && e.DesignNeed != "not_needed" && !canSkipDesign(viewer, hasPermission(ctx, w, viewer, auth.HandlesDesign), e.HostUserID) {
 			return forbidden(skipDesignDenied)
 		}
 		if e.DesignNeed != need {

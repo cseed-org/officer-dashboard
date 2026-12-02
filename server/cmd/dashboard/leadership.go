@@ -14,17 +14,19 @@ import (
 	"officerdashboard/internal/validate"
 )
 
-// leadershipCmd is explicit operator provisioning for upgrades with no leadership
-// account. It does not silently promote any existing director on startup.
+// leadershipCmd explicitly provisions ownership for an existing active account.
 func leadershipCmd(args []string, getenv func(string) string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("provision-leadership", flag.ContinueOnError)
 	var discordID string
 	var owner bool
-	fs.BoolVar(&owner, "owner", false, "also provision dashboard ownership")
+	fs.BoolVar(&owner, "owner", false, "provision dashboard ownership (required)")
 	fs.StringVar(&discordID, "discord-id", "", "existing active user's Discord ID (required)")
 	cfg, err := loadSettings(fs, args, getenv)
 	if err != nil {
 		return err
+	}
+	if !owner {
+		return fmt.Errorf("--owner is required")
 	}
 	discordID = strings.TrimSpace(discordID)
 	if !validate.IsDiscordID(discordID) {
@@ -44,30 +46,25 @@ func leadershipCmd(args []string, getenv func(string) string, stdout io.Writer) 
 		if !user.Active {
 			return fmt.Errorf("cannot provision an inactive user")
 		}
-		if user.Role == auth.RoleLeadership && (!owner || user.IsOwner) {
+		if user.IsOwner {
 			return nil
 		}
-		if err := q.UpdateUser(ctx, user.ID, store.UserPatch{Role: store.Opt[string]{V: auth.RoleLeadership, Set: true}}, time.Now().UnixMilli()); err != nil {
+		if err := q.SetOwner(ctx, user.ID, true, time.Now().UnixMilli()); err != nil {
 			return err
-		}
-		if owner {
-			if err := q.SetOwner(ctx, user.ID, true, time.Now().UnixMilli()); err != nil {
-				return err
-			}
 		}
 		agents, err := q.DeleteUserSessions(ctx, user.ID, time.Now().UnixMilli())
 		if err != nil {
 			return err
 		}
-		before, _ := json.Marshal(map[string]any{"role": user.Role, "isOwner": user.IsOwner, "active": user.Active})
-		afterRaw, _ := json.Marshal(map[string]any{"role": "leadership", "isOwner": owner || user.IsOwner, "source": "operator CLI", "agentsDisconnected": agents})
+		before, _ := json.Marshal(map[string]any{"isOwner": user.IsOwner, "active": user.Active})
+		afterRaw, _ := json.Marshal(map[string]any{"isOwner": true, "source": "operator CLI", "agentsDisconnected": agents})
 		after := string(afterRaw)
 		prior := string(before)
-		return q.InsertAudit(ctx, store.AuditEntry{ID: auth.UUID(), Action: "user.provision_leadership", EntityType: "user", EntityID: &user.ID, BeforeJSON: &prior, AfterJSON: &after, CreatedAt: store.Ms(time.Now().UnixMilli())})
+		return q.InsertAudit(ctx, store.AuditEntry{ID: auth.UUID(), Action: "user.provision_owner", EntityType: "user", EntityID: &user.ID, BeforeJSON: &prior, AfterJSON: &after, CreatedAt: store.Ms(time.Now().UnixMilli())})
 	})
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "Leadership provisioned for Discord ID %s\n", discordID)
+	fmt.Fprintf(stdout, "Ownership provisioned for Discord ID %s\n", discordID)
 	return nil
 }

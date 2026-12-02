@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"officerdashboard/internal/accounting"
+	"officerdashboard/internal/auth"
 	"officerdashboard/internal/fiscal"
 	"officerdashboard/internal/luma"
 	"officerdashboard/internal/store"
@@ -95,11 +96,22 @@ func apply(ctx context.Context, w *store.Queries) error {
 	}
 	// A new install has no teams; the sample organization has four, and its Design team
 	// handles design requests.
-	for _, team := range []struct {
-		id, name string
-		design   int
-	}{{"team-operations", "Operations", 0}, {"team-events", "Events", 0}, {"team-build", "Build", 0}, {"team-design", "Design", 1}} {
-		if err := insert(ctx, w, "subteams", "id,name,handles_design", team.id, team.name, team.design); err != nil {
+	for _, team := range []struct{ id, name string }{
+		{"team-operations", "Operations"}, {"team-events", "Events"}, {"team-build", "Build"},
+		{"team-design", "Design"}, {"team-coordination", "Coordination"},
+	} {
+		if err := insert(ctx, w, "subteams", "id,name", team.id, team.name); err != nil {
+			return err
+		}
+	}
+	if err := w.SetTeamPermission(ctx, "team-design", auth.HandlesDesign, true); err != nil {
+		return err
+	}
+	for _, permission := range []auth.Permission{
+		auth.InviteOfficers, auth.EditOfficers, auth.DeactivateAccounts, auth.OrganizationSettings,
+		auth.ApprovePurchases, auth.ManageLaunchpad, auth.AuditLogAndTokens, auth.ApproveSignInChanges,
+	} {
+		if err := w.SetTeamPermission(ctx, "team-coordination", permission, true); err != nil {
 			return err
 		}
 	}
@@ -116,6 +128,8 @@ func apply(ctx context.Context, w *store.Queries) error {
 	for i, u := range Users {
 		teams := []string{"team-operations"}
 		switch u.ID {
+		case "user-director":
+			teams = append(teams, "team-coordination")
 		case "user-priya":
 			teams = []string{"team-events"}
 		case "user-ava":

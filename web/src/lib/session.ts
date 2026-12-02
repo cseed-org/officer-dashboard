@@ -9,7 +9,13 @@
  */
 import { useEffect, useState } from 'preact/hooks';
 import { api, ApiCallError, permissions, PERMISSIONS_EVENT, redirectToLogin } from './api/client';
-import type { CurrentUser } from './contracts';
+import type { CurrentUser as ApiUser, Permission } from './contracts';
+
+export type CurrentUser = ApiUser & { permissions?: readonly Permission[] };
+
+export function can(me: CurrentUser | null | undefined, permission: Permission): boolean {
+  return !!me && (me.isOwner || (me.permissions?.includes(permission) ?? false));
+}
 
 import { initTimezone } from './timezone';
 
@@ -42,11 +48,11 @@ const here = () => location.pathname.replace(/\/+$/, '') || '/';
  * onboarding. Onboarding leaves /org-setup alone: its last step (inviting officers) shows
  * after setup is finished, before the owner's own onboarding.
  */
-function setupRedirect({ user, onboarding, orgSetupRequired }: { user: CurrentUser; onboarding: unknown; orgSetupRequired: boolean }): string | null {
+function setupRedirect({ user, onboarding, orgSetupRequired }: { user: ApiUser; onboarding: unknown; orgSetupRequired: boolean }): string | null {
   const path = here();
-  if (orgSetupRequired && user.role === 'leadership') {
+  if (orgSetupRequired && user.isOwner) {
     // The owner can still open the Setup page (Google accounts, install steps): it links back.
-    if (path === ORG_SETUP || (path === SETUP && user.isOwner)) return null;
+    if (path === ORG_SETUP || path === SETUP) return null;
     return ORG_SETUP;
   }
   if (onboarding && path !== ONBOARDING && path !== ORG_SETUP) return ONBOARDING;
@@ -56,7 +62,7 @@ function setupRedirect({ user, onboarding, orgSetupRequired }: { user: CurrentUs
 export function loadMe(): Promise<CurrentUser> {
   mePromise ??= api('me')
     .then(async (me) => {
-      const { user } = me;
+      const user: CurrentUser = { ...me.user, permissions: me.permissions };
       await initTimezone();
       current = user;
       permissions.accept();
@@ -99,7 +105,7 @@ export function refreshMe(): Promise<void> {
   lastCheck = Date.now();
   refreshing = api('me')
     .then((me) => {
-      const { user } = me;
+      const user: CurrentUser = { ...me.user, permissions: me.permissions };
       const changed = permissions.changed();
       permissions.accept();
       const to = setupRedirect(me);

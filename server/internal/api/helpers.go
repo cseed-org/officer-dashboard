@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -329,11 +330,19 @@ func requestDetail(ctx context.Context, q *store.Queries, cat *catalog, r *store
 	if err != nil {
 		return RequestDetail{}, err
 	}
+	approver := false
+	if viewer != nil {
+		permissions, err := q.UserPermissions(ctx, viewer)
+		if err != nil {
+			return RequestDetail{}, err
+		}
+		approver = slices.Contains(permissions, auth.ApprovePurchases)
+	}
 	d := RequestDetail{RequestCore: core, AllowedTransitions: []string{}}
 	// Every officer may read the request, but only those allowed to open its receipts get
 	// their links (a Drive webViewLink would otherwise sidestep GET /api/attachments/:id).
 	for i := range d.Attachments {
-		if !canOpenReceipt(viewer, d.Attachments[i].UploadedBy.ID, r.RequesterID) {
+		if !canOpenReceipt(viewer, approver, d.Attachments[i].UploadedBy.ID, r.RequesterID) {
 			d.Attachments[i].URL = nil
 		}
 	}
@@ -345,11 +354,11 @@ func requestDetail(ctx context.Context, q *store.Queries, cat *catalog, r *store
 		case to == "submitted":
 			ok = viewer.ID == r.RequesterID
 		case to == "approved":
-			ok = auth.HasRole(viewer.Role, auth.RoleDirector) && viewer.ID != r.RequesterID
+			ok = approver && viewer.ID != r.RequesterID
 		case paysOut(to):
-			ok = auth.HasRole(viewer.Role, auth.RoleDirector) && viewer.ID != r.RequesterID
+			ok = approver && viewer.ID != r.RequesterID
 		default:
-			ok = auth.HasRole(viewer.Role, auth.RoleDirector)
+			ok = approver
 		}
 		if ok {
 			d.AllowedTransitions = append(d.AllowedTransitions, to)
@@ -369,7 +378,7 @@ func paysOut(to string) bool { return to == "fulfilled" || to == "reimbursed" ||
 // settlementCeiling is the most a viewer may record as the actual total: directors get
 // the approved estimate plus the agent tolerance, leadership is uncapped (nil).
 func settlementCeiling(viewer *store.User, r *store.Request, tol purchases.Tolerance) *int64 {
-	if auth.HasRole(viewer.Role, auth.RoleLeadership) {
+	if viewer.IsOwner {
 		return nil
 	}
 	c := purchases.MaxAgentSettlementCents(r.TotalCents, tol)
@@ -419,9 +428,9 @@ func optOf[T any](f validate.Field[T]) store.Opt[T] {
 
 // canOpenReceipt: receipts carry card digits and addresses, so the uploader, the request's
 // requester and directors may open them; other officers see only the file's metadata.
-func canOpenReceipt(viewer *store.User, uploadedBy, requesterID string) bool {
+func canOpenReceipt(viewer *store.User, approver bool, uploadedBy, requesterID string) bool {
 	if viewer == nil {
 		return false
 	}
-	return auth.HasRole(viewer.Role, auth.RoleDirector) || viewer.ID == uploadedBy || viewer.ID == requesterID
+	return approver || viewer.ID == uploadedBy || viewer.ID == requesterID
 }
