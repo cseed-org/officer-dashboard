@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"officerdashboard/internal/managed"
 	"officerdashboard/internal/setup/discord"
 	"officerdashboard/internal/setup/hostfiles"
 	"officerdashboard/internal/setup/kit"
@@ -552,6 +553,50 @@ func (v *verifyRun) discord(ctx context.Context) {
 		own.Do = []string{"with the stack running, run `scripts/setup discord connect`, which writes your Discord ID as the first owner"}
 	}
 	v.add(own)
+	v.inviteDMs(ctx)
+}
+
+func (v *verifyRun) inviteDMs(ctx context.Context) {
+	sec := verify.SectionDiscord
+	dir := managed.Dir{Path: filepath.Join(v.dir, hostfiles.ManagedDir.Path)}
+	token, _, saved, _ := dir.Read(managed.DiscordBotToken)
+	if !saved {
+		token = realValue(v.dir, "dashboard.env", managed.DiscordBotToken)
+		if realValue(v.dir, "dashboard.env", "DISCORD_BOT_TOKEN_FILE") != "" {
+			var issue *verify.Check
+			token, issue = v.secret(sec, "discord-bot-token")
+			if issue != nil {
+				v.add(*issue)
+				return
+			}
+		}
+	}
+	if token == "" {
+		return
+	} // Invite DMs are optional.
+	v.hide = append(v.hide, token)
+	bot := discord.Secret(token)
+	client := discordClient(v.deps)
+	joined, err := client.HasGuild(ctx, bot)
+	c := verify.Check{Section: sec, Name: "invite DMs", Expected: "the bot belongs to a server shared with invite recipients"}
+	switch {
+	case discord.IsRejected(err):
+		c.Status, c.Found = verify.Problem, "Discord rejected the bot token"
+		c.Do = []string{"check the bot token saved in Settings or configured on the host"}
+	case err != nil:
+		c.Status, c.Found = verify.Unchecked, "Discord could not confirm the bot's server membership"
+		c.Do = []string{"run scripts/setup verify again later"}
+	case !joined:
+		c.Status, c.Found = verify.Problem, "the bot is in no server, so it cannot deliver invite DMs"
+		c.Do = []string{"open the bot's application in the Discord Developer Portal and invite it to the club server with the bot scope and zero permissions"}
+		// A bot saved in Settings may belong to a different app than the sign-in client.
+		if app, err := client.Application(ctx, bot); err == nil && snowflake.MatchString(app.ID) {
+			c.Do = []string{"add the bot to the club server using " + discord.InviteURL(app.ID)}
+		}
+	default:
+		c.Status, c.Found = verify.OK, "the bot belongs to a server"
+	}
+	v.add(c)
 }
 
 // accessSettings checks the two sets of Access settings an apply writes into dashboard.env

@@ -27,6 +27,7 @@ type Server struct {
 	// empty) and RedirectURIs, or no redirect_uris at all when OmitRedirectURIs is set.
 	BotToken         string
 	BotAppID         string
+	InGuild          bool
 	RedirectURIs     []string
 	OmitRedirectURIs bool
 	// The account that approves consents.
@@ -191,6 +192,22 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.token(w, r)
 	case "GET /api/v10/users/@me":
 		s.me(w, r)
+	case "GET /api/v10/users/@me/guilds":
+		if r.Header.Get("Authorization") != "Bot "+s.BotToken {
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, `{}`)
+			return
+		}
+		if r.URL.Query().Get("limit") != "1" {
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, `{}`)
+			return
+		}
+		if s.InGuild {
+			fmt.Fprint(w, `[{"id":"123"}]`)
+		} else {
+			fmt.Fprint(w, `[]`)
+		}
 	case "GET /api/v10/applications/@me":
 		s.application(w, r)
 	default:

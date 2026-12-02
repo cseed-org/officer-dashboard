@@ -250,6 +250,24 @@ func TestVerifyHealthyInstallIsAllOK(t *testing.T) {
 	}
 }
 
+func TestVerifyInviteBotMembership(t *testing.T) {
+	v := newVerifyInstall(t)
+	v.discord.BotAppID = "123456789012345699"
+	// A key saved in Settings takes precedence over the host token.
+	v.edit("dashboard.env", "APP_URL=", "DISCORD_BOT_TOKEN=unused-host-token\nAPP_URL=")
+	v.write("secrets/app-managed/discord-bot-token", v.discord.BotToken, 0400)
+	v.secrets = append(v.secrets, v.discord.BotToken)
+	r := v.run()
+	if r.code != 1 || !strings.Contains(r.stdout, "the bot is in no server") || !strings.Contains(r.stdout, discord.InviteURL(v.discord.BotAppID)) {
+		t.Fatal("missing zero-server finding or correct invite link")
+	}
+	v.discord.InGuild = true
+	r = v.run()
+	if r.code != 0 || !strings.Contains(r.stdout, "invite DMs: the bot belongs to a server") {
+		t.Fatal("joined bot failed verification")
+	}
+}
+
 // Every failure verify must name, one at a time, each with the words that name it.
 func TestVerifyNamesEachFailure(t *testing.T) {
 	for _, c := range []struct {

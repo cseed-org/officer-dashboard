@@ -338,8 +338,10 @@ func (c *Ctx) sendInviteDM(i *store.Invite, inviter *store.User, link string) DM
 		msg := "The Discord DM failed. Copy the link instead."
 		if errors.As(err, &de) {
 			msg = de.Msg
+			c.S.log.Warn("invite DM failed", "invite", i.ID, "status", de.Status, "code", de.Code)
+		} else {
+			c.S.log.Warn("invite DM failed", "invite", i.ID)
 		}
-		c.S.log.Warn("invite DM failed", "invite", i.ID, "error", err)
 		return DMResult{Status: "failed", Message: &msg}
 	}
 	at := isoMs(c.S.nowMs())

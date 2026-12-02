@@ -262,6 +262,29 @@ type Application struct {
 	RedirectURIsKnown bool
 }
 
+func (c *Client) botGet(botToken Secret, path string) func() (*http.Request, error) {
+	return func() (*http.Request, error) {
+		req, err := http.NewRequest(http.MethodGet, strings.TrimRight(c.BaseURL, "/")+"/v10/"+path, nil)
+		if err == nil {
+			req.Header.Set("Authorization", "Bot "+botToken.Reveal())
+		}
+		return req, err
+	}
+}
+
+// HasGuild checks whether the bot shares any server, requesting only the first entry.
+func (c *Client) HasGuild(ctx context.Context, botToken Secret) (bool, error) {
+	var guilds []struct{}
+	err := c.do(ctx, "checking the bot's servers", c.botGet(botToken, "users/@me/guilds?limit=1"), &guilds)
+	if err != nil {
+		return false, err
+	}
+	if guilds == nil {
+		return false, errors.New("Discord returned no server list")
+	}
+	return len(guilds) > 0, nil
+}
+
 // Application reads the application a bot token belongs to: GET /applications/@me with
 // "Authorization: Bot <token>" (docs.discord.com/developers/resources/application, "Get
 // Current Application": "Returns the application object associated with the requesting
@@ -272,14 +295,8 @@ func (c *Client) Application(ctx context.Context, botToken Secret) (*Application
 		Name         string    `json:"name"`
 		RedirectURIs *[]string `json:"redirect_uris"`
 	}
-	build := func() (*http.Request, error) {
-		req, err := http.NewRequest(http.MethodGet, strings.TrimRight(c.BaseURL, "/")+"/v10/applications/@me", nil)
-		if err == nil {
-			req.Header.Set("Authorization", "Bot "+botToken.Reveal())
-		}
-		return req, err
-	}
-	if err := c.do(ctx, "checking the bot token", build, &app); err != nil {
+
+	if err := c.do(ctx, "checking the bot token", c.botGet(botToken, "applications/@me"), &app); err != nil {
 		return nil, err
 	}
 	out := &Application{ID: app.ID, Name: app.Name}

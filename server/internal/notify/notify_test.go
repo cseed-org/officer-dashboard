@@ -57,6 +57,30 @@ func TestFieldsSkipBlankAndTruncate(t *testing.T) {
 	}
 }
 
+func TestInviteDMRefusalExplainsServerMembership(t *testing.T) {
+	for _, body := range []string{`{"code":50007,"message":"private"}`, "private"} {
+		hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusForbidden)
+			io.WriteString(w, body)
+		}))
+		bot := NewDiscordBot("synthetic-private-token")
+		bot.BaseURL = hook.URL
+		err := bot.SendDM(context.Background(), "123", "private invite")
+		hook.Close()
+		if err == nil {
+			t.Fatal("refused DM reported success")
+		}
+		for _, part := range []string{"server", "members", "copy the invite link"} {
+			if !strings.Contains(strings.ToLower(err.Error()), part) {
+				t.Errorf("missing advice %q", part)
+			}
+		}
+		if strings.Contains(err.Error(), "private") {
+			t.Fatal("exposed private data")
+		}
+	}
+}
+
 func TestWebhookConfirmationAndRedaction(t *testing.T) {
 	for _, tc := range []struct {
 		status int

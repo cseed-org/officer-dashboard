@@ -78,7 +78,9 @@ func dmFailure(status, code int) *DMError {
 	msg := fmt.Sprintf("Discord refused the DM (HTTP %d). Copy the link instead.", status)
 	switch {
 	case code == 50007:
-		msg = "Discord won't deliver this DM: they don't share a server with the bot, or their DMs are closed. Copy the link instead."
+		msg = "Discord cannot deliver this invite. The bot and recipient must share a server, and the recipient must allow direct messages from members of that server. Copy the invite link to share it another way."
+	case status == http.StatusForbidden && code == 0:
+		msg = "Discord refused this invite DM. Check that the bot is in the recipient's server and that the recipient allows DMs from server members, or copy the invite link."
 	case code == 10013:
 		msg = "Discord doesn't know that user ID. Check the ID, or copy the link instead."
 	case status == http.StatusUnauthorized:
