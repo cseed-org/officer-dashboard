@@ -311,7 +311,7 @@ export function AccessTakeOverSection({ s, onChanged }: { s: AccessSyncStatus; o
       {t.removed.length > 0 && (
         <div class="stack" data-takeover-removed>
           <h4 class="small">Removed after a take-over, last 7 days ({t.removed.length})</h4>
-          <p class="small muted">Out of the group, so there is nothing to release. To give someone access again, set their school or personal email on the Officers page (and turn them back on if they were turned off), or send an invite with it.</p>
+          <p class="small muted">Out of the group, so there is nothing to release. To give someone access again, set their school or personal email on the Officers page (turning them back on if needed), or send an invite with it.</p>
           <ul class="access-sync-list">
             {t.removed.map((r) => (
               <li key={r.email + r.removedAt}>

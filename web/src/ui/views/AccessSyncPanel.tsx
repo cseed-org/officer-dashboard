@@ -30,7 +30,7 @@ const PAUSED_REASON: Record<string, string> = {
 };
 
 /** What a refused session revoke means for people, then why. The HTTP detail stays in the card's muted line. */
-const REVOKE_REFUSED = 'Removed officers stay signed in until their session expires. The sync token can’t end sessions.';
+const REVOKE_REFUSED = 'Removed officers stay signed in until their session ends. The sync token can’t end sessions, by design.';
 
 /** The banner above the list when the sync needs someone: failing, held, paused, or unable to end sessions. */
 export function AccessSyncBanner({ s }: { s: AccessSyncStatus | null }) {
@@ -178,7 +178,7 @@ export function AccessSyncPanel({ s, isOwner, onChanged }: { s: AccessSyncStatus
           </dl>
           {s.revokeRefusedAt && (
             <p class="notice notice--attention small" data-access-revoke-warning>
-              {REVOKE_REFUSED} To end them, give it a permission that can.{' '}
+              {REVOKE_REFUSED}{' '}
               <span class="muted" data-access-revoke-detail>
                 Since {fmtDateTime(s.revokeRefusedAt)} · HTTP 403 on revoke_user
               </span>

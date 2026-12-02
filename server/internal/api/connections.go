@@ -740,7 +740,7 @@ func discordAnswer(client *http.Client, req *http.Request, accepted, rejected st
 	case res.StatusCode == http.StatusTooManyRequests:
 		return connTest{false, "Discord is rate limiting the dashboard. Wait a minute and test again."}
 	}
-	return connTest{false, "Discord sent an unexpected answer (HTTP " + strconv.Itoa(res.StatusCode) + ")."}
+	return connTest{false, "Discord sent an unexpected answer. Try the test again later."}
 }
 
 // afterChangeCommit is a test hook run once a connection change has committed.

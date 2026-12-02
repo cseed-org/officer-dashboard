@@ -700,7 +700,7 @@ func (s *Service) failed(ctx context.Context, op string, err error) error {
 	switch {
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		wait = time.Hour
-		s.alert(ctx, "access-token-rejected", "Cloudflare rejected the access sync token (HTTP "+itoa(status)+"). Replace the token file with one that has Access: Groups Write, then restart.")
+		s.alert(ctx, "access-token-rejected", "Cloudflare rejected the access sync token. Replace the token file with one that has Access: Groups Write, then restart.")
 	case status == http.StatusTooManyRequests:
 		if ra := retryAfter(err); ra > 0 {
 			wait = ra
@@ -807,7 +807,7 @@ func (s *Service) revokes(ctx context.Context, wanted map[string]Person) {
 				}
 				return s.audit(ctx, w, "access.revoke_skipped", r.Email, map[string]any{"email": r.Email, "reason": "The sync token can't end sessions (HTTP 403 on revoke_user)"}, now.UnixMilli())
 			})
-			s.alert(ctx, "access-revoke-refused", "A removed officer stays signed in until their session expires: the sync token can't end sessions. Give it a permission that can, to end them.")
+			s.alert(ctx, "access-revoke-refused", "A removed officer stays signed in until their session ends. The sync token can't end sessions, by design.")
 		default:
 			attempts := r.Attempts + 1
 			permanent := status >= 400 && status < 500 && status != http.StatusTooManyRequests && status != http.StatusUnauthorized

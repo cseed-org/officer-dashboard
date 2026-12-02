@@ -1010,7 +1010,7 @@ function OfficerDrawer({
               ? 'Saved ✓ Cloudflare changes once someone with Approve sign-in changes starts the sync.'
               : syncPhase === 'held'
                 ? 'Saved ✓ Cloudflare changes wait for someone with Approve sign-in changes; the chip shows where this one stands.'
-                : 'Saved ✓ Cloudflare changes within seconds; the chip shows where it stands.'
+                : 'Saved ✓ Cloudflare changes when the sync next runs, usually within seconds; the chip shows where it stands.'
           : 'Saved ✓ Nothing changed in Cloudflare.',
       });
       onChanged();

@@ -293,12 +293,15 @@ test('a coordinator sees held changes and warnings but can’t approve or pause'
   const banner = page.locator('[data-access-sync-banner]');
   await expect(banner).toContainText('waiting for someone with Approve sign-in changes');
   await expect(banner).toContainText('failing since');
-  await expect(banner).toContainText('stay signed in until their session expires');
+  await expect(banner).toContainText('stay signed in until their session ends');
+  await expect(banner).not.toContainText('permission');
   const panel = page.locator('[data-access-sync]');
   await expect(panel.locator('[data-access-held-removes]')).toContainText('a@example.org');
   await expect(panel).toContainText('Only someone with Approve sign-in changes can approve held changes.');
   await expect(panel.locator('[data-access-approve], [data-access-pause], [data-access-resume]')).toHaveCount(0);
   await expect(panel.locator('[data-access-revoke-warning]')).toBeVisible();
+  // The sync token is narrow on purpose: the warning never suggests widening it (owner rule, #171 F-1).
+  await expect(panel.locator('[data-access-revoke-warning]')).not.toContainText('permission');
 });
 
 test('while the sync is on: state chips, Restore access, and an invite needs the email', async ({ page }) => {
@@ -460,7 +463,7 @@ test('an owner takes over emails one by one, sees what each leads to, confirms b
   await expect(taken.locator('[data-access-source="taken_over"]')).toHaveText('Taken over by Sam Rivera');
   await expect(taken).toContainText('Its removal is held');
   await expect(section.locator('[data-takeover-removed]')).toContainText('set their school or personal email');
-  await expect(section.locator('[data-takeover-removed]')).toContainText('turn them back on if they were turned off');
+  await expect(section.locator('[data-takeover-removed]')).toContainText('turning them back on if needed');
   // Added by the dashboard itself since: its own, nothing to release (review F-5).
   const since = section.locator('[data-takeover-taken-item="ava.back@example.org"]');
   await expect(since).toContainText('has since added or confirmed it in the group');

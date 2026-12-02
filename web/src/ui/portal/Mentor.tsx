@@ -79,8 +79,10 @@ function ProjectCard({ p, onOpen }: { p: PortalMentorProject; onOpen: () => void
     p.flags.openRequests > 0 && { label: plural(p.flags.openRequests, "open request"), tone: "info" },
   ].filter(Boolean) as { label: string; tone: string }[];
   const last = p.activity[0];
+  // The red border marks a problem (asked for help, a check-in missing), never open requests alone.
+  const problem = flags.some((f) => f.tone === "attention");
   return (
-    <article class="block portal-project-card" data-mentor-project={p.id} data-attention={flags.length ? "" : undefined}>
+    <article class="block portal-project-card" data-mentor-project={p.id} data-attention={problem ? "" : undefined}>
       <div class="portal-block-head">
         <h2>
           <button type="button" class="bs-title" onClick={onOpen}>
