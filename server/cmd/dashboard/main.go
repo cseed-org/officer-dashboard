@@ -92,7 +92,11 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		s, err = loadSettings(flag.NewFlagSet(cmd, flag.ContinueOnError), args, getenv)
 		if err == nil {
 			n, a := discordSenders(s, log)
-			err = notify.VerifyDelivery(context.Background(), n, a, s.AppURL)
+			if err := notify.VerifyDelivery(context.Background(), n, a, s.AppURL); err != nil {
+				// These delivery diagnostics contain only sender names and safe reasons.
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
 		}
 	case "serve":
 		err = serve(args, getenv, log)

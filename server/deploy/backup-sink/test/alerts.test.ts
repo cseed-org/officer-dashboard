@@ -85,7 +85,10 @@ test('throttles missing and wrong bearers and reports the suppressed count on th
  expect((await h.request('/snapshots', undefined, false)).status).toBe(401);
  await h.flush();
  expect(h.sent).toHaveLength(1);
- for (let i = 0; i < 3; i++) {
+ expect((await h.request('/verify-discord', {method:'POST'}, false)).status).toBe(401);
+ await h.flush();
+ expect(h.send).toHaveBeenCalledTimes(1); // only the rejection alert sent before the probe
+ for (let i = 0; i < 2; i++) {
   expect((await h.request('/usage', { headers: { Authorization: 'Bearer do-not-echo' } }, false)).status).toBe(401);
  }
  await h.flush();

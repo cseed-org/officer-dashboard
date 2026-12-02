@@ -57,6 +57,29 @@ class UpdateTests(unittest.TestCase):
             ['exec', '-T', 'backup', '/app/dashboard-backup', 'verify-discord']])
         self.assertFalse((self.deploy / '.update.lock').exists())
 
+    def test_discord_check_reports_safe_reasons_then_summary(self):
+        private = 'https://discord.invalid/api/webhooks/private-token'
+        results = [
+            subprocess.CompletedProcess([], 1, private, 'purchase notification: Discord webhook returned HTTP 429\n'
+                'operations alert: Discord did not confirm message creation\n' + private),
+            subprocess.CompletedProcess([], 1, private, 'Worker delivery test: backup sink returned status 502\n'
+                'Backup service delivery test: Discord webhook request failed\n'
+                'Worker delivery test: backup sink returned status 502 ' + private),
+        ]
+        err = io.StringIO()
+        with contextlib.chdir(self.deploy), patch.object(update, 'notify', return_value=True), patch.object(
+                subprocess, 'run', side_effect=results), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy),
+                '--verify-discord']), contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as stopped:
+            update.main()
+        self.assertEqual(stopped.exception.code, 1)
+        self.assertEqual(err.getvalue().splitlines(), [
+            'dashboard: purchase notification: Discord webhook returned HTTP 429',
+            'dashboard: operations alert: Discord did not confirm message creation',
+            'backup: Worker delivery test: backup sink returned status 502',
+            'backup: Backup service delivery test: Discord webhook request failed',
+            'Discord delivery check failed for dashboard, backup',
+        ])
+
     def compose_config(self):
         """What `docker compose config --format json` prints for the deploy directory: the
         read-only secrets bind and, when set, the writable managed directory's."""

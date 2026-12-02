@@ -42,6 +42,20 @@ def notify(message, settings):
             print('Discord notification failed', file=sys.stderr)
 
 
+# Compose can mix deployment settings into its diagnostics. Only relay complete
+# sender lines from the delivery commands, with a fixed reason or HTTP status.
+WEBHOOK_FAILURE = (r'invalid Discord webhook|Discord webhook request failed|'
+                   r'Discord webhook returned HTTP [1-5][0-9]{2}|Discord did not confirm message creation')
+WORKER_FAILURE = (r'backup sink returned status [1-5][0-9]{2}|Worker did not confirm delivery|'
+                  r'sink requires HTTPS|missing backup bearer|request timed out|incomplete data|'
+                  r'invalid JSON in backup sink response|backup sink request failed; check network and sink configuration|'
+                  r'unexpected error; check the backup configuration and local storage')
+DELIVERY_FAILURES = {
+    'dashboard': re.compile(rf'(?:purchase notification|operations alert): (?:{WEBHOOK_FAILURE})|dashboard webhook is unconfigured'),
+    'backup': re.compile(rf'Backup service delivery test: (?:{WEBHOOK_FAILURE})|Worker delivery test: (?:{WORKER_FAILURE})'),
+}
+
+
 def image_version(image):
     def label(key):
         template = '{{index .Config.Labels "org.opencontainers.image.' + key + '"}}'
@@ -173,12 +187,16 @@ def main():
             failed.append('host updater')
         compose = ['docker', 'compose', '--env-file', '.env', '--env-file', 'prod-image.env', '-f', 'compose.cloudflare.yml', 'exec', '-T']
         for service, binary in [('dashboard', '/app/dashboard'), ('backup', '/app/dashboard-backup')]:
-            # Compose diagnostics can quote settings. Only identify the service here.
-            if subprocess.run(compose + [service, binary, 'verify-discord'], capture_output=True).returncode:
+            result = subprocess.run(compose + [service, binary, 'verify-discord'], capture_output=True,
+                                    text=True, errors='replace')
+            if result.returncode:
                 failed.append(service)
+                reasons = [line for line in result.stderr.splitlines() if DELIVERY_FAILURES[service].fullmatch(line)]
+                for reason in reasons or ['could not complete the delivery check']:
+                    print(f'{service}: {reason}', file=sys.stderr)
         if failed:
             print('Discord delivery check failed for ' + ', '.join(failed), file=sys.stderr)
-            raise RuntimeError('Discord delivery check failed')
+            raise SystemExit(1)
         print('Discord confirmed all five test messages.')
         return
     import fcntl
