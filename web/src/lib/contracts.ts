@@ -985,7 +985,7 @@ export const AccessTakeOver = z.object({
   removed: z.array(z.object({ email: z.string(), removedAt: IsoDateTime })),
 });
 export type AccessTakeOver = z.infer<typeof AccessTakeOver>;
-/** GET /api/admin/access-sync — directors read; canManage says the viewer is an owner. */
+/** GET /api/admin/access-sync — read with Approve sign-in changes; canManage says the viewer holds Approve sign-in changes. */
 export const AccessSyncStatus = z.object({
   configured: z.boolean(), groupId: z.string().nullable(), groupName: z.string().nullable(), started: z.boolean(),
   paused: z.boolean(), pausedReason: z.string().nullable(), lastSuccessAt: IsoDateTime.nullable(), lastError: z.string().nullable(),

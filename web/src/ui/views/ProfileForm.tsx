@@ -1,4 +1,4 @@
-import { useImperativeHandle, useRef, useState } from 'preact/hooks';
+import { useEffect, useImperativeHandle, useRef, useState } from 'preact/hooks';
 import type { Ref } from 'preact';
 import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
 import type { MyProfile, Permission, ProfileResponse, ProfileUpsertRequest, SubteamOption } from '../../lib/contracts';
@@ -117,11 +117,28 @@ export function ProfileForm({
   const subteamName = teamNames(data.profile?.subteams.length ? data.profile.subteams : data.defaultSubteams) || null;
   // The server refuses a team carrying any permission the person lacks (as for invites and add
   // officer); the profile's team list names only the design switch, so read each team's permissions.
+  // Until that list (and the account) has loaded, the picker is disabled: a team ticked before
+  // its permissions are known could turn out to be one the server refuses.
   const teamList = useApi('subteamsList', {}, null, needsSubteam && me.status === 'ready' && !owner);
+  const teamsLoading = needsSubteam && !owner && teamList.status === 'loading';
   const teamPermissions = (team: SubteamOption): readonly Permission[] =>
     (teamList.status === 'ready' ? teamList.data.subteams.find(({ id }) => id === team.id)?.permissions : undefined) ?? (team.handlesDesign ? ['handles_design'] : []);
-  const teamBlocked = (team: SubteamOption) =>
-    savedTeams.current.includes(team.id) ? undefined : teamAssignmentReason(me.status === 'ready' ? me.user : null, { permissions: teamPermissions(team) });
+  const teamBlocked = (team: SubteamOption): string | undefined => {
+    if (teamsLoading || savedTeams.current.includes(team.id)) return undefined;
+    if (!owner && teamList.status === 'error') return 'Couldn’t load this team’s permissions. Reload the page to choose it.';
+    return teamAssignmentReason(me.status === 'ready' ? me.user : null, { permissions: teamPermissions(team) });
+  };
+  // A ticked team that turns out not to be assignable is unticked, with the reason, rather than
+  // left checked behind a disabled box that every Save would send and the server refuse.
+  const [teamNote, setTeamNote] = useState<string | null>(null);
+  const unassignable = teamsLoading ? [] : data.subteams.filter((team) => teamIds.includes(team.id) && teamBlocked(team));
+  const unassignableKey = unassignable.map((team) => team.id).join();
+  useEffect(() => {
+    if (!unassignable.length) return;
+    const drop = unassignable.map((team) => team.id);
+    setTeamIds((ids) => ids.filter((id) => !drop.includes(id)));
+    setTeamNote(unassignable.map((team) => `Unticked ${team.name}: ${teamBlocked(team)}`).join(' '));
+  }, [unassignableKey]);
 
   const set = (k: keyof Values) => (e: Event) => {
     const val = (e.target as HTMLInputElement).value;
@@ -322,14 +339,21 @@ export function ProfileForm({
             teams={data.subteams}
             value={teamIds}
             blockedReason={teamBlocked}
+            disabled={teamsLoading}
             error={errors.subteamIds}
-            hint="Select every team you belong to. At least one team is required."
+            hint={teamsLoading ? 'Loading teams…' : 'Select every team you belong to. At least one team is required.'}
             onChange={(ids) => {
               setTeamIds(ids);
+              setTeamNote(null);
               setSaved(false);
               if (errors.subteamIds) setErrors(({ subteamIds: _, ...rest }) => rest);
             }}
           />
+        )}
+        {needsSubteam && teamNote && (
+          <p class="small muted" role="status" data-team-note>
+            {teamNote}
+          </p>
         )}
       </div>
       {section ? (

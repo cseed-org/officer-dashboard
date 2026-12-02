@@ -187,6 +187,48 @@ test('choosing your own teams disables every team carrying a permission you lack
   await expect(finance).toHaveAccessibleDescription(/Requires permissions you do not hold \(Approve purchases\)/);
 });
 
+test('own teams cannot be chosen until the team list says what each team carries', async ({ page }) => {
+  // #164 review round 2 F-1: on a slow connection, a team ticked before /api/subteams answered
+  // could turn out to be refused, leaving it checked behind a disabled box.
+  await fixture(page, { held: ['invite_officers'] });
+  const teams: Team[] = [
+    { ...events, permissions: ['invite_officers'] },
+    { id: 'finance', name: 'Finance', members: 1, handlesDesign: false, permissions: ['approve_purchases'] },
+  ];
+  const headers = { 'X-Perm-Version': '1' };
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/api/subteams', async (route) => {
+    await held;
+    await route.fulfill({ headers, json: { subteams: teams } });
+  });
+  await page.route('**/api/me/profile', (route) =>
+    route.fulfill({
+      headers,
+      json: {
+        profile: null, subteams: teams.map(({ id, name, handlesDesign }) => ({ id, name, handlesDesign })), subteamLocked: false, defaultSubteams: [],
+        emails: { schoolEmail: null, personalEmail: null, signInUses: '', locked: 'school' },
+      },
+    }),
+  );
+  await page.goto('/settings');
+  const picker = page.locator('#pf-subteamIds');
+  const eventsTeam = picker.getByRole('checkbox', { name: 'Events', exact: true });
+  const finance = picker.getByRole('checkbox', { name: 'Finance', exact: true });
+  await expect(picker).toHaveAccessibleDescription('Loading teams…');
+  await expect(eventsTeam).toBeDisabled();
+  await expect(finance).toBeDisabled();
+  await expect(finance).not.toBeChecked();
+
+  release();
+  await expect(eventsTeam).toBeEnabled();
+  await expect(finance).toBeDisabled();
+  await expect(finance).toHaveAccessibleDescription(/Requires permissions you do not hold \(Approve purchases\)/);
+  await expect(picker).toHaveAccessibleDescription('Select every team you belong to. At least one team is required.');
+  await eventsTeam.check();
+  await expect(eventsTeam).toBeChecked();
+});
+
 test('an API version change grants and revokes access in the open page', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'Exercises the desktop search shortcut');
   const session = await fixture(page);
