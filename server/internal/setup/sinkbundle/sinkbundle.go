@@ -35,11 +35,9 @@ const Revision = 5
 // SourceDigest is Digest over the Worker's source files (SourceFiles) at Revision.
 const SourceDigest = "sha256:2cca9afc7684a972856218dda2431444c80206e5aa340d50f566a287ec54fd6e"
 
-// MinRevision is the oldest Worker revision the backup service can work with. The upload
-// protocol has not changed since revision 1 (revision 2 only added GET /version), so it is
-// 1, and no deployed Worker is too old. Raise it only together with a way to upgrade an
-// existing Worker: the backup service alerts every install whose Worker reports less.
-const MinRevision = 1
+// MinRevision is the oldest Worker with the backup service's full retention policy.
+// Older Workers still accept snapshots during the rollout.
+const MinRevision = 5
 
 // From server/deploy/backup-sink/wrangler.toml (TestWranglerSettingsMatch checks them).
 const (

@@ -33,6 +33,7 @@ import (
 
 	"officerdashboard/internal/backupcadence"
 	"officerdashboard/internal/backupstatus"
+	"officerdashboard/internal/drivebackup"
 	discord "officerdashboard/internal/notify"
 	"officerdashboard/internal/store"
 )
@@ -635,6 +636,46 @@ func capDriveOutbox(dir string, periodLength, keep int) error {
 	}
 	return nil
 }
+
+// Called under the backup lock so no other sidecar can publish while obsolete
+// pairs are being removed. Clearing an evicted period's marker allows a later
+// switch back to publish again within that period.
+func evictInactiveDriveOutbox(active backupcadence.Drive) error {
+	dir := driveOutboxDir()
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, schedule := range []backupcadence.Drive{backupcadence.DriveWeekly, backupcadence.DriveMonthly} {
+		if schedule == active {
+			continue
+		}
+		marker := driveOutboxPeriod(schedule)
+		for _, entry := range entries {
+			name := entry.Name()
+			if strings.HasSuffix(name, ".json") {
+				name = strings.TrimSuffix(name, ".json") + ".db.gz.age"
+			}
+			if !entry.Type().IsRegular() || !drivebackup.IsQueuedSnapshot(name, schedule) {
+				continue
+			}
+			base := strings.TrimSuffix(name, ".db.gz.age")
+			if base == "dashboard-"+marker {
+				if err := os.Remove(driveOutboxMarker(schedule)); err != nil && !os.IsNotExist(err) {
+					return err
+				}
+			}
+			if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func membership(schedule backupcadence.D1) error {
 	account, database := setting("BACKUP_MEMBERSHIP_ACCOUNT_ID"), setting("BACKUP_MEMBERSHIP_DATABASE_ID")
 	endpoint := "https://api.cloudflare.com/client/v4/accounts/" + url.PathEscape(account) + "/d1/database/" + url.PathEscape(database) + "/export"
@@ -816,7 +857,7 @@ func currentBackupSettings(initialize bool) (backupcadence.Settings, bool, error
 		return s, false, err
 	}
 	if err != nil {
-		return backupcadence.Settings{}, false, err
+		return backupcadence.Settings{}, true, err
 	}
 	db, err := openDB(path, "ro")
 	if err != nil {
@@ -849,18 +890,49 @@ func initialBackupSettings() (backupcadence.Settings, error) {
 }
 
 func loop() error {
+	return runBackupLoop(func() (backupcadence.Settings, bool, error) {
+		return currentBackupSettings(true)
+	}, time.Now, pause, notify)
+}
+
+func runBackupLoop(readSettings func() (backupcadence.Settings, bool, error), clock func() time.Time, wait func(time.Duration) error, alert func(string)) error {
 	var lastAlert, retryAt, lastSnapshot, lastRecovery time.Time
-	var previous backupcadence.Settings
+	var lastSettingsAlert, lastOutboxAlert time.Time
+	var prunedFor backupcadence.Drive
+	current := backupcadence.DefaultSettings()
+	loaded := false
 	for {
-		current, hasDB, err := currentBackupSettings(true)
+		settings, hasDB, err := readSettings()
+		now := clock()
 		if err != nil {
-			return err
+			var invalidDefault diagnostic
+			if errors.Is(err, context.Canceled) || (!loaded && errors.As(err, &invalidDefault)) {
+				return err
+			}
+			slot := current.D1().Slot(now)
+			if !lastSettingsAlert.Equal(slot) {
+				alert("Cannot read backup settings (" + sanitize(err, os.Stderr) + "). Continuing with the last known or default schedule.")
+				lastSettingsAlert = slot
+			}
+		} else {
+			if settings.D1() != current.D1() {
+				retryAt, lastAlert = time.Time{}, time.Time{}
+			}
+			current, loaded = settings, true
+			if prunedFor != current.DriveSchedule {
+				prunedFor = ""
+				err := locked(func() error { return evictInactiveDriveOutbox(current.DriveSchedule) })
+				if err == nil {
+					prunedFor = current.DriveSchedule
+				} else if errors.Is(err, context.Canceled) {
+					return err
+				} else if slot := current.D1().Slot(now); !lastOutboxAlert.Equal(slot) {
+					alert("Cannot evict Drive backups from a previous schedule: " + sanitize(err, os.Stderr))
+					lastOutboxAlert = slot
+				}
+			}
 		}
-		if current.D1() != previous.D1() {
-			retryAt, lastAlert = time.Time{}, time.Time{}
-		}
-		previous = current
-		schedule, now := current.D1(), time.Now()
+		schedule := current.D1()
 		lastSuccess := lastRecovery
 		if hasDB {
 			lastSuccess = lastSnapshot
@@ -881,10 +953,10 @@ func loop() error {
 				}
 				slot := schedule.Slot(now)
 				if !lastAlert.Equal(slot) {
-					notify(failureMessage("loop", err))
+					alert(failureMessage("loop", err))
 					lastAlert = slot
 				}
-				retryAt = time.Now().Truncate(time.Hour).Add(time.Hour)
+				retryAt = clock().Truncate(time.Hour).Add(time.Hour)
 				next = retryAt
 			} else {
 				if hasDB {
@@ -897,7 +969,7 @@ func loop() error {
 			}
 		}
 		// Poll the saved setting even when the next backup is hours away.
-		if err := pause(min(time.Minute, time.Until(next))); err != nil {
+		if err := wait(min(time.Minute, next.Sub(clock()))); err != nil {
 			return err
 		}
 	}

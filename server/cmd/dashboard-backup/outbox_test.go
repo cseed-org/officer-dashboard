@@ -22,6 +22,7 @@ import (
 
 	"officerdashboard/internal/backupcadence"
 	"officerdashboard/internal/backupstatus"
+	"officerdashboard/internal/setup/sinkbundle"
 )
 
 func TestDriveOutboxPublishManifestAndCap(t *testing.T) {
@@ -126,6 +127,43 @@ func TestDriveOutboxPublishesOnlyWhenDue(t *testing.T) {
 	}
 }
 
+func TestEvictInactiveDriveOutboxAllowsPublishingAgain(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("DB_PATH", filepath.Join(dir, "dashboard.db"))
+	source := filepath.Join(dir, "ciphertext.age")
+	if err := os.WriteFile(source, []byte("ciphertext"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 2, 3, 0, 0, 0, time.UTC)
+	monthly, weekly := backupcadence.DriveMonthly, backupcadence.DriveWeekly
+	for _, schedule := range []backupcadence.Drive{monthly, weekly} {
+		if err := driveOutboxPublisher(schedule, now)(source); err != nil {
+			t.Fatal(err)
+		}
+	}
+	legacy := filepath.Join(driveOutboxDir(), "dashboard-2026-12-01.db.gz.age")
+	if err := os.WriteFile(legacy, []byte("legacy"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := locked(func() error { return evictInactiveDriveOutbox(weekly) }); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{".db.gz.age", ".json"} {
+		for _, schedule := range []backupcadence.Drive{monthly, weekly} {
+			_, err := os.Stat(filepath.Join(driveOutboxDir(), "dashboard-"+schedule.Period(now)+suffix))
+			if (schedule == monthly && !os.IsNotExist(err)) || (schedule == weekly && err != nil) {
+				t.Fatalf("%s pair after changing to weekly: %v", schedule, err)
+			}
+		}
+	}
+	if _, err := os.Stat(legacy); err != nil {
+		t.Fatal(err)
+	}
+	if driveOutboxPublisher(monthly, now) == nil || driveOutboxPublisher(weekly, now) != nil {
+		t.Fatal("eviction must reset only the obsolete pair's period marker")
+	}
+}
+
 // fakeSink is the D1 backup Worker's API, in memory: reservations, chunks, commit,
 // verification download, list and daily promotion.
 type fakeSink struct {
@@ -147,6 +185,8 @@ func (f *fakeSink) handler() http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/version":
+			fmt.Fprintf(w, `{"revision":%d}`, sinkbundle.Revision)
 		case r.Method == http.MethodPost && r.URL.Path == "/prune":
 			fmt.Fprint(w, "{}")
 		case r.Method == http.MethodGet && r.URL.Path == "/usage":

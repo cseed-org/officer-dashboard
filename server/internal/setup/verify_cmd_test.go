@@ -337,8 +337,8 @@ func TestVerifyNamesEachFailure(t *testing.T) {
 			[]string{"could not check: Dashboard and Access: POST /oauth/token", "wait a minute and run `scripts/setup verify` again"}, 3},
 		{"challenge in front", func(v *verifyInstall) { v.world.Site.Challenge = true },
 			[]string{"problem: Dashboard and Access: the site without signing in", "challenge or firewall page", "not Access's sign-in"}, 1},
-		{"Worker too old", func(v *verifyInstall) { v.world.Worker.Revision = 0 },
-			[]string{"problem: Backups: backup Worker revision", "revision 0", "redeploy the Worker"}, 1},
+		{"Worker too old", func(v *verifyInstall) { v.world.Worker.Revision = 4 },
+			[]string{"problem: Backups: backup Worker revision", "revision 4", "revision 5 retention", "Backup uploads can continue", "redeploy the Worker"}, 1},
 		{"no backup yet", func(v *verifyInstall) { v.world.Worker.Snapshots = nil },
 			[]string{"problem: Backups: last backup", "no backup has succeeded yet", "--force-recreate backup"}, 1},
 		{"last backup too old", func(v *verifyInstall) {

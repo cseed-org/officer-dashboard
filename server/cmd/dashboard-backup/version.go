@@ -4,7 +4,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,10 +14,6 @@ import (
 
 	"officerdashboard/internal/setup/sinkbundle"
 )
-
-// minSinkRevision is the oldest Worker revision this service can work with
-// (sinkbundle.MinRevision); a variable only so tests can raise it.
-var minSinkRevision = sinkbundle.MinRevision
 
 // versionTimeout bounds the version check, so a hung Worker or Access delays the scheduled
 // backup by at most this (the sink client's own timeout is two minutes).
@@ -29,20 +27,25 @@ func sinkRevisionMarker() string {
 
 // checkSinkRevision asks the backup Worker its revision (GET /version, authenticated like
 // every sink request) and alerts through the failure webhook when the Worker reports a
-// revision below the one this service needs (minSinkRevision), once per (reported,
-// required) pair. Anything else is ignored: a 404 (a Worker from before the endpoint,
-// which this service can still use), an error, or an answer without a number. It never
-// fails the run and never waits longer than versionTimeout.
+// revision below the retention requirement, once per (reported, required) pair.
+// A 404 identifies a Worker from before revision reporting. Other probe failures
+// are inconclusive. The check never blocks a snapshot or waits longer than versionTimeout.
 func checkSinkRevision(s *sink) {
 	ctx, cancel := context.WithTimeout(operationContext, versionTimeout)
 	defer cancel()
 	var v struct {
 		Revision *int `json:"revision"`
 	}
-	if err := s.requestContext(ctx, "/version", "GET", nil, &v); err != nil || v.Revision == nil {
+	err := s.requestContext(ctx, "/version", "GET", nil, &v)
+	rev := 1
+	switch {
+	case err == nil && v.Revision != nil:
+		rev = *v.Revision
+	case errors.Is(err, statusError(http.StatusNotFound)):
+	default:
 		return
 	}
-	rev, need := *v.Revision, minSinkRevision
+	need := sinkbundle.MinRevision
 	if rev >= need {
 		return
 	}
@@ -50,7 +53,7 @@ func checkSinkRevision(s *sink) {
 	if raw, err := os.ReadFile(sinkRevisionMarker()); err == nil && strings.TrimSpace(string(raw)) == pair {
 		return
 	}
-	notify(fmt.Sprintf("The backup Worker runs revision %d, but this backup service needs revision %d. "+
-		"Redeploy the Worker from this release (docs/deploy/fresh-install.md step 4) before backups depend on it.", rev, need))
+	notify(fmt.Sprintf("The backup Worker runs revision %d. Backup uploads continue, and the new retention policy requires revision %d. "+
+		"Redeploy the Worker from this release (docs/deploy/fresh-install.md step 4.6).", rev, need))
 	_ = os.WriteFile(sinkRevisionMarker(), []byte(pair+"\n"), 0o600)
 }

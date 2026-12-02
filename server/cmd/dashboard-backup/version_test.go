@@ -54,50 +54,37 @@ func revisionAnswer(n int) func(http.ResponseWriter) {
 	return func(w http.ResponseWriter) { fmt.Fprintf(w, `{"revision":%d}`, n) }
 }
 
-// withMinimum runs the test as if the service needed revision n.
-func withMinimum(t *testing.T, n int) {
-	t.Helper()
-	old := minSinkRevision
-	minSinkRevision = n
-	t.Cleanup(func() { minSinkRevision = old })
-}
-
 // Review F-1 of #129: the service alerts only when the Worker reports a revision below the
 // one it actually needs, and once per (reported, required) pair, not every day.
 func TestWorkerBelowTheNeededRevisionIsAlertedOncePerPair(t *testing.T) {
-	withMinimum(t, 3)
-	reported := 2
-	s, alerts := versionRig(t, func(w http.ResponseWriter) { revisionAnswer(reported)(w) })
+	reported := 4
+	s, alerts := versionRig(t, func(w http.ResponseWriter) {
+		if reported == 1 {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		revisionAnswer(reported)(w)
+	})
 	checkSinkRevision(s)
 	checkSinkRevision(s)
-	if len(*alerts) != 1 || !strings.Contains((*alerts)[0], "revision 2") || !strings.Contains((*alerts)[0], "needs revision 3") {
+	if len(*alerts) != 1 || !strings.Contains((*alerts)[0], "revision 4") ||
+		!strings.Contains((*alerts)[0], "requires revision 5") || !strings.Contains((*alerts)[0], "uploads continue") {
 		t.Fatalf("alerts %q", *alerts)
 	}
 	reported = 1 // another pair: one more alert
 	checkSinkRevision(s)
 	checkSinkRevision(s)
-	if len(*alerts) != 2 {
+	if len(*alerts) != 2 || !strings.Contains((*alerts)[1], "revision 1") {
 		t.Fatalf("alerts %q", *alerts)
 	}
 }
 
-// Today the service needs nothing a deployed Worker lacks (sinkbundle.MinRevision is 1),
-// so no existing install alerts: not for a Worker from before GET /version (404), nor
-// for one older than the image.
-func TestNoAlertForAWorkerTheServiceCanUse(t *testing.T) {
-	if sinkbundle.MinRevision != 1 {
-		t.Fatalf("MinRevision is %d; raise it only with the Worker upgrade path", sinkbundle.MinRevision)
-	}
+func TestNoAlertForCurrentWorkerOrInconclusiveProbe(t *testing.T) {
 	for name, answer := range map[string]func(http.ResponseWriter){
-		"before the endpoint (404)": func(w http.ResponseWriter) {
-			w.WriteHeader(http.StatusNotFound)
-			fmt.Fprint(w, `{"error":"not found"}`)
-		},
-		"older than the image": revisionAnswer(sinkbundle.Revision - 1),
-		"same":                 revisionAnswer(sinkbundle.Revision),
-		"newer":                revisionAnswer(sinkbundle.Revision + 1),
-		"unavailable":          func(w http.ResponseWriter) { w.WriteHeader(http.StatusServiceUnavailable) },
-		"not a number":         func(w http.ResponseWriter) { fmt.Fprint(w, `{"revision":"x"}`) },
+		"same":         revisionAnswer(sinkbundle.Revision),
+		"newer":        revisionAnswer(sinkbundle.Revision + 1),
+		"unavailable":  func(w http.ResponseWriter) { w.WriteHeader(http.StatusServiceUnavailable) },
+		"not a number": func(w http.ResponseWriter) { fmt.Fprint(w, `{"revision":"x"}`) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, alerts := versionRig(t, answer)

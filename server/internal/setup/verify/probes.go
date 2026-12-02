@@ -199,7 +199,7 @@ type Backup struct {
 	SinkURL                    string
 	AccessID, AccessSecret     string
 	Bearer                     string
-	MinRevision, ImageRevision int       // the oldest Worker revision the service works with, and the one this image carries
+	MinRevision, ImageRevision int       // the oldest Worker with the current retention policy, and the one this image carries
 	Now                        time.Time // for the age of the last backup
 	MaxAge                     time.Duration
 }
@@ -288,7 +288,7 @@ func BackupStore(ctx context.Context, hc *http.Client, b Backup) []Check {
 	}
 	// 3. The Worker's revision.
 	rev := Check{Section: SectionBackups, Name: "backup Worker revision",
-		Expected: fmt.Sprintf("revision %d or later (what this backup service needs); this image carries revision %d", b.MinRevision, b.ImageRevision)}
+		Expected: fmt.Sprintf("revision %d or later for the current retention policy; this image carries revision %d", b.MinRevision, b.ImageRevision)}
 	a, err = get(ctx, hc, origin+"/version", both)
 	switch {
 	case err != nil:
@@ -341,7 +341,7 @@ func revision(c Check, n int, b Backup, found string) Check {
 	c.Found = found
 	if n < b.MinRevision {
 		c.Status = Problem
-		c.Do = []string{"redeploy the Worker from this image's server/deploy/backup-sink (docs/deploy/fresh-install.md step 4.6); the backup service alerts until then"}
+		c.Do = []string{fmt.Sprintf("redeploy the Worker from this image's server/deploy/backup-sink (docs/deploy/fresh-install.md step 4.6) to enable revision %d retention. Backup uploads can continue with the older Worker", b.MinRevision)}
 		return c
 	}
 	if n < b.ImageRevision {
