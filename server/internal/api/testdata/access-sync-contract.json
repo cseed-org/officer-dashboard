@@ -34,13 +34,13 @@
       "holds": [
         {
           "guard": "G3",
-          "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for an owner, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
+          "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for someone with Approve sign-in changes, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
           "scope": "account_removals",
           "approvable": true
         },
         {
           "guard": "G5",
-          "reason": "The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for an owner; additions still go through.",
+          "reason": "The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for someone with Approve sign-in changes; additions still go through.",
           "scope": "removals",
           "approvable": true
         }
@@ -73,13 +73,13 @@
         "holds": [
           {
             "guard": "G3",
-            "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for an owner, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
+            "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for someone with Approve sign-in changes, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
             "scope": "account_removals",
             "approvable": true
           },
           {
             "guard": "G5",
-            "reason": "The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for an owner; additions still go through.",
+            "reason": "The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for someone with Approve sign-in changes; additions still go through.",
             "scope": "removals",
             "approvable": true
           }
@@ -94,13 +94,13 @@
       "holds": [
         {
           "guard": "G3",
-          "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for an owner, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
+          "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for someone with Approve sign-in changes, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
           "scope": "account_removals",
           "approvable": true
         },
         {
           "guard": "G5",
-          "reason": "The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for an owner; additions still go through.",
+          "reason": "The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for someone with Approve sign-in changes; additions still go through.",
           "scope": "removals",
           "approvable": true
         }
@@ -182,13 +182,13 @@
       "holds": [
         {
           "guard": "G3",
-          "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for an owner, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
+          "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for someone with Approve sign-in changes, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
           "scope": "account_removals",
           "approvable": true
         },
         {
           "guard": "G5",
-          "reason": "The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for an owner; additions still go through.",
+          "reason": "The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for someone with Approve sign-in changes; additions still go through.",
           "scope": "removals",
           "approvable": true
         }
@@ -211,13 +211,13 @@
     "holds": [
       {
         "guard": "G3",
-        "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for an owner, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
+        "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for someone with Approve sign-in changes, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
         "scope": "account_removals",
         "approvable": true
       },
       {
         "guard": "G5",
-        "reason": "The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for an owner; additions still go through.",
+        "reason": "The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for someone with Approve sign-in changes; additions still go through.",
         "scope": "removals",
         "approvable": true
       }
