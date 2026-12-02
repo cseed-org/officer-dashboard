@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.18.1](https://github.com/cseed-org/officer-dashboard/compare/v0.18.0...v0.18.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* detect unconfirmed Discord deliveries and explain invite DM refusals ([#169](https://github.com/cseed-org/officer-dashboard/issues/169)) ([0c62274](https://github.com/cseed-org/officer-dashboard/commit/0c62274a2a39cb254ff1d4239ff16b9e8cfe0d30))
+* log why Access refuses assertions and accept the browser variants 0.18.0 refused ([#172](https://github.com/cseed-org/officer-dashboard/issues/172)) ([e69d321](https://github.com/cseed-org/officer-dashboard/commit/e69d3211f9cabe8398e70ed6af7d79caad50c185))
+* shorten error and warning notices and mark them in red ([#171](https://github.com/cseed-org/officer-dashboard/issues/171)) ([8e6a45a](https://github.com/cseed-org/officer-dashboard/commit/8e6a45a21857e7027d11277c4925d02accf924a3))
+
 ## [0.18.0](https://github.com/cseed-org/officer-dashboard/compare/v0.17.0...v0.18.0) (2026-12-02)
 
 
