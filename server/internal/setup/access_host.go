@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 
+	"officerdashboard/internal/cloudflare"
 	"officerdashboard/internal/setup/cfprovision"
 	"officerdashboard/internal/setup/hostfiles"
 	"officerdashboard/internal/setup/plan"
@@ -39,14 +41,8 @@ const (
 	envAnalyticsFile = "CLOUDFLARE_API_TOKEN_FILE"
 )
 
-// The shapes the dashboard itself requires before it starts with these settings, so setup
-// never writes a value that would stop it: api.accessDomain (server/internal/api/access.go)
-// and accesssync's groupIDRe and accountIDRe (server/internal/accesssync/config.go).
-// TestAccessSettingsAreOnesTheDashboardAccepts checks the sync's against the real reader.
-var (
-	accessDomainShape = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*\.cloudflareaccess\.com$`)
-	accountIDShape    = regexp.MustCompile(`^[0-9a-f]{32}$`)
-)
+// The shape accesssync.ConfigFromEnv requires.
+var accountIDShape = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 // syncTokenPermission is the one permission the sync's token needs, as the token form names it.
 const syncTokenPermission = "Account → Access: Groups → Edit"
@@ -123,7 +119,7 @@ func writeTogether(w io.Writer, dir string, owner hostfiles.Owner, kvs []hostfil
 // host, the sign-in sync's settings, and installs a token given with
 // --access-sync-token-file. It returns a non-zero exit code only when a write failed;
 // what is merely missing is printed and left for the next run.
-func accessHostValues(deps Deps, dir string, owner hostfiles.Owner, final []plan.Action, ids cfprovision.AccessIDs, syncToken, setupToken string) int {
+func accessHostValues(ctx context.Context, deps Deps, dir string, owner hostfiles.Owner, final []plan.Action, ids cfprovision.AccessIDs, syncToken, setupToken string) int {
 	out := deps.Stdout
 	by := map[string]plan.Action{}
 	for _, a := range final {
@@ -139,15 +135,19 @@ func accessHostValues(deps Deps, dir string, owner hostfiles.Owner, final []plan
 	switch {
 	case !usableApp(by["access.app."+plan.AppSite]) || !usableApp(by["access.app."+plan.AppServices]):
 		fmt.Fprintln(out, "  not written: the Officer Dashboard application and its services application must both be in place first (their lines above say what is missing). All three settings are written together or not at all.")
-	case !accessDomainShape.MatchString(ids.TeamDomain) || ids.SiteAUD == "" || ids.ServicesAUD == "" || ids.SiteAUD == ids.ServicesAUD:
+	case !cloudflare.ValidAccessTeamDomain(ids.TeamDomain) || ids.SiteAUD == "" || ids.ServicesAUD == "" || ids.SiteAUD == ids.ServicesAUD:
 		fmt.Fprintln(out, "  not written: Cloudflare did not return a team domain and two different application audience tags. Copy them by hand (docs/deploy/cloudflare.md step 5, \"origin assertion verification\"); set all three or none.")
 	default:
+		if _, err := cloudflare.FetchAccessSigningKeys(ctx, ids.TeamDomain, deps.HTTPClient); err != nil {
+			fmt.Fprintf(out, "  Access verification settings left untouched: %v. Restore signing key access and run setup again before restarting with verification enabled.\n", err)
+			break
+		}
 		done, wrote, err := writeTogether(out, dir, owner, []hostfiles.KV{{Key: envAccessTeam, Value: ids.TeamDomain}, {Key: envAccessAUD, Value: ids.SiteAUD}, {Key: envAccessSvcAUD, Value: ids.ServicesAUD}})
 		if err != nil {
 			return failed("writing the Access verification settings to dashboard.env", err)
 		}
 		if wrote {
-			fmt.Fprintln(out, "  New: restart the dashboard to load them. From then on it answers 401 to any request that did not come through its Cloudflare Access application.")
+			fmt.Fprintln(out, "  Access signing keys loaded and both audiences read back from Cloudflare. Run setup verify before restarting. After restarting, test a browser sign-in and a service call.")
 		}
 		if !done {
 			fmt.Fprintln(out, "  Nothing of it was written: a setting above already holds another value, and the three must agree. If the value there is stale (the application was made again), "+

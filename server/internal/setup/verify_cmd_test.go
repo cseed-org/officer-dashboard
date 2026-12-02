@@ -154,7 +154,7 @@ func (v *verifyInstall) run() verifyResult {
 	code := Run(context.Background(), args, Deps{
 		Getenv: func(string) string { return "" }, Stdout: &out, Stderr: &errb, ReadFile: os.ReadFile,
 		IsTerminal: func(int) bool { return false }, Stdin: strings.NewReader(stdin), Owner: v.owner,
-		Discord: c, Now: func() time.Time { return verifyNow }, HTTPClient: v.world.Client(),
+		Discord: c, Now: func() time.Time { return verifyNow }, HTTPClient: withFakeSigningKeys(v.t, v.world.Client(), 0),
 	})
 	r := verifyResult{code, out.String(), errb.String()}
 	for _, s := range v.secrets {

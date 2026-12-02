@@ -216,7 +216,7 @@ func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 		if code := backupHostValues(deps, a.dir, owner, desired, final); code != 0 {
 			return code
 		}
-		if code := accessHostValues(deps, a.dir, owner, final.Final, eng.AccessIDs(), syncToken, token); code != 0 {
+		if code := accessHostValues(ctx, deps, a.dir, owner, final.Final, eng.AccessIDs(), syncToken, token); code != 0 {
 			return code
 		}
 		recordState(deps, a.dir, owner, desired, eng)
@@ -254,7 +254,7 @@ func runApply(ctx context.Context, in plan.Inputs, a applyArgs, deps Deps) int {
 	if code := backupHostValues(deps, a.dir, owner, desired, out); code != 0 {
 		return code
 	}
-	if code := accessHostValues(deps, a.dir, owner, out.Final, eng.AccessIDs(), syncToken, token); code != 0 {
+	if code := accessHostValues(ctx, deps, a.dir, owner, out.Final, eng.AccessIDs(), syncToken, token); code != 0 {
 		return code
 	}
 	recordState(deps, a.dir, owner, desired, eng)

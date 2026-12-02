@@ -103,8 +103,8 @@ type Deps struct {
 	// FlushInput discards input waiting on the terminal before the owner question (nil:
 	// tcflush on Linux).
 	FlushInput func(fd int) error
-	// HTTPClient makes `setup verify`'s requests to the dashboard and the backup store (nil:
-	// one with a 15 s timeout). It never follows a redirect.
+	// HTTPClient is used for the verify probes and the Access signing key preflight.
+	// These requests never follow redirects.
 	HTTPClient *verify.HTTPClient
 }
 

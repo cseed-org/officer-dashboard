@@ -1,15 +1,24 @@
 package setup
 
 import (
+	"bytes"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/base64"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	"officerdashboard/internal/accesssync"
+	"officerdashboard/internal/cloudflare"
 	"officerdashboard/internal/setup/cffake"
+	"officerdashboard/internal/setup/cfprovision"
 	"officerdashboard/internal/setup/hostfiles"
 	"officerdashboard/internal/setup/plan"
 )
@@ -24,6 +33,89 @@ var (
 )
 
 const fakeAccount = "/accounts/" + cffake.AccountID
+
+var fakeSigningKeys = sync.OnceValues(func() (string, error) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		return "", err
+	}
+	return `{"keys":[{"kid":"fake-key","kty":"RSA","alg":"RS256","use":"sig","n":"` +
+		base64.RawURLEncoding.EncodeToString(key.N.Bytes()) + `","e":"AQAB"}]}`, nil
+})
+
+type signingKeyTransport func(*http.Request) (*http.Response, error)
+
+func (f signingKeyTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func withFakeSigningKeys(t *testing.T, client *http.Client, status int) *http.Client {
+	t.Helper()
+	doc, err := fakeSigningKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status == 0 {
+		status = http.StatusOK
+	}
+	var fake http.Client
+	if client != nil {
+		fake = *client
+	}
+	fake.Transport = signingKeyTransport(func(r *http.Request) (*http.Response, error) {
+		if client != nil && r.URL.Host != "club.cloudflareaccess.com" {
+			return client.Transport.RoundTrip(r)
+		}
+		if r.Method != http.MethodGet || r.URL.String() != "https://club.cloudflareaccess.com/cdn-cgi/access/certs" || len(r.Header) != 0 {
+			t.Error("unexpected Access signing key request")
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(doc))}, nil
+	})
+	return &fake
+}
+
+func TestApplyLeavesVerificationOffWhenSigningKeysAreUnavailable(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "dashboard.env")
+	const before = "APP_URL=https://dash.club.example\n"
+	if err := os.WriteFile(path, []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	deps := Deps{Stdout: &out, Stderr: &stderr, HTTPClient: withFakeSigningKeys(t, nil, http.StatusServiceUnavailable)}
+	final := []plan.Action{
+		{ID: "access.app." + plan.AppSite, Kind: plan.OK, ExistingID: "site"},
+		{ID: "access.app." + plan.AppServices, Kind: plan.OK, ExistingID: "services"},
+	}
+	ids := cfprovision.AccessIDs{TeamDomain: "club.cloudflareaccess.com", SiteAUD: "aud-site", ServicesAUD: "aud-services"}
+	code := accessHostValues(t.Context(), deps, dir, &memOwner{}, final, ids, "", "")
+	if code != 0 || !strings.Contains(out.String(), "Access verification settings left untouched: Access signing key endpoint returned HTTP 503") {
+		t.Fatalf("apply did not warn about the key fetch failure (exit %d)", code)
+	}
+	if after, err := os.ReadFile(path); err != nil || string(after) != before {
+		t.Fatal("apply enabled verification with unreachable signing keys")
+	}
+}
+
+func TestVerifyChecksSigningKeys(t *testing.T) {
+	dir := t.TempDir()
+	config := envAccessTeam + "=club.cloudflareaccess.com\n" + envAccessAUD + "=aud-site\n" + envAccessSvcAUD + "=aud-services\n"
+	if err := os.WriteFile(filepath.Join(dir, "dashboard.env"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		status int
+		code   int
+		found  string
+	}{
+		{http.StatusOK, 0, "usable signing keys loaded"},
+		{http.StatusServiceUnavailable, 1, "Access signing key endpoint returned HTTP 503"},
+	} {
+		v := verifyRun{dir: dir, deps: Deps{HTTPClient: withFakeSigningKeys(t, nil, tc.status)}}
+		v.accessSettings(t.Context())
+		if v.report.Code() != tc.code || !strings.Contains(v.report.Checks[0].Found, tc.found) {
+			t.Fatalf("unexpected verify report for HTTP %d: %+v", tc.status, v.report.Checks)
+		}
+	}
+}
 
 // syncTokenFile writes value to a value file outside the deploy directory, as the admin does.
 func syncTokenFile(t *testing.T, value string) string {
@@ -81,7 +173,7 @@ func TestExistingInstallGetsTheSignInSyncAndNothingElse(t *testing.T) {
 	for _, want := range []string{"create Access group Officer Dashboard sign-in emails for the dashboard's sync",
 		"add Access group Officer Dashboard sign-in emails in Officer Dashboard, to its allow policy, keeping every rule it has",
 		"create       secrets/app/cloudflare-access-sync-token  mode 0400, owner 10001:10001",
-		"The first pass is a preview: someone with Approve sign-in changes approves it", "New: restart the dashboard to load them. From then on it answers 401"} {
+		"The first pass is a preview: someone with Approve sign-in changes approves it", "Access signing keys loaded and both audiences read back from Cloudflare"} {
 		if !strings.Contains(res.stdout, want) {
 			t.Errorf("the output does not say %q:\n%s", want, res.stdout)
 		}
@@ -155,7 +247,7 @@ func TestAccessSettingsAreOnesTheDashboardAccepts(t *testing.T) {
 	if err != nil || !on || cfg.GroupID != values[accesssync.EnvGroupID] || cfg.AccountID != cffake.AccountID {
 		t.Fatalf("the dashboard's reader: on=%v err=%v cfg=%v", on, err, cfg)
 	}
-	if !accessDomainShape.MatchString(values["CLOUDFLARE_ACCESS_TEAM_DOMAIN"]) || values["CLOUDFLARE_ACCESS_AUD"] == values["CLOUDFLARE_ACCESS_SERVICE_AUD"] {
+	if !cloudflare.ValidAccessTeamDomain(values["CLOUDFLARE_ACCESS_TEAM_DOMAIN"]) || values["CLOUDFLARE_ACCESS_AUD"] == values["CLOUDFLARE_ACCESS_SERVICE_AUD"] {
 		t.Errorf("verification settings = %v", values)
 	}
 	// A new install never edits a policy: the group is in it from the start.

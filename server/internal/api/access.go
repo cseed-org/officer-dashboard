@@ -12,91 +12,58 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
-	"math/big"
+	"log/slog"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
+	"officerdashboard/internal/cloudflare"
 	"officerdashboard/internal/validate"
 )
-
-var accessDomain = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*\.cloudflareaccess\.com$`)
 
 // AccessVerifier verifies only RS256 JWTs issued by the configured Access team.
 // Signing keys come from a fixed HTTPS endpoint, never from a token's jku/x5u.
 type AccessVerifier struct {
-	issuer, audience, serviceAudience string
-	client                            *http.Client
-	mu                                sync.Mutex
-	keys                              map[string]*rsa.PublicKey
-	fetched                           time.Time
-	attempted                         time.Time
+	domain, issuer, audience, serviceAudience string
+	client                                    *http.Client
+	mu                                        sync.Mutex
+	keys                                      map[string]*rsa.PublicKey
+	fetched                                   time.Time
+	nextFetch                                 time.Time
 }
 
 func NewAccessVerifier(domain, audience, serviceAudience string) (*AccessVerifier, error) {
 	if domain == "" && audience == "" && serviceAudience == "" {
 		return nil, nil
 	}
-	if !accessDomain.MatchString(domain) || audience == "" || serviceAudience == "" {
-		return nil, fmt.Errorf("CLOUDFLARE_ACCESS_TEAM_DOMAIN must be a team.cloudflareaccess.com hostname; CLOUDFLARE_ACCESS_AUD and CLOUDFLARE_ACCESS_SERVICE_AUD must both be set")
+	if !cloudflare.ValidAccessTeamDomain(domain) || audience == "" || serviceAudience == "" || audience == serviceAudience {
+		return nil, errors.New("CLOUDFLARE_ACCESS_TEAM_DOMAIN must be a team.cloudflareaccess.com hostname and CLOUDFLARE_ACCESS_AUD and CLOUDFLARE_ACCESS_SERVICE_AUD must be different application audiences")
 	}
-	return &AccessVerifier{issuer: "https://" + domain, audience: audience, serviceAudience: serviceAudience,
-		client: &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	return &AccessVerifier{domain: domain, issuer: "https://" + domain, audience: audience, serviceAudience: serviceAudience,
+		client: &http.Client{}}, nil
 }
 
-func (v *AccessVerifier) key(ctx context.Context, kid string, now time.Time) *rsa.PublicKey {
+func (v *AccessVerifier) key(ctx context.Context, kid string, now time.Time, log *slog.Logger) *rsa.PublicKey {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if now.Sub(v.fetched) < time.Hour && v.keys[kid] != nil {
 		return v.keys[kid]
 	}
 	// Unknown key IDs cannot turn requests into an unbounded JWKS fetch flood.
-	if !v.attempted.IsZero() && now.Sub(v.attempted) < time.Minute {
+	if now.Before(v.nextFetch) {
 		return nil
 	}
-	v.attempted = now
-	req, err := http.NewRequestWithContext(ctx, "GET", v.issuer+"/cdn-cgi/access/certs", nil)
+	keys, err := cloudflare.FetchAccessSigningKeys(ctx, v.domain, v.client)
 	if err != nil {
-		return nil
-	}
-	res, err := v.client.Do(req)
-	if err != nil {
-		return nil
-	}
-	defer res.Body.Close()
-	if res.StatusCode != 200 {
-		return nil
-	}
-	raw, err := io.ReadAll(io.LimitReader(res.Body, (256<<10)+1))
-	if err != nil || len(raw) > 256<<10 {
-		return nil
-	}
-	var doc struct {
-		Keys []struct{ Kty, Kid, N, E, Alg, Use string }
-	}
-	if json.Unmarshal(raw, &doc) != nil || len(doc.Keys) > 32 {
-		return nil
-	}
-	keys := map[string]*rsa.PublicKey{}
-	for _, j := range doc.Keys {
-		if j.Kty != "RSA" || (j.Alg != "" && j.Alg != "RS256") || (j.Use != "" && j.Use != "sig") {
-			continue
+		// A disconnected caller must not put the verifier in cooldown.
+		if ctx.Err() == nil {
+			v.nextFetch = now.Add(5 * time.Second)
+			log.Warn("Cloudflare Access signing key refresh failed", "reason", err.Error())
 		}
-		n, e1 := base64.RawURLEncoding.DecodeString(j.N)
-		e, e2 := base64.RawURLEncoding.DecodeString(j.E)
-		if e1 != nil || e2 != nil || len(n) < 256 || len(n) > 1024 || len(e) > 4 {
-			continue
-		}
-		exponent := new(big.Int).SetBytes(e).Int64()
-		if exponent < 3 || exponent > 1<<31-1 || exponent%2 == 0 {
-			continue
-		}
-		keys[j.Kid] = &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: int(exponent)}
+		return nil
 	}
+	v.nextFetch = now.Add(time.Minute)
 	v.keys, v.fetched = keys, now
 	return keys[kid]
 }
@@ -108,7 +75,7 @@ type accessIdentity struct {
 	Email string
 }
 
-func (v *AccessVerifier) verify(ctx context.Context, token, audience string, now time.Time) (identity accessIdentity, _ error) {
+func (v *AccessVerifier) verify(ctx context.Context, token, audience string, now time.Time, log *slog.Logger) (identity accessIdentity, _ error) {
 	invalid := errors.New("invalid Access assertion")
 	if len(token) > 16<<10 {
 		return identity, invalid
@@ -162,7 +129,7 @@ func (v *AccessVerifier) verify(ctx context.Context, token, audience string, now
 	if !match {
 		return identity, invalid
 	}
-	key := v.key(ctx, header.Kid, now)
+	key := v.key(ctx, header.Kid, now, log)
 	if key == nil {
 		return identity, invalid
 	}
@@ -209,7 +176,7 @@ func (s *Server) withAccess(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if v := s.cfg.Access; v != nil && !accessBypass(r.URL.Path) {
 			audience := v.audienceForPath(r.URL.Path)
-			who, err := v.verify(r.Context(), r.Header.Get("Cf-Access-Jwt-Assertion"), audience, s.now())
+			who, err := v.verify(r.Context(), r.Header.Get("Cf-Access-Jwt-Assertion"), audience, s.now(), s.log)
 			if err != nil {
 				w.Header().Set("Cache-Control", "no-store")
 				writeError(w, fail(401, "unauthenticated", "Cloudflare Access authentication required"))

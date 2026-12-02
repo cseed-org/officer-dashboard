@@ -103,9 +103,10 @@ func (r *applyRig) run(args ...string) applyResult {
 			r.engines++
 			return cfprovision.NewEngine(tok, d, sink, w, opt, cfprovision.WithAPIBase(r.acct.URL), cfprovision.WithReadRetry())
 		},
-		Stdin:  stdin,
-		Owner:  r.owner,
-		Bundle: r.bundle,
+		Stdin:      stdin,
+		Owner:      r.owner,
+		Bundle:     r.bundle,
+		HTTPClient: withFakeSigningKeys(r.t, nil, 0),
 	})
 	res := applyResult{code, out.String(), errb.String()}
 	all := res.stdout + res.stderr

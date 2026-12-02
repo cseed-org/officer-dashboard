@@ -554,7 +554,9 @@ func (c *checker) serviceCall(id, secret string) {
 		c.add(Fail, name, i.what, strings.ReplaceAll(hints[i.kind], "agent paths", "agent and service paths"))
 	case r.StatusCode == http.StatusTooManyRequests && dashboardError(r, "rate_limited"):
 		c.add(Warn, name, "429 from the dashboard: this IP used up its upload budget", "wait a minute and run mcp-check again")
-	case r.StatusCode != http.StatusUnauthorized || !dashboardError(r, "unauthenticated"):
+	case r.StatusCode == http.StatusUnauthorized && dashboardError(r, "unauthenticated") && r.errorMessage() == "Cloudflare Access authentication required":
+		c.add(Fail, name, "the dashboard's origin rejected the Cloudflare Access assertion", "check the services application audience and signing key access from the dashboard, then run setup verify again")
+	case r.StatusCode != http.StatusUnauthorized || !dashboardError(r, "unauthenticated") || r.errorMessage() != "Service token required":
 		c.fail(name, r, nil, "the dashboard's 401 (no dashboard token was sent)")
 	case withToken:
 		c.add(Pass, name, "Access let the service token through: the dashboard's own 401 (no dashboard token was sent)", "")
@@ -563,6 +565,12 @@ func (c *checker) serviceCall(id, secret string) {
 	default:
 		c.add(Info, name, "the dashboard's 401, no Cloudflare in front", "")
 	}
+}
+
+func (r *response) errorMessage() string {
+	e, _ := r.json()["error"].(map[string]any)
+	message, _ := e["message"].(string)
+	return message
 }
 
 // dashboardError reports whether r is the dashboard's JSON error, with this code ("" for any).

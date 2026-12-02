@@ -16,7 +16,7 @@ import (
 
 // dashboard starts the real dashboard handler, with APP_URL set to its own URL (or appURL),
 // behind wrap, which imitates whatever Cloudflare does in front of it.
-func dashboard(t *testing.T, appURL string, wrap func(http.Handler) http.Handler) *httptest.Server {
+func dashboard(t *testing.T, appURL string, wrap func(http.Handler) http.Handler, config ...func(*api.Config)) *httptest.Server {
 	t.Helper()
 	var h http.Handler
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
@@ -29,7 +29,11 @@ func dashboard(t *testing.T, appURL string, wrap func(http.Handler) http.Handler
 	if appURL == "" {
 		appURL = ts.URL
 	}
-	inner := api.New(api.Config{DB: db, AppURL: appURL, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}).Handler()
+	cfg := api.Config{DB: db, AppURL: appURL, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	for _, configure := range config {
+		configure(&cfg)
+	}
+	inner := api.New(cfg).Handler()
 	h = inner
 	if wrap != nil {
 		h = wrap(inner)
@@ -213,6 +217,23 @@ func TestWrongServiceTokenFails(t *testing.T) {
 		if strings.Contains(out, testClientSecret) {
 			t.Fatalf("the report prints the secret:\n%s", out)
 		}
+	}
+}
+
+func TestServiceProbeFailsWhenOriginRejectsTheAccessAssertion(t *testing.T) {
+	verifier, err := api.NewAccessVerifier("test-team.cloudflareaccess.com", "site", "services")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The edge admits the service credentials but the fake tunnel omits the assertion.
+	ts := dashboard(t, "", serviceAccess(true, false), func(c *api.Config) { c.Access = verifier })
+	res, _, ok := checkWith(t, Options{URL: ts.URL, AccessClientID: testClientID, AccessClientSecret: testClientSecret})
+	probe := find(res, "POST /api/ingest/luma")
+	if ok || probe.Status != Fail || !strings.Contains(probe.Detail, "origin rejected the Cloudflare Access assertion") {
+		t.Fatal("service probe passed despite the origin rejecting the assertion")
+	}
+	if find(res, "POST /mcp without a token").Status != Pass {
+		t.Fatal("the MCP OAuth challenge did not pass")
 	}
 }
 

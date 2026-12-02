@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -18,6 +19,74 @@ import (
 type accessTransport func(*http.Request) (*http.Response, error)
 
 func (f accessTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestAccessRecoversFromInitialSigningKeyFetchFailure(t *testing.T) {
+	signer := newAccessSigner(t)
+	upstream := signer.verifier.client.Transport
+	fetches := 0
+	signer.verifier.client.Transport = accessTransport(func(r *http.Request) (*http.Response, error) {
+		fetches++
+		if fetches == 1 {
+			return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: io.NopCloser(strings.NewReader(""))}, nil
+		}
+		return upstream.RoundTrip(r)
+	})
+	e := newEnv(t, func(c *Config) {
+		c.Static = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+	})
+	_, agent := connectAgent(t, e, "user-priya", "Access bypass test")
+	admin := e.director()
+	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "access-ingest", "scopes": []string{"ingest:luma"}}, admin)).str("plaintext")
+	e.srv.cfg.Access = signer.verifier
+	browser := through(anon, signer.person("officer@example.org"))
+	service := through(bearer(token), signer.sign(captureSvcAud, map[string]any{
+		"common_name": "test-service.access", "sub": "", "nbf": nil,
+	}))
+
+	expectStatus(t, "cookie alone is not an origin assertion", e.get("/", actor{headers: map[string]string{"Cookie": "CF_Authorization=" + browser.headers["Cf-Access-Jwt-Assertion"]}}), 401)
+	future := signer.sign(captureAud, map[string]any{"iat": e.clock.Unix() + 1})
+	expectStatus(t, "host clock behind token issue time", e.get("/", through(anon, future)), 401)
+	if fetches != 0 {
+		t.Fatalf("signing key fetches before checking issuer, audience and times: %d", fetches)
+	}
+	expectStatus(t, "first service request fails closed", e.post("/api/ingest/luma", map[string]any{}, service), 401)
+	expectStatus(t, "browser fails closed during cooldown", e.get("/", browser), 401)
+	if r := mcpRPC(e, agent.str("access_token"), "initialize", nil); r.Status != 200 || r.Result == nil {
+		t.Fatalf("MCP behind Access bypass did not initialize (status %d)", r.Status)
+	}
+	expectStatus(t, "container health probe", e.get("/api/health", anon), 200)
+	if fetches != 1 {
+		t.Fatalf("signing key fetches during cooldown: %d", fetches)
+	}
+
+	e.clock = e.clock.Add(5 * time.Second)
+	expectStatus(t, "browser after key endpoint recovers", e.get("/", browser), 200)
+	// The request body is incomplete. A 400 proves both authentication layers admitted it.
+	expectStatus(t, "ingest with both credentials", e.post("/api/ingest/luma", map[string]any{}, service), 400)
+	expectStatus(t, "browser audience rejected by ingest", e.post("/api/ingest/luma", map[string]any{}, through(bearer(token), signer.person("officer@example.org"))), 401)
+	if fetches != 2 {
+		t.Fatalf("signing key fetches after recovery: %d", fetches)
+	}
+}
+
+func TestCancelledRequestDoesNotDelaySigningKeyFetch(t *testing.T) {
+	signer := newAccessSigner(t)
+	upstream := signer.verifier.client.Transport
+	signer.verifier.client.Transport = accessTransport(func(r *http.Request) (*http.Response, error) {
+		if err := r.Context().Err(); err != nil {
+			return nil, err
+		}
+		return upstream.RoundTrip(r)
+	})
+	e := newEnv(t, func(c *Config) { c.Access = signer.verifier })
+	assertion := signer.person("officer@example.org")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := signer.verifier.verify(ctx, assertion, captureAud, testNow, e.srv.log); err == nil {
+		t.Fatal("cancelled key fetch succeeded")
+	}
+	expectStatus(t, "next request fetches keys", e.get("/api/me", through(e.officer(), assertion)), 200)
+}
 
 func TestAccessAssertionGatesPrivateRoutesWithoutReplacingAppAuth(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
