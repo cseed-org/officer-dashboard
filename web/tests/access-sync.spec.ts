@@ -172,7 +172,7 @@ test('the Setup page says the sign-in list is waiting for approval, and the owne
   const section = page.locator('[data-sign-in-list]');
   await expect(section).toHaveAttribute('data-sign-in-list', 'waiting');
   await expect(section.locator('[data-sign-in-list-waiting]')).toContainText('waiting for approval');
-  await expect(section.locator('[data-sign-in-list-waiting]')).toContainText('will not get a one-time code until the first sync is approved');
+  await expect(section.locator('[data-sign-in-list-waiting]')).toContainText('get no one-time code until the first sync is approved');
   // The preview of who it would add is right there, with the action.
   await expect(section.locator('[data-access-item="priya.access@example.org"]')).toBeVisible();
   expect(await overflow(page)).toEqual([]);
@@ -202,7 +202,7 @@ test('until the first sync is approved an invite still saves, and the dialog say
   await d.locator('[data-invite-school-email]').fill(`waiting.${id}@example.org`);
   await d.locator('[data-send-invite]').click();
   await expect(d.locator('[data-invite-link] code')).toContainText('/login?invite=');
-  await expect(d.locator('[data-invite-no-code="not_started"]')).toContainText('will not get a sign-in code yet: someone with Approve sign-in changes has to approve the first sync');
+  await expect(d.locator('[data-invite-no-code="not_started"]')).toContainText('They get no sign-in code until someone with Approve sign-in changes approves the first sync');
 });
 
 test('the officers table says in words where each sign-in email stands; approval permissions govern who receives the attention list', async ({ page }) => {
@@ -254,7 +254,7 @@ test('the officers table says in words where each sign-in email stands; approval
   const list = page.locator('[data-sign-in-attention]');
   await expect(list).toContainText('2 active people’s sign-in emails need a look');
   await expect(list.locator('[data-sign-in-attention-item="missing"]')).toContainText('Riley Park has no sign-in email.');
-  await expect(list.locator('[data-sign-in-attention-item="conflict"]')).toContainText('signed in to Cloudflare as shared@example.org, which is already the sign-in email of Priya Shah');
+  await expect(list.locator('[data-sign-in-attention-item="conflict"]')).toContainText('signed in to Cloudflare as shared@example.org, already the sign-in email of Priya Shah');
   expect(await overflow(page)).toEqual([]);
   await list.getByRole('button', { name: 'Riley Park' }).click();
   await expect(openDialog(page).getByRole('heading', { level: 2, name: 'Riley Park' })).toBeVisible();
@@ -282,7 +282,7 @@ test('a coordinator sees held changes and warnings but can’t approve or pause'
       { email: 'b@example.org', source: 'account' },
     ],
     // The 24-hour hold's scope: base() parses the status with the contract, which once lacked it (#135 review F-7).
-    holds: [{ guard: 'G3', scope: 'account_removals', approvable: true, reason: 'Turning off the Cloudflare access of 2 more accounts would make 4 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard’s emails). Those removals wait for someone with Approve sign-in changes; additions and invite emails leaving still go through.' }],
+    holds: [{ guard: 'G3', scope: 'account_removals', approvable: true, reason: '2 removals are waiting for approval: 4 in 24 hours would pass the limit (3, or a quarter of the dashboard’s emails). Someone with Approve sign-in changes can approve them, or they go through once earlier removals are 24 hours old.' }],
   });
   await mockSync(page, () =>
     base({ plan: held, held: { plan: held, holds: held.holds, fingerprint: held.fingerprint, approvable: true, heldAt: '2026-11-28T18:00:00.000Z' }, failing: true, failingSince: '2026-11-28T17:00:00.000Z', failures: 4, lastError: 'Cloudflare Access group read: HTTP 503', revokeRefusedAt: '2026-11-28T17:30:00.000Z' }),
@@ -291,14 +291,17 @@ test('a coordinator sees held changes and warnings but can’t approve or pause'
   await page.goto('/officers');
   await settle(page);
   const banner = page.locator('[data-access-sync-banner]');
-  await expect(banner).toContainText('held for someone with Approve sign-in changes to review');
+  await expect(banner).toContainText('waiting for someone with Approve sign-in changes');
   await expect(banner).toContainText('failing since');
-  await expect(banner).toContainText('can’t revoke sessions');
+  await expect(banner).toContainText('stay signed in until their session ends');
+  await expect(banner).not.toContainText('permission');
   const panel = page.locator('[data-access-sync]');
   await expect(panel.locator('[data-access-held-removes]')).toContainText('a@example.org');
   await expect(panel).toContainText('Only someone with Approve sign-in changes can approve held changes.');
   await expect(panel.locator('[data-access-approve], [data-access-pause], [data-access-resume]')).toHaveCount(0);
   await expect(panel.locator('[data-access-revoke-warning]')).toBeVisible();
+  // The sync token is narrow on purpose: the warning never suggests widening it (owner rule, #171 F-1).
+  await expect(panel.locator('[data-access-revoke-warning]')).not.toContainText('permission');
 });
 
 test('while the sync is on: state chips, Restore access, and an invite needs the email', async ({ page }) => {
@@ -380,7 +383,7 @@ const takeOver = (over: Partial<AccessTakeOver> = {}): AccessTakeOver => ({
   ],
   takenOver: [], removed: [], ...over,
 });
-const driftReason = 'The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for someone with Approve sign-in changes; additions still go through.';
+const driftReason = 'The Access group changed outside the dashboard (a hand edit or a restored database). Removals wait for someone with Approve sign-in changes.';
 
 test('an owner takes over emails one by one, sees what each leads to, confirms by typing, and can release', async ({ page }) => {
   const errors = watchErrors(page);
@@ -402,7 +405,7 @@ test('an owner takes over emails one by one, sees what each leads to, confirms b
   const panel = page.locator('[data-access-sync]');
   await panel.locator('summary').click();
   const section = panel.locator('[data-access-takeover]');
-  await expect(section).toContainText('Don’t take over anyone you added to this group by hand on purpose');
+  await expect(section).toContainText('Don’t take over anyone you added here by hand on purpose');
   // One checkbox per email and nothing that picks them all.
   await expect(section.locator('input[type="checkbox"]')).toHaveCount(4);
   await expect(section.locator('[data-takeover-pick]')).toHaveCount(4);
@@ -424,13 +427,13 @@ test('an owner takes over emails one by one, sees what each leads to, confirms b
   await expect(d.locator('[data-takeover-consequence="removed"]')).toContainText('This one will be removed from Cloudflare at the next pass because it matches no active officer');
   await expect(d.locator('[data-takeover-confirm-item="marcus@example.org"]')).toBeVisible();
   // A hold waits while its reason applies; a 24-hour hold lets go on its own (review 2, R2-2).
-  await expect(d.locator('[data-takeover-held]')).toContainText('a 24-hour hold lets them go on their own as soon as fewer removals fall within the last 24 hours, at the latest 24 hours after the most recent one; that can be within hours');
+  await expect(d.locator('[data-takeover-held]')).toContainText('or until the hold lapses (within 24 hours for the removal limit)');
   await expect(d.locator('[data-takeover-held]')).not.toContainText('Nothing is removed until');
   await expect(d.locator('[data-takeover-hold="G5"]')).toContainText('changed outside the dashboard');
   await expect(d.locator('[data-takeover-consequence="kept"]')).toContainText('the sync never removes an owner’s email while they are an owner');
   await expect(d.locator('[data-takeover-confirm-item="owner@example.org"]')).toBeVisible();
   await expect(d.locator('[data-takeover-undo]')).toContainText('release it');
-  await expect(d.locator('[data-takeover-undo]')).toContainText('turning them back on if they were turned off');
+  await expect(d.locator('[data-takeover-undo]')).toContainText('turning them back on if needed');
   await expect(d.locator('[data-takeover-warning]')).toContainText('on purpose');
   const go = d.locator('[data-takeover-go]');
   await expect(go).toBeDisabled();
@@ -460,10 +463,10 @@ test('an owner takes over emails one by one, sees what each leads to, confirms b
   await expect(taken.locator('[data-access-source="taken_over"]')).toHaveText('Taken over by Sam Rivera');
   await expect(taken).toContainText('Its removal is held');
   await expect(section.locator('[data-takeover-removed]')).toContainText('set their school or personal email');
-  await expect(section.locator('[data-takeover-removed]')).toContainText('turn them back on if they were turned off');
+  await expect(section.locator('[data-takeover-removed]')).toContainText('turning them back on if needed');
   // Added by the dashboard itself since: its own, nothing to release (review F-5).
   const since = section.locator('[data-takeover-taken-item="ava.back@example.org"]');
-  await expect(since).toContainText('has since recorded this email as its own');
+  await expect(since).toContainText('has since added or confirmed it in the group');
   await expect(since.locator('[data-takeover-release]')).toHaveCount(0);
   await expect(section.locator('[data-takeover-removed]')).toContainText('jo@example.org');
   await taken.locator('[data-takeover-release="marcus@example.org"]').click();
@@ -502,12 +505,12 @@ test('a take-over whose consequences changed since the review is refused, and th
   const plan = emptyPlan({ unrecorded: ['stranger@example.org'] });
   const preview = AccessTakeOverPreview.parse({
     stays: [], kept: [], removed: [{ email: 'stranger@example.org', match: 'nobody', outcome: 'removed' }],
-    held: true, holds: [{ guard: 'G3', scope: 'account_removals', approvable: true, reason: 'Turning off the Cloudflare access of 1 more account would make 4 within 24 hours.' }],
+    held: true, holds: [{ guard: 'G3', scope: 'account_removals', approvable: true, reason: '1 removal is waiting for approval: 4 in 24 hours would pass the limit (3, or a quarter of the dashboard’s emails).' }],
     confirmPhrase: 'take over 1', previewFingerprint: 'f3'.repeat(16),
   });
   const sent = await mockSync(page, () => base({ canManage: true, plan, takeOver: takeOver() }), {}, {
     '/api/admin/access-sync/take-over/preview': () => preview,
-    '/api/admin/access-sync/take-over': () => new Refusal(409, 'preview_changed', 'What this take-over would lead to has changed since you reviewed it (for example a hold has lapsed or applies now). Look at it again before confirming.'),
+    '/api/admin/access-sync/take-over': () => new Refusal(409, 'preview_changed', 'What this take-over would do has changed since you reviewed it. Look at it again before confirming.'),
   });
   test.skip(!ownerLoginAvailable, 'the take-over is owner-only; owner dev sign-in needs a local server without DEV_AUTH_KEY');
   await devLogin(page, 'owner');
@@ -540,7 +543,7 @@ test('while the sync is paused, an email someone holds waits for a resume before
   await page.goto('/officers');
   await settle(page);
   const held = page.locator('[data-takeover-taken-item="riley.hand@example.org"]');
-  await expect(held).toContainText('resume it to release this email');
+  await expect(held).toContainText('Resume it to release this email');
   await expect(held.locator('[data-takeover-release]')).toHaveCount(0);
   // Nobody holds this one: it can be released while paused, with no read.
   await expect(page.locator('[data-takeover-taken-item="stranger@example.org"] [data-takeover-release]')).toBeVisible();
@@ -561,14 +564,14 @@ test('a coordinator is told only an owner can take emails over, and an owner see
 
   current = base({
     canManage: true, plan,
-    takeOver: takeOver({ allowed: false, refused: 'stale', reason: 'This list is from a read of the group more than 15 minutes ago. The dashboard is reading the group again: look again in a minute.' }),
+    takeOver: takeOver({ allowed: false, refused: 'stale', reason: 'This list is over 15 minutes old. Look again in a minute, once the dashboard has read the group again.' }),
   });
   test.skip(!ownerLoginAvailable, 'Requires local owner sign-in'); // the take-over is owner-only
   await devLogin(page, 'owner');
   await page.goto('/officers');
   await settle(page);
   await page.locator('[data-access-sync] summary').click();
-  await expect(page.locator('[data-takeover-refused="stale"]')).toContainText('more than 15 minutes ago');
+  await expect(page.locator('[data-takeover-refused="stale"]')).toContainText('over 15 minutes old');
 });
 
 for (const theme of THEMES) {

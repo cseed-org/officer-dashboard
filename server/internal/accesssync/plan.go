@@ -166,14 +166,14 @@ var (
 		// This pass on its own: everything waits for someone with Approve sign-in changes.
 		if (r > 0 && (r > HoldRemovals || r*HoldQuarterDen > atLeast(managed))) || a > HoldAdditions {
 			return &Hold{Guard: "G3", Scope: "all", Approvable: true,
-				Reason: "This pass would add " + itoa(a) + " and turn off the Cloudflare access of " + itoa(r) + " accounts at once, more than the sync makes on its own (over 3 accounts or over a quarter of the dashboard's emails, or over 10 additions)."}
+				Reason: "This pass would add " + itoa(a) + " and remove " + itoa(r) + " at once, over the limit (3 removals or a quarter of the dashboard's emails, or 10 additions). It waits for someone with Approve sign-in changes."}
 		}
 		// Counted over the last 24 hours as well, so turning people off one at a time is held at
 		// the same point. Only those removals wait: additions and invite emails leaving go on.
 		window := r + in.RecentRemovals
 		if r > 0 && (window > HoldRemovals || window*HoldQuarterDen > atLeast(managed+in.RecentRemovals)) {
 			return &Hold{Guard: "G3", Scope: "account_removals", Approvable: true,
-				Reason: "Turning off the Cloudflare access of " + itoa(r) + " more accounts would make " + itoa(window) + " within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for someone with Approve sign-in changes, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through."}
+				Reason: countNoun(r, "removal is", "removals are") + " waiting for approval: " + itoa(window) + " in 24 hours would pass the limit (3, or a quarter of the dashboard's emails). Someone with Approve sign-in changes can approve " + pick(r, "it", "them") + ", or " + pick(r, "it goes", "they go") + " through once earlier removals are 24 hours old."}
 		}
 		return nil
 	}
@@ -191,17 +191,17 @@ var (
 	g5Drift = func(in *Input, p *Plan) *Hold {
 		if p.Drift && len(p.Removes) > 0 {
 			return &Hold{Guard: "G5", Scope: "removals", Approvable: true,
-				Reason: "The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for someone with Approve sign-in changes; additions still go through."}
+				Reason: "The Access group changed outside the dashboard (a hand edit or a restored database). Removals wait for someone with Approve sign-in changes."}
 		}
 		return nil
 	}
 	// G7: the first pass for a group is a preview someone with Approve sign-in changes starts.
 	g7Preview = func(in *Input, p *Plan) *Hold {
 		if p.Preview {
-			reason := "The sync hasn't been started for this group yet. Review who it would add, then press Start syncing."
+			reason := "The sync hasn't started for this group yet. Review who it would add, then press Start syncing."
 			if in.State.GroupID != nil && *in.State.GroupID != in.GroupID {
-				reason += " This is a different group from the one the sync used before. Starting drops " + itoa(in.QueuedRevocations) +
-					" session endings still queued for the old group, and the old group keeps every email the dashboard put in it: remove them there by hand."
+				reason += " This is a new group: starting drops " + itoa(in.QueuedRevocations) +
+					" queued session endings, and the old group keeps its emails until you remove them by hand."
 			}
 			return &Hold{Guard: "G7", Scope: "all", Approvable: true, Reason: reason}
 		}
@@ -223,8 +223,8 @@ var (
 		}
 		if name == "officers" || name == "launchpad" || other > 0 {
 			return &Hold{Guard: "group", Scope: "all", Approvable: false,
-				Reason: "The group in CLOUDFLARE_ACCESS_SYNC_GROUP_ID is named \"" + in.Group.Name + "\" and already holds " + itoa(len(in.Group.Include)) + " entries (" + itoa(other) +
-					" of them not plain emails). The sync must write a new group of its own, never Officers or Launchpad. Check the group ID in dashboard.env."}
+				Reason: "The configured group \"" + in.Group.Name + "\" isn't the sync's own (" + itoa(len(in.Group.Include)) + " entries, " + itoa(other) +
+					" not plain emails). Set the group ID in dashboard.env to a new group, never Officers or Launchpad."}
 		}
 		return nil
 	}
@@ -468,6 +468,17 @@ func sortedMembers(m map[string]store.AccessMember) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// countNoun writes n with the singular or plural phrase after it ("1 removal is", "2 removals are").
+func countNoun(n int, one, many string) string { return itoa(n) + " " + pick(n, one, many) }
+
+// pick returns one when n is 1, otherwise many.
+func pick(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 func itoa(n int) string {

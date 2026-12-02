@@ -123,7 +123,7 @@ function SignInAttentionList({ items, onOpen }: { items: SignInAttention[]; onOp
         <strong>
           {items.length === 1 ? '1 active person’s sign-in email needs' : `${items.length} active people’s sign-in emails need`} a look.
         </strong>{' '}
-        Someone with no sign-in email cannot be sent a one-time code: give them a school email under Manage, or it is filled in the next time they sign in through Cloudflare. A conflict stays here until you change that person’s emails.
+        Without one they get no one-time code. Fix each under Manage.
       </p>
       <ul class="access-sync-list">
         {items.map((a) => (
@@ -136,12 +136,12 @@ function SignInAttentionList({ items, onOpen }: { items: SignInAttention[]; onOp
                 {' '}
                 {a.source === 'migration' ? 'has the school email' : 'signed in to Cloudflare as'} <span class="mono">{a.email}</span>
                 {a.heldBy
-                  ? `, which is already the sign-in email ${a.heldBy === 'invite' ? `on the open invite for ${a.heldByName}` : `of ${a.heldByName}`}. Nothing was changed: give one of them a different address.`
-                  : ', which is not their sign-in email. Nothing was changed: if it is the right address, set it under Manage.'}
+                  ? `, already the sign-in email ${a.heldBy === 'invite' ? `on the open invite for ${a.heldByName}` : `of ${a.heldByName}`}. Give one of them a different address.`
+                  : ', not their sign-in email. If it’s right, set it under Manage.'}
               </span>
             ) : a.kind === 'unconfirmed' ? (
               <span class="small">
-                {' '}has <span class="mono">{a.email}</span> on record, typed by themself, and no sign-in email yet. Open them and confirm it under Manage, or it is confirmed when they sign in through Cloudflare with it.
+                {' '}typed <span class="mono">{a.email}</span> themself and has no sign-in email yet. Confirm it under Manage, or it’s confirmed when they sign in with it.
               </span>
             ) : (
               <span class="small"> has no sign-in email.</span>
@@ -229,7 +229,7 @@ function DMStatus({ dm, at }: { dm: DMResult; at?: string | null }) {
   if (dm.status === 'skipped') return null;
   return (
     <div class={`invite-status${dm.status === 'failed' ? ' invite-status--failed' : ''}`} role={dm.status === 'failed' ? 'alert' : 'status'} data-dm-status={dm.status}>
-      <span class="invite-status-text">{dm.message ?? 'The DM was not sent.'} Copy the link below instead.</span>
+      <span class="invite-status-text">{dm.message ?? 'Discord couldn’t deliver the invite.'} Copy the link below instead.</span>
     </div>
   );
 }
@@ -443,7 +443,7 @@ export function InviteDialog({
             <label class="choice">
               <input type="checkbox" checked={dm} disabled={!dmConfigured} onChange={(e) => setDm((e.target as HTMLInputElement).checked)} data-invite-dm />
               <span class="choice-title">Discord message</span>
-              <span class="choice-sub">{dmConfigured === null ? 'The Discord bot’s status could not be checked.' : dmConfigured ? 'The Discord bot sends the invitation link as a direct message.' : 'Not available: no Discord bot token is saved.'}</span>
+              <span class="choice-sub">{dmConfigured === null ? 'Couldn’t check the Discord bot.' : dmConfigured ? 'The Discord bot sends the invitation link as a direct message.' : 'Not available: no Discord bot token is saved.'}</span>
             </label>
             <label class="choice">
               <input type="checkbox" checked={link} onChange={(e) => setLink((e.target as HTMLInputElement).checked)} data-invite-copy />
@@ -453,10 +453,10 @@ export function InviteDialog({
           </div>
           <p class="field-hint" id="inv-method-hint">
             {dmConfigured === null
-              ? 'The Discord bot’s status could not be checked, so invitations are copy-link only for now. Reload the page to check again.'
+              ? 'Couldn’t check the Discord bot, so invitations are copy-link only. Reload to check again.'
               : dmConfigured
                 ? 'Select one or both. The invitation is valid for 7 days and can be used by this Discord account only.'
-                : 'Discord messages are not set up (the Discord bot token is missing), so invitations are copy-link only for now. The invitation is valid for 7 days and can be used by this Discord account only.'}
+                : 'Discord messages aren’t set up, so invitations are copy-link only. The invitation is valid for 7 days and can be used by this Discord account only.'}
           </p>
           {fe('method')}
         </fieldset>
@@ -740,7 +740,7 @@ function InvitesSection({
         setFreshLink({ id: i.id, link: r.link });
         const ok = await copy(r.link);
         setNote(ok ? `New link for ${i.name} copied ✓. Earlier links for this invite stopped working.` : `New link for ${i.name} is below. Earlier links stopped working.`);
-      } else setNote(r.dm.status === 'sent' ? `DM sent ✓ to ${i.name}, ${fmtDateTime(r.dm.sentAt)}.` : `${r.dm.message ?? 'The DM failed.'}`);
+      } else setNote(r.dm.status === 'sent' ? `DM sent ✓ to ${i.name}, ${fmtDateTime(r.dm.sentAt)}.` : `${r.dm.message ?? 'Discord couldn’t deliver the invite.'} Use Copy link instead.`);
       onChanged();
     } catch (e) {
       setNote(errText(e, 'That didn’t work.'));
@@ -1005,11 +1005,11 @@ function OfficerDrawer({
         ok: true,
         text: syncOn
           ? syncPhase === 'paused'
-            ? 'Saved ✓ The Cloudflare access sync is paused: Cloudflare changes when someone with Approve sign-in changes resumes it.'
+            ? 'Saved ✓ Cloudflare changes when someone with Approve sign-in changes resumes the paused sync.'
             : syncPhase === 'not_started'
-              ? 'Saved ✓ Cloudflare changes once someone with Approve sign-in changes starts the Cloudflare access sync.'
+              ? 'Saved ✓ Cloudflare changes once someone with Approve sign-in changes starts the sync.'
               : syncPhase === 'held'
-                ? 'Saved ✓ Cloudflare changes are held for someone with Approve sign-in changes to review; the chip shows where this one stands.'
+                ? 'Saved ✓ Cloudflare changes wait for someone with Approve sign-in changes; the chip shows where this one stands.'
                 : 'Saved ✓ Cloudflare changes when the sync next runs, usually within seconds; the chip shows where it stands.'
           : 'Saved ✓ Nothing changed in Cloudflare.',
       });
@@ -1043,7 +1043,7 @@ function OfficerDrawer({
     const email = o.accessEmail;
     confirm({
       title: 'Restore Cloudflare access?',
-      body: `Someone removed ${email} from the dashboard’s Cloudflare Access group by hand, on purpose. Check with them first. Restoring puts it back on the next pass, and owners get an alert.`,
+      body: `Someone removed ${email} from the Cloudflare Access group by hand, on purpose. Check with them first: restoring puts it back on the next pass and alerts owners.`,
       go: 'Restore access',
       run: () => doRestore(email),
     });

@@ -312,7 +312,7 @@ func (c *Ctx) inviteCreate() error {
 func (c *Ctx) sendInviteDM(i *store.Invite, inviter *store.User, link string) DMResult {
 	dm := c.S.dm() // read once: an owner can remove the bot token meanwhile
 	if dm == nil {
-		msg := "Discord DMs aren't set up (no DISCORD_BOT_TOKEN). Copy the link and send it yourself."
+		msg := "Discord DMs aren't set up."
 		return DMResult{Status: "not_configured", Message: &msg}
 	}
 	team := strings.Join(i.SubteamIDs, ", ")
@@ -335,7 +335,7 @@ func (c *Ctx) sendInviteDM(i *store.Invite, inviter *store.User, link string) DM
 		i.Name, inviter.Name, org, team, link, time.UnixMilli(*i.ExpiresAt).In(c.S.effectiveZone(c.Context(), "")).Format("Mon, Jan 2"))
 	if err := dm.SendDM(c.Context(), i.DiscordID, content); err != nil {
 		var de *notify.DMError
-		msg := "The Discord DM failed. Copy the link instead."
+		msg := "Discord couldn't deliver the invite."
 		if errors.As(err, &de) {
 			msg = de.Msg
 			c.S.log.Warn("invite DM failed", "invite", i.ID, "status", de.Status, "code", de.Code)

@@ -170,7 +170,7 @@ func (c *Ctx) userEmailPatch(ctx context.Context, q *store.Queries, target *stor
 		if c.S.cfg.Access != nil {
 			proof, _ := c.R.Context().Value(accessEmailKey{}).(string)
 			if eff == nil || proof == "" || *eff != proof {
-				return patch, false, forbidden("Cloudflare sign-in checks are on, so you can change your own sign-in email only to the address you are signed in with. Sign in through Cloudflare with the new address, then save again.")
+				return patch, false, forbidden("You can only change your own sign-in email to the address you signed in with. Sign in through Cloudflare with the new address, then save again.")
 			}
 		}
 	}

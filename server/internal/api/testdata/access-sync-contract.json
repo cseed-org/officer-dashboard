@@ -34,13 +34,13 @@
       "holds": [
         {
           "guard": "G3",
-          "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for someone with Approve sign-in changes, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
+          "reason": "1 removal is waiting for approval: 2 in 24 hours would pass the limit (3, or a quarter of the dashboard's emails). Someone with Approve sign-in changes can approve it, or it goes through once earlier removals are 24 hours old.",
           "scope": "account_removals",
           "approvable": true
         },
         {
           "guard": "G5",
-          "reason": "The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for someone with Approve sign-in changes; additions still go through.",
+          "reason": "The Access group changed outside the dashboard (a hand edit or a restored database). Removals wait for someone with Approve sign-in changes.",
           "scope": "removals",
           "approvable": true
         }
@@ -73,13 +73,13 @@
         "holds": [
           {
             "guard": "G3",
-            "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for someone with Approve sign-in changes, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
+            "reason": "1 removal is waiting for approval: 2 in 24 hours would pass the limit (3, or a quarter of the dashboard's emails). Someone with Approve sign-in changes can approve it, or it goes through once earlier removals are 24 hours old.",
             "scope": "account_removals",
             "approvable": true
           },
           {
             "guard": "G5",
-            "reason": "The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for someone with Approve sign-in changes; additions still go through.",
+            "reason": "The Access group changed outside the dashboard (a hand edit or a restored database). Removals wait for someone with Approve sign-in changes.",
             "scope": "removals",
             "approvable": true
           }
@@ -94,13 +94,13 @@
       "holds": [
         {
           "guard": "G3",
-          "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for someone with Approve sign-in changes, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
+          "reason": "1 removal is waiting for approval: 2 in 24 hours would pass the limit (3, or a quarter of the dashboard's emails). Someone with Approve sign-in changes can approve it, or it goes through once earlier removals are 24 hours old.",
           "scope": "account_removals",
           "approvable": true
         },
         {
           "guard": "G5",
-          "reason": "The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for someone with Approve sign-in changes; additions still go through.",
+          "reason": "The Access group changed outside the dashboard (a hand edit or a restored database). Removals wait for someone with Approve sign-in changes.",
           "scope": "removals",
           "approvable": true
         }
@@ -182,13 +182,13 @@
       "holds": [
         {
           "guard": "G3",
-          "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for someone with Approve sign-in changes, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
+          "reason": "1 removal is waiting for approval: 2 in 24 hours would pass the limit (3, or a quarter of the dashboard's emails). Someone with Approve sign-in changes can approve it, or it goes through once earlier removals are 24 hours old.",
           "scope": "account_removals",
           "approvable": true
         },
         {
           "guard": "G5",
-          "reason": "The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for someone with Approve sign-in changes; additions still go through.",
+          "reason": "The Access group changed outside the dashboard (a hand edit or a restored database). Removals wait for someone with Approve sign-in changes.",
           "scope": "removals",
           "approvable": true
         }
@@ -211,13 +211,13 @@
     "holds": [
       {
         "guard": "G3",
-        "reason": "Turning off the Cloudflare access of 1 more accounts would make 2 within 24 hours, more than the sync makes on its own (over 3, or over a quarter of the dashboard's emails). Those removals wait for someone with Approve sign-in changes, or until earlier removals are more than 24 hours old; additions and invite emails leaving still go through.",
+        "reason": "1 removal is waiting for approval: 2 in 24 hours would pass the limit (3, or a quarter of the dashboard's emails). Someone with Approve sign-in changes can approve it, or it goes through once earlier removals are 24 hours old.",
         "scope": "account_removals",
         "approvable": true
       },
       {
         "guard": "G5",
-        "reason": "The Access group changed outside the dashboard since its last write (a hand edit, or this database was restored from a backup). Removals wait for someone with Approve sign-in changes; additions still go through.",
+        "reason": "The Access group changed outside the dashboard (a hand edit or a restored database). Removals wait for someone with Approve sign-in changes.",
         "scope": "removals",
         "approvable": true
       }
@@ -231,7 +231,7 @@
       "details": {
         "reason": "preview_changed"
       },
-      "message": "What this take-over would lead to has changed since you reviewed it (for example a hold has lapsed or applies now). Look at it again before confirming."
+      "message": "What this take-over would do has changed since you reviewed it. Look at it again before confirming."
     }
   }
 }

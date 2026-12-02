@@ -93,7 +93,7 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   await expect(picker.locator('[data-email-count]')).toHaveText('1 of 5 saved');
   // Saving an address updates the step: Continue (not "Set up later").
   await expect(page.locator('[data-onb-next]')).toHaveText('Continue');
-  await expect(page.locator('[data-ics-status]')).toContainText('not configured');
+  await expect(page.locator('[data-ics-status]')).toContainText('aren’t set up');
   await page.getByLabel('Google Calendar sync').check();
   await expect(page.locator('[data-google-status]')).toContainText('not configured');
   await page.getByLabel('.ics email invites').check();
@@ -244,3 +244,31 @@ for (const theme of THEMES) {
     await page.screenshot({ path: `test-results/officers-invite-${info.project.name}-${theme}.png` });
   });
 }
+
+test('a failed invite DM says once, in the dialog, to copy the link instead', async ({ page }) => {
+  // The server's DM messages say only what happened; the dialog adds the action exactly once (D-29).
+  await page.route('**/api/invites', async (r) => {
+    const res = await r.fetch();
+    const json = await res.json();
+    if (r.request().method() === 'GET') json.dmConfigured = true;
+    else json.dm = { status: 'failed', sentAt: null, message: 'Discord couldn’t deliver the invite.' };
+    await r.fulfill({ response: res, json });
+  });
+  await devLogin(page, 'coordinator');
+  await page.goto('/officers');
+  await settle(page);
+  await page.locator('[data-open-invite]').click();
+  const d = openDialog(page);
+  const id = inviteeId();
+  await d.getByLabel('Name').fill('Unreachable Invitee');
+  await d.getByLabel('Discord user ID').fill(id);
+  await d.locator('[data-invite-school-email]').fill(`unreachable.${id}@example.org`);
+  await d.locator('#inv-team').getByLabel('Events', { exact: true }).check();
+  await d.locator('[data-invite-dm]').check();
+  await d.locator('[data-invite-copy]').uncheck();
+  await d.locator('[data-send-invite]').click();
+  const status = d.locator('[data-dm-status="failed"]');
+  await expect(status).toHaveText('Discord couldn’t deliver the invite. Copy the link below instead.');
+  await expect(d.locator('[data-invite-link] code')).toContainText('/login?invite=');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});

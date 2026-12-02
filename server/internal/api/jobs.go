@@ -293,7 +293,7 @@ func (c *Ctx) agentJobComplete() error {
 			// attempt is recorded and the request stays `fulfilling` for an Approve purchases holder to settle.
 			ceiling := purchases.MaxAgentSettlementCents(r.TotalCents, c.S.cfg.Tolerance)
 			if in.Done.ActualCents > ceiling {
-				heldMsg = fmt.Sprintf("Actual %s exceeds the approved %s plus tolerance (max %s); held for review by someone who can approve purchases",
+				heldMsg = fmt.Sprintf("Actual %s is over the approved %s plus tolerance (max %s). Held for someone with Approve purchases.",
 					money.Format(in.Done.ActualCents), money.Format(r.TotalCents), money.Format(ceiling))
 				// Terminal for the agent: the claim is cleared and the job is out of `queued`,
 				// so neither a later complete/failed nor a claim can re-queue it and trigger a

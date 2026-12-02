@@ -8,7 +8,7 @@ import { errorMessage } from '../components/states';
 const RESULT: Record<string, { tone: 'positive' | 'negative' | 'info'; text: string }> = {
   connected: { tone: 'positive', text: 'Org Google account connected. The four calendars are being set up and shared with officers.' },
   failed: { tone: 'negative', text: 'Google sign-in was cancelled or failed. Nothing changed; try Connect again.' },
-  scope_required: { tone: 'negative', text: 'Google did not grant calendar access. Connect again and allow “See, edit, share and permanently delete all the calendars”.' },
+  scope_required: { tone: 'negative', text: 'Google didn’t grant calendar access. Connect again and allow access to the calendars.' },
   not_configured: { tone: 'info', text: 'Google Calendar OAuth is not configured on this dashboard yet.' },
 };
 
@@ -73,8 +73,7 @@ export function OrgGooglePanel() {
         {st.connected ? (
           <>
             <p class="notice notice--attention">
-              Connected as <strong data-org-google-email>{st.email}</strong>, but Google Calendar OAuth is no longer configured on this dashboard, so nothing
-              syncs until it is.
+              Connected as <strong data-org-google-email>{st.email}</strong>, but Google Calendar OAuth isn’t configured any more, so nothing syncs.
             </p>
             <div class="action-row">
               <button type="button" class="btn" onClick={() => setConfirming(true)} disabled={busy} data-org-google-disconnect>
@@ -83,7 +82,7 @@ export function OrgGooglePanel() {
             </div>
           </>
         ) : (
-          <p class="notice notice--attention">Google Calendar OAuth isn’t configured on this dashboard, so the org account can’t be connected yet.</p>
+          <p class="notice notice--attention">Google Calendar OAuth isn’t configured, so the org account can’t be connected yet.</p>
         )}
         <p class="field-hint" style={{ overflowWrap: 'anywhere' }}>
           An owner sets <code>GOOGLE_OAUTH_CLIENT_ID</code> and <code>GOOGLE_OAUTH_CLIENT_SECRET</code> (the same Google OAuth client as officers’ calendar sync) and adds{' '}
@@ -108,11 +107,11 @@ export function OrgGooglePanel() {
         )}
         {trouble && (
           <p class="notice notice--attention" role="status" data-org-google-warning>
-            {st.needsReconnect ? 'Google revoked the dashboard’s access to the org account. Reconnect to resume syncing.' : 'The last sync with Google failed.'}
+            {st.needsReconnect ? 'Google revoked access to the org account. Reconnect to resume syncing.' : 'The last sync with Google failed.'}
             {st.lastSyncError && (
               <>
                 {' '}
-                <span class="muted">Error: {st.lastSyncError}</span>
+                <span class="muted">{st.lastSyncError}</span>
               </>
             )}
           </p>

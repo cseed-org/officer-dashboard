@@ -96,11 +96,11 @@ export default function AdminUsersView({ me, adding, onCloseAdd }: { me: Current
             // Whether Cloudflare will send them a code yet depends on the sign-in list sync.
             const s = sync.status === 'ready' ? sync.data : null;
             const code = !s ? '' : !s.configured
-              ? ' The dashboard isn’t managing the Cloudflare sign-in list on this server, so they will not get a sign-in code until you add their school email to the Officers group in Cloudflare by hand.'
+              ? ' Add their school email to the Officers group in Cloudflare by hand, or they get no sign-in code.'
               : !s.started
-                ? ' They will not get a sign-in code until someone with Approve sign-in changes approves the first sync of the sign-in list (Officers page, Cloudflare access).'
+                ? ' They get no sign-in code until someone with Approve sign-in changes approves the first sync.'
                 : s.paused
-                  ? ' They will not get a sign-in code until someone with Approve sign-in changes resumes the sign-in list sync.'
+                  ? ' They get no sign-in code until someone with Approve sign-in changes resumes the paused sync.'
                   : '';
             setNotice({ tone: 'positive', text: `${u.name} can now sign in with Discord. They’ll set up their profile first.${code}`, n: Date.now(), carried });
             onCloseAdd();

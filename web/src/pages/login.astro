@@ -43,7 +43,7 @@ const SCRIPT = `(function(){function safe(r){if(!r||r.charAt(0)!=='/'||r.charAt(
     {/* Developer mode: only a dev build with DEV_AUTH=1 answers /auth/dev/info (and, with
          DEV_AUTH_KEY set, only for a visitor holding the key), so production never shows this. */}
     <template data-dev-panel>
-      <section class="notice notice--attention dev-panel" aria-labelledby="dev-panel-h" data-dev-panel-shown>
+      <section class="notice notice--info dev-panel" aria-labelledby="dev-panel-h" data-dev-panel-shown>
         <h2 id="dev-panel-h" class="dev-panel-title">Developer mode</h2>
         <p class="small muted flush">Skip Discord and continue as</p>
         <div class="dev-panel-roles">

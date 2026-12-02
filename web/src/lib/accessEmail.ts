@@ -124,17 +124,17 @@ export function inviteCodeNotice(access: AccessState | undefined): string | null
     case 'by_hand':
       return null;
     case 'not_started':
-      return 'Saved, but they will not get a sign-in code yet: someone with Approve sign-in changes has to approve the first sync of the sign-in list (Officers page, Cloudflare access, or the Setup page).';
+      return 'Saved. They get no sign-in code until someone with Approve sign-in changes approves the first sync.';
     case 'held':
-      return 'Saved, but they will not get a sign-in code yet: this change is held for someone with Approve sign-in changes to review on the Officers page.';
+      return 'Saved. They get no sign-in code until someone with Approve sign-in changes approves this change.';
     case 'paused':
-      return 'Saved, but they will not get a sign-in code yet: the sign-in list sync is paused until someone with Approve sign-in changes resumes it.';
+      return 'Saved. They get no sign-in code until someone with Approve sign-in changes resumes the paused sync.';
     case 'waiting':
     case 'not_checked':
-      return 'Saved. They will get a sign-in code once the dashboard reaches Cloudflare; until then they cannot sign in.';
+      return 'Saved. They can sign in once the dashboard reaches Cloudflare.';
     case 'removed_by_hand':
-      return 'Saved, but they will not get a sign-in code: someone removed this address in Cloudflare by hand. Someone with Approve sign-in changes can restore it on the Officers page.';
+      return 'Saved, but this address was removed in Cloudflare by hand. Someone with Approve sign-in changes can restore it.';
     default:
-      return 'Saved, but they will not get a sign-in code yet: the dashboard isn’t managing the Cloudflare sign-in list on this server. Add this address to the Officers group in Cloudflare by hand.';
+      return 'Saved. Add this address to the Officers group in Cloudflare by hand, or they get no sign-in code.';
   }
 }

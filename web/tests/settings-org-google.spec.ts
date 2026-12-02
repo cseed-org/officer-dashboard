@@ -119,7 +119,7 @@ test('org Google card: every state, as the owner', async ({ page }, info) => {
   // The result Google consent returns with is shown once: the parameter leaves the URL.
   await page.goto('/settings?orgGoogle=scope_required#org-google');
   await settle(page);
-  await expect(card(page).locator('[data-org-google-note]')).toContainText('did not grant calendar access');
+  await expect(card(page).locator('[data-org-google-note]')).toContainText('didn’t grant calendar access');
   await expect(page).toHaveURL(/\/settings#org-google$/);
   await page.reload();
   await settle(page);
@@ -176,7 +176,7 @@ test('org Google card: officers do not see it; /calendar tells every role when s
   await page.reload();
   await settle(page);
   await expect(notice).toHaveAttribute('data-google', 'revoked');
-  await expect(notice).toContainText('needs reconnecting');
+  await expect(notice).toContainText('reconnect the org account');
   // Connected, but the last pass failed.
   await mockSync(page, true, true);
   await page.reload();

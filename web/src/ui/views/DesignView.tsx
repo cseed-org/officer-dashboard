@@ -1080,7 +1080,7 @@ function NoDesignTeam({ canManageTeams }: { canManageTeams: boolean }) {
   if (hasTeam === null) return null;
   return (
     <p class="notice notice--attention" data-no-design-team>
-      {hasTeam ? 'Nobody is on a team that handles design requests yet, so no one can pick these up.' : 'No team handles design requests yet, so no one can pick these up.'}{' '}
+      {hasTeam ? 'Nobody on a team handles design requests yet, so no one can pick these up.' : 'No team handles design requests yet, so no one can pick these up.'}{' '}
       {canManageTeams ? <a href="/settings#teams">Manage teams in Settings</a> : 'Ask someone who manages teams to set one up.'}
     </p>
   );

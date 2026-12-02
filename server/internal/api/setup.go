@@ -138,10 +138,10 @@ func (c *Ctx) setupStatus() error {
 	add("bootstrap-owner", "Bootstrap owner", s.cfg.Setup.BootstrapOwner, "Set BOOTSTRAP_OWNER_DISCORD_ID and BOOTSTRAP_OWNER_NAME in host configuration. Existing ownership survives restarts.")
 	if s.sealingMismatch.Load() {
 		entries = append(entries, setupIntegration{"sealing-key", "Token sealing key", "error",
-			"The token sealing key on this host does not match the one the stored Google tokens were sealed with. Nothing was rewritten; Google connections and changes of the Google OAuth client are paused. " + sealingKeyMismatchFix,
+			"The token sealing key does not match the stored Google tokens, so Google connections and client changes are paused. " + sealingKeyMismatchFix,
 			"env", docsURL})
 	} else {
-		add("sealing-key", "Token sealing key", len(s.cfg.SealingKey) > 0, "Run scripts/setup host --yes on the host and recreate the dashboard container: it creates secrets/app/token-sealing-key, which stored Google tokens are sealed with. Until then they are sealed with the Google OAuth client secret, which cannot be changed in Settings, Connections.")
+		add("sealing-key", "Token sealing key", len(s.cfg.SealingKey) > 0, "Run scripts/setup host --yes on the host, then recreate the dashboard container. Until then the Google OAuth client can't be changed in Settings.")
 	}
 	steps, err := c.setupSteps()
 	if err != nil {
@@ -225,7 +225,7 @@ func (c *Ctx) setupSteps() ([]setupStep, error) {
 		where = "scripts/setup apply --token-file <values-dir>/cloudflare-token --access-sync-token-file <values-dir>/cloudflare-access-sync-token (docs/deploy/updating.md, the one-time sign-in emails step)"
 	}
 	step("tokens", "Service token expiry", "unknown",
-		"The expiry dates are in setup-state.json on the host, which only root can read, so the dashboard cannot check them. The command warns 30 days before a token expires.", verify)
+		"Only root can read the expiry dates, so the dashboard can't check them. The command warns 30 days before a token expires.", verify)
 	step("access-sync", "Access sync", syncState, sum.Detail, where)
 	return steps, nil
 }

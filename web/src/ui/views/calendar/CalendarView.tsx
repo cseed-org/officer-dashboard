@@ -218,9 +218,9 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
             <div class="notice notice--attention orgcal-google" role="status" data-google={!sync.connected ? (sync.problem ? 'revoked' : 'not-connected') : 'sync-problem'}>
               {!sync.connected
                 ? sync.problem
-                  ? 'Google Calendar sync has stopped: the org account needs reconnecting. Meetings are saved here, but nothing reaches Google and no invites go out until it is reconnected.'
-                  : 'Google Calendar isn’t connected. Meetings are saved here, but nothing reaches Google and no invites go out until it is.'
-                : 'The last sync with Google Calendar failed, so recent changes may not have reached Google or invitees yet.'}{' '}
+                  ? 'Google Calendar sync stopped: reconnect the org account. Meetings are saved, but no invites go out until then.'
+                  : 'Google Calendar isn’t connected. Meetings are saved, but no invites go out until it is.'
+                : 'The last Google Calendar sync failed, so recent changes may not have reached invitees.'}{' '}
               {can(me, 'manage_connections') ? (
                 <a href="/setup#org-calendar" data-google-settings>
                   {sync.connected ? 'Check it in Setup →' : 'Connect it in Setup →'}

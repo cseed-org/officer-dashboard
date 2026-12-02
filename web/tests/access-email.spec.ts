@@ -64,7 +64,7 @@ test('the invite dialog refuses an empty school email; the personal email is opt
   await d.locator('[data-send-invite]').click();
   await expect(d.locator('[data-invite-link] code')).toContainText('/login?invite=');
   expect(posted).toBe(1);
-  await expect(d.locator('[data-invite-no-code="sync_off"]')).toContainText('will not get a sign-in code yet');
+  await expect(d.locator('[data-invite-no-code="sync_off"]')).toContainText('or they get no sign-in code');
   await d.getByRole('button', { name: 'Done' }).click();
 
   await page.getByRole('tab', { name: 'Invites', exact: true }).click();
@@ -332,7 +332,7 @@ test('an unconfirmed school email is listed and an admin confirms it in the draw
   await settle(page);
   const item = page.locator('[data-sign-in-attention-item="unconfirmed"]');
   await expect(item).toContainText('riley@school.example');
-  await expect(item).toContainText('typed by themself');
+  await expect(item).toContainText('themself and has no sign-in email yet');
   await item.getByRole('button', { name: 'Riley Park' }).click();
   await openDialog(page).getByRole('tab', { name: 'Manage', exact: true }).click();
   const confirm = openDialog(page).locator('[data-access-email-confirm]');

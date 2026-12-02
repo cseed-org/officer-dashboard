@@ -40,7 +40,7 @@ func TestATwentyFourHourHoldLiftsWhenEarlierRemovalsAgeOut(t *testing.T) {
 	if err != nil || !p.Held || len(p.Holds) != 1 || p.Holds[0].Guard != "G3" {
 		t.Fatalf("setup: %v %+v", err, p)
 	}
-	if !strings.Contains(p.Holds[0].Reason, "or until earlier removals are more than 24 hours old") {
+	if !strings.Contains(p.Holds[0].Reason, "once earlier removals are 24 hours old") {
 		t.Fatalf("the hold's reason doesn't say it lapses: %q", p.Holds[0].Reason)
 	}
 	var alert string
@@ -49,7 +49,7 @@ func TestATwentyFourHourHoldLiftsWhenEarlierRemovalsAgeOut(t *testing.T) {
 			alert = a
 		}
 	}
-	if !strings.Contains(alert, "at the latest 24 hours after the most recent one, which can be within hours") {
+	if !strings.Contains(alert, "or the hold lapses (within 24 hours for the removal limit)") {
 		t.Fatalf("alert = %q", alert)
 	}
 	_ = e.pass()
