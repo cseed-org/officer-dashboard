@@ -271,7 +271,10 @@ export const SearchResult = z.object({
 });
 export type SearchResult = z.infer<typeof SearchResult>;
 
-/** Users and accounts appear only for directors. Best matches first, at most `limit` results. */
+/**
+ * Users need Edit officers; accounts and other officers' drafts need Approve purchases (owners
+ * hold both). Best matches first, at most `limit` results.
+ */
 export const SearchResponse = z.object({ results: z.array(SearchResult) });
 export type SearchResponse = z.infer<typeof SearchResponse>;
 

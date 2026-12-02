@@ -96,7 +96,7 @@ func Fields(e Event) []embedField {
 	add("Agent reported", cents(e.AttemptedCents))
 	add("Approved", cents(e.ApprovedCents))
 	add("requester", e.Requester)
-	add("director", e.Director)
+	add("decided by", e.Director)
 	add("status", e.Status)
 	add("comment", e.Comment)
 	add("reason", e.Reason)

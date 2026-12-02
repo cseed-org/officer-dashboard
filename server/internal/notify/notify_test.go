@@ -20,7 +20,7 @@ func TestDiscordEmbedForAHeldSettlement(t *testing.T) {
 	defer srv.Close()
 	NewDiscord(srv.URL).Notify(context.Background(), Event{
 		Type: "request.held", RequestID: "r1", Number: "2027-0007", Title: "Arduino kits",
-		AttemptedCents: Cents(12501), ApprovedCents: Cents(10000), Reason: "held for director review",
+		AttemptedCents: Cents(12501), ApprovedCents: Cents(10000), Reason: "held for review by someone who can approve purchases",
 	}, "https://app.example/requests/r1")
 	if got["allowed_mentions"].(map[string]any)["parse"] == nil {
 		t.Error("mentions must be disabled with an empty parse list")
@@ -34,7 +34,7 @@ func TestDiscordEmbedForAHeldSettlement(t *testing.T) {
 		m := f.(map[string]any)
 		fields[m["name"].(string)] = m["value"].(string)
 	}
-	if fields["Agent reported"] != "$125.01" || fields["Approved"] != "$100.00" || fields["reason"] != "held for director review" {
+	if fields["Agent reported"] != "$125.01" || fields["Approved"] != "$100.00" || fields["reason"] != "held for review by someone who can approve purchases" {
 		t.Errorf("fields %v", fields)
 	}
 	if _, ok := fields["Amount"]; ok {

@@ -305,7 +305,7 @@ func makeRequestCore(cat *catalog, r *store.Request, approvals []store.Approval,
 		if held.ResultJSON != nil {
 			_ = json.Unmarshal([]byte(*held.ResultJSON), &res)
 		}
-		reason := "Held for director review"
+		reason := "Held for review by someone who can approve purchases"
 		if held.LastError != nil {
 			reason = *held.LastError
 		}

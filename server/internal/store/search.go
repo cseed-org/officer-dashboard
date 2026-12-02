@@ -10,7 +10,7 @@ import (
 //
 //	event:   Primary=name, A=starts_at ("" when tentative), B=location, C=tentative "from|to" or ""
 //	request: Primary=title, A=number, B=vendor, C=status
-//	user:    Primary=name, A=title, B=role, C=email
+//	user:    Primary=name, A=title, C=email
 //	account: Primary=name, A=code, B=type
 type SearchHit struct {
 	Kind    string
@@ -24,22 +24,36 @@ type SearchHit struct {
 	Sort int64
 }
 
-// Search finds matches for a plain-text query across events and requests, plus users and
-// accounts when includeDirectorKinds. Matching is case-insensitive on names, numbers,
-// vendors and emails using LIKE. FTS5 was measured against it and rejected: the tables
-// hold hundreds of rows, and an FTS index would add triggers and a sync step to save
+// SearchScope says what one viewer may find beyond events, contacts and submitted
+// requests. Each field follows the permission that guards the same records elsewhere;
+// the caller decides them.
+type SearchScope struct {
+	// ViewerID is the person searching; their own drafts always match.
+	ViewerID string
+	// AllDrafts lets other officers' draft requests match (Approve purchases, as in the
+	// request list).
+	AllDrafts bool
+	// People adds user accounts (Edit officers, as GET /api/admin/users).
+	People bool
+	// Accounts adds chart-of-accounts rows (Approve purchases, as GET /api/finance/accounts).
+	Accounts bool
+}
+
+// Search finds matches for a plain-text query across events, contacts and requests, plus
+// users and accounts when the scope allows them. Matching is case-insensitive on names,
+// numbers, vendors and emails using LIKE. FTS5 was measured against it and rejected: the
+// tables hold hundreds of rows, and an FTS index would add triggers and a sync step to save
 // microseconds. Each kind returns at most `limit` hits; the caller merges and trims.
-// Drafts are private to their requester and directors: with includeDirectorKinds false,
-// only viewerID's own drafts match.
-func (q *Queries) Search(ctx context.Context, text string, limit int, includeDirectorKinds bool, viewerID string) ([]SearchHit, error) {
+// Drafts are private to their requester unless scope.AllDrafts.
+func (q *Queries) Search(ctx context.Context, text string, limit int, scope SearchScope) ([]SearchHit, error) {
 	needle := Fold(strings.TrimSpace(text))
 	if needle == "" {
 		return nil, nil
 	}
 	contains := "%" + likeEscape(needle) + "%"
 	prefix := likeEscape(needle) + "%"
-	draftsOf := viewerID
-	if includeDirectorKinds {
+	draftsOf := scope.ViewerID
+	if scope.AllDrafts {
 		draftsOf = ""
 	}
 	score := func(primary string, otherMatched bool) int {
@@ -118,28 +132,30 @@ func (q *Queries) Search(ctx context.Context, text string, limit int, includeDir
 		return nil, err
 	}
 
-	if !includeDirectorKinds {
-		return out, nil
-	}
-	rows, err = q.q.QueryContext(ctx, `SELECT id, name, coalesce(title, ''), role, coalesce(email, '') FROM users
-		WHERE fold(name) LIKE ?1 ESCAPE '\' OR fold(coalesce(email, '')) LIKE ?1 ESCAPE '\' OR fold(coalesce(title, '')) LIKE ?1 ESCAPE '\'
-		ORDER BY `+rankSQL("name")+`, name LIMIT ?2`, contains, limit, prefix)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var h SearchHit
-		if err := rows.Scan(&h.ID, &h.Primary, &h.A, &h.B, &h.C); err != nil {
-			rows.Close()
+	if scope.People {
+		rows, err = q.q.QueryContext(ctx, `SELECT id, name, coalesce(title, ''), coalesce(email, '') FROM users
+			WHERE fold(name) LIKE ?1 ESCAPE '\' OR fold(coalesce(email, '')) LIKE ?1 ESCAPE '\' OR fold(coalesce(title, '')) LIKE ?1 ESCAPE '\'
+			ORDER BY `+rankSQL("name")+`, name LIMIT ?2`, contains, limit, prefix)
+		if err != nil {
 			return nil, err
 		}
-		h.Kind, h.Score = "user", score(h.Primary, true)
-		out = append(out, h)
-	}
-	if err := closeRows(rows); err != nil {
-		return nil, err
+		for rows.Next() {
+			var h SearchHit
+			if err := rows.Scan(&h.ID, &h.Primary, &h.A, &h.C); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			h.Kind, h.Score = "user", score(h.Primary, true)
+			out = append(out, h)
+		}
+		if err := closeRows(rows); err != nil {
+			return nil, err
+		}
 	}
 
+	if !scope.Accounts {
+		return out, nil
+	}
 	rows, err = q.q.QueryContext(ctx, `SELECT id, name, code, type FROM accounts
 		WHERE fold(name) LIKE ?1 ESCAPE '\' OR fold(code) LIKE ?1 ESCAPE '\'
 		ORDER BY `+rankSQL("code", "name")+`, code LIMIT ?2`, contains, limit, prefix)

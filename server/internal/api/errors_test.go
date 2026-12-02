@@ -62,7 +62,8 @@ func TestToAPIErrorMatchesConstraintCodeNotText(t *testing.T) {
 		{"rows closed", errors.New("sql: Rows are closed"), 500, "Operation failed"},
 		{"constraint text without sqlite error", errors.New("NOT NULL constraint failed: users.name"), 500, "Operation failed"},
 		{"closed period trigger", raised(t, "closed period cannot reopen or change dates"), 409, "Conflicting state, closed period, or duplicate record"},
-		{"last director", raised(t, "cannot remove last active director"), 409, "Cannot remove the last active director"},
+		// Ranks are gone (migration 0048 drops their triggers): an old rank message gets no rank wording.
+		{"former rank trigger", raised(t, "cannot remove last active director"), 409, "Conflicting state, closed period, or duplicate record"},
 		{"last owner", raised(t, "cannot remove last owner"), 409, "Cannot remove the last owner"},
 		{"access email trigger", raised(t, "access email belongs to a pending invite"), 409, "That email is already the sign-in email of another person or pending invite."},
 		{"access email unique index", constraintErr(t, `CREATE TABLE users (access_email TEXT); CREATE UNIQUE INDEX u ON users(access_email); INSERT INTO users VALUES ('a@b.org')`, `INSERT INTO users VALUES ('a@b.org')`), 409, "That email is already the sign-in email of another person or pending invite."},
