@@ -90,6 +90,9 @@ GET /api/settings/org-google/connect
 GET /auth/org-google/callback
 DELETE /api/settings/org-google
 GET /api/setup/status
+GET /api/settings/discord-messages
+PUT /api/settings/discord-messages
+POST /api/settings/discord-messages/request.submitted/test
 GET /api/settings/drive/status
 GET /api/settings/drive/connect
 GET /auth/drive-google/callback

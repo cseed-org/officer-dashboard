@@ -357,7 +357,7 @@ func (c *Ctx) agentJobComplete() error {
 		return err
 	}
 	if heldNote != nil {
-		c.S.notifier().Notify(ctx, *heldNote, c.S.link(requestPage(heldNote.RequestID), c.R))
+		c.S.sendPurchaseNotice(ctx, heldNote.Type, *heldNote, c.S.link(requestPage(heldNote.RequestID), c.R))
 		return conflict(heldMsg)
 	}
 	if doneReq != nil {

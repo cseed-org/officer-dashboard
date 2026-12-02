@@ -1208,3 +1208,7 @@ token 401, and an agent acting for an owner 403. None is an MCP tool.
 No route returns a saved secret, and request bodies are not logged or audited. Changes are
 audited as `connection.updated` and `connection.cleared` with the connection name, the
 actor, the source and the non-secret values.
+
+- `GET /api/settings/discord-messages` lists Discord message settings for browser sessions with Manage connections.
+- `PUT /api/settings/discord-messages` updates the supplied `{messages: {<id>: boolean}}` entries and audits each change. Locked messages stay on.
+- `POST /api/settings/discord-messages/{id}/test` sends a labeled sample for a dashboard channel message and returns `{ok, message}`.

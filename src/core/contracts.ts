@@ -1648,6 +1648,18 @@ export type Connection = z.infer<typeof Connection>;
 /** writable is false on an install without the managed secrets directory; enableCommands are the host commands that add it. */
 export const ConnectionsResponse = z.object({writable: z.boolean(), readOnlyReason: z.string().nullable(), enableCommands: z.array(z.string()), connections: z.array(Connection)});
 export type ConnectionsResponse = z.infer<typeof ConnectionsResponse>;
+export const DiscordMessageSetting = z.object({
+  id: z.string(),
+  label: z.string(),
+  description: z.string(),
+  destination: z.enum(['channel', 'dm', 'host']),
+  enabled: z.boolean(),
+  lockedReason: z.string(),
+});
+export type DiscordMessageSetting = z.infer<typeof DiscordMessageSetting>;
+export const DiscordMessagesResponse = z.object({messages: z.array(DiscordMessageSetting)});
+export const DiscordMessagesPut = z.object({messages: z.record(z.string(), z.boolean())});
+
 export const ConnectionTest = z.object({ok: z.boolean(), message: z.string()});
 export type ConnectionTest = z.infer<typeof ConnectionTest>;
 /** Field name to pasted value; every field of the connection is required. */
@@ -1989,6 +2001,9 @@ export const ENDPOINTS = {
   orgGoogleCallback: {method:'GET', path:'/auth/org-google/callback', auth: 'manage_connections', response:'redirect'},
   orgGoogleDisconnect: {method:'DELETE', path:'/api/settings/org-google', auth: 'manage_connections', response:OrgGoogleStatus},
   setupStatus: {method:'GET', path:'/api/setup/status', auth: 'manage_connections', response:SetupStatus},
+  discordMessagesGet: {method:'GET', path:'/api/settings/discord-messages', auth:'manage_connections', response:DiscordMessagesResponse},
+  discordMessagesPut: {method:'PUT', path:'/api/settings/discord-messages', auth:'manage_connections', body:DiscordMessagesPut, response:DiscordMessagesResponse},
+  discordMessageTest: {method:'POST', path:'/api/settings/discord-messages/:id/test', auth:'manage_connections', response:ConnectionTest},
   connectionsList: {method:'GET', path:'/api/settings/connections', auth:'owner', response:ConnectionsResponse},
   connectionPut: {method:'PUT', path:'/api/settings/connections/:name', auth:'owner', body:ConnectionPutBody, response:ConnectionSaved},
   connectionDelete: {method:'DELETE', path:'/api/settings/connections/:name', auth:'owner', query:ConnectionDeleteQuery, response:ConnectionCleared},

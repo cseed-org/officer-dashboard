@@ -226,7 +226,7 @@ function DMStatus({ dm, at }: { dm: DMResult; at?: string | null }) {
         <time dateTime={dm.sentAt ?? at ?? undefined}>{fmtDateTime(dm.sentAt ?? at ?? null)}</time>
       </div>
     );
-  if (dm.status === 'skipped') return null;
+  if (dm.status === 'skipped' && !dm.message) return null;
   return (
     <div class={`invite-status${dm.status === 'failed' ? ' invite-status--failed' : ''}`} role={dm.status === 'failed' ? 'alert' : 'status'} data-dm-status={dm.status}>
       <span class="invite-status-text">{dm.message ?? 'Discord couldn’t deliver the invite.'} Copy the link below instead.</span>

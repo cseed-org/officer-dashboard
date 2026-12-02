@@ -471,7 +471,7 @@ func (s *Service) TakeOver(ctx context.Context, req TakeOverRequest, authorize A
 	if p.Held {
 		msg += ", held for now: until someone with Approve sign-in changes approves or the hold lapses (within 24 hours for the removal limit)"
 	}
-	s.alert(context.WithoutCancel(ctx), "access-sync-taken-over-"+auth.UUID(), msg+". Details are in the audit log.")
+	s.alertFor(context.WithoutCancel(ctx), "access-sync-taken-over", "access-sync-taken-over-"+auth.UUID(), msg+". Details are in the audit log.")
 	if p.Held {
 		// The held plan should show for approval soon; nothing is removed until it is approved.
 		s.Kick()

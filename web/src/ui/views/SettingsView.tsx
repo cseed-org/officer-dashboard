@@ -2,6 +2,7 @@ import { markGreetingSignedOut } from './home/browserGreeting';
 import { ClubLinksPanel } from './ClubLinksPanel';
 import { TimezonePanel } from './TimezonePanel';
 import { TeamsPanel } from './TeamsPanel';
+import { DiscordPanel } from './DiscordPanel';
 import { h } from 'preact';
 import { useState } from 'preact/hooks';
 import { type Density, getDensity, getTheme, setDensity, setTheme, type ThemePref } from '../../lib/prefs';
@@ -163,6 +164,11 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
       <Section title="calendar" id="calendar">
         <CalendarPanel next="/settings" removable />
       </Section>
+      {can(me, 'manage_connections') && (
+        <Section title="Discord" id="discord">
+          <DiscordPanel />
+        </Section>
+      )}
       {me.isOwner && (
         <Section title="Connections" id="connections">
           <p>Replace the Discord bot token, the notification webhook and the Google keys the dashboard uses.</p>

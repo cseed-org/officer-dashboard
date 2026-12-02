@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -18,6 +19,9 @@ type Alerter struct {
 	Log   *slog.Logger
 	Now   func() time.Time
 	Every time.Duration
+
+	// DiscordEnabled is set when the server starts, before any workers use the alerter.
+	DiscordEnabled func(context.Context, string) bool
 
 	mu   sync.Mutex
 	last map[string]time.Time
@@ -42,8 +46,19 @@ func (a *Alerter) SetURL(url string) {
 }
 
 func (a *Alerter) Alert(ctx context.Context, key, msg string) bool {
+	return a.AlertFor(ctx, key, key, msg)
+}
+
+// AlertFor lets independently configurable messages keep an existing shared cooldown.
+func (a *Alerter) AlertFor(ctx context.Context, id, key, msg string) bool {
 	if a == nil {
 		return false
+	}
+	ctx = context.WithoutCancel(ctx)
+	enabled := a.DiscordEnabled == nil || a.DiscordEnabled(ctx, id)
+	cooldownKey := key
+	if !enabled {
+		cooldownKey = "muted:" + id
 	}
 	now, every := time.Now, a.Every
 	if a.Now != nil {
@@ -56,11 +71,11 @@ func (a *Alerter) Alert(ctx context.Context, key, msg string) bool {
 	if a.last == nil {
 		a.last = map[string]time.Time{}
 	}
-	if t, ok := a.last[key]; ok && now().Sub(t) < every {
+	if t, ok := a.last[cooldownKey]; ok && now().Sub(t) < every {
 		a.mu.Unlock()
 		return false
 	}
-	a.last[key] = now()
+	a.last[cooldownKey] = now()
 	url := a.URL
 	a.mu.Unlock()
 	log := a.Log
@@ -68,13 +83,24 @@ func (a *Alerter) Alert(ctx context.Context, key, msg string) bool {
 		log = slog.Default()
 	}
 	log.Warn("ops alert", "key", key, "message", msg, "webhook_configured", url != "")
-	if url == "" {
+	if url == "" || !enabled {
 		return true
 	}
 	if err := a.deliver(ctx, url, msg); err != nil {
 		log.Warn("ops alert delivery failed", "key", key, "error", err)
 	}
 	return true
+}
+
+// Test sends a labeled test directly to the operations webhook.
+func (a *Alerter) Test(ctx context.Context, msg string) error {
+	a.mu.Lock()
+	url := a.URL
+	a.mu.Unlock()
+	if url == "" {
+		return errors.New("Discord webhook is not configured")
+	}
+	return a.deliver(ctx, url, msg)
 }
 
 func (a *Alerter) deliver(ctx context.Context, url, msg string) error {
