@@ -5,11 +5,11 @@ import { devLogin, devLoginOwner, openDialog, overflow, ownerLoginAvailable, set
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'creates records; one viewport is enough'));
 const stamp = () => Date.now().toString(36);
 
-test('admin: add an officer in the drawer, change their role, deactivate and reactivate them', async ({ page }) => {
+test('admin: add an officer in the drawer, deactivate and reactivate them', async ({ page }) => {
   const errors = watchErrors(page);
-  // The owner sees the full menu (co-owner first); keyed test servers only offer leadership.
+  // The owner sees the full menu (co-owner first); keyed test servers use the coordinator.
   if (ownerLoginAvailable) await devLoginOwner(page);
-  else await devLogin(page, 'leadership');
+  else await devLogin(page, 'coordinator');
   await page.goto('/officers?tab=access');
   await settle(page);
   await expect(page.locator('[data-officer-count]')).toContainText(/active officers?/);
@@ -29,6 +29,7 @@ test('admin: add an officer in the drawer, change their role, deactivate and rea
   await expect(drawer.locator('#au-subteam input[type=checkbox]').first()).toBeFocused();
   await drawer.locator('#au-subteam').getByLabel('Events', { exact: true }).check();
   await drawer.getByLabel('title').fill('QA');
+  await drawer.locator('#au-school').fill(`officer-${stamp()}@uw.edu`);
   // One column at the standard control height.
   const heights = await drawer.locator('.input').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)));
   expect(new Set(heights)).toEqual(new Set([36]));
@@ -37,19 +38,6 @@ test('admin: add an officer in the drawer, change their role, deactivate and rea
   await expect(page.getByText(`${name} can now sign in with Discord.`)).toBeVisible();
 
   const row = page.locator(`tr[data-officer="${name}"]`);
-  const toDirector = row.getByRole('group', { name: `Role for ${name}` }).getByRole('button', { name: 'director' });
-  // Cancelling the confirmation changes nothing.
-  page.once('dialog', (d) => void d.dismiss());
-  await toDirector.click();
-  await expect(toDirector).toHaveAttribute('aria-pressed', 'false');
-  page.once('dialog', (d) => void d.accept());
-  await toDirector.click();
-  await expect(page.getByText(`${name} is now a director.`)).toBeVisible();
-  await expect(toDirector).toHaveAttribute('aria-pressed', 'true');
-  page.once('dialog', (d) => void d.accept());
-  await row.getByRole('group', { name: `Role for ${name}` }).getByRole('button', { name: 'officer', exact: true }).click();
-  await expect(page.getByText(`${name} is now an officer.`)).toBeVisible();
-
   // Deactivate from the ⋯ menu (keyboard), then it is hidden until "show deactivated".
   await row.getByRole('button', { name: `Actions for ${name}` }).click();
   if (ownerLoginAvailable) await expect(page.getByRole('menuitem', { name: 'Make co-owner' })).toBeFocused();
@@ -71,7 +59,7 @@ test('admin: add an officer in the drawer, change their role, deactivate and rea
 
 test('admin: create a service token in the drawer, see the secret once, revoke it from the menu', async ({ page }) => {
   const errors = watchErrors(page);
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/officers?tab=tokens');
   await settle(page);
   await page.locator('[data-admin-create]').click();
@@ -97,7 +85,7 @@ test('admin: create a service token in the drawer, see the secret once, revoke i
 });
 
 test('admin: audit log rows filter by actor, action and date', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/officers?tab=audit');
   await settle(page);
   const rows = page.locator('.audit-row');

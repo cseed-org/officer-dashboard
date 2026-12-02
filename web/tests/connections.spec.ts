@@ -115,13 +115,7 @@ test('an owner manages a key on the Connections section; other officers cannot',
   await page.locator('[data-open-connections]').click();
   await expect(page).toHaveURL(/\/setup#connections$/);
 
-  await devSignIn(page, { as: 'leadership' }, '/settings');
-  const me = await (await page.request.get('/api/me')).json();
-  if (!me.user?.isOwner && !me.isOwner) {
-    await expect(page.locator('[data-open-connections]')).toHaveCount(0);
-    expect((await page.request.get('/api/settings/connections')).status()).toBe(403);
-  }
-  await devSignIn(page, { as: 'director' }, '/settings');
+  await devSignIn(page, { as: 'coordinator' }, '/settings');
   await expect(page.locator('[data-open-connections]')).toHaveCount(0);
   for (const [method, path] of [['GET', '/api/settings/connections'], ['PUT', '/api/settings/connections/discord-bot'], ['DELETE', '/api/settings/connections/discord-bot'], ['POST', '/api/settings/connections/discord-bot/test']] as const) {
     const res = await page.request.fetch(path, { method, data: method === 'GET' || method === 'DELETE' ? undefined : { values: { token: 'x' } } });

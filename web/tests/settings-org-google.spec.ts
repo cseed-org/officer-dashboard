@@ -1,9 +1,9 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { devLogin, overflow, settle, useTheme, watchErrors } from './helpers';
+import { devLogin, overflow, settle, useTheme, watchErrors, ownerLoginAvailable } from './helpers';
 
 /**
- * Settings › org Google Calendar (V0.15, plan decision 1): leadership connects the dedicated org
+ * Settings › org Google Calendar (V0.15, plan decision 1): the owner connects the dedicated org
  * Gmail once. Each state is driven by mocking GET /api/settings/org-google/status, because a dev
  * server has no real org account. Officers never see the card, and /calendar points each role at
  * the right next step. EVIDENCE=1 saves the card in each state to docs/evidence/org-calendar/.
@@ -32,10 +32,11 @@ async function evidence(page: Page, name: string, project: string) {
   await page.screenshot({ path: `${dir}/settings-org-google-${name}-${project === 'phone' ? 390 : 1440}-light.png` });
 }
 
-test('org Google card: every state, as leadership', async ({ page }, info) => {
+test('org Google card: every state, as the owner', async ({ page }, info) => {
   const errors = watchErrors(page);
   await useTheme(page, 'light');
-  await devLogin(page, 'leadership');
+  test.skip(!ownerLoginAvailable, 'Requires local owner sign-in');
+  await devLogin(page, 'owner');
 
   // Not configured: names what an owner must set, and offers no Connect.
   await mockStatus(page, STATES['not-configured']!);
@@ -129,7 +130,8 @@ test('org Google card: every state, as leadership', async ({ page }, info) => {
 
 test('org Google card: the real status loads without errors', async ({ page }) => {
   const errors = watchErrors(page);
-  await devLogin(page, 'leadership');
+  test.skip(!ownerLoginAvailable, 'Requires local owner sign-in');
+  await devLogin(page, 'owner');
   await page.goto('/settings');
   await settle(page);
   // A dev server usually has no Google OAuth client (not configured); any real state is fine.
@@ -164,7 +166,7 @@ test('org Google card: officers do not see it; /calendar tells every role when s
   await expect(notice).toContainText('Ask leadership to connect Google Calendar.');
   await expect(page.locator('[data-google-settings]')).toHaveCount(0);
 
-  // Leadership disconnected after a first connect (calendar IDs still set): still not connected.
+  // The owner disconnected after a first connect (calendar IDs still set): still not connected.
   await mockSync(page, false, false);
   await page.reload();
   await settle(page);
@@ -187,9 +189,10 @@ test('org Google card: officers do not see it; /calendar tells every role when s
   await settle(page);
   await expect(notice).toHaveCount(0);
 
-  // Leadership gets a link to the Settings card instead.
+  // The owner gets a link to the Settings card instead.
   await page.unroute('**/api/orgcal/calendars');
-  await devLogin(page, 'leadership');
+  test.skip(!ownerLoginAvailable, 'Requires local owner sign-in');
+  await devLogin(page, 'owner');
   await mockStatus(page, STATES['not-connected']!);
   await mockSync(page, false, false);
   await page.goto('/calendar');

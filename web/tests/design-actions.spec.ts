@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
-import { overflow, settle, THEMES, useTheme, watchErrors, devSignIn } from './helpers';
+import { overflow, settle, THEMES, useTheme, watchErrors, devSignIn, ownerLoginAvailable } from './helpers';
 
-async function login(page: Page, role: string, user?: string) {
-  await devSignIn(page, { as: role, ...(user ? { user } : {}) }, '/design');
+async function login(page: Page, account: string) {
+  test.skip(account === 'owner' && !ownerLoginAvailable, 'Requires local owner sign-in');
+  await devSignIn(page, account === 'owner' ? { as: 'owner' } : { user: account }, '/design');
   await settle(page);
 }
 async function create(page: Page, title: string) {
@@ -18,10 +19,10 @@ async function showLane(page: Page, l: 'todo' | 'doing' | 'review' | 'done') {
   if (await tab.isVisible()) await tab.click();
 }
 
-for (const role of ['leadership', 'director']) {
-  test(`${role} moves unassigned requests by menu, keyboard and pointer`, async ({ page }, info) => {
-    await login(page, role);
-    const title = `${role} moves ${info.project.name} ${Date.now()}`;
+for (const account of ['owner', 'user-riley']) {
+  test(`${account} moves unassigned requests by menu, keyboard and pointer`, async ({ page }, info) => {
+    await login(page, account);
+    const title = `${account} moves ${info.project.name} ${Date.now()}`;
     const id = await create(page, title);
     try {
       await page.goto('/design?view=board');
@@ -37,9 +38,9 @@ for (const role of ['leadership', 'director']) {
       // Keyboard: Space picks up, arrows choose an allowed lane, Space drops.
       await card.focus();
       await page.keyboard.press('Space');
-      await expect(lane(page, 'done')).toHaveAttribute('data-drop-allowed', String(role === 'leadership'));
+      await expect(lane(page, 'done')).toHaveAttribute('data-drop-allowed', String(account === 'owner'));
       await expect(lane(page, 'doing')).toHaveAttribute('data-drop-allowed', 'true');
-      if (role !== 'leadership') await expect(lane(page, 'done')).toHaveClass(/is-unavailable/);
+      if (account !== 'owner') await expect(lane(page, 'done')).toHaveClass(/is-unavailable/);
       await page.keyboard.press('ArrowRight'); // Doing
       const keyboardMove = page.waitForResponse(r => r.url().endsWith(`/api/design-requests/${id}/move`) && r.request().method() === 'POST');
       await page.keyboard.press('Space');
@@ -65,7 +66,7 @@ for (const role of ['leadership', 'director']) {
       await page.mouse.move(box.x + box.width / 2, box.y + Math.min(35, box.height / 2), { steps: 12 });
       await page.mouse.up();
       await expect(lane(page, 'review')).toContainText(title);
-      if (role === 'leadership') {
+      if (account === 'owner') {
         await showLane(page, 'review');
         await card.getByRole('button', { name: `Actions for ${title}` }).click();
         page.once('dialog', (dialog) => dialog.dismiss());
@@ -79,7 +80,7 @@ for (const role of ['leadership', 'director']) {
         await expect(page.locator('[data-confetti]').first()).toBeAttached();
         await expect(page.locator('.design-toast')).toContainText('delivered');
       }
-      if (info.project.name === 'desktop' && role === 'director') {
+      if (info.project.name === 'desktop' && account === 'user-riley') {
         const nativeMove = page.waitForResponse(r => r.url().endsWith(`/api/design-requests/${id}/move`) && r.request().method() === 'POST');
         await expect(page.locator('[data-board]')).toHaveAttribute('aria-busy', 'false');
         await card.dragTo(lane(page, 'todo'), { targetPosition: { x: 60, y: 25 } });
@@ -88,13 +89,17 @@ for (const role of ['leadership', 'director']) {
         await expect.poll(async () => (await (await page.request.get(`/api/design-requests/${id}`)).json()).request.stage).toBe('accepted');
       }
     } finally {
-      await page.request.delete(`/api/design-requests/${id}`);
+      const path = `/api/design-requests/${id}`;
+      if (account === 'user-riley' && (await (await page.request.get(path)).json()).request.stage !== 'new') {
+        expect((await page.request.post(path + '/move', { data: { stage: 'new' } })).ok()).toBe(true);
+      }
+      expect((await page.request.delete(path)).ok()).toBe(true);
     }
   });
 }
 
 test('a failed optimistic move rolls back with a visible error', async ({ page }) => {
-  await login(page, 'director');
+  await login(page, 'user-riley');
   const id = await create(page, `Rollback ${Date.now()}`);
   await page.goto('/design?view=board');
   await settle(page);
@@ -107,13 +112,11 @@ test('a failed optimistic move rolls back with a visible error', async ({ page }
 });
 
 for (const theme of THEMES) {
-  // Leadership: whichever non-owner leadership account dev login picks (it never signs in as an owner).
-  for (const [role, user] of [['leadership', ''], ['director', 'user-director'], ['officer', 'user-ava'], ['officer', 'user-riley'], ['officer', 'user-priya']]) {
-    const who = user || role!;
+  for (const who of ['owner', 'user-director', 'user-ava', 'user-riley', 'user-priya']) {
     test(`design flows ${who} ${theme}`, async ({ page }, info) => {
       const errors = watchErrors(page);
       await useTheme(page, theme);
-      await login(page, role!, user || undefined);
+      await login(page, who);
       const title = `QA ${who} ${theme} ${info.project.name} ${Date.now()}`;
       await page.goto('/design?new=1');
       await settle(page);
@@ -139,10 +142,10 @@ for (const theme of THEMES) {
       if (await detail.locator('#dr-upload-kind').count()) await detail.locator('#dr-upload-kind').selectOption('reference');
       await detail.locator('#dr-upload-file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: png });
       await expect(detail.getByRole('link', { name: 'logo.png' })).toBeVisible();
-      if (user === 'user-ava' || user === 'user-priya') await expect(detail).toContainText('Only designers and owners can move requests');
-      if (role !== 'officer' || user === 'user-riley') {
+      if (who === 'user-ava' || who === 'user-priya') await expect(detail).toContainText('Only designers and owners can move requests');
+      if (who === 'owner' || who === 'user-riley') {
         const actions = detail.locator('[data-designer-actions]');
-        if (role !== 'officer') {
+        if (who === 'owner') {
           await actions.getByLabel('Move to', { exact: true }).selectOption('accepted');
           await actions.getByRole('button', { name: 'Update request' }).click();
           await expect(detail).toHaveAttribute('data-stage', 'accepted');
@@ -199,7 +202,7 @@ for (const theme of THEMES) {
       await page.keyboard.press('Escape');
       await page.request.delete(`/api/design-requests/${linkedId}`);
       await page.request.delete(`/api/events/${eventId}`);
-      if (user === 'user-ava') {
+      if (who === 'user-ava') {
         await page.locator('.kanban-card:visible').first().getByRole('button', { name: /^Actions for / }).click();
         await expect(page.getByRole('menuitem', { name: 'Only designers and owners can move requests' })).toHaveAttribute('aria-disabled', 'true');
         await page.keyboard.press('Escape');

@@ -32,7 +32,7 @@ test('the invite dialog refuses an empty school email; the personal email is opt
   const id = inviteeId();
   const school = `robin.${stamp()}@school.example`;
   const personal = `robin.${stamp()}@home.example`;
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/officers');
   await settle(page);
   await page.locator('[data-open-invite]').click();
@@ -87,7 +87,7 @@ test('the invite dialog refuses an empty school email; the personal email is opt
 test('the officer drawer shows both emails and which one is used, and the tick box switches it', async ({ page }) => {
   const errors = watchErrors(page);
   const school = `ava.${stamp()}@school.example`;
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   let section = await openManage(page, 'user-ava');
   await expect(section.getByRole('heading', { name: 'Sign-in' })).toBeVisible();
   await expect(section.locator('#pd-access-hint')).toContainText(NOT_YET);
@@ -126,7 +126,7 @@ test('the officer drawer shows both emails and which one is used, and the tick b
 });
 
 test('only owners switch their own: the tick box is off for a non-owner on themself', async ({ page }) => {
-  await devLogin(page, 'leadership');
+  await devLogin(page, 'coordinator');
   const me = ((await (await page.request.get('/api/me')).json()) as { user: { id: string } }).user.id;
   const section = await openManage(page, me);
   await expect(section.getByLabel('Use personal email for sign-in')).toBeDisabled();
@@ -158,7 +158,7 @@ test('in their own profile, an officer sees their sign-in email read-only and ca
   await devLogin(page, 'officer');
   const me = ((await (await page.request.get('/api/me')).json()) as { user: { id: string } }).user.id;
   await page.context().clearCookies();
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   const section = await openManage(page, me);
   await section.getByLabel('School email', { exact: true }).fill(school);
   await section.locator('[data-access-email-save]').click();
@@ -191,7 +191,7 @@ test('in their own profile, an officer sees their sign-in email read-only and ca
 for (const theme of THEMES) {
   test(`the email fields fit and read clearly (${theme})`, async ({ page }, info) => {
     await useTheme(page, theme);
-    await devLogin(page, 'director');
+    await devLogin(page, 'coordinator');
     await page.goto('/officers');
     await settle(page);
     await page.locator('[data-open-invite]').click();
@@ -207,7 +207,7 @@ for (const theme of THEMES) {
 }
 
 test('add account asks for a school email (required) and a personal email (optional)', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/officers?tab=access');
   await settle(page);
   await page.locator('[data-admin-create]').click();
@@ -221,7 +221,7 @@ test('add account asks for a school email (required) and a personal email (optio
 test('a fresh link keeps the invite’s emails; Edit invite details refuses to remove the school email', async ({ page }) => {
   const id = inviteeId();
   const email = `kept.${stamp()}@school.example`;
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/officers');
   await settle(page);
   await page.locator('[data-open-invite]').click();
@@ -266,7 +266,7 @@ test('add account over an expired invite says where the carried-over email came 
     json.user.schoolEmail = 'carried@example.org';
     await route.fulfill({ response: res, json });
   });
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/officers?tab=access');
   await settle(page);
   await page.locator('[data-admin-create]').click();
@@ -324,7 +324,7 @@ test('an unconfirmed school email is listed and an admin confirms it in the draw
     sent.push(r.request().postDataJSON());
     await r.fulfill({ json: { user: { id: 'user-riley' } } });
   });
-  await devLogin(page, 'leadership');
+  await devLogin(page, 'coordinator');
   await page.goto('/officers');
   await settle(page);
   const item = page.locator('[data-sign-in-attention-item="unconfirmed"]');

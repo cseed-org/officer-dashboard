@@ -100,7 +100,7 @@ test.afterEach(async ({ page }) => {
 
 test('with the sync not configured, directors see it off and nothing claims to change Cloudflare', async ({ page }) => {
   const errors = watchErrors(page);
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   const status = page.waitForResponse((r) => r.url().endsWith('/api/admin/access-sync'));
   await page.goto('/officers');
   const body = AccessSyncStatus.parse(await (await status).json());
@@ -128,7 +128,7 @@ test('an owner reviews the switch-on preview, sees invite grants and aliases, an
   const errors = watchErrors(page);
   let current = preview(true);
   const sent = await mockSync(page, () => current);
-  await devLogin(page, 'leadership'); // the buttons follow canManage in the (mocked) status; owner dev sign-in needs no DEV_AUTH_KEY
+  await devLogin(page, 'coordinator'); // The buttons follow canManage in the mocked status.
   await page.goto('/officers');
   await settle(page);
   await expect(page.locator('[data-access-sync-banner]')).toContainText('ready to start');
@@ -190,7 +190,7 @@ test('until the first sync is approved an invite still saves, and the dialog say
   await page.route('**/api/invites', (r) =>
     r.request().method() === 'POST' ? patchJson(r, (json) => ({ ...json, invite: { ...json.invite, access: { email: json.invite.accessEmail, state: 'not_started' } } })) : r.fallback(),
   );
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/officers');
   await settle(page);
   await page.locator('[data-open-invite]').click();
@@ -205,12 +205,13 @@ test('until the first sync is approved an invite still saves, and the dialog say
   await expect(d.locator('[data-invite-no-code="not_started"]')).toContainText('will not get a sign-in code yet: an owner has to approve the first sync');
 });
 
-test('the officers table says in words where each sign-in email stands; leadership gets the list of people without one', async ({ page }) => {
+test('the officers table says in words where each sign-in email stands; approval permissions govern who receives the attention list', async ({ page }) => {
   const marks = {
     'user-priya': { email: 'priya.access@example.org', state: 'has_access' },
     'user-marcus': { email: 'marcus@example.org', state: 'not_started' },
     'user-ava': { email: 'ava@example.org', state: 'removed_by_hand' },
   };
+  let includeAttention = true;
   await mockSync(page, () => base({}), marks);
   await page.route('**/api/officers', (r) =>
     patchJson(r, (json) => {
@@ -229,7 +230,8 @@ test('the officers table says in words where each sign-in email stands; leadersh
           o.access = { email: null, state: 'no_email' };
         }
       }
-      if (json.signInAttention)
+      if (!includeAttention) delete json.signInAttention;
+      else if (json.signInAttention)
         json.signInAttention = [
           { userId: 'user-riley', name: 'Riley Park', kind: 'missing', email: null, heldBy: null, heldByName: null, source: null },
           { userId: 'user-director', name: 'Jordan Lee', kind: 'conflict', email: 'shared@example.org', heldBy: 'user', heldByName: 'Priya Shah', source: 'cloudflare_access' },
@@ -237,7 +239,7 @@ test('the officers table says in words where each sign-in email stands; leadersh
       return json;
     }),
   );
-  await devLogin(page, 'leadership');
+  await devLogin(page, 'coordinator');
   await page.goto('/officers');
   await settle(page);
   const cell = (id: string) => page.locator(`[data-officer="${id}"] [data-cell="sign-in"]`);
@@ -259,10 +261,9 @@ test('the officers table says in words where each sign-in email stands; leadersh
   await list.getByRole('button', { name: 'Riley Park' }).click();
   await expect(openDialog(page).getByRole('heading', { level: 2, name: 'Riley Park' })).toBeVisible();
 
-  // A director sees the column but not the list; an officer sees neither.
-  await page.context().clearCookies();
-  await devLogin(page, 'director');
-  await page.goto('/officers');
+  // Response for someone who can view sign-in details and lacks approval permission.
+  includeAttention = false;
+  await page.reload();
   await settle(page);
   await expect(page.locator('[data-sign-in-attention]')).toHaveCount(0);
   if ((page.viewportSize()?.width ?? 0) > 640) await expect(cell('user-priya').locator('[data-sign-in-status]')).toHaveText('On the sign-in list');
@@ -287,7 +288,7 @@ test('a director sees held changes and warnings but can’t approve or pause', a
   await mockSync(page, () =>
     base({ plan: held, held: { plan: held, holds: held.holds, fingerprint: held.fingerprint, approvable: true, heldAt: '2026-11-28T18:00:00.000Z' }, failing: true, failingSince: '2026-11-28T17:00:00.000Z', failures: 4, lastError: 'Cloudflare Access group read: HTTP 503', revokeRefusedAt: '2026-11-28T17:30:00.000Z' }),
   );
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/officers');
   await settle(page);
   const banner = page.locator('[data-access-sync-banner]');
@@ -307,7 +308,7 @@ test('while the sync is on: state chips, Restore access, and an invite needs the
     'user-priya': { email: 'priya.access@example.org', state: 'removed_by_hand', detail: 'Someone removed this email from the dashboard’s Access group in Cloudflare.' },
     'user-ava': { email: 'ava.access@example.org', state: 'held' },
   });
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/officers');
   await settle(page);
   await expect(page.locator('[data-officer="user-ava"] [data-access-state="held"]')).toHaveText('Held for owner review');
@@ -353,7 +354,7 @@ test('after switch-on, emails the dashboard can’t remove stay visible, and inv
     }),
     { 'user-marcus': { email: 'marcus@example.org', state: 'unmanaged_in_group', detail: 'Still in the dashboard’s Cloudflare Access group.' } },
   );
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/officers');
   await settle(page);
   // The turned-off person never reads "No access" while their email is still in the group (review F-1).
@@ -395,7 +396,7 @@ test('an owner takes over emails one by one, sees what each leads to, confirms b
     '/api/admin/access-sync/take-over/preview': () => preview,
     '/api/admin/access-sync/take-over': () => ({ ok: true, result: preview }),
   });
-  await devLogin(page, 'leadership'); // the controls follow canManage in the (mocked) status
+  await devLogin(page, 'coordinator'); // the controls follow canManage in the (mocked) status
   await page.goto('/officers');
   await settle(page);
   const panel = page.locator('[data-access-sync]');
@@ -482,7 +483,7 @@ test('a take-over whose consequences changed since the review is refused, and th
     '/api/admin/access-sync/take-over/preview': () => preview,
     '/api/admin/access-sync/take-over': () => new Refusal(409, 'preview_changed', 'What this take-over would lead to has changed since you reviewed it (for example a hold has lapsed or applies now). Look at it again before confirming.'),
   });
-  await devLogin(page, 'leadership');
+  await devLogin(page, 'coordinator');
   await page.goto('/officers');
   await settle(page);
   await page.locator('[data-access-sync] summary').click();
@@ -507,7 +508,7 @@ test('while the sync is paused, an email someone holds waits for a resume before
     { email: 'stranger@example.org', by: 'Sam Rivera', at: '2026-11-28T18:05:00.000Z', state: 'added', outcome: 'removed', match: 'nobody', held: false, addedSince: false, releasable: true },
   ];
   await mockSync(page, () => base({ canManage: true, paused: true, pausedReason: 'owner', plan: emptyPlan(), takeOver: takeOver({ candidates: [], takenOver }) }));
-  await devLogin(page, 'leadership');
+  await devLogin(page, 'coordinator');
   await page.goto('/officers');
   await settle(page);
   const held = page.locator('[data-takeover-taken-item="riley.hand@example.org"]');
@@ -521,7 +522,7 @@ test('a director sees what could be taken over, but only an owner can, and a sta
   const plan = emptyPlan({ unrecorded: ['marcus@example.org', 'stranger@example.org'] });
   let current = base({ plan, takeOver: takeOver() });
   const sent = await mockSync(page, () => current);
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/officers');
   await settle(page);
   const panel = page.locator('[data-access-sync]');
@@ -546,7 +547,7 @@ for (const theme of THEMES) {
   test(`the Cloudflare access panel fits and reads clearly (${theme})`, async ({ page }, info) => {
     await useTheme(page, theme);
     await mockSync(page, () => preview(true));
-    await devLogin(page, 'leadership'); // the buttons follow canManage in the (mocked) status; owner dev sign-in needs no DEV_AUTH_KEY
+    await devLogin(page, 'coordinator'); // The buttons follow canManage in the mocked status.
     await page.goto('/officers');
     await settle(page);
     await expect(page.locator('[data-access-held]')).toBeVisible();
@@ -569,7 +570,7 @@ for (const theme of THEMES) {
       takeOver: takeOver({ takenOver: [{ email: 'jo@example.org', by: 'Sam Rivera', at: '2026-11-28T18:05:00.000Z', state: 'added', outcome: 'removed', match: 'nobody', held: false, addedSince: false, releasable: true }] }),
     });
     await mockSync(page, () => status, {}, { '/api/admin/access-sync/take-over/preview': () => preview });
-    await devLogin(page, 'leadership');
+    await devLogin(page, 'coordinator');
     await page.goto('/officers');
     await settle(page);
     await page.locator('[data-access-sync] summary').click();

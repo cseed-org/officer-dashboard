@@ -147,7 +147,7 @@ func apply(ctx context.Context, w *store.Queries) error {
 			return err
 		}
 		// The sample people have a personal email and no school email, so none of them has a
-		// sign-in email: a dev server shows leadership the list of people who need one.
+		// sign-in email. People with Approve sign-in changes see who still needs one.
 		if strings.Contains(u.Email, "@") {
 			if err := w.Exec(ctx, `UPDATE users SET personal_email=lower(trim(?)) WHERE id=? AND personal_email IS NULL`, u.Email, u.ID); err != nil {
 				return err

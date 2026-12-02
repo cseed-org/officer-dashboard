@@ -13,7 +13,7 @@ const TERM = /^(Spring|Summer|Fall) \d{4}$/;
 /** Invites a fresh officer as a director, then signs in as them. Lands on /onboarding. */
 async function newInvitee(page: Page) {
   const id = discordId();
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   const r = await page.request.post('/api/invites', { data: { name: 'Quinn Intake', discordId: id, subteamIds: ['team-events'], method: 'link', schoolEmail: `invitee.${id}@school.example` } });
   expect(r.ok(), `POST /api/invites → ${r.status()} ${await r.text()}`).toBe(true);
   await page.goto('about:blank');
@@ -170,7 +170,7 @@ test('an invitee who leaves at each step resumes there in a new browser, long af
     const context = await browser.newContext();
     const admin = await context.newPage();
     try {
-      await devLogin(admin, 'director');
+      await devLogin(admin, 'coordinator');
       const list = (await (await admin.request.get('/api/invites')).json()) as { invites: { discordId: string; status: string; userId: string | null }[] };
       const mine = list.invites.find((i) => i.discordId === id);
       // Accepted at the first sign-in: the account exists, whatever happens to the invitation.
@@ -276,7 +276,7 @@ test('start term: officers cannot edit it, admins can', async ({ page }) => {
   const me = await (await page.request.get('/api/me')).json();
   const own = await page.request.patch(`/api/officers/${me.user.id}`, { data: { startTerm: 'Fall 2020' } });
   expect(own.status()).toBe(403);
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   const list = await (await page.request.get('/api/officers')).json();
   const target = list.officers.find((o: { id: string; profileComplete: boolean; role: string }) => o.profileComplete && o.role === 'officer');
   const ok = await page.request.patch(`/api/officers/${target.id}`, { data: { startTerm: 'Spring 2025' } });

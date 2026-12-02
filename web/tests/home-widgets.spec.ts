@@ -4,7 +4,7 @@ import { defaultWidgetLayout, widgetDef } from '../src/ui/widgets/registry';
 
 /** V0.7 widget cards (web/design/mockups/home-v07-notes.md): icon chips, whole-card links, rows, calendar. */
 test.beforeEach(async ({ page }) => {
-  await page.request.post('/auth/dev', { form: { as: 'director', ...(process.env.E2E_DEV_AUTH_KEY ? { key: process.env.E2E_DEV_AUTH_KEY } : {}) }, maxRedirects: 0 });
+  await page.request.post('/auth/dev', { form: { as: 'coordinator', ...(process.env.E2E_DEV_AUTH_KEY ? { key: process.env.E2E_DEV_AUTH_KEY } : {}) }, maxRedirects: 0 });
   await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true, widgetLayout: defaultWidgetLayout } });
 });
 
@@ -12,7 +12,7 @@ for (const theme of THEMES) {
   test(`every widget has an icon chip and a sentence-case title; nothing overflows · ${theme}`, async ({ page }) => {
     const errors = watchErrors(page);
     await useTheme(page, theme);
-    await devLogin(page, 'director');
+    await devLogin(page, 'coordinator');
     await settle(page);
     const cards = page.locator('li[data-widget] section.wc');
     await expect(cards).toHaveCount(defaultWidgetLayout.length);
@@ -36,7 +36,7 @@ test('calendar defaults to this week with no buttons, and loads one feed range',
     if (path === '/api/me/calendar-widget') optionReads++;
   });
   await page.request.put('/api/me/prefs', { data: { widgetLayout: [{ id: 'calendar', size: '2x2' }, { id: 'links', size: '2x1' }] } });
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await settle(page);
   const calendar = page.locator('section[data-block="calendar"]');
   await expect(calendar).toHaveClass(/cw--week/);
@@ -58,7 +58,7 @@ test('calendar defaults to this week with no buttons, and loads one feed range',
 test('4×2 calendar shows the month with real chips (dots on phones)', async ({ page }, info) => {
   await page.clock.setFixedTime(new Date('2026-11-04T10:00:00-08:00'));
   await page.request.put('/api/me/prefs', { data: { widgetLayout: [{ id: 'calendar', size: '4x2' }] } });
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await settle(page);
   const calendar = page.locator('section[data-block="calendar"]');
   await expect(calendar).toHaveClass(/cw--month/);
@@ -70,7 +70,7 @@ test('4×2 calendar shows the month with real chips (dots on phones)', async ({ 
 
 test('clicking a card navigates to its page; a row opens its own item', async ({ page }, info) => {
   test.skip(info.project.name === 'tablet', 'phone and desktop cover pointer and touch');
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await settle(page);
   // Click empty card space (not the title) on the Budget remaining stat tile.
   const budget = page.locator('section[data-block="kpi-budget"]');
@@ -87,7 +87,7 @@ test('clicking a card navigates to its page; a row opens its own item', async ({
 });
 
 test('Links: rows open the club links; no card link for directors', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await settle(page);
   const links = page.locator('section[data-block="links"]');
   await expect(links).toHaveClass(/wc--nolink/);
@@ -97,7 +97,7 @@ test('Links: rows open the club links; no card link for directors', async ({ pag
 
 test('Budget at 1×1: a donut with a compact legend, linking to budgets', async ({ page }) => {
   await page.request.put('/api/me/prefs', { data: { widgetLayout: [{ id: 'budget', size: '1x1' }, { id: 'kpi-budget', size: '1x1' }] } });
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await settle(page);
   const card = page.locator('section[data-block="budget"]');
   await expect(card.locator('.wc-chip svg')).toHaveCount(1);
@@ -119,7 +119,7 @@ test('Budget at 1×1: a donut with a compact legend, linking to budgets', async 
 
 /** Every 1×1 in web/design/mockups/home-v07.html, plus budget (V0.7 follow-up). */
 const ONE_BY_ONE = ['kpi-upcoming', 'kpi-checkin', 'kpi-reflection', 'kpi-budget', 'kpi-pending', 'web-analytics', 'traffic-security', 'performance', 'workers-d1', 'member-signups', 'budget'];
-for (const role of ['director', 'officer'] as const) {
+for (const role of ['coordinator', 'officer'] as const) {
   test(`every mockup 1×1 widget can be added from the gallery and shows at 1×1 · ${role}`, async ({ page }) => {
     const errors = watchErrors(page);
     await devLogin(page, role);

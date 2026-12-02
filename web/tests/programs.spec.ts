@@ -176,9 +176,9 @@ test('programs: a failed session write shows its error inside the drawer', async
 
 // Tracks can't be deleted, so each viewport reuses one fixed track: the first run on a database
 // adds it through the form; later runs check that a duplicate key is refused in the dialog.
-test('programs: leadership adds a track', async ({ page }, info) => {
+test('programs: the coordinator adds a track', async ({ page }, info) => {
   const errors = watchErrors(page);
-  await devLogin(page, 'leadership');
+  await devLogin(page, 'coordinator');
   const key = `e2e-track-${info.project.name}`;
   const trackName = `E2E track ${info.project.name}`;
   const exists = (await page.request.get('/api/program-tracks').then((r) => r.json())).tracks.some((t: { key: string }) => t.key === key);

@@ -207,7 +207,7 @@ test('saving time zone settings keeps another dirty profile form intact', async 
 });
 
 test('a dirty budget editor (not a native form) keeps edits until discarded', async ({ page }) => {
-  await devSignIn(page, { as: 'director' });
+  await devSignIn(page, { as: 'coordinator' });
   await page.request.put('/api/me/prefs', { data: { timezoneMode: 'auto', timezone: 'America/Los_Angeles' } });
   await page.goto('/finance?tab=budgets');
   await settle(page);

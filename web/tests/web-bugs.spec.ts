@@ -21,12 +21,12 @@ const gate = () => { let resolve!: () => void; const promise = new Promise<void>
 
 test.beforeAll(async ({ playwright }) => {
   const api = await playwright.request.newContext({ baseURL: base });
-  await api.post('/auth/dev', { form: { as: 'director', key: process.env.E2E_DEV_AUTH_KEY ?? 'local-docker-development-only' }, maxRedirects: 0 });
+  await api.post('/auth/dev', { form: { as: 'coordinator', key: process.env.E2E_DEV_AUTH_KEY ?? 'local-docker-development-only' }, maxRedirects: 0 });
   data = {};
   for (const path of ['/api/me', '/api/me/prefs', '/api/club/settings', '/api/lookups', '/api/officers', '/api/invites', '/api/contacts', '/api/me/profile', '/api/me/calendar', '/api/me/calendar-emails', '/api/buildspace-launchpad', '/api/design-requests', '/api/events?when=all&limit=200', '/api/requests?scope=all&limit=200', '/api/finance/budgets?fiscalYear=2027', '/api/finance/summary?fiscalYear=2027', '/api/admin/users', '/api/overview']) {
     const r = await api.get(path); expect(r.ok(), path).toBeTruthy(); data[path.split('?')[0]!] = await r.json();
   }
-  me = data['/api/me'].user; lookups = data['/api/lookups']; b = data['/api/buildspace-launchpad'];
+  me = { ...data['/api/me'].user, permissions: data['/api/me'].permissions }; lookups = data['/api/lookups']; b = data['/api/buildspace-launchpad'];
   const items = data['/api/requests'].items;
   const selected = items.find((r: any) => r.type === 'reimbursement' && r.status === 'submitted') ?? items[0];
   request = (await (await api.get(`/api/requests/${selected.id}`)).json()).request;
@@ -349,7 +349,7 @@ test('M-046: recovered same-zone snapshots update clean settings and links while
   const prefs = { ...data['/api/me/prefs'], timezoneMode: 'manual', timezone: 'America/Los_Angeles', effectiveTimezone: 'America/Los_Angeles' };
   let club = { ...data['/api/club/settings'], location: 'Recovered location', websiteUrl: 'https://first.example' };
   await page.route('**/api/me/prefs', (r) => json(r, prefs)); await page.route('**/api/club/settings', (r) => json(r, club));
-  await mount(page, 'Settings', { ...widget('links'), me: { ...me, role: 'leadership' } }); await moduleCall(page, 'refreshTimezone');
+  await mount(page, 'Settings', { ...widget('links'), me }); await moduleCall(page, 'refreshTimezone');
   await expect(page.locator('#manual-timezone')).toHaveValue(prefs.timezone); await expect(page.locator('#club-location-label')).toHaveValue('Recovered location'); await expect(page.locator('a[href="https://first.example"]')).toBeVisible();
   await page.locator('#club-location-label').fill('My unsaved location'); club = { ...club, location: 'Other tab', websiteUrl: 'https://second.example' }; await moduleCall(page, 'refreshTimezone');
   await expect(page.locator('#club-location-label')).toHaveValue('My unsaved location'); await expect(page.locator('a[href="https://second.example"]')).toBeVisible();
@@ -378,13 +378,17 @@ test('M-067: an invite reissue disables every action for that invite until compl
   await mount(page, 'Officers', { me, section: 'invites' }); const row = page.locator('[data-invite="900000000000000001"]'); await row.getByRole('button', { name: 'Copy link', exact: true }).click();
   await expect(row.getByRole('button', { name: 'Copy link', exact: true })).toBeDisabled(); await expect(row.getByRole('button', { name: 'Resend DM', exact: true })).toBeDisabled(); expect(writes).toBe(1); hold.resolve();
 });
-test('M-068 M-112: role writes disable other rows and Add officer retries failed teams', async ({ page }) => {
+test('M-068 M-112: account writes disable other rows and Add officer retries failed teams', async ({ page }) => {
   const hold = gate(); let writes = 0;
   await page.route('**/api/admin/users/*', async (r) => { writes++; await hold.promise; return json(r, { user: data['/api/admin/users'].users[0] }); });
-  await mount(page, 'Admin', { meId: me.id, isOwner: false, canChangeRoles: true, adding: false });
-  const toggles = page.locator('.role-toggle'); await expect(toggles.first()).toBeVisible(); const buttons = toggles.locator('button:not([disabled])[aria-pressed=false]'); await buttons.first().click();
-  await expect(toggles.locator('button:not([disabled])')).toHaveCount(0); expect(writes).toBe(1); hold.resolve();
-  let fail = true; await page.route('**/api/lookups', (r) => json(r, fail ? error : lookups, fail ? 500 : 200)); await mount(page, 'Admin', { meId: me.id, isOwner: false, canChangeRoles: true, adding: true });
+  await mount(page, 'Admin', { meId: me.id, isOwner: false, canDeactivate: true, adding: false });
+  const rows = page.locator('tr[data-officer]').filter({ has: page.locator('[aria-haspopup=menu]') });
+  await rows.first().locator('[aria-haspopup=menu]').click();
+  await page.getByRole('menuitem', { name: 'deactivate', exact: true }).click();
+  await expect.poll(() => writes).toBe(1);
+  await expect(rows).toHaveCount(0);
+  hold.resolve();
+  let fail = true; await page.route('**/api/lookups', (r) => json(r, fail ? error : lookups, fail ? 500 : 200)); await mount(page, 'Admin', { meId: me.id, isOwner: false, canDeactivate: true, adding: true });
   await expect(page.locator('dialog[open]')).toContainText('Temporary failure'); fail = false; await page.getByRole('button', { name: /try again/i }).click(); await expect(page.locator('dialog[open] [data-team-picker]')).toBeVisible();
 });
 test('M-073: renaming an explicitly selected cohort refreshes its unchanged query', async ({ page }) => {
@@ -404,13 +408,13 @@ test('M-074: failed mentor invite copy keeps its one-time URL visible', async ({
   await page.getByRole('button', { name: 'Copy link and close', exact: true }).click(); await expect(page.locator('[data-mentor-invite-result]')).toContainText('one-time'); await expect(page.locator('[data-mentor-invite-result]')).toContainText('Couldn’t copy');
 });
 test('M-102 M-124: palette page matches lead results and shortcuts track live permission changes', async ({ page }) => {
-  let role = 'officer'; let version = 'officer'; let meReads = 0;
-  await page.route('**/api/me', (r) => { meReads++; return r.fulfill({ json: { ...data['/api/me'], user: { ...me, role } }, headers: { 'x-perm-version': version } }); });
+  let permissions: string[] = []; let version = 'initial'; let meReads = 0;
+  await page.route('**/api/me', (r) => { meReads++; return r.fulfill({ json: { ...data['/api/me'], permissions }, headers: { 'x-perm-version': version } }); });
   await page.route('**/api/search?*', (r) => json(r, { results: [{ kind: 'request', id: 'unrelated', title: 'Design purchase', subtitle: 'Unrelated record', href: '/finance?id=unrelated' }] }));
-  await mount(page, 'Search'); await expect.poll(() => meReads).toBe(1); await page.keyboard.press('Control+k'); await expect(page.locator('[data-href="/officers?tab=users"]')).toHaveCount(0);
-  for (const [term, path] of [['Design', '/design'], ['Officers', '/officers'], ['Members', '/members']]) { await page.getByRole('combobox').fill(term!); await expect(page.locator('.palette-option').first()).toHaveAttribute('data-href', path!); }
-  role = 'director'; version = 'director'; await page.evaluate(() => dispatchEvent(new Event('cseed-permissions'))); await page.getByRole('combobox').fill('Officer access'); await expect(page.getByRole('option', { name: /Officer access/ })).toBeVisible();
-  role = 'officer'; version = 'officer'; await page.evaluate(() => dispatchEvent(new Event('cseed-permissions'))); await expect(page.getByRole('option', { name: /Officer access/ })).toHaveCount(0);
+  await mount(page, 'Search'); await expect.poll(() => meReads).toBe(1); await page.keyboard.press('Control+k'); await expect(page.locator('[data-href="/officers?tab=access"]')).toHaveCount(0);
+  for (const [term, path] of [['Design', '/design'], ['Board Members', '/officers'], ['Members', '/members']]) { await page.getByRole('combobox').fill(term!); await expect(page.locator('.palette-option').first()).toHaveAttribute('data-href', path!); }
+  permissions = ['edit_officers']; version = 'granted'; await page.evaluate(() => dispatchEvent(new Event('cseed-permissions'))); await page.getByRole('combobox').fill('Officer access'); await expect(page.getByRole('option', { name: /Officer access/ })).toBeVisible();
+  permissions = []; version = 'revoked'; await page.evaluate(() => dispatchEvent(new Event('cseed-permissions'))); await expect(page.getByRole('option', { name: /Officer access/ })).toHaveCount(0);
 });
 test('M-117: mixed-offset events sort by instant in both calendars and Event health', async ({ page }) => {
   const sample = data['/api/events'].items[0]; const later = { ...sample, id: 'later', name: 'Later instant', startsAt: '2026-11-10T09:00:00-08:00', endsAt: '2026-11-10T09:30:00-08:00', status: 'published' }; const earlier = { ...later, id: 'earlier', name: 'Earlier instant', startsAt: '2026-11-10T10:00:00-05:00', endsAt: '2026-11-10T10:30:00-05:00' };
@@ -418,8 +422,8 @@ test('M-117: mixed-offset events sort by instant in both calendars and Event hea
   await page.route('**/api/events?*', (r) => json(r, { items: [earlier, later], nextCursor: null })); await mount(page, 'Events'); await expect(page.locator('#health h2')).toContainText('Later instant');
 });
 test('M-128: Make co-owner confirmation says the promoted person stays signed in', async ({ page }) => {
-  let text = ''; page.on('dialog', (d) => { text = d.message(); }); await mount(page, 'Admin', { meId: me.id, isOwner: true, canChangeRoles: true, adding: false });
-  const row = page.locator('tr').filter({ has: page.locator('.role-toggle button[aria-pressed=true]').filter({ hasText: 'director' }) }).first(); await row.locator('[aria-haspopup=menu]').click(); await page.getByRole('menuitem', { name: 'Make co-owner', exact: true }).click();
+  let text = ''; page.on('dialog', (d) => { text = d.message(); }); await mount(page, 'Admin', { meId: me.id, isOwner: true, canDeactivate: true, adding: false });
+  const row = page.locator('tr[data-officer="Jordan Lee"]'); await row.locator('[aria-haspopup=menu]').click(); await page.getByRole('menuitem', { name: 'Make co-owner', exact: true }).click();
   expect(text).toContain('They stay signed in'); expect(text).not.toContain('signs them out');
 });
 
@@ -429,7 +433,7 @@ for (const field of ['mode', 'manual', 'clubZone', 'location'] as const) {
     let club = { ...data['/api/club/settings'], clubTimezone: 'America/Los_Angeles', location: 'First' };
     await page.route('**/api/me/prefs', (r) => json(r, prefs));
     await page.route('**/api/club/settings', (r) => json(r, club));
-    await mount(page, 'TimezonePanel', { me: { ...me, role: 'leadership' } });
+    await mount(page, 'TimezonePanel', { me });
     await moduleCall(page, 'refreshTimezone');
     const selector = { mode: 'input[name=timezone-mode]:checked', manual: '#manual-timezone', clubZone: '#club-timezone', location: '#club-location-label' }[field];
     const input = page.locator(selector);

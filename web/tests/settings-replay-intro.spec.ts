@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { devLoginSkipTour } from './helpers';
+import { devLoginSkipTour, ownerLoginAvailable } from './helpers';
 import { overlay, pressAnywhere, shellLogo } from './intro-helpers';
 
 /**
@@ -7,8 +7,9 @@ import { overlay, pressAnywhere, shellLogo } from './intro-helpers';
  * plays the full V0.12 hello screen over Settings, lands on the real shell logo, and leaves the account
  * and its onboarding state exactly as they were.
  */
-for (const role of ['officer', 'director', 'leadership'] as const) {
+for (const role of ['officer', 'coordinator', 'owner'] as const) {
   test(`${role}: Advanced has "Replay welcome intro"`, async ({ page }) => {
+    test.skip(role === 'owner' && !ownerLoginAvailable, 'Requires local owner sign-in');
     await devLoginSkipTour(page, role);
     await page.goto('/settings');
     await expect(page.getByText('Advanced', { exact: true })).toBeVisible();
@@ -74,7 +75,7 @@ test('the replay plays the full intro, lands on the shell logo and changes nothi
 
 test('replay: Escape skips it and reduced motion fades straight to the logo', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await devLoginSkipTour(page, 'director');
+  await devLoginSkipTour(page, 'coordinator');
   await page.goto('/settings');
   await page.locator('[data-replay-intro]').click();
   await expect(overlay(page)).toBeVisible();

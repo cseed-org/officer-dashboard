@@ -94,7 +94,7 @@ log('approve_purchase_request offered?', tools.some((t) => t.name === 'approve_p
 
 const text = (r) => r.content?.[0]?.text ?? '';
 const who = JSON.parse(text(await client.callTool({ name: 'whoami', arguments: {} })));
-log('whoami →', who.user.name, `(${who.user.role})`);
+log('whoami →', who.user.name, `(${who.user.id})`);
 
 const events = JSON.parse(text(await client.callTool({ name: 'list_events', arguments: { when: 'upcoming', limit: 3 } })));
 log('list_events(upcoming) →', events.items.map((e) => e.name).join(' | '));

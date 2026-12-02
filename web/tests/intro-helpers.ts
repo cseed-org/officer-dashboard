@@ -30,7 +30,7 @@ export async function openIntro(page: Page, o: Open = {}) {
   await useTheme(page, theme);
   await page.emulateMedia({ colorScheme: theme, reducedMotion: o.reduced ? 'reduce' : 'no-preference' });
   const id = discordId();
-  await devLoginSkipTour(page, 'director');
+  await devLoginSkipTour(page, 'coordinator');
   await expect(page.locator('.app')).toBeVisible();
   const shell = await shellLogo(page);
   const r = await page.request.post('/api/invites', { data: { name: 'Intro Tester', discordId: id, subteamIds: ['team-events'], method: 'link', schoolEmail: `invitee.${id}@school.example` } });

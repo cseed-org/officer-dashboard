@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devSignIn, settle, watchErrors } from './helpers';
+import { devSignIn, settle, watchErrors, ownerLoginAvailable } from './helpers';
 
 /**
  * Content-Security-Policy: every page runs under the server's policy (script hashes, no
@@ -39,8 +39,9 @@ test('the login page renders under its CSP', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-for (const as of ['officer', 'director', 'leadership'] as const) {
+for (const as of ['officer', 'coordinator', 'owner'] as const) {
   test(`every page as ${as} runs without CSP violations`, async ({ page }) => {
+    test.skip(as === 'owner' && !ownerLoginAvailable, 'Requires local owner sign-in');
     const violations = await watchCSP(page);
     const errors = watchErrors(page);
     await devSignIn(page, { as });
@@ -61,7 +62,7 @@ for (const as of ['officer', 'director', 'leadership'] as const) {
 test('an invitee on /onboarding plays the hello intro to the end without violations', async ({ page }) => {
   const violations = await watchCSP(page);
   const errors = watchErrors(page);
-  await devSignIn(page, { as: 'director' });
+  await devSignIn(page, { as: 'coordinator' });
   const id = `9${String(Date.now()).padStart(13, '0')}${Math.floor(Math.random() * 1e4).toString().padStart(4, '0')}`;
   const r = await page.request.post('/api/invites', { data: { name: 'CSP Intro', discordId: id, subteamIds: ['team-events'], method: 'link', schoolEmail: `invitee.${id}@school.example` } });
   expect(r.ok()).toBe(true);

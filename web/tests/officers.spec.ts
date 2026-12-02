@@ -32,7 +32,7 @@ async function invite(page: Page, name: string, discordId: string) {
 test('invite → sign in as the invitee → onboarding → home', async ({ page }) => {
   const errors = watchErrors(page);
   const id = inviteeId();
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await invite(page, 'Robin Park', id);
   await page.getByRole('tab', { name: 'Invites', exact: true }).click();
   await expect(page.locator(`[data-invite="${id}"]`)).toContainText('Awaiting sign-in');
@@ -114,7 +114,7 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
 
   // The director sees them as an officer with a phone; officers don't see phones.
   await page.context().clearCookies();
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/officers');
   await settle(page);
   await page.getByRole('button', { name: 'Robin Park' }).first().click();
@@ -167,7 +167,7 @@ test('an unknown account from an invite link sees the unavailable screen', async
 });
 
 test('Board Members shows Officers, Club Support Contacts and Ex-Officers', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   const name = `Support ${Date.now()}`;
   const made = await page.request.post('/api/contacts', { data: { name, org: 'Dept. of Things', role: 'Advisor', type: 'mentor', email: 'adviser@example.org', clubSupport: true } });
   expect(made.ok()).toBe(true);
@@ -208,7 +208,7 @@ test('Board Members shows Officers, Club Support Contacts and Ex-Officers', asyn
 });
 
 test('a single officer account still shows its Club Support Contacts', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   const name = `Solo ${Date.now()}`;
   const made = await page.request.post('/api/contacts', { data: { name, type: 'mentor', clubSupport: true } });
   const id = (await made.json()).contact.id as string;
@@ -231,7 +231,7 @@ test('a single officer account still shows its Club Support Contacts', async ({ 
 for (const theme of THEMES) {
   test(`officers page and invite dialog fit the screen (${theme})`, async ({ page }, info) => {
     await useTheme(page, theme);
-    await devLogin(page, 'director');
+    await devLogin(page, 'coordinator');
     await page.goto('/officers');
     await settle(page);
     await expect(page.locator('[data-directory]')).toBeVisible();

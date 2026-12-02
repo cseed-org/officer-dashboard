@@ -6,8 +6,7 @@ import { overflow, settle, THEMES, useTheme, watchErrors, devSignIn } from './he
  * Riley (on Design, the team that handles design requests) takes it and moves it to review, only Priya approves it.
  */
 async function signIn(page: Page, user: 'user-priya' | 'user-riley' | 'user-director') {
-  const as = user === 'user-director' ? 'director' : 'officer';
-  const res = await devSignIn(page, { as, user }, '/design');
+  const res = await devSignIn(page, { user }, '/design');
   expect(res?.ok(), 'dev login failed; is the Go server running with DEV_AUTH=1 and the dev build?').toBe(true);
   await settle(page);
 }

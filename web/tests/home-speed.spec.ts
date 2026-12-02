@@ -23,7 +23,7 @@ test('V0.6: every early path is a GET endpoint path exactly as api() builds it',
 
 test.describe('Home', () => {
   test.beforeEach(async ({ page }) => {
-    await page.request.post('/auth/dev', { form: { as: 'director', ...(process.env.E2E_DEV_AUTH_KEY ? { key: process.env.E2E_DEV_AUTH_KEY } : {}) }, maxRedirects: 0 });
+    await page.request.post('/auth/dev', { form: { as: 'coordinator', ...(process.env.E2E_DEV_AUTH_KEY ? { key: process.env.E2E_DEV_AUTH_KEY } : {}) }, maxRedirects: 0 });
     await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
   });
 
@@ -34,7 +34,7 @@ test.describe('Home', () => {
       const { pathname } = new URL(r.url());
       if (r.method() === 'GET' && pathname.startsWith('/api/')) reads.set(pathname, (reads.get(pathname) ?? 0) + 1);
     });
-    await devLogin(page, 'director');
+    await devLogin(page, 'coordinator');
     await expect(page.getByRole('list', { name: 'Home widgets' })).toBeVisible();
     await settle(page);
     await page.waitForLoadState('networkidle');
@@ -54,7 +54,7 @@ test.describe('Home', () => {
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
     await page.route(/\/contracts[.\w-]*\.(js|ts)(\?.*)?$/, async (route) => { await held; await route.continue(); });
-    await devLogin(page, 'director');
+    await devLogin(page, 'coordinator');
     await expect(page.getByRole('list', { name: 'Home widgets' })).toBeVisible();
     release();
     const alert = page.getByRole('alert');

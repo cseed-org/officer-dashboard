@@ -23,7 +23,7 @@ async function expectFullScreenOnPhone(page: Page) {
 
 test('Board Members: open from the list, stats and activity, edit, Esc, Back and Forward', async ({ page }) => {
   const errors = watchErrors(page);
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/officers');
   await settle(page);
 
@@ -181,7 +181,7 @@ test('External Contacts: open, stats, edit from Manage, Back closes', async ({ p
 
 test('Buildspace builder: every drawer tab is reachable, with a visible cue when the strip is clipped (R-6)', async ({ page }) => {
   const errors = watchErrors(page);
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/buildspace-launchpad?person=bs-person-01');
   await settle(page);
   const d = openDialog(page);

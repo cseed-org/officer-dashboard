@@ -21,7 +21,7 @@ for (const theme of ['light', 'dark'] as const) {
       test.skip(!SHOTS || info.project.name === 'tablet', 'captures only with SHOTS=1');
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await useTheme(page, theme);
-      await devLogin(page, 'director');
+      await devLogin(page, 'coordinator');
       const widgetLayout = layout ? layout.filter((w) => w.id !== 'calendar-month') : undefined;
       await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true, ...(widgetLayout ? { widgetLayout } : { widgetLayout: (await import('../src/ui/widgets/catalog')).defaultWidgetLayout }) } });
       await page.goto('/');

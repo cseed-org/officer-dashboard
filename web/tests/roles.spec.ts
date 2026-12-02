@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { devLoginSkipTour, settle } from './helpers';
 
 test("an officer can't see Admin", async ({ page }, info) => {
-  await devLoginSkipTour(page, 'director');
+  await devLoginSkipTour(page, 'coordinator');
   await settle(page);
   if (info.project.name === 'phone') await page.locator('[data-nav-toggle]').click();
   await expect(page.locator('#sidebar [data-nav="admin"]')).toHaveCount(0);

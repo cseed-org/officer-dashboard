@@ -64,7 +64,7 @@ test('club purchase: officer submits, director approves, records the purchase an
   await expect(page.locator('main').getByRole('link', { name: `Hack Night pizza ${marker}` })).toBeVisible();
 
   // Director.
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto(url);
   await settle(page);
   const d = openDialog(page);
@@ -105,7 +105,7 @@ test('reimbursement: director approves, approves the payout and confirms it was 
   await expect(page).toHaveURL(/\/finance\?id=/);
   const url = page.url();
 
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto(url);
   await settle(page);
   const d = openDialog(page);

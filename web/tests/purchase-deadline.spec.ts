@@ -96,7 +96,7 @@ for (const theme of THEMES) {
     const errors = watchErrors(page);
     await page.clock.setFixedTime(FIXED);
     await useTheme(page, theme);
-    await devLogin(page, 'director');
+    await devLogin(page, 'coordinator');
     // V0.7: the Home calendar has no source controls; directors see the role's default sources,
     // which include purchase deadlines. The 2×2 week (Nov 2–8) has room for Nov 6's items.
     await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true, widgetLayout: [{ id: 'calendar', size: '2x2' }, { id: 'links', size: '2x1' }] } });
@@ -162,7 +162,7 @@ for (const theme of THEMES) {
       const errors = watchErrors(page);
       await page.clock.setFixedTime(FIXED);
       await useTheme(page, theme);
-      await devLogin(page, 'director');
+      await devLogin(page, 'coordinator');
       await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true, widgetLayout: [{ id: 'calendar', size }, { id: 'links', size: '2x1' }] } });
       // Hold the feed so the grid's first paint (before items arrive) can be measured.
       let release!: () => void;

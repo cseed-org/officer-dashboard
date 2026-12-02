@@ -457,7 +457,7 @@ test('officers and directors are not sent to organization setup and cannot manag
   await settle(page);
   await expect(page.locator('#club-location')).toBeVisible();
   await expect(page.locator('[data-teams]')).toHaveCount(0);
-  for (const as of ['officer', 'director'] as const) {
+  for (const as of ['officer', 'coordinator'] as const) {
     await devLogin(page, as);
     expect((await page.request.post('/api/subteams', { data: { name: 'Rogue' } })).status()).toBe(403);
     expect((await page.request.post('/api/org-setup/complete')).status()).toBe(403);

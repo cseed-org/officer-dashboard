@@ -22,7 +22,7 @@ for (const theme of THEMES) {
     test('every page renders without errors or sideways scroll', async ({ page }) => {
       await useTheme(page, theme);
       const errors = watchErrors(page);
-      await devLogin(page, 'director');
+      await devLogin(page, 'coordinator');
       for (const p of PAGES) {
         await page.goto(p.path);
         await settle(page);
@@ -38,7 +38,7 @@ for (const theme of THEMES) {
     test('event and request details open in a panel', async ({ page }) => {
       await useTheme(page, theme);
       const errors = watchErrors(page);
-      await devLogin(page, 'director');
+      await devLogin(page, 'coordinator');
 
       await page.goto('/events');
       await settle(page);

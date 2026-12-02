@@ -5,7 +5,7 @@ import { fmtEventDate, formatCents, STATUS_LABEL } from '../../lib/format';
 import { navigate } from '../../lib/nav';
 import { href } from '../../lib/routes';
 import { sanitizeResults } from '../../lib/search';
-import { useMe } from '../../lib/session';
+import { can, useMe } from '../../lib/session';
 import { Icon } from '../components/Icon';
 
 type Kind = SearchResult['kind'] | 'page';
@@ -14,7 +14,7 @@ type Item = { kind: Kind; id: string; title: string; subtitle: string; href: str
 const GROUP_LABEL: Record<Kind, string> = { page: 'go to', request: 'requests', event: 'events', user: 'people', account: 'accounts', contact: 'External Contacts' };
 const GROUP_ORDER: Kind[] = ['page', 'request', 'event', 'user', 'account', 'contact'];
 
-const pages = (director: boolean): Item[] => [
+const pages = (canManageAccess: boolean): Item[] => [
   { kind: 'page', id: 'design', title: 'Design', subtitle: 'creative requests', href: '/design' },
   { kind: 'page', id: 'officers', title: 'Board Members', subtitle: 'board, officers, directory', href: '/officers' },
   { kind: 'page', id: 'members', title: 'Members', subtitle: 'member directory', href: '/members' },
@@ -27,7 +27,7 @@ const pages = (director: boolean): Item[] => [
   { kind: 'page', id: 'import', title: 'Import a Luma CSV', subtitle: 'events', href: href.eventImport() },
   { kind: 'page', id: 'finance', title: 'Requests & finance', subtitle: 'requests, budgets, reports', href: href.finance() },
   { kind: 'page', id: 'reports', title: 'Finance reports', subtitle: 'statements and CSV export', href: href.finance('reports') },
-  ...(director ? [{ kind: 'page' as const, id: 'access', title: 'Officer access', subtitle: 'roles, ownership, tokens, audit log', href: href.admin() }] : []),
+  ...(canManageAccess ? [{ kind: 'page' as const, id: 'access', title: 'Officer access', subtitle: 'permissions, ownership, tokens, audit log', href: href.admin() }] : []),
   { kind: 'page', id: 'contacts', title: 'External Contacts', subtitle: 'speakers, mentors and outreach', href: '/contacts' },
   { kind: 'page', id: 'settings', title: 'Settings', subtitle: 'theme, density, sign out', href: href.settings },
 ];
@@ -132,7 +132,7 @@ export default function CommandPalette() {
 
   const items = useMemo(() => {
     const term = q.trim().toLowerCase();
-    const pageHits = pages(!!me && me.role !== 'officer').filter((p) => !term || p.title.toLowerCase().includes(term) || p.subtitle.includes(term)).sort((a, b) => Number(b.title.toLowerCase() === term) - Number(a.title.toLowerCase() === term));
+    const pageHits = pages(can(me, 'edit_officers') || can(me, 'deactivate_accounts') || can(me, 'audit_log_and_tokens')).filter((p) => !term || p.title.toLowerCase().includes(term) || p.subtitle.includes(term)).sort((a, b) => Number(b.title.toLowerCase() === term) - Number(a.title.toLowerCase() === term));
     const all = [...results, ...pageHits];
     return GROUP_ORDER.flatMap((k) => all.filter((i) => i.kind === k));
   }, [results, q, me]);

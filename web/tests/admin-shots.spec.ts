@@ -15,7 +15,7 @@ test.skip(!process.env.SHOTS, 'set SHOTS=1 to capture review screenshots');
 for (const theme of THEMES) {
   test(`admin screenshots, ${theme}`, async ({ page }, info) => {
     await useTheme(page, theme);
-    await devLogin(page, 'director');
+    await devLogin(page, 'coordinator');
     for (const [name, path] of VIEWS) {
       await page.goto(path);
       await settle(page);

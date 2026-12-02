@@ -1,4 +1,5 @@
 import { PersonDrawer, usePersonParam } from "../components/PersonDrawer";
+import { can } from "../../lib/session";
 import { api } from "../../lib/api/client";
 import { LoadHistory, mergeActivity } from "../components/LoadHistory";
 import { useMemo, useRef, useState } from "preact/hooks";
@@ -153,7 +154,7 @@ export default function BuildspaceView({ me }: { me: CurrentUser }) {
         <div class="action-row">
           <ScheduleMenu
             schedule={state.status === "ready" ? state.data.schedule : null}
-            canEdit={me.role === "leadership" || me.isOwner}
+            canEdit={can(me, 'organization_settings')}
             saved={() => {
               state.reload();
               setNotice("Check-in schedule saved.");

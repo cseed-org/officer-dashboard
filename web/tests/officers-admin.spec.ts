@@ -37,7 +37,7 @@ for (const theme of THEMES) {
 }
 
 test('legacy Admin links map to Officers tabs', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   for (const [url, tab] of [['/admin', 'Access'], ['/admin#users', 'Access'], ['/admin#audit', 'Audit log'], ['/admin?tab=tokens', 'Service tokens'], ['/admin/tokens', 'Service tokens'], ['/admin/audit', 'Audit log']]) {
     await page.goto(url!);
     await expect(page).toHaveURL(/\/officers\?tab=/);
@@ -47,7 +47,7 @@ test('legacy Admin links map to Officers tabs', async ({ page }) => {
 });
 
 test('directors manage officers only and cannot change roles or ownership', async ({ page }) => {
-  await devLogin(page, 'director');
+  await devLogin(page, 'coordinator');
   await page.goto('/officers?tab=access');
   await settle(page);
   await expect(page.getByRole('group', { name: 'Role for Priya Shah' }).getByRole('button').first()).toBeDisabled();

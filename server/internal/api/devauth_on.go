@@ -164,7 +164,7 @@ func (s *Server) registerDev(_ *http.ServeMux, h func(string, handlerFunc)) {
 			var userID, reason string
 			err := c.S.db.Write(ctx, func(w *store.Queries) error {
 				if u, err := w.UserByDiscordID(ctx, id); err == nil {
-					// Leadership and owners keep needing real Discord sign-in.
+					// The Discord ID shortcut cannot sign in as an owner.
 					if u.IsOwner {
 						return forbidden("Developer sign-in by Discord ID cannot target an owner")
 					}
