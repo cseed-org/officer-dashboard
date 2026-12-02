@@ -39,6 +39,7 @@ type answer struct {
 	json      map[string]any
 	ray       string
 	mitigated string // Cloudflare's cf-mitigated header (a challenge)
+	access    bool   // Cloudflare included an Access domain or audience header
 	host      string // the host the request went to
 }
 
@@ -62,7 +63,9 @@ func get(ctx context.Context, hc *http.Client, rawURL string, header map[string]
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	a := &answer{status: resp.StatusCode, location: resp.Header.Get("Location"), body: body, ray: resp.Header.Get("Cf-Ray"),
-		mitigated: resp.Header.Get("Cf-Mitigated"), host: req.URL.Hostname()}
+		mitigated: resp.Header.Get("Cf-Mitigated"),
+		access:    resp.Header.Get("Cf-Access-Domain") != "" || resp.Header.Get("Cf-Access-Aud") != "",
+		host:      req.URL.Hostname()}
 	var m map[string]any
 	if json.Unmarshal(body, &m) == nil {
 		a.json = m
@@ -87,8 +90,8 @@ func (a *answer) challenged() bool {
 
 // accessStopped reports whether a is Cloudflare Access refusing a request: a redirect to
 // a team's Access sign-in (a host under cloudflareaccess.com, or this host's own
-// /cdn-cgi/access/ path), or a 401 or 403 that is neither the app's own JSON nor a
-// Cloudflare challenge (review N-1 of #134).
+// /cdn-cgi/access/ path), or a 401 or 403 with an Access header or a non-JSON body.
+// Cloudflare challenges and firewall pages do not count as Access denials.
 func (a *answer) accessStopped() bool {
 	switch a.status {
 	case http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect:
@@ -99,7 +102,7 @@ func (a *answer) accessStopped() bool {
 		host := strings.ToLower(u.Hostname())
 		return strings.HasSuffix(host, ".cloudflareaccess.com") || ((host == "" || host == strings.ToLower(a.host)) && strings.HasPrefix(u.Path, "/cdn-cgi/access/"))
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return a.json == nil && !a.challenged()
+		return !a.challenged() && (a.access || !json.Valid(a.body))
 	}
 	return false
 }
