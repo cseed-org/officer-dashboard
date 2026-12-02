@@ -86,6 +86,48 @@ func TestBackupStoreNeverFollowsARedirectWithTheBearer(t *testing.T) {
 	}
 }
 
+func TestBackupStoreJSONAccessDenial(t *testing.T) {
+	const accessBody = `{"aud":"placeholder-audience","domain":"backups.example.test","account_id":"placeholder-account","message":"Forbidden"}`
+	for _, tc := range []struct {
+		name   string
+		status int
+		domain string
+		aud    string
+		body   string
+		want   Status
+	}{
+		{"Access 403 with both headers", http.StatusForbidden, "backups.example.test", "placeholder-audience", accessBody, OK},
+		{"Access 403 with domain only", http.StatusForbidden, "backups.example.test", "", accessBody, OK},
+		{"Access 401 with audience only", http.StatusUnauthorized, "", "placeholder-audience", accessBody, OK},
+		{"app 403 without Access headers", http.StatusForbidden, "", "", `{"error":"forbidden"}`, Problem},
+		{"app 401 without Access headers", http.StatusUnauthorized, "", "", `{"error":"unauthorized"}`, Problem},
+		{"JSON array without Access headers", http.StatusForbidden, "", "", `["forbidden"]`, Problem},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if got := r.Header.Get("Accept"); got != "application/json" {
+					t.Errorf("Accept = %q, want application/json", got)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				if tc.domain != "" {
+					w.Header().Set("cf-access-domain", tc.domain)
+				}
+				if tc.aud != "" {
+					w.Header().Set("cf-access-aud", tc.aud)
+				}
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer sink.Close()
+
+			checks := BackupStore(context.Background(), sink.Client(), Backup{SinkURL: sink.URL})
+			if got := checks[0]; got.Status != tc.want {
+				t.Errorf("backup gate status = %v, want %v (%s)", got.Status, tc.want, got.Found)
+			}
+		})
+	}
+}
+
 // Review N-1 of #134: "stopped by Access" is a redirect to an Access sign-in or a plain
 // 401/403 from it; a Cloudflare challenge or firewall page, or a redirect to another
 // host's /cdn-cgi/access/ path, is not.
@@ -104,7 +146,7 @@ func TestAccessStoppedIsOnlyAccess(t *testing.T) {
 		{"service auth 401", answer{status: 401, body: []byte("<title>Unauthorized</title>"), host: host}, true, false},
 		{"managed challenge", answer{status: 403, mitigated: "challenge", body: []byte("<title>Just a moment...</title>"), host: host}, false, true},
 		{"WAF block", answer{status: 403, body: []byte("<title>Attention Required! | Cloudflare</title> Sorry, you have been blocked"), host: host}, false, true},
-		{"app JSON 401", answer{status: 401, json: map[string]any{"error": "unauthorized"}, host: host}, false, false},
+		{"app JSON 401", answer{status: 401, body: []byte(`{"error":"unauthorized"}`), host: host}, false, false},
 	} {
 		if got := c.a.accessStopped(); got != c.access {
 			t.Errorf("%s: accessStopped = %v, want %v", c.name, got, c.access)
