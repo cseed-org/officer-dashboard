@@ -380,3 +380,47 @@ func lastBackup(c Check, snaps []struct {
 		"if it is running, read its log (`… logs --tail 50 backup`): it names the cause"}
 	return c
 }
+
+// AccessSignIn reads which Access team and application Cloudflare sends a signed-out
+// visitor of the dashboard to. Access answers such a request with a redirect to
+// https://<team>.cloudflareaccess.com/cdn-cgi/access/login/<host>?kid=<AUD>, where kid is
+// the application's audience tag (Cloudflare's own generateLoginURL builds it that way),
+// so it names the application whose assertions the dashboard will receive on "/". ok is
+// false when the answer is not such a redirect (no Access in front, a challenge page, an
+// unexpected shape): then nothing is known and nothing should be concluded.
+func AccessSignIn(ctx context.Context, hc *http.Client, appURL string) (team, aud string, ok bool, err error) {
+	base, err := mcpcheck.Base(appURL)
+	if err != nil {
+		return "", "", false, err
+	}
+	a, err := get(ctx, Client(hc), base+"/", nil)
+	if err != nil {
+		return "", "", false, err
+	}
+	if a.status != http.StatusFound && a.status != http.StatusSeeOther && a.status != http.StatusTemporaryRedirect {
+		return "", "", false, nil
+	}
+	u, err := url.Parse(a.location)
+	if err != nil || !strings.HasPrefix(u.Path, "/cdn-cgi/access/login/") {
+		return "", "", false, nil
+	}
+	team = strings.ToLower(u.Hostname())
+	aud = strings.ToLower(u.Query().Get("kid"))
+	if !strings.HasSuffix(team, ".cloudflareaccess.com") || !audienceTag(aud) {
+		return "", "", false, nil
+	}
+	return team, aud, true, nil
+}
+
+// audienceTag reports whether s has the shape of an Access application audience tag.
+func audienceTag(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}

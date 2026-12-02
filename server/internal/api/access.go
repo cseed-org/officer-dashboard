@@ -31,12 +31,49 @@ type AccessVerifier struct {
 	keys                                      map[string]*rsa.PublicKey
 	fetched                                   time.Time
 	nextFetch                                 time.Time
+	refusals                                  refusalLog
 }
+
+// accessClockLeeway is how far the host clock may differ from Cloudflare's before a token
+// counts as expired or not yet valid. Cloudflare stamps iat and nbf with its own clock, in
+// whole seconds; with no leeway a host a fraction of a second behind refuses fresh tokens.
+const accessClockLeeway = time.Minute
+
+// accessKeyStaleLimit is how long keys read earlier keep verifying while the key endpoint
+// cannot be read. Cloudflare keeps a rotated-out key valid for 7 days, so a recent copy of
+// the set is still the team's; a key endpoint that is briefly unreachable must not turn
+// into refusing everyone.
+const accessKeyStaleLimit = 24 * time.Hour
+
+// Why an assertion was refused. Exactly one is logged per refusal (rate-limited, see
+// refusalLog). The token, its signature and its claims other than iss and aud never are.
+const (
+	refusedMissing     = "missing_assertion"
+	refusedKeys        = "keys_unavailable"
+	refusedSignature   = "bad_signature"
+	refusedAudience    = "wrong_audience"
+	refusedIssuer      = "wrong_issuer"
+	refusedExpired     = "expired"
+	refusedNotYetValid = "not_yet_valid"
+	refusedMalformed   = "malformed"
+)
+
+// accessRefusal is verify's error: the reason, and the token's iss and aud values when it
+// could be decoded. Those two are public identifiers (the team URL and application tags),
+// kept so the log can say which application the token was for.
+type accessRefusal struct {
+	reason string
+	iss    string
+	aud    []string
+}
+
+func (r *accessRefusal) Error() string { return "invalid Access assertion: " + r.reason }
 
 func NewAccessVerifier(domain, audience, serviceAudience string) (*AccessVerifier, error) {
 	if domain == "" && audience == "" && serviceAudience == "" {
 		return nil, nil
 	}
+	audience, serviceAudience = normalAudience(audience), normalAudience(serviceAudience)
 	if !cloudflare.ValidAccessTeamDomain(domain) || audience == "" || serviceAudience == "" || audience == serviceAudience {
 		return nil, errors.New("CLOUDFLARE_ACCESS_TEAM_DOMAIN must be a team.cloudflareaccess.com hostname and CLOUDFLARE_ACCESS_AUD and CLOUDFLARE_ACCESS_SERVICE_AUD must be different application audiences")
 	}
@@ -50,9 +87,16 @@ func (v *AccessVerifier) key(ctx context.Context, kid string, now time.Time, log
 	if now.Sub(v.fetched) < time.Hour && v.keys[kid] != nil {
 		return v.keys[kid]
 	}
+	// What an earlier read says, while it is recent enough to trust without a new one.
+	earlier := func() *rsa.PublicKey {
+		if !v.fetched.IsZero() && now.Sub(v.fetched) < accessKeyStaleLimit {
+			return v.keys[kid]
+		}
+		return nil
+	}
 	// Unknown key IDs cannot turn requests into an unbounded JWKS fetch flood.
 	if now.Before(v.nextFetch) {
-		return nil
+		return earlier()
 	}
 	keys, err := cloudflare.FetchAccessSigningKeys(ctx, v.domain, v.client)
 	if err != nil {
@@ -61,11 +105,18 @@ func (v *AccessVerifier) key(ctx context.Context, kid string, now time.Time, log
 			v.nextFetch = now.Add(5 * time.Second)
 			log.Warn("Cloudflare Access signing key refresh failed", "reason", err.Error())
 		}
-		return nil
+		return earlier()
 	}
 	v.nextFetch = now.Add(time.Minute)
 	v.keys, v.fetched = keys, now
 	return keys[kid]
+}
+
+// keysLoaded reports whether a key set has ever been read, for the refusal log.
+func (v *AccessVerifier) keysLoaded() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return len(v.keys) > 0
 }
 
 // accessIdentity is what a verified Access assertion says about who signed in. Email is the
@@ -75,14 +126,20 @@ type accessIdentity struct {
 	Email string
 }
 
+// verify checks token against audience. A refusal is an *accessRefusal naming the reason.
+// The cheap checks (shape, issuer, audience, times) come before the key lookup, so a token
+// for another team or application never causes a key fetch.
 func (v *AccessVerifier) verify(ctx context.Context, token, audience string, now time.Time, log *slog.Logger) (identity accessIdentity, _ error) {
-	invalid := errors.New("invalid Access assertion")
+	refuse := func(reason string) (accessIdentity, error) { return identity, &accessRefusal{reason: reason} }
+	if token == "" {
+		return refuse(refusedMissing)
+	}
 	if len(token) > 16<<10 {
-		return identity, invalid
+		return refuse(refusedMalformed)
 	}
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
-		return identity, invalid
+		return refuse(refusedMalformed)
 	}
 	decode := func(s string, out any) error {
 		b, err := base64.RawURLEncoding.DecodeString(s)
@@ -96,7 +153,7 @@ func (v *AccessVerifier) verify(ctx context.Context, token, audience string, now
 		Crit     []string
 	}
 	if decode(parts[0], &header) != nil || header.Alg != "RS256" || header.Kid == "" || len(header.Crit) > 0 {
-		return identity, invalid
+		return refuse(refusedMalformed)
 	}
 	var claims struct {
 		Iss string
@@ -109,37 +166,51 @@ func (v *AccessVerifier) verify(ctx context.Context, token, audience string, now
 		Sub        string
 		CommonName string `json:"common_name"`
 	}
-	if decode(parts[1], &claims) != nil || claims.Iss != v.issuer || claims.Exp <= now.Unix() || claims.Nbf > now.Unix() || claims.Iat > now.Unix() {
-		return identity, invalid
+	if decode(parts[1], &claims) != nil {
+		return refuse(refusedMalformed)
 	}
+	// Cloudflare sends aud as an array of application tags; a single string is read too.
 	var audiences []string
 	if json.Unmarshal(claims.Aud, &audiences) != nil {
 		var aud string
 		if json.Unmarshal(claims.Aud, &aud) != nil {
-			return identity, invalid
+			return refuse(refusedMalformed)
 		}
 		audiences = []string{aud}
 	}
+	refused := func(reason string) (accessIdentity, error) {
+		return identity, &accessRefusal{reason: reason, iss: claims.Iss, aud: audiences}
+	}
+	if normalIssuer(claims.Iss) != v.issuer {
+		return refused(refusedIssuer)
+	}
 	match := false
 	for _, aud := range audiences {
-		if aud == audience {
+		if normalAudience(aud) == audience {
 			match = true
 		}
 	}
 	if !match {
-		return identity, invalid
+		return refused(refusedAudience)
+	}
+	leeway := int64(accessClockLeeway / time.Second)
+	if claims.Exp == 0 || claims.Exp+leeway <= now.Unix() {
+		return refused(refusedExpired)
+	}
+	if claims.Nbf > now.Unix()+leeway || claims.Iat > now.Unix()+leeway {
+		return refused(refusedNotYetValid)
 	}
 	key := v.key(ctx, header.Kid, now, log)
 	if key == nil {
-		return identity, invalid
+		return refused(refusedKeys)
 	}
 	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
 	if err != nil {
-		return identity, invalid
+		return refused(refusedMalformed)
 	}
 	digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
 	if rsa.VerifyPKCS1v15(key, crypto.SHA256, digest[:], signature) != nil {
-		return identity, invalid
+		return refused(refusedSignature)
 	}
 	// Only now, with the signature checked, is any claim believed. A service token's
 	// assertion (common_name set, sub empty) never yields a person's email.
@@ -150,6 +221,15 @@ func (v *AccessVerifier) verify(ctx context.Context, token, audience string, now
 	}
 	return identity, nil
 }
+
+// normalIssuer reads the token's iss as Cloudflare may spell it: any case, with or
+// without a trailing slash. The scheme must still be https.
+func normalIssuer(iss string) string {
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(iss)), "/")
+}
+
+// normalAudience compares application tags (hex) in any case and without stray spaces.
+func normalAudience(aud string) string { return strings.ToLower(strings.TrimSpace(aud)) }
 
 // Access bypasses match the agent paths in docs/deploy/cloudflare.md. Health is
 // also exempt for the local container probe. Prefix lookalikes are never exempt.
@@ -172,12 +252,28 @@ func (v *AccessVerifier) audienceForPath(path string) string {
 	return v.audience
 }
 
+// accessAssertion is the token Cloudflare Access put on the request: the
+// Cf-Access-Jwt-Assertion header, which Cloudflare adds to every request it lets through,
+// else the CF_Authorization cookie, which carries the same token on browser requests. Both
+// go through the same signature, issuer, audience and time checks.
+func accessAssertion(r *http.Request) (token, source string) {
+	if t := strings.TrimSpace(r.Header.Get("Cf-Access-Jwt-Assertion")); t != "" {
+		return t, "header"
+	}
+	if ck, err := r.Cookie("CF_Authorization"); err == nil && ck.Value != "" {
+		return ck.Value, "cookie"
+	}
+	return "", "none"
+}
+
 func (s *Server) withAccess(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if v := s.cfg.Access; v != nil && !accessBypass(r.URL.Path) {
 			audience := v.audienceForPath(r.URL.Path)
-			who, err := v.verify(r.Context(), r.Header.Get("Cf-Access-Jwt-Assertion"), audience, s.now(), s.log)
+			token, source := accessAssertion(r)
+			who, err := v.verify(r.Context(), token, audience, s.now(), s.log)
 			if err != nil {
+				v.logRefusal(s.log, s.now(), r.URL.Path, source, audience, err)
 				w.Header().Set("Cache-Control", "no-store")
 				writeError(w, fail(401, "unauthenticated", "Cloudflare Access authentication required"))
 				return
@@ -190,4 +286,77 @@ func (s *Server) withAccess(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// refusalLogEvery is the most often one line is written for the same reason and
+// application; refusals in between are counted into the next line's "suppressed".
+const refusalLogEvery = 10 * time.Second
+
+// refusalLog rate-limits the refusal log line per (reason, application).
+type refusalLog struct {
+	mu   sync.Mutex
+	last map[string]time.Time
+	held map[string]int
+}
+
+// logRefusal writes one sanitized line saying why an assertion was refused: the reason
+// code, which application's audience was required (site or services, and its tag), where
+// the token came from (header, cookie or none), whether signing keys have been read, and
+// the token's own iss and aud values when it had any. Never the token or other claims.
+func (v *AccessVerifier) logRefusal(log *slog.Logger, now time.Time, path, source, audience string, err error) {
+	var r *accessRefusal
+	if !errors.As(err, &r) {
+		r = &accessRefusal{reason: refusedMalformed}
+	}
+	app := "site"
+	if audience == v.serviceAudience {
+		app = "services"
+	}
+	key := r.reason + "/" + app
+	v.refusals.mu.Lock()
+	if v.refusals.last == nil {
+		v.refusals.last, v.refusals.held = map[string]time.Time{}, map[string]int{}
+	}
+	if last, ok := v.refusals.last[key]; ok && now.Sub(last) >= 0 && now.Sub(last) < refusalLogEvery {
+		v.refusals.held[key]++
+		v.refusals.mu.Unlock()
+		return
+	}
+	suppressed := v.refusals.held[key]
+	v.refusals.last[key], v.refusals.held[key] = now, 0
+	v.refusals.mu.Unlock()
+
+	attrs := []any{"reason", r.reason, "app", app, "expected_aud", audience, "expected_iss", v.issuer,
+		"path", logSafe(path, 120), "source", source, "keys_loaded", v.keysLoaded(), "suppressed", suppressed}
+	if r.iss != "" || len(r.aud) > 0 {
+		auds := make([]string, 0, 4)
+		for i, a := range r.aud {
+			if i == 4 {
+				auds = append(auds, "...")
+				break
+			}
+			auds = append(auds, logSafe(a, 80))
+		}
+		attrs = append(attrs, "token_iss", logSafe(r.iss, 120), "token_aud", strings.Join(auds, ","))
+	}
+	log.Warn("Cloudflare Access assertion refused", attrs...)
+}
+
+// logSafe keeps only characters an application tag, team URL or path is made of, and caps
+// the length: a refused token's iss and aud are unverified and chosen by whoever sent it.
+func logSafe(s string, max int) string {
+	var b strings.Builder
+	for _, c := range s {
+		if b.Len() >= max {
+			b.WriteString("...")
+			break
+		}
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', strings.ContainsRune(":/._-", c):
+			b.WriteRune(c)
+		default:
+			b.WriteRune('?')
+		}
+	}
+	return b.String()
 }

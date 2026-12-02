@@ -600,6 +600,40 @@ func (v *verifyRun) inviteDMs(ctx context.Context) {
 	v.add(c)
 }
 
+// siteAudience compares the configured team and site audience with the application
+// Cloudflare actually sends a signed-out visitor of APP_URL to sign in to. A mismatch
+// means the dashboard would refuse every browser request once restarted with these
+// settings; it is reported before the restart, not found after it.
+func (v *verifyRun) siteAudience(ctx context.Context, c *verify.Check, team, aud, svc string) {
+	app := realValue(v.dir, ".env", "APP_URL")
+	if app == "" {
+		return
+	}
+	gotTeam, gotAUD, ok, err := verify.AccessSignIn(ctx, v.deps.HTTPClient, app)
+	if err != nil || !ok {
+		c.Found += "; the site application's audience was not compared (Cloudflare's sign-in redirect for " + app + "/ could not be read)"
+		return
+	}
+	aud, svc = strings.ToLower(strings.TrimSpace(aud)), strings.ToLower(strings.TrimSpace(svc))
+	switch {
+	case gotTeam != team:
+		c.Status, c.Found = verify.Problem, "Cloudflare sends sign-ins for "+app+" to the team "+gotTeam+", but "+envAccessTeam+" is "+team+
+			": with these settings the dashboard refuses every request"
+		c.Do = []string{"set " + envAccessTeam + "=" + gotTeam + " in dashboard.env, or remove all three Access verification settings, before restarting"}
+	case gotAUD == svc:
+		c.Status, c.Found = verify.Problem, "the site is gated by the application whose audience is in "+envAccessSvcAUD+" ("+gotAUD+"): "+
+			envAccessAUD+" and "+envAccessSvcAUD+" are swapped, so the dashboard refuses every browser request"
+		c.Do = []string{"swap the two values in dashboard.env, or remove all three Access verification settings, before restarting"}
+	case gotAUD != aud:
+		c.Status, c.Found = verify.Problem, "Cloudflare sends sign-ins for "+app+" to the application with audience "+gotAUD+", but "+envAccessAUD+" is "+aud+
+			": with these settings the dashboard refuses every browser request (reason=wrong_audience in its log)"
+		c.Do = []string{"`scripts/setup preview` names the application that gates the site; set " + envAccessAUD + "=" + gotAUD +
+			" if that is the Officer Dashboard application, or remove all three Access verification settings, before restarting"}
+	default:
+		c.Found += "; Cloudflare's sign-in for " + app + " names the same application (" + gotAUD + ")"
+	}
+}
+
 // accessSettings checks the two sets of Access settings an apply writes into dashboard.env
 // (access_host.go). Each set is whole or absent, configured signing keys load, and the sync's
 // token file is the app user's, mode 0400, and is neither the analytics token nor missing
@@ -628,6 +662,7 @@ func (v *verifyRun) accessSettings(ctx context.Context) {
 			c.Do = []string{"check that the setup container can reach the team's HTTPS signing key endpoint, then run setup verify again before restarting with verification enabled"}
 		} else {
 			c.Status, c.Found = verify.OK, "all three set for "+team+" and usable signing keys loaded"
+			v.siteAudience(ctx, &c, team, aud, svc)
 		}
 	}
 	v.add(c)

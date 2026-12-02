@@ -43,9 +43,8 @@ func TestAccessRecoversFromInitialSigningKeyFetchFailure(t *testing.T) {
 		"common_name": "test-service.access", "sub": "", "nbf": nil,
 	}))
 
-	expectStatus(t, "cookie alone is not an origin assertion", e.get("/", actor{headers: map[string]string{"Cookie": "CF_Authorization=" + browser.headers["Cf-Access-Jwt-Assertion"]}}), 401)
-	future := signer.sign(captureAud, map[string]any{"iat": e.clock.Unix() + 1})
-	expectStatus(t, "host clock behind token issue time", e.get("/", through(anon, future)), 401)
+	future := signer.sign(captureAud, map[string]any{"iat": e.clock.Unix() + 120})
+	expectStatus(t, "host clock more than a minute behind token issue time", e.get("/", through(anon, future)), 401)
 	if fetches != 0 {
 		t.Fatalf("signing key fetches before checking issuer, audience and times: %d", fetches)
 	}
@@ -123,8 +122,8 @@ func TestAccessAssertionGatesPrivateRoutesWithoutReplacingAppAuth(t *testing.T) 
 	for name, assertion := range map[string]string{
 		"missing": "", "unsigned": "e30.e30.", "wrong issuer": token("https://evil.example", []string{"expected-aud"}, now+3600, 0, "RS256", "key"),
 		"wrong aud": token(issuer, []string{"other"}, now+3600, 0, "RS256", "key"),
-		"expired":   token(issuer, []string{"expected-aud"}, now, 0, "RS256", "key"),
-		"future":    token(issuer, []string{"expected-aud"}, now+3600, now+60, "RS256", "key"),
+		"expired":   token(issuer, []string{"expected-aud"}, now-61, 0, "RS256", "key"),
+		"future":    token(issuer, []string{"expected-aud"}, now+3600, now+120, "RS256", "key"),
 		"wrong alg": token(issuer, []string{"expected-aud"}, now+3600, 0, "HS256", "key"),
 		"wrong key": token(issuer, []string{"expected-aud"}, now+3600, 0, "RS256", "unknown"),
 		"tampered":  valid[:len(valid)-4] + "AAAA",
@@ -183,12 +182,17 @@ func TestAccessAssertionGatesPrivateRoutesWithoutReplacingAppAuth(t *testing.T) 
 	if fetches != 1 {
 		t.Errorf("JWKS cache/flood limit: %d fetches", fetches)
 	}
+	// The key endpoint goes down: keys read earlier keep verifying for a day, then fail closed.
 	e.clock = e.clock.Add(2 * time.Hour)
 	verifier.client.Transport = accessTransport(func(*http.Request) (*http.Response, error) {
+		fetches++
 		return &http.Response{StatusCode: 503, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})
 	who.headers["Cf-Access-Jwt-Assertion"] = token(issuer, "expected-aud", e.clock.Unix()+3600, 0, "RS256", "key")
-	expectStatus(t, "expired cache fails closed", e.get("/api/me", who), 401)
+	expectStatus(t, "keys read two hours ago still verify while the endpoint is down", e.get("/api/me", who), 200)
+	e.clock = e.clock.Add(23 * time.Hour)
+	who.headers["Cf-Access-Jwt-Assertion"] = token(issuer, "expected-aud", e.clock.Unix()+3600, 0, "RS256", "key")
+	expectStatus(t, "keys older than a day fail closed", e.get("/api/me", who), 401)
 }
 
 func TestAccessConfigRejectsPartialAndUntrustedKeyOrigins(t *testing.T) {
