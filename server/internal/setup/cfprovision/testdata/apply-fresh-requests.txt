@@ -323,7 +323,7 @@
         },
         {
           "name": "SINK_REVISION",
-          "text": "4",
+          "text": "5",
           "type": "plain_text"
         },
         {

@@ -535,9 +535,9 @@ await call('prefsPut', { who: officer, body: layout });
 must(JSON.stringify((await call('prefsGet', { who: officer })).json.widgetLayout) === JSON.stringify(layout.widgetLayout), 'layout persists');
 const club = (await call('clubSettingsGet', { who: officer })).json;
 await call('backupSettingsGet', { who: officer, expect: 403 });
-await call('backupSettingsGet', { who: leadership });
+await call('backupSettingsGet', { who: syncOwner });
 const savedBackups = (await call('backupSettingsPut', {
-  who: leadership, body: { d1Schedule: '6h', driveSchedule: 'weekly' },
+  who: syncOwner, body: { d1Schedule: '6h', driveSchedule: 'weekly' },
 })).json;
 if (savedBackups.d1Schedule !== '6h' || savedBackups.driveSchedule !== 'weekly' || savedBackups.d1UtcHour !== 3) {
   fail('backup settings', 'expected saved schedules and preserved UTC hour', savedBackups);
