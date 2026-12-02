@@ -86,7 +86,7 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
             </div>
             <div>
               <dt>role</dt>
-              <dd data-profile-role>{me.role}</dd>
+              <dd data-profile-role>{me.isOwner ? 'Owner' : 'Officer'}</dd>
             </div>
             <div>
               <dt>title</dt>
@@ -156,7 +156,7 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
       <TimezonePanel me={me} between={<p class="settings-group">Club</p>} />
       {me.role === 'leadership' && (
         <Section title="teams" id="teams">
-          <p class="small muted">The teams officers belong to. Leadership adds, renames and removes them; removing a team moves its people, invites and events to one you choose.</p>
+          <p class="small muted">The teams officers belong to. People with Manage teams add, rename and remove them; removing a team moves its people, invites and events to one you choose.</p>
           <TeamsPanel />
         </Section>
       )}

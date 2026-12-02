@@ -48,11 +48,11 @@ const ALIASES = 'Aliases count as different addresses (name+club@ and name@ are 
 
 /** The hint while the sync is off: the address is stored, and Cloudflare is still managed by hand. */
 export const ACCESS_EMAIL_HINT =
-  `${SCHOOL_EMAIL_HELP} The dashboard isn’t managing the Cloudflare sign-in list on this server yet, so saving this changes nothing in Cloudflare: still add them to the Officers group there by hand. Only directors and leadership see it. ${ALIASES}`;
+  `${SCHOOL_EMAIL_HELP} The dashboard isn’t managing the Cloudflare sign-in list on this server yet, so saving this changes nothing in Cloudflare: still add them to the Officers group there by hand. People with Edit officers can see it. ${ALIASES}`;
 
 /** The hint while the sync is on: this address is let in, and taken out when they're turned off. */
 export const ACCESS_EMAIL_HINT_SYNCED =
-  `${SCHOOL_EMAIL_HELP} The dashboard adds this address to its Cloudflare sign-in list and removes it when they’re turned off or the email changes. Only directors and leadership see it. ${ALIASES}`;
+  `${SCHOOL_EMAIL_HELP} The dashboard adds this address to its Cloudflare sign-in list and removes it when they’re turned off or the email changes. People with Edit officers can see it. ${ALIASES}`;
 
 export const accessEmailHint = (syncOn: boolean) => (syncOn ? ACCESS_EMAIL_HINT_SYNCED : ACCESS_EMAIL_HINT);
 
@@ -141,7 +141,7 @@ export function inviteCodeNotice(access: AccessState | undefined): string | null
     case 'not_checked':
       return 'Saved. They will get a sign-in code once the dashboard reaches Cloudflare; until then they cannot sign in.';
     case 'removed_by_hand':
-      return 'Saved, but they will not get a sign-in code: someone removed this address in Cloudflare by hand. A director can restore it on the Officers page.';
+      return 'Saved, but they will not get a sign-in code: someone removed this address in Cloudflare by hand. Someone with Approve sign-in changes can restore it on the Officers page.';
     default:
       return 'Saved, but they will not get a sign-in code yet: the dashboard isn’t managing the Cloudflare sign-in list on this server. Add this address to the Officers group in Cloudflare by hand.';
   }

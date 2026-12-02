@@ -264,4 +264,4 @@ export function fieldErrors(err: unknown): Record<string, string> {
 export const isStorageUnavailable = (err: unknown) => err instanceof ApiCallError && err.status === 503;
 
 export const STORAGE_UNAVAILABLE_MESSAGE =
-  "Receipt storage isn't connected (Google Drive is not configured on the server), so files can't be uploaded right now. Nothing else was lost: ask a director to set up Drive, then add the files from the request page.";
+  "Receipt storage isn't connected (Google Drive is not configured on the server), so files can't be uploaded right now. Nothing else was lost: ask someone with Manage connections to set up Drive, then add the files from the request page.";

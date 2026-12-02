@@ -112,7 +112,7 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   await page.getByRole('button', { name: 'Skip tour' }).click();
   await settle(page);
 
-  // The director sees them as an officer with a phone; officers don't see phones.
+  // The coordinator (Edit officers) sees them as an officer with a phone; officers don't see phones.
   await page.context().clearCookies();
   await devLogin(page, 'coordinator');
   await page.goto('/officers');
@@ -121,13 +121,14 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   await expect(openDialog(page).locator('[data-phone]')).toHaveText('+1 206 555 0177');
   // Both teams from the invite are on the profile.
   await expect(openDialog(page)).toContainText('Build, Events');
-  // Directors deactivate officers, but don't change roles (both live on the Manage tab).
+  // The coordinator deactivates officers, but no one changes roles (both live on the Manage tab).
   await openDialog(page).getByRole('tab', { name: 'Manage', exact: true }).click();
   await expect(openDialog(page).getByRole('button', { name: 'Deactivate officer' })).toBeVisible();
   await expect(openDialog(page).getByLabel('Role')).toHaveCount(0);
   await page.keyboard.press('Escape');
-  // Only leadership deactivates leadership (or directors).
-  await page.getByRole('button', { name: 'Sam Rivera' }).click();
+  // The drawer still keeps the coordinator off the seeded President's account (user-leadership).
+  // The coordinator also gets the sign-in attention list, which names Sam too.
+  await page.getByRole('region', { name: 'Board Members directory' }).getByRole('button', { name: 'Sam Rivera' }).click();
   await expect(openDialog(page)).toContainText('Sam Rivera');
   await expect(openDialog(page).getByRole('tab', { name: 'Manage', exact: true })).toHaveCount(0);
   await expect(openDialog(page).getByRole('button', { name: 'Deactivate officer' })).toHaveCount(0);
@@ -137,7 +138,7 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   await page.goto('/officers');
   await settle(page);
   await page.getByRole('button', { name: 'Robin Park' }).first().click();
-  await expect(openDialog(page)).toContainText('Visible to directors and leadership');
+  await expect(openDialog(page)).toContainText('Visible to people with Edit officers');
   await expect(openDialog(page)).toContainText('Apr 21');
   // The only failed request is the deliberate re-invite of an existing account.
   expect(errors).toEqual(['http: /api/invites → 409']);

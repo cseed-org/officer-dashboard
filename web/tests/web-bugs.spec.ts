@@ -413,7 +413,9 @@ test('M-102 M-124: palette page matches lead results and shortcuts track live pe
   await page.route('**/api/search?*', (r) => json(r, { results: [{ kind: 'request', id: 'unrelated', title: 'Design purchase', subtitle: 'Unrelated record', href: '/finance?id=unrelated' }] }));
   await mount(page, 'Search'); await expect.poll(() => meReads).toBe(1); await page.keyboard.press('Control+k'); await expect(page.locator('[data-href="/officers?tab=access"]')).toHaveCount(0);
   for (const [term, path] of [['Design', '/design'], ['Board Members', '/officers'], ['Members', '/members']]) { await page.getByRole('combobox').fill(term!); await expect(page.locator('.palette-option').first()).toHaveAttribute('data-href', path!); }
-  permissions = ['edit_officers']; version = 'granted'; await page.evaluate(() => dispatchEvent(new Event('cseed-permissions'))); await page.getByRole('combobox').fill('Officer access'); await expect(page.getByRole('option', { name: /Officer access/ })).toBeVisible();
+  permissions = ['edit_officers']; version = 'granted'; await page.evaluate(() => dispatchEvent(new Event('cseed-permissions'))); await page.getByRole('combobox').fill('Officer access'); await expect(page.getByRole('option', { name: /Officer access/ })).toHaveAttribute('data-href', '/officers?tab=access');
+  // Audit log and tokens alone: the entry lands on the first admin tab they can open, the Audit log.
+  permissions = ['audit_log_and_tokens']; version = 'audit'; await page.evaluate(() => dispatchEvent(new Event('cseed-permissions'))); await expect(page.getByRole('option', { name: /Officer access/ })).toHaveAttribute('data-href', '/officers?tab=audit');
   permissions = []; version = 'revoked'; await page.evaluate(() => dispatchEvent(new Event('cseed-permissions'))); await expect(page.getByRole('option', { name: /Officer access/ })).toHaveCount(0);
 });
 test('M-117: mixed-offset events sort by instant in both calendars and Event health', async ({ page }) => {

@@ -163,7 +163,7 @@ test('org Google card: officers do not see it; /calendar tells every role when s
   const notice = page.locator('.orgcal-google');
   await expect(notice).toHaveAttribute('data-google', 'not-connected');
   await expect(notice).toContainText('no invites go out');
-  await expect(notice).toContainText('Ask leadership to connect Google Calendar.');
+  await expect(notice).toContainText('Ask an owner to connect Google Calendar.');
   await expect(page.locator('[data-google-settings]')).toHaveCount(0);
 
   // The owner disconnected after a first connect (calendar IDs still set): still not connected.
@@ -182,15 +182,16 @@ test('org Google card: officers do not see it; /calendar tells every role when s
   await page.reload();
   await settle(page);
   await expect(notice).toHaveAttribute('data-google', 'sync-problem');
-  await expect(notice).toContainText('tell leadership');
+  await expect(notice).toContainText('tell an owner');
   // Healthy: no notice.
   await mockSync(page, true, false);
   await page.reload();
   await settle(page);
   await expect(notice).toHaveCount(0);
 
-  // The owner gets a link to the Settings card instead.
-  await page.unroute('**/api/orgcal/calendars');
+  // The owner gets a link to the Settings card instead. Drop the mocks (and any fetch still in
+  // flight) first: on keyed runs the skip below ends the test here.
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
   test.skip(!ownerLoginAvailable, 'Requires local owner sign-in');
   await devLogin(page, 'owner');
   await mockStatus(page, STATES['not-connected']!);

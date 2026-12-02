@@ -33,7 +33,7 @@ export function BudgetSummary({ query, onOpen, refresh = 0 }: { query: Q; onOpen
             <div class="cols cols--2">
               <Section title="by category" id="by-category" actions={<button type="button" class="linkish" onClick={() => onOpen('budget-vs-actual')}>full report →</button>}>
                 {d.byCategory.length === 0 ? (
-                  <Empty title="No budget set">A director sets the year’s budget by category; spending is compared against it here.</Empty>
+                  <Empty title="No budget set">Spending will appear against the annual budget once it is set.</Empty>
                 ) : (
                   <>
                     <BudgetBars
@@ -58,7 +58,7 @@ export function BudgetSummary({ query, onOpen, refresh = 0 }: { query: Q; onOpen
               </Section>
               <Section title="funds" id="funds" actions={<button type="button" class="linkish" onClick={() => onOpen('fund-balances')}>fund balances →</button>}>
                 {d.funds.length === 0 ? (
-                  <Empty title="No funds">Funds appear once a director sets them up.</Empty>
+                  <Empty title="No funds">Funds appear once they are set up.</Empty>
                 ) : (
                   <DataTable
                     caption="Fund balances"

@@ -66,7 +66,7 @@ const FRIENDLY: Record<string, string> = {
   taxShipCents: 'Enter tax and shipping, like 3.75, or leave it at 0.',
   expenseAccountId: 'Pick a budget category.',
   fundId: 'Pick the fund that pays for it.',
-  justification: 'Explain what it is for, so a director can approve it.',
+  justification: 'Explain what it is for, so an approver can review it.',
   neededBy: 'Pick a date that is today or later, or leave it blank.',
 };
 

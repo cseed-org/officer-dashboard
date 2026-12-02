@@ -60,7 +60,7 @@ export function TeamPicker({
             />
             <span>
               {t.name}
-              {blocked && <span class="muted small check-sub">Handles design requests: a director adds you.</span>}
+              {blocked && <span class="muted small check-sub">Handles design requests: someone with Edit officers adds you.</span>}
             </span>
           </label>
         );

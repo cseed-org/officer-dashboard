@@ -225,9 +225,9 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
                   {sync.connected ? 'Check it in Setup →' : 'Connect it in Setup →'}
                 </a>
               ) : sync.connected ? (
-                'If it keeps happening, tell leadership.'
+                'If it keeps happening, tell an owner.'
               ) : (
-                'Ask leadership to connect Google Calendar.'
+                'Ask an owner to connect Google Calendar.'
               )}
             </div>
           )}

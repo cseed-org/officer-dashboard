@@ -200,7 +200,7 @@ function StatRowFor({ pending, approved, awaiting, director, loading, budget }: 
     <StatRow
       label="Requests summary"
       tiles={[
-        { label: 'Pending', icon: 'inbox', hue: 'amber', value: pending, sub: 'waiting on a director', alert: pending > 0 && director, loading, href: '/finance?status=pending' },
+        { label: 'Pending', icon: 'inbox', hue: 'amber', value: pending, sub: 'awaiting approval', alert: pending > 0 && director, loading, href: '/finance?status=pending' },
         { label: 'Approved', icon: 'check', hue: 'green', value: approved, sub: 'being bought or delivered', loading },
         { label: 'Awaiting payment', icon: 'wallet', hue: 'teal', value: awaiting, sub: 'reimbursement due', loading },
         { label: 'Spend vs budget', icon: 'pie', hue: 'green', ...spend, alert: used !== null && used > 1, loading: budget.kind === 'loading' },
@@ -315,7 +315,7 @@ function RequestsPanel({ director, tick, fy, fyFailed, onRetryFy }: { director: 
               </Empty>
             ) : scope === 'mine' ? (
               <Empty title="You haven't asked for anything yet" action={<a class="btn btn--primary" href="/finance?new=1">new purchase request</a>}>
-                Need supplies, food or a reimbursement? Submit a request and a director will review it.
+                Need supplies, food or a reimbursement? Submit a request for review.
               </Empty>
             ) : (
               <Empty title="No requests yet">Purchase requests from every officer show here.</Empty>
@@ -350,7 +350,7 @@ function BudgetsPanel({ query, director, lookups }: { query: Q; director: boolea
             director && lookups ? (
               <BudgetEditor data={d} lookups={lookups} onSaved={(next) => { lines.set(next); setSummaryTick((n) => n + 1); }} key={`${d.fiscalYear}-${d.lines.length}`} />
             ) : d.lines.length === 0 ? (
-              <Empty title="No budget set">A director sets the year’s budget by category.</Empty>
+              <Empty title="No budget set">Setting the annual budget requires Approve purchases.</Empty>
             ) : (
               <DataTable
                 caption="Budget lines"

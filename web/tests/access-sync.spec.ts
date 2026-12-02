@@ -98,7 +98,7 @@ test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
-test('with the sync not configured, directors see it off and nothing claims to change Cloudflare', async ({ page }) => {
+test('with the sync not configured, a coordinator sees it off and nothing claims to change Cloudflare', async ({ page }) => {
   const errors = watchErrors(page);
   await devLogin(page, 'coordinator');
   const status = page.waitForResponse((r) => r.url().endsWith('/api/admin/access-sync'));
@@ -211,7 +211,6 @@ test('the officers table says in words where each sign-in email stands; approval
     'user-marcus': { email: 'marcus@example.org', state: 'not_started' },
     'user-ava': { email: 'ava@example.org', state: 'removed_by_hand' },
   };
-  let includeAttention = true;
   await mockSync(page, () => base({}), marks);
   await page.route('**/api/officers', (r) =>
     patchJson(r, (json) => {
@@ -230,8 +229,7 @@ test('the officers table says in words where each sign-in email stands; approval
           o.access = { email: null, state: 'no_email' };
         }
       }
-      if (!includeAttention) delete json.signInAttention;
-      else if (json.signInAttention)
+      if (json.signInAttention)
         json.signInAttention = [
           { userId: 'user-riley', name: 'Riley Park', kind: 'missing', email: null, heldBy: null, heldByName: null, source: null },
           { userId: 'user-director', name: 'Jordan Lee', kind: 'conflict', email: 'shared@example.org', heldBy: 'user', heldByName: 'Priya Shah', source: 'cloudflare_access' },
@@ -261,22 +259,23 @@ test('the officers table says in words where each sign-in email stands; approval
   await list.getByRole('button', { name: 'Riley Park' }).click();
   await expect(openDialog(page).getByRole('heading', { level: 2, name: 'Riley Park' })).toBeVisible();
 
-  // Response for someone who can view sign-in details and lacks approval permission.
-  includeAttention = false;
-  await page.reload();
+  // A second account without Approve sign-in changes (user-priya, on Events only): the server
+  // sends her no attention list, so the patch above, which only rewrites a list the server
+  // sent, has nothing to show.
+  await page.context().clearCookies();
+  await devSignIn(page, { user: 'user-priya' });
+  await page.goto('/officers');
   await settle(page);
   await expect(page.locator('[data-sign-in-attention]')).toHaveCount(0);
-  if ((page.viewportSize()?.width ?? 0) > 640) await expect(cell('user-priya').locator('[data-sign-in-status]')).toHaveText('On the sign-in list');
+  // Without Edit officers she gets no sign-in details either (unpatched server response).
   await page.unrouteAll({ behavior: 'ignoreErrors' });
-  await page.context().clearCookies();
-  await devLogin(page, 'officer');
-  await page.goto('/officers');
+  await page.reload();
   await settle(page);
   await expect(page.locator('[data-cell="sign-in"]')).toHaveCount(0);
   await expect(page.locator('[data-sign-in-attention]')).toHaveCount(0);
 });
 
-test('a director sees held changes and warnings but can’t approve or pause', async ({ page }) => {
+test('a coordinator sees held changes and warnings but can’t approve or pause', async ({ page }) => {
   const held = emptyPlan({
     removes: [
       { email: 'a@example.org', source: 'account' },
@@ -323,7 +322,7 @@ test('while the sync is on: state chips, Restore access, and an invite needs the
   await expect(d.locator('#pd-access-hint')).toContainText('The dashboard adds this address');
   await expect(d.locator('#pd-access-hint')).not.toContainText('isn’t switched on yet');
   await section.locator('[data-access-restore]').click();
-  // Someone removed it on purpose: the director confirms first (review F-4).
+  // Someone removed it on purpose: the coordinator confirms first (review F-4).
   const ask = page.getByRole('dialog').filter({ hasText: 'on purpose' });
   await expect(ask).toContainText('priya.access@example.org');
   expect(sent).toEqual([]);
@@ -518,7 +517,7 @@ test('while the sync is paused, an email someone holds waits for a resume before
   await expect(page.locator('[data-takeover-taken-item="stranger@example.org"] [data-takeover-release]')).toBeVisible();
 });
 
-test('a director sees what could be taken over, but only an owner can, and a stale list says why', async ({ page }) => {
+test('a coordinator sees what could be taken over, but only an owner can, and a stale list says why', async ({ page }) => {
   const plan = emptyPlan({ unrecorded: ['marcus@example.org', 'stranger@example.org'] });
   let current = base({ plan, takeOver: takeOver() });
   const sent = await mockSync(page, () => current);

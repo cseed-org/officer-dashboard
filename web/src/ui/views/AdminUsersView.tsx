@@ -41,8 +41,8 @@ export default function AdminUsersView({ meId, isOwner, canDeactivate, adding, o
 
   const ownership = async (u: AdminUser, action: 'add' | 'remove' | 'transfer') => {
     const message = action === 'transfer'
-      ? `Transfer ownership to ${u.name}? They become an owner and you remain leadership without owner access. Other co-owners keep their access.`
-      : action === 'add' ? `Make ${u.name} a co-owner? Owners can transfer ownership and manage other owners.${u.role !== 'leadership' ? ' This also promotes them to leadership. They stay signed in; their open pages switch on their next action.' : ''}` : `Remove owner access from ${u.name}? They remain leadership. The last owner cannot be removed.`;
+      ? `Transfer ownership to ${u.name}? They become an owner and you stop being one; your teams then determine your permissions. Other co-owners keep their access.`
+      : action === 'add' ? `Make ${u.name} a co-owner? Owners receive every permission, can transfer ownership and manage other owners. They stay signed in; their open pages switch on their next action.` : `Remove owner access from ${u.name}? Their teams then determine their permissions. The last owner cannot be removed.`;
     if (!confirm(message)) return;
     setBusyId(u.id); setNotice(null);
     try {
@@ -212,7 +212,7 @@ function UserList({
                       </span>
                     </td>
                     <td class="people-role">
-                      {u.role}
+                      {u.isOwner ? 'Owner' : 'Officer'}
                     </td>
                     <td class="people-seen">
                       <span class="small muted" title={u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : undefined}>

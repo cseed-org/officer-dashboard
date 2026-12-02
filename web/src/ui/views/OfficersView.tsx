@@ -38,14 +38,11 @@ const birthday = (md: string | null) => {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const errText = (e: unknown, fallback: string) => (e instanceof ApiCallError || e instanceof Error ? e.message : fallback);
 
-const ROLE_LABEL = { leadership: 'Leadership', director: 'Director', officer: 'Officer' } as const;
-
-function RoleChip({ o }: { o: Pick<Officer, 'role' | 'isOwner'> }) {
+// Ranks no longer grant anything, so every account reads as an officer; owners add a chip.
+function RoleChip({ o }: { o: Pick<Officer, 'isOwner'> }) {
   return (
     <span class="people-chips">
-      <PeopleChip hue={ROLE_HUE[o.role]} data={{ 'data-role': o.role }}>
-        {ROLE_LABEL[o.role]}
-      </PeopleChip>
+      <PeopleChip hue={ROLE_HUE.officer}>Officer</PeopleChip>
       {o.isOwner && <PeopleChip ghost>Owner</PeopleChip>}
     </span>
   );
@@ -1133,7 +1130,7 @@ function OfficerDrawer({
               facts={[
                 ['School email', o.schoolEmail && <a href={`mailto:${o.schoolEmail}`}>{o.schoolEmail}</a>],
                 ['Personal email', o.personalEmail && <a href={`mailto:${o.personalEmail}`}>{o.personalEmail}</a>],
-                ['Phone', o.phone !== undefined ? <span data-phone>{o.phone}</span> : <span class="muted">Visible to directors and leadership</span>],
+                ['Phone', o.phone !== undefined ? <span data-phone>{o.phone}</span> : <span class="muted">Visible to people with Edit officers</span>],
                 ['Discord', <span class="mono">{o.discordId}</span>],
                 ['LinkedIn', linkedin && (
                   <a href={linkedin} target="_blank" rel="noopener noreferrer">
@@ -1190,7 +1187,7 @@ function OfficerDrawer({
                     Start term
                   </label>
                   <input class="input" id="pd-term" value={term} maxLength={40} placeholder="Fall 2026" onInput={(e) => setTerm((e.target as HTMLInputElement).value)} />
-                  <p class="field-hint">Set automatically at first sign-in. Only directors and leadership can change it.</p>
+                  <p class="field-hint">Set automatically at first sign-in. Changing it requires Edit officers.</p>
                 </div>
               </div>
               <div class="action-row">
@@ -1338,7 +1335,7 @@ function OfficerDrawer({
                       onClick={() =>
                         confirm({
                           title: 'Make co-owner',
-                          body: `${o.name} becomes an owner${o.role === 'leadership' ? '' : ' and is promoted to leadership'}.`,
+                          body: `${o.name} becomes an owner and receives every permission.`,
                           go: 'Make co-owner',
                           run: async () => {
                             await api('ownerAdd', { params: { userId: o.id } });
@@ -1354,7 +1351,7 @@ function OfficerDrawer({
                       onClick={() =>
                         confirm({
                           title: 'Transfer ownership',
-                          body: `${o.name} becomes an owner and you stop being one. You keep leadership.`,
+                          body: `${o.name} becomes an owner and you stop being one. Your teams determine your permissions.`,
                           go: 'Transfer ownership',
                           danger: true,
                           run: async () => {
@@ -1373,7 +1370,7 @@ function OfficerDrawer({
                     onClick={() =>
                       confirm({
                         title: 'Remove owner status',
-                        body: `${o.name} stays leadership but is no longer an owner.`,
+                        body: `${o.name} loses owner access. Their teams determine their permissions.`,
                         go: 'Remove owner status',
                         danger: true,
                         run: async () => {
