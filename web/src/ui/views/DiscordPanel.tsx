@@ -11,7 +11,16 @@ const DESTINATIONS = [
   { id: 'host', label: 'Host and backup storage' },
 ] as const;
 
-export function DiscordPanel() {
+/** The collapsed Discord section's summary: muted channel messages and optional DMs turned on. */
+export function discordSummary(messages: DiscordMessageSetting[]): string {
+  const switchable = messages.filter((m) => !m.lockedReason);
+  const muted = switchable.filter((m) => m.destination === 'channel' && !m.enabled).length;
+  const dms = switchable.filter((m) => m.destination === 'dm');
+  const dmsOn = dms.filter((m) => m.enabled).length;
+  return `${muted ? `${muted} channel ${muted === 1 ? 'message' : 'messages'} off` : 'All channel messages on'} · ${dmsOn} of ${dms.length} optional DMs on`;
+}
+
+export function DiscordPanel({ onChange }: { onChange?: (messages: DiscordMessageSetting[]) => void }) {
   const settings = useApi('discordMessagesGet');
   const [busy, setBusy] = useState<{ id: string; enabled?: boolean } | null>(null);
   const [notice, setNotice] = useState<{ id: string; error: boolean; text: string } | null>(null);
@@ -23,7 +32,9 @@ export function DiscordPanel() {
     setBusy({ id: message.id, enabled });
     setNotice(null);
     try {
-      settings.set(await api('discordMessagesPut', { body: { messages: { [message.id]: enabled } } }));
+      const saved = await api('discordMessagesPut', { body: { messages: { [message.id]: enabled } } });
+      settings.set(saved);
+      onChange?.(saved.messages);
       setNotice({ id: message.id, error: false, text: 'Saved.' });
     } catch (err) {
       setNotice({ id: message.id, error: true, text: errorMessage(err) });

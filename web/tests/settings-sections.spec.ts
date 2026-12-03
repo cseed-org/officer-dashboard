@@ -13,6 +13,14 @@ async function mockSettings(page: Page, access: Access, unfinished = false) {
     '/api/club/settings': { orgName: 'Sample club', clubTimezone: 'UTC', location: 'Seattle' },
     '/api/subteams': { subteams: [{ id: 'events', name: 'Events', members: 2, handlesDesign: false, permissions: [] }] },
     '/api/settings/backups': { d1Schedule: 'daily', d1UtcHour: 17, driveSchedule: 'monthly' },
+    '/api/settings/discord-messages': {
+      messages: [
+        { id: 'request.submitted', label: 'Purchase submitted', description: 'A purchase request is submitted.', destination: 'channel', enabled: false, lockedReason: '' },
+        { id: 'access-sync-removed', label: 'Manual sign-in removals', description: 'Removed by hand.', destination: 'channel', enabled: true, lockedReason: 'This is a tampering signal.' },
+        { id: 'request.approved.dm', label: 'Your purchase approved', description: 'Tells the requester.', destination: 'dm', enabled: true, lockedReason: '' },
+        { id: 'team.added.dm', label: 'Added to a team', description: 'Tells the officer.', destination: 'dm', enabled: false, lockedReason: '' },
+      ],
+    },
     '/api/setup/status': {
       integrations: [{ key: 'drive', label: 'Google Drive', state: 'missing', action: 'connect', detail: 'A'.repeat(200), docs: 'https://example.org' },
         { key: 'org-calendar', label: 'Org Google Calendar', state: 'connected', action: 'none', detail: 'Connected.', docs: 'https://example.org' }],
@@ -36,6 +44,7 @@ test('settings starts collapsed and works with keyboard, fragments and narrow sc
   const teams = page.locator('#teams button');
   await expect(teams).toContainText('1 team');
   await expect(page.locator('.settings-toggle[aria-expanded=true]')).toHaveCount(0);
+  await expect(page.locator('#discord button')).toContainText('1 channel message off · 1 of 2 optional DMs on');
   await teams.focus();
   await teams.press('Enter');
   await expect(page.locator('#teams-panel')).toBeVisible();
@@ -66,6 +75,8 @@ for (const access of ['manager', 'officer'] as const) {
       await expect(page.locator('#install-steps')).toHaveCount(0);
       expect(requests).not.toContain('/api/setup/status');
       expect(requests).not.toContain('/api/settings/backups');
+      expect(requests).not.toContain('/api/settings/discord-messages');
+      await expect(page.getByRole('region', { name: 'Discord', exact: true })).toHaveCount(0);
       await expect(page.getByLabel('Cloudflare D1 backups')).toHaveCount(0);
     }
     await expect(page.locator('#connections, [data-nav="setup"]')).toHaveCount(0);
