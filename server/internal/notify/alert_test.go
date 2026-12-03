@@ -18,6 +18,11 @@ func TestAlertForMutedMessageKeepsSharedCooldownAndLogsMuted(t *testing.T) {
 	var mu sync.Mutex
 	var got []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Count only deliveries; local processes sometimes probe loopback ports with HEAD /.
+		if r.Method != "POST" || r.URL.Query().Get("wait") != "true" {
+			w.WriteHeader(400)
+			return
+		}
 		var m map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&m)
 		mu.Lock()

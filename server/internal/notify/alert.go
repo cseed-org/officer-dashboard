@@ -58,6 +58,10 @@ func (a *Alerter) AlertFor(ctx context.Context, id, key, msg string) bool {
 	enabled := a.DiscordEnabled == nil || a.DiscordEnabled(ctx, id)
 	cooldownKey := key
 	if !enabled {
+		// A muted message rate-limits its own log line under a key of its own. Several
+		// messages share a cooldown key (one alert per hour for the same condition), so
+		// if a muted one used it, it would hold back a different, enabled message that
+		// should still reach Discord.
 		cooldownKey = "muted:" + id
 	}
 	now, every := time.Now, a.Every

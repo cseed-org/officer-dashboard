@@ -246,7 +246,11 @@ func (s *Server) sendPurchaseNotice(ctx context.Context, id string, e notify.Eve
 	n := s.notifier()
 	if s.discordEnabled(ctx, id) {
 		n.Notify(ctx, e, link)
-	} else if _, ok := n.(notify.Console); ok {
+		return
+	}
+	// Turned off in Settings: leave a trace like a muted ops alert.
+	s.log.Info("purchase notice not sent", "message_id", id, "event", e.Type, "muted", true)
+	if _, ok := n.(notify.Console); ok {
 		n.Notify(ctx, e, link)
 	}
 }

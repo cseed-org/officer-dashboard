@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,9 +25,31 @@ func setDiscordSettings(e *testEnv, settings map[string]bool) {
 	e.mustOK(e.do("PUT", discordSettingsPath, discordSettingsBody(settings), e.owner()))
 }
 
+// discordHook is a Discord webhook that records only real deliveries: POSTs with
+// wait=true. Other local processes sometimes probe loopback ports with HEAD /, and
+// those must not count as messages.
+func discordHook(t *testing.T) (*webhookLog, string) {
+	t.Helper()
+	var messages webhookLog
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.Query().Get("wait") != "true" {
+			w.WriteHeader(400)
+			return
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		messages.add(body)
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"id":"test-message"}`)
+	}))
+	t.Cleanup(hook.Close)
+	return &messages, hook.URL
+}
+
 func TestDiscordMessageSettingsDefaultsAndDelivery(t *testing.T) {
-	e := newEnv(t)
-	e.srv.Alerts().SetURL(e.cfg.Notifier.(*notify.Discord).URL)
+	hooks, url := discordHook(t)
+	e := newEnv(t, func(c *Config) { c.Notifier = notify.NewDiscord(url) })
+	e.srv.Alerts().SetURL(url)
 	ctx := context.Background()
 	route := e.mustOK(e.get(discordSettingsPath, e.owner()))
 	seen := map[string]bool{}
@@ -51,12 +74,12 @@ func TestDiscordMessageSettingsDefaultsAndDelivery(t *testing.T) {
 					e.srv.sendPurchaseNotice(ctx, id, notify.Event{Type: id}, "http://localhost:8090/finance")
 				} else {
 					// Distinct cooldown keys let each send exercise the settings gate.
-					e.srv.Alerts().AlertFor(ctx, id, fmt.Sprintf("test-%d", len(e.webhooks.all())), "synthetic alert")
+					e.srv.Alerts().AlertFor(ctx, id, fmt.Sprintf("test-%d", len(hooks.all())), "synthetic alert")
 				}
 			}
-			before := len(e.webhooks.all())
+			before := len(hooks.all())
 			emit(m.ID)
-			if len(e.webhooks.all()) != before+1 {
+			if len(hooks.all()) != before+1 {
 				t.Fatal("default should send")
 			}
 			if m.Locked != "" {
@@ -65,7 +88,7 @@ func TestDiscordMessageSettingsDefaultsAndDelivery(t *testing.T) {
 			}
 			setDiscordSettings(e, map[string]bool{m.ID: false})
 			emit(m.ID)
-			if len(e.webhooks.all()) != before+1 {
+			if len(hooks.all()) != before+1 {
 				t.Fatal("disabled message sent")
 			}
 			other := "request.held"
@@ -73,12 +96,12 @@ func TestDiscordMessageSettingsDefaultsAndDelivery(t *testing.T) {
 				other = "request.submitted"
 			}
 			emit(other)
-			if len(e.webhooks.all()) != before+2 {
+			if len(hooks.all()) != before+2 {
 				t.Fatal("disabling a message also suppressed another")
 			}
 			setDiscordSettings(e, map[string]bool{m.ID: true})
 			emit(m.ID)
-			if len(e.webhooks.all()) != before+3 {
+			if len(hooks.all()) != before+3 {
 				t.Fatal("re-enabling did not restore sending")
 			}
 		})
@@ -104,20 +127,8 @@ func TestDiscordSettingsRejectLockedAndMalformedChangesAtomically(t *testing.T) 
 }
 
 func TestDiscordChannelTestSendsOneLabeledSample(t *testing.T) {
-	var messages webhookLog
-	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		messages.add(body)
-		if r.Method != "POST" || r.URL.Query().Get("wait") != "true" {
-			w.WriteHeader(400)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"id":"test-message"}`)
-	}))
-	defer hook.Close()
-	e := newEnv(t, func(c *Config) { c.Alerts = notify.NewAlerter(hook.URL, nil) })
+	messages, url := discordHook(t)
+	e := newEnv(t, func(c *Config) { c.Alerts = notify.NewAlerter(url, nil) })
 	setDiscordSettings(e, map[string]bool{"request.submitted": false})
 	r := e.mustOK(e.post(discordSettingsPath+"/request.submitted/test", nil, e.owner()))
 	got := messages.all()
@@ -168,6 +179,13 @@ func TestDiscordOptionalPurchaseAndTeamDMs(t *testing.T) {
 	setDiscordSettings(e, map[string]bool{discordPurchaseOK: true, discordTeamAdded: true})
 	approved := purchaseAction("approve")
 	checkDM(0, "was approved", requestPage(approved))
+	// Sending a request back from fulfilling to approved is not a new decision.
+	e.mustOK(e.post("/api/requests/"+approved+"/transition", map[string]any{"to": "fulfilling"}, e.director()))
+	e.mustOK(e.post("/api/requests/"+approved+"/transition", map[string]any{"to": "approved"}, e.director()))
+	e.srv.WaitBackground()
+	if len(dm.sent) != 1 {
+		t.Fatalf("moving back to approved sent another DM: %v", dm.sent)
+	}
 	purchaseAction("deny")
 	if len(dm.sent) != 1 {
 		t.Fatal("turning on approved also enabled declined")
@@ -319,5 +337,45 @@ func TestDiscordTamperingAlertsAreLocked(t *testing.T) {
 	}
 	if n := e.scalar("SELECT count(*) FROM discord_message_settings"); n != int64(0) {
 		t.Fatal("a rejected setting was written")
+	}
+}
+
+func TestDiscordTeamDeleteDMsAreBuiltBeforeTheDeleteAndSentOnlyAfterCommit(t *testing.T) {
+	dm := &fakeDM{}
+	e := newEnv(t, func(c *Config) { c.DM = dm })
+	setDiscordSettings(e, map[string]bool{discordTeamAdded: true, discordTeamRemoved: true})
+	priya := e.scalar("SELECT discord_id FROM users WHERE id='user-priya'").(string)
+	director := e.scalar("SELECT discord_id FROM users WHERE id='user-director'").(string)
+	// Priya's only team is Design; the director is also on Events.
+	e.exec(`DELETE FROM officer_subteams WHERE subteam_id='team-design' OR user_id IN ('user-priya','user-director')`)
+	e.exec(`INSERT INTO officer_subteams(user_id, subteam_id) VALUES('user-priya','team-design'),('user-director','team-design'),('user-director','team-events')`)
+
+	// A delete that fails sends nothing, although the messages were already built.
+	if r := e.do("DELETE", "/api/subteams/team-design", nil, e.owner()); r.Status < 400 {
+		t.Fatalf("deleting a team with people and no reassignment: %d %s", r.Status, r.Raw)
+	}
+	e.srv.WaitBackground()
+	if len(dm.sent) != 0 {
+		t.Fatalf("a failed delete sent %v", dm.sent)
+	}
+
+	expectStatus(t, "delete", e.do("DELETE", "/api/subteams/team-design?reassignTo=team-events", nil, e.owner()), 204)
+	e.srv.WaitBackground()
+	got := map[string][]string{}
+	for _, m := range dm.sent {
+		got[m.to] = append(got[m.to], m.content)
+	}
+	has := func(to, part string) bool {
+		return slices.ContainsFunc(got[to], func(c string) bool { return strings.Contains(c, part) })
+	}
+	// Design's permissions are only readable before the delete, so they show the DMs were built first.
+	if len(got[priya]) != 2 || !has(priya, "removed from Design (handle design requests)") || !has(priya, "added to Events") {
+		t.Fatalf("Priya, whose only team was Design: %v", got[priya])
+	}
+	if len(got[director]) != 1 || !has(director, "removed from Design (handle design requests)") {
+		t.Fatalf("the director, who keeps Events: %v", got[director])
+	}
+	if len(dm.sent) != 3 {
+		t.Fatalf("unexpected recipients: %v", dm.sent)
 	}
 }
