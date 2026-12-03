@@ -116,11 +116,24 @@ var discordPermissionNames = map[auth.Permission]string{
 	auth.HandlesDesign:        "handle design requests",
 }
 
+// savedTeamDMs compares next with the user's stored team memberships.
+func (c *Ctx) savedTeamDMs(q *store.Queries, u *store.User, next []string) ([]optionalDM, error) {
+	had, err := q.UserSubteams(c.Context(), u.ID)
+	if err != nil {
+		return nil, err
+	}
+	return c.teamChangeDMs(q, u.DiscordID, had, next), nil
+}
+
 // teamChangeDMs captures actual membership changes and the permissions of each
 // affected team. Build inside the transaction (before a team is deleted), then
 // deliver only after commit. Failures to build a DM do not prevent the write.
 func (c *Ctx) teamChangeDMs(q *store.Queries, recipient string, before, after []string) []optionalDM {
 	if recipient == "" || sameTeams(before, after) || c.S.dm() == nil {
+		return nil
+	}
+	if c.User != nil && c.User.DiscordID == recipient {
+		// Nobody needs a DM about a change they made themselves.
 		return nil
 	}
 	ctx := c.Context()

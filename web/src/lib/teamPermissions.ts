@@ -10,7 +10,7 @@ export const TEAM_PERMISSIONS = {
   approve_purchases: ['Approve purchases', 'Approve and settle purchases and manage budgets, periods and finance reports.'],
   manage_launchpad: ['Manage Launchpad', 'Manage cohorts, mentors and accounts, and delete eligible records.'],
   audit_log_and_tokens: ['Audit log and tokens', 'Read audit history and manage service tokens.'],
-  manage_connections: ['Manage connections', 'Manage Discord messages, Drive and organization Google accounts, and open Setup.'],
+  manage_connections: ['Manage connections', 'Manage Discord messages, Drive and organization Google accounts, and open the install checks in Settings → Advanced.'],
   approve_sign_in_changes: ['Approve sign-in changes', 'Start, pause and approve sign-in sync and restore sign-in access.'],
   admin: ['Admin', 'Grant and revoke permissions on teams.'],
   handles_design: ['Handles design requests', 'Take and move design requests.'],

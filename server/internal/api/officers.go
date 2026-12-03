@@ -721,11 +721,11 @@ func (c *Ctx) profilePut() error {
 		if err := q.SaveProfile(ctx, p); err != nil {
 			return err
 		}
-		var previousTeams []string
-		if before != nil {
-			previousTeams = before.SubteamIDs
+		// Compare with the stored memberships, not the profile: a director can
+		// assign teams before the officer ever saves a profile.
+		if messages, err = c.savedTeamDMs(q, u, p.SubteamIDs); err != nil {
+			return err
 		}
-		messages = c.teamChangeDMs(q, u.DiscordID, previousTeams, p.SubteamIDs)
 		if err := q.SetUserSubteams(ctx, u.ID, p.SubteamIDs); err != nil {
 			return err
 		}

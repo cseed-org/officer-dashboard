@@ -6,7 +6,7 @@ const settingsPath = '/api/settings/discord-messages';
 test('Discord settings save a message switch and explain which host alerts are locked', async ({ page }) => {
   test.skip(!ownerLoginAvailable, 'requires an unkeyed loopback server');
   await devSignIn(page, { as: 'owner' }, '/settings#discord');
-  const section = page.getByRole('region', { name: 'Discord', exact: true });
+  const section = page.getByRole('region', { name: /^Discord/ });
   await page.getByText('Dashboard channel', { exact: true }).click();
   const submitted = page.getByRole('switch', { name: 'Purchase submitted', exact: true });
   const approved = page.getByRole('switch', { name: 'Purchase approved', exact: true });
@@ -33,7 +33,7 @@ test('Discord settings save a message switch and explain which host alerts are l
 
 test('an officer without Manage connections does not see Discord settings', async ({ page }) => {
   await devSignIn(page, { as: 'officer' }, '/settings');
-  await expect(page.getByRole('heading', { name: 'your profile' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Discord', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /Your profile and sign-in/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Discord/ })).toHaveCount(0);
   expect((await page.request.get(settingsPath)).status()).toBe(403);
 });

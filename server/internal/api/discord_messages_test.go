@@ -87,7 +87,7 @@ func TestDiscordMessageSettingsDefaultsAndDelivery(t *testing.T) {
 
 func TestDiscordSettingsRejectLockedAndMalformedChangesAtomically(t *testing.T) {
 	e := newEnv(t)
-	for _, id := range []string{"host.backup.blocked", "host.update.rollback-failed", "unknown-key"} {
+	for _, id := range []string{"host.backup.blocked", "host.update.rollback-failed", discordInvite, "unknown-key"} {
 		body := discordSettingsBody(map[string]bool{"request.submitted": false, id: false})
 		expectStatus(t, id, e.do("PUT", discordSettingsPath, body, e.owner()), 400)
 	}
@@ -95,8 +95,8 @@ func TestDiscordSettingsRejectLockedAndMalformedChangesAtomically(t *testing.T) 
 	if n := e.scalar("SELECT count(*) FROM discord_message_settings"); n != int64(0) {
 		t.Fatal("a rejected setting was written")
 	}
-	setDiscordSettings(e, map[string]bool{"request.submitted": false, discordInvite: false})
-	setDiscordSettings(e, map[string]bool{discordInvite: false})
+	setDiscordSettings(e, map[string]bool{"request.submitted": false, "request.held": false})
+	setDiscordSettings(e, map[string]bool{"request.held": false})
 	if n := e.scalar(`SELECT count(*) FROM audit_log WHERE entity_type='discord_message' AND actor_user_id='user-leadership'
 		AND json_extract(before_json,'$.enabled')=1 AND json_extract(after_json,'$.enabled')=0`); n != int64(2) {
 		t.Fatalf("expected two changed settings audited by the owner, got %v", n)
@@ -202,10 +202,12 @@ func TestDiscordInvitationsCanFallBackToLinkAndNotifyInviterOnlyOnce(t *testing.
 	e.cfg.DM = dm
 	e.srv = New(e.cfg)
 	e.h = e.srv.Handler()
-	setDiscordSettings(e, map[string]bool{discordInvite: false, discordInviteAccepted: true})
-	invite := e.mustOK(e.post("/api/invites", inviteBody("dm"), e.director()))
+	// The inviter picks Discord or link delivery per invite, so the invitation DM has no global switch.
+	expectStatus(t, "invite DM switch", e.do("PUT", discordSettingsPath, discordSettingsBody(map[string]bool{discordInvite: false}), e.owner()), 400)
+	setDiscordSettings(e, map[string]bool{discordInviteAccepted: true})
+	invite := e.mustOK(e.post("/api/invites", inviteBody("link"), e.director()))
 	if invite.str("dm", "status") != "skipped" || invite.str("link") == "" || len(dm.sent) != 0 {
-		t.Fatal("disabling invite DMs should leave link delivery available")
+		t.Fatal("link delivery should not send an invitation DM")
 	}
 	for range 2 {
 		signInAsInvitee(t, e, "invite="+invite.str("token"))
@@ -217,5 +219,105 @@ func TestDiscordInvitationsCanFallBackToLinkAndNotifyInviterOnlyOnce(t *testing.
 		!strings.Contains(dm.sent[0].content, "/officers") ||
 		strings.Contains(dm.sent[0].content, invite.str("token")) {
 		t.Fatalf("incorrect recipient, content or count for invite acceptance (%d messages)", len(dm.sent))
+	}
+}
+
+func TestDiscordTeamDMsCompareStoredTeamsAndSkipSelfChanges(t *testing.T) {
+	dm := &fakeDM{}
+	e := newEnv(t, func(c *Config) { c.DM = dm })
+	setDiscordSettings(e, map[string]bool{discordTeamAdded: true, discordTeamRemoved: true})
+	ctx := context.Background()
+	q := e.db.Read()
+	priya, err := q.UserByID(ctx, "user-priya")
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := q.UserByID(ctx, "user-leadership")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A director assigned Events before Priya ever saved a profile.
+	e.exec(`DELETE FROM officer_profiles WHERE user_id='user-priya'`)
+	e.exec(`DELETE FROM officer_subteams WHERE user_id='user-priya'`)
+	e.exec(`INSERT INTO officer_subteams(user_id, subteam_id) VALUES('user-priya','team-events')`)
+	c := &Ctx{S: e.srv, R: httptest.NewRequest("PUT", "/api/me/profile", nil), User: owner}
+	got, err := c.savedTeamDMs(q, priya, []string{"team-events"})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("first save with the assigned team: %v %v", got, err)
+	}
+	got, err = c.savedTeamDMs(q, priya, []string{"team-events", "team-design"})
+	if err != nil || len(got) != 1 || !strings.Contains(got[0].content, "added to Design") {
+		t.Fatalf("only the new team should be announced: %v %v", got, err)
+	}
+
+	// The first profile save itself sends nothing for teams Priya already had.
+	e.mustOK(e.do("PUT", "/api/me/profile", map[string]any{"phone": "2065550100", "birthday": "01-15", "subteamIds": []string{"team-events"}}, e.officer()))
+	e.srv.WaitBackground()
+	if len(dm.sent) != 0 {
+		t.Fatalf("first profile save sent %v", dm.sent)
+	}
+
+	// An officer who changes their own teams is not told about it.
+	self := &Ctx{S: e.srv, R: httptest.NewRequest("PATCH", "/api/officers/user-priya", nil), User: priya}
+	if got := self.teamChangeDMs(q, priya.DiscordID, []string{"team-events"}, []string{"team-design"}); len(got) != 0 {
+		t.Fatalf("self change built DMs: %v", got)
+	}
+	e.mustOK(e.do("PATCH", "/api/officers/user-leadership", map[string]any{"subteamIds": []string{"team-design"}}, e.owner()))
+	e.srv.WaitBackground()
+	if len(dm.sent) != 0 {
+		t.Fatalf("owner's change to their own teams sent %v", dm.sent)
+	}
+	// Someone else's change still notifies.
+	e.mustOK(e.do("PATCH", "/api/officers/user-priya", map[string]any{"subteamIds": []string{"team-events", "team-design"}}, e.owner()))
+	e.srv.WaitBackground()
+	if len(dm.sent) != 1 || dm.sent[0].to != priya.DiscordID {
+		t.Fatalf("change by another officer: %v", dm.sent)
+	}
+}
+
+func TestDiscordSettingReadErrorFallsBackToDefault(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.exec(`DROP TABLE discord_message_settings`)
+	if !e.srv.discordEnabled(ctx, "request.submitted") {
+		t.Error("a read error muted a default-on message")
+	}
+	if !e.srv.discordEnabled(ctx, "drive-quota") {
+		t.Error("a read error muted a default-on alert")
+	}
+	if e.srv.discordEnabled(ctx, discordPurchaseOK) {
+		t.Error("a read error opted someone in to an optional DM")
+	}
+}
+
+func TestDiscordTamperingAlertsAreLocked(t *testing.T) {
+	e := newEnv(t)
+	tampering := []string{
+		"access-sync-removed", "access-sync-unmanaged", "access-sync-quick-removal", "access-sync-drift",
+		"access-sync-taken-over", "access-sync-restored", "access-token-expiring",
+	}
+	route := e.mustOK(e.get(discordSettingsPath, e.owner()))
+	reasons := map[string]string{}
+	for _, item := range route.list("messages") {
+		m := item.(map[string]any)
+		reasons[m["id"].(string)], _ = m["lockedReason"].(string)
+	}
+	for _, id := range tampering {
+		if !strings.Contains(reasons[id], "tampering") {
+			t.Errorf("%s locked reason = %q", id, reasons[id])
+		}
+		expectStatus(t, id, e.do("PUT", discordSettingsPath, discordSettingsBody(map[string]bool{id: false}), e.owner()), 400)
+		if !e.srv.discordEnabled(context.Background(), id) {
+			t.Errorf("%s is not always on", id)
+		}
+	}
+	for _, id := range []string{discordPurchaseOK, discordPurchaseNo, discordTeamAdded, discordTeamRemoved, discordInviteAccepted} {
+		if reasons[id] != "" {
+			t.Errorf("optional DM %s is locked", id)
+		}
+	}
+	if n := e.scalar("SELECT count(*) FROM discord_message_settings"); n != int64(0) {
+		t.Fatal("a rejected setting was written")
 	}
 }

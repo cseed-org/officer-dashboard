@@ -82,8 +82,13 @@ func (a *Alerter) AlertFor(ctx context.Context, id, key, msg string) bool {
 	if log == nil {
 		log = slog.Default()
 	}
+	if !enabled {
+		// Muted in Settings: record the alert without implying it was delivered.
+		log.Warn("ops alert", "key", key, "message_id", id, "message", msg, "webhook_configured", url != "", "muted", true)
+		return true
+	}
 	log.Warn("ops alert", "key", key, "message", msg, "webhook_configured", url != "")
-	if url == "" || !enabled {
+	if url == "" {
 		return true
 	}
 	if err := a.deliver(ctx, url, msg); err != nil {

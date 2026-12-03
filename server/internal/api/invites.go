@@ -310,10 +310,6 @@ func (c *Ctx) inviteCreate() error {
 }
 
 func (c *Ctx) sendInviteDM(i *store.Invite, inviter *store.User, link string) DMResult {
-	if !c.S.discordEnabled(c.Context(), discordInvite) {
-		msg := "Discord invitation messages are turned off."
-		return DMResult{Status: "skipped", Message: &msg}
-	}
 	dm := c.S.dm() // read once: an owner can remove the bot token meanwhile
 	if dm == nil {
 		msg := "Discord DMs aren't set up."

@@ -22,6 +22,8 @@ const (
 	hostUpdate = "Sent by the updater using its host webhook, including when the dashboard is unavailable."
 	hostWorker = "Sent by the backup storage Worker using its own webhook, independent of the dashboard."
 	hostTest   = "Sent only when an operator runs a delivery check."
+
+	tamper = "This is a tampering signal, so operators always receive it."
 )
 
 type discordMessage struct {
@@ -40,12 +42,12 @@ var discordMessages = []discordMessage{
 	{"request.fulfilled", "Purchase fulfilled", "A purchase is marked fulfilled, including by a purchasing agent.", "channel", true, ""},
 	{"request.reimbursed", "Purchase reimbursed", "A reimbursement is recorded.", "channel", true, ""},
 	{"request.held", "Purchase held", "A purchasing agent's reported total needs review.", "channel", true, ""},
-	{"access-sync-unmanaged", "Unmanaged sign-in entries", "Cloudflare Access contains entries managed outside the dashboard.", "channel", true, ""},
-	{"access-sync-drift", "Sign-in group changed", "Changes to the Cloudflare Access group hold further removals.", "channel", true, ""},
-	{"access-sync-removed", "Manual sign-in removals", "Someone removed people from the Cloudflare Access group by hand.", "channel", true, ""},
+	{"access-sync-unmanaged", "Unmanaged sign-in entries", "Cloudflare Access contains entries managed outside the dashboard.", "channel", true, "Entries added outside the dashboard can grant sign-in access. " + tamper},
+	{"access-sync-drift", "Sign-in group changed", "Changes to the Cloudflare Access group hold further removals.", "channel", true, "Someone changed the sign-in group outside the dashboard. " + tamper},
+	{"access-sync-removed", "Manual sign-in removals", "Someone removed people from the Cloudflare Access group by hand.", "channel", true, "Manual removals bypass the dashboard. " + tamper},
 	{"access-sync-held", "Sign-in changes held", "Sign-in changes are waiting for approval.", "channel", true, ""},
 	{"access-sync-group-changing", "Sign-in group keeps changing", "The dashboard skipped a write because the Cloudflare Access group kept changing.", "channel", true, ""},
-	{"access-sync-quick-removal", "Recent sign-in access removed", "An entry was removed within ten minutes of being added.", "channel", true, ""},
+	{"access-sync-quick-removal", "Recent sign-in access removed", "An entry was removed within ten minutes of being added.", "channel", true, "Short-lived access can hide misuse. " + tamper},
 	{"access-sync-paused", "Sign-in sync paused after an error", "The sync paused after an internal error.", "channel", true, "An operator must resume sign-in sync."},
 	{"access-sync-write-refused", "Sign-in write refused", "Cloudflare refused a write and the sync paused.", "channel", true, "An operator must resume sign-in sync."},
 	{"access-sync-invalid-response", "Unexpected sign-in sync response", "Cloudflare returned an unexpected answer and the sync paused.", "channel", true, "An operator must resume sign-in sync."},
@@ -55,9 +57,9 @@ var discordMessages = []discordMessage{
 	{"access-sync-failing", "Sign-in sync repeatedly failing", "Several consecutive sync attempts failed.", "channel", true, ""},
 	{"access-revoke-refused", "Sign-in session could not be revoked", "A removed officer's session stays active until it expires.", "channel", true, "An operator needs to know when a removed officer can still use an active session."},
 	{"access-revoke-failed", "Sign-in session revocation failed", "Cloudflare repeatedly refused to end a removed officer's session.", "channel", true, "An operator needs to know when a removed officer can still use an active session."},
-	{"access-token-expiring", "Sign-in sync token expiring", "The Cloudflare sync credential expires within 30 days.", "channel", true, ""},
-	{"access-sync-taken-over", "Sign-in sync took over a group", "The dashboard took over the configured Cloudflare Access group.", "channel", true, ""},
-	{"access-sync-restored", "Sign-in access restored", "An authorized officer requested restoration of manually removed sign-in access.", "channel", true, ""},
+	{"access-token-expiring", "Sign-in sync token expiring", "The Cloudflare sync credential expires within 30 days.", "channel", true, "Without the credential, the dashboard cannot detect sign-in tampering. " + tamper},
+	{"access-sync-taken-over", "Sign-in sync took over a group", "The dashboard took over the configured Cloudflare Access group.", "channel", true, "Taking over a group changes who can sign in. " + tamper},
+	{"access-sync-restored", "Sign-in access restored", "An authorized officer requested restoration of manually removed sign-in access.", "channel", true, "Restoring access reverses a manual removal. " + tamper},
 	{"drive-revoked", "Drive connection expired", "Drive access was revoked or expired and uploads paused.", "channel", true, ""},
 	{"drive-quota", "Drive storage warning", "Drive storage crossed the dashboard's warning threshold.", "channel", true, ""},
 	{"drive-quota-full", "Drive upload out of storage", "A dashboard upload failed because Drive is full.", "channel", true, ""},
@@ -70,7 +72,7 @@ var discordMessages = []discordMessage{
 	{"drive-backup-stuck", "Drive backup waiting over 36 hours", "A snapshot has waited more than 36 hours for upload.", "channel", true, "An operator must investigate interruptions to backup uploads."},
 	{"drive-backup-upload", "Drive backup upload failed", "A snapshot could not be uploaded to Drive.", "channel", true, "An operator must investigate interruptions to backup uploads."},
 	{"drive-backup-retention", "Drive backup retention failed", "The dashboard could not clean up Drive backups.", "channel", true, ""},
-	{discordInvite, "Officer invitation", "Sends the sign-in link when an inviter chooses Discord delivery.", "dm", true, ""},
+	{discordInvite, "Officer invitation", "Sends the sign-in link when an inviter chooses Discord delivery.", "dm", true, "The inviter chooses Discord or link delivery for each invite on the Officers page."},
 	{discordPurchaseOK, "Your purchase approved", "Tells the requester their purchase was approved.", "dm", false, ""},
 	{discordPurchaseNo, "Your purchase declined", "Tells the requester their purchase was declined.", "dm", false, ""},
 	{discordTeamAdded, "Added to a team", "Tells the officer which team they joined and what it allows.", "dm", false, ""},
@@ -120,9 +122,10 @@ func (s *Server) discordEnabled(ctx context.Context, id string) bool {
 	}
 	on, err := s.db.Read().DiscordMessageEnabled(ctx, id, m.Enabled)
 	if err != nil {
-		s.log.Warn("could not read Discord message setting", "message_id", id)
-		// Only locked alerts bypass the store. A read failure must not opt anyone in.
-		return false
+		// Fall back to the catalog default: a read failure must neither mute a
+		// default-on alert nor opt anyone in to an optional message.
+		s.log.Warn("could not read Discord message setting; using its default", "message_id", id, "default", m.Enabled, "err", err)
+		return m.Enabled
 	}
 	return on
 }
