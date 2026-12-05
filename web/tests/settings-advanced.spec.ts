@@ -12,7 +12,7 @@ const SECTIONS = ['Backup schedule', 'Discord connectors', 'Google connectors', 
 const group = (page: Page, id: string) => page.locator(`[data-advanced-group="${id}"]`);
 const columns = ['Connection', 'Source', 'Status', 'Managed', 'Action'];
 
-test('Advanced has the five sections in order, as h3s that stand out, and no sign-in list of its own heading level', async ({ page }) => {
+test('Advanced has the five sections in order, as h3s that stand out', async ({ page }) => {
   await mockAdvanced(page, 'owner');
   await page.goto('/settings#advanced');
   await expect(page.locator('#install-steps')).toBeVisible();
@@ -110,6 +110,36 @@ test('the legacy /setup#connections address still lands in Discord connectors', 
   await page.goto('/setup#connections');
   await expect(page).toHaveURL(/\/settings\/?#discord-connectors$/);
   await expect(page.locator('#discord-connectors')).toBeInViewport();
+});
+
+test('an owner whose saved keys fail to load sees them as unavailable, with a retry', async ({ page }) => {
+  await mockAdvanced(page, 'owner', { overrides: { '/api/settings/connections': undefined } });
+  await page.goto('/settings#advanced');
+  await expect(page.locator('[data-connections="error"]')).toContainText('could not be loaded');
+  await expect(page.locator('#connection-google-oauth [role=status]')).toHaveText('Unavailable');
+  await expect(page.locator('#connection-discord-bot [role=status]')).toHaveText('Configured');
+});
+
+test('Refresh status reloads the sign-in sync too, so the counts follow what was done', async ({ page }) => {
+  const requests = await mockAdvanced(page, 'owner');
+  await page.goto('/settings#advanced');
+  await expect(page.locator('#install-steps')).toBeVisible();
+  const syncReads = () => requests.filter((p) => p === '/api/admin/access-sync').length;
+  const before = syncReads();
+  await page.getByRole('button', { name: 'Refresh status' }).click();
+  await expect.poll(syncReads).toBeGreaterThan(before);
+});
+
+test('an expiring sync token is counted once, not again as the sync step it makes "to do"', async ({ page }) => {
+  const soon = new Date(Date.now() + 10 * 86400_000).toISOString();
+  await mockAdvanced(page, 'owner', { overrides: {
+    '/api/setup/status': { integrations: INTEGRATIONS, steps: STEPS.map((s) => (s.key === 'access-sync' ? { ...s, state: 'todo', detail: 'Its token expires soon.' } : s)) },
+    '/api/admin/access-sync': { ...ACCESS_SYNC, configured: true, started: true, token: { status: 'active', expiresOn: soon, expiringSoon: true, error: null } },
+  } });
+  await page.goto('/settings#advanced');
+  await expect(page.locator('[data-needs-attention] li')).toHaveCount(1);
+  await expect(page.locator('[data-attention-item="access-sync-token"]')).toContainText('Expires');
+  await expect(page.locator('#advanced [data-count-badge="alert"] [aria-hidden]')).toHaveText('1');
 });
 
 test('a connection manager who is not an owner sees status only, and the Google keys as owner only', async ({ page }) => {

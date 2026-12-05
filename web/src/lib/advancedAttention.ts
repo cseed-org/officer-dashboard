@@ -38,11 +38,19 @@ export function advancedAttention(status: SetupStatus | null | undefined, sync: 
   for (const step of status.steps) {
     if (step.state !== 'todo' || !RED_STEPS.has(step.key)) continue;
     if (step.key === 'backups') items.push({ key: 'backups', group: 'backups', label: 'Backups', text: step.detail, href: '#backups' });
-    else items.push({ key: 'access-sync', group: 'cloudflare-connectors', label: 'Access sign-in sync', text: (syncWord(sync ?? null) ?? 'Needs attention') + '. ' + step.detail, href: '#cloudflare-access-sync' });
   }
+  // The sync step is "to do" when the sync is paused, waiting, failing or its token expires within
+  // 30 days (accesssync.Summarize). With the sync's own status (Approve sign-in changes) each
+  // reason is its own item; without it, the step's note stands for whichever it is. Never both.
   const token = sync?.token;
-  if (token?.expiringSoon && token.expiresOn) {
-    items.push({ key: 'access-sync-token', group: 'cloudflare-connectors', label: 'Sign-in sync token', text: `Expires ${fmtDate(token.expiresOn)}. Replace it on the server before then.`, href: '#cloudflare-access-sync' });
+  const tokenSoon = !!(token?.expiringSoon && token.expiresOn);
+  const reason = syncWord(sync ?? null);
+  const syncTodo = status.steps.find((s) => s.key === 'access-sync' && s.state === 'todo');
+  if (reason || (syncTodo && !tokenSoon)) {
+    items.push({ key: 'access-sync', group: 'cloudflare-connectors', label: 'Access sign-in sync', text: reason ? `${reason}. ${syncTodo?.detail ?? ''}`.trim() : syncTodo!.detail, href: '#cloudflare-access-sync' });
+  }
+  if (tokenSoon) {
+    items.push({ key: 'access-sync-token', group: 'cloudflare-connectors', label: 'Sign-in sync token', text: `Expires ${fmtDate(token!.expiresOn)}. Replace it on the server before then.`, href: '#cloudflare-access-sync' });
   }
   const quiet = status.steps.filter((s) => s.state === 'todo' && !RED_STEPS.has(s.key)).length;
   return { items, quiet };

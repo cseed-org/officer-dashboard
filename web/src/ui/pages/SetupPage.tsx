@@ -46,7 +46,7 @@ export function AdvancedSettings({ me, pinned, children }: { me: CurrentUser; pi
     {!manager && isSetupTarget(settingsTarget()) && <p class="notice" data-advanced-needs-permission>
       Connections, backups and install checks require Manage connections.
     </p>}
-    {manager && <SetupChecklist me={me} status={status} backups={backups} attention={attention} />}
+    {manager && <SetupChecklist me={me} status={status} backups={backups} attention={attention} reloadSync={sync.reload} />}
     {children}
   </SettingsSection>;
 }
@@ -98,11 +98,12 @@ export function InstallSteps({ steps }: { steps: SetupStep[] }) {
   );
 }
 
-function SetupChecklist({ me, status, backups, attention }: { me: CurrentUser; status: ReturnType<typeof useApi<'setupStatus'>>; backups: ReturnType<typeof useApi<'backupSettingsGet'>>; attention: Attention }) {
+function SetupChecklist({ me, status, backups, attention, reloadSync }: { me: CurrentUser; status: ReturnType<typeof useApi<'setupStatus'>>; backups: ReturnType<typeof useApi<'backupSettingsGet'>>; attention: Attention; reloadSync: () => void }) {
   // The dashboard-held keys are an owner's (the server refuses anyone else), loaded once for all three connector sections.
   const held = useApi('connectionsList', {}, null, me.isOwner);
   const connections: Connections = !me.isOwner ? null : {
     data: held.status === 'ready' ? held.data : null,
+    failed: held.status === 'error',
     replace: (c) => held.set((d) => ({ ...d, connections: d.connections.map((x) => (x.name === c.name ? c : x)) })),
   };
   const ready = status.status === 'ready' ? status.data : null;
@@ -122,7 +123,7 @@ function SetupChecklist({ me, status, backups, attention }: { me: CurrentUser; s
   };
   return <div class="stack settings settings--ledger advanced-groups">
     <p class="page-sub">Each section lists its connections, where they come from, their status and where each is managed: in the dashboard, or on the server.</p>
-    <div><button type="button" class="btn" onClick={() => { status.reload(); backups.reload(); if (me.isOwner) held.reload(); }}>Refresh status</button></div>
+    <div><button type="button" class="btn" onClick={() => { status.reload(); backups.reload(); reloadSync(); if (me.isOwner) held.reload(); }}>Refresh status</button></div>
     <NeedsAttention attention={attention} />
     <AdvancedGroup title="Backup schedule" id="backups" attention={groupCount(attention, 'backups')}>
       {backups.status === 'loading' ? <Loading rows={2} label="Loading backup schedule" /> :

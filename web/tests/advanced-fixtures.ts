@@ -85,7 +85,7 @@ export async function mockAdvanced(page: Page, access: Access, { unfinished = fa
   await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
     const path = new URL(route.request().url()).pathname;
     requests.push(path);
-    await route.fulfill(path in fixtures ? { json: fixtures[path] } : { status: 503, json: { error: 'unavailable' } });
+    await route.fulfill(fixtures[path] !== undefined ? { json: fixtures[path] } : { status: 503, json: { error: 'unavailable' } });
   });
   return requests;
 }

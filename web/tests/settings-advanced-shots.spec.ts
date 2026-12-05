@@ -31,10 +31,11 @@ for (const width of [1440, 390]) {
 }
 
 /** What needs attention: a broken Drive, overdue backups, a paused sync whose token expires soon. */
-for (const width of [1440, 390]) {
-  test(`Advanced needing attention at ${width} px`, async ({ page }, info) => {
+for (const width of [1440, 390]) for (const theme of THEMES) {
+  test(`Advanced needing attention at ${width} px, ${theme}`, async ({ page }, info) => {
     test.skip(info.project.name !== 'desktop', 'one project takes every picture');
     mkdirSync(resolve(OUT!), { recursive: true });
+    await useTheme(page, theme);
     await page.setViewportSize({ width, height: 900 });
     await mockAdvanced(page, 'owner', { overrides: {
       '/api/setup/status': {
@@ -47,6 +48,6 @@ for (const width of [1440, 390]) {
     await page.goto('/settings#advanced');
     await expect(page.locator('[data-needs-attention]')).toBeVisible();
     await page.waitForTimeout(500);
-    await page.screenshot({ path: resolve(OUT!, `${width}-attention.png`), animations: 'disabled' });
+    await page.screenshot({ path: resolve(OUT!, `${width}-${theme}-attention.png`), animations: 'disabled' });
   });
 }

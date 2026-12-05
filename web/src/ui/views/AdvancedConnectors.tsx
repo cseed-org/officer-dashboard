@@ -132,7 +132,7 @@ const OWNER_ONLY: Record<ConnectionName, { label: string; purpose: string; integ
 };
 
 /** The dashboard-held keys of one section: full rows with Replace / Test / Remove for an owner, a status-only row for anyone else. */
-export type Connections = { data: ConnectionsResponse | null; replace: (c: Connection) => void } | null;
+export type Connections = { data: ConnectionsResponse | null; failed: boolean; replace: (c: Connection) => void } | null;
 
 function HeldRows({ names, connections, integrations }: { names: ConnectionName[]; connections: Connections; integrations: Integration[] }) {
   return (
@@ -144,7 +144,7 @@ function HeldRows({ names, connections, integrations }: { names: ConnectionName[
         const integration = known.integration ? integrations.find((i) => i.key === known.integration) : undefined;
         // Someone with Manage connections who is not an owner: the server reports the bot and the
         // webhook in the install status; the Google keys only to owners, so their status is not shown.
-        const status = integration ? integrationStatus(integration) : connections ? { badge: 'badge--neutral', word: 'Loading…' } : { badge: 'badge--neutral', word: 'Owner only' };
+        const status = integration ? integrationStatus(integration) : connections?.failed ? { badge: 'badge--negative', word: 'Unavailable' } : connections ? { badge: 'badge--neutral', word: 'Loading…' } : { badge: 'badge--neutral', word: 'Owner only' };
         return (
           <Row key={name} id={`connection-${name}`} data={name} label={known.label} purpose={known.purpose} source={CONNECTS_TO[name]} status={status} where="dashboard">
             <span class="cell-sub">{connections ? 'An owner adds, replaces or removes it here.' : 'Only an owner adds, replaces or removes it.'}</span>
@@ -158,15 +158,17 @@ function HeldRows({ names, connections, integrations }: { names: ConnectionName[
 const byKey = (integrations: Integration[], key: string) => integrations.find((i) => i.key === key);
 
 /** One server-managed integration from the install status, keeping its `#key` anchor and `data-managed` mark. */
-function ServerRow({ integrations, ikey, label, purpose, source, setting, command }: {
+function ServerRow({ integrations, ikey, label, purpose, source, setting, command, alwaysDetail = false }: {
   integrations: Integration[]; ikey: string; label: string; purpose: string; source: string; setting: string; command?: string;
+  /** Show the server's note even when configured (Cloudflare's carries the last sync time). */
+  alwaysDetail?: boolean;
 }) {
   const i = byKey(integrations, ikey);
   if (!i) return null;
   return (
     <Row id={ikey} data={ikey} managed={ikey} label={label} purpose={purpose} source={source} status={integrationStatus(i)} where="server">
       {/* The server's own hint repeats the setting; it is shown only when something is to be done. */}
-      <ServerSetting setting={setting} command={command} detail={i.state === 'configured' || i.state === 'connected' ? undefined : i.detail} />
+      <ServerSetting setting={setting} command={command} detail={alwaysDetail || (i.state !== 'configured' && i.state !== 'connected') ? i.detail : undefined} />
     </Row>
   );
 }
@@ -214,7 +216,7 @@ export function CloudflareConnectors({ integrations, steps, signInList }: { inte
   return (
     <ConnectorTable caption="Cloudflare connections: source, status and where each is managed" data="cloudflare">
       <ServerRow integrations={integrations} ikey="cloudflare" label="Cloudflare API token" purpose="Reads the membership mirror and the analytics widgets from Cloudflare." source="Cloudflare API"
-        setting="dashboard.env: CLOUDFLARE_API_TOKEN_FILE, CLOUDFLARE_ACCOUNT_ID and the resource IDs" command="scripts/setup apply" />
+        setting="dashboard.env: CLOUDFLARE_API_TOKEN_FILE, CLOUDFLARE_ACCOUNT_ID and the resource IDs" command="scripts/setup apply" alwaysDetail />
       <ServerRow integrations={integrations} ikey="d1-backups" label="D1 backups" purpose="Encrypted copies of the database, made by the backup service." source="Cloudflare D1, through the backup container"
         setting="backup.env (the backup container)" />
       {sync && (
