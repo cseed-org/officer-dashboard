@@ -721,3 +721,22 @@ html[data-people='closed'] .nav-folder:not([data-current]):not([data-state]) .na
 
 /* Settings → Connected agents: keep the disconnect button its own height beside a wrapped name. */
 .agents-list .list-side {align-self:center;}
+
+/* Count pills: red for what needs attention, grey for install steps still to do. */
+.count-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px;
+  font-size: 12px; font-weight: 650; line-height: 1; font-variant-numeric: tabular-nums;
+}
+.count-badge--alert { background: var(--negative); color: var(--bg); }
+.count-badge--quiet { background: var(--sunken); color: var(--muted); border: 1px solid var(--line); }
+.nav-attention:empty { display: none; }
+.nav-link .nav-attention { margin-left: auto; display: inline-flex; }
+
+/* In the icons-only rail the count sits on the icon's corner. */
+@media (max-width:1099px) and (min-width:768px) {
+  html:not([data-sidebar]) .nav-link:has(.nav-attention) {position:relative;}
+  html:not([data-sidebar]) .nav-link .nav-attention {position:absolute;top:-2px;right:-4px;margin:0;}
+}
+html[data-sidebar="rail"] .nav-link:has(.nav-attention) {position:relative;}
+html[data-sidebar="rail"] .nav-link .nav-attention {position:absolute;top:-2px;right:-4px;margin:0;}

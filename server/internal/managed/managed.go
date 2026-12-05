@@ -1,5 +1,5 @@
 // Package managed reads and writes the keys an owner pastes into the dashboard
-// (Settings, Connections). Each key is one file in a single writable directory, mounted
+// (Settings > Advanced). Each key is one file in a single writable directory, mounted
 // beside the read-only host secrets. The file names are a fixed list: no name or path ever
 // comes from a request.
 package managed
@@ -138,7 +138,7 @@ var renameFile = os.Rename
 
 // errNotRestored says a failed change could not put every earlier file back either: the
 // saved keys may now be mixed, and the owner must look at them (never "nothing changed").
-var errNotRestored = errors.New("a managed file could not be changed, and the earlier files could not all be put back; check every key of this connection in Settings, Connections")
+var errNotRestored = errors.New("a managed file could not be changed, and the earlier files could not all be put back; check every key of this connection in Settings > Advanced")
 
 // readRegular reads a regular file of at most MaxSize bytes through openRegular.
 func readRegular(p string) ([]byte, os.FileInfo, error) {

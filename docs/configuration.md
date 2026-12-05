@@ -53,11 +53,11 @@ Each is off until set; the log says "not configured" at startup for each one tha
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | – | Google sign-in for calendars, per-officer sync (callback `${APP_URL}/auth/google/callback`) and the org calendar (callback `${APP_URL}/auth/org-google/callback`), set up in [Google calendar setup](deploy/google-calendar.md); and the Google account the dashboard stores files as (callback `${APP_URL}/auth/drive-google/callback`, connected by an owner in Settings → Advanced → Google Drive; see [Integrations](integrations.md#files-in-a-google-shared-drive)). On an install without `TOKEN_SEALING_KEY` the secret also seals stored Google tokens, so it cannot be changed without every Google connection being made again |
-| `TOKEN_SEALING_KEY` | – | the key stored Google tokens are sealed with: 32 random bytes in hex, as a file (`TOKEN_SEALING_KEY_FILE=/run/secrets/app/token-sealing-key`). `scripts/setup host` generates it once and never replaces it; see [Token sealing key](#token-sealing-key). Without it the Google OAuth client cannot be changed in Settings → Advanced → Connections |
-| `DRIVE_ROOT_FOLDER_ID` | – | the Shared Drive folder the dashboard files everything under. Usually chosen in Settings → Advanced → Google Drive (`/settings#drive`) instead; when set here it wins and Settings shows it read-only |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | – | Google sign-in for calendars, per-officer sync (callback `${APP_URL}/auth/google/callback`) and the org calendar (callback `${APP_URL}/auth/org-google/callback`), set up in [Google calendar setup](deploy/google-calendar.md); and the Google account the dashboard stores files as (callback `${APP_URL}/auth/drive-google/callback`, connected by an owner in Settings → Advanced → Google connectors → Google Drive; see [Integrations](integrations.md#files-in-a-google-shared-drive)). On an install without `TOKEN_SEALING_KEY` the secret also seals stored Google tokens, so it cannot be changed without every Google connection being made again |
+| `TOKEN_SEALING_KEY` | – | the key stored Google tokens are sealed with: 32 random bytes in hex, as a file (`TOKEN_SEALING_KEY_FILE=/run/secrets/app/token-sealing-key`). `scripts/setup host` generates it once and never replaces it; see [Token sealing key](#token-sealing-key). Without it the Google OAuth client cannot be changed in Settings → Advanced → Google connectors |
+| `DRIVE_ROOT_FOLDER_ID` | – | the Shared Drive folder the dashboard files everything under. Usually chosen in Settings → Advanced → Google connectors → Google Drive (`/settings#drive`) instead; when set here it wins and Settings shows it read-only |
 | `DRIVE_QUOTA_BYTES` | `100e9` (100 GB) | the storage the daily Drive check measures usage against; owners get a Discord alert (through `DISCORD_WEBHOOK_URL`, else the log) at 70 %. A plain byte count or `e` notation |
-| `GOOGLE_SERVICE_ACCOUNT_JSON` | – | the alternative to a connected account: a Google service-account key, accepted **only** as `GOOGLE_SERVICE_ACCOUNT_JSON_FILE` (a path to the key file). A direct value stops startup. It needs `DRIVE_ROOT_FOLDER_ID`, and is used only while no account is connected in Settings → Advanced → Google Drive (`/settings#drive`) |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | – | the alternative to a connected account: a Google service-account key, accepted **only** as `GOOGLE_SERVICE_ACCOUNT_JSON_FILE` (a path to the key file). A direct value stops startup. It needs `DRIVE_ROOT_FOLDER_ID`, and is used only while no account is connected in Settings → Advanced → Google connectors → Google Drive (`/settings#drive`) |
 | `GOOGLE_DRIVE_FOLDER_ID` | – | old name for `DRIVE_ROOT_FOLDER_ID`, which wins |
 | `RECEIPTS_DIR` | – | receipts and design files on local disk instead of Drive, for a single machine (not in a container: the files would be lost). Back the folder up yourself. With no file storage, uploads answer 503 |
 | `DISCORD_WEBHOOK_URL` | – | purchase and other notifications to a Discord channel; without it they only go to the log. People with **Manage connections** choose which channel messages are sent in Settings → Discord; tampering, sync-paused and stalled or failed backup-upload alerts are locked on. See [Discord messages](#discord-messages) |
@@ -75,7 +75,7 @@ Each is off until set; the log says "not configured" at startup for each one tha
 
 File storage (receipts and design files) is chosen on every upload, in this order:
 
-1. the Google account connected in Settings → Advanced → Google Drive (`/settings#drive`, **Manage
+1. the Google account connected in Settings → Advanced → Google connectors → Google Drive (`/settings#drive`, **Manage
    connections**), once a root folder is chosen (there, or `DRIVE_ROOT_FOLDER_ID`);
 2. the service account (`GOOGLE_SERVICE_ACCOUNT_JSON_FILE` plus `DRIVE_ROOT_FOLDER_ID`);
 3. `RECEIPTS_DIR`;
@@ -1173,7 +1173,7 @@ credentials, webhook URLs or secret-file paths.
 
 For Discord login, set `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET_FILE`.
 For invite DMs set `DISCORD_BOT_TOKEN_FILE`; for notifications set
-`DISCORD_WEBHOOK_URL_FILE`; or paste either in Settings → Advanced → Connections
+`DISCORD_WEBHOOK_URL_FILE`; or paste either in Settings → Advanced → Discord connectors
 ([Keys saved in the dashboard](#keys-saved-in-the-dashboard)), as with the Google keys. SMTP needs `SMTP_HOST` and `SMTP_FROM`, with
 `SMTP_USERNAME_FILE` and `SMTP_PASSWORD_FILE` for authentication. Cloudflare
 uses `CLOUDFLARE_API_TOKEN_FILE` plus its account/resource IDs. Those secret

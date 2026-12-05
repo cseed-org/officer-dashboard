@@ -57,7 +57,7 @@ test('settings starts collapsed and works with keyboard, fragments and narrow sc
   await expect(page).toHaveURL(/\/settings\/?#drive$/);
   await expect(page.getByRole('heading', { name: 'Google Drive' })).toBeVisible();
   await expect(page.locator('#advanced button')).toContainText('install step');
-  await expect(page.locator('#connections')).toBeVisible();
+  await expect(page.locator('#discord-connectors')).toBeVisible();
   for (const button of await page.locator('.settings-toggle').all()) {
     if (await button.getAttribute('aria-expanded') === 'false') await button.click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
@@ -280,13 +280,15 @@ test('the unfinished-setup notice is for the owner only', async ({ page }) => {
   await expect(page.locator('[data-org-setup-unfinished]')).toHaveCount(0);
 });
 
-test('sections nested in Advanced use h3 under its h2', async ({ page }) => {
+test('the five Advanced sections use h3 under its h2', async ({ page }) => {
   await mockSettings(page, 'owner');
   await page.goto('/settings#install-steps');
   await expect(page.locator('#install-steps')).toBeVisible();
-  for (const id of ['backups', 'connections', 'managed-on-server', 'drive', 'install-steps']) {
+  for (const id of ['backups', 'discord-connectors', 'google-connectors', 'cloudflare-connectors', 'install-steps']) {
     await expect(page.locator(`h3#${id}`)).toHaveCount(1);
   }
+  // Drive and the organization calendar are controls inside Google connectors.
+  for (const id of ['drive', 'org-calendar']) await expect(page.locator(`[data-advanced-group="google-connectors"] h4#${id}`)).toHaveCount(1);
   // Dialogs (drawers) start their own outline; nothing else in Advanced is an h2.
   expect(await page.locator('#advanced-panel h2').evaluateAll((hs) => hs.filter((h) => !h.closest('dialog')).length)).toBe(0);
 });

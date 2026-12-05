@@ -18,7 +18,7 @@ import (
 	"officerdashboard/internal/store"
 )
 
-// Settings, Connections: an owner pastes the Discord bot token, the notification webhook,
+// Settings > Advanced: an owner pastes the Discord bot token, the notification webhook,
 // the Google OAuth client and the Google service account here instead of editing host
 // files. Each value is saved as a file in the managed secrets directory (managed.Dir),
 // wins over the host's value, and takes effect at once. No route returns a saved secret.

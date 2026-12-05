@@ -11,6 +11,7 @@ import '../styles/v03.css';
 import '../styles/ledger.css';
 import { Icon, type IconName } from '../ui/components/Icon';
 import CommandPalette from '../ui/shell/CommandPalette';
+import SettingsAttention from '../ui/shell/SettingsAttention';
 import UserChip from '../ui/shell/UserChip';
 import SidebarResizer from '../ui/shell/SidebarResizer';
 import { EARLY_PAGE, EARLY_SHARED, earlyScript } from '../lib/early';
@@ -185,6 +186,7 @@ const NAVSCRIPT = `(function () {
               <a class="nav-link" href="/settings" aria-current={page === 'settings' ? 'page' : undefined} title="Settings" data-nav="settings">
                 <Icon name="settings" />
                 <span class="nav-label">Settings</span>
+                <SettingsAttention client:idle />
               </a>
               <UserChip client:load />
             </div>

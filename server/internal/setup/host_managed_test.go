@@ -10,7 +10,7 @@ import (
 	"officerdashboard/internal/setup/hostfiles"
 )
 
-// The directory the dashboard saves pasted keys in (Settings, Connections) is made by
+// The directory the dashboard saves pasted keys in (Settings > Advanced) is made by
 // `host` on a new install, with the dashboard's owner and mode.
 func TestHostCreatesTheManagedSecretsDirectory(t *testing.T) {
 	dir, o := fullInstall(t)

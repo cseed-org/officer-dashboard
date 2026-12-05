@@ -94,7 +94,7 @@ func (c *Ctx) setupStatus() error {
 		state, detail = "error", "Google Drive access expired or was revoked. Reconnect below."
 	}
 	if drive["configured"] != true && drive["connected"] == true {
-		state, detail = "error", "The Google OAuth client is missing. Add it in Settings, Connections to use this account."
+		state, detail = "error", "The Google OAuth client is missing. Add it in Settings > Advanced > Google connectors to use this account."
 	}
 	if usage, ok := drive["usage"].(map[string]any); ok {
 		detail += fmt.Sprintf(" ; %v%% of DRIVE_QUOTA_BYTES used", usage["percent"])
@@ -124,15 +124,15 @@ func (c *Ctx) setupStatus() error {
 	}
 	if s.google() == nil {
 		if email != nil || reconnect || last != "" {
-			state, detail = "error", "The Google OAuth client is missing. Add it in Settings, Connections to use this account."
+			state, detail = "error", "The Google OAuth client is missing. Add it in Settings > Advanced > Google connectors to use this account."
 		} else {
-			state, detail = "missing", "Add the Google OAuth client in Settings, Connections."
+			state, detail = "missing", "Add the Google OAuth client in Settings > Advanced > Google connectors."
 		}
 	}
 	entries = append(entries, setupIntegration{"org-calendar", "Org Google Calendar", state, detail, "connect", docsURL})
 	add("discord-login", "Discord login", s.cfg.Discord != nil, "Set DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET_FILE in host configuration.")
-	add("discord-bot", "Discord bot", s.dm() != nil, "Add the bot token in Settings, Connections.")
-	add("discord-webhook", "Discord notifications", s.webhookSet(), "Add the webhook URL in Settings, Connections.")
+	add("discord-bot", "Discord bot", s.dm() != nil, "Add the bot token in Settings > Advanced > Discord connectors.")
+	add("discord-webhook", "Discord notifications", s.webhookSet(), "Add the webhook URL in Settings > Advanced > Discord connectors.")
 	add("smtp", "SMTP email", s.cfg.Mailer != nil, "Set SMTP_HOST and SMTP_FROM; use SMTP_USERNAME_FILE and SMTP_PASSWORD_FILE in host secrets.")
 	cf := s.cfg.Cloudflare != nil && s.cfg.Cloudflare.Client != nil && s.cfg.Cloudflare.Client.Config.Token != ""
 	add("cloudflare", "Cloudflare sync", cf, "Set CLOUDFLARE_API_TOKEN_FILE in host secrets and the account/resource IDs. Last sync: "+setupRun(history.LastCloudflare))

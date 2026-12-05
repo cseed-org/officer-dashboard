@@ -475,7 +475,7 @@ keep it paused until each step passes):
 - [ ] Revoke the token in Cloudflare: an alert, and recovery after replacing the file.
 - [ ] Point the settings at the Officers group by mistake on a test copy: it must
   refuse to start.
-- [ ] The "Access sync" step in Settings → Advanced and `scripts/setup verify` show the same
+- [ ] The "Access sync" step in Settings → Advanced → Install steps (also the "Access sign-in sync" row under Cloudflare connectors) and `scripts/setup verify` show the same
   state as the Officers page's Cloudflare access card: off, waiting for an owner,
   running, paused or held (#134).
 - [ ] Cloudflare accepts the group written back with every field it returned

@@ -57,3 +57,41 @@
 .settings-toggle--pinned { cursor: default; }
 .settings-toggle--pinned::after { content: none; }
 .settings-content .section-head h3 { font-size: 1rem; }
+
+/* Settings › Advanced: five headed sections (Backup schedule, Discord, Google and Cloudflare
+   connectors, Install steps), each heading a size above the rows so the sections scan. */
+.advanced-groups > .advanced-group > .section-head .advanced-group-title {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  font-size: 1.125rem; font-weight: 650; color: var(--text);
+}
+.advanced-groups > .advanced-group { scroll-margin-top: 64px; }
+.advanced-groups .advanced-panel { padding-top: 12px; }
+.advanced-groups .advanced-panel > h4 { margin: 0; font-size: 1rem; }
+.connector-table .managed-where { display: block; font-weight: 600; }
+.connector-table td[data-label="Managed"] > .cmd { margin-top: 4px; }
+.connector-table td[data-label="Managed"] > .linkish { display: inline-block; margin-top: 4px; }
+.dt.conn-table.connector-table td[data-label="Source"] { white-space: normal; }
+/* Five columns in Advanced's 960px: the name and where it is managed get the room. */
+@media (min-width: 640px) {
+  .connector-table thead th:nth-child(1), .dt.conn-table.connector-table tbody th { width: 26%; }
+  .connector-table thead th:nth-child(2) { width: 17%; }
+  .connector-table thead th:nth-child(3) { width: 13%; }
+  .connector-table thead th:nth-child(4) { width: 28%; }
+  .connector-table thead th:nth-child(5) { width: 16%; }
+  .connector-table .row-actions { flex-wrap: wrap; white-space: normal; }
+}
+.connector-table .connector-no-action { color: var(--muted); }
+@media (max-width: 639px) {
+  .connector-table td[data-label="Action"] { white-space: normal; }
+  /* A row managed on the server has no action: no empty "Action" line on a phone. */
+  .dt.dt--ledger.connector-table td.connector-no-action { display: none; }
+}
+
+.settings-title-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* The list at the top of Advanced: each item that needs attention, linking to it. */
+.needs-attention { display: grid; gap: 8px; padding: 12px 16px; border: 1px solid var(--negative); border-left-width: 4px; border-radius: var(--radius-control); }
+.needs-attention-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 1rem; color: var(--negative); }
+.needs-attention-list { display: grid; gap: 6px; margin: 0; padding-left: 18px; }
+.needs-attention-list a { font-weight: 600; }
+.dt--ledger.connector-table .badge { white-space: normal; }

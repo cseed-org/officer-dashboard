@@ -1,3 +1,4 @@
+import { h } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { api, ApiCallError } from '../../lib/api/client';
 import type { Connection, ConnectionsResponse, ConnectionTest } from '../../lib/contracts';
@@ -36,7 +37,12 @@ const testNote = (t: ConnectionTest): Note => ({ tone: t.ok ? 'positive' : 'nega
  * never pre-filled, and is dropped from memory as soon as it is saved; the server never
  * sends a saved secret back.
  */
-function ConnectionRow({ conn, writable, onChange }: { conn: Connection; writable: boolean; onChange: (c: Connection) => void }) {
+export function ConnectionRow({ conn, writable, onChange, connectsTo }: {
+  conn: Connection; writable: boolean; onChange: (c: Connection) => void;
+  /** Set in Settings › Advanced: the row of a connector table (Connection, Source, Status, Managed), `connectsTo` filling its Source column. */
+  connectsTo?: string;
+}) {
+  const connector = connectsTo !== undefined;
   const [editing, setEditing] = useState(false);
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<'' | 'test' | 'save' | 'remove'>('');
@@ -137,6 +143,16 @@ function ConnectionRow({ conn, writable, onChange }: { conn: Connection; writabl
   const st = STATE[conn.state];
   const id = `connection-${conn.name}`;
   const adding = conn.state === 'unset';
+  const changed = conn.updatedAt ? (
+    <>
+      <span class="nowrap">{fmtDate(conn.updatedAt)}</span>
+      {conn.updatedBy && <span class="cell-sub">by {conn.updatedBy}</span>}
+    </>
+  ) : conn.source === 'host' ? (
+    <span>On the server</span>
+  ) : (
+    <span>Never</span>
+  );
   const what = conn.fields.length === 1 ? conn.fields[0]!.label : `${conn.label} values`;
   return (
     <tbody id={id} data-connection={conn.name} data-state={conn.state} data-source={conn.source}>
@@ -153,27 +169,37 @@ function ConnectionRow({ conn, writable, onChange }: { conn: Connection; writabl
             ))}
           </dl>
         </th>
+        {connector && (
+          <td data-label="Source">
+            <span data-connector-source>{connectsTo}</span>
+          </td>
+        )}
         <td data-label="Status">
           <span class={`badge ${st.badge}`} role="status" data-connection-state>
             {st.word}
           </span>
         </td>
-        <td data-label="Source">
-          <span data-connection-source>{SOURCE[conn.source]}</span>
-        </td>
-        <td data-label="Last changed" data-connection-changed>
-          {conn.updatedAt ? (
-            <>
-              <span class="nowrap">{fmtDate(conn.updatedAt)}</span>
-              {conn.updatedBy && <span class="cell-sub">by {conn.updatedBy}</span>}
-            </>
-          ) : conn.source === 'host' ? (
-            <span>On the server</span>
-          ) : (
-            <span>Never</span>
-          )}
-        </td>
-        <td data-label="Actions">
+        {!connector && (
+          <td data-label="Source">
+            <span data-connection-source>{SOURCE[conn.source]}</span>
+          </td>
+        )}
+        {!connector && (
+          <td data-label="Last changed" data-connection-changed>
+            {changed}
+          </td>
+        )}
+        {connector && (
+          <td data-label="Managed">
+              <span class="managed-where" data-managed-where="dashboard">In the dashboard</span>
+              <span class="cell-sub">
+                <span data-connection-source>{SOURCE[conn.source]}</span>
+                {' · '}
+                <span data-connection-changed>{conn.updatedAt ? <>changed {fmtDate(conn.updatedAt)}{conn.updatedBy && <> by {conn.updatedBy}</>}</> : conn.source === 'host' ? 'value from the server file' : 'never changed'}</span>
+              </span>
+          </td>
+        )}
+        <td data-label={connector ? 'Action' : 'Actions'}>
           <span class="row-actions">
             <button type="button" class="linkish" onClick={editing ? close : open} disabled={!writable || !!busy} aria-expanded={editing} aria-label={`${adding ? 'Add' : 'Replace'} ${conn.label}`} data-connection-replace>
               {adding ? 'Add' : 'Replace'}
@@ -228,9 +254,7 @@ function ConnectionRow({ conn, writable, onChange }: { conn: Connection; writabl
                   }}
                 >
                   <div>
-                    <h3>
-                      {adding ? 'Add' : 'Replace'}: {what}
-                    </h3>
+                    {h(connector ? 'h4' : 'h3', null, `${adding ? 'Add' : 'Replace'}: ${what}`)}
                     <p class="field-hint">{adding ? 'The value is used only when you select Save.' : 'The current value is never shown. The new value replaces it only when you select Save.'}</p>
                   </div>
                   {conn.fields.map((f) => {

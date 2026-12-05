@@ -139,10 +139,10 @@ viewer's time zone (Settings), weeks starting on Monday.
   reads "Ask someone with Manage connections to connect Google Calendar" (or "tell someone with
   Manage connections" for a failing sync).
 
-### Settings → Advanced → org Google Calendar (Manage connections)
+### Settings → Advanced → Google connectors → org Google Calendar (Manage connections)
 
 Someone with **Manage connections** connects the dedicated org Gmail once, from a card in
-**Settings** → **Advanced** (`/settings#org-calendar`, `ui/views/OrgGooglePanel.tsx`; other officers don't see it). It reads
+**Settings** → **Advanced** → **Google connectors** (`/settings#org-calendar`, `ui/views/OrgGooglePanel.tsx`; other officers don't see it). It reads
 `GET /api/settings/org-google/status` and shows one of:
 
 - **Not configured** (`configured:false`): an owner must set `GOOGLE_OAUTH_CLIENT_ID` and

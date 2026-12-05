@@ -9,8 +9,10 @@ import { settingsSection, settingsTarget } from '../../lib/settingsSections';
  * keeps it open with no toggle: while organization setup is unfinished the owner sees only
  * Advanced (SettingsPage), so closing it would leave an empty page.
  */
-export function SettingsSection({ id, title, summary, attention, pinned = false, children }: {
+export function SettingsSection({ id, title, summary, attention, badges, pinned = false, children }: {
   id: string; title: string; summary: string; attention?: string; pinned?: boolean; children: ComponentChildren;
+  /** Count pills after the title (Advanced: what needs attention, install steps to do). */
+  badges?: ComponentChildren;
 }) {
   const [target, setTarget] = useState(settingsTarget);
   const [expanded, setExpanded] = useState(() => settingsSection(target) === id);
@@ -39,20 +41,37 @@ export function SettingsSection({ id, title, summary, attention, pinned = false,
     const anchor = document.getElementById(target);
     (anchor ?? heading)?.scrollIntoView({ block: 'start' });
     const panel = document.getElementById(id + '-panel');
-    if (anchor || !panel) return;
-    // Integration tables and their anchors arrive after the status requests.
-    const observer = new MutationObserver(() => {
-      const row = document.getElementById(target);
-      if (row) {
-        row.scrollIntoView({ block: 'start' });
-        observer.disconnect();
-      }
-    });
-    observer.observe(panel, { childList: true, subtree: true });
-    return () => observer.disconnect();
+    if (!panel || (!anchor && target === id)) return;
+    // The target may arrive after the status requests (integration tables), and panels above
+    // it load their own data and grow after it is scrolled to (Advanced's Drive, calendar and
+    // sign-in list): keep it in view while the section settles, until the person scrolls or
+    // three seconds after it appears.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const follow = () => {
+      const el = document.getElementById(target);
+      if (!el) return;
+      el.scrollIntoView({ block: 'start' });
+      timer ??= setTimeout(stop, 3000);
+    };
+    const resized = new ResizeObserver(follow);
+    const added = new MutationObserver(follow);
+    resized.observe(panel);
+    added.observe(panel, { childList: true, subtree: true });
+    const events = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
+    const stop = () => {
+      resized.disconnect();
+      added.disconnect();
+      for (const name of events) window.removeEventListener(name, stop);
+    };
+    for (const name of events) window.addEventListener(name, stop, { passive: true });
+    if (anchor) timer = setTimeout(stop, 3000);
+    return () => {
+      clearTimeout(timer);
+      stop();
+    };
   }, [open, target, id]);
   const label = <>
-    <span id={id + '-title'}>{title}</span>
+    <span class="settings-title-row"><span id={id + '-title'}>{title}</span>{badges}</span>
     <span class="settings-summary">{summary}</span>
     {attention && <span class="badge badge--attention">{attention}</span>}
   </>;

@@ -22,7 +22,8 @@ const row = (page: Page, name: string) => page.locator(`[data-connection="${name
 
 async function openConnections(page: Page) {
   await devSignIn(page, { as: 'owner' }, '/setup#connections');
-  await expect(page.getByRole('heading', { name: 'Connections', exact: true })).toBeVisible();
+  // The keys are rows of the Discord and Google connector tables in Settings › Advanced.
+  await expect(page.getByRole('heading', { name: 'Discord connectors', exact: true })).toBeVisible();
   await expect(page.locator('[data-connection]')).toHaveCount(4);
 }
 
@@ -110,13 +111,13 @@ test('an owner manages a key on the Connections section; other officers cannot',
     }
   }
 
-  // Advanced settings includes the Connections card for owners only.
+  // Advanced settings shows the editable key rows to owners only.
   await page.goto('/settings');
   await page.locator('#advanced button').click();
-  await expect(page.locator('#connections')).toBeVisible();
+  await expect(page.locator('[data-connection]')).toHaveCount(4);
 
   await devSignIn(page, { as: 'coordinator' }, '/settings');
-  await expect(page.locator('#connections')).toHaveCount(0);
+  await expect(page.locator('[data-connection], [data-connection-replace]')).toHaveCount(0);
   for (const [method, path] of [['GET', '/api/settings/connections'], ['PUT', '/api/settings/connections/discord-bot'], ['DELETE', '/api/settings/connections/discord-bot'], ['POST', '/api/settings/connections/discord-bot/test']] as const) {
     const res = await page.request.fetch(path, { method, data: method === 'GET' || method === 'DELETE' ? undefined : { values: { token: 'x' } } });
     expect(res.status(), `${method} ${path} as a director`).toBe(403);
@@ -255,8 +256,8 @@ for (const theme of THEMES) {
     const out = resolve(dirname(fileURLToPath(import.meta.url)), '../../docs/evidence/connections');
     mkdirSync(out, { recursive: true });
     const shot = async (name: string) => {
-      await page.locator('#connections').scrollIntoViewIfNeeded();
-      await page.locator('section[aria-labelledby="connections"]').screenshot({ path: resolve(out, `${width}-${theme}-${name}.png`) });
+      await page.locator('#discord-connectors').scrollIntoViewIfNeeded();
+      await page.locator('#advanced-panel').screenshot({ path: resolve(out, `${width}-${theme}-${name}.png`) });
     };
     await useTheme(page, theme);
     await mockConnections(page, {

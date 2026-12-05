@@ -117,7 +117,7 @@ existing Event. Pushes of Events and programs never email anyone. Give it a few 
    account email, with **See all event details**.
 3. **As an officer:** the four calendars should appear in their Google Calendar. It can take a
    moment, and they may need to accept Google's share email.
-4. **In the dashboard:** the **Settings → Advanced → Org Google Calendar** card should say **Connected as**
+4. **In the dashboard:** the **Settings → Advanced → Google connectors → Org Google Calendar** card should say **Connected as**
    the org Gmail, with no warning under it.
 
 Roster changes (a new officer, a changed email, someone deactivated) reach the sharing within
@@ -137,7 +137,7 @@ dashboard in another:
   You should see Google's **Events** calendar update. An edit made in Google to **Events** or
   **Weekly Programs** is undone at the next pull.
 
-**Disconnecting:** **Settings → Advanced → Org Google Calendar → Disconnect** stops the sync; meetings stay in
+**Disconnecting:** **Settings → Advanced → Google connectors → Org Google Calendar → Disconnect** stops the sync; meetings stay in
 the dashboard. Reconnect with the **same** Gmail and the same four calendars are reused. A
 different Gmail gets four new calendars.
 

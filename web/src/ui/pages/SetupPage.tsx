@@ -4,16 +4,19 @@ import { isSetupTarget, settingsTarget } from '../../lib/settingsSections';
 import type { SetupStep } from '../../lib/contracts';
 import { useApi } from '../../lib/api/useApi';
 import { can, type CurrentUser } from '../../lib/session';
-import { Section } from '../components/kit';
-import { ErrorState, Loading } from '../components/states';
+import { ErrorState, errorMessage, Loading } from '../components/states';
 import { SignInListSetup } from '../views/AccessSyncPanel';
-import { ConnectionsPanel, ManagedOnServer } from '../views/ConnectionsPanel';
+import { AdvancedGroup, CloudflareConnectors, type Connections, DiscordConnectors, GoogleConnectors, InstallStepsTable } from '../views/AdvancedConnectors';
+import { advancedAttention, announceAttention, type Attention, groupCount, needWords } from '../../lib/advancedAttention';
+import { CountBadge } from '../components/CountBadge';
+import { useEffect } from 'preact/hooks';
 import { DrivePanel } from '../views/DrivePanel';
 import { BackupScheduleForm } from '../views/BackupScheduleForm';
 import { OrgGooglePanel } from '../views/OrgGooglePanel';
 
 const driveWord = { connected: 'Drive connected', configured: 'Drive configured', missing: 'Drive not set up', error: 'Drive needs attention' } as const;
 const d1Word = { hourly: 'hourly', '6h': 'every 6 hours', daily: 'daily' } as const;
+const stepsWords = (n: number) => `${n} install ${n === 1 ? 'step' : 'steps'} to do`;
 const driveCopyWord = { off: 'Drive copies off', weekly: 'Drive copies weekly', monthly: 'Drive copies monthly' } as const;
 
 /** Settings › Advanced. `pinned`: kept open, for the owner during organization setup (SettingsPage). */
@@ -21,29 +24,32 @@ export function AdvancedSettings({ me, pinned, children }: { me: CurrentUser; pi
   const manager = can(me, 'manage_connections');
   const status = useApi('setupStatus', {}, null, manager);
   const backups = useApi('backupSettingsGet', {}, null, manager);
+  const sync = useApi('accessSyncStatus', {}, null, manager && can(me, 'approve_sign_in_changes'));
   const drive = status.data?.integrations.find((item) => item.key === 'drive');
-  const todo = status.data?.steps.filter((step) => step.state === 'todo').length;
-  const problem = status.data?.integrations.find((item) => item.state === 'error');
-  const attention = status.status === 'error' ? 'Install status unavailable' : problem ? problem.label + ' needs attention' : todo ? `${todo} install ${todo === 1 ? 'step' : 'steps'} to do` : undefined;
+  const attention = advancedAttention(status.data, sync.data);
+  const red = attention.items.length;
+  useEffect(() => { if (status.status === 'ready') announceAttention(red); }, [red, status.status]);
+  const unavailable = status.status === 'error' ? 'Install status unavailable' : backups.status === 'error' ? 'Backup schedule unavailable' : undefined;
   const summary = [
     drive && driveWord[drive.state],
     backups.data && 'D1 backups ' + d1Word[backups.data.d1Schedule],
     backups.data && driveCopyWord[backups.data.driveSchedule],
   ].filter(Boolean).join(' · ');
-  return <SettingsSection id="advanced" title="Advanced" pinned={pinned} summary={manager ? summary || 'Connections and install checks' : 'Dashboard tour and welcome intro'} attention={attention ?? (backups.status === 'error' ? 'Backup schedule unavailable' : undefined)}>
+  const badges = manager ? <>
+    <CountBadge count={red} tone="alert" label={needWords(red)} />
+    <CountBadge count={attention.quiet} tone="quiet" label={stepsWords(attention.quiet)} />
+  </> : undefined;
+  return <SettingsSection id="advanced" title="Advanced" pinned={pinned} summary={manager ? summary || 'Connections and install checks' : 'Dashboard tour and welcome intro'} attention={unavailable} badges={badges}>
     {me.isOwner && me.orgSetupRequired && <p class="notice notice--info" role="status" data-org-setup-unfinished>
       Organization setup is unfinished. <a href="/org-setup">Return to organization setup</a>
     </p>}
     {!manager && isSetupTarget(settingsTarget()) && <p class="notice" data-advanced-needs-permission>
       Connections, backups and install checks require Manage connections.
     </p>}
-    {manager && <SetupChecklist me={me} status={status} backups={backups} />}
+    {manager && <SetupChecklist me={me} status={status} backups={backups} attention={attention} />}
     {children}
   </SettingsSection>;
 }
-
-/** Shown in the two Connections tables instead of as their own sections. */
-const HAS_OWN_SECTION = new Set(['drive', 'org-calendar']);
 
 const stepBadge = { done: 'badge--positive', todo: 'badge--attention', unknown: 'badge--neutral', off: 'badge--off' } as const;
 const stepWord = { done: 'Looks done', todo: 'To do', unknown: 'Not known here', off: 'Off' } as const;
@@ -92,35 +98,95 @@ export function InstallSteps({ steps }: { steps: SetupStep[] }) {
   );
 }
 
-function SetupChecklist({ me, status, backups }: { me: CurrentUser; status: ReturnType<typeof useApi<'setupStatus'>>; backups: ReturnType<typeof useApi<'backupSettingsGet'>> }) {
-  return <div class="stack settings settings--ledger">
-    <p class="page-sub">Review integration status and manage the dashboard’s Google accounts.</p>
-    <div><button type="button" class="btn" onClick={() => { status.reload(); backups.reload(); }}>Refresh status</button></div>
-    <Section level={3} title="Backup schedule" id="backups">
+function SetupChecklist({ me, status, backups, attention }: { me: CurrentUser; status: ReturnType<typeof useApi<'setupStatus'>>; backups: ReturnType<typeof useApi<'backupSettingsGet'>>; attention: Attention }) {
+  // The dashboard-held keys are an owner's (the server refuses anyone else), loaded once for all three connector sections.
+  const held = useApi('connectionsList', {}, null, me.isOwner);
+  const connections: Connections = !me.isOwner ? null : {
+    data: held.status === 'ready' ? held.data : null,
+    replace: (c) => held.set((d) => ({ ...d, connections: d.connections.map((x) => (x.name === c.name ? c : x)) })),
+  };
+  const ready = status.status === 'ready' ? status.data : null;
+  const integrations = ready?.integrations ?? [];
+  const steps = ready?.steps ?? [];
+  const signInList = can(me, 'approve_sign_in_changes');
+  const pending = status.status === 'loading' ? <Loading rows={3} label="Loading integration status" /> :
+    status.status === 'error' ? <ErrorState error={status.error} onRetry={status.reload} /> : null;
+  const google = (key: 'drive' | 'org-calendar') => {
+    const item = integrations.find((i) => i.key === key);
+    if (!item) return null;
+    return <div class="stack stack--tight advanced-panel" key={key}>
+      <h4 id={key}>{item.label}</h4>
+      {key === 'drive' ? <DrivePanel /> : <OrgGooglePanel />}
+      <div><a href={item.docs} target="_blank" rel="noopener noreferrer">Configuration guide</a></div>
+    </div>;
+  };
+  return <div class="stack settings settings--ledger advanced-groups">
+    <p class="page-sub">Each section lists its connections, where they come from, their status and where each is managed: in the dashboard, or on the server.</p>
+    <div><button type="button" class="btn" onClick={() => { status.reload(); backups.reload(); if (me.isOwner) held.reload(); }}>Refresh status</button></div>
+    <NeedsAttention attention={attention} />
+    <AdvancedGroup title="Backup schedule" id="backups" attention={groupCount(attention, 'backups')}>
       {backups.status === 'loading' ? <Loading rows={2} label="Loading backup schedule" /> :
         backups.status === 'error' ? <ErrorState error={backups.error} onRetry={backups.reload} /> :
         <BackupScheduleForm saved={backups.data} onSaved={(saved) => { backups.set(saved); status.reload(); }}
-          driveState={status.status === 'ready' ? status.data.integrations.find((item) => item.key === 'drive')?.state : undefined} />}
-      <p class="field-hint">{status.data?.steps.find(step => step.key === 'backups')?.detail ??
+          driveState={ready ? ready.integrations.find((item) => item.key === 'drive')?.state : undefined} />}
+      <p class="field-hint">{steps.find(step => step.key === 'backups')?.detail ??
         (status.status === 'loading' ? 'Checking the last backup…' : 'Last successful backup time unavailable.')}</p>
-    </Section>
-    {me.isOwner && <Section level={3} title="Connections" id="connections"><ConnectionsPanel /></Section>}
-    {status.status === 'loading' ? <Loading rows={5} label="Loading integration status" /> : status.status === 'error' ?
-      <ErrorState error={status.error} onRetry={status.reload} /> : [
-        <Section level={3} key="managed" title="Managed on the server" id="managed-on-server"><ManagedOnServer integrations={status.data.integrations.filter((item) => !HAS_OWN_SECTION.has(item.key))} /></Section>,
-        ...status.data.integrations.filter((item) => HAS_OWN_SECTION.has(item.key)).map((item) => (
-          <Section level={3} key={item.key} title={item.label} id={item.key}>
-            <div class="stack stack--tight">
-              <div><span class={`badge ${item.state === 'connected' || item.state === 'configured' ? 'badge--positive' : item.state === 'error' ? 'badge--negative' : 'badge--attention'}`} role="status">{item.state}</span></div>
-              <p style={{ overflowWrap: 'anywhere', margin: 0 }}>{item.detail}</p>
-              {item.key === 'drive' && <DrivePanel />}
-              {item.key === 'org-calendar' && <OrgGooglePanel />}
-              <div><a href={item.docs} target="_blank" rel="noopener noreferrer">Configuration guide</a></div>
-            </div>
-          </Section>
-        )),
-        can(me, 'approve_sign_in_changes') && <SignInListSetup key="sign-in-list" isOwner={me.isOwner} nested />,
-        <Section level={3} key="install-steps" title="Install steps" id="install-steps"><InstallSteps steps={status.data.steps} /></Section>,
-      ]}
+    </AdvancedGroup>
+    {me.isOwner && <HeldNotice held={held} />}
+    <AdvancedGroup title="Discord connectors" id="discord-connectors" attention={groupCount(attention, 'discord-connectors')}>
+      {pending ?? <DiscordConnectors integrations={integrations} connections={connections} />}
+    </AdvancedGroup>
+    <AdvancedGroup title="Google connectors" id="google-connectors" attention={groupCount(attention, 'google-connectors')}>
+      {pending ?? <>
+        <GoogleConnectors integrations={integrations} connections={connections} />
+        {google('drive')}
+        {google('org-calendar')}
+      </>}
+    </AdvancedGroup>
+    <AdvancedGroup title="Cloudflare connectors" id="cloudflare-connectors" attention={groupCount(attention, 'cloudflare-connectors')}>
+      {pending ?? <CloudflareConnectors integrations={integrations} steps={steps} signInList={signInList} />}
+      {/* The sign-in list is its own titled block inside Cloudflare connectors (Q-7); the full
+          Cloudflare access panel joins it here once the sync fix lands. */}
+      {ready && signInList && <SignInListSetup isOwner={me.isOwner} nested />}
+    </AdvancedGroup>
+    <AdvancedGroup title="Install steps" id="install-steps" attention={groupCount(attention, 'install-steps')} quiet={attention.quiet}>
+      {pending ?? <InstallStepsTable steps={steps} integrations={integrations} />}
+    </AdvancedGroup>
+  </div>;
+}
+
+/** The list at the top of Advanced: each item that needs attention, linking to its row or control. */
+function NeedsAttention({ attention }: { attention: Attention }) {
+  if (!attention.items.length) return null;
+  return <section class="needs-attention" aria-labelledby="needs-attention" data-needs-attention>
+    <h3 id="needs-attention" class="needs-attention-title">
+      Needs attention <CountBadge count={attention.items.length} tone="alert" label={needWords(attention.items.length)} />
+    </h3>
+    <ul class="needs-attention-list">
+      {attention.items.map((item) => <li key={item.key} data-attention-item={item.key}>
+        <a href={item.href}>{item.label}</a> <span class="muted">{item.text}</span>
+      </li>)}
+    </ul>
+  </section>;
+}
+
+/** The owner's keys: one load error with a retry, and when the server cannot save them, the commands that let it. */
+function HeldNotice({ held }: { held: ReturnType<typeof useApi<'connectionsList'>> }) {
+  if (held.status === 'error') {
+    return <p class="notice notice--negative" role="alert" data-connections="error">
+      The connections saved in the dashboard could not be loaded: {errorMessage(held.error)}{' '}
+      <button type="button" class="btn btn--small" onClick={held.reload}>Try again</button>
+    </p>;
+  }
+  if (held.status !== 'ready') return null;
+  const data = held.data;
+  return <div class="stack stack--tight" data-connections={data.writable ? 'writable' : 'read-only'}>
+    <p class="field-hint" style={{ margin: 0 }}>A value saved in the dashboard is stored on the server as a secret file, takes effect immediately and takes precedence over the server’s own file. A saved secret is never shown again. Only an owner can change these.</p>
+    {!data.writable && <div class="notice notice--attention stack stack--tight" role="status" data-connections-read-only>
+      <p style={{ margin: 0 }}>{data.readOnlyReason}</p>
+      <ol class="conn-commands">
+        {data.enableCommands.map((command) => <li key={command}><code class="mono">{command}</code></li>)}
+      </ol>
+    </div>}
   </div>;
 }

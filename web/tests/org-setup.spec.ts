@@ -357,7 +357,7 @@ test('an owner who leaves at any step lands back on it in a new browser, with ev
     // (Connections, install steps), which says so and links back. Other pages return to setup.
     await page.goto('/setup#connections');
     await settle(page);
-    await expect(page).toHaveURL(/\/settings#connections$/);
+    await expect(page).toHaveURL(/\/settings#discord-connectors$/);
     await expect(page.locator('[data-connection]')).toHaveCount(4);
     await expect(page.locator('[data-install-steps]')).toBeVisible();
     await page.locator('[data-org-setup-unfinished] a').click();
