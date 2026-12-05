@@ -59,7 +59,7 @@ Each is off until set; the log says "not configured" at startup for each one tha
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | – | the alternative to a connected account: a Google service-account key, accepted **only** as `GOOGLE_SERVICE_ACCOUNT_JSON_FILE` (a path to the key file). A direct value stops startup. It needs `DRIVE_ROOT_FOLDER_ID`, and is used only while no account is connected in Settings → Advanced → Google Drive (`/settings#drive`) |
 | `GOOGLE_DRIVE_FOLDER_ID` | – | old name for `DRIVE_ROOT_FOLDER_ID`, which wins |
 | `RECEIPTS_DIR` | – | receipts and design files on local disk instead of Drive, for a single machine (not in a container: the files would be lost). Back the folder up yourself. With no file storage, uploads answer 503 |
-| `DISCORD_WEBHOOK_URL` | – | purchase and other notifications to a Discord channel; without it they only go to the log. People with **Manage connections** choose which channel messages are sent in Settings → Discord; tampering, sync-paused and backup alerts are locked on. See [Discord messages](#discord-messages) |
+| `DISCORD_WEBHOOK_URL` | – | purchase and other notifications to a Discord channel; without it they only go to the log. People with **Manage connections** choose which channel messages are sent in Settings → Discord; tampering, sync-paused and stalled or failed backup-upload alerts are locked on. See [Discord messages](#discord-messages) |
 | `DISCORD_BOT_TOKEN` | – | officer invitation DMs, plus the optional DMs turned on in Settings → Discord (all off by default); without it, invites are links you copy |
 | `SMTP_HOST`, `SMTP_FROM` | – | email delivery of `.ics` calendar invites and Launchpad invites. Both are needed; without them invites are copyable links. The org calendar doesn't need SMTP: Google sends its invites |
 | `SMTP_PORT` | `587` | SMTP port (STARTTLS) |
@@ -853,7 +853,7 @@ Each change is audited as `discord_message.updated`. A locked message shows
   locked on: the inviter picks Discord or link delivery for each invite on the
   Officers page. Five optional DMs are **off by default**: your purchase
   approved, your purchase declined, added to a team, removed from a team, and
-  your invite accepted. Nobody gets a team DM for a change they made themselves.
+  your invite accepted. Nobody gets a team or purchase DM about a change or decision they made themselves.
 - **Host and backup storage.** Alerts from the backup service, updater and backup
   storage Worker use their own webhooks, so they still arrive when the dashboard
   is down. They are listed for reference and are always on.

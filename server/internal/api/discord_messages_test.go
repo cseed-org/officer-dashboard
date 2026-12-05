@@ -207,6 +207,13 @@ func TestDiscordOptionalPurchaseAndTeamDMs(t *testing.T) {
 	setTeam("team-events", "team-design")
 	setTeam("team-events")
 	checkDM(4, "removed from Design", "handle design requests", "/settings#teams")
+	// Declining your own request is allowed, but it is not news to you.
+	own := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.director())).str("request", "id")
+	e.mustOK(e.post("/api/requests/"+own+"/deny", map[string]any{"comment": "withdrawn"}, e.director()))
+	e.srv.WaitBackground()
+	if len(dm.sent) != 5 {
+		t.Fatalf("declining your own request sent a DM: %v", dm.sent[5:])
+	}
 	dm.err = &notify.DMError{Status: 403, Code: 50007, Msg: "private response"}
 	purchaseAction("approve")
 	if len(dm.sent) != 5 {

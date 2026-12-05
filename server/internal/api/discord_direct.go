@@ -29,7 +29,8 @@ func (s *Server) sendOptionalDM(ctx context.Context, id, recipient, content stri
 }
 
 func (c *Ctx) purchaseDecisionDM(r *store.Request, id, decision string) {
-	if c.S.dm() == nil {
+	if c.S.dm() == nil || c.User != nil && c.User.ID == r.RequesterID {
+		// Nobody needs a DM about a decision they made on their own request.
 		return
 	}
 	ctx := context.WithoutCancel(c.Context())
