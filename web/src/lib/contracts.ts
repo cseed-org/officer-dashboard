@@ -993,7 +993,6 @@ export const AccessSyncStatus = z.object({
   plan: AccessSyncPlan.nullable(), plannedAt: IsoDateTime.nullable(),
   held: z.object({ plan: AccessSyncPlan, holds: z.array(AccessSyncHold), fingerprint: z.string(), approvable: z.boolean(), heldAt: IsoDateTime.nullable() }).nullable(),
   revocations: z.array(z.object({ email: z.string(), attempts: z.number().int(), lastError: z.string().nullable() })),
-  revokeRefusedAt: IsoDateTime.nullable(),
   token: z.object({ status: z.string(), expiresOn: IsoDateTime.nullable(), expiringSoon: z.boolean(), error: z.string().nullable() }).nullable(),
   noAccessEmail: z.number().int(), inviteGrants: z.array(AccessInviteGrant), canManage: z.boolean(),
   takeOver: AccessTakeOver.nullable(),
@@ -1021,7 +1020,7 @@ export const AccessTakeOverResponse = z.object({ ok: z.literal(true), result: Ac
 /** A refused take-over or release: ApiError code bad_request, forbidden or conflict, with the reason in details. */
 export const AccessTakeOverRefusal = z.object({
   reason: z.enum([
-    'paused', 'not_started', 'no_read', 'read_failed', 'stale', 'no_emails', 'too_many', 'duplicate', 'not_in_group', 'already_recorded',
+    'paused', 'not_started', 'no_read', 'read_failed', 'stale', 'no_emails', 'too_many', 'duplicate', 'not_in_group', 'already_recorded', 'placeholder',
     'list_changed', 'preview_changed', 'confirm', 'removed', 'not_taken_over', 'removing', 'added_since', 'removed_by_hand',
   ]),
 });

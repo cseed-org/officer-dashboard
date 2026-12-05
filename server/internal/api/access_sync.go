@@ -26,27 +26,26 @@ func (s *Server) kickAccessSync() {
 
 // AccessSyncDTO is GET /api/admin/access-sync.
 type AccessSyncDTO struct {
-	Configured      bool                   `json:"configured"`
-	GroupID         *string                `json:"groupId"`
-	GroupName       *string                `json:"groupName"`
-	Started         bool                   `json:"started"`
-	Paused          bool                   `json:"paused"`
-	PausedReason    *string                `json:"pausedReason"`
-	LastSuccessAt   *string                `json:"lastSuccessAt"`
-	LastError       *string                `json:"lastError"`
-	Failures        int                    `json:"failures"`
-	FailingSince    *string                `json:"failingSince"`
-	Failing         bool                   `json:"failing"` // failing for 15 minutes or more
-	Drift           bool                   `json:"drift"`
-	Plan            *accesssync.Plan       `json:"plan"`
-	PlannedAt       *string                `json:"plannedAt"`
-	Held            *AccessHeldDTO         `json:"held"`
-	Revocations     []AccessRevocationDTO  `json:"revocations"`
-	RevokeRefusedAt *string                `json:"revokeRefusedAt"`
-	Token           *AccessTokenDTO        `json:"token"`
-	NoAccessEmail   int                    `json:"noAccessEmail"`
-	Invites         []AccessInviteGrantDTO `json:"inviteGrants"`
-	CanManage       bool                   `json:"canManage"` // the viewer can approve sign-in changes
+	Configured    bool                   `json:"configured"`
+	GroupID       *string                `json:"groupId"`
+	GroupName     *string                `json:"groupName"`
+	Started       bool                   `json:"started"`
+	Paused        bool                   `json:"paused"`
+	PausedReason  *string                `json:"pausedReason"`
+	LastSuccessAt *string                `json:"lastSuccessAt"`
+	LastError     *string                `json:"lastError"`
+	Failures      int                    `json:"failures"`
+	FailingSince  *string                `json:"failingSince"`
+	Failing       bool                   `json:"failing"` // failing for 15 minutes or more
+	Drift         bool                   `json:"drift"`
+	Plan          *accesssync.Plan       `json:"plan"`
+	PlannedAt     *string                `json:"plannedAt"`
+	Held          *AccessHeldDTO         `json:"held"`
+	Revocations   []AccessRevocationDTO  `json:"revocations"`
+	Token         *AccessTokenDTO        `json:"token"`
+	NoAccessEmail int                    `json:"noAccessEmail"`
+	Invites       []AccessInviteGrantDTO `json:"inviteGrants"`
+	CanManage     bool                   `json:"canManage"` // the viewer can approve sign-in changes
 	// TakeOver is the owner take-over of emails in the group the dashboard has no record of.
 	TakeOver *AccessTakeOverDTO `json:"takeOver"`
 }
@@ -170,7 +169,7 @@ func (c *Ctx) accessSyncStatus() error {
 	}
 	out.GroupName, out.Paused, out.PausedReason, out.LastError, out.Failures = st.GroupName, st.Paused, st.PausedReason, st.LastError, st.Failures
 	out.Started = st.GroupID != nil && *st.GroupID == gid
-	out.LastSuccessAt, out.FailingSince, out.RevokeRefusedAt = isoPtr(st.LastSuccessAt), isoPtr(st.FailingSince), isoPtr(st.RevokeRefusedAt)
+	out.LastSuccessAt, out.FailingSince = isoPtr(st.LastSuccessAt), isoPtr(st.FailingSince)
 	out.Failing = st.FailingSince != nil && c.S.nowMs()-*st.FailingSince >= 15*60*1000
 	out.Drift = st.DriftAt != nil
 	if p, at := svc.LastPlan(); p != nil {

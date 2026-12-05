@@ -716,7 +716,8 @@ call is made.
   more than 15 minutes old (`stale`, which also asks the worker to read again); 409
   `list_changed` when the list differs from the one the owner saw, `not_in_group` for anything
   that isn't a plain email rule in that read, `already_recorded` for one that is already the
-  dashboard's. The preview runs the planner on the last read with the emails recorded, so `held`
+  dashboard's, `placeholder` for the address setup created the group with
+  (`nobody@officer-dashboard.invalid`, which the sync never touches and the list never offers). The preview runs the planner on the last read with the emails recorded, so `held`
   and `holds` are the real ones. The take-over writes nothing to Cloudflare: each email is
   recorded `added` with source `account` (its removal counts toward the hold) and who took it
   over and when (`taken_over_at`, `taken_over_by`, migration 0042). The next pass acts on it with
@@ -742,9 +743,11 @@ call is made.
   internal error (`internal_error`: a panic is caught, the rest of the dashboard keeps running).
 - **Failures:** retried after 1, 5 and 15 minutes, then hourly; a 429 waits for `retry-after`
   (at most an hour); a
-  401 or 403 retries hourly and alerts. A revoke refused with 403 is skipped with a warning
-  (`revokeRefusedAt`, `access.revoke_skipped`): the token can't end sessions, and the dashboard
-  never asks for a broader permission. An email removed within ten minutes of being added still
+  401 or 403 retries hourly and alerts. A revoke refused with 403 is expected (the sync token
+  has Access: Groups Edit only, so it can't end sessions): it is skipped and audited as
+  `access.revoke_skipped`, logged at info, and raises no alert and no notice on the page. The
+  dashboard never asks for a broader permission. Failed group reads and writes are unaffected:
+  they still count as failures, show on the page and alert. An email removed within ten minutes of being added still
   has its session ended (an inbox granted by mistake must not keep an open session), and
   `access-sync-quick-removal` alerts so owners can see who set it. If the group keeps changing
   between the read just before the write and the plan, three times in a row, that counts as a

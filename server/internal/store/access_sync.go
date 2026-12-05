@@ -69,7 +69,6 @@ type AccessSyncState struct {
 	HeldReason          *string
 	HeldAt              *int64
 	ApprovedFingerprint *string
-	RevokeRefusedAt     *int64
 }
 
 // AccessSnapshot is everything the planner reads from the database, from one read transaction.
@@ -88,12 +87,12 @@ type AccessSnapshot struct {
 	State             AccessSyncState
 }
 
-const accessStateCols = `generation,paused,paused_reason,group_id,group_name,group_updated_at,group_fingerprint,pending_fingerprint,drift_at,last_success_at,last_error,failures,failing_since,held_plan,held_reason,held_at,approved_fingerprint,revoke_refused_at`
+const accessStateCols = `generation,paused,paused_reason,group_id,group_name,group_updated_at,group_fingerprint,pending_fingerprint,drift_at,last_success_at,last_error,failures,failing_since,held_plan,held_reason,held_at,approved_fingerprint`
 
 func scanAccessState(s interface{ Scan(...any) error }) (AccessSyncState, error) {
 	var st AccessSyncState
 	err := s.Scan(&st.Generation, &st.Paused, &st.PausedReason, &st.GroupID, &st.GroupName, &st.GroupUpdatedAt, &st.GroupFingerprint, &st.PendingFingerprint, &st.DriftAt,
-		&st.LastSuccessAt, &st.LastError, &st.Failures, &st.FailingSince, &st.HeldPlan, &st.HeldReason, &st.HeldAt, &st.ApprovedFingerprint, &st.RevokeRefusedAt)
+		&st.LastSuccessAt, &st.LastError, &st.Failures, &st.FailingSince, &st.HeldPlan, &st.HeldReason, &st.HeldAt, &st.ApprovedFingerprint)
 	return st, err
 }
 
@@ -335,12 +334,12 @@ func (q *Queries) AccessRevocationFailed(ctx context.Context, email string, next
 // AccessStatePatch sets the given state columns; a nil field is left alone and a Clear
 // field is set to NULL.
 type AccessStatePatch struct {
-	Paused                                                      *bool
-	PausedReason, GroupID, GroupName, GroupUpdatedAt            Opt[string]
-	GroupFingerprint, PendingFingerprint, LastError, HeldPlan   Opt[string]
-	HeldReason, ApprovedFingerprint                             Opt[string]
-	DriftAt, LastSuccessAt, FailingSince, HeldAt, RevokeRefused Opt[int64]
-	Failures                                                    *int
+	Paused                                                    *bool
+	PausedReason, GroupID, GroupName, GroupUpdatedAt          Opt[string]
+	GroupFingerprint, PendingFingerprint, LastError, HeldPlan Opt[string]
+	HeldReason, ApprovedFingerprint                           Opt[string]
+	DriftAt, LastSuccessAt, FailingSince, HeldAt              Opt[int64]
+	Failures                                                  *int
 }
 
 // PatchAccessSyncState applies a patch to the state row.
@@ -380,7 +379,6 @@ func (q *Queries) PatchAccessSyncState(ctx context.Context, p AccessStatePatch) 
 	num("last_success_at", p.LastSuccessAt)
 	num("failing_since", p.FailingSince)
 	num("held_at", p.HeldAt)
-	num("revoke_refused_at", p.RevokeRefused)
 	if len(sets) == 0 {
 		return nil
 	}

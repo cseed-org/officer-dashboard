@@ -795,23 +795,19 @@ func (s *Service) revokes(ctx context.Context, wanted map[string]Person) {
 				if err := w.DeleteAccessRevocation(ctx, r.Email); err != nil {
 					return err
 				}
-				if err := w.PatchAccessSyncState(ctx, store.AccessStatePatch{RevokeRefused: store.Clear[int64]()}); err != nil {
-					return err
-				}
 				return s.audit(ctx, w, "access.revoked", r.Email, map[string]any{"email": r.Email, "result": result}, now.UnixMilli())
 			})
 		case status == http.StatusForbidden:
-			// The token may not revoke sessions. Skip it and say so; never ask for more.
+			// Expected: the sync token has Access: Groups Edit only, so it may not end sessions.
+			// Skip it, audit it, log it at info; never ask for more, and raise no notice or alert
+			// (the group write already took the person out, which is what decides access).
 			_ = s.DB.Write(ctx, func(w *store.Queries) error {
 				if err := w.DeleteAccessRevocation(ctx, r.Email); err != nil {
 					return err
 				}
-				if err := w.PatchAccessSyncState(ctx, store.AccessStatePatch{RevokeRefused: store.Set(now.UnixMilli())}); err != nil {
-					return err
-				}
 				return s.audit(ctx, w, "access.revoke_skipped", r.Email, map[string]any{"email": r.Email, "reason": "The sync token can't end sessions (HTTP 403 on revoke_user)"}, now.UnixMilli())
 			})
-			s.alert(ctx, "access-revoke-refused", "A removed officer stays signed in until their session ends. The sync token can't end sessions, by design.")
+			s.Log.Info("access sync: revoke_user refused (HTTP 403), as expected for a Groups Edit token; the session ends when it expires")
 		default:
 			attempts := r.Attempts + 1
 			permanent := status >= 400 && status < 500 && status != http.StatusTooManyRequests && status != http.StatusUnauthorized

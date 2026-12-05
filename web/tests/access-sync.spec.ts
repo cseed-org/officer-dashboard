@@ -35,7 +35,7 @@ const base = (over: Partial<AccessSyncStatus>): AccessSyncStatus =>
     configured: true, groupId: '3f2c1a9e-0000-4000-8000-00000000abcd', groupName: 'Officers (dashboard)', started: true,
     paused: false, pausedReason: null, lastSuccessAt: '2026-11-28T18:00:00.000Z', lastError: null, failures: 0, failingSince: null,
     failing: false, drift: false, plan: emptyPlan(), plannedAt: '2026-11-28T18:00:00.000Z', held: null, revocations: [],
-    revokeRefusedAt: null, token: { status: 'active', expiresOn: '2027-11-01T00:00:00Z', expiringSoon: false, error: null },
+    token: { status: 'active', expiresOn: '2027-11-01T00:00:00Z', expiringSoon: false, error: null },
     noAccessEmail: 2, inviteGrants: [], canManage: false, takeOver: null, ...over,
   });
 
@@ -285,7 +285,7 @@ test('a coordinator sees held changes and warnings but can’t approve or pause'
     holds: [{ guard: 'G3', scope: 'account_removals', approvable: true, reason: '2 removals are waiting for approval: 4 in 24 hours would pass the limit (3, or a quarter of the dashboard’s emails). Someone with Approve sign-in changes can approve them, or they go through once earlier removals are 24 hours old.' }],
   });
   await mockSync(page, () =>
-    base({ plan: held, held: { plan: held, holds: held.holds, fingerprint: held.fingerprint, approvable: true, heldAt: '2026-11-28T18:00:00.000Z' }, failing: true, failingSince: '2026-11-28T17:00:00.000Z', failures: 4, lastError: 'Cloudflare Access group read: HTTP 503', revokeRefusedAt: '2026-11-28T17:30:00.000Z' }),
+    base({ plan: held, held: { plan: held, holds: held.holds, fingerprint: held.fingerprint, approvable: true, heldAt: '2026-11-28T18:00:00.000Z' }, failing: true, failingSince: '2026-11-28T17:00:00.000Z', failures: 4, lastError: 'Cloudflare Access group read: HTTP 503' }),
   );
   await devLogin(page, 'coordinator');
   await page.goto('/officers');
@@ -293,15 +293,14 @@ test('a coordinator sees held changes and warnings but can’t approve or pause'
   const banner = page.locator('[data-access-sync-banner]');
   await expect(banner).toContainText('waiting for someone with Approve sign-in changes');
   await expect(banner).toContainText('failing since');
-  await expect(banner).toContainText('stay signed in until their session ends');
-  await expect(banner).not.toContainText('permission');
+  // A 403 on revoke_user is expected of the narrow sync token: it is no notice (only real failures are).
+  await expect(banner).not.toContainText('session');
   const panel = page.locator('[data-access-sync]');
   await expect(panel.locator('[data-access-held-removes]')).toContainText('a@example.org');
   await expect(panel).toContainText('Only someone with Approve sign-in changes can approve held changes.');
   await expect(panel.locator('[data-access-approve], [data-access-pause], [data-access-resume]')).toHaveCount(0);
-  await expect(panel.locator('[data-access-revoke-warning]')).toBeVisible();
-  // The sync token is narrow on purpose: the warning never suggests widening it (owner rule, #171 F-1).
-  await expect(panel.locator('[data-access-revoke-warning]')).not.toContainText('permission');
+  await expect(panel.locator('[data-access-revoke-warning]')).toHaveCount(0);
+  await expect(panel).not.toContainText('revoke_user');
 });
 
 test('while the sync is on: state chips, Restore access, and an invite needs the email', async ({ page }) => {
@@ -413,7 +412,7 @@ test('an owner takes over emails one by one, sees what each leads to, confirms b
   await expect(section.locator('[data-takeover-candidate="stranger@example.org"] [data-takeover-outcome="removed"]')).toBeVisible();
   // An active owner's own email: kept, never removed by the sync (review F-4).
   await expect(section.locator('[data-takeover-candidate="owner@example.org"]')).toContainText('an active account’s sign-in email');
-  await expect(section.locator('[data-takeover-candidate="owner@example.org"] [data-takeover-outcome="kept"]')).toHaveText('Kept while they are an owner: never removed');
+  await expect(section.locator('[data-takeover-candidate="owner@example.org"] [data-takeover-outcome="kept"]')).toHaveText('If taken over: kept while they are an owner');
   const reviewBtn = section.locator('[data-takeover-review]');
   await expect(reviewBtn).toBeDisabled();
   await section.locator('[data-takeover-pick="marcus@example.org"]').check();

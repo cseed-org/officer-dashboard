@@ -55,7 +55,6 @@ var discordMessages = []discordMessage{
 	{"access-group-missing", "Sign-in group missing", "The Cloudflare Access group is missing and the sync paused.", "channel", true, "An operator must restore the group before sign-in sync can resume."},
 	{"access-token-rejected", "Sign-in sync token rejected", "Cloudflare rejected the sync credential.", "channel", true, "An operator must replace the credential to restore sign-in sync."},
 	{"access-sync-failing", "Sign-in sync repeatedly failing", "Several consecutive sync attempts failed.", "channel", true, ""},
-	{"access-revoke-refused", "Sign-in session could not be revoked", "A removed officer's session stays active until it expires.", "channel", true, "An operator needs to know when a removed officer can still use an active session."},
 	{"access-revoke-failed", "Sign-in session revocation failed", "Cloudflare repeatedly refused to end a removed officer's session.", "channel", true, "An operator needs to know when a removed officer can still use an active session."},
 	{"access-token-expiring", "Sign-in sync token expiring", "The Cloudflare sync credential expires within 30 days.", "channel", true, "Without the credential, the dashboard cannot detect sign-in tampering. " + tamper},
 	{"access-sync-taken-over", "Sign-in sync took over a group", "The dashboard took over the configured Cloudflare Access group.", "channel", true, "Taking over a group changes who can sign in. " + tamper},

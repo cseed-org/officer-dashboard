@@ -205,7 +205,9 @@ func (s *Service) view(ctx context.Context, q *store.Queries) (*takeOverView, er
 	}
 	for _, email := range sortedSet(g.Emails()) {
 		m, recorded := v.in.Members[email]
-		if g1Ours(m, recorded) {
+		// The setup placeholder is no one's and the sync never removes it (Build skips it), so
+		// it is nothing to take over.
+		if g1Ours(m, recorded) || email == SetupPlaceholderEmail {
 			continue
 		}
 		c := v.classify(email)
@@ -272,6 +274,9 @@ func (v *takeOverView) check(emails []string, fingerprint string) error {
 			return refuse(400, "duplicate", "An email is named twice.")
 		}
 		seen[e] = true
+		if e == SetupPlaceholderEmail {
+			return refuse(409, "placeholder", "That is the placeholder setup created the group with. It lets nobody in and the sync leaves it where it is: there is nothing to take over.")
+		}
 		if !plainEmailInGroup(v.group, e) {
 			return refuse(409, "not_in_group", "One of these isn't a plain email in the group any more. Look at the list again.")
 		}
@@ -318,7 +323,7 @@ func (v *takeOverView) preview(emails []string) *TakeOverPreview {
 		}
 	}
 	if p.Held {
-		p.Holds = held
+		p.Holds = append(p.Holds, held...) // stays a list, never null, even with no guard to name
 	}
 	p.ConfirmPhrase = "take over " + strconv.Itoa(len(emails))
 	guards := []string{}

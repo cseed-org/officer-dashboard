@@ -29,17 +29,13 @@ const PAUSED_REASON: Record<string, string> = {
   unexpected_answer: 'Cloudflare sent an unexpected answer. Check the group, then resume.',
 };
 
-/** What a refused session revoke means for people, then why. The HTTP detail stays in the card's muted line. */
-const REVOKE_REFUSED = 'Removed officers stay signed in until their session ends. The sync token can’t end sessions, by design.';
-
-/** The banner above the list when the sync needs someone: failing, held, paused, or unable to end sessions. */
+/** The banner above the list when the sync needs someone: failing, held, paused, or its token expiring. */
 export function AccessSyncBanner({ s }: { s: AccessSyncStatus | null }) {
   if (!s?.configured) return null;
   const lines: string[] = [];
   if (s.paused) lines.push(`The Cloudflare access sync is paused. ${PAUSED_REASON[s.pausedReason ?? ''] ?? ''}`.trim());
   if (s.held) lines.push(s.held.plan.preview ? 'The Cloudflare access sync is ready to start. Someone with Approve sign-in changes reviews it, then presses Start syncing.' : 'Cloudflare access changes are waiting for someone with Approve sign-in changes.');
   if (s.failing) lines.push(`The Cloudflare access sync has been failing since ${fmtDateTime(s.failingSince!)}. Changes are saved and go through when it recovers.`);
-  if (s.revokeRefusedAt) lines.push(REVOKE_REFUSED);
   if (s.token?.expiringSoon) lines.push('The Cloudflare access sync token expires within 30 days. Roll it in Cloudflare, replace the token file, then restart.');
   if (!lines.length) return null;
   return (
@@ -176,14 +172,6 @@ export function AccessSyncPanel({ s, isOwner, onChanged }: { s: AccessSyncStatus
             )}
             <Fact label="No sign-in email">{s.noAccessEmail} active people (they cannot be sent a code until they have one)</Fact>
           </dl>
-          {s.revokeRefusedAt && (
-            <p class="notice notice--attention small" data-access-revoke-warning>
-              {REVOKE_REFUSED}{' '}
-              <span class="muted" data-access-revoke-detail>
-                Since {fmtDateTime(s.revokeRefusedAt)} · HTTP 403 on revoke_user
-              </span>
-            </p>
-          )}
           {held && (
             <section class="stack" data-access-held>
               <h3>{held.plan.preview ? 'Preview: what Start syncing would do' : 'Held for review'}</h3>

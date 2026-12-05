@@ -525,8 +525,10 @@ You do this part with or without setup.
 
 With only that permission the dashboard adds and removes people, but can't end the open
 Cloudflare session of someone it removes: their browser stays signed in to Cloudflare until the
-session expires (up to a month; the dashboard itself still refuses them at once), and the
-Officers page warns each time. The dashboard never asks for more than you give it.
+session expires (up to a month; the dashboard itself still refuses them at once). That is
+expected with this token, so the Officers page shows no warning for it: each skipped session
+ending is in the audit log (`access.revoke_skipped`). The dashboard never asks for more than you
+give it.
 
 #### Optional: let it end sessions too
 

@@ -29,10 +29,11 @@ const MATCH: Record<AccessTakeOverCandidate['match'], string> = {
   nobody: 'matches no one here',
 };
 
+/** What the next pass would do only if the email is taken over: nothing happens to a candidate left alone. */
 const OUTCOME: Record<AccessTakeOverCandidate['outcome'], { label: string; hue: Hue }> = {
-  stays: { label: 'Stays: managed from then on', hue: 'teal' },
-  removed: { label: 'Would be removed at the next pass', hue: 'coral' },
-  kept: { label: 'Kept while they are an owner: never removed', hue: 'blue' },
+  stays: { label: 'If taken over: stays, managed by the dashboard', hue: 'teal' },
+  removed: { label: 'If taken over: removed at the next pass', hue: 'coral' },
+  kept: { label: 'If taken over: kept while they are an owner', hue: 'blue' },
 };
 
 const WARNING = 'Don’t take over anyone you added here by hand on purpose: the dashboard removes emails that match no active officer.';
@@ -241,7 +242,7 @@ export function AccessTakeOverSection({ s, onChanged }: { s: AccessSyncStatus; o
     <section class="stack" data-access-takeover>
       <h3>Take over emails the dashboard has no record of</h3>
       <p class="small">
-        After a database restore the dashboard can lose its record of emails it put in this group, and then it never removes them. An owner can take such emails over, one by one: each is then the dashboard’s own, so it stays while the person is an active officer and is removed once they aren’t.
+        These emails are in the Access group, but the dashboard has no record of adding them (for example after a database restore), so it leaves them alone and never removes them. Taking one over makes it the dashboard’s: it stays while the person is an active officer or has an open invite, and the dashboard removes it once they aren’t. Left alone, nothing happens to it.
       </p>
       <p class="small muted">{WARNING}</p>
       {t.candidates.length > 0 && (
@@ -279,7 +280,7 @@ export function AccessTakeOverSection({ s, onChanged }: { s: AccessSyncStatus; o
             <button class="btn" disabled={busy || live.length === 0 || (!t.allowed && t.refused !== 'stale')} data-takeover-review onClick={review}>
               Review take-over{live.length ? ` (${live.length})` : ''}
             </button>
-            <span class="small muted">Pick each email by name; at most {t.max} at a time.</span>
+            <span class="small muted">Tick up to {t.max} emails, then review exactly what happens to each before anything is recorded.</span>
           </div>
         </div>
       )}

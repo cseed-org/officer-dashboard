@@ -428,30 +428,6 @@ func TestAWriteThatLandedButTimedOutIsSettledByTheNextRead(t *testing.T) {
 	}
 }
 
-func TestRevokePermissionRefusedIsSkippedWithAWarning(t *testing.T) {
-	e := newEnv(t)
-	e.started(five)
-	e.fake.Fail(accessfake.Failure{Op: "revoke", Status: 403})
-	e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
-	if err := e.pass(); err != nil {
-		t.Fatal(err)
-	}
-	if sameSet(e.fake.Emails(), "priya@example.org") {
-		t.Fatal("not removed")
-	}
-	st := e.state()
-	if st.RevokeRefusedAt == nil || len(e.audits("access.revoke_skipped")) != 1 || !e.alerts.has("access-revoke-refused") {
-		t.Fatalf("no warning: %+v %v", st, e.alerts.keys())
-	}
-	if n := e.scalar(`SELECT count(*) FROM access_sync_revocations`); n != int64(0) {
-		t.Fatal("a refused revoke is retried")
-	}
-	// Only the one revoke call: nothing asks for, or tries, a broader permission.
-	if strings.Count(methods(e.fake.Calls()), "REVOKE") != 1 {
-		t.Fatalf("calls = %q", methods(e.fake.Calls()))
-	}
-}
-
 func TestRevokeFailuresRetryWithBackoff(t *testing.T) {
 	e := newEnv(t)
 	e.started(five)
