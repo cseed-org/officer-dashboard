@@ -318,15 +318,22 @@ reports **backup Worker revision** as a problem.
 ### 3. If you run `scripts/setup apply`: check Access verification
 
 0.19.0 needs no `setup apply`. If you run it anyway (for another one-time step, or
-to give the Worker its webhook), know that it treats a **commented-out**
+to give the Worker its webhook), it treats a **commented-out**
 `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD` or
 `CLOUDFLARE_ACCESS_SERVICE_AUD` line in `server/deploy/dashboard.env` as missing and
-writes all three back. The next time the dashboard container is recreated (the next
-update, for example), Access verification is on again. If you turned it off by
-commenting those lines out
-([as below](#one-time-step-sign-in-emails-for-an-install-that-already-runs)), open
-`dashboard.env` after every `setup apply` and comment them out again until the cause
-is fixed.
+writes all three back. When it turns verification on like this and
+`CLOUDFLARE_ACCESS_MODE` is not set, it also writes `CLOUDFLARE_ACCESS_MODE=report`:
+the dashboard then logs each request enforce would refuse but refuses none. A mode that
+is set (`off`, `report` or `enforce`) is never changed.
+
+So if you turned verification off by commenting those lines out
+([as in the rollback](#one-time-step-sign-in-emails-for-an-install-that-already-runs)),
+switch to the mode setting instead: uncomment the three lines and set
+`CLOUDFLARE_ACCESS_MODE=off` (stop checking) or `CLOUDFLARE_ACCESS_MODE=report` (check
+and log, refuse nothing) in `dashboard.env`, then recreate the dashboard as in
+[Re-enable Access verification](#re-enable-access-verification), step 2. `setup apply`
+leaves that line alone. To turn enforcement back on later, follow
+[Re-enable Access verification](#re-enable-access-verification).
 
 ### 4. Google Drive: `Backups/daily` is no longer pruned
 
