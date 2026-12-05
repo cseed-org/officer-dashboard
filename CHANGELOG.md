@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.20.0](https://github.com/cseed-org/officer-dashboard/compare/v0.19.0...v0.20.0) (2026-12-05)
+
+
+### Features
+
+* reorganize Settings → Advanced into backup, Discord, Google, Cloudflare and install sections ([#183](https://github.com/cseed-org/officer-dashboard/issues/183)) ([43392b7](https://github.com/cseed-org/officer-dashboard/commit/43392b7412d14761ebd7ef05fb4dbca3870136ba))
+
+
+### Bug Fixes
+
+* keep the setup placeholder out of take-over and drop the expected revoke_user notice ([#182](https://github.com/cseed-org/officer-dashboard/issues/182)) ([9decd53](https://github.com/cseed-org/officer-dashboard/commit/9decd5357a1ec67c71bee530954ba3db6a77622b))
+
 ## [0.19.0](https://github.com/cseed-org/officer-dashboard/compare/v0.18.1...v0.19.0) (2026-12-05)
 
 
