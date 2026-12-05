@@ -25,7 +25,9 @@ test('an owner can inspect integrations and an officer without Manage connection
   await expect(page.locator('#step-owner .mono')).toHaveText('scripts/setup discord connect');
   await expect(page.locator('#step-tokens')).toContainText('Not known here');
   await expect(page.locator('#step-tokens .mono')).toHaveText('scripts/setup verify');
-  await expect(page.locator('#step-access-sync [role=status]')).toHaveText('Off');
+  // Not configured: To do, the same word as the Access sign-in sync row under Cloudflare connectors.
+  await expect(page.locator('#step-access-sync [role=status]')).toHaveText('To do');
+  await expect(page.locator('#cloudflare-access-sync [role=status]')).toHaveText('To do');
   await expect(page.locator('#step-access-sync')).toContainText('not managing the Cloudflare sign-in list');
   await expect(page.locator('#step-access-sync .mono')).toContainText('scripts/setup apply');
   // The same thing, said where an owner looks first.

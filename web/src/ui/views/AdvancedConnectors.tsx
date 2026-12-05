@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact';
-import type { Connection, ConnectionName, ConnectionsResponse, SetupStatus, SetupStep } from '../../lib/contracts';
+import type { AccessSyncStatus, Connection, ConnectionName, ConnectionsResponse, SetupStatus, SetupStep } from '../../lib/contracts';
+import { accessSyncState } from './AccessSyncPanel';
 import { ConnectionRow } from './ConnectionsPanel';
 import { CountBadge } from '../components/CountBadge';
 import { needWords } from '../../lib/advancedAttention';
@@ -69,11 +70,24 @@ export function ActionCell({ children }: { children?: ComponentChildren }) {
   );
 }
 
+/**
+ * The sign-in sync's status, in the same word and colour as its panel (accessSyncState). Without
+ * the sync's own status (no Approve sign-in changes) the install step stands in: running is On,
+ * off is To do, anything else needs attention.
+ */
+export const syncStatus = (step: SetupStep | undefined, sync: AccessSyncStatus | null | undefined): Status => {
+  if (sync) return accessSyncState(sync);
+  if (step?.state === 'done') return { badge: 'badge--positive', word: 'On' };
+  if (step?.state === 'off') return { badge: 'badge--neutral', word: 'To do' };
+  if (step?.state === 'todo') return { badge: 'badge--negative', word: 'Needs attention', attention: true };
+  return { badge: 'badge--neutral', word: 'Not known here' };
+};
+
 const stepStatus = (s: SetupStep | undefined): Status =>
   !s ? { badge: 'badge--neutral', word: 'Not known here' }
     : s.state === 'done' ? { badge: 'badge--positive', word: 'Looks done' }
-    // Backups and the sign-in sync are things breaking (red); any other step is only still to do.
-    : s.state === 'todo' ? (RED_STEPS.has(s.key) ? { badge: 'badge--negative', word: 'To do', attention: true } : { badge: 'badge--neutral', word: 'To do' })
+    // Backups and the sign-in sync are things breaking (red, as the attention list says); any other step is only still to do.
+    : s.state === 'todo' ? (RED_STEPS.has(s.key) ? { badge: 'badge--negative', word: 'Needs attention', attention: true } : { badge: 'badge--neutral', word: 'To do' })
     : s.state === 'off' ? { badge: 'badge--off', word: 'Off' }
     : { badge: 'badge--neutral', word: 'Not known here' };
 
@@ -210,8 +224,8 @@ export function GoogleConnectors({ integrations, connections }: { integrations: 
   );
 }
 
-export function CloudflareConnectors({ integrations, steps, signInList }: { integrations: Integration[]; steps: SetupStep[]; signInList: boolean }) {
-  const sync = steps.find((s) => s.key === 'access-sync');
+export function CloudflareConnectors({ integrations, steps, signInList, sync }: { integrations: Integration[]; steps: SetupStep[]; signInList: boolean; sync?: AccessSyncStatus | null }) {
+  const syncStep = steps.find((s) => s.key === 'access-sync');
   const tokens = steps.find((s) => s.key === 'tokens');
   return (
     <ConnectorTable caption="Cloudflare connections: source, status and where each is managed" data="cloudflare">
@@ -219,10 +233,10 @@ export function CloudflareConnectors({ integrations, steps, signInList }: { inte
         setting="dashboard.env: CLOUDFLARE_API_TOKEN_FILE, CLOUDFLARE_ACCOUNT_ID and the resource IDs" command="scripts/setup apply" alwaysDetail />
       <ServerRow integrations={integrations} ikey="d1-backups" label="D1 backups" purpose="Encrypted copies of the database, made by the backup service." source="Cloudflare D1, through the backup container"
         setting="backup.env (the backup container)" />
-      {sync && (
+      {syncStep && (
         <Row id="cloudflare-access-sync" data="access-sync" label="Access sign-in sync" purpose="Keeps the Cloudflare Access sign-in group in step with officers’ sign-in emails." source="Cloudflare Access group"
-          status={stepStatus(sync)} where="server" action={signInList ? <a href="#sign-in-list" class="linkish" data-connector-control>Open the sign-in list</a> : undefined}>
-          <ServerSetting setting="dashboard.env: CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE, CLOUDFLARE_ACCESS_SYNC_GROUP_ID" command={sync.command} detail={sync.detail} />
+          status={syncStatus(syncStep, sync)} where="server" action={signInList ? <a href="#sign-in-list" class="linkish" data-connector-control>Open the sign-in list</a> : undefined}>
+          <ServerSetting setting="dashboard.env: CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE, CLOUDFLARE_ACCESS_SYNC_GROUP_ID" command={syncStep.command} detail={syncStep.detail} />
         </Row>
       )}
       <Row id="access-verification" data="access-verification" label="Access verification" purpose="Checks the Cloudflare Access assertion on every request; the mode is enforce, report or off." source="Cloudflare Access applications"
@@ -250,7 +264,7 @@ const STEP_SOURCE: Record<string, string> = {
 };
 
 /** The scripts/setup steps in the four-column layout, then the server settings no connector section claims (SMTP). */
-export function InstallStepsTable({ steps, integrations }: { steps: SetupStep[]; integrations: Integration[] }) {
+export function InstallStepsTable({ steps, integrations, sync }: { steps: SetupStep[]; integrations: Integration[]; sync?: AccessSyncStatus | null }) {
   const smtp = byKey(integrations, 'smtp');
   return (
     <div class="ledger-sec">
@@ -273,7 +287,7 @@ export function InstallStepsTable({ steps, integrations }: { steps: SetupStep[];
         </thead>
         <tbody>
           {steps.map((step, i) => {
-            const st = stepStatus(step);
+            const st = step.key === 'access-sync' ? syncStatus(step, sync) : stepStatus(step);
             return (
               <tr key={step.key} id={`step-${step.key}`} data-install-step={step.key}>
                 <th scope="row">

@@ -52,7 +52,10 @@ export function advancedAttention(status: SetupStatus | null | undefined, sync: 
   if (tokenSoon) {
     items.push({ key: 'access-sync-token', group: 'cloudflare-connectors', label: 'Sign-in sync token', text: `Expires ${fmtDate(token!.expiresOn)}. Replace it on the server before then.`, href: '#cloudflare-access-sync' });
   }
-  const quiet = (status?.steps ?? []).filter((s) => s.state === 'todo' && !RED_STEPS.has(s.key)).length;
+  // Grey: every install step its row shows as "To do", including the sign-in sync while it isn't configured.
+  const syncStep = status?.steps.find((s) => s.key === 'access-sync');
+  const syncUnset = !!syncStep && (sync ? !sync.configured : syncStep.state === 'off');
+  const quiet = (status?.steps ?? []).filter((s) => s.state === 'todo' && !RED_STEPS.has(s.key)).length + (syncUnset ? 1 : 0);
   return { items, quiet };
 }
 

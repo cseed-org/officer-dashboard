@@ -157,13 +157,13 @@ function SetupChecklist({ me, status, backups, attention, sync }: { me: CurrentU
       </>}
     </AdvancedGroup>
     <AdvancedGroup title="Cloudflare connectors" id="cloudflare-connectors" attention={groupCount(attention, 'cloudflare-connectors')}>
-      {pending ?? <CloudflareConnectors integrations={integrations} steps={steps} signInList={signInList} />}
+      {pending ?? <CloudflareConnectors integrations={integrations} steps={steps} signInList={signInList} sync={sync.data} />}
       {/* The sign-in list and the whole Cloudflare access panel (Q-7, D-9/D-11). A change there
           also reloads the install status, whose sync step it changes. */}
       {ready && signInList && <SignInListSetup isOwner={me.isOwner} level={4} sync={sync} onChanged={status.reload} />}
     </AdvancedGroup>
     <AdvancedGroup title="Install steps" id="install-steps" attention={groupCount(attention, 'install-steps')} quiet={attention.quiet}>
-      {pending ?? <InstallStepsTable steps={steps} integrations={integrations} />}
+      {pending ?? <InstallStepsTable steps={steps} integrations={integrations} sync={sync.data} />}
     </AdvancedGroup>
   </div>;
 }

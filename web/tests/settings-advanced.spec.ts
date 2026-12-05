@@ -179,15 +179,18 @@ test('with nothing broken there is no red badge anywhere, only the grey install-
   await mockAdvanced(page, 'owner');
   await page.goto('/settings');
   const header = page.locator('#advanced button');
-  await expect(header.locator('[data-count-badge="quiet"]')).toHaveText('22 install steps to do');
-  await expect(header.locator('[data-count-badge="quiet"] [aria-hidden]')).toHaveText('2');
+  // Two steps to do, and the sign-in sync, which is not configured.
+  await expect(header.locator('[data-count-badge="quiet"]')).toHaveText('33 install steps to do');
+  await expect(header.locator('[data-count-badge="quiet"] [aria-hidden]')).toHaveText('3');
   await header.click();
   await expect(page.locator('#install-steps')).toBeVisible();
   await expect(page.locator('[data-count-badge="alert"]')).toHaveCount(0);
   await expect(page.locator('[data-needs-attention]')).toHaveCount(0);
   // The nav item keeps its plain name.
   await expect(page.locator('[data-nav="settings"]')).not.toHaveAttribute('aria-label', /.+/);
-  await expect(page.locator('#install-steps [data-count-badge="quiet"]')).toContainText('2 steps to do');
+  await expect(page.locator('#install-steps [data-count-badge="quiet"]')).toContainText('3 steps to do');
+  await expect(page.locator('#cloudflare-access-sync [role=status]')).toHaveText('To do');
+  await expect(page.locator('#cloudflare-access-sync [role=status]')).toHaveClass(/badge--neutral/);
   // Undone install steps are grey, not red.
   await expect(page.locator('#step-owner .badge')).toHaveClass(/badge--neutral/);
 });
@@ -324,4 +327,62 @@ test('Officers keeps no sync panel: one red line links to Advanced when the sync
   await page.goto('/officers?healthy=1');
   await expect(page.locator('[data-officers]')).toBeVisible();
   await expect(page.locator('[data-access-sync-attention], [data-access-sync]')).toHaveCount(0);
+});
+
+/** The sync's state, the way the server would report it in the install step too. */
+const SYNC_STATES = [
+  { name: 'paused', sync: { paused: true, pausedReason: 'owner' }, step: 'todo', word: 'Paused', tone: 'negative' },
+  { name: 'waiting for approval', sync: { started: false }, step: 'todo', word: 'Waiting for approval', tone: 'negative' },
+  { name: 'failing', sync: { failing: true, failingSince: '2026-12-01T10:00:00.000Z', failures: 3 }, step: 'todo', word: 'Failing', tone: 'negative' },
+  { name: 'token expiring', sync: { token: { status: 'active', expiresOn: '2026-12-20T00:00:00.000Z', expiringSoon: true, error: null } }, step: 'todo', word: 'Token expiring', tone: 'negative' },
+  { name: 'on', sync: {}, step: 'done', word: 'On', tone: 'positive' },
+] as const;
+
+for (const state of SYNC_STATES) {
+  test(`the Access sign-in sync row, its install step and the panel agree when the sync is ${state.name}`, async ({ page }) => {
+    await mockAdvanced(page, 'owner', { overrides: {
+      '/api/setup/status': { integrations: INTEGRATIONS, steps: STEPS.map((s) => (s.key === 'access-sync' ? { ...s, state: state.step, detail: 'From the server.' } : s)) },
+      '/api/admin/access-sync': syncOn(state.sync),
+    } });
+    await page.goto('/settings#cloudflare-access-sync');
+    const row = page.locator('#cloudflare-access-sync [role=status]');
+    const step = page.locator('#step-access-sync [role=status]');
+    const panel = page.locator('[data-access-sync-summary]');
+    for (const status of [row, step, panel]) {
+      await expect(status).toHaveText(state.word);
+      await expect(status).toHaveClass(new RegExp(`badge--${state.tone}`));
+    }
+    // Red in the row exactly when the attention list names the sync.
+    const listed = page.locator('[data-attention-item="access-sync"], [data-attention-item="access-sync-token"]');
+    await expect(listed).toHaveCount(state.tone === 'negative' ? 1 : 0);
+    if (state.tone === 'negative') await expect(row).toHaveAttribute('data-connector-status', 'attention');
+    else await expect(row).not.toHaveAttribute('data-connector-status');
+  });
+}
+
+test('without the sync’s own status (Manage connections only), the row follows the install step and never says To do while it runs or waits', async ({ page }) => {
+  await mockAdvanced(page, 'manager', { overrides: {
+    '/api/setup/status': { integrations: INTEGRATIONS, steps: STEPS.map((s) => (s.key === 'access-sync' ? { ...s, state: 'todo', detail: 'Paused.' } : s)) },
+  } });
+  await page.goto('/settings#cloudflare-access-sync');
+  await expect(page.locator('#cloudflare-access-sync [role=status]')).toHaveText('Needs attention');
+  await expect(page.locator('#cloudflare-access-sync [role=status]')).toHaveClass(/badge--negative/);
+  await expect(page.locator('[data-attention-item="access-sync"]')).toHaveCount(1);
+});
+
+test('every red row status has its item in the attention list, and every item has a red row', async ({ page }) => {
+  await mockAdvanced(page, 'owner', { overrides: {
+    '/api/setup/status': {
+      integrations: INTEGRATIONS.map((i) => (i.key === 'drive' || i.key === 'cloudflare' ? { ...i, state: 'error' } : i)),
+      steps: STEPS.map((s) => (s.key === 'backups' ? { ...s, state: 'todo' } : s.key === 'access-sync' ? { ...s, state: 'todo' } : s)),
+    },
+    '/api/admin/access-sync': syncOn({ paused: true, pausedReason: 'owner' }),
+  } });
+  await page.goto('/settings#advanced');
+  await expect(page.locator('[data-needs-attention] li')).toHaveCount(4);
+  // Rows in the connector tables (the install steps repeat backups and the sync).
+  const red = page.locator('[data-connector-table] [role=status].badge--negative');
+  await expect(red).toHaveCount(3);
+  await expect(page.locator('#step-backups [role=status]')).toHaveText('Needs attention');
+  await expect(page.locator('#step-backups [role=status]')).toHaveClass(/badge--negative/);
 });

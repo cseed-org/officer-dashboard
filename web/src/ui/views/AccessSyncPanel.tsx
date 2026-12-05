@@ -33,6 +33,22 @@ const PAUSED_REASON: Record<string, string> = {
   unexpected_answer: 'Cloudflare sent an unexpected answer. Check the group, then resume.',
 };
 
+/**
+ * The sync's state in one word and colour, the same in the panel's summary, the "Access sign-in
+ * sync" row of Cloudflare connectors and the Access sync install step. Red for what the attention
+ * rules count (paused, waiting for approval, failing, token expiring within 30 days); green when
+ * it runs; grey "To do" when the sync is not configured.
+ */
+export type SyncState = { key: 'off' | 'paused' | 'waiting' | 'failing' | 'token' | 'on'; word: string; badge: string; attention: boolean };
+export function accessSyncState(s: AccessSyncStatus): SyncState {
+  if (!s.configured) return { key: 'off', word: 'To do', badge: 'badge--neutral', attention: false };
+  if (s.paused) return { key: 'paused', word: 'Paused', badge: 'badge--negative', attention: true };
+  if (s.held || !s.started) return { key: 'waiting', word: 'Waiting for approval', badge: 'badge--negative', attention: true };
+  if (s.failing) return { key: 'failing', word: 'Failing', badge: 'badge--negative', attention: true };
+  if (s.token?.expiringSoon) return { key: 'token', word: 'Token expiring', badge: 'badge--negative', attention: true };
+  return { key: 'on', word: 'On', badge: 'badge--positive', attention: false };
+}
+
 /** Why the sync needs someone, in a few words each: paused, changes held, failing, token expiring. Empty when it does not. */
 export function accessSyncAttention(s: AccessSyncStatus | null | undefined): string[] {
   if (!s?.configured) return [];
@@ -155,7 +171,7 @@ export function AccessSyncPanel({ s, isOwner, onChanged, level = 3 }: { s: Acces
       setBusy(false);
     }
   };
-  const summary = !s.configured ? 'Off' : s.paused ? 'Paused' : s.held ? (s.held.plan.preview ? 'Ready to start' : 'Changes held') : !s.started ? 'Not started' : s.failing ? 'Failing' : 'On';
+  const state = accessSyncState(s);
   const held = s.held;
   const takeOverHint = isOwner ? 'Remove them by hand, or take them over below.' : 'Remove them by hand; only an owner can take them over.';
   return (
@@ -163,7 +179,7 @@ export function AccessSyncPanel({ s, isOwner, onChanged, level = 3 }: { s: Acces
     {/* Open whenever the sync needs someone, so what needs attention is in view. */}
     <details class="card access-sync" data-access-sync open={accessSyncAttention(s).length > 0}>
       <summary>
-        <strong>Cloudflare access</strong> <span class="muted small" data-access-sync-summary>{summary}</span>
+        <strong>Cloudflare access</strong> <span class={`badge ${state.badge}`} data-access-sync-summary={state.key}>{state.word}</span>
       </summary>
       {!s.configured ? (
         <div class="stack">
