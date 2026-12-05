@@ -238,3 +238,90 @@ test('what needs attention shows on the nav item, the header, each section and a
   await list.getByRole('link', { name: 'Google Drive' }).click();
   await expect(page.locator('h4#drive')).toBeInViewport();
 });
+
+/** A configured sync, started, with what is passed in on top. */
+const syncOn = (over: Record<string, unknown> = {}) => ({ ...ACCESS_SYNC, configured: true, started: true, groupId: 'g1', groupName: 'Officers (dashboard)', canManage: true, ...over });
+const heldPlan = { adds: [], removes: [{ email: 'a@example.org', source: 'account' }], kept: [], missing: [], byHand: [], unrecorded: [], holds: [], drift: false, preview: false, rulesBefore: 4, rulesAfter: 3, groupFingerprint: 'g'.repeat(64), fingerprint: 'f'.repeat(32) };
+
+test('the whole Cloudflare access panel sits under the sign-in list in Cloudflare connectors, with headings in order', async ({ page }) => {
+  await mockAdvanced(page, 'owner', { overrides: {
+    '/api/admin/access-sync': syncOn({ held: { plan: heldPlan, holds: [], fingerprint: heldPlan.fingerprint, approvable: true, heldAt: '2026-12-01T00:00:00.000Z' }, plan: heldPlan }),
+  } });
+  await page.goto('/settings#sign-in-list');
+  const cloudflare = group(page, 'cloudflare-connectors');
+  await expect(cloudflare.locator('h4#sign-in-list')).toHaveText('Sign-in list');
+  const panel = cloudflare.locator('[data-access-sync]');
+  // Open because something waits on someone; its own headings sit one level below the sign-in list.
+  await expect(panel).toHaveAttribute('open', '');
+  await expect(panel.locator('h5')).toHaveText(['Held for review']);
+  await expect(panel.locator('[data-access-held-removes] h6')).toContainText('Remove');
+  await expect(panel.locator('[data-access-approve]')).toBeVisible();
+  await expect(panel.locator('[data-access-pause]')).toBeVisible();
+  // The held changes count as red in Cloudflare connectors and in the list.
+  await expect(page.locator('[data-attention-item="access-sync"]')).toContainText('Waiting for approval');
+  await expect(cloudflare.locator('h3 [data-count-badge="alert"] [aria-hidden]')).toHaveText('1');
+  // No heading in Advanced skips a level.
+  const levels = await page.locator('#advanced-panel').evaluate((el) =>
+    [...el.querySelectorAll('h2, h3, h4, h5, h6')].filter((h) => !h.closest('dialog') && (h as HTMLElement).offsetParent !== null).map((h) => Number(h.tagName[1])));
+  for (let i = 1; i < levels.length; i++) expect(levels[i]! - levels[i - 1]!, `heading ${i}: ${levels.join(',')}`).toBeLessThanOrEqual(1);
+});
+
+test('an approval in the panel reloads the sync and the install status, so the counts follow', async ({ page }) => {
+  let approved = false;
+  const requests = await mockAdvanced(page, 'owner');
+  await page.route('**/api/admin/access-sync', (r) => r.fulfill({ json: approved ? syncOn() : syncOn({ held: { plan: heldPlan, holds: [], fingerprint: heldPlan.fingerprint, approvable: true, heldAt: null }, plan: heldPlan }) }));
+  await page.route('**/api/admin/access-sync/approve', (r) => { approved = true; return r.fulfill({ json: { ok: true } }); });
+  await page.goto('/settings#sign-in-list');
+  await expect(page.locator('[data-attention-item="access-sync"]')).toBeVisible();
+  const statusReads = () => requests.filter((p) => p === '/api/setup/status').length;
+  const before = statusReads();
+  await page.locator('[data-access-approve]').click();
+  await expect(page.locator('[data-needs-attention]')).toHaveCount(0);
+  await expect(page.locator('#advanced [data-count-badge="alert"]')).toHaveCount(0);
+  await expect.poll(statusReads).toBeGreaterThan(before);
+});
+
+test('Approve sign-in changes without Manage connections still reaches the panel, and its red count', async ({ page }) => {
+  const requests = await mockAdvanced(page, 'manager', { overrides: {
+    '/api/me': {
+      user: { id: 'test', name: 'Sample officer', role: 'officer', isOwner: false, avatarUrl: null, discordId: '100000000000000001', title: null },
+      permissions: ['approve_sign_in_changes'], onboarding: null, orgSetupRequired: false,
+    },
+    '/api/admin/access-sync': syncOn({ paused: true, pausedReason: 'owner' }),
+  } });
+  await page.goto('/settings');
+  await expect(page.locator('#advanced button [data-count-badge="alert"]')).toHaveText('11 needs attention');
+  await page.goto('/settings?x=1#sign-in-list');
+  const advanced = page.locator('#advanced-panel');
+  await expect(advanced.locator('.advanced-group-title')).toHaveCount(1);
+  await expect(group(page, 'cloudflare-connectors').locator('[data-access-sync] [data-access-resume]')).toBeVisible();
+  await expect(page.locator('[data-attention-item="access-sync"]')).toContainText('Paused');
+  await expect(page.locator('[data-advanced-needs-permission]')).toHaveCount(0);
+  expect(requests).not.toContain('/api/setup/status');
+  expect(requests).not.toContain('/api/settings/backups');
+});
+
+/** An Officers page with no officers: enough for the page to render its directory. */
+const OFFICERS = { '/api/officers': { officers: [], subteams: [], canManage: true, canChangeRoles: true }, '/api/invites': { invites: [], dmConfigured: false, accessSync: true }, '/api/contacts': { items: [] } };
+
+test('Officers keeps no sync panel: one red line links to Advanced when the sync needs someone, and nothing otherwise', async ({ page }) => {
+  await mockAdvanced(page, 'owner', { overrides: {
+    ...OFFICERS,
+    '/api/admin/access-sync': syncOn({ failing: true, failingSince: '2026-12-01T10:00:00.000Z', token: { status: 'active', expiresOn: '2026-12-20T00:00:00.000Z', expiringSoon: true, error: null } }),
+  } });
+  await page.goto('/officers');
+  const line = page.locator('[data-access-sync-attention]');
+  await expect(line).toHaveCount(1);
+  await expect(line).toContainText('The Cloudflare access sync needs attention');
+  await expect(line).toContainText('failing since');
+  await expect(line).toContainText('token expires within 30 days');
+  await expect(line).toHaveClass(/notice--negative/);
+  await expect(line.getByRole('link', { name: 'Review it in Settings › Advanced' })).toHaveAttribute('href', '/settings#sign-in-list');
+  await expect(page.locator('[data-access-sync], [data-access-sync-banner]')).toHaveCount(0);
+
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await mockAdvanced(page, 'owner', { overrides: { ...OFFICERS, '/api/admin/access-sync': syncOn() } });
+  await page.goto('/officers?healthy=1');
+  await expect(page.locator('[data-officers]')).toBeVisible();
+  await expect(page.locator('[data-access-sync-attention], [data-access-sync]')).toHaveCount(0);
+});

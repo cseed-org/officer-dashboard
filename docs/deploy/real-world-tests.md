@@ -476,7 +476,7 @@ keep it paused until each step passes):
 - [ ] Point the settings at the Officers group by mistake on a test copy: it must
   refuse to start.
 - [ ] The "Access sync" step in Settings → Advanced → Install steps (also the "Access sign-in sync" row under Cloudflare connectors) and `scripts/setup verify` show the same
-  state as the Officers page's Cloudflare access card: off, waiting for an owner,
+  state as the Cloudflare access panel in Settings → Advanced → Cloudflare connectors: off, waiting for an owner,
   running, paused or held (#134).
 - [ ] Cloudflare accepts the group written back with every field it returned
   (`id`, `created_at`, `updated_at` included), and keeps fields the sync does not
@@ -546,8 +546,8 @@ you control in place of anyone real):
   permission), and the `access.removed` audit row says `takenOver`.
 - [ ] With real Cloudflare latency, how soon after a `stale` refusal a fresh read
   lands, and a second **Review take-over** succeeds.
-- [ ] Take over one email, then check the Officers page and its Cloudflare access
-  panel still load, for someone with **Approve sign-in changes** and for an owner.
+- [ ] Take over one email, then check the Officers page and the Cloudflare access
+  panel in Settings → Advanced → Cloudflare connectors still load, for someone with **Approve sign-in changes** and for an owner.
 - [ ] A take-over held only by the 24-hour rule goes on its own once 24 hours have
   passed since the earlier removal, with no approval, as the dialog says.
 - [ ] The Release window that remains: Release reads the group, then forgets the

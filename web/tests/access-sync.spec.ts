@@ -3,7 +3,9 @@ import { AccessSyncStatus, AccessTakeOverPreview, AccessTakeOverRefusal, ApiErro
 import { devLogin, devSignIn, openDialog, overflow, ownerLoginAvailable, settle, THEMES, useTheme, watchErrors } from './helpers';
 
 /**
- * The Cloudflare access sync on the Officers page. The dev stack runs without the sync's
+ * The Cloudflare access sync. Its panel lives in Settings › Advanced › Cloudflare connectors,
+ * beside the sign-in list (PANEL); the Officers page keeps each officer's chip and Restore, and
+ * one red line linking to the panel when the sync needs someone. The dev stack runs without the sync's
  * settings, so the first test checks the real "off" state; the others replace the sync's
  * own responses (status, approve, restore) with fixtures that are validated against the
  * contract, and leave every other call to the real server. The worker itself, and every
@@ -94,6 +96,10 @@ async function mockSync(
   return sent;
 }
 
+/** Where the Cloudflare access panel lives. */
+const PANEL = '/settings#sign-in-list';
+const line = (page: Page) => page.locator('[data-access-sync-attention]');
+
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
@@ -106,12 +112,15 @@ test('with the sync not configured, a coordinator sees it off and nothing claims
   const body = AccessSyncStatus.parse(await (await status).json());
   expect(body.configured).toBe(false);
   await settle(page);
-  const panel = page.locator('[data-access-sync]');
-  await expect(panel.locator('[data-access-sync-summary]')).toHaveText('Off');
-  await expect(page.locator('[data-access-sync-banner]')).toHaveCount(0);
-  await panel.locator('summary').click();
-  await expect(panel).toContainText('isn’t configured on this server');
+  // Officers keeps no panel, and nothing needs anyone.
+  await expect(page.locator('[data-access-sync]')).toHaveCount(0);
+  await expect(line(page)).toHaveCount(0);
   await expect(page.locator('[data-access-state]')).toHaveCount(0);
+  // Advanced says the dashboard isn't managing the list, with no panel claiming to change Cloudflare.
+  await page.goto(PANEL);
+  await settle(page);
+  await expect(page.locator('[data-sign-in-list="off"]')).toContainText('isn’t managing the Cloudflare sign-in list');
+  await expect(page.locator('[data-access-sync]')).toHaveCount(0);
   expect(errors).toEqual([]);
 
   await page.context().clearCookies();
@@ -120,7 +129,7 @@ test('with the sync not configured, a coordinator sees it off and nothing claims
   page.on('request', (r) => calls.push(new URL(r.url()).pathname));
   await page.goto('/officers');
   await settle(page);
-  await expect(page.locator('[data-access-sync]')).toHaveCount(0);
+  await expect(page.locator('[data-access-sync], [data-access-sync-attention]')).toHaveCount(0);
   expect(calls).not.toContain('/api/admin/access-sync');
 });
 
@@ -131,9 +140,16 @@ test('an owner reviews the switch-on preview, sees invite grants and aliases, an
   await devLogin(page, 'coordinator'); // The buttons follow canManage in the mocked status.
   await page.goto('/officers');
   await settle(page);
-  await expect(page.locator('[data-access-sync-banner]')).toContainText('ready to start');
-  const panel = page.locator('[data-access-sync]');
+  // Officers: one red line, linking to the panel in Advanced.
+  await expect(line(page)).toContainText('ready to start');
+  await expect(line(page).getByRole('link')).toHaveAttribute('href', PANEL);
+  await expect(page.locator('[data-access-sync]')).toHaveCount(0);
+  await line(page).getByRole('link').click();
+  await settle(page);
+  const panel = page.locator('[data-advanced-group="cloudflare-connectors"] [data-access-sync]');
   await expect(panel).toHaveAttribute('open', '');
+  const item = page.locator('[data-attention-item="access-sync"]');
+  await expect(item).toContainText('Waiting for approval');
   await expect(panel.locator('[data-access-hold="G7"]')).toBeVisible();
   const invite = panel.locator('[data-access-item="sam.lee+club@example.org"]');
   await expect(invite.locator('[data-access-source="invite"]')).toHaveText('Invite from Jordan Lee');
@@ -147,17 +163,17 @@ test('an owner reviews the switch-on preview, sees invite grants and aliases, an
   await panel.locator('[data-access-approve]').click();
   await expect(panel.locator('[data-access-sync-summary]')).toHaveText('On');
   expect(sent).toEqual([{ path: '/api/admin/access-sync/approve', body: { fingerprint: previewPlan.fingerprint } }]);
-  await expect(page.locator('[data-access-sync-banner]')).toHaveCount(0);
+  await expect(item).toHaveCount(0);
 
   // Pause and resume are owner actions too.
   await panel.locator('summary').click();
   current = base({ canManage: true, paused: true, pausedReason: 'owner' });
   await panel.locator('[data-access-pause]').click();
-  await expect(page.locator('[data-access-sync-banner]')).toContainText('paused');
+  await expect(item).toContainText('Paused');
   expect(sent.at(-1)?.path).toBe('/api/admin/access-sync/pause');
   current = base({ canManage: true });
   await panel.locator('[data-access-resume]').click();
-  await expect(page.locator('[data-access-sync-banner]')).toHaveCount(0);
+  await expect(item).toHaveCount(0);
   expect(sent.at(-1)?.path).toBe('/api/admin/access-sync/resume');
   expect(errors).toEqual([]);
 });
@@ -290,11 +306,12 @@ test('a coordinator sees held changes and warnings but can’t approve or pause'
   await devLogin(page, 'coordinator');
   await page.goto('/officers');
   await settle(page);
-  const banner = page.locator('[data-access-sync-banner]');
-  await expect(banner).toContainText('waiting for someone with Approve sign-in changes');
-  await expect(banner).toContainText('failing since');
+  await expect(line(page)).toContainText('changes waiting for approval');
+  await expect(line(page)).toContainText('failing since');
   // A 403 on revoke_user is expected of the narrow sync token: it is no notice (only real failures are).
-  await expect(banner).not.toContainText('session');
+  await expect(line(page)).not.toContainText('session');
+  await page.goto(PANEL);
+  await settle(page);
   const panel = page.locator('[data-access-sync]');
   await expect(panel.locator('[data-access-held-removes]')).toContainText('a@example.org');
   await expect(panel).toContainText('Only someone with Approve sign-in changes can approve held changes.');
@@ -360,6 +377,8 @@ test('after switch-on, emails the dashboard can’t remove stay visible, and inv
   await settle(page);
   // The turned-off person never reads "No access" while their email is still in the group (review F-1).
   await expect(page.locator('[data-officer="user-marcus"] [data-access-state="unmanaged_in_group"]')).toHaveText('Still in Cloudflare: remove by hand');
+  await page.goto(PANEL);
+  await settle(page);
   const panel = page.locator('[data-access-sync]');
   await panel.locator('summary').click();
   const unmanaged = panel.locator('[data-access-unmanaged]');
@@ -399,7 +418,7 @@ test('an owner takes over emails one by one, sees what each leads to, confirms b
   });
   test.skip(!ownerLoginAvailable, 'the take-over is owner-only; owner dev sign-in needs a local server without DEV_AUTH_KEY');
   await devLogin(page, 'owner');
-  await page.goto('/officers');
+  await page.goto(PANEL);
   await settle(page);
   const panel = page.locator('[data-access-sync]');
   await panel.locator('summary').click();
@@ -486,7 +505,7 @@ test('Approve sign-in changes without being an owner approves and pauses, but is
     }),
   );
   await devLogin(page, 'coordinator'); // the seeded coordinator holds Approve sign-in changes and is not an owner
-  await page.goto('/officers');
+  await page.goto(PANEL);
   await settle(page);
   const panel = page.locator('[data-access-sync]');
   await expect(panel.locator('[data-access-approve]')).toBeVisible();
@@ -513,7 +532,7 @@ test('a take-over whose consequences changed since the review is refused, and th
   });
   test.skip(!ownerLoginAvailable, 'the take-over is owner-only; owner dev sign-in needs a local server without DEV_AUTH_KEY');
   await devLogin(page, 'owner');
-  await page.goto('/officers');
+  await page.goto(PANEL);
   await settle(page);
   await page.locator('[data-access-sync] summary').click();
   await page.locator('[data-takeover-pick="stranger@example.org"]').check();
@@ -539,7 +558,7 @@ test('while the sync is paused, an email someone holds waits for a resume before
   await mockSync(page, () => base({ canManage: true, paused: true, pausedReason: 'owner', plan: emptyPlan(), takeOver: takeOver({ candidates: [], takenOver }) }));
   test.skip(!ownerLoginAvailable, 'the take-over is owner-only; owner dev sign-in needs a local server without DEV_AUTH_KEY');
   await devLogin(page, 'owner');
-  await page.goto('/officers');
+  await page.goto(PANEL);
   await settle(page);
   const held = page.locator('[data-takeover-taken-item="riley.hand@example.org"]');
   await expect(held).toContainText('Resume it to release this email');
@@ -553,7 +572,7 @@ test('a coordinator is told only an owner can take emails over, and an owner see
   let current = base({ plan, takeOver: takeOver() });
   const sent = await mockSync(page, () => current);
   await devLogin(page, 'coordinator');
-  await page.goto('/officers');
+  await page.goto(PANEL);
   await settle(page);
   const panel = page.locator('[data-access-sync]');
   await panel.locator('summary').click();
@@ -567,7 +586,7 @@ test('a coordinator is told only an owner can take emails over, and an owner see
   });
   test.skip(!ownerLoginAvailable, 'Requires local owner sign-in'); // the take-over is owner-only
   await devLogin(page, 'owner');
-  await page.goto('/officers');
+  await page.goto(PANEL);
   await settle(page);
   await page.locator('[data-access-sync] summary').click();
   await expect(page.locator('[data-takeover-refused="stale"]')).toContainText('over 15 minutes old');
@@ -578,7 +597,7 @@ for (const theme of THEMES) {
     await useTheme(page, theme);
     await mockSync(page, () => preview(true));
     await devLogin(page, 'coordinator'); // The buttons follow canManage in the mocked status.
-    await page.goto('/officers');
+    await page.goto(PANEL);
     await settle(page);
     await expect(page.locator('[data-access-held]')).toBeVisible();
     expect(await overflow(page)).toEqual([]);
@@ -602,7 +621,7 @@ for (const theme of THEMES) {
     await mockSync(page, () => status, {}, { '/api/admin/access-sync/take-over/preview': () => preview });
     test.skip(!ownerLoginAvailable, 'the take-over is owner-only; owner dev sign-in needs a local server without DEV_AUTH_KEY');
     await devLogin(page, 'owner');
-    await page.goto('/officers');
+    await page.goto(PANEL);
     await settle(page);
     await page.locator('[data-access-sync] summary').click();
     await expect(page.locator('[data-access-takeover]')).toBeVisible();

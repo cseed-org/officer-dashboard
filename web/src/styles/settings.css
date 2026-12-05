@@ -95,3 +95,4 @@
 .needs-attention-list { display: grid; gap: 6px; margin: 0; padding-left: 18px; }
 .needs-attention-list a { font-weight: 600; }
 .dt--ledger.connector-table .badge { white-space: normal; }
+.advanced-groups .sign-in-list > .section-head > h4 { margin: 0; font-size: 1rem; }

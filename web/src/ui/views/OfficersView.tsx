@@ -16,7 +16,7 @@ import {
   signInStatus,
   signInUsesText,
 } from '../../lib/accessEmail';
-import { AccessChip, AccessSyncBanner, AccessSyncPanel } from './AccessSyncPanel';
+import { AccessChip, AccessSyncAttentionLine } from './AccessSyncPanel';
 import type { Hue } from '../../lib/colors';
 import { can, type CurrentUser } from '../../lib/session';
 import { TEAM_PERMISSIONS, TEAM_PERMISSION_KEYS, teamAssignmentReason } from '../../lib/teamPermissions';
@@ -1562,8 +1562,9 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
         </div>
       </div>
       {section === 'directory' && <SignInAttentionList items={signInAttention} onOpen={person.open} />}
-      {canSync && section === 'directory' && <AccessSyncBanner s={sync} />}
-      {canSync && section === 'directory' && sync && <AccessSyncPanel s={sync} isOwner={me.isOwner} onChanged={refresh} />}
+      {/* The Cloudflare access panel lives in Settings › Advanced › Cloudflare connectors (D-9/D-11):
+          here, one line when the sync needs someone. Each officer's chip and Restore stay below. */}
+      {canSync && section === 'directory' && <AccessSyncAttentionLine s={sync} />}
       {section === 'directory' && (
         <PeopleCard label="Board Members directory" data="officers">
           <div class="people-tools">

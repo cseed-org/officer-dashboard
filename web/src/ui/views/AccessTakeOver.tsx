@@ -4,6 +4,7 @@ import type { Hue } from '../../lib/colors';
 import type { AccessSyncStatus, AccessTakeOver, AccessTakeOverCandidate, AccessTakeOverPreview } from '../../lib/contracts';
 import { fmtDateTime } from '../../lib/format';
 import { Drawer } from '../components/Drawer';
+import { Hn } from '../components/Hn';
 import { describe, Field } from '../components/kit';
 import { PeopleChip } from '../components/PeopleTable';
 
@@ -203,7 +204,7 @@ function takenOverStatus(t: TakenOverRow, paused: boolean) {
 }
 
 /** The owner take-over: emails in the group with no record, picked one by one. Rendered for owners only: the server's take-over and release routes are owner-only. */
-export function AccessTakeOverSection({ s, onChanged }: { s: AccessSyncStatus; onChanged: () => void }) {
+export function AccessTakeOverSection({ s, onChanged, level = 3 }: { s: AccessSyncStatus; onChanged: () => void; level?: number }) {
   const t = s.takeOver;
   const [picked, setPicked] = useState<string[]>([]);
   const [reviewed, setReviewed] = useState<Reviewed | null>(null);
@@ -240,16 +241,16 @@ export function AccessTakeOverSection({ s, onChanged }: { s: AccessSyncStatus; o
   };
   return (
     <section class="stack" data-access-takeover>
-      <h3>Take over emails the dashboard has no record of</h3>
+      <Hn level={level}>Take over emails the dashboard has no record of</Hn>
       <p class="small">
         Emails in the Access group that the dashboard has no record of adding (for example after a database restore) are listed here. The dashboard leaves them alone and never removes them. Taking one over makes it the dashboard’s: it stays while the person is an active officer or has an open invite, and the dashboard removes it once they aren’t. Left alone, nothing happens to it.
       </p>
       <p class="small muted">{WARNING}</p>
       {t.candidates.length > 0 && (
         <div class="stack" data-takeover-candidates>
-          <h4 class="small">
+          <Hn level={level + 1} class="small">
             In the group, not recorded by the dashboard ({t.candidates.length}){t.readAt && <span class="muted"> · as read {fmtDateTime(t.readAt)}</span>}
-          </h4>
+          </Hn>
           {!t.allowed && t.reason && (
             <p class="notice notice--info small" data-takeover-refused={t.refused ?? ''}>
               {t.reason}
@@ -286,7 +287,7 @@ export function AccessTakeOverSection({ s, onChanged }: { s: AccessSyncStatus; o
       )}
       {t.takenOver.length > 0 && (
         <div class="stack" data-takeover-taken>
-          <h4 class="small">Taken over by the dashboard ({t.takenOver.length})</h4>
+          <Hn level={level + 1} class="small">Taken over by the dashboard ({t.takenOver.length})</Hn>
           <ul class="access-sync-list">
             {t.takenOver.map((x) => (
               <li key={x.email} data-takeover-taken-item={x.email}>
@@ -311,7 +312,7 @@ export function AccessTakeOverSection({ s, onChanged }: { s: AccessSyncStatus; o
       )}
       {t.removed.length > 0 && (
         <div class="stack" data-takeover-removed>
-          <h4 class="small">Removed after a take-over, last 7 days ({t.removed.length})</h4>
+          <Hn level={level + 1} class="small">Removed after a take-over, last 7 days ({t.removed.length})</Hn>
           <p class="small muted">Out of the group, so there is nothing to release. To give someone access again, set their school or personal email on the Officers page (turning them back on if needed), or send an invite with it.</p>
           <ul class="access-sync-list">
             {t.removed.map((r) => (

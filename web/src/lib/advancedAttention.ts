@@ -26,16 +26,16 @@ const HREF: Record<string, string> = { 'discord-bot': '#connection-discord-bot',
 const RED_STEPS = new Set(['backups', 'access-sync']);
 
 const syncWord = (sync: AccessSyncStatus | null) =>
-  !sync ? null : sync.paused ? 'Paused' : sync.held ? 'Waiting for approval' : sync.configured && !sync.started ? 'Waiting for approval' : sync.failing ? 'Failing' : null;
+  !sync?.configured ? null : sync.paused ? 'Paused' : sync.held ? 'Waiting for approval' : sync.configured && !sync.started ? 'Waiting for approval' : sync.failing ? 'Failing' : null;
 
 export function advancedAttention(status: SetupStatus | null | undefined, sync: AccessSyncStatus | null | undefined = null): Attention {
   const items: AttentionItem[] = [];
-  if (!status) return { items, quiet: 0 };
-  for (const i of status.integrations) {
+  // Without the install status (Approve sign-in changes but not Manage connections) only the sync counts.
+  for (const i of status?.integrations ?? []) {
     if (i.state !== 'error') continue;
     items.push({ key: i.key, group: GROUP[i.key] ?? 'install-steps', label: i.label, text: i.detail, href: HREF[i.key] ?? `#${i.key}` });
   }
-  for (const step of status.steps) {
+  for (const step of status?.steps ?? []) {
     if (step.state !== 'todo' || !RED_STEPS.has(step.key)) continue;
     if (step.key === 'backups') items.push({ key: 'backups', group: 'backups', label: 'Backups', text: step.detail, href: '#backups' });
   }
@@ -45,14 +45,14 @@ export function advancedAttention(status: SetupStatus | null | undefined, sync: 
   const token = sync?.token;
   const tokenSoon = !!(token?.expiringSoon && token.expiresOn);
   const reason = syncWord(sync ?? null);
-  const syncTodo = status.steps.find((s) => s.key === 'access-sync' && s.state === 'todo');
+  const syncTodo = status?.steps.find((s) => s.key === 'access-sync' && s.state === 'todo');
   if (reason || (syncTodo && !tokenSoon)) {
     items.push({ key: 'access-sync', group: 'cloudflare-connectors', label: 'Access sign-in sync', text: reason ? `${reason}. ${syncTodo?.detail ?? ''}`.trim() : syncTodo!.detail, href: '#cloudflare-access-sync' });
   }
   if (tokenSoon) {
     items.push({ key: 'access-sync-token', group: 'cloudflare-connectors', label: 'Sign-in sync token', text: `Expires ${fmtDate(token!.expiresOn)}. Replace it on the server before then.`, href: '#cloudflare-access-sync' });
   }
-  const quiet = status.steps.filter((s) => s.state === 'todo' && !RED_STEPS.has(s.key)).length;
+  const quiet = (status?.steps ?? []).filter((s) => s.state === 'todo' && !RED_STEPS.has(s.key)).length;
   return { items, quiet };
 }
 

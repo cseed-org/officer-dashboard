@@ -24,6 +24,7 @@ for (const width of [1440, 390]) {
       await page.goto('/settings#advanced');
       await expect(page.locator('#install-steps')).toBeVisible();
       await expect(page.locator('[data-connection]').first()).toBeVisible();
+      await page.addStyleTag({ content: '.dt thead th { position: static !important; }' });
       await page.waitForTimeout(500);
       await page.locator('#advanced').locator('xpath=ancestor::section[1]').screenshot({ path: resolve(OUT!, `${width}-${theme}.png`), animations: 'disabled' });
     });
@@ -42,12 +43,24 @@ for (const width of [1440, 390]) for (const theme of THEMES) {
         integrations: INTEGRATIONS.map((i) => (i.key === 'drive' ? { ...i, state: 'error', detail: 'Google Drive access expired or was revoked. Reconnect below.' } : i)),
         steps: STEPS.map((s) => (s.key === 'backups' ? { ...s, state: 'todo', detail: 'No backup has succeeded yet.' } : s.key === 'access-sync' ? { ...s, state: 'todo', detail: 'Paused after repeated failures.' } : s)),
       },
-      '/api/admin/access-sync': { ...ACCESS_SYNC, configured: true, started: true, paused: true, groupId: 'g1', groupName: 'Sign-in',
+      '/api/admin/access-sync': { ...ACCESS_SYNC, configured: true, started: true, paused: true, pausedReason: 'owner', canManage: true, groupId: 'g1', groupName: 'Officers (dashboard)',
         token: { status: 'active', expiresOn: '2026-12-15T00:00:00.000Z', expiringSoon: true, error: null } },
     } });
     await page.goto('/settings#advanced');
     await expect(page.locator('[data-needs-attention]')).toBeVisible();
     await page.waitForTimeout(500);
     await page.screenshot({ path: resolve(OUT!, `${width}-${theme}-attention.png`), animations: 'disabled' });
+    // The Cloudflare connectors section with the sign-in list and the moved access panel. A
+    // sticky table header would be pictured over a row in an element shot: keep it in place.
+    await page.addStyleTag({ content: '.dt thead th { position: static !important; }' });
+    await page.locator('[data-advanced-group="cloudflare-connectors"]').screenshot({ path: resolve(OUT!, `${width}-${theme}-cloudflare.png`), animations: 'disabled' });
+    // Officers: the one red line that links here.
+    await page.route('**/api/officers', (r) => r.fulfill({ json: { officers: [], subteams: [], canManage: true, canChangeRoles: true } }));
+    await page.route('**/api/invites', (r) => r.fulfill({ json: { invites: [], dmConfigured: false, accessSync: true } }));
+    await page.route('**/api/contacts*', (r) => r.fulfill({ json: { items: [] } }));
+    await page.goto('/officers');
+    await expect(page.locator('[data-access-sync-attention]')).toBeVisible();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: resolve(OUT!, `${width}-${theme}-officers.png`), animations: 'disabled' });
   });
 }

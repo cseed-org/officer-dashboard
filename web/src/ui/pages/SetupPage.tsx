@@ -16,6 +16,8 @@ import { OrgGooglePanel } from '../views/OrgGooglePanel';
 
 const driveWord = { connected: 'Drive connected', configured: 'Drive configured', missing: 'Drive not set up', error: 'Drive needs attention' } as const;
 const d1Word = { hourly: 'hourly', '6h': 'every 6 hours', daily: 'daily' } as const;
+/** Addresses that open the sign-in list, which someone with Approve sign-in changes reaches without Manage connections. */
+const SIGN_IN_TARGETS = new Set(['sign-in-list', 'cloudflare-connectors', 'cloudflare-access-sync']);
 const stepsWords = (n: number) => `${n} install ${n === 1 ? 'step' : 'steps'} to do`;
 const driveCopyWord = { off: 'Drive copies off', weekly: 'Drive copies weekly', monthly: 'Drive copies monthly' } as const;
 
@@ -24,29 +26,39 @@ export function AdvancedSettings({ me, pinned, children }: { me: CurrentUser; pi
   const manager = can(me, 'manage_connections');
   const status = useApi('setupStatus', {}, null, manager);
   const backups = useApi('backupSettingsGet', {}, null, manager);
-  const sync = useApi('accessSyncStatus', {}, null, manager && can(me, 'approve_sign_in_changes'));
+  // The Cloudflare access panel lives here (D-9/D-11): Approve sign-in changes reaches it, with
+  // or without Manage connections, and its state feeds the attention counts.
+  const approver = can(me, 'approve_sign_in_changes');
+  const sync = useApi('accessSyncStatus', {}, null, approver);
   const drive = status.data?.integrations.find((item) => item.key === 'drive');
   const attention = advancedAttention(status.data, sync.data);
   const red = attention.items.length;
-  useEffect(() => { if (status.status === 'ready') announceAttention(red); }, [red, status.status]);
+  const known = manager ? status.status === 'ready' : sync.status === 'ready';
+  useEffect(() => { if (known) announceAttention(red); }, [red, known]);
   const unavailable = status.status === 'error' ? 'Install status unavailable' : backups.status === 'error' ? 'Backup schedule unavailable' : undefined;
   const summary = [
     drive && driveWord[drive.state],
     backups.data && 'D1 backups ' + d1Word[backups.data.d1Schedule],
     backups.data && driveCopyWord[backups.data.driveSchedule],
   ].filter(Boolean).join(' · ');
-  const badges = manager ? <>
+  const badges = manager || approver ? <>
     <CountBadge count={red} tone="alert" label={needWords(red)} />
     <CountBadge count={attention.quiet} tone="quiet" label={stepsWords(attention.quiet)} />
   </> : undefined;
-  return <SettingsSection id="advanced" title="Advanced" pinned={pinned} summary={manager ? summary || 'Connections and install checks' : 'Dashboard tour and welcome intro'} attention={unavailable} badges={badges}>
+  return <SettingsSection id="advanced" title="Advanced" pinned={pinned} summary={manager ? summary || 'Connections and install checks' : approver ? 'Cloudflare sign-in list, dashboard tour and welcome intro' : 'Dashboard tour and welcome intro'} attention={unavailable} badges={badges}>
     {me.isOwner && me.orgSetupRequired && <p class="notice notice--info" role="status" data-org-setup-unfinished>
       Organization setup is unfinished. <a href="/org-setup">Return to organization setup</a>
     </p>}
-    {!manager && isSetupTarget(settingsTarget()) && <p class="notice" data-advanced-needs-permission>
+    {!manager && isSetupTarget(settingsTarget()) && !(approver && SIGN_IN_TARGETS.has(settingsTarget())) && <p class="notice" data-advanced-needs-permission>
       Connections, backups and install checks require Manage connections.
     </p>}
-    {manager && <SetupChecklist me={me} status={status} backups={backups} attention={attention} reloadSync={sync.reload} />}
+    {manager && <SetupChecklist me={me} status={status} backups={backups} attention={attention} sync={sync} />}
+    {!manager && approver && <div class="stack settings settings--ledger advanced-groups">
+      <NeedsAttention attention={attention} />
+      <AdvancedGroup title="Cloudflare connectors" id="cloudflare-connectors" attention={groupCount(attention, 'cloudflare-connectors')}>
+        <SignInListSetup isOwner={me.isOwner} level={4} sync={sync} />
+      </AdvancedGroup>
+    </div>}
     {children}
   </SettingsSection>;
 }
@@ -98,7 +110,7 @@ export function InstallSteps({ steps }: { steps: SetupStep[] }) {
   );
 }
 
-function SetupChecklist({ me, status, backups, attention, reloadSync }: { me: CurrentUser; status: ReturnType<typeof useApi<'setupStatus'>>; backups: ReturnType<typeof useApi<'backupSettingsGet'>>; attention: Attention; reloadSync: () => void }) {
+function SetupChecklist({ me, status, backups, attention, sync }: { me: CurrentUser; status: ReturnType<typeof useApi<'setupStatus'>>; backups: ReturnType<typeof useApi<'backupSettingsGet'>>; attention: Attention; sync: ReturnType<typeof useApi<'accessSyncStatus'>> }) {
   // The dashboard-held keys are an owner's (the server refuses anyone else), loaded once for all three connector sections.
   const held = useApi('connectionsList', {}, null, me.isOwner);
   const connections: Connections = !me.isOwner ? null : {
@@ -123,7 +135,7 @@ function SetupChecklist({ me, status, backups, attention, reloadSync }: { me: Cu
   };
   return <div class="stack settings settings--ledger advanced-groups">
     <p class="page-sub">Each section lists its connections, where they come from, their status and where each is managed: in the dashboard, or on the server.</p>
-    <div><button type="button" class="btn" onClick={() => { status.reload(); backups.reload(); reloadSync(); if (me.isOwner) held.reload(); }}>Refresh status</button></div>
+    <div><button type="button" class="btn" onClick={() => { status.reload(); backups.reload(); if (signInList) sync.reload(); if (me.isOwner) held.reload(); }}>Refresh status</button></div>
     <NeedsAttention attention={attention} />
     <AdvancedGroup title="Backup schedule" id="backups" attention={groupCount(attention, 'backups')}>
       {backups.status === 'loading' ? <Loading rows={2} label="Loading backup schedule" /> :
@@ -146,9 +158,9 @@ function SetupChecklist({ me, status, backups, attention, reloadSync }: { me: Cu
     </AdvancedGroup>
     <AdvancedGroup title="Cloudflare connectors" id="cloudflare-connectors" attention={groupCount(attention, 'cloudflare-connectors')}>
       {pending ?? <CloudflareConnectors integrations={integrations} steps={steps} signInList={signInList} />}
-      {/* The sign-in list is its own titled block inside Cloudflare connectors (Q-7); the full
-          Cloudflare access panel joins it here once the sync fix lands. */}
-      {ready && signInList && <SignInListSetup isOwner={me.isOwner} nested />}
+      {/* The sign-in list and the whole Cloudflare access panel (Q-7, D-9/D-11). A change there
+          also reloads the install status, whose sync step it changes. */}
+      {ready && signInList && <SignInListSetup isOwner={me.isOwner} level={4} sync={sync} onChanged={status.reload} />}
     </AdvancedGroup>
     <AdvancedGroup title="Install steps" id="install-steps" attention={groupCount(attention, 'install-steps')} quiet={attention.quiet}>
       {pending ?? <InstallStepsTable steps={steps} integrations={integrations} />}

@@ -398,7 +398,7 @@ How it stays safe:
 - It writes **one group**, named by its ID in `CLOUDFLARE_ACCESS_SYNC_GROUP_ID`, and only removes
   emails it added itself. Your own email stays in `Officers` by hand, so the dashboard can't lock
   you out.
-- A change bigger than a few people is **held** until someone with **Approve sign-in changes** (owners have every permission) approves it on the Officers page:
+- A change bigger than a few people is **held** until someone with **Approve sign-in changes** (owners have every permission) approves it in the **Cloudflare access** panel (Settings → Advanced → Cloudflare connectors, under the sign-in list; the Officers page shows a red line linking there while anything waits):
   removing over 3 officers' emails, or over a quarter of the dashboard's emails, within 24 hours
   (one at a time counts too; so does clearing or changing an officer's email), or over 10
   additions at once. Invites expiring or being revoked don't count. While removals wait, new officers
@@ -592,7 +592,7 @@ missing migrations; run it inside the running container, on the live database.
 Setup never starts the sync: someone with **Approve sign-in changes** (owners have every permission) does, in the dashboard, after looking at the first pass.
 
 Fill in each officer's **School email** on the Officers page first: the **Cloudflare access** panel
-there counts who still has no sign-in email. People with no email are left alone, and Cloudflare stays managed
+in Settings → Advanced → Cloudflare connectors counts who still has no sign-in email. People with no email are left alone, and Cloudflare stays managed
 by hand for them.
 
 The first pass after you turn it on is a preview. As an owner (or with **Approve sign-in changes**), open **Cloudflare access** on the
@@ -635,7 +635,7 @@ owner can hand such emails back to the dashboard instead of removing them in Clo
 **Don't take over anyone you added to this group by hand on purpose.** Once taken over, the
 dashboard removes an email when it matches no active officer: that is the point.
 
-1. As an owner, open **Cloudflare access** on the Officers page. **Take over emails the dashboard
+1. As an owner, open **Cloudflare access** in Settings → Advanced → Cloudflare connectors. **Take over emails the dashboard
    has no record of** lists every plain email in the group that it doesn't record, as of the
    sync's last read of the group (or the read-back of its own last write), with who it belongs to
    (an active officer, a pending invite, someone turned off, or no one) and what would happen to
@@ -690,7 +690,7 @@ What the take-over does and doesn't do:
 
 ### Pause, roll the token, turn it off
 
-- **Pause:** someone with **Approve sign-in changes** presses **Pause sync** on the Officers page. Nothing reaches Cloudflare
+- **Pause:** someone with **Approve sign-in changes** presses **Pause sync** in the **Cloudflare access** panel (Settings → Advanced → Cloudflare connectors). Nothing reaches Cloudflare
   until someone with that permission resumes it, across restarts too.
 - **Roll the token** (a leak, or the expiry warning): **API Tokens** → the token → **Roll**,
   write the new value to the file as above, restart the dashboard.
