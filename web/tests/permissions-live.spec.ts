@@ -18,7 +18,7 @@ test('team permission grants and revocations reach an open tab', async ({ browse
     expect(response.status()).toBe(grant ? 200 : 204);
   };
   try {
-    await devSignIn(owner, { as: 'owner' }, '/settings');
+    await devSignIn(owner, { as: 'owner' }, '/settings#teams');
     const list = await owner.request.get('/api/subteams');
     expect(list.ok()).toBe(true);
     const { subteams } = await list.json() as { subteams: Team[] };
@@ -77,7 +77,7 @@ test('a permission granted to a team, not the account’s old rank, opens office
   const set = (permission: string, grant: boolean) =>
     owner.request.fetch(`/api/subteams/team-events/permissions/${permission}`, { method: grant ? 'PUT' : 'DELETE', headers: { origin: new URL(owner.url()).origin } });
   try {
-    await devSignIn(owner, { as: 'owner' }, '/settings');
+    await devSignIn(owner, { as: 'owner' }, '/settings#teams');
     const { subteams } = await (await owner.request.get('/api/subteams')).json() as { subteams: Team[] };
     const events = subteams.find((team) => team.id === 'team-events');
     expect(events).toBeDefined();

@@ -132,7 +132,7 @@ test('org Google card: the real status loads without errors', async ({ page }) =
   const errors = watchErrors(page);
   test.skip(!ownerLoginAvailable, 'Requires local owner sign-in');
   await devLogin(page, 'owner');
-  await page.goto('/settings');
+  await page.goto('/settings#advanced');
   await settle(page);
   // A dev server usually has no Google OAuth client (not configured); any real state is fine.
   await expect(card(page).locator('[data-org-google]')).toBeVisible();
@@ -152,7 +152,7 @@ async function mockSync(page: Page, googleConnected: boolean, syncProblem: boole
 test('org Google card: officers do not see it; /calendar tells every role when sync is off', async ({ page }) => {
   const errors = watchErrors(page);
   await devLogin(page, 'officer');
-  await page.goto('/settings');
+  await page.goto('/settings#advanced');
   await settle(page);
   await expect(page.locator('h2#org-google')).toHaveCount(0);
   await expect(card(page)).toHaveCount(0);
@@ -199,16 +199,16 @@ test('org Google card: officers do not see it; /calendar tells every role when s
   await page.goto('/calendar');
   await settle(page);
   const link = page.locator('[data-google-settings]');
-  await expect(link).toHaveText('Connect it in Setup →');
-  await expect(link).toHaveAttribute('href', '/setup#org-calendar');
+  await expect(link).toHaveText('Connect it in Advanced settings →');
+  await expect(link).toHaveAttribute('href', '/settings#org-calendar');
   await link.click();
-  await expect(page).toHaveURL(/\/setup#org-calendar$/);
+  await expect(page).toHaveURL(/\/settings#org-calendar$/);
   await settle(page);
   await expect(card(page).locator('[data-org-google="not-connected"]')).toBeVisible();
   await mockSync(page, true, true);
   await page.goto('/calendar');
   await settle(page);
   await expect(notice).toHaveAttribute('data-google', 'sync-problem');
-  await expect(link).toHaveText('Check it in Setup →');
+  await expect(link).toHaveText('Check it in Advanced settings →');
   expect(errors).toEqual([]);
 });

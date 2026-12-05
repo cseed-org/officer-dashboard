@@ -234,7 +234,7 @@ for (const theme of ['light', 'dark'] as Theme[]) {
     const stamp = Date.now();
     await connectAgent(baseURL!, 'officer', `Claude Code ${stamp}`);
     await connectAgent(baseURL!, 'officer', `A long agent name that wraps on a phone ${stamp}`);
-    await devSignIn(page, { as: 'officer' }, '/settings');
+    await devSignIn(page, { as: 'officer' }, '/settings#agents');
     await settle(page);
     const panel = page.locator('[data-agents-connect]').locator('xpath=ancestor::section[1]');
     await panel.scrollIntoViewIfNeeded();

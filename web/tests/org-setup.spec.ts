@@ -193,8 +193,8 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       await expect(page.locator('[data-install-steps]')).toBeVisible();
       await expect(page.locator('[data-sign-in-list="off"]')).toContainText('isn’t managing the Cloudflare sign-in list');
       await expect(next(page)).toHaveText('Finish setup');
-      // Before Finish the owner can open the Setup page from here, and the checklist reads in sentence case.
-      await expect(page.locator('[data-org-setup-link]')).toHaveAttribute('href', '/setup');
+      // Before Finish the owner can open Advanced settings from here, and the checklist reads in sentence case.
+      await expect(page.locator('[data-org-setup-link]')).toHaveAttribute('href', '/settings#advanced');
       await expect(page.locator('[data-install-steps] [role=status]').first()).toHaveText(/^(Looks done|To do|Not known here|Off)$/);
       expect(await columnOverflow(page)).toEqual([]);
       await shot('4-review');
@@ -251,7 +251,7 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       await expectStep(page, 'Review', 4);
       await expect(page.locator('[data-org-edit]')).toHaveCount(0);
       await expect(page.locator('[data-org-summary="organization"]')).toContainText(ORG);
-      await expect(page.locator('[data-org-settings-link]').first()).toHaveAttribute('href', '/settings');
+      await expect(page.locator('[data-org-settings-link]').first()).toHaveAttribute('href', '/settings#organization');
       await expect(stepItem(page, 'teams').getByRole('button')).toHaveCount(0);
       await expect(back(page)).toBeDisabled();
       await expect(next(page)).toHaveText('Continue');
@@ -353,11 +353,11 @@ test('an owner who leaves at any step lands back on it in a new browser, with ev
       await expectStepLoaded(p, 'Organization');
       await expect(p.locator('#org-orgName')).toHaveValue('');
     });
-    // With setup unfinished the owner can still sign out, and still reach the Setup page
+    // With setup unfinished the owner can still sign out, and still reach Advanced settings
     // (Connections, install steps), which says so and links back. Other pages return to setup.
     await page.goto('/setup#connections');
     await settle(page);
-    await expect(page).toHaveURL(/\/setup#connections$/);
+    await expect(page).toHaveURL(/\/settings#connections$/);
     await expect(page.locator('[data-connection]')).toHaveCount(4);
     await expect(page.locator('[data-install-steps]')).toBeVisible();
     await page.locator('[data-org-setup-unfinished] a').click();
@@ -457,7 +457,8 @@ test('officers and directors are not sent to organization setup and cannot manag
   await expect(page).toHaveURL(/\/$/);
   await page.goto('/settings');
   await settle(page);
-  await expect(page.locator('#club-location')).toBeVisible();
+  await expect(page.locator('#organization button')).toBeVisible();
+  await page.locator('#teams button').click();
   // Everyone reads the teams and their permissions; only Manage teams adds, renames or removes them.
   await expect(page.locator('[data-teams]')).toBeVisible();
   await expect(page.locator('[data-team-add], [data-teams] button[aria-label^="Rename "]')).toHaveCount(0);

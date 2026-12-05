@@ -303,7 +303,7 @@ test('the tour opens once, can be skipped (Escape too), and replays from Setting
   await expect(tour(page)).toHaveCount(0); // seen: the landing doesn't force it again
 
   // Replay from Settings (the link there goes to ?tutorial=1) …
-  await page.goto('/settings');
+  await page.goto('/settings#advanced');
   await page.getByRole('link', { name: /Replay dashboard tutorial|Replay dashboard tour/ }).click();
   await expect(tour(page)).toBeVisible();
   await tour(page).getByRole('button', { name: 'Skip tour' }).click();

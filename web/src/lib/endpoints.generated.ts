@@ -80,6 +80,8 @@ const ENDPOINTS: Record<EndpointName, { method: 'GET' | 'POST' | 'PUT' | 'PATCH'
   ownerRemove: { method: 'DELETE', path: '/api/admin/owners/:userId' },
   ownerTransfer: { method: 'POST', path: '/api/admin/owners/transfer' },
   clubSettingsGet: { method: 'GET', path: '/api/club/settings' },
+  backupSettingsGet: { method: 'GET', path: '/api/settings/backups' },
+  backupSettingsPut: { method: 'PUT', path: '/api/settings/backups' },
   clubSettingsPut: { method: 'PUT', path: '/api/club/settings' },
   subteamsList: { method: 'GET', path: '/api/subteams' },
   subteamCreate: { method: 'POST', path: '/api/subteams' },

@@ -145,7 +145,7 @@ test('an owner can tick the box for themself', async ({ page }) => {
 
 test('an owner is told they change their own sign-in email, never to ask an admin', async ({ page }) => {
   test.skip(!ownerLoginAvailable, 'owner dev sign-in needs a local server without DEV_AUTH_KEY');
-  await devSignIn(page, { as: 'owner' }, '/settings');
+  await devSignIn(page, { as: 'owner' }, '/settings#profile');
   await expect(page.locator('[data-profile-form]')).toBeVisible();
   // The read-only email's note (it may sit in the closed "More about you" section in Settings).
   await expect(page.locator('[data-profile-form]').getByText(/As an owner you (change it|add your school email) on your own record on the Officers page\./)).toHaveCount(1);
@@ -166,7 +166,7 @@ test('in their own profile, an officer sees their sign-in email read-only and ca
 
   await page.context().clearCookies();
   await devLogin(page, 'officer');
-  await page.goto('/settings');
+  await page.goto('/settings#profile');
   await settle(page);
   const locked = page.locator('#pf-schoolEmail');
   await expect(locked).toHaveValue(school);
@@ -291,7 +291,7 @@ test('with no sign-in email yet, an officer cannot set their own school email', 
   const me = 'user-riley';
   const profile = (await (await page.request.get('/api/me/profile')).json()) as { emails: { signInUses: string; locked: string } };
   expect(profile.emails).toMatchObject({ signInUses: '', locked: 'school' });
-  await page.goto('/settings');
+  await page.goto('/settings#profile');
   await settle(page);
   const school = page.locator('#pf-schoolEmail');
   await expect(school).toHaveAttribute('readonly', '');

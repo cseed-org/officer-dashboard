@@ -299,11 +299,12 @@ export function AccessSyncPanel({ s, isOwner, onChanged }: { s: AccessSyncStatus
 }
 
 /**
- * The sign-in list on the Setup page and in organization setup's review step: whether the
+ * The sign-in list in Settings › Advanced and in organization setup's review step: whether the
  * dashboard manages it, and, when the first sync is waiting for approval, the preview with
  * the approve action right there.
  */
-export function SignInListSetup({ isOwner }: { isOwner: boolean }) {
+/** `nested`: under a Settings section's heading, so the title is an h3. */
+export function SignInListSetup({ isOwner, nested = false }: { isOwner: boolean; nested?: boolean }) {
   const st = useApi('accessSyncStatus');
   if (st.status !== 'ready') return null;
   const s = st.data;
@@ -311,7 +312,7 @@ export function SignInListSetup({ isOwner }: { isOwner: boolean }) {
   return (
     <section class="section" aria-labelledby="sign-in-list" data-sign-in-list={phase}>
       <div class="section-head">
-        <h2 id="sign-in-list">Sign-in list</h2>
+        {nested ? <h3 id="sign-in-list">Sign-in list</h3> : <h2 id="sign-in-list">Sign-in list</h2>}
       </div>
       <div class="stack stack--tight">
         {phase === 'off' && (

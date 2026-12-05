@@ -12,7 +12,7 @@ import { api, ApiCallError, permissions, PERMISSIONS_EVENT, redirectToLogin } fr
 import type { CurrentUser as ApiUser, Permission } from './contracts';
 import { initTimezone } from './timezone';
 
-export type CurrentUser = ApiUser & { permissions?: readonly Permission[] };
+export type CurrentUser = ApiUser & { orgSetupRequired?: boolean; permissions?: readonly Permission[] };
 
 export function can(me: CurrentUser | null | undefined, permission: Permission): boolean {
   return !!me && (me.isOwner || (me.permissions?.includes(permission) ?? false));
@@ -26,11 +26,12 @@ const listeners = new Set<() => void>();
 
 const ORG_SETUP = '/org-setup';
 const SETUP = '/setup';
+const SETTINGS = '/settings';
 const ONBOARDING = '/onboarding';
 const here = () => location.pathname.replace(/\/+$/, '') || '/';
 /**
  * Where a signed-in user must be instead of this page, or null. The owner of a new install
- * sets the organization up first (the owner may also open the Setup page meanwhile, so an
+ * sets the organization up first (the owner may also open Settings › Advanced meanwhile, so an
  * unfinished setup never cuts them off from it); then anyone with the intro and intake ahead goes to
  * onboarding. Onboarding leaves /org-setup alone: its last step (inviting officers) shows
  * after setup is finished, before the owner's own onboarding.
@@ -38,8 +39,11 @@ const here = () => location.pathname.replace(/\/+$/, '') || '/';
 function setupRedirect({ user, onboarding, orgSetupRequired }: { user: ApiUser; onboarding: unknown; orgSetupRequired: boolean }): string | null {
   const path = here();
   if (orgSetupRequired && user.isOwner) {
-    // The owner can still open the Setup page (Google accounts, install steps): it links back.
-    if (path === ORG_SETUP || path === SETUP) return null;
+    // The owner can still open Settings (Google accounts, install steps): SettingsPage shows only
+    // Advanced then, pinned open, and it links back. Any /settings URL is allowed, with or without
+    // a fragment: the Drive and org Google sign-ins return to /settings?drive=… or ?orgGoogle=…,
+    // and their panels then drop the query.
+    if (path === ORG_SETUP || path === SETUP || path === SETTINGS) return null;
     return ORG_SETUP;
   }
   if (onboarding && path !== ONBOARDING && path !== ORG_SETUP) return ONBOARDING;
@@ -49,7 +53,7 @@ function setupRedirect({ user, onboarding, orgSetupRequired }: { user: ApiUser; 
 export function loadMe(): Promise<CurrentUser> {
   mePromise ??= api('me')
     .then(async (me) => {
-      const user: CurrentUser = { ...me.user, permissions: me.permissions };
+      const user: CurrentUser = { ...me.user, orgSetupRequired: me.orgSetupRequired, permissions: me.permissions };
       await initTimezone();
       current = user;
       permissions.accept(me);
@@ -97,7 +101,7 @@ export function refreshMe(): Promise<void> {
   lastCheck = Date.now();
   refreshing = api('me')
     .then((me) => {
-      const user: CurrentUser = { ...me.user, permissions: me.permissions };
+      const user: CurrentUser = { ...me.user, orgSetupRequired: me.orgSetupRequired, permissions: me.permissions };
       // The version also moves when a team the viewer is on changes without changing what the
       // viewer may do (an owner editing their own team): only a real change remounts the page.
       const changed = permissions.accept(me) && !sameAccess(user, current);

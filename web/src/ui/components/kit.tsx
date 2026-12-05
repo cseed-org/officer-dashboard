@@ -355,11 +355,13 @@ export function PageHead({ children, actions }: { children?: ComponentChildren; 
   );
 }
 
-export function Section({ title, children, actions, id }: { title: ComponentChildren; children: ComponentChildren; actions?: ComponentChildren; id?: string }) {
+/** `level` 3: a section nested under another heading, such as a Settings section. */
+export function Section({ title, children, actions, id, level = 2 }: { title: ComponentChildren; children: ComponentChildren; actions?: ComponentChildren; id?: string; level?: 2 | 3 }) {
+  const Heading = level === 3 ? 'h3' : 'h2';
   return (
     <section class="section" aria-labelledby={id}>
       <div class="section-head">
-        <h2 id={id}>{title}</h2>
+        <Heading id={id}>{title}</Heading>
         {actions && <div class="section-actions">{actions}</div>}
       </div>
       {children}

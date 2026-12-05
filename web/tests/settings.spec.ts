@@ -5,7 +5,7 @@ test('the theme setting persists across a reload with no flash', async ({ page }
   await devLogin(page, 'coordinator');
   // Light is the default.
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await page.goto('/settings');
+  await page.goto('/settings#appearance');
   await settle(page);
   await page.getByLabel('Dark').check();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -90,7 +90,8 @@ test('settings shows the signed-in officer\'s own hosting stats, a Discord place
   const last = row.locator('[data-stat="last-event-hosted"]');
   await expect(last).toContainText(want.last!.name);
   await expect(last).toHaveAttribute('href', `/events?id=${want.last!.id}`);
-  await expect(page.getByRole('heading', { name: 'your profile' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Your profile/ })).toBeVisible();
+  await page.locator('#advanced button').click();
   await expect(page.getByRole('link', { name: 'Replay dashboard tour' })).toHaveAttribute('href', '/?tutorial=1');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

@@ -5,8 +5,10 @@ import { TeamsPanel } from './TeamsPanel';
 import { h } from 'preact';
 import { useState } from 'preact/hooks';
 import { type Density, getDensity, getTheme, setDensity, setTheme, type ThemePref } from '../../lib/prefs';
-import { can, clearCachedSession, initials, type CurrentUser } from '../../lib/session';
-import { Section } from '../components/kit';
+import { clearCachedSession, initials, type CurrentUser } from '../../lib/session';
+import { SettingsSection as Section } from '../components/SettingsSection';
+import { AdvancedSettings } from '../pages/SetupPage';
+import type { CalendarSettings, Team } from '../../lib/contracts';
 import { StatRow } from '../components/StatRow';
 import { fmtDate } from '../../lib/format';
 import { href } from '../../lib/routes';
@@ -45,6 +47,14 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
   };
   const [theme, setThemeState] = useState<ThemePref>(getTheme);
   const [density, setDensityState] = useState<Density>(getDensity);
+  // Section bodies mount when first opened, so the collapsed summaries load their own data;
+  // once a panel is open, what it reports takes over.
+  const [teamsLive, setTeams] = useState<Team[] | null>(null);
+  const [calendarLive, setCalendar] = useState<CalendarSettings | null>(null);
+  const teamList = useApi('subteamsList');
+  const calendarState = useApi('calendarGet');
+  const teams = teamsLive ?? teamList.data?.subteams ?? null;
+  const calendar = calendarLive ?? calendarState.data ?? null;
   const profile = useApi('profileGet');
   const stats = useApi('meStats');
   const st = stats.status === 'ready' ? stats.data : null;
@@ -74,8 +84,7 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
         ]}
       />
 
-      <p class="settings-group">Account</p>
-      <Section title="your profile" id="profile">
+      <Section title="Your profile" id="profile" summary={me.name + (me.isOwner ? " · Owner" : " · Officer")} attention={profile.status === "error" ? "Profile unavailable" : undefined}>
         <div class="profile">
           {safeImageUrl(me.avatarUrl) ? <img class="avatar avatar--lg" src={safeImageUrl(me.avatarUrl)!} alt="" width={56} height={56} /> : <span class="avatar avatar--lg" aria-hidden="true">{initials(me.name)}</span>}
           <dl class="facts">
@@ -106,8 +115,7 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
         )}
       </Section>
 
-      <p class="settings-group">Preferences</p>
-      <Section title="appearance" id="appearance">
+      <Section title="Appearance" id="appearance" summary={theme + " · " + density}>
         <fieldset class="fieldset">
           <legend>theme</legend>
           <div class="choice-row" data-setting="theme">
@@ -152,39 +160,21 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
         </fieldset>
       </Section>
 
-      <TimezonePanel me={me} between={<p class="settings-group">Club</p>} />
-      <Section title="Teams" id="teams">
+      <TimezonePanel me={me} />
+      <Section title="Teams" id="teams" attention={!teams && teamList.status === "error" ? "Teams unavailable" : undefined} summary={teams ? `${teams.length} ${teams.length === 1 ? "team" : "teams"} · ${teams.reduce((n, t) => n + t.permissions.length, 0)} permission grants` : "Team membership and permissions"}>
         <p class="small muted">The teams officers belong to and what each team’s members may do. People with Manage teams add, rename and remove teams; removing a team moves its people, invites and events to one you choose.</p>
-        <TeamsPanel me={me} />
+        <TeamsPanel me={me} onChange={setTeams} />
       </Section>
       <ClubLinksPanel me={me} />
 
-      <p class="settings-group">Calendar &amp; dashboard</p>
-      <Section title="calendar" id="calendar">
-        <CalendarPanel next="/settings" removable />
+      <Section title="Calendar" id="calendar" attention={!calendar && calendarState.status === "error" ? "Calendar settings unavailable" : undefined} summary={calendar ? (calendar.mode === "google" ? "Google Calendar" : "Email invitations") : "Calendar delivery"}>
+        <CalendarPanel next="/settings" removable onState={setCalendar} />
       </Section>
-      {me.isOwner && (
-        <Section title="Connections" id="connections">
-          <p>Replace the Discord bot token, the notification webhook and the Google keys the dashboard uses.</p>
-          <a class="btn" href="/setup#connections" data-open-connections>Manage connections</a>
-        </Section>
-      )}
-      {can(me, 'manage_connections') && (
-        <Section title="Integration setup" id="integrations">
-          <p>Connect Google accounts and check host configuration on the Setup page.</p>
-          <a class="btn" href="/setup">Open Setup</a>
-        </Section>
-      )}
-
-      <p class="settings-group">AI agents</p>
       <AgentsPanel />
 
-      <Section title="dashboard" id="dashboard">
+      <AdvancedSettings me={me}>
         <div><a class="btn" href="/?tutorial=1" data-replay-tour onClick={(e) => { e.preventDefault(); startTour(); }}>Replay dashboard tour</a></div>
-      </Section>
 
-      <p class="settings-group">Advanced</p>
-      <Section title="welcome intro" id="advanced">
         <p class="field-hint">Watch the hello screen from your first sign-in again. It only plays: your account and setup stay as they are.</p>
         <div>
           <button type="button" class="btn" data-replay-intro onClick={openReplay}>
@@ -193,22 +183,23 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
         </div>
         {replayError && <p class="field-error" role="alert">The intro couldn’t load. Check your connection and try again.</p>}
         {replay && h(replay, { media: helloMedia, onClose: () => setReplay(null) })}
-      </Section>
+      </AdvancedSettings>
 
-      <Section title="session" id="session">
-        <form
-          method="post"
-          action="/auth/logout"
-          onSubmit={() => {
-            markGreetingSignedOut(me.id);
-            clearCachedSession();
-          }}
-        >
-          <button type="submit" class="btn btn--danger" data-sign-out>
-            sign out
-          </button>
-        </form>
-      </Section>
+      {/* Outside every section: this is the app's only sign-out control, so it stays in view. */}
+      <form
+        id="session"
+        class="settings-session"
+        method="post"
+        action="/auth/logout"
+        onSubmit={() => {
+          markGreetingSignedOut(me.id);
+          clearCachedSession();
+        }}
+      >
+        <button type="submit" class="btn btn--danger" data-sign-out>
+          Sign out
+        </button>
+      </form>
     </div>
   );
 }

@@ -72,7 +72,7 @@ for (const theme of THEMES) {
   test(`team permission editor (${theme})`, async ({ page }, info) => {
     await fixture(page, { owner: true });
     await useTheme(page, theme);
-    await page.goto('/settings');
+    await page.goto('/settings#teams');
     const team = page.locator('[data-team="Events"]');
     await team.getByText('Events permissions', { exact: true }).click();
     await expect(team.getByRole('switch')).toHaveCount(12);
@@ -105,7 +105,7 @@ for (const theme of THEMES) {
 
 test('team permission controls require Admin and the permission being changed', async ({ page }) => {
   await fixture(page, { held: ['admin', 'invite_officers'] });
-  await page.goto('/settings');
+  await page.goto('/settings#teams');
   const events = page.locator('[data-team="Events"]');
   await events.getByText('Events permissions', { exact: true }).click();
   await expect(events.getByRole('switch', { name: 'Events: Invite and add officers', exact: true })).toBeEnabled();
@@ -117,7 +117,7 @@ test('team permission controls require Admin and the permission being changed', 
 
 test('officer permission sources and disabled team assignments', async ({ page }) => {
   await fixture(page, { held: ['invite_officers', 'edit_officers'] });
-  await page.goto('/settings');
+  await page.goto('/settings#teams');
   const team = page.locator('[data-team="Events"]');
   await team.getByText('Events permissions', { exact: true }).click();
   const inviteSwitch = team.getByRole('switch', { name: 'Events: Invite and add officers', exact: true });
@@ -176,7 +176,7 @@ test('choosing your own teams disables every team carrying a permission you lack
       },
     }),
   );
-  await page.goto('/settings');
+  await page.goto('/settings#profile');
   const picker = page.locator('#pf-subteamIds');
   await expect(picker.getByRole('checkbox', { name: 'Events', exact: true })).toBeEnabled();
   const designTeam = picker.getByRole('checkbox', { name: 'Design', exact: true });
@@ -211,7 +211,7 @@ test('own teams cannot be chosen until the team list says what each team carries
       },
     }),
   );
-  await page.goto('/settings');
+  await page.goto('/settings#profile');
   const picker = page.locator('#pf-subteamIds');
   const eventsTeam = picker.getByRole('checkbox', { name: 'Events', exact: true });
   const finance = picker.getByRole('checkbox', { name: 'Finance', exact: true });

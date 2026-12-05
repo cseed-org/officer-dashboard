@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { api } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import { fmtDate, relative } from '../../lib/format';
-import { Section } from '../components/kit';
+import { SettingsSection as Section } from '../components/SettingsSection';
 import { ErrorState, Loading } from '../components/states';
 
 /** Settings → Connected agents: connect your own AI agent to /mcp, see and disconnect agents (docs/mcp.md). */
@@ -38,7 +38,7 @@ export function AgentsPanel() {
   }
 
   return (
-    <Section title="connected agents" id="agents">
+    <Section title="Connected agents" id="agents" summary={agents.data ? `${agents.data.agents.length} connected` : "Agent access"} attention={agents.status === "error" ? "Agent list unavailable" : undefined}>
       <p class="small muted flush">
         Connect your own AI agent (Claude Code, Claude, Cursor, ChatGPT…) to work in the dashboard for you. It signs in as you and can do exactly what you can, nothing more; everything it changes shows in the audit log as you, via the agent.
       </p>

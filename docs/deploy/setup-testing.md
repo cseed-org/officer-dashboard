@@ -23,11 +23,11 @@ the top of [Real-world tests](real-world-tests.md), with the list of what is lef
 | `scripts/setup discord` and `discord connect` | A simulated Discord API, and a real terminal for the questions | One real run of each passed. Not tried: a refused secret, an expired link |
 | `scripts/setup kit` | Unit tests, a real terminal (pseudo-terminal), and the real `age` command-line tool | One real run passed (key made on the host). Not tried: other terminals (Windows Terminal, PuTTY, macOS Terminal), the `--age-recipient` way |
 | `scripts/setup verify` | A simulated dashboard behind simulated Access, a simulated backup Worker and a simulated Discord | Two real runs (25 of 26, then 27 of 28 checks right). The one wrong check, a false problem on the backup store because real Access answers a JSON request with JSON, is fixed in #160 and not yet rerun on a real host |
-| The setup page's install steps (`/setup`) | Tests of the server and of the page in a browser | A real backup service writing its status note |
+| The install steps in Settings → Advanced (`/settings#install-steps`) | Tests of the server and of the page in a browser | A real backup service writing its status note |
 | `scripts/setup export` and `import` | Unit tests of the bundle (round trip, wrong passphrase, tampering, every path and mode rule), launcher tests with Docker faked; the review of #131 also ran the move runbook's commands in BusyBox and on a real systemd | A real `docker run` with the real image, and a move between two real hosts |
 | The access sync (`dashboard access-sync`, the Officers page card) | A simulated Cloudflare Access API that keeps state, including refusals, surprises and a restored database | **Every call to real Cloudflare**: writing the group, reading it back, ending sessions, and which token permission each needs |
 | `scripts/setup apply` for the sign-in sync (the dashboard's own Access group, that group added to the Officer Dashboard allow policy, the sync's token file, the six Access settings in `dashboard.env`) | The simulated Cloudflare API, on a new account and on a finished install; tests that a second run sends nothing, that no setting is left partial, that the token is never printed and that a policy other applications share is not edited | **Everything on real Cloudflare**: creating a group with the placeholder address, updating an existing policy, and a dashboard running with Access verification turned on. The list is in [Real-world tests, section 6](real-world-tests.md#6-access-email-and-access-sync-130-and-132-merged) |
-| The access sync's state on the setup page and in `verify` | Unit tests of the summary, and a read-only status command against a test database | A real dashboard with the sync turned on |
+| The access sync's state in Settings → Advanced and in `verify` | Unit tests of the summary, and a read-only status command against a test database | A real dashboard with the sync turned on |
 
 ## What this means for you
 
@@ -57,7 +57,7 @@ the top of [Real-world tests](real-world-tests.md), with the list of what is lef
   application with this install's. A hostname behind another team's Access would
   pass; this is rare, because the hostname is the install's own.
 - **`verify` cannot see the database**, so it cannot tell whether the first owner
-  has signed in; the setup page can.
+  has signed in; Settings → Advanced can.
 
 This page changes as the real-world tests pass. Until a line there is marked
 passed, treat that part as untested on real accounts.

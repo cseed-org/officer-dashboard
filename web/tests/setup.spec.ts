@@ -11,7 +11,8 @@ test('an owner can inspect integrations and an officer without Manage connection
   await expect(page.locator('[data-managed="discord-login"] .cmd')).toHaveText('scripts/setup discord --yes');
   await expect(page.locator('[data-managed]')).toHaveCount(6);
   await expect(page.locator('html')).toHaveAttribute('data-owner', 'true');
-  await expect(page.locator('[data-nav="setup"]')).toHaveCount(1);
+  await expect(page).toHaveURL(/\/settings#advanced$/);
+  await expect(page.locator('[data-nav="setup"]')).toHaveCount(0);
   const response = await page.request.get('/api/setup/status');
   expect(response.status()).toBe(200);
   expect((await response.json()).integrations).toHaveLength(10);
@@ -29,7 +30,8 @@ test('an owner can inspect integrations and an officer without Manage connection
   // The same thing, said where an owner looks first.
   await expect(page.locator('[data-sign-in-list="off"]')).toContainText('isn’t managing the Cloudflare sign-in list');
   await devSignIn(page, { as: 'officer' }, '/setup');
-  await expect(page.getByText('Opening Setup requires Manage connections.')).toBeVisible();
+  await expect(page.locator('#advanced button')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#connections, #install-steps')).toHaveCount(0);
   await expect(page.locator('[data-nav="setup"]')).toBeHidden();
   expect((await page.request.get('/api/setup/status')).status()).toBe(403);
 });

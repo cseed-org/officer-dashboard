@@ -6,7 +6,7 @@ import { mkdirSync } from 'node:fs';
 test('automatic follows device on focus; manual and club persist independently of widgets', async ({ page }) => {
   await devSignIn(page, { as: 'officer' });
   await page.request.put('/api/me/prefs', { data: { timezoneMode: 'club', timezone: '' } });
-  await page.goto('/settings');
+  await page.goto('/settings#time-zone');
   await settle(page);
   await page.getByRole('radio', { name: 'Automatic' }).check();
   await page.getByRole('button', { name: 'Save time zone', exact: true }).click();
@@ -46,8 +46,9 @@ test('automatic follows device on focus; manual and club persist independently o
 test('an officer with Organization settings manages club location; settings fit light and dark screens', async ({ page }, info) => {
   await devSignIn(page, { as: 'coordinator' });
   await page.request.put('/api/me/prefs', { data: { timezoneMode: 'club', timezone: '' } });
-  await page.goto('/settings');
+  await page.goto('/settings#time-zone');
   await settle(page);
+  await page.locator('#organization button').click();
   await page.getByRole('textbox', { name: 'Club location', exact: true }).fill('University of Washington, Seattle');
   await page.getByLabel('Club default time zone', { exact: true }).fill('Asia/Tokyo');
   await page.getByRole('button', { name: 'Save club location', exact: true }).click();
@@ -56,6 +57,7 @@ test('an officer with Organization settings manages club location; settings fit 
   await page.getByRole('button', { name: 'Save club location', exact: true }).click();
   await expect(page.locator('[data-timezone-preview]')).toContainText('America/Los_Angeles');
   if (info.project.name === 'tablet') return;
+  await page.locator('#appearance button').click();
   mkdirSync('design/shots/v04', { recursive: true });
   for (const theme of ['light', 'dark'] as const) {
     await page.locator(`input[name=theme][value=${theme}]`).check();
@@ -184,8 +186,9 @@ test('a failed save retains edits and the pending zone applies when the drawer c
 test('saving time zone settings keeps another dirty profile form intact', async ({ page }) => {
   await devSignIn(page, { as: 'officer' });
   await page.request.put('/api/me/prefs', { data: { timezoneMode: 'club', timezone: '' } });
-  await page.goto('/settings');
+  await page.goto('/settings#time-zone');
   await settle(page);
+  await page.locator('#profile button').click();
   const phone = page.locator('#pf-phone');
   const before = await phone.inputValue();
   await phone.fill('2065550199');

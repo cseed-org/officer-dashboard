@@ -1,8 +1,8 @@
----
-import AppLayout from '../layouts/AppLayout.astro';
-import SetupPage from '../ui/pages/SetupPage';
-import '../styles/access-sync.css';
----
-<AppLayout title="Setup" page="setup">
-  <SetupPage client:load />
-</AppLayout>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8" /><title>Settings</title></head>
+<body><a href="/settings#advanced">Open advanced settings</a>
+<script>
+  import { settingsSection, settingsTarget } from '../lib/settingsSections';
+  const target = settingsTarget();
+  location.replace('/settings' + location.search + '#' + (settingsSection(target) === 'advanced' ? target : 'advanced'));
+</script></body></html>

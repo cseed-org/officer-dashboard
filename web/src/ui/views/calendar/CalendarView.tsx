@@ -222,8 +222,8 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
                   : 'Google Calendar isn’t connected. Meetings are saved, but no invites go out until it is.'
                 : 'The last Google Calendar sync failed, so recent changes may not have reached invitees.'}{' '}
               {can(me, 'manage_connections') ? (
-                <a href="/setup#org-calendar" data-google-settings>
-                  {sync.connected ? 'Check it in Setup →' : 'Connect it in Setup →'}
+                <a href="/settings#org-calendar" data-google-settings>
+                  {sync.connected ? 'Check it in Advanced settings →' : 'Connect it in Advanced settings →'}
                 </a>
               ) : sync.connected ? (
                 'If it keeps happening, tell someone with Manage connections.'

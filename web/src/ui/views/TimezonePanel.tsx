@@ -1,10 +1,11 @@
-import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { WidgetPrefs, ClubSettings } from '../../lib/contracts';
 import { can, type CurrentUser } from '../../lib/session';
 import { api, fieldErrors } from '../../lib/api/client';
 import { applyTimezone, browserTimezone, dateTimeFormatter, effectiveTimezone, refreshTimezone, timezoneOptions, timezoneSnapshot } from '../../lib/timezone';
-import { Section, Field, describe } from '../components/kit';
+import { Field, describe } from '../components/kit';
+
+import { SettingsSection as Section } from '../components/SettingsSection';
 
 function TimezoneClock() {
   const [now, setNow] = useState(new Date());
@@ -12,7 +13,7 @@ function TimezoneClock() {
   return <time data-timezone-preview>{dateTimeFormatter({ dateStyle: 'medium', timeStyle: 'short' }).format(now)} · {effectiveTimezone()}</time>;
 }
 
-export function TimezonePanel({ me, between }: { me: CurrentUser; between?: ComponentChildren }) {
+export function TimezonePanel({ me }: { me: CurrentUser }) {
   const snapshot = timezoneSnapshot();
   const dirtyFields = useRef(new Set<string>());
   const [, setPrefs] = useState<WidgetPrefs | null>(snapshot.prefs);
@@ -74,7 +75,7 @@ export function TimezonePanel({ me, between }: { me: CurrentUser; between?: Comp
   const status = (at: 'personal' | 'club') => note?.at === at && <p class={`notice ${note.ok ? 'notice--positive' : 'notice--negative'}`} role={note.ok ? 'status' : 'alert'}>{note.text}</p>;
   return <>
     <datalist id="iana-timezones">{zones.map((z) => <option key={z} value={z} />)}</datalist>
-    <Section title="time zone" id="time-zone">
+    <Section title="Time zone" id="time-zone" summary={effectiveTimezone()}>
       <form class="form" onSubmit={(e) => { e.preventDefault(); void savePersonal(); }}>
         <fieldset class="fieldset" disabled={busy}>
           <legend>Show times in</legend>
@@ -97,8 +98,7 @@ export function TimezonePanel({ me, between }: { me: CurrentUser; between?: Comp
         <div><button class="btn btn--primary" type="submit" disabled={busy}>Save time zone</button></div>
       </form>
     </Section>
-    {between}
-    <Section title="club location" id="club-location">
+    <Section title="Organization" id="organization" summary={[club?.orgName, club?.clubTimezone].filter(Boolean).join(" · ") || "Club location and time zone"}>
       {can(me, 'organization_settings') ? <form class="form" onSubmit={(e) => { e.preventDefault(); void saveClub(); }}>
         <Field id="club-org-name" label="Organization name" error={errors.orgName} hint="Shown on invitations and during officer setup."><input {...describe('club-org-name', errors.orgName, true)} class="input" value={orgName} onInput={(e) => { markDirty('orgName', e.currentTarget.value); setOrgName(e.currentTarget.value); }} maxLength={80} required disabled={busy} /></Field>
         <Field id="club-location-label" label="Club location" error={errors.location}><input {...describe('club-location-label', errors.location)} class="input" value={location} onInput={(e) => { markDirty('location', e.currentTarget.value); setLocation(e.currentTarget.value); }} maxLength={200} required disabled={busy} /></Field>

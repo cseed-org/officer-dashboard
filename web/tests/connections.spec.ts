@@ -110,13 +110,13 @@ test('an owner manages a key on the Connections section; other officers cannot',
     }
   }
 
-  // Settings links to it, for owners only.
+  // Advanced settings includes the Connections card for owners only.
   await page.goto('/settings');
-  await page.locator('[data-open-connections]').click();
-  await expect(page).toHaveURL(/\/setup#connections$/);
+  await page.locator('#advanced button').click();
+  await expect(page.locator('#connections')).toBeVisible();
 
   await devSignIn(page, { as: 'coordinator' }, '/settings');
-  await expect(page.locator('[data-open-connections]')).toHaveCount(0);
+  await expect(page.locator('#connections')).toHaveCount(0);
   for (const [method, path] of [['GET', '/api/settings/connections'], ['PUT', '/api/settings/connections/discord-bot'], ['DELETE', '/api/settings/connections/discord-bot'], ['POST', '/api/settings/connections/discord-bot/test']] as const) {
     const res = await page.request.fetch(path, { method, data: method === 'GET' || method === 'DELETE' ? undefined : { values: { token: 'x' } } });
     expect(res.status(), `${method} ${path} as a director`).toBe(403);

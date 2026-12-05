@@ -11,7 +11,7 @@ for (const role of ['officer', 'coordinator', 'owner'] as const) {
   test(`${role}: Advanced has "Replay welcome intro"`, async ({ page }) => {
     test.skip(role === 'owner' && !ownerLoginAvailable, 'Requires local owner sign-in');
     await devLoginSkipTour(page, role);
-    await page.goto('/settings');
+    await page.goto('/settings#advanced');
     await expect(page.getByText('Advanced', { exact: true })).toBeVisible();
     await expect(page.locator('[data-replay-intro]')).toBeVisible();
     await expect(page.locator('[data-replay-intro]')).toHaveText('Replay welcome intro');
@@ -20,7 +20,7 @@ for (const role of ['officer', 'coordinator', 'owner'] as const) {
 
 test('the replay plays the full intro, lands on the shell logo and changes nothing', async ({ page }, info) => {
   await devLoginSkipTour(page, 'officer');
-  await page.goto('/settings');
+  await page.goto('/settings#advanced');
   const state = async () => {
     const me = await (await page.request.get('/api/me')).json();
     const prefs = await (await page.request.get('/api/me/prefs')).json();
@@ -58,7 +58,7 @@ test('the replay plays the full intro, lands on the shell logo and changes nothi
   await expect(overlay(page)).toHaveCount(0, { timeout: 15_000 });
 
   // Back on Settings, same page, the shell logo visible again.
-  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page).toHaveURL(/\/settings#advanced$/);
   const rows = await page.evaluate(() => (window as unknown as { __rows: { state: string; logo: number; box: number[]; shellHidden: boolean }[] }).__rows);
   const gone = rows.findIndex((r) => r.state === 'gone');
   expect(gone).toBeGreaterThan(0);
@@ -76,7 +76,7 @@ test('the replay plays the full intro, lands on the shell logo and changes nothi
 test('replay: Escape skips it and reduced motion fades straight to the logo', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await devLoginSkipTour(page, 'coordinator');
-  await page.goto('/settings');
+  await page.goto('/settings#advanced');
   await page.locator('[data-replay-intro]').click();
   await expect(overlay(page)).toBeVisible();
   await page.keyboard.press('Escape');

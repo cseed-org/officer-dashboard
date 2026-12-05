@@ -322,7 +322,7 @@ test('Tutorial skips with Escape, stays seen on reload, and replays from Setting
   expect(prefs.dashboardTutorialSeen).toBe(true);
   await page.reload();
   await expect(page.locator('[data-home-tour][open]')).toHaveCount(0);
-  await page.goto('/settings');
+  await page.goto('/settings#advanced');
   await page.getByRole('link', { name: /Replay dashboard (tutorial|tour)/ }).click();
   await expect(page.getByRole('dialog', { name: 'This is Home' })).toBeVisible();
   await page.getByRole('button', { name: 'Next', exact: true }).click();
