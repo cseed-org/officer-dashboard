@@ -71,10 +71,14 @@ func TestInviteDMRefusalExplainsServerMembership(t *testing.T) {
 			t.Fatal("refused DM reported success")
 		}
 		if strings.Contains(body, "50278") {
-			const want = "They're in the server but don't accept DMs from its members. Ask them to allow it, or copy the link below."
+			const want = "They're in the server but don't accept DMs from its members. Ask them to allow DMs from server members."
 			if err.Error() != want {
 				t.Errorf("50278: got %q, want %q", err, want)
 			}
+		}
+		// What to do instead (copy the link) is the dashboard's to add, once (D-29).
+		if strings.Contains(strings.ToLower(err.Error()), "copy the link") {
+			t.Errorf("refusal repeats the dashboard's copy-the-link advice: %q", err)
 		}
 		for _, part := range []string{"server", "members"} {
 			if !strings.Contains(strings.ToLower(err.Error()), part) {
