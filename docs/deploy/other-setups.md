@@ -20,7 +20,7 @@ unless you configure an off-site copy.
 | --- | --- | --- |
 | Gets the dashboard by | downloading the image | building it on the Pi |
 | Database | `/data/dashboard.db` in the `dashboard-data` volume | `/var/lib/officer-dashboard/dashboard.db` |
-| Backup | age-encrypted D1 snapshots, hourly | age-encrypted `scripts/backup` nightly; off-site with an executable `BACKUP_REMOTE` hook |
+| Backup | age-encrypted D1 snapshots, daily by default (hourly or every 6 hours if chosen) | age-encrypted `scripts/backup` nightly; off-site with an executable `BACKUP_REMOTE` hook |
 | Settings file | `server/deploy/dashboard.env` | `/etc/officer-dashboard/env` |
 | Tunnel | a `cloudflared` container → `http://dashboard:8090` | `cloudflared` installed on the Pi → `http://127.0.0.1:8090` |
 

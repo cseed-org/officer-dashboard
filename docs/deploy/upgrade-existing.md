@@ -111,7 +111,7 @@ success; these are temporary local working databases, not unencrypted remote bac
 
 Discord receives success, rollback or rollback-failed status without credentials or
 subprocess logs. After successful rollback the rejected digest is recorded; the timer
-skips it until `:prod` changes, protecting hourly backups from repeated failed-update
+skips it until `:prod` changes, protecting scheduled backups from repeated failed-update
 snapshots. Use `scripts/update --retry` only after resolving the cause. A failed rollback
 retains the checkpoint for operator recovery. A host
 crash halfway through an update needs operator inspection before restarting the timer:
@@ -168,6 +168,12 @@ records. Record snapshot ID/date, hash/integrity result and elapsed recovery tim
 the drill's plaintext copy and unmount the offline identity. Separately decrypt a weekly
 membership SQL export and import it into a local D1 database, never into the live mirror.
 
+`latest` is the newest snapshot of any kind but the membership export, which can be the
+updater's pre-update snapshot or a hand-run `backup`. Both are stored as kind `hourly`,
+and with the default `daily` schedule the backup Worker (revision 5) deletes hourly
+snapshots once they are 48 hours old. To drill on a particular pre-update snapshot,
+restore it by ID within 48 hours of the update.
+
 The alternative systemd backup script now requires an absolute `BACKUP_DIR`, a public
 `BACKUP_AGE_RECIPIENT` and the age CLI. It sets umask 0077, verifies a private temporary
 SQLite snapshot, and keeps/transmits only `.db.gz.age` artifacts. `BACKUP_REMOTE` is an
@@ -207,7 +213,9 @@ line before you go on.
      interrupted update must be recovered first.
    - Then the block stops the app and the tunnel, takes the final backup, and stops
      the rest. The backup prints the ID of the snapshot it committed: **write it
-     down**, because step 5 restores exactly that snapshot.
+     down**, because step 5 restores exactly that snapshot. It is stored as an
+     hourly snapshot, which the backup Worker deletes after 48 hours on the default
+     `daily` schedule, so finish step 5 within two days.
 
    ```sh
    (

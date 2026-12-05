@@ -650,8 +650,10 @@ On a Raspberry Pi, Docker prints "Your kernel does not support memory limit
 capabilities" for each container. The containers run normally, but their memory
 limits are not enforced.
 
-**Check the first backup.** The backup service backs up at once and then every hour,
-but it logs nothing when a backup succeeds. To see one succeed, run one by hand:
+**Check the first backup.** The backup service backs up at once and then on its
+schedule (daily at 03:00 UTC by default; [backup schedule](../configuration.md#backup-schedule)),
+but it logs nothing when a backup succeeds. To see one succeed, run one by hand
+(a hand-run backup is kept for 48 hours on the daily schedule):
 
 ```sh
 docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml \

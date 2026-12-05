@@ -92,7 +92,8 @@ matching its type), so a file changed in Drive is not served.
     event.json, summary.md, cover.<ext>          readable event record (event export)
   Design requests/<design request id>/<file>     design files with no event (this PR)
   Programs/<track>/program.json                  readable program record (event export)
-  Backups/daily/, Backups/monthly/               encrypted database snapshots (backups)
+  Backups/monthly/ or Backups/weekly/            encrypted database snapshots (backups;
+                                                 Backups/daily/ holds copies from before 0.19.0)
 ```
 
 An event folder is named by `files.EventFolderName`: the start date in the club timezone

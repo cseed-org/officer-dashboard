@@ -20,6 +20,11 @@ host, restore drills and moving machines, see
 3. The updater backs up, tests the new version, switches to it, and goes back by
    itself if the new version is unhealthy.
 
+**Updating to 0.19.0?** One step has to happen *before* the update:
+[choose the backup schedule](#1-before-updating-choose-the-backup-schedule), or an install
+that backs up every hour backs up once a day afterwards. With automatic updates on, do it
+before a maintainer approves 0.19.0.
+
 ## How updates work
 
 The host never follows the newest code by itself. It runs one exact image, written in
@@ -68,6 +73,8 @@ commit has no green push run: pick another.
 systemctl start officer-dashboard-update.service
 journalctl -u officer-dashboard-update.service -n 20 --no-pager
 ```
+
+Updating to 0.19.0, first do [its step 1](#1-before-updating-choose-the-backup-schedule).
 
 The command returns when the update is over. On a small database that is under a
 minute (12 seconds on the first real update); allow a few minutes on a large one. The
@@ -180,6 +187,201 @@ may not understand a database a newer one has changed. If you must go back acros
 database change, the safe route is a restore from a backup taken before the update
 ([Updates and recovery](upgrade-existing.md)), which loses what was entered since.
 
+## One-time steps after updating to 0.19.0
+
+0.19.0 makes the backup schedule configurable and changes its defaults: one Cloudflare
+D1 backup a day at 03:00 UTC (it was every hour) and one Google Drive copy a month (it
+was every day, plus a monthly copy). It also carries revision 5 of the backup Worker,
+which keeps monthly recovery points and expires old hourly snapshots
+([backup schedule and retention](../configuration.md#backup-schedule)). Step 1 has to
+happen **before** the update; the others after it (step 3 of the update,
+[*Update now*](#3-update-now)).
+
+### 1. Before updating: choose the backup schedule
+
+The schedule is saved in the dashboard database. The first time the 0.19.0 backup
+service runs, it fills it in from `backup.env`, using the defaults for anything not
+set there, and never reads those settings again. So an install that backs up every
+hour today **backs up once a day after the update**, unless `backup.env` says
+otherwise first.
+
+To keep hourly backups (or to pick another schedule), add the settings you want to
+`<install-dir>/server/deploy/backup.env` before you start the update, for example:
+
+```sh
+printf '
+BACKUP_D1_SCHEDULE=hourly
+' >> <install-dir>/server/deploy/backup.env
+```
+
+(run as root, like the rest of this page; it appends the line
+`BACKUP_D1_SCHEDULE=hourly` to the file, after a blank line in case the file does not
+end with one).
+
+The other choices are `6h` and `daily` for `BACKUP_D1_SCHEDULE`, the UTC hour of the
+daily backup in `BACKUP_D1_UTC_HOUR` (default `3`), and `off`, `weekly` or `monthly`
+for `BACKUP_DRIVE_SCHEDULE`. Write the values exactly so, in lower case: any other
+value (`1h`, `Hourly`) stops the 0.19.0 backup service, which then takes no backups;
+the check below prints the error instead of the schedule. Nothing needs restarting: the update starts the backup
+service afresh, and it reads `backup.env` then.
+
+*To see what was saved,* after the update:
+
+```sh
+cd <install-dir>/server/deploy
+docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml \
+  exec -T backup /app/dashboard-backup schedule
+```
+
+*You should see* `{"d1Schedule":"hourly","d1UtcHour":3,"driveSchedule":"monthly"}`, or
+`"daily"` if you kept the default.
+
+*If you updated first,* changing `backup.env` no longer does anything. Change the
+saved schedule with `PUT /api/settings/backups` ([API](../api.md#backup-schedules)):
+once the dashboard's Settings page for backups ships, use that instead; it is the
+preferred route. Until then, sign in to the dashboard as someone with **Manage
+connections**, open the browser's developer console on a dashboard page, and run
+exactly this snippet (change only the three values; `d1UtcHour` is the UTC hour, 0 to
+23, of the `daily` backup):
+
+```js
+fetch('/api/settings/backups', {method: 'PUT', headers: {'Content-Type': 'application/json'},
+  body: JSON.stringify({d1Schedule: 'hourly', d1UtcHour: 3, driveSchedule: 'monthly'})}).then(r => r.json()).then(console.log)
+```
+
+Pasting code into the developer console is normally a warning sign: a page or a person
+asking you to do it may be trying to take over your session. Paste only this snippet,
+from this page. Chrome refuses the first paste and asks you to type `allow pasting`
+first; do that, then paste again. The console prints the saved schedule, and the
+backup service picks the change up within a minute.
+
+### 2. Redeploy the backup Worker at revision 5
+
+Setup never uploads over an existing Worker
+([why](../configuration.md#the-backup-worker)), so an install made before 0.19.0 keeps
+its old Worker until you redeploy it. Backups keep working meanwhile, but the old
+Worker keeps only the newest 30 daily snapshots (no monthly ones), the backup service
+alerts on Discord once that the Worker is out of date, and `scripts/setup verify`
+reports **backup Worker revision** as a problem.
+
+1. **Make a short-lived Cloudflare token** (**Manage account** → **Account API
+   tokens** → **Create token** → **Create custom token**), limited to your account,
+   expiring in a day:
+   - **Account** → **Workers Scripts** → **Edit**: needed.
+   - **Account** → **D1** → **Edit**: only for the migration step below.
+   - **Zone** → **Workers Routes** → **Edit**, on the dashboard's zone: possibly
+     needed. If the deploy fails with a routes or permission error, add it to the
+     token and deploy again.
+2. **Deploy**, on a computer with Node, from the `v0.19.0` tag of this repository:
+
+   ```sh
+   git clone <repository URL> officer-dashboard
+   cd officer-dashboard
+   git checkout v0.19.0
+   cd server/deploy/backup-sink
+   ```
+
+   (In an existing checkout, `git fetch --tags && git checkout v0.19.0` instead.) Then
+   edit `wrangler.toml`:
+   - **Names.** If setup ran with `--name-prefix`, it put the prefix in front of the
+     Worker's and the database's names. Set `name` to the Worker's real name (for
+     example `club-dashboard-backup-sink`) and `database_name` to the database's,
+     or `wrangler deploy` creates a second, unprefixed Worker beside yours. The
+     prefix is `name_prefix` in `<install-dir>/server/deploy/setup-state.json` on
+     the host (`sudo grep name_prefix …`; empty means no prefix), and the Cloudflare
+     dashboard lists the real names under **Workers & Pages** and **Storage &
+     databases** → **D1**.
+   - **`database_id`**: your backup database's ID, from that D1 page.
+   - **The backup hostname**, as in
+     [fresh install step 4, item 6](fresh-install.md#4-prepare-encrypted-backups).
+
+   Then, still in `server/deploy/backup-sink`:
+
+   ```sh
+   npm ci
+   read -rs CLOUDFLARE_API_TOKEN && export CLOUDFLARE_API_TOKEN
+   export CLOUDFLARE_ACCOUNT_ID=<your account ID>
+   npx wrangler d1 migrations apply BACKUPS --remote   # only for a Worker older than revision 3
+   npx wrangler deploy --keep-vars --var SINK_REVISION:5
+   unset CLOUDFLARE_API_TOKEN
+   ```
+
+   The `read` line shows no prompt: paste the token and press Enter; nothing will
+   appear.
+
+   Revision 5 adds no migration. The migration step matters only for a Worker
+   deployed before 0.18.0 that never got revision 3's table; on any other it finds
+   nothing to apply. The deploy keeps the Worker's secrets and its other variables.
+3. **Tidy up:** delete the token in Cloudflare. Then check, on the host, as in
+   [step 5](#5-check).
+
+### 3. If you run `scripts/setup apply`: check Access verification
+
+0.19.0 needs no `setup apply`. If you run it anyway (for another one-time step, or
+to give the Worker its webhook), know that it treats a **commented-out**
+`CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD` or
+`CLOUDFLARE_ACCESS_SERVICE_AUD` line in `server/deploy/dashboard.env` as missing and
+writes all three back. The next time the dashboard container is recreated (the next
+update, for example), Access verification is on again. If you turned it off by
+commenting those lines out
+([as below](#one-time-step-sign-in-emails-for-an-install-that-already-runs)), open
+`dashboard.env` after every `setup apply` and comment them out again until the cause
+is fixed.
+
+### 4. Google Drive: `Backups/daily` is no longer pruned
+
+Drive copies now go to `Backups/monthly` (or `Backups/weekly`), and only that folder is
+pruned, to its newest 12 copies. `Backups/daily` keeps the up to 30 daily copies made
+before 0.19.0 for good. They stay restorable (`drive-backup list --kind daily`,
+[Drive restore](../deployment.md#a-second-independent-copy-in-google-drive)); delete the
+folder by hand in Drive once you no longer want them.
+
+Daily copies still waiting in the outbox when you update (Drive was disconnected or
+failing) are never uploaded after it, and no alert names them. To see whether there
+are any, after the update:
+
+```sh
+cd <install-dir>/server/deploy
+docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml   exec -T backup ls /data/drive-outbox
+```
+
+Files named `dashboard-<YYYY-MM-DD>.db.gz.age` and `.json` are such copies. The same
+backups are in Cloudflare D1, so delete them:
+
+```sh
+docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml   exec -T backup sh -c 'rm -f /data/drive-outbox/dashboard-????-??-??.*'
+```
+
+### 5. Check
+
+```sh
+<install-dir>/scripts/setup verify
+```
+
+*You should see,* under **Backups**, once the Worker is redeployed:
+
+```text
+  ok               backup Worker revision: revision 5
+  ok               last backup: 2026-12-03 03:00 UTC (5h12m0s ago)
+```
+
+The **last backup** may be up to 26 hours old on the `daily` schedule (3 hours on
+`hourly`, 8 on `6h`); it is a problem after that. Before the redeploy, the revision
+line reads `problem … revision 4` (or 3), with "redeploy the Worker … to enable
+revision 5 retention" under **Needs your attention**.
+
+*Expect a "Backup store pruned N snapshots" alert in the first days* after moving
+from `hourly` to `daily` with the revision 5 Worker (when the Worker has a working
+Discord webhook). The old hourly snapshots now expire by age, at the daily backup: up
+to about 24 a day over the first two or three days, or up to 48 at once if the Worker
+is redeployed days after the update. That is more than the three that ordinary pruning
+stays under. It stops once they are gone.
+
+For a restore drill: the updater's pre-update snapshot is stored as an hourly snapshot,
+and on the `daily` schedule revision 5 deletes hourly snapshots after 48 hours. To
+restore that exact snapshot, do it by ID within two days of the update
+([restore drill](upgrade-existing.md#monthly-restore-drill)).
+
 ## One-time step after updating to 0.18.0: grant permissions to teams
 
 0.18.0 replaces the officer, director and leadership ranks with permissions that
@@ -211,7 +413,10 @@ Setup never uploads over an existing Worker, so an install made before 0.18.0 ke
 its old Worker until you redeploy it. Backups keep working meanwhile, but
 `scripts/setup verify` reports **backup Worker revision** as a problem.
 
-Do it once, after the update itself ([step 3](#3-update-now)):
+Do it once, after the update itself ([step 3](#3-update-now)). Updating straight to
+0.19.0 or later, do item 1 as in
+[0.19.0 step 2](#2-redeploy-the-backup-worker-at-revision-5) instead, with its
+migration step; items 2 and 3 still apply.
 
 1. **Redeploy the Worker,** on a computer with Node and Wrangler signed in to your
    Cloudflare account. In this release's `server/deploy/backup-sink`, set
@@ -240,7 +445,7 @@ Do it once, after the update itself ([step 3](#3-update-now)):
    secrets/backup/discord-webhook-url" in the plan. It is there only when that file
    exists; without it the Worker sends no alerts.
 3. **Check, then tidy up:** `<install-dir>/scripts/setup verify` reports the Worker at
-   revision 3. Delete the setup token in Cloudflare and `rm -r <values-dir>`.
+   revision 3 (revision 5 if you deployed it as in 0.19.0 step 2). Delete the setup token in Cloudflare and `rm -r <values-dir>`.
 
 ## One-time step after updating to 0.17.0: host folders for saved keys
 

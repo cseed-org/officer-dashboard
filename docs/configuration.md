@@ -94,7 +94,7 @@ local data volume stores the database. Set all backup credentials before enablin
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `BACKUP_SINK_URL` | empty | HTTPS URL of the dedicated D1 backup Worker; enables hourly encrypted backups |
+| `BACKUP_SINK_URL` | empty | HTTPS URL of the dedicated D1 backup Worker; enables scheduled encrypted backups |
 | `BACKUP_BEARER_SECRET` | empty | same bearer secret configured on the sink Worker; at least 32 bytes |
 | `BACKUP_ACCESS_CLIENT_ID`, `BACKUP_ACCESS_CLIENT_SECRET` | empty | Access service token for the backup hostname, separate from dashboard callers |
 | `BACKUP_AGE_RECIPIENT` | empty | public age recipient; private identity remains offline |
@@ -102,13 +102,66 @@ local data volume stores the database. Set all backup credentials before enablin
 | `BACKUP_MEMBERSHIP_API_TOKEN` | empty | account-scoped D1 Edit token; can modify all account D1 databases, never given to the sink |
 | `DB_PATH` | `/data/dashboard.db` | database read by the backup helper; Compose gives app and backup the same path and volume |
 | `DISCORD_WEBHOOK_URL` | empty | backup failure alerts; configure separately in `backup.env` (normally via `_FILE`) |
+| `BACKUP_D1_SCHEDULE` | `daily` | first-run Cloudflare D1 schedule: `hourly`, `6h` or `daily` (see below) |
+| `BACKUP_D1_UTC_HOUR` | `3` | first-run UTC hour (0 to 23) of the daily D1 backup; only used by `daily` |
+| `BACKUP_DRIVE_SCHEDULE` | `monthly` | first-run Google Drive schedule: `off`, `weekly` or `monthly` |
 
-Each hourly run also asks the Worker its revision (`GET /version`, given at most 10
+#### Backup schedule
+
+By default the backup service backs up to Cloudflare D1 once a day at 03:00 UTC and
+publishes a Google Drive copy once a month. `hourly` backs up at the start of every
+UTC hour and `6h` at 00:00, 06:00, 12:00 and 18:00 UTC; `BACKUP_D1_UTC_HOUR` moves
+the daily run. `weekly` publishes the Drive copy once per ISO week, and `off` stops
+new Drive copies. A failed backup is retried at the start of the next hour, whatever
+the schedule. A backup service that starts (or is recreated) after missing its
+current slot backs up at once.
+
+The schedule lives in the dashboard database (table `backup_settings`, created empty
+by migration 0049). The three variables above only **seed** it: the first time the
+backup service finds the table empty it fills it from `backup.env`, using the
+defaults for any variable that is unset. After that the variables are ignored, and
+only `PUT /api/settings/backups` ([API](api.md#backup-schedules)) changes the
+schedule; the dashboard's Settings page will offer the same choice. So an install
+that backed up hourly before 0.19.0 backs up daily after it, unless
+`BACKUP_D1_SCHEDULE=hourly` is in `backup.env` before the update
+([the 0.19.0 steps](deploy/updating.md#one-time-steps-after-updating-to-0190)). An
+invalid value stops the backup service with an error that names the variable.
+
+`scripts/setup verify` asks the running backup service for its schedule and allows
+the **last backup** to be one interval plus two hours old: 3 hours for `hourly`, 8
+hours for `6h`, 26 hours for `daily`. When the backup service is not running, or runs
+an image from before 0.19.0, it cannot report a schedule, and **last backup** is
+`could not check`, as it is when `docker compose ps` fails. Only when verify is given
+no schedule and no error for it (`dashboard setup verify` run by itself, or a
+`scripts/setup` from before 0.19.0) does it use the seed values in `backup.env` instead.
+
+#### Retention in the backup Worker
+
+From revision 5 the Worker keeps, per kind of snapshot:
+
+- **daily:** the newest 30, plus the first snapshot of each of the 12 most recent
+  calendar months (UTC), so about a year of monthly recovery points. With the
+  `hourly` or `6h` schedule, the first snapshot of each UTC day is promoted from
+  hourly to daily.
+- **hourly:** with the `hourly` or `6h` schedule, the newest 48 (24 under storage
+  pressure, with an alert). With the `daily` schedule, hourly snapshots are only the
+  ones taken outside the schedule, such as the updater's pre-update snapshot and a
+  hand-run `backup`; each is deleted once it is older than 48 hours, unless it is the
+  newest hourly snapshot and no daily snapshot is newer.
+- **d1-weekly** (the membership export): the newest 4.
+
+A Worker older than revision 5 still accepts uploads, but keeps only the newest 30
+daily snapshots (no monthly points) and does not expire old hourly ones by age.
+
+Each scheduled run also asks the Worker its revision (`GET /version`, given at most 10
 seconds). When the Worker reports a revision below the one the backup service needs,
 it alerts through `DISCORD_WEBHOOK_URL`, once for each pair of revisions (recorded in
-`.sink-revision-alert` beside the database). Every Worker deployed so far is new
-enough, so nothing alerts today; a Worker from before the endpoint (which answers
-404) is never alerted on. The check never stops a backup.
+`.sink-revision-alert` beside the database). From 0.19.0 that is revision 5, so a
+Worker deployed before 0.19.0 alerts once after the update, and `scripts/setup verify`
+keeps reporting it until the Worker is redeployed
+([the 0.19.0 steps](deploy/updating.md#one-time-steps-after-updating-to-0190)). A
+Worker from before the endpoint (which answers 404) counts as revision 1, so it alerts
+once too. The check never stops a backup.
 
 From revision 3 the backup Worker sends its own Discord alerts, when it holds the
 `DISCORD_WEBHOOK_URL` secret (`scripts/setup apply` sets it from
@@ -119,8 +172,9 @@ From revision 3 the backup Worker sends its own Discord alerts, when it holds th
   restore drill therefore sends one.
 - **A request reaches the Worker with a missing or wrong bearer:** at most one alert
   per five minutes, with a count of such requests.
-- **A prune deletes more than three snapshots:** one per kind is the normal hourly
-  turnover. More means a bulk deletion, or a growing database pushing old copies out
+- **A prune deletes more than three snapshots:** ordinary pruning moves the hourly,
+  daily, monthly and membership-export windows on by at most one each, and rarely all
+  four at once (which alerts). More means a bulk deletion, or a growing database pushing old copies out
   of the storage budget.
 
 Each alert gives the time and the caller's country and network number (ASN), never a
@@ -129,14 +183,18 @@ full IP address, header or URL. Nothing else alerts: listing snapshots, `/usage`
 stopped by Cloudflare Access before it reaches the Worker, so it never alerts; it shows
 only in Cloudflare's Access authentication logs in Zero Trust.
 
-The same ciphertext also goes to Google Drive: once per UTC day the sidecar publishes
-`dashboard-<date>.db.gz.age` plus a sha256 manifest to `drive-outbox/` beside the database,
-and the dashboard uploads it to `Backups/daily` (plus a first-of-month `Backups/monthly`
-copy) using the app's Drive connection, keeping 30 daily and 12 monthly copies and alerting
-on stuck or failed uploads. `dashboard drive-backup list` and `dashboard drive-backup restore`
-fetch a verified copy back, still ciphertext; `backup.py restore --input <file>` decrypts it
-offline with the age identity. This adds no settings: the uploader reuses the Drive sign-in
-and `DB_PATH`.
+The same ciphertext also goes to Google Drive, on the Drive schedule: with the first
+backup of each month (or ISO week) the sidecar publishes `dashboard-<YYYY-MM>.db.gz.age`
+(or `dashboard-<YYYY>-W<ww>.db.gz.age`) plus a sha256 manifest to `drive-outbox/` beside
+the database, and the dashboard uploads it to `Backups/monthly` (or `Backups/weekly`)
+using the app's Drive connection, keeping the newest 12 copies in that folder and alerting
+on stuck or failed uploads. Retention looks only at the folder of the current schedule:
+copies in `Backups/daily` (written before 0.19.0) and in the folder of a schedule no
+longer chosen are never deleted; remove them by hand in Drive when you no longer want
+them. `dashboard drive-backup list` and `dashboard drive-backup restore` (both take
+`--kind daily|weekly|monthly`, by default the saved schedule) fetch a verified copy back,
+still ciphertext; `backup.py restore --input <file>` decrypts it offline with the age
+identity. The uploader reuses the Drive sign-in and `DB_PATH`.
 
 The image uses BusyBox musl with static dashboard and backup binaries. SQLite, gzip and age encryption are compiled into `dashboard-backup`; Python, an age executable and Debian packages are not shipped. The off-box restore workstation still needs Python 3 and age.
 See [fresh install](deploy/fresh-install.md) and [upgrade/restore](deploy/upgrade-existing.md).
@@ -610,7 +668,7 @@ account and zone, give it a short expiry, and delete it when setup is done.
 ### The backup Worker
 
 The image carries the Worker from `server/deploy/backup-sink`, bundled at build
-time, so the host needs no Node. Its version is a revision number (3 in this
+time, so the host needs no Node. Its version is a revision number (5 in this
 release), which the Worker reports on `GET /version` (with the bearer, like every
 other path) and which setup also uploads as the plain-text binding
 `SINK_REVISION`, so the preview can read it.
@@ -648,7 +706,7 @@ other path) and which setup also uploads as the plain-text binding
   `drift` (older or newer, with the upgrade step) or `unknowable` (deployed with
   Wrangler, which uploads no revision label). An existing Worker without the
   bearer is a `manual` step. Upgrading an existing Worker is by hand in this
-  release ([Update the dashboard](deploy/updating.md#one-time-step-after-updating-to-0180-backup-worker-revision-3)).
+  release ([Update the dashboard](deploy/updating.md#2-redeploy-the-backup-worker-at-revision-5)).
   The one write setup makes to an existing Worker is to add its `DISCORD_WEBHOOK_URL`
   secret, from `secrets/backup/discord-webhook-url`, when that file exists and the
   Worker has no secret of that name; an existing one is kept. Before uploading, setup asks for the Worker's settings and uploads
@@ -1084,7 +1142,8 @@ What setup does for a key it makes, and what it cannot do:
   from a file and not from the screen, so paste it from the file.
 
 Setup restarts nothing. The backup service reads `backup.env` only when its
-container is created. It then backs up at once, and every hour after. So the first
+container is created. It then backs up at once (a new recipient counts as a missed
+backup), and then on its schedule ([backup schedule](#backup-schedule)). So the first
 backup encrypted to the new recipient happens at the first of these:
 
 1. any `docker compose … up -d` from `server/deploy`, which recreates a service whose
@@ -1093,8 +1152,8 @@ backup encrypted to the new recipient happens at the first of these:
 2. the stack starts for the first time ([fresh install](deploy/fresh-install.md) step 6);
 3. the updater, if you turned it on, installs a new image (it takes a backup first).
 
-Until then, a backup container that is already running fails every hour, because
-it has no recipient. A run that is declined or interrupted leaves backups off.
+Until then, a backup container that is already running fails at each scheduled
+backup, and retries every hour, because it has no recipient. A run that is declined or interrupted leaves backups off.
 
 What the kit holds is listed in
 [What to keep, and where](deploy/upgrade-existing.md#what-to-keep-and-where).

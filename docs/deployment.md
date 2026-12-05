@@ -80,8 +80,12 @@ Free CPU allowance still needs a real-account rehearsal with the largest expecte
 local Wrangler does not enforce production CPU limits. Oversize or rejected uploads
 alert and stop; they do not fall back to plaintext or another paid service.
 
-Retention is 48 hourly + 30 daily + 4 weekly membership exports: 82 copies. Daily
-promotion reclassifies one hourly snapshot rather than copying its BLOBs. Conservative
+Retention (backup Worker revision 5, [details](configuration.md#retention-in-the-backup-worker))
+is 30 daily + 12 monthly recovery points + 4 weekly membership exports: at most 46
+copies with the default `daily` schedule, plus the updater's pre-update snapshots and
+hand-run backups of the last two days or so, which are stored as hourly. The `hourly` and `6h` schedules add up to 48
+hourly snapshots (94 copies), and their daily promotion reclassifies one hourly
+snapshot rather than copying its BLOBs. Conservative
 reserved storage per copy is `2 * (ceil(size/4096)*4096 + chunks*8192 + 16384)`:
 page rounding, metadata and twofold overhead. The hard logical reservation ceiling and
 current physical-usage guard are 450,000,000 bytes, leaving 50 MB below the D1 cap.
@@ -90,9 +94,10 @@ pages can be reused. Actual D1 storage errors still stop and alert for operator 
 Before every upload the client prunes, checks logical bytes, reserved writes, and upload
 count, then obtains an atomic server reservation. Each snapshot reserves `100+20*chunks`
 writes including BLOB/index changes, commit, promotion and deletion. One-chunk snapshots
-at 24/day cost 2,880 reserved writes/day; one weekly export adds 120 on its day. Requests
+cost 120 reserved writes/day on the `daily` schedule and 2,880 at 24/day on `hourly`;
+one weekly export adds 120 on its day. Requests
 are bounded by 100/upload and reads by 3,000/upload for the supplied client, including
-usage scans, prune and download verification. Normal one-chunk traffic is about 200
+usage scans, prune and download verification. Normal one-chunk traffic on `hourly` is about 200
 Worker requests and fewer than 72,000 scanned rows/day. Hard limits: 200 uploads/day,
 40,000 reserved writes/day, 100 total snapshot records, bounded bodies and immutable chunks.
 This allows at most 20,000 planned requests and 600,000 scanned rows/day; 10,000 additional
@@ -115,24 +120,28 @@ assume only the supplied trusted client, not an attacker who holds both credenti
 ## A second, independent copy in Google Drive
 
 The D1 snapshots above are one off-box copy; the shared Google Drive holds another, on a
-separate path with no shared credential. Once per UTC day the backup sidecar also hands
-that hour's ciphertext (the same age-over-gzip bytes, not a second database copy) to the
-dashboard through `/data/drive-outbox/`: `dashboard-<YYYY-MM-DD>.db.gz.age` plus a sha256
-manifest, at most three days waiting. The dashboard, which holds the Drive sign-in,
-uploads each waiting file to `Backups/daily/`, adds a first-of-month copy to
-`Backups/monthly/dashboard-<YYYY-MM>.db.gz.age`, verifies Drive's stored size and sha256,
-and only then deletes its local copy. Uploads are idempotent (a file already in Drive
-under the same name and sha is only deleted locally) and retried hourly after quota,
-rate-limit or network failures; failures and any snapshot waiting over three days alert
-on Discord. After each verified upload the uploader keeps the newest 30 daily and
-12 monthly copies. `entrypoint.sh` keeps every `BACKUP_*` variable out of the app, both
+separate path with no shared credential. On the Drive schedule (`monthly` by default,
+or `weekly`; `off` stops it, see [backup schedule](configuration.md#backup-schedule)) the
+backup sidecar also hands the period's first scheduled backup (the same age-over-gzip
+bytes, not a second database copy) to the dashboard through `/data/drive-outbox/`:
+`dashboard-<YYYY-MM>.db.gz.age` (or `dashboard-<YYYY>-W<ww>.db.gz.age`) plus a sha256
+manifest, at most three waiting. The dashboard, which holds the Drive sign-in, uploads
+each waiting file to `Backups/monthly/` (or `Backups/weekly/`), verifies Drive's stored
+size and sha256, and only then deletes its local copy. Uploads are idempotent (a file
+already in Drive under the same name and sha is only deleted locally) and retried hourly
+after quota, rate-limit or network failures; failures and any snapshot waiting over 36
+hours alert on Discord. After each verified upload the uploader keeps the newest 12 copies
+in the current schedule's folder. It never deletes from another folder, so
+`Backups/daily/`, written before 0.19.0, is no longer pruned: delete it by hand once you
+no longer need it. `entrypoint.sh` keeps every `BACKUP_*` variable out of the app, both
 services mount the same `dashboard-data` volume, and the age identity stays offline.
 
 Restore from Drive (the dashboard never decrypts). `drive-backup` reads the stored Drive
 sign-in from the live database, so run it only while `/data/dashboard.db` exists — it
 refuses to create one. When the database itself is gone (total loss), skip the CLI:
 open the shared drive in the Google Drive web UI, download the newest file from
-`Backups/daily` (or `Backups/monthly`) by hand, and finish with
+`Backups/monthly` (or `Backups/weekly`, or for an older copy `Backups/daily`) by hand,
+and finish with
 `backup.py restore --input` below.
 
     cd server/deploy
@@ -141,6 +150,9 @@ open the shared drive in the Google Drive web UI, download the newest file from
     $dc run --rm --no-deps --entrypoint /app/dashboard dashboard drive-backup restore \
       --latest --output /data/drive-restore.db.gz.age
 
+Both commands look in the folder of the saved Drive schedule (`Backups/monthly` when
+it is `off`); add `--kind weekly`, `--kind monthly` or `--kind daily` (the copies made
+before 0.19.0) to look elsewhere, or `--kind all` to `list` every folder.
 `drive-backup restore` verifies the ciphertext against Drive's stored sha256 and never
 overwrites an existing file. Copy it off-box (or use the hand-downloaded file) and finish
 with the age identity:
