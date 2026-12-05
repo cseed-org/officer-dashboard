@@ -600,6 +600,31 @@ Officers page, check who it would add (emails from invites, and addresses that l
 person's alias, are marked), and press **Start syncing**. Inviting someone always needs their
 school email.
 
+### When an invitee gets no sign-in code
+
+Cloudflare's sign-in page says a code was sent whether or not the email is allowed, so "no code"
+can mean refused or not delivered. Check in this order (all read-only):
+
+1. **Is the email in the dashboard's group?** Zero Trust → Access controls → Rule groups →
+   **Officer Dashboard sign-in emails** (its ID is the one on the Officers page,
+   `CLOUDFLARE_ACCESS_SYNC_GROUP_ID`). The Officers page lists invite emails under **Granted
+   through invites** once a pass has written them and read them back. If an email is listed there
+   but not in the group, someone removed it after it was added: the next pass lists it under
+   **Removed in Cloudflare by hand** (the dashboard never puts it back on its own; **Restore access** does).
+2. **Does the Officer Dashboard application let that group in?** Its Allow policy must include
+   the rule group **Officer Dashboard sign-in emails** (beside `Officers` and `Launchpad`).
+   `scripts/setup preview` checks it (the **Sign-in group in the policy** line). The dashboard
+   itself can't: its token can only edit groups.
+3. **Is One-time PIN the application's login method?** Applications → **Officer Dashboard** →
+   Login methods: only **One-time PIN**, with instant authentication on (step 3). If people in
+   `Officers` get a code, this is fine.
+4. **Did they type exactly that address?** Cloudflare matches the address typed on its sign-in
+   page against the group. An alias of the same inbox (another domain spelling, a `+tag`, dots)
+   is a different address to Cloudflare.
+5. **Was the code delivered?** Zero Trust → Logs → Access → Authentication logs, filtered to
+   the email. Then ask them to check spam or quarantine: school mail systems sometimes hold
+   Cloudflare's code emails.
+
 ### Take over emails after a restore
 
 A database restore, including the updater's own automatic rollback after a failed update, can
