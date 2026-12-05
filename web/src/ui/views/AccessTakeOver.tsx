@@ -242,7 +242,7 @@ export function AccessTakeOverSection({ s, onChanged }: { s: AccessSyncStatus; o
     <section class="stack" data-access-takeover>
       <h3>Take over emails the dashboard has no record of</h3>
       <p class="small">
-        These emails are in the Access group, but the dashboard has no record of adding them (for example after a database restore), so it leaves them alone and never removes them. Taking one over makes it the dashboard’s: it stays while the person is an active officer or has an open invite, and the dashboard removes it once they aren’t. Left alone, nothing happens to it.
+        Emails in the Access group that the dashboard has no record of adding (for example after a database restore) are listed here. The dashboard leaves them alone and never removes them. Taking one over makes it the dashboard’s: it stays while the person is an active officer or has an open invite, and the dashboard removes it once they aren’t. Left alone, nothing happens to it.
       </p>
       <p class="small muted">{WARNING}</p>
       {t.candidates.length > 0 && (

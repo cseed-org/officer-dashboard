@@ -189,7 +189,7 @@ func accessSyncCheck(ctx context.Context, c *accesssync.Client, w io.Writer) int
 	case err == nil:
 		fmt.Fprintf(w, "revoke: allowed (Cloudflare answered result=%t for an address with no session)\n", result)
 	case errors.As(err, &ae) && ae.Status == http.StatusForbidden:
-		fmt.Fprintln(w, "revoke: REFUSED (HTTP 403). The sync will still remove people from the group, but can't end their open Cloudflare session; it shows a warning each time. It never asks for a broader permission.")
+		fmt.Fprintln(w, "revoke: REFUSED (HTTP 403). The sync will still remove people from the group, but can't end their open Cloudflare session (expected with a Groups Edit token: no warning is shown, each skip is audited). It never asks for a broader permission.")
 	default:
 		fmt.Fprintln(w, "revoke: unknown,", err)
 	}
