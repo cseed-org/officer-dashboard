@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.19.0](https://github.com/cseed-org/officer-dashboard/compare/v0.18.1...v0.19.0) (2026-12-05)
+
+
+### Features
+
+* add a report-only mode for Cloudflare Access verification ([#180](https://github.com/cseed-org/officer-dashboard/issues/180)) ([56b6460](https://github.com/cseed-org/officer-dashboard/commit/56b6460e7067d5c1931f2d1fd5a65391b73bf1a0))
+* back up to Cloudflare daily and to Google Drive monthly by default ([#173](https://github.com/cseed-org/officer-dashboard/issues/173)) ([5a2d4e8](https://github.com/cseed-org/officer-dashboard/commit/5a2d4e8ddaccc331007877fa652dad4cd25286b4))
+* choose which Discord messages the dashboard sends ([#179](https://github.com/cseed-org/officer-dashboard/issues/179)) ([aa9a40f](https://github.com/cseed-org/officer-dashboard/commit/aa9a40f008bebc2a32f0f80a5c9160ae476d0f04))
+* rework Settings into collapsible sections and move Setup under Advanced ([#176](https://github.com/cseed-org/officer-dashboard/issues/176)) ([c7894f3](https://github.com/cseed-org/officer-dashboard/commit/c7894f3fc88110ce4f7435b40fc27d435a62f649))
+
 ## [0.18.1](https://github.com/cseed-org/officer-dashboard/compare/v0.18.0...v0.18.1) (2026-12-02)
 
 
