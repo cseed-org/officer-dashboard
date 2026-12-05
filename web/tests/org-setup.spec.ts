@@ -193,7 +193,7 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       await expect(page.locator('[data-install-steps]')).toBeVisible();
       await expect(page.locator('[data-sign-in-list="off"]')).toContainText('isn’t managing the Cloudflare sign-in list');
       await expect(next(page)).toHaveText('Finish setup');
-      // Before Finish the owner can open the Setup page from here, and the checklist reads in sentence case.
+      // Before Finish the owner can open Advanced settings from here, and the checklist reads in sentence case.
       await expect(page.locator('[data-org-setup-link]')).toHaveAttribute('href', '/settings#advanced');
       await expect(page.locator('[data-install-steps] [role=status]').first()).toHaveText(/^(Looks done|To do|Not known here|Off)$/);
       expect(await columnOverflow(page)).toEqual([]);
@@ -353,7 +353,7 @@ test('an owner who leaves at any step lands back on it in a new browser, with ev
       await expectStepLoaded(p, 'Organization');
       await expect(p.locator('#org-orgName')).toHaveValue('');
     });
-    // With setup unfinished the owner can still sign out, and still reach the Setup page
+    // With setup unfinished the owner can still sign out, and still reach Advanced settings
     // (Connections, install steps), which says so and links back. Other pages return to setup.
     await page.goto('/setup#connections');
     await settle(page);

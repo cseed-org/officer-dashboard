@@ -72,7 +72,7 @@ test('P2-4: finance shows the lookups error with a retry instead of loading fore
 
 test('P3-2: signing out forgets the cached role', async ({ page }) => {
   await devLoginSkipTour(page, 'coordinator');
-  await page.goto('/settings#profile');
+  await page.goto('/settings');
   await settle(page);
   const { user } = await (await page.request.get('/api/me')).json();
   expect(await page.evaluate(() => localStorage.getItem('cseed-role'))).toBe(user.role);

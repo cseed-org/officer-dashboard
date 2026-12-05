@@ -25,7 +25,7 @@ server/
   internal/files       receipts: Google Drive (shared drive) and local disk
   internal/drivebackup uploads the sidecar's encrypted snapshots to Drive (daily + monthly) and restores them
   internal/backupcadence shared schedule validation, UTC backup periods and freshness thresholds
-  internal/backupstatus the note the backup sidecar leaves in the data volume after each run, which the setup page reads
+  internal/backupstatus the note the backup sidecar leaves in the data volume after each run, which Settings → Advanced reads
   internal/driveexport hourly readable event/program snapshots in Drive; content hashes skip unchanged files
   internal/notify      Discord webhook, invitation bot DMs, console fallback
   internal/managed     keys an owner saves in the dashboard: a fixed list of 0400 files in the writable secrets directory

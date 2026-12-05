@@ -24,7 +24,7 @@ test('first visit greets once, reload shows Home, next local day greets again', 
 test('sign out and sign back in welcomes the officer back', async ({ page }) => {
   await devLogin(page, 'coordinator');
   await expect(page.locator('h1')).toContainText('Good morning,');
-  await page.goto('/settings#profile');
+  await page.goto('/settings');
   await settle(page);
   await page.locator('[data-sign-out]').click();
   await expect(page).toHaveURL(/\/login/);
@@ -64,7 +64,7 @@ for (const both of [false, true]) {
     await page.reload();
     await settle(page);
     await expect(page.locator('h1')).toHaveText('Home');
-    await page.goto('/settings#profile');
+    await page.goto('/settings');
     await settle(page);
     await page.locator('[data-sign-out]').click();
     await expect(page).toHaveURL(/\/login/);

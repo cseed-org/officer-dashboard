@@ -54,3 +54,6 @@
   .settings-content .profile { flex-wrap: wrap; }
 }
 
+.settings-toggle--pinned { cursor: default; }
+.settings-toggle--pinned::after { content: none; }
+.settings-content .section-head h3 { font-size: 1rem; }

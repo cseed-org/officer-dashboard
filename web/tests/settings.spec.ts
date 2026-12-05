@@ -90,7 +90,7 @@ test('settings shows the signed-in officer\'s own hosting stats, a Discord place
   const last = row.locator('[data-stat="last-event-hosted"]');
   await expect(last).toContainText(want.last!.name);
   await expect(last).toHaveAttribute('href', `/events?id=${want.last!.id}`);
-  await expect(page.getByRole('heading', { name: /Your profile and sign-in/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Your profile/ })).toBeVisible();
   await page.locator('#advanced button').click();
   await expect(page.getByRole('link', { name: 'Replay dashboard tour' })).toHaveAttribute('href', '/?tutorial=1');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

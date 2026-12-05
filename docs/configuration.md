@@ -41,7 +41,7 @@ Compose also sets the dashboard's `APP_URL`, `ADDR` (`:8090`) and `TRUSTED_PROXI
 | `BOOTSTRAP_OWNER_NAME` | optional | “Dashboard owner” | the first owner's display name; an existing name is kept if blank |
 | `BOOTSTRAP_DIRECTOR_DISCORD_ID` | deprecated | – | old name for `BOOTSTRAP_OWNER_DISCORD_ID`, which wins |
 | `ADDR` (`-addr`) | set for you | `127.0.0.1:8090` | listen address. The container sets `:8090`, the systemd unit `127.0.0.1:8090` |
-| `SETUP_DOCS_URL` | optional | CSEED repository configuration guide | setup page documentation link; override for your own documentation |
+| `SETUP_DOCS_URL` | optional | CSEED repository configuration guide | Settings → Advanced documentation link; override for your own documentation |
 | `DB_PATH` (`-db`) | set for you | `./data/dashboard.db` | the SQLite file (its folder is created); resolved to an absolute path and logged at server startup. The container sets `/data/dashboard.db`, the systemd unit `/var/lib/officer-dashboard/dashboard.db` |
 | `TRUSTED_PROXIES` | set for you in compose | loopback (`127.0.0.0/8`, `::1`) | comma-separated addresses or ranges of reverse proxies whose `X-Forwarded-For` names the visitor, for per-visitor rate limits. Read right to left, skipping trusted hops, so a visitor can't fake it. A malformed entry stops startup. Set it when your proxy is not on the same machine's loopback (a Docker network, for example `172.16.0.0/12`). A request a trusted proxy forwards with a host other than `APP_URL`'s is logged once as a warning |
 | `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD`, `CLOUDFLARE_ACCESS_SERVICE_AUD` | written by `scripts/setup apply`; set all three together | unset | enables Cloudflare Access RS256 assertion verification on browser/API paths. [`scripts/setup apply`](#setup-apply-scriptssetup-apply) writes all three once the Officer Dashboard application and its services application exist (team domain from the Zero Trust organization, audiences from the two applications), and keeps values that are already set. Use the bare team hostname (`team.cloudflareaccess.com`) and the browser application audience in `CLOUDFLARE_ACCESS_AUD`. Set `CLOUDFLARE_ACCESS_SERVICE_AUD` to the separate service application audience for `/api/ingest`, `/api/agent` and their descendants; other protected paths use the browser audience. Missing, invalid, expired or wrong-audience assertions return 401. Team HTTPS signing keys are cached; redirects and token-provided key URLs are refused. OAuth discovery, registration, token and MCP paths retain their own authentication; `/api/health` stays open for probes. Dashboard sessions and service/OAuth tokens remain required. Assertions for one application cannot authorize the other route group. Existing installations enabling verification must add the service audience before restarting; partial configuration refuses startup. Live ingress and Access policy were not verified |
@@ -52,11 +52,11 @@ Each is off until set; the log says "not configured" at startup for each one tha
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | – | Google sign-in for calendars, per-officer sync (callback `${APP_URL}/auth/google/callback`) and the org calendar (callback `${APP_URL}/auth/org-google/callback`), set up in [Google calendar setup](deploy/google-calendar.md); and the Google account the dashboard stores files as (callback `${APP_URL}/auth/drive-google/callback`, connected by an owner in Setup → Google Drive; see [Integrations](integrations.md#files-in-a-google-shared-drive)). On an install without `TOKEN_SEALING_KEY` the secret also seals stored Google tokens, so it cannot be changed without every Google connection being made again |
-| `TOKEN_SEALING_KEY` | – | the key stored Google tokens are sealed with: 32 random bytes in hex, as a file (`TOKEN_SEALING_KEY_FILE=/run/secrets/app/token-sealing-key`). `scripts/setup host` generates it once and never replaces it; see [Token sealing key](#token-sealing-key). Without it the Google OAuth client cannot be changed in Setup → Connections |
-| `DRIVE_ROOT_FOLDER_ID` | – | the Shared Drive folder the dashboard files everything under. Usually chosen on the Setup page (`/setup` → Google Drive) instead; when set here it wins and Setup shows it read-only |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | – | Google sign-in for calendars, per-officer sync (callback `${APP_URL}/auth/google/callback`) and the org calendar (callback `${APP_URL}/auth/org-google/callback`), set up in [Google calendar setup](deploy/google-calendar.md); and the Google account the dashboard stores files as (callback `${APP_URL}/auth/drive-google/callback`, connected by an owner in Settings → Advanced → Google Drive; see [Integrations](integrations.md#files-in-a-google-shared-drive)). On an install without `TOKEN_SEALING_KEY` the secret also seals stored Google tokens, so it cannot be changed without every Google connection being made again |
+| `TOKEN_SEALING_KEY` | – | the key stored Google tokens are sealed with: 32 random bytes in hex, as a file (`TOKEN_SEALING_KEY_FILE=/run/secrets/app/token-sealing-key`). `scripts/setup host` generates it once and never replaces it; see [Token sealing key](#token-sealing-key). Without it the Google OAuth client cannot be changed in Settings → Advanced → Connections |
+| `DRIVE_ROOT_FOLDER_ID` | – | the Shared Drive folder the dashboard files everything under. Usually chosen in Settings → Advanced → Google Drive (`/settings#drive`) instead; when set here it wins and Settings shows it read-only |
 | `DRIVE_QUOTA_BYTES` | `100e9` (100 GB) | the storage the daily Drive check measures usage against; owners get a Discord alert (through `DISCORD_WEBHOOK_URL`, else the log) at 70 %. A plain byte count or `e` notation |
-| `GOOGLE_SERVICE_ACCOUNT_JSON` | – | the alternative to a connected account: a Google service-account key, accepted **only** as `GOOGLE_SERVICE_ACCOUNT_JSON_FILE` (a path to the key file). A direct value stops startup. It needs `DRIVE_ROOT_FOLDER_ID`, and is used only while no account is connected on the Setup page (`/setup` → Google Drive) |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | – | the alternative to a connected account: a Google service-account key, accepted **only** as `GOOGLE_SERVICE_ACCOUNT_JSON_FILE` (a path to the key file). A direct value stops startup. It needs `DRIVE_ROOT_FOLDER_ID`, and is used only while no account is connected in Settings → Advanced → Google Drive (`/settings#drive`) |
 | `GOOGLE_DRIVE_FOLDER_ID` | – | old name for `DRIVE_ROOT_FOLDER_ID`, which wins |
 | `RECEIPTS_DIR` | – | receipts and design files on local disk instead of Drive, for a single machine (not in a container: the files would be lost). Back the folder up yourself. With no file storage, uploads answer 503 |
 | `DISCORD_WEBHOOK_URL` | – | purchase and other notifications to a Discord channel; without it they only go to the log |
@@ -74,7 +74,7 @@ Each is off until set; the log says "not configured" at startup for each one tha
 
 File storage (receipts and design files) is chosen on every upload, in this order:
 
-1. the Google account connected on the Setup page (`/setup` → Google Drive, **Manage
+1. the Google account connected in Settings → Advanced → Google Drive (`/settings#drive`, **Manage
    connections**), once a root folder is chosen (there, or `DRIVE_ROOT_FOLDER_ID`);
 2. the service account (`GOOGLE_SERVICE_ACCOUNT_JSON_FILE` plus `DRIVE_ROOT_FOLDER_ID`);
 3. `RECEIPTS_DIR`;
@@ -275,7 +275,7 @@ Cloudflared uses its documented [`TUNNEL_TOKEN_FILE`](https://developers.cloudfl
 
 ## Keys saved in the dashboard
 
-An owner can paste four connections into **Setup › Connections** (also linked from Settings)
+An owner can paste four connections into **Settings** → **Advanced** → **Connections**
 instead of editing host files:
 
 | Connection | Replaces | File in `secrets/app-managed` |
@@ -1070,16 +1070,16 @@ it says where Cloudflare shows them instead.
 
 ## Owner integration setup
 
-Owners and officers with **Manage connections** open `/setup` to connect Google Drive and
+Owners and officers with **Manage connections** open **Settings** → **Advanced** (`/settings#advanced`) to connect Google Drive and
 the org Google Calendar, check the Drive root folder and quota, and see which host
 integrations are configured. Its **Connections** section (pasted keys) is for owners only.
-Settings links to this page. Other officers see "Opening Setup requires Manage connections."
+The old `/setup` address redirects there. Other officers see only the tour and intro in Advanced
 and cannot read `GET /api/setup/status` (403). Status responses are not cached and contain no
 credentials, webhook URLs or secret-file paths.
 
 For Discord login, set `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET_FILE`.
 For invite DMs set `DISCORD_BOT_TOKEN_FILE`; for notifications set
-`DISCORD_WEBHOOK_URL_FILE`; or paste either in Setup › Connections
+`DISCORD_WEBHOOK_URL_FILE`; or paste either in Settings → Advanced → Connections
 ([Keys saved in the dashboard](#keys-saved-in-the-dashboard)), as with the Google keys. SMTP needs `SMTP_HOST` and `SMTP_FROM`, with
 `SMTP_USERNAME_FILE` and `SMTP_PASSWORD_FILE` for authentication. Cloudflare
 uses `CLOUDFLARE_API_TOKEN_FILE` plus its account/resource IDs. Those secret
@@ -1109,7 +1109,7 @@ at the first start that finds Google tokens stored; a database without Google to
 records none, and a fingerprint left in one is forgotten, since nothing depends on it. If
 a later start finds another key, for example after a database restore on a new machine
 where `scripts/setup host` made a new one, or cannot complete the check, the dashboard
-rewrites nothing: Setup shows the error, Google connections and changes of the Google
+rewrites nothing: Settings → Advanced shows the error, Google connections and changes of the Google
 OAuth client are paused, and the log says what to do. The `drive-backup` command makes
 the same check and stops before reading or writing a token. Put the
 original key back: move the current file aside (`mv secrets/app/token-sealing-key

@@ -851,7 +851,7 @@ GET `/api/officers/:id/activity` (V0.10 person drawer) returns `stats` (`eventsH
   under another client than the one now in effect is refused with `?google=failed`.
   `google.needsReconnect` is true when the stored grant was issued by a client the
   dashboard no longer uses. Tokens are sealed with the token sealing key, so replacing the
-  client secret in Setup → Connections keeps them; on an install without that key they are sealed
+  client secret in **Settings** → **Advanced** → **Connections** keeps them; on an install without that key they are sealed
   with the client secret, which the dashboard then refuses to change.
 - Without configuration, `ics.configured`/`google.configured` are false and the UI shows
   "not configured"; choosing google then is 409.
@@ -1054,7 +1054,7 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
   /api/settings/org-google/status, navigation GET /api/settings/org-google/connect, OAuth
   callback /auth/org-google/callback, DELETE /api/settings/org-google. These recheck the
   permission from the DB; callback and disconnect recheck inside the write transaction.
-  Others receive 403. The sign-ins are managed on `/setup`.
+  Others receive 403. The sign-ins are managed in **Settings** → **Advanced** (`/settings#advanced`).
 - `manage_connections`, in the browser (Drive file storage, [Integrations](integrations.md#files-in-a-google-shared-drive)):
   GET /api/settings/drive/status (`DriveStatus`: account email, root folder, reachable,
   `canWrite`, usage with `measuredAt`; never tokens; usage comes from the daily check or the

@@ -47,7 +47,7 @@ On a new install, the owner first completes **organization setup** (`/org-setup`
 organization's name, location and time zone, their own school email (their sign-in email), and its teams. Until it is finished nobody can
 be invited or added, and owners are sent there after sign-in. Setup can be left at any step:
 the furthest step reached is kept on the server, so it resumes there after signing out or on
-another device, and while it is unfinished the owner can still sign out and open the Setup page. An install that was already
+another device, and while it is unfinished the owner can still sign out and open **Settings** → **Advanced**. An install that was already
 in use is never sent through it. The same settings stay editable in Settings afterwards.
 A new install has no teams; the owner creates them. A person may be on several teams.
 The inviter picks an invitee's teams; someone with **Edit officers** changes anyone's later.
@@ -85,13 +85,13 @@ own purchase requests, profile and calendar); the permissions add the rest.
 | `approve_purchases` | Approve purchases | Approve, deny and settle purchase requests; budgets, fiscal periods, the chart of accounts and every finance report; other officers' purchase drafts and receipts |
 | `manage_launchpad` | Manage Launchpad | Cohorts, mentor invites, portal accounts (resend, disable, enable, revoke), deleting projects and builders |
 | `audit_log_and_tokens` | Audit log and tokens | The audit history and service tokens |
-| `manage_connections` | Manage connections | The Setup page, organization setup, the Drive and organization Google accounts. Pasted keys stay owner-only |
+| `manage_connections` | Manage connections | **Settings** → **Advanced** (connections and install checks), organization setup, the Drive and organization Google accounts. Pasted keys stay owner-only |
 | `approve_sign_in_changes` | Approve sign-in changes | The Cloudflare access sync: see it, start it, approve held changes, pause, resume, Restore access; the list of people with no usable sign-in email |
 | `admin` | Admin: grant permissions | Change which permissions each team has |
 | `handles_design` | Handles design requests | Design-desk work: assign and move design requests, add review and final files, mark an event as not needing design. Before 0.18.0 this was the team's **Handles design requests** switch |
 
 What stays with **owners** only, whatever the teams: adding, removing and transferring
-ownership; acting on an owner's account; keys pasted in **Setup** → **Connections**; changing
+ownership; acting on an owner's account; keys pasted in **Settings** → **Advanced** → **Connections**; changing
 your own sign-in address; taking over and releasing Cloudflare emails the dashboard has no
 record of; settling a purchase above the approved estimate plus the agent tolerance; and a
 design delivery override.

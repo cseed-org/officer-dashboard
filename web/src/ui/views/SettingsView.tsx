@@ -47,8 +47,14 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
   };
   const [theme, setThemeState] = useState<ThemePref>(getTheme);
   const [density, setDensityState] = useState<Density>(getDensity);
-  const [teams, setTeams] = useState<Team[] | null>(null);
-  const [calendar, setCalendar] = useState<CalendarSettings | null>(null);
+  // Section bodies mount when first opened, so the collapsed summaries load their own data;
+  // once a panel is open, what it reports takes over.
+  const [teamsLive, setTeams] = useState<Team[] | null>(null);
+  const [calendarLive, setCalendar] = useState<CalendarSettings | null>(null);
+  const teamList = useApi('subteamsList');
+  const calendarState = useApi('calendarGet');
+  const teams = teamsLive ?? teamList.data?.subteams ?? null;
+  const calendar = calendarLive ?? calendarState.data ?? null;
   const profile = useApi('profileGet');
   const stats = useApi('meStats');
   const st = stats.status === 'ready' ? stats.data : null;
@@ -78,7 +84,7 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
         ]}
       />
 
-      <Section title="Your profile and sign-in" id="profile" summary={me.name + (me.isOwner ? " · Owner" : " · Officer")} attention={profile.status === "error" ? "Profile unavailable" : undefined}>
+      <Section title="Your profile" id="profile" summary={me.name + (me.isOwner ? " · Owner" : " · Officer")} attention={profile.status === "error" ? "Profile unavailable" : undefined}>
         <div class="profile">
           {safeImageUrl(me.avatarUrl) ? <img class="avatar avatar--lg" src={safeImageUrl(me.avatarUrl)!} alt="" width={56} height={56} /> : <span class="avatar avatar--lg" aria-hidden="true">{initials(me.name)}</span>}
           <dl class="facts">
@@ -107,18 +113,6 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
         ) : (
           <ProfileForm data={profile.data} onSaved={profile.set} />
         )}
-        <form
-          method="post"
-          action="/auth/logout"
-          onSubmit={() => {
-            markGreetingSignedOut(me.id);
-            clearCachedSession();
-          }}
-        >
-          <button type="submit" class="btn btn--danger" data-sign-out>
-            sign out
-          </button>
-        </form>
       </Section>
 
       <Section title="Appearance" id="appearance" summary={theme + " · " + density}>
@@ -167,13 +161,13 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
       </Section>
 
       <TimezonePanel me={me} />
-      <Section title="Teams" id="teams" summary={teams ? `${teams.length} ${teams.length === 1 ? "team" : "teams"} · ${teams.reduce((n, t) => n + t.permissions.length, 0)} permission grants` : "Team membership and permissions"}>
+      <Section title="Teams" id="teams" attention={!teams && teamList.status === "error" ? "Teams unavailable" : undefined} summary={teams ? `${teams.length} ${teams.length === 1 ? "team" : "teams"} · ${teams.reduce((n, t) => n + t.permissions.length, 0)} permission grants` : "Team membership and permissions"}>
         <p class="small muted">The teams officers belong to and what each team’s members may do. People with Manage teams add, rename and remove teams; removing a team moves its people, invites and events to one you choose.</p>
         <TeamsPanel me={me} onChange={setTeams} />
       </Section>
       <ClubLinksPanel me={me} />
 
-      <Section title="Calendar" id="calendar" summary={calendar ? (calendar.mode === "google" ? "Google Calendar" : "Email invitations") : "Calendar delivery"}>
+      <Section title="Calendar" id="calendar" attention={!calendar && calendarState.status === "error" ? "Calendar settings unavailable" : undefined} summary={calendar ? (calendar.mode === "google" ? "Google Calendar" : "Email invitations") : "Calendar delivery"}>
         <CalendarPanel next="/settings" removable onState={setCalendar} />
       </Section>
       <AgentsPanel />
@@ -190,6 +184,22 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
         {replayError && <p class="field-error" role="alert">The intro couldn’t load. Check your connection and try again.</p>}
         {replay && h(replay, { media: helloMedia, onClose: () => setReplay(null) })}
       </AdvancedSettings>
+
+      {/* Outside every section: this is the app's only sign-out control, so it stays in view. */}
+      <form
+        id="session"
+        class="settings-session"
+        method="post"
+        action="/auth/logout"
+        onSubmit={() => {
+          markGreetingSignedOut(me.id);
+          clearCachedSession();
+        }}
+      >
+        <button type="submit" class="btn btn--danger" data-sign-out>
+          Sign out
+        </button>
+      </form>
     </div>
   );
 }

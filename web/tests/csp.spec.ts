@@ -106,7 +106,6 @@ test('sign-out (form post) and the OAuth links leave without violations', async 
     await page.goto('/settings');
     await settle(page);
   }
-  await page.locator('#profile button').click();
   await page.getByRole('button', { name: /sign out/i }).first().click();
   await expect(page).toHaveURL(/\/login/);
   // Discord sign-in is a link to /auth/login, which redirects to discord.com when configured.

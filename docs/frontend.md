@@ -83,8 +83,8 @@ for anything else (status 404).
 | `/launchpad/join` | `launchpad/join/index.html` | Public invite acceptance; `?token=` |
 | `/launchpad/login` | `launchpad/login/index.html` | Public Launchpad portal sign-in |
 | `/admin` | `admin/index.html` | Redirects to Officers Access; query/hash tabs and legacy subpaths are mapped |
-| `/settings` | `settings/index.html` | theme, density, profile, time zone, personal calendar delivery, connected agents, Replay intro, sign out; Teams; Setup link with **Manage connections** (owners also get Connections) |
-| `/setup` | `setup/index.html` | **Manage connections**: Google Drive and org Google Calendar sign-ins, owner-only pasted keys (Connections), root-folder check, and integration configuration status; legacy Settings OAuth result links forward here |
+| `/settings` | `settings/index.html` | Collapsible sections (profile, appearance, time zone, organization, teams, club links, calendar, connected agents, Advanced), opened by a `#fragment`, plus sign out outside them. **Advanced** holds the replay tour and intro, and with **Manage connections** the backup schedule, Google Drive and org Google Calendar sign-ins, root-folder check, integration status and install steps (owners also get Connections). While organization setup is unfinished the owner sees only Advanced, pinned open |
+| `/setup` | `setup/index.html` | Redirects to **Settings** → **Advanced** (`/settings#advanced`), keeping the query and an Advanced `#fragment` |
 | `/login` | `login/index.html` | `?next=`, `?error=not_allowlisted\|inactive\|state\|discord\|invite_unavailable` |
 | `/speakers` | Go redirect | 308 to `/contacts`, preserving the query string |
 | `/buildspace` | Go redirect | 301 to `/buildspace-launchpad`, preserving the query string |
@@ -104,7 +104,7 @@ through `normalizeHref` in `src/lib/routes.ts`. For compatibility with older bac
 Theme (`cseed-theme`: `light` default, `dark`, `system`) and density (`cseed-density`:
 `comfortable`, `compact`) are in `localStorage` and applied to `<html data-theme
 data-density>` by an inline script in `<head>` before first paint. No rank is cached: the
-session removes the old `cseed-role` key, and the Setup link stays hidden until `/api/me`
+session removes the old `cseed-role` key, and anything marked `data-manage-connections-only` stays hidden until `/api/me`
 confirms **Manage connections** (`<html data-manage-connections>`).
 
 ## Check and test
