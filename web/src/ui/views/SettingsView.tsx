@@ -2,13 +2,14 @@ import { markGreetingSignedOut } from './home/browserGreeting';
 import { ClubLinksPanel } from './ClubLinksPanel';
 import { TimezonePanel } from './TimezonePanel';
 import { TeamsPanel } from './TeamsPanel';
+import { DiscordPanel, discordSummary } from './DiscordPanel';
 import { h } from 'preact';
 import { useState } from 'preact/hooks';
 import { type Density, getDensity, getTheme, setDensity, setTheme, type ThemePref } from '../../lib/prefs';
-import { clearCachedSession, initials, type CurrentUser } from '../../lib/session';
+import { can, clearCachedSession, initials, type CurrentUser } from '../../lib/session';
 import { SettingsSection as Section } from '../components/SettingsSection';
 import { AdvancedSettings } from '../pages/SetupPage';
-import type { CalendarSettings, Team } from '../../lib/contracts';
+import type { CalendarSettings, DiscordMessageSetting, Team } from '../../lib/contracts';
 import { StatRow } from '../components/StatRow';
 import { fmtDate } from '../../lib/format';
 import { href } from '../../lib/routes';
@@ -55,6 +56,10 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
   const calendarState = useApi('calendarGet');
   const teams = teamsLive ?? teamList.data?.subteams ?? null;
   const calendar = calendarLive ?? calendarState.data ?? null;
+  const discordManager = can(me, 'manage_connections');
+  const [discordLive, setDiscord] = useState<DiscordMessageSetting[] | null>(null);
+  const discordState = useApi('discordMessagesGet', {}, null, discordManager);
+  const discord = discordLive ?? discordState.data?.messages ?? null;
   const profile = useApi('profileGet');
   const stats = useApi('meStats');
   const st = stats.status === 'ready' ? stats.data : null;
@@ -170,6 +175,11 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
       <Section title="Calendar" id="calendar" attention={!calendar && calendarState.status === "error" ? "Calendar settings unavailable" : undefined} summary={calendar ? (calendar.mode === "google" ? "Google Calendar" : "Email invitations") : "Calendar delivery"}>
         <CalendarPanel next="/settings" removable onState={setCalendar} />
       </Section>
+      {discordManager && (
+        <Section title="Discord" id="discord" attention={!discord && discordState.status === "error" ? "Discord settings unavailable" : undefined} summary={discord ? discordSummary(discord) : "Channel posts, direct messages and host alerts"}>
+          <DiscordPanel onChange={setDiscord} />
+        </Section>
+      )}
       <AgentsPanel />
 
       <AdvancedSettings me={me}>

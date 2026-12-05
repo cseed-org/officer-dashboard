@@ -369,6 +369,7 @@ func (c *Ctx) inviteUpdate() error {
 	}
 	ctx := c.Context()
 	var out InviteDTO
+	var messages []optionalDM
 	err = c.S.db.Write(ctx, func(q *store.Queries) error {
 		me, err := c.canIn(q, auth.InviteOfficers)
 		if err != nil {
@@ -414,6 +415,9 @@ func (c *Ctx) inviteUpdate() error {
 				if p, err := q.ProfileByUser(ctx, *before.UserID); err == nil {
 					if err := canAssignTeams(ctx, q, me, p.SubteamIDs, teams); err != nil {
 						return err
+					}
+					if u, err := q.UserByID(ctx, *before.UserID); err == nil && u.Active {
+						messages = c.teamChangeDMs(q, u.DiscordID, p.SubteamIDs, teams)
 					}
 				} else if !errors.Is(err, store.ErrNotFound) {
 					return err
@@ -481,6 +485,7 @@ func (c *Ctx) inviteUpdate() error {
 	if err != nil {
 		return err
 	}
+	c.deliverDiscordDMs(messages)
 	c.S.kickAccessSync()
 	writeJSON(c.W, 200, map[string]any{"invite": out})
 	return nil

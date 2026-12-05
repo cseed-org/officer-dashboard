@@ -250,6 +250,7 @@ func (c *Ctx) subteamDelete() error {
 	}
 	ctx := c.Context()
 	id, to := c.R.PathValue("id"), c.R.URL.Query().Get("reassignTo")
+	var messages []optionalDM
 	err := c.S.db.Write(ctx, func(q *store.Queries) error {
 		actor, err := c.canIn(q, auth.ManageTeams)
 		if err != nil {
@@ -264,6 +265,7 @@ func (c *Ctx) subteamDelete() error {
 				return err
 			}
 		}
+		messages = c.deletedTeamDMs(q, id, to)
 		use, err := q.DeleteSubteam(ctx, id, to)
 		if err != nil {
 			return teamError(err, use)
@@ -277,6 +279,7 @@ func (c *Ctx) subteamDelete() error {
 	if err != nil {
 		return err
 	}
+	c.deliverDiscordDMs(messages)
 	c.W.Header().Set("Cache-Control", "no-store")
 	c.W.WriteHeader(204)
 	return nil

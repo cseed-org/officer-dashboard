@@ -85,7 +85,7 @@ own purchase requests, profile and calendar); the permissions add the rest.
 | `approve_purchases` | Approve purchases | Approve, deny and settle purchase requests; budgets, fiscal periods, the chart of accounts and every finance report; other officers' purchase drafts and receipts |
 | `manage_launchpad` | Manage Launchpad | Cohorts, mentor invites, portal accounts (resend, disable, enable, revoke), deleting projects and builders |
 | `audit_log_and_tokens` | Audit log and tokens | The audit history and service tokens |
-| `manage_connections` | Manage connections | **Settings** → **Advanced** (connections and install checks), organization setup, the Drive and organization Google accounts. Pasted keys stay owner-only |
+| `manage_connections` | Manage connections | **Settings** → **Advanced** (connections and install checks), organization setup, Discord message settings, the Drive and organization Google accounts. Pasted keys stay owner-only |
 | `approve_sign_in_changes` | Approve sign-in changes | The Cloudflare access sync: see it, start it, approve held changes, pause, resume, Restore access; the list of people with no usable sign-in email |
 | `admin` | Admin: grant permissions | Change which permissions each team has |
 | `handles_design` | Handles design requests | Design-desk work: assign and move design requests, add review and final files, mark an event as not needing design. Before 0.18.0 this was the team's **Handles design requests** switch |

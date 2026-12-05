@@ -92,6 +92,9 @@ DELETE /api/settings/org-google
 GET /api/setup/status
 GET /api/settings/backups
 PUT /api/settings/backups
+GET /api/settings/discord-messages
+PUT /api/settings/discord-messages
+POST /api/settings/discord-messages/request.submitted/test
 GET /api/settings/drive/status
 GET /api/settings/drive/connect
 GET /auth/drive-google/callback

@@ -59,8 +59,8 @@ Each is off until set; the log says "not configured" at startup for each one tha
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | – | the alternative to a connected account: a Google service-account key, accepted **only** as `GOOGLE_SERVICE_ACCOUNT_JSON_FILE` (a path to the key file). A direct value stops startup. It needs `DRIVE_ROOT_FOLDER_ID`, and is used only while no account is connected in Settings → Advanced → Google Drive (`/settings#drive`) |
 | `GOOGLE_DRIVE_FOLDER_ID` | – | old name for `DRIVE_ROOT_FOLDER_ID`, which wins |
 | `RECEIPTS_DIR` | – | receipts and design files on local disk instead of Drive, for a single machine (not in a container: the files would be lost). Back the folder up yourself. With no file storage, uploads answer 503 |
-| `DISCORD_WEBHOOK_URL` | – | purchase and other notifications to a Discord channel; without it they only go to the log |
-| `DISCORD_BOT_TOKEN` | – | officer invitation DMs; without it, invites are links you copy |
+| `DISCORD_WEBHOOK_URL` | – | purchase and other notifications to a Discord channel; without it they only go to the log. People with **Manage connections** choose which channel messages are sent in Settings → Discord; tampering, sync-paused and stalled or failed backup-upload alerts are locked on. See [Discord messages](#discord-messages) |
+| `DISCORD_BOT_TOKEN` | – | officer invitation DMs, plus the optional DMs turned on in Settings → Discord (all off by default); without it, invites are links you copy |
 | `SMTP_HOST`, `SMTP_FROM` | – | email delivery of `.ics` calendar invites and Launchpad invites. Both are needed; without them invites are copyable links. The org calendar doesn't need SMTP: Google sends its invites |
 | `SMTP_PORT` | `587` | SMTP port (STARTTLS) |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | – | SMTP sign-in |
@@ -829,6 +829,38 @@ recreates the services whose files changed
 dashboard makes that Discord account the owner while it has no owner
 (`BOOTSTRAP_OWNER_DISCORD_ID`; see
 [ownership and recovery](roles-and-permissions.md#dashboard-ownership-and-recovery)).
+
+### Discord messages
+
+Settings → **Discord** (for people with **Manage connections**) lists every
+message the dashboard and the host services send to Discord, in three groups.
+Each change is audited as `discord_message.updated`. A locked message shows
+**Always on** and its reason, and the API refuses to turn it off.
+
+- **Dashboard channel** (through `DISCORD_WEBHOOK_URL`). Purchase updates and
+  operations alerts, all on by default. Purchase updates and routine alerts, such
+  as Drive storage warnings, can be turned off; **Send test** posts a labeled
+  sample. These stay on and cannot be muted:
+  - Tampering signals: manual sign-in removals, unmanaged sign-in entries, recent
+    sign-in access removed (quick removals), sign-in group changes (drift),
+    sign-in sync taking over a group, sign-in access restored, and the sign-in
+    sync token expiring.
+  - Alerts that need an operator: sign-in sync paused, refused writes,
+    unexpected responses, unverifiable writes, a missing group, a rejected
+    token, sessions that could not be revoked, and stalled or failed Drive
+    backup uploads.
+- **Direct messages** (through `DISCORD_BOT_TOKEN`). The officer invitation DM is
+  locked on: the inviter picks Discord or link delivery for each invite on the
+  Officers page. Five optional DMs are **off by default**: your purchase
+  approved, your purchase declined, added to a team, removed from a team, and
+  your invite accepted. Nobody gets a team or purchase DM about a change or decision they made themselves.
+- **Host and backup storage.** Alerts from the backup service, updater and backup
+  storage Worker use their own webhooks, so they still arrive when the dashboard
+  is down. They are listed for reference and are always on.
+
+If the dashboard cannot read a setting, it uses that message's default: default-on
+alerts still send and optional DMs stay off. A muted alert is still logged, with
+`muted=true`.
 
 ## Move to another machine (`scripts/setup export` and `import`)
 

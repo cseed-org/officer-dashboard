@@ -162,6 +162,7 @@ func (s *Server) registerDev(_ *http.ServeMux, h func(string, handlerFunc)) {
 		}
 		if id := f.Get("discord"); id != "" {
 			var userID, reason string
+			var accepted bool
 			err := c.S.db.Write(ctx, func(w *store.Queries) error {
 				if u, err := w.UserByDiscordID(ctx, id); err == nil {
 					// The Discord ID shortcut cannot sign in as an owner.
@@ -176,6 +177,7 @@ func (s *Server) registerDev(_ *http.ServeMux, h func(string, handlerFunc)) {
 				}
 				var err error
 				userID, reason, err = c.S.acceptInvite(ctx, w, id, nil, "")
+				accepted = err == nil && userID != ""
 				if err == nil && userID == "" && reason == "" {
 					reason = "not_allowlisted"
 				}
@@ -183,6 +185,9 @@ func (s *Server) registerDev(_ *http.ServeMux, h func(string, handlerFunc)) {
 			})
 			if err != nil {
 				return err
+			}
+			if accepted {
+				c.inviteAcceptedDM(userID)
 			}
 			if reason != "" {
 				return c.loginRedirect(reason)

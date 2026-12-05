@@ -51,11 +51,18 @@ func driveEnv(t *testing.T) (*testEnv, *drivefake.Fake, *alertLog) {
 	fake.RootID, fake.DriveID = driveRootID, "shared-1"
 	alerts := &alertLog{}
 	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Count only deliveries. A stray HEAD / from a local process probing loopback ports has
+		// no content; reading it under the lock used to panic and leave the lock held.
+		if r.Method != "POST" || r.URL.Query().Get("wait") != "true" {
+			w.WriteHeader(400)
+			return
+		}
 		var m map[string]any
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &m)
+		content, _ := m["content"].(string)
 		alerts.mu.Lock()
-		alerts.msgs = append(alerts.msgs, m["content"].(string))
+		alerts.msgs = append(alerts.msgs, content)
 		alerts.mu.Unlock()
 		w.WriteHeader(204)
 	}))

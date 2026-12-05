@@ -139,7 +139,7 @@ func (c *Ctx) authCallback() error {
 		_, err := c.portalSignIn(profile.ID)
 		return err
 	}
-	var userID string
+	var userID, acceptedUserID string
 	var denied string
 	var avatar *string
 	if a := profile.AvatarURL(); a != "" {
@@ -164,6 +164,7 @@ func (c *Ctx) authCallback() error {
 				return nil
 			}
 			if id != "" {
+				acceptedUserID = id
 				known = &auth.KnownUser{ID: id, Active: true}
 			} else if fromInvite {
 				denied = "invite_unavailable"
@@ -184,6 +185,7 @@ func (c *Ctx) authCallback() error {
 		c.S.log.Error("sign-in failed", "error", err)
 		return c.loginRedirect("discord")
 	}
+	c.inviteAcceptedDM(acceptedUserID)
 	if denied == "invite_unavailable" {
 		http.Redirect(c.W, c.R, "/onboarding?unavailable=1", http.StatusFound)
 		return nil

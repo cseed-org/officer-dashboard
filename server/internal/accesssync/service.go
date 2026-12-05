@@ -18,7 +18,7 @@ import (
 // Alerter posts an operational alert at most once per key per hour (notify.Alerter).
 // Messages carry no email and no token.
 type Alerter interface {
-	Alert(ctx context.Context, key, msg string) bool
+	AlertFor(ctx context.Context, id, key, msg string) bool
 }
 
 // Service is the one background worker. Passes never overlap: a nudge during a pass makes
@@ -80,8 +80,12 @@ func (s *Service) step(name string) error {
 }
 
 func (s *Service) alert(ctx context.Context, key, msg string) {
+	s.alertFor(ctx, key, key, msg)
+}
+
+func (s *Service) alertFor(ctx context.Context, id, key, msg string) {
 	if s.Alerts != nil {
-		s.Alerts.Alert(ctx, key, msg)
+		s.Alerts.AlertFor(ctx, id, key, msg)
 	} else {
 		s.Log.Warn("access sync alert", "key", key)
 	}
@@ -352,7 +356,7 @@ func (s *Service) pass(ctx context.Context) (int64, bool, error) {
 	}
 	s.alertQuick(ctx, quickRemovals)
 	if newMissing > 0 {
-		s.alert(ctx, "access-sync-drift", "Someone removed people from the Cloudflare Access group by hand. They stay removed unless someone with Approve sign-in changes presses Restore access.")
+		s.alertFor(ctx, "access-sync-removed", "access-sync-drift", "Someone removed people from the Cloudflare Access group by hand. They stay removed unless someone with Approve sign-in changes presses Restore access.")
 	}
 	if plan.Drift && st.DriftAt == nil && !lifted {
 		s.alert(ctx, "access-sync-drift", "The Cloudflare Access group changed outside the dashboard. Removals now wait for someone with Approve sign-in changes.")
@@ -667,10 +671,10 @@ func (s *Service) failed(ctx context.Context, op string, err error) error {
 		s.alert(ctx, "access-group-missing", "The Cloudflare access sync is paused: its Access group no longer exists. Check the group ID, then resume it on the Officers page.")
 		return s.pause(ctx, "group_missing", err.Error())
 	case status == http.StatusBadRequest && op == "write":
-		s.alert(ctx, "access-sync-paused", "The Cloudflare access sync is paused: Cloudflare refused a write. Someone with Approve sign-in changes can resume it after checking the group.")
+		s.alertFor(ctx, "access-sync-write-refused", "access-sync-paused", "The Cloudflare access sync is paused: Cloudflare refused a write. Someone with Approve sign-in changes can resume it after checking the group.")
 		return s.pause(ctx, "rejected_write", err.Error())
 	case status >= 200 && status < 300:
-		s.alert(ctx, "access-sync-paused", "The Cloudflare access sync is paused: Cloudflare sent an unexpected answer. Someone with Approve sign-in changes can resume it after checking the group.")
+		s.alertFor(ctx, "access-sync-invalid-response", "access-sync-paused", "The Cloudflare access sync is paused: Cloudflare sent an unexpected answer. Someone with Approve sign-in changes can resume it after checking the group.")
 		return s.pause(ctx, "unexpected_answer", err.Error())
 	}
 	now := s.now()
@@ -728,7 +732,7 @@ func (s *Service) pause(ctx context.Context, reason, detail string) error {
 	})
 	s.Log.Warn("access sync paused", "reason", reason)
 	if reason == "verify" {
-		s.alert(ctx, "access-sync-paused", "The Cloudflare access sync is paused: a write didn't read back as planned. Someone with Approve sign-in changes can resume it after checking the group.")
+		s.alertFor(ctx, "access-sync-readback", "access-sync-paused", "The Cloudflare access sync is paused: a write didn't read back as planned. Someone with Approve sign-in changes can resume it after checking the group.")
 	}
 	if werr != nil {
 		return werr

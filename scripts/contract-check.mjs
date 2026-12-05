@@ -261,6 +261,22 @@ await call('setupStatus', {who: leadership});
   const cleared = await call('connectionDelete', {who: leadership, params: {name: 'google-oauth'}});
   if (cleared.json.connection.source !== 'none' || readdirSync(managedDir).length !== 0) fail(label, 'removing did not fall back to the host value', cleared.json);
 }
+{
+  const label = 'Discord messages';
+  const id = 'request.submitted';
+  const locked = 'host.backup.blocked';
+  await call('discordMessagesGet', {who: officer, expect: 403});
+  const before = await call('discordMessagesGet', {who: leadership});
+  const message = (r, key) => r.json.messages.find((m) => m.id === key);
+  if (message(before, id)?.enabled !== true || message(before, 'request.approved.dm')?.enabled !== false) fail(label, 'unexpected delivery defaults');
+  if (!message(before, locked)?.lockedReason) fail(label, 'missing backup alert lock');
+  await call('discordMessagesPut', {who: leadership, body: {messages: {[locked]: false}}, expect: 400});
+  const saved = await call('discordMessagesPut', {who: leadership, body: {messages: {[id]: false}}});
+  if (message(saved, id)?.enabled !== false) fail(label, 'switch did not save');
+  await call('discordMessagesPut', {who: leadership, body: {messages: {[id]: true}}});
+  const test = await call('discordMessageTest', {who: leadership, params: {id}});
+  if (test.json.ok !== false) fail(label, 'test should report that the webhook is unset');
+}
 // Drive storage settings are owner-only; with no Google account connected the root cannot be set.
 await call('driveStatus', {who: officer, expect: 403});
 await call('driveStatus', {who: leadership});

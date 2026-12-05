@@ -76,6 +76,9 @@ func (b *DiscordBot) call(ctx context.Context, path string, body any, out any) e
 func dmFailure(status, code int) *DMError {
 	msg := "Discord couldn't deliver the invite."
 	switch {
+	case code == 50278:
+		// The dashboard adds what to do instead (copy the link), once (D-29).
+		msg = "They're in the server but don't accept DMs from its members. Ask them to allow DMs from server members."
 	case code == 50007:
 		msg = "Discord couldn't deliver the invite: the bot and recipient must share a server, and they must allow DMs from its members."
 	case status == http.StatusForbidden && code == 0:

@@ -785,7 +785,12 @@ func (c *Ctx) notify(r *store.Request, action, comment string) {
 	default:
 		e.Type, e.Status = "request.status", r.Status
 	}
-	c.S.notifier().Notify(ctx, e, c.S.link(requestPage(r.ID), c.R))
+	link := c.S.link(requestPage(r.ID), c.R)
+	id := e.Type
+	if e.Type == "request.status" {
+		id = "request." + e.Status
+	}
+	c.S.sendPurchaseNotice(ctx, id, e, link)
 }
 
 // requestPage is the web app's page for one request (web/src/lib/routes.ts href.request).
@@ -858,6 +863,7 @@ func (c *Ctx) lifecycle(action string) error {
 	ctx := c.Context()
 	var detail RequestDetail
 	var after *store.Request
+	var decided bool
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
 		// Body reads may block across a demotion or deactivation. Financial writes,
 		// including leadership-only tolerance overrides, use authority at commit.
@@ -946,6 +952,7 @@ func (c *Ctx) lifecycle(action string) error {
 		// request back from buying to approved keeps the original approval time.
 		if (in.To == "approved" || in.To == "denied") && r.Status == "submitted" {
 			change.DecidedAt = &now
+			decided = true
 		}
 		if in.Settle != nil {
 			a := in.Settle.ActualCents
@@ -991,8 +998,12 @@ func (c *Ctx) lifecycle(action string) error {
 		c.notify(after, "submit", in.Comment)
 	case "approved":
 		c.notify(after, "approve", in.Comment)
+		if decided {
+			c.purchaseDecisionDM(after, discordPurchaseOK, "approved")
+		}
 	case "denied":
 		c.notify(after, "deny", in.Comment)
+		c.purchaseDecisionDM(after, discordPurchaseNo, "declined")
 	case "fulfilled", "reimbursed":
 		c.notify(after, "status", in.Comment)
 	}
