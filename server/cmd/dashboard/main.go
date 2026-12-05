@@ -157,7 +157,13 @@ type settings struct {
 	TolerancePercent, ToleranceCents string
 	AccessTeam, AccessAudience       string
 	AccessServiceAudience            string
-	TrustedProxies                   string // TRUSTED_PROXIES: CIDRs/IPs whose X-Forwarded-For is believed
+	// AccessMode is CLOUDFLARE_ACCESS_MODE; enforce when unset. AccessModeErr is set when
+	// the value is not one the dashboard accepts. Only serve refuses it (serve,
+	// buildServer), so a typo there does not stop migrate, backups, restores or the other
+	// subcommands that never check Access.
+	AccessMode     cloudflare.AccessMode
+	AccessModeErr  error
+	TrustedProxies string // TRUSTED_PROXIES: CIDRs/IPs whose X-Forwarded-For is believed
 	// ManagedDir is MANAGED_SECRETS_DIR, where keys saved in the dashboard live; Host holds
 	// what the host sets for each of those keys, the value a removed key falls back to.
 	ManagedDir string
@@ -222,6 +228,7 @@ func loadSettings(fs *flag.FlagSet, args []string, getenv func(string) string) (
 	s.DevAuthKey = env("DEV_AUTH_KEY", "")
 	s.AccessTeam, s.AccessAudience = env("CLOUDFLARE_ACCESS_TEAM_DOMAIN", ""), env("CLOUDFLARE_ACCESS_AUD", "")
 	s.AccessServiceAudience = env("CLOUDFLARE_ACCESS_SERVICE_AUD", "")
+	s.AccessMode, s.AccessModeErr = cloudflare.ParseAccessMode(env(cloudflare.AccessModeEnv, ""))
 	s.TrustedProxies = env("TRUSTED_PROXIES", "")
 	s.TolerancePercent, s.ToleranceCents = env("AGENT_SETTLEMENT_TOLERANCE_PERCENT", ""), env("AGENT_SETTLEMENT_TOLERANCE_CENTS", "")
 	s.AppURLSet = s.AppURL != ""
@@ -234,6 +241,22 @@ func loadSettings(fs *flag.FlagSet, args []string, getenv func(string) string) (
 	}
 	s.AppURL = strings.TrimRight(s.AppURL, "/")
 	return s, nil
+}
+
+// logAccessMode states at startup what the dashboard does with Cloudflare Access
+// assertions, so the log says which mode a restart came up in.
+func logAccessMode(log *slog.Logger, s settings, access *api.AccessVerifier) {
+	configured := s.AccessTeam != "" || s.AccessAudience != "" || s.AccessServiceAudience != ""
+	switch mode := access.Mode(); {
+	case mode == cloudflare.AccessEnforce:
+		log.Info("Cloudflare Access verification on: requests without a valid assertion are refused", "mode", string(mode), "team", s.AccessTeam)
+	case mode == cloudflare.AccessReport:
+		log.Warn("Cloudflare Access verification in report mode: refusals are logged with mode=report but no request is refused", "mode", string(mode), "team", s.AccessTeam)
+	case s.AccessMode == cloudflare.AccessOff && configured:
+		log.Info("Cloudflare Access verification off: "+cloudflare.AccessModeEnv+"=off, so the team domain and audience settings are ignored", "mode", string(mode))
+	default:
+		log.Info("Cloudflare Access verification off: CLOUDFLARE_ACCESS_TEAM_DOMAIN, CLOUDFLARE_ACCESS_AUD and CLOUDFLARE_ACCESS_SERVICE_AUD are not set", "mode", string(mode))
+	}
 }
 
 func atoiOr(s string, def int) int {
@@ -281,10 +304,14 @@ func buildServer(s settings, db *store.DB, log *slog.Logger) (*api.Server, error
 			return nil, err
 		}
 	}
-	access, err := api.NewAccessVerifier(s.AccessTeam, s.AccessAudience, s.AccessServiceAudience)
+	if s.AccessModeErr != nil {
+		return nil, s.AccessModeErr
+	}
+	access, err := api.NewAccessVerifierMode(s.AccessMode, s.AccessTeam, s.AccessAudience, s.AccessServiceAudience)
 	if err != nil {
 		return nil, err
 	}
+	logAccessMode(log, s, access)
 	cfg := api.Config{
 		Setup:          api.SetupConfig{BootstrapOwner: s.BootstrapDirector != "", DiscordWebhook: s.WebhookURL != "", DocsURL: s.SetupDocsURL},
 		Access:         access,
@@ -389,6 +416,9 @@ func serve(args []string, getenv func(string) string, log *slog.Logger) error {
 	s, err := loadSettings(fs, args, getenv)
 	if err != nil {
 		return err
+	}
+	if s.AccessModeErr != nil {
+		return s.AccessModeErr
 	}
 	s.DBPath, err = filepath.Abs(s.DBPath)
 	if err != nil {

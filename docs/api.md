@@ -576,7 +576,9 @@ the organization calendar shares events with) are separate and are never used fo
   `schoolEmail`), or capture enrols it when the person signs in with that school email or the
   personal email on record. A person's own profile save never enrols. Then:
   - **Capture.** When the server verifies Cloudflare Access (`CLOUDFLARE_ACCESS_TEAM_DOMAIN`,
-    `CLOUDFLARE_ACCESS_AUD`, `CLOUDFLARE_ACCESS_SERVICE_AUD`), a signed-in browser request
+    `CLOUDFLARE_ACCESS_AUD`, `CLOUDFLARE_ACCESS_SERVICE_AUD`, with `CLOUDFLARE_ACCESS_MODE`
+    `enforce` or `report`; in report mode a request whose assertion is refused is let through
+    but its email is never used), a signed-in browser request
     whose verified assertion carries an `email` claim is compared with the account (rules
     below). A change is audited as `access_email.captured` on the user, and the sync's
     roster generation moves. Capture never replaces an email someone has and never takes an

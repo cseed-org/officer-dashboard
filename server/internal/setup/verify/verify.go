@@ -1,6 +1,6 @@
 // Package verify is what `dashboard setup verify` checks and how it reports them: each
-// check is ok, a problem, or could not be checked, with what was found, what was
-// expected and what to do. The probes here only read: they send GET requests (and the
+// check is ok, a problem, could not be checked, or for information, with what was found,
+// what was expected and what to do. The probes here only read: they send GET requests (and the
 // OAuth checks of mcpcheck.Run, which change nothing) and never write to the host,
 // Cloudflare or Discord.
 package verify
@@ -20,6 +20,13 @@ const (
 	OK        Status = "ok"
 	Problem   Status = "problem"
 	Unchecked Status = "could not check"
+	// Info is a check that found nothing wrong but a state worth knowing, such as a
+	// setting deliberately left in a transitional mode. It never changes the exit code.
+	Info Status = "info"
+	// Pending is a check that found nothing wrong now but a step still to take later, such
+	// as Access report mode awaiting the switch to enforce. It is listed under "Needs your
+	// attention" with what to do, and never changes the exit code.
+	Pending Status = "pending"
 )
 
 // Check is one line of the report. Found and Expected are plain sentences; Do holds one
@@ -118,6 +125,21 @@ func (r *Report) Write(w io.Writer, hide ...string) error {
 			}
 			d = append(d, label+do)
 		}
+		if c.Status == Info {
+			// Listed under "For information" as one line: the finding, then what to do
+			// before it matters, so a fix (such as for settings ignored while Access is off)
+			// is not lost.
+			line := c.Found
+			for i, do := range c.Do {
+				if i == 0 {
+					line += "; what to do: " + do
+				} else {
+					line += "; or: " + do
+				}
+			}
+			items = append(items, plan.Attention{Kind: string(c.Status), Title: c.Section + ": " + c.Name, Detail: []string{line}, Info: true})
+			continue
+		}
 		items = append(items, plan.Attention{Kind: string(c.Status), Title: c.Section + ": " + c.Name, Detail: d})
 	}
 	if len(items) > 0 {
@@ -126,11 +148,20 @@ func (r *Report) Write(w io.Writer, hide ...string) error {
 		plan.WriteAttention(&att, items)
 		b.WriteString(att.String())
 	}
-	fmt.Fprintf(&b, "\n%d ok, %d %s, %d could not be checked.\n", r.Count(OK), r.Count(Problem), plural(r.Count(Problem), "problem", "problems"), r.Count(Unchecked))
-	switch r.Code() {
-	case 0:
+	fmt.Fprintf(&b, "\n%d ok, %d %s, %d could not be checked", r.Count(OK), r.Count(Problem), plural(r.Count(Problem), "problem", "problems"), r.Count(Unchecked))
+	if n := r.Count(Pending); n > 0 {
+		fmt.Fprintf(&b, ", %d pending", n)
+	}
+	if n := r.Count(Info); n > 0 {
+		fmt.Fprintf(&b, ", %d for information", n)
+	}
+	b.WriteString(".\n")
+	switch {
+	case r.Code() == 0 && r.Count(Pending) > 0:
+		b.WriteString("No problem found; the pending items above are steps still to take.\n")
+	case r.Code() == 0:
 		b.WriteString("The install works as the documentation describes.\n")
-	case 3:
+	case r.Code() == 3:
 		b.WriteString("No problem found, but not everything could be checked: see the items above.\n")
 	}
 	out := b.String()

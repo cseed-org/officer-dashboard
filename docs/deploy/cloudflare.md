@@ -235,7 +235,11 @@ creating both protected applications, copy their Application Audience (AUD) valu
 The service AUD is accepted only for `/api/ingest` and `/api/agent` and their descendants;
 all other protected paths require the browser AUD. These are separate from the service
 Client ID/Secret below. Leave all three unset until both Access applications work;
-partial configuration refuses dashboard startup.
+partial configuration refuses dashboard startup. Add `CLOUDFLARE_ACCESS_MODE=report` with
+them (setup does when it writes them and no mode is set): the dashboard then logs each
+assertion it would refuse but refuses nothing, until you
+[switch to enforce](updating.md#re-enable-access-verification). `CLOUDFLARE_ACCESS_MODE=off`
+turns verification off while leaving the three settings in place.
 
 **Two kinds of token.** Each bot needs this Cloudflare service token, to get past Access, and its
 own **dashboard token**, so the dashboard lets it in. An officer with **Audit log and tokens** creates the
@@ -424,7 +428,7 @@ and on one that is already running:
 | The `Officer Dashboard` allow policy | A new install gets the group in the policy when setup creates it. On an existing install setup **adds this one group** to the policy, beside `Officers` and `Launchpad`, and changes nothing else. It is the only change setup ever makes to an Access policy that exists; it never removes an include |
 | The sync's token | You create it (setup cannot: see below) and pass its file with `--access-sync-token-file`. Setup installs it as `secrets/app/cloudflare-access-sync-token`, owner `10001:10001`, mode `0400`. It is never printed and never given on a command line |
 | `dashboard.env` | Writes `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE`, `CLOUDFLARE_ACCESS_SYNC_GROUP_ID` and `CLOUDFLARE_ACCOUNT_ID` together, only once the group, the policy and the token file are all in place, so the dashboard is never left with a partial set |
-| Access verification | Writes `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD` and `CLOUDFLARE_ACCESS_SERVICE_AUD` together (step 5, "origin assertion verification"). With them the dashboard also learns which email a person signed in to Cloudflare with |
+| Access verification | Writes `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD` and `CLOUDFLARE_ACCESS_SERVICE_AUD` together (step 5, "origin assertion verification"), with `CLOUDFLARE_ACCESS_MODE=report` when no mode is set, so the first restart refuses nobody. A mode that is set is never changed. With them the dashboard also learns which email a person signed in to Cloudflare with |
 
 **Why you create the token.** A token that can create other tokens needs Cloudflare's
 **API Tokens: Edit** permission (the "Create Additional Tokens" template) or **Account API

@@ -219,8 +219,9 @@ func (c *Ctx) orgSetupProgressPut() error {
 
 // SignInEmailDTO is the caller's own school email, for organization setup: it is their
 // sign-in email unless an admin has switched them to their personal one (UsesPersonal).
-// Verified says the server checks Cloudflare Access assertions: the email then comes from
-// the caller's own sign-in and is shown read-only; without it the caller types it.
+// Verified says the server enforces Cloudflare Access assertions: the email then comes from
+// the caller's own sign-in and is shown read-only; without it (verification off, or report
+// mode, where a request may carry no assertion) the caller types it.
 type SignInEmailDTO struct {
 	Email        *string `json:"email"`
 	Verified     bool    `json:"verified"`
@@ -228,7 +229,7 @@ type SignInEmailDTO struct {
 }
 
 func (c *Ctx) signInEmailDTO(u *store.User) SignInEmailDTO {
-	return SignInEmailDTO{Email: u.SchoolEmail, Verified: c.S.cfg.Access != nil, UsesPersonal: u.AccessUsePersonal}
+	return SignInEmailDTO{Email: u.SchoolEmail, Verified: c.S.cfg.Access.Enforcing(), UsesPersonal: u.AccessUsePersonal}
 }
 
 // orgSetupSignInEmail reads leadership's own school email.
@@ -283,7 +284,7 @@ func (c *Ctx) orgSetupSignInEmailPut() error {
 			out = c.signInEmailDTO(me)
 			return nil
 		}
-		if c.S.cfg.Access != nil && me.SchoolEmail != nil {
+		if c.S.cfg.Access.Enforcing() && me.SchoolEmail != nil {
 			return conflict("Your school email is the address you signed in to Cloudflare with. To change it, edit your own record on the Officers page.")
 		}
 		patch, _, err := c.userEmailPatch(ctx, q, me, ch, true)

@@ -44,7 +44,8 @@ Compose also sets the dashboard's `APP_URL`, `ADDR` (`:8090`) and `TRUSTED_PROXI
 | `SETUP_DOCS_URL` | optional | CSEED repository configuration guide | Settings → Advanced documentation link; override for your own documentation |
 | `DB_PATH` (`-db`) | set for you | `./data/dashboard.db` | the SQLite file (its folder is created); resolved to an absolute path and logged at server startup. The container sets `/data/dashboard.db`, the systemd unit `/var/lib/officer-dashboard/dashboard.db` |
 | `TRUSTED_PROXIES` | set for you in compose | loopback (`127.0.0.0/8`, `::1`) | comma-separated addresses or ranges of reverse proxies whose `X-Forwarded-For` names the visitor, for per-visitor rate limits. Read right to left, skipping trusted hops, so a visitor can't fake it. A malformed entry stops startup. Set it when your proxy is not on the same machine's loopback (a Docker network, for example `172.16.0.0/12`). A request a trusted proxy forwards with a host other than `APP_URL`'s is logged once as a warning |
-| `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD`, `CLOUDFLARE_ACCESS_SERVICE_AUD` | written by `scripts/setup apply`; set all three together | unset | enables Cloudflare Access RS256 assertion verification on browser/API paths. [`scripts/setup apply`](#setup-apply-scriptssetup-apply) writes all three once the Officer Dashboard application and its services application exist (team domain from the Zero Trust organization, audiences from the two applications), and keeps values that are already set. Use the bare team hostname (`team.cloudflareaccess.com`) and the browser application audience in `CLOUDFLARE_ACCESS_AUD`. Set `CLOUDFLARE_ACCESS_SERVICE_AUD` to the separate service application audience for `/api/ingest`, `/api/agent` and their descendants; other protected paths use the browser audience. Missing, invalid, expired or wrong-audience assertions return 401. Team HTTPS signing keys are cached; redirects and token-provided key URLs are refused. OAuth discovery, registration, token and MCP paths retain their own authentication; `/api/health` stays open for probes. Dashboard sessions and service/OAuth tokens remain required. Assertions for one application cannot authorize the other route group. Existing installations enabling verification must add the service audience before restarting; partial configuration refuses startup. Live ingress and Access policy were not verified |
+| `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD`, `CLOUDFLARE_ACCESS_SERVICE_AUD` | written by `scripts/setup apply`; set all three together | unset | enables Cloudflare Access RS256 assertion verification on browser/API paths. [`scripts/setup apply`](#setup-apply-scriptssetup-apply) writes all three once the Officer Dashboard application and its services application exist (team domain from the Zero Trust organization, audiences from the two applications), and keeps values that are already set. Use the bare team hostname (`team.cloudflareaccess.com`) and the browser application audience in `CLOUDFLARE_ACCESS_AUD`. Set `CLOUDFLARE_ACCESS_SERVICE_AUD` to the separate service application audience for `/api/ingest`, `/api/agent` and their descendants; other protected paths use the browser audience. Missing, invalid, expired or wrong-audience assertions return 401 in `enforce` mode (see `CLOUDFLARE_ACCESS_MODE`). Team HTTPS signing keys are cached; redirects and token-provided key URLs are refused. OAuth discovery, registration, token and MCP paths retain their own authentication; `/api/health` stays open for probes. Dashboard sessions and service/OAuth tokens remain required. Assertions for one application cannot authorize the other route group. Existing installations enabling verification must add the service audience before restarting; partial configuration refuses startup. Live ingress and Access policy were not verified |
+| `CLOUDFLARE_ACCESS_MODE` | optional; `scripts/setup apply` writes `report` when it turns verification on | `enforce` | what the dashboard does with an assertion that does not verify, once the three settings above are set. `enforce` refuses the request (401). `report` verifies and logs every refusal as `enforce` would, with `mode=report`, but lets the request through; sign-in emails are still captured from assertions that do verify. `off` ignores the three settings even when they are set, so `scripts/setup apply` writing them back cannot turn verification on. Any other value stops startup. Setup never changes a mode that is set, and `scripts/setup verify` reports it. The startup log states the mode. To turn verification on safely, see [Re-enable Access verification](deploy/updating.md#re-enable-access-verification) |
 
 ### Optional features
 
@@ -364,7 +365,7 @@ updater, which restarts the stack).
 | [`kit`](#recovery-kit-scriptssetup-kit) | `BACKUP_AGE_RECIPIENT` only, and only while it is unset | a recipient that is set, in any spelling | 0 done; 1 refused or failed (nothing written); 2 usage; 130 interrupted |
 | [`export`](#move-to-another-machine-scriptssetup-export-and-import) | one new encrypted bundle file, mode 0600 | the install (it only reads); a file already at the bundle's path | 0 done; 1 refused or failed (no bundle kept); 2 usage |
 | [`import`](#move-to-another-machine-scriptssetup-export-and-import) | the bundle's files into this deploy directory, after the old-host check | any file that exists (a difference is a conflict, and nothing is written); it never runs `migrate` | 0 done or nothing to do; 1 refused or failed; 2 usage |
-| [`verify`](#check-the-install-scriptssetup-verify) | nothing | anything | 0 every check ok; 1 a problem; 2 usage; 3 no problem, but something could not be checked |
+| [`verify`](#check-the-install-scriptssetup-verify) | nothing | anything | 0 no problem (every check ok, pending or for information); 1 a problem; 2 usage; 3 no problem, but something could not be checked |
 | `install-units` | the two updater units under `/etc/systemd/system`, and the timer turned on only if you say yes | a unit that differs from the one it would write (reported) | 0 done; 1 refused |
 
 ## Setup preview (`dashboard setup --dry-run`)
@@ -514,7 +515,7 @@ partial set, and a setting that already holds another value is reported as a
 
 | Set | Settings | Written when |
 | --- | --- | --- |
-| Access verification | `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD`, `CLOUDFLARE_ACCESS_SERVICE_AUD` | the Officer Dashboard application and its services application read back, with a team domain and two different audience tags |
+| Access verification | `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD`, `CLOUDFLARE_ACCESS_SERVICE_AUD`, and `CLOUDFLARE_ACCESS_MODE=report` when this run turns verification on and no mode is set | the Officer Dashboard application and its services application read back, with a team domain and two different audience tags. A mode that is set (`off`, `report` or `enforce`) is never changed |
 | Sign-in sync | `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE`, `CLOUDFLARE_ACCESS_SYNC_GROUP_ID`, `CLOUDFLARE_ACCOUNT_ID` | the sign-in group exists, an allow policy of the Officer Dashboard application includes it, and the sync's token file is on the host with owner 10001 and mode 0400 |
 
 The sync's token is one you create, with only **Account** → **Access: Groups** →
@@ -1019,9 +1020,11 @@ runs with the deploy directory mounted read-only.
   Whether the sign-in group and its place in the allow policy still exist in
   Cloudflare is what `scripts/setup preview` shows: verify carries no Cloudflare token.
 - **Never changes:** anything, on the host, in Cloudflare or in Discord.
-- **Exit codes:** 0 every check ok; 1 a problem; 2 usage; 3 no problem, but something
-  could not be checked. Each item under "Needs your attention" says what was found,
-  what was expected and what to do.
+- **Exit codes:** 0 no problem (every check ok, pending or for information); 1 a
+  problem; 2 usage; 3 no problem, but something could not be checked. Each item under
+  "Needs your attention" says what was found, what was expected and what to do. A
+  `pending` item (Access report mode, until it is switched to enforce) is a step still to
+  take, and items under "For information" need nothing now; neither changes the exit code.
 
 ## Recovery kit (`scripts/setup kit`)
 

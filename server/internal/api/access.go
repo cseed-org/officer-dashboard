@@ -4,6 +4,10 @@ package api
 // bearer authorization remain mandatory; an Access identity never becomes a user. The one
 // thing taken from a verified assertion is the email the person signed in with, which
 // fills an account's empty sign-in email (access_capture.go); it never signs anyone in.
+//
+// CLOUDFLARE_ACCESS_MODE chooses what a refusal does: enforce (the default) answers 401,
+// report logs it exactly as enforce would and lets the request through, so verification can
+// be turned on without risking an outage, and off builds no verifier at all.
 import (
 	"context"
 	"crypto"
@@ -35,6 +39,8 @@ type AccessVerifier struct {
 	fetched   time.Time
 	nextFetch time.Time
 	refusals  refusalLog
+	// mode is enforce or report (CLOUDFLARE_ACCESS_MODE); off never makes a verifier.
+	mode cloudflare.AccessMode
 }
 
 // accessClockLeeway is how far the host clock may differ from Cloudflare's before a token
@@ -81,8 +87,45 @@ func NewAccessVerifier(domain, audience, serviceAudience string) (*AccessVerifie
 		return nil, errors.New("CLOUDFLARE_ACCESS_TEAM_DOMAIN must be a team.cloudflareaccess.com hostname and CLOUDFLARE_ACCESS_AUD and CLOUDFLARE_ACCESS_SERVICE_AUD must be different application audiences")
 	}
 	return &AccessVerifier{domain: domain, issuer: "https://" + domain, audience: audience, serviceAudience: serviceAudience,
-		client: &http.Client{}}, nil
+		client: &http.Client{}, mode: cloudflare.AccessEnforce}, nil
 }
+
+// NewAccessVerifierMode is NewAccessVerifier under CLOUDFLARE_ACCESS_MODE. Off gives no
+// verifier whatever the three settings say, and checks none of them, so settings written
+// back by `scripts/setup apply` cannot turn verification on. Report gives a verifier that
+// logs refusals but never refuses (withAccess). Enforce, or an empty mode, is
+// NewAccessVerifier.
+func NewAccessVerifierMode(mode cloudflare.AccessMode, domain, audience, serviceAudience string) (*AccessVerifier, error) {
+	if mode == "" {
+		mode = cloudflare.AccessEnforce // unset means enforce, as in cloudflare.ParseAccessMode
+	}
+	switch mode {
+	case cloudflare.AccessOff:
+		return nil, nil
+	case cloudflare.AccessEnforce, cloudflare.AccessReport:
+	default:
+		return nil, errors.New("unknown Cloudflare Access mode " + string(mode))
+	}
+	v, err := NewAccessVerifier(domain, audience, serviceAudience)
+	if v != nil {
+		v.mode = mode
+	}
+	return v, err
+}
+
+// Mode is what the verifier does with a refused assertion: enforce (401) or report (log
+// and let through). A nil verifier is off.
+func (v *AccessVerifier) Mode() cloudflare.AccessMode {
+	if v == nil {
+		return cloudflare.AccessOff
+	}
+	return v.mode
+}
+
+// Enforcing reports whether a request without a valid assertion is refused. Only then can
+// the rest of the server rely on every browser request carrying a verified email; in report
+// mode a request may arrive with none, so it is treated as if verification were off.
+func (v *AccessVerifier) Enforcing() bool { return v != nil && v.mode != cloudflare.AccessReport }
 
 func (v *AccessVerifier) key(ctx context.Context, kid string, now time.Time, log *slog.Logger) *rsa.PublicKey {
 	v.mu.Lock()
@@ -290,6 +333,12 @@ func (s *Server) withAccess(next http.Handler) http.Handler {
 			who, err := v.verify(r.Context(), token, audience, s.now(), s.log)
 			if err != nil {
 				v.logRefusal(s.log, s.now(), r.URL.Path, source, audience, err)
+				if v.mode == cloudflare.AccessReport {
+					// Report mode: the refusal is logged and the request goes on as if
+					// verification were off. No email is taken from a refused assertion.
+					next.ServeHTTP(w, r)
+					return
+				}
 				w.Header().Set("Cache-Control", "no-store")
 				writeError(w, fail(401, "unauthenticated", "Cloudflare Access authentication required"))
 				return
@@ -302,6 +351,7 @@ func (s *Server) withAccess(next http.Handler) http.Handler {
 			}
 			// The email a person signed in to Cloudflare with, for capture (access_capture.go).
 			// Only the site application's assertions carry one: the service paths never do.
+			// In report mode too: the assertion was verified, so its email is as good.
 			if audience == v.audience && who.Email != "" {
 				r = r.WithContext(context.WithValue(r.Context(), accessEmailKey{}, who.Email))
 			}
@@ -352,13 +402,14 @@ func (v *AccessVerifier) logTolerated(log *slog.Logger, now time.Time, path, aud
 		return
 	}
 	log.Warn("Cloudflare Access assertion accepted only by a tolerance 0.18.0 lacked", "tolerated", kinds, "app", app,
-		"path", logSafe(path, 120), "suppressed", suppressed)
+		"path", logSafe(path, 120), "suppressed", suppressed, "mode", string(v.Mode()))
 }
 
 // logRefusal writes one sanitized line saying why an assertion was refused: the reason
 // code, which application's audience was required (site or services, and its tag), where
 // the token came from (header, cookie or none), whether signing keys have been read, and
-// the token's own iss and aud values when it had any. Never the token or other claims.
+// the token's own iss and aud values when it had any, and the mode (in report mode the
+// request was let through regardless). Never the token or other claims.
 func (v *AccessVerifier) logRefusal(log *slog.Logger, now time.Time, path, source, audience string, err error) {
 	var r *accessRefusal
 	if !errors.As(err, &r) {
@@ -374,7 +425,7 @@ func (v *AccessVerifier) logRefusal(log *slog.Logger, now time.Time, path, sourc
 	}
 
 	attrs := []any{"reason", r.reason, "app", app, "expected_aud", audience, "expected_iss", v.issuer,
-		"path", logSafe(path, 120), "source", source, "keys_loaded", v.keysLoaded(), "suppressed", suppressed}
+		"path", logSafe(path, 120), "source", source, "keys_loaded", v.keysLoaded(), "suppressed", suppressed, "mode", string(v.Mode())}
 	if r.iss != "" || len(r.aud) > 0 {
 		auds := make([]string, 0, 4)
 		for i, a := range r.aud {

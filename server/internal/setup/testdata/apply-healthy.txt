@@ -78,6 +78,7 @@ Access verification in dashboard.env (the dashboard checks Cloudflare's signed a
   exists       dashboard.env CLOUDFLARE_ACCESS_TEAM_DOMAIN  
   exists       dashboard.env CLOUDFLARE_ACCESS_AUD  
   exists       dashboard.env CLOUDFLARE_ACCESS_SERVICE_AUD  
+  CLOUDFLARE_ACCESS_MODE=report is kept as it is; setup never changes it.
 
 Sign-in email sync (the dashboard adds each officer's sign-in email to its own Access group; the hand-typed Officers group is never touched):
   missing      secrets/app/cloudflare-access-sync-token  the sync's own Cloudflare API token. Create it in the Cloudflare dashboard (My Profile → API Tokens → Create Token → Create Custom Token) with only Account → Access: Groups → Edit on your account, put it in a file of its own, and run `scripts/setup apply --access-sync-token-file <file>` (docs/deploy/cloudflare.md step 11). Nothing of the sync was written, so it stays off: new officers get a sign-in code only once they are in the Officers group by hand.

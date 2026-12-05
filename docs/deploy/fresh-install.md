@@ -519,7 +519,7 @@ line for each under two headings:
 
 | Heading in the output | Settings | Written when |
 | --- | --- | --- |
-| **Access verification in dashboard.env** | `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD`, `CLOUDFLARE_ACCESS_SERVICE_AUD` | The Officer Dashboard application and its services application exist. The dashboard then checks that each request really came through Cloudflare Access, and learns which email the person signed in with |
+| **Access verification in dashboard.env** | `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD`, `CLOUDFLARE_ACCESS_SERVICE_AUD`, and `CLOUDFLARE_ACCESS_MODE=report` | The Officer Dashboard application and its services application exist. The dashboard then checks that each request really came through Cloudflare Access, and learns which email the person signed in with. It starts in report mode: refusals are logged, not enforced, until you [switch to enforce](updating.md#re-enable-access-verification) |
 | **Sign-in email sync** | `CLOUDFLARE_ACCESS_SYNC_TOKEN_FILE`, `CLOUDFLARE_ACCESS_SYNC_GROUP_ID`, `CLOUDFLARE_ACCOUNT_ID` | The sign-in group exists, the allow policy includes it, and the second token is installed as `secrets/app/cloudflare-access-sync-token` (owner `10001:10001`, mode `0400`) |
 
 Each set is written whole or not at all, and a setting that already has a value is
@@ -740,18 +740,28 @@ needs no Cloudflare token.
 <install-dir>/scripts/setup verify
 ```
 
-*You should see* a list of checks marked `ok`, ending with:
+*You should see* a list of checks marked `ok`, and one marked `pending`:
+**Access verification mode**, `report mode: switch to enforce after 24h with zero
+refusals`. Setup turned Cloudflare Access verification on in report mode, which checks
+every request but refuses none yet. The run ends with:
 
 ```text
-The install works as the documentation describes.
+No problem found; the pending items above are steps still to take.
 ```
 
-**The install passes when every line is `ok`, or when the only line that is not is
-the one described next.** Anything else under **Needs your attention** is a real
-finding: it says what was found, what was expected and what to do. (For scripts: it
-exits 0 when every check is ok, 1 on a problem, 3 when something could not be checked.)
+**The install passes when every line is `ok` or `pending`, or when the only line that
+is not is the one described next.** Anything else under **Needs your attention** is a
+real finding: it says what was found, what was expected and what to do. Lines under
+**For information** need nothing now. (For scripts: it exits 0 when no check is a
+problem, including pending and for-information ones, 1 on a problem, 3 when something
+could not be checked.)
 
 - *A challenge on the agent paths,* if you left Bot Fight Mode on in step C.
+
+After a day of normal use, finish the pending step: [Re-enable Access
+verification](updating.md#re-enable-access-verification) from step 3, which lists any
+refusals and switches to enforce. Once it is done, verify ends with `The install works
+as the documentation describes.`
 
 A run repeated within a minute may report "could not check", because its test
 requests count against the dashboard's own rate limits. Run it again whenever

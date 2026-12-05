@@ -332,8 +332,15 @@ not touched: it stays your break-glass list, so keep your own email in it.
    *You should see* a plan with exactly two steps, the group and its place in the
    policy, the question to type the hostname, `read back: ok` for both, and then
    `update` beside six settings under **Access verification in dashboard.env** and
-   **Sign-in email sync**. Run the same command a second time if you like: it reports
-   `Nothing to create` and `exists` six times, and changes nothing.
+   **Sign-in email sync**. When this run is the one turning verification on and the mode
+   was not set, the Access verification heading has a seventh row,
+   `update       dashboard.env CLOUDFLARE_ACCESS_MODE  = report`, followed by a line
+   starting `CLOUDFLARE_ACCESS_MODE=report: the dashboard checks every assertion and logs
+   each refusal, but refuses nothing yet.` Report mode refuses nothing, so this restart
+   cannot lock anyone out; [switch to enforce](#re-enable-access-verification) once the
+   log is clean. Run the same command a second time if you like: it reports
+   `Nothing to create`, `exists` six times and `CLOUDFLARE_ACCESS_MODE=report is kept as it
+   is; setup never changes it.`, and changes nothing.
 
 5. **Restart the dashboard** so it reads the new settings:
 
@@ -370,14 +377,94 @@ not touched: it stays your break-glass list, so keep your own email in it.
 it names the setting it refuses. `scripts/setup verify` names it too.
 
 *If every page answers "Cloudflare Access authentication required" (401) after step 5,*
-requests are reaching the dashboard without passing through its Cloudflare Access
-application, or the application was made again and has a new audience tag. To go back
-at once, comment out the three `CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `CLOUDFLARE_ACCESS_AUD`
-and `CLOUDFLARE_ACCESS_SERVICE_AUD` lines in `server/deploy/dashboard.env` (all three)
-and repeat step 5. Then run `preview` and compare.
+the dashboard is enforcing and requests are reaching it without passing through its
+Cloudflare Access application, or the application was made again and has a new audience
+tag. To go back at once, set `CLOUDFLARE_ACCESS_MODE=report` in
+`server/deploy/dashboard.env` (add the line, or change `enforce` to `report`) and repeat
+step 5. Requests are let through again, and every refusal is still logged with its reason,
+which is what you need to find the cause. Use `CLOUDFLARE_ACCESS_MODE=off` instead to stop
+checking altogether. Change the mode rather than commenting out the three
+`CLOUDFLARE_ACCESS_*` settings: `scripts/setup apply` treats a commented-out setting as
+missing and writes it back, while it never changes a mode that is set. Then run `preview`
+and compare, and follow
+[Re-enable Access verification](#re-enable-access-verification).
 
 *To turn the sync off again,* see
 [Pause, roll the token, turn it off](cloudflare.md#pause-roll-the-token-turn-it-off).
+
+## Re-enable Access verification
+
+Use this to turn Access verification on safely: on first enabling it, after the rollback
+above, or on an install where it was turned off by commenting out the three
+`CLOUDFLARE_ACCESS_*` settings. `CLOUDFLARE_ACCESS_MODE` says what the dashboard does with
+the assertion Cloudflare Access adds to each request, once all three settings are set:
+
+| Mode | A request without a valid assertion | Sign-in email capture |
+| --- | --- | --- |
+| `enforce` (the default when unset) | refused with 401, and logged | from verified assertions |
+| `report` | logged as `enforce` would refuse it (with `mode=report`), then let through | from verified assertions only; a refused one is never used |
+| `off` | not checked; the three settings are ignored even when set | none |
+
+Report mode never relaxes the dashboard's own sign-in: sessions, service tokens and OAuth
+tokens are required as always. An unknown value stops the dashboard at startup, like a
+partial set of the three settings. Two sign-in email rules apply only in `enforce` mode,
+because only then does every request carry a verified email: an owner may change their own
+sign-in email only to the address they signed in to Cloudflare with, and organization
+setup shows the owner's sign-in email read-only. In `report` and `off` the owner can type
+it, as on an install without verification.
+
+**Before going back to an older image** (one released before `CLOUDFLARE_ACCESS_MODE`
+existed, by hand or as in [Going back to an older version on
+purpose](#7-going-back-to-an-older-version-on-purpose)): an older dashboard ignores the
+mode and enforces whenever the three settings are set. Setting `report` or `off` is not
+enough there. Comment out the three `CLOUDFLARE_ACCESS_*` settings first, and do not run
+`scripts/setup apply` until you are back on a version that reads the mode.
+
+1. **Set report mode.** In `server/deploy/dashboard.env`, make sure the three settings are
+   set and not commented out (`scripts/setup apply` writes them, together with
+   `CLOUDFLARE_ACCESS_MODE=report` when the mode was not set), and set:
+
+   ```sh
+   CLOUDFLARE_ACCESS_MODE=report
+   ```
+
+   Run `<install-dir>/scripts/setup verify`: **Access verification mode** says `pending`,
+   `report mode: switch to enforce after 24h with zero refusals`. A **problem** on **Access verification settings** (an audience or team that
+   does not match the application Cloudflare sends people to) is what enforce would refuse;
+   fix that first.
+
+2. **Recreate the dashboard** so it reads the setting:
+
+   ```sh
+   cd <install-dir>/server/deploy
+   docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml up -d --force-recreate dashboard
+   ```
+
+   Its log says `Cloudflare Access verification in report mode` near the start.
+
+3. **Watch the log for at least 24 hours** of normal use, including a browser sign-in, an
+   agent or MCP call and a scheduled service call (ingest, purchasing agent). From
+   `<install-dir>/server/deploy`, list the refusals of the last day:
+
+   ```sh
+   docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml logs --since 24h dashboard | grep 'Cloudflare Access assertion refused'
+   ```
+
+   No output means no refusals. Each `Cloudflare Access assertion refused ... mode=report` line is a request enforce
+   would have refused. It names the `reason` (`missing_assertion`, `wrong_audience`,
+   `wrong_issuer`, `expired`, `not_yet_valid`, `bad_signature`, `keys_unavailable`,
+   `malformed`), the application (`app=site` or `app=services`), the path and the token's
+   own issuer and audience. Lines are rate-limited to one per reason and application every
+   10 seconds; `suppressed` counts the rest. `accepted only by a tolerance` lines are not
+   refusals: they name a tolerance the request needed. Fix what the refusals point to (an
+   application made again with a new audience tag, a path reaching the dashboard outside
+   Cloudflare), recreate, and watch another 24 hours.
+
+4. **Switch to enforce once there are zero refusals** in a full day: set
+   `CLOUDFLARE_ACCESS_MODE=enforce` and recreate the dashboard as in step 2. Keep the line
+   rather than removing it, so the file says which mode you chose. Its log says
+   `Cloudflare Access verification on`. Open the site in a browser and check that pages
+   still load; if they do not, set `report` again and recreate.
 
 ## What the updater does, step by step
 

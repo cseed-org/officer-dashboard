@@ -600,6 +600,10 @@ hand-typed Officers group throughout.
   the hostname, `scripts/setup verify` still passes (agent paths, service token),
   the container stays healthy, and a request that does not come through Cloudflare
   gets 401. This was off on the one real install until now.
+- [ ] Report mode on a live install: with `CLOUDFLARE_ACCESS_MODE=report`, a request that
+  does not come through Cloudflare still loads (with a session) and logs
+  `Cloudflare Access assertion refused ... mode=report`; a day of normal use logs no
+  refusal from real browser, agent and service traffic before switching to `enforce`.
 - [ ] The audience tags setup reads from the applications list (`aud`) are the ones in
   the assertion Cloudflare sends.
 - [ ] After the sync is started, how the placeholder shows on the Officers page

@@ -95,6 +95,81 @@ func TestApplyLeavesVerificationOffWhenSigningKeysAreUnavailable(t *testing.T) {
 	}
 }
 
+// An apply that turns verification on writes CLOUDFLARE_ACCESS_MODE=report with the three
+// settings, so the first restart refuses nobody, and the write-back of settings someone
+// commented out to stop an outage cannot quietly start enforcing again. A mode that is set
+// is never changed, and an install whose three settings are all set already (it may be
+// enforcing) gets no mode added.
+func TestApplyStartsVerificationInReportModeAndKeepsASetMode(t *testing.T) {
+	const (
+		team = "CLOUDFLARE_ACCESS_TEAM_DOMAIN=club.cloudflareaccess.com\n"
+		set  = team + "CLOUDFLARE_ACCESS_AUD=aud-site\nCLOUDFLARE_ACCESS_SERVICE_AUD=aud-services\n"
+		// What production holds after the rollback in docs/deploy/updating.md.
+		commented = "#CLOUDFLARE_ACCESS_TEAM_DOMAIN=club.cloudflareaccess.com\n#CLOUDFLARE_ACCESS_AUD=aud-site\n#CLOUDFLARE_ACCESS_SERVICE_AUD=aud-services\n"
+	)
+	for name, tc := range map[string]struct {
+		before, mode, says string
+		written            bool
+	}{
+		"fresh":                         {"APP_URL=https://dash.club.example\n", "report", "CLOUDFLARE_ACCESS_MODE=report: the dashboard checks every assertion and logs each refusal, but refuses nothing yet. After restarting, watch the refusals for a day of normal use (in server/deploy: `docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml logs --since 24h dashboard | grep 'Cloudflare Access assertion refused'`)", true},
+		"commented out after rollback":  {commented, "report", "refuses nothing yet", true},
+		"one of the three missing":      {team + "CLOUDFLARE_ACCESS_AUD=aud-site\n", "report", "refuses nothing yet", true},
+		"a commented-out mode":          {commented + "#CLOUDFLARE_ACCESS_MODE=off\n", "report", "refuses nothing yet", true},
+		"off":                           {commented + "CLOUDFLARE_ACCESS_MODE=off\n", "off", "CLOUDFLARE_ACCESS_MODE=off is kept as it is", true},
+		"report":                        {commented + "CLOUDFLARE_ACCESS_MODE=report\n", "report", "CLOUDFLARE_ACCESS_MODE=report is kept as it is", true},
+		"enforce chosen by hand":        {commented + "CLOUDFLARE_ACCESS_MODE=enforce\n", "enforce", "CLOUDFLARE_ACCESS_MODE=enforce is kept as it is", true},
+		"a value the dashboard refuses": {"CLOUDFLARE_ACCESS_MODE=Bogus\n", "Bogus", "problem      dashboard.env CLOUDFLARE_ACCESS_MODE  is \"Bogus\", which the dashboard does not accept: it will refuse to start", true},
+		"all three set, no mode":        {set, "", "CLOUDFLARE_ACCESS_MODE is not set, so the dashboard enforces", false},
+		"all three set, off":            {set + "CLOUDFLARE_ACCESS_MODE=off\n", "off", "CLOUDFLARE_ACCESS_MODE=off is kept as it is", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "dashboard.env")
+			if err := os.WriteFile(path, []byte(tc.before), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var out, stderr bytes.Buffer
+			deps := Deps{Stdout: &out, Stderr: &stderr, HTTPClient: withFakeSigningKeys(t, nil, 0)}
+			final := []plan.Action{
+				{ID: "access.app." + plan.AppSite, Kind: plan.OK, ExistingID: "site"},
+				{ID: "access.app." + plan.AppServices, Kind: plan.OK, ExistingID: "services"},
+			}
+			ids := cfprovision.AccessIDs{TeamDomain: "club.cloudflareaccess.com", SiteAUD: "aud-site", ServicesAUD: "aud-services"}
+			if code := accessHostValues(t.Context(), deps, dir, &memOwner{}, final, ids, "", ""); code != 0 {
+				t.Fatalf("exit %d: %s", code, stderr.String())
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			env := hostfiles.ParseEnv(raw)
+			for key, want := range map[string]string{envAccessTeam: "club.cloudflareaccess.com", envAccessAUD: "aud-site", envAccessSvcAUD: "aud-services"} {
+				if got, _ := env.Get(key); got != want {
+					t.Errorf("%s = %q, want %q", key, got, want)
+				}
+			}
+			if got, _ := env.Get(cloudflare.AccessModeEnv); got != tc.mode {
+				t.Errorf("%s = %q, want %q\n%s", cloudflare.AccessModeEnv, got, tc.mode, raw)
+			}
+			if !strings.Contains(out.String(), tc.says) {
+				t.Errorf("the output does not say %q:\n%s", tc.says, out.String())
+			}
+			if wrote := string(raw) != tc.before; wrote != tc.written {
+				t.Errorf("wrote %v, want %v:\n%s", wrote, tc.written, raw)
+			}
+			// A second run changes nothing: the mode it wrote is now one that is set.
+			again := string(raw)
+			out.Reset()
+			if code := accessHostValues(t.Context(), deps, dir, &memOwner{}, final, ids, "", ""); code != 0 {
+				t.Fatalf("second run exit %d", code)
+			}
+			if raw, _ := os.ReadFile(path); string(raw) != again {
+				t.Errorf("a second apply changed dashboard.env:\n%s", raw)
+			}
+		})
+	}
+}
+
 func TestVerifyChecksSigningKeys(t *testing.T) {
 	dir := t.TempDir()
 	config := envAccessTeam + "=club.cloudflareaccess.com\n" + envAccessAUD + "=aud-site\n" + envAccessSvcAUD + "=aud-services\n"
@@ -249,6 +324,10 @@ func TestAccessSettingsAreOnesTheDashboardAccepts(t *testing.T) {
 	}
 	if !cloudflare.ValidAccessTeamDomain(values["CLOUDFLARE_ACCESS_TEAM_DOMAIN"]) || values["CLOUDFLARE_ACCESS_AUD"] == values["CLOUDFLARE_ACCESS_SERVICE_AUD"] {
 		t.Errorf("verification settings = %v", values)
+	}
+	// A first enablement starts in report mode, which the dashboard accepts.
+	if mode, err := cloudflare.ParseAccessMode(r.envValues([]string{cloudflare.AccessModeEnv})[cloudflare.AccessModeEnv]); err != nil || mode != cloudflare.AccessReport {
+		t.Errorf("a new install's Access mode = %q (%v), want report", mode, err)
 	}
 	// A new install never edits a policy: the group is in it from the start.
 	for _, w := range r.acct.Writes() {
