@@ -27,7 +27,7 @@ func sinkRevisionMarker() string {
 
 // checkSinkRevision asks the backup Worker its revision (GET /version, authenticated like
 // every sink request) and alerts through the failure webhook when the Worker reports a
-// revision below the retention requirement, once per (reported, required) pair.
+// revision below the required feature support, once per (reported, required) pair.
 // A 404 identifies a Worker from before revision reporting. Other probe failures
 // are inconclusive. The check never blocks a snapshot or waits longer than versionTimeout.
 func checkSinkRevision(s *sink) {
@@ -53,7 +53,7 @@ func checkSinkRevision(s *sink) {
 	if raw, err := os.ReadFile(sinkRevisionMarker()); err == nil && strings.TrimSpace(string(raw)) == pair {
 		return
 	}
-	notify(fmt.Sprintf("The backup Worker runs revision %d. Backup uploads continue, and the new retention policy requires revision %d. "+
+	notify(fmt.Sprintf("The backup Worker runs revision %d. Backup uploads continue, and the features in this release require revision %d. "+
 		"Redeploy the Worker from this release (docs/deploy/fresh-install.md step 4.6).", rev, need))
 	_ = os.WriteFile(sinkRevisionMarker(), []byte(pair+"\n"), 0o600)
 }

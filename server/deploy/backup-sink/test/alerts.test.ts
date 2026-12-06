@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { Miniflare } from 'miniflare';
 import { readFileSync } from 'node:fs';
-import worker from '../src/index';
+import worker, { discordEnabled } from '../src/index';
 
 const bearer = 'test-secret-at-least-32-bytes-long';
 const hook = 'https://discord.invalid/api/webhooks/test/private';
@@ -11,7 +11,7 @@ let db: D1Database;
 beforeAll(async () => {
  mf = new Miniflare({ modules: true, script: 'export default {}', d1Databases: ['BACKUPS'] });
  db = await mf.getD1Database('BACKUPS');
- for (const migration of ['0001.sql', '0002.sql']) {
+ for (const migration of ['0001.sql', '0002.sql', '0003.sql']) {
   await db.exec(readFileSync('migrations/' + migration, 'utf8').replace(/--[^\n]*/g, '').replace(/\s+/g, ' '));
  }
 });
@@ -59,6 +59,7 @@ test('alerts on the first ciphertext chunk and stays silent on later chunks and 
  const res = await h.request('/snapshots/download/chunks/0?secret=private');
  expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
  expect(h.pending).toHaveLength(1);
+ await vi.waitFor(() => expect(release).toBeTypeOf("function"));
  release(Response.json({ id: "123" }));
  await h.flush();
  const init = h.send.mock.calls[0][1];
@@ -169,4 +170,35 @@ test('a failed D1 claim leaves the 401 intact and omits the exception', async ()
  expect(response.status).toBe(401);
  await pending;
  expect(warn.mock.calls).toEqual([['Rejected alert database claim failed']]);
+});
+
+
+test('Worker settings are authenticated, expire, and mute each Worker message independently', async () => {
+ const h = harness();
+ const ids = ['host.worker.read', 'host.worker.pruned', 'host.worker.rejected', 'host.test.worker'];
+ const messages = Object.fromEntries(ids.map(id => [id, false]));
+ const options = {method:'PUT', body:JSON.stringify({messages})};
+ expect((await h.request('/discord-settings', options, false)).status).toBe(401);
+ await h.flush();
+ const sentBefore = h.sent.length;
+ expect((await h.request('/discord-settings', options)).status).toBe(200);
+ try {
+  for (const id of ids) expect(await discordEnabled(db, id)).toBe(false);
+  expect(await discordEnabled(db, 'host.backup.failed')).toBe(true);
+  expect((await h.request('/verify-discord', {method:'POST'})).status).toBe(200);
+  expect(h.sent).toHaveLength(sentBefore);
+  await db.prepare('UPDATE discord_settings SET expires_at=0').run();
+  for (const id of ids) expect(await discordEnabled(db, id)).toBe(true);
+  expect((await h.request('/verify-discord', {method:'POST'})).status).toBe(200);
+  expect(h.sent).toHaveLength(sentBefore + 1);
+ } finally { await db.prepare('DELETE FROM discord_settings').run(); }
+});
+
+test('Worker settings failure preserves sending', async () => {
+ const broken = {prepare() { throw new Error('unavailable'); }} as unknown as D1Database;
+ expect(await discordEnabled(broken, 'host.worker.rejected')).toBe(true);
+ const h = harness();
+ for (const messages of [null, [], {'host.worker.read': 'false'}, {'request.submitted': false}]) {
+  expect((await h.request('/discord-settings', {method:'PUT', body:JSON.stringify({messages})})).status).toBe(400);
+ }
 });

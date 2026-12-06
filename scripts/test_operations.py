@@ -29,6 +29,21 @@ OLD = 'example/dashboard@sha256:' + 'a' * 64
 NEW = 'example/dashboard@sha256:' + 'b' * 64
 
 
+class DiscordSettingsTests(unittest.TestCase):
+    def test_muted_updater_does_not_post(self):
+        with patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '{"enabled":false}')) as read, patch.object(update.urllib.request, 'urlopen') as post:
+            self.assertTrue(update.notify('update failed', {'DISCORD_WEBHOOK_URL': 'https://discord.invalid/private'}, 'host.update.failed'))
+        self.assertEqual(read.call_args.args[0][-1], 'host.update.failed')
+        post.assert_not_called()
+
+    def test_missing_invalid_or_unreachable_settings_fail_open(self):
+        for result in [subprocess.CompletedProcess([], 1, ''), subprocess.CompletedProcess([], 0, 'invalid'), subprocess.CompletedProcess([], 0, '{"enabled":true}')]:
+            with patch.object(subprocess, 'run', return_value=result):
+                self.assertTrue(update.discord_enabled('host.update.failed'))
+        with patch.object(subprocess, 'run', side_effect=subprocess.TimeoutExpired('docker', 8)):
+            self.assertTrue(update.discord_enabled('host.update.failed'))
+
+
 class UpdateTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(dir=os.environ.get('PANE_SCRATCH_DIR'))
@@ -130,7 +145,7 @@ class UpdateTests(unittest.TestCase):
     def poll(self):
         cwd = Path.cwd()
         try:
-            with patch.object(update, 'run', self.run_command), patch.object(update, 'notify', lambda msg, _: self.alerts.append(msg)), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW]):
+            with patch.object(update, 'run', self.run_command), patch.object(update, 'notify', lambda msg, _, message_id=None: self.alerts.append(msg)), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW]):
                 update.main()
         finally:
             os.chdir(cwd)
@@ -323,7 +338,7 @@ class UpdateTests(unittest.TestCase):
 
     def assert_refused_before_stopping(self, reason, fix='scripts/setup host --yes'):
         messages = []
-        with patch.object(update, 'notify', lambda message, settings: messages.append(message)):
+        with patch.object(update, 'notify', lambda message, settings, message_id=None: messages.append(message)):
             with self.assertRaises(update.ManagedDirError) as raised:
                 with patch.object(update, 'run', self.run_command), patch('sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW]):
                     cwd = Path.cwd()

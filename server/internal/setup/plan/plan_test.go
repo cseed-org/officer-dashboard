@@ -70,11 +70,11 @@ func complete(d Desired) Observed {
 	o.BotFightMode = BotFightMode{Seen: Seen{Found: true}, On: no()}
 	o.D1 = Seen{Found: true, ID: "d1-uuid"}
 	// An apply lists the tables (a D1 query); Wrangler's migrations add d1_migrations.
-	o.D1Tables = Tables{Read: true, Names: []string{"_cf_KV", "budgets", "chunks", "d1_migrations", "rejected_alert", "snapshots", "sqlite_sequence"},
-		Triggers: []string{"reserve"}, Applied: []string{"0001.sql", "0002.sql"}, Definitions: migratedDefinitions(d)}
+	o.D1Tables = Tables{Read: true, Names: []string{"_cf_KV", "budgets", "chunks", "d1_migrations", "discord_settings", "rejected_alert", "snapshots", "sqlite_sequence"},
+		Triggers: []string{"reserve"}, Applied: []string{"0001.sql", "0002.sql", "0003.sql"}, Definitions: migratedDefinitions(d)}
 	o.Worker = Worker{Seen: Seen{Found: true, ID: d.Worker.Script}, D1BindingID: "d1-uuid", Secrets: []string{"BACKUP_BEARER_SECRET"}, WorkersDev: no(), PreviewURLs: no(),
 		CompatibilityDate: d.Worker.CompatibilityDate, CompatibilityFlags: d.Worker.CompatibilityFlags, HasModules: yes(),
-		Revision: "5", SetupUpload: true,
+		Revision: "6", SetupUpload: true,
 		Domain: WorkerDomain{Seen: Seen{Found: true, ID: "wd1"}, Service: d.Worker.Script}}
 	return o
 }
