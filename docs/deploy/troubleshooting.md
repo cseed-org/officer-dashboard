@@ -81,11 +81,13 @@ agent bypass rules must not expose it.
 
 ## Google calendar
 
+For all Google connections, use [Google setup](google.md), including its [troubleshooting table](google.md#troubleshooting).
+
 An owner or someone with **Manage connections** can inspect the connection in **Settings** → **Advanced** (`/settings#advanced`).
 
 | You see | What to check |
 | --- | --- |
 | Reconnect Google | Reconnect the org account and check the OAuth app's publishing status and account permissions. |
-| No Connect button | Configure the Google OAuth Client ID and secret file; see [Google setup](google-calendar.md#2-add-the-client-to-the-dashboard). |
-| `redirect_uri_mismatch` | Register `https://<your-hostname>/auth/org-google/callback` exactly. |
+| No Connect button | Configure the Google OAuth Client ID and secret file; see [Google setup](google.md#2-add-the-client-to-the-dashboard). |
+| `redirect_uri_mismatch` | Copy the exact server URI from the relevant Settings panel. Register all three [Google callbacks](google.md#1-cloud-console-checklist), including `/auth/drive-google/callback`, in the configured OAuth client. |
 | Sync or calendar-sharing failures | Inspect app logs and the officer's Google email; see [Organization calendar](../org-calendar.md). |

@@ -53,7 +53,7 @@ Each is off until set; the log says "not configured" at startup for each one tha
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | – | Google sign-in for calendars, per-officer sync (callback `${APP_URL}/auth/google/callback`) and the org calendar (callback `${APP_URL}/auth/org-google/callback`), set up in [Google calendar setup](deploy/google-calendar.md); and the Google account the dashboard stores files as (callback `${APP_URL}/auth/drive-google/callback`, connected by an owner in Settings → Advanced → Google connectors → Google Drive; see [Integrations](integrations.md#files-in-a-google-shared-drive)). On an install without `TOKEN_SEALING_KEY` the secret also seals stored Google tokens, so it cannot be changed without every Google connection being made again |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | – | Google sign-in for calendars, per-officer sync (callback `${APP_URL}/auth/google/callback`) and the org calendar (callback `${APP_URL}/auth/org-google/callback`), set up in [Google setup](deploy/google.md); and the Google account the dashboard stores files as (callback `${APP_URL}/auth/drive-google/callback`, connected by an owner in Settings → Advanced → Google connectors → Google Drive; see [Integrations](integrations.md#files-in-a-google-shared-drive)). On an install without `TOKEN_SEALING_KEY` the secret also seals stored Google tokens, so it cannot be changed without every Google connection being made again |
 | `TOKEN_SEALING_KEY` | – | the key stored Google tokens are sealed with: 32 random bytes in hex, as a file (`TOKEN_SEALING_KEY_FILE=/run/secrets/app/token-sealing-key`). `scripts/setup host` generates it once and never replaces it; see [Token sealing key](#token-sealing-key). Without it the Google OAuth client cannot be changed in Settings → Advanced → Google connectors |
 | `DRIVE_ROOT_FOLDER_ID` | – | the Shared Drive folder the dashboard files everything under. Usually chosen in Settings → Advanced → Google connectors → Google Drive (`/settings#drive`) instead; when set here it wins and Settings shows it read-only |
 | `DRIVE_QUOTA_BYTES` | `100e9` (100 GB) | the storage the daily Drive check measures usage against; owners get a Discord alert (through `DISCORD_WEBHOOK_URL`, else the log) at 70 %. A plain byte count or `e` notation |
@@ -283,7 +283,7 @@ fallback; personal display preferences do not affect imports.
 ## Organization Google calendars
 
 The org calendar reuses `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` and needs no
-other settings. Setup: [Google calendar setup](deploy/google-calendar.md). How it syncs:
+other settings. Setup: [Google setup](deploy/google.md). How it syncs:
 [Organization calendar](org-calendar.md).
 
 Cloudflared and build base images are pinned to multi-platform manifest digests in Compose and the Dockerfiles. Update the tag and digest together; `CLOUDFLARED_VERSION` is no longer an override. Application release selection remains separate.

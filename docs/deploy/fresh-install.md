@@ -1121,7 +1121,7 @@ only while no owner exists. For problems, see
 [ownership and recovery](../roles-and-permissions.md#dashboard-ownership-and-recovery).
 
 Open **Settings** → **Advanced** as the owner to see integration status and connect Google services.
-Follow [Google Calendar setup](google-calendar.md) and
+Follow [Google setup](google.md) and
 [Google Shared Drive setup](../deployment.md#file-storage-the-google-shared-drive-person-only-setup)
 for invites, file uploads, and the independent Drive backup copy. Optional
 notifications, invitation DMs, membership sync, and analytics are listed in
