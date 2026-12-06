@@ -156,7 +156,9 @@ daily snapshots (no monthly points) and does not expire old hourly ones by age.
 Each scheduled run also asks the Worker its revision (`GET /version`, given at most 10
 seconds). When the Worker reports a revision below the one the backup service needs,
 it alerts through `DISCORD_WEBHOOK_URL`, once for each pair of revisions (recorded in
-`.sink-revision-alert` beside the database). From 0.19.0 that is revision 5, so a
+`.sink-revision-alert` beside the database). Its own row, **Backup Worker needs
+redeploy** in [Discord messages](#discord-messages), controls this alert, so muting
+**Backup operation failed** does not hide it. From 0.19.0 that is revision 5, so a
 Worker deployed before 0.19.0 alerts once after the update, and `scripts/setup verify`
 keeps reporting it until the Worker is redeployed
 ([the 0.19.0 steps](deploy/updating.md#one-time-steps-after-updating-to-0190)). A

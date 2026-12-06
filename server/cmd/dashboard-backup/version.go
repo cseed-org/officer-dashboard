@@ -53,7 +53,7 @@ func checkSinkRevision(s *sink) {
 	if raw, err := os.ReadFile(sinkRevisionMarker()); err == nil && strings.TrimSpace(string(raw)) == pair {
 		return
 	}
-	notify(fmt.Sprintf("The backup Worker runs revision %d. Backup uploads continue, and the features in this release require revision %d. "+
+	notifyFor("host.backup.worker-revision", fmt.Sprintf("The backup Worker runs revision %d. Backup uploads continue, and the features in this release require revision %d. "+
 		"Redeploy the Worker from this release (docs/deploy/fresh-install.md step 4.6).", rev, need))
 	_ = os.WriteFile(sinkRevisionMarker(), []byte(pair+"\n"), 0o600)
 }

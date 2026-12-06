@@ -86,6 +86,7 @@ var discordMessages = []discordMessage{
 	{"host.backup.failed", "Backup operation failed", "A scheduled backup or a backup command failed or was skipped.", "host", true, false, hostBackup},
 	{"host.backup.paused", "Backups paused during shutdown", "The backup service is stopping and resumes on its next start.", "host", true, false, hostBackup},
 	{"host.backup.stopped", "Backup command interrupted", "Host shutdown interrupted a backup command.", "host", true, false, hostBackup},
+	{"host.backup.worker-revision", "Backup Worker needs redeploy", "The backup storage Worker runs an older revision than this release needs. Sent once per revision pair.", "host", true, false, hostBackup},
 	{"host.update.blocked", "Update blocked for recovery", "A previous update needs operator recovery before another update can start.", "host", true, false, hostUpdate},
 	{"host.update.preflight", "Update did not start", "Update preflight failed.", "host", true, false, hostUpdate},
 	{"host.update.cleanup", "Update cleanup needs attention", "The dashboard is healthy and temporary update files need attention.", "host", true, false, hostUpdate},
