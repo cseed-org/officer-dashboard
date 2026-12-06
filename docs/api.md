@@ -166,6 +166,8 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | POST | `/api/admin/access-sync/take-over/preview` | owner | — | `AccessTakeOverPreviewRequest` | `AccessTakeOverPreview` |
 | POST | `/api/admin/access-sync/take-over` | owner | — | `AccessTakeOverRequest` | `AccessTakeOverResponse` |
 | POST | `/api/admin/access-sync/release` | owner | — | `AccessSyncReleaseRequest` | `AccessSyncOkResponse` |
+| GET | `/api/admin/agents` | `manage_connections` (browser session) | — | — | `AdminAgentsResponse` |
+| DELETE | `/api/admin/agents/:id` | `manage_connections` (browser session) | — | — | `OkResponse` |
 | GET | `/api/me/agents` | officer | — | — | `ConnectedAgentsResponse` |
 | DELETE | `/api/me/agents/:id` | officer | — | — | `OkResponse` |
 | GET | `/api/agent/jobs` | token:agent:jobs | `AgentJobsQuery` | — | `AgentJobsResponse` |
@@ -1224,3 +1226,5 @@ actor, the source and the non-secret values.
 - `GET /api/settings/discord-messages` lists Discord message settings for browser sessions with Manage connections.
 - `PUT /api/settings/discord-messages` updates the supplied `{messages: {<id>: boolean}}` entries and audits each change. Locked messages stay on.
 - `POST /api/settings/discord-messages/{id}/test` sends a labeled sample for a dashboard channel message and returns `{ok, message}`.
+
+Admin agent management lists every user's unrevoked connections with unexpired refresh tokens, including user, client name, scopes (`dashboard`), connection time and last use. Revocation invalidates access and refresh tokens immediately and writes `agent.revoked` to the audit log with the actor and target user. Personal agent routes remain restricted to the caller's own connections.

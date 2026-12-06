@@ -188,6 +188,8 @@ const ENDPOINTS: Record<EndpointName, { method: 'GET' | 'POST' | 'PUT' | 'PATCH'
   accessSyncTakeOverPreview: { method: 'POST', path: '/api/admin/access-sync/take-over/preview' },
   accessSyncTakeOver: { method: 'POST', path: '/api/admin/access-sync/take-over' },
   accessSyncRelease: { method: 'POST', path: '/api/admin/access-sync/release' },
+  adminAgents: { method: 'GET', path: '/api/admin/agents' },
+  adminAgentRevoke: { method: 'DELETE', path: '/api/admin/agents/:id' },
   agentsList: { method: 'GET', path: '/api/me/agents' },
   agentDisconnect: { method: 'DELETE', path: '/api/me/agents/:id' },
   search: { method: 'GET', path: '/api/search' },
