@@ -250,7 +250,7 @@ func TestMutedInvitationDMFallsBackToLink(t *testing.T) {
 	e.srv = New(e.cfg)
 	e.h = e.srv.Handler()
 	setDiscordSettings(e, map[string]bool{discordInvite: false})
-	invite := e.mustOK(e.post("/api/invites", inviteBody("discord"), e.director()))
+	invite := e.mustOK(e.post("/api/invites", inviteBody("dm"), e.director()))
 	if invite.str("dm", "status") != "skipped" || invite.str("link") == "" || len(dm.sent) != 0 {
 		t.Fatal("muted invitation did not fall back to link")
 	}
