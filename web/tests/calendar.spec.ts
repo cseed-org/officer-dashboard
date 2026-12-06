@@ -120,7 +120,8 @@ test('calendar: create, edit and delete an internal meeting with invitees', asyn
     await expect(editor.getByLabel(/^Starts/)).toHaveValue('14:00');
   }
   await expect(editor.getByLabel('Calendar')).toHaveValue('internal');
-  await expect(editor.getByLabel('Send invites')).not.toBeChecked();
+  // Invitations go out by default on both calendars (#188).
+  await expect(editor.getByLabel(/^Email invitations/)).toBeChecked();
   // Required title.
   await editor.getByRole('button', { name: 'Create meeting' }).click();
   await expect(editor.getByText('Give the meeting a title.')).toBeVisible();

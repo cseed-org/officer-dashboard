@@ -1,0 +1,151 @@
+package api
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// Q-1: club Events and Weekly Programs reach people as Google invitations. New Events invite
+// every officer; Programs invite nobody until teams are picked; drafts and tentative Events
+// invite nobody.
+
+func (e *testEnv) activeOfficerEmails() int {
+	e.t.Helper()
+	return int(e.scalar(`SELECT count(*) FROM users WHERE active=1 AND coalesce(calendar_email,email) LIKE '%@%'`).(int64))
+}
+
+func TestOrgAudienceEventsInviteEveryOfficerOncePublished(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	id := e.newEvent("Demo night")
+	e.srv.WaitBackground()
+	gid := e.orgGoogleID("event-" + id)
+	g, _ := f.event("events", gid)
+	if g.Summary != "[Events] [Draft] Demo night" || len(g.Attendees) != 0 {
+		t.Fatalf("a draft invites nobody: %q %d", g.Summary, len(g.Attendees))
+	}
+	f.clear()
+	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"status": "published"}, e.officer()))
+	e.srv.WaitBackground()
+	w := lastWrite(t, f, "PATCH", gid)
+	if w.Query != "sendUpdates=all" {
+		t.Fatal("publishing must send the invitations:", w.Query)
+	}
+	g, _ = f.event("events", gid)
+	if g.Summary != "[Events] Demo night" || len(g.Attendees) != e.activeOfficerEmails() {
+		t.Fatalf("published: %q, %d guests, want %d", g.Summary, len(g.Attendees), e.activeOfficerEmails())
+	}
+	if !strings.Contains(g.Description, "No reply (") {
+		t.Fatal("no guest list", g.Description)
+	}
+	// Editing the Event elsewhere keeps its audience.
+	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"location": "Hall B"}, e.officer()))
+	e.srv.WaitBackground()
+	r := e.mustOK(e.get("/api/orgcal/events?from=2026-11-01&to=2026-12-01&cal=events", e.officer()))
+	for i := range r.list("events") {
+		if r.str("events", i, "id") == "event-"+id && (r.str("events", i, "invitees", 0, "kind") != "all" || r.at("events", i, "sendInvites") != true) {
+			t.Fatal("audience lost:", string(r.Raw))
+		}
+	}
+}
+
+func TestOrgAudienceLockedRowsAcceptOnlyInvitees(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	id := e.newEvent("Workshop")
+	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"status": "published"}, e.officer()))
+	e.srv.WaitBackground()
+	expectStatus(t, "title on a locked row", e.do("PATCH", "/api/orgcal/events/event-"+id, map[string]any{"title": "Renamed"}, e.officer()), 403)
+	f.clear()
+	r := e.mustOK(e.do("PATCH", "/api/orgcal/events/event-"+id, map[string]any{"invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}}, e.officer()))
+	if r.str("event", "title") != "Workshop" {
+		t.Fatal(string(r.Raw))
+	}
+	e.srv.WaitBackground()
+	g, _ := f.event("events", e.orgGoogleID("event-"+id))
+	if len(g.Attendees) != 1 || g.Attendees[0].Email != "priya@example.org" {
+		t.Fatal("audience change not pushed", g.Attendees)
+	}
+	if q := lastWrite(t, f, "PATCH", "/calendars/events/").Query; q != "sendUpdates=all" {
+		t.Fatal("removed guests must hear about it:", q)
+	}
+	expectStatus(t, "all with a ref", e.do("PATCH", "/api/orgcal/events/event-"+id, map[string]any{"invitees": []any{map[string]any{"kind": "all", "ref": "x"}}}, e.officer()), 400)
+}
+
+func TestOrgAudienceProgramsStartEmptyAndTakeTeams(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	who := e.officer()
+	r := e.mustOK(e.post("/api/programs", map[string]any{"trackId": "buildspace", "name": "Lab", "weekday": 2, "startTime": "10:00", "durationMin": 60, "startsOn": "2026-11-01", "endsOn": "2026-11-30"}, who))
+	pid := "program-" + r.str("program", "id")
+	e.srv.WaitBackground()
+	g, _ := f.event("programs", e.orgGoogleID(pid))
+	if len(g.Attendees) != 0 || g.Summary != "[Programs] Lab" {
+		t.Fatal("a new program invites nobody", g.Summary, g.Attendees)
+	}
+	team := e.scalar(`SELECT subteam_id FROM officer_subteams WHERE user_id='user-priya' LIMIT 1`).(string)
+	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+pid, map[string]any{"invitees": []any{map[string]any{"kind": "subteam", "ref": team}}}, who))
+	e.srv.WaitBackground()
+	g, _ = f.event("programs", e.orgGoogleID(pid))
+	found := false
+	for _, a := range g.Attendees {
+		found = found || a.Email == "priya@example.org"
+	}
+	if !found {
+		t.Fatal("team not invited", g.Attendees)
+	}
+	// Editing the program keeps the team.
+	e.mustOK(e.do("PATCH", "/api/programs/"+r.str("program", "id"), map[string]any{"location": "Lab 2"}, who))
+	e.srv.WaitBackground()
+	if n := e.scalar(`SELECT count(*) FROM org_cal_invitees WHERE event_id=?`, pid).(int64); n != 1 {
+		t.Fatal("program edit dropped its audience")
+	}
+}
+
+func TestOrgAudienceLockedRSVPDoesNotRepushButEditsRevert(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	id := e.newEvent("Social")
+	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"status": "published"}, e.officer()))
+	e.srv.WaitBackground()
+	gid := e.orgGoogleID("event-" + id)
+	f.rsvp("events", gid, "priya@example.org", "accepted")
+	f.clear()
+	e.syncOrg(6 * time.Minute)
+	if n := len(f.writes("PATCH", gid)); n != 0 {
+		t.Fatal("an answer re-pushed the Event at once", n)
+	}
+	e.syncOrg(3 * time.Minute)
+	w := lastWrite(t, f, "PATCH", gid)
+	g, _ := f.event("events", gid)
+	if w.Query != "sendUpdates=none" || !strings.Contains(g.Description, "Going (1): Priya Shah") {
+		t.Fatal("guest list refresh:", w.Query, g.Description)
+	}
+	// Someone renames the Event in Google: the dashboard puts it back.
+	f.mu.Lock()
+	i := f.find("events", gid)
+	f.events["events"][i].Summary = "Renamed in Google"
+	f.events["events"][i].ETag = f.nextETag()
+	f.mu.Unlock()
+	e.syncOrg(6 * time.Minute)
+	g, _ = f.event("events", gid)
+	if g.Summary != "[Events] Social" {
+		t.Fatal("drift not reverted:", g.Summary)
+	}
+	for _, a := range g.Attendees {
+		if a.Email == "priya@example.org" && a.ResponseStatus != "accepted" {
+			t.Fatal("revert lost the answer")
+		}
+	}
+}
+
+func TestOrgAudienceCancelledEventTellsGuests(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	id := e.newEvent("Cancelled social")
+	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"status": "published"}, e.officer()))
+	e.srv.WaitBackground()
+	gid := e.orgGoogleID("event-" + id)
+	f.clear()
+	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"status": "cancelled"}, e.officer()))
+	e.srv.WaitBackground()
+	if d := lastWrite(t, f, "DELETE", gid); d.Query != "sendUpdates=all" {
+		t.Fatal("cancellation not sent:", d.Query)
+	}
+}

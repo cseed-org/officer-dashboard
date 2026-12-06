@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'preact/hooks';
 import { api } from '../../../lib/api/client';
-import { useApi } from '../../../lib/api/useApi';
 import { longDay } from '../../../lib/calendar';
-import type { OrgCalendar, OrgCalendarEvent, OrgEventWriteRequest, OrgInvitee } from '../../../lib/contracts';
-import { check, draftOf, EMAIL, isDate, meetingBody, type Draft, type Key, type Reminder } from './meeting';
+import type { OrgCalendar, OrgCalendarEvent, OrgEventWriteRequest } from '../../../lib/contracts';
+import { InviteesField, SendInvitesCheck, withPendingEmail } from './InviteesField';
+import { check, draftOf, isDate, meetingBody, type Draft, type Key, type Reminder } from './meeting';
 import { MANUAL_KEYS, REMINDER_MINUTES, REPEAT_LABEL, reminderText, type Repeat } from '../../../lib/orgcal';
 import { effectiveTimezone } from '../../../lib/timezone';
 import { describe, Field } from '../../components/kit';
@@ -32,14 +32,8 @@ export function MeetingForm({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [sendTouched, setSendTouched] = useState(false);
   const [email, setEmail] = useState('');
   const [emailError, setEmailError] = useState<string | null>(null);
-  const lookups = useApi('lookups');
-  const subteams = lookups.status === 'ready' ? lookups.data.subteams : [];
-  const officers = lookups.status === 'ready' ? lookups.data.hosts : [];
-  const nameOf = (i: OrgInvitee) =>
-    i.kind === 'subteam' ? (subteams.find((s) => s.id === i.ref)?.name ?? 'Subteam') : i.kind === 'user' ? (officers.find((u) => u.id === i.ref)?.name ?? 'Officer') : i.ref;
 
   const set =
     <K extends keyof Draft>(k: K) =>
@@ -64,36 +58,20 @@ export function MeetingForm({
   const tz = effectiveTimezone();
   const calName = (k: Key) => calendars.find((c) => c.key === k)?.name ?? (k === 'internal' ? 'Internal Meetings' : 'External Meetings');
 
-  const addInvitee = (i: OrgInvitee) => {
-    if (d.invitees.some((x) => x.kind === i.kind && x.ref.toLowerCase() === i.ref.toLowerCase())) return;
-    setD((x) => ({ ...x, invitees: [...x.invitees, i] }));
-  };
-  const addEmail = () => {
-    const v = email.trim();
-    if (!v) return;
-    if (!EMAIL.test(v)) {
-      setEmailError('Enter an email address like name@example.org.');
-      return;
-    }
-    setEmailError(null);
-    addInvitee({ kind: 'email', ref: v });
-    setEmail('');
-  };
-
   async function save(ev: Event) {
     ev.preventDefault();
     // An address typed but not yet added with Add/Enter is added now, or stops the save.
     let draft = d;
-    const pending = email.trim();
-    if (pending) {
-      if (!EMAIL.test(pending)) {
-        setEmailError('Enter an email address like name@example.org, or clear the field.');
-        setMessage('Fix the highlighted fields, then save again.');
-        return;
-      }
+    const invitees = withPendingEmail(d.invitees, email);
+    if (invitees === 'invalid') {
+      setEmailError('Enter an email address like name@example.org, or clear the field.');
+      setMessage('Fix the highlighted fields, then save again.');
+      return;
+    }
+    if (invitees !== d.invitees) {
       setEmailError(null);
       setEmail('');
-      if (!d.invitees.some((x) => x.kind === 'email' && x.ref.toLowerCase() === pending.toLowerCase())) draft = { ...d, invitees: [...d.invitees, { kind: 'email', ref: pending }] };
+      draft = { ...d, invitees };
       setD(draft);
     }
     const found = check(draft);
@@ -135,7 +113,7 @@ export function MeetingForm({
             disabled={!!event}
             onChange={(e) => {
               const k = (e.currentTarget as HTMLSelectElement).value as Key;
-              setD((x) => ({ ...x, calendarKey: k, sendInvites: sendTouched ? x.sendInvites : k === 'external' }));
+              setD((x) => ({ ...x, calendarKey: k }));
             }}
             {...describe('mt-cal', undefined, !!event)}
           >
@@ -228,101 +206,16 @@ export function MeetingForm({
 
       <fieldset class="fieldset">
         <legend class="field-label">Invitees</legend>
-        {d.invitees.length > 0 ? (
-          <ul class="orgcal-invitees" aria-label="Invited">
-            {d.invitees.map((i) => (
-              <li class="orgcal-invitee" key={`${i.kind}:${i.ref}`} data-invitee-kind={i.kind}>
-                <span class="orgcal-invitee-kind">{i.kind === 'subteam' ? 'Subteam' : i.kind === 'user' ? 'Officer' : 'Email'}</span>
-                <span class="orgcal-invitee-name">{nameOf(i)}</span>
-                <button
-                  type="button"
-                  class="icon-btn icon-btn--small"
-                  aria-label={`Remove ${nameOf(i)}`}
-                  onClick={() => setD((x) => ({ ...x, invitees: x.invitees.filter((y) => !(y.kind === i.kind && y.ref === i.ref)) }))}
-                >
-                  ×
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p class="field-hint">Nobody yet. Add a subteam, an officer or any email address.</p>
-        )}
-        <div class="grid-fields">
-          <Field id="mt-subteam" label="Add a subteam">
-            <select
-              class="select"
-              id="mt-subteam"
-              value=""
-              onChange={(e) => {
-                const v = (e.currentTarget as HTMLSelectElement).value;
-                if (v) addInvitee({ kind: 'subteam', ref: v });
-                (e.currentTarget as HTMLSelectElement).value = '';
-              }}
-            >
-              <option value="">{lookups.status === 'loading' ? 'Loading…' : 'Choose a subteam'}</option>
-              {subteams.map((s) => (
-                <option value={s.id} key={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field id="mt-officer" label="Add an officer">
-            <select
-              class="select"
-              id="mt-officer"
-              value=""
-              onChange={(e) => {
-                const v = (e.currentTarget as HTMLSelectElement).value;
-                if (v) addInvitee({ kind: 'user', ref: v });
-                (e.currentTarget as HTMLSelectElement).value = '';
-              }}
-            >
-              <option value="">{lookups.status === 'loading' ? 'Loading…' : 'Choose an officer'}</option>
-              {officers.map((u) => (
-                <option value={u.id} key={u.id}>
-                  {u.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </div>
-        <Field id="mt-email" label="Add an email address" error={emailError ?? undefined}>
-          <div class="orgcal-email-row">
-            <input
-              class="input"
-              type="email"
-              value={email}
-              placeholder="name@example.org"
-              onInput={(e) => setEmail((e.currentTarget as HTMLInputElement).value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  addEmail();
-                }
-              }}
-              {...describe('mt-email', emailError ?? undefined)}
-            />
-            <button type="button" class="btn" onClick={addEmail}>
-              Add
-            </button>
-          </div>
-        </Field>
-        <label class="check">
-          <input
-            type="checkbox"
-            checked={d.sendInvites}
-            onChange={(e) => {
-              setSendTouched(true);
-              setD((x) => ({ ...x, sendInvites: (e.currentTarget as HTMLInputElement).checked }));
-            }}
-          />
-          <span>
-            Send invites
-            <span class="muted small check-sub">Google emails invitees about this meeting and its changes. On by default for External Meetings.</span>
-          </span>
-        </label>
+        <InviteesField
+          id="mt"
+          invitees={d.invitees}
+          onChange={(invitees) => setD((x) => ({ ...x, invitees }))}
+          pendingEmail={email}
+          onPendingEmail={setEmail}
+          emailError={emailError}
+          onEmailError={setEmailError}
+        />
+        <SendInvitesCheck checked={d.sendInvites} onChange={(sendInvites) => setD((x) => ({ ...x, sendInvites }))} />
       </fieldset>
 
       <fieldset class="fieldset">

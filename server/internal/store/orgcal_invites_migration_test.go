@@ -86,3 +86,26 @@ func TestOrgCalendarInvitesUpgrade(t *testing.T) {
 		t.Fatalf("cascade lost: %d %v", n, err)
 	}
 }
+
+// Migration 0052 (Q-1): upcoming Events invite every officer; past Events, Programs and
+// meetings keep their invitees; Events and Programs send invitations.
+func TestOrgCalendarAudienceBackfill(t *testing.T) {
+	db, must := upgradeFrom(t, "0052")
+	must(`INSERT INTO org_cal_events(id,calendar_key,title,starts_at,ends_at,tentative_from,tentative_to,all_day,source_kind,created_at,updated_at) VALUES
+ ('event-next','events','Next','2099-01-01T18:00:00Z','2099-01-01T19:00:00Z',NULL,NULL,0,'event',1,1),
+ ('event-tent','events','Maybe','',NULL,'2099-02-01','2099-02-03',1,'event',1,1),
+ ('event-past','events','Past','2001-01-01T18:00:00Z','2001-01-01T19:00:00Z',NULL,NULL,0,'event',1,1),
+ ('program-p','programs','Lab','2099-01-01T18:00:00Z','2099-01-01T19:00:00Z',NULL,NULL,0,'program',1,1),
+ ('m1','internal','Sync','2099-01-01T18:00:00Z','2099-01-01T19:00:00Z',NULL,NULL,0,'manual',1,1)`)
+	must(`UPDATE org_cal_events SET starts_at=NULL WHERE id='event-tent'`)
+	if err := migrate(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	got := column(t, db, `SELECT event_id||':'||kind FROM org_cal_invitees ORDER BY event_id`)
+	if got != "event-next:all,event-tent:all" {
+		t.Fatal("audience:", got)
+	}
+	if got := column(t, db, `SELECT id||':'||send_invites FROM org_cal_events ORDER BY id`); got != "event-next:1,event-past:1,event-tent:1,m1:0,program-p:1" {
+		t.Fatal("send_invites:", got)
+	}
+}

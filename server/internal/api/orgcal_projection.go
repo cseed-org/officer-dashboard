@@ -18,11 +18,9 @@ func (s *Server) projectProgram(ctx context.Context, q *store.Queries, p store.P
 	end := start.Add(time.Duration(p.DurationMin) * time.Minute)
 	until, _ := time.ParseInLocation("2006-01-02", p.EndsOn, orgTZ())
 	until = until.AddDate(0, 0, 1).Add(-time.Second)
-	e := store.OrgEvent{ID: "program-" + p.ID, CalendarKey: "programs", Title: p.Name, Description: p.Description, Location: p.Location, StartsAt: strPtr(start.Format(time.RFC3339)), EndsAt: strPtr(end.Format(time.RFC3339)), RRule: strPtr("RRULE:FREQ=WEEKLY;UNTIL=" + until.UTC().Format("20060102T150405Z")), SourceKind: "program", SourceID: &p.ID, CreatedAt: p.CreatedAt, UpdatedAt: s.nowMs(), Reminders: []store.OrgReminder{}, Invitees: []store.OrgInvitee{}}
-	if old, err := q.OrgEvent(ctx, e.ID); err == nil {
-		e.GoogleEventID = old.GoogleEventID
-		e.GoogleETag = old.GoogleETag
-	} else if !errors.Is(err, store.ErrNotFound) {
+	e := store.OrgEvent{ID: "program-" + p.ID, CalendarKey: "programs", Title: p.Name, Description: p.Description, Location: p.Location, StartsAt: strPtr(start.Format(time.RFC3339)), EndsAt: strPtr(end.Format(time.RFC3339)), RRule: strPtr("RRULE:FREQ=WEEKLY;UNTIL=" + until.UTC().Format("20060102T150405Z")), SourceKind: "program", SourceID: &p.ID, CreatedAt: p.CreatedAt, UpdatedAt: s.nowMs(), Reminders: []store.OrgReminder{}, Invitees: []store.OrgInvitee{}, SendInvites: true}
+	// A program starts with nobody invited until someone picks teams (Q-1).
+	if err := keepOrgAudience(ctx, q, &e); err != nil {
 		return err
 	}
 	return q.SaveOrgEvent(ctx, e, true)
@@ -60,13 +58,27 @@ func (s *Server) projectOrgEvent(ctx context.Context, q *store.Queries, id strin
 		e.TentativeTo = ev.TentativeTo
 		e.AllDay = true
 	}
-	if old, err := q.OrgEvent(ctx, e.ID); err == nil {
-		e.GoogleEventID = old.GoogleEventID
-		e.GoogleETag = old.GoogleETag
-	} else if !errors.Is(err, store.ErrNotFound) {
+	// A new Event invites every officer, as the old per-officer delivery did (Q-1).
+	e.Invitees, e.SendInvites = []store.OrgInvitee{{Kind: "all", Ref: ""}}, true
+	if err := keepOrgAudience(ctx, q, &e); err != nil {
 		return err
 	}
 	return q.SaveOrgEvent(ctx, e, true)
+}
+
+// keepOrgAudience carries the Google metadata and the audience (who is invited, and
+// whether they are emailed) of an existing projection over to its new version.
+func keepOrgAudience(ctx context.Context, q *store.Queries, e *store.OrgEvent) error {
+	old, err := q.OrgEvent(ctx, e.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	e.GoogleEventID, e.GoogleETag, e.GoogleCalendarKey = old.GoogleEventID, old.GoogleETag, old.GoogleCalendarKey
+	e.Invitees, e.SendInvites = old.Invitees, old.SendInvites
+	return nil
 }
 
 // expandOrgEvent returns visible instances, preserving the master's editing id.

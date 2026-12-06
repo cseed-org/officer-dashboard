@@ -243,13 +243,8 @@ func validateOrgEvent(e *store.OrgEvent, checkRecurrence bool) error {
 	if len(e.Invitees) > 200 || len(e.Reminders) > 5 {
 		return badRequest("Too many invitees or reminders")
 	}
-	for _, v := range e.Invitees {
-		if v.Ref == "" || len(v.Ref) > 254 || (v.Kind != "email" && v.Kind != "user" && v.Kind != "subteam") {
-			return badRequest("Invalid invitee")
-		}
-		if v.Kind == "email" && !strings.Contains(v.Ref, "@") {
-			return badRequest("Invalid invitee email")
-		}
+	if err := validateOrgInvitees(e.Invitees); err != nil {
+		return err
 	}
 	for _, v := range e.Reminders {
 		if (v.Method != "email" && v.Method != "popup") || v.Minutes < 0 || v.Minutes > 40320 {
@@ -258,6 +253,29 @@ func validateOrgEvent(e *store.OrgEvent, checkRecurrence bool) error {
 	}
 	return nil
 }
+
+// validateOrgInvitees: people, teams, addresses, or everyone (kind "all", ref "").
+func validateOrgInvitees(list []store.OrgInvitee) error {
+	if len(list) > 200 {
+		return badRequest("Too many invitees or reminders")
+	}
+	for _, v := range list {
+		if v.Kind == "all" {
+			if v.Ref != "" {
+				return badRequest("Invalid invitee")
+			}
+			continue
+		}
+		if v.Ref == "" || len(v.Ref) > 254 || (v.Kind != "email" && v.Kind != "user" && v.Kind != "subteam") {
+			return badRequest("Invalid invitee")
+		}
+		if v.Kind == "email" && !strings.Contains(v.Ref, "@") {
+			return badRequest("Invalid invitee email")
+		}
+	}
+	return nil
+}
+
 func (c *Ctx) orgEventWrite() error {
 	if err := c.orgOfficer(true); err != nil {
 		return err
@@ -305,7 +323,12 @@ func (c *Ctx) orgEventWrite() error {
 				return store.ErrNotFound
 			}
 			if e.SourceKind != "manual" {
-				return forbidden("This calendar is locked; edit the source event or program")
+				// Events and Weekly Programs: only who is invited, and whether they are emailed.
+				for k := range fields {
+					if k != "invitees" && k != "sendInvites" {
+						return forbidden("This calendar is locked; edit the source event or program")
+					}
+				}
 			}
 		}
 		// Unmarshal writes through existing pointers, so the audit snapshot needs its own copies.
@@ -334,7 +357,7 @@ func (c *Ctx) orgEventWrite() error {
 		if agent := c.Token != nil || c.Agent != ""; fields["sendInvites"] == nil {
 			if create {
 				e.SendInvites = !agent
-			} else if agent {
+			} else if agent && e.SourceKind == "manual" {
 				e.SendInvites = false
 			}
 		}
@@ -346,7 +369,11 @@ func (c *Ctx) orgEventWrite() error {
 		if !checkRule && fields["startsAt"] != nil && e.RRule != nil && validateOrgRecurrence(*e.RRule, nil) == nil {
 			checkRule = true
 		}
-		if err := validateOrgEvent(e, checkRule); err != nil {
+		if e.SourceKind != "manual" {
+			if err := validateOrgInvitees(e.Invitees); err != nil {
+				return err
+			}
+		} else if err := validateOrgEvent(e, checkRule); err != nil {
 			return err
 		}
 		if e.Invitees == nil {

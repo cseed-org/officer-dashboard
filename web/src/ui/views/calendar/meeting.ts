@@ -55,7 +55,7 @@ export function draftOf(event: OrgCalendarEvent | null, newParam: string, defaul
       until: '',
       reminders: [{ method: 'popup', minutes: 10 }],
       invitees: [],
-      sendInvites: defaultKey === 'external',
+      sendInvites: true,
       location: '',
       description: '',
     };

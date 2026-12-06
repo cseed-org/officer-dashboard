@@ -1,11 +1,13 @@
 import type { ComponentChildren } from 'preact';
-import { useApi } from '../../../lib/api/useApi';
+import { useState } from 'preact/hooks';
+import { api } from '../../../lib/api/client';
 import { addDays, longDay, pacificParts, timeRange } from '../../../lib/calendar';
 import type { CalendarFeedItem, CalendarFeedSource, OrgCalendar, OrgCalendarEvent, OrgInvitee } from '../../../lib/contracts';
 import { rangeText, reminderText, repeatText } from '../../../lib/orgcal';
 import { internalPath } from '../../../lib/url';
 import { effectiveTimezone } from '../../../lib/timezone';
-import { Notice } from '../../components/states';
+import { errorMessage, Notice } from '../../components/states';
+import { InviteesField, SendInvitesCheck, useInviteeNames, usePendingEmail, withPendingEmail } from './InviteesField';
 
 type Item = { kind: 'org'; event: OrgCalendarEvent; calendar: OrgCalendar } | { kind: 'feed'; items: CalendarFeedItem[]; source: CalendarFeedSource | undefined };
 
@@ -34,7 +36,19 @@ export function whenText(e: Pick<OrgCalendarEvent, 'startsAt' | 'endsAt' | 'allD
  * The card a calendar item opens. Meetings offer Edit and Delete; Weekly Programs and Events are
  * locked (the dashboard writes them) and link to their source; overlays link to their record.
  */
-export function ItemCard({ item, onEdit, onDelete }: { item: Item; onEdit: (e: OrgCalendarEvent) => void; onDelete: (e: OrgCalendarEvent) => void }) {
+export function ItemCard({
+  item,
+  onEdit,
+  onDelete,
+  onChanged,
+}: {
+  item: Item;
+  onEdit: (e: OrgCalendarEvent) => void;
+  onDelete: (e: OrgCalendarEvent) => void;
+  /** An Event's or program's invitees were saved from the card. */
+  onChanged?: (e: OrgCalendarEvent) => void;
+}) {
+  const [audience, setAudience] = useState(false);
   if (item.kind === 'feed') {
     const first = item.items[0]!;
     const when = first.startsAt ? `${longDay(pacificParts(first.startsAt).date)} · ${timeRange(first.startsAt, first.endsAt)}` : longDay(first.date);
@@ -83,23 +97,30 @@ export function ItemCard({ item, onEdit, onDelete }: { item: Item; onEdit: (e: O
         <Fact label="When">{whenText(e)}</Fact>
         {repeat && <Fact label="Repeats">{repeat}</Fact>}
         {e.location && <Fact label="Location">{e.location}</Fact>}
-        {!locked && <Fact label="Invites">{e.invitees.length === 0 ? 'Nobody invited' : <Invitees list={e.invitees} />}</Fact>}
+        <Fact label="Invites">{e.invitees.length === 0 ? 'Nobody invited' : <Invitees list={e.invitees} />}</Fact>
         {!locked && e.reminders.length > 0 && <Fact label="Reminders">{e.reminders.map((r) => `${reminderText(r.minutes)} (${r.method === 'email' ? 'email' : 'notification'})`).join(', ')}</Fact>}
-        {!locked && <Fact label="Send invites">{e.sendInvites ? 'On: Google emails invitees' : 'Off'}</Fact>}
+        <Fact label="Email invitations">{e.sendInvites ? 'On: Google emails guests' : 'Off: guests are added silently'}</Fact>
       </dl>
       {e.description && <p class="orgcal-desc">{e.description}</p>}
       {locked ? (
         <>
           <Notice tone="info">
             {e.calendarKey === 'programs'
-              ? 'Weekly Programs is locked. Change sessions from the Buildspace Programs tab.'
-              : 'The Events calendar is locked. Change this from the Events page.'}
+              ? 'Weekly Programs is locked. Change sessions from the Buildspace Programs tab; who is invited is set here.'
+              : 'The Events calendar is locked. Change this from the Events page; who is invited is set here. Drafts and tentative Events invite nobody until they are published with a date.'}
           </Notice>
-          {source && (
+          {audience ? (
+            <AudienceForm event={e} onCancel={() => setAudience(false)} onSaved={(saved) => (setAudience(false), onChanged?.(saved))} />
+          ) : (
             <div class="action-row">
-              <a class="btn" href={source} data-source-link>
-                {e.calendarKey === 'programs' ? 'Open program →' : 'Open event →'}
-              </a>
+              <button type="button" class="btn" onClick={() => setAudience(true)} data-edit-audience>
+                Change who's invited
+              </button>
+              {source && (
+                <a class="btn" href={source} data-source-link>
+                  {e.calendarKey === 'programs' ? 'Open program →' : 'Open event →'}
+                </a>
+              )}
             </div>
           )}
         </>
@@ -118,9 +139,50 @@ export function ItemCard({ item, onEdit, onDelete }: { item: Item; onEdit: (e: O
 }
 
 function Invitees({ list }: { list: OrgInvitee[] }) {
-  const lookups = useApi('lookups');
-  const subteams = lookups.status === 'ready' ? lookups.data.subteams : [];
-  const officers = lookups.status === 'ready' ? lookups.data.hosts : [];
-  const name = (i: OrgInvitee) => (i.kind === 'subteam' ? subteams.find((s) => s.id === i.ref)?.name : i.kind === 'user' ? officers.find((u) => u.id === i.ref)?.name : i.ref) ?? '…';
-  return <span>{list.map(name).join(', ')}</span>;
+  const { nameOf } = useInviteeNames();
+  return <span>{list.map(nameOf).join(', ')}</span>;
+}
+
+/** Who an Event or Weekly Program invites: the only part of a locked item edited here. */
+function AudienceForm({ event, onCancel, onSaved }: { event: OrgCalendarEvent; onCancel: () => void; onSaved: (e: OrgCalendarEvent) => void }) {
+  const [invitees, setInvitees] = useState<OrgInvitee[]>(() => event.invitees.map((i) => ({ ...i })));
+  const [send, setSend] = useState(event.sendInvites);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const pending = usePendingEmail();
+  async function save(ev: Event) {
+    ev.preventDefault();
+    const list = withPendingEmail(invitees, pending.pendingEmail);
+    if (list === 'invalid') {
+      pending.onEmailError('Enter an email address like name@example.org, or clear the field.');
+      return;
+    }
+    setBusy(true);
+    setMessage(null);
+    try {
+      const saved = await api('orgEventUpdate', { params: { id: event.id }, body: { invitees: list, sendInvites: send } });
+      onSaved(saved.event);
+    } catch (err) {
+      setMessage(errorMessage(err));
+      setBusy(false);
+    }
+  }
+  return (
+    <form class="stack" onSubmit={save} noValidate data-audience-form>
+      <fieldset class="fieldset">
+        <legend class="field-label">Who's invited</legend>
+        <InviteesField id="aud" invitees={invitees} onChange={setInvitees} {...pending} />
+        <SendInvitesCheck checked={send} onChange={setSend} />
+      </fieldset>
+      {message && <Notice tone="negative">{message}</Notice>}
+      <div class="action-row">
+        <button type="submit" class="btn btn--primary" disabled={busy}>
+          {busy ? 'Saving…' : 'Save invitees'}
+        </button>
+        <button type="button" class="btn" onClick={onCancel} disabled={busy}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
 }
