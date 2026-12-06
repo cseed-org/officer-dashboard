@@ -21,10 +21,15 @@ import (
 
 // CalendarSettings is the signed-in officer's calendar delivery state.
 type CalendarSettings struct {
-	Mode        string  `json:"mode"` // ics | google
-	HasProfile  bool    `json:"hasProfile"`
-	ActiveEmail *string `json:"activeEmail"`
-	ICS         struct {
+	// AccountEmail is the person's account email; CalendarEmail the optional address for
+	// calendar invites; EffectiveEmail the one the org calendar invites (#188).
+	AccountEmail   *string `json:"accountEmail"`
+	CalendarEmail  *string `json:"calendarEmail"`
+	EffectiveEmail *string `json:"effectiveEmail"`
+	Mode           string  `json:"mode"` // ics | google
+	HasProfile     bool    `json:"hasProfile"`
+	ActiveEmail    *string `json:"activeEmail"`
+	ICS            struct {
 		Configured bool `json:"configured"`
 	} `json:"ics"`
 	Google struct {
@@ -40,6 +45,20 @@ type CalendarSettings struct {
 
 func (c *Ctx) calendarSettings(ctx context.Context, q *store.Queries, userID string) (*CalendarSettings, error) {
 	out := &CalendarSettings{Mode: "ics"}
+	u, err := q.UserByID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if u.Email != nil && strings.Contains(*u.Email, "@") {
+		v := strings.ToLower(strings.TrimSpace(*u.Email))
+		out.AccountEmail, out.EffectiveEmail = &v, &v
+	}
+	if out.CalendarEmail, err = q.UserCalendarEmail(ctx, userID); err != nil {
+		return nil, err
+	}
+	if out.CalendarEmail != nil {
+		out.EffectiveEmail = out.CalendarEmail
+	}
 	out.ICS.Configured = c.S.cfg.Mailer != nil
 	out.Google.Configured = c.S.google() != nil
 	if p, err := q.ProfileByUser(ctx, userID); err == nil {
@@ -82,12 +101,20 @@ func (c *Ctx) calendarPut() error {
 		return err
 	}
 	var mode string
+	var email validate.Field[string]
 	if err := c.jsonBody(func(r *validate.Reader) {
+		if r.Has("calendarEmail") {
+			email = r.Str("calendarEmail", validate.S{Null: true, Trim: true, Format: "email", Max: 254})
+			return
+		}
 		mode = r.Str("mode", validate.S{Req: true, Enum: []string{"ics", "google"}}).V
 	}); err != nil {
 		return err
 	}
 	ctx := c.Context()
+	if email.Set {
+		return c.calendarEmailPut(u, email)
+	}
 	var out *CalendarSettings
 	changed := false
 	err = c.S.db.Write(ctx, func(q *store.Queries) error {
@@ -124,6 +151,44 @@ func (c *Ctx) calendarPut() error {
 	if changed {
 		c.S.kickCalendar()
 	}
+	writeJSON(c.W, 200, out)
+	return nil
+}
+
+// calendarEmailPut sets or clears the address the org calendar invites (#188). Null or the
+// account email itself means "use my account email".
+func (c *Ctx) calendarEmailPut(u *store.User, email validate.Field[string]) error {
+	ctx := c.Context()
+	var next *string
+	if !email.Null && email.V != "" {
+		v := strings.ToLower(email.V)
+		next = &v
+	}
+	var out *CalendarSettings
+	err := c.S.db.Write(ctx, func(q *store.Queries) error {
+		before, err := q.UserCalendarEmail(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		if err = q.SetCalendarEmail(ctx, u.ID, next); err != nil {
+			return err
+		}
+		after, err := q.UserCalendarEmail(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		if (before == nil) != (after == nil) || (before != nil && *before != *after) {
+			if err = c.audit(ctx, q, "calendar.email_changed", "user", u.ID, map[string]any{"calendarEmail": before}, map[string]any{"calendarEmail": after}); err != nil {
+				return err
+			}
+		}
+		out, err = c.calendarSettings(ctx, q, u.ID)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	c.S.kickOrgCalendar()
 	writeJSON(c.W, 200, out)
 	return nil
 }

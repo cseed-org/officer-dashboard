@@ -1487,13 +1487,16 @@ export const OnboardingSaveRequest = z.object({ step: z.number().int().min(1).ma
 export const OnboardingResponse = z.object({ onboarding: OnboardingState.nullable() });
 export const OnboardingCompleteResponse = z.object({ user: CurrentUser, onboarding: z.null() });
 export const CalendarSettings = z.object({
+  /** accountEmail: the account email; calendarEmail: the optional address for calendar invites; effectiveEmail: where the org calendar invites this person. */
+  accountEmail: z.string().nullable(), calendarEmail: z.string().nullable(), effectiveEmail: z.string().nullable(),
   mode: DeliveryMode, hasProfile: z.boolean(), activeEmail: z.string().nullable(),
   ics: z.object({ configured: z.boolean() }),
   /** needsReconnect: the grant was issued by an OAuth client the dashboard no longer uses; Google refuses it until the officer connects again. */
   google: z.object({ configured: z.boolean(), connected: z.boolean(), accountEmail: z.string().nullable(), connectedAt: IsoDateTime.nullable(), needsReconnect: z.boolean() }),
 });
 export type CalendarSettings = z.infer<typeof CalendarSettings>;
-export const CalendarModeRequest = z.object({ mode: DeliveryMode });
+/** calendarEmail: null (or the account email) means "use my account email". */
+export const CalendarModeRequest = z.union([z.object({ mode: DeliveryMode }), z.object({ calendarEmail: z.string().trim().email().max(254).nullable() })]);
 export const CalendarTestResponse = z.object({ status: z.enum(['sent', 'failed', 'skipped', 'not_configured']), message: z.string() });
 
 // ───────────────────────────── Design requests ─────────────────────────────
@@ -1934,8 +1937,12 @@ export const OrgCalendarKey = z.enum(['internal', 'external', 'programs', 'event
 export type OrgCalendarKey = z.infer<typeof OrgCalendarKey>;
 export const OrgCalendar = z.object({ key: OrgCalendarKey, name: z.string(), googleCalendarId: z.string().nullable(), hue: z.string(), locked: z.boolean() });
 export type OrgCalendar = z.infer<typeof OrgCalendar>;
-export const OrgInvitee = z.object({ kind: z.enum(['subteam','user','email']), ref: z.string().min(1).max(254) });
+/** kind 'all' (ref '') is every active officer. */
+export const OrgInvitee = z.union([z.object({ kind: z.enum(['subteam','user','email']), ref: z.string().min(1).max(254) }), z.object({ kind: z.literal('all'), ref: z.literal('') })]);
 export type OrgInvitee = z.infer<typeof OrgInvitee>;
+export const OrgResponseStatus = z.enum(['needsAction','accepted','tentative','declined']);
+export const OrgAttendee = z.object({ email: z.string(), userId: Id.nullable(), name: z.string().nullable(), status: OrgResponseStatus });
+export type OrgAttendee = z.infer<typeof OrgAttendee>;
 export const OrgReminder = z.object({ method: z.enum(['email','popup']), minutes: z.number().int().min(0).max(40320) });
 export const OrgEventWriteRequest = z.object({
  calendarKey: OrgCalendarKey, title: z.string().trim().min(1).max(200), description: z.string().max(10000).optional(), location: z.string().max(500).optional(),
@@ -1955,6 +1962,10 @@ export const OrgCalendarEvent = z.object({
  reminders: z.array(OrgReminder), sendInvites: z.boolean(), invitees: z.array(OrgInvitee),
  sourceKind: z.enum(['manual','event','program']), sourceId: Id.nullable(), sourceHref: z.string().nullable(),
  googleEventId: z.string().nullable(), googleEtag: z.string().nullable(), createdBy: Id.nullable(), updatedBy: Id.nullable(), createdAt: z.number(), updatedAt: z.number(),
+ /** origin 'inbound': an invite someone else sent the org account (its organizerEmail); guestsCanInvite: that organizer lets guests add people. */
+ origin: z.enum(['dashboard','inbound']), organizerEmail: z.string().nullable(), guestsCanInvite: z.boolean(),
+ /** Who the invitees expand to, with their Google answers; myStatus is the caller's own answer when invited. */
+ attendees: z.array(OrgAttendee), myStatus: OrgResponseStatus.nullable(),
 });
 export type OrgCalendarEvent = z.infer<typeof OrgCalendarEvent>;
 export const OrgCalendarsResponse = z.object({calendars: z.array(OrgCalendar), timezone: z.literal('America/Los_Angeles'), googleConnected: z.boolean(), syncProblem: z.boolean()});

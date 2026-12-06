@@ -318,7 +318,7 @@ func (s *Server) orgDrain(ctx context.Context, client orgcal.Client, token strin
 				}
 			}
 			if err == nil {
-				err = s.db.Write(ctx, func(q *store.Queries) error { return q.FinishOrgJob(ctx, job, id, etag) })
+				err = s.db.Write(ctx, func(q *store.Queries) error { return q.FinishOrgJob(ctx, job, store.OrgPushResult{ID: id, ETag: etag, CalendarKey: e.CalendarKey}) })
 			} else {
 				sendErr := err
 				err = s.db.Write(ctx, func(q *store.Queries) error {
