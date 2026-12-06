@@ -9,7 +9,7 @@ body:
   - type: dropdown
     id: area
     attributes:
-      label: Page or area
+      label: Area
       options:
         - Home
         - Events
@@ -24,47 +24,19 @@ body:
         - Sign-in
         - Other
     validations:
-      required: true
-  - type: dropdown
-    id: role
+      required: false
+  - type: textarea
+    id: happened
     attributes:
-      label: Signed-in role
-      options:
-        - Leadership
-        - Director
-        - Officer
-        - Signed out
-        - Unsure
-    validations:
-      required: true
-  - type: input
-    id: version
-    attributes:
-      label: Version and environment
-      description: Commit or release, browser/version, OS, viewport and local or hosted deployment.
+      label: What happened
+      placeholder: Tell us what you did, what you expected, and what happened instead.
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
       label: Steps to reproduce
-      description: Include a minimal sequence with sanitized sample data.
-      placeholder: "1. Open …"
-    validations:
-      required: true
-  - type: textarea
-    id: expected
-    attributes:
-      label: Expected behavior
-    validations:
-      required: true
-  - type: textarea
-    id: actual
-    attributes:
-      label: Actual behavior
-      description: Include sanitized errors or logs if helpful.
-    validations:
-      required: true
+      placeholder: "1. Open the page..."
   - type: textarea
     id: screenshots
     attributes:
