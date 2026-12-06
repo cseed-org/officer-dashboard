@@ -37,9 +37,10 @@ type Desired struct {
 	BotFightMode       bool
 	OrgSessionDuration string
 	D1Database         string
-	D1Tables           []string // the tables the Worker's migrations create
-	D1Triggers         []string // the triggers they create
-	D1Migrations       []string // the names Wrangler records for them in d1_migrations
+	D1Tables           []string            // the tables the Worker's migrations create
+	D1Triggers         []string            // the triggers they create
+	D1Migrations       []string            // the names Wrangler records for them in d1_migrations
+	D1MigrationTables  map[string][]string // the tables each migration creates
 	// D1TableDefs and D1TriggerDefs are their CREATE statements, normalized.
 	D1TableDefs, D1TriggerDefs map[string]string
 	Worker                     WorkerSpec
@@ -210,11 +211,12 @@ func NewDesired(in Inputs) (Desired, error) {
 			MainModule:         sinkbundle.MainModule,
 		},
 		// The schema in server/deploy/backup-sink/migrations.
-		D1Tables:      sinkbundle.Tables,
-		D1Triggers:    sinkbundle.Triggers,
-		D1Migrations:  sinkbundle.MigrationNames,
-		D1TableDefs:   sinkbundle.TableDefinitions,
-		D1TriggerDefs: sinkbundle.TriggerDefinitions,
+		D1Tables:          sinkbundle.Tables,
+		D1Triggers:        sinkbundle.Triggers,
+		D1Migrations:      sinkbundle.MigrationNames,
+		D1MigrationTables: sinkbundle.MigrationTables,
+		D1TableDefs:       sinkbundle.TableDefinitions,
+		D1TriggerDefs:     sinkbundle.TriggerDefinitions,
 	}
 
 	d.Groups = []GroupSpec{{Key: GroupOfficers, Name: n(officers)}}

@@ -83,6 +83,13 @@ var (
 	Tables         = []string{"budgets", "chunks", "discord_settings", "rejected_alert", "snapshots"}
 	Triggers       = []string{"reserve"}
 	MigrationNames = []string{"0001.sql", "0002.sql", "0003.sql"}
+	// MigrationTables are the tables each migration creates, so setup can recognize the
+	// database of an older Worker revision, which lacks exactly a later migration's tables.
+	MigrationTables = map[string][]string{
+		"0001.sql": {"budgets", "chunks", "snapshots"},
+		"0002.sql": {"rejected_alert"},
+		"0003.sql": {"discord_settings"},
+	}
 )
 
 // Migration is one D1 migration file: Name is its path relative to migrations_dir, which
