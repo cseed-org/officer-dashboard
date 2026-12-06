@@ -13,13 +13,17 @@ import (
 	"time"
 )
 
+func (s *Server) googleRedirectURI(callback string) string {
+	return strings.TrimRight(s.cfg.AppURL, "/") + callback
+}
+
 func (s *Server) orgGoogle() *calendar.Google {
 	cur := s.google() // read once: the client can be removed at any moment
 	if cur == nil {
 		return nil
 	}
 	g := *cur
-	g.RedirectURL = strings.TrimRight(s.cfg.AppURL, "/") + "/auth/org-google/callback"
+	g.RedirectURL = s.googleRedirectURI("/auth/org-google/callback")
 	return &g
 }
 
@@ -53,7 +57,7 @@ func (c *Ctx) orgGoogleStatus() error {
 	if last != "" {
 		lastErr = "Calendar sync failed. Retry or reconnect the calendar account."
 	}
-	writeJSON(c.W, 200, map[string]any{"configured": c.S.google() != nil, "connected": email != nil, "email": email, "needsReconnect": reconnect, "lastSyncError": lastErr})
+	writeJSON(c.W, 200, map[string]any{"configured": c.S.google() != nil, "connected": email != nil, "email": email, "needsReconnect": reconnect, "lastSyncError": lastErr, "redirectUri": c.S.googleRedirectURI("/auth/org-google/callback")})
 	return nil
 }
 func (c *Ctx) orgGoogleConnect() error {

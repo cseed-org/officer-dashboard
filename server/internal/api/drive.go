@@ -44,7 +44,7 @@ func (s *Server) driveGoogle() *calendar.Google {
 		return nil
 	}
 	g := *cur
-	g.RedirectURL = strings.TrimRight(s.cfg.AppURL, "/") + "/auth/drive-google/callback"
+	g.RedirectURL = s.googleRedirectURI("/auth/drive-google/callback")
 	return &g
 }
 
@@ -442,6 +442,7 @@ func (s *Server) driveStatusBody(ctx context.Context, refresh bool) map[string]a
 		"needsReconnect": a != nil && (a.RevokedAt != nil || (a.Connected() && !grantBound(a.ClientID, s.google()))), "rootFolderId": root, "rootFromEnv": fromEnv,
 		"rootReachable": false, "rootName": nil, "sharedDrive": false, "canWrite": false,
 		"storage": s.storageKind(ctx), "usage": nil, "error": nil,
+		"redirectUri": s.googleRedirectURI("/auth/drive-google/callback"),
 	}
 	if a != nil && a.Email != "" {
 		out["email"] = a.Email
