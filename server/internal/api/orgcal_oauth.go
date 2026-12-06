@@ -13,17 +13,29 @@ import (
 	"time"
 )
 
-func (s *Server) googleRedirectURI(callback string) string {
-	return strings.TrimRight(s.cfg.AppURL, "/") + callback
+// The OAuth callbacks of the org calendar and Drive connections.
+const (
+	orgGoogleCallback   = "/auth/org-google/callback"
+	driveGoogleCallback = "/auth/drive-google/callback"
+)
+
+// googleRedirectURI is the callback URI Google must have registered: the public origin
+// base (Ctx.baseURL in a request: APP_URL, else the request's own host) plus the callback
+// path. Consent, the code exchange and the Settings status all build it here, so the URI
+// Settings shows is the one Google receives.
+func googleRedirectURI(base, callback string) string {
+	return strings.TrimRight(base, "/") + callback
 }
 
-func (s *Server) orgGoogle() *calendar.Google {
+// orgGoogle is the org calendar's OAuth client, its callback under base. Token refresh and
+// revoke send no redirect URI, so callers outside a request pass cfg.AppURL.
+func (s *Server) orgGoogle(base string) *calendar.Google {
 	cur := s.google() // read once: the client can be removed at any moment
 	if cur == nil {
 		return nil
 	}
 	g := *cur
-	g.RedirectURL = s.googleRedirectURI("/auth/org-google/callback")
+	g.RedirectURL = googleRedirectURI(base, orgGoogleCallback)
 	return &g
 }
 
@@ -57,14 +69,14 @@ func (c *Ctx) orgGoogleStatus() error {
 	if last != "" {
 		lastErr = "Calendar sync failed. Retry or reconnect the calendar account."
 	}
-	writeJSON(c.W, 200, map[string]any{"configured": c.S.google() != nil, "connected": email != nil, "email": email, "needsReconnect": reconnect, "lastSyncError": lastErr, "redirectUri": c.S.googleRedirectURI("/auth/org-google/callback")})
+	writeJSON(c.W, 200, map[string]any{"configured": c.S.google() != nil, "connected": email != nil, "email": email, "needsReconnect": reconnect, "lastSyncError": lastErr, "redirectUri": googleRedirectURI(c.baseURL(), orgGoogleCallback)})
 	return nil
 }
 func (c *Ctx) orgGoogleConnect() error {
 	if _, err := c.canManageConnections(c.S.db.Read()); err != nil {
 		return err
 	}
-	g := c.S.orgGoogle()
+	g := c.S.orgGoogle(c.baseURL())
 	if g == nil {
 		return fail(503, "not_configured", "Google Calendar OAuth is not configured")
 	}
@@ -98,7 +110,7 @@ func (c *Ctx) orgGoogleCallback() error {
 	if state == "" || stored == "" || verifier == "" || subtle.ConstantTimeCompare([]byte(state), []byte(stored)) != 1 || v.Get("code") == "" {
 		return back("failed")
 	}
-	g := c.S.orgGoogle()
+	g := c.S.orgGoogle(c.baseURL())
 	if g == nil {
 		return back("not_configured")
 	}
@@ -187,7 +199,7 @@ func (s *Server) orgAccess(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	sl, g := s.sealer(), s.orgGoogle()
+	sl, g := s.sealer(), s.orgGoogle(s.cfg.AppURL)
 	if g == nil {
 		return "", errGoogleNotConfigured
 	}
