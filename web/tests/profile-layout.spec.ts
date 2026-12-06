@@ -7,6 +7,8 @@ const shots = process.env.PROFILE_LAYOUT_SHOTS;
 
 async function check(page: Page, scope: Locator, name: string, theme: string) {
   await expect(scope).toBeVisible();
+  // Drawers slide in; measure and shoot once they have stopped moving.
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
   if (shots) await page.screenshot({ path: `${shots}/${name}-${page.viewportSize()!.width}-${theme}.png`, fullPage: true });
   if (baseline) return;
   expect(await overflow(page)).toEqual([]);
@@ -54,6 +56,10 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('tab', { name: 'Manage', exact: true }).click();
     await check(page, page.locator('[data-officer-manage]'), 'officer-manage', theme);
     if (!baseline) await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toHaveClass(/btn--primary/);
+    if (!baseline && page.viewportSize()!.width >= 768) {
+      const [t, term] = await Promise.all([page.locator('#pd-title').boundingBox(), page.locator('#pd-term').boundingBox()]);
+      expect(Math.abs(t!.y - term!.y)).toBeLessThan(2); // Title | Start term share a row in the drawer
+    }
     await page.locator('dialog[open]').getByRole('button', { name: 'Close', exact: true }).click();
 
     await page.locator('[data-open-invite]').click();
