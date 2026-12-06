@@ -8,14 +8,14 @@ import { devLogin, overflow, settle, useTheme, watchErrors, ownerLoginAvailable 
  * server has no real org account. Officers never see the card, and /calendar points each role at
  * the right next step. EVIDENCE=1 saves the card in each state to docs/evidence/org-calendar/.
  */
-type Status = { configured: boolean; connected: boolean; email: string | null; needsReconnect: boolean; lastSyncError: string | null };
+type Status = { redirectUri: string; configured: boolean; connected: boolean; email: string | null; needsReconnect: boolean; lastSyncError: string | null };
 const STATES: Record<string, Status> = {
-  'not-configured': { configured: false, connected: false, email: null, needsReconnect: false, lastSyncError: null },
-  'not-connected': { configured: true, connected: false, email: null, needsReconnect: false, lastSyncError: null },
-  connected: { configured: true, connected: true, email: 'calendar@cseed.example.org', needsReconnect: false, lastSyncError: null },
-  'needs-reconnect': { configured: true, connected: true, email: 'calendar@cseed.example.org', needsReconnect: true, lastSyncError: 'oauth2: "invalid_grant" "Token has been expired or revoked."' },
-  'not-configured-connected': { configured: false, connected: true, email: 'calendar@cseed.example.org', needsReconnect: false, lastSyncError: null },
-  'sync-error': { configured: true, connected: true, email: 'calendar@cseed.example.org', needsReconnect: false, lastSyncError: 'googleapi: Error 403: Rate Limit Exceeded' },
+  'not-configured': { redirectUri: 'https://officers.cseed.co/auth/org-google/callback', configured: false, connected: false, email: null, needsReconnect: false, lastSyncError: null },
+  'not-connected': { redirectUri: 'https://officers.cseed.co/auth/org-google/callback', configured: true, connected: false, email: null, needsReconnect: false, lastSyncError: null },
+  connected: { redirectUri: 'https://officers.cseed.co/auth/org-google/callback', configured: true, connected: true, email: 'calendar@cseed.example.org', needsReconnect: false, lastSyncError: null },
+  'needs-reconnect': { redirectUri: 'https://officers.cseed.co/auth/org-google/callback', configured: true, connected: true, email: 'calendar@cseed.example.org', needsReconnect: true, lastSyncError: 'oauth2: "invalid_grant" "Token has been expired or revoked."' },
+  'not-configured-connected': { redirectUri: 'https://officers.cseed.co/auth/org-google/callback', configured: false, connected: true, email: 'calendar@cseed.example.org', needsReconnect: false, lastSyncError: null },
+  'sync-error': { redirectUri: 'https://officers.cseed.co/auth/org-google/callback', configured: true, connected: true, email: 'calendar@cseed.example.org', needsReconnect: false, lastSyncError: 'googleapi: Error 403: Rate Limit Exceeded' },
 };
 
 async function mockStatus(page: Page, status: Status) {

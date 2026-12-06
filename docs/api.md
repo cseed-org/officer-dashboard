@@ -1070,6 +1070,8 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
   `drive.google.com/drive/folders/…` link, checked for Content-manager access; 409 when
   `DRIVE_ROOT_FOLDER_ID` is set or no account is connected), DELETE /api/settings/drive
   (revokes the grant).
+  Both status responses include `redirectUri`, generated from server `APP_URL` even before
+  OAuth configuration, for registration in [Google setup](deploy/google.md).
   OrgGoogleStatus adds `needsReconnect` (revoked refresh token) and nullable `lastSyncError`.
 - Token/MCP agent meeting writes default to sendInvites:false unless the request sets it.
 - Event create/update accepts nullable startsAt and inclusive tentativeFrom/tentativeTo dates.

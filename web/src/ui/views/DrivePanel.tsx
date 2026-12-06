@@ -1,3 +1,4 @@
+import { GoogleRedirectURI } from '../components/GoogleRedirectURI';
 import { useEffect, useState } from 'preact/hooks';
 import { api, endpointUrl } from '../../lib/api/client';
 import type { DriveStatus } from '../../lib/contracts';
@@ -43,7 +44,6 @@ export function DrivePanel() {
   useEffect(load, []);
 
   const connectHref = endpointUrl('driveConnect');
-  const callback = typeof location === 'undefined' ? '/auth/drive-google/callback' : `${location.origin}/auth/drive-google/callback`;
 
   const run = async (fn: () => Promise<DriveStatus>, done: string) => {
     setBusy(true);
@@ -158,8 +158,7 @@ export function DrivePanel() {
           ))}
         {!st.configured && (
           <p class="field-hint" style={{ overflowWrap: 'anywhere' }} data-drive="oauth-not-configured">
-            To connect a Google account, an owner sets <code>GOOGLE_OAUTH_CLIENT_ID</code> and <code>GOOGLE_OAUTH_CLIENT_SECRET</code> and adds <code>{callback}</code> as
-            an authorized redirect URI in that client. See <code>docs/deployment.md</code>.
+            To connect a Google account, an owner sets <code>GOOGLE_OAUTH_CLIENT_ID</code> and <code>GOOGLE_OAUTH_CLIENT_SECRET</code> on the server (the same client used for calendars).
           </p>
         )}
         <div class="action-row">
@@ -182,6 +181,7 @@ export function DrivePanel() {
   return (
     <div class="stack" data-drive-panel>
       {body}
+      {st && <GoogleRedirectURI uri={st.redirectUri} />}
       {note && (
         <p class={`notice notice--${note.tone}`} role="status" data-drive-note>
           {note.text}

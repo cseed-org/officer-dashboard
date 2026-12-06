@@ -179,7 +179,7 @@ are shipped. Python and the age CLI are needed only on the host/recovery worksta
 | the Cloudflare setup (tunnel, Access, bot settings) | [Cloudflare setup](deploy/cloudflare.md) |
 | to update, roll back, or recover | [Updates and recovery](deploy/upgrade-existing.md) |
 | to publish a release | [Releases](releases.md) |
-| the org Google calendar | [Google calendar setup](deploy/google-calendar.md) |
+| the org Google calendar | [Google setup](deploy/google.md) |
 | a fix for an error | [Troubleshooting](deploy/troubleshooting.md) |
 | systemd, a self-built image, or image contents | [Other setups](deploy/other-setups.md) |
 | every setting and its default | [Configuration](configuration.md) |
@@ -218,6 +218,10 @@ step N". The step numbers are unchanged in [Cloudflare setup](deploy/cloudflare.
 
 ## File storage: the Google Shared Drive (person-only setup)
 
+Use [Google setup](deploy/google.md) for the complete Cloud Console checklist, all three
+redirect URIs, connection steps and backup verification. The Drive URI must be registered
+in the same OAuth client used for calendars.
+
 Receipts and design files go to one Google Shared Drive, which the dashboard reaches as a
 member Google account (see [Integrations](integrations.md#files-in-a-google-shared-drive)).
 Review the project's current Drive API quotas and billing settings before enabling access. These steps need a person; nothing in the
@@ -226,7 +230,7 @@ repository can do them:
 1. **The Shared Drive.** A UW advisor creates it (for example "CSEED dashboard"), turns
    off sharing outside the organisation, and creates the root folder in it.
 2. **A Google Cloud project with no billing.** Use the project that holds
-   `GOOGLE_OAUTH_CLIENT_ID` (see [Google calendar setup](deploy/google-calendar.md)), or a
+   `GOOGLE_OAUTH_CLIENT_ID` (see [Google setup](deploy/google.md)), or a
    new one. Enable the **Google Drive API** and don't attach a billing account.
 3. **The OAuth redirect URI.** In that OAuth client, add the authorized redirect URI
    `${APP_URL}/auth/drive-google/callback`.
