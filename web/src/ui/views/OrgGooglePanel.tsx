@@ -1,3 +1,4 @@
+import { GoogleRedirectURI } from '../components/GoogleRedirectURI';
 import { useEffect, useState } from 'preact/hooks';
 import { api, endpointUrl } from '../../lib/api/client';
 import type { OrgGoogleStatus } from '../../lib/contracts';
@@ -39,7 +40,6 @@ export function OrgGooglePanel() {
   useEffect(load, []);
 
   const connectHref = endpointUrl('orgGoogleConnect');
-  const callback = typeof location === 'undefined' ? '/auth/org-google/callback' : `${location.origin}/auth/org-google/callback`;
 
   const disconnect = async () => {
     setBusy(true);
@@ -85,8 +85,7 @@ export function OrgGooglePanel() {
           <p class="notice notice--attention">Google Calendar OAuth isn’t configured, so the org account can’t be connected yet.</p>
         )}
         <p class="field-hint" style={{ overflowWrap: 'anywhere' }}>
-          An owner sets <code>GOOGLE_OAUTH_CLIENT_ID</code> and <code>GOOGLE_OAUTH_CLIENT_SECRET</code> (the same Google OAuth client as officers’ calendar sync) and adds{' '}
-          <code>{callback}</code> as an authorized redirect URI in that client. See <code>docs/configuration.md</code>.
+          An owner sets <code>GOOGLE_OAUTH_CLIENT_ID</code> and <code>GOOGLE_OAUTH_CLIENT_SECRET</code> (the same Google OAuth client as officers’ calendar sync).
         </p>
       </div>
     );
@@ -136,6 +135,7 @@ export function OrgGooglePanel() {
   return (
     <div class="stack" data-org-google-panel>
       {body}
+      {st && <GoogleRedirectURI uri={st.redirectUri} />}
       {note && (
         <p class={`notice notice--${note.tone}`} role="status" data-org-google-note>
           {note.text}

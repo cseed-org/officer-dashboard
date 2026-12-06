@@ -176,7 +176,7 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
           <DiscordPanel onChange={setDiscord} />
         </Section>
       )}
-      <AgentsPanel />
+      <AgentsPanel canManage={can(me, 'manage_connections')} />
 
       <AdvancedSettings me={me}>
         <div><a class="btn" href="/?tutorial=1" data-replay-tour onClick={(e) => { e.preventDefault(); startTour(); }}>Replay dashboard tour</a></div>

@@ -166,6 +166,8 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | POST | `/api/admin/access-sync/take-over/preview` | owner | — | `AccessTakeOverPreviewRequest` | `AccessTakeOverPreview` |
 | POST | `/api/admin/access-sync/take-over` | owner | — | `AccessTakeOverRequest` | `AccessTakeOverResponse` |
 | POST | `/api/admin/access-sync/release` | owner | — | `AccessSyncReleaseRequest` | `AccessSyncOkResponse` |
+| GET | `/api/admin/agents` | `manage_connections` (browser session) | — | — | `AdminAgentsResponse` |
+| DELETE | `/api/admin/agents/:id` | `manage_connections` (browser session) | — | — | `OkResponse` |
 | GET | `/api/me/agents` | officer | — | — | `ConnectedAgentsResponse` |
 | DELETE | `/api/me/agents/:id` | officer | — | — | `OkResponse` |
 | GET | `/api/agent/jobs` | token:agent:jobs | `AgentJobsQuery` | — | `AgentJobsResponse` |
@@ -1068,6 +1070,8 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
   `drive.google.com/drive/folders/…` link, checked for Content-manager access; 409 when
   `DRIVE_ROOT_FOLDER_ID` is set or no account is connected), DELETE /api/settings/drive
   (revokes the grant).
+  Both status responses include `redirectUri`, generated from server `APP_URL` even before
+  OAuth configuration, for registration in [Google setup](deploy/google.md).
   OrgGoogleStatus adds `needsReconnect` (revoked refresh token) and nullable `lastSyncError`.
 - Token/MCP agent meeting writes default to sendInvites:false unless the request sets it.
 - Event create/update accepts nullable startsAt and inclusive tentativeFrom/tentativeTo dates.
@@ -1224,3 +1228,5 @@ actor, the source and the non-secret values.
 - `GET /api/settings/discord-messages` lists Discord message settings for browser sessions with Manage connections.
 - `PUT /api/settings/discord-messages` updates the supplied `{messages: {<id>: boolean}}` entries and audits each change. Locked messages stay on.
 - `POST /api/settings/discord-messages/{id}/test` sends a labeled sample for a dashboard channel message and returns `{ok, message}`.
+
+Admin agent management lists every user's unrevoked connections with unexpired refresh tokens, including user, client name, scopes (`dashboard`), connection time and last use. Revocation invalidates access and refresh tokens immediately and writes `agent.revoked` to the audit log with the actor and target user. Personal agent routes remain restricted to the caller's own connections.

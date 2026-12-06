@@ -202,6 +202,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	h("POST /api/admin/users", (*Ctx).adminUserCreate)
 	h("PATCH /api/admin/users/{id}", (*Ctx).adminUserUpdate)
 	h("GET /api/admin/tokens", (*Ctx).adminTokens)
+	h("GET /api/admin/agents", (*Ctx).adminAgents)
+	h("DELETE /api/admin/agents/{id}", (*Ctx).adminAgentRevoke)
 	h("POST /api/admin/tokens", (*Ctx).adminTokenCreate)
 	h("DELETE /api/admin/tokens/{id}", (*Ctx).adminTokenRevoke)
 	h("GET /api/admin/audit", (*Ctx).adminAudit)
