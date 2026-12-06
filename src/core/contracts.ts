@@ -1180,6 +1180,12 @@ export type ConnectedAgent = z.infer<typeof ConnectedAgent>;
 export const ConnectedAgentsResponse = z.object({ agents: z.array(ConnectedAgent) });
 export type ConnectedAgentsResponse = z.infer<typeof ConnectedAgentsResponse>;
 
+/** Browser-only management of every user's live OAuth agent connections. */
+export const AdminAgent = ConnectedAgent.extend({ user: UserSummary, scopes: z.array(z.literal('dashboard')) });
+export type AdminAgent = z.infer<typeof AdminAgent>;
+export const AdminAgentsResponse = z.object({ agents: z.array(AdminAgent) });
+export type AdminAgentsResponse = z.infer<typeof AdminAgentsResponse>;
+
 // ───────────────────────────── Agent (service token `agent:jobs`) ─────────────────────────────
 
 export const FulfillmentJob = z.object({
@@ -2186,6 +2192,8 @@ export const ENDPOINTS = {
   accessSyncTakeOverPreview: { method: 'POST', path: '/api/admin/access-sync/take-over/preview', auth: 'owner', body: AccessTakeOverPreviewRequest, response: AccessTakeOverPreview },
   accessSyncTakeOver: { method: 'POST', path: '/api/admin/access-sync/take-over', auth: 'owner', body: AccessTakeOverRequest, response: AccessTakeOverResponse },
   accessSyncRelease: { method: 'POST', path: '/api/admin/access-sync/release', auth: 'owner', body: AccessSyncReleaseRequest, response: AccessSyncOkResponse },
+  adminAgents: { method: 'GET', path: '/api/admin/agents', auth: 'manage_connections', response: AdminAgentsResponse },
+  adminAgentRevoke: { method: 'DELETE', path: '/api/admin/agents/:id', auth: 'manage_connections', response: OkResponse },
   agentsList: { method: 'GET', path: '/api/me/agents', auth: 'officer', response: ConnectedAgentsResponse },
   agentDisconnect: { method: 'DELETE', path: '/api/me/agents/:id', auth: 'officer', response: OkResponse },
 
