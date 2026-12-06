@@ -145,7 +145,13 @@ type Server struct {
 	orgCtx                  context.Context
 	orgNextPull, orgNextACL time.Time
 	orgACLGeneration        int64
-	orgACLFailures          int
+	// Roster requeue (orgRequeueRoster): the invite generation last checked, and whether
+	// this process checked at all (the first pass looks at every row).
+	orgInviteGeneration int64
+	orgInvitesChecked   bool
+	// orgQuotaUntil holds back retries after Google's quotaExceeded (calendar usage limits).
+	orgQuotaUntil  time.Time
+	orgACLFailures int
 	// Guarded by orgRunMu: the running pass's cancel (account changes pre-empt it) and the
 	// last sync outcome shown on the Settings status.
 	orgPassCancel  context.CancelFunc

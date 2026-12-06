@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -17,10 +18,38 @@ import (
 const Scope = "openid email https://www.googleapis.com/auth/calendar"
 
 type Client struct{ OAuth *calendar.Google }
-type HTTPError struct{ Status int }
 
-func (e *HTTPError) Error() string        { return fmt.Sprintf("org Google calendar: HTTP %d", e.Status) }
-func IsStatus(err error, status int) bool { e, ok := err.(*HTTPError); return ok && e.Status == status }
+// HTTPError is a non-2xx answer. Reason is Google's first error reason (quotaExceeded,
+// forbiddenForNonOrganizer, …) when the body carries one.
+type HTTPError struct {
+	Status int
+	Reason string
+}
+
+func (e *HTTPError) Error() string {
+	if e.Reason != "" {
+		return fmt.Sprintf("org Google calendar: HTTP %d (%s)", e.Status, e.Reason)
+	}
+	return fmt.Sprintf("org Google calendar: HTTP %d", e.Status)
+}
+func IsStatus(err error, status int) bool {
+	var e *HTTPError
+	return errors.As(err, &e) && e.Status == status
+}
+
+// IsReason reports a Google error with one of these reasons.
+func IsReason(err error, reasons ...string) bool {
+	var e *HTTPError
+	if !errors.As(err, &e) {
+		return false
+	}
+	for _, r := range reasons {
+		if e.Reason == r {
+			return true
+		}
+	}
+	return false
+}
 func (c Client) ConsentURL(state, challenge string) string {
 	u, _ := url.Parse(c.OAuth.ConsentURL(state, challenge))
 	v := u.Query()
@@ -29,6 +58,11 @@ func (c Client) ConsentURL(state, challenge string) string {
 	return u.String()
 }
 func (c Client) Request(ctx context.Context, token, method, path string, body, out any) error {
+	return c.Do(ctx, token, method, path, nil, body, out)
+}
+
+// Do is Request with extra headers (If-Match).
+func (c Client) Do(ctx context.Context, token, method, path string, header map[string]string, body, out any) error {
 	var raw []byte
 	var err error
 	if body != nil {
@@ -43,6 +77,9 @@ func (c Client) Request(ctx context.Context, token, method, path string, body, o
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
 	h := c.OAuth.HTTP
 	if h == nil {
 		h = http.DefaultClient
@@ -56,7 +93,19 @@ func (c Client) Request(ctx context.Context, token, method, path string, body, o
 		return calendar.ErrGoogleRevoked
 	}
 	if res.StatusCode/100 != 2 {
-		return &HTTPError{res.StatusCode}
+		var e struct {
+			Error struct {
+				Errors []struct {
+					Reason string `json:"reason"`
+				} `json:"errors"`
+			} `json:"error"`
+		}
+		_ = json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&e)
+		out := &HTTPError{Status: res.StatusCode}
+		if len(e.Error.Errors) > 0 {
+			out.Reason = e.Error.Errors[0].Reason
+		}
+		return out
 	}
 	if out != nil {
 		if err = json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(out); err != nil {
@@ -75,6 +124,13 @@ type Time struct {
 type Attendee struct {
 	Email          string `json:"email"`
 	ResponseStatus string `json:"responseStatus,omitempty"`
+	// Self and Organizer are read-only: the calendar owner's own entry, and the organizer's.
+	Self      bool `json:"self,omitempty"`
+	Organizer bool `json:"organizer,omitempty"`
+}
+type Person struct {
+	Email string `json:"email,omitempty"`
+	Self  bool   `json:"self,omitempty"`
 }
 type Reminder struct {
 	Method  string `json:"method"`
@@ -98,6 +154,12 @@ type Event struct {
 	Reminders         Reminders  `json:"reminders"`
 	RecurringEventID  string     `json:"recurringEventId,omitempty"`
 	OriginalStartTime *Time      `json:"originalStartTime,omitempty"`
+	// Guest permissions. Google's defaults let guests invite others; the dashboard owns
+	// the guest list, so it sends false explicitly.
+	GuestsCanModify       *bool   `json:"guestsCanModify,omitempty"`
+	GuestsCanInviteOthers *bool   `json:"guestsCanInviteOthers,omitempty"`
+	Organizer             *Person `json:"organizer,omitempty"`
+	EventType             string  `json:"eventType,omitempty"`
 }
 type EventPage struct {
 	Items         []Event `json:"items"`
@@ -127,37 +189,57 @@ func (c Client) Events(ctx context.Context, token, calID, syncToken string) ([]E
 		page = out.NextPageToken
 	}
 }
-func (c Client) Upsert(ctx context.Context, token, calID, id, newID string, e Event, invites bool) (Event, error) {
-	v := url.Values{"sendUpdates": {"none"}}
-	if invites {
-		v.Set("sendUpdates", "all")
-	}
-	base := CalendarPath(calID) + "/events"
+
+// SendUpdates values: "all" emails every guest; "none" only changes calendars that accept
+// the change silently. The dashboard always sends one explicitly (Google's default is
+// externalOnly).
+const (
+	SendAll  = "all"
+	SendNone = "none"
+)
+
+func eventPath(calID, id string) string { return CalendarPath(calID) + "/events/" + url.PathEscape(id) }
+
+// Get reads one event. A deleted event reads as status "cancelled" or 404/410.
+func (c Client) Get(ctx context.Context, token, calID, id string) (Event, error) {
 	var out Event
-	if id != "" {
-		e.ID = ""
-		err := c.Request(ctx, token, "PATCH", base+"/"+url.PathEscape(id)+"?"+v.Encode(), e, &out)
-		if err == nil {
-			if out.ID == "" {
-				out.ID = id
-			}
-			return out, nil
-		}
-		if !IsStatus(err, 404) && !IsStatus(err, 410) {
-			return out, err
-		}
-	}
-	e.ID = newID
-	err := c.Request(ctx, token, "POST", base+"?"+v.Encode(), e, &out)
-	if IsStatus(err, 409) {
-		e.ID = ""
-		err = c.Request(ctx, token, "PATCH", base+"/"+url.PathEscape(newID)+"?"+v.Encode(), e, &out)
-	}
+	err := c.Request(ctx, token, "GET", eventPath(calID, id), nil, &out)
+	return out, err
+}
+
+// Insert creates e with its id (a deterministic id makes a repeated insert a 409).
+func (c Client) Insert(ctx context.Context, token, calID string, e Event, send string) (Event, error) {
+	var out Event
+	err := c.Request(ctx, token, "POST", CalendarPath(calID)+"/events?sendUpdates="+send, e, &out)
 	if out.ID == "" {
-		out.ID = newID
+		out.ID = e.ID
 	}
 	return out, err
 }
+
+// Patch writes e over event id. A non-empty etag makes it conditional (If-Match): Google
+// answers 412 when the event changed since it was read, e.g. a guest answered meanwhile.
+func (c Client) Patch(ctx context.Context, token, calID, id, etag string, e Event, send string) (Event, error) {
+	e.ID = ""
+	var out Event
+	var h map[string]string
+	if etag != "" {
+		h = map[string]string{"If-Match": etag}
+	}
+	err := c.Do(ctx, token, "PATCH", eventPath(calID, id)+"?sendUpdates="+send, h, e, &out)
+	if out.ID == "" {
+		out.ID = id
+	}
+	return out, err
+}
+
+// Move moves event id from calendar from to calendar to; the event keeps its id.
+func (c Client) Move(ctx context.Context, token, from, id, to, send string) (Event, error) {
+	var out Event
+	err := c.Request(ctx, token, "POST", eventPath(from, id)+"/move?"+url.Values{"destination": {to}, "sendUpdates": {send}}.Encode(), nil, &out)
+	return out, err
+}
+
 func (c Client) Delete(ctx context.Context, token, calID, id string, invites bool) error {
 	v := "none"
 	if invites {

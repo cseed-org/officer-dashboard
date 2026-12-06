@@ -170,7 +170,7 @@ func (s *Server) syncOrgLocked(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// ACL sync is best effort with its own backoff: a roster address Google rejects
+	// ACL cleanup is best effort with its own backoff: an entry Google refuses to remove
 	// must never stop meeting, Event and program delivery or the pull.
 	if generation != s.orgACLGeneration || !s.now().Before(s.orgNextACL) {
 		s.orgACLGeneration = generation
@@ -186,12 +186,24 @@ func (s *Server) syncOrgLocked(ctx context.Context) error {
 			s.orgNextACL = s.now().Add(24 * time.Hour)
 		}
 	}
+	invites, err := s.db.Read().OrgInviteGeneration(ctx)
+	if err != nil {
+		return err
+	}
+	if !s.orgInvitesChecked || invites != s.orgInviteGeneration {
+		_, byKey := orgCalendarMaps(cals)
+		if err = s.orgRequeueRoster(ctx, byKey, !s.orgInvitesChecked); err != nil {
+			return err
+		}
+		s.orgInvitesChecked, s.orgInviteGeneration = true, invites
+	}
 	if err = s.orgDrain(ctx, client, token, cals); err != nil {
 		return err
 	}
 	if !s.now().Before(s.orgNextPull) {
+		_, byKey := orgCalendarMaps(cals)
 		for _, c := range cals {
-			if err = s.orgPull(ctx, client, token, c); err != nil {
+			if err = s.orgPull(ctx, client, token, c, byKey); err != nil {
 				return err
 			}
 		}
@@ -200,16 +212,15 @@ func (s *Server) syncOrgLocked(ctx context.Context) error {
 	}
 	return nil
 }
+
+// orgSyncACL removes the reader access the dashboard used to give every officer on the
+// four org calendars (Q-2): people now get their own invitations, and a shared org
+// calendar would show each of their meetings twice. Only officers' reader entries go, with
+// no emails; owners and anything shared by hand with someone else stay.
 func (s *Server) orgSyncACL(ctx context.Context, client orgcal.Client, token string, cals []store.OrgCalendar) error {
-	users, err := s.db.Read().Users(ctx)
+	index, err := s.db.Read().OfficerEmailIndex(ctx)
 	if err != nil {
 		return err
-	}
-	want := map[string]bool{}
-	for _, u := range users {
-		if u.Active && u.Email != nil && strings.Contains(*u.Email, "@") {
-			want[strings.ToLower(strings.TrimSpace(*u.Email))] = true
-		}
 	}
 	// Keep diagnostics, not roster addresses or URL-bearing transport errors.
 	failed := 0
@@ -231,37 +242,16 @@ func (s *Server) orgSyncACL(ctx context.Context, client orgcal.Client, token str
 			skip(c, "list", err)
 			continue
 		}
-		left := map[string]bool{}
-		for e := range want {
-			left[e] = true
-		}
 		base := orgcal.CalendarPath(*c.GoogleCalendarID) + "/acl"
 		for _, a := range acl {
-			email := strings.ToLower(a.Scope.Value)
-			if a.Role == "owner" {
-				delete(left, email)
+			if a.Role != "reader" || a.Scope.Type != "user" {
 				continue
 			}
-			if a.Scope.Type != "user" {
+			if _, officer := index[strings.ToLower(strings.TrimSpace(a.Scope.Value))]; !officer {
 				continue
 			}
-			if want[email] {
-				delete(left, email)
-				if a.Role != "reader" {
-					if err = client.Request(ctx, token, "PATCH", base+"/"+url.PathEscape(a.ID), map[string]string{"role": "reader"}, nil); err != nil {
-						skip(c, "set reader", err)
-					}
-				}
-			} else {
-				if err = client.Request(ctx, token, "DELETE", base+"/"+url.PathEscape(a.ID), nil, nil); err != nil && !orgcal.IsStatus(err, 404) {
-					skip(c, "remove", err)
-				}
-			}
-		}
-		for email := range left {
-			body := map[string]any{"role": "reader", "scope": map[string]string{"type": "user", "value": email}}
-			if err = client.Request(ctx, token, "POST", base+"?sendNotifications=false", body, nil); err != nil {
-				skip(c, "add reader", err)
+			if err = client.Request(ctx, token, "DELETE", base+"/"+url.PathEscape(a.ID)+"?sendNotifications=false", nil, nil); err != nil && !orgcal.IsStatus(err, 404) {
+				skip(c, "remove", err)
 			}
 		}
 	}
@@ -270,11 +260,20 @@ func (s *Server) orgSyncACL(ctx context.Context, client orgcal.Client, token str
 	}
 	return nil
 }
-func (s *Server) orgDrain(ctx context.Context, client orgcal.Client, token string, cals []store.OrgCalendar) error {
-	ids := map[string]string{}
+
+func orgCalendarMaps(cals []store.OrgCalendar) (ids map[string]string, byKey map[string]store.OrgCalendar) {
+	ids, byKey = map[string]string{}, map[string]store.OrgCalendar{}
 	for _, c := range cals {
-		ids[c.Key] = *c.GoogleCalendarID
+		if c.GoogleCalendarID != nil {
+			ids[c.Key] = *c.GoogleCalendarID
+		}
+		byKey[c.Key] = c
 	}
+	return ids, byKey
+}
+
+func (s *Server) orgDrain(ctx context.Context, client orgcal.Client, token string, cals []store.OrgCalendar) error {
+	ids, byKey := orgCalendarMaps(cals)
 	var failures []error
 	for {
 		jobs, err := s.db.Read().OrgCalendarJobs(ctx, s.nowMs())
@@ -292,37 +291,53 @@ func (s *Server) orgDrain(ctx context.Context, client orgcal.Client, token strin
 			if e.Revision != job.Revision {
 				continue
 			}
-			id := calendar.EventID(e.ID, ids[e.CalendarKey])
-			existing := ""
-			if e.GoogleEventID != nil {
-				existing = *e.GoogleEventID
+			gkey := e.CalendarKey
+			if e.GoogleCalendarKey != nil {
+				gkey = *e.GoogleCalendarKey
 			}
-			etag := ""
-			if e.DeletedAt != nil {
-				if existing == "" {
-					existing = id
+			result := store.OrgPushResult{CalendarKey: e.CalendarKey}
+			var status map[string]string
+			switch {
+			case e.Origin == "inbound":
+				err = s.orgPushInbound(ctx, client, token, *e)
+			case e.DeletedAt != nil:
+				existing := calendar.EventID(e.ID, ids[gkey])
+				if e.GoogleEventID != nil {
+					existing = *e.GoogleEventID
 				}
-				id = existing
-				err = client.Delete(ctx, token, ids[e.CalendarKey], existing, e.SendInvites)
-			} else {
-				body, berr := s.orgGoogleEvent(ctx, *e)
-				err = berr
+				result.ID, result.CalendarKey = existing, gkey
+				err = client.Delete(ctx, token, ids[gkey], existing, e.SendInvites && !orgInvitesHeld(*e))
+			default:
+				var r orgPushResult
+				r, err = s.orgPushEvent(ctx, client, token, ids, byKey, *e)
 				if err == nil {
-					var out orgcal.Event
-					out, err = client.Upsert(ctx, token, ids[e.CalendarKey], existing, id, body, e.SendInvites)
-					id = out.ID
-					etag = out.ETag
-					if err == nil && e.SourceKind == "program" {
-						err = s.orgPushExceptions(ctx, client, token, ids[e.CalendarKey], id, *e)
+					result.ID, result.ETag, result.PushedHash, result.InviteHash = r.Event.ID, r.Event.ETag, r.Owned, r.Invite
+					status = r.Status
+					if e.SourceKind == "program" {
+						err = s.orgPushExceptions(ctx, client, token, ids[e.CalendarKey], result.ID, *e, byKey)
 					}
 				}
 			}
+			if orgcal.IsReason(err, "quotaExceeded") {
+				s.orgQuotaUntil = s.now().Add(time.Hour)
+			}
 			if err == nil {
-				err = s.db.Write(ctx, func(q *store.Queries) error { return q.FinishOrgJob(ctx, job, store.OrgPushResult{ID: id, ETag: etag, CalendarKey: e.CalendarKey}) })
+				err = s.db.Write(ctx, func(q *store.Queries) error {
+					if status != nil {
+						if err := q.SetOrgAttendeeStatus(ctx, e.ID, status); err != nil {
+							return err
+						}
+					}
+					return q.FinishOrgJob(ctx, job, result)
+				})
 			} else {
 				sendErr := err
+				next := s.now().Add(calendarBackoff(job.Attempts + 1))
+				if s.orgQuotaUntil.After(next) {
+					next = s.orgQuotaUntil
+				}
 				err = s.db.Write(ctx, func(q *store.Queries) error {
-					return q.FailOrgJob(ctx, job, s.now().Add(calendarBackoff(job.Attempts+1)).UnixMilli(), sendErr.Error())
+					return q.FailOrgJob(ctx, job, next.UnixMilli(), sendErr.Error())
 				})
 				failures = append(failures, sendErr)
 			}
@@ -333,67 +348,20 @@ func (s *Server) orgDrain(ctx context.Context, client orgcal.Client, token strin
 	}
 	return errors.Join(failures...)
 }
-func (s *Server) orgGoogleEvent(ctx context.Context, e store.OrgEvent) (orgcal.Event, error) {
-	zone := e.TimeZone
-	if zone == "" {
-		zone = "America/Los_Angeles"
-	}
-	body := orgcal.Event{Summary: e.Title, Description: e.Description, Location: e.Location, Status: "confirmed", Attendees: []orgcal.Attendee{}, Recurrence: []string{}, Reminders: orgcal.Reminders{Overrides: []orgcal.Reminder{}}}
-	if e.StartsAt == nil {
-		body.Summary = "[Tentative] " + body.Summary
-		body.Start = orgcal.Time{Date: *e.TentativeFrom}
-		d, _ := time.Parse("2006-01-02", *e.TentativeTo)
-		body.End = orgcal.Time{Date: d.AddDate(0, 0, 1).Format("2006-01-02")}
-	} else if e.AllDay {
-		body.Start = orgcal.Time{Date: *e.StartsAt}
-		body.End = orgcal.Time{Date: *e.EndsAt}
-	} else {
-		body.Start = orgcal.Time{DateTime: *e.StartsAt, TimeZone: zone}
-		body.End = orgcal.Time{DateTime: *e.EndsAt, TimeZone: zone}
-	}
-	if e.RRule != nil {
-		body.Recurrence = append(body.Recurrence, *e.RRule)
-	}
-	if len(e.Recurrence) > 0 {
-		body.Recurrence = append([]string{}, e.Recurrence...)
-		for i, rule := range body.Recurrence {
-			if strings.HasPrefix(rule, "RRULE:") && e.RRule != nil {
-				body.Recurrence[i] = *e.RRule
-			}
-		}
-	}
-	if e.SourceKind == "program" && e.SourceID != nil {
-		p, err := s.db.Read().Program(ctx, *e.SourceID)
-		if err != nil {
-			return body, err
-		}
-		for _, ex := range p.Exceptions {
-			if ex.Kind == "skip" {
-				t, _ := time.ParseInLocation("2006-01-02 15:04", ex.OnDate+" "+p.StartTime, orgTZ())
-				body.Recurrence = append(body.Recurrence, "EXDATE;TZID=America/Los_Angeles:"+t.Format("20060102T150405"))
-			}
-		}
-	}
-	emails, err := s.db.Read().OrgInviteeEmails(ctx, e.ID)
-	if err != nil {
-		return body, err
-	}
-	for _, email := range emails {
-		// Carry the last pulled RSVP so a PATCH (which replaces attendees) keeps responses.
-		body.Attendees = append(body.Attendees, orgcal.Attendee{Email: email, ResponseStatus: e.AttendeeStatus[email]})
-	}
-	for _, r := range e.Reminders {
-		body.Reminders.Overrides = append(body.Reminders.Overrides, orgcal.Reminder{Method: r.Method, Minutes: r.Minutes})
-	}
-	return body, nil
-}
 
 // Move a recurrence instance using its original start; reset a move removed locally.
-func (s *Server) orgPushExceptions(ctx context.Context, client orgcal.Client, token, calID, master string, e store.OrgEvent) error {
+// Instances inherit the master's guests, title and description; only their times and
+// place are set here. A moved or restored session is news to its guests.
+func (s *Server) orgPushExceptions(ctx context.Context, client orgcal.Client, token, calID, master string, e store.OrgEvent, cals map[string]store.OrgCalendar) error {
 	p, err := s.db.Read().Program(ctx, *e.SourceID)
 	if err != nil {
 		return err
 	}
+	cur, err := client.Get(ctx, token, calID, master)
+	if err != nil {
+		return err
+	}
+	summary, description := cur.Summary, cur.Description
 	base := orgcal.CalendarPath(calID) + "/events/" + url.PathEscape(master)
 	page := ""
 	for {
@@ -436,11 +404,16 @@ func (s *Server) orgPushExceptions(ctx context.Context, client orgcal.Client, to
 					loc = *ex.NewLocation
 				}
 			}
-			if sameInstant(instance.Start.DateTime, start) && sameInstant(instance.End.DateTime, end) && instance.Location == loc && instance.Status != "cancelled" && instance.Summary == p.Name && instance.Description == p.Description && len(instance.Attendees) == 0 && len(instance.Reminders.Overrides) == 0 && !instance.Reminders.UseDefault {
+			when := sameInstant(instance.Start.DateTime, start) && sameInstant(instance.End.DateTime, end) && instance.Location == loc && instance.Status != "cancelled"
+			if when && instance.Summary == summary && instance.Description == description && len(instance.Reminders.Overrides) == 0 && !instance.Reminders.UseDefault {
 				continue
 			}
-			patch := map[string]any{"status": "confirmed", "summary": p.Name, "description": p.Description, "attendees": []orgcal.Attendee{}, "reminders": orgcal.Reminders{Overrides: []orgcal.Reminder{}}, "start": orgcal.Time{DateTime: start.Format(time.RFC3339), TimeZone: "America/Los_Angeles"}, "end": orgcal.Time{DateTime: end.Format(time.RFC3339), TimeZone: "America/Los_Angeles"}, "location": loc}
-			if err = client.Request(ctx, token, "PATCH", orgcal.CalendarPath(calID)+"/events/"+url.PathEscape(instance.ID)+"?sendUpdates=none", patch, nil); err != nil {
+			send := orgcal.SendNone
+			if !when && e.SendInvites && len(cur.Attendees) > 0 {
+				send = orgcal.SendAll
+			}
+			patch := map[string]any{"status": "confirmed", "summary": summary, "description": description, "reminders": orgcal.Reminders{Overrides: []orgcal.Reminder{}}, "start": orgcal.Time{DateTime: start.Format(time.RFC3339), TimeZone: "America/Los_Angeles"}, "end": orgcal.Time{DateTime: end.Format(time.RFC3339), TimeZone: "America/Los_Angeles"}, "location": loc}
+			if err = client.Request(ctx, token, "PATCH", orgcal.CalendarPath(calID)+"/events/"+url.PathEscape(instance.ID)+"?sendUpdates="+send, patch, nil); err != nil {
 				return err
 			}
 		}

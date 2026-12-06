@@ -32,7 +32,7 @@ func TestOrgCalendarEditDuringSendIsDeliveredAfterOriginal(t *testing.T) {
 		if r.Path == "/calendars/internal/events" && r.Method == "POST" {
 			posts++
 		}
-		if strings.HasPrefix(r.Path, "/calendars/internal/events/") && r.Method == "PATCH" && r.Body["summary"] == "Newest edit" {
+		if strings.HasPrefix(r.Path, "/calendars/internal/events/") && r.Method == "PATCH" && r.Body["summary"] == "[Internal] Newest edit" {
 			patches++
 		}
 	}
@@ -130,7 +130,9 @@ func TestOrgCalendarProgramRepairsOutOfRangeAndContentDrift(t *testing.T) {
 		}
 		if r.Method == "PATCH" && r.Path == "/calendars/programs/events/moved-outside" {
 			fixed = true
-			if r.Body["summary"] != "Source title" || r.Body["description"] != "Source description" || r.Body["start"].(map[string]any)["dateTime"] != "2026-11-24T10:00:00-08:00" {
+			// The instance gets the master's Google title and description (prefix and guest list).
+			desc, _ := r.Body["description"].(string)
+			if r.Body["summary"] != "[Programs] Source title" || !strings.HasPrefix(desc, "Source description"+orgBlockMark) || r.Body["start"].(map[string]any)["dateTime"] != "2026-11-24T10:00:00-08:00" {
 				t.Fatal(r.Body)
 			}
 		}

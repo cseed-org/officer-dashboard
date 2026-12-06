@@ -329,11 +329,11 @@ func (c *Ctx) orgEventWrite() error {
 		if !create && !moveSeries && before.RRule != nil && e.RRule != nil && before.StartsAt != nil && (fields["startsAt"] != nil || fields["endsAt"] != nil) {
 			keepSeriesDate(e, before)
 		}
-		// External meetings invite by default for people. Service tokens and MCP agents
-		// (D-6) send invites only when the request sets sendInvites itself.
+		// Meetings people make invite their guests by default (#188). Service tokens and
+		// MCP agents (D-6) send invites only when the request sets sendInvites itself.
 		if agent := c.Token != nil || c.Agent != ""; fields["sendInvites"] == nil {
 			if create {
-				e.SendInvites = e.CalendarKey == "external" && !agent
+				e.SendInvites = !agent
 			} else if agent {
 				e.SendInvites = false
 			}
