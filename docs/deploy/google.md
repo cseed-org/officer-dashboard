@@ -128,6 +128,12 @@ Event/program pushes do not send email. The org calendar uses Google's invitatio
 Disconnect stops synchronization and keeps meetings and calendars. Reconnecting the same account
 reuses its four calendars; a different account gets new calendars. See [Organization calendar](../org-calendar.md)
 for sync semantics and [MCP agents](../mcp.md#connecting) for officer-agent access.
+Agents use `orgcal_list`, `orgcal_create`, `orgcal_update`, `orgcal_delete` and `programs_list`,
+acting as their officer. Guest email requires `sendInvites: true`. Service tokens can use
+`calendar:read` or `calendar:write`, but external scripts cannot pass the default browser
+Access policy at `/api/orgcal/`. Do not add that browser API path to the bot-only
+[Access application](cloudflare.md#5-create-a-service-token-for-bots); owner approval is needed
+before changing that deployment policy.
 
 ## 4. Drive and Shared Drive backups
 
