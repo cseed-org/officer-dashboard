@@ -1660,7 +1660,8 @@ export const DiscordMessageSetting = z.object({
   description: z.string(),
   destination: z.enum(['channel', 'dm', 'host']),
   enabled: z.boolean(),
-  lockedReason: z.string(),
+  sensitive: z.boolean(),
+  warning: z.string(),
 });
 export type DiscordMessageSetting = z.infer<typeof DiscordMessageSetting>;
 export const DiscordMessagesResponse = z.object({messages: z.array(DiscordMessageSetting)});

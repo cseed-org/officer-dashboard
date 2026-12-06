@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { api } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import type { DiscordMessageSetting } from '../../lib/contracts';
+import { Drawer } from '../components/Drawer';
 import { Switch } from '../components/SetupShell';
 import { errorMessage, ErrorState, Loading } from '../components/states';
 
@@ -11,17 +12,17 @@ const DESTINATIONS = [
   { id: 'host', label: 'Host and backup storage' },
 ] as const;
 
-/** The collapsed Discord section's summary: muted channel messages and optional DMs turned on. */
+/** The collapsed Discord section's summary: muted channel messages and DMs turned on. */
 export function discordSummary(messages: DiscordMessageSetting[]): string {
-  const switchable = messages.filter((m) => !m.lockedReason);
-  const muted = switchable.filter((m) => m.destination === 'channel' && !m.enabled).length;
-  const dms = switchable.filter((m) => m.destination === 'dm');
+  const muted = messages.filter((m) => m.destination === 'channel' && !m.enabled).length;
+  const dms = messages.filter((m) => m.destination === 'dm');
   const dmsOn = dms.filter((m) => m.enabled).length;
-  return `${muted ? `${muted} channel ${muted === 1 ? 'message' : 'messages'} off` : 'All channel messages on'} · ${dmsOn} of ${dms.length} optional DMs on`;
+  return `${muted ? `${muted} channel ${muted === 1 ? 'message' : 'messages'} off` : 'All channel messages on'} · ${dmsOn} of ${dms.length} DMs on`;
 }
 
 export function DiscordPanel({ onChange }: { onChange?: (messages: DiscordMessageSetting[]) => void }) {
   const settings = useApi('discordMessagesGet');
+  const [confirm, setConfirm] = useState<DiscordMessageSetting | null>(null);
   const [busy, setBusy] = useState<{ id: string; enabled?: boolean } | null>(null);
   const [notice, setNotice] = useState<{ id: string; error: boolean; text: string } | null>(null);
 
@@ -58,10 +59,11 @@ export function DiscordPanel({ onChange }: { onChange?: (messages: DiscordMessag
 
   return (
     <div class="stack stack--tight">
-      <p class="small muted">Choose the messages the dashboard sends to your configured Discord channel or by direct message. Send test posts a labeled sample to the channel.</p>
+      <p class="small muted">Choose which dashboard, direct and host messages to send to Discord. Send test posts a labeled sample to the channel.</p>
       {DESTINATIONS.map(({ id, label }) => (
         <details class="team-permissions" key={id}>
           <summary>{label}</summary>
+          {id === 'host' && <p class="small muted">Backup storage switches can take up to one minute to apply. Host alerts resume if their settings become unavailable.</p>}
           <ul class="team-permission-list">
             {settings.data.messages.filter((message) => message.destination === id).map((message) => {
               const detailId = `discord-message-${message.id}`;
@@ -72,7 +74,7 @@ export function DiscordPanel({ onChange }: { onChange?: (messages: DiscordMessag
                     <span class="cell-title">{message.label}</span>
                     <div id={detailId} class="cell-sub">
                       {message.description}
-                      {message.lockedReason && <div>Always on. {message.lockedReason}</div>}
+                      {message.warning && <div>{message.warning}</div>}
                     </div>
                     {notice?.id === message.id && (
                       <span class={notice.error ? 'field-error' : 'cell-sub'} role={notice.error ? 'alert' : 'status'}>{notice.text}</span>
@@ -83,8 +85,11 @@ export function DiscordPanel({ onChange }: { onChange?: (messages: DiscordMessag
                       checked={checked}
                       label={message.label}
                       describedBy={detailId}
-                      disabled={!!busy || !!message.lockedReason}
-                      onChange={(enabled) => void change(message, enabled)}
+                      disabled={!!busy}
+                      onChange={(enabled) => {
+                        if (!enabled && message.sensitive) setConfirm(message);
+                        else void change(message, enabled);
+                      }}
                     />
                     {id === 'channel' && (
                       <button type="button" class="btn btn--sm" disabled={!!busy} aria-label={`Send test for ${message.label}`} onClick={() => void test(message)}>
@@ -98,6 +103,14 @@ export function DiscordPanel({ onChange }: { onChange?: (messages: DiscordMessag
           </ul>
         </details>
       ))}
+      <Drawer open={!!confirm} onClose={() => setConfirm(null)} title={`Turn off ${confirm?.label ?? 'alert'}?`} id="discord-mute-confirm" kind="dialog">
+        <p>{confirm?.warning}</p>
+        <p>You will stop receiving this alert in Discord. Problems may go unnoticed until someone checks the dashboard or host logs.</p>
+        <div class="row-actions">
+          <button type="button" class="btn" onClick={() => setConfirm(null)}>Keep on</button>
+          <button type="button" class="btn btn--danger" onClick={() => { const message = confirm; setConfirm(null); if (message) void change(message, false); }}>Turn off alert</button>
+        </div>
+      </Drawer>
     </div>
   );
 }

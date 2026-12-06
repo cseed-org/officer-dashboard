@@ -82,10 +82,6 @@ func TestDiscordMessageSettingsDefaultsAndDelivery(t *testing.T) {
 			if len(hooks.all()) != before+1 {
 				t.Fatal("default should send")
 			}
-			if m.Locked != "" {
-				expectStatus(t, "locked alert", e.do("PUT", discordSettingsPath, discordSettingsBody(map[string]bool{m.ID: false}), e.owner()), 400)
-				return
-			}
 			setDiscordSettings(e, map[string]bool{m.ID: false})
 			emit(m.ID)
 			if len(hooks.all()) != before+1 {
@@ -108,9 +104,9 @@ func TestDiscordMessageSettingsDefaultsAndDelivery(t *testing.T) {
 	}
 }
 
-func TestDiscordSettingsRejectLockedAndMalformedChangesAtomically(t *testing.T) {
+func TestDiscordSettingsRejectMalformedChangesAtomically(t *testing.T) {
 	e := newEnv(t)
-	for _, id := range []string{"host.backup.blocked", "host.update.rollback-failed", discordInvite, "unknown-key"} {
+	for _, id := range []string{"unknown-key"} {
 		body := discordSettingsBody(map[string]bool{"request.submitted": false, id: false})
 		expectStatus(t, id, e.do("PUT", discordSettingsPath, body, e.owner()), 400)
 	}
@@ -227,8 +223,8 @@ func TestDiscordInvitationsCanFallBackToLinkAndNotifyInviterOnlyOnce(t *testing.
 	e.cfg.DM = dm
 	e.srv = New(e.cfg)
 	e.h = e.srv.Handler()
-	// The inviter picks Discord or link delivery per invite, so the invitation DM has no global switch.
-	expectStatus(t, "invite DM switch", e.do("PUT", discordSettingsPath, discordSettingsBody(map[string]bool{discordInvite: false}), e.owner()), 400)
+	// The invitation switch also accepts muting; link delivery remains available.
+	setDiscordSettings(e, map[string]bool{discordInvite: false})
 	setDiscordSettings(e, map[string]bool{discordInviteAccepted: true})
 	invite := e.mustOK(e.post("/api/invites", inviteBody("link"), e.director()))
 	if invite.str("dm", "status") != "skipped" || invite.str("link") == "" || len(dm.sent) != 0 {
@@ -244,6 +240,19 @@ func TestDiscordInvitationsCanFallBackToLinkAndNotifyInviterOnlyOnce(t *testing.
 		!strings.Contains(dm.sent[0].content, "/officers") ||
 		strings.Contains(dm.sent[0].content, invite.str("token")) {
 		t.Fatalf("incorrect recipient, content or count for invite acceptance (%d messages)", len(dm.sent))
+	}
+}
+
+func TestMutedInvitationDMFallsBackToLink(t *testing.T) {
+	dm := &fakeDM{}
+	e := discordEnv(t, `{"id":"`+inviteeID+`","username":"alex","global_name":"Alex"}`, nil)
+	e.cfg.DM = dm
+	e.srv = New(e.cfg)
+	e.h = e.srv.Handler()
+	setDiscordSettings(e, map[string]bool{discordInvite: false})
+	invite := e.mustOK(e.post("/api/invites", inviteBody("discord"), e.director()))
+	if invite.str("dm", "status") != "skipped" || invite.str("link") == "" || len(dm.sent) != 0 {
+		t.Fatal("muted invitation did not fall back to link")
 	}
 }
 
@@ -316,34 +325,17 @@ func TestDiscordSettingReadErrorFallsBackToDefault(t *testing.T) {
 	}
 }
 
-func TestDiscordTamperingAlertsAreLocked(t *testing.T) {
+func TestEveryDiscordMessageCanBeMuted(t *testing.T) {
 	e := newEnv(t)
-	tampering := []string{
-		"access-sync-removed", "access-sync-unmanaged", "access-sync-quick-removal", "access-sync-drift",
-		"access-sync-taken-over", "access-sync-restored", "access-token-expiring",
-	}
-	route := e.mustOK(e.get(discordSettingsPath, e.owner()))
-	reasons := map[string]string{}
-	for _, item := range route.list("messages") {
-		m := item.(map[string]any)
-		reasons[m["id"].(string)], _ = m["lockedReason"].(string)
-	}
-	for _, id := range tampering {
-		if !strings.Contains(reasons[id], "tampering") {
-			t.Errorf("%s locked reason = %q", id, reasons[id])
+	for _, m := range discordMessages {
+		setDiscordSettings(e, map[string]bool{m.ID: false})
+		if e.srv.discordEnabled(context.Background(), m.ID) {
+			t.Errorf("%s still enabled", m.ID)
 		}
-		expectStatus(t, id, e.do("PUT", discordSettingsPath, discordSettingsBody(map[string]bool{id: false}), e.owner()), 400)
-		if !e.srv.discordEnabled(context.Background(), id) {
-			t.Errorf("%s is not always on", id)
+		setDiscordSettings(e, map[string]bool{m.ID: true})
+		if !e.srv.discordEnabled(context.Background(), m.ID) {
+			t.Errorf("%s still muted", m.ID)
 		}
-	}
-	for _, id := range []string{discordPurchaseOK, discordPurchaseNo, discordTeamAdded, discordTeamRemoved, discordInviteAccepted} {
-		if reasons[id] != "" {
-			t.Errorf("optional DM %s is locked", id)
-		}
-	}
-	if n := e.scalar("SELECT count(*) FROM discord_message_settings"); n != int64(0) {
-		t.Fatal("a rejected setting was written")
 	}
 }
 
