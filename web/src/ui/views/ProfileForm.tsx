@@ -215,10 +215,10 @@ export function ProfileForm({
         {errors[id]}
       </p>
     ) : null;
-  const text = (id: keyof Values, label: string, type = 'text', auto = 'off') => {
+  const text = (id: keyof Values, label: string, type = 'text', auto = 'off', cls = '') => {
     const locked = id === lockedEmail;
     return (
-      <div class="field">
+      <div class={`field ${cls}`}>
         <label class="field-label" for={`pf-${id}`}>
           {label}
         </label>
@@ -255,19 +255,22 @@ export function ProfileForm({
       {text('personalEmail', 'Personal email', 'email', 'email')}
     </>
   );
+  const graduationField = (
+    <div class={section ? 'field' : 'field field--sm'}>
+      <label class="field-label" for="pf-gradDate">
+        Graduation date
+      </label>
+      <input class="input" id="pf-gradDate" type="month" placeholder="2028-05" maxLength={7} value={v.gradDate} onInput={set('gradDate')} {...desc('gradDate', true)} />
+      <p class="field-hint" id="pf-gradDate-hint">
+        Month and year, like 2028-05.
+      </p>
+      {err('gradDate')}
+    </div>
+  );
   const roleFields = (
     <>
       {text('title', 'Title', 'text', 'organization-title')}
-      <div class="field">
-        <label class="field-label" for="pf-gradDate">
-          Graduation date
-        </label>
-        <input class="input" id="pf-gradDate" type="month" placeholder="2028-05" maxLength={7} value={v.gradDate} onInput={set('gradDate')} {...desc('gradDate', true)} />
-        <p class="field-hint" id="pf-gradDate-hint">
-          Month and year, like 2028-05.
-        </p>
-        {err('gradDate')}
-      </div>
+      {graduationField}
       {text('linkedin', 'LinkedIn', 'url', 'url')}
     </>
   );
@@ -288,53 +291,57 @@ export function ProfileForm({
           {errorCount} fields need attention.
         </p>
       )}
-      <div class="grid-fields" hidden={!!section && section !== 'basics'}>
-        <div class="field">
-          <label class="field-label" for="pf-phone">
-            Phone <span class="field-req">(required)</span>
-          </label>
-          <input class="input" id="pf-phone" type="tel" autocomplete="tel" maxLength={MAX.phone} value={v.phone} onInput={set('phone')} required {...desc('phone', true)} />
-          <p class="field-hint" id="pf-phone-hint">
-            Visible to people with Edit officers.
-          </p>
-          {err('phone')}
-        </div>
-        <fieldset class="field" style="border:0;padding:0;margin:0;min-width:0">
-          <legend class="field-label">
-            Birthday <span class="field-req">(required)</span>
-          </legend>
-          <div style="display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:8px">
-            <label class="visually-hidden" for="pf-month">
-              Birthday month
+      <div class={section ? 'grid-fields' : 'form-section'} hidden={!!section && section !== 'basics'}>
+        {!section && <h3>Contact and basics</h3>}
+        <div class={section ? 'form-contents' : 'form-row form-row--basics'}>
+          <div class={section ? 'field' : 'field field--md'}>
+            <label class="field-label" for="pf-phone">
+              Phone <span class="field-req">(required)</span>
             </label>
-            <select class="select" id="pf-month" autocomplete="bday-month" value={v.month} onChange={set('month')} {...desc('birthday', true)}>
-              <option value="">Month</option>
-              {MONTHS.map((m, i) => (
-                <option key={m} value={pad(i + 1)}>
-                  {m}
-                </option>
-              ))}
-            </select>
-            <label class="visually-hidden" for="pf-day">
-              Birthday day
-            </label>
-            <select class="select" id="pf-day" autocomplete="bday-day" value={v.day} onChange={set('day')} {...desc('birthday', true)}>
-              <option value="">Day</option>
-              {Array.from({ length: maxDay }, (_, i) => (
-                <option key={i} value={pad(i + 1)}>
-                  {i + 1}
-                </option>
-              ))}
-            </select>
+            <input class="input" id="pf-phone" type="tel" autocomplete="tel" maxLength={MAX.phone} value={v.phone} onInput={set('phone')} required {...desc('phone', true)} />
+            <p class="field-hint" id="pf-phone-hint">
+              Visible to people with Edit officers.
+            </p>
+            {err('phone')}
           </div>
-          <p class="field-hint" id="pf-birthday-hint">
-            Month and day only; the year is not collected. Visible to all officers.
-          </p>
-          {err('birthday')}
-        </fieldset>
+          <fieldset class="field" style="border:0;padding:0;margin:0;min-width:0">
+            <legend class="field-label">
+              Birthday <span class="field-req">(required)</span>
+            </legend>
+            <div class={section ? undefined : 'form-row form-row--birthday'} style={section ? 'display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:8px' : undefined}>
+              <label class="visually-hidden" for="pf-month">
+                Birthday month
+              </label>
+              <select class="select" id="pf-month" autocomplete="bday-month" value={v.month} onChange={set('month')} {...desc('birthday', true)}>
+                <option value="">Month</option>
+                {MONTHS.map((m, i) => (
+                  <option key={m} value={pad(i + 1)}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+              <label class="visually-hidden" for="pf-day">
+                Birthday day
+              </label>
+              <select class="select" id="pf-day" autocomplete="bday-day" value={v.day} onChange={set('day')} {...desc('birthday', true)}>
+                <option value="">Day</option>
+                {Array.from({ length: maxDay }, (_, i) => (
+                  <option key={i} value={pad(i + 1)}>
+                    {i + 1}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p class="field-hint" id="pf-birthday-hint">
+              Month and day only; the year is not collected. Visible to all officers.
+            </p>
+            {err('birthday')}
+          </fieldset>
+        </div>
         {needsSubteam && (
           <TeamPicker
             id="pf-subteamIds"
+            columns={!section}
             label={<>Teams <span class="field-req">(required)</span></>}
             teams={data.subteams}
             value={teamIds}
@@ -368,15 +375,26 @@ export function ProfileForm({
       ) : (
         <details open={moreOpen} onToggle={(e) => setMoreOpen((e.target as HTMLDetailsElement).open)}>
           <summary>More about you (optional)</summary>
-          <div class="grid-fields" style="margin-top:12px">
-            {aboutFields}
-            {roleFields}
+          <div class="form-section">
+            <div class="form-row form-row--short-end">
+              {text('preferredName', 'Preferred name', 'text', 'nickname')}
+              {text('pronouns', 'Pronouns', 'text', 'off', 'field--sm')}
+            </div>
+            <div class="form-row">
+              {text('schoolEmail', 'School email', 'email', 'email')}
+              {text('personalEmail', 'Personal email', 'email', 'email')}
+            </div>
+            <div class="form-row form-row--short-end">
+              {text('title', 'Title', 'text', 'organization-title')}
+              {graduationField}
+            </div>
+            {text('linkedin', 'LinkedIn', 'url', 'url', 'field--wide')}
+            {data.profile?.startTerm && (
+              <p class="field-hint" data-start-term>
+                Start term: {data.profile.startTerm}. Set automatically when you joined; changing it requires Edit officers.
+              </p>
+            )}
           </div>
-          {data.profile?.startTerm && (
-            <p class="field-hint" data-start-term>
-              Start term: {data.profile.startTerm}. Set automatically when you joined; changing it requires Edit officers.
-            </p>
-          )}
         </details>
       )}
       <p class="field-hint" hidden={!!section && section !== 'basics'}>

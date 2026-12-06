@@ -102,10 +102,6 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
               <dd data-profile-role>{me.isOwner ? 'Owner' : 'Officer'}</dd>
             </div>
             <div>
-              <dt>title</dt>
-              <dd>{me.title ?? '—'}</dd>
-            </div>
-            <div>
               <dt>Discord id</dt>
               <dd class="mono">{me.discordId}</dd>
             </div>
