@@ -24,7 +24,7 @@ To update a running server, use [Update the dashboard](updating.md). For recover
 | --- | --- |
 | [Update the dashboard](updating.md) | Get a newer version onto a running install: see the version, approve, update now, automatic updates, failures |
 | [Updates and recovery](upgrade-existing.md) | How the updater works in detail, recover from failure, test restores, run setup on an existing install, move to another machine |
-| [Google Calendar setup](google-calendar.md) | Connect the organization's shared calendars |
+| [Google setup](google.md) | Connect org and personal calendars, Drive and Shared Drive backups |
 | [Troubleshooting](troubleshooting.md) | Diagnose image, startup, login, or backup problems |
 
 ## Reference and other setups

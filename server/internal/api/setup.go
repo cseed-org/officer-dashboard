@@ -68,7 +68,7 @@ func (c *Ctx) setupStatus() error {
 		}
 		entries = append(entries, setupIntegration{key, label, state, hint, "env", docsURL})
 	}
-	drive := s.driveStatusBody(c.Context(), false)
+	drive := s.driveStatusBody(c.Context(), c.baseURL(), false)
 	driveEmail, _ := drive["email"].(string)
 	if strings.TrimSpace(driveEmail) == "" {
 		driveEmail = "the connected Google account"

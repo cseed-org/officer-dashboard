@@ -38,13 +38,15 @@ const defaultDriveQuota = int64(100e9)
 // driveQuotaAlertPercent is the daily check's warning threshold.
 const driveQuotaAlertPercent = 70
 
-func (s *Server) driveGoogle() *calendar.Google {
+// driveGoogle is the Drive connection's OAuth client, its callback under base. Token refresh
+// and revoke send no redirect URI, so callers outside a request pass cfg.AppURL.
+func (s *Server) driveGoogle(base string) *calendar.Google {
 	cur := s.google() // read once: the client can be removed at any moment
 	if cur == nil {
 		return nil
 	}
 	g := *cur
-	g.RedirectURL = strings.TrimRight(s.cfg.AppURL, "/") + "/auth/drive-google/callback"
+	g.RedirectURL = googleRedirectURI(base, driveGoogleCallback)
 	return &g
 }
 
@@ -211,7 +213,7 @@ func (t *driveTokens) Token(ctx context.Context) (string, time.Time, error) {
 	if !a.Connected() {
 		return "", time.Time{}, files.ErrNotConnected
 	}
-	sl, g := s.sealer(), s.driveGoogle()
+	sl, g := s.sealer(), s.driveGoogle(s.cfg.AppURL)
 	if g == nil {
 		return "", time.Time{}, files.ErrNotConnected
 	}
@@ -428,13 +430,13 @@ func (c *Ctx) driveStatus() error {
 	if err := c.driveOwner(); err != nil {
 		return err
 	}
-	writeJSON(c.W, 200, c.S.driveStatusBody(c.Context(), c.R.URL.Query().Get("refresh") == "1"))
+	writeJSON(c.W, 200, c.S.driveStatusBody(c.Context(), c.baseURL(), c.R.URL.Query().Get("refresh") == "1"))
 	return nil
 }
 
 // driveStatusBody is the Settings view of Drive. It never carries tokens. Usage comes from
 // the last measurement (daily check, or earlier today); refresh measures it again.
-func (s *Server) driveStatusBody(ctx context.Context, refresh bool) map[string]any {
+func (s *Server) driveStatusBody(ctx context.Context, base string, refresh bool) map[string]any {
 	a, _ := s.driveAccount(ctx)
 	root, fromEnv := s.driveRoot(a)
 	out := map[string]any{
@@ -442,6 +444,7 @@ func (s *Server) driveStatusBody(ctx context.Context, refresh bool) map[string]a
 		"needsReconnect": a != nil && (a.RevokedAt != nil || (a.Connected() && !grantBound(a.ClientID, s.google()))), "rootFolderId": root, "rootFromEnv": fromEnv,
 		"rootReachable": false, "rootName": nil, "sharedDrive": false, "canWrite": false,
 		"storage": s.storageKind(ctx), "usage": nil, "error": nil,
+		"redirectUri": googleRedirectURI(base, driveGoogleCallback),
 	}
 	if a != nil && a.Email != "" {
 		out["email"] = a.Email
@@ -492,7 +495,7 @@ func (c *Ctx) driveConnect() error {
 	if err := c.driveOwner(); err != nil {
 		return err
 	}
-	g := c.S.driveGoogle()
+	g := c.S.driveGoogle(c.baseURL())
 	if g == nil {
 		return fail(503, "not_configured", "Google OAuth isn't configured on this dashboard.")
 	}
@@ -535,7 +538,7 @@ func (c *Ctx) driveCallback() error {
 	if state == "" || stored == "" || verifier == "" || subtle.ConstantTimeCompare([]byte(state), []byte(stored)) != 1 || v.Get("code") == "" {
 		return back("failed")
 	}
-	g := c.S.driveGoogle()
+	g := c.S.driveGoogle(c.baseURL())
 	if g == nil {
 		return back("not_configured")
 	}
@@ -605,7 +608,7 @@ func (c *Ctx) driveDisconnect() error {
 		w.forget()
 	}
 	// Revoke after the row is gone, best effort: Google forgets the grant too.
-	if g := c.S.driveGoogle(); g != nil && a != nil && a.SealedRefresh != "" {
+	if g := c.S.driveGoogle(c.baseURL()); g != nil && a != nil && a.SealedRefresh != "" {
 		if refresh, err := c.S.sealer().Open(a.SealedRefresh); err == nil {
 			g.Revoke(context.WithoutCancel(c.Context()), refresh)
 		}
