@@ -26,6 +26,7 @@ export function TeamPicker<T extends TeamOption>({
   hint,
   disabled,
   blockedReason,
+  columns = false,
 }: {
   id: string;
   label?: ComponentChildren;
@@ -36,36 +37,40 @@ export function TeamPicker<T extends TeamOption>({
   hint?: ComponentChildren;
   disabled?: boolean;
   blockedReason?: (team: T) => string | undefined;
+  /** Compact two-column list for profile and officer editing. */
+  columns?: boolean;
 }) {
   const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
   return (
     <fieldset class={`fieldset team-picker${error ? ' field--error' : ''}`} id={id} aria-describedby={describedBy} data-team-picker>
       <legend class="field-label">{label}</legend>
       {teams.length === 0 && <p class="field-hint">No teams yet.</p>}
-      {teams.map((t) => {
-        const checked = value.includes(t.id);
-        const reason = blockedReason?.(t);
-        const labelId = [id, t.id, 'label'].join('-');
-        const reasonId = reason ? [id, t.id, 'blocked'].join('-') : undefined;
-        return (
-          <label class="check" key={t.id}>
-            <input
-              type="checkbox"
-              checked={checked}
-              disabled={disabled || !!reason}
-              aria-describedby={reasonId}
-              aria-labelledby={labelId}
-              aria-invalid={error ? true : undefined}
-              onChange={(e) => onChange(e.currentTarget.checked ? [...value, t.id] : value.filter((x) => x !== t.id))}
-              data-team-option={t.name}
-            />
-            <span>
-              <span id={labelId}>{t.name}</span>
-              {reason && <span class="muted small check-sub" id={reasonId}>{reason}</span>}
-            </span>
-          </label>
-        );
-      })}
+      <div class={columns ? 'check-grid' : 'form-contents'}>
+        {teams.map((t) => {
+          const checked = value.includes(t.id);
+          const reason = blockedReason?.(t);
+          const labelId = [id, t.id, 'label'].join('-');
+          const reasonId = reason ? [id, t.id, 'blocked'].join('-') : undefined;
+          return (
+            <label class="check" key={t.id}>
+              <input
+                type="checkbox"
+                checked={checked}
+                disabled={disabled || !!reason}
+                aria-describedby={reasonId}
+                aria-labelledby={labelId}
+                aria-invalid={error ? true : undefined}
+                onChange={(e) => onChange(e.currentTarget.checked ? [...value, t.id] : value.filter((x) => x !== t.id))}
+                data-team-option={t.name}
+              />
+              <span>
+                <span id={labelId}>{t.name}</span>
+                {reason && <span class="muted small check-sub" id={reasonId}>{reason}</span>}
+              </span>
+            </label>
+          );
+        })}
+      </div>
       {hint && !error && (
         <p class="field-hint" id={`${id}-hint`}>
           {hint}

@@ -129,7 +129,7 @@
 }
 
 /* Keep labels and controls aligned even when one field has a hint. */
-[data-design-form] .grid-fields > .field {align-content:start;grid-template-rows:auto 44px;}
+[data-design-form] .grid-fields > .field {grid-template-rows:auto 44px;}
 [data-design-form] .grid-fields .input, [data-design-form] .grid-fields .select {height:44px;min-height:44px;}
 
 /* ───────────── V0.10 Design board: pipeline, This week, four lanes grouped by designer ─────────────

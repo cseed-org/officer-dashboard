@@ -152,7 +152,7 @@ a.cell-title:hover {text-decoration:underline;}
 .form {display:grid;gap:16px;}
 .fieldset {border:0;padding:0;margin:0;display:grid;gap:10px;min-width:0;}
 .fieldset > legend {font-weight:600;margin-bottom:6px;padding:0;}
-.field {display:grid;gap:4px;min-width:0;}
+.field {display:grid;gap:4px;min-width:0;align-content:start;}
 .field--inline {display:flex;align-items:center;gap:8px;}
 .field-label {font-size:12px;font-weight:600;}
 .field-optional {font-weight:400;color:var(--muted);}
@@ -162,9 +162,44 @@ a.cell-title:hover {text-decoration:underline;}
 .field--inline .select {width:auto;}
 .textarea {min-height:110px;resize:vertical;}
 [aria-invalid='true'] {border-color:var(--negative);}
-.grid-fields {display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:12px;}
+.grid-fields {display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:16px;align-items:start;}
 .grid-fields--3 {grid-template-columns:repeat(auto-fit, minmax(140px, 1fr));}
 .field--wide {grid-column:1 / -1;}
+.field.field--sm {max-width:200px;}
+.field.field--md {max-width:280px;}
+.form-row {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;min-width:0;}
+.form-row--short-end {grid-template-columns:minmax(0,1fr) minmax(0,200px);}
+.form-row--basics {grid-template-columns:minmax(0,280px) minmax(0,1fr);}
+.form-row--birthday {grid-template-columns:minmax(0,180px) 96px;gap:8px;max-width:284px;}
+.form-contents {display:contents;}
+.check-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 16px;}
+.form-section {display:grid;gap:12px;min-width:0;align-content:start;}
+.form-section > h3 {font-size:1rem;}
+.form-narrow {max-width:520px;width:100%;}
+[data-profile-form]:not(.onb-form) {container-type:inline-size;gap:24px;}
+[data-profile-form] details > .form-section {margin-top:12px;gap:16px;}
+:is([data-officer-edit],[data-access-email]) {gap:16px;container-type:inline-size;}
+[data-officer-edit] > .action-row {margin-top:4px;}
+:is([data-profile-form],[data-officer-edit],[data-access-email],.invite-form) :is(.input,.select) {height:40px;min-height:40px;}
+[data-profile-form] .input[readonly] {background:var(--sunken);}
+@container (max-width:579px) {
+  .form-row--basics {grid-template-columns:minmax(0,1fr);}
+}
+@container (max-width:599px) {
+  .form-narrow .form-row {grid-template-columns:minmax(0,1fr);}
+}
+@container (max-width:479px) {
+  .form-row:not(.form-row--birthday) {grid-template-columns:minmax(0,1fr);}
+}
+@container (max-width:319px) {
+  .check-grid {grid-template-columns:minmax(0,1fr);}
+}
+@media (max-width:767px) {
+  .form-row:not(.form-row--birthday) {grid-template-columns:minmax(0,1fr);}
+  .form-row--birthday {grid-template-columns:minmax(0,180px) 96px;}
+  :is([data-profile-form],[data-officer-edit],[data-access-email],.invite-form) :is(.input,.select) {height:44px;min-height:44px;}
+  :is([data-profile-form],[data-officer-edit],[data-access-email],.invite-form) .action-row .btn--primary {flex:1;}
+}
 .money {display:flex;align-items:center;gap:4px;}
 .money::before {content:'$';color:var(--muted);}
 .input--money {font-family:var(--mono);}
