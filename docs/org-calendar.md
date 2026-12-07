@@ -198,15 +198,19 @@ items as a soft tint of their calendar's hue with a coloured dot and dark text.
   all-day band for all-day meetings and tentative ranges (dashed, "Tentative ·"), and an ink
   now-line. Overlapping meetings **cascade**: each later one steps right of the one still running
   and sits on top, so every title stays readable. **Month:** up to three items a day, then
-  "n more" (opens that week). **Agenda:** a day strip with dots on busy days over the week's
-  items, day by day; picking a day scrolls to it.
-- **Phone:** always the agenda. Swipe the day strip (or use ‹ ›) for another week. The panel
-  opens as a bottom sheet from the **Calendars** button.
+  "n more" (opens that week; the remembered view stays). A range of several days is one bar
+  across each week row. **Agenda:** a day strip with dots on busy days over the week's
+  items, day by day (start and end on the left, the place under the title); picking a day
+  scrolls to it.
+- **Phone:** always the agenda, under one header row (filter, Today, **+**). Swipe the day strip
+  (or use ‹ ›) for another week. The panel opens as a bottom sheet from the filter button.
 - **Create:** click an empty week slot for an hour, drag down a day for any length (30-minute
   steps), click a month day, or press **New**. Each opens the same small draft card beside the
-  draft block, with title, calendar, date and time or **No set date yet**, all day, repeat,
-  location and description. Guests (subteams, officers from `/api/lookups` and typed emails),
-  email invitations (on by default) and reminders sit under **Add guests and reminders**. Slot
+  draft block: a large title, then rows of chips for date and time, repeat and all day, the
+  calendar, guests (**Add guests or a subteam**: subteams, officers from `/api/lookups` and typed
+  emails), the place, the description and **Email invitations** (on by default). **More options**
+  holds **No set date yet** and reminders. The editor closes only from Close, Cancel or Save, so
+  Esc or a stray click never loses what was typed. Slot
   clicks and drags are pointer only; keyboard users press **New** or a month day's number (a
   button named "New meeting on <date>"). `?new=` carries the draft (`2027-03-10T14:00-15:30`).
 - **Open an item:** a compact card beside it (Google Calendar style), or a bottom sheet on a
