@@ -177,7 +177,9 @@ func (s *Service) scan(schedule backupcadence.Drive) ([]pending, error) {
 }
 
 // RunOnce uploads every waiting snapshot, verifies it, then applies retention. A failure
-// alerts (rate-limited) and keeps the outbox files for the next hourly pass.
+// alerts (rate-limited) and keeps retryable outbox files for the next hourly pass.
+// Snapshots older than stuckAfter alert as stuck only when Drive is disconnected or
+// their upload fails and they remain queued; successful uploads awaiting retention do not.
 func (s *Service) RunOnce(ctx context.Context) error {
 	schedule := backupcadence.DriveMonthly
 	if s.Schedule != nil {
@@ -199,7 +201,7 @@ func (s *Service) RunOnce(ctx context.Context) error {
 	if len(waiting) == 0 {
 		return nil
 	}
-	for _, p := range waiting {
+	alertStuck := func(p pending) {
 		if !p.created.IsZero() && s.now().Sub(p.created) > stuckAfter {
 			s.alert(ctx, "drive-backup-stuck", "Google Drive backups are stuck: "+p.name+" has waited over 36 hours for upload")
 		}
@@ -209,12 +211,18 @@ func (s *Service) RunOnce(ctx context.Context) error {
 		st, err := s.Drive(ctx)
 		if err != nil {
 			s.log().Info("Google Drive backups waiting, but Drive is not connected", "count", len(waiting), "error", err)
+			for _, p := range waiting {
+				alertStuck(p)
+			}
 			return nil
 		}
 		store = st
 	}
 	if store == nil {
 		s.log().Info("Google Drive backups waiting, but Drive is not connected", "count", len(waiting))
+		for _, p := range waiting {
+			alertStuck(p)
+		}
 		return nil
 	}
 	var uploaded []pending
@@ -227,6 +235,8 @@ func (s *Service) RunOnce(ctx context.Context) error {
 			s.alert(ctx, "drive-backup-upload", "Google Drive backup upload failed for "+p.name+"; continuing with newer snapshots: "+err.Error())
 			if errors.Is(err, errPermanent) {
 				s.reject(p)
+			} else {
+				alertStuck(p)
 			}
 			continue
 		}

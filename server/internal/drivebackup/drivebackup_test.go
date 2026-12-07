@@ -250,7 +250,7 @@ func TestFailingFileDoesNotBlockNewer(t *testing.T) {
 	outbox := filepath.Join(dir, "drive-outbox")
 	now := time.Date(2026, 11, 21, 8, 0, 0, 0, time.UTC)
 	// The older pair's manifest lies about the sha: a permanent failure.
-	writeOutbox(t, outbox, "dashboard-2026-10.db.gz.age", []byte("older ciphertext"), now.Add(-30*time.Hour))
+	writeOutbox(t, outbox, "dashboard-2026-10.db.gz.age", []byte("older ciphertext"), now.Add(-60*time.Hour))
 	manifestPath := filepath.Join(outbox, "dashboard-2026-10.json")
 	raw, _ := os.ReadFile(manifestPath)
 	var m Manifest
@@ -293,6 +293,89 @@ func TestFailingFileDoesNotBlockNewer(t *testing.T) {
 	}
 	if len(alerts) != 1 {
 		t.Fatalf("rejected file alerted again: %v", alerts)
+	}
+}
+
+func TestRunOnceStuckAlertsAfterUpload(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		age       time.Duration
+		failure   string
+		wantStuck int
+		wantAlert string
+		wantLeft  int
+	}{
+		{name: "old uploaded", age: 60 * time.Hour},
+		{name: "old disconnected resolver", age: 60 * time.Hour, failure: "disconnected", wantStuck: 1, wantLeft: 2},
+		{name: "old missing resolver", age: 60 * time.Hour, failure: "no resolver", wantStuck: 1, wantLeft: 2},
+		{name: "old missing store", age: 60 * time.Hour, failure: "no store", wantStuck: 1, wantLeft: 2},
+		{name: "old upload failed", age: 60 * time.Hour, failure: "upload", wantStuck: 1, wantAlert: "drive-backup-upload", wantLeft: 2},
+		{name: "old retention failed", age: 60 * time.Hour, failure: "retention", wantAlert: "drive-backup-retention", wantLeft: 2},
+		{name: "fresh upload failed", age: 24 * time.Hour, failure: "upload", wantAlert: "drive-backup-upload", wantLeft: 2},
+		{name: "threshold upload failed", age: stuckAfter, failure: "upload", wantAlert: "drive-backup-upload", wantLeft: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			outbox := t.TempDir()
+			now := time.Date(2026, 12, 7, 3, 38, 0, 0, time.UTC)
+			name := "dashboard-2026-12.db.gz.age"
+			writeOutbox(t, outbox, name, []byte("ciphertext"), now.Add(-tc.age))
+			fake := drivefake.New()
+			if tc.failure == "retention" {
+				backups := fake.Add(drivefake.File{Name: "Backups", MimeType: drivefake.FolderMIME})
+				folder := fake.Add(drivefake.File{Name: "monthly", MimeType: drivefake.FolderMIME, Parent: backups})
+				for n := 1; n <= MonthlyKeep; n++ {
+					fake.Add(drivefake.File{Name: "dashboard-" + now.AddDate(0, -n, 0).Format("2006-01") + ".db.gz.age", Parent: folder, Body: []byte("old")})
+				}
+			}
+			fake.Fail = func(req *http.Request) *http.Response {
+				if tc.failure == "upload" && req.Method == http.MethodPost && strings.HasPrefix(req.URL.Path, "/upload/") ||
+					tc.failure == "retention" && req.Method == http.MethodPatch {
+					return drivefake.Error(http.StatusForbidden, "storageQuotaExceeded")
+				}
+				return nil
+			}
+			alerts := map[string]int{}
+			svc := &Service{Drive: staticDrive(testDrive(fake)), Outbox: outbox, Now: func() time.Time { return now },
+				Alert: func(_ context.Context, key, _ string) {
+					if key == "drive-backup-stuck" && tc.failure == "upload" && fake.Count(http.MethodPost, "/upload/") == 0 {
+						t.Error("stuck alert fired before the upload attempt")
+					}
+					alerts[key]++
+				}}
+			switch tc.failure {
+			case "disconnected":
+				svc.Drive = func(context.Context) (Store, error) { return nil, files.ErrNotConnected }
+			case "no resolver":
+				svc.Drive = nil
+			case "no store":
+				svc.Drive = staticDrive(nil)
+			}
+			err := svc.RunOnce(context.Background())
+			if (err != nil) != (tc.failure == "retention") {
+				t.Fatalf("RunOnce error = %v", err)
+			}
+			if alerts["drive-backup-stuck"] != tc.wantStuck {
+				t.Errorf("stuck alerts = %d, want %d", alerts["drive-backup-stuck"], tc.wantStuck)
+			}
+			delete(alerts, "drive-backup-stuck")
+			if tc.wantAlert != "" {
+				if alerts[tc.wantAlert] != 1 {
+					t.Errorf("%s alerts = %d, want 1", tc.wantAlert, alerts[tc.wantAlert])
+				}
+				delete(alerts, tc.wantAlert)
+			}
+			if len(alerts) != 0 {
+				t.Errorf("unexpected alerts: %v", alerts)
+			}
+			if left := outboxFiles(t, outbox); len(left) != tc.wantLeft {
+				t.Errorf("outbox files = %v, want %d files", left, tc.wantLeft)
+			}
+			if tc.failure == "" || tc.failure == "retention" {
+				if fake.Path("Backups", "monthly", name) == nil {
+					t.Fatal("snapshot did not reach Drive")
+				}
+			}
+		})
 	}
 }
 
