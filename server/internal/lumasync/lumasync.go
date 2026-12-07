@@ -1,0 +1,217 @@
+// Package lumasync is everything the dashboard does with Luma beyond the CSV import: the
+// club's plan (No Luma, Luma Free or Luma Plus), the registration status shown on an event,
+// Plus publishing and guest lists, the webhook and the milestone alerts.
+//
+// The events code calls the Service and never sees which plan is on: the Service picks a
+// Provider (none, free or plus) each time from the saved plan. Luma state lives in tables
+// of its own (luma_*), keyed by event id, so turning Luma off leaves events as they are.
+package lumasync
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"officerdashboard/internal/lumasync/free"
+	"officerdashboard/internal/lumasync/plus"
+	"officerdashboard/internal/managed"
+	"officerdashboard/internal/notify"
+	"officerdashboard/internal/store"
+)
+
+// The plans.
+const (
+	PlanNone = "none"
+	PlanFree = "free"
+	PlanPlus = "plus"
+)
+
+// Plans lists the plans in the order Settings shows them.
+var Plans = []string{PlanNone, PlanFree, PlanPlus}
+
+// Registration states, as Luma's public page reports them.
+const (
+	RegOpen     = "open"
+	RegWaitlist = "waitlist"
+	RegSoldOut  = "sold_out"
+	RegClosed   = "closed"
+)
+
+// ErrOff means the current plan does not do this (No Luma, or a Plus feature on Free).
+var ErrOff = errors.New("the Luma plan does not include this")
+
+// Event is a dashboard event as Luma sees it.
+type Event struct {
+	ID            string
+	Name          string
+	StartsAt      time.Time
+	EndsAt        time.Time // zero: StartsAt plus two hours
+	TimeZone      string
+	Location      string
+	DescriptionMD string
+	Capacity      *int64
+	LumaURL       string // the link pasted on Free
+	LumaID        string // evt- id from an import, when known
+	Cover         func(ctx context.Context) (mime string, body []byte, err error)
+}
+
+// Link ties an event to its Luma event.
+type Link struct {
+	EventID     string
+	LumaEventID string
+	URL         string
+}
+
+// Snapshot is the registration status read from Luma.
+type Snapshot struct {
+	Registered       *int
+	Capacity         *int
+	Registration     string
+	ApprovalRequired *bool
+	StartsAt, EndsAt time.Time
+}
+
+// Guest is one guest on a Plus event.
+type Guest struct {
+	ID           string
+	Email        string
+	Name         string
+	Status       string // approved | pending_approval | waitlist | declined | invited | session
+	RegisteredAt string
+	CheckedInAt  string
+}
+
+// Provider is one plan's way of talking to Luma.
+type Provider interface {
+	// Publish makes the event's Luma event, or adopts the one its link names.
+	Publish(ctx context.Context, e Event) (Link, error)
+	// Update sends the event's details to its Luma event.
+	Update(ctx context.Context, l Link, e Event) error
+	// Status reads the registration status.
+	Status(ctx context.Context, l Link) (*Snapshot, error)
+	// Guests lists the guests (Plus only).
+	Guests(ctx context.Context, l Link) ([]Guest, error)
+	// SetGuest approves or declines a guest (Plus only).
+	SetGuest(ctx context.Context, l Link, guestID, status string) error
+}
+
+// Deps are what the Service needs from the server.
+type Deps struct {
+	DB     *store.DB
+	Dir    managed.Dir         // where the Plus key and webhook secret are saved
+	Host   func(string) string // a host value for a managed key ("" when none)
+	Alerts *notify.Alerter
+	Log    *slog.Logger
+	Now    func() time.Time
+	AppURL string
+	// TimeZone is the club's zone, sent to Luma with each event (America/Los_Angeles).
+	TimeZone string
+	// FreeHTTP and PlusHTTP carry Luma calls (tests); nil uses the defaults. PlusBase
+	// replaces https://public-api.luma.com (the mock server).
+	FreeHTTP, PlusHTTP *http.Client
+	PlusBase           string
+	// FreeGap is the least time between two public page fetches (default 5 s).
+	FreeGap time.Duration
+	// Provider replaces the plan's provider (tests); nil uses none, free or plus.
+	Provider func(plan string) Provider
+	// Changed runs after a Luma webhook changes an event, in the same transaction (the
+	// server updates the club calendar).
+	Changed func(ctx context.Context, w *store.Queries, eventID string) error
+}
+
+// Service is the dashboard's Luma integration.
+type Service struct {
+	d    Deps
+	free *free.Reader
+	kick chan struct{}
+
+	refreshMu sync.Mutex
+	refreshed map[string]time.Time // event id → last forced refresh
+}
+
+// New builds the Service. Nothing runs until Start.
+func New(d Deps) *Service {
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	if d.Log == nil {
+		d.Log = slog.Default()
+	}
+	if d.TimeZone == "" {
+		d.TimeZone = "America/Los_Angeles"
+	}
+	if d.Host == nil {
+		d.Host = func(string) string { return "" }
+	}
+	gap := d.FreeGap
+	if gap == 0 {
+		gap = 5 * time.Second
+	}
+	return &Service{d: d, free: &free.Reader{HTTP: d.FreeHTTP, MinGap: gap}, kick: make(chan struct{}, 1), refreshed: map[string]time.Time{}}
+}
+
+func (s *Service) now() time.Time { return s.d.Now() }
+func (s *Service) ms() int64      { return s.now().UnixMilli() }
+
+// Plan is the saved plan.
+func (s *Service) Plan(ctx context.Context) (string, error) {
+	return planOf(ctx, s.d.DB.Read())
+}
+
+func planOf(ctx context.Context, q *store.Queries) (string, error) {
+	var plan string
+	err := q.Conn().QueryRowContext(ctx, `SELECT plan FROM luma_settings WHERE id = 1`).Scan(&plan)
+	if err != nil {
+		return PlanNone, err
+	}
+	return plan, nil
+}
+
+func (s *Service) provider(plan string) Provider {
+	if s.d.Provider != nil {
+		return s.d.Provider(plan)
+	}
+	switch plan {
+	case PlanFree:
+		return freeProvider{r: s.free}
+	case PlanPlus:
+		return plusProvider{c: s.client()}
+	}
+	return noneProvider{}
+}
+
+// Key is the Plus API key in effect: the one saved in Settings, else the host's.
+func (s *Service) key() string {
+	if v, _, ok, _ := s.d.Dir.Read(managed.LumaAPIKey); ok {
+		return strings.TrimSpace(v)
+	}
+	return strings.TrimSpace(s.d.Host(managed.LumaAPIKey))
+}
+
+func (s *Service) client() *plus.Client {
+	return &plus.Client{Base: s.d.PlusBase, Key: s.key(), HTTP: s.d.PlusHTTP}
+}
+
+// Kick asks the worker to run a pass now (after a save commits).
+func (s *Service) Kick() {
+	select {
+	case s.kick <- struct{}{}:
+	default:
+	}
+}
+
+// HookPath is the webhook's public path. Cloudflare Access must let it through, like
+// /api/hooks/google-calendar.
+const HookPath = "/api/hooks/luma"
+
+// Routes mounts the webhook on the server's mux.
+func (s *Service) Routes(mux *http.ServeMux) {
+	mux.HandleFunc("POST "+HookPath, s.hook)
+}
+
+// Start runs the worker (status checks, Plus pushes, milestone alerts) until ctx ends.
+func (s *Service) Start(ctx context.Context) { go s.run(ctx) }

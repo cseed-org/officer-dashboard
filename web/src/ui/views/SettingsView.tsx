@@ -9,7 +9,7 @@ import { type Density, getDensity, getTheme, setDensity, setTheme, type ThemePre
 import { can, clearCachedSession, initials, type CurrentUser } from '../../lib/session';
 import { SettingsSection as Section } from '../components/SettingsSection';
 import { AdvancedSettings } from '../pages/SetupPage';
-import type { CalendarSettings, DiscordMessageSetting, Team } from '../../lib/contracts';
+import type { CalendarSettings, DiscordMessageSetting, LumaPlan, Team } from '../../lib/contracts';
 import { StatRow } from '../components/StatRow';
 import { fmtDate } from '../../lib/format';
 import { href } from '../../lib/routes';
@@ -19,6 +19,7 @@ import { ProfileForm } from './ProfileForm';
 import { CalendarInvitesPanel } from './CalendarInvitesPanel';
 import { OfficerCalendarsPanel } from './OfficerCalendarsPanel';
 import { AgentsPanel } from './AgentsPanel';
+import { LumaSettingsPanel, lumaPlanLabel } from './events/luma/LumaSettingsPanel';
 import { safeImageUrl } from '../../lib/url';
 import { startTour } from '../tour/startTour';
 import type { HelloMedia } from '../onboarding/WelcomeIntro';
@@ -61,6 +62,9 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
   const [discordLive, setDiscord] = useState<DiscordMessageSetting[] | null>(null);
   const discordState = useApi('discordMessagesGet', {}, null, discordManager);
   const discord = discordLive ?? discordState.data?.messages ?? null;
+  const [lumaLive, setLumaPlan] = useState<LumaPlan | null>(null);
+  const lumaState = useApi('lumaSettingsGet', {}, null, discordManager);
+  const lumaPlan = lumaLive ?? lumaState.data?.settings.plan ?? null;
   const profile = useApi('profileGet');
   const stats = useApi('meStats');
   const st = stats.status === 'ready' ? stats.data : null;
@@ -176,6 +180,11 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
       {discordManager && (
         <Section title="Discord" id="discord" attention={!discord && discordState.status === "error" ? "Discord settings unavailable" : undefined} summary={discord ? discordSummary(discord) : "Channel posts, direct messages and host alerts"}>
           <DiscordPanel onChange={setDiscord} />
+        </Section>
+      )}
+      {can(me, 'manage_connections') && (
+        <Section title="Luma" id="luma" summary={lumaPlan ? `${lumaPlanLabel(lumaPlan)} · integration` : 'Integration · plan, Plus API key and webhook'}>
+          <LumaSettingsPanel onChange={(s) => setLumaPlan(s.plan)} />
         </Section>
       )}
       <AgentsPanel canManage={can(me, 'manage_connections')} />

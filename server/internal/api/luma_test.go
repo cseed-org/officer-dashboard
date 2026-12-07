@@ -1,0 +1,190 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"officerdashboard/internal/lumasync"
+	"officerdashboard/internal/lumasync/lumamock"
+	"officerdashboard/internal/managed"
+)
+
+type lumaFake struct{ reg int }
+
+func (f *lumaFake) Publish(_ context.Context, e lumasync.Event) (lumasync.Link, error) {
+	return lumasync.Link{EventID: e.ID, URL: e.LumaURL}, nil
+}
+func (f *lumaFake) Update(context.Context, lumasync.Link, lumasync.Event) error { return nil }
+func (f *lumaFake) Status(context.Context, lumasync.Link) (*lumasync.Snapshot, error) {
+	f.reg += 10
+	reg, capacity := f.reg, 40
+	return &lumasync.Snapshot{Registered: &reg, Capacity: &capacity, Registration: lumasync.RegOpen}, nil
+}
+func (f *lumaFake) Guests(context.Context, lumasync.Link) ([]lumasync.Guest, error) {
+	return nil, lumasync.ErrOff
+}
+func (f *lumaFake) SetGuest(context.Context, lumasync.Link, string, string) error {
+	return lumasync.ErrOff
+}
+
+func lumaEnv(t *testing.T, mutate ...func(*Config)) (*testEnv, *lumamock.Server, string) {
+	mock := lumamock.New(t, "secret-key-1")
+	dir := t.TempDir()
+	e := newEnv(t, append([]func(*Config){func(c *Config) {
+		c.Connections = &Connections{Dir: managed.Dir{Path: dir}, Host: map[string]string{managed.LumaWebhookSecret: mock.Secret}}
+		c.LumaPlusBase, c.LumaHTTP = mock.URL, mock.Server.Client()
+	}}, mutate...)...)
+	return e, mock, dir
+}
+
+const lumaSettingsPath = "/api/settings/luma"
+
+// Settings → Integrations → Luma needs Manage connections; the key is saved as a file and
+// never sent back or written to the audit log.
+func TestLumaSettingsAndKey(t *testing.T) {
+	e, _, dir := lumaEnv(t)
+	owner := e.owner()
+	for _, call := range []struct {
+		method, path string
+		body         any
+	}{
+		{"GET", lumaSettingsPath, nil},
+		{"PUT", lumaSettingsPath, map[string]any{"plan": "free"}},
+		{"PUT", lumaSettingsPath + "/key", map[string]any{"apiKey": "secret-key-1"}},
+		{"POST", lumaSettingsPath + "/test", nil},
+	} {
+		expectStatus(t, "officer", e.do(call.method, call.path, call.body, e.officer()), 403)
+		expectStatus(t, "anonymous", e.do(call.method, call.path, call.body, anon), 401)
+	}
+	got := e.mustOK(e.get(lumaSettingsPath, owner))
+	if got.str("settings", "plan") != "none" || got.at("settings", "keySaved") != false || got.at("settings", "canSaveKey") != true {
+		t.Fatalf("defaults %s", got.Raw)
+	}
+	expectStatus(t, "unknown plan", e.do("PUT", lumaSettingsPath, map[string]any{"plan": "pro"}, owner), 400)
+	got = e.mustOK(e.do("PUT", lumaSettingsPath, map[string]any{"plan": "plus"}, owner))
+	if got.str("settings", "plan") != "plus" || e.scalar(`SELECT after_json FROM audit_log WHERE action='luma.plan'`) != `{"plan":"plus"}` {
+		t.Fatalf("plan %s", got.Raw)
+	}
+	if l := e.mustOK(e.get("/api/lookups", e.officer())); l.str("lumaPlan") != "plus" {
+		t.Fatalf("lookups plan %q", l.str("lumaPlan"))
+	}
+	expectStatus(t, "key with spaces", e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "two words"}, owner), 400)
+	saved := e.mustOK(e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "secret-key-1"}, owner))
+	test := e.mustOK(e.post(lumaSettingsPath+"/test", nil, owner))
+	again := e.mustOK(e.get(lumaSettingsPath, owner))
+	for _, r := range []reply{saved, test, again} {
+		if strings.Contains(string(r.Raw), "secret-key-1") {
+			t.Fatalf("the key came back: %s", r.Raw)
+		}
+	}
+	if again.at("settings", "keySaved") != true || test.at("ok") != true || !strings.Contains(test.str("message"), "CSEED") {
+		t.Fatalf("saved %s test %s", again.Raw, test.Raw)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "luma-api-key"))
+	if err != nil || strings.TrimSpace(string(raw)) != "secret-key-1" {
+		t.Fatalf("key file %q %v", raw, err)
+	}
+	if n := e.scalar(`SELECT count(*) FROM audit_log WHERE coalesce(after_json,'') || coalesce(before_json,'') LIKE '%secret-key-1%'`); n != int64(0) {
+		t.Fatal("the key is in the audit log")
+	}
+	// A webhook needs a public https address.
+	if r := e.post(lumaSettingsPath+"/webhook", nil, owner); r.Status != 400 || !strings.Contains(string(r.Raw), "https") {
+		t.Fatalf("webhook on http %d %s", r.Status, r.Raw)
+	}
+	e.mustOK(e.do("DELETE", lumaSettingsPath+"/key", nil, owner))
+	if _, err := os.Stat(filepath.Join(dir, "luma-api-key")); !os.IsNotExist(err) {
+		t.Fatal("key file kept")
+	}
+}
+
+// Every template can choose No Luma; on Free a new event otherwise needs its link; the
+// event page shows the status and Refresh reads it again.
+func TestLumaFreeTemplateAndRefresh(t *testing.T) {
+	fake := &lumaFake{}
+	e, _, _ := lumaEnv(t, func(c *Config) {
+		c.LumaProvider = func(plan string) lumasync.Provider { return fake }
+	})
+	owner, officer := e.owner(), e.officer()
+	e.mustOK(e.do("PUT", lumaSettingsPath, map[string]any{"plan": "free"}, owner))
+	starts := testNow.Add(72 * time.Hour).UTC().Format(time.RFC3339)
+	r := e.post("/api/events", map[string]any{"name": "Free event", "startsAt": starts}, officer)
+	if r.Status != 400 || !strings.Contains(string(r.Raw), "lumaUrl") {
+		t.Fatalf("no link: %d %s", r.Status, r.Raw)
+	}
+	none := e.mustOK(e.post("/api/events", map[string]any{"name": "Offline event", "startsAt": starts, "noLuma": true}, officer)).str("event", "id")
+	if d := e.mustOK(e.get("/api/events/"+none, officer)); d.at("event", "luma", "noLuma") != true || d.at("event", "luma", "registered") != nil {
+		t.Fatalf("no luma detail %s", d.Raw)
+	}
+	id := e.mustOK(e.post("/api/events", map[string]any{"name": "Free event", "startsAt": starts, "lumaUrl": "https://lu.ma/free-event"}, officer)).str("event", "id")
+	r = e.mustOK(e.post("/api/events/"+id+"/luma/refresh", nil, officer))
+	if r.num("luma", "registered") != 10 || r.num("luma", "capacity") != 40 || r.str("luma", "registration") != "open" || r.str("luma", "phase") != "upcoming" {
+		t.Fatalf("refresh %s", r.Raw)
+	}
+	expectStatus(t, "refresh again within a minute", e.post("/api/events/"+id+"/luma/refresh", nil, officer), 429)
+	d := e.mustOK(e.get("/api/events/"+id, officer))
+	if d.str("event", "luma", "plan") != "free" || d.num("event", "luma", "registered") != 10 || d.str("event", "luma", "url") != "https://lu.ma/free-event" {
+		t.Fatalf("detail %s", d.Raw)
+	}
+	expectStatus(t, "guests need Plus", e.get("/api/events/"+id+"/luma/guests", officer), 409)
+	expectStatus(t, "anonymous refresh", e.post("/api/events/"+id+"/luma/refresh", nil, anon), 401)
+	// Turning Luma off leaves the event as it was.
+	e.mustOK(e.do("PUT", lumaSettingsPath, map[string]any{"plan": "none"}, owner))
+	if d := e.mustOK(e.get("/api/events/"+id, officer)); d.str("event", "name") != "Free event" || d.str("event", "luma", "plan") != "none" || d.at("event", "luma", "registered") != nil {
+		t.Fatalf("after off %s", d.Raw)
+	}
+}
+
+// Plus: publishing creates the Luma event; guests come from the API; officers approve and
+// decline; the webhook is public but signed.
+func TestLumaPlusGuestsAndWebhook(t *testing.T) {
+	e, mock, _ := lumaEnv(t)
+	owner, officer := e.owner(), e.officer()
+	e.mustOK(e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "secret-key-1"}, owner))
+	e.mustOK(e.do("PUT", lumaSettingsPath, map[string]any{"plan": "plus"}, owner))
+	starts := testNow.Add(72 * time.Hour).UTC().Format(time.RFC3339)
+	id := e.mustOK(e.post("/api/events", map[string]any{"name": "Plus event", "startsAt": starts, "status": "published", "description": "**Snacks**"}, officer)).str("event", "id")
+	e.srv.luma.Pass(context.Background())
+	if b := mock.Last("POST /v1/events/create"); b == nil || b["name"] != "Plus event" || b["description_md"] != "**Snacks**" {
+		t.Fatalf("create %v", b)
+	}
+	d := e.mustOK(e.get("/api/events/"+id, officer))
+	lumaID := d.str("event", "luma", "lumaEventId")
+	if !strings.HasPrefix(lumaID, "evt-") {
+		t.Fatalf("detail %s", d.Raw)
+	}
+	mock.AddGuest(lumaID, lumamock.Guest{ID: "gst-1", Email: "pat@example.org", Name: "Pat", Status: "pending_approval", RegisteredAt: "2026-11-20T10:00:00Z"})
+	e.clock = e.clock.Add(2 * time.Minute)
+	e.mustOK(e.post("/api/events/"+id+"/luma/refresh", nil, officer))
+	g := e.mustOK(e.get("/api/events/"+id+"/luma/guests", officer))
+	if len(g.list("guests")) != 1 || g.num("counts", "pending") != 1 {
+		t.Fatalf("guests %s", g.Raw)
+	}
+	expectStatus(t, "bad status", e.post("/api/events/"+id+"/luma/guests/gst-1", map[string]any{"status": "maybe"}, officer), 400)
+	expectStatus(t, "unknown guest", e.post("/api/events/"+id+"/luma/guests/gst-404", map[string]any{"status": "approved"}, officer), 404)
+	g = e.mustOK(e.post("/api/events/"+id+"/luma/guests/gst-1", map[string]any{"status": "approved"}, officer))
+	if g.num("counts", "approved") != 1 || mock.Last("POST /v1/events/guests/update-status")["status"] != "approved" {
+		t.Fatalf("approve %s", g.Raw)
+	}
+	// The webhook path needs no session, only Luma's signature.
+	srv := httptest.NewServer(e.h)
+	defer srv.Close()
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+lumasync.HookPath, strings.NewReader(`{"type":"event.updated","data":{}}`))
+	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != 401 {
+		t.Fatalf("unsigned hook %v %v", res, err)
+	}
+	data := mock.EventJSON(lumaID)
+	data["name"] = "Renamed on Luma"
+	res, err := mock.Hook(srv.URL+lumasync.HookPath, "msg-1", "event.updated", data, e.clock.Add(time.Minute))
+	if err != nil || res.StatusCode != 200 {
+		t.Fatalf("signed hook %v %v", res, err)
+	}
+	if d := e.mustOK(e.get("/api/events/"+id, officer)); d.str("event", "name") != "Renamed on Luma" {
+		t.Fatalf("not applied %s", d.Raw)
+	}
+}

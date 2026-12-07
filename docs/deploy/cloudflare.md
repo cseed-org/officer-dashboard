@@ -183,6 +183,9 @@ does nothing.
    - `.well-known/oauth-authorization-server`
    - `api/hooks/google-calendar`
    - `robots.txt`
+
+   On Luma Plus, add `api/hooks/luma` too (Luma's webhook; the dashboard checks Luma's
+   signature on every delivery).
 3. **Access policies:** a new policy, Action **Bypass**, **Include** → **Everyone**.
 4. **Create**.
 
@@ -198,12 +201,13 @@ bypassed requests; the dashboard's own access log does.
 **Which paths go where.** Everything not listed here stays behind the PIN sign-in, including the
 Discord and Google sign-in callbacks (`/auth/callback`, `/auth/google/callback`,
 `/auth/org-google/callback`): they are browser redirects, and the browser is already signed in to
-Access. The only webhook the dashboard receives is Google Calendar's.
+Access. The dashboard receives two webhooks: Google Calendar's and, on Luma Plus, Luma's.
 
 | Path | Called by | Access |
 | --- | --- | --- |
 | the six agent paths above | AI agents | **Bypass** (this step) |
 | `/api/hooks/google-calendar`, `/robots.txt` | Google Calendar push notifications (`APIs-Google`) | **Bypass** (this step) |
+| `/api/hooks/luma` | Luma Plus webhooks (signed) | **Bypass** (this step, Luma Plus only) |
 | `/api/ingest/…`, `/api/agent/…` | the Discord check-in bot, the Luma import, the purchasing agent | **Service token** (step 5) |
 | everything else, including `/oauth/authorize`, `/launchpad/…`, `/auth/…` | people's browsers | **PIN sign-in** (step 3) |
 

@@ -19,6 +19,7 @@ import (
 	"officerdashboard/internal/cfsync"
 	"officerdashboard/internal/cloudflare"
 	"officerdashboard/internal/files"
+	"officerdashboard/internal/lumasync"
 	"officerdashboard/internal/notify"
 	"officerdashboard/internal/notion"
 	"officerdashboard/internal/purchases"
@@ -89,6 +90,11 @@ type Config struct {
 	TrustedProxies []*net.IPNet
 	// Access is optional verification of the Cloudflare edge assertion.
 	Access *AccessVerifier
+	// LumaProvider replaces the Luma plan's provider (tests); LumaPlusBase points Luma Plus
+	// at another API (the mock server). Both nil/empty in production.
+	LumaProvider func(plan string) lumasync.Provider
+	LumaPlusBase string
+	LumaHTTP     *http.Client
 	// Static serves the front end for every non-API path; nil answers 404 JSON.
 	Static  http.Handler
 	Version string
@@ -115,6 +121,9 @@ type Server struct {
 
 	// inner is the routed handler behind withAuth; MCP tool calls run through it in-process.
 	inner http.Handler
+
+	// luma is the Luma integration (internal/lumasync): plan, status, Plus sync, webhook.
+	luma *lumasync.Service
 
 	authLimit, uploadLimit      *rateLimiter
 	hookLimit                   *rateLimiter
@@ -233,6 +242,7 @@ func New(cfg Config) *Server {
 		s.secure = u.Scheme == "https"
 		s.host = u.Host
 	}
+	s.luma = s.newLuma()
 	return s
 }
 
@@ -288,6 +298,7 @@ type handlerFunc func(c *Ctx) error
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	s.routes(mux)
+	s.luma.Routes(mux)
 	var h http.Handler = mux
 	h = s.withAuth(h)
 	s.inner = h

@@ -123,7 +123,7 @@ func (q *Queries) SubteamUsage(ctx context.Context, id string) (SubteamUse, erro
 	err := q.q.QueryRowContext(ctx, `SELECT
  (SELECT count(*) FROM officer_subteams WHERE subteam_id=?1),
  (SELECT count(*) FROM invite_subteams WHERE subteam_id=?1),
- (SELECT count(*) FROM events WHERE host_subteam_id=?1),
+ (SELECT count(*) FROM events WHERE host_subteam_id=?1 OR id IN (SELECT event_id FROM event_host_teams WHERE subteam_id=?1)),
  (SELECT count(*) FROM org_cal_invitees WHERE kind='subteam' AND ref=?1)`, id).Scan(&u.Profiles, &u.Invites, &u.Events, &u.CalendarInvitees)
 	return u, err
 }
@@ -198,6 +198,7 @@ func (q *Queries) DeleteSubteam(ctx context.Context, id, reassignTo string) (Sub
 			`INSERT OR IGNORE INTO invite_subteams(invite_id,subteam_id) SELECT a.invite_id,?2 FROM invite_subteams a WHERE a.subteam_id=?1
  AND NOT EXISTS(SELECT 1 FROM invite_subteams b WHERE b.invite_id=a.invite_id AND b.subteam_id<>?1)`,
 			`UPDATE events SET host_subteam_id=?2 WHERE host_subteam_id=?1`,
+			`INSERT OR IGNORE INTO event_host_teams(event_id,subteam_id,position) SELECT event_id,?2,position FROM event_host_teams WHERE subteam_id=?1`,
 			// ref has no foreign key and (event_id,kind,ref) is the primary key: an event that
 			// already invites the target team keeps that one row.
 			`INSERT OR IGNORE INTO org_cal_invitees(event_id,kind,ref) SELECT event_id,'subteam',?2 FROM org_cal_invitees WHERE kind='subteam' AND ref=?1`,
@@ -213,6 +214,7 @@ func (q *Queries) DeleteSubteam(ctx context.Context, id, reassignTo string) (Sub
 		`DELETE FROM officer_subteams WHERE subteam_id=?`,
 		`DELETE FROM invite_subteams WHERE subteam_id=?`,
 		`DELETE FROM org_cal_invitees WHERE kind='subteam' AND ref=?`,
+		`DELETE FROM event_host_teams WHERE subteam_id=?`,
 		`DELETE FROM subteams WHERE id=?`,
 	} {
 		if err := q.Exec(ctx, stmt, id); err != nil {

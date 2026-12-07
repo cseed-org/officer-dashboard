@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { api } from '../../../lib/api/client';
-import { useApi } from '../../../lib/api/useApi';
-import { whenLong } from '../../../lib/calendar';
-import { type EventDetailResponse, lumaEventUrlProblem } from '../../../lib/contracts';
-import { fmtEventDate, safeUrl } from '../../../lib/format';
-import { errorMessage, ErrorState, Loading } from '../../components/states';
-import { hostLabel } from './shared';
+import { api } from '../../../../lib/api/client';
+import { useApi } from '../../../../lib/api/useApi';
+import { whenLong } from '../../../../lib/calendar';
+import { type EventDetailResponse, lumaEventUrlProblem } from '../../../../lib/contracts';
+import { fmtEventDate, safeUrl } from '../../../../lib/format';
+import { errorMessage, ErrorState, Loading } from '../../../components/states';
+import { hostLabel } from '../shared';
 
-/** There is no Luma API: Luma's own page for starting an event by hand. */
+/** Luma Free has no API: Luma's own page for starting an event by hand. */
 export const LUMA_CREATE_URL = 'https://lu.ma/create';
 
 type Detail = EventDetailResponse['event'];

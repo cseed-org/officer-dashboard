@@ -34,6 +34,8 @@ const (
 	GoogleClientSecret = "GOOGLE_OAUTH_CLIENT_SECRET"
 	GoogleServiceAcct  = "GOOGLE_SERVICE_ACCOUNT_JSON"
 	DriveRootFolderID  = "DRIVE_ROOT_FOLDER_ID"
+	LumaAPIKey         = "LUMA_API_KEY"
+	LumaWebhookSecret  = "LUMA_WEBHOOK_SECRET"
 )
 
 const (
@@ -51,6 +53,8 @@ var names = []struct{ key, file string }{
 	{GoogleClientSecret, "google-oauth-client-secret"},
 	{GoogleServiceAcct, "google-service-account-json"},
 	{DriveRootFolderID, "drive-root-folder-id"},
+	{LumaAPIKey, "luma-api-key"},
+	{LumaWebhookSecret, "luma-webhook-secret"},
 }
 
 // Keys lists the keys the dashboard may save, in a fixed order.

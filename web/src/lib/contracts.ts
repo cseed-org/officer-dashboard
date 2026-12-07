@@ -243,9 +243,11 @@ export const LookupsResponse = z.object({
   funds: z.array(FundOption),
   events: z.array(z.object({ id: Id, name: z.string(), startsAt: z.union([IsoDateTime, z.literal('')]), tentativeFrom: IsoDate.nullable(), tentativeTo: IsoDate.nullable() })),
   subteams: z.array(z.object({ id: Id, name: z.string() })),
-  /** Active officers, by name: the event host picker. */
-  hosts: z.array(UserSummary),
+  /** Active officers, by name, with their team ids: the event host and lead pickers. */
+  hosts: z.array(UserSummary.extend({ teamIds: z.array(Id) })),
   currentFiscalYear: FiscalYear,
+  /** The club's Luma plan (Settings → Luma): which event template the editor shows. */
+  lumaPlan: z.lazy(() => LumaPlan),
 });
 export type LookupsResponse = z.infer<typeof LookupsResponse>;
 
@@ -311,8 +313,16 @@ export const EventListItem = z.object({
   coverUrl: z.string().nullable(),
   metrics: EventCounts,
   designNeed: DesignNeed,
+  /** Every host team, in the order picked (hostSubteam is the first). */
+  hostTeams: z.array(SubteamBrief),
+  /** Every host officer, the lead (host) first. */
+  hostOfficers: z.array(UserSummary),
 });
 export type EventListItem = z.infer<typeof EventListItem>;
+
+/** A host officer on the event page: role (title), team names, and whether they lead. */
+export const HostProfile = UserSummary.extend({ title: z.string().nullable(), teams: z.array(z.string()), lead: z.boolean() });
+export type HostProfile = z.infer<typeof HostProfile>;
 
 /** GET /api/overview */
 export const OverviewResponse = z.object({
@@ -349,6 +359,58 @@ export type EventsListQuery = z.infer<typeof EventsListQuery>;
 export const EventsListResponse = page(EventListItem);
 export type EventsListResponse = z.infer<typeof EventsListResponse>;
 
+export const LumaPlan = z.enum(['none', 'free', 'plus']);
+export type LumaPlan = z.infer<typeof LumaPlan>;
+export const LumaRegistration = z.enum(['open', 'waitlist', 'sold_out', 'closed']);
+
+/** Plus guests by status. registered is the guests holding a spot (approved, checked in or not), as on the status card. */
+export const LumaGuestCounts = z.object({
+  registered: z.number().int(), approved: z.number().int(), pending: z.number().int(),
+  waitlist: z.number().int(), declined: z.number().int(), checkedIn: z.number().int(),
+});
+export type LumaGuestCounts = z.infer<typeof LumaGuestCounts>;
+
+/**
+ * An event's Luma block. The figures are the last good read; unavailable is true when the
+ * latest read failed (show "Luma status unavailable" with checkedAt and okAt).
+ */
+export const LumaView = z.object({
+  plan: LumaPlan,
+  noLuma: z.boolean(),
+  url: z.string().nullable(),
+  lumaEventId: z.string().nullable(),
+  registered: z.number().int().nullable(),
+  capacity: z.number().int().nullable(),
+  registration: LumaRegistration.nullable(),
+  approvalRequired: z.boolean().nullable(),
+  phase: z.enum(['upcoming', 'live', 'ended']).nullable(),
+  /** Epoch ms of the latest read, and of the latest one that worked. */
+  checkedAt: z.number().int().nullable(),
+  okAt: z.number().int().nullable(),
+  unavailable: z.boolean(),
+  /** Plus: why the last send to Luma failed. */
+  syncError: z.string().nullable(),
+  /** Plus: why the last guest-list read failed (the status figures are still current). */
+  guestsError: z.string().nullable(),
+  guests: LumaGuestCounts.nullable(),
+});
+export type LumaView = z.infer<typeof LumaView>;
+
+/** POST /api/events/:id/luma/refresh */
+export const LumaRefreshResponse = z.object({ luma: LumaView });
+
+/** A Plus guest. memberId is the matched member, by email. */
+export const LumaGuest = z.object({
+  id: z.string(), email: z.string(), name: z.string().nullable(), status: z.string(),
+  registeredAt: z.string().nullable(), checkedInAt: z.string().nullable(), memberId: z.string().nullable(),
+});
+export type LumaGuest = z.infer<typeof LumaGuest>;
+/** GET /api/events/:id/luma/guests and the answer to approving or declining one. */
+export const LumaGuestsResponse = z.object({ guests: z.array(LumaGuest), counts: LumaGuestCounts });
+export type LumaGuestsResponse = z.infer<typeof LumaGuestsResponse>;
+/** POST /api/events/:id/luma/guests/:guestId — Luma emails the guest. */
+export const LumaGuestSetRequest = z.object({ status: z.enum(['approved', 'declined']) });
+
 /** GET /api/events/:id */
 export const EventDetailResponse = z.object({
   event: EventListItem.extend({
@@ -357,6 +419,9 @@ export const EventDetailResponse = z.object({
     /** TODO(notion): placeholder is true while the NotionSync stub is in use (no page exists). */
     notion: z.object({ url: z.string().nullable(), placeholder: z.boolean() }),
     updatedAt: IsoDateTime,
+    /** The host officers, lead first. */
+    hostProfiles: z.array(HostProfile),
+    luma: LumaView,
   }),
   /** Purchase requests linked to this event. */
   requests: z.array(z.lazy(() => PurchaseRequestListItem)),
@@ -387,7 +452,12 @@ export const EventUpsertRequest = z.object({
   location: z.string().max(200).nullable().optional(),
   url: HttpUrl.nullable().optional(),
   lumaId: z.string().max(100).nullable().optional(),
-  hostUserId: Id.nullable().optional(),
+  /** The lead, always a host. Defaults to the caller on create; it can be changed but not cleared. */
+  hostUserId: Id.optional(),
+  /** Host teams, replacing the stored ones. Without it, hostSubteamId sets the first team. */
+  hostTeamIds: z.array(Id).max(20).optional(),
+  /** Host officers, replacing the stored ones; the lead is always added. */
+  hostOfficerIds: z.array(Id).max(50).optional(),
   /** Defaults to draft on create. */
   status: EventStatus.optional(),
   description: z.string().max(5000).nullable().optional(),
@@ -396,6 +466,8 @@ export const EventUpsertRequest = z.object({
   lumaUrl: LumaEventUrl.nullable().optional(),
   /** Defaults to unknown on create. Setting not_needed is director+ or the event's host (403 otherwise). */
   designNeed: DesignNeed.optional(),
+  /** This event has no Luma page, whatever the plan. On Free a new event needs lumaUrl otherwise. */
+  noLuma: z.boolean().optional(),
 });
 export type EventUpsertRequest = z.infer<typeof EventUpsertRequest>;
 export const EventPatchRequest = EventUpsertRequest.partial();
@@ -1666,6 +1738,27 @@ export const DiscordMessagesPut = z.object({messages: z.record(z.string(), z.boo
 
 export const ConnectionTest = z.object({ok: z.boolean(), message: z.string()});
 export type ConnectionTest = z.infer<typeof ConnectionTest>;
+
+/** Settings → Luma. The API key is never sent back: keySaved says whether one is in effect. */
+export const LumaSettings = z.object({
+  plan: LumaPlan,
+  keySaved: z.boolean(),
+  keySavedAt: z.number().int().nullable(),
+  /** The key comes from the host (LUMA_API_KEY_FILE), not Settings. */
+  keyFromHost: z.boolean(),
+  /** This install can save keys (MANAGED_SECRETS_DIR is set). */
+  canSaveKey: z.boolean(),
+  webhookRegistered: z.boolean(),
+  /** The address Luma posts to; Cloudflare Access must let it through. */
+  webhookUrl: z.string(),
+  updatedAt: z.number().int().nullable(),
+  updatedBy: z.string().nullable(),
+});
+export type LumaSettings = z.infer<typeof LumaSettings>;
+export const LumaSettingsResponse = z.object({ settings: LumaSettings });
+export type LumaSettingsResponse = z.infer<typeof LumaSettingsResponse>;
+export const LumaSettingsPut = z.object({ plan: LumaPlan });
+export const LumaKeyPut = z.object({ apiKey: z.string().trim().min(1).max(500) });
 /** Field name to pasted value; every field of the connection is required. */
 export const ConnectionValues = z.record(z.string().min(1).max(64), z.string().min(1).max(262144));
 /** force saves although the test failed ("save anyway"); it never bypasses the format checks. reconnect confirms that connected Google accounts whose tokens the new client cannot open must reconnect (refused with 409 reason `reconnect_required` otherwise). */
@@ -2030,6 +2123,12 @@ export const ENDPOINTS = {
   setupStatus: {method:'GET', path:'/api/setup/status', auth: 'manage_connections', response:SetupStatus},
   discordMessagesGet: {method:'GET', path:'/api/settings/discord-messages', auth:'manage_connections', response:DiscordMessagesResponse},
   discordMessagesPut: {method:'PUT', path:'/api/settings/discord-messages', auth:'manage_connections', body:DiscordMessagesPut, response:DiscordMessagesResponse},
+  lumaSettingsGet: {method:'GET', path:'/api/settings/luma', auth:'manage_connections', response:LumaSettingsResponse},
+  lumaSettingsPut: {method:'PUT', path:'/api/settings/luma', auth:'manage_connections', body:LumaSettingsPut, response:LumaSettingsResponse},
+  lumaKeyPut: {method:'PUT', path:'/api/settings/luma/key', auth:'manage_connections', body:LumaKeyPut, response:LumaSettingsResponse},
+  lumaKeyDelete: {method:'DELETE', path:'/api/settings/luma/key', auth:'manage_connections', response:LumaSettingsResponse},
+  lumaTest: {method:'POST', path:'/api/settings/luma/test', auth:'manage_connections', response:ConnectionTest},
+  lumaWebhook: {method:'POST', path:'/api/settings/luma/webhook', auth:'manage_connections', response:LumaSettingsResponse},
   discordMessageTest: {method:'POST', path:'/api/settings/discord-messages/:id/test', auth:'manage_connections', response:ConnectionTest},
   connectionsList: {method:'GET', path:'/api/settings/connections', auth:'owner', response:ConnectionsResponse},
   connectionPut: {method:'PUT', path:'/api/settings/connections/:name', auth:'owner', body:ConnectionPutBody, response:ConnectionSaved},
@@ -2159,6 +2258,9 @@ export const ENDPOINTS = {
   eventCoverPut: { method: 'PUT', path: '/api/events/:id/cover', auth: 'officer', body: 'multipart', response: EventUpsertResponse },
   eventCoverDelete: { method: 'DELETE', path: '/api/events/:id/cover', auth: 'officer', response: EventUpsertResponse },
   eventMetrics: { method: 'GET', path: '/api/events/:id/metrics', auth: 'officer', response: EventMetricsResponse },
+  eventLumaRefresh: { method: 'POST', path: '/api/events/:id/luma/refresh', auth: 'officer', response: LumaRefreshResponse },
+  eventLumaGuests: { method: 'GET', path: '/api/events/:id/luma/guests', auth: 'officer', response: LumaGuestsResponse },
+  eventLumaGuestSet: { method: 'POST', path: '/api/events/:id/luma/guests/:guestId', auth: 'officer', body: LumaGuestSetRequest, response: LumaGuestsResponse },
   eventsImport: { method: 'POST', path: '/api/events/import', auth: 'officer', body: 'multipart', response: CsvImportResponse },
   ingestLuma: { method: 'POST', path: '/api/ingest/luma', auth: 'token:ingest:luma', body: LumaIngestRequest, response: LumaIngestResponse },
 

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"officerdashboard/internal/lumasync"
 )
 
 const (
@@ -209,7 +211,7 @@ func limitedRoute(r *http.Request) string {
 	if p == "/oauth/token" {
 		return ""
 	} // parsed and limited by grant type in oauthToken
-	if p == orgHookPath {
+	if p == orgHookPath || p == lumasync.HookPath {
 		return "hook" // Google's push messages: their own budget, so sign-in never shares it
 	}
 	if strings.HasPrefix(p, "/auth/") || p == "/api/portal/invite" || (strings.HasPrefix(p, "/oauth/") && r.Method == http.MethodPost) {

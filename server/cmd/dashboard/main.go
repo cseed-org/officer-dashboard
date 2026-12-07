@@ -123,10 +123,12 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		err = driveBackupCmd(args, getenv, stdout)
 	case "access-sync":
 		return accessSyncCmd(args, getenv, stdout, stderr, accesssync.DefaultBaseURL)
+	case "luma-check":
+		return lumaCheckCmd(args, getenv, stdout, stderr, "")
 	case "version":
 		fmt.Fprintln(stdout, version)
 	default:
-		fmt.Fprintf(stderr, "unknown command %q\n\nusage: dashboard [serve|seed|migrate|accept-sealing-key|provision-leadership|healthcheck|mcp-check|drive-backup|access-sync|setup|verify-discord|version]\n", cmd)
+		fmt.Fprintf(stderr, "unknown command %q\n\nusage: dashboard [serve|seed|migrate|accept-sealing-key|provision-leadership|healthcheck|mcp-check|luma-check|drive-backup|access-sync|setup|verify-discord|version]\n", cmd)
 		return 2
 	}
 	if err != nil {
@@ -534,6 +536,7 @@ func serve(args []string, getenv func(string) string, log *slog.Logger) error {
 		}
 	}()
 	go srv.DriveQuotaDaily(ctx)
+	srv.StartLuma(ctx)
 	errc := make(chan error, 1)
 	go func() { errc <- httpSrv.ListenAndServe() }()
 	log.Info("listening", "addr", s.Addr, "db", s.DBPath, "app_url", s.AppURL, "version", version, "dev_build", api.DevBuild, "startup_ms", time.Since(started).Milliseconds())

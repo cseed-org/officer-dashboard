@@ -17,8 +17,10 @@ import { Async, Empty, ErrorState, Loading, Notice } from '../components/states'
 import { requestColumns } from './columns';
 import { MonthView, WeekView } from './events/EventCalendar';
 import { EventEditor } from './events/EventEditor';
-import { HandoffKit } from './events/HandoffKit';
+import { HandoffKit } from './events/luma/HandoffKit';
 import { DeleteEvent } from './events/DeleteEvent';
+import { HostRow } from './events/HostRow';
+import { LumaSlot } from './events/luma/LumaSlot';
 import { designRequestHref, EventStatusBadge, EventWhen, hostLabel, isTentative, isUpcoming, listOrder, openPatch, tentativeEnd, tentativeIn } from './events/shared';
 
 type View = 'list' | 'month' | 'week';
@@ -416,8 +418,11 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
   const { event: e, requests, spentCents } = detail.data;
   const m = e.metrics;
   const upcoming = isUpcoming(e);
+  const lumaCount = e.luma.plan !== 'none' && !e.luma.noLuma ? e.luma.registered : null;
+  // With a live Luma count on the tile, the attendance figures below are the imported list.
+  const importedLabel = lumaCount !== null ? 'registered (imported)' : 'registered';
   const luma = safeUrl(e.lumaUrl) ?? safeUrl(e.url) ?? lumaManageUrl(e.lumaId);
-  const sub = [e.location, e.host ? `hosted by ${e.host.name}` : null].filter(Boolean).join(' · ');
+  const sub = e.location ?? '';
 
   return (
     <div class="stack" data-state="ready" data-event-detail={e.id}>
@@ -439,13 +444,17 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
           <a class="btn btn--small" href={href.eventEdit(e.id)} data-edit-event>
             Edit
           </a>
-          <a class="btn btn--small" href={href.eventKit(e.id)}>
-            Luma handoff kit
-          </a>
+          {/* Luma Plus publishes by itself, and a No Luma event has nothing to hand off. */}
+          {e.luma?.plan !== 'plus' && !e.luma?.noLuma && (
+            <a class="btn btn--small" href={href.eventKit(e.id)}>
+              Luma handoff kit
+            </a>
+          )}
           <a class="btn btn--small" href={designRequestHref(e.id)} data-request-design>
             Request design
           </a>
-          {luma && (
+          {/* With a Luma plan the status card carries the link. */}
+          {luma && (!e.luma || e.luma.plan === 'none') && (
             <a class="btn btn--small" href={luma} target="_blank" rel="noopener noreferrer">
               Luma page <span aria-hidden="true">↗</span>
             </a>
@@ -460,11 +469,21 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
             Delete
           </a>
         </div>
+        <HostRow hosts={e.hostProfiles} />
       </div>
+
+      <LumaSlot where="event" event={e} />
 
       <section aria-label="Turnout figures">
         <div class="kpis kpis--4">
-          <Kpi label="registered" icon="user" hue="blue" value={m.registered} sub={e.lumaId ? <span class="mono">{e.lumaId}</span> : 'no Luma id'} />
+          {/* With a Luma plan the tile shows the status card's figure (guests holding a spot). */}
+          <Kpi
+            label="registered"
+            icon="user"
+            hue="blue"
+            value={lumaCount ?? m.registered}
+            sub={lumaCount !== null ? 'on Luma' : e.lumaId ? <span class="mono">{e.lumaId}</span> : e.luma.url || e.lumaUrl ? 'imported from Luma' : 'no Luma link'}
+          />
           <Kpi label="checked in" icon="check" hue="teal" value={upcoming && m.checkedIn === 0 ? '—' : m.checkedIn} sub={upcoming && m.checkedIn === 0 ? 'after the event' : `${pct(m.checkInRate)} of registered`} />
           <Kpi label="reflections" icon="message" hue="violet" value={m.matchedReflections} sub={m.checkedIn ? `${pct(m.reflectionRate)} of checked in` : 'none yet'} />
           <Kpi label="spent" icon="wallet" hue="green" value={dollars(spentCents)} sub={plural(requests.length, 'request')} />
@@ -484,7 +503,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
         <FunnelChart
           label={`Turnout for ${e.name}`}
           steps={[
-            { label: 'registered', value: m.registered, hue: 'blue' },
+            { label: importedLabel, value: m.registered, hue: 'blue' },
             { label: 'checked in', value: m.checkedIn, rate: m.checkInRate, hue: 'teal' },
             { label: 'reflected', value: m.matchedReflections, rate: m.reflectionRate, hue: 'violet' },
           ]}
@@ -519,7 +538,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
       <Section title="guests" id={`guests-${e.id}`}>
         <dl class="facts">
           <div>
-            <dt>registered</dt>
+            <dt>{importedLabel}</dt>
             <dd>{m.registered}</dd>
           </div>
           <div>
@@ -558,6 +577,12 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
             onChanged?.();
           }}
         />
+      </section>
+
+      {/* The description runs open to the bottom of the page, below the event's details. */}
+      <section class="event-description" aria-labelledby={`description-${e.id}-h`} data-event-description>
+        <h2 id={`description-${e.id}-h`}>Description</h2>
+        {e.description ? <p class="event-description-body">{e.description}</p> : <p class="muted">No description yet. Add one in the editor.</p>}
       </section>
     </div>
   );

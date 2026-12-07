@@ -8,12 +8,13 @@ database. Production runs on a 64-bit Linux host, usually in Docker.
 
 ```
 server/
-  cmd/dashboard        main: serve | seed | migrate | accept-sealing-key | provision-leadership | healthcheck | mcp-check | drive-backup | access-sync | setup | verify-discord | version
+  cmd/dashboard        main: serve | seed | migrate | accept-sealing-key | provision-leadership | healthcheck | mcp-check | luma-check | drive-backup | access-sync | setup | verify-discord | version
   internal/api         HTTP handlers, middleware, sessions, routes
   internal/store       every SQL statement; embedded migrations 0000 onward
   internal/accounting  posting engine, journal validation, financial reports, CSV export
   internal/purchases   request lifecycle, agent settlement tolerance
   internal/luma        Luma/survey CSV parsing, Pacific-time handling
+  internal/lumasync    the Luma plan (No Luma, Free, Plus) behind one provider: public-page reader (free), API client and webhook signatures (plus), spec-driven mock (lumamock), status refresh, guests and milestone alerts
   internal/auth        roles, allowlist decision, safe redirects, Discord OAuth2 + PKCE
   internal/calendar    ICS invitations over SMTP, Google Calendar OAuth and sync
   internal/orgcal      Organization Google calendars, sharing, incremental pulls and recurrence expansion

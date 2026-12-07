@@ -60,6 +60,7 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | GET | `/api/cloudflare/widgets` | officer | — | — | `CloudflareWidgetsResponse` |
 | GET | `/api/health` | public | — | — | `HealthResponse` |
 | POST | `/api/hooks/google-calendar` | public (Google push channel token) | — | — | `204`, no body ([live updates](org-calendar.md#live-updates-from-google)) |
+| POST | `/api/hooks/luma` | public (Luma webhook signature) | — | Luma webhook | `{result}` ([Luma](integrations.md#luma)) |
 | GET | `/robots.txt` | public | — | — | `text/plain` |
 | GET | `/api/me` | officer | — | — | `MeResponse` |
 | GET | `/api/me/stats` | officer | — | — | `MyStats` |
@@ -108,6 +109,9 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | PUT | `/api/events/:id/cover` | officer | — | multipart: `file` (JPG, PNG or WebP, ≤ 5 MB) | `EventUpsertResponse` |
 | DELETE | `/api/events/:id/cover` | officer | — | — | `EventUpsertResponse` |
 | GET | `/api/events/:id/metrics` | officer | — | — | `EventMetricsResponse` |
+| POST | `/api/events/:id/luma/refresh` | officer | — | — | `LumaRefreshResponse` |
+| GET | `/api/events/:id/luma/guests` | officer | — | — | `LumaGuestsResponse` (Plus) |
+| POST | `/api/events/:id/luma/guests/:guestId` | officer | — | `LumaGuestSetRequest` | `LumaGuestsResponse` (Plus) |
 | POST | `/api/events/import` | officer | — | multipart: `CsvImportFields` + `file` | `CsvImportResponse` |
 | POST | `/api/ingest/luma` | token:ingest:luma | — | `LumaIngestRequest` | `LumaIngestResponse` |
 | GET | `/api/requests` | officer | `PurchaseRequestsListQuery` | — | `PurchaseRequestsListResponse` |
@@ -313,7 +317,7 @@ is `{ "results": [] }`. A missing or blank `q`, or a `limit` outside 1–50, is 
   (`offset > 0`) writes a `members.paged` audit row (offset, limit, rows returned, filters).
 - **Health.** `GET /api/health` returns `version` only to signed-in callers.
 - **Rate limits.** Per client IP, `/auth/*`, `GET /api/portal/invite` and every `POST /oauth/*`
-  share a 30-requests-a-minute sign-in budget. `POST /api/hooks/google-calendar` has its own budget of
+  share a 30-requests-a-minute sign-in budget. `POST /api/hooks/google-calendar` and `POST /api/hooks/luma` have their own budget of
   120 a minute. The upload/import routes
   (`POST /api/requests/:id/attachments`, `POST /api/design-requests/:id/files`,
   `PUT /api/events/:id/cover`, `POST /api/events/import`, `POST /api/ingest/luma`) share a
@@ -866,8 +870,21 @@ no permission adds event powers except changing a host and marking design not ne
   `draft`; events created by a Luma import or ingest are `published` (so are the rows that
   existed before migration 0009). `description` (≤ 5000), `capacity` (1–100000),
   `hostSubteamId` (a `subteams` id; the name comes back as `hostSubteam`), `hostUserId`.
-  `GET /api/lookups` lists `subteams` and active `hosts` for the editor.
-- **Luma handoff.** There is no Luma API. The UI shows each field with a copy button,
+  `GET /api/lookups` lists `subteams`, active `hosts` and the club's `lumaPlan` for the editor.
+- **Hosts and lead.** `hostTeamIds` (≤ 20) and `hostOfficerIds` (≤ 50) replace the event's
+  host teams and host officers; lists return `hostTeams` and `hostOfficers` (lead first), the
+  detail `hostProfiles`. `hostUserId` is the lead: it defaults to the caller on create, is
+  always a host, and cannot be cleared (400). An event saved before leads existed may have
+  none ("Lead needed"); `PATCH` on it answers 400 on `hostUserId` unless the body picks one.
+  `hostSubteamId` still works and is the first host team.
+- **Luma plan.** `noLuma: true` gives any event No Luma whatever the plan. On Luma Free a new
+  event needs `lumaUrl` otherwise (400 on `lumaUrl`). The detail's `luma` block is the plan,
+  the link and the last status read; `unavailable` means the latest read failed and the
+  figures are the last good ones. `registered` is the guests holding a spot (approved,
+  checked in or not), here and in the Plus guest counts. `guestsError` is set when the Plus
+  guest list could not be read; the status figures are still current. The Luma routes answer 409 when the plan does not include
+  them and 429 for a second refresh within a minute. See [Luma](integrations.md#luma).
+- **Luma handoff (Free).** Luma Free has no API. The UI shows each field with a copy button,
   the cover to download, and a link to `https://lu.ma/create`. The officer pastes the
   published page back as `lumaUrl`. The server accepts only `https://` on `lu.ma`,
   `www.lu.ma`, `luma.com` or `www.luma.com` with the path `/<slug>` (letters, digits,
@@ -1200,6 +1217,7 @@ No route returns a saved secret, and request bodies are not logged or audited. C
 audited as `connection.updated` and `connection.cleared` with the connection name, the
 actor, the source and the non-secret values.
 
+- `GET /api/settings/luma` and `PUT /api/settings/luma` (`{plan}`) read and set the Luma plan; `PUT /api/settings/luma/key` (`{apiKey}`) saves the Plus key as a managed secret file and `DELETE` removes it; `POST /api/settings/luma/test` calls Luma's `GET /v1/api-keys/get-self` and returns `{ok, message}`; `POST /api/settings/luma/webhook` registers the webhook. All need Manage connections in a browser session. The key is never returned or audited.
 - `GET /api/settings/discord-messages` lists Discord message settings for browser sessions with Manage connections.
 - `PUT /api/settings/discord-messages` updates the supplied `{messages: {<id>: boolean}}` entries and audits each change. Locked messages stay on.
 - `POST /api/settings/discord-messages/{id}/test` sends a labeled sample for a dashboard channel message and returns `{ok, message}`.

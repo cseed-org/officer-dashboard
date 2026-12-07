@@ -6,3 +6,55 @@
 .event-copy .btn {flex:none;}
 .event-cover {display:block;width:100%;max-height:240px;object-fit:cover;border-radius:var(--radius-control);}
 @media(max-width:767px) {.event-copy {flex-direction:column;gap:8px;} }
+
+/* Event hosts: a row of profile pictures that opens into a list (HostRow.tsx). */
+.host-row {position:relative;}
+.host-faces {display:inline-flex;align-items:center;gap:0;padding:4px 8px 4px 4px;border:1px solid transparent;border-radius:var(--radius-control);background:none;color:var(--text);font:inherit;cursor:pointer;}
+.host-faces:hover, .host-row.is-open .host-faces {background:var(--hover);}
+.host-face {flex:none;display:inline-grid;place-items:center;border-radius:50%;box-shadow:0 0 0 2px var(--surface);}
+.host-faces .host-face .avatar, .host-item .host-face .avatar {width:32px;height:32px;font-size:12px;}
+.host-faces .host-face + .host-face {margin-left:-6px;}
+/* The lead's ring is 4px wide: leave the next face its full overlap. */
+.host-faces .host-face--lead + .host-face {margin-left:-2px;}
+.host-face--lead {box-shadow:0 0 0 2px var(--surface), 0 0 0 4px var(--accent);position:relative;z-index:1;}
+.host-more {width:32px;height:32px;background:var(--sunken);font-size:12px;font-weight:600;font-family:var(--mono);}
+.host-summary {margin-left:12px;font-size:13px;}
+.host-list-wrap {display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--dur-2) var(--ease-out);}
+.host-row.is-open .host-list-wrap {grid-template-rows:1fr;}
+.host-list {overflow:hidden;margin:0;padding:0;list-style:none;min-height:0;}
+.host-row.is-open .host-list {padding-top:8px;}
+/* Left inset = the faces button's border + padding, so list avatars line up with the row's. */
+.host-item {display:flex;align-items:center;gap:12px;padding:6px 4px 6px 5px;}
+.host-item-text {display:grid;min-width:0;}
+.host-item-name {font-weight:500;}
+.host-lead {font-weight:400;color:var(--muted);}
+.event-description {padding-top:var(--space-6);border-top:1px solid var(--line);}
+.event-description h2 {margin:0 0 var(--space-3);}
+.event-description-body {margin:0;white-space:pre-wrap;overflow-wrap:anywhere;}
+
+/* Luma (events/luma/): the editor template, the status card and the Plus guest list. */
+.luma-fields {display:grid;gap:8px;}
+/* Like Needs design (outside a fieldset): no extra space between the box and its hint. */
+.luma-fields .field > .check {padding-bottom:0;}
+.luma-card {display:grid;gap:10px;padding:16px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface);}
+.luma-card > *, .luma-guests > * {margin:0;}
+.luma-guests {display:grid;gap:10px;}
+.luma-card-head {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;}
+.luma-card-title {margin:0;font-size:15px;}
+.luma-badges {display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
+.luma-count {margin:0;font-size:14px;}
+.luma-count strong {font-size:20px;font-family:var(--mono);}
+.luma-meter {height:6px;border-radius:3px;background:var(--sunken);overflow:hidden;}
+.luma-meter span {display:block;height:100%;background:var(--accent);}
+.luma-guest-list {margin:0;padding:0;list-style:none;}
+.luma-guest-list li {display:grid;grid-template-columns:minmax(0,1fr) 13rem 11rem;align-items:center;gap:8px 16px;padding:10px 0;border-bottom:1px solid var(--line);}
+.luma-guest-actions {justify-content:flex-end;}
+/* Phone: name and status share a row; the actions always get their own row below. */
+@media (max-width:640px) {
+  .luma-guest-list li {grid-template-columns:minmax(0,1fr) auto;}
+  .luma-guest-status {justify-content:flex-end;}
+  .luma-guest-actions {grid-column:1 / -1;justify-content:flex-start;}
+  span.luma-guest-actions {display:none;}
+}
+.luma-guest-who {display:grid;min-width:0;overflow-wrap:anywhere;}
+.luma-guest-name {font-weight:500;}
