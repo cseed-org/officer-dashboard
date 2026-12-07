@@ -17,9 +17,12 @@ import (
 func TestTrafficSecurityOptional(t *testing.T) {
 	for _, tc := range []struct {
 		name, dataset, failure, status string
+		settings                       string
 		wantError                      bool
 	}{
 		{name: "disabled", status: "unavailable"},
+		// The shape cseed.co returned in production on v0.22.0.
+		{name: "production shape disabled", settings: `{"firewallEventsAdaptiveGroups":{"enabled":false}}`, status: "unavailable"},
 		{name: "settings authz", failure: "settings-authz", status: "error"},
 		{name: "settings server failure", failure: "settings-500", status: "error"},
 		{name: "settings rate limit", failure: "settings-429", status: "error"},
@@ -67,7 +70,11 @@ func TestTrafficSecurityOptional(t *testing.T) {
 						fmt.Fprint(w, `{"errors":[{"message":"settings denied","path":["viewer","zones",0,"settings"],"extensions":{"code":"authz"}}]}`)
 						return
 					}
-					fmt.Fprintf(w, `{"data":{"viewer":{"zones":[{"settings":[{"firewallEventsAdaptiveGroups":{"enabled":%t},"firewallEventsAdaptiveByTimeGroups":{"enabled":%t}}]}]}}}`, tc.dataset == "firewallEventsAdaptiveGroups", tc.dataset == "firewallEventsAdaptiveByTimeGroups")
+					settings := tc.settings
+					if settings == "" {
+						settings = fmt.Sprintf(`{"firewallEventsAdaptiveGroups":{"enabled":%t},"firewallEventsAdaptiveByTimeGroups":{"enabled":%t}}`, tc.dataset == "firewallEventsAdaptiveGroups", tc.dataset == "firewallEventsAdaptiveByTimeGroups")
+					}
+					fmt.Fprintf(w, `{"data":{"viewer":{"zones":[{"settings":%s}]}}}`, settings)
 				case strings.Contains(query, "firewallEvents"):
 					securityCalls++
 					if optionalHTTPFailure(w, r, tc.failure, "security") {
@@ -149,6 +156,9 @@ func TestTrafficSecurityOptional(t *testing.T) {
 			}
 			if (tc.dataset == "" || tc.dataset == "firewallEventsAdaptiveByTimeGroups") && securityCalls != 0 {
 				t.Fatal("disabled dataset was queried")
+			}
+			if tc.status != "error" && strings.Contains(logs.String(), "Cloudflare security events unavailable") {
+				t.Errorf("unexpected warning: %s", logs.String())
 			}
 			if tc.status == "error" {
 				if !strings.Contains(logs.String(), "Cloudflare security events unavailable") {
