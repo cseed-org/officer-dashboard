@@ -441,13 +441,17 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
           <a class="btn btn--small" href={href.eventEdit(e.id)} data-edit-event>
             Edit
           </a>
-          <a class="btn btn--small" href={href.eventKit(e.id)}>
-            Luma handoff kit
-          </a>
+          {/* Luma Plus publishes by itself, and a No Luma event has nothing to hand off. */}
+          {e.luma?.plan !== 'plus' && !e.luma?.noLuma && (
+            <a class="btn btn--small" href={href.eventKit(e.id)}>
+              Luma handoff kit
+            </a>
+          )}
           <a class="btn btn--small" href={designRequestHref(e.id)} data-request-design>
             Request design
           </a>
-          {luma && (
+          {/* With a Luma plan the status card carries the link. */}
+          {luma && (!e.luma || e.luma.plan === 'none') && (
             <a class="btn btn--small" href={luma} target="_blank" rel="noopener noreferrer">
               Luma page <span aria-hidden="true">↗</span>
             </a>

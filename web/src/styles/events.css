@@ -11,8 +11,11 @@
 .host-row {position:relative;}
 .host-faces {display:inline-flex;align-items:center;gap:0;padding:4px 8px 4px 4px;border:1px solid transparent;border-radius:var(--radius-control);background:none;color:var(--text);font:inherit;cursor:pointer;}
 .host-faces:hover, .host-row.is-open .host-faces {background:var(--hover);}
-.host-face {display:inline-grid;place-items:center;border-radius:50%;box-shadow:0 0 0 2px var(--surface);}
-.host-faces .host-face + .host-face {margin-left:-8px;}
+.host-face {flex:none;display:inline-grid;place-items:center;border-radius:50%;box-shadow:0 0 0 2px var(--surface);}
+.host-faces .host-face .avatar {width:32px;height:32px;font-size:12px;}
+.host-faces .host-face + .host-face {margin-left:-6px;}
+/* The lead's ring is 4px wide: leave the next face its full overlap. */
+.host-faces .host-face--lead + .host-face {margin-left:-2px;}
 .host-face--lead {box-shadow:0 0 0 2px var(--surface), 0 0 0 4px var(--accent);position:relative;z-index:1;}
 .host-more {width:32px;height:32px;background:var(--sunken);font-size:12px;font-weight:600;font-family:var(--mono);}
 .host-summary {margin-left:12px;font-size:13px;}
@@ -31,6 +34,8 @@
 /* Luma (events/luma/): the editor template, the status card and the Plus guest list. */
 .luma-fields {display:grid;gap:8px;}
 .luma-card {display:grid;gap:10px;padding:16px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface);}
+.luma-card > *, .luma-guests > * {margin:0;}
+.luma-guests {display:grid;gap:10px;}
 .luma-card-head {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;}
 .luma-card-title {margin:0;font-size:15px;}
 .luma-badges {display:flex;flex-wrap:wrap;align-items:center;gap:6px;}

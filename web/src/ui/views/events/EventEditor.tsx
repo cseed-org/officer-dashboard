@@ -227,7 +227,13 @@ function EditorForm({
     }
     // The event is saved from here on: a cover failure is reported on its own, and the next
     // Save edits this event instead of creating another draft.
-    const done = event ? 'Changes saved.' : 'Draft saved. Open its Luma handoff kit when you are ready to publish.';
+    const done = event
+      ? 'Changes saved.'
+      : d.noLuma
+        ? 'Draft saved.'
+        : plan === 'plus'
+          ? 'Draft saved. Publishing it creates the Luma event.'
+          : 'Draft saved. Open its Luma handoff kit when you are ready to publish.';
     let result: Flash = { tone: 'positive', text: done };
     try {
       if (cover) {
@@ -432,9 +438,11 @@ function EditorForm({
           </button>
           {id && (
             <>
-              <button class="btn" type="button" onClick={() => onOpenKit(id)}>
-                Open handoff kit
-              </button>
+              {plan !== 'plus' && !d.noLuma && (
+                <button class="btn" type="button" onClick={() => onOpenKit(id)}>
+                  Open handoff kit
+                </button>
+              )}
               <button class="btn" type="button" onClick={() => onRequestDesign(id)} data-request-design>
                 Request design
               </button>

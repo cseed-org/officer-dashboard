@@ -40,6 +40,9 @@ export function HostRow({ hosts }: { hosts: HostProfile[] }) {
         }}
         onKeyDown={(e) => {
           if (e.key === 'Escape' && open) {
+            // Close the list only, not the event dialog around it.
+            e.preventDefault();
+            e.stopPropagation();
             setPinned(false);
             setHover(false);
           }
