@@ -93,7 +93,11 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		s, err = loadSettings(flag.NewFlagSet(cmd, flag.ContinueOnError), args, getenv)
 		if err == nil {
 			n, a := discordSenders(s, log)
-			if err := notify.VerifyDelivery(context.Background(), n, a, s.AppURL); err != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			messages, _ := store.ReadHostDiscordMessages(ctx, s.DBPath)
+			cancel()
+			enabled := func(id string) bool { on, exists := messages[id]; return !exists || on }
+			if err := notify.VerifyDelivery(context.Background(), n, a, s.AppURL, enabled); err != nil {
 				// These delivery diagnostics contain only sender names and safe reasons.
 				fmt.Fprintln(stderr, err)
 				return 1

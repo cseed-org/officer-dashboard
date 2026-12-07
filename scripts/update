@@ -17,8 +17,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from hostlib import dotenv, persist, repository, run, sync_directory  # noqa: E402  (shared with scripts/setup)
 
 
-def notify(message, settings):
+def discord_enabled(message_id):
+    # The read-only helper uses the backup service's existing shared database.
+    # A stopped container, old image, timeout or unreadable DB must fail open.
+    try:
+        result = subprocess.run(['docker', 'compose', '--env-file', '.env', '--env-file', 'prod-image.env',
+            '-f', 'compose.cloudflare.yml', 'exec', '-T', 'backup', '/app/dashboard-backup',
+            'discord-setting', message_id], capture_output=True, text=True, timeout=8)
+        return result.returncode != 0 or json.loads(result.stdout).get('enabled') is not False
+    except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
+        return True
+
+
+def notify(message, settings, message_id='host.update.failed'):
     print(message)
+    if not discord_enabled(message_id):
+        return True
     url = settings.get('DISCORD_WEBHOOK_URL')
     if settings.get('DISCORD_WEBHOOK_URL_FILE'):
         try:
@@ -183,7 +197,7 @@ def main():
     settings = dotenv(deploy / 'dashboard.env')
     if args.verify_discord:
         failed = []
-        if not notify('TEST: Host updater alert delivery test.', settings):
+        if not notify('TEST: Host updater alert delivery test.', settings, 'host.test.update'):
             failed.append('host updater')
         compose = ['docker', 'compose', '--env-file', '.env', '--env-file', 'prod-image.env', '-f', 'compose.cloudflare.yml', 'exec', '-T']
         for service, binary in [('dashboard', '/app/dashboard'), ('backup', '/app/dashboard-backup')]:
@@ -197,7 +211,7 @@ def main():
         if failed:
             print('Discord delivery check failed for ' + ', '.join(failed), file=sys.stderr)
             raise SystemExit(1)
-        print('Discord confirmed all five test messages.')
+        print('Discord delivery checks completed; muted checks were skipped.')
         return
     import fcntl
     with open(deploy / '.update.lock', 'a') as lock:
@@ -207,7 +221,7 @@ def main():
             return
         marker = deploy / 'update-recovery-required.json'
         if marker.exists():
-            notify('Production update blocked: recovery required. Preserve /data/.update-before.db; follow the update recovery runbook.', settings)
+            notify('Production update blocked: recovery required. Preserve /data/.update-before.db; follow the update recovery runbook.', settings, 'host.update.blocked')
             raise RuntimeError('incomplete update requires operator recovery')
         state = deploy / 'prod-image.env'
         if not state.exists():
@@ -256,7 +270,7 @@ def main():
             ensure_managed_dir(config)
         except ManagedDirError as error:
             print(str(error), file=sys.stderr)
-            notify('Production update not started: ' + str(error), settings)
+            notify('Production update not started: ' + str(error), settings, 'host.update.preflight')
             raise
         try:
             compose('pull', 'dashboard', image=candidate)
@@ -290,8 +304,8 @@ def main():
                 rejected.unlink(missing_ok=True)
                 backup_tool('cleanup', image=candidate)
             except Exception:
-                notify('Production is healthy; temporary update file cleanup needs attention.', settings)
-            notify('Production update succeeded: ' + candidate_version, settings)
+                notify('Production is healthy; temporary update file cleanup needs attention.', settings, 'host.update.cleanup')
+            notify('Production update succeeded: ' + candidate_version, settings, 'host.update.success')
         except Exception:
             if stopped:
                 try:
@@ -307,12 +321,12 @@ def main():
                     clear_transaction(marker)
                     database = 'Pre-update database restored.' if checkpoint and swapped else 'Original database retained.'
                     snapshot_note = f' Snapshot: {snapshot}.' if re.fullmatch(r'[a-f0-9]{32}', snapshot) else ''
-                    notify(f'Production update to {candidate_version} failed. Previous image {image_version(previous)} is running. {database}{snapshot_note}', settings)
+                    notify(f'Production update to {candidate_version} failed. Previous image {image_version(previous)} is running. {database}{snapshot_note}', settings, 'host.update.reverted')
                 except Exception:
-                    notify(f'Production rollback FAILED after updating to {candidate_version}. Operator recovery required. Retain /data/.update-before.db and the D1 snapshot.', settings)
+                    notify(f'Production rollback FAILED after updating to {candidate_version}. Operator recovery required. Retain /data/.update-before.db and the D1 snapshot.', settings, 'host.update.rollback-failed')
                     raise
             else:
-                notify(f'Production update to {candidate_version} failed before stopping the application.', settings)
+                notify(f'Production update to {candidate_version} failed before stopping the application.', settings, 'host.update.failed')
             raise
 
 if __name__ == '__main__':

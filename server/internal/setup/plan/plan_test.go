@@ -70,11 +70,11 @@ func complete(d Desired) Observed {
 	o.BotFightMode = BotFightMode{Seen: Seen{Found: true}, On: no()}
 	o.D1 = Seen{Found: true, ID: "d1-uuid"}
 	// An apply lists the tables (a D1 query); Wrangler's migrations add d1_migrations.
-	o.D1Tables = Tables{Read: true, Names: []string{"_cf_KV", "budgets", "chunks", "d1_migrations", "rejected_alert", "snapshots", "sqlite_sequence"},
-		Triggers: []string{"reserve"}, Applied: []string{"0001.sql", "0002.sql"}, Definitions: migratedDefinitions(d)}
+	o.D1Tables = Tables{Read: true, Names: []string{"_cf_KV", "budgets", "chunks", "d1_migrations", "discord_settings", "rejected_alert", "snapshots", "sqlite_sequence"},
+		Triggers: []string{"reserve"}, Applied: []string{"0001.sql", "0002.sql", "0003.sql"}, Definitions: migratedDefinitions(d)}
 	o.Worker = Worker{Seen: Seen{Found: true, ID: d.Worker.Script}, D1BindingID: "d1-uuid", Secrets: []string{"BACKUP_BEARER_SECRET"}, WorkersDev: no(), PreviewURLs: no(),
 		CompatibilityDate: d.Worker.CompatibilityDate, CompatibilityFlags: d.Worker.CompatibilityFlags, HasModules: yes(),
-		Revision: "5", SetupUpload: true,
+		Revision: "6", SetupUpload: true,
 		Domain: WorkerDomain{Seen: Seen{Found: true, ID: "wd1"}, Service: d.Worker.Script}}
 	return o
 }
@@ -272,7 +272,7 @@ func TestDiffTable(t *testing.T) {
 			o.D1Tables = Tables{Read: true, Names: []string{"d1_migrations", "snapshots"}}
 		}, "d1.migrations", Drift, "budgets, chunks"},
 		{"D1 migrated without Wrangler's record", func(o *Observed) {
-			o.D1Tables = Tables{Read: true, Names: []string{"budgets", "chunks", "rejected_alert", "snapshots"}, Triggers: []string{"reserve"}, Definitions: o.D1Tables.Definitions}
+			o.D1Tables = Tables{Read: true, Names: []string{"budgets", "chunks", "discord_settings", "rejected_alert", "snapshots"}, Triggers: []string{"reserve"}, Definitions: o.D1Tables.Definitions}
 		}, "d1.migrations", OK, "no d1_migrations table"},
 		// The person's request (fix round 1 of #129): the right name with another shape is drift.
 		{"D1 table of another shape", func(o *Observed) {
@@ -304,14 +304,18 @@ func TestDiffTable(t *testing.T) {
 		{"D1 without the budget trigger", func(o *Observed) { o.D1Tables.Triggers = nil }, "d1.migrations", Drift, "lacks triggers reserve"},
 		{"D1 without Wrangler's row", func(o *Observed) { o.D1Tables.Applied = nil }, "d1.migrations", Drift, "lacks d1_migrations rows 0001.sql"},
 		{"D1 from revision 2", func(o *Observed) {
-			o.D1Tables.Names = slices.DeleteFunc(o.D1Tables.Names, func(name string) bool { return name == "rejected_alert" })
+			o.D1Tables.Names = slices.DeleteFunc(o.D1Tables.Names, func(name string) bool { return name == "rejected_alert" || name == "discord_settings" })
 			o.D1Tables.Applied = []string{"0001.sql"}
+		}, "d1.migrations", Drift, "npx wrangler d1 migrations apply dashboard-backups --remote"},
+		{"D1 from revision 5", func(o *Observed) {
+			o.D1Tables.Names = slices.DeleteFunc(o.D1Tables.Names, func(name string) bool { return name == "discord_settings" })
+			o.D1Tables.Applied = []string{"0001.sql", "0002.sql"}
 		}, "d1.migrations", Drift, "npx wrangler d1 migrations apply dashboard-backups --remote"},
 		{"D1 partial migration names the manual step", func(o *Observed) { o.D1Tables.Applied = nil }, "d1.migrations", Drift, "npx wrangler d1 execute dashboard-backups --remote"},
 		{"D1 record unreadable", func(o *Observed) { o.D1Tables.AppliedUnknown = "d1_migrations could not be read" }, "d1.migrations", Unknowable, "d1_migrations could not be read"},
 		{"D1 with only a trigger is not empty", func(o *Observed) {
 			o.D1Tables = Tables{Read: true, Names: []string{"_cf_KV"}, Triggers: []string{"reserve"}}
-		}, "d1.migrations", Drift, "lacks tables budgets, chunks, rejected_alert, snapshots"},
+		}, "d1.migrations", Drift, "lacks tables budgets, chunks, discord_settings, rejected_alert, snapshots"},
 		// Review H-2 of #129: SQLite's and D1's own triggers are not content, like their tables.
 		{"D1 with only internal triggers is empty", func(o *Observed) {
 			o.D1Tables = Tables{Read: true, Names: []string{"_cf_KV", "sqlite_sequence"}, Triggers: []string{"_cf_audit", "sqlite_autoindex"}}

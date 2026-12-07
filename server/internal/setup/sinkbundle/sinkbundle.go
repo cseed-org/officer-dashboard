@@ -30,14 +30,14 @@ import (
 // Revision is the backup Worker's revision. Raise it, with SINK_REVISION in
 // server/deploy/backup-sink/src/index.ts, whenever the Worker's source, migrations or
 // wrangler.toml settings change; TestSourceMatchesThePinnedRevision says when.
-const Revision = 5
+const Revision = 6
 
 // SourceDigest is Digest over the Worker's source files (SourceFiles) at Revision.
-const SourceDigest = "sha256:2cca9afc7684a972856218dda2431444c80206e5aa340d50f566a287ec54fd6e"
+const SourceDigest = "sha256:f066481b6b31177e41c4e11a317f752725fd300a4e35a36c03b0e8ab1f873d2f"
 
-// MinRevision is the oldest Worker with the backup service's full retention policy.
+// MinRevision is the oldest Worker supporting retention and Discord settings leases.
 // Older Workers still accept snapshots during the rollout.
-const MinRevision = 5
+const MinRevision = 6
 
 // From server/deploy/backup-sink/wrangler.toml (TestWranglerSettingsMatch checks them).
 const (
@@ -80,9 +80,16 @@ var ReadOnlySQL = []string{SchemaSQL, AppliedSQL}
 // the migration files): the tables, the triggers (reserve is the database-side budget),
 // and the names Wrangler records in d1_migrations.
 var (
-	Tables         = []string{"budgets", "chunks", "rejected_alert", "snapshots"}
+	Tables         = []string{"budgets", "chunks", "discord_settings", "rejected_alert", "snapshots"}
 	Triggers       = []string{"reserve"}
-	MigrationNames = []string{"0001.sql", "0002.sql"}
+	MigrationNames = []string{"0001.sql", "0002.sql", "0003.sql"}
+	// MigrationTables are the tables each migration creates, so setup can recognize the
+	// database of an older Worker revision, which lacks exactly a later migration's tables.
+	MigrationTables = map[string][]string{
+		"0001.sql": {"budgets", "chunks", "snapshots"},
+		"0002.sql": {"rejected_alert"},
+		"0003.sql": {"discord_settings"},
+	}
 )
 
 // Migration is one D1 migration file: Name is its path relative to migrations_dir, which

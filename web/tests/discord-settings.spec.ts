@@ -3,7 +3,7 @@ import { devSignIn, overflow, ownerLoginAvailable } from './helpers';
 
 const settingsPath = '/api/settings/discord-messages';
 
-test('Discord settings save a message switch and explain which host alerts are locked', async ({ page }) => {
+test('Discord settings save a message switch and confirm sensitive host alerts before muting', async ({ page }) => {
   test.skip(!ownerLoginAvailable, 'requires an unkeyed loopback server');
   await devSignIn(page, { as: 'owner' }, '/settings#discord');
   const section = page.getByRole('region', { name: 'Discord', exact: true });
@@ -22,12 +22,25 @@ test('Discord settings save a message switch and explain which host alerts are l
     await page.getByText('Dashboard channel', { exact: true }).click();
     await page.getByText('Host and backup storage', { exact: true }).click();
     const blocked = page.getByRole('switch', { name: 'Backup blocked', exact: true });
-    await expect(blocked).toBeDisabled();
+    await expect(blocked).toBeEnabled();
     await expect(blocked).toBeChecked();
-    await expect(blocked).toHaveAccessibleDescription(/Always on.*restore backup capacity/);
+    await blocked.press('Space');
+    const confirm = page.getByRole('dialog', {name: 'Turn off Backup blocked?'});
+    await expect(confirm).toBeVisible();
+    await expect(confirm).toContainText('restore backup capacity');
+    await confirm.getByRole('button', {name: 'Keep on'}).click();
+    await expect(blocked).toBeChecked();
+    await blocked.press('Space');
+    await confirm.getByRole('button', {name: 'Turn off alert', exact:true}).click();
+    await expect(blocked).not.toBeChecked();
+    await expect(confirm).not.toBeVisible();
+    await expect(section.getByRole('status').filter({hasText:'Saved.'})).toBeVisible();
+    await blocked.press('Space');
+    await expect(blocked).toBeChecked();
+    await expect(confirm).not.toBeVisible();
     expect(await overflow(page)).toEqual([]);
   } finally {
-    expect((await page.request.put(settingsPath, { data: { messages: { 'request.submitted': initial } } })).ok()).toBe(true);
+    expect((await page.request.put(settingsPath, { data: { messages: { 'request.submitted': initial, 'host.backup.blocked': true } } })).ok()).toBe(true);
   }
 });
 
