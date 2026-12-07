@@ -28,11 +28,11 @@ export function LumaSettingsPanel({ onChange }: { onChange?: (s: LumaSettings) =
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<{ error: boolean; text: string } | null>(null);
-  // The section summary shows the plan in use as soon as it is read, not only after a save.
+  // The section summary shows the plan in use: once when it is read, and once after each save.
   const loaded = res.status === 'ready' ? res.data.settings : null;
   useEffect(() => {
     if (loaded) onChange?.(loaded);
-  }, [loaded]);
+  }, [loaded, onChange]);
   if (res.status === 'loading') return <Loading rows={4} label="Loading Luma settings" />;
   if (res.status === 'error') return <ErrorState error={res.error} onRetry={res.reload} />;
   const s = res.data.settings;
@@ -45,7 +45,6 @@ export function LumaSettingsPanel({ onChange }: { onChange?: (s: LumaSettings) =
       const r = await call();
       if ('settings' in r) {
         res.set(r);
-        onChange?.(r.settings);
         setNote({ error: false, text: done ?? 'Saved.' });
       } else setNote({ error: !r.ok, text: r.message });
     } catch (err) {
@@ -77,7 +76,8 @@ export function LumaSettingsPanel({ onChange }: { onChange?: (s: LumaSettings) =
         </p>
         {s.planReason === 'no_key' && (
           <p class="notice notice--attention small" data-luma-no-key>
-            Luma Plus is chosen but not connected, so events use Luma Free: paste each event's Luma link. Add the Plus API key below to switch.
+            Luma Plus is chosen but not connected, so events use Luma Free: paste each event's Luma link.{' '}
+            {s.canSaveKey ? 'Add the Plus API key below to switch.' : 'Set LUMA_API_KEY_FILE on the host to switch to Luma Plus.'}
           </p>
         )}
       </div>

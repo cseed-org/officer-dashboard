@@ -21,7 +21,7 @@ async function asManager(page: Page) {
   await devLoginOwner(page);
 }
 
-async function setPlan(page: Page, plan: 'none' | 'free' | 'plus'): Promise<{ effectivePlan: string; planReason: string }> {
+async function setPlan(page: Page, plan: 'none' | 'free' | 'plus'): Promise<{ effectivePlan: string; planReason: string; canSaveKey: boolean }> {
   const r = await page.request.put('/api/settings/luma', { data: { plan } });
   expect(r.ok(), `PUT /api/settings/luma → ${r.status()}`).toBe(true);
   return (await r.json()).settings;
@@ -128,6 +128,23 @@ test('templates: Free needs the Luma link unless the event is No Luma; Plus says
       await expect(page.locator('[data-luma-plan-in-use]')).toContainText("In use: Luma Free · Luma Plus isn't connected yet");
       await expect(page.locator('[data-luma-no-key]')).toContainText('Luma Plus is chosen but not connected, so events use Luma Free');
       await expect(page.locator('#luma')).toContainText('Luma Free (Plus not connected) · integration');
+      // The notice points to where the key can be added: here, or on the host.
+      const here = 'Add the Plus API key below to switch.';
+      const host = 'Set LUMA_API_KEY_FILE on the host to switch to Luma Plus.';
+      const noKey = page.locator('[data-luma-no-key]');
+      await expect(noKey).toContainText(plusSettings.canSaveKey ? here : host);
+      await expect(noKey).not.toContainText(plusSettings.canSaveKey ? host : here);
+      await page.route('**/api/settings/luma', async (route) => {
+        if (route.request().method() !== 'GET') return route.continue();
+        const res = await route.fetch();
+        const body = await res.json();
+        await route.fulfill({ response: res, json: { settings: { ...body.settings, canSaveKey: !plusSettings.canSaveKey } } });
+      });
+      await page.reload();
+      await settle(page);
+      await expect(noKey).toContainText(plusSettings.canSaveKey ? host : here);
+      await expect(noKey).not.toContainText(plusSettings.canSaveKey ? here : host);
+      await page.unroute('**/api/settings/luma');
       await asPlus(page);
     }
     await page.goto('/events?new=1');
