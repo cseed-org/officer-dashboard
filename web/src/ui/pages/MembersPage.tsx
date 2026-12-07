@@ -365,7 +365,7 @@ function Members({ me }: { me: CurrentUser }) {
         id="member-detail"
         personKey={detailId ?? ""}
         name={member ? fullName(member) : "Member"}
-        eyebrow="Member"
+        eyebrow="member"
         subtitle={member ? [member.preferred_name && member.preferred_name !== member.first_name ? `Goes by ${member.preferred_name}` : null, member.pronouns, member.major].filter(Boolean).join(" · ") || undefined : undefined}
         chips={
           member && (officerOfOpen ? (
@@ -470,7 +470,7 @@ function OfficerSummaryDrawer({ officer: o, onClose }: { officer: ResponseOf<"me
       id="member-detail"
       personKey={o.id}
       name={o.name}
-      eyebrow="Officer"
+      eyebrow="officer"
       subtitle={[o.title, o.subteams.join(", ")].filter(Boolean).join(" · ") || undefined}
       chips={<PeopleChip hue="blue">Officer</PeopleChip>}
       actions={[

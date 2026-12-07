@@ -178,7 +178,7 @@ export default function CommandPalette() {
       onClose={() => {
         setOpen(false);
         setQ('');
-        if (!document.querySelector('dialog[open]')) document.documentElement.classList.remove('has-modal');
+        if (!document.querySelector('dialog[open]:not(.drawer--page)')) document.documentElement.classList.remove('has-modal');
         if (opener.current?.isConnected) opener.current.focus();
       }}
       onClick={(e) => {

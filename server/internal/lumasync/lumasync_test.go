@@ -159,9 +159,15 @@ func TestNextCheckSchedule(t *testing.T) {
 	}
 }
 
-// On Free a new event needs its Luma link unless it is No Luma; No Luma and Plus never do.
+// On Free, chosen or by default, a new event needs its Luma link unless it is No Luma;
+// No Luma and Plus never do.
 func TestFreeNeedsALinkOnCreate(t *testing.T) {
-	e := newEnv(t, Deps{})
+	e := newEnv(t, Deps{Host: func(k string) string {
+		if k == managed.LumaAPIKey {
+			return "secret-key"
+		}
+		return ""
+	}})
 	check := func(in SaveCheck) string {
 		msg, err := e.s.CheckSave(e.ctx, e.db.Read(), "", in)
 		if err != nil {
@@ -170,16 +176,118 @@ func TestFreeNeedsALinkOnCreate(t *testing.T) {
 		return msg
 	}
 	yes := true
+	freeRule := func(why string) {
+		t.Helper()
+		if check(SaveCheck{Create: true}) == "" || check(SaveCheck{Create: true, NoLuma: &yes}) != "" || check(SaveCheck{Create: true, LumaURL: "https://lu.ma/x"}) != "" || check(SaveCheck{}) != "" {
+			t.Fatal(why)
+		}
+	}
+	freeRule("default Free link rule")
+	e.plan(PlanNone)
 	if check(SaveCheck{Create: true}) != "" {
 		t.Fatal("No Luma plan asked for a link")
 	}
 	e.plan(PlanFree)
-	if check(SaveCheck{Create: true}) == "" || check(SaveCheck{Create: true, NoLuma: &yes}) != "" || check(SaveCheck{Create: true, LumaURL: "https://lu.ma/x"}) != "" || check(SaveCheck{}) != "" {
-		t.Fatal("Free link rule")
-	}
+	freeRule("Free link rule")
 	e.plan(PlanPlus)
 	if check(SaveCheck{Create: true}) != "" {
 		t.Fatal("Plus asked for a link")
+	}
+}
+
+// The plan in force: Free when no owner has chosen one, an explicit No Luma kept, and Plus
+// without a key running as Free until a key is saved.
+func TestEffectivePlan(t *testing.T) {
+	e := newEnv(t, Deps{Dir: managed.Dir{Path: t.TempDir()}})
+	// Default Free was never switched to, so start queues the linked events never read.
+	e.event("ev-old", "published", "https://lu.ma/old", e.now.Add(48*time.Hour))
+	if err := e.s.queueUnread(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if e.scalar(`SELECT next_check_at FROM luma_status WHERE event_id = 'ev-old'`) != e.now.UnixMilli() {
+		t.Fatal("the linked event was not queued")
+	}
+	want := func(chosen, plan, reason string) {
+		t.Helper()
+		st, err := e.s.Settings(e.ctx, e.db.Read())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p, _ := e.s.Plan(e.ctx); st.Plan != chosen || st.EffectivePlan != plan || st.PlanReason != reason || p != plan {
+			t.Fatalf("want %s/%s/%s, got %s/%s/%s, Plan %s", chosen, plan, reason, st.Plan, st.EffectivePlan, st.PlanReason, p)
+		}
+	}
+	want(PlanFree, PlanFree, ReasonDefault)
+	e.plan(PlanNone)
+	want(PlanNone, PlanNone, ReasonChosen)
+	e.plan(PlanPlus)
+	want(PlanPlus, PlanFree, ReasonNoKey)
+	e.event("ev-k", "published", "https://lu.ma/k", e.now.Add(96*time.Hour))
+	e.saved("ev-k", nil)
+	if v := e.view("ev-k"); v.Plan != PlanFree {
+		t.Fatalf("view plan %s", v.Plan)
+	}
+	if e.scalar(`SELECT count(*) FROM luma_links WHERE push_pending = 1`) != int64(0) {
+		t.Fatal("Plus work queued without a key")
+	}
+	// Saving a key brings Plus back and adopts the events that link to Luma.
+	if err := e.s.SaveKey(e.ctx, "secret-key"); err != nil {
+		t.Fatal(err)
+	}
+	want(PlanPlus, PlanPlus, ReasonChosen)
+	if e.scalar(`SELECT push_pending FROM luma_links WHERE event_id = 'ev-k'`) != int64(1) {
+		t.Fatal("the linked event was not adopted")
+	}
+	if err := e.s.RemoveKey(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	want(PlanPlus, PlanFree, ReasonNoKey)
+}
+
+// When queueing fails after the key file changed, the key change is undone: the API reports
+// the failure and a retry still sees the plan change and queues its work.
+func TestKeyChangeIsUndoneWhenQueueingFails(t *testing.T) {
+	dir := managed.Dir{Path: t.TempDir()}
+	e := newEnv(t, Deps{Dir: dir})
+	e.plan(PlanPlus)
+	e.event("ev-u", "published", "https://lu.ma/u", e.now.Add(96*time.Hour))
+	fail := func(table string) {
+		e.write(func(w *store.Queries) error {
+			return w.Exec(e.ctx, `CREATE TRIGGER luma_fail BEFORE INSERT ON `+table+` BEGIN SELECT RAISE(ABORT, 'queue failed'); END`)
+		})
+	}
+	healed := func() {
+		e.write(func(w *store.Queries) error { return w.Exec(e.ctx, `DROP TRIGGER luma_fail`) })
+	}
+	// Saving the key: the Plus adoption fails, so the key is not left saved.
+	fail("luma_links")
+	if err := e.s.SaveKey(e.ctx, "secret-key"); err == nil {
+		t.Fatal("a failed adoption was not reported")
+	}
+	if _, _, ok, _ := dir.Read(managed.LumaAPIKey); ok {
+		t.Fatal("the key stayed saved after the transaction failed")
+	}
+	healed()
+	if err := e.s.SaveKey(e.ctx, "secret-key"); err != nil {
+		t.Fatal(err)
+	}
+	if e.scalar(`SELECT push_pending FROM luma_links WHERE event_id = 'ev-u'`) != int64(1) {
+		t.Fatal("the retry did not adopt the linked event")
+	}
+	// Removing the key: the Free status reads fail to queue, so the key is put back.
+	fail("luma_status")
+	if err := e.s.RemoveKey(e.ctx); err == nil {
+		t.Fatal("a failed queue was not reported")
+	}
+	if v, _, ok, _ := dir.Read(managed.LumaAPIKey); !ok || v != "secret-key" {
+		t.Fatal("the key was not put back after the transaction failed")
+	}
+	healed()
+	if err := e.s.RemoveKey(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := e.s.Plan(e.ctx); p != PlanFree {
+		t.Fatalf("plan after removing the key %s", p)
 	}
 }
 
@@ -198,6 +306,7 @@ func TestFreeStatusRefreshAndMilestones(t *testing.T) {
 	}})
 	starts := e.now.Add(72 * time.Hour)
 	e.event("ev-1", "published", "https://lu.ma/demo", starts)
+	e.plan(PlanNone)
 	e.plan(PlanFree)
 	e.s.Pass(e.ctx)
 	v := e.view("ev-1")
@@ -473,6 +582,13 @@ func TestRegisterWebhookSavesNothingVisible(t *testing.T) {
 	if mock.HookURL != "https://dash.example.org/api/hooks/luma" {
 		t.Fatalf("hook url %s", mock.HookURL)
 	}
+	// Registering the webhook is not a plan choice: a plan never chosen stays Free (default).
+	if e.scalar(`SELECT updated_at IS NULL FROM luma_settings WHERE id = 1`) != int64(1) {
+		t.Fatal("registering the webhook set updated_at")
+	}
+	if st, _ := e.s.Settings(e.ctx, e.db.Read()); st.PlanReason != ReasonDefault || st.EffectivePlan != PlanFree {
+		t.Fatalf("registering the webhook chose a plan: %+v", st)
+	}
 	if v, _, ok, _ := dir.Read(managed.LumaWebhookSecret); !ok || v != mock.Secret {
 		t.Fatal("secret not saved")
 	}
@@ -496,14 +612,17 @@ func TestRegisterWebhookSavesNothingVisible(t *testing.T) {
 	if err != nil || !st.WebhookRegistered || !st.KeySaved || !st.KeyFromHost {
 		t.Fatalf("settings %+v %v", st, err)
 	}
-	if err := e.s.SaveKey("bad key with spaces"); err == nil {
+	if err := e.s.SaveKey(e.ctx, "bad key with spaces"); err == nil {
 		t.Fatal("accepted a key with spaces")
 	}
-	if err := e.s.SaveKey("secret-key-2"); err != nil {
+	if err := e.s.SaveKey(e.ctx, "secret-key-2"); err != nil {
 		t.Fatal(err)
 	}
 	if st, _ := e.s.Settings(e.ctx, e.db.Read()); st.KeyFromHost || st.KeySavedAt == nil {
 		t.Fatalf("saved key %+v", st)
+	}
+	if st, _ := e.s.Settings(e.ctx, e.db.Read()); st.PlanReason != ReasonDefault {
+		t.Fatalf("registering the webhook chose a plan: %+v", st)
 	}
 	if e.s.key() != "secret-key-2" {
 		t.Fatal("saved key not used")
@@ -513,7 +632,7 @@ func TestRegisterWebhookSavesNothingVisible(t *testing.T) {
 // A failed send is kept (shown on the event) and retried after retryPush, not every pass.
 func TestPlusFailedSendIsRecordedAndBacksOff(t *testing.T) {
 	mock := lumamock.New(t, "secret-key")
-	e := newEnv(t, Deps{PlusBase: mock.URL, PlusHTTP: mock.Server.Client(), Host: func(string) string { return "" }})
+	e := newEnv(t, Deps{PlusBase: mock.URL, PlusHTTP: mock.Server.Client(), Host: func(string) string { return "wrong-key" }})
 	e.plan(PlanPlus)
 	e.event("ev-f", "published", "", e.now.Add(96*time.Hour))
 	e.saved("ev-f", nil)
@@ -542,7 +661,7 @@ func (g *guestFail) Guests(context.Context, Link) ([]Guest, error) {
 // A failed guest-list read keeps the fresh status, fires milestones, and is shown on its own.
 func TestPlusGuestFailureKeepsTheStatus(t *testing.T) {
 	fake := &guestFail{fakeProvider{snaps: []*Snapshot{{Registered: n(60), Capacity: n(100), Registration: RegOpen}}}}
-	e := newEnv(t, Deps{Provider: func(string) Provider { return fake }})
+	e := newEnv(t, Deps{Provider: func(string) Provider { return fake }, Host: func(string) string { return "secret-key" }})
 	e.plan(PlanPlus)
 	e.event("ev-g", "published", "", e.now.Add(72*time.Hour))
 	e.write(func(w *store.Queries) error {

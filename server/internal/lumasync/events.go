@@ -50,7 +50,7 @@ type SaveCheck struct {
 // CheckSave returns a problem with the save, for the lumaUrl field, or "". On Free a new
 // event needs its Luma link unless it is No Luma.
 func (s *Service) CheckSave(ctx context.Context, q *store.Queries, eventID string, in SaveCheck) (string, error) {
-	plan, err := planOf(ctx, q)
+	plan, err := s.planOf(ctx, q)
 	if err != nil || plan != PlanFree || !in.Create || in.LumaURL != "" {
 		return "", err
 	}
@@ -70,7 +70,7 @@ func (s *Service) Saved(ctx context.Context, w *store.Queries, eventID string, n
 			return err
 		}
 	}
-	plan, err := planOf(ctx, w)
+	plan, err := s.planOf(ctx, w)
 	if err != nil || plan == PlanNone {
 		return err
 	}
@@ -150,7 +150,7 @@ func (s *Service) NoLuma(ctx context.Context, q *store.Queries) (map[string]bool
 
 // View is the event's Luma block.
 func (s *Service) View(ctx context.Context, q *store.Queries, e *store.Event) (*View, error) {
-	plan, err := planOf(ctx, q)
+	plan, err := s.planOf(ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -290,7 +290,7 @@ type GuestRow struct {
 
 // Guests lists a Plus event's guests as last synced.
 func (s *Service) Guests(ctx context.Context, q *store.Queries, eventID string) ([]GuestRow, *GuestCounts, error) {
-	plan, err := planOf(ctx, q)
+	plan, err := s.planOf(ctx, q)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -328,7 +328,7 @@ var ErrNoGuest = errors.New("that guest is not on this event")
 // SetGuest approves or declines a guest on Luma, then saves the new status.
 func (s *Service) SetGuest(ctx context.Context, eventID, guestID, status string) error {
 	q := s.d.DB.Read()
-	plan, err := planOf(ctx, q)
+	plan, err := s.planOf(ctx, q)
 	if err != nil {
 		return err
 	}

@@ -6,7 +6,7 @@
  * Entries this page did not push (a deep link) have depth 0: their parameters are dropped in
  * place instead.
  */
-import { setParams } from "../../../lib/nav";
+import { currentParams, setParams } from "../../../lib/nav";
 import { PERSON_MARK } from "../../components/PersonDrawer";
 
 const DEPTH = "cseedBuildspaceDepth";
@@ -45,7 +45,7 @@ export function closeAll() {
   addEventListener(
     "popstate",
     () => {
-      const q = new URLSearchParams(location.search);
+      const q = currentParams();
       if (RECORD.some((k) => q.has(k))) setParams(CLOSED, { replace: true });
     },
     { once: true },

@@ -94,6 +94,10 @@ func apply(ctx context.Context, w *store.Queries) error {
 	if err := w.Exec(ctx, `UPDATE users SET is_owner=1 WHERE id='user-leadership' AND NOT EXISTS(SELECT 1 FROM users WHERE is_owner=1)`); err != nil {
 		return err
 	}
+	// The sample club has chosen No Luma; a new install with no choice runs Luma Free.
+	if err := w.Exec(ctx, `UPDATE luma_settings SET updated_at=? WHERE id=1 AND updated_at IS NULL`, now); err != nil {
+		return err
+	}
 	// The sample organization has a Design team and a separate Coordination team for
 	// delegated permissions. New installs have no preset teams.
 	for _, team := range []struct{ id, name string }{
@@ -175,8 +179,12 @@ func apply(ctx context.Context, w *store.Queries) error {
 		}
 	}
 	for ei, e := range Events {
-		if err := insert(ctx, w, "events", "id, luma_id, name, starts_at, ends_at, location, url, host_user_id, created_at, updated_at, starts_at_ms",
-			e.ID, e.LumaID, e.Name, e.StartsAt, e.EndsAt, e.Location, "https://lu.ma/"+e.LumaID, e.Host, now, now, ms(e.StartsAt)); err != nil {
+		if err := insert(ctx, w, "events", "id, luma_id, name, starts_at, ends_at, location, url, host_user_id, host_subteam_id, created_at, updated_at, starts_at_ms",
+			e.ID, e.LumaID, e.Name, e.StartsAt, e.EndsAt, e.Location, "https://lu.ma/"+e.LumaID, e.Host, "team-events", now, now, ms(e.StartsAt)); err != nil {
+			return err
+		}
+		// Every event needs a host team (D-48).
+		if err := w.Exec(ctx, `INSERT INTO event_host_teams(event_id, subteam_id, position) SELECT ?, 'team-events', 0 WHERE NOT EXISTS (SELECT 1 FROM event_host_teams WHERE event_id = ?)`, e.ID, e.ID); err != nil {
 			return err
 		}
 		rand := mulberry32(uint32(ei + 1))

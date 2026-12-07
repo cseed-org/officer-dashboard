@@ -182,7 +182,7 @@ for (const theme of THEMES) {
       await detail.getByRole('button', { name: 'Withdraw request' }).click();
       await expect(detail).toHaveCount(0);
       const meId = ((await (await page.request.get('/api/me')).json()) as { user: { id: string } }).user.id;
-      const eventResponse = await page.request.post('/api/events', { data: { name: `${title} event`, startsAt: new Date(Date.now() + 9 * 86400000).toISOString(), hostUserId: meId } });
+      const eventResponse = await page.request.post('/api/events', { data: { name: `${title} event`, hostTeamIds: ['team-events'], startsAt: new Date(Date.now() + 9 * 86400000).toISOString(), hostUserId: meId } });
       expect(eventResponse.ok()).toBe(true);
       const eventId = (await eventResponse.json()).event.id;
       await page.goto('/design?view=board');

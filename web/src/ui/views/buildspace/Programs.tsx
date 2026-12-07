@@ -172,7 +172,7 @@ export function ProgramsPanel({ me }: { me: CurrentUser }) {
           />
         )}
       </Drawer>
-      <Drawer id="program-detail" open={!!openProgram} onClose={close} title={openProgram?.name ?? "Program"} eyebrow="Program" size="lg">
+      <Drawer id="program-detail" record="program" open={!!openProgram} onClose={close} title={openProgram?.name ?? "Program"} eyebrow="Program" size="lg">
         {openProgram && (
           <ProgramDetail
             key={`${openProgram.id}:${openProgram.updatedAt}`}

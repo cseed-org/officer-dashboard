@@ -39,7 +39,7 @@ func TestAdminCreateReplacesExpiredInvite(t *testing.T) {
 func TestOnlyHostOrDirectorChangesTheHost(t *testing.T) {
 	e := newEnv(t)
 	priya, marcus := e.officer(), e.as("user-marcus")
-	id := e.mustOK(e.post("/api/events", map[string]any{"name": "Hosted", "startsAt": "2026-12-04T02:00:00Z", "hostUserId": "user-priya"}, priya)).str("event", "id")
+	id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Hosted", "startsAt": "2026-12-04T02:00:00Z", "hostUserId": "user-priya"}, priya)).str("event", "id")
 	expectStatus(t, "non-host takes over", e.do("PATCH", "/api/events/"+id, map[string]any{"hostUserId": "user-marcus"}, marcus), 403)
 	expectStatus(t, "non-host rules out design", e.do("PUT", "/api/events/"+id+"/design-need", map[string]any{"designNeed": "not_needed"}, marcus), 403)
 	// Other edits by any officer, re-sending the same host included, still work.
@@ -52,7 +52,7 @@ func TestOnlyHostOrDirectorChangesTheHost(t *testing.T) {
 // that event and publishes it, instead of creating a duplicate.
 func TestLumaIngestUsesTheLinkedEvent(t *testing.T) {
 	e := newEnv(t)
-	id := e.mustOK(e.post("/api/events", map[string]any{"name": "Linked", "startsAt": "2026-12-04T02:00:00Z", "lumaUrl": "https://lu.ma/event/evt-Linked42"}, e.officer())).str("event", "id")
+	id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Linked", "startsAt": "2026-12-04T02:00:00Z", "lumaUrl": "https://lu.ma/event/evt-Linked42"}, e.officer())).str("event", "id")
 	before := e.scalar(`SELECT count(*) FROM events`)
 	token := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "luma", "scopes": []string{"ingest:luma"}}, e.director())).str("plaintext")
 	e.mustOK(e.post("/api/ingest/luma", map[string]any{
@@ -132,10 +132,10 @@ func TestBuyingRequestGoesBackToApproved(t *testing.T) {
 // stored host), but nobody can newly pick an inactive host.
 func TestEventWithDeactivatedHostStaysEditable(t *testing.T) {
 	e := newEnv(t)
-	id := e.mustOK(e.post("/api/events", map[string]any{"name": "Orphan", "startsAt": "2026-12-04T02:00:00Z", "hostUserId": "user-ava"}, e.officer())).str("event", "id")
+	id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Orphan", "startsAt": "2026-12-04T02:00:00Z", "hostUserId": "user-ava"}, e.officer())).str("event", "id")
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-ava", map[string]any{"active": false}, e.director()))
 	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"location": "Atrium", "hostUserId": "user-ava"}, e.as("user-marcus")))
-	other := e.mustOK(e.post("/api/events", map[string]any{"name": "Other", "startsAt": "2026-12-05T02:00:00Z"}, e.officer())).str("event", "id")
+	other := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Other", "startsAt": "2026-12-05T02:00:00Z"}, e.officer())).str("event", "id")
 	expectStatus(t, "inactive host on another event", e.do("PATCH", "/api/events/"+other, map[string]any{"hostUserId": "user-ava"}, e.director()), 400)
 }
 
@@ -143,7 +143,7 @@ func TestEventWithDeactivatedHostStaysEditable(t *testing.T) {
 // officer can't claim it.
 func TestChangingTheLeadNeedsLeadOrDirector(t *testing.T) {
 	e := newEnv(t)
-	id := e.mustOK(e.post("/api/events", map[string]any{"name": "Hosted", "startsAt": "2026-12-04T02:00:00Z", "hostUserId": "user-ava"}, e.officer())).str("event", "id")
+	id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Hosted", "startsAt": "2026-12-04T02:00:00Z", "hostUserId": "user-ava"}, e.officer())).str("event", "id")
 	expectStatus(t, "lead cleared", e.do("PATCH", "/api/events/"+id, map[string]any{"hostUserId": nil}, e.as("user-ava")), 400)
 	expectStatus(t, "officer claims lead", e.do("PATCH", "/api/events/"+id, map[string]any{"hostUserId": "user-marcus"}, e.as("user-marcus")), 403)
 	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"hostUserId": "user-marcus"}, e.as("user-ava")))
@@ -152,7 +152,7 @@ func TestChangingTheLeadNeedsLeadOrDirector(t *testing.T) {
 // Designers see that a linked event was cancelled, and its deadline leaves the calendar.
 func TestCancelledEventShowsOnDesignCardAndLeavesCalendar(t *testing.T) {
 	e := newEnv(t)
-	id := e.mustOK(e.post("/api/events", map[string]any{"name": "Soon", "startsAt": "2026-11-20T02:00:00Z"}, e.officer())).str("event", "id")
+	id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Soon", "startsAt": "2026-11-20T02:00:00Z"}, e.officer())).str("event", "id")
 	req := e.mustOK(e.post("/api/events/"+id+"/design-requests", map[string]any{"dueDate": "2026-11-12"}, e.officer())).str("request", "id")
 	feed := "/api/calendar/feed?start=2026-11-01&end=2026-11-30&sources=design"
 	if !strings.Contains(string(e.mustOK(e.get(feed, e.officer())).Raw), req) {

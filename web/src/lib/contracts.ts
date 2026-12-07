@@ -246,7 +246,7 @@ export const LookupsResponse = z.object({
   /** Active officers, by name, with their team ids: the event host and lead pickers. */
   hosts: z.array(UserSummary.extend({ teamIds: z.array(Id) })),
   currentFiscalYear: FiscalYear,
-  /** The club's Luma plan (Settings → Luma): which event template the editor shows. */
+  /** The Luma plan in force (Settings → Luma): which event template the editor shows. */
   lumaPlan: z.lazy(() => LumaPlan),
 });
 export type LookupsResponse = z.infer<typeof LookupsResponse>;
@@ -454,7 +454,7 @@ export const EventUpsertRequest = z.object({
   lumaId: z.string().max(100).nullable().optional(),
   /** The lead, always a host. Defaults to the caller on create; it can be changed but not cleared. */
   hostUserId: Id.optional(),
-  /** Host teams, replacing the stored ones. Without it, hostSubteamId sets the first team. */
+  /** Host teams, replacing the stored ones. Without it, hostSubteamId sets the first team. At least one is required on create, and on update when the event has none (except a status-only change); it cannot be cleared. */
   hostTeamIds: z.array(Id).max(20).optional(),
   /** Host officers, replacing the stored ones; the lead is always added. */
   hostOfficerIds: z.array(Id).max(50).optional(),
@@ -1741,7 +1741,11 @@ export type ConnectionTest = z.infer<typeof ConnectionTest>;
 
 /** Settings → Luma. The API key is never sent back: keySaved says whether one is in effect. */
 export const LumaSettings = z.object({
+  /** The owner's choice; free when no owner has chosen one. */
   plan: LumaPlan,
+  /** The plan in force: Free when none was chosen (default) or Plus has no API key (no_key). */
+  effectivePlan: LumaPlan,
+  planReason: z.enum(['chosen', 'default', 'no_key']),
   keySaved: z.boolean(),
   keySavedAt: z.number().int().nullable(),
   /** The key comes from the host (LUMA_API_KEY_FILE), not Settings. */

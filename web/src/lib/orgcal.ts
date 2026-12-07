@@ -83,6 +83,15 @@ export function zoneName(tz: string): string {
   }
 }
 
+/** "PT" for America/Los_Angeles: the week's hour column carries it. */
+export function zoneAbbr(tz: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'shortGeneric' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value ?? tz;
+  } catch {
+    return tz;
+  }
+}
+
 // ───────────────────────────── View and panel memory ─────────────────────────────
 
 export type View = 'week' | 'month' | 'agenda';

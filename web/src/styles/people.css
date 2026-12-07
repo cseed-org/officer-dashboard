@@ -146,7 +146,17 @@
   height: 96px;
   background: linear-gradient(135deg, color-mix(in srgb, var(--hue) 24%, var(--surface)), color-mix(in srgb, var(--hue) 6%, var(--surface)));
 }
-.person-close {position: absolute; top: 10px; right: 10px; z-index: 1; background: color-mix(in srgb, var(--surface) 72%, transparent);}
+/* Bare icons where every other panel has them (its header's padding, .drawer-tools' gap). */
+.person-close {position: absolute; top: 16px; right: 20px; z-index: 1;}
+.person-tools {position: absolute; top: 16px; right: 62px; z-index: 1; display: flex; gap: 2px;}
+.drawer--page .person-scroll {overflow: visible;}
+.drawer--page .person-band {border-radius: var(--radius-card);}
+/* Full page: the page bar has the controls; content lines up with the cover and the gutter. */
+.drawer--page :is(.person-close, .person-tools) {display: none;}
+.drawer--page :is(.person-hero, .person-body) {padding-left: 0; padding-right: 0;}
+.drawer--page .person-hero .avatar {border-color: var(--bg);}
+.drawer--page .person-tabs {padding: 0; background: var(--bg);}
+.drawer--page .person-tabs::after {left: 0; right: 0;}
 .person-hero {position: relative; display: flex; flex-direction: column; gap: 10px; padding: 0 24px 16px; margin-top: -40px;}
 .person-hero .avatar {border: 4px solid var(--surface); box-sizing: content-box; margin-left: -4px;}
 .person-id {display: flex; flex-direction: column; gap: 2px; min-width: 0;}
@@ -203,6 +213,11 @@
   .person-hero, .person-body {padding-left: 16px; padding-right: 16px;}
   .person-tabs {padding: 0 16px;}
   .person-tabs::after {left: 16px; right: 16px;}
+  .person-close {top: 24px; right: 16px;}
+  .person-tools {top: 24px; right: 58px;}
+  .drawer--page :is(.person-hero, .person-body) {padding-left: 0; padding-right: 0;}
+  .drawer--page .person-tabs {padding: 0;}
+  .drawer--page .person-tabs::after {left: 0; right: 0;}
   .person-tabs-arrow.is-start {left: 0;}
   .person-tabs-arrow.is-end {right: 0;}
   .person-tabs-arrow::before {inset: 6px;}

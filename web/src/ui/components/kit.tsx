@@ -260,7 +260,13 @@ export function Tabs<K extends string>({
     };
     place();
     addEventListener('resize', place);
-    return () => removeEventListener('resize', place);
+    // Tabs drawn before their dialog opens measure 0 wide: place again once they have a size.
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
+    if (ref.current) ro?.observe(ref.current);
+    return () => {
+      removeEventListener('resize', place);
+      ro?.disconnect();
+    };
     // Counts that arrive later (the Buildspace Programs tab draws before the register loads)
     // change the tabs' widths, so they re-place the underline too.
   }, [active, tabs.length, tabs.map((t) => t.count ?? '').join()]);
