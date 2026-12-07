@@ -178,26 +178,30 @@ viewer's time zone (Settings), weeks starting on Monday.
 The look is "Ink and Paper": hairline grid lines, quiet headers, no frame around the grid, and
 items as a soft tint of their calendar's hue with a coloured dot and dark text.
 
-- **Top bar:** the month as the title, the week and time zone under it, Today, ‹ ›, the
-  **Week / Month / Agenda** tabs and **New**. Week is the default. The last view chosen is kept
+- **Top bar:** the month as the title, Today, ‹ ›, the **Week / Month / Agenda** segmented
+  control and **New**. Week is the default. The last view chosen is kept
   in this browser (`localStorage` `cseed-orgcal-view`); a `?view=` link still wins. The period
   lives in the URL (`?view=week&w=2027-03-08`, `?view=month&m=2027-03`), so links and Back work.
   A link to one item (`?id=`, as in Google event descriptions) moves to that item's week or month.
-- **Left panel:** a small month to jump to a date, **My meetings only**, one swatch per calendar
-  (Weekly Programs and Events carry a lock) and three dashboard overlays from
+- **Left panel:** a floating card with a small month to jump to a date, **My meetings only**,
+  one check circle per calendar (filled when shown, an empty ring when hidden; Weekly Programs
+  and Events carry a lock) and three dashboard overlays from
   `/api/calendar/feed`: design deadlines, purchase deadlines and Buildspace check-ins. All are on
   by default; the choice is kept in this browser (`cseed-orgcal-toggles`). Overlays stay on this
-  page and are never sent to Google; they draw outlined in amber, green or neutral ink. Same-day
+  page and are never sent to Google; their circles are rings with a coloured check, and their
+items draw outlined in amber, green or neutral ink. Same-day
   overlay items from one source collapse into one entry ("Weekly check-in due (10)"). The Google
   sync state is a line at the foot of the panel.
-- **Folding the panel:** its collapse button folds it to a thin icon rail, like the main
-  navigation's rail. The rail keeps a button to open it again, a date picker, **My meetings only**
-  and one swatch per calendar, so what shows can still change. The state is kept in this browser
+- **Folding the panel:** its collapse button folds it to a thin floating rail. The rail keeps a
+  button to open it again, a date picker, **My meetings only** and one colour circle per calendar, so what shows can still change. The state is kept in this browser
   (`cseed-orgcal-rail`). Below 1100px wide the panel starts folded.
-- **Week:** an hour grid that fills the page's height and scrolls inside itself when it can't, an
-  all-day band for all-day meetings and tentative ranges (dashed, "Tentative ·"), and an ink
-  now-line. Overlapping meetings **cascade**: each later one steps right of the one still running
-  and sits on top, so every title stays readable. **Month:** up to three items a day, then
+- **Week:** the whole day, 0:00 to 24:00, in a pane that shows about twelve hours and scrolls
+  under sticky date headers and the all-day band (all-day meetings and tentative ranges, dashed,
+  "Tentative ·"). Each header is a small weekday over a big number; today's is in a disc. The
+  zone ("PT") sits above the hour column. It opens, and **Today** returns, with the now-line a
+  third of the way down; a week without today opens at its earliest start, or 8 AM. Overlapping
+  meetings **cascade**: each later one steps right of the one still running and sits on top, with
+  a page-coloured edge, so every title stays readable. **Month:** up to three items a day, then
   "n more" (opens that week; the remembered view stays). A range of several days is one bar
   across each week row. **Agenda:** a day strip with dots on busy days over the week's
   items, day by day (start and end on the left, the place under the title); picking a day
