@@ -32,6 +32,7 @@ func TestPullIdempotentAndFailureRetainsMirror(t *testing.T) {
 		var body struct {
 			SQL    string   `json:"sql"`
 			Params []string `json:"params"`
+			Query  string   `json:"query"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		if !strings.HasSuffix(r.URL.Path, "graphql") && len(body.Params) == 0 {
@@ -40,6 +41,14 @@ func TestPullIdempotentAndFailureRetainsMirror(t *testing.T) {
 			return
 		}
 		if strings.HasSuffix(r.URL.Path, "graphql") {
+			if strings.Contains(body.Query, "settings") {
+				_, _ = w.Write([]byte(`{"data":{"viewer":{"zones":[{"settings":[{}]}]}}}`))
+				return
+			}
+			if strings.Contains(body.Query, "httpRequestsAdaptiveGroups") {
+				_, _ = w.Write([]byte(`{"data":{"viewer":{"zones":[{"httpRequestsAdaptiveGroups":[{"count":25}]}]}}}`))
+				return
+			}
 			_, _ = w.Write([]byte(`{"data":{"viewer":{"accounts":[{"rumPageloadEventsAdaptiveGroups":[{"count":25,"sum":{"visits":12}}]}]}}}`))
 			return
 		}
@@ -74,8 +83,8 @@ func TestPullIdempotentAndFailureRetainsMirror(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if calls != 20 {
-		t.Fatalf("expected 5 people pages + 1 submission page + 4 analytics calls per run, got %d", calls)
+	if calls != 22 {
+		t.Fatalf("expected 5 people pages + 1 submission page + 5 analytics/settings calls per run, got %d", calls)
 	}
 	items, total, err := db.Read().Members(ctx, store.MemberFilter{Limit: 50})
 	if err != nil || total != 1001 || len(items) != 50 {

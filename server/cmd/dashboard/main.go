@@ -318,11 +318,13 @@ func buildServer(s settings, db *store.DB, log *slog.Logger) (*api.Server, error
 		return nil, err
 	}
 	logAccessMode(log, s, access)
+	cfClient := cloudflare.New(s.Cloudflare)
+	cfClient.Log = log
 	cfg := api.Config{
 		Setup:          api.SetupConfig{BootstrapOwner: s.BootstrapDirector != "", DiscordWebhook: s.WebhookURL != "", DocsURL: s.SetupDocsURL},
 		Access:         access,
 		TrustedProxies: trusted,
-		Cloudflare:     &cfsync.Service{Client: cloudflare.New(s.Cloudflare), DB: db, Log: log},
+		Cloudflare:     &cfsync.Service{Client: cfClient, DB: db, Log: log},
 		DB:             db, Now: time.Now, AppURL: s.AppURL, Version: version, Log: log,
 		Tolerance: purchases.ToleranceFromEnv(s.TolerancePercent, s.ToleranceCents),
 		DevAuth:   s.DevAuth, DevAuthKey: s.DevAuthKey,
