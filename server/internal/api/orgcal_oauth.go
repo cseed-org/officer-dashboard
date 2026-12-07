@@ -69,7 +69,22 @@ func (c *Ctx) orgGoogleStatus() error {
 	if last != "" {
 		lastErr = "Calendar sync failed. Retry or reconnect the calendar account."
 	}
-	writeJSON(c.W, 200, map[string]any{"configured": c.S.google() != nil, "connected": email != nil, "email": email, "needsReconnect": reconnect, "lastSyncError": lastErr, "redirectUri": googleRedirectURI(c.baseURL(), orgGoogleCallback)})
+	push, err := c.S.orgPushStatus(c.Context())
+	if err != nil {
+		return err
+	}
+	lastImport, err := c.S.db.Read().OrgInboxLastImport(c.Context())
+	if err != nil {
+		return err
+	}
+	var quota any
+	c.S.orgRunMu.Lock()
+	if c.S.orgQuotaUntil.After(c.S.now()) {
+		quota = c.S.orgQuotaUntil.UnixMilli()
+	}
+	c.S.orgRunMu.Unlock()
+	writeJSON(c.W, 200, map[string]any{"configured": c.S.google() != nil, "connected": email != nil, "email": email, "needsReconnect": reconnect, "lastSyncError": lastErr, "redirectUri": googleRedirectURI(c.baseURL(), orgGoogleCallback),
+		"push": push, "inbox": map[string]any{"lastImportAt": lastImport}, "quotaLimitedUntil": quota})
 	return nil
 }
 func (c *Ctx) orgGoogleConnect() error {
@@ -175,6 +190,7 @@ func (c *Ctx) orgGoogleDisconnect() error {
 	}
 	c.S.cancelOrgPass()
 	c.S.orgMu.Lock()
+	c.S.orgStopChannels(c.Context()) // only the connected account can stop its channels
 	err := c.S.db.Write(c.Context(), func(q *store.Queries) error {
 		if _, err := c.canManageConnections(q); err != nil {
 			return err

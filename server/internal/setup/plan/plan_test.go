@@ -391,7 +391,7 @@ func TestNewDesired(t *testing.T) {
 	if want := `(http.host eq "officers.example.org" and http.request.uri.path eq "/oauth/authorize")`; d.Rules[2].Expression != want {
 		t.Fatalf("config expression %s", d.Rules[2].Expression)
 	}
-	if got := d.Apps[1].Destinations; len(got) != 6 || got[0] != "officers.example.org/mcp" || got[5] != "officers.example.org/.well-known/oauth-authorization-server" {
+	if got := d.Apps[1].Destinations; len(got) != 8 || got[0] != "officers.example.org/mcp" || got[5] != "officers.example.org/.well-known/oauth-authorization-server" || got[6] != "officers.example.org/api/hooks/google-calendar" || got[7] != "officers.example.org/robots.txt" {
 		t.Fatalf("agent destinations %v", got)
 	}
 }

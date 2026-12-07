@@ -6,7 +6,7 @@ for (const configured of [false, true]) {
     await mockAdvanced(page, 'owner', { overrides: {
       '/api/settings/drive/status': { redirectUri: 'https://backend.example.org/auth/drive-google/callback', configured, connected: false, email: null,
         needsReconnect: false, rootFolderId: '', rootFromEnv: false, rootReachable: false, rootName: null, sharedDrive: false, canWrite: false, storage: '', usage: null, error: null },
-      '/api/settings/org-google/status': { redirectUri: 'https://backend.example.org/auth/org-google/callback', configured, connected: false, email: null, needsReconnect: false, lastSyncError: null },
+      '/api/settings/org-google/status': { redirectUri: 'https://backend.example.org/auth/org-google/callback', configured, connected: false, email: null, needsReconnect: false, lastSyncError: null, push: { enabled: true, reason: null, channels: [] }, inbox: { lastImportAt: null }, quotaLimitedUntil: null },
     } });
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { (window as any).copiedURI = text; } } });

@@ -59,6 +59,8 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | POST | `/api/cloudflare/sync` | `edit_officers` | — | — | `CloudflareSyncResponse` |
 | GET | `/api/cloudflare/widgets` | officer | — | — | `CloudflareWidgetsResponse` |
 | GET | `/api/health` | public | — | — | `HealthResponse` |
+| POST | `/api/hooks/google-calendar` | public (Google push channel token) | — | — | `204`, no body ([live updates](org-calendar.md#live-updates-from-google)) |
+| GET | `/robots.txt` | public | — | — | `text/plain` |
 | GET | `/api/me` | officer | — | — | `MeResponse` |
 | GET | `/api/me/stats` | officer | — | — | `MyStats` |
 | GET | `/api/club/settings` | officer | — | — | `ClubSettings` |
@@ -318,7 +320,8 @@ is `{ "results": [] }`. A missing or blank `q`, or a `limit` outside 1–50, is 
   (`offset > 0`) writes a `members.paged` audit row (offset, limit, rows returned, filters).
 - **Health.** `GET /api/health` returns `version` only to signed-in callers.
 - **Rate limits.** Per client IP, `/auth/*`, `GET /api/portal/invite` and every `POST /oauth/*`
-  share a 30-requests-a-minute sign-in budget. The upload/import routes
+  share a 30-requests-a-minute sign-in budget. `POST /api/hooks/google-calendar` has its own budget of
+  120 a minute. The upload/import routes
   (`POST /api/requests/:id/attachments`, `POST /api/design-requests/:id/files`,
   `PUT /api/events/:id/cover`, `POST /api/events/import`, `POST /api/ingest/luma`) share a
   separate 30-requests-a-minute upload budget, then answer 429. Behind a trusted proxy (`TRUSTED_PROXIES`, loopback by

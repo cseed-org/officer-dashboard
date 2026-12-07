@@ -24,7 +24,7 @@ func (q *Queries) SaveOrgGoogleAccount(ctx context.Context, a OrgGoogleAccount) 
 	return err
 }
 func (q *Queries) DisconnectOrgGoogle(ctx context.Context) error {
-	_, err := q.q.ExecContext(ctx, `DELETE FROM org_google_account`)
+	_, err := q.q.ExecContext(ctx, `DELETE FROM org_google_account; DELETE FROM org_cal_channels; DELETE FROM org_cal_old_channels;`)
 	return err
 }
 func (q *Queries) ResetOrgGoogle(ctx context.Context) error {

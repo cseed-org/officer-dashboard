@@ -274,7 +274,7 @@ func TestVerifyHealthyInstallIsAllOK(t *testing.T) {
 		}
 	}
 	sort.Strings(other)
-	want := []string{"OPTIONS " + verifyAppHost + " /mcp", "POST " + verifyAppHost + " /api/ingest/luma", "POST " + verifyAppHost + " /mcp", "POST " + verifyAppHost + " /oauth/token"}
+	want := []string{"OPTIONS " + verifyAppHost + " /mcp", "POST " + verifyAppHost + " /api/hooks/google-calendar", "POST " + verifyAppHost + " /api/ingest/luma", "POST " + verifyAppHost + " /mcp", "POST " + verifyAppHost + " /oauth/token"}
 	if strings.Join(other, ",") != strings.Join(want, ",") {
 		t.Errorf("requests other than GET: %q, want %q", other, want)
 	}

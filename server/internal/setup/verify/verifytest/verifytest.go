@@ -191,7 +191,8 @@ func hangUp(rw http.ResponseWriter) {
 
 func agentPath(p string) bool {
 	return p == "/mcp" || strings.HasPrefix(p, "/mcp/") || p == "/oauth/register" || p == "/oauth/token" ||
-		strings.HasPrefix(p, "/.well-known/oauth-protected-resource") || p == "/.well-known/oauth-authorization-server"
+		strings.HasPrefix(p, "/.well-known/oauth-protected-resource") || p == "/.well-known/oauth-authorization-server" ||
+		p == "/api/hooks/google-calendar" || p == "/robots.txt"
 }
 
 func signIn(rw http.ResponseWriter, r *http.Request) {

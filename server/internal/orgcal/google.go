@@ -11,6 +11,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
+	"time"
 
 	"officerdashboard/internal/calendar"
 )
@@ -89,9 +92,6 @@ func (c Client) Do(ctx context.Context, token, method, path string, header map[s
 		return err
 	}
 	defer res.Body.Close()
-	if res.StatusCode == 401 {
-		return calendar.ErrGoogleRevoked
-	}
 	if res.StatusCode/100 != 2 {
 		var e struct {
 			Error struct {
@@ -104,6 +104,11 @@ func (c Client) Do(ctx context.Context, token, method, path string, header map[s
 		out := &HTTPError{Status: res.StatusCode}
 		if len(e.Error.Errors) > 0 {
 			out.Reason = e.Error.Errors[0].Reason
+		}
+		// A 401 is a revoked grant, except Google's refusal of a push address
+		// ("Unauthorized WebHook callback channel"), which says nothing about the token.
+		if res.StatusCode == 401 && !strings.HasPrefix(out.Reason, "push.") {
+			return calendar.ErrGoogleRevoked
 		}
 		return out
 	}
@@ -282,4 +287,37 @@ func (c Client) ACLs(ctx context.Context, token, calID string) ([]ACL, error) {
 		}
 		page = out.Next
 	}
+}
+
+// Channel is a push notification channel Google opened (events.watch).
+type Channel struct {
+	ResourceID string
+	ExpiresAt  int64 // Unix ms
+}
+
+// Watch opens a push channel on a calendar's events: Google POSTs to address (with token
+// in X-Goog-Channel-Token) when they change, until the channel expires (at most ttl).
+func (c Client) Watch(ctx context.Context, token, calID, id, address, channelToken string, ttl time.Duration) (Channel, error) {
+	body := map[string]any{"id": id, "type": "web_hook", "address": address, "token": channelToken, "params": map[string]string{"ttl": strconv.FormatInt(int64(ttl/time.Second), 10)}}
+	var out struct {
+		ResourceID string          `json:"resourceId"`
+		Expiration json.RawMessage `json:"expiration"` // a string of Unix ms
+	}
+	if err := c.Request(ctx, token, "POST", CalendarPath(calID)+"/events/watch", body, &out); err != nil {
+		return Channel{}, err
+	}
+	exp, _ := strconv.ParseInt(strings.Trim(string(out.Expiration), `"`), 10, 64)
+	if out.ResourceID == "" || exp == 0 {
+		return Channel{}, errors.New("Google watch returned no resource or expiration")
+	}
+	return Channel{ResourceID: out.ResourceID, ExpiresAt: exp}, nil
+}
+
+// StopChannel ends a push channel. One Google no longer knows (404) is already stopped.
+func (c Client) StopChannel(ctx context.Context, token, id, resourceID string) error {
+	err := c.Request(ctx, token, "POST", "/channels/stop", map[string]string{"id": id, "resourceId": resourceID}, nil)
+	if IsStatus(err, 404) {
+		return nil
+	}
+	return err
 }

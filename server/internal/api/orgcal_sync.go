@@ -200,17 +200,38 @@ func (s *Server) syncOrgLocked(ctx context.Context) error {
 	if err = s.orgDrain(ctx, client, token, cals); err != nil {
 		return err
 	}
-	if !s.now().Before(s.orgNextPull) {
+	// Every five minutes, every calendar; in between, those a push message marked dirty.
+	due, dirty := !s.now().Before(s.orgNextPull), s.takeOrgDirty()
+	if due || len(dirty) > 0 {
 		_, byKey := orgCalendarMaps(cals)
 		for _, c := range cals {
+			if !due && !dirty[c.Key] {
+				continue
+			}
 			if err = s.orgPull(ctx, client, token, c, byKey); err != nil {
 				return err
 			}
 		}
-		s.orgNextPull = s.now().Add(5 * time.Minute)
-		return s.orgDrain(ctx, client, token, cals)
+		if due {
+			s.orgNextPull = s.now().Add(5 * time.Minute)
+		}
+		if err = s.orgDrain(ctx, client, token, cals); err != nil {
+			return err
+		}
 	}
+	s.orgSyncChannels(ctx, client, token, orgWatchTargets(cals))
 	return nil
+}
+
+// orgWatchTargets maps each watched calendar to its Google id.
+func orgWatchTargets(cals []store.OrgCalendar) map[string]string {
+	out := map[string]string{}
+	for _, c := range cals {
+		if c.GoogleCalendarID != nil {
+			out[c.Key] = *c.GoogleCalendarID
+		}
+	}
+	return out
 }
 
 // orgSyncACL removes the reader access the dashboard used to give every officer on the
@@ -319,7 +340,9 @@ func (s *Server) orgDrain(ctx context.Context, client orgcal.Client, token strin
 				}
 			}
 			if orgcal.IsReason(err, "quotaExceeded") {
+				s.orgRunMu.Lock() // Settings reads it
 				s.orgQuotaUntil = s.now().Add(time.Hour)
+				s.orgRunMu.Unlock()
 			}
 			if err == nil {
 				err = s.db.Write(ctx, func(q *store.Queries) error {

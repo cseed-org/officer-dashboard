@@ -86,6 +86,39 @@ writes win. Locked calendars never import source changes: drift queues a re-push
 Google events are removed. The loop uses TryLock, backoff and the server shutdown context.
 Disconnected or unconfigured servers make no Google calls.
 
+## Live updates from Google
+
+Google tells the dashboard when one of the org calendars changes, so an answer or an edit
+made in Google shows up within seconds instead of at the next five-minute pull. The sync loop
+opens one push channel (`events.watch`) per calendar, each with its own random token, and
+stores only the token's SHA-256. Channels last seven days; the loop renews one with less than
+a day left, accepts both old and new for five minutes, then stops the old one at Google. A
+change of `APP_URL` opens new channels at the new address. Disconnecting stops every channel
+first (only the account that opened a channel can stop it).
+
+`POST /api/hooks/google-calendar` receives the messages. It is public (no session; it skips
+Cloudflare Access by exact path, see [Cloudflare step 4](deploy/cloudflare.md#4-let-ai-agents-through-on-their-own-paths)),
+has its own rate limit (120 a minute per IP) and reads no body. It checks
+`X-Goog-Channel-ID`, `X-Goog-Resource-ID` and `X-Goog-Channel-Token` against a current or
+replaced channel, with constant-time comparisons. A `sync` message confirms the channel; an
+`exists` message marks the calendar dirty, and the loop pulls it three seconds later (messages
+in between share the pull). Any request that names a channel gets `204`, verified or not; one
+without `X-Goog-Channel-ID` gets `400` and other methods `405`. The handler never calls Google
+and changes nothing but two timestamps on a verified channel, so a forged message does
+nothing. `GET /robots.txt` lets Google's sender (`APIs-Google`) reach the hook and asks every
+other crawler to stay out.
+
+Push is on when `APP_URL` is a public `https` origin and `ORG_CALENDAR_PUSH` isn't `off`.
+Otherwise (a local or private address, or turned off) the five-minute pull carries on alone,
+which is also the fallback for any message Google drops. The status endpoint reports
+`push: {enabled, reason, channels: [{calendar, expiresAt, confirmed, lastMessageAt}]}`, where
+`reason` is `off`, `local`, `failing` (Google refused the channel; retried with backoff) or
+`unverified_domain` (Google answered "Unauthorized WebHook callback channel": see
+[Google setup](deploy/google.md#live-updates)). It also reports `quotaLimitedUntil` while
+Google's calendar usage limits hold writes back, and `inbox.lastImportAt`.
+
+## Listing
+
 `GET /api/orgcal/events?from=YYYY-MM-DD&to=YYYY-MM-DD&cal=internal,external,programs,events`
 returns `{events,timezone}`. To is exclusive; ranges are at most 366 days. Org timezone is
 America/Los_Angeles. Responses retain master IDs for editing; key displayed occurrences by

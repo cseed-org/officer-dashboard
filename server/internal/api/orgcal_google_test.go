@@ -42,7 +42,14 @@ type orgFake struct {
 	failWith       int
 	failWithReason string
 	etags          int
+	// Push channels: open ones by id, the ids stopped, and a reason to refuse the next watch.
+	watched   map[string]orgWatch
+	stopped   []string
+	failWatch string
+	clock     func() time.Time
 }
+
+type orgWatch struct{ Cal, Resource, Token, Address string }
 
 func (f *orgFake) nextETag() string { f.etags++; return fmt.Sprintf("etag-%d", f.etags) }
 
@@ -153,6 +160,34 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.Contains(r.URL.Path, "/acl") {
+		w.WriteHeader(204)
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, "/events/watch") {
+		if f.failWatch != "" {
+			w.WriteHeader(401)
+			_, _ = fmt.Fprintf(w, `{"error":{"code":401,"message":"Unauthorized WebHook callback channel: x","errors":[{"reason":%q}]}}`, f.failWatch)
+			return
+		}
+		if f.watched == nil {
+			f.watched = map[string]orgWatch{}
+		}
+		id, _ := b["id"].(string)
+		tok, _ := b["token"].(string)
+		addr, _ := b["address"].(string)
+		res := "res-" + strings.Split(r.URL.Path, "/")[2]
+		f.watched[id] = orgWatch{strings.Split(r.URL.Path, "/")[2], res, tok, addr}
+		_, _ = fmt.Fprintf(w, `{"kind":"api#channel","id":%q,"resourceId":%q,"expiration":"%d"}`, id, res, f.clock().Add(7*24*time.Hour).UnixMilli())
+		return
+	}
+	if r.URL.Path == "/channels/stop" {
+		id, _ := b["id"].(string)
+		if _, ok := f.watched[id]; !ok {
+			w.WriteHeader(404)
+			return
+		}
+		delete(f.watched, id)
+		f.stopped = append(f.stopped, id)
 		w.WriteHeader(204)
 		return
 	}
@@ -307,7 +342,7 @@ func TestOrgCalendarGoogleProgramSkipMoveAndRestore(t *testing.T) {
 	e.mustOK(e.do("DELETE", "/api/programs/"+id+"/exceptions?onDate=2026-11-03", nil, who))
 	e.srv.WaitBackground()
 }
-func orgGoogleEnv(t *testing.T) (*testEnv, *orgFake) {
+func orgGoogleEnv(t *testing.T, opts ...func(*Config)) (*testEnv, *orgFake) {
 	f := &orgFake{events: map[string][]orgcal.Event{}}
 	httpSrv := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(httpSrv.Close)
@@ -315,7 +350,8 @@ func orgGoogleEnv(t *testing.T) (*testEnv, *orgFake) {
 	g.APIBase = httpSrv.URL
 	g.TokenURL = httpSrv.URL + "/token"
 	g.AuthURL = httpSrv.URL + "/consent"
-	e := newEnv(t, func(c *Config) { c.Google = g })
+	e := newEnv(t, append([]func(*Config){func(c *Config) { c.Google = g }}, opts...)...)
+	f.clock = func() time.Time { return e.clock }
 	ctx := context.Background()
 	err := e.db.Write(ctx, func(q *store.Queries) error {
 		return q.SaveOrgGoogleAccount(ctx, store.OrgGoogleAccount{Subject: "org-sub", Email: "org@example.org", SealedRefresh: e.srv.sealer().Seal("refresh"), SealedAccess: e.srv.sealer().Seal("access"), ExpiresAt: e.clock.Add(time.Hour).UnixMilli()})

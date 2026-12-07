@@ -125,6 +125,28 @@ it should return to the dashboard within about five minutes. Events and Weekly P
 follow dashboard edits; Google edits to those locked calendars are overwritten on pull.
 Event/program pushes do not send email. The org calendar uses Google's invitations, without SMTP.
 
+### Live updates
+
+When `APP_URL` is a public `https` address, the dashboard asks Google to notify it of changes
+to the four calendars, so answers and edits made in Google show up within seconds. It needs
+the two Cloudflare Access bypass paths `api/hooks/google-calendar` and `robots.txt`
+([Cloudflare step 4](cloudflare.md#4-let-ai-agents-through-on-their-own-paths)) and nothing in
+the Cloud Console: the org grant's `calendar` scope covers it. The org panel says
+**Live updates on** once channels are open. Set `ORG_CALENDAR_PUSH=off` to keep the
+five-minute pull only.
+
+If the panel says Google wants the hostname verified ("Unauthorized WebHook callback
+channel"), verify the dashboard's hostname in [Search Console](https://search.google.com/search-console)
+as the org Gmail (a DNS TXT record in Cloudflare), then add it in the Cloud Console under
+**APIs & Services → Domain verification**. Current Google docs don't require this, so it is
+a fallback only. Changes made in Google still arrive within five minutes meanwhile.
+
+### Org calendar invitations
+
+Signed in as the org Gmail, open Google Calendar → **Settings** → **Event settings** →
+**Add invitations to my calendar** and choose **From everyone**. Invitations partners send to
+the org account then land on its calendar, where the dashboard imports them.
+
 Disconnect stops synchronization and keeps meetings and calendars. Reconnecting the same account
 reuses its four calendars; a different account gets new calendars. See [Organization calendar](../org-calendar.md)
 for sync semantics and [MCP agents](../mcp.md#connecting) for officer-agent access.
@@ -217,5 +239,6 @@ see [Calendar delivery](../integrations.md#calendar-delivery).
 | No Connect button | Set both shared OAuth credentials, verify managed values and restart after host env changes. The URI remains visible even before configuration. |
 | Connected but Drive uploads/backups fail | Check root ID, Shared Drive membership and write access, Drive API, quota, sealing key and refresh errors. Then check backup snapshot production, encryption and saved schedule; connecting Drive alone does not create snapshots. |
 | Calendar sharing/sync fails | Check the officer's Google account email, Calendar API, org grant and app logs; see [Organization calendar](../org-calendar.md). |
+| Org panel: live updates failing | Check the two Access bypass paths with `mcp-check` ([Cloudflare step 10](cloudflare.md#10-check-it-from-outside)). For "Unauthorized WebHook callback channel" see [Live updates](#live-updates). Changes made in Google still arrive within five minutes. |
 
 For deployment-wide problems use [Troubleshooting](troubleshooting.md).

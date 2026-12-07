@@ -152,6 +152,7 @@ type settings struct {
 	ServiceAccountJSON, DriveRoot    string
 	DriveQuotaBytes                  int64
 	ReceiptsDir                      string
+	OrgCalendarPushOff               bool // ORG_CALENDAR_PUSH=off
 	DevAuth                          bool
 	DevAuthKey                       string
 	TolerancePercent, ToleranceCents string
@@ -206,6 +207,7 @@ func loadSettings(fs *flag.FlagSet, args []string, getenv func(string) string) (
 	s.ServiceAccountJSON = env("GOOGLE_SERVICE_ACCOUNT_JSON", "")
 	s.DriveRoot = env("DRIVE_ROOT_FOLDER_ID", env("GOOGLE_DRIVE_FOLDER_ID", ""))
 	s.ReceiptsDir = env("RECEIPTS_DIR", "")
+	s.OrgCalendarPushOff = strings.EqualFold(env("ORG_CALENDAR_PUSH", ""), "off")
 	s.ManagedDir, s.Host = env(managed.EnvDir, ""), map[string]string{}
 	for _, key := range managed.Keys() {
 		if getenv(hostValuesKey) == "1" {
@@ -320,6 +322,7 @@ func buildServer(s settings, db *store.DB, log *slog.Logger) (*api.Server, error
 		DB:             db, Now: time.Now, AppURL: s.AppURL, Version: version, Log: log,
 		Tolerance: purchases.ToleranceFromEnv(s.TolerancePercent, s.ToleranceCents),
 		DevAuth:   s.DevAuth, DevAuthKey: s.DevAuthKey,
+		OrgCalendarPushOff: s.OrgCalendarPushOff,
 	}
 	if s.DevAuth && !api.DevBuild {
 		log.Warn("DEV_AUTH=1 is ignored: this binary was not built with -tags dev, so /auth/dev does not exist")

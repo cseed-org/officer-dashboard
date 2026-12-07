@@ -1987,7 +1987,17 @@ export const ProgramsResponse = z.object({programs: z.array(Program)});
 export const ProgramResponse = z.object({program: Program});
 export const ProgramTracksResponse = z.object({tracks: z.array(ProgramTrack)});
 /** needsReconnect: the org refresh token was revoked, or was issued by an OAuth client the dashboard no longer uses. lastSyncError: the last failed pass (null when healthy). */
-export const OrgGoogleStatus = z.object({redirectUri: z.url(), configured: z.boolean(), connected: z.boolean(), email: z.string().nullable(), needsReconnect: z.boolean(), lastSyncError: z.string().nullable()});
+export const OrgGooglePush = z.object({
+  /** Push is on: APP_URL is a public https origin and ORG_CALENDAR_PUSH isn't off. */
+  enabled: z.boolean(),
+  /** Why messages aren't arriving: off (ORG_CALENDAR_PUSH=off), local (APP_URL Google can't reach), failing (Google refused the channel), unverified_domain (Google wants the hostname verified). */
+  reason: z.enum(['off', 'local', 'failing', 'unverified_domain']).nullable(),
+  channels: z.array(z.object({ calendar: z.enum(['internal', 'external', 'programs', 'events', 'inbox']), expiresAt: z.number().int(), confirmed: z.boolean(), lastMessageAt: z.number().int().nullable() })),
+});
+export const OrgGoogleStatus = z.object({redirectUri: z.url(), configured: z.boolean(), connected: z.boolean(), email: z.string().nullable(), needsReconnect: z.boolean(), lastSyncError: z.string().nullable(),
+  push: OrgGooglePush, inbox: z.object({ lastImportAt: z.number().int().nullable() }),
+  /** Until when Google's calendar usage limits hold back writes (Unix ms), else null. */
+  quotaLimitedUntil: z.number().int().nullable()});
 export type OrgGoogleStatus = z.infer<typeof OrgGoogleStatus>;
 /** Owners' view of file storage (server/internal/api/drive.go). Never carries tokens. */
 export const DriveStatus = z.object({

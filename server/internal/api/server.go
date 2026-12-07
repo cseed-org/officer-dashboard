@@ -58,6 +58,9 @@ type Config struct {
 	DM notify.DirectMessenger
 	// Mailer sends .ics invitations; nil when SMTP is not configured.
 	Mailer calendar.Mailer
+	// OrgCalendarPushOff (ORG_CALENDAR_PUSH=off) keeps the org calendar on its five-minute
+	// pull: no push channels are opened even on a public https APP_URL.
+	OrgCalendarPushOff bool
 	// Google syncs officers' Google Calendars; nil when the OAuth client is not configured.
 	Google *calendar.Google
 	// Notion drafts each event's Notion page. TODO(notion): only the stub exists so far.
@@ -111,6 +114,7 @@ type Server struct {
 	inner http.Handler
 
 	authLimit, uploadLimit      *rateLimiter
+	hookLimit                   *rateLimiter
 	refreshLimit, registerLimit *rateLimiter
 	mcpLimit                    *rateLimiter  // keyed by OAuth grant id
 	mcpInFlight                 chan struct{} // global upload/body memory budget
@@ -150,8 +154,18 @@ type Server struct {
 	orgInviteGeneration int64
 	orgInvitesChecked   bool
 	// orgQuotaUntil holds back retries after Google's quotaExceeded (calendar usage limits).
-	orgQuotaUntil  time.Time
-	orgACLFailures int
+	orgQuotaUntil time.Time
+	// Push channels (orgcal_push.go). Guarded by orgRunMu: the calendars push messages
+	// marked dirty, whether a debounced kick is pending, the last refused-message log, and
+	// the channel state Settings shows. orgPushNextTry backs off a failing watch.
+	orgDirty        map[string]bool
+	orgHookPending  bool
+	orgHookDebounce time.Duration
+	orgHookWarnAt   time.Time
+	orgPushReason   string
+	orgPushFailures int
+	orgPushNextTry  time.Time
+	orgACLFailures  int
 	// Guarded by orgRunMu: the running pass's cancel (account changes pre-empt it) and the
 	// last sync outcome shown on the Settings status.
 	orgPassCancel  context.CancelFunc
@@ -201,6 +215,8 @@ func New(cfg Config) *Server {
 	s.refreshLimit = newRateLimiter(120, cfg.Now)
 	s.registerLimit = newRateLimiter(60, cfg.Now)
 	s.uploadLimit = newRateLimiter(orDefault(cfg.UploadRateLimit, defaultUploadRateLimit), cfg.Now)
+	s.hookLimit = newRateLimiter(120, cfg.Now)
+	s.orgHookDebounce = 3 * time.Second
 	s.mcpLimit = newRateLimiter(orDefault(cfg.MCPRateLimit, defaultMCPRateLimit), cfg.Now)
 	s.connLimit = newRateLimiter(connectionTestsPerMinute, cfg.Now)
 	lc := &liveClients{google: cfg.Google, notifier: cfg.Notifier, dm: cfg.DM, driveRoot: cfg.DriveRootEnv, webhook: cfg.Setup.DiscordWebhook}

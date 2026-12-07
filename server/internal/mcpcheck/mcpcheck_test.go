@@ -70,7 +70,8 @@ func find(res []Result, name string) Result {
 // agentPath is what the Access Bypass application covers (docs/deployment.md).
 func agentPath(p string) bool {
 	return p == "/mcp" || strings.HasPrefix(p, "/mcp/") || p == "/oauth/register" || p == "/oauth/token" ||
-		strings.HasPrefix(p, "/.well-known/oauth-protected-resource") || p == "/.well-known/oauth-authorization-server"
+		strings.HasPrefix(p, "/.well-known/oauth-protected-resource") || p == "/.well-known/oauth-authorization-server" ||
+		p == "/api/hooks/google-calendar" || p == "/robots.txt"
 }
 
 // access imitates Cloudflare Access: everything outside bypass redirects to the team's

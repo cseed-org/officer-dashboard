@@ -238,6 +238,10 @@ func (s *Server) routes(mux *http.ServeMux) {
 	h("GET /api/me/agents", (*Ctx).agentsList)
 	h("DELETE /api/me/agents/{id}", (*Ctx).agentDisconnect)
 
+	// Google Calendar push messages (orgcal_push.go): public, verified by channel token.
+	h(orgHookPath, (*Ctx).googleCalendarHook)
+	h("GET /robots.txt", (*Ctx).robots)
+
 	h("GET /auth/login", (*Ctx).authLogin)
 	h("GET /auth/callback", (*Ctx).authCallback)
 	h("POST /auth/logout", (*Ctx).authLogout)

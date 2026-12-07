@@ -110,6 +110,7 @@ func Run(ctx context.Context, o Options) ([]Result, error) {
 		clientID = c.register()
 	}
 	c.authorize(clientID)
+	c.calendarHook()
 	c.serviceCall(o.AccessClientID, o.AccessClientSecret)
 	switch {
 	case c.sawCloudflare:
@@ -450,6 +451,32 @@ func (c *checker) token() {
 		return
 	}
 	c.add(Pass, name, `400 {"error":"invalid_grant"} from the dashboard`, "")
+}
+
+// calendarHook checks the two paths Google Calendar's push messages need (cloudflare.md
+// step 4): the hook answers a message without channel headers with the dashboard's own
+// 400, and robots.txt (which Google's sender reads first) is the dashboard's plain text.
+func (c *checker) calendarHook() {
+	name := "POST /api/hooks/google-calendar (Google push)"
+	r, err := c.send("POST", "/api/hooks/google-calendar", nil, nil)
+	if err != nil || r.StatusCode != 400 || cloudflare(r) != nil || !dashboardError(r, "bad_request") {
+		if err == nil && cloudflare(r) == nil && r.StatusCode != 400 {
+			c.add(Fail, name, fmt.Sprintf("HTTP %d %s; expected the dashboard's 400 JSON error", r.StatusCode, snippet(r)), hints[kindAccess])
+			return
+		}
+		c.fail(name, r, err, "the dashboard's 400 JSON error")
+		return
+	}
+	r, err = c.send("GET", "/robots.txt", nil, nil)
+	if err != nil || r.StatusCode != 200 || cloudflare(r) != nil || !strings.HasPrefix(r.Header.Get("Content-Type"), "text/plain") || !strings.Contains(string(r.body), "APIs-Google") {
+		if err == nil && cloudflare(r) == nil {
+			c.add(Fail, name, fmt.Sprintf("GET /robots.txt: HTTP %d %s; expected the dashboard's robots.txt", r.StatusCode, snippet(r)), hints[kindAccess])
+			return
+		}
+		c.fail(name, r, err, "the dashboard's robots.txt")
+		return
+	}
+	c.add(Pass, name, "400 from the dashboard, and its robots.txt lets Google's sender in", "")
 }
 
 // register creates one OAuth client (opt-in) and returns its id, or "".

@@ -209,6 +209,9 @@ func limitedRoute(r *http.Request) string {
 	if p == "/oauth/token" {
 		return ""
 	} // parsed and limited by grant type in oauthToken
+	if p == orgHookPath {
+		return "hook" // Google's push messages: their own budget, so sign-in never shares it
+	}
 	if strings.HasPrefix(p, "/auth/") || p == "/api/portal/invite" || (strings.HasPrefix(p, "/oauth/") && r.Method == http.MethodPost) {
 		return "auth"
 	}
@@ -246,6 +249,9 @@ func (s *Server) allowRoute(kind string, client *http.Request) (bool, time.Durat
 	}
 	if kind == "upload" {
 		l = s.uploadLimit
+	}
+	if kind == "hook" {
+		l = s.hookLimit
 	}
 	return l.allow(ip)
 }
