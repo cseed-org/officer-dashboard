@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -25,8 +26,10 @@ var copyWritesPerPass = 60
 // copyEvent is an import body: Google upserts by iCalUID, applying a higher sequence.
 type copyEvent struct {
 	orgcal.Event
-	ICalUID  string `json:"iCalUID"`
-	Sequence int64  `json:"sequence"`
+	// Imports omit recurrence on single events. The shared PATCH body sends an empty list to clear it.
+	Recurrence []string `json:"recurrence,omitempty"`
+	ICalUID    string   `json:"iCalUID"`
+	Sequence   int64    `json:"sequence"`
 }
 
 type copyWant struct {
@@ -99,10 +102,9 @@ func (s *Server) syncOfficerCopies(ctx context.Context, client orgcal.Client, to
 		}
 		for _, u := range users {
 			for occ, b := range bodies {
-				b.ID = calendar.EventID(e.ID+"\x00"+occ, u)
-				b.ICalUID = b.ID + "@cseed-copy"
+				b.ICalUID = calendar.EventID(e.ID+"\x00"+occ, u) + "@cseed-copy"
 				raw, _ := json.Marshal(b)
-				row := store.OfficerCopy{EventID: e.ID, Occurrence: occ, UserID: u, CalendarID: ready[u], CopyID: b.ID, Hash: orgHash(ready[u], string(raw))}
+				row := store.OfficerCopy{EventID: e.ID, Occurrence: occ, UserID: u, CalendarID: ready[u], Hash: orgHash(ready[u], string(raw))}
 				want[copyKey(e.ID, occ, u)] = copyWant{row, b}
 			}
 		}
@@ -162,9 +164,7 @@ func (s *Server) syncOfficerCopies(ctx context.Context, client orgcal.Client, to
 			}
 			continue
 		}
-		if out.ID != "" {
-			w.row.CopyID = out.ID
-		}
+		w.row.CopyID = out.ID
 		if err := s.db.Write(ctx, func(q *store.Queries) error { return q.SaveOfficerCopy(ctx, w.row) }); err != nil {
 			return err
 		}
@@ -172,7 +172,7 @@ func (s *Server) syncOfficerCopies(ctx context.Context, client orgcal.Client, to
 	return nil
 }
 
-// writeCopy imports (creates or updates) one copy, with sendUpdates=none. If Google answers
+// writeCopy imports (creates or updates) one private copy. If Google answers
 // 400 and the same copy without guests is accepted, that copy alone is written without
 // guests (dropped=true); its description block still lists who is coming. Other copies
 // keep their guests, and a 400 for another reason fails as it is.
@@ -180,17 +180,20 @@ func (s *Server) writeCopy(ctx context.Context, client orgcal.Client, token stri
 	if seq := s.now().Unix(); seq > w.body.Sequence {
 		w.body.Sequence = seq // an update needs a higher sequence than the last import
 	}
-	path := orgcal.CalendarPath(w.row.CalendarID) + "/events/import?sendUpdates=" + orgcal.SendNone
+	path := orgcal.CalendarPath(w.row.CalendarID) + "/events/import"
 	err = client.Request(ctx, token, "POST", path, w.body, &out)
 	if orgcal.IsStatus(err, 400) && len(w.body.Attendees) > 0 {
 		w.body.Attendees = []orgcal.Attendee{}
 		var bare orgcal.Event
 		if client.Request(ctx, token, "POST", path, w.body, &bare) == nil {
 			s.log.Warn("Google refused the guests on a calendar copy; it lists them in its description only", "user", w.row.UserID, "event", w.row.EventID)
-			return bare, true, nil
+			out, dropped, err = bare, true, nil
 		}
 	}
-	return out, false, err
+	if err == nil && out.ID == "" {
+		err = errors.New("Google calendar import returned no event ID")
+	}
+	return out, dropped, err
 }
 
 // copyFailed logs a failed copy write and reports whether the pass must stop (quota or a
@@ -250,7 +253,7 @@ func (s *Server) copyBodies(ctx context.Context, e store.OrgEvent, cals map[stri
 			out[k] = copyEvent{Event: *b}
 		}
 	}
-	out[""] = copyEvent{Event: series}
+	out[""] = copyEvent{Event: series, Recurrence: series.Recurrence}
 	return out, nil
 }
 

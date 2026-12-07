@@ -7,15 +7,123 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/mail"
 	"net/url"
 	"officerdashboard/internal/calendar"
 	"officerdashboard/internal/orgcal"
 	"officerdashboard/internal/store"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
+
+var googleIDChars = regexp.MustCompile(`^[0-9a-v]+$`)
+
+func validGoogleID(id string) bool {
+	return len(id) >= 5 && len(id) <= 1024 && googleIDChars.MatchString(id)
+}
+
+func TestGoogleEventIDRules(t *testing.T) {
+	for _, id := range []string{"abcde", "v0123", strings.Repeat("0", 1024)} {
+		if !validGoogleID(id) {
+			t.Errorf("rejected valid ID of length %d", len(id))
+		}
+	}
+	for _, id := range []string{"abcd", "c5eedc0py0", "Abcde", strings.Repeat("0", 1025)} {
+		if validGoogleID(id) {
+			t.Errorf("accepted invalid ID of length %d", len(id))
+		}
+	}
+}
+
+// invalidImportField checks the import fields used by the copy writer.
+func invalidImportField(body map[string]any) string {
+	if uid, _ := body["iCalUID"].(string); uid == "" {
+		return "iCalUID"
+	}
+	if _, present := body["id"]; present {
+		return "id"
+	}
+	var event struct {
+		orgcal.Event
+		Sequence int32
+	}
+	raw, _ := json.Marshal(body)
+	if err := json.Unmarshal(raw, &event); err != nil {
+		return "event"
+	}
+	if _, set := body["recurrence"]; set && len(event.Recurrence) == 0 {
+		return "recurrence"
+	}
+	if event.EventType != "" && event.EventType != "default" {
+		return "eventType"
+	}
+	if event.Organizer != nil && !validImportEmail(event.Organizer.Email) {
+		return "organizer.email"
+	}
+	for _, guest := range event.Attendees {
+		if !validImportEmail(guest.Email) {
+			return "attendees.email"
+		}
+		switch guest.ResponseStatus {
+		case "", "accepted", "declined", "tentative", "needsAction":
+		default:
+			return "attendees.responseStatus"
+		}
+	}
+	switch event.Status {
+	case "", "confirmed", "tentative", "cancelled":
+	default:
+		return "status"
+	}
+	for _, part := range []string{"start", "end"} {
+		t := event.Start
+		if part == "end" {
+			t = event.End
+		}
+		if t.TimeZone != "" {
+			if _, err := time.LoadLocation(t.TimeZone); err != nil {
+				return part + ".timeZone"
+			}
+		}
+		if len(event.Recurrence) > 0 && t.TimeZone == "" {
+			return part + ".timeZone"
+		}
+		if t.Date != "" {
+			if _, err := time.Parse(time.DateOnly, t.Date); err != nil || t.DateTime != "" {
+				return part
+			}
+			continue
+		}
+		if _, err := time.Parse(time.RFC3339, t.DateTime); err != nil {
+			if _, localErr := time.Parse("2006-01-02T15:04:05", t.DateTime); localErr != nil || t.TimeZone == "" {
+				return part
+			}
+		}
+	}
+	if overrides := event.Reminders.Overrides; len(overrides) > 0 {
+		reminders, _ := body["reminders"].(map[string]any)
+		if reminders["useDefault"] != false {
+			return "reminders.useDefault"
+		}
+		if len(overrides) > 5 {
+			return "reminders.overrides"
+		}
+		for _, r := range overrides {
+			if (r.Method != "email" && r.Method != "popup") || r.Minutes < 0 || r.Minutes > 40320 {
+				return "reminders.overrides"
+			}
+		}
+	}
+	return ""
+}
+
+func validImportEmail(value string) bool {
+	a, err := mail.ParseAddress(value)
+	return err == nil && a.Address == value
+}
 
 type orgRequest struct {
 	Method, Path, Query string
@@ -342,8 +450,12 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 		f.onPatch(key, id)
 	}
 	if r.Method == "POST" && id == "import" {
-		// events.import upserts by iCalUID; the dashboard derives it from the id it sends.
-		id, _ = b["id"].(string)
+		if field := invalidImportField(b); field != "" || r.URL.Query().Has("sendUpdates") {
+			w.WriteHeader(400)
+			_, _ = fmt.Fprintf(w, `{"error":{"message":"Invalid import","errors":[{"reason":"invalid","location":%q}]}}`, field)
+			return
+		}
+		id = calendar.EventID(b["iCalUID"].(string), key) // opaque server-assigned ID
 		guests, _ := b["attendees"].([]any)
 		bad := f.refuseCopyGuests && len(guests) > 0
 		for _, g := range guests {
@@ -361,6 +473,10 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if r.Method == "POST" {
 		id, _ = b["id"].(string)
+		if id != "" && !validGoogleID(id) {
+			w.WriteHeader(400)
+			return
+		}
 		if f.find(key, id) >= 0 {
 			w.WriteHeader(409)
 			return

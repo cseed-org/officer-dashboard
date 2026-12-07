@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +25,7 @@ func TestCalendarCopyLifecycle(t *testing.T) {
 		t.Fatal(c.Summary, c.Description, c.Start)
 	}
 	imports := f.writes("POST", "/events/import")
-	if len(imports) != 1 || imports[0].Body["iCalUID"] == "" || !strings.HasPrefix(imports[0].Path, "/calendars/"+cal+"/") || imports[0].Query != "sendUpdates=none" {
+	if len(imports) != 1 || imports[0].Body["iCalUID"] == nil || imports[0].Body["id"] != nil || imports[0].Body["recurrence"] != nil || !strings.HasPrefix(imports[0].Path, "/calendars/"+cal+"/") || imports[0].Query != "" {
 		t.Fatal(imports)
 	}
 	// Nothing changed: no writes on later passes.
@@ -40,7 +41,7 @@ func TestCalendarCopyLifecycle(t *testing.T) {
 		t.Fatal(c.Summary)
 	}
 	for _, w := range f.writes("POST", "/events/import") {
-		if w.Query != "sendUpdates=none" { // every import, updates included
+		if w.Query != "" { // every import, updates included
 			t.Fatal(w.Query)
 		}
 	}
@@ -301,5 +302,39 @@ func TestCalendarCopyHidesDashboardAddress(t *testing.T) {
 	}
 	if r.str("events", 0, "attendees", 0, "email") != "priya@example.org" || !strings.Contains(c.Description, "No reply (1): priya@example.org") {
 		t.Fatal(string(r.Raw), c.Description)
+	}
+}
+
+func TestGoogleImportFields(t *testing.T) {
+	for _, tc := range []struct{ name, field, change string }{
+		{"missing UID", "iCalUID", `{"iCalUID":""}`},
+		{"both identifiers", "id", `{"id":"abcde"}`},
+		{"sequence out of range", "event", `{"sequence":2147483648}`},
+		{"non-default event", "eventType", `{"eventType":"birthday"}`},
+		{"organizer address", "organizer.email", `{"organizer":{"email":"invalid"}}`},
+		{"guest address", "attendees.email", `{"attendees":[{"email":"invalid"}]}`},
+		{"guest answer", "attendees.responseStatus", `{"attendees":[{"email":"guest@example.com","responseStatus":"maybe"}]}`},
+		{"status", "status", `{"status":"deleted"}`},
+		{"empty recurrence", "recurrence", `{"recurrence":[]}`},
+		{"missing end", "end", `{"end":{}}`},
+		{"local start without zone", "start", `{"start":{"dateTime":"2026-12-01T12:00:00"}}`},
+		{"unknown zone", "end.timeZone", `{"end":{"dateTime":"2026-12-01T13:00:00","timeZone":"unknown"}}`},
+		{"recurring start zone", "start.timeZone", `{"recurrence":["RRULE:FREQ=DAILY"]}`},
+		{"recurring end zone", "end.timeZone", `{"recurrence":["RRULE:FREQ=DAILY"],"start":{"dateTime":"2026-12-01T12:00:00","timeZone":"UTC"}}`},
+		{"implicit reminders", "reminders.useDefault", `{"reminders":{"overrides":[{"method":"popup","minutes":10}]}}`},
+		{"default reminders", "reminders.useDefault", `{"reminders":{"useDefault":true,"overrides":[{"method":"popup","minutes":10}]}}`},
+		{"bad reminder", "reminders.overrides", `{"reminders":{"useDefault":false,"overrides":[{"method":"sms","minutes":10}]}}`},
+		{"too early reminder", "reminders.overrides", `{"reminders":{"useDefault":false,"overrides":[{"method":"popup","minutes":40321}]}}`},
+		{"valid import", "", `{"sequence":1,"organizer":{"email":"org@example.com"},"reminders":{"useDefault":false,"overrides":[{"method":"popup","minutes":10}]}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := map[string]any{"iCalUID": "copy@example.com", "start": map[string]any{"dateTime": "2026-12-01T12:00:00Z"}, "end": map[string]any{"dateTime": "2026-12-01T13:00:00Z"}}
+			if err := json.Unmarshal([]byte(tc.change), &body); err != nil {
+				t.Fatal(err)
+			}
+			if got := invalidImportField(body); got != tc.field {
+				t.Fatalf("invalid field %q, want %q", got, tc.field)
+			}
+		})
 	}
 }
