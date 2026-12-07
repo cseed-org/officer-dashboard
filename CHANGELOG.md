@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.21.0](https://github.com/cseed-org/officer-dashboard/compare/v0.20.0...v0.21.0) (2026-12-07)
+
+
+### Features
+
+* **agents:** manage all agent connections in Settings ([#193](https://github.com/cseed-org/officer-dashboard/issues/193)) ([2cb7095](https://github.com/cseed-org/officer-dashboard/commit/2cb70958f5ba95fb90f163f1924667f0fc9ab469))
+* **calendar:** org calendar invitations replace personal Google sync ([#197](https://github.com/cseed-org/officer-dashboard/issues/197)) ([a6f8122](https://github.com/cseed-org/officer-dashboard/commit/a6f8122c2154d433b82c080b071a8e69d5c3dffb))
+* **discord:** make every notification toggleable ([#194](https://github.com/cseed-org/officer-dashboard/issues/194)) ([7f0438a](https://github.com/cseed-org/officer-dashboard/commit/7f0438adb53c1fca722e4a68297bbaebb8d2f09d))
+
+
+### Bug Fixes
+
+* **drive:** expose exact OAuth redirects and centralize Google setup ([#192](https://github.com/cseed-org/officer-dashboard/issues/192)) ([5d916a6](https://github.com/cseed-org/officer-dashboard/commit/5d916a6f4a9f01347252ea313301cc5362758d8b))
+* **settings:** tidy the profile and officer form layout ([#195](https://github.com/cseed-org/officer-dashboard/issues/195)) ([030500a](https://github.com/cseed-org/officer-dashboard/commit/030500aedc323aff7a01aed38dec03da408cea43))
+
 ## [0.20.0](https://github.com/cseed-org/officer-dashboard/compare/v0.19.0...v0.20.0) (2026-12-05)
 
 
