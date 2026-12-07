@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -8,11 +10,11 @@ import (
 func TestEventHostsAndLead(t *testing.T) {
 	e := newEnv(t)
 	// Without a lead, whoever creates the event leads it.
-	mine := e.mustOK(e.post("/api/events", map[string]any{"name": "Mine", "startsAt": "2026-12-04T02:00:00Z"}, e.as("user-ava")))
+	mine := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Mine", "startsAt": "2026-12-04T02:00:00Z"}, e.as("user-ava")))
 	if mine.str("event", "host", "id") != "user-ava" || mine.str("event", "hostOfficers", 0, "id") != "user-ava" {
 		t.Fatalf("default lead %s", mine.Raw)
 	}
-	expectStatus(t, "no lead", e.post("/api/events", map[string]any{"name": "x", "startsAt": "2026-12-04T02:00:00Z", "hostUserId": nil}, e.officer()), 400)
+	expectStatus(t, "no lead", e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "x", "startsAt": "2026-12-04T02:00:00Z", "hostUserId": nil}, e.officer()), 400)
 
 	// Several teams and chosen officers; the lead is always a host, listed first.
 	created := e.mustOK(e.post("/api/events", map[string]any{"name": "Team night", "startsAt": "2026-12-05T02:00:00Z", "hostUserId": "user-marcus",
@@ -37,13 +39,9 @@ func TestEventHostsAndLead(t *testing.T) {
 		t.Fatalf("new lead %s", got)
 	}
 
-	// An older client's hostSubteamId still sets the host team.
-	upd = e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"hostTeamIds": []string{}}, e.officer()))
-	if ids(upd, "hostTeams") != "" || upd.at("event", "hostSubteam") != nil {
-		t.Fatalf("teams cleared %s", upd.Raw)
-	}
+	// An older client's hostSubteamId still sets the first host team.
 	upd = e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"hostSubteamId": "team-coordination"}, e.officer()))
-	if ids(upd, "hostTeams") != "team-coordination" || upd.str("event", "hostSubteam", "id") != "team-coordination" {
+	if ids(upd, "hostTeams") != "team-coordination,team-build" || upd.str("event", "hostSubteam", "id") != "team-coordination" {
 		t.Fatalf("legacy team %s", upd.Raw)
 	}
 
@@ -75,6 +73,126 @@ func TestEventHostsAndLead(t *testing.T) {
 	after := e.mustOK(e.get("/api/events/"+id, e.officer()))
 	if ids(after, "hostTeams") != "team-build" {
 		t.Fatalf("reassigned %s", after.Raw)
+	}
+}
+
+// D-48: every event needs a host team. An event saved before that rule keeps working
+// until its next change, which must pick one.
+func TestEventHostTeamRequired(t *testing.T) {
+	e := newEnv(t)
+	start := "2026-12-05T02:00:00Z"
+	for name, body := range map[string]map[string]any{
+		"no team":      {"name": "x", "startsAt": start},
+		"empty teams":  {"name": "x", "startsAt": start, "hostTeamIds": []string{}},
+		"null subteam": {"name": "x", "startsAt": start, "hostSubteamId": nil},
+	} {
+		r := e.post("/api/events", body, e.officer())
+		expectStatus(t, name, r, 400)
+		if r.str("error", "details", "fieldErrors", "hostTeamIds", 0) != teamRequired {
+			t.Fatalf("%s: %s", name, r.Raw)
+		}
+	}
+	// An older client's hostSubteamId alone still counts.
+	legacy := e.mustOK(e.post("/api/events", map[string]any{"name": "Legacy", "startsAt": start, "hostSubteamId": "team-build"}, e.officer()))
+	if ids(legacy, "hostTeams") != "team-build" {
+		t.Fatalf("legacy team %s", legacy.Raw)
+	}
+	id := e.mustOK(e.post("/api/events", map[string]any{"name": "Teamed", "startsAt": start, "hostTeamIds": []string{"team-events"}}, e.officer())).str("event", "id")
+
+	// A stored team stays when a change leaves it out, and cannot be cleared.
+	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"location": "Room 1"}, e.officer()))
+	expectStatus(t, "clear teams", e.do("PATCH", "/api/events/"+id, map[string]any{"hostTeamIds": []string{}}, e.officer()), 400)
+	expectStatus(t, "clear subteam", e.do("PATCH", "/api/events/"+id, map[string]any{"hostSubteamId": nil}, e.officer()), 400)
+
+	// An old event with no team: any change is refused until it picks one.
+	e.exec(`DELETE FROM event_host_teams WHERE event_id = ?`, id)
+	e.exec(`UPDATE events SET host_subteam_id = NULL WHERE id = ?`, id)
+	refused := e.do("PATCH", "/api/events/"+id, map[string]any{"location": "Room 2"}, e.officer())
+	expectStatus(t, "change without a team", refused, 400)
+	if refused.str("error", "message") != teamMissingMsg || refused.str("error", "details", "fieldErrors", "hostTeamIds", 0) != teamRequired {
+		t.Fatalf("team missing answer %s", refused.Raw)
+	}
+	fixed := e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"location": "Room 2", "hostTeamIds": []string{"team-design"}}, e.officer()))
+	if ids(fixed, "hostTeams") != "team-design" {
+		t.Fatalf("team picked %s", fixed.Raw)
+	}
+}
+
+// D-53: a Luma ingest makes events with no lead or host team. Changing only the status
+// (publish, cancel) goes through; any other change still asks for both.
+func TestIngestedEventStatusWithoutHosts(t *testing.T) {
+	e := newEnv(t)
+	tok := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "hosts ingest", "scopes": []string{"ingest:luma"}}, e.director())).str("plaintext")
+	e.mustOK(e.post("/api/ingest/luma", map[string]any{"event": map[string]any{"lumaId": "evt-nohosts", "name": "Spring Gala", "startsAt": "2026-12-05T02:00:00Z"}, "guests": []any{}}, bearer(tok)))
+	ev, err := e.db.Read().EventByLumaID(context.Background(), "evt-nohosts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/events/" + ev.ID
+	got := e.mustOK(e.get(path, e.officer()))
+	if got.at("event", "host") != nil || ids(got, "hostTeams") != "" {
+		t.Fatalf("ingested hosts %s", got.Raw)
+	}
+	cancelled := e.mustOK(e.do("PATCH", path, map[string]any{"status": "cancelled"}, e.officer()))
+	if cancelled.str("event", "status") != "cancelled" {
+		t.Fatalf("cancel %s", cancelled.Raw)
+	}
+	// Any other change, such as an editor save, needs the lead, then a host team.
+	save := map[string]any{"status": "published", "name": "Spring Gala", "location": "Hall", "hostOfficerIds": []string{}}
+	if r := e.do("PATCH", path, save, e.officer()); r.Status != 400 || r.str("error", "message") != leadMissingMsg {
+		t.Fatalf("lead missing answer %d %s", r.Status, r.Raw)
+	}
+	save["hostUserId"] = "user-ava"
+	if r := e.do("PATCH", path, save, e.officer()); r.Status != 400 || r.str("error", "message") != teamMissingMsg {
+		t.Fatalf("team missing answer %d %s", r.Status, r.Raw)
+	}
+	save["hostTeamIds"] = []string{}
+	if r := e.do("PATCH", path, save, e.officer()); r.Status != 400 || r.str("error", "details", "fieldErrors", "hostTeamIds", 0) != teamRequired {
+		t.Fatalf("empty teams answer %d %s", r.Status, r.Raw)
+	}
+	save["hostTeamIds"] = []string{"team-events"}
+	saved := e.mustOK(e.do("PATCH", path, save, e.officer()))
+	if ids(saved, "hostTeams") != "team-events" || saved.str("event", "host", "id") != "user-ava" {
+		t.Fatalf("saved %s", saved.Raw)
+	}
+}
+
+// statusOnly must see every field of eventInput: a field added without updating it would let
+// a status-only PATCH carry that change past the lead and host team rules (D-53).
+func TestStatusOnlyCoversEveryEventField(t *testing.T) {
+	var base eventInput
+	base.Status.Set = true
+	if !base.statusOnly() {
+		t.Fatal("status alone is not status-only")
+	}
+	typ := reflect.TypeOf(base)
+	for i := 0; i < typ.NumField(); i++ {
+		name := typ.Field(i).Name
+		if name == "Status" {
+			continue
+		}
+		f := reflect.ValueOf(&base).Elem().Field(i)
+		// Each way the field can be sent: a validate.Field's Set, or each Set flag of hostInput.
+		var flags []string
+		switch {
+		case f.Kind() == reflect.Struct && f.FieldByName("Set").IsValid():
+			flags = []string{"Set"}
+		case f.Type() == reflect.TypeOf(hostInput{}):
+			for j := 0; j < f.NumField(); j++ {
+				if f.Field(j).Kind() == reflect.Bool {
+					flags = append(flags, f.Type().Field(j).Name)
+				}
+			}
+		default:
+			t.Fatalf("eventInput.%s: unknown field type %s; teach statusOnly and this test about it", name, f.Type())
+		}
+		for _, flag := range flags {
+			in := base
+			reflect.ValueOf(&in).Elem().Field(i).FieldByName(flag).SetBool(true)
+			if in.statusOnly() {
+				t.Errorf("statusOnly ignores eventInput.%s.%s", name, flag)
+			}
+		}
 	}
 }
 

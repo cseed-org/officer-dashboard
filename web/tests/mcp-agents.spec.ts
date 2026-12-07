@@ -522,7 +522,7 @@ async function sweep(api: APIRequestContext, token: string, role: string, offere
   await call('club_settings');
   await call('list_events', { when: 'all', limit: 5 });
   await call('get_event', { id: 'event-hack-night' });
-  const ev = await call('create_event', { body: { name: `Sweep ${role} ${stamp}`, startsAt: '2026-12-05T18:00:00-08:00', endsAt: '2026-12-05T20:00:00-08:00', location: 'Room 1' } });
+  const ev = await call('create_event', { body: { name: `Sweep ${role} ${stamp}`, startsAt: '2026-12-05T18:00:00-08:00', endsAt: '2026-12-05T20:00:00-08:00', location: 'Room 1', hostTeamIds: ['team-events'] } });
   const evId = ev.json?.event?.id;
   await call('update_event', { id: evId, body: { location: 'Room 2' } });
   await call('get_event_metrics', { id: 'event-kickoff' });

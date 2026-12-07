@@ -64,7 +64,20 @@ function listColumns(now: number): Column<EventListItem>[] {
       ),
     },
     { key: 'when', label: `When · ${effectiveTimezone()}`, cardLabel: 'When', render: (e) => <EventWhen e={e} /> },
-    { key: 'host', label: 'Host', render: (e) => hostLabel(e) ?? <span class="muted">—</span> },
+    {
+      key: 'host',
+      label: 'Host',
+      render: (e) => (
+        <>
+          {hostLabel(e) ?? <span class="muted">—</span>}
+          {!e.hostTeams.length && (
+            <span class="cell-sub" data-needs-team>
+              Needs a host team
+            </span>
+          )}
+        </>
+      ),
+    },
     { key: 'status', label: 'Status', render: (e) => <EventStatusBadge event={e} now={now} /> },
     {
       key: 'reg',
@@ -360,7 +373,7 @@ export default function EventsView() {
 
       {health && state.status === 'ready' && <EventHealth e={health} />}
 
-      <Drawer id="event-panel" open={!!openId} onClose={() => openId && setParams({ id: null })} title={title} eyebrow="event" size="lg">
+      <Drawer id="event-panel" record="id" open={!!openId} onClose={() => openId && setParams({ id: null })} title={title} eyebrow="event" size="lg">
         {openId && <EventDetail key={openId} id={openId} onChanged={reload} onTitle={setTitle} />}
       </Drawer>
 
@@ -472,7 +485,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
             Delete
           </a>
         </div>
-        <HostRow hosts={e.hostProfiles} />
+        <HostRow hosts={e.hostProfiles} needsTeam={!e.hostTeams.length} />
       </div>
 
       <LumaSlot where="event" event={e} />

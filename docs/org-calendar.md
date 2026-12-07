@@ -178,26 +178,30 @@ viewer's time zone (Settings), weeks starting on Monday.
 The look is "Ink and Paper": hairline grid lines, quiet headers, no frame around the grid, and
 items as a soft tint of their calendar's hue with a coloured dot and dark text.
 
-- **Top bar:** the month as the title, the week and time zone under it, Today, ‹ ›, the
-  **Week / Month / Agenda** tabs and **New**. Week is the default. The last view chosen is kept
+- **Top bar:** the month as the title, Today, ‹ ›, the **Week / Month / Agenda** segmented
+  control and **New**. Week is the default. The last view chosen is kept
   in this browser (`localStorage` `cseed-orgcal-view`); a `?view=` link still wins. The period
   lives in the URL (`?view=week&w=2027-03-08`, `?view=month&m=2027-03`), so links and Back work.
   A link to one item (`?id=`, as in Google event descriptions) moves to that item's week or month.
-- **Left panel:** a small month to jump to a date, **My meetings only**, one swatch per calendar
-  (Weekly Programs and Events carry a lock) and three dashboard overlays from
+- **Left panel:** a floating card with a small month to jump to a date, **My meetings only**,
+  one check circle per calendar (filled when shown, an empty ring when hidden; Weekly Programs
+  and Events carry a lock) and three dashboard overlays from
   `/api/calendar/feed`: design deadlines, purchase deadlines and Buildspace check-ins. All are on
   by default; the choice is kept in this browser (`cseed-orgcal-toggles`). Overlays stay on this
-  page and are never sent to Google; they draw outlined in amber, green or neutral ink. Same-day
+  page and are never sent to Google; their circles are rings with a coloured check, and their
+  items draw outlined in amber, green or neutral ink. Same-day
   overlay items from one source collapse into one entry ("Weekly check-in due (10)"). The Google
   sync state is a line at the foot of the panel.
-- **Folding the panel:** its collapse button folds it to a thin icon rail, like the main
-  navigation's rail. The rail keeps a button to open it again, a date picker, **My meetings only**
-  and one swatch per calendar, so what shows can still change. The state is kept in this browser
+- **Folding the panel:** its collapse button folds it to a thin floating rail. The rail keeps a
+  button to open it again, a date picker, **My meetings only** and one colour circle per calendar, so what shows can still change. The state is kept in this browser
   (`cseed-orgcal-rail`). Below 1100px wide the panel starts folded.
-- **Week:** an hour grid that fills the page's height and scrolls inside itself when it can't, an
-  all-day band for all-day meetings and tentative ranges (dashed, "Tentative ·"), and an ink
-  now-line. Overlapping meetings **cascade**: each later one steps right of the one still running
-  and sits on top, so every title stays readable. **Month:** up to three items a day, then
+- **Week:** the whole day, 0:00 to 24:00, in a pane that shows about twelve hours and scrolls
+  under sticky date headers and the all-day band (all-day meetings and tentative ranges, dashed,
+  "Tentative ·"). Each header is a small weekday over a big number; today's is in a disc. The
+  zone ("PT") sits above the hour column. It opens, and **Today** returns, with the now-line a
+  third of the way down; a week without today opens at its earliest start, or 8 AM. Overlapping
+  meetings **cascade**: each later one steps right of the one still running and sits on top, with
+  a page-coloured edge, so every title stays readable. **Month:** up to three items a day, then
   "n more" (opens that week; the remembered view stays). A range of several days is one bar
   across each week row. **Agenda:** a day strip with dots on busy days over the week's
   items, day by day (start and end on the left, the place under the title); picking a day
@@ -300,9 +304,9 @@ on the org event. Their answers are stored under a dashboard-only address
 (`<user id>@officer-calendar.invalid`) that never reaches Google. Instead the sync loop
 imports a copy of every club meeting, program and Event they are invited to onto their
 CSEED calendar (`org_cal_copies` maps event, moved occurrence, officer and copy). Import
-(with `sendUpdates=none`) makes a private copy: nobody is notified and nothing is added to
-guests' calendars. A
-copy carries the org event's guests with their answers, and its description lists who is
+by `iCalUID` makes a private copy: nobody is notified and nothing is added to
+guests' calendars. The destination CSEED calendar organizes the copy, which keeps the
+org event's guests and their answers. Its description lists who is
 going (External meetings included, since only the officer sees the copy). A recurring
 series is one copy; each occurrence moved in Google or by a program exception gets its own
 copy and is excluded from the series, and cancelled ones are excluded. Copies are written
@@ -368,7 +372,7 @@ guests (the org account and `copy-check@example.com`) and their answers, reads t
 back (or the description fallback if Google refuses guests), updates one and reads it
 again, checks for 15 seconds that the copy did not reach the org account's own calendar,
 then deletes the copy and calendar. It prints plain PASS/FAIL lines and exits nonzero on
-failure, including cleanup failure. It invites no officer. The production binary refuses
+failure, including cleanup failure. Google errors include the message, reason and field when available. It invites no officer. The production binary refuses
 the command. Tests run it against fake Google only; startup and
 the sync loop never run it. If it fails, keep officers on Invites and investigate
 before rollout. Verify the shared calendar appears under Other calendars during operator QA.

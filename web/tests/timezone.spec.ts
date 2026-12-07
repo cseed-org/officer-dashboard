@@ -128,6 +128,7 @@ test('automatic zone changes preserve an unsaved event and apply after saving', 
   const editor = page.locator('dialog[open]');
   const name = `Zone change draft ${Date.now()}`;
   await editor.getByLabel('Event name').fill(name);
+  await editor.locator('#ev-teams').getByLabel('Events').check();
   await editor.getByLabel(/^Starts/).fill('2026-11-20T18:00');
   await page.evaluate(() => {
     const original = Intl.DateTimeFormat.prototype.resolvedOptions;
@@ -160,6 +161,7 @@ test('a failed save retains edits and the pending zone applies when the drawer c
   await page.locator('[data-new-event]').click();
   const editor = page.locator('dialog[open]');
   await editor.getByLabel('Event name').fill('Keep this failed draft');
+  await editor.locator('#ev-teams').getByLabel('Events').check();
   await editor.getByLabel(/^Starts/).fill('2026-11-20T18:00');
   await page.evaluate(() => {
     const original = Intl.DateTimeFormat.prototype.resolvedOptions;

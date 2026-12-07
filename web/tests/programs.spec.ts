@@ -217,7 +217,7 @@ test.describe('programs review screenshots', () => {
         await page.request.post('/api/programs', {
           data: { trackId: 'buildspace', name: 'Robotics drop-in', weekday: 3, startTime: '18:00', durationMin: 90, location: 'The Nest', startsOn: day(-7), endsOn: day(60), description: 'Open shop time for robot teams.' },
         });
-        const ev = await page.request.post('/api/events', { data: { name: 'Winter social (date TBD)', tentativeFrom: day(14), tentativeTo: day(21) } }).then((r) => r.json());
+        const ev = await page.request.post('/api/events', { data: { name: 'Winter social (date TBD)', hostTeamIds: ['team-events'], tentativeFrom: day(14), tentativeTo: day(21) } }).then((r) => r.json());
         eventId = ev.event.id;
         const dir = '../docs/evidence/programs';
         const shot = async (name: string) => {

@@ -499,7 +499,7 @@ await call('eventsImport', { who: officer, form: csv('luma_guests', 'Name,Email\
 await call('eventsImport', { who: officer, form: csv('reflections', 'Name\nAnn\n', { eventId }), expect: 422 });
 
 // Events
-const newEvent = await call('eventCreate', { who: officer, body: { name: 'Contract check social', startsAt: '2026-12-12T19:00:00-08:00', endsAt: '2026-12-12T21:00:00-08:00', location: 'Atrium', url: 'https://example.org/social', hostUserId: 'user-ava' } });
+const newEvent = await call('eventCreate', { who: officer, body: { name: 'Contract check social', startsAt: '2026-12-12T19:00:00-08:00', endsAt: '2026-12-12T21:00:00-08:00', location: 'Atrium', url: 'https://example.org/social', hostUserId: 'user-ava', hostTeamIds: ['team-events'] } });
 await call('eventUpdate', { who: officer, params: { id: newEvent.json.event.id }, body: { location: 'Lobby', endsAt: null } });
 await call('eventDetail', { who: officer, params: { id: newEvent.json.event.id } });
 // With No Luma as the plan, the Luma event routes answer 409 and the event keeps working.
@@ -507,7 +507,7 @@ await call('eventLumaRefresh', { who: officer, params: { id: newEvent.json.event
 await call('eventLumaGuests', { who: officer, params: { id: newEvent.json.event.id }, expect: 409 });
 await call('eventLumaGuestSet', { who: officer, params: { id: newEvent.json.event.id, guestId: 'gst-none' }, body: { status: 'approved' }, expect: 409 });
 // Tentative Events stay first-class: every read that carries an event start stays contract-valid.
-const tentative = await call('eventCreate', { who: officer, body: { name: 'Contract tentative mixer', startsAt: null, tentativeFrom: '2026-12-01', tentativeTo: '2026-12-05', status: 'published', hostUserId: 'user-priya' } });
+const tentative = await call('eventCreate', { who: officer, body: { name: 'Contract tentative mixer', startsAt: null, tentativeFrom: '2026-12-01', tentativeTo: '2026-12-05', status: 'published', hostUserId: 'user-priya', hostTeamIds: ['team-events'] } });
 const tentativeId = tentative.json.event.id;
 must((await call('lookups', { who: officer })).json.events.some((e) => e.id === tentativeId && e.startsAt === '' && e.tentativeFrom === '2026-12-01'), 'tentative events are selectable in lookups');
 must((await call('search', { who: officer, query: { q: 'tentative mixer' } })).json.results.some((r) => r.id === tentativeId), 'tentative events are searchable');
@@ -566,6 +566,8 @@ const syncOwner = sessionFor('user-ava'); // the new owner
 // Error shapes
 await call('requestDetail', { who: officer, params: { id: 'nope' }, expect: 404 });
 await call('eventCreate', { who: officer, body: {}, expect: 400 });
+const noTeam = await call('eventCreate', { who: officer, body: { name: 'No team', startsAt: '2026-12-12T19:00:00-08:00' }, expect: 400 });
+must(noTeam.json.error.details?.fieldErrors?.hostTeamIds?.length === 1, 'every event needs a host team (D-48)', noTeam.json);
 await call('search', { who: officer, query: {}, expect: 400 });
 
 // V0.3 foundation endpoints, ownership and calendar limits.

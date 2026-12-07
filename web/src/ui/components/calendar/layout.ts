@@ -125,6 +125,15 @@ export function byDay(entries: CalEntry[]): Map<string, CalEntry[]> {
   return new Map([...m.entries()].sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
+/**
+ * Where the org calendar's full-day week opens: in today's week the now line, `at` a third of the
+ * way down the pane; otherwise the earliest start, or 8 AM when nothing is earlier, at the top.
+ */
+export function weekOpensAt(days: string[], today: string, nowMinute: number, starts: number[]): { minute: number; at: number } {
+  if (days.includes(today)) return { minute: nowMinute, at: 1 / 3 };
+  return { minute: Math.min(8 * 60, ...starts), at: 0 };
+}
+
 /** Hours shown: 9:00–21:00, widened to fit the week's timed entries. */
 export function hourRange(entries: CalEntry[]): [number, number] {
   let lo = 9;

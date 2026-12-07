@@ -141,7 +141,7 @@ func eventForLuma(ctx context.Context, w *store.Queries, lumaID string) (string,
 // dashboard edit saved after Luma's change is kept and sent to Luma again. Either way
 // the event's history records it.
 func (s *Service) applyEvent(ctx context.Context, w *store.Queries, typ string, ev hookEvent, signed time.Time, now int64) (string, string, error) {
-	plan, err := planOf(ctx, w)
+	plan, err := s.planOf(ctx, w)
 	if err != nil || plan != PlanPlus {
 		return "", "plan is not Plus", err
 	}

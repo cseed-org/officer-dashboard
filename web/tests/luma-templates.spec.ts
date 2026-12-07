@@ -21,9 +21,18 @@ async function asManager(page: Page) {
   await devLoginOwner(page);
 }
 
-async function setPlan(page: Page, plan: 'none' | 'free' | 'plus') {
+async function setPlan(page: Page, plan: 'none' | 'free' | 'plus'): Promise<{ effectivePlan: string; planReason: string; canSaveKey: boolean }> {
   const r = await page.request.put('/api/settings/luma', { data: { plan } });
   expect(r.ok(), `PUT /api/settings/luma → ${r.status()}`).toBe(true);
+  return (await r.json()).settings;
+}
+
+/** Plus runs as Free on a server with no Luma key: show the editor as Plus runs with one. */
+async function asPlus(page: Page) {
+  await page.route('**/api/lookups', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), lumaPlan: 'plus' } });
+  });
 }
 
 async function lookups(page: Page) {
@@ -100,6 +109,10 @@ test('templates: Free needs the Luma link unless the event is No Luma; Plus says
     await editor.getByLabel(/^Starts/).fill(inDays(5).slice(0, 16));
     await editor.getByRole('button', { name: 'Save draft' }).click();
     await expect(editor.getByText("Paste the event's Luma link, or choose No Luma.")).toBeVisible();
+    // Host teams are required and host officers are an optional dropdown, on every template.
+    await expect(editor.getByText('Pick at least one host team.')).toBeVisible();
+    await expect(editor.locator('[data-officer-picker-btn]')).toContainText('Add officers');
+    await editor.locator('#ev-teams').getByLabel('Events').check();
     await expect(editor.getByLabel('Luma link')).toHaveAttribute('aria-invalid', 'true');
     await editor.getByLabel('No Luma for this event').check();
     await expect(editor.getByLabel('Luma link')).toHaveCount(0);
@@ -110,7 +123,34 @@ test('templates: Free needs the Luma link unless the event is No Luma; Plus says
     expect(saved.event.luma).toMatchObject({ plan: 'free', noLuma: true });
     await page.request.delete(`/api/events/${id}`);
 
-    await setPlan(page, 'plus');
+    const plusSettings = await setPlan(page, 'plus');
+    if (plusSettings.effectivePlan !== 'plus') {
+      // No key on this server: Plus runs as Free until one is saved, and Settings says so.
+      expect(plusSettings.planReason).toBe('no_key');
+      await page.goto('/settings#luma');
+      await settle(page);
+      await expect(page.locator('[data-luma-plan-in-use]')).toContainText("In use: Luma Free · Luma Plus isn't connected yet");
+      await expect(page.locator('[data-luma-no-key]')).toContainText('Luma Plus is chosen but not connected, so events use Luma Free');
+      await expect(page.locator('#luma')).toContainText('Luma Free (Plus not connected) · integration');
+      // The notice points to where the key can be added: here, or on the host.
+      const here = 'Add the Plus API key below to switch.';
+      const host = 'Set LUMA_API_KEY_FILE on the host to switch to Luma Plus.';
+      const noKey = page.locator('[data-luma-no-key]');
+      await expect(noKey).toContainText(plusSettings.canSaveKey ? here : host);
+      await expect(noKey).not.toContainText(plusSettings.canSaveKey ? host : here);
+      await page.route('**/api/settings/luma', async (route) => {
+        if (route.request().method() !== 'GET') return route.continue();
+        const res = await route.fetch();
+        const body = await res.json();
+        await route.fulfill({ response: res, json: { settings: { ...body.settings, canSaveKey: !plusSettings.canSaveKey } } });
+      });
+      await page.reload();
+      await settle(page);
+      await expect(noKey).toContainText(plusSettings.canSaveKey ? host : here);
+      await expect(noKey).not.toContainText(plusSettings.canSaveKey ? here : host);
+      await page.unroute('**/api/settings/luma');
+      await asPlus(page);
+    }
     await page.goto('/events?new=1');
     await settle(page);
     const plus = openDialog(page);
@@ -118,11 +158,15 @@ test('templates: Free needs the Luma link unless the event is No Luma; Plus says
     await expect(plus.locator('[data-luma-plus-note]')).toContainText('Publishing creates the Luma event');
     await expect(plus.getByText('Draft · Publishing it creates the Luma event.')).toBeVisible();
     await expect(plus.getByLabel('Luma link')).toHaveCount(0);
+    await expect(plus.locator('[data-officer-picker-btn]')).toContainText('Add officers');
+    await expect(plus.locator('#ev-teams')).toBeVisible();
+    await page.unroute('**/api/lookups');
 
     await setPlan(page, 'none');
     await page.goto('/events?new=1');
     await settle(page);
     await expect(openDialog(page).locator('[data-luma-template]')).toHaveCount(0);
+    await expect(openDialog(page).locator('[data-officer-picker-btn]')).toContainText('Add officers');
     expect(errors).toEqual([]);
   } finally {
     await setPlan(page, 'none');
@@ -208,7 +252,7 @@ test.describe('luma screenshots', () => {
     counts: plusStatus.guests,
   };
   for (const width of [1440, 390]) for (const theme of ['light', 'dark'] as const) {
-    test(`luma ${width} ${theme}`, async ({ page }, info) => {
+    test(`luma ${width} ${theme}`, async ({ page, request }, info) => {
       test.skip(info.project.name !== 'desktop', 'capture each size once');
       await page.setViewportSize({ width, height: 900 });
       await useTheme(page, theme);
@@ -216,8 +260,29 @@ test.describe('luma screenshots', () => {
       mkdirSync(resolve(out!), { recursive: true });
       const shot = (name: string) => resolve(out!, `${name}-${width}-${theme}.png`);
       try {
+        // Settings → Luma: Plus with no key, and Free by default (no plan chosen).
+        if ((await setPlan(page, 'plus')).planReason === 'no_key') {
+          await page.goto('/settings#luma');
+          await settle(page);
+          await page.locator('[data-luma-plan-in-use]').scrollIntoViewIfNeeded();
+          await page.waitForTimeout(300);
+          await page.screenshot({ path: shot('settings-no-key'), animations: 'disabled' });
+        }
+        await page.route('**/api/settings/luma', async (route) => {
+          if (route.request().method() !== 'GET') return route.continue();
+          const res = await route.fetch();
+          const body = await res.json();
+          await route.fulfill({ response: res, json: { settings: { ...body.settings, plan: 'free', effectivePlan: 'free', planReason: 'default', updatedAt: null, updatedBy: null } } });
+        });
+        await page.goto('/settings#luma');
+        await page.reload(); // the same URL as the shot above: load it again
+        await settle(page);
+        await page.locator('[data-luma-plan-in-use]').scrollIntoViewIfNeeded();
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: shot('settings-default'), animations: 'disabled' });
+        await page.unroute('**/api/settings/luma');
         for (const plan of ['free', 'plus'] as const) {
-          await setPlan(page, plan);
+          if ((await setPlan(page, plan)).effectivePlan !== plan) await asPlus(page);
           await page.goto('/events?new=1');
           await settle(page);
           const editor = openDialog(page);
@@ -225,13 +290,36 @@ test.describe('luma screenshots', () => {
           await editor.locator(`[data-luma-template="${plan}"]`).scrollIntoViewIfNeeded();
           await page.waitForTimeout(300);
           await page.screenshot({ path: shot(`editor-${plan}`), animations: 'disabled' });
+          // The lead, host teams and host officers, from the top of the lead field: the
+          // officers dropdown closed, then open. Plus shows it with officers picked.
+          await editor.locator('#ev-teams').getByLabel('Events').check();
+          const pick = editor.locator('[data-officer-picker-btn]');
+          if (plan === 'plus') {
+            await pick.click();
+            await page.locator('[data-show-all-officers]').click();
+            const options = page.locator('[data-officer-picker-pop] [role="option"]:not([aria-disabled])');
+            for (let i = 0; i < Math.min(5, await options.count()); i++) await options.nth(i).click();
+            await page.keyboard.press('Escape');
+          }
+          // Closed shots without a focus ring, so Free and Plus match.
+          await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+          await scrollDrawerTo(page, 'dialog[open] .field:has(#ev-host)');
+          await page.waitForTimeout(300);
+          await page.screenshot({ path: shot(`editor-hosts-${plan}`), animations: 'disabled' });
+          await pick.click();
+          await page.waitForTimeout(300);
+          await page.screenshot({ path: shot(`editor-hosts-${plan}-open`), animations: 'disabled' });
+          await page.keyboard.press('Escape');
           if (plan === 'free') {
-            // The lead, host teams and host officers, from the top of the lead field.
+            // No Luma: the same host fields.
+            await editor.getByLabel('No Luma for this event').check();
+            await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
             await scrollDrawerTo(page, 'dialog[open] .field:has(#ev-host)');
             await page.waitForTimeout(300);
-            await page.screenshot({ path: shot('editor-hosts'), animations: 'disabled' });
+            await page.screenshot({ path: shot('editor-hosts-noluma'), animations: 'disabled' });
           }
         }
+        await page.unroute('**/api/lookups');
         await setPlan(page, 'free');
         const { id } = await hostedEvent(page, 'Demo night', { lumaUrl: `https://lu.ma/demo-${width}-${theme}`, status: 'published' });
         try {
@@ -268,6 +356,30 @@ test.describe('luma screenshots', () => {
           await page.screenshot({ path: shot('event-unavailable'), animations: 'disabled' });
         } finally {
           await page.request.delete(`/api/events/${id}`);
+        }
+        // An event a Luma ingest made with no host team: the list row and the event panel.
+        if ((width === 1440 && theme === 'light') || (width === 390 && theme === 'dark')) {
+          const stamp = Date.now().toString(36);
+          const issued = await page.request.post('/api/admin/tokens', { data: { name: `shots ingest ${stamp}`, scopes: ['ingest:luma'] } }).then((r) => r.json());
+          const lumaId = `evt-shot-${stamp}`;
+          const made = await request.post('/api/ingest/luma', { headers: { authorization: `Bearer ${issued.plaintext}` }, data: { event: { lumaId, name: 'Spring Gala', startsAt: inDays(12), location: 'Husky Union Building' }, guests: [] } });
+          expect(made.ok(), `ingest → ${made.status()}`).toBe(true);
+          const found = await page.request.get('/api/events?q=Spring%20Gala').then((r) => r.json());
+          const gala = found.items.find((e: { lumaId: string | null }) => e.lumaId === lumaId).id as string;
+          try {
+            await page.goto('/events?q=Spring%20Gala');
+            await settle(page);
+            await expect(page.locator('[data-needs-team]').first()).toBeVisible();
+            await page.screenshot({ path: shot('events-needs-team-list'), animations: 'disabled' });
+            await page.goto(`/events?id=${gala}`);
+            await settle(page);
+            await page.locator('dialog[open] [data-needs-team]').scrollIntoViewIfNeeded();
+            await page.waitForTimeout(300);
+            await page.screenshot({ path: shot('events-needs-team-detail'), animations: 'disabled' });
+          } finally {
+            await page.request.delete(`/api/events/${gala}`);
+            await page.request.delete(`/api/admin/tokens/${issued.token.id}`);
+          }
         }
       } finally {
         await setPlan(page, 'none');

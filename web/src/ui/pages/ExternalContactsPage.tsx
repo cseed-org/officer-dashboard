@@ -583,7 +583,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
         }}
         personKey={openId ?? ""}
         name={contact?.name ?? "Contact"}
-        eyebrow="External contact"
+        eyebrow="external contact"
         subtitle={contact ? [contact.role, contact.org].filter(Boolean).join(" · ") || undefined : undefined}
         chips={
           contact && (
