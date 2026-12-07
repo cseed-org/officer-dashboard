@@ -146,6 +146,23 @@ returns `{events,timezone}`. To is exclusive; ranges are at most 366 days. Org t
 America/Los_Angeles. Responses retain master IDs for editing; key displayed occurrences by
 ID plus start time. Org createdAt/updatedAt timestamps are epoch milliseconds.
 
+Each item carries `attendees` (everyone it invites, expanded from officers, teams, everyone
+and addresses: `{email, userId, name, status}`, where `status` is the last answer Google
+reported: `needsAction`, `accepted`, `tentative` or `declined`), `myStatus` (the caller's own
+answer, or null when the meeting doesn't invite them), `origin` (`dashboard`, or `inbound`
+for an invitation someone else sent) and `organizerEmail` (inbound only). `mine=1` lists only
+items whose `myStatus` isn't null: the Calendar page's **My meetings only**.
+
+## Moving a meeting between Internal and External
+
+`PATCH /api/orgcal/events/{id}` with `calendarKey` moves a meeting between Internal and
+External. The drain moves the Google event with `events.move` (`sendUpdates=none`, so guests
+keep their invitation and get no email for the move itself), then patches it on the new
+calendar with the new prefix; a time or place change in the same edit emails guests as any
+edit does. If the move's answer is lost, the next try finds the event on the destination
+and carries on; Google's cancelled stub on the source calendar is ignored. Moving to Events
+or Weekly Programs is `403`.
+
 MCP tools: orgcal_list, orgcal_create, orgcal_update, orgcal_delete, programs_list.
 Service tokens call orgcal endpoints using calendar:read or calendar:write (includes read),
 with normal token/user audit attribution. They cannot configure OAuth or modify programs.

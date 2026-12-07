@@ -106,16 +106,15 @@ export function MeetingForm({
         </Notice>
       )}
       <div class="grid-fields">
-        <Field id="mt-cal" label="Calendar" hint={event ? 'A meeting stays in its calendar.' : undefined}>
+        <Field id="mt-cal" label="Calendar" hint={event && d.calendarKey !== event.calendarKey ? 'Moves the meeting to the other calendar in Google too. Guests keep their invitation.' : undefined}>
           <select
             class="select"
             value={d.calendarKey}
-            disabled={!!event}
             onChange={(e) => {
               const k = (e.currentTarget as HTMLSelectElement).value as Key;
               setD((x) => ({ ...x, calendarKey: k }));
             }}
-            {...describe('mt-cal', undefined, !!event)}
+            {...describe('mt-cal', undefined, !!event && d.calendarKey !== event.calendarKey)}
           >
             {MANUAL_KEYS.map((k) => (
               <option value={k} key={k}>

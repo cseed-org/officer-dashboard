@@ -67,7 +67,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   const [railOpen] = useState(() => typeof matchMedia === 'undefined' || !matchMedia('(max-width: 767px)').matches);
   const range = viewRange(view, month, monday);
   const cals = useApi('orgCalendars');
-  const events = useApi('orgEvents', { query: { from: range.from, to: range.to } }, range);
+  const events = useApi('orgEvents', { query: { from: range.from, to: range.to, ...(toggles.mine ? { mine: '1' as const } : {}) } }, range);
   const feed = useApi('calendarFeed', { query: { start: range.from, end: range.to, sources: OVERLAY_SOURCES.join(',') } }, range);
 
   const calendars = cals.status === 'ready' ? cals.data.calendars : FALLBACK_CALENDARS;
@@ -181,6 +181,13 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
           />
           <details class="orgcal-filters" open={railOpen}>
             <summary class="orgcal-filters-summary">Calendars and overlays</summary>
+            <fieldset class="orgcal-toggles">
+              <legend class="orgcal-legend">Show</legend>
+              <label class="orgcal-toggle" data-mine>
+                <input type="checkbox" checked={toggles.mine} onChange={() => flip('mine')} />
+                <span class="orgcal-toggle-name">My meetings only</span>
+              </label>
+            </fieldset>
             <fieldset class="orgcal-toggles">
               <legend class="orgcal-legend">Calendars</legend>
               {CAL_KEYS.map((k) => {

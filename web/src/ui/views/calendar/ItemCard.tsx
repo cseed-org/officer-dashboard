@@ -99,6 +99,7 @@ export function ItemCard({
         {repeat && <Fact label="Repeats">{repeat}</Fact>}
         {e.location && <Fact label="Location">{e.location}</Fact>}
         <Fact label="Invites">{e.invitees.length === 0 ? 'Nobody invited' : <Invitees list={e.invitees} />}</Fact>
+        <Answers event={e} />
         {!locked && e.reminders.length > 0 && <Fact label="Reminders">{e.reminders.map((r) => `${reminderText(r.minutes)} (${r.method === 'email' ? 'email' : 'notification'})`).join(', ')}</Fact>}
         <Fact label="Email invitations">{e.sendInvites ? 'On: Google emails guests' : 'Off: guests are added silently'}</Fact>
       </dl>
@@ -136,6 +137,51 @@ export function ItemCard({
         </div>
       )}
     </div>
+  );
+}
+
+const ANSWER: Record<OrgCalendarEvent['attendees'][number]['status'], { label: string; tone: string }> = {
+  accepted: { label: 'Going', tone: 'positive' },
+  tentative: { label: 'Maybe', tone: 'attention' },
+  declined: { label: 'Not going', tone: 'negative' },
+  needsAction: { label: 'No reply', tone: 'info' },
+};
+const ANSWER_ORDER = ['accepted', 'tentative', 'declined', 'needsAction'] as const;
+
+/** Guests' answers from Google, and the viewer's own (they answer in Google Calendar). */
+function Answers({ event: e }: { event: OrgCalendarEvent }) {
+  if (e.attendees.length === 0) return null;
+  const count = (k: (typeof ANSWER_ORDER)[number]) => e.attendees.filter((a) => a.status === k).length;
+  return (
+    <>
+      {e.myStatus && (
+        <Fact label="You">
+          <span class={`badge badge--${ANSWER[e.myStatus].tone}`} data-my-status={e.myStatus}>
+            {ANSWER[e.myStatus].label}
+          </span>{' '}
+          <span class="muted small">Answer from the invitation in your calendar.</span>
+        </Fact>
+      )}
+      <Fact label="Answers">
+        <span class="orgcal-answers" data-answers>
+          {ANSWER_ORDER.filter((k) => count(k) > 0).map((k) => (
+            <span class={`badge badge--${ANSWER[k].tone}`} key={k} data-rsvp={k}>
+              {ANSWER[k].label} {count(k)}
+            </span>
+          ))}
+        </span>
+        <details class="orgcal-answer-list">
+          <summary>Everyone invited ({e.attendees.length})</summary>
+          <ul>
+            {e.attendees.map((a) => (
+              <li key={a.email}>
+                {a.name ?? a.email} <span class={`badge badge--${ANSWER[a.status].tone}`}>{ANSWER[a.status].label}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      </Fact>
+    </>
   );
 }
 
@@ -183,6 +229,7 @@ function InboundCard({
         {e.location && <Fact label="Location">{e.location}</Fact>}
         <Fact label="Organizer">{e.organizerEmail ?? 'Someone outside the club'}</Fact>
         <Fact label="Guests">{e.invitees.length === 0 ? 'Only the club' : <Invitees list={e.invitees} />}</Fact>
+        <Answers event={e} />
       </dl>
       {e.description && <p class="orgcal-desc">{e.description}</p>}
       <Notice tone="info">

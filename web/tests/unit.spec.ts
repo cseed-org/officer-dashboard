@@ -569,3 +569,13 @@ test('org calendar: moving a series to another weekday or toggling all day resen
   expect(ub.until).toBe('2027-06-01');
   expect(meetingBody({ ...ub, allDay: true, endDate: ub.date }, until, ub)).toMatchObject({ allDay: true, rrule: 'RRULE:FREQ=WEEKLY;UNTIL=20270601' });
 });
+
+test('org calendar: an edit sends calendarKey only when the meeting moves calendars (#188)', () => {
+  const ev = orgEvent({});
+  const base = draftOf(ev, '1', 'internal');
+  expect(meetingBody({ ...base, title: 'Renamed' }, ev, base)).not.toHaveProperty('calendarKey');
+  expect(meetingBody({ ...base, calendarKey: 'external' }, ev, base)).toEqual({ calendarKey: 'external' });
+  // New meetings invite by default on both calendars.
+  expect(draftOf(null, '1', 'internal').sendInvites).toBe(true);
+  expect(readToggles(null).mine).toBe(false);
+});

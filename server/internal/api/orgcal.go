@@ -174,7 +174,53 @@ func (c *Ctx) orgEvents() error {
 			out = append(out, items...)
 		}
 	}
+	if err := c.orgFillAttendees(out); err != nil {
+		return err
+	}
+	if v.Get("mine") == "1" {
+		mine := out[:0]
+		for _, e := range out {
+			if e.MyStatus != nil {
+				mine = append(mine, e)
+			}
+		}
+		out = mine
+	}
 	writeJSON(c.W, 200, map[string]any{"events": out, "timezone": "America/Los_Angeles"})
+	return nil
+}
+
+// orgFillAttendees adds who each item invites, with their last answer in Google, and the
+// caller's own answer (myStatus: null when the caller isn't invited).
+func (c *Ctx) orgFillAttendees(list []store.OrgEvent) error {
+	me := ""
+	if c.User != nil {
+		me = c.User.ID
+	}
+	cache := map[string][]store.OrgAttendee{}
+	for i := range list {
+		e := &list[i]
+		people, ok := cache[e.ID]
+		if !ok {
+			var err error
+			if people, err = c.S.db.Read().OrgInviteePeople(c.Context(), e.ID); err != nil {
+				return err
+			}
+			for j := range people {
+				if people[j].Status = e.AttendeeStatus[people[j].Email]; people[j].Status == "" {
+					people[j].Status = "needsAction"
+				}
+			}
+			cache[e.ID] = people
+		}
+		e.Attendees, e.MyStatus = people, nil
+		for _, a := range people {
+			if me != "" && a.UserID != nil && *a.UserID == me {
+				status := a.Status
+				e.MyStatus = &status
+			}
+		}
+	}
 	return nil
 }
 
@@ -362,7 +408,6 @@ func (c *Ctx) orgEventWrite() error {
 		before := *e
 		before.StartsAt, before.EndsAt, before.RRule = clonePtr(e.StartsAt), clonePtr(e.EndsAt), clonePtr(e.RRule)
 		before.TentativeFrom, before.TentativeTo = clonePtr(e.TentativeFrom), clonePtr(e.TentativeTo)
-		oldKey := e.CalendarKey
 		oldRule := ""
 		if e.RRule != nil {
 			oldRule = *e.RRule
@@ -388,9 +433,8 @@ func (c *Ctx) orgEventWrite() error {
 				e.SendInvites = false
 			}
 		}
-		if !create && oldKey != e.CalendarKey {
-			return badRequest("A meeting cannot change calendars; create it in the other calendar")
-		}
+		// A calendarKey change (Internal ⇄ External) moves the meeting in Google too
+		// (events.move, in the drain); validateOrgEvent refuses the locked calendars.
 		checkRule := create || (fields["rrule"] != nil && e.RRule != nil && *e.RRule != oldRule)
 		// A moved start must still fall on a manual rule's BYDAY; pulled rules outside the subset are kept.
 		if !checkRule && fields["startsAt"] != nil && e.RRule != nil && validateOrgRecurrence(*e.RRule, nil) == nil {
@@ -432,6 +476,11 @@ func (c *Ctx) orgEventWrite() error {
 	if err != nil {
 		return err
 	}
+	one := []store.OrgEvent{*out}
+	if err := c.orgFillAttendees(one); err != nil {
+		return err
+	}
+	out = &one[0]
 	c.S.kickOrgCalendar()
 	writeJSON(c.W, 200, map[string]any{"event": out})
 	return nil

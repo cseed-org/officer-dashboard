@@ -42,8 +42,9 @@ export const OVERLAY_SOURCES = OVERLAYS.flatMap((o) => o.sources as readonly str
 
 // ───────────────────────────── Toggles ─────────────────────────────
 
-export type Toggles = Record<OrgCalendarKey | OverlayKey, boolean>;
-export const DEFAULT_TOGGLES: Toggles = { internal: true, external: true, programs: true, events: true, design: true, purchase: true, buildspace: true };
+/** `mine`: only what invites me (My meetings). */
+export type Toggles = Record<OrgCalendarKey | OverlayKey | 'mine', boolean>;
+export const DEFAULT_TOGGLES: Toggles = { internal: true, external: true, programs: true, events: true, design: true, purchase: true, buildspace: true, mine: false };
 const TOGGLES_KEY = 'cseed-orgcal-toggles';
 
 /** Saved toggles merged over the defaults (everything on, overlays included). */

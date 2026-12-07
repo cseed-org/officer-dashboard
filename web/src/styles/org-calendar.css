@@ -83,3 +83,10 @@
 }
 .orgcal-overlay-list {display:grid;gap:6px;margin:0;padding-left:18px;}
 .orgcal .cal-allday {max-height:calc(4 * 26px + 4px);overflow-y:auto;}
+
+/* Guests' answers on an item card (Going, Maybe, Not going, No reply). */
+.orgcal-answers {display:flex;flex-wrap:wrap;gap:4px 12px;}
+.orgcal-answer-list {margin-top:6px;}
+.orgcal-answer-list summary {cursor:pointer;color:var(--muted);font-size:13px;}
+.orgcal-answer-list ul {margin:6px 0 0;padding:0;list-style:none;display:grid;gap:2px;max-height:240px;overflow:auto;}
+.orgcal-answer-list li {display:flex;justify-content:space-between;gap:12px;font-size:13px;}

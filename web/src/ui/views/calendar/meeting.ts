@@ -123,6 +123,7 @@ export function meetingBody(d: Draft, original: OrgCalendarEvent | null, base: D
   // first date is a separate, explicit action ("Move series start" → moveStart).
   const out: PatchBody = {};
   const changed = <K extends keyof Draft>(...keys: K[]) => keys.some((k) => JSON.stringify(d[k]) !== JSON.stringify(base[k]));
+  if (changed('calendarKey')) out.calendarKey = full.calendarKey;
   if (changed('title')) out.title = full.title;
   if (changed('description')) out.description = full.description;
   if (changed('location')) out.location = full.location;
