@@ -489,7 +489,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
           </dl>
         </StepSection>
         <StepSection title={<>Home widgets <span class="onb-count">({picked.size})</span></>} action={editAction(4, 'home widgets')} data-onb-summary="widgets">
-          <p class="onb-sec-note">Calendar: {calendarChoice?.mode === 'calendar' ? 'CSEED calendar' : 'Invites'}. Change this with your widgets or later in Settings.</p>
+          {calendarChoice?.calendarModeAvailable && <p class="onb-sec-note">Calendar: {calendarChoice?.mode === 'calendar' ? 'CSEED calendar' : 'Invites'}. Change this with your widgets or later in Settings.</p>}
           <p class="onb-sec-note" style={{ color: 'var(--text)' }}>
             {picked.size ? onboardingChoices.filter((w) => picked.has(w.id)).map((w) => w.title).join(', ') : <span class="review-empty">None selected</span>}
           </p>
