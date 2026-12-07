@@ -72,6 +72,9 @@ func (s *Service) Run(ctx context.Context, actor *string) error {
 			variables["day"] = now.Add(-24 * time.Hour).Format("2006-01-02")
 		}
 		data, err := s.Client.GraphQL(ctx, analyticsQuery(kind), variables)
+		if err == nil && kind == "traffic-security" {
+			data, err = s.withSecurityEvents(ctx, data, variables)
+		}
 		if err == nil {
 			err = s.DB.Write(ctx, func(q *store.Queries) error {
 				if e := q.SaveSnapshot(ctx, kind, now.Format("2006-01-02"), data, now.UnixMilli()); e != nil {
@@ -165,7 +168,7 @@ countries: rumPageloadEventsAdaptiveGroups(limit: 3, orderBy: [count_DESC], filt
 	case "performance":
 		return `query($account: string!, $start: Time!, $end: Time!) { viewer { accounts(filter: {accountTag: $account}) { rumWebVitalsEventsAdaptiveGroups(limit: 1, filter: {datetime_geq: $start, datetime_lt: $end}) { count quantiles { largestContentfulPaintP75 interactionToNextPaintP75 cumulativeLayoutShiftP75 } } } } }`
 	case "traffic-security":
-		return `query($zone: string!, $start: Time!, $end: Time!) { viewer { zones(filter: {zoneTag: $zone}) { httpRequestsAdaptiveGroups(limit: 1, filter: {datetime_geq: $start, datetime_lt: $end}) { count sum { edgeResponseBytes } } cached: httpRequestsAdaptiveGroups(limit:1,filter:{datetime_geq:$start,datetime_lt:$end,cacheStatus:"hit"}){count} firewallEventsAdaptiveGroups(limit: 10, filter: {datetime_geq: $start, datetime_lt: $end}) { count dimensions { action } } } } }`
+		return `query($zone: string!, $start: Time!, $end: Time!) { viewer { zones(filter: {zoneTag: $zone}) { httpRequestsAdaptiveGroups(limit: 1, filter: {datetime_geq: $start, datetime_lt: $end}) { count sum { edgeResponseBytes } } cached: httpRequestsAdaptiveGroups(limit:1,filter:{datetime_geq:$start,datetime_lt:$end,cacheStatus:"hit"}){count} } } }`
 	default:
 		return `query($account: string!, $start: Time!, $end: Time!, $day: Date!) { viewer { accounts(filter: {accountTag: $account}) { workersInvocationsAdaptive(limit: 1, filter: {datetime_geq: $start, datetime_lt: $end}) { sum { requests errors } quantiles {cpuTimeP50} } d1AnalyticsAdaptiveGroups(limit: 1, filter: {date_geq: $day, date_leq: $day}) { sum { readQueries writeQueries rowsRead rowsWritten } } d1StorageAdaptiveGroups(limit:1,filter:{date_geq:$day,date_leq:$day}) {max {databaseSizeBytes}} } } }`
 	}

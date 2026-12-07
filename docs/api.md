@@ -924,7 +924,8 @@ share one lock; overlapping operations return 409. Permissions are rechecked bef
 Cloudflare configuration is environment-only: `CLOUDFLARE_API_TOKEN`,
 `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`, `D1_DATABASE_ID` (the ID of
 `cseed-membership`). No settings or tokens are sent to the browser. The token needs
-Analytics Read and product dataset access; D1 reads need D1 Read, and member editing
+Zone → Analytics → Read on the configured zone for the Traffic & security widget,
+and product dataset access for account analytics; D1 reads need D1 Read, and member editing
 also needs D1 Edit. A read-only token supports analytics and mirror pulls but cannot
 perform edits. Unset configuration logs a skip for each job and shows Not connected.
 
@@ -935,6 +936,19 @@ last successful data remains available with an error and timestamp. Snapshots up
 widget and UTC date. Account analytics cover the account; traffic/security cover the
 configured zone. Web Analytics reports seven days; other analytics report the prior 24 hours (D1 usage uses the previous UTC date). Demographics stay in the mirror and are never exposed in directory responses. Signup counts include today and 7/30-day windows. If a daily job collides with another operation, it retries in one minute.
 Last sync timestamps are epoch milliseconds, nullable before the first success.
+
+Traffic requests, cache and bandwidth sync independently of security events. Security
+counts appear only when the zone's settings enable `firewallEventsAdaptiveGroups`.
+The by-time dataset is not used because a bounded page of time slices can undercount
+the period. If settings confirm the supported dataset is disabled, the snapshot has
+`data.securityEvents: "unavailable"` and the widget explains the plan requirement.
+Any settings or security-query failure (including `authz`, 429, 5xx or network errors)
+instead saves `"error"` and shows a neutral "Security events unavailable right now" message.
+In both cases requests, cache and bandwidth are saved with a successful traffic sync;
+the security-side error is logged, not recorded as a traffic sync error. Available
+counts use `"available"`; older snapshots may omit the flag. Only a traffic-query
+failure retains the previous traffic snapshot and records a generic sync error.
+GraphQL error messages, paths and codes are logged on the server.
 
 Cloudflare references: [D1 query API](https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/query/),
 [GraphQL datasets](https://developers.cloudflare.com/analytics/graphql-api/features/data-sets/),

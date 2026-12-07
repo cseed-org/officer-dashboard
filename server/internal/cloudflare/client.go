@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -29,6 +30,7 @@ type Client struct {
 	Config  Config
 	HTTP    *http.Client
 	BaseURL string
+	Log     *slog.Logger
 }
 
 func New(cfg Config) *Client {
@@ -201,19 +203,44 @@ func (c *Client) Pull(ctx context.Context) ([]Person, []Submission, error) {
 	return people, submissions, nil
 }
 
+// GraphQLError retains diagnostic details for server logs, never user-facing errors.
+type GraphQLError struct {
+	Message    string `json:"message"`
+	Path       []any  `json:"path"`
+	Extensions struct {
+		Code string `json:"code"`
+	} `json:"extensions"`
+}
+
+type GraphQLErrors []GraphQLError
+
+func (e GraphQLErrors) Error() string {
+	return "Cloudflare analytics query failed (check token permissions and dataset access)"
+}
+
 // GraphQL returns the scoped dataset without exposing credentials or raw API errors.
 func (c *Client) GraphQL(ctx context.Context, query string, variables map[string]any) (json.RawMessage, error) {
 	if !c.AnalyticsConnected() {
 		return nil, ErrNotConnected
 	}
 	var out struct {
-		Data   json.RawMessage   `json:"data"`
-		Errors []json.RawMessage `json:"errors"`
+		Data   json.RawMessage `json:"data"`
+		Errors GraphQLErrors   `json:"errors"`
 	}
 	if err := c.post(ctx, "/graphql", map[string]any{"query": query, "variables": variables}, &out); err != nil {
 		return nil, err
 	}
-	if len(out.Errors) > 0 || len(out.Data) == 0 || string(out.Data) == "null" {
+	if len(out.Errors) > 0 {
+		log := c.Log
+		if log == nil {
+			log = slog.Default()
+		}
+		for _, detail := range out.Errors {
+			log.Warn("Cloudflare GraphQL error", "message", detail.Message, "path", detail.Path, "code", detail.Extensions.Code)
+		}
+		return nil, out.Errors
+	}
+	if len(out.Data) == 0 || string(out.Data) == "null" {
 		return nil, errors.New("Cloudflare analytics query failed (check token permissions and dataset access)")
 	}
 	return out.Data, nil
