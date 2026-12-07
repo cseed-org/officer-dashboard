@@ -213,6 +213,13 @@ Owners hold every permission, so they find every kind. Results are ordered best 
 it, then another field matches), ties broken by kind and recency, and cut to `limit`. No match
 is `{ "results": [] }`. A missing or blank `q`, or a `limit` outside 1–50, is a 400.
 
+## Live typing
+
+`GET /api/live` is a tab's Server-Sent Events stream and `POST /api/live` joins a record, sends
+a draft or leaves; officers' browser sessions only, nothing stored. Protocol, permission scoping
+and limits: [Rich text and live typing](live-typing.md#live-typing). With `LIVE_TYPING=off` both
+answer 404. Long text fields are Markdown under their existing names and limits.
+
 ## Rules the backend enforces
 
 - **Requests.** Every officer can read every request. Only the requester edits or deletes a
