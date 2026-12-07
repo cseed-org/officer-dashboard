@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"officerdashboard/internal/calendar"
+	"strings"
 	"testing"
 	"time"
 )
@@ -71,5 +72,26 @@ func TestWatchSendsTTLAndParsesExpiration(t *testing.T) {
 	ch, err := c.Watch(context.Background(), "access", "org", "id", "https://x/hook", "tok", 7*24*time.Hour)
 	if err != nil || ch.ResourceID != "res" || ch.ExpiresAt != 1700000000000 {
 		t.Fatal(ch, err)
+	}
+}
+
+func TestImportErrorDetail(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(400)
+		_, _ = w.Write([]byte(`{"error":{"message":"Invalid event. Authorization: Bearer header-secret\nSee access_token=query-secret","errors":[{"reason":"invalid","location":"event.id"},{"reason":"badRequest","location":"used-token"}]}}`))
+	})
+	err := c.Request(t.Context(), "used-token", "POST", "/events/import", nil, nil)
+	if !IsStatus(err, 400) || !IsReason(err, "badRequest") {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Invalid event", "invalid", "event.id", "badRequest"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatal(err)
+		}
+	}
+	for _, secret := range []string{"used-token", "header-secret", "query-secret", "Authorization:"} {
+		if strings.Contains(err.Error(), secret) {
+			t.Fatal("credential in error")
+		}
 	}
 }

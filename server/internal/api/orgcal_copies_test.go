@@ -1,11 +1,16 @@
 package api
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"officerdashboard/internal/calendar"
 	"strings"
 	"testing"
 	"time"
 
 	"officerdashboard/internal/orgcal"
+	"officerdashboard/internal/store"
 )
 
 // calendarOfficer switches Priya to CSEED calendar mode and returns her calendar id.
@@ -20,11 +25,14 @@ func TestCalendarCopyLifecycle(t *testing.T) {
 	cal := calendarOfficer(t, e)
 	id := e.meeting(map[string]any{"calendarKey": "external", "title": "Sponsor call", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": true, "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
 	c := e.onlyCopy(f, cal)
+	if c.Organizer == nil || c.Organizer.Email != cal {
+		t.Fatalf("copy organizer = %+v, want %s", c.Organizer, cal)
+	}
 	if c.Summary != "[CSEED] Sponsor call" || !strings.Contains(c.Description, "No reply (1): Priya Shah") || c.Start.DateTime == "" {
 		t.Fatal(c.Summary, c.Description, c.Start)
 	}
 	imports := f.writes("POST", "/events/import")
-	if len(imports) != 1 || imports[0].Body["iCalUID"] == "" || !strings.HasPrefix(imports[0].Path, "/calendars/"+cal+"/") || imports[0].Query != "sendUpdates=none" {
+	if len(imports) != 1 || imports[0].Body["iCalUID"] == nil || imports[0].Body["id"] != nil || imports[0].Body["recurrence"] != nil || !strings.HasPrefix(imports[0].Path, "/calendars/"+cal+"/") || imports[0].Query != "" {
 		t.Fatal(imports)
 	}
 	// Nothing changed: no writes on later passes.
@@ -40,7 +48,7 @@ func TestCalendarCopyLifecycle(t *testing.T) {
 		t.Fatal(c.Summary)
 	}
 	for _, w := range f.writes("POST", "/events/import") {
-		if w.Query != "sendUpdates=none" { // every import, updates included
+		if w.Query != "" { // every import, updates included
 			t.Fatal(w.Query)
 		}
 	}
@@ -301,5 +309,132 @@ func TestCalendarCopyHidesDashboardAddress(t *testing.T) {
 	}
 	if r.str("events", 0, "attendees", 0, "email") != "priya@example.org" || !strings.Contains(c.Description, "No reply (1): priya@example.org") {
 		t.Fatal(string(r.Raw), c.Description)
+	}
+}
+
+func TestGoogleImportFields(t *testing.T) {
+	for _, tc := range []struct{ name, field, change string }{
+		{"missing UID", "iCalUID", `{"iCalUID":""}`},
+		{"both identifiers", "id", `{"id":"abcde"}`},
+		{"sequence out of range", "event", `{"sequence":2147483648}`},
+		{"non-default event", "eventType", `{"eventType":"birthday"}`},
+		{"organizer address", "organizer.email", `{"organizer":{"email":"invalid"}}`},
+		{"guest address", "attendees.email", `{"attendees":[{"email":"invalid"}]}`},
+		{"guest answer", "attendees.responseStatus", `{"attendees":[{"email":"guest@example.com","responseStatus":"maybe"}]}`},
+		{"status", "status", `{"status":"deleted"}`},
+		{"empty recurrence", "recurrence", `{"recurrence":[]}`},
+		{"missing end", "end", `{"end":{}}`},
+		{"local start without zone", "start", `{"start":{"dateTime":"2026-12-01T12:00:00"}}`},
+		{"unknown zone", "end.timeZone", `{"end":{"dateTime":"2026-12-01T13:00:00","timeZone":"unknown"}}`},
+		{"recurring start zone", "start.timeZone", `{"recurrence":["RRULE:FREQ=DAILY"]}`},
+		{"recurring end zone", "end.timeZone", `{"recurrence":["RRULE:FREQ=DAILY"],"start":{"dateTime":"2026-12-01T12:00:00","timeZone":"UTC"}}`},
+		{"implicit reminders", "reminders.useDefault", `{"reminders":{"overrides":[{"method":"popup","minutes":10}]}}`},
+		{"default reminders", "reminders.useDefault", `{"reminders":{"useDefault":true,"overrides":[{"method":"popup","minutes":10}]}}`},
+		{"bad reminder", "reminders.overrides", `{"reminders":{"useDefault":false,"overrides":[{"method":"sms","minutes":10}]}}`},
+		{"too early reminder", "reminders.overrides", `{"reminders":{"useDefault":false,"overrides":[{"method":"popup","minutes":40321}]}}`},
+		{"valid import", "", `{"sequence":1,"organizer":{"email":"org@example.com"},"reminders":{"useDefault":false,"overrides":[{"method":"popup","minutes":10}]}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := map[string]any{"iCalUID": "copy@example.com", "start": map[string]any{"dateTime": "2026-12-01T12:00:00Z"}, "end": map[string]any{"dateTime": "2026-12-01T13:00:00Z"}}
+			if err := json.Unmarshal([]byte(tc.change), &body); err != nil {
+				t.Fatal(err)
+			}
+			if got := invalidImportField(body); got != tc.field {
+				t.Fatalf("invalid field %q, want %q", got, tc.field)
+			}
+		})
+	}
+}
+
+func TestCopyImportNeedsReturnedID(t *testing.T) {
+	google := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("{}"))
+	}))
+	defer google.Close()
+	client := orgcal.Client{OAuth: &calendar.Google{APIBase: google.URL}}
+	s := Server{cfg: Config{Now: time.Now}}
+	if _, _, err := s.writeCopy(t.Context(), client, "token", copyWant{}); err == nil || !strings.Contains(err.Error(), "no event ID") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestImportRequiresCalendarOwnerParticipation(t *testing.T) {
+	const target = "officer@group.calendar.google.com"
+	const org = "org@example.com"
+	fake := &orgFake{events: map[string][]orgcal.Event{}}
+	google := httptest.NewServer(http.HandlerFunc(fake.serve))
+	defer google.Close()
+	client := orgcal.Client{OAuth: &calendar.Google{APIBase: google.URL}}
+	for _, tc := range []struct {
+		name, organizer, guest string
+		wantOK                 bool
+	}{
+		{"owner organizes", target, org, true},
+		{"owner attends", org, target, true},
+		{"owner absent", org, "guest@example.com", false},
+		{"owner absent without guests", org, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := copyEvent{ICalUID: "copy@example.com"}
+			b.Start, b.End = orgcal.Time{Date: "2026-12-07"}, orgcal.Time{Date: "2026-12-08"}
+			b.Organizer = &orgcal.Person{Email: tc.organizer}
+			if tc.guest != "" {
+				b.Attendees = []orgcal.Attendee{{Email: tc.guest}}
+			}
+			err := client.Request(t.Context(), "token", "POST", orgcal.CalendarPath(target)+"/events/import", b, nil)
+			if tc.wantOK {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if !orgcal.IsStatus(err, 400) || !orgcal.IsReason(err, "participantIsNeitherOrganizerNorAttendee") {
+				t.Fatalf("expected owner participation error, got %v", err)
+			}
+		})
+	}
+}
+
+func TestCopyGuestRetryQuotaHoldsBack(t *testing.T) {
+	calls := 0
+	google := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			w.WriteHeader(400)
+			_, _ = w.Write([]byte(`{"error":{"errors":[{"reason":"invalid"}]}}`))
+			return
+		}
+		w.WriteHeader(403)
+		_, _ = w.Write([]byte(`{"error":{"errors":[{"reason":"quotaExceeded"}]}}`))
+	}))
+	defer google.Close()
+	client := orgcal.Client{OAuth: &calendar.Google{APIBase: google.URL}}
+	s := Server{cfg: Config{Now: time.Now}}
+	w := copyWant{row: store.OfficerCopy{CalendarID: "officer@group.calendar.google.com"}}
+	w.body.Attendees = []orgcal.Attendee{{Email: "guest@example.com"}}
+	_, _, err := s.writeCopy(t.Context(), client, "token", w)
+	if calls != 2 || !orgcal.IsReason(err, "quotaExceeded") {
+		t.Fatalf("calls=%d err=%v, want the retry's quota error", calls, err)
+	}
+	if !s.copyFailed(t.Context(), err, w.row) || !s.orgQuotaHeld() {
+		t.Fatal("quota error on the guestless retry did not hold back the pass")
+	}
+}
+
+func TestFakeAllowsFloatingAllDayRecurrence(t *testing.T) {
+	const target = "officer@group.calendar.google.com"
+	fake := &orgFake{events: map[string][]orgcal.Event{}}
+	google := httptest.NewServer(http.HandlerFunc(fake.serve))
+	defer google.Close()
+	client := orgcal.Client{OAuth: &calendar.Google{APIBase: google.URL}}
+	b := copyEvent{ICalUID: "allday@example.com"}
+	b.Organizer = &orgcal.Person{Email: target}
+	b.Recurrence = []string{"RRULE:FREQ=WEEKLY;COUNT=3"}
+	b.Start, b.End = orgcal.Time{Date: "2026-12-07"}, orgcal.Time{Date: "2026-12-08"}
+	if err := client.Request(t.Context(), "token", "POST", orgcal.CalendarPath(target)+"/events/import", b, nil); err != nil {
+		t.Fatalf("all-day recurrence without timeZone: %v", err)
+	}
+	b.ICalUID = "timed@example.com"
+	b.Start, b.End = orgcal.Time{DateTime: "2026-12-07T10:00:00Z"}, orgcal.Time{DateTime: "2026-12-07T11:00:00Z"}
+	if err := client.Request(t.Context(), "token", "POST", orgcal.CalendarPath(target)+"/events/import", b, nil); !orgcal.IsStatus(err, 400) {
+		t.Fatalf("timed recurrence without timeZone: got %v, want 400", err)
 	}
 }
