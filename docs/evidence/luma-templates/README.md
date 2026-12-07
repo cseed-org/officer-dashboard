@@ -10,7 +10,9 @@ The avatar row is shown open (clicked). Width 1440 and 390 CSS pixels, scale 1.
 | --- | --- | --- | --- | --- |
 | Editor, Luma Free | [1440 light](editor-free-1440-light.png) | [1440 dark](editor-free-1440-dark.png) | [390 light](editor-free-390-light.png) | [390 dark](editor-free-390-dark.png) |
 | Editor, Luma Plus | [1440 light](editor-plus-1440-light.png) | [1440 dark](editor-plus-1440-dark.png) | [390 light](editor-plus-390-light.png) | [390 dark](editor-plus-390-dark.png) |
-| Event, Free: status card and hosts open | [1440 light](event-free-1440-light.png) | [1440 dark](event-free-1440-dark.png) | [390 light](event-free-390-light.png) | [390 dark](event-free-390-dark.png) |
-| Event, Free: status card | [1440 light](event-free-luma-1440-light.png) | [1440 dark](event-free-luma-1440-dark.png) | [390 light](event-free-luma-390-light.png) | [390 dark](event-free-luma-390-dark.png) |
-| Event, Plus: status, hosts open | [1440 light](event-plus-1440-light.png) | [1440 dark](event-plus-1440-dark.png) | [390 light](event-plus-390-light.png) | [390 dark](event-plus-390-dark.png) |
-| Event, Plus: guests | [1440 light](event-plus-luma-1440-light.png) | [1440 dark](event-plus-luma-1440-dark.png) | [390 light](event-plus-luma-390-light.png) | [390 dark](event-plus-luma-390-dark.png) |
+| Editor, lead and host teams | [1440 light](editor-hosts-1440-light.png) | [1440 dark](editor-hosts-1440-dark.png) | [390 light](editor-hosts-390-light.png) | [390 dark](editor-hosts-390-dark.png) |
+| Event, Free: status card, hosts open | [1440 light](event-free-1440-light.png) | [1440 dark](event-free-1440-dark.png) | [390 light](event-free-390-light.png) | [390 dark](event-free-390-dark.png) |
+| Event, Free: Luma status unavailable | [1440 light](event-unavailable-1440-light.png) | [1440 dark](event-unavailable-1440-dark.png) | [390 light](event-unavailable-390-light.png) | [390 dark](event-unavailable-390-dark.png) |
+| Event, description | [1440 light](event-description-1440-light.png) | [1440 dark](event-description-1440-dark.png) | [390 light](event-description-390-light.png) | [390 dark](event-description-390-dark.png) |
+| Event, Plus: status card, hosts open | [1440 light](event-plus-1440-light.png) | [1440 dark](event-plus-1440-dark.png) | [390 light](event-plus-390-light.png) | [390 dark](event-plus-390-dark.png) |
+| Event, Plus: guests | [1440 light](event-plus-guests-1440-light.png) | [1440 dark](event-plus-guests-1440-dark.png) | [390 light](event-plus-guests-390-light.png) | [390 dark](event-plus-guests-390-dark.png) |

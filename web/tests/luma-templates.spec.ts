@@ -158,6 +158,11 @@ test('status card: counts, capacity, state and last checked; unavailable keeps t
     await expect(card.getByText('Upcoming')).toBeVisible();
     await expect(card.locator('[data-luma-checked]')).toContainText('Last checked 4 minutes ago');
     await expect(card.getByRole('meter')).toHaveAttribute('aria-valuenow', '84');
+    // The registered tile shows the same figure as the card, never "no Luma id".
+    const tile = page.locator('section[aria-label="Turnout figures"] .kpi').first();
+    await expect(tile).toContainText('211');
+    await expect(tile).toContainText('on Luma');
+    await expect(page.getByText('no Luma id')).toHaveCount(0);
     await page.unroute(`**/api/events/${id}`);
     await withStatus(page, id, { ...freeStatus, unavailable: true, checkedAt: now - 60_000, okAt: now - 3 * 3_600_000 });
     await page.reload();
@@ -178,7 +183,7 @@ test.describe('luma screenshots', () => {
   test.skip(!out, 'set LUMA_SHOTS for PR captures');
   const plusStatus = {
     ...freeStatus, syncError: null, url: 'https://luma.com/demo-night', lumaEventId: 'evt-demo', registered: 96, capacity: 120, registration: 'open', approvalRequired: true,
-    guests: { registered: 104, approved: 96, pending: 5, waitlist: 3, declined: 2, checkedIn: 0 },
+    guests: { registered: 96, approved: 96, pending: 5, waitlist: 3, declined: 2, checkedIn: 0 },
   };
   const guests = {
     guests: [
@@ -206,6 +211,12 @@ test.describe('luma screenshots', () => {
           await editor.locator(`[data-luma-template="${plan}"]`).scrollIntoViewIfNeeded();
           await page.waitForTimeout(300);
           await page.screenshot({ path: shot(`editor-${plan}`), animations: 'disabled' });
+          if (plan === 'free') {
+            // The lead, host teams and host officers, from the top of the lead field.
+            await editor.locator('#ev-host').evaluate((el) => el.closest('.field')!.scrollIntoView({ block: 'start' }));
+            await page.waitForTimeout(300);
+            await page.screenshot({ path: shot('editor-hosts'), animations: 'disabled' });
+          }
         }
         await setPlan(page, 'free');
         const { id } = await hostedEvent(page, 'Demo night', { lumaUrl: `https://lu.ma/demo-${width}-${theme}`, status: 'published' });
@@ -221,11 +232,26 @@ test.describe('luma screenshots', () => {
             await expect(page.locator('[data-host-faces]')).toHaveAttribute('aria-expanded', 'true');
             await page.waitForTimeout(400);
             await page.screenshot({ path: shot(`event-${plan}`), animations: 'disabled' });
-            await page.locator('[data-luma-card]').scrollIntoViewIfNeeded();
-            if (plan === 'plus') await page.locator('[data-luma-guests]').scrollIntoViewIfNeeded();
-            await page.waitForTimeout(200);
-            await page.screenshot({ path: shot(`event-${plan}-luma`), animations: 'disabled' });
+            if (plan === 'plus') {
+              await page.locator('[data-luma-guests]').scrollIntoViewIfNeeded();
+              await page.waitForTimeout(200);
+              await page.screenshot({ path: shot('event-plus-guests'), animations: 'disabled' });
+            } else {
+              // The description, last on the page.
+              await page.locator('[data-event-description]').scrollIntoViewIfNeeded();
+              await page.waitForTimeout(200);
+              await page.screenshot({ path: shot('event-description'), animations: 'disabled' });
+            }
           }
+          // Luma status unavailable: the last good figures, when they were read, the last try.
+          await setPlan(page, 'free');
+          await page.unroute(`**/api/events/${id}`);
+          await withStatus(page, id, { ...freeStatus, unavailable: true, checkedAt: now - 60_000, okAt: now - 3 * 3_600_000 });
+          await page.goto(`/events?id=${id}`);
+          await settle(page);
+          await page.locator('[data-luma-card]').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+          await page.waitForTimeout(200);
+          await page.screenshot({ path: shot('event-unavailable'), animations: 'disabled' });
         } finally {
           await page.request.delete(`/api/events/${id}`);
         }
