@@ -342,8 +342,8 @@ Cloudflared uses its documented [`TUNNEL_TOKEN_FILE`](https://developers.cloudfl
 
 ## Keys saved in the dashboard
 
-An owner can paste four connections into **Settings** → **Advanced** → **Connections**
-instead of editing host files:
+An owner can paste these connections into **Settings** → **Advanced** → **Connections** (the
+Luma key into **Settings** → **Luma**) instead of editing host files:
 
 | Connection | Replaces | File in `secrets/app-managed` |
 |---|---|---|
@@ -351,6 +351,7 @@ instead of editing host files:
 | Discord notifications | `DISCORD_WEBHOOK_URL_FILE` | `discord-webhook-url` |
 | Google OAuth client | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET_FILE` | `google-oauth-client-id`, `google-oauth-client-secret` |
 | Google service account | `GOOGLE_SERVICE_ACCOUNT_JSON_FILE`, `DRIVE_ROOT_FOLDER_ID` | `google-service-account-json`, `drive-root-folder-id` |
+| Luma Plus | `LUMA_API_KEY_FILE` | `luma-api-key`, and `luma-webhook-secret` once the webhook is registered |
 
 Nothing is stored in the database. Each value is one file in `server/deploy/secrets/app-managed`
 (owner 10001, mode 0700), which `compose.cloudflare.yml` mounts read-write at

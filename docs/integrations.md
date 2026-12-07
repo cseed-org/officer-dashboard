@@ -198,9 +198,45 @@ and do not fail the traffic sync.
 
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` connect GraphQL analytics; `CLOUDFLARE_ZONE_ID` scopes zone analytics. Adding `D1_DATABASE_ID` enables the membership integration. Members are mirrored into local SQLite for reads; edits and synchronization use the D1 integration. The UI displays disconnected, loading, partial/error and connected widget states. Configure the token for the intended account, D1 database and analytics resources; credentials stay on the server. See `server/internal/cloudflare/`, `server/internal/cfsync/`, and [API](api.md).
 
+## Luma
+
+**Settings** → **Luma** (Manage connections) sets the club's plan. There is one CSEED Luma
+calendar. Every event can still choose **No Luma** in its editor. All Luma code is in
+`server/internal/lumasync` and `web/src/ui/views/events/luma/`; Luma state is kept in its own
+`luma_*` tables, so switching the plan or turning Luma off leaves events as they are.
+
+- **No Luma.** No Luma UI or status. CSV import and the ingest bot work as before.
+- **Luma Free.** Officers make the event on lu.ma with the handoff kit and paste its link; a
+  new event needs the link unless it is No Luma. The dashboard reads registered, capacity,
+  registration state (open, waitlist, sold out, closed), approval and phase from the public
+  page's server-rendered data. This is unofficial: when the page cannot be read the event
+  shows "Luma status unavailable" with the last good values and when they were checked.
+  Reads are one at a time, at least 5 seconds apart, with a plain User-Agent: every 30
+  minutes until the event ends, then daily for 30 days. **Refresh** reads now (once a
+  minute). CSV import stays the source of attendance.
+- **Luma Plus.** The API key is pasted in Settings and saved as the managed secret file
+  `luma-api-key` (never shown again, never logged, not in backups); **Test** calls
+  `GET /v1/api-keys/get-self`. Publishing an event creates the Luma event (name, time and
+  zone, location, Markdown description, cover); later edits update it. **Register webhook**
+  makes Luma post `event.updated`, `event.canceled`, `guest.registered` and `guest.updated` to
+  `POST /api/hooks/luma`, signed with a secret saved as `luma-webhook-secret`; deliveries are
+  verified, deduplicated by `Webhook-Id`, and older than 5 minutes refused. A change made on
+  Luma applies unless the dashboard's edit is newer (last writer wins); both cases are in the
+  event's history. The event page lists the guests with approve and decline; guests are
+  matched to members by email and copied into the event's attendance. Switching from Free to
+  Plus adopts upcoming published events that already link to Luma, by their Luma id, without
+  changing them.
+- **Alerts.** Half full, sold out and waitlist opened post to the dashboard Discord channel,
+  once per event each; each has its own switch in **Settings** → **Discord**.
+- **Cloudflare Access.** `/api/hooks/luma` must bypass Access, like
+  `/api/hooks/google-calendar` ([Cloudflare](deploy/cloudflare.md)).
+- **Checking against Luma.** `dashboard luma-check --live [-event evt-…] [-page https://lu.ma/…]`
+  reads the key, an event and a public page without changing anything. The tests use a mock
+  built from Luma's OpenAPI spec (`internal/lumasync/lumamock`).
+
 ## Luma handoff kit and Notion
 
-Event planning generates a handoff kit for creating the Luma listing; CSV import then reconciles registrations/check-ins and survey reflections. It is not automatic Luma event publishing. The Notion adapter currently returns an explicit placeholder link and placeholder status; see [Notion integration](notion-integration.md). No live Notion credentials are consumed.
+On Luma Free and No Luma, event planning generates a handoff kit for creating the Luma listing; CSV import then reconciles registrations/check-ins and survey reflections. The Notion adapter currently returns an explicit placeholder link and placeholder status; see [Notion integration](notion-integration.md). No live Notion credentials are consumed.
 
 ## Calendar invitations
 
