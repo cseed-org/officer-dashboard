@@ -62,6 +62,9 @@ type Config struct {
 	// OrgCalendarPushOff (ORG_CALENDAR_PUSH=off) keeps the org calendar on its five-minute
 	// pull: no push channels are opened even on a public https APP_URL.
 	OrgCalendarPushOff bool
+	// OrgCalendarPersonalMode (ORG_CALENDAR_PERSONAL_MODE=1) offers officers the CSEED
+	// calendar delivery mode. Off by default until its operator live check passes.
+	OrgCalendarPersonalMode bool
 	// Google syncs officers' Google Calendars; nil when the OAuth client is not configured.
 	Google *calendar.Google
 	// Notion drafts each event's Notion page. TODO(notion): only the stub exists so far.

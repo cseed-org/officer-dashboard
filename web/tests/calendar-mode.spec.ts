@@ -11,20 +11,40 @@ async function shot(page:Page,name:string,width:number,theme:string) {
   await page.screenshot({path:resolve(dir,`${name}-${width}-${theme}.png`)});
 }
 
+async function modeAvailable(page:Page) {
+  return (await (await page.request.get('/api/me/calendar')).json()).calendarModeAvailable===true;
+}
+
 for(const theme of ['light','dark'] as const) {
-  test(`calendar delivery settings and RSVP (${theme})`,async({page},info)=>{
+  test(`calendar mode hidden while off (${theme})`,async({page},info)=>{
     await useTheme(page,theme);await devLogin(page,'officer');
+    test.skip(await modeAvailable(page),'This server sets ORG_CALENDAR_PERSONAL_MODE=1.');
     await page.goto('/settings#calendar');await settle(page);
     const panel=page.locator('[data-calendar-invites]');
     await expect(panel).toBeVisible();
-    await panel.getByRole('radio',{name:/^CSEED calendar/}).check();
-    await expect(panel).toContainText('Creating');
-    await expect.poll(async()=>(await (await page.request.get('/api/me/calendar')).json()).mode).toBe('calendar');
+    await expect(panel.getByRole('radio')).toHaveCount(0);
+    await expect(page.locator('#officer-calendars')).toHaveCount(0);
+    expect((await page.request.put('/api/me/calendar',{data:{mode:'calendar'}})).status()).toBe(409);
     await panel.scrollIntoViewIfNeeded();
-    await shot(page,'settings',info.project.use.viewport!.width,theme);
-    // Return to email delivery: this local server has no Google connection.
-    await panel.getByRole('radio',{name:/^Invites /}).check();
-    await expect(panel.getByRole('radio',{name:/^Invites /})).toBeChecked();
+    await shot(page,'settings-off',info.project.use.viewport!.width,theme);
+  });
+
+  test(`calendar delivery settings and RSVP (${theme})`,async({page},info)=>{
+    await useTheme(page,theme);await devLogin(page,'officer');
+    // The mode switch needs ORG_CALENDAR_PERSONAL_MODE=1; RSVP works either way.
+    if(await modeAvailable(page)) {
+      await page.goto('/settings#calendar');await settle(page);
+      const panel=page.locator('[data-calendar-invites]');
+      await expect(panel).toBeVisible();
+      await panel.getByRole('radio',{name:/^CSEED calendar/}).check();
+      await expect(panel).toContainText('Creating');
+      await expect.poll(async()=>(await (await page.request.get('/api/me/calendar')).json()).mode).toBe('calendar');
+      await panel.scrollIntoViewIfNeeded();
+      await shot(page,'settings',info.project.use.viewport!.width,theme);
+      // Return to email delivery: this local server has no Google connection.
+      await panel.getByRole('radio',{name:/^Invites /}).check();
+      await expect(panel.getByRole('radio',{name:/^Invites /})).toBeChecked();
+    }
     const r=await page.request.post('/api/orgcal/events',{data:{calendarKey:'internal',title:'CSEED planning',startsAt:'2027-03-10T18:00:00Z',endsAt:'2027-03-10T19:00:00Z',invitees:[{kind:'user',ref:'user-priya'}]}});
     expect(r.ok()).toBe(true);const {event}=await r.json();
     try {
@@ -39,7 +59,8 @@ for(const theme of ['light','dark'] as const) {
   });
 
   test(`calendar delivery onboarding (${theme})`,async({page},info)=>{
-    await useTheme(page,theme);
+    await useTheme(page,theme);await devLogin(page,'officer');
+    test.skip(!await modeAvailable(page),'Needs ORG_CALENDAR_PERSONAL_MODE=1.');
     await devSignIn(page,{user:'user-priya',onboarding:'reset'});
     await page.request.put('/api/me/onboarding',{data:{step:4}});
     await page.goto('/onboarding');
@@ -58,6 +79,7 @@ for(const theme of ['light','dark'] as const) {
     await useTheme(page,theme);await devLogin(page,'coordinator');
     const access=await page.request.get('/api/settings/officer-calendars');
     test.skip(access.status()===403,'Needs Manage connections on the local test coordinator.');
+    test.skip(!await modeAvailable(page),'Needs ORG_CALENDAR_PERSONAL_MODE=1.');
     expect(access.ok()).toBe(true);
     // Provisioning is deliberately disconnected; the table shows Creating until connected.
     await page.request.put('/api/me/calendar',{data:{mode:'calendar'}});

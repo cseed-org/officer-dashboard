@@ -161,6 +161,7 @@ type settings struct {
 	DriveQuotaBytes                  int64
 	ReceiptsDir                      string
 	OrgCalendarPushOff               bool // ORG_CALENDAR_PUSH=off
+	OrgCalendarPersonalMode          bool // ORG_CALENDAR_PERSONAL_MODE=1
 	DevAuth                          bool
 	DevAuthKey                       string
 	TolerancePercent, ToleranceCents string
@@ -216,6 +217,7 @@ func loadSettings(fs *flag.FlagSet, args []string, getenv func(string) string) (
 	s.DriveRoot = env("DRIVE_ROOT_FOLDER_ID", env("GOOGLE_DRIVE_FOLDER_ID", ""))
 	s.ReceiptsDir = env("RECEIPTS_DIR", "")
 	s.OrgCalendarPushOff = strings.EqualFold(env("ORG_CALENDAR_PUSH", ""), "off")
+	s.OrgCalendarPersonalMode = env("ORG_CALENDAR_PERSONAL_MODE", "") == "1"
 	s.ManagedDir, s.Host = env(managed.EnvDir, ""), map[string]string{}
 	for _, key := range managed.Keys() {
 		if getenv(hostValuesKey) == "1" {
@@ -332,7 +334,7 @@ func buildServer(s settings, db *store.DB, log *slog.Logger) (*api.Server, error
 		DB:             db, Now: time.Now, AppURL: s.AppURL, Version: version, Log: log,
 		Tolerance: purchases.ToleranceFromEnv(s.TolerancePercent, s.ToleranceCents),
 		DevAuth:   s.DevAuth, DevAuthKey: s.DevAuthKey,
-		OrgCalendarPushOff: s.OrgCalendarPushOff,
+		OrgCalendarPushOff: s.OrgCalendarPushOff, OrgCalendarPersonalMode: s.OrgCalendarPersonalMode,
 	}
 	if s.DevAuth && !api.DevBuild {
 		log.Warn("DEV_AUTH=1 is ignored: this binary was not built with -tags dev, so /auth/dev does not exist")

@@ -1550,6 +1550,8 @@ export const OfficerCalendarsResponse = z.object({ officers: z.array(OfficerCale
 export const OrgRSVPRequest = z.object({status: z.enum(['accepted','declined','tentative'])});
 export const CalendarSettings = z.object({
   mode: CalendarMode, calendarState: PersonalCalendarState,
+  /** False until the server sets ORG_CALENDAR_PERSONAL_MODE=1: offer only invites. */
+  calendarModeAvailable: z.boolean(),
   accountEmail: z.string().nullable(), calendarEmail: z.string().nullable(), effectiveEmail: z.string().nullable(),
   retiredGoogle: z.object({ accountEmail: z.string().nullable(), retiredAt: IsoDateTime }).nullable(),
 });
