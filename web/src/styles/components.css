@@ -402,7 +402,7 @@ a.cell-title:hover {text-decoration:underline;}
 .segment {border-radius:6px;}
 .dialog, .palette {border-radius:var(--radius-overlay);}
 .drawer {border-radius:var(--radius-overlay) 0 0 var(--radius-overlay);}
-@media (max-width:767px) {.drawer {border-radius:0;}}
+@media (max-width:767px) {.drawer {border-radius:0;border-left:0;}}
 .table-wrap {border-radius:var(--radius-control);}
 .block .table-wrap {border-radius:8px;}
 .dt thead th:first-child {border-top-left-radius:8px;}
@@ -717,6 +717,50 @@ a.stat-tile[data-pressed="true"] {border-color:var(--text);}
 /* Hold the shell's first paint until the saved width is known (the inline script in AppLayout
    clears this once /api/me/prefs answers, or after 1.5s), so it never jumps. */
 html[data-sidebar-wait] .app {visibility:hidden;}
+
+/* Side panels (Drawer.tsx): a drag handle on the left edge (desktop + tablet; phones keep the
+   full-screen sheet) and the width saved per panel. Dragging past 85% previews the full page. */
+.drawer-tools {display:flex;align-items:center;gap:2px;flex:none;}
+.drawer-resize {display:none;}
+@media (min-width: 768px) {
+  dialog.drawer.is-sized {width:min(var(--drawer-w), 85vw);}
+  dialog.drawer.is-snap {width:calc(100vw - var(--sidebar));}
+  .drawer-resize {display:block;position:absolute;z-index:2;top:0;bottom:0;left:0;width:8px;cursor:col-resize;touch-action:none;}
+  .drawer-resize::after {content:'';position:absolute;top:0;bottom:0;left:0;width:2px;background:transparent;transition:background-color var(--dur-1) ease;}
+  .drawer-resize:hover::after, .drawer-resize:focus-visible::after, .drawer.is-resizing .drawer-resize::after {background:var(--brand);}
+  .drawer-resize:focus-visible {outline:none;}
+  .drawer.is-resizing, .drawer.is-resizing * {cursor:col-resize !important;user-select:none;}
+  .drawer.is-resizing {transition:none;}
+  /* Past 85%: the panel's content fades under a pill pinned at its top. */
+  .drawer.is-snap .drawer-inner {opacity:.45;transition:opacity var(--dur-1) ease;}
+  .drawer-snap-hint {position:absolute;z-index:3;top:16px;left:50%;transform:translateX(-50%);padding:6px 10px;border-radius:var(--radius-control);background:var(--accent);color:var(--accent-ink);font-size:.8125rem;white-space:nowrap;pointer-events:none;}
+}
+/* A record's own link (/events/<id>): the panel's dialog shows in the page, non-modal, at a
+   readable width, and the rest of the page is hidden. Only what is, holds or sits in an open
+   dialog stays, so a dialog opened over the page (a confirm step) is never hidden. */
+.main:has(.drawer--page[open]) :not(:has(dialog[open]), dialog[open], dialog[open] *) {display:none;}
+dialog.drawer.drawer--page {position:static;inset:auto;width:100%;max-width:880px;height:auto;max-height:none;margin:0 auto;padding:0;border:0;border-radius:0;box-shadow:none;background:transparent;overflow:visible;animation:none;transition:none;}
+.drawer--page .drawer-inner {height:auto;}
+.drawer--page .drawer-head {padding:0 0 12px;}
+.drawer--page .drawer-body {padding:0 0 32px;overflow:visible;}
+/* A panel can be narrower than the viewport rules expect (380px): its stat tiles wrap to fit. */
+@media (min-width:768px) {.drawer :is(.kpis--4, .stat-tiles[data-count]) {grid-template-columns:repeat(auto-fit, minmax(150px, 1fr));}}
+/* One header on every full page: Back to <list> and the page buttons, then the eyebrow and a
+   28px title (21.6px on phone), all from the content edge. PersonDrawer's hero follows suit. */
+.record-bar {display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:36px;margin-bottom:16px;}
+.record-back {display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:.875rem;text-decoration:none;}
+.record-back:hover {color:var(--text);}
+.record-back .icon {transform:rotate(90deg);}
+.record-bar-tools {display:flex;align-items:center;gap:4px;}
+.record-btn {display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:4px 10px;color:var(--muted);}
+.record-btn:hover {color:var(--text);background:var(--hover);}
+.record-btn .icon {width:16px;height:16px;}
+.drawer--page :is(.drawer-head h2, .person-id h2) {font-size:1.75rem;line-height:1.2;}
+@media (max-width:639px) {
+  .record-btn {padding:4px 8px;}
+  .record-btn-label {display:none;}
+  .drawer--page :is(.drawer-head h2, .person-id h2) {font-size:1.35rem;}
+}
 
 /* V0.10 sidebar People folder. Height animates with the grid 1fr -> 0fr trick (no measuring);
    base.css removes the transitions under prefers-reduced-motion. */
