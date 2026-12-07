@@ -56,6 +56,9 @@ test('drag the left edge to resize; the width is remembered per panel; the arrow
   const up = await drag(page, box.x - 200);
   await up();
   await expect.poll(() => width(page)).toBe(960);
+  // Charts reflow at their own height instead of zooming with the panel.
+  const chart = openDialog(page).locator('.line-chart svg').first();
+  await expect.poll(async () => Math.round((await chart.boundingBox())!.height)).toBe(220);
   expect(await page.evaluate(() => localStorage.getItem('cseed-drawer-w:event-panel'))).toBe('960');
 
   // Clamped: never under 380px.
@@ -88,6 +91,12 @@ test('drag the left edge to resize; the width is remembered per panel; the arrow
   // Double-click goes back to the default width.
   await handle(page).dblclick();
   await expect.poll(() => width(page)).toBe(760);
+  // A width saved in a wider window: the handle reports the width the panel really has.
+  await page.keyboard.press('End');
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await expect(handle(page)).toHaveAttribute('aria-valuemax', '850');
+  await expect(handle(page)).toHaveAttribute('aria-valuenow', '850');
+  await page.setViewportSize({ width: 1440, height: 900 });
   expect(expected(errors)).toEqual([]);
 });
 
@@ -150,8 +159,10 @@ test('the header button and Ctrl/Cmd+Enter open the full page; copy link and bac
   await expect(page).toHaveURL(/\/requests\/req-0005$/);
   await expect(pageDialog(page)).toBeVisible();
 
-  // Close on the page goes to the list.
-  await pageDialog(page).getByRole('button', { name: 'Close' }).click();
+  // One page header: Back to the list, labelled buttons, no close button.
+  await expect(pageDialog(page).getByRole('button', { name: 'Close' })).toHaveCount(0);
+  await expect(pageDialog(page).locator('[data-drawer-collapse]')).toContainText('Open in side panel');
+  await pageDialog(page).getByRole('link', { name: 'Back to Requests & Finance' }).click();
   await expect(page).toHaveURL(/\/finance$/);
   await expect(openDialog(page)).toHaveCount(0);
   await expect(page.locator('.page-header')).toBeVisible();
@@ -256,4 +267,27 @@ test('live typing reaches the full page: the panel and the page are the same pre
     await a.ctx.close();
     await b.ctx.close();
   }
+});
+
+test('a dialog opened over a full page shows above it, and Cancel returns to the page', async ({ page }) => {
+  desktop();
+  const errors = watchErrors(page);
+  await devLogin(page, 'coordinator');
+  await page.goto('/officers/user-priya');
+  await settle(page);
+  await expect(pageDialog(page)).toBeVisible();
+  await expect(pageDialog(page).getByRole('link', { name: 'Back to Board/Officers' })).toBeVisible();
+  await pageDialog(page).getByRole('tab', { name: 'Manage', exact: true }).click();
+  await pageDialog(page).getByRole('button', { name: 'Deactivate officer' }).click();
+  const confirm = page.locator('dialog#confirm');
+  await expect(confirm).toBeVisible();
+  await expect.poll(() => confirm.evaluate((d) => d.matches(':modal'))).toBe(true);
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(confirm).toBeHidden();
+  await expect(pageDialog(page)).toBeVisible();
+  await expect(page).toHaveURL(/\/officers\/user-priya$/);
+  // The page still takes clicks: back to the Overview tab.
+  await pageDialog(page).getByRole('tab', { name: 'Overview', exact: true }).click();
+  await expect(pageDialog(page).getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute('aria-selected', 'true');
+  expect(expected(errors)).toEqual([]);
 });

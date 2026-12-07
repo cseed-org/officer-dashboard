@@ -638,7 +638,7 @@ test('D-51: record links map to their list page and panel parameter, and back', 
   expect(recordAt('/requests/a%20b/')).toMatchObject({ id: 'a b', route: { list: '/finance', param: 'id' } });
   expect(recordAt('/buildspace/projects/bs-moss')).toMatchObject({ id: 'bs-moss', route: { param: 'project' } });
   expect(recordAt('/buildspace/bs-person-01')).toMatchObject({ id: 'bs-person-01', route: { param: 'person' } });
-  for (const p of ['/events', '/events/', '/events/import', '/requests/new', '/buildspace/projects', '/finance/x', '/events/a/b', '/events/.env', '/events/%E0%A4%A']) expect(recordAt(p), p).toBeNull();
+  for (const p of ['/events', '/events/', '/events/import', '/requests/new', '/buildspace/projects', '/finance/x', '/events/a/b', '/events/.env', '/events/%E0%A4%A', '/events/%69mport', '/requests/a%2Fb', '/events/%2e%2e']) expect(recordAt(p), p).toBeNull();
   expect(pageOf('/requests/r1')).toBe('/finance');
   expect(pageOf('/events/')).toBe('/events');
   expect(listUrl(new URL('/buildspace/programs/p1?x=1', O)).href).toBe(`${O}/buildspace-launchpad?x=1&tab=programs&program=p1`);

@@ -31,6 +31,18 @@ function saveWidth(id: string, w: number | null) {
 /** A drawer's full-page link and its controls; null outside a drawer or without a record. */
 const PageContext = createContext<{ href: string; page: boolean; expand: () => void; collapse: () => void } | null>(null);
 
+/** The labelled page buttons (the label hides below 640px; the accessible name stays). */
+function PageButton({ icon, label, data, onClick }: { icon: 'check' | 'link' | 'panel-right'; label: string; data: string; onClick: () => void }) {
+  return (
+    <button type="button" class="btn btn--text record-btn" aria-label={label} title={label} {...{ [data]: '' }} onClick={onClick}>
+      <Icon name={icon} />
+      <span class="record-btn-label" aria-hidden="true">
+        {label}
+      </span>
+    </button>
+  );
+}
+
 /**
  * Open as full page (in a panel), or Copy link and Open in side panel (on the page). Drawer's
  * header has them; a `bare` drawer's own header places them (PersonDrawer).
@@ -55,12 +67,8 @@ export function DrawerPageButtons() {
   };
   return (
     <>
-      <button type="button" class="icon-btn" data-drawer-copy-link aria-label={copied ? 'Link copied' : 'Copy link'} title={copied ? 'Link copied' : 'Copy link'} onClick={copy}>
-        <Icon name={copied ? 'check' : 'link'} />
-      </button>
-      <button type="button" class="icon-btn" data-drawer-collapse aria-label="Open in side panel" title="Open in side panel" onClick={c.collapse}>
-        <Icon name="panel-right" />
-      </button>
+      <PageButton icon={copied ? 'check' : 'link'} label={copied ? 'Link copied' : 'Copy link'} data="data-drawer-copy-link" onClick={copy} />
+      <PageButton icon="panel-right" label="Open in side panel" data="data-drawer-collapse" onClick={c.collapse} />
     </>
   );
 }
@@ -111,6 +119,8 @@ export function Drawer({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  /** Set while switching between panel and page: the close() that switch makes is not a close. */
+  const switching = useRef(false);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
@@ -127,6 +137,12 @@ export function Drawer({
     const u = listUrl(new URL(location.href));
     navigate(u.pathname + u.search);
   };
+  /** The list the page belongs to (Back to Events). */
+  const back = () => {
+    const u = listUrl(new URL(location.href));
+    if (route) u.searchParams.delete(route.param);
+    return u.pathname + u.search;
+  };
 
   // Remembered width (desktop and tablet).
   const resizable = kind === 'drawer';
@@ -135,7 +151,18 @@ export function Drawer({
   const [drag, setDrag] = useState<{ w: number; snap: boolean } | null>(null);
   /** The rendered width, for the handle's aria-valuenow. */
   const [shown, setShown] = useState<number | undefined>();
-  const measure = () => requestAnimationFrame(() => ref.current?.open && setShown(Math.round(ref.current.getBoundingClientRect().width)));
+  const [max, setMax] = useState<number | undefined>();
+  const measure = () =>
+    requestAnimationFrame(() => {
+      setMax(maxWidth());
+      if (ref.current?.open) setShown(Math.round(ref.current.getBoundingClientRect().width));
+    });
+  // The saved width can exceed 85% of a smaller window (CSS clamps it): re-measure on resize.
+  useEffect(() => {
+    if (!open || !resizable) return;
+    addEventListener('resize', measure);
+    return () => removeEventListener('resize', measure);
+  }, [open, resizable]);
   useEffect(() => setWidth(resizable ? savedWidth(id) : null), [id, resizable]);
   const commitWidth = (w: number | null) => {
     setWidth(w);
@@ -150,15 +177,19 @@ export function Drawer({
     const focusTitle = () => requestAnimationFrame(() => d.querySelector<HTMLElement>(`#${id}-title`)?.focus());
     const modal = d.matches(':modal');
     if (open && !page && !modal) {
-      // A close() here (leaving the page) fires a close event after the dialog reopened: ignored below.
-      if (d.open) d.close();
-      else opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+      if (d.open) {
+        switching.current = true; // leaving the page
+        d.close();
+      } else opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
       d.showModal();
       html.classList.add('has-modal');
       focusTitle();
       measure();
     } else if (open && page && (modal || !d.open)) {
-      if (d.open) d.close();
+      if (d.open) {
+        switching.current = true;
+        d.close();
+      }
       d.show();
       html.classList.toggle('has-modal', !!document.querySelector('dialog:modal'));
       scrollTo(0, 0);
@@ -232,6 +263,28 @@ export function Drawer({
       <Icon name="close" />
     </button>
   );
+  // A full page's own bar: back to its list, Copy link and Open in side panel (no close button).
+  const pageBar =
+    page && route ? (
+      <nav class="record-bar" aria-label="Page">
+        <a
+          class="record-back"
+          href={back()}
+          data-record-back
+          onClick={(e) => {
+            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            e.preventDefault();
+            navigate(back());
+          }}
+        >
+          <Icon name="chevron-down" size={16} />
+          Back to {route.label}
+        </a>
+        <div class="record-bar-tools">
+          <DrawerPageButtons />
+        </div>
+      </nav>
+    ) : null;
   const ctx = href && route && recordId ? { href, page, expand, collapse } : null;
 
   return (
@@ -244,8 +297,10 @@ export function Drawer({
         aria-labelledby={`${id}-title`}
         data-record-page={page ? '' : undefined}
         onClose={() => {
-          const d = ref.current;
-          if (d?.open) return; // reopened as a panel or a page: not a close
+          if (switching.current) {
+            switching.current = false;
+            return;
+          }
           if (!document.querySelector('dialog:modal')) document.documentElement.classList.remove('has-modal');
           if (opener.current?.isConnected) opener.current.focus();
           opener.current = null;
@@ -265,9 +320,13 @@ export function Drawer({
         }}
       >
         {bare ? (
-          <div class={`${kind}-inner`}>{open ? children : null}</div>
+          <div class={`${kind}-inner`}>
+            {pageBar}
+            {open ? children : null}
+          </div>
         ) : (
           <div class={`${kind}-inner`}>
+            {pageBar}
             <header class={`${kind}-head`}>
               <div class={`${kind}-heading`}>
                 {eyebrow && <span class="eyebrow">{eyebrow}</span>}
@@ -275,7 +334,7 @@ export function Drawer({
                   {title}
                 </h2>
               </div>
-              {kind === 'drawer' ? (
+              {page ? null : kind === 'drawer' ? (
                 <div class="drawer-tools">
                   <DrawerPageButtons />
                   {closeButton}
@@ -298,16 +357,20 @@ export function Drawer({
             aria-label="Resize panel"
             aria-controls={id}
             aria-valuemin={DRAWER_MIN}
-            aria-valuemax={typeof innerWidth === 'number' ? maxWidth() : undefined}
-            aria-valuenow={drag?.w ?? width ?? shown}
+            aria-valuemax={max}
+            aria-valuenow={drag?.w ?? shown}
             tabIndex={0}
             title={href ? 'Drag to resize · drag all the way to open as a page' : 'Drag to resize'}
             onPointerDown={onPointerDown}
             onKeyDown={onResizeKey}
             onDblClick={() => commitWidth(null)}
           >
-            {drag?.snap && <span class="drawer-snap-hint">Release to open as a page</span>}
           </div>
+        )}
+        {drag?.snap && (
+          <span class="drawer-snap-hint" aria-hidden="true">
+            Release to open as a page
+          </span>
         )}
       </dialog>
     </PageContext.Provider>

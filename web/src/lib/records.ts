@@ -12,6 +12,8 @@ export interface RecordRoute {
   list: string;
   /** The query parameter the list page opens the panel with. */
   param: string;
+  /** The list page's name, for the page's "Back to …" link (the sidebar's label). */
+  label: string;
   /** Segments under `prefix` that are not ids. */
   reserved?: string[];
   /** Fixed parameters the panel also needs (its tab). */
@@ -19,15 +21,15 @@ export interface RecordRoute {
 }
 
 export const RECORD_ROUTES: RecordRoute[] = [
-  { prefix: '/events', list: '/events', param: 'id', reserved: ['import'] },
-  { prefix: '/requests', list: '/finance', param: 'id', reserved: ['new'] },
-  { prefix: '/design', list: '/design', param: 'id' },
-  { prefix: '/members', list: '/members', param: 'person' },
-  { prefix: '/officers', list: '/officers', param: 'person' },
-  { prefix: '/contacts', list: '/contacts', param: 'person' },
-  { prefix: '/buildspace', list: '/buildspace-launchpad', param: 'person', reserved: ['projects', 'programs'] },
-  { prefix: '/buildspace/projects', list: '/buildspace-launchpad', param: 'project' },
-  { prefix: '/buildspace/programs', list: '/buildspace-launchpad', param: 'program', extra: { tab: 'programs' } },
+  { prefix: '/events', list: '/events', param: 'id', label: 'Events', reserved: ['import'] },
+  { prefix: '/requests', list: '/finance', param: 'id', label: 'Requests & Finance', reserved: ['new'] },
+  { prefix: '/design', list: '/design', param: 'id', label: 'Design' },
+  { prefix: '/members', list: '/members', param: 'person', label: 'Members' },
+  { prefix: '/officers', list: '/officers', param: 'person', label: 'Board/Officers' },
+  { prefix: '/contacts', list: '/contacts', param: 'person', label: 'External Contacts' },
+  { prefix: '/buildspace', list: '/buildspace-launchpad', param: 'person', label: 'Buildspace + Launchpad', reserved: ['projects', 'programs'] },
+  { prefix: '/buildspace/projects', list: '/buildspace-launchpad', param: 'project', label: 'Buildspace + Launchpad' },
+  { prefix: '/buildspace/programs', list: '/buildspace-launchpad', param: 'program', label: 'Programs', extra: { tab: 'programs' } },
 ];
 
 const trim = (p: string) => p.replace(/\/+$/, '') || '/';
@@ -37,14 +39,15 @@ export function recordAt(pathname: string): { route: RecordRoute; id: string } |
   const p = trim(pathname);
   const i = p.lastIndexOf('/');
   if (i <= 0) return null;
-  const seg = p.slice(i + 1);
   const route = RECORD_ROUTES.find((r) => r.prefix === p.slice(0, i));
-  if (!route || !seg || seg.startsWith('.') || route.reserved?.includes(seg)) return null;
+  let id: string;
   try {
-    return { route, id: decodeURIComponent(seg) };
+    id = decodeURIComponent(p.slice(i + 1)); // checked decoded, as the Go server does
   } catch {
     return null;
   }
+  if (!route || !id || id.startsWith('.') || id.includes('/') || route.reserved?.includes(id)) return null;
+  return { route, id };
 }
 
 /** The page that serves a path: a record's list page, else the path itself. */
