@@ -164,8 +164,14 @@ func (q *Queries) OrgACLGeneration(ctx context.Context) (int64, error) {
 // active user (the WHERE clause keeps only active users with an address).
 const orgInviteeJoin = `(i.kind='user' AND i.ref=u.id) OR (i.kind='subteam' AND EXISTS(SELECT 1 FROM officer_subteams p WHERE p.user_id=u.id AND p.subteam_id=i.ref)) OR i.kind='all'`
 
-// orgInviteAddress is where an officer's invites go: their calendar email, else their account email.
-const orgInviteAddress = `CASE WHEN u.calendar_mode='calendar' THEN coalesce((SELECT google_calendar_id FROM officer_calendars WHERE user_id=u.id),'') ELSE coalesce(u.calendar_email, lower(trim(u.email))) END`
+// orgInviteAddress is where an officer's invites go: their calendar email, else their account
+// email. A CSEED-calendar officer gets a dashboard-only key (OfficerCopyAddress) instead: they
+// get copies, never a Google invitation.
+const orgInviteAddress = `CASE WHEN u.calendar_mode='calendar' THEN u.id||'` + OfficerCopyDomain + `' ELSE coalesce(u.calendar_email, lower(trim(u.email))) END`
+
+// OfficerCopyDomain ends the dashboard-only address of an officer in CSEED calendar mode.
+// Their answers are stored under it; it never goes to Google.
+const OfficerCopyDomain = "@officer-calendar.invalid"
 
 // OrgInviteeEmails expands invitees against the live roster when a job is sent: each
 // officer's invite address plus the plain email rows, sorted and unique.
@@ -184,20 +190,20 @@ func (q *Queries) OrgInviteeEmails(ctx context.Context, id string) ([]string, er
 // OrgInviteePeople is OrgInviteeEmails with the officer behind each address (when there is
 // one), sorted by address. Status is left empty.
 func (q *Queries) OrgInviteePeople(ctx context.Context, id string) ([]OrgAttendee, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT DISTINCT u.id, u.name, `+orgInviteAddress+` FROM org_cal_invitees i JOIN users u ON `+orgInviteeJoin+`
+	rows, err := q.q.QueryContext(ctx, `SELECT DISTINCT u.id, u.name, `+orgInviteAddress+`, coalesce(u.calendar_email, lower(trim(u.email))) FROM org_cal_invitees i JOIN users u ON `+orgInviteeJoin+`
  WHERE i.event_id=? AND u.active=1 AND coalesce(u.calendar_email,u.email) IS NOT NULL`, id)
 	if err != nil {
 		return nil, err
 	}
 	byEmail := map[string]OrgAttendee{}
 	for rows.Next() {
-		var uid, name, email string
-		if err = rows.Scan(&uid, &name, &email); err != nil {
+		var uid, name, email, real string
+		if err = rows.Scan(&uid, &name, &email, &real); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		if strings.Contains(email, "@") {
-			byEmail[email] = OrgAttendee{Email: email, UserID: &uid, Name: &name}
+			byEmail[email] = OrgAttendee{Email: email, UserID: &uid, Name: &name, RealEmail: real}
 		}
 	}
 	if err = closeRows(rows); err != nil {

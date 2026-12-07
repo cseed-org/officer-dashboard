@@ -88,8 +88,8 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	err = nil
 	switch cmd {
-	case "calendar-guest-check":
-		err = calendarGuestCheckCmd(args, getenv, stdout, log)
+	case "calendar-copy-check":
+		err = calendarCopyCheckCmd(args, getenv, stdout, log)
 	case "verify-discord":
 		var s settings
 		s, err = loadSettings(flag.NewFlagSet(cmd, flag.ContinueOnError), args, getenv)

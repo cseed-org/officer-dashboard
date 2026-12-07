@@ -230,6 +230,9 @@ func (s *Server) syncOrgLocked(ctx context.Context) error {
 			return err
 		}
 	}
+	if err = s.syncOfficerCopies(ctx, client, token); err != nil {
+		return err
+	}
 	s.orgSyncChannels(ctx, client, token, orgWatchTargets(cals))
 	return nil
 }

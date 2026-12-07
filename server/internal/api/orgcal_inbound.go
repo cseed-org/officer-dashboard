@@ -211,6 +211,9 @@ func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token
 	if err != nil {
 		return err
 	}
+	if want, err = s.inboundAddresses(ctx, want); err != nil {
+		return err
+	}
 	for attempt := 0; ; attempt++ {
 		g, err := client.Get(ctx, token, orgInbox, *e.InboundGoogleID)
 		if orgcal.IsStatus(err, 404) || orgcal.IsStatus(err, 410) {
@@ -225,7 +228,7 @@ func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token
 		}
 		attendees := append([]orgcal.Attendee{}, g.Attendees...)
 		for _, email := range want {
-			if !have[email] {
+			if email != "" && !have[email] {
 				attendees = append(attendees, orgcal.Attendee{Email: email, ResponseStatus: "needsAction"})
 			}
 		}
@@ -317,4 +320,27 @@ func (c *Ctx) orgInboundWrite(ctx context.Context, q *store.Queries, e *store.Or
 		e.Invitees = list
 	}
 	return enqueue, nil
+}
+
+// inboundAddresses swaps a CSEED calendar officer's dashboard-only address for their email:
+// copies are of club meetings only, so someone else's meeting invites the email. An
+// officer who is gone, or has no email, is left out ("").
+func (s *Server) inboundAddresses(ctx context.Context, want []string) ([]string, error) {
+	for i, email := range want {
+		if personalGuest.Attends(email) {
+			continue
+		}
+		want[i] = ""
+		pc, err := s.db.Read().OfficerCalendar(ctx, strings.TrimSuffix(email, store.OfficerCopyDomain))
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if pc.Email != nil {
+			want[i] = *pc.Email
+		}
+	}
+	return want, nil
 }

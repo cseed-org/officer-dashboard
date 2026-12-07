@@ -11,11 +11,11 @@ import (
 	"time"
 )
 
-func calendarGuestCheckCmd(args []string, getenv func(string) string, out io.Writer, log *slog.Logger) error {
+func calendarCopyCheckCmd(args []string, getenv func(string) string, out io.Writer, log *slog.Logger) error {
 	if !api.DevBuild {
-		return errors.New("calendar-guest-check requires a binary built with -tags dev")
+		return errors.New("calendar-copy-check requires a binary built with -tags dev")
 	}
-	s, err := loadSettings(flag.NewFlagSet("calendar-guest-check", flag.ContinueOnError), args, getenv)
+	s, err := loadSettings(flag.NewFlagSet("calendar-copy-check", flag.ContinueOnError), args, getenv)
 	if err != nil {
 		return err
 	}
@@ -33,5 +33,5 @@ func calendarGuestCheckCmd(args []string, getenv func(string) string, out io.Wri
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	return srv.CheckCalendarGuest(ctx, out)
+	return srv.CheckCalendarCopy(ctx, out)
 }
