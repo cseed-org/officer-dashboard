@@ -204,6 +204,9 @@ and do not fail the traffic sync.
 calendar. Every event can still choose **No Luma** in its editor. All Luma code is in
 `server/internal/lumasync` and `web/src/ui/views/events/luma/`; Luma state is kept in its own
 `luma_*` tables, so switching the plan or turning Luma off leaves events as they are.
+Until an owner chooses a plan, the club is on Free, and Settings shows "Free (default)". A
+chosen No Luma is kept. Plus without an API key runs as Free ("Free (no Plus key)") until a
+key is saved; then Plus starts with no further step.
 
 - **No Luma.** No Luma UI or status. CSV import and the ingest bot work as before.
 - **Luma Free.** Officers make the event on lu.ma with the handoff kit and paste its link; a

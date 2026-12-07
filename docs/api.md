@@ -877,7 +877,7 @@ no permission adds event powers except changing a host and marking design not ne
   `draft`; events created by a Luma import or ingest are `published` (so are the rows that
   existed before migration 0009). `description` (≤ 5000), `capacity` (1–100000),
   `hostSubteamId` (a `subteams` id; the name comes back as `hostSubteam`), `hostUserId`.
-  `GET /api/lookups` lists `subteams`, active `hosts` and the club's `lumaPlan` for the editor.
+  `GET /api/lookups` lists `subteams`, active `hosts` and the Luma plan in force (`lumaPlan`) for the editor.
 - **Hosts and lead.** `hostTeamIds` (≤ 20) and `hostOfficerIds` (≤ 50) replace the event's
   host teams and host officers; lists return `hostTeams` and `hostOfficers` (lead first), the
   detail `hostProfiles`. `hostUserId` is the lead: it defaults to the caller on create, is
@@ -1224,7 +1224,7 @@ No route returns a saved secret, and request bodies are not logged or audited. C
 audited as `connection.updated` and `connection.cleared` with the connection name, the
 actor, the source and the non-secret values.
 
-- `GET /api/settings/luma` and `PUT /api/settings/luma` (`{plan}`) read and set the Luma plan; `PUT /api/settings/luma/key` (`{apiKey}`) saves the Plus key as a managed secret file and `DELETE` removes it; `POST /api/settings/luma/test` calls Luma's `GET /v1/api-keys/get-self` and returns `{ok, message}`; `POST /api/settings/luma/webhook` registers the webhook. All need Manage connections in a browser session. The key is never returned or audited.
+- `GET /api/settings/luma` and `PUT /api/settings/luma` (`{plan}`) read and set the Luma plan; the answer also has `effectivePlan` and `planReason` (`chosen`, `default`, `no_key`); `PUT /api/settings/luma/key` (`{apiKey}`) saves the Plus key as a managed secret file and `DELETE` removes it; `POST /api/settings/luma/test` calls Luma's `GET /v1/api-keys/get-self` and returns `{ok, message}`; `POST /api/settings/luma/webhook` registers the webhook. All need Manage connections in a browser session. The key is never returned or audited.
 - `GET /api/settings/discord-messages` lists Discord message settings for browser sessions with Manage connections.
 - `PUT /api/settings/discord-messages` updates the supplied `{messages: {<id>: boolean}}` entries and audits each change. Locked messages stay on.
 - `POST /api/settings/discord-messages/{id}/test` sends a labeled sample for a dashboard channel message and returns `{ok, message}`.
