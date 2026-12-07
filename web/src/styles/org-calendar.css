@@ -287,10 +287,9 @@
 .oc-ed-guests {display:grid;gap:10px;}
 .oc-ed-guests .field-label {font-size:12px;color:var(--muted);}
 .oc-ed-switch {display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:32px;font-size:13px;cursor:pointer;}
-/* Notes (#213 replaces the field itself): aligned with the rows, its label quiet. */
+/* The description (#213's rich text field): aligned with the rows, its label quiet. */
 .oc-ed > .field {padding-left:30px;}
 .oc-ed > .field > .field-label {font-size:12px;font-weight:400;color:var(--muted);}
-.oc-ed .textarea {min-height:56px;height:56px;border-color:var(--line);font-size:13px;}
 .oc-ed-more {display:grid;gap:14px;margin:4px 0 0 30px;padding:12px 0 2px;border-top:1px solid var(--line);}
 .oc-ed-more .fieldset {margin:0;padding:0;border:0;}
 .oc-ed-more .fieldset > legend {margin-bottom:6px;font-size:12px;font-weight:500;color:var(--muted);}
