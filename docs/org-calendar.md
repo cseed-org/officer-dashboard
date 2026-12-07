@@ -182,6 +182,7 @@ items as a soft tint of their calendar's hue with a coloured dot and dark text.
   **Week / Month / Agenda** tabs and **New**. Week is the default. The last view chosen is kept
   in this browser (`localStorage` `cseed-orgcal-view`); a `?view=` link still wins. The period
   lives in the URL (`?view=week&w=2027-03-08`, `?view=month&m=2027-03`), so links and Back work.
+  A link to one item (`?id=`, as in Google event descriptions) moves to that item's week or month.
 - **Left panel:** a small month to jump to a date, **My meetings only**, one swatch per calendar
   (Weekly Programs and Events carry a lock) and three dashboard overlays from
   `/api/calendar/feed`: design deadlines, purchase deadlines and Buildspace check-ins. All are on

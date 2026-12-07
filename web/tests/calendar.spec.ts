@@ -531,6 +531,20 @@ test('calendar: the event popover opens beside its item and closes on Close, Esc
   expect(errors).toEqual([]);
 });
 
+test('calendar: a link to one item opens its card on the item’s own week', async ({ page }) => {
+  // Google event descriptions link to /calendar?id=<id> with no period.
+  const m = await meeting(page, { title: `E2E deep link ${stamp()}`, startsAt: '2027-03-10T10:00:00-08:00', endsAt: '2027-03-10T11:00:00-08:00' });
+  try {
+    await page.goto(`/calendar?id=${m.id}`);
+    await settle(page);
+    const card = page.locator('dialog#orgcal-item');
+    await expect(card.getByRole('heading', { name: m.title })).toBeVisible();
+    await expect(page).toHaveURL(/[?&]w=2027-03-08/);
+  } finally {
+    await removeMeeting(page, m.id);
+  }
+});
+
 test('calendar: drag down a day to draft a meeting of that length', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'mouse drag on the desktop week');
   const errors = watchErrors(page);

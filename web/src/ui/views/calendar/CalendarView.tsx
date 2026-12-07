@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
-import { addDays, monthLabel, monthOf, mondayOf, pacificToday, weekLabel } from '../../../lib/calendar';
+import { addDays, monthLabel, monthOf, mondayOf, pacificParts, pacificToday, weekLabel } from '../../../lib/calendar';
 import type { CalendarFeedItem, CalendarFeedSource, OrgCalendar, OrgCalendarEvent, OrgCalendarKey } from '../../../lib/contracts';
 import { setParams, useSearch } from '../../../lib/nav';
 import { can, type CurrentUser } from '../../../lib/session';
@@ -151,6 +151,23 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
         const e = byOccurrence(openId, openAt);
         return e ? { kind: 'org' as const, event: e, calendar: calOf(e.calendarKey) } : null;
       })();
+  // A link to one item (Google event descriptions carry `/calendar?id=`) may point outside the
+  // period on screen: look it up across a year around it once, then move to its week or month.
+  const sought = useRef<string | null>(null);
+  useEffect(() => {
+    if (!openId || openId.startsWith('feed~') || events.status !== 'ready' || opened || sought.current === openId) return;
+    sought.current = openId;
+    void api('orgEvents', { query: { from: addDays(range.from, -182), to: addDays(range.from, 183) } })
+      .then(({ events: found }) => {
+        const all = found.filter((e) => e.id === openId);
+        const day = (e: OrgCalendarEvent) => (e.startsAt ? pacificParts(e.startsAt).date : (e.tentativeFrom ?? today));
+        const e = all.find((x) => occurrenceKey(x) === openAt) ?? all.find((x) => day(x) >= today) ?? all[all.length - 1];
+        if (!e) return;
+        const d = day(e);
+        setParams({ ...periodParams({ m: monthOf(d), w: mondayOf(d) }, today), at: occurrenceKey(e) }, { replace: true });
+      })
+      .catch(() => undefined);
+  }, [openId, openAt, events.status, !!opened]);
   // Only manual meetings open in the editor; Weekly Programs and Events items are read-only.
   const manual = (e: OrgCalendarEvent | null) => (e && e.sourceKind === 'manual' && !calOf(e.calendarKey).locked ? e : null);
   const editTarget = byOccurrence(editId, openAt);
