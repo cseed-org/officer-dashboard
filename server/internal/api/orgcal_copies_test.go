@@ -2,6 +2,9 @@ package api
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"officerdashboard/internal/calendar"
 	"strings"
 	"testing"
 	"time"
@@ -336,5 +339,17 @@ func TestGoogleImportFields(t *testing.T) {
 				t.Fatalf("invalid field %q, want %q", got, tc.field)
 			}
 		})
+	}
+}
+
+func TestCopyImportNeedsReturnedID(t *testing.T) {
+	google := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("{}"))
+	}))
+	defer google.Close()
+	client := orgcal.Client{OAuth: &calendar.Google{APIBase: google.URL}}
+	s := Server{cfg: Config{Now: time.Now}}
+	if _, _, err := s.writeCopy(t.Context(), client, "token", copyWant{}); err == nil || !strings.Contains(err.Error(), "no event ID") {
+		t.Fatalf("got %v", err)
 	}
 }
