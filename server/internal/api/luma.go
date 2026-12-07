@@ -45,7 +45,7 @@ func lumaFail(err error) error {
 	case errors.Is(err, lumasync.ErrTooSoon):
 		return fail(http.StatusTooManyRequests, "rate_limited", "Refreshed less than a minute ago")
 	case errors.As(err, &pe):
-		return fail(http.StatusBadGateway, "luma_failed", pe.Error())
+		return fail(http.StatusBadGateway, "internal", pe.Error())
 	}
 	return err
 }

@@ -277,6 +277,23 @@ await call('setupStatus', {who: leadership});
   const test = await call('discordMessageTest', {who: leadership, params: {id}});
   if (test.json.ok !== false) fail(label, 'test should report that the webhook is unset');
 }
+{
+  // Luma settings need Manage connections; the key is saved as a file and never returned.
+  // Nothing here reaches Luma: Test runs before a key exists and the webhook needs https.
+  const label = 'Luma settings';
+  await call('lumaSettingsGet', {who: officer, expect: 403});
+  const start = await call('lumaSettingsGet', {who: leadership});
+  if (start.json.settings.plan !== 'none' || start.json.settings.keySaved) fail(label, 'unexpected defaults', start.json);
+  await call('lumaSettingsPut', {who: officer, body: {plan: 'free'}, expect: 403});
+  await call('lumaSettingsPut', {who: leadership, body: {plan: 'none'}});
+  const untested = await call('lumaTest', {who: leadership});
+  if (untested.json.ok !== false) fail(label, 'test without a key should fail', untested.json);
+  const saved = await call('lumaKeyPut', {who: leadership, body: {apiKey: 'contract-check-key'}});
+  if (!saved.json.settings.keySaved || JSON.stringify(saved.json).includes('contract-check-key')) fail(label, 'key not saved, or sent back', saved.json);
+  await call('lumaWebhook', {who: leadership, expect: 400});
+  const removed = await call('lumaKeyDelete', {who: leadership});
+  if (removed.json.settings.keySaved) fail(label, 'key not removed', removed.json);
+}
 // Drive storage settings are owner-only; with no Google account connected the root cannot be set.
 await call('driveStatus', {who: officer, expect: 403});
 await call('driveStatus', {who: leadership});
@@ -485,6 +502,10 @@ await call('eventsImport', { who: officer, form: csv('reflections', 'Name\nAnn\n
 const newEvent = await call('eventCreate', { who: officer, body: { name: 'Contract check social', startsAt: '2026-12-12T19:00:00-08:00', endsAt: '2026-12-12T21:00:00-08:00', location: 'Atrium', url: 'https://example.org/social', hostUserId: 'user-ava' } });
 await call('eventUpdate', { who: officer, params: { id: newEvent.json.event.id }, body: { location: 'Lobby', endsAt: null } });
 await call('eventDetail', { who: officer, params: { id: newEvent.json.event.id } });
+// With No Luma as the plan, the Luma event routes answer 409 and the event keeps working.
+await call('eventLumaRefresh', { who: officer, params: { id: newEvent.json.event.id }, expect: 409 });
+await call('eventLumaGuests', { who: officer, params: { id: newEvent.json.event.id }, expect: 409 });
+await call('eventLumaGuestSet', { who: officer, params: { id: newEvent.json.event.id, guestId: 'gst-none' }, body: { status: 'approved' }, expect: 409 });
 // Tentative Events stay first-class: every read that carries an event start stays contract-valid.
 const tentative = await call('eventCreate', { who: officer, body: { name: 'Contract tentative mixer', startsAt: null, tentativeFrom: '2026-12-01', tentativeTo: '2026-12-05', status: 'published', hostUserId: 'user-priya' } });
 const tentativeId = tentative.json.event.id;

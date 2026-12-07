@@ -43,7 +43,7 @@ test('events: draft, handoff kit, Luma link, request design, delete', async ({ p
   await editor.getByLabel(/^Starts/).fill(`${day(7)}T18:00`);
   await editor.getByLabel(/^Ends/).fill(`${day(7)}T20:00`);
   await editor.getByLabel(/^Location/).fill('The Nest · Room 250');
-  await editor.getByLabel(/^Host team/).selectOption({ label: 'Events' });
+  await editor.locator('#ev-teams').getByLabel('Events').check();
   await editor.getByLabel(/^Description/).fill('An honest conversation with founders.');
   await editor.getByLabel(/^Capacity/).fill('100');
   await editor.getByRole('button', { name: 'Save draft' }).click();
@@ -95,7 +95,7 @@ test('events: draft, handoff kit, Luma link, request design, delete', async ({ p
   expect(errors).toEqual([]);
 });
 
-test('events: a new event is hosted by its creator, who may then rule out design', async ({ page }) => {
+test('events: a new event is led by its creator, who may then rule out design', async ({ page }) => {
   const errors = watchErrors(page);
   await devLogin(page, 'officer');
   const me = await page.request.get('/api/me').then((r) => r.json());
@@ -103,12 +103,14 @@ test('events: a new event is hosted by its creator, who may then rule out design
   await settle(page);
   await page.locator('[data-new-event]').click();
   const editor = openDialog(page);
-  await expect(editor.getByLabel(/^Host officer/)).toHaveValue(me.user.id);
+  await expect(editor.getByLabel(/^Lead/)).toHaveValue(me.user.id);
   await expect(editor.getByLabel('Needs design')).toBeEnabled();
-  // Choosing "No one yet" sticks, and only a director or the host can rule out design.
-  await editor.getByLabel(/^Host officer/).selectOption('');
-  await expect(editor.getByLabel(/^Host officer/)).toHaveValue('');
+  // Every event needs a lead, and only a director or the lead can rule out design.
+  await editor.getByLabel(/^Lead/).selectOption('');
   await expect(editor.getByLabel('Needs design')).toBeDisabled();
+  await editor.getByLabel('Event name').fill('Lead check');
+  await editor.getByRole('button', { name: 'Save draft' }).click();
+  await expect(editor.getByText('Pick the lead.')).toBeVisible();
   expect(errors).toEqual([]);
 });
 
