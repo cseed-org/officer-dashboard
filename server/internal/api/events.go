@@ -359,6 +359,10 @@ func (c *Ctx) eventUpdate() error {
 		if in.HostUserID.Has() {
 			lead = &in.HostUserID.V
 		}
+		// D-39: an event saved before leads existed may have none; any change must pick one.
+		if lead == nil {
+			return leadMissing()
+		}
 		teams, officers := planHosts(in, curHosts, lead)
 		if err := hostsOK(cat, teams, officers, curHosts); err != nil {
 			return err

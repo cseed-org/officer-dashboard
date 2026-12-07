@@ -61,6 +61,15 @@ func TestEventHostsAndLead(t *testing.T) {
 		t.Fatalf("audit %s", after)
 	}
 
+	// D-39: an event saved before leads existed must get one with its next change.
+	e.exec(`UPDATE events SET host_user_id = NULL WHERE id = ?`, id)
+	refused := e.do("PATCH", "/api/events/"+id, map[string]any{"location": "Room 2"}, e.officer())
+	expectStatus(t, "change without a lead", refused, 400)
+	if !strings.Contains(string(refused.Raw), "has no lead") || !strings.Contains(string(refused.Raw), "hostUserId") {
+		t.Fatalf("lead missing answer %s", refused.Raw)
+	}
+	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"location": "Room 2", "hostUserId": "user-ava"}, e.officer()))
+
 	// Removing a team moves its events' host teams to the chosen one.
 	expectStatus(t, "team removed", e.do("DELETE", "/api/subteams/team-coordination?reassignTo=team-build", nil, e.owner()), 204)
 	after := e.mustOK(e.get("/api/events/"+id, e.officer()))

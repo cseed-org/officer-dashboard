@@ -1007,7 +1007,7 @@
     {
       "name": "update_event",
       "title": "Update event",
-      "description": "Change fields of an event (partial update: send only what changes).",
+      "description": "Change fields of an event (partial update: send only what changes). Every event needs a lead: if get_event shows no lead (hostUserId null), include hostUserId (an officer id from lookups.hosts) or the update is refused with 400.",
       "endpoint": "eventUpdate",
       "method": "PATCH",
       "path": "/api/events/:id",

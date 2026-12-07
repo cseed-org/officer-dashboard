@@ -15,7 +15,17 @@ const (
 	maxHostTeams    = 20
 	maxHostOfficers = 50
 	leadRequired    = "Every event needs a lead"
+	leadMissingMsg  = "This event has no lead. Pick one (hostUserId) to save changes: every event needs a lead."
 )
+
+// leadMissing answers a change to an event with no lead that does not pick one.
+func leadMissing() error {
+	issues := &validate.Issues{}
+	issues.Add("hostUserId", leadRequired)
+	e := validationError(issues)
+	e.Message = leadMissingMsg
+	return e
+}
 
 // hostInput is the hosts part of an event create or update. A list that is not sent keeps
 // what is stored.
