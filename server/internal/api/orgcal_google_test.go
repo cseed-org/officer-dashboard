@@ -264,7 +264,7 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 			f.personal[id] = b
 		}
 		if id == "" && strings.Contains(name, "live check") {
-			id = "temp-calendar"
+			id = "temp-calendar@group.calendar.google.com"
 		}
 		_, _ = fmt.Fprintf(w, `{"id":%q}`, id)
 		return
@@ -457,11 +457,20 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		id = calendar.EventID(b["iCalUID"].(string), key) // opaque server-assigned ID
 		guests, _ := b["attendees"].([]any)
+		organizer, _ := b["organizer"].(map[string]any)
+		ownerParticipates := organizer["email"] == key
 		bad := f.refuseCopyGuests && len(guests) > 0
 		for _, g := range guests {
-			if m, _ := g.(map[string]any); f.refuseCopyGuest != "" && m["email"] == f.refuseCopyGuest {
+			m, _ := g.(map[string]any)
+			ownerParticipates = ownerParticipates || m["email"] == key
+			if f.refuseCopyGuest != "" && m["email"] == f.refuseCopyGuest {
 				bad = true
 			}
+		}
+		if !ownerParticipates {
+			w.WriteHeader(400)
+			_, _ = w.Write([]byte(`{"error":{"message":"The owner of the calendar must either be the organizer or an attendee of an event that is imported.","errors":[{"reason":"participantIsNeitherOrganizerNorAttendee"}]}}`))
+			return
 		}
 		if bad || f.failImports {
 			w.WriteHeader(400)

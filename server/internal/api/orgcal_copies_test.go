@@ -24,6 +24,9 @@ func TestCalendarCopyLifecycle(t *testing.T) {
 	cal := calendarOfficer(t, e)
 	id := e.meeting(map[string]any{"calendarKey": "external", "title": "Sponsor call", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": true, "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
 	c := e.onlyCopy(f, cal)
+	if c.Organizer == nil || c.Organizer.Email != cal {
+		t.Fatalf("copy organizer = %+v, want %s", c.Organizer, cal)
+	}
 	if c.Summary != "[CSEED] Sponsor call" || !strings.Contains(c.Description, "No reply (1): Priya Shah") || c.Start.DateTime == "" {
 		t.Fatal(c.Summary, c.Description, c.Start)
 	}
@@ -351,5 +354,40 @@ func TestCopyImportNeedsReturnedID(t *testing.T) {
 	s := Server{cfg: Config{Now: time.Now}}
 	if _, _, err := s.writeCopy(t.Context(), client, "token", copyWant{}); err == nil || !strings.Contains(err.Error(), "no event ID") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestImportRequiresCalendarOwnerParticipation(t *testing.T) {
+	const target = "officer@group.calendar.google.com"
+	const org = "org@example.com"
+	fake := &orgFake{events: map[string][]orgcal.Event{}}
+	google := httptest.NewServer(http.HandlerFunc(fake.serve))
+	defer google.Close()
+	client := orgcal.Client{OAuth: &calendar.Google{APIBase: google.URL}}
+	for _, tc := range []struct {
+		name, organizer, guest string
+		wantOK                 bool
+	}{
+		{"owner organizes", target, org, true},
+		{"owner attends", org, target, true},
+		{"owner absent", org, "guest@example.com", false},
+		{"owner absent without guests", org, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := copyEvent{ICalUID: "copy@example.com"}
+			b.Start, b.End = orgcal.Time{Date: "2026-12-07"}, orgcal.Time{Date: "2026-12-08"}
+			b.Organizer = &orgcal.Person{Email: tc.organizer}
+			if tc.guest != "" {
+				b.Attendees = []orgcal.Attendee{{Email: tc.guest}}
+			}
+			err := client.Request(t.Context(), "token", "POST", orgcal.CalendarPath(target)+"/events/import", b, nil)
+			if tc.wantOK {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if !orgcal.IsStatus(err, 400) || !orgcal.IsReason(err, "participantIsNeitherOrganizerNorAttendee") {
+				t.Fatalf("expected owner participation error, got %v", err)
+			}
+		})
 	}
 }

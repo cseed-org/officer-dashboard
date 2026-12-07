@@ -58,10 +58,6 @@ func (s *Server) syncOfficerCopies(ctx context.Context, client orgcal.Client, to
 			ready[c.UserID] = *c.GoogleCalendarID
 		}
 	}
-	account, err := s.db.Read().OrgGoogleAccount(ctx)
-	if err != nil {
-		return err
-	}
 	cals, err := s.db.Read().OrgCalendars(ctx)
 	if err != nil {
 		return err
@@ -96,7 +92,7 @@ func (s *Server) syncOfficerCopies(ctx context.Context, client orgcal.Client, to
 			}
 			continue
 		}
-		bodies, err := s.copyBodies(ctx, e, byKey, account.Email)
+		bodies, err := s.copyBodies(ctx, e, byKey)
 		if err != nil {
 			return err
 		}
@@ -177,6 +173,8 @@ func (s *Server) syncOfficerCopies(ctx context.Context, client orgcal.Client, to
 // guests (dropped=true); its description block still lists who is coming. Other copies
 // keep their guests, and a 400 for another reason fails as it is.
 func (s *Server) writeCopy(ctx context.Context, client orgcal.Client, token string, w copyWant) (out orgcal.Event, dropped bool, err error) {
+	// Google requires the destination calendar to organize or attend an import.
+	w.body.Organizer = &orgcal.Person{Email: w.row.CalendarID}
 	if seq := s.now().Unix(); seq > w.body.Sequence {
 		w.body.Sequence = seq // an update needs a higher sequence than the last import
 	}
@@ -221,7 +219,7 @@ func (s *Server) orgQuotaHeld() bool {
 // copyBodies builds the copies of e by occurrence: "" is the event or series; each moved
 // occurrence of a series gets its own copy, keyed by its original start, and is excluded
 // from the series copy. Cancelled occurrences are excluded only.
-func (s *Server) copyBodies(ctx context.Context, e store.OrgEvent, cals map[string]store.OrgCalendar, organizer string) (map[string]copyEvent, error) {
+func (s *Server) copyBodies(ctx context.Context, e store.OrgEvent, cals map[string]store.OrgCalendar) (map[string]copyEvent, error) {
 	push, err := s.orgGoogleEvent(ctx, e, cals, e.AttendeeStatus)
 	if err != nil {
 		return nil, err
@@ -234,7 +232,6 @@ func (s *Server) copyBodies(ctx context.Context, e store.OrgEvent, cals map[stri
 	} else {
 		base.Description = desc + orgBlockMark + block
 	}
-	base.Organizer = &orgcal.Person{Email: organizer}
 	occs, err := s.copyOccurrences(ctx, e, base)
 	if err != nil {
 		return nil, err

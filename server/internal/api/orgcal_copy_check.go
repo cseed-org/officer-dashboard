@@ -74,7 +74,6 @@ func (s *Server) CheckCalendarCopy(ctx context.Context, out io.Writer) (result e
 		w.body.End = orgcal.Time{DateTime: start.Add(time.Minute).Format(time.RFC3339)}
 		w.body.Status = "confirmed"
 		w.body.Reminders = orgcal.Reminders{Overrides: []orgcal.Reminder{}}
-		w.body.Organizer = &orgcal.Person{Email: account.Email}
 		for _, p := range people {
 			w.body.Attendees = append(w.body.Attendees, orgcal.Attendee{Email: p.Email, ResponseStatus: status[p.Email]})
 		}
