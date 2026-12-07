@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.24.0](https://github.com/cseed-org/officer-dashboard/compare/v0.23.0...v0.24.0) (2026-12-07)
+
+
+### Features
+
+* **calendar:** Apple-style polish, full-day week and floating panels ([#232](https://github.com/cseed-org/officer-dashboard/issues/232)) ([ce9f1d2](https://github.com/cseed-org/officer-dashboard/commit/ce9f1d2da31a598d69104679e30e9d477ca0ee08)), refs [#231](https://github.com/cseed-org/officer-dashboard/issues/231)
+* **events:** required host teams and an optional host officers dropdown ([#233](https://github.com/cseed-org/officer-dashboard/issues/233)) ([bf78e82](https://github.com/cseed-org/officer-dashboard/commit/bf78e8281003fb81eab74c507f645720fda141c4)), refs [#226](https://github.com/cseed-org/officer-dashboard/issues/226)
+* **web:** Notion-style side panels that resize and open as full pages ([#228](https://github.com/cseed-org/officer-dashboard/issues/228)) ([b474a0b](https://github.com/cseed-org/officer-dashboard/commit/b474a0b4cd35e38921eb5c572f29e4fd66a92743)), refs [#227](https://github.com/cseed-org/officer-dashboard/issues/227)
+
+
+### Bug Fixes
+
+* **calendar:** import personal calendar copies Google accepts ([#225](https://github.com/cseed-org/officer-dashboard/issues/225)) ([7fdd3d7](https://github.com/cseed-org/officer-dashboard/commit/7fdd3d7462187eb16a3e2e59396646abfac144d1)), refs [#224](https://github.com/cseed-org/officer-dashboard/issues/224)
+* **luma:** default to Luma Free when no plan was chosen ([#230](https://github.com/cseed-org/officer-dashboard/issues/230)) ([05c70ae](https://github.com/cseed-org/officer-dashboard/commit/05c70ae567ec972bf25a76477da4692babd1ebc7)), refs [#229](https://github.com/cseed-org/officer-dashboard/issues/229)
+
+
+### Dependencies
+
+* bump actions/setup-node ([#221](https://github.com/cseed-org/officer-dashboard/issues/221)) ([7e29aa0](https://github.com/cseed-org/officer-dashboard/commit/7e29aa0ba800ee4ed585bf74639c565ac853f853))
+* bump node from `0042e17` to `c54438b` in /docker ([#220](https://github.com/cseed-org/officer-dashboard/issues/220)) ([53aea75](https://github.com/cseed-org/officer-dashboard/commit/53aea751e9032df18ac4446644aa090d30071a98))
+* bump node from `0042e17` to `c54438b` in /server ([#219](https://github.com/cseed-org/officer-dashboard/issues/219)) ([41c244c](https://github.com/cseed-org/officer-dashboard/commit/41c244c6349847c39fd46731942c08e183e2d1ea))
+
 ## [0.23.0](https://github.com/cseed-org/officer-dashboard/compare/v0.22.0...v0.23.0) (2026-12-07)
 
 
