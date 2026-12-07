@@ -43,6 +43,8 @@ export interface CallOptions<N extends EndpointName> {
   query?: QueryOf<N>;
   body?: BodyOf<N>;
   signal?: AbortSignal;
+  /** Let the request finish when the page unloads (fetch keepalive; bodies under 64 KB). */
+  keepalive?: boolean;
 }
 
 /** A non-2xx response, carrying the contract's ApiError fields. */
@@ -184,7 +186,7 @@ export const PERMISSIONS_CHANGED_MESSAGE = 'Your permissions changed, so this is
 export async function api<N extends EndpointName>(name: N, opts: CallOptions<N> = {}): Promise<ResponseOf<N>> {
   const spec = ENDPOINTS[name];
   const url = endpointUrl(name, opts);
-  const init: RequestInit = { method: spec.method, credentials: 'same-origin', headers: { accept: 'application/json' }, signal: opts.signal };
+  const init: RequestInit = { method: spec.method, credentials: 'same-origin', headers: { accept: 'application/json' }, signal: opts.signal, keepalive: opts.keepalive };
   if (opts.body instanceof FormData) init.body = opts.body;
   else if (opts.body !== undefined) {
     init.body = JSON.stringify(opts.body);

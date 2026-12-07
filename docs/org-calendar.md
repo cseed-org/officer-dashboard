@@ -336,6 +336,8 @@ latest answer is carried over. These changes use `sendUpdates=none`, including o
 invitation policy remains unchanged. Past meetings are left alone.
 
 Invited officers can choose Going, Not going or Maybe on an org-owned meeting's detail card.
+The chosen button shows as pressed once the server has saved it (busy until then), and the
+request is sent with `keepalive`, so leaving or reloading the page right away keeps the answer.
 `POST /api/orgcal/events/{id}/rsvp` accepts `accepted`, `declined` or `tentative`; the
 current officer alone can answer, and only if invited. Answers travel through the durable
 org outbox, preserve other guests and use conditional writes. A calendar-mode officer's
