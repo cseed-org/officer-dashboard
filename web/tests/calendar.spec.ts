@@ -309,7 +309,7 @@ test('calendar: a tentative range spans days in the all-day band', async ({ page
 test('calendar: Events items are locked and link to their event', async ({ page }, info) => {
   const errors = watchErrors(page);
   const name = `E2E locked social ${stamp()}`;
-  const r = await page.request.post('/api/events', { data: { name, startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00' } });
+  const r = await page.request.post('/api/events', { data: { name, hostTeamIds: ['team-events'], startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00' } });
   expect(r.ok(), `create event → ${r.status()}`).toBe(true);
   const { event } = await r.json();
   try {
@@ -393,7 +393,7 @@ test('calendar: evidence screenshots (EVIDENCE=1)', async ({ page }, info) => {
   await add({ title: 'Spring retreat planning', tentativeFrom: '2027-03-09', tentativeTo: '2027-03-12' });
   await add({ calendarKey: 'external', title: 'Career fair', startsAt: '2027-03-12', endsAt: '2027-03-13', allDay: true });
   const prog = await (await page.request.post('/api/programs', { data: { trackId: 'buildspace', name: 'buildspace build night', weekday: 1, startTime: '17:00', durationMin: 90, location: 'Room 101', startsOn: '2027-03-01', endsOn: '2027-04-30' } })).json();
-  const ev = await (await page.request.post('/api/events', { data: { name: 'Spring Social', startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00' } })).json();
+  const ev = await (await page.request.post('/api/events', { data: { name: 'Spring Social', hostTeamIds: ['team-events'], startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00' } })).json();
   try {
     for (const theme of THEMES) {
       await useTheme(page, theme);

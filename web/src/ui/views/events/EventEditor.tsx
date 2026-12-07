@@ -178,6 +178,7 @@ function EditorForm({
       if (starts && ends && new Date(ends) < new Date(starts)) e.endsAt = 'The event ends before it starts.';
     }
     if (!d.hostUserId) e.hostUserId = 'Pick the lead.';
+    if (!d.hostTeamIds.length) e.hostTeamIds = 'Pick at least one host team.';
     if (plan === 'free' && !d.noLuma) {
       const link = d.lumaUrl.trim();
       if (link) {
@@ -353,7 +354,7 @@ function EditorForm({
             ))}
           </select>
         </Field>
-        <TeamPicker id="ev-teams" label="Host teams" teams={lookups.subteams} value={d.hostTeamIds} onChange={(ids) => setD({ ...d, hostTeamIds: ids })} error={errors.hostTeamIds} columns />
+        <TeamPicker id="ev-teams" label="Host teams" teams={lookups.subteams} value={d.hostTeamIds} onChange={(ids) => setD({ ...d, hostTeamIds: ids })} error={errors.hostTeamIds} hint={event && !event.hostTeams.length ? 'Host team needed · Pick at least one.' : 'Required · Pick at least one.'} columns />
         <OfficerPicker hosts={lookups.hosts} teamIds={d.hostTeamIds} value={d.hostOfficerIds} lead={d.hostUserId} onChange={(ids) => setD({ ...d, hostOfficerIds: ids })} error={errors.hostOfficerIds} />
         <div class="grid-fields">
           <Field id="ev-capacity" label="Capacity" error={errors.capacity} optional>

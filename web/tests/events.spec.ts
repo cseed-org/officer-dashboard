@@ -114,6 +114,92 @@ test('events: a new event is led by its creator, who may then rule out design', 
   expect(errors).toEqual([]);
 });
 
+test('events: host teams are required; host officers are an optional dropdown with the lead locked', async ({ page }) => {
+  const errors = watchErrors(page);
+  await devLogin(page, 'officer');
+  const me = (await page.request.get('/api/me').then((r) => r.json())).user;
+  const others: string[] = (await page.request.get('/api/lookups').then((r) => r.json())).hosts.filter((h: { id: string }) => h.id !== me.id).map((h: { name: string }) => h.name);
+  await page.goto('/events');
+  await settle(page);
+  await page.locator('[data-new-event]').click();
+  const editor = openDialog(page);
+  await editor.getByLabel('Event name').fill(`Hosts check ${Date.now().toString(36)}`);
+  await editor.getByLabel(/^Starts/).fill(`${day(8)}T18:00`);
+
+  // No team: the save is refused with an inline error on the teams.
+  await editor.getByRole('button', { name: 'Save draft' }).click();
+  await expect(editor.locator('#ev-teams-error')).toHaveText('Pick at least one host team.');
+  await expect(editor.locator('#ev-teams').getByLabel('Events')).toHaveAttribute('aria-invalid', 'true');
+  await editor.locator('#ev-teams').getByLabel('Events').check();
+
+  // Closed, the field says it is optional; open, the lead is listed first, checked and locked.
+  const field = editor.locator('[data-officer-picker-btn]');
+  await expect(field).toHaveText(/Add officers \(optional\)/);
+  await expect(field).toHaveAttribute('aria-expanded', 'false');
+  await field.click();
+  await expect(field).toHaveAttribute('aria-expanded', 'true');
+  const pop = page.locator('[data-officer-picker-pop]');
+  const search = pop.getByRole('combobox', { name: 'Search officers' });
+  await expect(search).toBeFocused();
+  const list = pop.getByRole('listbox', { name: 'Officers' });
+  await expect(list).toHaveAttribute('aria-multiselectable', 'true');
+  const lead = list.getByRole('option').first();
+  await expect(lead).toContainText(me.name);
+  await expect(lead).toContainText('lead');
+  await expect(lead).toHaveAttribute('aria-disabled', 'true');
+  await expect(lead).toHaveAttribute('aria-selected', 'true');
+  await lead.click({ force: true });
+  await expect(lead).toHaveAttribute('aria-selected', 'true');
+
+  // Pick two with the mouse and unpick one.
+  await pop.locator('[data-show-all-officers]').click();
+  const option = (name: string) => list.locator(`[data-host-option="${name}"]`);
+  await option(others[0]!).click();
+  await option(others[1]!).click();
+  await expect(option(others[0]!)).toHaveAttribute('aria-selected', 'true');
+  await option(others[0]!).click();
+  await expect(option(others[0]!)).toHaveAttribute('aria-selected', 'false');
+  await expect(option(others[1]!)).toHaveAttribute('aria-selected', 'true');
+
+  // Keyboard: search and Enter picks; ArrowDown enters the list, Space toggles; Escape closes
+  // the dropdown only, not the editor, and returns focus to the field.
+  await search.focus();
+  await page.keyboard.type(others[2]!);
+  await expect(list.getByRole('option')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(option(others[2]!)).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('ArrowDown');
+  await expect(list).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(option(others[2]!)).toHaveAttribute('aria-selected', 'false');
+  await page.keyboard.press('Space');
+  await expect(option(others[2]!)).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Escape');
+  await expect(pop).toHaveCount(0);
+  await expect(field).toBeFocused();
+  await expect(editor).toBeVisible();
+
+  // Closed, it shows the picked officers (not the lead) as avatars and names them to screen readers.
+  await expect(field.locator('.officer-pick-faces .avatar')).toHaveCount(2);
+  await expect(field).toHaveAccessibleName(`Host officers (optional) 2 picked: ${others[1]}, ${others[2]}`);
+  await page.keyboard.press('ArrowDown');
+  await expect(search).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(list).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(lead).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Escape');
+
+  await editor.getByRole('button', { name: 'Save draft' }).click();
+  await expect(editor.locator('#ev-saved')).toContainText('Draft saved');
+  const id = new URL(page.url()).searchParams.get('edit')!;
+  const saved = (await page.request.get(`/api/events/${id}`).then((r) => r.json())).event;
+  expect(saved.hostTeams.map((t: { id: string }) => t.id)).toEqual(['team-events']);
+  expect(saved.hostOfficers.map((u: { name: string }) => u.name)).toEqual([me.name, others[1], others[2]]);
+  await page.request.delete(`/api/events/${id}`);
+  expect(errors).toEqual([]);
+});
+
 test('events: month and week calendars place events on the Pacific wall clock', async ({ page }, info) => {
   const errors = watchErrors(page);
   await devLogin(page, 'officer');
@@ -155,6 +241,7 @@ test('events: a tentative date range stands in for the date until it is set', as
     await expect(editor.getByText('Pick the earliest date it could be.')).toBeVisible();
     await editor.getByLabel('Earliest date').fill(`${next.ym}-01`);
     await editor.getByLabel(/^Latest date/).fill(`${next.ym}-12`);
+    await editor.locator('#ev-teams').getByLabel('Events').check();
     await editor.getByRole('button', { name: 'Save draft' }).click();
     await expect(editor.locator('#ev-saved')).toContainText('Draft saved');
     const id = new URL(page.url()).searchParams.get('edit')!;

@@ -109,6 +109,10 @@ test('templates: Free needs the Luma link unless the event is No Luma; Plus says
     await editor.getByLabel(/^Starts/).fill(inDays(5).slice(0, 16));
     await editor.getByRole('button', { name: 'Save draft' }).click();
     await expect(editor.getByText("Paste the event's Luma link, or choose No Luma.")).toBeVisible();
+    // Host teams are required and host officers are an optional dropdown, on every template.
+    await expect(editor.getByText('Pick at least one host team.')).toBeVisible();
+    await expect(editor.locator('[data-officer-picker-btn]')).toContainText('Add officers (optional)');
+    await editor.locator('#ev-teams').getByLabel('Events').check();
     await expect(editor.getByLabel('Luma link')).toHaveAttribute('aria-invalid', 'true');
     await editor.getByLabel('No Luma for this event').check();
     await expect(editor.getByLabel('Luma link')).toHaveCount(0);
@@ -154,12 +158,15 @@ test('templates: Free needs the Luma link unless the event is No Luma; Plus says
     await expect(plus.locator('[data-luma-plus-note]')).toContainText('Publishing creates the Luma event');
     await expect(plus.getByText('Draft · Publishing it creates the Luma event.')).toBeVisible();
     await expect(plus.getByLabel('Luma link')).toHaveCount(0);
+    await expect(plus.locator('[data-officer-picker-btn]')).toContainText('Add officers (optional)');
+    await expect(plus.locator('#ev-teams')).toBeVisible();
     await page.unroute('**/api/lookups');
 
     await setPlan(page, 'none');
     await page.goto('/events?new=1');
     await settle(page);
     await expect(openDialog(page).locator('[data-luma-template]')).toHaveCount(0);
+    await expect(openDialog(page).locator('[data-officer-picker-btn]')).toContainText('Add officers (optional)');
     expect(errors).toEqual([]);
   } finally {
     await setPlan(page, 'none');
@@ -283,12 +290,24 @@ test.describe('luma screenshots', () => {
           await editor.locator(`[data-luma-template="${plan}"]`).scrollIntoViewIfNeeded();
           await page.waitForTimeout(300);
           await page.screenshot({ path: shot(`editor-${plan}`), animations: 'disabled' });
-          if (plan === 'free') {
-            // The lead, host teams and host officers, from the top of the lead field.
-            await scrollDrawerTo(page, 'dialog[open] .field:has(#ev-host)');
-            await page.waitForTimeout(300);
-            await page.screenshot({ path: shot('editor-hosts'), animations: 'disabled' });
+          // The lead, host teams and host officers, from the top of the lead field: the
+          // officers dropdown closed, then open. Plus shows it with officers picked.
+          await editor.locator('#ev-teams').getByLabel('Events').check();
+          const pick = editor.locator('[data-officer-picker-btn]');
+          if (plan === 'plus') {
+            await pick.click();
+            await page.locator('[data-show-all-officers]').click();
+            const options = page.locator('[data-officer-picker-pop] [role="option"]:not([aria-disabled])');
+            for (let i = 0; i < Math.min(5, await options.count()); i++) await options.nth(i).click();
+            await page.keyboard.press('Escape');
           }
+          await scrollDrawerTo(page, 'dialog[open] .field:has(#ev-host)');
+          await page.waitForTimeout(300);
+          await page.screenshot({ path: shot(`editor-hosts-${plan}`), animations: 'disabled' });
+          await pick.click();
+          await page.waitForTimeout(300);
+          await page.screenshot({ path: shot(`editor-hosts-${plan}-open`), animations: 'disabled' });
+          await page.keyboard.press('Escape');
         }
         await page.unroute('**/api/lookups');
         await setPlan(page, 'free');
