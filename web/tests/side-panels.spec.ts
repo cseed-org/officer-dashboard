@@ -248,7 +248,7 @@ test('live typing reaches the full page: the panel and the page are the same pre
   desktop();
   const a = await officer(browser, 'coordinator');
   const b = await officer(browser, 'officer');
-  const r = await a.page.request.post('/api/events', { data: { name: `Full page ${Date.now().toString(36)}`, startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00' } });
+  const r = await a.page.request.post('/api/events', { data: { name: `Full page ${Date.now().toString(36)}`, hostTeamIds: ['team-events'], startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00' } });
   expect(r.ok()).toBe(true);
   const ev = (await r.json()).event as { id: string };
   try {
