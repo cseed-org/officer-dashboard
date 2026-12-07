@@ -244,10 +244,18 @@ func (q *Queries) EnqueueOrgEvent(ctx context.Context, id string) error {
 	return err
 }
 
-// EnqueueOrgEventAt queues a write no sooner than at (ms). An entry already due earlier
-// keeps its time, so a delayed refresh never postpones a real change.
+// EnqueueOrgEventAt queues a delayed guest-list refresh no sooner than at (ms); it only
+// follows new answers. An entry already due earlier keeps its time, so a refresh never
+// postpones a real change. An entry in failure backoff (attempts > 0) for the same
+// revision keeps its schedule, attempts and error, so a stream of answers during an
+// outage or the quota holdback can't re-arm it every few minutes (the refresh rides that
+// retry). Only a changed revision resets the schedule and attempts.
 func (q *Queries) EnqueueOrgEventAt(ctx context.Context, id string, at int64) error {
-	_, err := q.q.ExecContext(ctx, `INSERT INTO org_cal_outbox(event_id,revision,next_attempt_at) SELECT id,revision,? FROM org_cal_events WHERE id=? ON CONFLICT(event_id) DO UPDATE SET revision=excluded.revision,last_error=NULL,next_attempt_at=CASE WHEN org_cal_outbox.attempts=0 THEN min(org_cal_outbox.next_attempt_at,excluded.next_attempt_at) ELSE excluded.next_attempt_at END,attempts=0`, at, id)
+	_, err := q.q.ExecContext(ctx, `INSERT INTO org_cal_outbox(event_id,revision,next_attempt_at) SELECT id,revision,? FROM org_cal_events WHERE id=? ON CONFLICT(event_id) DO UPDATE SET
+		next_attempt_at=CASE WHEN org_cal_outbox.attempts=0 THEN min(org_cal_outbox.next_attempt_at,excluded.next_attempt_at) WHEN org_cal_outbox.revision=excluded.revision THEN org_cal_outbox.next_attempt_at ELSE excluded.next_attempt_at END,
+		attempts=CASE WHEN org_cal_outbox.revision=excluded.revision THEN org_cal_outbox.attempts ELSE 0 END,
+		last_error=CASE WHEN org_cal_outbox.revision=excluded.revision THEN org_cal_outbox.last_error END,
+		revision=excluded.revision`, at, id)
 	return err
 }
 func (q *Queries) DeleteOrgSource(ctx context.Context, kind, id string, now int64) error {
