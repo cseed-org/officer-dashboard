@@ -83,6 +83,9 @@ type OrgAttendee struct {
 	Name   *string `json:"name"`
 	// Status is Google's responseStatus: needsAction, accepted, tentative or declined.
 	Status string `json:"status"`
+	// RealEmail is the officer's calendar or account email. It differs from Email only for
+	// an officer in CSEED calendar mode, whose Email is a dashboard-only key; never shown.
+	RealEmail string `json:"-"`
 }
 
 func (q *Queries) OrgCalendars(ctx context.Context) ([]OrgCalendar, error) {

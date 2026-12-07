@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"officerdashboard/internal/orgcal"
 	"officerdashboard/internal/store"
 )
 
@@ -59,4 +60,32 @@ func TestPersonalCalendarModeOnWhenEnabled(t *testing.T) {
 	if r.at("calendarModeAvailable") != true || r.str("mode") != "calendar" {
 		t.Fatal(string(r.Raw))
 	}
+}
+
+// personalCalendar is the Google id of the officer's CSEED calendar.
+func (e *testEnv) personalCalendar(user string) string {
+	e.t.Helper()
+	e.srv.WaitBackground()
+	pc, err := e.db.Read().OfficerCalendar(context.Background(), user)
+	if err != nil || pc.GoogleCalendarID == nil {
+		e.t.Fatal("no CSEED calendar", user, err)
+	}
+	return *pc.GoogleCalendarID
+}
+
+// copies lists the events on a CSEED calendar in the fake.
+func (e *testEnv) copies(f *orgFake, cal string) []orgcal.Event {
+	e.srv.WaitBackground()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]orgcal.Event{}, f.events[cal]...)
+}
+
+func (e *testEnv) onlyCopy(f *orgFake, cal string) orgcal.Event {
+	e.t.Helper()
+	c := e.copies(f, cal)
+	if len(c) != 1 {
+		e.t.Fatal("want one copy, got", len(c))
+	}
+	return c[0]
 }

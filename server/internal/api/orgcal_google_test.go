@@ -49,6 +49,12 @@ type orgFake struct {
 	stopped   []string
 	failWatch string
 	clock     func() time.Time
+	// refuseCopyGuests answers an import with guests 400, as Google might for copies;
+	// refuseCopyGuest does so only when this address is among them (one bad event).
+	refuseCopyGuests bool
+	refuseCopyGuest  string
+	// failImports answers every import 400, guests or not (a body bad for another reason).
+	failImports bool
 }
 
 type orgWatch struct{ Cal, Resource, Token, Address string }
@@ -148,6 +154,9 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			id = fmt.Sprintf("personal-%d@group.calendar.google.com", len(f.personal)+1)
 			f.personal[id] = b
+		}
+		if id == "" && strings.Contains(name, "live check") {
+			id = "temp-calendar"
 		}
 		_, _ = fmt.Fprintf(w, `{"id":%q}`, id)
 		return
@@ -332,7 +341,25 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "PATCH" && f.onPatch != nil {
 		f.onPatch(key, id)
 	}
-	if r.Method == "POST" {
+	if r.Method == "POST" && id == "import" {
+		// events.import upserts by iCalUID; the dashboard derives it from the id it sends.
+		id, _ = b["id"].(string)
+		guests, _ := b["attendees"].([]any)
+		bad := f.refuseCopyGuests && len(guests) > 0
+		for _, g := range guests {
+			if m, _ := g.(map[string]any); f.refuseCopyGuest != "" && m["email"] == f.refuseCopyGuest {
+				bad = true
+			}
+		}
+		if bad || f.failImports {
+			w.WriteHeader(400)
+			_, _ = w.Write([]byte(`{"error":{"code":400,"errors":[{"reason":"invalid"}]}}`))
+			return
+		}
+		if i := f.find(key, id); i >= 0 {
+			f.events[key] = append(f.events[key][:i], f.events[key][i+1:]...)
+		}
+	} else if r.Method == "POST" {
 		id, _ = b["id"].(string)
 		if f.find(key, id) >= 0 {
 			w.WriteHeader(409)

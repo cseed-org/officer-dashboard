@@ -27,7 +27,7 @@ func TestPersonalCalendarDefaultAndChoice(t *testing.T) {
 
 func TestPersonalCalendarSwitchAndRSVP(t *testing.T) {
 	e, f := orgGoogleEnv(t, personalOn)
-	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Mode switch", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": true, "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
+	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Mode switch", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": true, "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}, map[string]any{"kind": "email", "ref": "guest@example.org"}}})
 	gid := e.orgGoogleID(id)
 	f.rsvp("internal", gid, "priya@example.org", "accepted")
 	e.mustOK(e.do("PUT", "/api/me/calendar", map[string]any{"mode": "calendar"}, e.as("user-priya")))
@@ -36,37 +36,48 @@ func TestPersonalCalendarSwitchAndRSVP(t *testing.T) {
 	if r.str("calendarState") != "ready" {
 		t.Fatal(string(r.Raw))
 	}
+	// Off the org event without an email; a copy with her carried answer on her calendar.
 	g, _ := f.event("internal", gid)
-	if len(g.Attendees) != 1 || !strings.HasSuffix(g.Attendees[0].Email, "@group.calendar.google.com") || g.Attendees[0].ResponseStatus != "accepted" {
+	if len(g.Attendees) != 1 || g.Attendees[0].Email != "guest@example.org" {
 		t.Fatal(g.Attendees)
 	}
 	if w := lastWrite(t, f, "PATCH", gid); w.Query != "sendUpdates=none" {
 		t.Fatal(w.Query)
+	}
+	cal := e.personalCalendar("user-priya")
+	c := e.onlyCopy(f, cal)
+	if !strings.Contains(c.Description, "Going (1): Priya Shah") || len(c.Attendees) != 1 || c.Attendees[0].Email != "guest@example.org" {
+		t.Fatal(c.Description, c.Attendees)
 	}
 	e.mustOK(e.post("/api/orgcal/events/"+id+"/rsvp", map[string]any{"status": "tentative"}, e.as("user-priya")))
 	e.srv.WaitBackground()
-	g, _ = f.event("internal", gid)
-	if g.Attendees[0].ResponseStatus != "tentative" {
-		t.Fatal(g.Attendees)
+	if c = e.onlyCopy(f, cal); !strings.Contains(c.Description, "Maybe (1): Priya Shah") {
+		t.Fatal(c.Description)
 	}
-	f.rsvp("internal", gid, g.Attendees[0].Email, "declined")
-	e.syncOrg(6 * time.Minute)
+	if g, _ = f.event("internal", gid); !strings.Contains(g.Description, "Maybe (1): Priya Shah") {
+		t.Fatal(g.Description)
+	}
+	e.syncOrg(6 * time.Minute) // a pull must keep her answer, which Google never sees
 	r = e.mustOK(e.get("/api/orgcal/events?from=2026-11-24&to=2026-11-25", e.as("user-priya")))
-	if r.str("events", 0, "myStatus") != "declined" || r.str("events", 0, "invitees", 0, "kind") != "user" {
+	if r.str("events", 0, "myStatus") != "tentative" {
 		t.Fatal(string(r.Raw))
 	}
 	e.mustOK(e.do("PUT", "/api/me/calendar", map[string]any{"mode": "invites"}, e.as("user-priya")))
-	e.srv.WaitBackground()
+	e.syncOrg(time.Minute)
 	g, _ = f.event("internal", gid)
-	if len(g.Attendees) != 1 || g.Attendees[0].Email != "priya@example.org" || g.Attendees[0].ResponseStatus != "declined" {
+	if len(g.Attendees) != 2 || g.Attendees[1].Email != "priya@example.org" || g.Attendees[1].ResponseStatus != "tentative" {
 		t.Fatal(g.Attendees)
 	}
 	if w := lastWrite(t, f, "PATCH", gid); w.Query != "sendUpdates=none" {
 		t.Fatal(w.Query)
 	}
+	if n := len(e.copies(f, cal)); n != 0 || e.scalar(`SELECT count(*) FROM org_cal_copies`) != int64(0) {
+		t.Fatal("copy kept after switching back", n)
+	}
 	e.mustOK(e.do("PUT", "/api/me/calendar", map[string]any{"mode": "calendar"}, e.as("user-priya")))
-	e.srv.WaitBackground()
+	e.syncOrg(time.Minute)
 	expectStatus(t, "not invited", e.post("/api/orgcal/events/"+id+"/rsvp", map[string]any{"status": "accepted"}, e.as("user-leadership")), 403)
+	e.mustOK(e.post("/api/orgcal/events/"+id+"/rsvp", map[string]any{"status": "accepted"}, e.as("user-priya")))
 	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"active": false}, e.as("user-leadership")))
 	e.srv.WaitBackground()
 	pc, err := e.db.Read().OfficerCalendar(context.Background(), "user-priya")
@@ -91,30 +102,26 @@ func TestPersonalCalendarSwitchAndRSVP(t *testing.T) {
 	if e.auditCount("calendar.unshared", "user-priya") != 1 || e.auditCount("calendar.deleted", "user-priya") != 1 {
 		t.Fatal("missing lifecycle audits")
 	}
+	if n := e.scalar(`SELECT count(*) FROM org_cal_copies`); n != int64(0) {
+		t.Fatal("copies outlived their calendar", n)
+	}
 }
 
 func TestPersonalCalendarTeamAndAllExpansion(t *testing.T) {
 	e, f := orgGoogleEnv(t, personalOn)
 	e.mustOK(e.do("PUT", "/api/me/calendar", map[string]any{"mode": "calendar"}, e.as("user-priya")))
 	e.srv.WaitBackground()
-	pc, err := e.db.Read().OfficerCalendar(context.Background(), "user-priya")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, invite := range []map[string]any{{"kind": "subteam", "ref": "team-events"}, {"kind": "all", "ref": ""}} {
+	cal := e.personalCalendar("user-priya")
+	for n, invite := range []map[string]any{{"kind": "subteam", "ref": "team-events"}, {"kind": "all", "ref": ""}} {
 		id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Group", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "invitees": []any{invite}})
 		g, _ := f.event("internal", e.orgGoogleID(id))
-		found := false
 		for _, a := range g.Attendees {
-			if a.Email == "priya@example.org" {
-				t.Fatal("email invited in calendar mode")
-			}
-			if a.Email == *pc.GoogleCalendarID {
-				found = true
+			if a.Email == "priya@example.org" || a.Email == cal {
+				t.Fatal("invited on the org event in calendar mode", a.Email)
 			}
 		}
-		if !found {
-			t.Fatal("calendar guest missing", invite, g.Attendees)
+		if got := len(e.copies(f, cal)); got != n+1 {
+			t.Fatal("copy missing", invite, got)
 		}
 	}
 }

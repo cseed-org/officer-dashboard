@@ -2,12 +2,6 @@ package store
 
 import "context"
 
-func (q *Queries) OrgCalendarsPending(ctx context.Context, event string) (bool, error) {
-	var n int
-	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM org_cal_invitees i JOIN users u ON `+orgInviteeJoin+` WHERE i.event_id=? AND u.active=1 AND u.calendar_mode='calendar' AND NOT EXISTS(SELECT 1 FROM officer_calendars c WHERE c.user_id=u.id AND c.google_calendar_id IS NOT NULL AND c.state='ready')`, event).Scan(&n)
-	return n > 0, err
-}
-
 func (q *Queries) ScanOfficerTeam(ctx context.Context, user, team string, n *int) error {
 	return q.q.QueryRowContext(ctx, `SELECT count(*) FROM officer_subteams WHERE user_id=? AND subteam_id=?`, user, team).Scan(n)
 }
@@ -110,4 +104,32 @@ func (q *Queries) QueueOrgGuestChange(ctx context.Context, event, user, old stri
 		return err
 	}
 	return q.Exec(ctx, `INSERT INTO org_cal_guest_changes(event_id,user_id,old_address,status,revision) SELECT id,?,?,?,revision FROM org_cal_events WHERE id=? ON CONFLICT(event_id,user_id) DO UPDATE SET status=coalesce(excluded.status,org_cal_guest_changes.status),revision=excluded.revision`, user, old, status, event)
+}
+
+// OfficerCopy is one event (or moved occurrence) copied onto an officer's CSEED calendar.
+type OfficerCopy struct {
+	EventID, Occurrence, UserID, CalendarID, CopyID, Hash string
+}
+
+func (q *Queries) OfficerCopies(ctx context.Context) ([]OfficerCopy, error) {
+	rows, err := q.q.QueryContext(ctx, `SELECT event_id,occurrence,user_id,calendar_id,copy_id,hash FROM org_cal_copies ORDER BY event_id,user_id,occurrence`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []OfficerCopy{}
+	for rows.Next() {
+		var c OfficerCopy
+		if err = rows.Scan(&c.EventID, &c.Occurrence, &c.UserID, &c.CalendarID, &c.CopyID, &c.Hash); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+func (q *Queries) SaveOfficerCopy(ctx context.Context, c OfficerCopy) error {
+	return q.Exec(ctx, `INSERT INTO org_cal_copies(event_id,occurrence,user_id,calendar_id,copy_id,hash) VALUES(?,?,?,?,?,?) ON CONFLICT(event_id,occurrence,user_id) DO UPDATE SET calendar_id=excluded.calendar_id,copy_id=excluded.copy_id,hash=excluded.hash`, c.EventID, c.Occurrence, c.UserID, c.CalendarID, c.CopyID, c.Hash)
+}
+func (q *Queries) DeleteOfficerCopy(ctx context.Context, c OfficerCopy) error {
+	return q.Exec(ctx, `DELETE FROM org_cal_copies WHERE event_id=? AND occurrence=? AND user_id=?`, c.EventID, c.Occurrence, c.UserID)
 }

@@ -261,16 +261,34 @@ Invites is the default. CSEED calendar is off unless the server sets
 `ORG_CALENDAR_PERSONAL_MODE=1`. While it is off, Settings and onboarding offer only
 invites, the Officer calendars section is hidden, `PUT /api/me/calendar` refuses
 `mode: calendar` with 409 (switching back to invites still works) and the sync loop
-skips officer calendars. `GET /api/me/calendar` reports it as `calendarModeAvailable`.
+skips officer calendars and copies. `GET /api/me/calendar` reports it as `calendarModeAvailable`.
 
 When it is on, during onboarding (the Home widgets stage) and in Settings >
 Calendar, officers choose Invites or CSEED calendar. Invites uses their calendar email
 (or account email) as a guest. CSEED calendar uses an org-owned secondary calendar named
 `CSEED – First Last`, shared to that address with **See all event details** (`reader`).
 It appears under Other calendars; no invitation or sharing emails go to the officer.
-Both modes use one organizer event and one guest list. User, subteam and All officers
-invitees expand to the chosen delivery address. Calendar mode never silently falls back
-to email when provisioning fails: jobs stay queued until the calendar is ready.
+
+Google refuses a secondary calendar as an event guest, so calendar-mode officers are not
+on the org event. Their answers are stored under a dashboard-only address
+(`<user id>@officer-calendar.invalid`) that never reaches Google. Instead the sync loop
+imports a copy of every club meeting, program and Event they are invited to onto their
+CSEED calendar (`org_cal_copies` maps event, moved occurrence, officer and copy). Import
+(with `sendUpdates=none`) makes a private copy: nobody is notified and nothing is added to
+guests' calendars. A
+copy carries the org event's guests with their answers, and its description lists who is
+going (External meetings included, since only the officer sees the copy). A recurring
+series is one copy; each occurrence moved in Google or by a program exception gets its own
+copy and is excluded from the series, and cancelled ones are excluded. Copies are written
+only when their content or answers change, at most 60 writes a pass, and never during a
+quota holdback. They are deleted when the officer is uninvited, the event is deleted or
+the officer switches back to invites; offboarding leaves them until the calendar is
+deleted. If Google answers 400 to a copy and accepts it without guests, that copy alone is
+written without guests and its description block lists the answers (logged); other copies
+keep theirs. The dashboard-only address is never shown: the API and generated guest lists
+use the officer's name or email. Copies of past meetings are kept.
+Meetings organized outside the club still invite the officer's email. Until the calendar
+is ready the officer gets no copy, and never an email instead.
 
 Settings shows Creating, Ready or Problem. Manage connections also grants an Officer
 calendars section in Settings listing delivery modes and health, with Repair and Refresh.
@@ -283,15 +301,15 @@ The connected account's subject binds ownership, so a replacement account never 
 calendars created by a previous account.
 
 Switching modes queues attendee swaps on upcoming org-owned meetings (including recurring
-series and Events/program projections). The old attendee's latest answer is carried to the
-new address. These changes use `sendUpdates=none`, including on retry; ordinary email-guest
+series and Events/program projections): the email guest is removed or added, and the
+latest answer is carried over. These changes use `sendUpdates=none`, including on retry; ordinary email-guest
 invitation policy remains unchanged. Past meetings are left alone.
 
 Invited officers can choose Going, Not going or Maybe on an org-owned meeting's detail card.
 `POST /api/orgcal/events/{id}/rsvp` accepts `accepted`, `declined` or `tentative`; the
 current officer alone can answer, and only if invited. Answers travel through the durable
-org outbox, preserve other guests and use conditional writes. Google pulls map secondary
-calendar attendee answers back to the officer just as they do email attendee answers.
+org outbox, preserve other guests and use conditional writes. A calendar-mode officer's
+answer updates the org event's guest list block, then their copy, in the same sync pass.
 Generated descriptions link to `/calendar?id=...`. Outside-organized inbound meetings
 continue to be answered in Google Calendar.
 
@@ -305,10 +323,9 @@ before deletion cancels the deadline and restores access when calendar mode is s
 
 ### Operator live check before enabling
 
-Secondary-calendar invitation delivery and organizer-written responses require a live
-Google check. Keep `ORG_CALENDAR_PERSONAL_MODE` unset until it passes. The adapter is
-`calendarGuest` in `server/internal/api/orgcal_personal.go`; a copy-based fallback can
-replace it if Google does not support this behavior. No fallback is enabled automatically.
+Copies need a live Google check. Keep `ORG_CALENDAR_PERSONAL_MODE` unset until it
+passes. (The first design invited the secondary calendar as a guest; its check failed
+with HTTP 400, which led to copies.)
 
 On an operator-controlled host with the connected org account's database, OAuth settings
 and token sealing key configured, build a dev binary and run:
@@ -316,14 +333,16 @@ and token sealing key configured, build a dev binary and run:
 ```sh
 cd server
 go build -tags dev -o ../calendar-check ./cmd/dashboard
-../calendar-check calendar-guest-check
+../calendar-check calendar-copy-check
 ```
 
-Use the same DB_PATH and secret-file settings as the connected instance. This explicit
-command creates a temporary calendar and two temporary events, checks delivery with both
-`sendUpdates=none` and `all`, verifies setting the secondary guest's response, and cleans
-up events and calendar with independent cleanup timeouts. It prints plain PASS/FAIL lines
-and exits nonzero on failure, including cleanup failure. It invites no officer address.
-The production binary refuses the command. Tests use fake Google; the live check is never
-run by tests, startup or the sync loop. If it fails, keep officers on Invites and investigate
+Use the same DB_PATH and secret-file settings as the connected instance. The command
+creates a temporary calendar, imports a copy through the same code as the sync with two
+guests (the org account and `copy-check@example.com`) and their answers, reads the answers
+back (or the description fallback if Google refuses guests), updates one and reads it
+again, checks for 15 seconds that the copy did not reach the org account's own calendar,
+then deletes the copy and calendar. It prints plain PASS/FAIL lines and exits nonzero on
+failure, including cleanup failure. It invites no officer. The production binary refuses
+the command. Tests run it against fake Google only; startup and
+the sync loop never run it. If it fails, keep officers on Invites and investigate
 before rollout. Verify the shared calendar appears under Other calendars during operator QA.
