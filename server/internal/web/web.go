@@ -11,7 +11,6 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
-	"net/url"
 	"path"
 	"strconv"
 	"strings"
@@ -52,10 +51,6 @@ func Handler(root fs.FS, opt Options) http.Handler {
 			http.Redirect(w, r, target, http.StatusMovedPermanently)
 			return
 		}
-		if target, ok := legacyDetail(r.URL.Path); ok {
-			http.Redirect(w, r, target, http.StatusMovedPermanently)
-			return
-		}
 		clean := path.Clean("/" + r.URL.Path)
 		for _, seg := range strings.Split(clean, "/") {
 			if strings.HasPrefix(seg, ".") && seg != "" {
@@ -69,26 +64,39 @@ func Handler(root fs.FS, opt Options) http.Handler {
 				return
 			}
 		}
+		if page, ok := recordPage(clean); ok && serveFile(w, r, pc, root, page, http.StatusOK, assets) {
+			return
+		}
 		notFound(w, r, pc, root, opt, assets)
 	})
 }
 
-// legacyDetail maps the v1 detail paths that old Discord notifications link to,
-// /requests/<id> and /events/<id>, to their v2 pages (web/src/lib/routes.ts href.request
-// and href.event). Other paths, including /requests/new and /events/import, are untouched.
-func legacyDetail(p string) (string, bool) {
-	for prefix, page := range map[string]string{"/requests/": "/finance?id=", "/events/": "/events?id="} {
-		rest, ok := strings.CutPrefix(strings.TrimSuffix(p, "/"), prefix)
-		if !ok || rest == "" || strings.Contains(rest, "/") || rest == "new" || rest == "import" {
-			continue
-		}
-		id, err := url.PathUnescape(rest)
-		if err != nil {
-			return "", false
-		}
-		return page + url.QueryEscape(id), true
+// recordPages are the full-page record links, /<prefix>/<id>, and the list page that renders
+// each one (web/src/lib/records.ts RECORD_ROUTES; the page reads the id from its path).
+// /requests/<id> and /events/<id> are also the v1 links in old Discord notifications.
+var recordPages = map[string]string{
+	"/events":              "events/index.html",
+	"/requests":            "finance/index.html",
+	"/design":              "design/index.html",
+	"/members":             "members/index.html",
+	"/officers":            "officers/index.html",
+	"/contacts":            "contacts/index.html",
+	"/buildspace":          "buildspace-launchpad/index.html",
+	"/buildspace/projects": "buildspace-launchpad/index.html",
+	"/buildspace/programs": "buildspace-launchpad/index.html",
+}
+
+// recordReserved are segments under a prefix that are not record ids.
+var recordReserved = map[string]bool{"/events/import": true, "/requests/new": true, "/buildspace/projects": true, "/buildspace/programs": true}
+
+// recordPage is the page file for a cleaned record path, if it is one.
+func recordPage(clean string) (string, bool) {
+	dir, id := path.Split(clean)
+	page, ok := recordPages[strings.TrimSuffix(dir, "/")]
+	if !ok || id == "" || recordReserved[clean] {
+		return "", false
 	}
-	return "", false
+	return page, true
 }
 
 func candidates(root fs.FS, name string) []string {

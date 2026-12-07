@@ -27,3 +27,12 @@ test('M-096: Astro proxies to the Go listener by default and respects API_ORIGIN
   assert.equal(compose.match(/^\s+API_ORIGIN: (.+)$/m)?.[1], defaults.target);
   assert.deepEqual(check('http://127.0.0.1:4690'), { target: 'http://127.0.0.1:4690', origin: 'http://127.0.0.1:4690' });
 });
+
+test('D-51: the dev server serves record links from their list page', async () => {
+  const { devRewrite } = await import('./records.mjs');
+  assert.equal(devRewrite('/events/ev-1'), '/events');
+  assert.equal(devRewrite('/requests/r1?tab=reports'), '/finance?tab=reports');
+  assert.equal(devRewrite('/buildspace/projects/bs-moss'), '/buildspace-launchpad');
+  assert.equal(devRewrite('/events'), null);
+  assert.equal(devRewrite('/events/import'), null);
+});

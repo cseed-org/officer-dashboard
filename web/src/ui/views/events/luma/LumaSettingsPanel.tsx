@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { api } from '../../../../lib/api/client';
 import { useApi } from '../../../../lib/api/useApi';
 import type { LumaPlan, LumaSettings } from '../../../../lib/contracts';
@@ -13,6 +13,14 @@ const PLANS: { key: LumaPlan; label: string; sub: string }[] = [
 
 export const lumaPlanLabel = (plan: LumaPlan) => PLANS.find((p) => p.key === plan)?.label ?? plan;
 
+/** Why the plan in force differs from a plain choice, or ''. */
+const lumaPlanWhy = (s: LumaSettings) =>
+  s.planReason === 'default' ? 'no plan has been chosen yet' : s.planReason === 'no_key' ? "Luma Plus isn't connected yet" : '';
+
+/** The plan in force and why, for the section summary. */
+export const lumaPlanInUse = (s: LumaSettings) =>
+  lumaPlanLabel(s.effectivePlan) + (s.planReason === 'default' ? ' (default)' : s.planReason === 'no_key' ? ' (Plus not connected)' : '');
+
 /** Settings → Luma (Manage connections): the plan, the Plus API key, Test and the webhook. */
 export function LumaSettingsPanel({ onChange }: { onChange?: (s: LumaSettings) => void }) {
   const res = useApi('lumaSettingsGet');
@@ -20,6 +28,11 @@ export function LumaSettingsPanel({ onChange }: { onChange?: (s: LumaSettings) =
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<{ error: boolean; text: string } | null>(null);
+  // The section summary shows the plan in use: once when it is read, and once after each save.
+  const loaded = res.status === 'ready' ? res.data.settings : null;
+  useEffect(() => {
+    if (loaded) onChange?.(loaded);
+  }, [loaded, onChange]);
   if (res.status === 'loading') return <Loading rows={4} label="Loading Luma settings" />;
   if (res.status === 'error') return <ErrorState error={res.error} onRetry={res.reload} />;
   const s = res.data.settings;
@@ -32,7 +45,6 @@ export function LumaSettingsPanel({ onChange }: { onChange?: (s: LumaSettings) =
       const r = await call();
       if ('settings' in r) {
         res.set(r);
-        onChange?.(r.settings);
         setNote({ error: false, text: done ?? 'Saved.' });
       } else setNote({ error: !r.ok, text: r.message });
     } catch (err) {
@@ -46,7 +58,7 @@ export function LumaSettingsPanel({ onChange }: { onChange?: (s: LumaSettings) =
     <div class="stack" data-luma-settings>
       <p class="small muted">There is one CSEED Luma calendar. Each event can still choose No Luma in its editor.</p>
       <fieldset class="fieldset">
-        <legend>plan</legend>
+        <legend>Plan</legend>
         <div class="choice-row" data-setting="luma-plan">
           {PLANS.map((p) => (
             <label class="choice" key={p.key}>
@@ -57,8 +69,20 @@ export function LumaSettingsPanel({ onChange }: { onChange?: (s: LumaSettings) =
           ))}
         </div>
       </fieldset>
+      <div class="notice-stack">
+        <p class="small" data-luma-plan-in-use>
+          In use: <strong>{lumaPlanLabel(s.effectivePlan)}</strong>
+          {lumaPlanWhy(s) && <span class="muted"> · {lumaPlanWhy(s)}</span>}
+        </p>
+        {s.planReason === 'no_key' && (
+          <p class="notice notice--attention small" data-luma-no-key>
+            Luma Plus is chosen but not connected, so events use Luma Free: paste each event's Luma link.{' '}
+            {s.canSaveKey ? 'Add the Plus API key below to switch.' : 'Set LUMA_API_KEY_FILE on the host to switch to Luma Plus.'}
+          </p>
+        )}
+      </div>
       <div class="action-row">
-        <button type="button" class="btn btn--primary" disabled={busy !== null || chosen === s.plan} onClick={() => void run('plan', () => api('lumaSettingsPut', { body: { plan: chosen } }), `Plan saved: ${lumaPlanLabel(chosen)}.`)}>
+        <button type="button" class="btn btn--primary" disabled={busy !== null || (chosen === s.plan && s.planReason !== 'default')} onClick={() => void run('plan', () => api('lumaSettingsPut', { body: { plan: chosen } }), `Plan saved: ${lumaPlanLabel(chosen)}.`)}>
           {busy === 'plan' ? 'Saving…' : 'Save plan'}
         </button>
         {chosen === 'plus' && s.plan !== 'plus' && <span class="small muted">Upcoming events that already link to Luma are adopted by their Luma id.</span>}

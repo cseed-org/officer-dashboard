@@ -160,6 +160,12 @@ func readEvent(r *validate.Reader, create bool) eventInput {
 	if in.HostUserID.Set && in.HostUserID.Null {
 		r.Issues.Add("hostUserId", leadRequired)
 	}
+	// D-48: a new event needs a host team, and no change may clear them. An older client's
+	// hostSubteamId alone counts.
+	clearsTeams := (in.Hosts.TeamsSet && len(in.Hosts.Teams) == 0) || (!in.Hosts.TeamsSet && in.HostSubteamID.Set && in.HostSubteamID.Null)
+	if clearsTeams || (create && !in.Hosts.TeamsSet && !in.HostSubteamID.Has()) {
+		r.Issues.Add("hostTeamIds", teamRequired)
+	}
 	if in.LumaURL.Has() {
 		if norm, err := luma.NormalizeEventURL(in.LumaURL.V); err != nil {
 			r.Issues.Add("lumaUrl", err.Error())
@@ -168,6 +174,15 @@ func readEvent(r *validate.Reader, create bool) eventInput {
 		}
 	}
 	return in
+}
+
+// statusOnly reports a change of status alone (publish, cancel, complete). D-53: it needs no
+// lead or host team, so events a Luma ingest or CSV import created without them can still
+// change state.
+func (in eventInput) statusOnly() bool {
+	others := []bool{in.TentativeFrom.Set, in.TentativeTo.Set, in.Name.Set, in.StartsAt.Set, in.EndsAt.Set, in.Location.Set, in.URL.Set, in.LumaID.Set,
+		in.HostUserID.Set, in.Description.Set, in.Capacity.Set, in.HostSubteamID.Set, in.LumaURL.Set, in.DesignNeed.Set, in.NoLuma.Set, in.Hosts.TeamsSet, in.Hosts.OfficersSet}
+	return in.Status.Set && !slices.Contains(others, true)
 }
 
 func endsBeforeStarts(starts, ends string) bool {
@@ -359,11 +374,16 @@ func (c *Ctx) eventUpdate() error {
 		if in.HostUserID.Has() {
 			lead = &in.HostUserID.V
 		}
-		// D-39: an event saved before leads existed may have none; any change must pick one.
-		if lead == nil {
+		// D-39 and D-48: an event saved before leads or required host teams, or made by a Luma
+		// ingest or CSV import, may have neither; any change but its status must pick them (D-53).
+		statusOnly := in.statusOnly()
+		if lead == nil && !statusOnly {
 			return leadMissing()
 		}
 		teams, officers := planHosts(in, curHosts, lead)
+		if len(teams) == 0 && !statusOnly {
+			return teamMissing()
+		}
 		if err := hostsOK(cat, teams, officers, curHosts); err != nil {
 			return err
 		}

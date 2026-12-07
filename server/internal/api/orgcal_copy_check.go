@@ -61,20 +61,19 @@ func (s *Server) CheckCalendarCopy(ctx context.Context, out io.Writer) (result e
 
 	const guest = "copy-check@example.com"
 	start := s.now().Add(24 * time.Hour).Truncate(time.Minute)
-	id := fmt.Sprintf("c5eedc0py%x", s.now().UnixNano())
+	uid := fmt.Sprintf("c5eedc0p%x@cseed-copy", uint64(s.now().UnixNano()))
+	var eventID string
 	people := []store.OrgAttendee{{Email: account.Email}, {Email: guest}}
 	dropped := false
 	write := func(guestStatus string, seq int64) (orgcal.Event, error) {
 		status := map[string]string{account.Email: "accepted", guest: guestStatus}
-		w := copyWant{row: store.OfficerCopy{CalendarID: cal.ID}, body: copyEvent{ICalUID: id + "@cseed-copy", Sequence: seq}}
-		w.body.ID = id
+		w := copyWant{row: store.OfficerCopy{CalendarID: cal.ID}, body: copyEvent{ICalUID: uid, Sequence: seq}}
 		w.body.Summary = "CSEED copy live check (temporary)"
 		w.body.Description = strings.TrimPrefix(orgBlockMark, "\n\n") + orgRSVPBlock(people, status, strings.TrimRight(s.cfg.AppURL, "/")+"/calendar")
 		w.body.Start = orgcal.Time{DateTime: start.Format(time.RFC3339)}
 		w.body.End = orgcal.Time{DateTime: start.Add(time.Minute).Format(time.RFC3339)}
-		w.body.Status, w.body.Recurrence = "confirmed", []string{}
+		w.body.Status = "confirmed"
 		w.body.Reminders = orgcal.Reminders{Overrides: []orgcal.Reminder{}}
-		w.body.Organizer = &orgcal.Person{Email: account.Email}
 		for _, p := range people {
 			w.body.Attendees = append(w.body.Attendees, orgcal.Attendee{Email: p.Email, ResponseStatus: status[p.Email]})
 		}
@@ -85,7 +84,7 @@ func (s *Server) CheckCalendarCopy(ctx context.Context, out io.Writer) (result e
 	// check reads the copy back: guests with their answers, or (Google refused guests) the
 	// description fallback naming them.
 	check := func(label, guestStatus, block string) error {
-		g, err := client.Get(ctx, token, cal.ID, id)
+		g, err := client.Get(ctx, token, cal.ID, eventID)
 		if err != nil {
 			return fail(label, err)
 		}
@@ -104,21 +103,26 @@ func (s *Server) CheckCalendarCopy(ctx context.Context, out io.Writer) (result e
 		return fail(label, fmt.Errorf("guest answers read back as %v", got))
 	}
 
-	// Cleanup also runs after an ambiguous import response.
+	// The temporary calendar also covers cleanup after an ambiguous import response.
 	defer func() {
+		if eventID == "" {
+			return
+		}
 		cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		if err := client.Delete(cleanup, token, cal.ID, id, false); err != nil {
+		if err := client.Delete(cleanup, token, cal.ID, eventID, false); err != nil {
 			result = errors.Join(result, fail("cleanup temporary copy", err))
 		} else {
 			pass("cleanup temporary copy")
 		}
 	}()
 	seq := s.now().Unix()
-	if _, err = write("tentative", seq); err != nil {
-		return fail("import copy with guests sendUpdates=none", err)
+	created, err := write("tentative", seq)
+	if err != nil {
+		return fail("import private copy with guests", err)
 	}
-	pass("import copy with guests sendUpdates=none")
+	eventID = created.ID
+	pass("import private copy with guests")
 	if err = check("copy keeps guest answers", "tentative", "Maybe (1): "+guest); err != nil {
 		return err
 	}
@@ -133,7 +137,7 @@ func (s *Server) CheckCalendarCopy(ctx context.Context, out io.Writer) (result e
 	deadline := time.Now().Add(copyCheckSettle)
 	for {
 		var page orgcal.EventPage
-		if err = client.Request(ctx, token, "GET", orgcal.CalendarPath("primary")+"/events?iCalUID="+url.QueryEscape(id+"@cseed-copy"), nil, &page); err != nil {
+		if err = client.Request(ctx, token, "GET", orgcal.CalendarPath("primary")+"/events?iCalUID="+url.QueryEscape(uid), nil, &page); err != nil {
 			return fail("copy stays off guests' calendars", err)
 		}
 		for _, v := range page.Items {

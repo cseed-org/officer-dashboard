@@ -52,6 +52,30 @@ async function openPanel(page: Page) {
 async function closePanel(page: Page) {
   if (await page.locator('.oc-panel[data-sheet]').count()) await page.locator('.oc-panel-close').click();
 }
+/**
+ * Scroll the week with the mouse wheel, as a person would, to `top` (clamped). It tries again
+ * when the all-day row arrives mid-way and scroll anchoring moves the pane.
+ */
+async function scrollWeek(page: Page, top: number) {
+  const scroller = page.locator('.oc-wk-scroll');
+  const b = (await scroller.boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height - 20);
+  await expect(async () => {
+    const [now, goal] = await scroller.evaluate((el, t) => [el.scrollTop, Math.max(0, Math.min(t, el.scrollHeight - el.clientHeight))], top);
+    if (Math.abs(now - goal) >= 2) await page.mouse.wheel(0, goal - now);
+    await expect.poll(() => scroller.evaluate((el, g) => Math.abs(el.scrollTop - g), goal), { timeout: 2000 }).toBeLessThan(2);
+  }).toPass({ timeout: 15_000 });
+}
+/**
+ * The page y of an hour in a week column (0–24, the grid covers the whole day). It scrolls the
+ * week so the hour before it sits just under the sticky headers.
+ */
+async function hourY(page: Page, date: string, hour: number) {
+  const col = page.locator(`.oc-col[data-date="${date}"]`);
+  await scrollWeek(page, await col.evaluate((el, h) => ((el as HTMLElement).offsetHeight / 24) * Math.max(0, h - 1), hour));
+  const box = (await col.boundingBox())!;
+  return box.y + (box.height / 24) * hour;
+}
 /** A timed item on the desktop or tablet week, or the phone agenda. */
 const weekItem = (page: Page, isPhone: boolean, date: string, text: string | RegExp) =>
   isPhone ? page.locator('.oc-ag-list .oc-ag-i', { hasText: text }) : page.locator(`.oc-col[data-date="${date}"] .oc-ev`, { hasText: text });
@@ -132,10 +156,9 @@ test('calendar: create, edit and delete an internal meeting with invitees', asyn
     await editor.getByLabel('Ends').fill('15:00');
   } else {
     // Click an empty slot on Wednesday: the draft card opens on that day and half hour.
-    const col = page.locator('.oc-col[data-date="2027-03-10"]');
-    const box = (await col.boundingBox())!;
-    const rows = await col.evaluate((el) => Number(getComputedStyle(el).getPropertyValue('--rows')));
-    await page.mouse.click(box.x + box.width / 2, box.y + (box.height / rows) * 10 + 3); // row 10 = 14:00 from 9:00
+    const y = await hourY(page, '2027-03-10', 14);
+    const box = (await page.locator('.oc-col[data-date="2027-03-10"]').boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, y + 3);
     await expect(editor).toBeVisible();
     await expect(page).toHaveURL(/new=2027-03-10T14%3A00|new=2027-03-10T14:00/);
     await expect(editor.getByLabel('Date', { exact: true })).toHaveValue('2027-03-10');
@@ -309,7 +332,7 @@ test('calendar: a tentative range spans days in the all-day band', async ({ page
 test('calendar: Events items are locked and link to their event', async ({ page }, info) => {
   const errors = watchErrors(page);
   const name = `E2E locked social ${stamp()}`;
-  const r = await page.request.post('/api/events', { data: { name, startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00' } });
+  const r = await page.request.post('/api/events', { data: { name, hostTeamIds: ['team-events'], startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00' } });
   expect(r.ok(), `create event → ${r.status()}`).toBe(true);
   const { event } = await r.json();
   try {
@@ -393,7 +416,7 @@ test('calendar: evidence screenshots (EVIDENCE=1)', async ({ page }, info) => {
   await add({ title: 'Spring retreat planning', tentativeFrom: '2027-03-09', tentativeTo: '2027-03-12' });
   await add({ calendarKey: 'external', title: 'Career fair', startsAt: '2027-03-12', endsAt: '2027-03-13', allDay: true });
   const prog = await (await page.request.post('/api/programs', { data: { trackId: 'buildspace', name: 'buildspace build night', weekday: 1, startTime: '17:00', durationMin: 90, location: 'Room 101', startsOn: '2027-03-01', endsOn: '2027-04-30' } })).json();
-  const ev = await (await page.request.post('/api/events', { data: { name: 'Spring Social', startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00' } })).json();
+  const ev = await (await page.request.post('/api/events', { data: { name: 'Spring Social', hostTeamIds: ['team-events'], startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00' } })).json();
   try {
     for (const theme of THEMES) {
       await useTheme(page, theme);
@@ -594,10 +617,9 @@ test('calendar: drag down a day to draft a meeting of that length', async ({ pag
   await page.goto('/calendar?view=week&w=2027-04-05');
   await settle(page);
   const col = page.locator('.oc-col[data-date="2027-04-08"]');
+  const top = await hourY(page, '2027-04-08', 13);
   const box = (await col.boundingBox())!;
-  const rows = await col.evaluate((el) => Number(getComputedStyle(el).getPropertyValue('--rows')));
-  const first = 9; // the week's first hour with nothing earlier in it
-  const y = (hour: number) => box.y + (box.height / rows) * (hour - first) * 2 + 4;
+  const y = (hour: number) => top + (box.height / 24) * (hour - 13) + 4;
   const x = box.x + box.width / 2;
   await page.mouse.move(x, y(13));
   await page.mouse.down();
@@ -621,6 +643,196 @@ test('calendar: drag down a day to draft a meeting of that length', async ({ pag
   await expect(editor).toHaveCount(0);
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await expect(editor.getByRole('heading', { name: 'New meeting' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('calendar: polish evidence screenshots (EVIDENCE=1)', async ({ page }, info) => {
+  test.skip(!process.env.EVIDENCE || info.project.name === 'tablet', 'evidence runs only on request, at 1440 and 390');
+  test.setTimeout(240_000);
+  const dir = '../docs/evidence/calendar-redesign';
+  mkdirSync(dir, { recursive: true });
+  const w = phone(info.project.name) ? 390 : 1440;
+  // Wednesday 10 March 2027, 2:40 PM Pacific: the week of the 8th holds today and its now line.
+  await page.clock.setFixedTime(new Date('2027-03-10T14:40:00-08:00'));
+  const made: string[] = [];
+  const add = async (body: Record<string, unknown>) => made.push((await meeting(page, body)).id);
+  const at = (d: string, hm: string) => `2027-03-${d}T${hm}:00-08:00`;
+  await add({ title: 'Early run club', startsAt: at('11', '06:00'), endsAt: at('11', '07:00'), location: 'Track' });
+  await add({ title: 'Leadership standup', startsAt: at('08', '09:30'), endsAt: at('08', '10:00') });
+  await add({ title: 'Design team standup', startsAt: at('09', '12:00'), endsAt: at('09', '12:30') });
+  await add({ calendarKey: 'external', title: 'Sponsor call: Acme', startsAt: at('10', '10:00'), endsAt: at('10', '10:45'), invitees: [{ kind: 'email', ref: 'partner@example.org' }] });
+  await add({ calendarKey: 'external', title: 'Alumni panel planning', startsAt: at('10', '13:00'), endsAt: at('10', '14:00'), location: 'Google Meet' });
+  await add({ title: 'Marketing sync', startsAt: at('11', '16:00'), endsAt: at('11', '17:00'), location: 'Engineering 2' });
+  await add({ title: 'Officer sync', startsAt: at('09', '18:00'), endsAt: at('09', '19:00'), rrule: 'RRULE:FREQ=WEEKLY;UNTIL=20270401T065959Z', location: 'Zoom' });
+  await add({ title: 'Budget review', startsAt: at('09', '18:30'), endsAt: at('09', '20:00') });
+  await add({ title: 'Treasurer handoff', startsAt: at('09', '19:00'), endsAt: at('09', '20:00') });
+  await add({ title: 'Spring retreat planning', tentativeFrom: '2027-03-09', tentativeTo: '2027-03-12' });
+  await add({ calendarKey: 'external', title: 'Career fair', startsAt: '2027-03-12', endsAt: '2027-03-13', allDay: true });
+  const ev = await (await page.request.post('/api/events', { data: { name: 'Spring Social', startsAt: at('12', '18:00'), endsAt: at('12', '20:00') } })).json();
+  const shot = async (name: string, clip?: { x: number; y: number; width: number; height: number }) => page.screenshot({ path: `${dir}/${name}-${w}-${theme}.png`, clip });
+  let theme = THEMES[0]!;
+  try {
+    for (theme of THEMES) {
+      await page.addInitScript((t) => localStorage.setItem('cseed-theme', t), theme);
+      const feed = page.waitForResponse(/\/api\/calendar\/feed/);
+      await page.goto(`/calendar?view=week&w=${WEEK}`);
+      await feed;
+      await settle(page);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      if (phone(info.project.name)) {
+        await shot('agenda');
+        await page.getByRole('button', { name: 'Calendars', exact: true }).click();
+        await expect(page.locator('.oc-panel-body')).toBeVisible();
+        await shot('panel-sheet');
+        await page.keyboard.press('Escape');
+        continue;
+      }
+      await expect(page.locator('.orgcal[data-folded]')).toHaveCount(0);
+      await shot('week-open');
+      // The cascade on Tuesday evening, close up.
+      const tue = (await page.locator('.oc-col[data-date="2027-03-09"]').boundingBox())!;
+      const six = await hourY(page, '2027-03-09', 18);
+      await shot('overlap', { x: tue.x - 70, y: six - 40, width: tue.width + 140, height: 200 });
+      await scrollWeek(page, 0);
+      await shot('week-early');
+      await scrollWeek(page, 99999);
+      await shot('week-late');
+      // A calendar and an overlay turned off: empty rings in the panel, their items gone.
+      for (const sel of ['[data-cal="external"] input', '[data-overlay="purchase"] input']) await page.locator(sel).uncheck();
+      await page.mouse.move(800, 60);
+      await shot('toggled-off');
+      for (const sel of ['[data-cal="external"] input', '[data-overlay="purchase"] input']) await page.locator(sel).check();
+      await page.getByRole('button', { name: 'Collapse the calendar panel' }).click();
+      await expect(page.locator('.orgcal[data-folded]')).toHaveCount(1);
+      await page.getByRole('button', { name: 'Today', exact: true }).click();
+      // No hover fill on Today in the shot.
+      await page.mouse.move(800, 60);
+      await shot('week-rail');
+      await page.getByRole('button', { name: 'Show the calendar panel' }).click();
+      await page.goto('/calendar?view=month&m=2027-03');
+      await settle(page);
+      await shot('month');
+    }
+  } finally {
+    for (const id of made) await removeMeeting(page, id);
+    if (ev.event) await page.request.delete(`/api/events/${ev.event.id}`);
+  }
+});
+
+test('calendar: the week covers the whole day under sticky headers and opens on the now line', async ({ page }, info) => {
+  test.skip(phone(info.project.name), 'phones get the agenda');
+  const errors = watchErrors(page);
+  // Wednesday 7 April 2027, 6 AM Pacific: the week of the 5th holds today.
+  await page.clock.setFixedTime(new Date('2027-04-07T06:00:00-07:00'));
+  const feed = page.waitForResponse(/\/api\/calendar\/feed/);
+  await page.goto('/calendar?view=week&w=2027-04-05');
+  await feed;
+  await settle(page);
+  const scroller = page.locator('.oc-wk-scroll');
+  const headBox = async () => (await page.locator('.oc-wk-head').boundingBox())!;
+  // How far the now line sits from a third of the way down the pane under the headers.
+  const offThird = async () => {
+    const [h, p, n] = [await headBox(), (await scroller.boundingBox())!, (await now.boundingBox())!];
+    return Math.abs(n.y - (h.y + h.height + (p.y + p.height - h.y - h.height) / 3));
+  };
+  // 0:00–24:00 in half hours; the gutter labels 1 AM to 11 PM.
+  await expect(page.locator('.oc-wk')).toHaveAttribute('style', /--rows: ?48/);
+  await expect(page.locator('.oc-hr').first()).toHaveText('1 AM');
+  await expect(page.locator('.oc-hr').last()).toHaveText('11 PM');
+  // The now line sits about a third of the way down the pane.
+  const now = page.locator('.oc-col[data-date="2027-04-07"] .oc-now');
+  await expect(now).toBeVisible();
+  await expect.poll(offThird).toBeLessThan(24);
+
+  // Centred headers: the weekday over the number on each column; today's number in a disc.
+  const dh = page.locator('.oc-dh[aria-current="date"]');
+  const [dow, n, col] = [(await dh.locator('.oc-dh-dow').boundingBox())!, (await dh.locator('.oc-dh-n').boundingBox())!, (await page.locator('.oc-col[data-date="2027-04-07"]').boundingBox())!];
+  expect(dow.y + dow.height).toBeLessThanOrEqual(n.y + 1);
+  for (const b of [dow, n]) expect(Math.abs(b.x + b.width / 2 - (col.x + col.width / 2))).toBeLessThan(2);
+  expect(await dh.locator('.oc-dh-n').evaluate((el) => getComputedStyle(el).borderRadius)).toBe('50%');
+  // The zone is a quiet "PT" over the hours; screen readers get it in the heading.
+  await expect(page.locator('.oc-wk-corner')).toHaveText('PT');
+  await expect(page.locator('#orgcal-period')).toContainText('Pacific Time');
+  await expect(page.locator('.oc-tb-sub')).toHaveCount(0);
+
+  // Scroll to midnight: the hours move, the date headers stay put.
+  const head = await headBox();
+  await scrollWeek(page, 0);
+  await expect(page.getByText('1 AM', { exact: true })).toBeInViewport();
+  expect((await headBox()).y).toBeCloseTo(head.y, 0);
+  await scrollWeek(page, 99999);
+  expect((await headBox()).y).toBeCloseTo(head.y, 0);
+  await expect(page.getByText('11 PM', { exact: true })).toBeInViewport();
+  // Today brings the now line back.
+  await page.getByRole('button', { name: 'Today', exact: true }).click();
+  await expect.poll(offThird).toBeLessThan(24);
+
+  // Another week opens at 8 AM (nothing earlier in it).
+  await page.getByRole('button', { name: 'Next week' }).click();
+  await expect(page).toHaveURL(/w=2027-04-12/);
+  const eight = page.locator('.oc-hr', { hasText: /^8 AM$/ });
+  const belowHead = async () => (await eight.boundingBox())!.y - ((await headBox()).y + (await headBox()).height);
+  await expect.poll(belowHead).toBeGreaterThan(0);
+  expect(await belowHead()).toBeLessThan(80);
+
+  // Month's weekday header is centred too.
+  await page.getByRole('group', { name: 'Calendar view' }).getByRole('button', { name: 'Month' }).click();
+  expect(await page.locator('.oc-mo-dows span').first().evaluate((el) => getComputedStyle(el).textAlign)).toBe('center');
+  expect(errors).toEqual([]);
+});
+
+test('calendar: a late overlay can set where the week opens; selected overlays stay outlined; the hours scroll by keyboard', async ({ page }, info) => {
+  test.skip(phone(info.project.name), 'phones get the agenda');
+  const errors = watchErrors(page);
+  // The overlay feed answers after the meetings, with a design deadline at 6:30 AM.
+  await page.route('**/api/calendar/feed**', async (route) => {
+    await new Promise((r) => setTimeout(r, 1000));
+    await route.fulfill({
+      json: {
+        timezone: 'America/Los_Angeles',
+        sources: [{ id: 'design', label: 'Design', icon: 'brush', hue: 'amber' }],
+        items: [{ id: 'e2e-early', source: 'design', type: 'deadline', title: 'E2E early deadline', date: '2027-05-12', startsAt: '2027-05-12T06:30:00-07:00', endsAt: '2027-05-12T07:00:00-07:00', lumaUrl: null, location: null, href: '/design' }],
+      },
+    });
+  });
+  await page.goto('/calendar?view=week&w=2027-05-10');
+  await settle(page);
+  const item = page.locator('.oc-col[data-date="2027-05-12"] .oc-ev', { hasText: 'E2E early deadline' });
+  await expect(item).toBeVisible();
+  // The week opened at 8 AM at the latest; the 6:30 item, once it arrives, moves it up.
+  const head = (await page.locator('.oc-wk-head').boundingBox())!;
+  await expect.poll(async () => (await item.boundingBox())!.y - (head.y + head.height)).toBeGreaterThan(0);
+  expect((await item.boundingBox())!.y - (head.y + head.height)).toBeLessThan(80);
+  // Selected, it shows the ink outline like a meeting.
+  await item.click();
+  await expect(item).toHaveClass(/is-selected/);
+  expect(await item.evaluate((el) => getComputedStyle(el).boxShadow.includes(getComputedStyle(document.body).color))).toBe(true);
+  await page.keyboard.press('Escape');
+  // The hour pane takes focus and scrolls with the keyboard.
+  const scroller = page.getByRole('region', { name: 'Hours, midnight to midnight' });
+  await scroller.focus();
+  const before = await scroller.evaluate((el) => el.scrollTop);
+  await page.keyboard.press('PageDown');
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(before);
+  expect(errors).toEqual([]);
+});
+
+test('calendar: drag to create works in the early morning', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'mouse drag on the desktop week');
+  const errors = watchErrors(page);
+  await page.goto('/calendar?view=week&w=2027-04-05');
+  await settle(page);
+  const col = page.locator('.oc-col[data-date="2027-04-06"]');
+  const top = await hourY(page, '2027-04-06', 1);
+  const box = (await col.boundingBox())!;
+  const half = box.height / 48;
+  const x = box.x + box.width / 2;
+  await page.mouse.move(x, top + 4);
+  await page.mouse.down();
+  await page.mouse.move(x, top + half * 2 + 4, { steps: 5 });
+  await expect(page.locator('[data-draft]')).toContainText('1–2:30 AM');
+  await page.mouse.up();
+  await expect(page).toHaveURL(/new=2027-04-06T01(%3A|:)00-02(%3A|:)30/);
   expect(errors).toEqual([]);
 });
 

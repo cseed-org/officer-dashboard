@@ -33,7 +33,7 @@ func TestOnboardingGateBlocksTheAPIUntilSetupIsComplete(t *testing.T) {
 			t.Errorf("%s code %s", p, r.Raw)
 		}
 	}
-	expectStatus(t, "write before setup", e.post("/api/events", map[string]any{"name": "x"}, alex), 403)
+	expectStatus(t, "write before setup", e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "x"}, alex), 403)
 	// Setup itself, and what the onboarding page and app shell need, stay open.
 	for _, p := range []string{"/api/me", "/api/me/profile", "/api/me/prefs", "/api/me/calendar", "/api/club/settings", "/api/health"} {
 		expectStatus(t, "during setup "+p, e.get(p, alex), 200)

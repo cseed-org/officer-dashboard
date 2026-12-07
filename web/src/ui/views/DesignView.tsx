@@ -372,7 +372,7 @@ export default function DesignView({ me }: { me: CurrentUser }) {
         {creating && <DesignRequestForm userId={me.id} eventId={eventId} onDone={onCreated} onCancel={() => setParams({ new: null, eventId: null })} />}
       </Drawer>
 
-      <Drawer id="design-detail" open={!!openId && !creating} onClose={() => openId && setParams({ id: null })} title={title} eyebrow="Design request" size="lg">
+      <Drawer id="design-detail" record="id" open={!!openId && !creating} onClose={() => openId && setParams({ id: null })} title={title} eyebrow="Design request" size="lg">
         {openId && (
           <DesignRequestDetail
             key={openId}

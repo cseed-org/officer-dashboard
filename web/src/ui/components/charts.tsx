@@ -5,7 +5,7 @@
  * chart sits next to a table with the same numbers.
  */
 import type { TargetedPointerEvent } from 'preact';
-import { useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { categoryHue, type Hue, usageHue } from '../../lib/colors';
 import { dollars, fmtShort, formatCents, pct } from '../../lib/format';
 
@@ -34,6 +34,23 @@ export function FunnelChart({ steps, label }: { steps: { label: string; value: n
 }
 
 /** Cumulative line with a crosshair tooltip. Single series: no legend, the title names it. */
+/**
+ * The figure's rendered width, so a chart draws at its real size: it reflows when its panel
+ * is resized or opened as a page, at a fixed height and spec text size, instead of zooming.
+ */
+function useWidth(fallback: number) {
+  const ref = useRef<HTMLElement>(null);
+  const [w, setW] = useState(fallback);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => el.clientWidth > 0 && setW(Math.round(el.clientWidth)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, w] as const;
+}
+
 export function LineChart({
   points,
   label,
@@ -43,7 +60,7 @@ export function LineChart({
   label: string;
   valueLabel: string;
 }) {
-  const W = 640;
+  const [fig, W] = useWidth(640);
   const H = 220;
   const pad = { l: 40, r: 16, t: 14, b: 28 };
   const [hover, setHover] = useState<number | null>(null);
@@ -70,7 +87,7 @@ export function LineChart({
   const h = hover !== null ? points[hover] : null;
 
   return (
-    <figure class="chart line-chart">
+    <figure class="chart line-chart" ref={fig}>
       <svg
         ref={svgRef}
         viewBox={`0 0 ${W} ${H}`}
@@ -118,7 +135,7 @@ export function LineChart({
 
 /** Columns for small daily counts (reflections after the event). */
 export function ColumnChart({ points, label, valueLabel }: { points: { date: string; value: number }[]; label: string; valueLabel: string }) {
-  const W = 640;
+  const [fig, W] = useWidth(640);
   const H = 160;
   const pad = { l: 8, r: 8, t: 18, b: 26 };
   const max = Math.max(1, ...points.map((p) => p.value));
@@ -127,7 +144,7 @@ export function ColumnChart({ points, label, valueLabel }: { points: { date: str
   const y = (v: number) => pad.t + (1 - v / max) * (H - pad.t - pad.b);
   const peak = points.reduce((m, p, i) => (p.value > (points[m]?.value ?? -1) ? i : m), 0);
   return (
-    <figure class="chart column-chart">
+    <figure class="chart column-chart" ref={fig}>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${label}: ${points.map((p) => `${fmtShort(p.date)} ${p.value}`).join(', ')}`}>
         <line x1={pad.l} x2={W - pad.r} y1={y(0)} y2={y(0)} class="chart-grid" />
         {points.map((p, i) => {

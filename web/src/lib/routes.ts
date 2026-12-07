@@ -1,6 +1,6 @@
 /**
  * Every URL the UI builds. Details open in a panel on the list page and are addressed with
- * query strings, so the static build needs no server-side fallback.
+ * query strings; a record's full-page link (`/events/<id>`, lib/records.ts) is the same page.
  * See docs/frontend.md "Routes" for the table the Go server mirrors.
  */
 const enc = encodeURIComponent;

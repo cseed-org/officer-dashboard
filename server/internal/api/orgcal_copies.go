@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -25,8 +26,10 @@ var copyWritesPerPass = 60
 // copyEvent is an import body: Google upserts by iCalUID, applying a higher sequence.
 type copyEvent struct {
 	orgcal.Event
-	ICalUID  string `json:"iCalUID"`
-	Sequence int64  `json:"sequence"`
+	// Imports omit recurrence on single events. The shared PATCH body sends an empty list to clear it.
+	Recurrence []string `json:"recurrence,omitempty"`
+	ICalUID    string   `json:"iCalUID"`
+	Sequence   int64    `json:"sequence"`
 }
 
 type copyWant struct {
@@ -54,10 +57,6 @@ func (s *Server) syncOfficerCopies(ctx context.Context, client orgcal.Client, to
 		if c.Active && c.Mode == "calendar" && c.State == "ready" && c.GoogleCalendarID != nil {
 			ready[c.UserID] = *c.GoogleCalendarID
 		}
-	}
-	account, err := s.db.Read().OrgGoogleAccount(ctx)
-	if err != nil {
-		return err
 	}
 	cals, err := s.db.Read().OrgCalendars(ctx)
 	if err != nil {
@@ -93,16 +92,15 @@ func (s *Server) syncOfficerCopies(ctx context.Context, client orgcal.Client, to
 			}
 			continue
 		}
-		bodies, err := s.copyBodies(ctx, e, byKey, account.Email)
+		bodies, err := s.copyBodies(ctx, e, byKey)
 		if err != nil {
 			return err
 		}
 		for _, u := range users {
 			for occ, b := range bodies {
-				b.ID = calendar.EventID(e.ID+"\x00"+occ, u)
-				b.ICalUID = b.ID + "@cseed-copy"
+				b.ICalUID = calendar.EventID(e.ID+"\x00"+occ, u) + "@cseed-copy"
 				raw, _ := json.Marshal(b)
-				row := store.OfficerCopy{EventID: e.ID, Occurrence: occ, UserID: u, CalendarID: ready[u], CopyID: b.ID, Hash: orgHash(ready[u], string(raw))}
+				row := store.OfficerCopy{EventID: e.ID, Occurrence: occ, UserID: u, CalendarID: ready[u], Hash: orgHash(ready[u], string(raw))}
 				want[copyKey(e.ID, occ, u)] = copyWant{row, b}
 			}
 		}
@@ -162,9 +160,7 @@ func (s *Server) syncOfficerCopies(ctx context.Context, client orgcal.Client, to
 			}
 			continue
 		}
-		if out.ID != "" {
-			w.row.CopyID = out.ID
-		}
+		w.row.CopyID = out.ID
 		if err := s.db.Write(ctx, func(q *store.Queries) error { return q.SaveOfficerCopy(ctx, w.row) }); err != nil {
 			return err
 		}
@@ -172,31 +168,39 @@ func (s *Server) syncOfficerCopies(ctx context.Context, client orgcal.Client, to
 	return nil
 }
 
-// writeCopy imports (creates or updates) one copy, with sendUpdates=none. If Google answers
+// writeCopy imports (creates or updates) one private copy. If Google answers
 // 400 and the same copy without guests is accepted, that copy alone is written without
 // guests (dropped=true); its description block still lists who is coming. Other copies
-// keep their guests, and a 400 for another reason fails as it is.
+// keep their guests, and a 400 for another reason fails as it is, unless the retry hit a
+// quota or rate limit, which is returned instead so the pass holds back.
 func (s *Server) writeCopy(ctx context.Context, client orgcal.Client, token string, w copyWant) (out orgcal.Event, dropped bool, err error) {
+	// Google requires the destination calendar to organize or attend an import.
+	w.body.Organizer = &orgcal.Person{Email: w.row.CalendarID}
 	if seq := s.now().Unix(); seq > w.body.Sequence {
 		w.body.Sequence = seq // an update needs a higher sequence than the last import
 	}
-	path := orgcal.CalendarPath(w.row.CalendarID) + "/events/import?sendUpdates=" + orgcal.SendNone
+	path := orgcal.CalendarPath(w.row.CalendarID) + "/events/import"
 	err = client.Request(ctx, token, "POST", path, w.body, &out)
 	if orgcal.IsStatus(err, 400) && len(w.body.Attendees) > 0 {
 		w.body.Attendees = []orgcal.Attendee{}
 		var bare orgcal.Event
-		if client.Request(ctx, token, "POST", path, w.body, &bare) == nil {
+		if rerr := client.Request(ctx, token, "POST", path, w.body, &bare); rerr == nil {
 			s.log.Warn("Google refused the guests on a calendar copy; it lists them in its description only", "user", w.row.UserID, "event", w.row.EventID)
-			return bare, true, nil
+			out, dropped, err = bare, true, nil
+		} else if quotaError(rerr) {
+			err = rerr // so copyFailed holds back the pass
 		}
 	}
-	return out, false, err
+	if err == nil && out.ID == "" {
+		err = errors.New("Google calendar import returned no event ID")
+	}
+	return out, dropped, err
 }
 
 // copyFailed logs a failed copy write and reports whether the pass must stop (quota or a
 // cancelled pass). Other failures are retried on the next pass.
 func (s *Server) copyFailed(ctx context.Context, err error, row store.OfficerCopy) bool {
-	if orgcal.IsReason(err, "quotaExceeded", "rateLimitExceeded", "userRateLimitExceeded") {
+	if quotaError(err) {
 		s.orgRunMu.Lock()
 		s.orgQuotaUntil = s.now().Add(time.Hour)
 		s.orgRunMu.Unlock()
@@ -209,6 +213,10 @@ func (s *Server) copyFailed(ctx context.Context, err error, row store.OfficerCop
 	return false
 }
 
+func quotaError(err error) bool {
+	return orgcal.IsReason(err, "quotaExceeded", "rateLimitExceeded", "userRateLimitExceeded")
+}
+
 func (s *Server) orgQuotaHeld() bool {
 	s.orgRunMu.Lock()
 	defer s.orgRunMu.Unlock()
@@ -218,7 +226,7 @@ func (s *Server) orgQuotaHeld() bool {
 // copyBodies builds the copies of e by occurrence: "" is the event or series; each moved
 // occurrence of a series gets its own copy, keyed by its original start, and is excluded
 // from the series copy. Cancelled occurrences are excluded only.
-func (s *Server) copyBodies(ctx context.Context, e store.OrgEvent, cals map[string]store.OrgCalendar, organizer string) (map[string]copyEvent, error) {
+func (s *Server) copyBodies(ctx context.Context, e store.OrgEvent, cals map[string]store.OrgCalendar) (map[string]copyEvent, error) {
 	push, err := s.orgGoogleEvent(ctx, e, cals, e.AttendeeStatus)
 	if err != nil {
 		return nil, err
@@ -231,7 +239,6 @@ func (s *Server) copyBodies(ctx context.Context, e store.OrgEvent, cals map[stri
 	} else {
 		base.Description = desc + orgBlockMark + block
 	}
-	base.Organizer = &orgcal.Person{Email: organizer}
 	occs, err := s.copyOccurrences(ctx, e, base)
 	if err != nil {
 		return nil, err
@@ -250,7 +257,7 @@ func (s *Server) copyBodies(ctx context.Context, e store.OrgEvent, cals map[stri
 			out[k] = copyEvent{Event: *b}
 		}
 	}
-	out[""] = copyEvent{Event: series}
+	out[""] = copyEvent{Event: series, Recurrence: series.Recurrence}
 	return out, nil
 }
 

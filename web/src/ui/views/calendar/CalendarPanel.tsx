@@ -6,9 +6,9 @@ import { Icon } from '../../components/Icon';
 import { MiniMonth } from './MiniMonth';
 
 /**
- * The calendar's left panel: the mini month, "My meetings only", the calendars and the dashboard
+ * The calendar's left panel, a floating card: the mini month, "My meetings only", the calendars and the dashboard
  * overlays with their colours, and the Google sync line. It folds to a thin icon rail (like the
- * main navigation's rail) that keeps one swatch per calendar, so what shows can still change. On
+ * main navigation's rail) that keeps one colour circle per calendar, so what shows can still change. On
  * a phone the same panel opens as a bottom sheet.
  */
 export function CalendarPanel({
@@ -108,6 +108,7 @@ export function CalendarPanel({
             return (
               <label class="oc-tg orgcal-toggle" key={k} style={{ '--hue': `var(--c-${c.hue})` }} data-cal={k}>
                 <input type="checkbox" class="oc-sw" checked={toggles[k]} onChange={() => flip(k)} />
+                <i class="oc-ck" aria-hidden="true" />
                 <span class="oc-tg-n">{c.name}</span>
                 {c.locked && (
                   <span class="oc-tg-lock" title="Read-only here: changes come from the Events page and Buildspace programs">
@@ -123,6 +124,7 @@ export function CalendarPanel({
           {OVERLAYS.map((o) => (
             <label class="oc-tg orgcal-toggle" key={o.key} style={{ '--hue': hueColor(o.hue) }} data-overlay={o.key}>
               <input type="checkbox" class="oc-sw oc-sw--overlay" checked={toggles[o.key as OverlayKey]} onChange={() => flip(o.key as OverlayKey)} />
+              <i class="oc-ck" aria-hidden="true" />
               <span class="oc-tg-n">{o.label}</span>
             </label>
           ))}

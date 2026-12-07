@@ -9,8 +9,9 @@ const SHOWN = 3;
  * The event's hosts as a row of profile pictures: the lead first with an accent ring, then up
  * to two hosts, then +N. Hover, focus or a tap opens the full list below (photo, name, role,
  * teams, the lead labelled); a tap or click keeps it open until the next one or Escape.
+ * needsTeam adds a quiet "Needs a host team" marker (an event a Luma ingest or CSV import made).
  */
-export function HostRow({ hosts }: { hosts: HostProfile[] }) {
+export function HostRow({ hosts, needsTeam = false }: { hosts: HostProfile[]; needsTeam?: boolean }) {
   const id = useId();
   const [hover, setHover] = useState(false);
   const [pinned, setPinned] = useState(false);
@@ -20,6 +21,7 @@ export function HostRow({ hosts }: { hosts: HostProfile[] }) {
     return (
       <p class="host-row host-row--empty" data-host-row>
         <span class="badge badge--off">Lead needed</span>
+        {needsTeam && <NeedsTeam />}
       </p>
     );
   }
@@ -61,6 +63,7 @@ export function HostRow({ hosts }: { hosts: HostProfile[] }) {
         )}
         <span class="host-summary">{summary}</span>
       </button>
+      {needsTeam && <NeedsTeam />}
       {/* Always rendered so it can grow open; hidden from assistive tech while closed. */}
       <div class="host-list-wrap" aria-hidden={!open}>
         <ul class="host-list" id={`${id}-list`} aria-label="Hosts" inert={!open}>
@@ -83,3 +86,9 @@ export function HostRow({ hosts }: { hosts: HostProfile[] }) {
     </div>
   );
 }
+
+const NeedsTeam = () => (
+  <span class="badge badge--off host-needs-team" data-needs-team>
+    Needs a host team
+  </span>
+);
