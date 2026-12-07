@@ -45,3 +45,10 @@ condition = "AND"
 regexTarget = "secret"
 paths = ['''^server/internal/lumasync/plus/plus_test\.go$''']
 regexes = ['''^wrong-key-123$''']
+
+[[allowlists]]
+description = "Throwaway age key that opens the age v1.3.2 backup fixture; it protects no data"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^server/cmd/dashboard-backup/testdata/age-v1\.3\.2/identity\.txt$''']
+regexes = ['''^AGE-SECRET-KEY-1QT0LYUJKZ0HCZ06H0QRNLXDYG2RHVYCTC29H53CE9UMYS3YWNQ4QUMCULX$''']
