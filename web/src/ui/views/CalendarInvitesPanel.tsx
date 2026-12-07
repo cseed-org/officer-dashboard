@@ -86,7 +86,7 @@ export function CalendarInvitesPanel({ onState }: { onState?: (s: CalendarSettin
 
   return (
     <div class="stack" data-calendar-invites>
-      <fieldset class="fieldset" disabled={busy}>
+      {(st.calendarModeAvailable || st.mode === 'calendar') && <fieldset class="fieldset" disabled={busy}>
         <legend>How you get CSEED meetings</legend>
         <div class="choice-row">
           {([
@@ -97,7 +97,7 @@ export function CalendarInvitesPanel({ onState }: { onState?: (s: CalendarSettin
             <span class="choice-title">{title}</span><span class="choice-sub">{sub}</span>
           </label>)}
         </div>
-      </fieldset>
+      </fieldset>}
       {st.mode === 'calendar' && <p role="status">CSEED calendar: <strong>{st.calendarState === 'ready' ? 'Ready' : st.calendarState === 'creating' ? 'Creating' : 'Problem'}</strong>. Sharing address: {st.effectiveEmail ?? 'no address yet'}. Access: See all event details. <button type="button" class="linkish" onClick={() => void load()} disabled={busy}>Refresh status</button></p>}
       {(retired || (retiredLink && !st.retiredGoogle)) && (
         <div class="notice notice--info" role="status" data-calendar-retired>

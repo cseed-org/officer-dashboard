@@ -10,7 +10,7 @@ import (
 )
 
 func TestPersonalCalendarDefaultAndChoice(t *testing.T) {
-	e := newEnv(t)
+	e := newEnv(t, personalOn)
 	who := e.as("user-priya")
 	r := e.mustOK(e.get("/api/me/calendar", who))
 	if r.str("mode") != "invites" {
@@ -26,7 +26,7 @@ func TestPersonalCalendarDefaultAndChoice(t *testing.T) {
 }
 
 func TestPersonalCalendarSwitchAndRSVP(t *testing.T) {
-	e, f := orgGoogleEnv(t)
+	e, f := orgGoogleEnv(t, personalOn)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Mode switch", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "sendInvites": true, "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
 	gid := e.orgGoogleID(id)
 	f.rsvp("internal", gid, "priya@example.org", "accepted")
@@ -94,7 +94,7 @@ func TestPersonalCalendarSwitchAndRSVP(t *testing.T) {
 }
 
 func TestPersonalCalendarTeamAndAllExpansion(t *testing.T) {
-	e, f := orgGoogleEnv(t)
+	e, f := orgGoogleEnv(t, personalOn)
 	e.mustOK(e.do("PUT", "/api/me/calendar", map[string]any{"mode": "calendar"}, e.as("user-priya")))
 	e.srv.WaitBackground()
 	pc, err := e.db.Read().OfficerCalendar(context.Background(), "user-priya")
@@ -120,7 +120,7 @@ func TestPersonalCalendarTeamAndAllExpansion(t *testing.T) {
 }
 
 func TestPersonalCalendarRenameReshareRepairAndDailyReconcile(t *testing.T) {
-	e, f := orgGoogleEnv(t)
+	e, f := orgGoogleEnv(t, personalOn)
 	who := e.as("user-priya")
 	e.mustOK(e.do("PUT", "/api/me/calendar", map[string]any{"mode": "calendar"}, who))
 	e.srv.WaitBackground()
@@ -168,7 +168,7 @@ func TestPersonalCalendarRenameReshareRepairAndDailyReconcile(t *testing.T) {
 }
 
 func TestPersonalCalendarQuotaAndBackoff(t *testing.T) {
-	e, f := orgGoogleEnv(t)
+	e, f := orgGoogleEnv(t, personalOn)
 	f.mu.Lock()
 	f.failACLInsert = true
 	f.mu.Unlock()
@@ -205,7 +205,7 @@ func TestPersonalCalendarQuotaAndBackoff(t *testing.T) {
 }
 
 func TestPersonalCalendarOnboardingChoice(t *testing.T) {
-	e := newEnv(t)
+	e := newEnv(t, personalOn)
 	e.exec(`UPDATE users SET onboarding_version=0 WHERE id='user-priya'`)
 	e.mustOK(e.do("PUT", "/api/me/calendar", map[string]any{"mode": "calendar"}, e.as("user-priya")))
 	if v := e.mustOK(e.get("/api/me/calendar", e.as("user-priya"))).str("mode"); v != "calendar" {
@@ -214,7 +214,7 @@ func TestPersonalCalendarOnboardingChoice(t *testing.T) {
 }
 
 func TestPersonalCalendarExplicitEmailKeepsItsAnswer(t *testing.T) {
-	e, f := orgGoogleEnv(t)
+	e, f := orgGoogleEnv(t, personalOn)
 	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Email guest", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "invitees": []any{map[string]any{"kind": "email", "ref": "priya@example.org"}}})
 	gid := e.orgGoogleID(id)
 	f.rsvp("internal", gid, "priya@example.org", "accepted")
@@ -268,7 +268,7 @@ func TestOrgRSVPRefusesAgents(t *testing.T) {
 }
 
 func TestPersonalCalendarMarkerRecoveryAndCaseOnlyEmail(t *testing.T) {
-	e, f := orgGoogleEnv(t)
+	e, f := orgGoogleEnv(t, personalOn)
 	e.mustOK(e.do("PUT", "/api/me/calendar", map[string]any{"mode": "calendar"}, e.as("user-priya")))
 	e.srv.WaitBackground()
 	// A create whose local commit was lost, and a share recorded in another case.
