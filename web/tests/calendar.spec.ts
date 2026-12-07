@@ -51,7 +51,7 @@ test('calendar: month, week and agenda show meetings; toggles hide calendars and
     await settle(page);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Calendar');
     await expect(page.locator('#orgcal-period')).toContainText('March 2027');
-    const toggles = page.locator('.orgcal-toggle input');
+    const toggles = page.locator('.orgcal-toggle:not([data-mine]) input');
     if (phone(info.project.name)) {
       // Phones fold the calendar list above the agenda.
       await expect(page.locator('details.orgcal-filters')).not.toHaveAttribute('open', '');
@@ -64,6 +64,8 @@ test('calendar: month, week and agenda show meetings; toggles hide calendars and
     // Everything is on by default, overlays included.
     await expect(toggles).toHaveCount(7);
     for (const box of await toggles.all()) await expect(box).toBeChecked();
+    // "My meetings only" starts off (#188).
+    await expect(page.locator('[data-mine] input')).not.toBeChecked();
 
     // Month → week (segmented), then ‹ › and Today keep the URL in step.
     await page.getByRole('group', { name: 'Calendar view' }).getByRole('button', { name: 'Week' }).click();
@@ -120,7 +122,8 @@ test('calendar: create, edit and delete an internal meeting with invitees', asyn
     await expect(editor.getByLabel(/^Starts/)).toHaveValue('14:00');
   }
   await expect(editor.getByLabel('Calendar')).toHaveValue('internal');
-  await expect(editor.getByLabel('Send invites')).not.toBeChecked();
+  // Invitations go out by default on both calendars (#188).
+  await expect(editor.getByLabel(/^Email invitations/)).toBeChecked();
   // Required title.
   await editor.getByRole('button', { name: 'Create meeting' }).click();
   await expect(editor.getByText('Give the meeting a title.')).toBeVisible();
@@ -161,7 +164,7 @@ test('calendar: create, edit and delete an internal meeting with invitees', asyn
     await expect(card).toContainText('guest@example.org');
     await card.getByRole('button', { name: 'Edit' }).click();
     await expect(editor.getByLabel('Title')).toHaveValue(title);
-    await expect(editor.getByLabel('Calendar')).toBeDisabled();
+    await expect(editor.getByLabel('Calendar')).toBeEnabled(); // a meeting can move to External (#188)
     await expect(editor).toContainText('Changes apply to every occurrence (series starts March 10, 2027).');
     // The drawer edits the series' date and time, never this occurrence's.
     await expect(editor.getByLabel('Date', { exact: true })).toHaveValue('2027-03-10');

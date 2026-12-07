@@ -12,7 +12,8 @@
       "queryKeys": [
         "from",
         "to",
-        "cal"
+        "cal",
+        "mine"
       ],
       "fieldKeys": [],
       "multipart": "",
@@ -37,6 +38,10 @@
           },
           "cal": {
             "type": "string"
+          },
+          "mine": {
+            "type": "string",
+            "const": "1"
           }
         },
         "required": [
@@ -173,25 +178,46 @@
                 "maxItems": 200,
                 "type": "array",
                 "items": {
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "enum": [
-                        "subteam",
-                        "user",
-                        "email"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "subteam",
+                            "user",
+                            "email"
+                          ]
+                        },
+                        "ref": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "ref"
                       ]
                     },
-                    "ref": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 254
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "all"
+                        },
+                        "ref": {
+                          "type": "string",
+                          "const": ""
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "ref"
+                      ]
                     }
-                  },
-                  "required": [
-                    "kind",
-                    "ref"
                   ]
                 }
               }
@@ -340,25 +366,46 @@
                 "maxItems": 200,
                 "type": "array",
                 "items": {
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "type": "string",
-                      "enum": [
-                        "subteam",
-                        "user",
-                        "email"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "subteam",
+                            "user",
+                            "email"
+                          ]
+                        },
+                        "ref": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "ref"
                       ]
                     },
-                    "ref": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 254
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "all"
+                        },
+                        "ref": {
+                          "type": "string",
+                          "const": ""
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "ref"
+                      ]
                     }
-                  },
-                  "required": [
-                    "kind",
-                    "ref"
                   ]
                 }
               },
@@ -5521,13 +5568,6 @@
                   {
                     "type": "null"
                   }
-                ]
-              },
-              "calendarDeliveryMode": {
-                "type": "string",
-                "enum": [
-                  "ics",
-                  "google"
                 ]
               }
             },

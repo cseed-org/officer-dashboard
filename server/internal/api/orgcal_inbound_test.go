@@ -1,0 +1,190 @@
+package api
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"officerdashboard/internal/orgcal"
+)
+
+// Invitations partners send to the org account (design §7.4).
+
+// invite puts an invitation on the org account's own calendar, as Google does when someone
+// invites org@example.org. It returns the event id.
+func (f *orgFake) invite(organizer string, guests ...string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id := fmt.Sprintf("inv%d", len(f.events["primary"])+1)
+	attendees := []orgcal.Attendee{{Email: organizer, Organizer: true, ResponseStatus: "accepted"}, {Email: "org@example.org", Self: true, ResponseStatus: "needsAction"}}
+	for _, g := range guests {
+		attendees = append(attendees, orgcal.Attendee{Email: g, ResponseStatus: "needsAction"})
+	}
+	f.events["primary"] = append(f.events["primary"], orgcal.Event{
+		ID: id, ETag: f.nextETag(), Summary: "Partner sync", Description: "Agenda", Location: "Zoom", Status: "confirmed",
+		Start: orgcal.Time{DateTime: "2026-11-20T10:00:00-08:00"}, End: orgcal.Time{DateTime: "2026-11-20T11:00:00-08:00"},
+		Attendees: attendees, Organizer: &orgcal.Person{Email: organizer},
+	})
+	return id
+}
+
+// edit changes an event as its organizer would in Google.
+func (f *orgFake) edit(cal, id string, change func(*orgcal.Event)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i := f.find(cal, id)
+	change(&f.events[cal][i])
+	f.events[cal][i].ETag = f.nextETag()
+}
+
+func (e *testEnv) inboundRow(gid string) string {
+	e.t.Helper()
+	id, _ := e.scalar(`SELECT id FROM org_cal_events WHERE inbound_google_id=?`, gid).(string)
+	return id
+}
+
+func TestOrgInboundImportsAnInvitationAsExternal(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	// Priya is known by her school address too: she is matched as an officer.
+	e.exec(`UPDATE users SET school_email='priya@uw.edu' WHERE id='user-priya'`)
+	gid := f.invite("partner@acme.com", "priya@uw.edu", "bob@gmail.com")
+	e.syncOrg(0)
+	id := e.inboundRow(gid)
+	if id == "" {
+		t.Fatal("not imported")
+	}
+	r := e.mustOK(e.get("/api/orgcal/events?from=2026-11-01&to=2026-12-01&cal=external", e.officer()))
+	var found bool
+	for i := range r.list("events") {
+		if r.str("events", i, "id") != id {
+			continue
+		}
+		found = true
+		if r.str("events", i, "origin") != "inbound" || r.str("events", i, "organizerEmail") != "partner@acme.com" || r.str("events", i, "title") != "Partner sync" || r.at("events", i, "sendInvites") != false {
+			t.Fatal(string(r.Raw))
+		}
+		kinds := []string{}
+		for j := range r.list("events", i, "invitees") {
+			kinds = append(kinds, r.str("events", i, "invitees", j, "kind")+":"+r.str("events", i, "invitees", j, "ref"))
+		}
+		if got := strings.Join(kinds, ","); got != "email:bob@gmail.com,email:partner@acme.com,user:user-priya" {
+			t.Fatal("invitees:", got)
+		}
+	}
+	if !found {
+		t.Fatal("not listed")
+	}
+	// Pulled again: still one row; the organizer moves it: the row follows.
+	e.syncOrg(6 * time.Minute)
+	if n := e.scalar(`SELECT count(*) FROM org_cal_events WHERE origin='inbound'`).(int64); n != 1 {
+		t.Fatal("rows:", n)
+	}
+	f.edit("primary", gid, func(g *orgcal.Event) {
+		g.Start.DateTime, g.End.DateTime = "2026-11-21T10:00:00-08:00", "2026-11-21T11:00:00-08:00"
+	})
+	e.syncOrg(6 * time.Minute)
+	if got := e.scalar(`SELECT starts_at FROM org_cal_events WHERE id=?`, id).(string); got != "2026-11-21T10:00:00-08:00" {
+		t.Fatal("organizer's change not applied:", got)
+	}
+	// Nothing was written to Google for it.
+	if n := len(f.writes("PATCH", "/calendars/primary")) + len(f.writes("POST", "/calendars/external/events")); n != 0 {
+		t.Fatal("wrote to Google:", n)
+	}
+	// The organizer takes the org account off the guest list: the row goes.
+	f.edit("primary", gid, func(g *orgcal.Event) { g.Attendees = g.Attendees[:1] })
+	e.syncOrg(6 * time.Minute)
+	if e.scalar(`SELECT deleted_at IS NOT NULL FROM org_cal_events WHERE id=?`, id).(int64) != 1 {
+		t.Fatal("still listed after the org account was removed")
+	}
+}
+
+func TestOrgInboundCancelledAndOwnEvents(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	gid := f.invite("partner@acme.com")
+	own := f.invite("org@example.org")
+	f.edit("primary", own, func(g *orgcal.Event) { g.Organizer.Self = true })
+	e.syncOrg(0)
+	if e.scalar(`SELECT count(*) FROM org_cal_events WHERE inbound_google_id=?`, own).(int64) != 0 {
+		t.Fatal("the org's own event was imported")
+	}
+	id := e.inboundRow(gid)
+	f.edit("primary", gid, func(g *orgcal.Event) { g.Status = "cancelled" })
+	e.syncOrg(6 * time.Minute)
+	if e.scalar(`SELECT deleted_at IS NOT NULL FROM org_cal_events WHERE id=?`, id).(int64) != 1 {
+		t.Fatal("cancellation not applied")
+	}
+}
+
+func TestOrgInboundOnlyFilingAndAddingPeople(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	gid := f.invite("partner@acme.com", "bob@gmail.com")
+	e.syncOrg(0)
+	id := e.inboundRow(gid)
+	path := "/api/orgcal/events/" + id
+	// Filing it under Internal is local: Google is not touched.
+	f.clear()
+	r := e.mustOK(e.do("PATCH", path, map[string]any{"calendarKey": "internal"}, e.officer()))
+	e.srv.WaitBackground()
+	if r.str("event", "calendarKey") != "internal" || len(f.writes("PATCH", "")) != 0 || len(f.writes("POST", "/move")) != 0 {
+		t.Fatal("reclassify:", string(r.Raw))
+	}
+	expectStatus(t, "title", e.do("PATCH", path, map[string]any{"title": "Mine now"}, e.officer()), 403)
+	expectStatus(t, "locked calendar", e.do("PATCH", path, map[string]any{"calendarKey": "events"}, e.officer()), 403)
+	expectStatus(t, "delete", e.do("DELETE", path, nil, e.officer()), 403)
+	// Adding an officer adds them to the organizer's event, emailing them.
+	list := []any{map[string]any{"kind": "email", "ref": "partner@acme.com"}, map[string]any{"kind": "email", "ref": "bob@gmail.com"}}
+	expectStatus(t, "removing the organizer's guest", e.do("PATCH", path, map[string]any{"invitees": list[:1]}, e.officer()), 400)
+	e.mustOK(e.do("PATCH", path, map[string]any{"invitees": append(list, map[string]any{"kind": "user", "ref": "user-priya"})}, e.officer()))
+	e.srv.WaitBackground()
+	w := lastWrite(t, f, "PATCH", "/calendars/primary/events/"+gid)
+	if w.Query != "sendUpdates=all" || w.IfMatch == "" || len(w.Body) != 1 {
+		t.Fatal("guest add:", w)
+	}
+	g, _ := f.event("primary", gid)
+	if len(g.Attendees) != 4 || g.Attendees[3].Email != "priya@example.org" || g.Summary != "Partner sync" {
+		t.Fatal("attendees:", g.Attendees, g.Summary)
+	}
+	// After a pull Priya stays, as an officer.
+	e.syncOrg(6 * time.Minute)
+	if n := e.scalar(`SELECT count(*) FROM org_cal_invitees WHERE event_id=? AND kind='user' AND ref='user-priya'`, id).(int64); n != 1 {
+		t.Fatal("added officer lost on pull")
+	}
+}
+
+func TestOrgInboundOrganizerRefusesGuests(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	gid := f.invite("partner@acme.com")
+	e.syncOrg(0)
+	id := e.inboundRow(gid)
+	f.mu.Lock()
+	f.failWith, f.failWithReason = 403, "forbiddenForNonOrganizer"
+	f.mu.Unlock()
+	add := map[string]any{"invitees": []any{map[string]any{"kind": "email", "ref": "partner@acme.com"}, map[string]any{"kind": "user", "ref": "user-priya"}}}
+	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, add, e.officer()))
+	e.srv.WaitBackground()
+	if e.scalar(`SELECT guests_can_invite FROM org_cal_events WHERE id=?`, id).(int64) != 0 {
+		t.Fatal("refusal not recorded")
+	}
+	if n := e.scalar(`SELECT count(*) FROM org_cal_invitees WHERE event_id=? AND kind='user'`, id).(int64); n != 0 {
+		t.Fatal("the refused guest stays listed")
+	}
+	if n := e.scalar(`SELECT count(*) FROM org_cal_outbox WHERE event_id=?`, id).(int64); n != 0 {
+		t.Fatal("the refused add retries")
+	}
+	expectStatus(t, "add again", e.do("PATCH", "/api/orgcal/events/"+id, add, e.officer()), 409)
+}
+
+func TestOrgInboundWatchesTheOrgCalendarToo(t *testing.T) {
+	e, f := pushEnv(t)
+	id, w := e.channel(f, "inbox")
+	if w.Cal != "primary" {
+		t.Fatal("no channel on the org account's calendar", w)
+	}
+	gid := f.invite("partner@acme.com")
+	f.clear()
+	e.hook("POST", msg(id, w, "exists"))
+	if len(f.writes("GET", "/calendars/primary/events")) != 1 || e.inboundRow(gid) == "" {
+		t.Fatal("push did not import the invitation")
+	}
+}

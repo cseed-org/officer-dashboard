@@ -263,8 +263,9 @@ func TestOrgCalendarLockedRowsRefuseAllWriters(t *testing.T) {
 	}
 	m := e.mustOK(e.post("/api/orgcal/events", map[string]any{"calendarKey": "internal", "title": "Mine", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z"}, who))
 	mine := m.str("event", "id")
-	for _, key := range []string{"external", "events"} {
-		if r := e.do("PATCH", "/api/orgcal/events/"+mine, map[string]any{"calendarKey": key}, who); r.Status != 400 {
+	// A meeting moves between Internal and External (#188), never into a locked calendar.
+	for _, key := range []string{"events", "programs"} {
+		if r := e.do("PATCH", "/api/orgcal/events/"+mine, map[string]any{"calendarKey": key}, who); r.Status != 403 {
 			t.Errorf("calendarKey %s: %d %s", key, r.Status, r.Raw)
 		}
 	}

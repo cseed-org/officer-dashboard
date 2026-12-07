@@ -164,10 +164,16 @@ They can't type a PIN, and Claude.ai and ChatGPT can't send extra headers either
 paths skip Access. They stay safe: the dashboard itself requires an OAuth token there, and
 getting one needs an officer to press **Allow** on a page that stays behind Access.
 
+Google Calendar can't sign in either. When something changes on one of the org calendars, Google
+sends the dashboard a short notice at `/api/hooks/google-calendar`, after reading `/robots.txt`
+([org calendar](../org-calendar.md#live-updates-from-google)). The notice carries no data: the
+dashboard checks its secret channel token and then asks Google what changed, so a forged notice
+does nothing.
+
 **Create new application** → **Self-hosted and private** again:
 
 1. **Application name:** `Officer Dashboard: agents (bypass)`.
-2. **Add public hostname** six times, each with Subdomain `<subdomain>`, Domain `<your-domain>`
+2. **Add public hostname** eight times, each with Subdomain `<subdomain>`, Domain `<your-domain>`
    and one of these **Paths** (no slash at the start):
    - `mcp`
    - `oauth/register`
@@ -175,6 +181,8 @@ getting one needs an officer to press **Allow** on a page that stays behind Acce
    - `.well-known/oauth-protected-resource`
    - `.well-known/oauth-protected-resource/mcp`
    - `.well-known/oauth-authorization-server`
+   - `api/hooks/google-calendar`
+   - `robots.txt`
 3. **Access policies:** a new policy, Action **Bypass**, **Include** → **Everyone**.
 4. **Create**.
 
@@ -183,17 +191,19 @@ that application's policy instead of the whole-site one
 ([docs](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/)).
 
 **Don't add `oauth` or `oauth/*`.** That would also open `oauth/authorize`, the consent page where
-an officer presses **Allow**, which must stay behind the PIN sign-in. Cloudflare does not log
-bypassed requests.
+an officer presses **Allow**, which must stay behind the PIN sign-in. Likewise add
+`api/hooks/google-calendar` exactly, never `api/hooks` or `api/*`. Cloudflare does not log
+bypassed requests; the dashboard's own access log does.
 
 **Which paths go where.** Everything not listed here stays behind the PIN sign-in, including the
 Discord and Google sign-in callbacks (`/auth/callback`, `/auth/google/callback`,
 `/auth/org-google/callback`): they are browser redirects, and the browser is already signed in to
-Access. The dashboard receives no webhooks.
+Access. The only webhook the dashboard receives is Google Calendar's.
 
 | Path | Called by | Access |
 | --- | --- | --- |
-| the six paths above | AI agents | **Bypass** (this step) |
+| the six agent paths above | AI agents | **Bypass** (this step) |
+| `/api/hooks/google-calendar`, `/robots.txt` | Google Calendar push notifications (`APIs-Google`) | **Bypass** (this step) |
 | `/api/ingest/…`, `/api/agent/…` | the Discord check-in bot, the Luma import, the purchasing agent | **Service token** (step 5) |
 | everything else, including `/oauth/authorize`, `/launchpad/…`, `/auth/…` | people's browsers | **PIN sign-in** (step 3) |
 
@@ -282,7 +292,7 @@ Trust: in the Cloudflare dashboard, open your domain first.
    - **Rule name:** `Agents and services: skip bot checks`.
    - **Edit expression**, and paste this, with your hostname:
      ```
-     (http.host eq "<your-hostname>" and (http.request.uri.path eq "/mcp" or starts_with(http.request.uri.path, "/mcp/") or http.request.uri.path in {"/oauth/register" "/oauth/token" "/.well-known/oauth-authorization-server"} or starts_with(http.request.uri.path, "/.well-known/oauth-protected-resource") or starts_with(http.request.uri.path, "/api/ingest/") or starts_with(http.request.uri.path, "/api/agent/")))
+     (http.host eq "<your-hostname>" and (http.request.uri.path eq "/mcp" or starts_with(http.request.uri.path, "/mcp/") or http.request.uri.path in {"/oauth/register" "/oauth/token" "/.well-known/oauth-authorization-server" "/api/hooks/google-calendar" "/robots.txt"} or starts_with(http.request.uri.path, "/.well-known/oauth-protected-resource") or starts_with(http.request.uri.path, "/api/ingest/") or starts_with(http.request.uri.path, "/api/agent/")))
      ```
    - **Action:** **Skip**. Tick **Browser Integrity Check** and **Security Level**. If you have
      them: **All Super Bot Fight Mode rules** (paid plans), **All rate limiting rules**, and on paid
@@ -361,12 +371,12 @@ docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.y
 end with:
 
 ```
-8 passed, 0 warnings, 0 failed
+9 passed, 0 warnings, 0 failed
 ```
 
-It checks that the agent paths get through (step 4), the consent page meets the PIN sign-in
-(step 3), and the service token gets through (step 5). Each failure names the step to fix. Without
-the two service-token variables it reports `7 passed` and an `INFO` line about the token; that is
+It checks that the agent paths and the Google Calendar hook get through (step 4), the consent page
+meets the PIN sign-in (step 3), and the service token gets through (step 5). Each failure names the
+step to fix. Without the two service-token variables it reports `8 passed` and an `INFO` line about the token; that is
 fine for a first check.
 
 Then connect an agent as an officer, for example with Claude Code:

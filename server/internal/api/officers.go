@@ -391,9 +391,8 @@ type MyProfile struct {
 	Title         *string      `json:"title"`
 	StartTerm     *string      `json:"startTerm"`
 	// Team is deprecated free text; the web app no longer shows or writes it.
-	Team                 *string `json:"team"`
-	LinkedIn             *string `json:"linkedin"`
-	CalendarDeliveryMode string  `json:"calendarDeliveryMode"`
+	Team     *string `json:"team"`
+	LinkedIn *string `json:"linkedin"`
 }
 
 func myProfile(p *store.Profile, u *store.User, people *peopleIndex) *MyProfile {
@@ -401,8 +400,7 @@ func myProfile(p *store.Profile, u *store.User, people *peopleIndex) *MyProfile 
 		return nil
 	}
 	return &MyProfile{Subteams: people.teams(p.SubteamIDs), Phone: p.Phone, Birthday: p.Birthday, PreferredName: p.PreferredName, Pronouns: p.Pronouns,
-		PersonalEmail: u.PersonalEmail, SchoolEmail: u.SchoolEmail, GradDate: p.GradDate, Title: p.Title, StartTerm: p.StartTerm, Team: p.Team, LinkedIn: p.LinkedIn,
-		CalendarDeliveryMode: p.DeliveryMode}
+		PersonalEmail: u.PersonalEmail, SchoolEmail: u.SchoolEmail, GradDate: p.GradDate, Title: p.Title, StartTerm: p.StartTerm, Team: p.Team, LinkedIn: p.LinkedIn}
 }
 
 func (c *Ctx) profileResponse(ctx context.Context, q *store.Queries, userID string) (map[string]any, error) {
@@ -553,7 +551,6 @@ func (c *Ctx) profilePut() error {
 	}
 	var p store.Profile
 	keepTeamText := false
-	var mode validate.Field[string]
 	var teams []string
 	var teamsSet bool
 	var personalEmail, schoolEmail validate.Field[string]
@@ -606,7 +603,6 @@ func (c *Ctx) profilePut() error {
 			r.Issues.Add("linkedin", "Use your https://linkedin.com/in/… address")
 		}
 		teams, teamsSet = teamIDsField(r, false)
-		mode = r.Str("calendarDeliveryMode", validate.S{Enum: []string{"ics", "google"}})
 	}); err != nil {
 		return err
 	}
@@ -614,13 +610,11 @@ func (c *Ctx) profilePut() error {
 	ctx := c.Context()
 	var resp map[string]any
 	var messages []optionalDM
-	created, modeChanged := false, false
 	err = c.S.db.Write(ctx, func(q *store.Queries) error {
 		before, err := q.ProfileByUser(ctx, u.ID)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
-		created = before == nil
 		// A director may have titled the account (Officers → Access) before the person ever
 		// saved a profile. Setup's first stage doesn't show the title field, so a new profile
 		// without one keeps that title instead of erasing it.
@@ -700,14 +694,6 @@ func (c *Ctx) profilePut() error {
 			}
 			p.SubteamIDs = teams
 		}
-		if mode.Set {
-			if mode.V == "google" {
-				if _, err := q.GoogleTokenFor(ctx, u.ID); err != nil {
-					return conflict("Connect Google Calendar before choosing Google sync")
-				}
-			}
-			p.DeliveryMode = mode.V
-		}
 		// The start term is never typed by the officer: a new profile gets the current term, and
 		// an existing one keeps its value (admins change it from the officer view).
 		if before != nil && before.StartTerm != nil {
@@ -717,7 +703,6 @@ func (c *Ctx) profilePut() error {
 			t := c.S.clubTerm(ctx, q)
 			p.StartTerm = &t
 		}
-		modeChanged = before != nil && before.DeliveryMode != p.DeliveryMode
 		if err := q.SaveProfile(ctx, p); err != nil {
 			return err
 		}
@@ -761,13 +746,6 @@ func (c *Ctx) profilePut() error {
 				return err
 			}
 		}
-		// A new recipient, or one whose delivery mode just changed, needs the upcoming events
-		// sent to the destination they now use.
-		if created || modeChanged {
-			if err := c.S.queueBackfill(ctx, q, u.ID); err != nil {
-				return err
-			}
-		}
 		resp, err = c.profileResponse(ctx, q, u.ID)
 		return err
 	})
@@ -775,9 +753,6 @@ func (c *Ctx) profilePut() error {
 		return err
 	}
 	c.deliverDiscordDMs(messages)
-	if created || modeChanged {
-		c.S.kickCalendar()
-	}
 	writeJSON(c.W, 200, resp)
 	return nil
 }
@@ -929,11 +904,6 @@ func (c *Ctx) onboardingComplete() error {
 		if err != nil {
 			return err
 		}
-		// A finished officer receives the upcoming events (queued with the change, so a
-		// restart can't lose it; rolled back with it when finishing is refused).
-		if err := c.S.queueBackfill(ctx, q, u.ID); err != nil {
-			return err
-		}
 		inv, invErr := q.InviteForUser(ctx, u.ID)
 		invPending := invErr == nil && inv.OnboardedAt == nil
 		if version >= OnboardingVersion && !invPending {
@@ -956,7 +926,6 @@ func (c *Ctx) onboardingComplete() error {
 	if err != nil {
 		return err
 	}
-	c.S.kickCalendar()
 	writeJSON(c.W, 200, map[string]any{"user": currentUser(u), "onboarding": nil})
 	return nil
 }

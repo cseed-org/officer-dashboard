@@ -101,8 +101,8 @@ func TestRotatingTheClientSecretKeepsEveryGrant(t *testing.T) {
 			t.Errorf("%s cannot open the stored tokens", label)
 		}
 	}
-	if r := ce.mustOK(ce.get("/api/me/calendar", ce.officer())); r.at("google", "configured") != true || r.at("google", "needsReconnect") != false {
-		t.Fatalf("calendar status: %s", r.Raw)
+	if r := ce.mustOK(ce.get("/api/settings/org-google/status", ce.owner)); r.at("configured") != true || r.at("needsReconnect") != false {
+		t.Fatalf("org calendar status: %s", r.Raw)
 	}
 	// Back to the host's secret, and then no client at all: still nothing to re-seal.
 	ce.mustOK(ce.do("DELETE", "/api/settings/connections/google-oauth", nil, ce.owner))
@@ -247,9 +247,6 @@ func TestAnotherClientIDNeedsConfirmationAndMarksGrants(t *testing.T) {
 	if _, err := ce.srv.orgAccess(ctx); !errors.Is(err, calendar.ErrGoogleRevoked) {
 		t.Fatalf("org grant of the old client: %v", err)
 	}
-	if r := ce.mustOK(ce.get("/api/me/calendar", ce.officer())); r.at("google", "connected") != true || r.at("google", "needsReconnect") != true {
-		t.Fatalf("the officer is not told to reconnect: %s", r.Raw)
-	}
 	if r := ce.mustOK(ce.get("/api/settings/org-google/status", ce.owner)); r.at("needsReconnect") != true {
 		t.Fatalf("the org calendar is not marked: %s", r.Raw)
 	}
@@ -277,10 +274,10 @@ func TestAnotherClientIDNeedsConfirmationAndMarksGrants(t *testing.T) {
 func TestALateCallbackFromTheOldClientIsRefused(t *testing.T) {
 	ce := newConnEnv(t, nil)
 	ce.mustOK(ce.put("google-oauth", map[string]any{"clientId": connClientID, "clientSecret": connSecret}))
-	officer := ce.officer()
+	officer := ce.owner
 	start := func() (actor, string) {
 		t.Helper()
-		r := ce.get("/api/me/calendar/google/connect", officer)
+		r := ce.get("/api/settings/org-google/connect", officer)
 		if r.Status != http.StatusFound {
 			t.Fatalf("connect: %d %s", r.Status, r.Raw)
 		}
@@ -288,7 +285,7 @@ func TestALateCallbackFromTheOldClientIsRefused(t *testing.T) {
 		state := ""
 		for _, c := range (&http.Response{Header: r.Header}).Cookies() {
 			who.cookies = append(who.cookies, c)
-			if strings.HasSuffix(c.Name, googleStateName) {
+			if strings.HasSuffix(c.Name, "org_google_state") {
 				state = c.Value
 			}
 		}
@@ -299,7 +296,7 @@ func TestALateCallbackFromTheOldClientIsRefused(t *testing.T) {
 	}
 	callback := func(who actor, state string) string {
 		t.Helper()
-		r := ce.get("/auth/google/callback?state="+url.QueryEscape(state)+"&code=the-code", who)
+		r := ce.get("/auth/org-google/callback?state="+url.QueryEscape(state)+"&code=the-code", who)
 		if r.Status != http.StatusFound {
 			t.Fatalf("callback: %d %s", r.Status, r.Raw)
 		}
@@ -318,13 +315,13 @@ func TestALateCallbackFromTheOldClientIsRefused(t *testing.T) {
 	who, state = start()
 	ce.mustOK(ce.put("google-oauth", map[string]any{"clientId": connOtherClientID, "clientSecret": connSecret}))
 	n = exchanges()
-	if loc := callback(who, state); !strings.Contains(loc, "google=failed") {
+	if loc := callback(who, state); !strings.Contains(loc, "orgGoogle=failed") {
 		t.Fatalf("late callback landed on %q", loc)
 	}
 	if exchanges() != n {
 		t.Fatal("the late callback exchanged its code with the new client")
 	}
-	if _, err := ce.db.Read().GoogleTokenFor(context.Background(), "user-priya"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := ce.db.Read().OrgGoogleAccount(context.Background()); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("a grant was stored: %v", err)
 	}
 	// The check inside the storing transaction catches a change after the exchange too.

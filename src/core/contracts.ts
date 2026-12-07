@@ -1358,12 +1358,6 @@ export type CalendarFeedItem = z.infer<typeof CalendarFeedItem>;
 export const CalendarFeedSource = z.object({ id: Id, label: z.string(), icon: z.string(), hue: z.string() });
 export type CalendarFeedSource = z.infer<typeof CalendarFeedSource>;
 export const CalendarFeed = z.object({ items: z.array(CalendarFeedItem), timezone: IanaTimezone, sources: z.array(CalendarFeedSource) });
-export const CalendarEmail = z.object({ id: Id, email: z.email(), active: z.boolean() });
-export type CalendarEmail = z.infer<typeof CalendarEmail>;
-export const CalendarEmailsResponse = z.object({ emails: z.array(CalendarEmail).max(5) });
-export const CalendarEmailResponse = z.object({ email: CalendarEmail });
-export const CalendarEmailCreateRequest = z.object({ email: z.email().max(254), active: z.boolean().optional() });
-export const CalendarEmailUpdateRequest = CalendarEmailCreateRequest.partial();
 export const InviteMethod = z.enum(['dm', 'link', 'both']);
 /**
  * schoolEmail is required (400 without one), whether or not the Cloudflare Access sync is
@@ -1441,12 +1435,10 @@ export const OfficersResponse = z.object({ officers: z.array(Officer), subteams:
 export type OfficersResponse = z.infer<typeof OfficersResponse>;
 export const OfficerResponse = z.object({ officer: Officer });
 export const OfficerUpdateRequest = z.object({ subteamIds: SubteamIds.optional(), subteamId: LegacySubteamId, title: z.string().trim().max(100).nullable().optional(), startTerm: z.string().trim().max(40).nullable().optional() });
-export const DeliveryMode = z.enum(['ics', 'google']);
 export const MyProfile = z.object({
   subteams: z.array(Subteam), phone: z.string(), birthday: MonthDay,
   preferredName: z.string().nullable(), pronouns: z.string().nullable(), personalEmail: z.string().nullable(), schoolEmail: z.string().nullable(),
   gradDate: z.string().nullable(), title: z.string().nullable(), startTerm: z.string().nullable(), team: z.string().nullable(), linkedin: z.string().nullable(),
-  calendarDeliveryMode: DeliveryMode,
 });
 export type MyProfile = z.infer<typeof MyProfile>;
 export const ProfileResponse = z.object({ profile: MyProfile.nullable(), subteams: z.array(SubteamOption),
@@ -1480,21 +1472,23 @@ export const ProfileUpsertRequest = z.object({
    */
   personalEmail: optText(254), schoolEmail: optText(254),
   gradDate: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).nullable().optional(), title: optText(100), team: optText(60), linkedin: optText(300),
-  calendarDeliveryMode: DeliveryMode.optional(),
 });
 export type ProfileUpsertRequest = z.infer<typeof ProfileUpsertRequest>;
 export const OnboardingSaveRequest = z.object({ step: z.number().int().min(1).max(5) });
 export const OnboardingResponse = z.object({ onboarding: OnboardingState.nullable() });
 export const OnboardingCompleteResponse = z.object({ user: CurrentUser, onboarding: z.null() });
+/**
+ * Where the org calendar invites the signed-in officer. accountEmail: the account email; calendarEmail: the optional
+ * address for calendar invites; effectiveEmail: the one invitations go to. retiredGoogle: set for people whose personal
+ * Google Calendar sync the 0.21 upgrade disconnected (a one-time notice); null otherwise.
+ */
 export const CalendarSettings = z.object({
-  mode: DeliveryMode, hasProfile: z.boolean(), activeEmail: z.string().nullable(),
-  ics: z.object({ configured: z.boolean() }),
-  /** needsReconnect: the grant was issued by an OAuth client the dashboard no longer uses; Google refuses it until the officer connects again. */
-  google: z.object({ configured: z.boolean(), connected: z.boolean(), accountEmail: z.string().nullable(), connectedAt: IsoDateTime.nullable(), needsReconnect: z.boolean() }),
+  accountEmail: z.string().nullable(), calendarEmail: z.string().nullable(), effectiveEmail: z.string().nullable(),
+  retiredGoogle: z.object({ accountEmail: z.string().nullable(), retiredAt: IsoDateTime }).nullable(),
 });
 export type CalendarSettings = z.infer<typeof CalendarSettings>;
-export const CalendarModeRequest = z.object({ mode: DeliveryMode });
-export const CalendarTestResponse = z.object({ status: z.enum(['sent', 'failed', 'skipped', 'not_configured']), message: z.string() });
+/** calendarEmail: null (or the account email) means "use my account email". */
+export const CalendarEmailRequest = z.object({ calendarEmail: z.string().trim().email().max(254).nullable() });
 
 // ───────────────────────────── Design requests ─────────────────────────────
 // One board everyone sees. Members of a team that handles design requests (and director+) assign and move work;
@@ -1935,8 +1929,12 @@ export const OrgCalendarKey = z.enum(['internal', 'external', 'programs', 'event
 export type OrgCalendarKey = z.infer<typeof OrgCalendarKey>;
 export const OrgCalendar = z.object({ key: OrgCalendarKey, name: z.string(), googleCalendarId: z.string().nullable(), hue: z.string(), locked: z.boolean() });
 export type OrgCalendar = z.infer<typeof OrgCalendar>;
-export const OrgInvitee = z.object({ kind: z.enum(['subteam','user','email']), ref: z.string().min(1).max(254) });
+/** kind 'all' (ref '') is every active officer. */
+export const OrgInvitee = z.union([z.object({ kind: z.enum(['subteam','user','email']), ref: z.string().min(1).max(254) }), z.object({ kind: z.literal('all'), ref: z.literal('') })]);
 export type OrgInvitee = z.infer<typeof OrgInvitee>;
+export const OrgResponseStatus = z.enum(['needsAction','accepted','tentative','declined']);
+export const OrgAttendee = z.object({ email: z.string(), userId: Id.nullable(), name: z.string().nullable(), status: OrgResponseStatus });
+export type OrgAttendee = z.infer<typeof OrgAttendee>;
 export const OrgReminder = z.object({ method: z.enum(['email','popup']), minutes: z.number().int().min(0).max(40320) });
 export const OrgEventWriteRequest = z.object({
  calendarKey: OrgCalendarKey, title: z.string().trim().min(1).max(200), description: z.string().max(10000).optional(), location: z.string().max(500).optional(),
@@ -1956,10 +1954,15 @@ export const OrgCalendarEvent = z.object({
  reminders: z.array(OrgReminder), sendInvites: z.boolean(), invitees: z.array(OrgInvitee),
  sourceKind: z.enum(['manual','event','program']), sourceId: Id.nullable(), sourceHref: z.string().nullable(),
  googleEventId: z.string().nullable(), googleEtag: z.string().nullable(), createdBy: Id.nullable(), updatedBy: Id.nullable(), createdAt: z.number(), updatedAt: z.number(),
+ /** origin 'inbound': an invite someone else sent the org account (its organizerEmail); guestsCanInvite: that organizer lets guests add people. */
+ origin: z.enum(['dashboard','inbound']), organizerEmail: z.string().nullable(), guestsCanInvite: z.boolean(),
+ /** Who the invitees expand to, with their Google answers; myStatus is the caller's own answer when invited. */
+ attendees: z.array(OrgAttendee), myStatus: OrgResponseStatus.nullable(),
 });
 export type OrgCalendarEvent = z.infer<typeof OrgCalendarEvent>;
 export const OrgCalendarsResponse = z.object({calendars: z.array(OrgCalendar), timezone: z.literal('America/Los_Angeles'), googleConnected: z.boolean(), syncProblem: z.boolean()});
-export const OrgEventsQuery = z.object({from: IsoDate, to: IsoDate, cal: z.string().optional()});
+/** mine=1: only items that invite the caller (as themselves, a team or everyone). */
+export const OrgEventsQuery = z.object({from: IsoDate, to: IsoDate, cal: z.string().optional(), mine: z.literal('1').optional()});
 export const OrgEventsResponse = z.object({events: z.array(OrgCalendarEvent), timezone: z.literal('America/Los_Angeles')});
 export const OrgEventResponse = z.object({event: OrgCalendarEvent});
 export const ProgramTrack = z.object({id: Id, key: z.string(), name: z.string(), hue: z.string()});
@@ -1977,7 +1980,17 @@ export const ProgramsResponse = z.object({programs: z.array(Program)});
 export const ProgramResponse = z.object({program: Program});
 export const ProgramTracksResponse = z.object({tracks: z.array(ProgramTrack)});
 /** needsReconnect: the org refresh token was revoked, or was issued by an OAuth client the dashboard no longer uses. lastSyncError: the last failed pass (null when healthy). */
-export const OrgGoogleStatus = z.object({redirectUri: z.url(), configured: z.boolean(), connected: z.boolean(), email: z.string().nullable(), needsReconnect: z.boolean(), lastSyncError: z.string().nullable()});
+export const OrgGooglePush = z.object({
+  /** Push is on: APP_URL is a public https origin and ORG_CALENDAR_PUSH isn't off. */
+  enabled: z.boolean(),
+  /** Why messages aren't arriving: off (ORG_CALENDAR_PUSH=off), local (APP_URL Google can't reach), failing (Google refused the channel), unverified_domain (Google wants the hostname verified). */
+  reason: z.enum(['off', 'local', 'failing', 'unverified_domain']).nullable(),
+  channels: z.array(z.object({ calendar: z.enum(['internal', 'external', 'programs', 'events', 'inbox']), expiresAt: z.number().int(), confirmed: z.boolean(), lastMessageAt: z.number().int().nullable() })),
+});
+export const OrgGoogleStatus = z.object({redirectUri: z.url(), configured: z.boolean(), connected: z.boolean(), email: z.string().nullable(), needsReconnect: z.boolean(), lastSyncError: z.string().nullable(),
+  push: OrgGooglePush, inbox: z.object({ lastImportAt: z.number().int().nullable() }),
+  /** Until when Google's calendar usage limits hold back writes (Unix ms), else null. */
+  quotaLimitedUntil: z.number().int().nullable()});
 export type OrgGoogleStatus = z.infer<typeof OrgGoogleStatus>;
 /** Owners' view of file storage (server/internal/api/drive.go). Never carries tokens. */
 export const DriveStatus = z.object({
@@ -2097,10 +2110,6 @@ export const ENDPOINTS = {
   orgSetupSignInEmailPut: { method: 'PUT', path: '/api/org-setup/sign-in-email', auth: 'owner', body: SignInEmailPutRequest, response: SignInEmailResponse },
   prefsGet: { method: 'GET', path: '/api/me/prefs', auth: 'officer', response: WidgetPrefs },
   prefsPut: { method: 'PUT', path: '/api/me/prefs', auth: 'officer', body: PrefsUpdate, response: WidgetPrefs },
-  calendarEmailsList: { method: 'GET', path: '/api/me/calendar-emails', auth: 'officer', response: CalendarEmailsResponse },
-  calendarEmailCreate: { method: 'POST', path: '/api/me/calendar-emails', auth: 'officer', body: CalendarEmailCreateRequest, response: CalendarEmailResponse },
-  calendarEmailUpdate: { method: 'PATCH', path: '/api/me/calendar-emails/:id', auth: 'officer', body: CalendarEmailUpdateRequest, response: CalendarEmailResponse },
-  calendarEmailDelete: { method: 'DELETE', path: '/api/me/calendar-emails/:id', auth: 'officer', response: OkResponse },
   invitesList: { method: 'GET', path: '/api/invites', auth: 'invite_officers', response: InvitesResponse },
   inviteCreate: { method: 'POST', path: '/api/invites', auth: 'invite_officers', body: InviteCreateRequest, response: InviteResponse },
   inviteUpdate: { method: 'PATCH', path: '/api/invites/:id', auth: 'invite_officers', body: InviteUpdateRequest, response: InviteUpdateResponse },
@@ -2117,10 +2126,8 @@ export const ENDPOINTS = {
   calendarWidgetGet: { method: 'GET', path: '/api/me/calendar-widget', auth: 'officer', response: CalendarWidgetOptions },
   calendarWidgetPut: { method: 'PUT', path: '/api/me/calendar-widget', auth: 'officer', body: CalendarWidgetUpdate, response: CalendarWidgetOptions },
   calendarGet: { method: 'GET', path: '/api/me/calendar', auth: 'officer', response: CalendarSettings },
-  calendarPut: { method: 'PUT', path: '/api/me/calendar', auth: 'officer', body: CalendarModeRequest, response: CalendarSettings },
-  calendarTest: { method: 'POST', path: '/api/me/calendar/test', auth: 'officer', response: CalendarTestResponse },
-  googleConnect: { method: 'GET', path: '/api/me/calendar/google/connect', auth: 'officer', response: 'redirect' },
-  googleDisconnect: { method: 'DELETE', path: '/api/me/calendar/google', auth: 'officer', response: CalendarSettings },
+  calendarPut: { method: 'PUT', path: '/api/me/calendar', auth: 'officer', body: CalendarEmailRequest, response: CalendarSettings },
+  /** Retired personal Google sync: redirects to /settings?google=retired for one release. */
   googleCallback: { method: 'GET', path: '/auth/google/callback', auth: 'public', response: 'redirect' },
   designRequestsList: { method: 'GET', path: '/api/design-requests', auth: 'officer', query: DesignRequestsListQuery, response: DesignRequestsListResponse },
   designRequestCreate: { method: 'POST', path: '/api/design-requests', auth: 'officer', body: DesignRequestCreateRequest, response: DesignRequestResponse },

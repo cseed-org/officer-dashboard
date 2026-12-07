@@ -88,6 +88,46 @@ the plan again and waits for you to type the hostname), and `scripts/setup kit`
 to see the recovery kit's values. Fix a `drift` or `conflict` line by hand as it
 says; setup leaves it to you. Run `scripts/setup verify` again at the end.
 
+## Upgrading to 0.21: org calendar invitations
+
+0.21 sends org calendar invitations from the org Google account and stops the per-officer
+Google Calendar sync and `.ics` emails ([org calendar](../org-calendar.md)). Before or right
+after updating, an owner does three things by hand: `scripts/setup` never edits an Access
+application or a rule that exists, so `preview` and `verify` report the first two as `drift`
+until they are done.
+
+1. **Cloudflare Access.** In Zero Trust → Access controls → Applications →
+   `Officer Dashboard: agents (bypass)` → Edit, add two public hostnames with the paths
+   `api/hooks/google-calendar` and `robots.txt` ([Cloudflare step 4](cloudflare.md#4-let-ai-agents-through-on-their-own-paths)).
+   Without them Google's live updates can't reach the dashboard; it then picks up changes
+   made in Google every five minutes instead.
+2. **Cloudflare rules.** In your domain, edit the skip rule `Agents and services: skip bot
+   checks` (Security → Security rules) and the cache rule `Agents and services: bypass cache`
+   (Caching → Cache Rules): replace their expression with the one in
+   [Cloudflare step 6](cloudflare.md#6-turn-off-bot-checks-for-agents), which adds
+   `"/api/hooks/google-calendar" "/robots.txt"` to the list of exact paths.
+3. **The org Gmail.** Signed in as the org account, in Google Calendar → Settings → Event
+   settings → **Add invitations to my calendar**, choose **From everyone**, so invitations
+   partners send it land on its calendar for the dashboard to import
+   ([Google setup](google.md#org-calendar-invitations)).
+
+Then run `mcp-check` ([Cloudflare step 10](cloudflare.md#10-check-it-from-outside)): the
+`POST /api/hooks/google-calendar (Google push)` line passes once step 1 is done, and
+Settings → Advanced → Google connectors → **Org Google account** says live updates are on.
+
+**What officers notice.** Officers' own Google connections are revoked once, on the first
+start (no events are deleted). Copies the old sync put on their calendars stay there:
+until those dates pass, people may see an upcoming Event twice, once from the old sync and
+once as an invitation from the org account. They can delete the old copy by hand. The
+dashboard also stops sharing the four org calendars with officers (without emails): each
+person now gets invitations for what they are invited to instead.
+
+After the release is live, in the Google Cloud Console (signed in as the org Gmail) →
+Google Auth Platform → Clients → the web client, remove the redirect URI
+`https://<host>/auth/google/callback` (keep `/auth/org-google/callback` and
+`/auth/drive-google/callback`), and under Data access remove the scope
+`…/auth/calendar.events` if nothing else uses it.
+
 ## Approved updates and rollback
 
 *For the commands to update, see [Update the dashboard](updating.md). This section

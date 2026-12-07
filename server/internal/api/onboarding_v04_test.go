@@ -35,7 +35,7 @@ func TestOnboardingGateBlocksTheAPIUntilSetupIsComplete(t *testing.T) {
 	}
 	expectStatus(t, "write before setup", e.post("/api/events", map[string]any{"name": "x"}, alex), 403)
 	// Setup itself, and what the onboarding page and app shell need, stay open.
-	for _, p := range []string{"/api/me", "/api/me/profile", "/api/me/prefs", "/api/me/calendar", "/api/me/calendar-emails", "/api/club/settings", "/api/health"} {
+	for _, p := range []string{"/api/me", "/api/me/profile", "/api/me/prefs", "/api/me/calendar", "/api/club/settings", "/api/health"} {
 		expectStatus(t, "during setup "+p, e.get(p, alex), 200)
 	}
 	e.mustOK(e.do("PUT", "/api/me/onboarding", map[string]any{"step": 3}, alex))

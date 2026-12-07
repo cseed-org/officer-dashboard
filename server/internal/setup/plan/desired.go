@@ -254,6 +254,10 @@ func NewDesired(in Inputs) (Desired, error) {
 		".well-known/oauth-protected-resource",
 		".well-known/oauth-protected-resource/mcp",
 		".well-known/oauth-authorization-server",
+		// cloudflare.md §4.2: Google Calendar's push messages, and the robots.txt its sender
+		// (APIs-Google) reads first. Exact paths: nothing else under /api/hooks opens.
+		"api/hooks/google-calendar",
+		"robots.txt",
 	}
 	agentDest := make([]string, len(agentPaths))
 	for i, path := range agentPaths {
@@ -313,7 +317,7 @@ func NewDesired(in Inputs) (Desired, error) {
 	}
 
 	// cloudflare.md §6.2: the skip-rule expression, with <your-hostname> filled in.
-	agentExpr := `(http.host eq "` + host + `" and (http.request.uri.path eq "/mcp" or starts_with(http.request.uri.path, "/mcp/") or http.request.uri.path in {"/oauth/register" "/oauth/token" "/.well-known/oauth-authorization-server"} or starts_with(http.request.uri.path, "/.well-known/oauth-protected-resource") or starts_with(http.request.uri.path, "/api/ingest/") or starts_with(http.request.uri.path, "/api/agent/")))`
+	agentExpr := `(http.host eq "` + host + `" and (http.request.uri.path eq "/mcp" or starts_with(http.request.uri.path, "/mcp/") or http.request.uri.path in {"/oauth/register" "/oauth/token" "/.well-known/oauth-authorization-server" "/api/hooks/google-calendar" "/robots.txt"} or starts_with(http.request.uri.path, "/.well-known/oauth-protected-resource") or starts_with(http.request.uri.path, "/api/ingest/") or starts_with(http.request.uri.path, "/api/agent/")))`
 	d.Rules = []RuleSpec{
 		{
 			Key: RuleSkip, Phase: "http_request_firewall_custom",

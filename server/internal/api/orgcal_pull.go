@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-func (s *Server) orgPull(ctx context.Context, client orgcal.Client, token string, cal store.OrgCalendar) error {
+func (s *Server) orgPull(ctx context.Context, client orgcal.Client, token string, cal store.OrgCalendar, cals map[string]store.OrgCalendar) error {
 	syncToken, err := s.db.Read().OrgSyncToken(ctx, cal.Key)
 	if err != nil {
 		return err
@@ -26,7 +26,7 @@ func (s *Server) orgPull(ctx context.Context, client orgcal.Client, token string
 		return err
 	}
 	if cal.Locked {
-		return s.orgPullLocked(ctx, client, token, cal, remote, next, syncToken == "")
+		return s.orgPullLocked(ctx, client, token, cal, cals, remote, next, syncToken == "")
 	}
 	return s.db.Write(ctx, func(q *store.Queries) error {
 		if syncToken == "" {
@@ -76,15 +76,19 @@ func (s *Server) orgPull(ctx context.Context, client orgcal.Client, token string
 				}
 				continue
 			}
+			before := map[string]string{}
 			if e == nil || err != nil {
 				// Imported events never start sending invites: a person turns them on (F-6).
 				e = &store.OrgEvent{ID: auth.UUID(), CalendarKey: cal.Key, SourceKind: "manual", CreatedAt: s.nowMs()}
+			} else {
+				before = e.AttendeeStatus
 			}
 			if g.RecurringEventID != "" {
 				continue
 			} // persisted separately as occurrence overrides below
-			e.Title = g.Summary
-			e.Description = g.Description
+			// The prefix and the guest list block are the dashboard's own additions on Google.
+			e.Title = stripOrgTitle(cals, cal.Key, g.Summary)
+			e.Description = stripOrgBlock(g.Description)
 			e.Location = g.Location
 			e.DeletedAt = nil
 			e.UpdatedAt = s.nowMs()
@@ -136,14 +140,15 @@ func (s *Server) orgPull(ctx context.Context, client orgcal.Client, token string
 			if e.Invitees, err = mergePulledInvitees(ctx, q, e, g.Attendees); err != nil {
 				return err
 			}
-			e.AttendeeStatus = map[string]string{}
-			for _, a := range g.Attendees {
-				if a.ResponseStatus != "" {
-					e.AttendeeStatus[strings.ToLower(strings.TrimSpace(a.Email))] = a.ResponseStatus
-				}
-			}
+			e.AttendeeStatus = orgAttendeeStatus(g.Attendees)
 			if err = q.SaveOrgEvent(ctx, *e, false); err != nil {
 				return err
+			}
+			// New answers: refresh the guest list in the description once the burst settles.
+			if orgShowsRSVPs(cal.Key) && orgStatusChanged(before, e.AttendeeStatus) {
+				if err = q.EnqueueOrgEventAt(ctx, e.ID, s.now().Add(orgRSVPRefreshDelay).UnixMilli()); err != nil {
+					return err
+				}
 			}
 		}
 		if syncToken == "" {
@@ -155,9 +160,11 @@ func (s *Server) orgPull(ctx context.Context, client orgcal.Client, token string
 	})
 }
 
-// Locked calendars never import Google edits. Etag changes and missing/cancelled
-// events requeue the authoritative dashboard projection; extra remote events are removed.
-func (s *Server) orgPullLocked(ctx context.Context, client orgcal.Client, token string, cal store.OrgCalendar, remote []orgcal.Event, next string, full bool) error {
+// Locked calendars never import Google edits. An edit made in Google (the event differs
+// from what was pushed) and missing/cancelled events requeue the authoritative dashboard
+// projection; extra remote events are removed. A guest's answer alone is stored and only
+// refreshes the guest list in the description, after a short delay.
+func (s *Server) orgPullLocked(ctx context.Context, client orgcal.Client, token string, cal store.OrgCalendar, cals map[string]store.OrgCalendar, remote []orgcal.Event, next string, full bool) error {
 	seen := map[string]bool{}
 	for _, g := range remote {
 		seen[g.ID] = true
@@ -192,10 +199,28 @@ func (s *Server) orgPullLocked(ctx context.Context, client orgcal.Client, token 
 			}
 			continue
 		}
-		if g.Status == "cancelled" || e.GoogleETag == nil || *e.GoogleETag != g.ETag {
-			if err = s.db.Write(ctx, func(q *store.Queries) error { return q.EnqueueOrgEvent(ctx, e.ID) }); err != nil {
+		if g.Status != "cancelled" && e.GoogleETag != nil && *e.GoogleETag == g.ETag {
+			continue
+		}
+		drift := g.Status == "cancelled" || e.PushedHash == nil || *e.PushedHash != orgOwnedHash(g, cals, cal.Key)
+		status := orgAttendeeStatus(g.Attendees)
+		err = s.db.Write(ctx, func(q *store.Queries) error {
+			if drift {
+				return q.EnqueueOrgEvent(ctx, e.ID)
+			}
+			if err := q.SetOrgGoogleETag(ctx, e.ID, g.ETag); err != nil {
 				return err
 			}
+			if !orgStatusChanged(e.AttendeeStatus, status) {
+				return nil
+			}
+			if err := q.SetOrgAttendeeStatus(ctx, e.ID, status); err != nil {
+				return err
+			}
+			return q.EnqueueOrgEventAt(ctx, e.ID, s.now().Add(orgRSVPRefreshDelay).UnixMilli())
+		})
+		if err != nil {
+			return err
 		}
 	}
 	return s.db.Write(ctx, func(q *store.Queries) error {

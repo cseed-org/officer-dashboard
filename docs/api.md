@@ -59,6 +59,8 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | POST | `/api/cloudflare/sync` | `edit_officers` | — | — | `CloudflareSyncResponse` |
 | GET | `/api/cloudflare/widgets` | officer | — | — | `CloudflareWidgetsResponse` |
 | GET | `/api/health` | public | — | — | `HealthResponse` |
+| POST | `/api/hooks/google-calendar` | public (Google push channel token) | — | — | `204`, no body ([live updates](org-calendar.md#live-updates-from-google)) |
+| GET | `/robots.txt` | public | — | — | `text/plain` |
 | GET | `/api/me` | officer | — | — | `MeResponse` |
 | GET | `/api/me/stats` | officer | — | — | `MyStats` |
 | GET | `/api/club/settings` | officer | — | — | `ClubSettings` |
@@ -79,10 +81,6 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | GET | `/api/me/calendar-widget` | officer | — | — | `CalendarWidgetOptions` |
 | PUT | `/api/me/calendar-widget` | officer | — | `CalendarWidgetUpdate` | `CalendarWidgetOptions` |
 | GET | `/api/calendar/feed` | officer | `start`, `end`, `sources` | — | `CalendarFeed` |
-| GET | `/api/me/calendar-emails` | officer | — | — | `CalendarEmailsResponse` |
-| POST | `/api/me/calendar-emails` | officer | — | `CalendarEmailCreateRequest` | `CalendarEmailResponse` |
-| PATCH | `/api/me/calendar-emails/:id` | officer | — | `CalendarEmailUpdateRequest` | `CalendarEmailResponse` |
-| DELETE | `/api/me/calendar-emails/:id` | officer | — | — | `OkResponse` |
 | GET | `/api/invites` | `invite_officers` | — | — | `InvitesResponse` |
 | POST | `/api/invites` | `invite_officers` | — | `InviteCreateRequest` | `InviteResponse` |
 | PATCH | `/api/invites/:id` | `invite_officers` | — | `InviteUpdateRequest` | `InviteUpdateResponse` |
@@ -96,11 +94,8 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | PUT | `/api/me/onboarding` | officer | — | `OnboardingSaveRequest` | `OnboardingResponse` |
 | POST | `/api/me/onboarding/complete` | officer | — | — | `OnboardingCompleteResponse` |
 | GET | `/api/me/calendar` | officer | — | — | `CalendarSettings` |
-| PUT | `/api/me/calendar` | officer | — | `CalendarModeRequest` | `CalendarSettings` |
-| POST | `/api/me/calendar/test` | officer | — | — | `CalendarTestResponse` |
-| GET | `/api/me/calendar/google/connect` | officer | `next` | — | redirect to Google |
-| DELETE | `/api/me/calendar/google` | officer | — | — | `CalendarSettings` |
-| GET | `/auth/google/callback` | public (session) | — | — | redirect |
+| PUT | `/api/me/calendar` | officer | — | `CalendarEmailRequest` | `CalendarSettings` |
+| GET | `/auth/google/callback` | public | — | — | redirect to `/settings?google=retired` |
 | GET | `/api/lookups` | officer | — | — | `LookupsResponse` |
 | GET | `/api/overview` | officer | — | — | `OverviewResponse` |
 | GET | `/api/search` | officer | `SearchQuery` | — | `SearchResponse` |
@@ -318,7 +313,8 @@ is `{ "results": [] }`. A missing or blank `q`, or a `limit` outside 1–50, is 
   (`offset > 0`) writes a `members.paged` audit row (offset, limit, rows returned, filters).
 - **Health.** `GET /api/health` returns `version` only to signed-in callers.
 - **Rate limits.** Per client IP, `/auth/*`, `GET /api/portal/invite` and every `POST /oauth/*`
-  share a 30-requests-a-minute sign-in budget. The upload/import routes
+  share a 30-requests-a-minute sign-in budget. `POST /api/hooks/google-calendar` has its own budget of
+  120 a minute. The upload/import routes
   (`POST /api/requests/:id/attachments`, `POST /api/design-requests/:id/files`,
   `PUT /api/events/:id/cover`, `POST /api/events/import`, `POST /api/ingest/luma`) share a
   separate 30-requests-a-minute upload budget, then answer 429. Behind a trusted proxy (`TRUSTED_PROXIES`, loopback by
@@ -841,59 +837,24 @@ Active status stays on PATCH `/api/admin/users/:id`.
 
 GET `/api/officers/:id/activity` (V0.10 person drawer) returns `stats` (`eventsHosted`: published or completed events they host that have started; `openDesign`: design requests not yet delivered that they requested or are designing; `openPurchases`: their purchase requests that are submitted, approved or fulfilling) and up to 8 recent `items` (`kind` event | design | purchase, `title`, `status`, `role` for design, `at`, `href`), newest first. Drafts are never included. Ex-officers answer 404 to officers, as on GET `/api/officers/:id`.
 
-**Calendar delivery.** Each officer's mode is `ics` or `google`.
+**Calendar invitations.** Officers get club meetings, Weekly Programs and Events as Google
+Calendar invitations from the org account ([org calendar](org-calendar.md)); there is
+nothing to connect. GET `/api/me/calendar` returns `accountEmail`, `calendarEmail` (the
+optional address for invitations), `effectiveEmail` (the one invitations go to) and
+`retiredGoogle`. PUT `/api/me/calendar` with `{calendarEmail}` sets that address; `null`, or
+the account email itself, means "use my account email". A change is audited as
+`calendar.email_changed`, and upcoming items that invite the officer are updated in Google
+on the next sync pass.
 
-- `ics`: dashboard events are emailed as RFC 5545 invitations (METHOD:REQUEST, a stable
-  UID per event, SEQUENCE bumped on each update) to the officer's active calendar email.
-  Needs `SMTP_HOST`, `SMTP_FROM` and usually `SMTP_USERNAME`/`SMTP_PASSWORD`; port 465
-  is implicit TLS, others require STARTTLS (except localhost).
-- `google`: GET `/api/me/calendar/google/connect?next=` sends the officer to Google
-  consent (PKCE, offline access, scope `calendar.events`); `/auth/google/callback`
-  stores the AES-GCM-sealed tokens (token sealing key, docs/configuration.md) with the ID
-  token's `sub` as the account's identity (a grant without one is refused with
-  `?google=failed`), switches the mode to google and returns to `next` with `?google=connected|cancelled|failed`.
-  Needs `GOOGLE_OAUTH_CLIENT_ID`/`_SECRET`, redirect URI `APP_URL/auth/google/callback`.
-  DELETE disconnects, revokes the grant and falls back to ics.
-  Each grant records the OAuth client ID that issued it; a callback whose consent began
-  under another client than the one now in effect is refused with `?google=failed`.
-  `google.needsReconnect` is true when the stored grant was issued by a client the
-  dashboard no longer uses. Tokens are sealed with the token sealing key, so replacing the
-  client secret in **Settings** → **Advanced** → **Connections** keeps them; on an install without that key they are sealed
-  with the client secret, which the dashboard then refuses to change.
-- Without configuration, `ics.configured`/`google.configured` are false and the UI shows
-  "not configured"; choosing google then is 409.
-- Event create/update (including CSV import and Luma ingest) sends to every active officer
-  with a profile. Each change writes a job to `calendar_outbox` in the same transaction;
-  one background worker drains it in FIFO order and each job re-reads the event, so the
-  newest content wins; a newer sync of an event (or backfill of an officer) replaces a
-  queued one. A job is removed only when all of it succeeded: a failed one stays
-  and is retried with backoff (1 minute doubling to an hour) on later changes, and in full
-  at startup and hourly; nothing is dropped after repeated failures. Jobs left by a stop or
-  crash run at the next start (delivery is at least once, with the same UID and SEQUENCE;
-  each send is recorded on its destination before it goes out, a retry of the same
-  content reuses the recorded SEQUENCE, and Google events get a stable dashboard-chosen
-  id, so a repeated insert updates the first copy). A destination that has received
-  invites keeps its work queued while a restart is missing its transport (SMTP or the
-  Google OAuth config, or both) and gets it once that is configured again; one that never had a
-  working transport, and a Google account the officer has disconnected, are skipped, so on a
-  dashboard that never had either the outbox stays empty. Each recipient
-  has its own 45s timeout. Upcoming events (not cancelled ones) are backfilled, queued in the
-  same transaction, when an officer saves their first profile, finishes onboarding,
-  changes their active calendar email or delivery mode (including Disconnect Google), or
-  connects Google. `calendar_deliveries` has one row per
-  destination (an .ics address, or one Google account, keyed by its `sub`; deliveries
-  from a pre-V0.14.1 grant, keyed by its email or by nothing, move to the account when the
-  officer reconnects, and their next delivery updates each stored Google event, or creates it
-  if that account doesn't have it) recording what it last received
-  (a content fingerprint), so unchanged events are never resent, updates replace rather
-  than duplicate, a failed attempt keeps the last success, and a newly connected Google
-  account gets its own copies. Setting an event's status to cancelled withdraws it from
-  every destination that has it; restoring it sends a normal update. Event deletion
-  queues a cancellation for every destination still showing the event, or that may show it
-  from a send whose outcome was never recorded (the rows cascade, so `eventDelete` stores
-  them in the job); failed cancellations are retried until they succeed.
-  Shutdown takes at most 15s in all.
-- POST `/api/me/calendar/test` sends a sample invite synchronously and reports the result.
+The personal Google Calendar sync and `.ics` email delivery were retired in 0.21. At
+startup and hourly the server revokes each stored personal grant at Google, deletes it and
+audits `calendar.google_retired` (`{accountEmail, revoked}`); a revoke that fails is retried
+hourly (`calendar.google_retire_failed` is audited once) and the grant is deleted anyway
+after a week. Nothing on anyone's calendar is deleted and no cancellations are sent, so
+copies of upcoming Events made by the old sync stay until their dates pass.
+`retiredGoogle` (`{accountEmail, retiredAt}`, or null) is the officer's newest
+`calendar.google_retired` entry, for a one-time notice. `/auth/google/callback`, the old
+consent's return address, now only redirects to `/settings?google=retired`.
 
 ## Events (V0.3)
 

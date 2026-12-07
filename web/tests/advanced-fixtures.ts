@@ -79,7 +79,7 @@ export async function mockAdvanced(page: Page, access: Access, { unfinished = fa
       configured: true, connected: false, email: null, needsReconnect: false, rootFolderId: '', rootFromEnv: false, rootReachable: false, rootName: null,
       sharedDrive: false, canWrite: false, storage: 'local', usage: null, error: null,
     },
-    '/api/settings/org-google/status': { redirectUri: 'https://officers.cseed.co/auth/org-google/callback', configured: true, connected: true, email: 'club@example.org', needsReconnect: false, lastSyncError: null },
+    '/api/settings/org-google/status': { redirectUri: 'https://officers.cseed.co/auth/org-google/callback', configured: true, connected: true, email: 'club@example.org', needsReconnect: false, lastSyncError: null, push: { enabled: true, reason: null, channels: [] }, inbox: { lastImportAt: null }, quotaLimitedUntil: null },
     ...overrides,
   };
   // Only the API: a `**/api/**` glob would also catch the dev server's /src/lib/api/ modules.

@@ -125,8 +125,12 @@ func (c *Ctx) orgEvents() error {
 			}
 		} else {
 			items := expandOrgEvent(e, from, to)
-			if e.GoogleEventID != nil && e.RRule != nil {
-				overrides, err := c.S.db.Read().OrgOverrides(c.Context(), e.CalendarKey, *e.GoogleEventID)
+			master := e.GoogleEventID
+			if e.Origin == "inbound" {
+				master = e.InboundGoogleID // overrides from the org account's own calendar
+			}
+			if master != nil && e.RRule != nil {
+				overrides, err := c.S.db.Read().OrgOverrides(c.Context(), e.CalendarKey, *master)
 				if err != nil {
 					return err
 				}
@@ -170,7 +174,53 @@ func (c *Ctx) orgEvents() error {
 			out = append(out, items...)
 		}
 	}
+	if err := c.orgFillAttendees(out); err != nil {
+		return err
+	}
+	if v.Get("mine") == "1" {
+		mine := out[:0]
+		for _, e := range out {
+			if e.MyStatus != nil {
+				mine = append(mine, e)
+			}
+		}
+		out = mine
+	}
 	writeJSON(c.W, 200, map[string]any{"events": out, "timezone": "America/Los_Angeles"})
+	return nil
+}
+
+// orgFillAttendees adds who each item invites, with their last answer in Google, and the
+// caller's own answer (myStatus: null when the caller isn't invited).
+func (c *Ctx) orgFillAttendees(list []store.OrgEvent) error {
+	me := ""
+	if c.User != nil {
+		me = c.User.ID
+	}
+	cache := map[string][]store.OrgAttendee{}
+	for i := range list {
+		e := &list[i]
+		people, ok := cache[e.ID]
+		if !ok {
+			var err error
+			if people, err = c.S.db.Read().OrgInviteePeople(c.Context(), e.ID); err != nil {
+				return err
+			}
+			for j := range people {
+				if people[j].Status = e.AttendeeStatus[people[j].Email]; people[j].Status == "" {
+					people[j].Status = "needsAction"
+				}
+			}
+			cache[e.ID] = people
+		}
+		e.Attendees, e.MyStatus = people, nil
+		for _, a := range people {
+			if me != "" && a.UserID != nil && *a.UserID == me {
+				status := a.Status
+				e.MyStatus = &status
+			}
+		}
+	}
 	return nil
 }
 
@@ -243,13 +293,8 @@ func validateOrgEvent(e *store.OrgEvent, checkRecurrence bool) error {
 	if len(e.Invitees) > 200 || len(e.Reminders) > 5 {
 		return badRequest("Too many invitees or reminders")
 	}
-	for _, v := range e.Invitees {
-		if v.Ref == "" || len(v.Ref) > 254 || (v.Kind != "email" && v.Kind != "user" && v.Kind != "subteam") {
-			return badRequest("Invalid invitee")
-		}
-		if v.Kind == "email" && !strings.Contains(v.Ref, "@") {
-			return badRequest("Invalid invitee email")
-		}
+	if err := validateOrgInvitees(e.Invitees); err != nil {
+		return err
 	}
 	for _, v := range e.Reminders {
 		if (v.Method != "email" && v.Method != "popup") || v.Minutes < 0 || v.Minutes > 40320 {
@@ -258,6 +303,29 @@ func validateOrgEvent(e *store.OrgEvent, checkRecurrence bool) error {
 	}
 	return nil
 }
+
+// validateOrgInvitees: people, teams, addresses, or everyone (kind "all", ref "").
+func validateOrgInvitees(list []store.OrgInvitee) error {
+	if len(list) > 200 {
+		return badRequest("Too many invitees or reminders")
+	}
+	for _, v := range list {
+		if v.Kind == "all" {
+			if v.Ref != "" {
+				return badRequest("Invalid invitee")
+			}
+			continue
+		}
+		if v.Ref == "" || len(v.Ref) > 254 || (v.Kind != "email" && v.Kind != "user" && v.Kind != "subteam") {
+			return badRequest("Invalid invitee")
+		}
+		if v.Kind == "email" && !strings.Contains(v.Ref, "@") {
+			return badRequest("Invalid invitee email")
+		}
+	}
+	return nil
+}
+
 func (c *Ctx) orgEventWrite() error {
 	if err := c.orgOfficer(true); err != nil {
 		return err
@@ -294,7 +362,7 @@ func (c *Ctx) orgEventWrite() error {
 	}
 	var out *store.OrgEvent
 	err = c.S.db.Write(ctx, func(q *store.Queries) error {
-		e := &store.OrgEvent{ID: id, SourceKind: "manual", CreatedBy: &c.User.ID, UpdatedBy: &c.User.ID, CreatedAt: c.S.nowMs(), Reminders: []store.OrgReminder{}, Invitees: []store.OrgInvitee{}}
+		e := &store.OrgEvent{ID: id, SourceKind: "manual", Origin: "dashboard", CreatedBy: &c.User.ID, UpdatedBy: &c.User.ID, CreatedAt: c.S.nowMs(), Reminders: []store.OrgReminder{}, Invitees: []store.OrgInvitee{}}
 		if !create {
 			var err error
 			e, err = q.OrgEvent(ctx, id)
@@ -304,15 +372,42 @@ func (c *Ctx) orgEventWrite() error {
 			if e.DeletedAt != nil {
 				return store.ErrNotFound
 			}
+			if e.Origin == "inbound" {
+				before := *e
+				before.Invitees = append([]store.OrgInvitee{}, e.Invitees...)
+				enqueue, err := c.orgInboundWrite(ctx, q, e, fields)
+				if err != nil {
+					return err
+				}
+				e.UpdatedBy, e.UpdatedAt = &c.User.ID, c.S.nowMs()
+				if c.Token != nil {
+					if _, err := c.serviceTokenIn(q, "calendar:write"); err != nil {
+						return err
+					}
+				}
+				if err := q.SaveOrgEvent(ctx, *e, enqueue); err != nil {
+					return err
+				}
+				if err := c.audit(ctx, q, "orgcal.saved", "org_cal_event", id, before, e); err != nil {
+					return err
+				}
+				saved := withSeries(*e)
+				out = &saved
+				return nil
+			}
 			if e.SourceKind != "manual" {
-				return forbidden("This calendar is locked; edit the source event or program")
+				// Events and Weekly Programs: only who is invited, and whether they are emailed.
+				for k := range fields {
+					if k != "invitees" && k != "sendInvites" {
+						return forbidden("This calendar is locked; edit the source event or program")
+					}
+				}
 			}
 		}
 		// Unmarshal writes through existing pointers, so the audit snapshot needs its own copies.
 		before := *e
 		before.StartsAt, before.EndsAt, before.RRule = clonePtr(e.StartsAt), clonePtr(e.EndsAt), clonePtr(e.RRule)
 		before.TentativeFrom, before.TentativeTo = clonePtr(e.TentativeFrom), clonePtr(e.TentativeTo)
-		oldKey := e.CalendarKey
 		oldRule := ""
 		if e.RRule != nil {
 			oldRule = *e.RRule
@@ -329,24 +424,27 @@ func (c *Ctx) orgEventWrite() error {
 		if !create && !moveSeries && before.RRule != nil && e.RRule != nil && before.StartsAt != nil && (fields["startsAt"] != nil || fields["endsAt"] != nil) {
 			keepSeriesDate(e, before)
 		}
-		// External meetings invite by default for people. Service tokens and MCP agents
-		// (D-6) send invites only when the request sets sendInvites itself.
+		// Meetings people make invite their guests by default (#188). Service tokens and
+		// MCP agents (D-6) send invites only when the request sets sendInvites itself.
 		if agent := c.Token != nil || c.Agent != ""; fields["sendInvites"] == nil {
 			if create {
-				e.SendInvites = e.CalendarKey == "external" && !agent
-			} else if agent {
+				e.SendInvites = !agent
+			} else if agent && e.SourceKind == "manual" {
 				e.SendInvites = false
 			}
 		}
-		if !create && oldKey != e.CalendarKey {
-			return badRequest("A meeting cannot change calendars; create it in the other calendar")
-		}
+		// A calendarKey change (Internal ⇄ External) moves the meeting in Google too
+		// (events.move, in the drain); validateOrgEvent refuses the locked calendars.
 		checkRule := create || (fields["rrule"] != nil && e.RRule != nil && *e.RRule != oldRule)
 		// A moved start must still fall on a manual rule's BYDAY; pulled rules outside the subset are kept.
 		if !checkRule && fields["startsAt"] != nil && e.RRule != nil && validateOrgRecurrence(*e.RRule, nil) == nil {
 			checkRule = true
 		}
-		if err := validateOrgEvent(e, checkRule); err != nil {
+		if e.SourceKind != "manual" {
+			if err := validateOrgInvitees(e.Invitees); err != nil {
+				return err
+			}
+		} else if err := validateOrgEvent(e, checkRule); err != nil {
 			return err
 		}
 		if e.Invitees == nil {
@@ -378,6 +476,11 @@ func (c *Ctx) orgEventWrite() error {
 	if err != nil {
 		return err
 	}
+	one := []store.OrgEvent{*out}
+	if err := c.orgFillAttendees(one); err != nil {
+		return err
+	}
+	out = &one[0]
 	c.S.kickOrgCalendar()
 	writeJSON(c.W, 200, map[string]any{"event": out})
 	return nil
@@ -402,6 +505,9 @@ func (c *Ctx) orgEventDelete() error {
 		}
 		if e.SourceKind != "manual" || (e.CalendarKey != "internal" && e.CalendarKey != "external") {
 			return forbidden("This calendar is locked; edit the source event or program")
+		}
+		if e.Origin == "inbound" {
+			return forbidden("This is an invitation from someone else: decline it in Google, or ask the organizer")
 		}
 		if e.DeletedAt != nil {
 			return store.ErrNotFound

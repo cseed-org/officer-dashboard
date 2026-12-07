@@ -162,15 +162,11 @@ for (const theme of THEMES) {
       await page.fill('#pf-title', 'Outreach lead');
       await shot('onboarding-3-role');
       await next.click();
-      await expect(page.locator('#step-title')).toHaveText('Calendar');
-      await settle(page);
-      await shot('onboarding-4-calendar');
-      await next.click();
       await expect(page.locator('#step-title')).toHaveText('Home widgets');
-      await shot('onboarding-5-widgets');
+      await shot('onboarding-4-widgets');
       await next.click();
       await expect(page.locator('#step-title')).toHaveText('Review');
-      await shot('onboarding-6-review');
+      await shot('onboarding-5-review');
     } finally {
       await page.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {});
       await devSignIn(page, { as: 'owner' }).catch(() => {});

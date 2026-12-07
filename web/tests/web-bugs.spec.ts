@@ -23,7 +23,7 @@ test.beforeAll(async ({ playwright }) => {
   const api = await playwright.request.newContext({ baseURL: base });
   await api.post('/auth/dev', { form: { as: 'coordinator', key: process.env.E2E_DEV_AUTH_KEY ?? 'local-docker-development-only' }, maxRedirects: 0 });
   data = {};
-  for (const path of ['/api/me', '/api/me/prefs', '/api/club/settings', '/api/lookups', '/api/subteams', '/api/officers', '/api/invites', '/api/contacts', '/api/me/profile', '/api/me/calendar', '/api/me/calendar-emails', '/api/buildspace-launchpad', '/api/design-requests', '/api/events?when=all&limit=200', '/api/requests?scope=all&limit=200', '/api/finance/budgets?fiscalYear=2027', '/api/finance/summary?fiscalYear=2027', '/api/admin/users', '/api/overview']) {
+  for (const path of ['/api/me', '/api/me/prefs', '/api/club/settings', '/api/lookups', '/api/subteams', '/api/officers', '/api/invites', '/api/contacts', '/api/me/profile', '/api/me/calendar', '/api/buildspace-launchpad', '/api/design-requests', '/api/events?when=all&limit=200', '/api/requests?scope=all&limit=200', '/api/finance/budgets?fiscalYear=2027', '/api/finance/summary?fiscalYear=2027', '/api/admin/users', '/api/overview']) {
     const r = await api.get(path); expect(r.ok(), path).toBeTruthy(); data[path.split('?')[0]!] = await r.json();
   }
   me = { ...data['/api/me'].user, permissions: data['/api/me'].permissions }; lookups = data['/api/lookups']; b = data['/api/buildspace-launchpad'];
@@ -269,12 +269,6 @@ test('M-078: design comment and upload mutations share the stage-action busy sta
   await expect(page.getByRole('button', { name: 'Approve this version', exact: true })).toBeDisabled(); await expect(page.locator('#dr-upload-file')).toBeDisabled(); hold.resolve();
   await expect(page.getByRole('button', { name: 'Approve this version', exact: true })).toBeEnabled();
 });
-test('M-079: calendar delivery radios disable during a pending mode change', async ({ page }) => {
-  const d = clone(data['/api/me/calendar']); d.google.connected = true; d.hasProfile = true; d.mode = 'ics';
-  const hold = gate(); let writes = 0; await page.route('**/api/me/calendar', async (r) => { if (r.request().method() === 'PUT') { writes++; await hold.promise; return json(r, { ...d, mode: 'google' }); } return json(r, d); });
-  await mount(page, 'CalendarPanel', { next: '/' }); await page.getByRole('radio', { name: 'Google Calendar sync', exact: false }).check();
-  await expect(page.locator('input[name=cal-mode][value=ics]')).toBeDisabled(); await expect(page.locator('input[name=cal-mode][value=google]')).toBeDisabled(); expect(writes).toBe(1); hold.resolve();
-});
 test('M-081: a failed tour preference save never traps Home behind the dialog', async ({ page }) => {
   await page.route('**/api/me/prefs', (r) => r.request().method() === 'PUT' ? json(r, error, 500) : json(r, data['/api/me/prefs']));
   await mount(page, 'Tour', {}, '?tutorial=1'); await expect(page.locator('[data-home-tour]')).toBeVisible(); await page.keyboard.press('Escape'); await expect(page.locator('[data-home-tour]')).toHaveCount(0); await expect(page.getByRole('status')).toContainText('may show again');
@@ -509,4 +503,29 @@ test('PR-150 F4: a missing team focuses the first team the person may pick, not 
   await expect(page.locator('[data-team-option="Art"]')).toBeDisabled();
   await page.getByRole('button', { name: 'Save profile', exact: true }).click();
   await expect(page.locator('[data-team-option="Build"]')).toBeFocused();
+});
+test('calendar invites: a different address, back to the account email, and the one-time retired-sync notice', async ({ page }) => {
+  const base = { accountEmail: 'priya@example.org', calendarEmail: null, effectiveEmail: 'priya@example.org', retiredGoogle: { accountEmail: 'priya.g@gmail.com', retiredAt: '2026-12-07T00:00:00Z' } };
+  const puts: unknown[] = [];
+  await page.route('**/api/me/calendar', async (r) => {
+    if (r.request().method() !== 'PUT') return json(r, base);
+    const body = r.request().postDataJSON() as { calendarEmail: string | null }; puts.push(body);
+    return json(r, { ...base, calendarEmail: body.calendarEmail, effectiveEmail: body.calendarEmail ?? base.accountEmail });
+  });
+  await mount(page, 'CalendarInvitesPanel', {});
+  await expect(page.locator('[data-calendar-effective]')).toContainText('priya@example.org');
+  await expect(page.locator('[data-calendar-retired]')).toContainText('priya.g@gmail.com');
+  await expect(page.locator('[data-calendar-retired]')).toContainText('may show twice');
+  await page.getByRole('button', { name: 'Use a different address' }).click();
+  await page.getByLabel('Send invitations to').fill('priya.cal@example.org');
+  await page.getByRole('button', { name: 'Save address' }).click();
+  await expect(page.locator('[data-calendar-effective]')).toContainText('priya.cal@example.org');
+  await page.getByRole('button', { name: 'Use my account email' }).click();
+  await expect(page.locator('[data-calendar-effective]')).toContainText('priya@example.org');
+  expect(puts).toEqual([{ calendarEmail: 'priya.cal@example.org' }, { calendarEmail: null }]);
+  await page.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(page.locator('[data-calendar-retired]')).toHaveCount(0);
+  await mount(page, 'CalendarInvitesPanel', {});
+  await expect(page.locator('[data-calendar-effective]')).toBeVisible();
+  await expect(page.locator('[data-calendar-retired]')).toHaveCount(0); // dismissed for good in this browser
 });

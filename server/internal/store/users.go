@@ -261,3 +261,20 @@ func (q *Queries) PurgeExpiredSessions(ctx context.Context, now int64) (int64, e
 }
 
 var _ = sql.ErrNoRows
+
+// UserCalendarEmail is the optional address for calendar invites (nil = account email).
+func (q *Queries) UserCalendarEmail(ctx context.Context, id string) (*string, error) {
+	var v *string
+	err := q.q.QueryRowContext(ctx, `SELECT calendar_email FROM users WHERE id=?`, id).Scan(&v)
+	return v, notFound(err)
+}
+
+// SetCalendarEmail stores the invite address (lower-case, trimmed); nil or the account
+// email itself clears it. The invite-generation trigger requeues affected events.
+func (q *Queries) SetCalendarEmail(ctx context.Context, id string, email *string) error {
+	if email != nil {
+		v := strings.ToLower(strings.TrimSpace(*email))
+		email = &v
+	}
+	return q.Exec(ctx, `UPDATE users SET calendar_email=CASE WHEN ? IS NULL OR ?=lower(trim(coalesce(email,''))) THEN NULL ELSE ? END WHERE id=?`, email, email, email, id)
+}

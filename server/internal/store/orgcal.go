@@ -12,6 +12,8 @@ type OrgCalendar struct {
 	GoogleCalendarID *string `json:"googleCalendarId"`
 	Hue              string  `json:"hue"`
 	Locked           bool    `json:"locked"`
+	// TitlePrefix leads the Google title ("[Internal] Weekly sync"). Never shown in the dashboard.
+	TitlePrefix string `json:"-"`
 }
 type OrgInvitee struct {
 	Kind string `json:"kind"`
@@ -56,10 +58,35 @@ type OrgEvent struct {
 	// AttendeeStatus is the last pulled responseStatus by lower-case email. nil on save
 	// keeps the stored value (projections and UI writes do not know it).
 	AttendeeStatus map[string]string `json:"-"`
+	// GoogleCalendarKey is where the Google copy lives now; it differs from CalendarKey
+	// while a move between Internal and External is pending. Written by the sync only.
+	GoogleCalendarKey *string `json:"-"`
+	// PushedHash fingerprints everything the dashboard owns as last pushed (drift and roster
+	// requeue); InviteHash the material fields last sent with sendUpdates=all.
+	PushedHash *string `json:"-"`
+	InviteHash *string `json:"-"`
+	// Origin is "dashboard", or "inbound" for an invite someone else sent the org account.
+	Origin          string  `json:"origin"`
+	InboundGoogleID *string `json:"-"`
+	OrganizerEmail  *string `json:"organizerEmail"`
+	// GuestsCanInvite: the outside organizer lets guests add people (inbound only).
+	GuestsCanInvite bool `json:"guestsCanInvite"`
+	// Attendees and MyStatus are response-only: who the invitees expand to, with RSVPs.
+	Attendees []OrgAttendee `json:"attendees"`
+	MyStatus  *string       `json:"myStatus"`
+}
+
+// OrgAttendee is one Google guest: an officer (UserID and Name set) or an outside address.
+type OrgAttendee struct {
+	Email  string  `json:"email"`
+	UserID *string `json:"userId"`
+	Name   *string `json:"name"`
+	// Status is Google's responseStatus: needsAction, accepted, tentative or declined.
+	Status string `json:"status"`
 }
 
 func (q *Queries) OrgCalendars(ctx context.Context) ([]OrgCalendar, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT key,name,google_calendar_id,hue,locked FROM org_calendars ORDER BY CASE key WHEN 'internal' THEN 0 WHEN 'external' THEN 1 WHEN 'programs' THEN 2 ELSE 3 END`)
+	rows, err := q.q.QueryContext(ctx, `SELECT key,name,google_calendar_id,hue,locked,title_prefix FROM org_calendars ORDER BY CASE key WHEN 'internal' THEN 0 WHEN 'external' THEN 1 WHEN 'programs' THEN 2 ELSE 3 END`)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +94,7 @@ func (q *Queries) OrgCalendars(ctx context.Context) ([]OrgCalendar, error) {
 	out := []OrgCalendar{}
 	for rows.Next() {
 		var c OrgCalendar
-		if err := rows.Scan(&c.Key, &c.Name, &c.GoogleCalendarID, &c.Hue, &c.Locked); err != nil {
+		if err := rows.Scan(&c.Key, &c.Name, &c.GoogleCalendarID, &c.Hue, &c.Locked, &c.TitlePrefix); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -75,12 +102,12 @@ func (q *Queries) OrgCalendars(ctx context.Context) ([]OrgCalendar, error) {
 	return out, rows.Err()
 }
 
-const orgEventCols = `id,calendar_key,title,description,location,starts_at,ends_at,all_day,tentative_from,tentative_to,rrule,reminders,send_invites,source_kind,source_id,google_event_id,google_etag,created_by,updated_by,created_at,updated_at,deleted_at,revision,recurrence,timezone`
+const orgEventCols = `id,calendar_key,title,description,location,starts_at,ends_at,all_day,tentative_from,tentative_to,rrule,reminders,send_invites,source_kind,source_id,google_event_id,google_etag,created_by,updated_by,created_at,updated_at,deleted_at,revision,recurrence,timezone,google_calendar_key,pushed_hash,invite_hash,origin,inbound_google_id,organizer_email,guests_can_invite`
 
 func scanOrgEvent(s interface{ Scan(...any) error }) (*OrgEvent, error) {
 	var e OrgEvent
 	var rem, rec string
-	err := s.Scan(&e.ID, &e.CalendarKey, &e.Title, &e.Description, &e.Location, &e.StartsAt, &e.EndsAt, &e.AllDay, &e.TentativeFrom, &e.TentativeTo, &e.RRule, &rem, &e.SendInvites, &e.SourceKind, &e.SourceID, &e.GoogleEventID, &e.GoogleETag, &e.CreatedBy, &e.UpdatedBy, &e.CreatedAt, &e.UpdatedAt, &e.DeletedAt, &e.Revision, &rec, &e.TimeZone)
+	err := s.Scan(&e.ID, &e.CalendarKey, &e.Title, &e.Description, &e.Location, &e.StartsAt, &e.EndsAt, &e.AllDay, &e.TentativeFrom, &e.TentativeTo, &e.RRule, &rem, &e.SendInvites, &e.SourceKind, &e.SourceID, &e.GoogleEventID, &e.GoogleETag, &e.CreatedBy, &e.UpdatedBy, &e.CreatedAt, &e.UpdatedAt, &e.DeletedAt, &e.Revision, &rec, &e.TimeZone, &e.GoogleCalendarKey, &e.PushedHash, &e.InviteHash, &e.Origin, &e.InboundGoogleID, &e.OrganizerEmail, &e.GuestsCanInvite)
 	if err != nil {
 		return nil, notFound(err)
 	}
@@ -92,6 +119,7 @@ func scanOrgEvent(s interface{ Scan(...any) error }) (*OrgEvent, error) {
 		return nil, err
 	}
 	e.Invitees = []OrgInvitee{}
+	e.Attendees = []OrgAttendee{}
 	if e.SourceID != nil {
 		href := ""
 		if e.SourceKind == "event" {
@@ -176,10 +204,20 @@ func (q *Queries) SaveOrgEvent(ctx context.Context, e OrgEvent, enqueue bool) er
 	if e.TimeZone == "" {
 		e.TimeZone = "America/Los_Angeles"
 	}
-	_, err = q.q.ExecContext(ctx, `INSERT INTO org_cal_events (`+orgEventCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)
- ON CONFLICT(id) DO UPDATE SET calendar_key=excluded.calendar_key,title=excluded.title,description=excluded.description,location=excluded.location,starts_at=excluded.starts_at,ends_at=excluded.ends_at,all_day=excluded.all_day,tentative_from=excluded.tentative_from,tentative_to=excluded.tentative_to,rrule=excluded.rrule,reminders=excluded.reminders,send_invites=excluded.send_invites,source_kind=excluded.source_kind,source_id=excluded.source_id,google_event_id=excluded.google_event_id,google_etag=excluded.google_etag,updated_by=excluded.updated_by,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at,revision=org_cal_events.revision+1,recurrence=excluded.recurrence,timezone=excluded.timezone`,
-		e.ID, e.CalendarKey, e.Title, e.Description, e.Location, e.StartsAt, e.EndsAt, e.AllDay, e.TentativeFrom, e.TentativeTo, e.RRule, string(raw), e.SendInvites, e.SourceKind, e.SourceID, e.GoogleEventID, e.GoogleETag, e.CreatedBy, e.UpdatedBy, e.CreatedAt, e.UpdatedAt, e.DeletedAt, string(rec), e.TimeZone)
+	if e.Origin == "" {
+		e.Origin = "dashboard"
+	}
+	// google_calendar_key, pushed_hash and invite_hash belong to the sync (FinishOrgJob): a
+	// save keeps them, except that a row with no Google copy has no Google calendar either.
+	_, err = q.q.ExecContext(ctx, `INSERT INTO org_cal_events (`+orgEventCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,NULL,NULL,?,?,?,?)
+ ON CONFLICT(id) DO UPDATE SET calendar_key=excluded.calendar_key,title=excluded.title,description=excluded.description,location=excluded.location,starts_at=excluded.starts_at,ends_at=excluded.ends_at,all_day=excluded.all_day,tentative_from=excluded.tentative_from,tentative_to=excluded.tentative_to,rrule=excluded.rrule,reminders=excluded.reminders,send_invites=excluded.send_invites,source_kind=excluded.source_kind,source_id=excluded.source_id,google_event_id=excluded.google_event_id,google_etag=excluded.google_etag,updated_by=excluded.updated_by,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at,revision=org_cal_events.revision+1,recurrence=excluded.recurrence,timezone=excluded.timezone,
+ google_calendar_key=CASE WHEN excluded.google_event_id IS NULL THEN NULL ELSE coalesce(excluded.google_calendar_key,org_cal_events.google_calendar_key,excluded.calendar_key) END,
+ origin=excluded.origin,inbound_google_id=excluded.inbound_google_id,organizer_email=excluded.organizer_email,guests_can_invite=excluded.guests_can_invite`,
+		e.ID, e.CalendarKey, e.Title, e.Description, e.Location, e.StartsAt, e.EndsAt, e.AllDay, e.TentativeFrom, e.TentativeTo, e.RRule, string(raw), e.SendInvites, e.SourceKind, e.SourceID, e.GoogleEventID, e.GoogleETag, e.CreatedBy, e.UpdatedBy, e.CreatedAt, e.UpdatedAt, e.DeletedAt, string(rec), e.TimeZone, e.GoogleCalendarKey, e.Origin, e.InboundGoogleID, e.OrganizerEmail, e.GuestsCanInvite)
 	if err != nil {
+		return err
+	}
+	if _, err = q.q.ExecContext(ctx, `UPDATE org_cal_events SET google_calendar_key=calendar_key WHERE id=? AND google_event_id IS NOT NULL AND google_calendar_key IS NULL`, e.ID); err != nil {
 		return err
 	}
 	if _, err = q.q.ExecContext(ctx, `DELETE FROM org_cal_invitees WHERE event_id=?`, e.ID); err != nil {
@@ -203,6 +241,21 @@ func (q *Queries) SaveOrgEvent(ctx context.Context, e OrgEvent, enqueue bool) er
 }
 func (q *Queries) EnqueueOrgEvent(ctx context.Context, id string) error {
 	_, err := q.q.ExecContext(ctx, `INSERT INTO org_cal_outbox(event_id,revision) SELECT id,revision FROM org_cal_events WHERE id=? ON CONFLICT(event_id) DO UPDATE SET revision=excluded.revision,attempts=0,next_attempt_at=0,last_error=NULL`, id)
+	return err
+}
+
+// EnqueueOrgEventAt queues a delayed guest-list refresh no sooner than at (ms); it only
+// follows new answers. An entry already due earlier keeps its time, so a refresh never
+// postpones a real change. An entry in failure backoff (attempts > 0) for the same
+// revision keeps its schedule, attempts and error, so a stream of answers during an
+// outage or the quota holdback can't re-arm it every few minutes (the refresh rides that
+// retry). Only a changed revision resets the schedule and attempts.
+func (q *Queries) EnqueueOrgEventAt(ctx context.Context, id string, at int64) error {
+	_, err := q.q.ExecContext(ctx, `INSERT INTO org_cal_outbox(event_id,revision,next_attempt_at) SELECT id,revision,? FROM org_cal_events WHERE id=? ON CONFLICT(event_id) DO UPDATE SET
+		next_attempt_at=CASE WHEN org_cal_outbox.attempts=0 THEN min(org_cal_outbox.next_attempt_at,excluded.next_attempt_at) WHEN org_cal_outbox.revision=excluded.revision THEN org_cal_outbox.next_attempt_at ELSE excluded.next_attempt_at END,
+		attempts=CASE WHEN org_cal_outbox.revision=excluded.revision THEN org_cal_outbox.attempts ELSE 0 END,
+		last_error=CASE WHEN org_cal_outbox.revision=excluded.revision THEN org_cal_outbox.last_error END,
+		revision=excluded.revision`, at, id)
 	return err
 }
 func (q *Queries) DeleteOrgSource(ctx context.Context, kind, id string, now int64) error {

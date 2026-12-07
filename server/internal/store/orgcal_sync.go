@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"sort"
 	"strings"
 )
 
@@ -23,18 +24,19 @@ func (q *Queries) SaveOrgGoogleAccount(ctx context.Context, a OrgGoogleAccount) 
 	return err
 }
 func (q *Queries) DisconnectOrgGoogle(ctx context.Context) error {
-	_, err := q.q.ExecContext(ctx, `DELETE FROM org_google_account`)
+	_, err := q.q.ExecContext(ctx, `DELETE FROM org_google_account; DELETE FROM org_cal_channels; DELETE FROM org_cal_old_channels;`)
 	return err
 }
 func (q *Queries) ResetOrgGoogle(ctx context.Context) error {
-	_, err := q.q.ExecContext(ctx, `UPDATE org_calendars SET google_calendar_id=NULL; DELETE FROM org_cal_sync_state; DELETE FROM org_cal_overrides; UPDATE org_cal_events SET google_event_id=NULL,google_etag=NULL; INSERT INTO org_cal_outbox(event_id,revision) SELECT id,revision FROM org_cal_events WHERE deleted_at IS NULL ON CONFLICT(event_id) DO UPDATE SET revision=excluded.revision,attempts=0,next_attempt_at=0;`)
+	_, err := q.q.ExecContext(ctx, `UPDATE org_calendars SET google_calendar_id=NULL; DELETE FROM org_cal_sync_state; DELETE FROM org_cal_overrides; UPDATE org_cal_events SET google_event_id=NULL,google_etag=NULL,google_calendar_key=NULL,pushed_hash=NULL,invite_hash=NULL WHERE origin='dashboard'; UPDATE org_cal_events SET deleted_at=coalesce(deleted_at,CAST(unixepoch('subsec')*1000 AS INTEGER)) WHERE origin='inbound'; DELETE FROM org_cal_channels; DELETE FROM org_cal_old_channels; UPDATE org_cal_inbox_state SET sync_token=NULL; INSERT INTO org_cal_outbox(event_id,revision) SELECT id,revision FROM org_cal_events WHERE deleted_at IS NULL AND origin='dashboard' ON CONFLICT(event_id) DO UPDATE SET revision=excluded.revision,attempts=0,next_attempt_at=0;`)
 	return err
 }
 
 type OrgRemoteOverride struct{ ID, MasterID, OriginalStart, Payload string }
 
 func (q *Queries) ClearOrgOverrides(ctx context.Context, key string) error {
-	_, err := q.q.ExecContext(ctx, `DELETE FROM org_cal_overrides WHERE calendar_key=?`, key)
+	// An imported series' overrides come from the org account's own calendar, not this one.
+	_, err := q.q.ExecContext(ctx, `DELETE FROM org_cal_overrides WHERE calendar_key=? AND master_google_id NOT IN (SELECT inbound_google_id FROM org_cal_events WHERE inbound_google_id IS NOT NULL)`, key)
 	return err
 }
 func (q *Queries) SaveOrgOverride(ctx context.Context, key string, o OrgRemoteOverride) error {
@@ -89,10 +91,19 @@ func (q *Queries) OrgCalendarJobs(ctx context.Context, now int64) ([]OrgCalendar
 	}
 	return out, rows.Err()
 }
-func (q *Queries) FinishOrgJob(ctx context.Context, j OrgCalendarJob, id, etag string) error {
+
+// OrgPushResult is what a successful job leaves on the row: the Google id and etag, the
+// calendar the copy lives on, and the fingerprints of what was sent. A nil InviteHash keeps
+// the stored one (the write emailed nobody).
+type OrgPushResult struct {
+	ID, ETag, CalendarKey, PushedHash string
+	InviteHash                        *string
+}
+
+func (q *Queries) FinishOrgJob(ctx context.Context, j OrgCalendarJob, r OrgPushResult) error {
 	// Metadata may be recorded after a concurrent edit; acknowledge only the sent revision.
-	if id != "" {
-		if _, err := q.q.ExecContext(ctx, `UPDATE org_cal_events SET google_event_id=?,google_etag=? WHERE id=?`, id, etag, j.EventID); err != nil {
+	if r.ID != "" {
+		if _, err := q.q.ExecContext(ctx, `UPDATE org_cal_events SET google_event_id=?,google_etag=?,google_calendar_key=coalesce(nullif(?,''),google_calendar_key,calendar_key),pushed_hash=nullif(?,''),invite_hash=coalesce(?,invite_hash) WHERE id=?`, r.ID, r.ETag, r.CalendarKey, r.PushedHash, r.InviteHash, j.EventID); err != nil {
 			return err
 		}
 	}
@@ -121,9 +132,12 @@ func (q *Queries) SetOrgSyncToken(ctx context.Context, key, token string) error 
 	_, err := q.q.ExecContext(ctx, `INSERT INTO org_cal_sync_state VALUES(?,?) ON CONFLICT(calendar_key) DO UPDATE SET sync_token=excluded.sync_token`, key, token)
 	return err
 }
+
+// OrgEventByGoogle finds the row whose Google copy is event id on calendar key: where the
+// copy lives now, which differs from calendar_key while a move is pending.
 func (q *Queries) OrgEventByGoogle(ctx context.Context, key, id string) (*OrgEvent, error) {
 	var local string
-	err := q.q.QueryRowContext(ctx, `SELECT id FROM org_cal_events WHERE calendar_key=? AND google_event_id=?`, key, id).Scan(&local)
+	err := q.q.QueryRowContext(ctx, `SELECT id FROM org_cal_events WHERE coalesce(google_calendar_key,calendar_key)=? AND google_event_id=? AND origin='dashboard' ORDER BY deleted_at IS NOT NULL LIMIT 1`, key, id).Scan(&local)
 	if err != nil {
 		return nil, notFound(err)
 	}
@@ -140,23 +154,144 @@ func (q *Queries) OrgACLGeneration(ctx context.Context) (int64, error) {
 	return n, err
 }
 
-// Expand invitees against the live People/Officers roster when a job is sent.
+// orgInviteeJoin matches an invitee row to the active officers it names. Kind 'all' is every
+// active user (the WHERE clause keeps only active users with an address).
+const orgInviteeJoin = `(i.kind='user' AND i.ref=u.id) OR (i.kind='subteam' AND EXISTS(SELECT 1 FROM officer_subteams p WHERE p.user_id=u.id AND p.subteam_id=i.ref)) OR i.kind='all'`
+
+// orgInviteAddress is where an officer's invites go: their calendar email, else their account email.
+const orgInviteAddress = `coalesce(u.calendar_email, lower(trim(u.email)))`
+
+// OrgInviteeEmails expands invitees against the live roster when a job is sent: each
+// officer's invite address plus the plain email rows, sorted and unique.
 func (q *Queries) OrgInviteeEmails(ctx context.Context, id string) ([]string, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT lower(trim(ref)) FROM org_cal_invitees WHERE event_id=? AND kind='email'
- UNION SELECT lower(trim(u.email)) FROM users u JOIN org_cal_invitees i ON i.event_id=? AND ((i.kind='user' AND i.ref=u.id) OR (i.kind='subteam' AND EXISTS(SELECT 1 FROM officer_subteams p WHERE p.user_id=u.id AND p.subteam_id=i.ref))) WHERE u.active=1 AND u.email IS NOT NULL`, id, id)
+	people, err := q.OrgInviteePeople(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(people))
+	for _, p := range people {
+		out = append(out, p.Email)
+	}
+	return out, nil
+}
+
+// OrgInviteePeople is OrgInviteeEmails with the officer behind each address (when there is
+// one), sorted by address. Status is left empty.
+func (q *Queries) OrgInviteePeople(ctx context.Context, id string) ([]OrgAttendee, error) {
+	rows, err := q.q.QueryContext(ctx, `SELECT DISTINCT u.id, u.name, `+orgInviteAddress+` FROM org_cal_invitees i JOIN users u ON `+orgInviteeJoin+`
+ WHERE i.event_id=? AND u.active=1 AND coalesce(u.calendar_email,u.email) IS NOT NULL`, id)
+	if err != nil {
+		return nil, err
+	}
+	byEmail := map[string]OrgAttendee{}
+	for rows.Next() {
+		var uid, name, email string
+		if err = rows.Scan(&uid, &name, &email); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if strings.Contains(email, "@") {
+			byEmail[email] = OrgAttendee{Email: email, UserID: &uid, Name: &name}
+		}
+	}
+	if err = closeRows(rows); err != nil {
+		return nil, err
+	}
+	rows, err = q.q.QueryContext(ctx, `SELECT lower(trim(ref)) FROM org_cal_invitees WHERE event_id=? AND kind='email'`, id)
+	if err != nil {
+		return nil, err
+	}
+	extra := []string{}
+	for rows.Next() {
+		var email string
+		if err = rows.Scan(&email); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if _, ok := byEmail[email]; !ok && strings.Contains(email, "@") {
+			extra = append(extra, email)
+		}
+	}
+	if err = closeRows(rows); err != nil {
+		return nil, err
+	}
+	if len(extra) > 0 {
+		index, err := q.OfficerEmailIndex(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, email := range extra {
+			a := OrgAttendee{Email: email}
+			if o, ok := index[email]; ok {
+				a.UserID, a.Name = &o.UserID, &o.Name
+			}
+			byEmail[email] = a
+		}
+	}
+	out := make([]OrgAttendee, 0, len(byEmail))
+	for _, a := range byEmail {
+		out = append(out, a)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Email < out[j].Email })
+	return out, nil
+}
+
+// OfficerRef is the user an email address belongs to.
+type OfficerRef struct {
+	UserID, Name string
+	Active       bool
+}
+
+// OfficerEmailIndex maps every address a user is known by (account, calendar, school,
+// personal and sign-in email; lower-case) to that user. An active user wins a shared address.
+func (q *Queries) OfficerEmailIndex(ctx context.Context) (map[string]OfficerRef, error) {
+	rows, err := q.q.QueryContext(ctx, `SELECT id,name,active,email,calendar_email,school_email,personal_email,access_email FROM users ORDER BY active,rowid`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]OfficerRef{}
+	for rows.Next() {
+		var r OfficerRef
+		var emails [5]*string
+		if err = rows.Scan(&r.UserID, &r.Name, &r.Active, &emails[0], &emails[1], &emails[2], &emails[3], &emails[4]); err != nil {
+			return nil, err
+		}
+		for _, e := range emails {
+			if e != nil {
+				if v := strings.ToLower(strings.TrimSpace(*e)); strings.Contains(v, "@") {
+					out[v] = r
+				}
+			}
+		}
+	}
+	return out, rows.Err()
+}
+
+// OrgInviteGeneration moves whenever an invitee could expand to different people or
+// addresses: a user's email, calendar email or active flag, a team membership, a profile.
+func (q *Queries) OrgInviteGeneration(ctx context.Context) (int64, error) {
+	var n int64
+	err := q.q.QueryRowContext(ctx, `SELECT generation FROM org_cal_invite_state WHERE id=1`).Scan(&n)
+	return n, err
+}
+
+// OrgRosterInviteRows lists live dashboard rows whose guests come from the roster (user,
+// team or everyone), for the roster requeue.
+func (q *Queries) OrgRosterInviteRows(ctx context.Context) ([]string, error) {
+	rows, err := q.q.QueryContext(ctx, `SELECT DISTINCT e.id FROM org_cal_events e JOIN org_cal_invitees i ON i.event_id=e.id AND i.kind IN ('user','subteam','all')
+ WHERE e.deleted_at IS NULL AND e.origin='dashboard' ORDER BY e.id`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []string{}
 	for rows.Next() {
-		var s string
-		if err = rows.Scan(&s); err != nil {
+		var id string
+		if err = rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		if strings.Contains(s, "@") {
-			out = append(out, s)
-		}
+		out = append(out, id)
 	}
 	return out, rows.Err()
 }
@@ -168,12 +303,12 @@ func (q *Queries) OrgFullResync(ctx context.Context, key string, ids []string, n
 	return err
 }
 
-// OrgInviteeExpansion maps each user/subteam invitee ("kind:ref") to the active officer
-// emails it expands to at push time. Groups with no active members are absent.
+// OrgInviteeExpansion maps each user/subteam/all invitee ("kind:ref") to the active officer
+// invite addresses it expands to at push time. Groups with no active members are absent.
 func (q *Queries) OrgInviteeExpansion(ctx context.Context, id string) (map[string][]string, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT i.kind, i.ref, lower(trim(u.email)) FROM org_cal_invitees i JOIN users u
- ON (i.kind='user' AND i.ref=u.id) OR (i.kind='subteam' AND EXISTS(SELECT 1 FROM officer_subteams p WHERE p.user_id=u.id AND p.subteam_id=i.ref))
- WHERE i.event_id=? AND u.active=1 AND u.email IS NOT NULL`, id)
+	rows, err := q.q.QueryContext(ctx, `SELECT i.kind, i.ref, `+orgInviteAddress+` FROM org_cal_invitees i JOIN users u
+ ON `+orgInviteeJoin+`
+ WHERE i.event_id=? AND u.active=1 AND coalesce(u.calendar_email,u.email) IS NOT NULL`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -189,4 +324,15 @@ func (q *Queries) OrgInviteeExpansion(ctx context.Context, id string) (map[strin
 		}
 	}
 	return out, rows.Err()
+}
+
+// SetOrgAttendeeStatus stores Google's answers (lower-case address → responseStatus).
+func (q *Queries) SetOrgAttendeeStatus(ctx context.Context, id string, status map[string]string) error {
+	raw, _ := json.Marshal(status)
+	return q.Exec(ctx, `UPDATE org_cal_events SET attendee_status=? WHERE id=?`, string(raw), id)
+}
+
+// SetOrgGoogleETag records the etag of a Google copy that still matches what was pushed.
+func (q *Queries) SetOrgGoogleETag(ctx context.Context, id, etag string) error {
+	return q.Exec(ctx, `UPDATE org_cal_events SET google_etag=? WHERE id=?`, etag, id)
 }

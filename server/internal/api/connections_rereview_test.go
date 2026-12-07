@@ -167,26 +167,26 @@ func TestALateCallbackAtTheChangeCommitIsRefused(t *testing.T) {
 	ce.fake.mu.Lock()
 	ce.fake.codeGrant = true
 	ce.fake.mu.Unlock()
-	officer := ce.officer()
-	r := ce.get("/api/me/calendar/google/connect", officer)
+	officer := ce.owner
+	r := ce.get("/api/settings/org-google/connect", officer)
 	who, state := officer, ""
 	for _, c := range (&http.Response{Header: r.Header}).Cookies() {
 		who.cookies = append(who.cookies, c)
-		if strings.HasSuffix(c.Name, googleStateName) {
+		if strings.HasSuffix(c.Name, "org_google_state") {
 			state = c.Value
 		}
 	}
 	var landed string
 	afterChangeCommit = func() {
 		afterChangeCommit = nil
-		landed = ce.get("/auth/google/callback?state="+url.QueryEscape(state)+"&code=the-code", who).Header.Get("Location")
+		landed = ce.get("/auth/org-google/callback?state="+url.QueryEscape(state)+"&code=the-code", who).Header.Get("Location")
 	}
 	t.Cleanup(func() { afterChangeCommit = nil })
 	saved := ce.mustOK(ce.put("google-oauth", map[string]any{"clientId": connOtherClientID, "clientSecret": connSecret}))
-	if !strings.Contains(landed, "google=failed") {
+	if !strings.Contains(landed, "orgGoogle=failed") {
 		t.Fatalf("the late callback landed on %q", landed)
 	}
-	if _, err := ce.db.Read().GoogleTokenFor(context.Background(), "user-priya"); !errors.Is(err, store.ErrNotFound) {
+	if _, err := ce.db.Read().OrgGoogleAccount(context.Background()); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("a grant of the old client was stored after the count (%v): %s", err, saved.Raw)
 	}
 }
@@ -210,8 +210,8 @@ func TestGrantsWithNoRecordedClientAreNotAdoptedByANewClient(t *testing.T) {
 	if saved.at("reconnectRequired") != float64(2) {
 		t.Fatalf("confirmed: %s", saved.Raw)
 	}
-	if r := ce.mustOK(ce.get("/api/me/calendar", ce.officer())); r.at("google", "needsReconnect") != true {
-		t.Fatalf("the officer is not told to reconnect: %s", r.Raw)
+	if r := ce.mustOK(ce.get("/api/settings/org-google/status", ce.owner)); r.at("needsReconnect") != true {
+		t.Fatalf("the org calendar is not told to reconnect: %s", r.Raw)
 	}
 	// A grant connected afterwards through this client needs nothing.
 	if err := ce.db.Write(ctx, func(q *store.Queries) error {

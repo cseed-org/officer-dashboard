@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// F-1: a Google-rejected roster email must not stop pushes or pulls.
+// F-1: an ACL entry Google refuses to change must not stop pushes or pulls.
 func TestOrgCalendarACLFailureDoesNotBlockSync(t *testing.T) {
 	e, f := orgGoogleEnv(t)
 	f.mu.Lock()
@@ -22,13 +22,13 @@ func TestOrgCalendarACLFailureDoesNotBlockSync(t *testing.T) {
 	pushed, pulled := false, false
 	aclCalendars := map[string]bool{}
 	for _, r := range f.requests {
-		if r.Method == "POST" && r.Path == "/calendars/internal/events" && r.Body["summary"] == "Still pushed" {
+		if r.Method == "POST" && r.Path == "/calendars/internal/events" && r.Body["summary"] == "[Internal] Still pushed" {
 			pushed = true
 		}
 		if r.Method == "GET" && r.Path == "/calendars/internal/events" {
 			pulled = true
 		}
-		if r.Method == "POST" && strings.HasSuffix(r.Path, "/acl") {
+		if r.Method == "DELETE" && strings.Contains(r.Path, "/acl/") {
 			aclCalendars[strings.Split(r.Path, "/")[2]] = true
 		}
 	}
@@ -84,7 +84,7 @@ func TestOrgCalendarProgramInstanceTimesCompareAsInstants(t *testing.T) {
 	e, f := orgGoogleEnv(t)
 	who := e.officer()
 	original := orgcal.Time{DateTime: "2026-11-03T18:00:00Z", TimeZone: "America/Los_Angeles"}
-	f.instances = []orgcal.Event{{ID: "instance-3", Summary: "Program", Status: "confirmed", OriginalStartTime: &original,
+	f.instances = []orgcal.Event{{ID: "instance-3", Status: "confirmed", OriginalStartTime: &original,
 		Start: orgcal.Time{DateTime: "2026-11-03T10:00:00-08:00"}, End: orgcal.Time{DateTime: "2026-11-03T11:00:00-08:00"}}}
 	r := e.mustOK(e.post("/api/programs", map[string]any{"trackId": "buildspace", "name": "Program", "weekday": 2, "startTime": "10:00", "durationMin": 60, "startsOn": "2026-11-01", "endsOn": "2026-11-30"}, who))
 	e.srv.WaitBackground()

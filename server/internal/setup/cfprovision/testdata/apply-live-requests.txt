@@ -143,6 +143,14 @@
     {
       "type": "public",
       "uri": "officers.example.org/.well-known/oauth-authorization-server"
+    },
+    {
+      "type": "public",
+      "uri": "officers.example.org/api/hooks/google-calendar"
+    },
+    {
+      "type": "public",
+      "uri": "officers.example.org/robots.txt"
     }
   ],
   "domain": "officers.example.org/mcp",
@@ -212,7 +220,7 @@
       },
       "description": "Agents and services: skip bot checks",
       "enabled": true,
-      "expression": "(http.host eq \"officers.example.org\" and (http.request.uri.path eq \"/mcp\" or starts_with(http.request.uri.path, \"/mcp/\") or http.request.uri.path in {\"/oauth/register\" \"/oauth/token\" \"/.well-known/oauth-authorization-server\"} or starts_with(http.request.uri.path, \"/.well-known/oauth-protected-resource\") or starts_with(http.request.uri.path, \"/api/ingest/\") or starts_with(http.request.uri.path, \"/api/agent/\")))",
+      "expression": "(http.host eq \"officers.example.org\" and (http.request.uri.path eq \"/mcp\" or starts_with(http.request.uri.path, \"/mcp/\") or http.request.uri.path in {\"/oauth/register\" \"/oauth/token\" \"/.well-known/oauth-authorization-server\" \"/api/hooks/google-calendar\" \"/robots.txt\"} or starts_with(http.request.uri.path, \"/.well-known/oauth-protected-resource\") or starts_with(http.request.uri.path, \"/api/ingest/\") or starts_with(http.request.uri.path, \"/api/agent/\")))",
       "logging": {
         "enabled": true
       }
@@ -234,7 +242,7 @@
       },
       "description": "Agents and services: bypass cache",
       "enabled": true,
-      "expression": "(http.host eq \"officers.example.org\" and (http.request.uri.path eq \"/mcp\" or starts_with(http.request.uri.path, \"/mcp/\") or http.request.uri.path in {\"/oauth/register\" \"/oauth/token\" \"/.well-known/oauth-authorization-server\"} or starts_with(http.request.uri.path, \"/.well-known/oauth-protected-resource\") or starts_with(http.request.uri.path, \"/api/ingest/\") or starts_with(http.request.uri.path, \"/api/agent/\")))"
+      "expression": "(http.host eq \"officers.example.org\" and (http.request.uri.path eq \"/mcp\" or starts_with(http.request.uri.path, \"/mcp/\") or http.request.uri.path in {\"/oauth/register\" \"/oauth/token\" \"/.well-known/oauth-authorization-server\" \"/api/hooks/google-calendar\" \"/robots.txt\"} or starts_with(http.request.uri.path, \"/.well-known/oauth-protected-resource\") or starts_with(http.request.uri.path, \"/api/ingest/\") or starts_with(http.request.uri.path, \"/api/agent/\")))"
     }
   ]
 }

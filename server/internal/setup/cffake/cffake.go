@@ -306,7 +306,7 @@ func Fresh() map[string]Response {
 }
 
 // agentExpr is the expression in docs/deploy/cloudflare.md step 6.2, for Host.
-const agentExpr = `(http.host eq "officers.example.org" and (http.request.uri.path eq "/mcp" or starts_with(http.request.uri.path, "/mcp/") or http.request.uri.path in {"/oauth/register" "/oauth/token" "/.well-known/oauth-authorization-server"} or starts_with(http.request.uri.path, "/.well-known/oauth-protected-resource") or starts_with(http.request.uri.path, "/api/ingest/") or starts_with(http.request.uri.path, "/api/agent/")))`
+const agentExpr = `(http.host eq "officers.example.org" and (http.request.uri.path eq "/mcp" or starts_with(http.request.uri.path, "/mcp/") or http.request.uri.path in {"/oauth/register" "/oauth/token" "/.well-known/oauth-authorization-server" "/api/hooks/google-calendar" "/robots.txt"} or starts_with(http.request.uri.path, "/.well-known/oauth-protected-resource") or starts_with(http.request.uri.path, "/api/ingest/") or starts_with(http.request.uri.path, "/api/agent/")))`
 
 // tunnelAndBackups adds what both Live and Complete have: the tunnel, its route and
 // CNAME, the backup D1 database and Worker, and the backup service token.
@@ -449,7 +449,8 @@ func complete(signIn bool) map[string]Response {
 		app("app-agents", "Officer Dashboard: agents (bypass)", nil,
 			[]any{policy("pol-agents", "Bypass", "bypass", map[string]any{"everyone": map[string]any{}})},
 			Host+"/mcp", Host+"/oauth/register", Host+"/oauth/token", Host+"/.well-known/oauth-protected-resource",
-			Host+"/.well-known/oauth-protected-resource/mcp", Host+"/.well-known/oauth-authorization-server"),
+			Host+"/.well-known/oauth-protected-resource/mcp", Host+"/.well-known/oauth-authorization-server",
+			Host+"/api/hooks/google-calendar", Host+"/robots.txt"),
 		app("app-services", "Officer Dashboard: services (service token)", map[string]any{"service_auth_401_redirect": true},
 			[]any{policy("pol-services", "Service token", "non_identity", token("st-services"))}, Host+"/api/ingest", Host+"/api/agent"),
 		app("app-backups", "Backup sink", nil, []any{policy("pol-backups", "backup host only", "non_identity", token("st-backups"))}, Backup),

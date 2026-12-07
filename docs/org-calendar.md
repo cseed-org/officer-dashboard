@@ -3,8 +3,10 @@
 Four calendars belong to one dedicated organization Google account: Internal Meetings,
 External Meetings, Weekly Programs, and Events. Officers can edit any Internal/External
 meeting. Programs and Events are locked; `sourceHref` links to their source workflows.
-These locks apply to service tokens and MCP. Existing per-officer Google/ICS delivery and
-the Home calendar feed continue independently.
+These locks apply to service tokens and MCP. Officers get everything as Google Calendar
+invitations from the org account, at their account email or the address they set in
+**Settings → Calendar**; the personal Google sync and `.ics` delivery were retired in 0.21
+([below](#retired-personal-sync)). The Home calendar feed is separate.
 
 Someone with **Manage connections**, in the browser, navigates to `GET /api/settings/org-google/connect` to connect the org account.
 This reuses the existing Google OAuth credentials, PKCE and AES-GCM token sealer, with
@@ -24,11 +26,11 @@ The account email and error text stay on the status endpoint (**Manage connectio
 `googleConnected` is false, meetings save locally and no invites go out until someone
 connects again. The error flags are kept in memory, so after a restart the next pass sets them again.
 
-All active officers with an account email in People/Officers receive reader access on all
-four calendars. Email/active changes increment a roster generation checked within a minute;
-ACLs also reconcile daily. Non-roster reader access is removed. Owner access is preserved.
-ACL sync is best effort with its own backoff: an address Google rejects is logged with the
-address and skipped, and meeting/Event/program delivery and pulls continue.
+The calendars are not shared with officers: people see what invites them on their own
+calendar. Reader access the dashboard granted before 0.21 is removed (with no email) on the
+first pass after the upgrade and on the daily reconcile; owner access is preserved. ACL sync
+is best effort with its own backoff: an address Google rejects is logged and skipped, and
+delivery and pulls continue.
 
 Meetings support title, description, location, start/end, all-day, recurrence, reminders,
 invitees and send-invites. Invitees use `{kind,ref}` with kind user/subteam/email. User and
@@ -71,9 +73,8 @@ Google receives an all-day `[Tentative]` entry, ending the day after tentativeTo
 fixed start/end clears the range and replaces the same Google event. Fixed all-day meetings
 use date strings and an exclusive endsAt. Dashboard drafts carry `[Draft]`; cancelled or
 deleted source events are removed. See [programs](programs.md) for recurring source sessions.
-Changing a fixed source event back to tentative withdraws its old per-officer invitation.
-The last fixed window is retained for retries and deletion; setting a fixed date again
-restores delivery through the existing Google/ICS path.
+Changing a fixed source event back to tentative keeps it on the Events calendar as an all-day
+`[Tentative]` entry without guests; setting a fixed date again invites them again.
 
 Writes save their projection and outbox in one SQLite transaction. Failures retain jobs with
 exponential backoff from one minute to one hour. Startup/hourly retry resumes jobs;
@@ -86,10 +87,82 @@ writes win. Locked calendars never import source changes: drift queues a re-push
 Google events are removed. The loop uses TryLock, backoff and the server shutdown context.
 Disconnected or unconfigured servers make no Google calls.
 
+## Invitations sent to the org account
+
+When a partner invites the org Gmail to their meeting, it lands on the org account's own
+calendar (once **Add invitations to my calendar** is **From everyone**, see
+[Google setup](deploy/google.md#org-calendar-invitations)). The sync loop reads that calendar
+with the others and imports each ordinary event someone else organizes, with the org account
+a guest, as an External meeting with `origin: "inbound"`, the `organizerEmail`, and
+`sendInvites: false`. The org account's own entries are never imported. Guests the dashboard
+knows (by account, calendar, school, personal or sign-in email) become officer invitees, so
+the meeting is theirs; everyone else is an email invitee. Their answers are stored like any
+other meeting's.
+
+The organizer owns it. Their changes (time, place, description, guests) overwrite the row;
+cancelling it, or taking the org account off the guest list, removes it. On the dashboard,
+`PATCH /api/orgcal/events/{id}` accepts only `calendarKey` (`internal` or `external`: filed
+there locally, nothing changes in Google) and `invitees` that add people. Adding officers
+adds them to the organizer's event the way a guest does in Google (a PATCH of the guest list
+only, with `If-Match` and `sendUpdates=all`), when the organizer lets guests invite others
+(`guestsCanInvite`). If they don't, the PATCH is `409`; if Google refuses later, the row
+records it and goes back to the organizer's guest list. Removing someone is `400`, any other
+field `403`, and `DELETE` is `403`: decline it in Google, or ask the organizer.
+
+## Live updates from Google
+
+Google tells the dashboard when one of the org calendars changes, so an answer or an edit
+made in Google shows up within seconds instead of at the next five-minute pull. The sync loop
+opens one push channel (`events.watch`) per calendar, each with its own random token, and
+stores only the token's SHA-256. Channels last seven days; the loop renews one with less than
+a day left, accepts both old and new for five minutes, then stops the old one at Google. A
+change of `APP_URL` opens new channels at the new address. Disconnecting stops every channel
+first (only the account that opened a channel can stop it).
+
+`POST /api/hooks/google-calendar` receives the messages. It is public (no session; it skips
+Cloudflare Access by exact path, see [Cloudflare step 4](deploy/cloudflare.md#4-let-ai-agents-through-on-their-own-paths)),
+has its own rate limit (120 a minute per IP) and reads no body. It checks
+`X-Goog-Channel-ID`, `X-Goog-Resource-ID` and `X-Goog-Channel-Token` against a current or
+replaced channel, with constant-time comparisons. A `sync` message confirms the channel; an
+`exists` message marks the calendar dirty, and the loop pulls it three seconds later (messages
+in between share the pull). Any request that names a channel gets `204`, verified or not; one
+without `X-Goog-Channel-ID` gets `400` and other methods `405`. The handler never calls Google
+and changes nothing but two timestamps on a verified channel, so a forged message does
+nothing. `GET /robots.txt` lets Google's sender (`APIs-Google`) reach the hook and asks every
+other crawler to stay out.
+
+Push is on when `APP_URL` is a public `https` origin and `ORG_CALENDAR_PUSH` isn't `off`.
+Otherwise (a local or private address, or turned off) the five-minute pull carries on alone,
+which is also the fallback for any message Google drops. The status endpoint reports
+`push: {enabled, reason, channels: [{calendar, expiresAt, confirmed, lastMessageAt}]}`, where
+`reason` is `off`, `local`, `failing` (Google refused the channel; retried with backoff) or
+`unverified_domain` (Google answered "Unauthorized WebHook callback channel": see
+[Google setup](deploy/google.md#live-updates)). It also reports `quotaLimitedUntil` while
+Google's calendar usage limits hold writes back, and `inbox.lastImportAt`.
+
+## Listing
+
 `GET /api/orgcal/events?from=YYYY-MM-DD&to=YYYY-MM-DD&cal=internal,external,programs,events`
 returns `{events,timezone}`. To is exclusive; ranges are at most 366 days. Org timezone is
 America/Los_Angeles. Responses retain master IDs for editing; key displayed occurrences by
 ID plus start time. Org createdAt/updatedAt timestamps are epoch milliseconds.
+
+Each item carries `attendees` (everyone it invites, expanded from officers, teams, everyone
+and addresses: `{email, userId, name, status}`, where `status` is the last answer Google
+reported: `needsAction`, `accepted`, `tentative` or `declined`), `myStatus` (the caller's own
+answer, or null when the meeting doesn't invite them), `origin` (`dashboard`, or `inbound`
+for an invitation someone else sent) and `organizerEmail` (inbound only). `mine=1` lists only
+items whose `myStatus` isn't null: the Calendar page's **My meetings only**.
+
+## Moving a meeting between Internal and External
+
+`PATCH /api/orgcal/events/{id}` with `calendarKey` moves a meeting between Internal and
+External. The drain moves the Google event with `events.move` (`sendUpdates=none`, so guests
+keep their invitation and get no email for the move itself), then patches it on the new
+calendar with the new prefix; a time or place change in the same edit emails guests as any
+edit does. If the move's answer is lost, the next try finds the event on the destination
+and carries on; Google's cancelled stub on the source calendar is ignored. Moving to Events
+or Weekly Programs is `403`.
 
 MCP tools: orgcal_list, orgcal_create, orgcal_update, orgcal_delete, programs_list.
 Service tokens call orgcal endpoints using calendar:read or calendar:write (includes read),
@@ -167,3 +240,16 @@ month and week grids are shared with the Events page in `ui/components/calendar/
 (`MonthView`, `WeekView`, `layout.ts` for bucketing, overlap columns and span clipping) and
 `styles/calendar.css`. Tests: `web/tests/calendar.spec.ts` (phone, tablet, desktop) and the
 "org calendar" cases in `tests/unit.spec.ts`. Screenshots: `docs/evidence/org-calendar/`.
+
+## Retired personal sync
+
+Before 0.21 each officer could connect their own Google Calendar, or get `.ics` emails, and
+the dashboard copied every club Event into it. 0.21 replaces both with invitations from the
+org account. At startup and hourly the server revokes each stored personal grant at Google,
+deletes it and audits `calendar.google_retired` (`{accountEmail, revoked}`). A revoke that
+fails is retried hourly and the grant is deleted anyway after a week. Nothing is deleted from
+anyone's calendar and no cancellations are sent, so **people who used the old sync may see
+upcoming Events twice until those dates pass** (the old copy, and the invitation). They can
+delete the old copies. Settings shows them a one-time notice saying so. The legacy tables
+(`google_calendar_tokens`, `calendar_deliveries`, `calendar_outbox`, `calendar_emails`) stay
+until the next release drops them.

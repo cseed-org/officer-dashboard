@@ -1,24 +1,24 @@
 import { markGreetingSignedOut } from '../views/home/browserGreeting';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError } from '../../lib/api/client';
-import type { CalendarSettings, OnboardingState, ProfileResponse, WidgetPlacement, CurrentUser } from '../../lib/contracts';
+import type { OnboardingState, ProfileResponse, WidgetPlacement, CurrentUser } from '../../lib/contracts';
 import { clearCachedSession } from '../../lib/session';
 import { applyChoices, choiceOf, layoutForChoices, onboardingChoices } from '../widgets/catalog';
 import { ProfileForm, type ProfileFormHandle, type ProfileSection } from '../views/ProfileForm';
 import { StepHead, StepSection, Stepper, type StepItem } from '../components/SetupShell';
 import { teamNames } from '../components/TeamPicker';
 import { signInUsesText } from '../../lib/accessEmail';
-import { CalendarPanel } from '../views/CalendarPanel';
 import { WelcomeIntro, type HelloMedia } from '../onboarding/WelcomeIntro';
 import { LogoImages, ShellLogo } from '../onboarding/LogoMark';
 import { OFF_CLASS, rememberIntro, seenIntro } from '../onboarding/introEarly';
 
 /**
  * First sign-in (and, once, for accounts from before V0.9): the welcome intro, then the intake
- * in five saved stages and a review. Stages 1 to 3 are the profile (your details, about
- * you, your role), 4 and 5 are the optional calendar and Home widgets, and Review lists
- * everything with an Edit action per section before finishing. Each stage saves when you
- * leave it and the place is saved too (stages 1 to 5; Review resumes at stage 5), so the flow
+ * in four saved stages and a review. Stages 1 to 3 are the profile (your details, about
+ * you, your role), 4 is the optional Home widgets, and Review lists everything with an Edit
+ * action per section before finishing. Calendar invitations need no setup: the org calendar
+ * invites the account email (Settings can change it). Each stage saves when you leave it
+ * and the place is saved too (stages 1 to 4; Review resumes at stage 4), so the flow
  * resumes where it stopped, from any browser, however long ago the invitation was. The intro
  * ends on the header logo, which stays put while the stages appear.
  */
@@ -26,14 +26,13 @@ const STEPS: StepItem[] = [
   { key: 'required', name: 'Details' },
   { key: 'about', name: 'About you' },
   { key: 'role', name: 'Your role' },
-  { key: 'calendar', name: 'Calendar' },
   { key: 'widgets', name: 'Widgets' },
   { key: 'review', name: 'Review' },
 ];
 /** The stages the server saves a place for. */
-const TOTAL = 5;
+const TOTAL = 4;
 /** The review, after the last saved stage. */
-const REVIEW = 6;
+const REVIEW = 5;
 const SECTIONS: Record<number, ProfileSection> = { 1: 'basics', 2: 'about', 3: 'role' };
 const WIDGET_SUB: Record<string, string> = {
   kpis: 'Events, check-ins and spending at a glance',
@@ -134,7 +133,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
   const [data, setData] = useState<Loaded | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [step, setStep] = useState(1);
-  /** The furthest stage opened so far (1 to 6): the stepper links back to these. */
+  /** The furthest stage opened so far (1 to 5): the stepper links back to these. */
   const [reached, setReached] = useState(1);
   /** Editing a section from Review: the stage's main action returns there. */
   const [fromReview, setFromReview] = useState(false);
@@ -142,7 +141,6 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
   const [stepError, setStepError] = useState<StepError | null>(null);
   const [profile, setProfile] = useState<ProfileResponse | null>(null);
   const [orgName, setOrgName] = useState('');
-  const [cal, setCal] = useState<CalendarSettings | null>(null);
   const [picked, setPicked] = useState<Set<string> | null>(null);
   const initial = useRef<{ layout: WidgetPlacement[]; picked: Set<string> } | null>(null); // Home as it was when the flow opened
   const profileRef = useRef<ProfileFormHandle>(null);
@@ -203,16 +201,14 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
         const choices = new Set(prefs.widgetLayout.map((w) => choiceOf(w.id)).filter((id): id is string => !!id));
         initial.current = { layout: prefs.widgetLayout, picked: choices };
         setPicked(new Set(choices));
-        // Resume at the saved step, never past the basics until they're saved. Google consent
-        // returns to the calendar stage.
-        const back = new URLSearchParams(location.search).get('google');
+        // Resume at the saved step, never past the basics until they're saved.
         const cap = me.onboarding.hasProfile ? TOTAL : 1;
-        const s = Math.min(back ? 4 : me.onboarding.step, cap);
+        const s = Math.min(me.onboarding.step, cap);
         setStep(s);
         setReached(me.onboarding.hasProfile ? Math.max(s, Math.min(me.onboarding.step, TOTAL)) : 1);
-        history.replaceState({ step: s }, '', back && s === 4 ? location.pathname + location.search : location.pathname);
+        history.replaceState({ step: s }, '', location.pathname);
         // The intro is the first thing a person sees, not something to sit through again on resume.
-        onIntroStart(s === 1 && !back, me.user.id);
+        onIntroStart(s === 1, me.user.id);
       },
       (e) => {
         setLoadError(e);
@@ -264,12 +260,6 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
       requestAnimationFrame(() => titleRef.current?.focus());
     }
   }, [step, intro]);
-
-  // The calendar is read for the review when its stage was not opened in this visit.
-  const reviewCal = step === REVIEW && !cal;
-  useEffect(() => {
-    if (reviewCal) api('calendarGet').then(setCal, () => {});
-  }, [reviewCal]);
 
   if (unavailable) return <Unavailable />;
   if (loadError) return <LoadError error={loadError} onRetry={load} />;
@@ -383,8 +373,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
     return goTo(fromReview ? REVIEW : step + 1);
   };
 
-  const googlePending = step === 4 && cal?.mode === 'google' && !cal.google.connected;
-  const nextLabel = step === REVIEW ? 'Finish setup' : fromReview ? 'Save and return to review' : step === 4 && (googlePending || !cal?.activeEmail) ? 'Set up later' : 'Continue';
+  const nextLabel = step === REVIEW ? 'Finish setup' : fromReview ? 'Save and return to review' : 'Continue';
 
   const team = orgName || 'your organization';
   const heads: { title: string; lede: string; required: string }[] = [
@@ -407,7 +396,6 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
           : 'nothing on this step. The email that decides your sign-in is shown read-only: only an admin can change it.',
     },
     { title: 'Your role', lede: 'Your title in the organization, when you expect to graduate and your LinkedIn. Your teams come from your invitation; an administrator can correct these later.', required: 'nothing on this step. Every field is optional.' },
-    { title: 'Calendar', lede: 'Choose where invitations to organization events are sent, so they appear in your own calendar. This can be changed later in Settings.', required: 'nothing on this step. Calendar setup can be completed later in Settings.' },
     { title: 'Home widgets', lede: 'Choose what your Home page shows first. Widgets can be added, removed and resized on Home at any time.', required: 'nothing on this step.' },
     { title: 'Review', lede: 'Check your details before finishing. Select Edit to change a section; you return here afterwards. Finishing opens the dashboard.', required: 'the required details in the first section. Everything else can be left as it is.' },
   ];
@@ -422,14 +410,6 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
 
   let body: preact.ComponentChildren = null;
   if (step === 4)
-    body = (
-      <StepSection title="Calendar invitations">
-        <div class="onb-form">
-          <CalendarPanel next="/onboarding" onState={setCal} />
-        </div>
-      </StepSection>
-    );
-  if (step === 5)
     body = (
       <StepSection title="Widgets on your Home page">
         <div class="onb-form">
@@ -501,15 +481,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
             <dd>{p?.startTerm ?? ob.startTerm}</dd>
           </dl>
         </StepSection>
-        <StepSection title="Calendar" action={editAction(4, 'calendar')} data-onb-summary="calendar">
-          <dl class="review-list">
-            <dt>Calendar email</dt>
-            <dd>{cal ? (cal.activeEmail ?? <span class="review-empty">Not set. It can be added later in Settings.</span>) : <span class="review-empty">Loading…</span>}</dd>
-            <dt>Delivery</dt>
-            <dd>{cal ? (cal.mode === 'google' ? (cal.google.connected ? 'Google Calendar sync' : 'Google Calendar sync, not connected yet') : '.ics email invitations') : <span class="review-empty">Loading…</span>}</dd>
-          </dl>
-        </StepSection>
-        <StepSection title={<>Home widgets <span class="onb-count">({picked.size})</span></>} action={editAction(5, 'home widgets')} data-onb-summary="widgets">
+        <StepSection title={<>Home widgets <span class="onb-count">({picked.size})</span></>} action={editAction(4, 'home widgets')} data-onb-summary="widgets">
           <p class="onb-sec-note" style={{ color: 'var(--text)' }}>
             {picked.size ? onboardingChoices.filter((w) => picked.has(w.id)).map((w) => w.title).join(', ') : <span class="review-empty">None selected</span>}
           </p>

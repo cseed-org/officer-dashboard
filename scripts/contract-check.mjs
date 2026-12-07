@@ -592,14 +592,7 @@ must((await call('orgSetupComplete', { who: syncOwner })).json.orgSetupRequired 
 await call('prefsPut', { who: officer, body: { timezoneMode: 'manual', timezone: 'Asia/Tokyo' } });
 must((await call('prefsGet', { who: officer })).json.effectiveTimezone === 'Asia/Tokyo', 'manual time zone persists');
 await call('prefsPut', { who: officer, body: { timezoneMode: 'club', timezone: '' } });
-await call('calendarEmailsList', { who: officer });
 await call('meStats', { who: officer });
-const savedEmail = await call('calendarEmailCreate', { who: officer, body: { email: 'one@example.org' } });
-await call('calendarEmailUpdate', { who: officer, params: { id: savedEmail.json.email.id }, body: { email: 'changed@example.org' } });
-await call('calendarEmailUpdate', { who: directorA, params: { id: savedEmail.json.email.id }, body: { active: true }, expect: 404 });
-for (let i=0;i<4;i++) await call('calendarEmailCreate', { who: officer, body: { email: `calendar${i}@example.org` } });
-await call('calendarEmailCreate', { who: officer, body: { email: 'six@example.org' }, expect: 409 });
-await call('calendarEmailDelete', { who: officer, params: { id: savedEmail.json.email.id } });
 
 // MCP agents (docs/mcp.md): OAuth 2.1 + PKCE as the officer, one tool call, then the
 // Connected agents endpoints and the audit attribution.
@@ -730,10 +723,9 @@ await call('calendarWidgetGet', { who: invitee });
 await call('calendarWidgetPut', { who: invitee, body: { view: 'month', colourBy: 'source', showWeekends: true, sources: [] } });
 await call('calendarWidgetPut', { who: invitee, body: { view: 'week', colourBy: 'source', showWeekends: false, events: true, design: true } });
 await call('calendarGet', { who: invitee });
-await call('calendarPut', { who: invitee, body: { mode: 'ics' } });
-await call('calendarPut', { who: invitee, body: { mode: 'google' }, expect: 409 });
-await call('calendarTest', { who: invitee });
-await call('googleDisconnect', { who: invitee });
+must((await call('calendarPut', { who: invitee, body: { calendarEmail: 'invitee.cal@example.org' } })).json.effectiveEmail === 'invitee.cal@example.org', 'calendar email is used for invitations');
+await call('calendarPut', { who: invitee, body: { calendarEmail: null } });
+await call('calendarPut', { who: invitee, body: { mode: 'google' }, expect: 400 });
 await call('onboardingComplete', { who: invitee });
 must((await call('me', { who: invitee })).json.onboarding === null, 'onboarding done');
 await call('adminUserUpdate', { who: officer, params:{id:'user-priya'}, body:{title:'Changed'}, expect:403 });
@@ -940,7 +932,7 @@ for (let i = 0; i < 31; i++) {
 }
 
 // Everything with a zod response schema must have been exercised.
-const SKIP = new Set(['authLogin', 'authCallback', 'authLogout', 'authDev', 'authDevInfo', 'googleConnect', 'googleCallback', 'orgGoogleConnect', 'orgGoogleCallback', 'driveConnect', 'driveCallback']); // redirects, and dev-build-only routes: covered by the Go tests
+const SKIP = new Set(['authLogin', 'authCallback', 'authLogout', 'authDev', 'authDevInfo', 'googleCallback', 'orgGoogleConnect', 'orgGoogleCallback', 'driveConnect', 'driveCallback']); // redirects, and dev-build-only routes: covered by the Go tests
 const missed = Object.entries(ENDPOINTS).filter(([n, e]) => !SKIP.has(n) && !covered.has(n)).map(([n, e]) => `${n} (${e.method} ${e.path})`);
 if (missed.length) fail('coverage', `endpoints never called: ${missed.join(', ')}`);
 

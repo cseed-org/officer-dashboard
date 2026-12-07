@@ -1,0 +1,484 @@
+package api
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/url"
+	"sort"
+	"strings"
+	"time"
+
+	"officerdashboard/internal/calendar"
+	"officerdashboard/internal/orgcal"
+	"officerdashboard/internal/store"
+)
+
+// Org calendar invites (#187, #188). The org Google account puts each invitee on the org
+// event as an attendee, so the meeting reaches them as a normal Google invitation with
+// Yes/No/Maybe, and their answers come back on the next pull.
+//
+// Titles on Google carry the calendar's prefix ("[Internal] Weekly sync"); External carries
+// the neutral "[CSEED]" because people outside the club see it (Q-3). Internal, Programs and
+// Events descriptions end with a generated block that lists who is coming. Neither ever
+// reaches the dashboard: a pull strips both.
+
+// orgMaxAttendees: above 200 guests Google stops passing responses on (Events resource).
+const orgMaxAttendees = 200
+
+// orgBlockMark separates the stored description from the generated block.
+const orgBlockMark = "\n\n— — —\n"
+
+// orgBlockLink starts the block's last line.
+const orgBlockLink = "Open in the CSEED dashboard: "
+
+// orgRSVPRefreshDelay collects a burst of answers into one description write.
+const orgRSVPRefreshDelay = 2 * time.Minute
+
+var errTooManyGuests = errors.New("More than 200 guests: Google stops passing on answers above 200. Invite fewer people or teams.")
+
+// orgTitlePrefix is "[Name] " for the calendar, or "" when it has none.
+func orgTitlePrefix(cals map[string]store.OrgCalendar, key string) string {
+	if p := cals[key].TitlePrefix; p != "" {
+		return "[" + p + "] "
+	}
+	return ""
+}
+
+// orgShowsRSVPs: External meetings carry no guest list in their description (Q-3).
+func orgShowsRSVPs(key string) bool { return key != "external" }
+
+// stripOrgTitle removes the calendar's own prefix once. A title someone typed with the
+// same prefix keeps its own copy ("[Internal] [Internal] x" → "[Internal] x").
+func stripOrgTitle(cals map[string]store.OrgCalendar, key, summary string) string {
+	return strings.TrimPrefix(summary, orgTitlePrefix(cals, key))
+}
+
+// stripOrgBlock removes the generated block: everything from the last separator when what
+// follows is ours (it starts with a status line or the dashboard link). A separator a person
+// typed without our trailer survives.
+func stripOrgBlock(desc string) string {
+	i := strings.LastIndex(desc, orgBlockMark)
+	rest := ""
+	switch {
+	case i >= 0:
+		rest = desc[i+len(orgBlockMark):]
+	case strings.HasPrefix(desc, orgBlockMark[2:]): // the block alone, on an empty description
+		i, rest = 0, desc[len(orgBlockMark)-2:]
+	default:
+		return desc
+	}
+	for _, p := range []string{"Going (", "Maybe (", "Not going (", "No reply (", orgBlockLink} {
+		if strings.HasPrefix(rest, p) {
+			return desc[:i]
+		}
+	}
+	return desc
+}
+
+// orgPersonLabel is how the block names someone: an officer's name, else the address.
+func orgPersonLabel(a store.OrgAttendee) string {
+	if a.Name != nil && strings.TrimSpace(*a.Name) != "" {
+		return *a.Name
+	}
+	return a.Email
+}
+
+// orgRSVPBlock lists invitees by answer, then the dashboard link.
+func orgRSVPBlock(people []store.OrgAttendee, status map[string]string, link string) string {
+	groups := map[string][]string{}
+	for _, p := range people {
+		s := status[p.Email]
+		switch s {
+		case "accepted", "tentative", "declined":
+		default:
+			s = "needsAction"
+		}
+		groups[s] = append(groups[s], orgPersonLabel(p))
+	}
+	var b strings.Builder
+	for _, g := range []struct{ key, label string }{{"accepted", "Going"}, {"tentative", "Maybe"}, {"declined", "Not going"}, {"needsAction", "No reply"}} {
+		names := groups[g.key]
+		if len(names) == 0 {
+			continue
+		}
+		sort.Strings(names)
+		fmt.Fprintf(&b, "%s (%d): %s\n", g.label, len(names), strings.Join(names, ", "))
+	}
+	b.WriteString(orgBlockLink + link)
+	return b.String()
+}
+
+// orgInvitesHeld: Events send no invites while they are drafts or tentative (and cancelled
+// ones are deleted), so nobody is invited to something that may not happen.
+func orgInvitesHeld(e store.OrgEvent) bool {
+	return e.SourceKind == "event" && (e.StartsAt == nil || strings.HasPrefix(e.Title, "[Draft] "))
+}
+
+// orgPush is the body the dashboard wants on Google, with what decides how it is sent.
+type orgPush struct {
+	Body orgcal.Event
+	// People are the expanded invitees (empty while invites are held).
+	People []store.OrgAttendee
+	// Material fingerprints what guests are emailed about: the title without its prefix,
+	// times, place, repeat rules, status and the guest list. Owned fingerprints everything
+	// the dashboard owns except answers and the generated block (drift, roster requeue).
+	Material, Owned string
+}
+
+// orgGoogleEvent builds the Google body for e. status holds the live answers by address;
+// they go on the attendees (a PATCH replaces the list) and into the block.
+func (s *Server) orgGoogleEvent(ctx context.Context, e store.OrgEvent, cals map[string]store.OrgCalendar, status map[string]string) (orgPush, error) {
+	zone := e.TimeZone
+	if zone == "" {
+		zone = "America/Los_Angeles"
+	}
+	f := false
+	title := e.Title
+	body := orgcal.Event{Description: e.Description, Location: e.Location, Status: "confirmed", Attendees: []orgcal.Attendee{}, Recurrence: []string{}, Reminders: orgcal.Reminders{Overrides: []orgcal.Reminder{}}, GuestsCanModify: &f, GuestsCanInviteOthers: &f}
+	if e.StartsAt == nil {
+		title = "[Tentative] " + title
+		body.Start = orgcal.Time{Date: *e.TentativeFrom}
+		d, _ := time.Parse("2006-01-02", *e.TentativeTo)
+		body.End = orgcal.Time{Date: d.AddDate(0, 0, 1).Format("2006-01-02")}
+	} else if e.AllDay {
+		body.Start = orgcal.Time{Date: *e.StartsAt}
+		body.End = orgcal.Time{Date: *e.EndsAt}
+	} else {
+		body.Start = orgcal.Time{DateTime: *e.StartsAt, TimeZone: zone}
+		body.End = orgcal.Time{DateTime: *e.EndsAt, TimeZone: zone}
+	}
+	body.Summary = orgTitlePrefix(cals, e.CalendarKey) + title
+	if e.RRule != nil {
+		body.Recurrence = append(body.Recurrence, *e.RRule)
+	}
+	if len(e.Recurrence) > 0 {
+		body.Recurrence = append([]string{}, e.Recurrence...)
+		for i, rule := range body.Recurrence {
+			if strings.HasPrefix(rule, "RRULE:") && e.RRule != nil {
+				body.Recurrence[i] = *e.RRule
+			}
+		}
+	}
+	// Google requires a time zone on recurring events, all-day ones included.
+	if len(body.Recurrence) > 0 && body.Start.Date != "" {
+		body.Start.TimeZone, body.End.TimeZone = zone, zone
+	}
+	if e.SourceKind == "program" && e.SourceID != nil {
+		p, err := s.db.Read().Program(ctx, *e.SourceID)
+		if err != nil {
+			return orgPush{}, err
+		}
+		for _, ex := range p.Exceptions {
+			if ex.Kind == "skip" {
+				t, _ := time.ParseInLocation("2006-01-02 15:04", ex.OnDate+" "+p.StartTime, orgTZ())
+				body.Recurrence = append(body.Recurrence, "EXDATE;TZID=America/Los_Angeles:"+t.Format("20060102T150405"))
+			}
+		}
+	}
+	people := []store.OrgAttendee{}
+	if !orgInvitesHeld(e) {
+		var err error
+		if people, err = s.db.Read().OrgInviteePeople(ctx, e.ID); err != nil {
+			return orgPush{}, err
+		}
+	}
+	for _, p := range people {
+		body.Attendees = append(body.Attendees, orgcal.Attendee{Email: p.Email, ResponseStatus: status[p.Email]})
+	}
+	if orgShowsRSVPs(e.CalendarKey) {
+		link := strings.TrimRight(s.cfg.AppURL, "/") + "/calendar?id=" + url.QueryEscape(e.ID)
+		block := orgRSVPBlock(people, status, link)
+		if body.Description == "" {
+			body.Description = strings.TrimPrefix(orgBlockMark, "\n\n") + block
+		} else {
+			body.Description += orgBlockMark + block
+		}
+	}
+	for _, r := range e.Reminders {
+		body.Reminders.Overrides = append(body.Reminders.Overrides, orgcal.Reminder{Method: r.Method, Minutes: r.Minutes})
+	}
+	emails := make([]string, 0, len(people))
+	for _, p := range people {
+		emails = append(emails, p.Email)
+	}
+	return orgPush{Body: body, People: people, Material: orgMaterialHash(title, body, emails), Owned: orgOwnedHash(body, cals, e.CalendarKey)}, nil
+}
+
+// orgInstant normalizes a Google time so the same moment hashes the same however written.
+func orgInstantKey(t orgcal.Time) string {
+	if t.Date != "" {
+		return "d:" + t.Date
+	}
+	if v, err := time.Parse(time.RFC3339Nano, t.DateTime); err == nil {
+		return "t:" + v.UTC().Format(time.RFC3339)
+	}
+	return "t:" + t.DateTime
+}
+
+func orgHash(parts ...string) string {
+	h := sha256.New()
+	for _, p := range parts {
+		fmt.Fprintf(h, "%d:%s|", len(p), p)
+	}
+	return hex.EncodeToString(h.Sum(nil))[:32]
+}
+
+func orgSortedLower(in []string) string {
+	out := make([]string, 0, len(in))
+	for _, v := range in {
+		out = append(out, strings.ToLower(strings.TrimSpace(v)))
+	}
+	sort.Strings(out)
+	return strings.Join(out, "\n")
+}
+
+func orgMaterialHash(title string, b orgcal.Event, emails []string) string {
+	rec := append([]string{}, b.Recurrence...)
+	sort.Strings(rec)
+	return orgHash(title, orgInstantKey(b.Start), orgInstantKey(b.End), b.Location, strings.Join(rec, "\n"), b.Status, orgSortedLower(emails))
+}
+
+// orgOwnedHash fingerprints a body as the dashboard owns it, whether it was built here or
+// read back from Google: answers and the generated block are left out, so an RSVP alone
+// never counts as a change.
+func orgOwnedHash(b orgcal.Event, cals map[string]store.OrgCalendar, key string) string {
+	rec := append([]string{}, b.Recurrence...)
+	sort.Strings(rec)
+	emails := make([]string, 0, len(b.Attendees))
+	for _, a := range b.Attendees {
+		if !a.Organizer && !a.Self {
+			emails = append(emails, a.Email)
+		}
+	}
+	rem := []string{}
+	for _, r := range b.Reminders.Overrides {
+		rem = append(rem, fmt.Sprintf("%s:%d", r.Method, r.Minutes))
+	}
+	sort.Strings(rem)
+	status := b.Status
+	if status == "" {
+		status = "confirmed"
+	}
+	return orgHash(b.Summary, stripOrgBlock(b.Description), b.Location, orgInstantKey(b.Start), orgInstantKey(b.End), strings.Join(rec, "\n"), status, orgSortedLower(emails), strings.Join(rem, ","))
+}
+
+// orgAttendeeStatus reads Google's answers by lower-case address, leaving out the
+// organizer's own entry.
+func orgAttendeeStatus(attendees []orgcal.Attendee) map[string]string {
+	out := map[string]string{}
+	for _, a := range attendees {
+		if a.ResponseStatus != "" && !a.Self {
+			out[strings.ToLower(strings.TrimSpace(a.Email))] = a.ResponseStatus
+		}
+	}
+	return out
+}
+
+func orgEmailSet(attendees []orgcal.Attendee) string {
+	emails := []string{}
+	for _, a := range attendees {
+		if !a.Self && !a.Organizer {
+			emails = append(emails, a.Email)
+		}
+	}
+	return orgSortedLower(emails)
+}
+
+// orgSendUpdates picks how a write is announced (design §7.2): "all" for a new invitation
+// and for a material change (time, title, place, repeat, cancellation, guests added or
+// removed), "none" for the RSVP block, reminders, the description and moves. A meeting
+// whose sendInvites is off never emails anyone. cur is the live Google copy (nil on insert).
+func orgSendUpdates(e store.OrgEvent, want orgPush, cur *orgcal.Event) string {
+	if !e.SendInvites {
+		return orgcal.SendNone
+	}
+	if cur == nil {
+		return orgcal.SendAll
+	}
+	if e.InviteHash == nil {
+		// Pushed before invites were tracked: only a changed guest list is news.
+		if orgEmailSet(cur.Attendees) != orgEmailSet(want.Body.Attendees) {
+			return orgcal.SendAll
+		}
+		return orgcal.SendNone
+	}
+	if *e.InviteHash != want.Material {
+		return orgcal.SendAll
+	}
+	return orgcal.SendNone
+}
+
+// orgPushResult is what one push left on Google.
+type orgPushResult struct {
+	Event  orgcal.Event
+	Status map[string]string
+	Owned  string
+	Invite *string
+}
+
+// orgPushEvent writes one live dashboard row to Google: a pending move first, then a read
+// of the live copy so the answers guests gave since the last pull are kept, then a
+// conditional PATCH (or an insert). A 412 (someone answered between the read and the
+// write) repeats the read once.
+func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token string, ids map[string]string, cals map[string]store.OrgCalendar, e store.OrgEvent) (orgPushResult, error) {
+	calID := ids[e.CalendarKey]
+	existing := ""
+	if e.GoogleEventID != nil {
+		existing = *e.GoogleEventID
+	}
+	if existing != "" && e.GoogleCalendarKey != nil && *e.GoogleCalendarKey != e.CalendarKey {
+		from := ids[*e.GoogleCalendarKey]
+		if _, err := client.Move(ctx, token, from, existing, calID, orgcal.SendNone); err != nil && !orgcal.IsStatus(err, 404) && !orgcal.IsStatus(err, 410) {
+			return orgPushResult{}, err
+		}
+		// 404 on the source: either the move's answer was lost (the GET below finds it on
+		// the destination) or the event is gone (insert below).
+	}
+	for attempt := 0; ; attempt++ {
+		var cur *orgcal.Event
+		if existing != "" {
+			g, err := client.Get(ctx, token, calID, existing)
+			switch {
+			case err == nil:
+				cur = &g
+			case orgcal.IsStatus(err, 404) || orgcal.IsStatus(err, 410):
+			default:
+				return orgPushResult{}, err
+			}
+		}
+		status := map[string]string{}
+		if cur != nil {
+			status = orgAttendeeStatus(cur.Attendees)
+		}
+		want, err := s.orgGoogleEvent(ctx, e, cals, status)
+		if err != nil {
+			return orgPushResult{}, err
+		}
+		if len(want.Body.Attendees) > orgMaxAttendees {
+			return orgPushResult{}, errTooManyGuests
+		}
+		send := orgSendUpdates(e, want, cur)
+		var out orgcal.Event
+		if cur != nil {
+			out, err = client.Patch(ctx, token, calID, existing, cur.ETag, want.Body, send)
+			if orgcal.IsStatus(err, 412) && attempt == 0 {
+				continue
+			}
+			if orgcal.IsStatus(err, 404) || orgcal.IsStatus(err, 410) {
+				existing, cur = "", nil
+				if attempt == 0 {
+					continue
+				}
+			}
+		} else {
+			want.Body.ID = calendar.EventID(e.ID, calID)
+			out, err = client.Insert(ctx, token, calID, want.Body, send)
+			if orgcal.IsStatus(err, 409) && attempt == 0 {
+				// Inserted before, its answer lost: read it and patch it like any other.
+				existing = want.Body.ID
+				continue
+			}
+		}
+		if err != nil {
+			return orgPushResult{}, err
+		}
+		r := orgPushResult{Event: out, Status: status, Owned: want.Owned}
+		if e.SendInvites && (send == orgcal.SendAll || e.InviteHash == nil) {
+			r.Invite = &want.Material
+		}
+		return r, nil
+	}
+}
+
+// orgRequeueRoster (design §7.3) requeues upcoming rows whose guest list or body would now
+// differ from what was pushed: someone's email or calendar email changed, they left or
+// joined a team, or were deactivated. all=true checks every live row (the first pass after
+// a start, which also brings rows pushed before this release to the new titles).
+func (s *Server) orgRequeueRoster(ctx context.Context, cals map[string]store.OrgCalendar, all bool) error {
+	var ids []string
+	var err error
+	if all {
+		evs, err := s.db.Read().OrgEvents(ctx)
+		if err != nil {
+			return err
+		}
+		for _, e := range evs {
+			if e.Origin == "dashboard" {
+				ids = append(ids, e.ID)
+			}
+		}
+	} else if ids, err = s.db.Read().OrgRosterInviteRows(ctx); err != nil {
+		return err
+	}
+	now := s.now()
+	for _, id := range ids {
+		e, err := s.db.Read().OrgEvent(ctx, id)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				continue
+			}
+			return err
+		}
+		if e.DeletedAt != nil || e.GoogleEventID == nil || orgEnded(*e, now) {
+			continue
+		}
+		want, err := s.orgGoogleEvent(ctx, *e, cals, e.AttendeeStatus)
+		if err != nil {
+			return err
+		}
+		if e.PushedHash != nil && *e.PushedHash == want.Owned {
+			continue
+		}
+		if err = s.db.Write(ctx, func(q *store.Queries) error { return q.EnqueueOrgEvent(ctx, id) }); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// orgEnded: the row's last occurrence is over. Unbounded or COUNT rules never end here.
+func orgEnded(e store.OrgEvent, now time.Time) bool {
+	if e.RRule != nil {
+		for _, part := range strings.Split(strings.TrimPrefix(*e.RRule, "RRULE:"), ";") {
+			if v, ok := strings.CutPrefix(part, "UNTIL="); ok {
+				if t, err := time.Parse("20060102T150405Z", v); err == nil {
+					return t.Before(now)
+				}
+				if t, err := time.Parse("20060102", v); err == nil {
+					return t.AddDate(0, 0, 1).Before(now)
+				}
+			}
+		}
+		return false
+	}
+	end := ""
+	switch {
+	case e.EndsAt != nil:
+		end = *e.EndsAt
+	case e.TentativeTo != nil:
+		end = *e.TentativeTo
+	}
+	if t, err := time.Parse(time.RFC3339Nano, end); err == nil {
+		return t.Before(now)
+	}
+	if t, err := time.Parse("2006-01-02", end); err == nil {
+		return t.AddDate(0, 0, 1).Before(now)
+	}
+	return false
+}
+
+// orgStatusChanged reports whether two answer maps differ.
+func orgStatusChanged(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return true
+	}
+	for k, v := range a {
+		if b[k] != v {
+			return true
+		}
+	}
+	return false
+}

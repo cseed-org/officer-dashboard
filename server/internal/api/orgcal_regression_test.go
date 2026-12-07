@@ -32,7 +32,7 @@ func TestOrgCalendarEditDuringSendIsDeliveredAfterOriginal(t *testing.T) {
 		if r.Path == "/calendars/internal/events" && r.Method == "POST" {
 			posts++
 		}
-		if strings.HasPrefix(r.Path, "/calendars/internal/events/") && r.Method == "PATCH" && r.Body["summary"] == "Newest edit" {
+		if strings.HasPrefix(r.Path, "/calendars/internal/events/") && r.Method == "PATCH" && r.Body["summary"] == "[Internal] Newest edit" {
 			patches++
 		}
 	}
@@ -69,27 +69,6 @@ func TestOrgCalendarAllDayRecurrenceAcrossFallDST(t *testing.T) {
 	}
 }
 
-func TestOrgCalendarSourceTentativeWithdrawsPersonalInviteAndFixedRestores(t *testing.T) {
-	e, f := googleDeliveryEnv(t)
-	id := googleDeliveryEvent(e)
-	who := e.officer()
-	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"startsAt": nil, "tentativeFrom": "2026-11-24", "tentativeTo": "2026-11-28"}, who))
-	e.srv.WaitBackground()
-	f.mu.Lock()
-	n := len(f.requests)
-	if n != 2 || f.requests[n-1].body["status"] != "cancelled" {
-		t.Error(f.requests)
-	}
-	f.mu.Unlock()
-	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"startsAt": "2026-11-25T18:00:00Z", "endsAt": "2026-11-25T19:00:00Z"}, who))
-	e.srv.WaitBackground()
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	n = len(f.requests)
-	if n != 3 || f.requests[n-1].body["status"] != "confirmed" {
-		t.Fatal(f.requests)
-	}
-}
 func TestOrgCalendarImportedRecurrenceCanBeEditedWithoutTimezoneDrift(t *testing.T) {
 	e, f := orgGoogleEnv(t)
 	f.events["internal"] = []orgcal.Event{{ID: "london", ETag: "v1", Summary: "London", Status: "confirmed", Start: orgcal.Time{DateTime: "2027-02-02T10:00:00Z", TimeZone: "Europe/London"}, End: orgcal.Time{DateTime: "2027-02-02T11:00:00Z", TimeZone: "Europe/London"}, Recurrence: []string{"RRULE:FREQ=WEEKLY;BYDAY=TU;COUNT=10"}}}
@@ -130,7 +109,9 @@ func TestOrgCalendarProgramRepairsOutOfRangeAndContentDrift(t *testing.T) {
 		}
 		if r.Method == "PATCH" && r.Path == "/calendars/programs/events/moved-outside" {
 			fixed = true
-			if r.Body["summary"] != "Source title" || r.Body["description"] != "Source description" || r.Body["start"].(map[string]any)["dateTime"] != "2026-11-24T10:00:00-08:00" {
+			// The instance gets the master's Google title and description (prefix and guest list).
+			desc, _ := r.Body["description"].(string)
+			if r.Body["summary"] != "[Programs] Source title" || !strings.HasPrefix(desc, "Source description"+orgBlockMark) || r.Body["start"].(map[string]any)["dateTime"] != "2026-11-24T10:00:00-08:00" {
 				t.Fatal(r.Body)
 			}
 		}

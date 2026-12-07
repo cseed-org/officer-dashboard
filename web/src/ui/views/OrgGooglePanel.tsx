@@ -7,7 +7,7 @@ import { errorMessage } from '../components/states';
 
 /** `?orgGoogle=` after Google consent returns (server/internal/api/orgcal_oauth.go). */
 const RESULT: Record<string, { tone: 'positive' | 'negative' | 'info'; text: string }> = {
-  connected: { tone: 'positive', text: 'Org Google account connected. The four calendars are being set up and shared with officers.' },
+  connected: { tone: 'positive', text: 'Org Google account connected. The four calendars are being set up; officers get their invitations from this account.' },
   failed: { tone: 'negative', text: 'Google sign-in was cancelled or failed. Nothing changed; try Connect again.' },
   scope_required: { tone: 'negative', text: 'Google didn’t grant calendar access. Connect again and allow access to the calendars.' },
   not_configured: { tone: 'info', text: 'Google Calendar OAuth is not configured on this dashboard yet.' },
@@ -96,7 +96,7 @@ export function OrgGooglePanel() {
         {st.connected ? (
           <p class={`notice${trouble ? '' : ' notice--positive'}`}>
             Connected as <strong data-org-google-email>{st.email}</strong>. Internal and External meetings, Weekly Programs and Events sync to its four calendars,
-            shared read-only with every active officer.
+            and Google sends their invitations from this account.
           </p>
         ) : (
           <p class="notice">
@@ -115,6 +115,7 @@ export function OrgGooglePanel() {
             )}
           </p>
         )}
+        {st.connected && <LiveUpdates st={st} />}
         <div class="action-row">
           {(!st.connected || trouble) && (
             <a class={`btn${!st.connected || st.needsReconnect ? ' btn--primary' : ''}`} href={connectHref} data-reload data-org-google-connect>
@@ -158,5 +159,39 @@ export function OrgGooglePanel() {
         </div>
       </Drawer>
     </div>
+  );
+}
+
+const PUSH_REASON: Record<NonNullable<OrgGoogleStatus['push']['reason']>, string> = {
+  off: 'Live updates are off (ORG_CALENDAR_PUSH=off). Changes made in Google show up within five minutes.',
+  local: 'Live updates need a public https address, so this dashboard checks Google every five minutes instead.',
+  failing: 'Google refused the live-update channel. Changes made in Google still show up within five minutes; the dashboard keeps retrying.',
+  unverified_domain:
+    'Google wants this dashboard’s hostname verified before it sends live updates (“Unauthorized WebHook callback channel”). Changes still show up within five minutes. See the Google setup guide, “Live updates”.',
+};
+
+/** Push channel state: whether Google tells the dashboard about changes as they happen. */
+function LiveUpdates({ st }: { st: OrgGoogleStatus }) {
+  const { push, quotaLimitedUntil } = st;
+  const last = push.channels.reduce<number | null>((m, c) => (c.lastMessageAt && (!m || c.lastMessageAt > m) ? c.lastMessageAt : m), null);
+  return (
+    <>
+      {push.reason ? (
+        <p class={`notice${push.reason === 'failing' || push.reason === 'unverified_domain' ? ' notice--attention' : ''}`} data-org-google-push={push.reason}>
+          {PUSH_REASON[push.reason]}
+        </p>
+      ) : (
+        <p class="field-hint" data-org-google-push={push.channels.length ? 'live' : 'starting'}>
+          {push.channels.length
+            ? `Live updates on: Google tells the dashboard about changes as they happen${last ? ` (last ${new Date(last).toLocaleString()})` : ''}.`
+            : 'Live updates are starting.'}
+        </p>
+      )}
+      {quotaLimitedUntil && (
+        <p class="notice notice--attention" role="status" data-org-google-quota>
+          Google’s calendar usage limits were reached. Changes wait until {new Date(quotaLimitedUntil).toLocaleTimeString()} and then go out.
+        </p>
+      )}
+    </>
   );
 }

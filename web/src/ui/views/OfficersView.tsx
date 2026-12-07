@@ -26,7 +26,7 @@ import { ContactLinks, PeopleCard, PeopleChip, PeopleGroup, PeoplePills, PeopleS
 import { fmtDate, fmtDateTime, fmtShort, safeUrl } from '../../lib/format';
 import { Drawer } from '../components/Drawer';
 import { ErrorState, Loading } from '../components/states';
-import { CalendarPanel } from './CalendarPanel';
+import { CalendarInvitesPanel } from './CalendarInvitesPanel';
 import { ProfileForm } from './ProfileForm';
 import { focusTeamPicker, sameTeamIds, teamNames, TeamPicker } from '../components/TeamPicker';
 
@@ -1470,7 +1470,7 @@ function MyProfileDrawer({ open, onClose, onSaved }: { open: boolean; onClose: (
         {error ? <ErrorState error={error} onRetry={() => setAttempt((n) => n + 1)} /> : !data ? <Loading rows={4} label="Loading your profile" /> : <ProfileForm data={data} onSaved={(r) => (setData(r), onSaved())} />}
         <section class="stack" id="calendar">
           <h3>Calendar</h3>
-          <CalendarPanel next="/officers?profile=me" removable />
+          <CalendarInvitesPanel />
         </section>
       </div>
     </Drawer>

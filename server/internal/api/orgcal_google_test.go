@@ -20,6 +20,7 @@ import (
 type orgRequest struct {
 	Method, Path, Query string
 	Body                map[string]any
+	IfMatch             string
 }
 type orgFake struct {
 	mu                       sync.Mutex
@@ -31,7 +32,78 @@ type orgFake struct {
 	gone                     bool
 	instances                []orgcal.Event
 	pauseWrite, enteredWrite chan struct{}
+	// acl is what GET …/acl lists on every calendar (nil: one stale non-officer reader).
+	acl []orgcal.ACL
+	// fail412 makes the next n conditional PATCHes answer 412 (an answer came in between).
+	fail412 int
+	// onPatch runs (locked) before a PATCH is applied: a guest answering mid-write.
+	onPatch func(cal, id string)
+	// failWith answers the next write with this status and reason.
+	failWith       int
+	failWithReason string
+	etags          int
+	// Push channels: open ones by id, the ids stopped, and a reason to refuse the next watch.
+	watched   map[string]orgWatch
+	stopped   []string
+	failWatch string
+	clock     func() time.Time
 }
+
+type orgWatch struct{ Cal, Resource, Token, Address string }
+
+func (f *orgFake) nextETag() string { f.etags++; return fmt.Sprintf("etag-%d", f.etags) }
+
+// find returns the index of event id on cal, or -1.
+func (f *orgFake) find(cal, id string) int {
+	for i, e := range f.events[cal] {
+		if e.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+// rsvp answers as a guest would in Google: it changes the event and its etag.
+func (f *orgFake) rsvp(cal, id, email, status string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i := f.find(cal, id)
+	if i < 0 {
+		panic("rsvp: no event " + cal + "/" + id)
+	}
+	e := &f.events[cal][i]
+	for j := range e.Attendees {
+		if strings.EqualFold(e.Attendees[j].Email, email) {
+			e.Attendees[j].ResponseStatus = status
+		}
+	}
+	e.ETag = f.nextETag()
+}
+
+// event returns a copy of event id on cal (ok=false when absent).
+func (f *orgFake) event(cal, id string) (orgcal.Event, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if i := f.find(cal, id); i >= 0 {
+		return f.events[cal][i], true
+	}
+	return orgcal.Event{}, false
+}
+
+// writes lists the recorded requests with this method whose path contains part.
+func (f *orgFake) writes(method, part string) []orgRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []orgRequest{}
+	for _, r := range f.requests {
+		if r.Method == method && strings.Contains(r.Path, part) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func (f *orgFake) clear() { f.mu.Lock(); f.requests = nil; f.mu.Unlock() }
 
 func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodHead && r.URL.Path == "/" {
@@ -52,7 +124,7 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	var b map[string]any
 	_ = json.NewDecoder(r.Body).Decode(&b)
-	f.requests = append(f.requests, orgRequest{r.Method, r.URL.Path, r.URL.RawQuery, b})
+	f.requests = append(f.requests, orgRequest{r.Method, r.URL.Path, r.URL.RawQuery, b, r.Header.Get("If-Match")})
 	w.Header().Set("Content-Type", "application/json")
 	if r.URL.Path == "/token" && f.revoked {
 		w.WriteHeader(400)
@@ -71,10 +143,18 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasSuffix(r.URL.Path, "/acl") && r.Method == "GET" {
-		_, _ = w.Write([]byte(`{"items":[{"id":"stale","role":"reader","scope":{"type":"user","value":"former@example.org"}}]}`))
+		acl := f.acl
+		if acl == nil {
+			// An officer the dashboard shared the calendar with, and someone shared by hand.
+			var officer, byHand orgcal.ACL
+			officer.ID, officer.Role, officer.Scope.Type, officer.Scope.Value = "stale", "reader", "user", "priya@example.org"
+			byHand.ID, byHand.Role, byHand.Scope.Type, byHand.Scope.Value = "by-hand", "reader", "user", "advisor@example.org"
+			acl = []orgcal.ACL{officer, byHand}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": acl})
 		return
 	}
-	if strings.Contains(r.URL.Path, "/acl") && r.Method == "POST" && f.failACLInsert {
+	if strings.Contains(r.URL.Path, "/acl") && r.Method != "GET" && f.failACLInsert {
 		w.WriteHeader(400)
 		_, _ = w.Write([]byte(`{"error":{"code":400,"message":"Invalid scope value"}}`))
 		return
@@ -83,28 +163,83 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(204)
 		return
 	}
-	if strings.HasSuffix(r.URL.Path, "/instances") {
-		_ = json.NewEncoder(w).Encode(map[string]any{"items": f.instances})
+	if strings.HasSuffix(r.URL.Path, "/events/watch") {
+		if f.failWatch != "" {
+			w.WriteHeader(401)
+			_, _ = fmt.Fprintf(w, `{"error":{"code":401,"message":"Unauthorized WebHook callback channel: x","errors":[{"reason":%q}]}}`, f.failWatch)
+			return
+		}
+		if f.watched == nil {
+			f.watched = map[string]orgWatch{}
+		}
+		id, _ := b["id"].(string)
+		tok, _ := b["token"].(string)
+		addr, _ := b["address"].(string)
+		res := "res-" + strings.Split(r.URL.Path, "/")[2]
+		f.watched[id] = orgWatch{strings.Split(r.URL.Path, "/")[2], res, tok, addr}
+		_, _ = fmt.Fprintf(w, `{"kind":"api#channel","id":%q,"resourceId":%q,"expiration":"%d"}`, id, res, f.clock().Add(7*24*time.Hour).UnixMilli())
 		return
 	}
-	if r.Method == "GET" {
+	if r.URL.Path == "/channels/stop" {
+		id, _ := b["id"].(string)
+		if _, ok := f.watched[id]; !ok {
+			w.WriteHeader(404)
+			return
+		}
+		delete(f.watched, id)
+		f.stopped = append(f.stopped, id)
+		w.WriteHeader(204)
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, "/instances") {
+		// An instance nobody changed carries its master's title and description.
+		parts := strings.Split(r.URL.Path, "/")
+		items := []orgcal.Event{}
+		for _, in := range f.instances {
+			if i := f.find(parts[2], parts[4]); i >= 0 && in.Summary == "" && in.Description == "" {
+				in.Summary, in.Description = f.events[parts[2]][i].Summary, f.events[parts[2]][i].Description
+			}
+			items = append(items, in)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
+		return
+	}
+	// /calendars/{cal}/events[/{id}[/move]]
+	parts := strings.Split(r.URL.Path, "/")
+	key := parts[2]
+	id := ""
+	if len(parts) > 4 {
+		id = parts[4]
+	}
+	if r.Method == "GET" && id == "" {
 		if f.gone && r.URL.Query().Get("syncToken") != "" {
 			f.gone = false
 			w.WriteHeader(410)
 			return
 		}
-		key := strings.Split(r.URL.Path, "/")[2]
 		_ = json.NewEncoder(w).Encode(map[string]any{"items": f.events[key], "nextSyncToken": "sync-next"})
+		return
+	}
+	if r.Method == "GET" {
+		if i := f.find(key, id); i >= 0 {
+			_ = json.NewEncoder(w).Encode(f.events[key][i])
+			return
+		}
+		w.WriteHeader(404)
 		return
 	}
 	if f.failWrites {
 		w.WriteHeader(503)
 		return
 	}
+	if f.failWith != 0 {
+		status, reason := f.failWith, f.failWithReason
+		f.failWith, f.failWithReason = 0, ""
+		w.WriteHeader(status)
+		_, _ = fmt.Fprintf(w, `{"error":{"code":%d,"errors":[{"reason":%q}]}}`, status, reason)
+		return
+	}
 	if r.Method == "DELETE" {
-		parts := strings.Split(r.URL.Path, "/")
-		key := parts[2]
-		id := parts[len(parts)-1]
 		items := f.events[key][:0]
 		for _, e := range f.events[key] {
 			if e.ID != id {
@@ -115,18 +250,55 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(204)
 		return
 	}
-	id, _ := b["id"].(string)
-	if id == "" {
-		parts := strings.Split(r.URL.Path, "/")
-		id = parts[len(parts)-1]
+	if r.Method == "POST" && len(parts) > 5 && parts[5] == "move" {
+		i := f.find(key, id)
+		if i < 0 {
+			w.WriteHeader(404)
+			return
+		}
+		ev := f.events[key][i]
+		f.events[key] = append(f.events[key][:i], f.events[key][i+1:]...)
+		to := r.URL.Query().Get("destination")
+		ev.ETag = f.nextETag()
+		f.events[to] = append(f.events[to], ev)
+		_ = json.NewEncoder(w).Encode(ev)
+		return
+	}
+	if r.Method == "PATCH" && f.onPatch != nil {
+		f.onPatch(key, id)
+	}
+	if r.Method == "POST" {
+		id, _ = b["id"].(string)
+		if f.find(key, id) >= 0 {
+			w.WriteHeader(409)
+			return
+		}
+	}
+	// A PATCH merges the sent fields into the stored event (an unknown id is created, as
+	// for the recurrence instances the tests list).
+	merged := map[string]any{}
+	if i := f.find(key, id); i >= 0 {
+		cur := f.events[key][i]
+		if m := r.Header.Get("If-Match"); m != "" {
+			if f.fail412 > 0 || m != cur.ETag {
+				if f.fail412 > 0 {
+					f.fail412--
+				}
+				w.WriteHeader(412)
+				return
+			}
+		}
+		raw, _ := json.Marshal(cur)
+		_ = json.Unmarshal(raw, &merged)
+	}
+	for k, v := range b {
+		merged[k] = v
 	}
 	var event orgcal.Event
-	raw, _ := json.Marshal(b)
+	raw, _ := json.Marshal(merged)
 	_ = json.Unmarshal(raw, &event)
 	event.ID = id
-	event.ETag = "saved-etag"
-	parts := strings.Split(r.URL.Path, "/")
-	key := parts[2]
+	event.ETag = f.nextETag()
 	items := f.events[key][:0]
 	for _, old := range f.events[key] {
 		if old.ID != id {
@@ -134,7 +306,7 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	f.events[key] = append(items, event)
-	_ = json.NewEncoder(w).Encode(map[string]string{"id": id, "etag": "saved-etag"})
+	_ = json.NewEncoder(w).Encode(event)
 }
 
 func TestOrgCalendarGoogleProgramSkipMoveAndRestore(t *testing.T) {
@@ -170,7 +342,7 @@ func TestOrgCalendarGoogleProgramSkipMoveAndRestore(t *testing.T) {
 	e.mustOK(e.do("DELETE", "/api/programs/"+id+"/exceptions?onDate=2026-11-03", nil, who))
 	e.srv.WaitBackground()
 }
-func orgGoogleEnv(t *testing.T) (*testEnv, *orgFake) {
+func orgGoogleEnv(t *testing.T, opts ...func(*Config)) (*testEnv, *orgFake) {
 	f := &orgFake{events: map[string][]orgcal.Event{}}
 	httpSrv := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(httpSrv.Close)
@@ -178,7 +350,8 @@ func orgGoogleEnv(t *testing.T) (*testEnv, *orgFake) {
 	g.APIBase = httpSrv.URL
 	g.TokenURL = httpSrv.URL + "/token"
 	g.AuthURL = httpSrv.URL + "/consent"
-	e := newEnv(t, func(c *Config) { c.Google = g })
+	e := newEnv(t, append([]func(*Config){func(c *Config) { c.Google = g }}, opts...)...)
+	f.clock = func() time.Time { return e.clock }
 	ctx := context.Background()
 	err := e.db.Write(ctx, func(q *store.Queries) error {
 		return q.SaveOrgGoogleAccount(ctx, store.OrgGoogleAccount{Subject: "org-sub", Email: "org@example.org", SealedRefresh: e.srv.sealer().Seal("refresh"), SealedAccess: e.srv.sealer().Seal("access"), ExpiresAt: e.clock.Add(time.Hour).UnixMilli()})
@@ -201,7 +374,8 @@ func TestOrgCalendarGoogleBootstrapDeliveryACLAndDelete(t *testing.T) {
 		}
 		if r.Path == "/calendars/external/events" && r.Method == "POST" {
 			pushed = true
-			if r.Query != "sendUpdates=all" || r.Body["summary"] != "[Tentative] Meeting" {
+			// External carries the neutral club prefix and no guest list (Q-3).
+			if r.Query != "sendUpdates=all" || r.Body["summary"] != "[CSEED] [Tentative] Meeting" || r.Body["description"] != "" {
 				t.Error(r)
 			}
 			start := r.Body["start"].(map[string]any)
@@ -215,6 +389,9 @@ func TestOrgCalendarGoogleBootstrapDeliveryACLAndDelete(t *testing.T) {
 		}
 		if r.Path == "/calendars/internal/acl/stale" && r.Method == "DELETE" {
 			removed = true
+		}
+		if strings.Contains(r.Path, "/acl/by-hand") || (strings.HasSuffix(r.Path, "/acl") && r.Method == "POST") {
+			t.Error("touched a hand-made share or added a reader", r) // Q-2: readers are only removed
 		}
 	}
 	f.mu.Unlock()

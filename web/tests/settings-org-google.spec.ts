@@ -8,14 +8,14 @@ import { devLogin, overflow, settle, useTheme, watchErrors, ownerLoginAvailable 
  * server has no real org account. Officers never see the card, and /calendar points each role at
  * the right next step. EVIDENCE=1 saves the card in each state to docs/evidence/org-calendar/.
  */
-type Status = { redirectUri: string; configured: boolean; connected: boolean; email: string | null; needsReconnect: boolean; lastSyncError: string | null };
+type Status = { redirectUri: string; configured: boolean; connected: boolean; email: string | null; needsReconnect: boolean; lastSyncError: string | null; push: { enabled: boolean; reason: string | null; channels: unknown[] }; inbox: { lastImportAt: number | null }; quotaLimitedUntil: number | null };
 const STATES: Record<string, Status> = {
-  'not-configured': { redirectUri: 'https://officers.cseed.co/auth/org-google/callback', configured: false, connected: false, email: null, needsReconnect: false, lastSyncError: null },
-  'not-connected': { redirectUri: 'https://officers.cseed.co/auth/org-google/callback', configured: true, connected: false, email: null, needsReconnect: false, lastSyncError: null },
-  connected: { redirectUri: 'https://officers.cseed.co/auth/org-google/callback', configured: true, connected: true, email: 'calendar@cseed.example.org', needsReconnect: false, lastSyncError: null },
-  'needs-reconnect': { redirectUri: 'https://officers.cseed.co/auth/org-google/callback', configured: true, connected: true, email: 'calendar@cseed.example.org', needsReconnect: true, lastSyncError: 'oauth2: "invalid_grant" "Token has been expired or revoked."' },
-  'not-configured-connected': { redirectUri: 'https://officers.cseed.co/auth/org-google/callback', configured: false, connected: true, email: 'calendar@cseed.example.org', needsReconnect: false, lastSyncError: null },
-  'sync-error': { redirectUri: 'https://officers.cseed.co/auth/org-google/callback', configured: true, connected: true, email: 'calendar@cseed.example.org', needsReconnect: false, lastSyncError: 'googleapi: Error 403: Rate Limit Exceeded' },
+  'not-configured': { redirectUri: 'https://officers.cseed.co/auth/org-google/callback', configured: false, connected: false, email: null, needsReconnect: false, lastSyncError: null, push: { enabled: true, reason: null, channels: [] }, inbox: { lastImportAt: null }, quotaLimitedUntil: null },
+  'not-connected': { redirectUri: 'https://officers.cseed.co/auth/org-google/callback', configured: true, connected: false, email: null, needsReconnect: false, lastSyncError: null, push: { enabled: true, reason: null, channels: [] }, inbox: { lastImportAt: null }, quotaLimitedUntil: null },
+  connected: { redirectUri: 'https://officers.cseed.co/auth/org-google/callback', configured: true, connected: true, email: 'calendar@cseed.example.org', needsReconnect: false, lastSyncError: null, push: { enabled: true, reason: null, channels: [] }, inbox: { lastImportAt: null }, quotaLimitedUntil: null },
+  'needs-reconnect': { redirectUri: 'https://officers.cseed.co/auth/org-google/callback', configured: true, connected: true, email: 'calendar@cseed.example.org', needsReconnect: true, lastSyncError: 'oauth2: "invalid_grant" "Token has been expired or revoked."', push: { enabled: true, reason: null, channels: [] }, inbox: { lastImportAt: null }, quotaLimitedUntil: null },
+  'not-configured-connected': { redirectUri: 'https://officers.cseed.co/auth/org-google/callback', configured: false, connected: true, email: 'calendar@cseed.example.org', needsReconnect: false, lastSyncError: null, push: { enabled: true, reason: null, channels: [] }, inbox: { lastImportAt: null }, quotaLimitedUntil: null },
+  'sync-error': { redirectUri: 'https://officers.cseed.co/auth/org-google/callback', configured: true, connected: true, email: 'calendar@cseed.example.org', needsReconnect: false, lastSyncError: 'googleapi: Error 403: Rate Limit Exceeded', push: { enabled: true, reason: null, channels: [] }, inbox: { lastImportAt: null }, quotaLimitedUntil: null },
 };
 
 async function mockStatus(page: Page, status: Status) {

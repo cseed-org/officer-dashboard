@@ -192,11 +192,18 @@ Discord OAuth uses PKCE and `${APP_URL}/auth/callback`. Ordinary login only perm
 
 Event planning generates a handoff kit for creating the Luma listing; CSV import then reconciles registrations/check-ins and survey reflections. It is not automatic Luma event publishing. The Notion adapter currently returns an explicit placeholder link and placeholder status; see [Notion integration](notion-integration.md). No live Notion credentials are consumed.
 
-## Calendar delivery
+## Calendar invitations
 
-See [Google setup](deploy/google.md) for the shared client, scopes and all redirect URIs.
-Personal Google sync is being replaced by native invites ([#188](https://github.com/cseed-org/officer-dashboard/issues/188)).
+Club meetings, Weekly Programs and Events reach officers as Google Calendar invitations from
+the org account ([org calendar](org-calendar.md), [Google setup](deploy/google.md)). There is
+nothing for officers to connect: invitations go to their account email, or to the address
+they set in **Settings → Calendar** (`PUT /api/me/calendar`). They answer in their own
+calendar app, and the Calendar page shows who's going. Inside Google the dashboard reads
+those answers through push notifications ([live updates](org-calendar.md#live-updates-from-google)),
+which need the Cloudflare Access bypass for `/api/hooks/google-calendar` and `/robots.txt`
+([Cloudflare](deploy/cloudflare.md)).
 
-Officers save their required profile fields before choosing delivery, then select email invitations or connect Google Calendar. SMTP uses `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_FROM`. Google uses `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET`, redirect `${APP_URL}/auth/google/callback`, PKCE, and `openid email https://www.googleapis.com/auth/calendar.events` scopes. This is per-user consent, separate from the Drive service account.
-
-The server stores sealed Google tokens, refreshes access, and upserts events; disconnect removes the stored grant and attempts revocation. Event updates and cancellation use delivery records; changing delivery preferences or completing onboarding triggers upcoming-event delivery. Settings supports a test invite. Live provider delivery needs deployment credentials; local tests use fakes.
+The personal Google Calendar sync and `.ics` email delivery were retired in 0.21; see
+[Retired personal sync](org-calendar.md#retired-personal-sync). SMTP (`SMTP_HOST`,
+`SMTP_PORT` (587), `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`) is still used for Launchpad
+invitations.
