@@ -94,6 +94,8 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`#orgcal-panel ${f ? '.oc-rail' : '.oc-panel-body'} [data-panel-toggle]`)?.focus());
   };
   const [sheet, setSheet] = useState(false);
+  // Today also brings the week back to the now line.
+  const [home, setHome] = useState(0);
   const [day, setDay] = useState(() => stripDay(monday, today));
   useEffect(() => setDay(stripDay(monday, today)), [monday]);
 
@@ -247,15 +249,20 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
         <div class="oc-tb-title">
           <h2 class="orgcal-period" id="orgcal-period" tabIndex={-1} aria-live="polite">
             {headName} <span class="oc-tb-y">{headYear}</span>
-            {period === 'week' && <span class="visually-hidden">, week of {label}</span>}
+            <span class="visually-hidden">
+              {period === 'week' ? `, week of ${label}` : ''}, {zoneName(tz)}
+            </span>
           </h2>
-          <span class="oc-tb-sub">
-            {period === 'week' ? `${label} · ` : ''}
-            {zoneName(tz)}
-          </span>
         </div>
         <div class="oc-tb-nav">
-          <button type="button" class="oc-tbtn" onClick={() => go({ m: monthOf(today), w: mondayOf(today) })}>
+          <button
+            type="button"
+            class="oc-tbtn"
+            onClick={() => {
+              go({ m: monthOf(today), w: mondayOf(today) });
+              setHome((n) => n + 1);
+            }}
+          >
             Today
           </button>
           <button type="button" class="oc-ibtn oc-tb-step" aria-label={`Previous ${period}`} onClick={() => go(stepView(period, month, monday, -1))}>
@@ -331,7 +338,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
               selected={selectedId}
             />
           ) : shown === 'week' ? (
-            <WeekGrid monday={monday} entries={entries} onOpen={open} onCreate={(d, s, e) => setParams({ ...PANELS, new: `${d}T${clockParam(s)}-${clockParam(e)}` })} draft={draft} selected={selectedId} />
+            <WeekGrid monday={monday} entries={entries} onOpen={open} onCreate={(d, s, e) => setParams({ ...PANELS, new: `${d}T${clockParam(s)}-${clockParam(e)}` })} draft={draft} selected={selectedId} home={home} />
           ) : (
             <AgendaView
               monday={monday}

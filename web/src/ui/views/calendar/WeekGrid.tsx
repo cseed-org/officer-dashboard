@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { dayNumber, minuteRange, pacificParts, pacificToday, timeRange, weekDays, weekdayShort, weekLabel, weekSlot } from '../../../lib/calendar';
-import { cascade, clipSpan, hourRange, hueStyle, isSpan, overlapLanes, type CalEntry, type TimedSlot } from '../../components/calendar/layout';
+import { effectiveTimezone } from '../../../lib/timezone';
+import { zoneAbbr, zoneName } from '../../../lib/orgcal';
+import { cascade, clipSpan, hueStyle, isSpan, overlapLanes, weekOpensAt, type CalEntry, type TimedSlot } from '../../components/calendar/layout';
 
 /** 13 → "1 PM". */
 export const hourLabel = (h: number) => `${h % 12 === 0 ? 12 : h % 12} ${h < 12 || h === 24 ? 'AM' : 'PM'}`;
@@ -13,10 +15,12 @@ export type DraftSlot = { date: string; start: number; end: number };
 export const entryMods = (e: CalEntry) => `${e.draft ? ' is-draft' : ''}${e.tentative ? ' is-tentative' : ''}${e.overlay ? ' is-overlay' : ''}${e.locked ? ' is-locked' : ''}`;
 
 /**
- * Week (Ink and Paper): hairline hours, quiet day headers, an all-day band, and timed blocks.
- * Overlapping blocks cascade: each later one sits a step to the right and on top, so every
- * title stays readable instead of splitting into thin lanes. Click a slot for an hour-long draft,
- * or drag down a column for any length (30-minute steps).
+ * Week (Ink and Paper): hairline hours, centred day headers, an all-day band, and timed blocks.
+ * The grid covers the whole day and scrolls inside its pane under the sticky headers; it opens on
+ * the now line, or the week's earliest start (8 AM at the latest). Overlapping blocks cascade:
+ * each later one sits a step to the right and on top, with a page-coloured edge, so every title
+ * stays readable. Click a slot for an hour-long draft, or drag down a column for any length
+ * (30-minute steps).
  */
 export function WeekGrid({
   monday,
@@ -25,6 +29,7 @@ export function WeekGrid({
   onCreate,
   draft,
   selected,
+  home = 0,
 }: {
   monday: string;
   entries: CalEntry[];
@@ -33,6 +38,8 @@ export function WeekGrid({
   draft: DraftSlot | null;
   /** The entry whose card is open (outlined). */
   selected: string | null;
+  /** Bumped by Today: scroll back to the now line even when the week stays the same. */
+  home?: number;
 }) {
   const today = pacificToday();
   const days = weekDays(monday);
@@ -51,8 +58,10 @@ export function WeekGrid({
   const band = overlapLanes(spans.map((x) => x.clip));
 
   const inWeek = days.flatMap((d) => timed.get(d) ?? []);
-  const [first, last] = hourRange(inWeek);
+  const first = 0;
+  const last = 24;
   const rows = (last - first) * 2;
+  const tz = effectiveTimezone();
 
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -70,36 +79,53 @@ export function WeekGrid({
     return Math.max(0, Math.min(rows - 1, Math.floor(((y - r.top) / r.height) * rows)));
   };
   const scroller = useRef<HTMLDivElement>(null);
-  // Half-hours share the height the page gives the week, down to 22px; below that it scrolls.
+  const head = () => scroller.current?.querySelector<HTMLElement>('.oc-wk-head')?.offsetHeight ?? 0;
+  // Open on the now line in today's week, else the earliest start (8 AM at the latest); Today
+  // comes back here. Until the person scrolls, the place holds while the pane and the headers
+  // settle (the all-day row arrives with the overlays).
+  const opening = useRef<{ minute: number; at: number } | null>(null);
+  const place = () => {
+    const el = scroller.current;
+    const col = el?.querySelector<HTMLElement>('.oc-col');
+    const to = opening.current;
+    if (!el || !col || !to) return;
+    const half = col.offsetHeight / rows;
+    const y = (to.minute / 30) * half;
+    el.scrollTop = Math.max(0, to.at ? y - (el.clientHeight - head()) * to.at : y - half);
+  };
+  const release = () => {
+    opening.current = null;
+  };
+  useLayoutEffect(() => {
+    opening.current = weekOpensAt(days, today, pacificParts(new Date()).minutes, inWeek.map((e) => pacificParts(e.startsAt!).minutes));
+    place();
+  }, [monday, home]);
+  // Twelve hours share the height the page gives the week (half-hours at least 22px); the rest
+  // of the day scrolls.
   const [slot, setSlot] = useState(24);
   useEffect(() => {
     const el = scroller.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const fit = () => {
-      const head = el.querySelector<HTMLElement>('.oc-wk-head')?.offsetHeight ?? 0;
-      setSlot(Math.max(22, Math.floor(((el.clientHeight - head - 1) / rows) * 10) / 10));
+      setSlot(Math.max(22, Math.floor(((el.clientHeight - head() - 1) / 24) * 10) / 10));
+      place();
     };
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     fit();
     return () => ro.disconnect();
-  }, [rows, spans.length]);
-  // Start the week at the first hour with something in it (or 8 AM), like a paper diary.
-  useEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    const firstStart = Math.min(...inWeek.map((e) => pacificParts(e.startsAt!).minutes), 24 * 60);
-    const row = Math.max(0, Math.floor((Math.min(firstStart, 8 * 60) - first * 60) / 30) - 1);
-    el.scrollTop = (row / rows) * (el.scrollHeight - (el.querySelector<HTMLElement>('.oc-wk-head')?.offsetHeight ?? 0));
-  }, [monday]);
+  }, [spans.length]);
+  useLayoutEffect(place, [slot, spans.length]);
 
   const live = drag ? { date: drag.date, start: first * 60 + Math.min(drag.a, drag.b) * 30, end: first * 60 + (Math.max(drag.a, drag.b) + 1) * 30 } : draft;
 
   return (
     <section class="oc-wk" aria-label={`Week of ${weekLabel(monday)}`} style={{ '--rows': rows, '--slot': `${slot}px` } as Record<string, string | number>}>
-      <div class="oc-wk-scroll" ref={scroller}>
+      <div class="oc-wk-scroll" ref={scroller} onWheel={release} onTouchStart={release} onKeyDown={release} onPointerDown={release}>
         <div class="oc-wk-head">
-          <div class="oc-wk-corner" aria-hidden="true" />
+          <div class="oc-wk-corner" aria-hidden="true" title={zoneName(tz)} data-zone>
+            {zoneAbbr(tz)}
+          </div>
           {days.map((d) => (
             <div class={`oc-dh${d === today ? ' is-today' : ''}${weekdayShort(d).startsWith('S') ? ' is-weekend' : ''}`} key={d} aria-current={d === today ? 'date' : undefined}>
               <span class="oc-dh-dow">{weekdayShort(d)}</span>
