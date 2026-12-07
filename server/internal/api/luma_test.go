@@ -148,15 +148,15 @@ func TestLumaFreeTemplateAndRefresh(t *testing.T) {
 	owner, officer := e.owner(), e.officer()
 	e.mustOK(e.do("PUT", lumaSettingsPath, map[string]any{"plan": "free"}, owner))
 	starts := testNow.Add(72 * time.Hour).UTC().Format(time.RFC3339)
-	r := e.post("/api/events", map[string]any{"name": "Free event", "startsAt": starts}, officer)
+	r := e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Free event", "startsAt": starts}, officer)
 	if r.Status != 400 || !strings.Contains(string(r.Raw), "lumaUrl") {
 		t.Fatalf("no link: %d %s", r.Status, r.Raw)
 	}
-	none := e.mustOK(e.post("/api/events", map[string]any{"name": "Offline event", "startsAt": starts, "noLuma": true}, officer)).str("event", "id")
+	none := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Offline event", "startsAt": starts, "noLuma": true}, officer)).str("event", "id")
 	if d := e.mustOK(e.get("/api/events/"+none, officer)); d.at("event", "luma", "noLuma") != true || d.at("event", "luma", "registered") != nil {
 		t.Fatalf("no luma detail %s", d.Raw)
 	}
-	id := e.mustOK(e.post("/api/events", map[string]any{"name": "Free event", "startsAt": starts, "lumaUrl": "https://lu.ma/free-event"}, officer)).str("event", "id")
+	id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Free event", "startsAt": starts, "lumaUrl": "https://lu.ma/free-event"}, officer)).str("event", "id")
 	r = e.mustOK(e.post("/api/events/"+id+"/luma/refresh", nil, officer))
 	if r.num("luma", "registered") != 10 || r.num("luma", "capacity") != 40 || r.str("luma", "registration") != "open" || r.str("luma", "phase") != "upcoming" {
 		t.Fatalf("refresh %s", r.Raw)
@@ -183,7 +183,7 @@ func TestLumaPlusGuestsAndWebhook(t *testing.T) {
 	e.mustOK(e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "secret-key-1"}, owner))
 	e.mustOK(e.do("PUT", lumaSettingsPath, map[string]any{"plan": "plus"}, owner))
 	starts := testNow.Add(72 * time.Hour).UTC().Format(time.RFC3339)
-	id := e.mustOK(e.post("/api/events", map[string]any{"name": "Plus event", "startsAt": starts, "status": "published", "description": "**Snacks**"}, officer)).str("event", "id")
+	id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Plus event", "startsAt": starts, "status": "published", "description": "**Snacks**"}, officer)).str("event", "id")
 	e.srv.luma.Pass(context.Background())
 	if b := mock.Last("POST /v1/events/create"); b == nil || b["name"] != "Plus event" || b["description_md"] != "**Snacks**" {
 		t.Fatalf("create %v", b)

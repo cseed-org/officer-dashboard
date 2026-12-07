@@ -12,9 +12,9 @@ func TestCalendarFeedRangesSourcesAndTimezones(t *testing.T) {
 	officer := e.officer()
 	// Fall-back day in LA is 25 hours: both 01:30 occurrences belong to Nov 1.
 	for i, stamp := range []string{"2026-11-01T01:30:00-07:00", "2026-11-01T01:30:00-08:00", "2026-11-02T00:00:00-08:00", "2026-10-31T23:59:00-07:00"} {
-		e.mustOK(e.post("/api/events", map[string]any{"name": fmt.Sprintf("boundary-%d", i), "startsAt": stamp}, officer))
+		e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": fmt.Sprintf("boundary-%d", i), "startsAt": stamp}, officer))
 	}
-	e.mustOK(e.post("/api/events", map[string]any{"name": "overnight", "startsAt": "2026-10-31T23:00:00-07:00", "endsAt": "2026-11-01T02:00:00-08:00", "lumaUrl": "https://lu.ma/calendar-test", "location": "Atrium"}, officer))
+	e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "overnight", "startsAt": "2026-10-31T23:00:00-07:00", "endsAt": "2026-11-01T02:00:00-08:00", "lumaUrl": "https://lu.ma/calendar-test", "location": "Atrium"}, officer))
 	e.mustOK(e.post("/api/design-requests", map[string]any{"title": "calendar-deadline", "type": "poster", "brief": "A dated poster request", "dueDate": "2026-11-01"}, officer))
 	path := "/api/calendar/feed?start=2026-11-01&end=2026-11-02"
 	feed := e.mustOK(e.get(path, officer))
@@ -64,9 +64,9 @@ func TestCalendarFeedSpringForwardAndExclusiveEnd(t *testing.T) {
 	e := newEnv(t)
 	who := e.officer()
 	for i, stamp := range []string{"2027-03-14T00:00:00-08:00", "2027-03-14T23:59:00-07:00", "2027-03-15T00:00:00-07:00"} {
-		e.mustOK(e.post("/api/events", map[string]any{"name": fmt.Sprintf("spring-%d", i), "startsAt": stamp}, who))
+		e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": fmt.Sprintf("spring-%d", i), "startsAt": stamp}, who))
 	}
-	e.mustOK(e.post("/api/events", map[string]any{"name": "ends-at-start", "startsAt": "2027-03-13T23:00:00-08:00", "endsAt": "2027-03-14T00:00:00-08:00"}, who))
+	e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "ends-at-start", "startsAt": "2027-03-13T23:00:00-08:00", "endsAt": "2027-03-14T00:00:00-08:00"}, who))
 	got := e.mustOK(e.get("/api/calendar/feed?start=2027-03-14&end=2027-03-15&sources=events", who))
 	names := map[string]bool{}
 	for _, v := range got.list("items") {

@@ -8,11 +8,11 @@ import (
 func TestEventHostsAndLead(t *testing.T) {
 	e := newEnv(t)
 	// Without a lead, whoever creates the event leads it.
-	mine := e.mustOK(e.post("/api/events", map[string]any{"name": "Mine", "startsAt": "2026-12-04T02:00:00Z"}, e.as("user-ava")))
+	mine := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Mine", "startsAt": "2026-12-04T02:00:00Z"}, e.as("user-ava")))
 	if mine.str("event", "host", "id") != "user-ava" || mine.str("event", "hostOfficers", 0, "id") != "user-ava" {
 		t.Fatalf("default lead %s", mine.Raw)
 	}
-	expectStatus(t, "no lead", e.post("/api/events", map[string]any{"name": "x", "startsAt": "2026-12-04T02:00:00Z", "hostUserId": nil}, e.officer()), 400)
+	expectStatus(t, "no lead", e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "x", "startsAt": "2026-12-04T02:00:00Z", "hostUserId": nil}, e.officer()), 400)
 
 	// Several teams and chosen officers; the lead is always a host, listed first.
 	created := e.mustOK(e.post("/api/events", map[string]any{"name": "Team night", "startsAt": "2026-12-05T02:00:00Z", "hostUserId": "user-marcus",
@@ -37,13 +37,9 @@ func TestEventHostsAndLead(t *testing.T) {
 		t.Fatalf("new lead %s", got)
 	}
 
-	// An older client's hostSubteamId still sets the host team.
-	upd = e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"hostTeamIds": []string{}}, e.officer()))
-	if ids(upd, "hostTeams") != "" || upd.at("event", "hostSubteam") != nil {
-		t.Fatalf("teams cleared %s", upd.Raw)
-	}
+	// An older client's hostSubteamId still sets the first host team.
 	upd = e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"hostSubteamId": "team-coordination"}, e.officer()))
-	if ids(upd, "hostTeams") != "team-coordination" || upd.str("event", "hostSubteam", "id") != "team-coordination" {
+	if ids(upd, "hostTeams") != "team-coordination,team-build" || upd.str("event", "hostSubteam", "id") != "team-coordination" {
 		t.Fatalf("legacy team %s", upd.Raw)
 	}
 
@@ -75,6 +71,48 @@ func TestEventHostsAndLead(t *testing.T) {
 	after := e.mustOK(e.get("/api/events/"+id, e.officer()))
 	if ids(after, "hostTeams") != "team-build" {
 		t.Fatalf("reassigned %s", after.Raw)
+	}
+}
+
+// D-48: every event needs a host team. An event saved before that rule keeps working
+// until its next change, which must pick one.
+func TestEventHostTeamRequired(t *testing.T) {
+	e := newEnv(t)
+	start := "2026-12-05T02:00:00Z"
+	for name, body := range map[string]map[string]any{
+		"no team":      {"name": "x", "startsAt": start},
+		"empty teams":  {"name": "x", "startsAt": start, "hostTeamIds": []string{}},
+		"null subteam": {"name": "x", "startsAt": start, "hostSubteamId": nil},
+	} {
+		r := e.post("/api/events", body, e.officer())
+		expectStatus(t, name, r, 400)
+		if r.str("error", "details", "fieldErrors", "hostTeamIds", 0) != teamRequired {
+			t.Fatalf("%s: %s", name, r.Raw)
+		}
+	}
+	// An older client's hostSubteamId alone still counts.
+	legacy := e.mustOK(e.post("/api/events", map[string]any{"name": "Legacy", "startsAt": start, "hostSubteamId": "team-build"}, e.officer()))
+	if ids(legacy, "hostTeams") != "team-build" {
+		t.Fatalf("legacy team %s", legacy.Raw)
+	}
+	id := e.mustOK(e.post("/api/events", map[string]any{"name": "Teamed", "startsAt": start, "hostTeamIds": []string{"team-events"}}, e.officer())).str("event", "id")
+
+	// A stored team stays when a change leaves it out, and cannot be cleared.
+	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"location": "Room 1"}, e.officer()))
+	expectStatus(t, "clear teams", e.do("PATCH", "/api/events/"+id, map[string]any{"hostTeamIds": []string{}}, e.officer()), 400)
+	expectStatus(t, "clear subteam", e.do("PATCH", "/api/events/"+id, map[string]any{"hostSubteamId": nil}, e.officer()), 400)
+
+	// An old event with no team: any change is refused until it picks one.
+	e.exec(`DELETE FROM event_host_teams WHERE event_id = ?`, id)
+	e.exec(`UPDATE events SET host_subteam_id = NULL WHERE id = ?`, id)
+	refused := e.do("PATCH", "/api/events/"+id, map[string]any{"location": "Room 2"}, e.officer())
+	expectStatus(t, "change without a team", refused, 400)
+	if refused.str("error", "message") != teamMissingMsg || refused.str("error", "details", "fieldErrors", "hostTeamIds", 0) != teamRequired {
+		t.Fatalf("team missing answer %s", refused.Raw)
+	}
+	fixed := e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"location": "Room 2", "hostTeamIds": []string{"team-design"}}, e.officer()))
+	if ids(fixed, "hostTeams") != "team-design" {
+		t.Fatalf("team picked %s", fixed.Raw)
 	}
 }
 

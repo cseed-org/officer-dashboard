@@ -179,8 +179,12 @@ func apply(ctx context.Context, w *store.Queries) error {
 		}
 	}
 	for ei, e := range Events {
-		if err := insert(ctx, w, "events", "id, luma_id, name, starts_at, ends_at, location, url, host_user_id, created_at, updated_at, starts_at_ms",
-			e.ID, e.LumaID, e.Name, e.StartsAt, e.EndsAt, e.Location, "https://lu.ma/"+e.LumaID, e.Host, now, now, ms(e.StartsAt)); err != nil {
+		if err := insert(ctx, w, "events", "id, luma_id, name, starts_at, ends_at, location, url, host_user_id, host_subteam_id, created_at, updated_at, starts_at_ms",
+			e.ID, e.LumaID, e.Name, e.StartsAt, e.EndsAt, e.Location, "https://lu.ma/"+e.LumaID, e.Host, "team-events", now, now, ms(e.StartsAt)); err != nil {
+			return err
+		}
+		// Every event needs a host team (D-48).
+		if err := w.Exec(ctx, `INSERT INTO event_host_teams(event_id, subteam_id, position) SELECT ?, 'team-events', 0 WHERE NOT EXISTS (SELECT 1 FROM event_host_teams WHERE event_id = ?)`, e.ID, e.ID); err != nil {
 			return err
 		}
 		rand := mulberry32(uint32(ei + 1))

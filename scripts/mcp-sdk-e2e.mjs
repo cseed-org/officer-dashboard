@@ -99,7 +99,7 @@ log('whoami →', who.user.name, `(${who.user.id})`);
 const events = JSON.parse(text(await client.callTool({ name: 'list_events', arguments: { when: 'upcoming', limit: 3 } })));
 log('list_events(upcoming) →', events.items.map((e) => e.name).join(' | '));
 
-const created = await client.callTool({ name: 'create_event', arguments: { body: { name: 'Agent-planned Study Jam', startsAt: '2026-12-03T18:00:00-08:00', endsAt: '2026-12-03T20:00:00-08:00', location: 'Library Lab B' } } });
+const created = await client.callTool({ name: 'create_event', arguments: { body: { name: 'Agent-planned Study Jam', startsAt: '2026-12-03T18:00:00-08:00', endsAt: '2026-12-03T20:00:00-08:00', location: 'Library Lab B', hostTeamIds: ['team-events'] } } });
 if (created.isError) throw new Error('create_event: ' + text(created));
 const ev = JSON.parse(text(created)).event;
 log('create_event →', ev.id, ev.name, ev.startsAt);

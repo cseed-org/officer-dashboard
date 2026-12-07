@@ -16,6 +16,8 @@ const (
 	maxHostOfficers = 50
 	leadRequired    = "Every event needs a lead"
 	leadMissingMsg  = "This event has no lead. Pick one (hostUserId) to save changes: every event needs a lead."
+	teamRequired    = "Every event needs a host team"
+	teamMissingMsg  = "This event has no host team. Pick one (hostTeamIds) to save changes: every event needs a host team."
 )
 
 // leadMissing answers a change to an event with no lead that does not pick one.
@@ -24,6 +26,15 @@ func leadMissing() error {
 	issues.Add("hostUserId", leadRequired)
 	e := validationError(issues)
 	e.Message = leadMissingMsg
+	return e
+}
+
+// teamMissing answers a change to an event with no host team that does not pick one (D-48).
+func teamMissing() error {
+	issues := &validate.Issues{}
+	issues.Add("hostTeamIds", teamRequired)
+	e := validationError(issues)
+	e.Message = teamMissingMsg
 	return e
 }
 

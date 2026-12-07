@@ -160,6 +160,12 @@ func readEvent(r *validate.Reader, create bool) eventInput {
 	if in.HostUserID.Set && in.HostUserID.Null {
 		r.Issues.Add("hostUserId", leadRequired)
 	}
+	// D-48: a new event needs a host team, and no change may clear them. An older client's
+	// hostSubteamId alone counts.
+	clearsTeams := (in.Hosts.TeamsSet && len(in.Hosts.Teams) == 0) || (!in.Hosts.TeamsSet && in.HostSubteamID.Set && in.HostSubteamID.Null)
+	if clearsTeams || (create && !in.Hosts.TeamsSet && !in.HostSubteamID.Has()) {
+		r.Issues.Add("hostTeamIds", teamRequired)
+	}
 	if in.LumaURL.Has() {
 		if norm, err := luma.NormalizeEventURL(in.LumaURL.V); err != nil {
 			r.Issues.Add("lumaUrl", err.Error())
@@ -364,6 +370,10 @@ func (c *Ctx) eventUpdate() error {
 			return leadMissing()
 		}
 		teams, officers := planHosts(in, curHosts, lead)
+		// D-48: an event saved before host teams were required may have none; any change must pick one.
+		if len(teams) == 0 {
+			return teamMissing()
+		}
 		if err := hostsOK(cat, teams, officers, curHosts); err != nil {
 			return err
 		}

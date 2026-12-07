@@ -152,5 +152,5 @@ func TestOrgAudienceCancelledEventTellsGuests(t *testing.T) {
 
 func (e *testEnv) newEvent(name string) string {
 	e.t.Helper()
-	return e.mustOK(e.post("/api/events", map[string]any{"name": name, "startsAt": "2026-11-20T18:00:00-08:00", "location": "Room 101"}, e.officer())).str("event", "id")
+	return e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": name, "startsAt": "2026-11-20T18:00:00-08:00", "location": "Room 101"}, e.officer())).str("event", "id")
 }

@@ -627,20 +627,20 @@ func TestEventsListDetailMetricsCRUD(t *testing.T) {
 		t.Errorf("kickoff totals %v", metrics.at("totals"))
 	}
 	expectStatus(t, "unknown event", e.get("/api/events/nope", e.officer()), 404)
-	created := e.mustOK(e.post("/api/events", map[string]any{"name": " Board social ", "startsAt": "2026-12-01T19:00:00-08:00", "hostUserId": "user-ava"}, e.officer()))
+	created := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": " Board social ", "startsAt": "2026-12-01T19:00:00-08:00", "hostUserId": "user-ava"}, e.officer()))
 	if created.str("event", "name") != "Board social" || created.str("event", "host", "name") != "Ava Romero" {
 		t.Errorf("created %s", created.Raw)
 	}
 	id := created.str("event", "id")
 	expectStatus(t, "ends before start", e.do("PATCH", "/api/events/"+id, map[string]any{"endsAt": "2026-12-01T18:00:00-08:00"}, e.officer()), 400)
-	expectStatus(t, "unknown host", e.post("/api/events", map[string]any{"name": "x", "startsAt": "2026-12-01T19:00:00Z", "hostUserId": "nope"}, e.officer()), 400)
+	expectStatus(t, "unknown host", e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "x", "startsAt": "2026-12-01T19:00:00Z", "hostUserId": "nope"}, e.officer()), 400)
 	// Handing on the lead is the lead's or a director's call (see TestChangingTheLeadNeedsLeadOrDirector).
 	upd := e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"location": "Room 5", "hostUserId": "user-marcus"}, e.director()))
 	if upd.str("event", "location") != "Room 5" || upd.str("event", "host", "id") != "user-marcus" || upd.str("event", "name") != "Board social" {
 		t.Errorf("patched %s", upd.Raw)
 	}
-	expectStatus(t, "duplicate Luma id", e.post("/api/events", map[string]any{"name": "x", "startsAt": "2026-12-01T19:00:00Z", "lumaId": "evt-kickoff26"}, e.officer()), 409)
-	expectStatus(t, "bad date", e.post("/api/events", map[string]any{"name": "x", "startsAt": "tomorrow"}, e.officer()), 400)
+	expectStatus(t, "duplicate Luma id", e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "x", "startsAt": "2026-12-01T19:00:00Z", "lumaId": "evt-kickoff26"}, e.officer()), 409)
+	expectStatus(t, "bad date", e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "x", "startsAt": "tomorrow"}, e.officer()), 400)
 }
 
 func TestCSVGuestImportCreatesAnEventAndReportsRowErrors(t *testing.T) {
