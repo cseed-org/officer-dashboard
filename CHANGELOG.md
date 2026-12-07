@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.22.0](https://github.com/cseed-org/officer-dashboard/compare/v0.21.0...v0.22.0) (2026-12-07)
+
+
+### Features
+
+* **calendar:** let officers choose invites or a personal CSEED calendar ([#203](https://github.com/cseed-org/officer-dashboard/issues/203)) ([e28ab59](https://github.com/cseed-org/officer-dashboard/commit/e28ab593bfe2b4b131564210d8a006b0ee881b40))
+
+
+### Bug Fixes
+
+* **cloudflare:** show traffic analytics when the plan lacks security events ([#201](https://github.com/cseed-org/officer-dashboard/issues/201)) ([9192704](https://github.com/cseed-org/officer-dashboard/commit/9192704d419031939860e8db588f1b507efa775c))
+* **drive:** alert stuck backups only after an upload attempt fails ([#199](https://github.com/cseed-org/officer-dashboard/issues/199)) ([7c10870](https://github.com/cseed-org/officer-dashboard/commit/7c10870b69161262f8f429fb2e7a2e1191353bac))
+
 ## [0.21.0](https://github.com/cseed-org/officer-dashboard/compare/v0.20.0...v0.21.0) (2026-12-07)
 
 
