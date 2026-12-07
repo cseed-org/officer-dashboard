@@ -64,8 +64,14 @@ func TestSchemaMatchesTheMigrations(t *testing.T) {
 			continue
 		}
 		names = append(names, path.Base(n))
+		var own []string
 		for _, m := range regexp.MustCompile(`(?i)CREATE TABLE (\w+)`).FindAllStringSubmatch(string(raw), -1) {
 			tables = append(tables, m[1])
+			own = append(own, m[1])
+		}
+		sort.Strings(own)
+		if !slices.Equal(own, MigrationTables[path.Base(n)]) {
+			t.Errorf("%s makes tables %v, MigrationTables lists %v", n, own, MigrationTables[path.Base(n)])
 		}
 		for _, m := range regexp.MustCompile(`(?i)CREATE TRIGGER (\w+)`).FindAllStringSubmatch(string(raw), -1) {
 			triggers = append(triggers, m[1])
@@ -114,7 +120,7 @@ func TestBuildWithoutTheBundleHasNone(t *testing.T) {
 // Load and Check on a bundle laid out as the Dockerfile writes it, from the repo sources.
 func TestLoadAndCheck(t *testing.T) {
 	bundleFS := func() fstest.MapFS {
-		fsys := fstest.MapFS{MainModule: {Data: []byte("var SINK_REVISION = 5;\nexport default {};\n")}}
+		fsys := fstest.MapFS{MainModule: {Data: []byte("var SINK_REVISION = 6;\nexport default {};\n")}}
 		for n, raw := range repoSources(t) {
 			fsys[n] = &fstest.MapFile{Data: raw}
 		}
@@ -124,7 +130,7 @@ func TestLoadAndCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(b.Migrations) != 2 || b.Migrations[0].Name != "0001.sql" || !strings.Contains(b.Migrations[0].SQL, "CREATE TABLE snapshots") {
+	if len(b.Migrations) != len(MigrationNames) || b.Migrations[0].Name != "0001.sql" || !strings.Contains(b.Migrations[0].SQL, "CREATE TABLE snapshots") {
 		t.Fatalf("migrations %+v", b.Migrations)
 	}
 	if err := b.Check(); err != nil {
@@ -142,7 +148,7 @@ func TestLoadAndCheck(t *testing.T) {
 	if b, err := Load(extra); err != nil || b.Check() == nil {
 		t.Fatalf("a bundle with a new source file passes the check (%v)", err)
 	}
-	if _, err := Load(fstest.MapFS{MainModule: {Data: []byte("var SINK_REVISION = 5;")}}); err == nil {
+	if _, err := Load(fstest.MapFS{MainModule: {Data: []byte("var SINK_REVISION = 6;")}}); err == nil {
 		t.Fatal("a bundle without sources loads")
 	}
 }

@@ -748,8 +748,8 @@ func diffMigrations(d Desired, o Observed) Action {
 			mig.driftf("found tables %s; expected the Worker's schema, but it lacks %s. Setup never alters a database that already has tables, so it cannot lose data",
 				list(have), strings.Join(gaps, " and "))
 		}
-		if len(gaps) == 2 && len(undefined) == 0 && slices.Equal(missingTables, []string{"rejected_alert"}) && slices.Equal(pending, []string{"0002.sql"}) {
-			mig.todof("apply the pending alert migration with `npx wrangler d1 migrations apply %s --remote` (%s)", d.D1Database, wranglerHere(o))
+		if len(gaps) == 2 && len(undefined) == 0 && olderRevision(d, missingTables, pending) {
+			mig.todof("apply the pending migrations (%s) with `npx wrangler d1 migrations apply %s --remote` (%s)", list(pending), d.D1Database, wranglerHere(o))
 			break
 		}
 		if len(gaps) > 0 || len(undefined) > 0 || unreadRecord {
@@ -768,6 +768,23 @@ func diffMigrations(d Desired, o Observed) Action {
 		}
 	}
 	return mig.done()
+}
+
+// olderRevision reports whether a database is an older Worker revision's, intact: the
+// pending migrations are the last ones, and the missing tables are exactly theirs.
+// Wrangler can then apply them, and they only add tables.
+func olderRevision(d Desired, missingTables, pending []string) bool {
+	if len(pending) == 0 || len(pending) > len(d.D1Migrations) || !slices.Equal(pending, d.D1Migrations[len(d.D1Migrations)-len(pending):]) {
+		return false
+	}
+	var theirs []string
+	for _, m := range pending {
+		theirs = append(theirs, d.D1MigrationTables[m]...)
+	}
+	slices.Sort(theirs)
+	got := slices.Clone(missingTables)
+	slices.Sort(got)
+	return slices.Equal(theirs, got)
 }
 
 // The ways forward for a backup database setup will not touch, safest first. Each Wrangler

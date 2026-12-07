@@ -61,7 +61,7 @@ Each is off until set; the log says "not configured" at startup for each one tha
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | – | the alternative to a connected account: a Google service-account key, accepted **only** as `GOOGLE_SERVICE_ACCOUNT_JSON_FILE` (a path to the key file). A direct value stops startup. It needs `DRIVE_ROOT_FOLDER_ID`, and is used only while no account is connected in Settings → Advanced → Google connectors → Google Drive (`/settings#drive`) |
 | `GOOGLE_DRIVE_FOLDER_ID` | – | old name for `DRIVE_ROOT_FOLDER_ID`, which wins |
 | `RECEIPTS_DIR` | – | receipts and design files on local disk instead of Drive, for a single machine (not in a container: the files would be lost). Back the folder up yourself. With no file storage, uploads answer 503 |
-| `DISCORD_WEBHOOK_URL` | – | purchase and other notifications to a Discord channel; without it they only go to the log. People with **Manage connections** choose which channel messages are sent in Settings → Discord; tampering, sync-paused and stalled or failed backup-upload alerts are locked on. See [Discord messages](#discord-messages) |
+| `DISCORD_WEBHOOK_URL` | – | purchase and other notifications to a Discord channel; without it they only go to the log. People with **Manage connections** choose which channel messages are sent in Settings → Discord; turning off sensitive alerts asks for confirmation. See [Discord messages](#discord-messages) |
 | `DISCORD_BOT_TOKEN` | – | officer invitation DMs, plus the optional DMs turned on in Settings → Discord (all off by default); without it, invites are links you copy |
 | `SMTP_HOST`, `SMTP_FROM` | – | email delivery of Launchpad invites. Both are needed; without them invites are copyable links. The org calendar doesn't need SMTP: Google sends its invites |
 | `SMTP_PORT` | `587` | SMTP port (STARTTLS) |
@@ -157,7 +157,9 @@ daily snapshots (no monthly points) and does not expire old hourly ones by age.
 Each scheduled run also asks the Worker its revision (`GET /version`, given at most 10
 seconds). When the Worker reports a revision below the one the backup service needs,
 it alerts through `DISCORD_WEBHOOK_URL`, once for each pair of revisions (recorded in
-`.sink-revision-alert` beside the database). From 0.19.0 that is revision 5, so a
+`.sink-revision-alert` beside the database). Its own row, **Backup Worker needs
+redeploy** in [Discord messages](#discord-messages), controls this alert, so muting
+**Backup operation failed** does not hide it. From 0.19.0 that is revision 5, so a
 Worker deployed before 0.19.0 alerts once after the update, and `scripts/setup verify`
 keeps reporting it until the Worker is redeployed
 ([the 0.19.0 steps](deploy/updating.md#one-time-steps-after-updating-to-0190)). A
@@ -894,29 +896,33 @@ dashboard makes that Discord account the owner while it has no owner
 
 Settings → **Discord** (for people with **Manage connections**) lists every
 message the dashboard and the host services send to Discord, in three groups.
-Each change is audited as `discord_message.updated`. A locked message shows
-**Always on** and its reason, and the API refuses to turn it off.
+Each change is audited as `discord_message.updated`. Every row can be turned off
+and back on. Switch tracks are red when off and green when on, with a written state.
+Turning off a sensitive security, tamper or operator-action alert asks for confirmation
+and explains the risk; turning it on takes effect immediately.
 
 - **Dashboard channel** (through `DISCORD_WEBHOOK_URL`). Purchase updates and
-  operations alerts, all on by default. Purchase updates and routine alerts, such
-  as Drive storage warnings, can be turned off; **Send test** posts a labeled
-  sample. These stay on and cannot be muted:
-  - Tampering signals: manual sign-in removals, unmanaged sign-in entries, recent
-    sign-in access removed (quick removals), sign-in group changes (drift),
-    sign-in sync taking over a group, sign-in access restored, and the sign-in
-    sync token expiring.
-  - Alerts that need an operator: sign-in sync paused, refused writes,
-    unexpected responses, unverifiable writes, a missing group, a rejected
-    token, sessions that could not be revoked, and stalled or failed Drive
-    backup uploads.
-- **Direct messages** (through `DISCORD_BOT_TOKEN`). The officer invitation DM is
-  locked on: the inviter picks Discord or link delivery for each invite on the
-  Officers page. Five optional DMs are **off by default**: your purchase
-  approved, your purchase declined, added to a team, removed from a team, and
-  your invite accepted. Nobody gets a team or purchase DM about a change or decision they made themselves.
-- **Host and backup storage.** Alerts from the backup service, updater and backup
-  storage Worker use their own webhooks, so they still arrive when the dashboard
-  is down. They are listed for reference and are always on.
+  operations alerts are on by default, including sign-in tampering and Drive backup
+  failures. **Send test** explicitly posts a labeled sample even for a muted row.
+- **Direct messages** (through `DISCORD_BOT_TOKEN`). Invitation DMs default on;
+  muting them leaves copy-link delivery available on the Officers page. The other
+  five DMs default off. Nobody gets a team or purchase DM about a change they made.
+- **Host and backup storage.** Backup, updater and Worker messages use their own
+  webhooks. The backup service reads the existing shared SQLite database read-only
+  before sending. The updater asks that same service's `discord-setting <id>`
+  command before posting (eight-second timeout). Neither requires the dashboard
+  process to be running. Missing settings or read errors preserve delivery.
+
+The backup loop relays host settings to the Worker every minute using its existing
+backup bearer and Access credentials, via authenticated `PUT /discord-settings`.
+The Worker stores them in D1 with a 150-second lease and checks before each post.
+Missing, expired or unreadable settings send alerts normally. This avoids adding
+new credentials or opening a network route into the dashboard. Allow up to one
+minute for Worker switches to propagate; if the sidecar cannot refresh them,
+Worker alerts resume when the lease expires. Upgrade the Worker to revision 6
+and apply `0003.sql` for this feature; older Workers continue sending alerts.
+The relay adds up to 1,440 small D1 writes daily, outside the snapshot write budget.
+Delivery-check rows also respect their switches and a muted check counts as skipped.
 
 If the dashboard cannot read a setting, it uses that message's default: default-on
 alerts still send and optional DMs stay off. A muted alert is still logged, with

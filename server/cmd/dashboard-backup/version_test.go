@@ -68,7 +68,7 @@ func TestWorkerBelowTheNeededRevisionIsAlertedOncePerPair(t *testing.T) {
 	checkSinkRevision(s)
 	checkSinkRevision(s)
 	if len(*alerts) != 1 || !strings.Contains((*alerts)[0], "revision 4") ||
-		!strings.Contains((*alerts)[0], "requires revision 5") || !strings.Contains((*alerts)[0], "uploads continue") {
+		!strings.Contains((*alerts)[0], fmt.Sprintf("require revision %d", sinkbundle.MinRevision)) || !strings.Contains((*alerts)[0], "uploads continue") {
 		t.Fatalf("alerts %q", *alerts)
 	}
 	reported = 1 // another pair: one more alert

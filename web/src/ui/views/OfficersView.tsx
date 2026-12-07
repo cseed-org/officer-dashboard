@@ -591,14 +591,14 @@ function InviteEditDialog({ me, invite, subteams, onClose, onSaved }: { me: Curr
     ) : null;
   return (
     <Drawer open={!!invite} onClose={onClose} id="invite-edit" kind="dialog" title="Edit invite details">
-      <form class="stack" onSubmit={save} noValidate data-invite-edit-form>
+      <form class="invite-form" onSubmit={save} noValidate data-invite-edit-form>
         <p class="small muted">
           {invite?.status === 'accepted'
             ? 'They’re setting up now. Their Confirm step updates as soon as you save; the link and Discord ID stay the same.'
             : 'The invite link and Discord ID stay the same.'}
         </p>
         <div class="grid-fields">
-          <div class="field">
+          <div class="field field--wide">
             <label class="field-label" for="inv-edit-name">
               Name
             </label>
@@ -607,6 +607,7 @@ function InviteEditDialog({ me, invite, subteams, onClose, onSaved }: { me: Curr
           </div>
         </div>
         <TeamPicker id="inv-edit-team" teams={subteams} blockedReason={(team) => invite?.subteams.some(({ id }) => id === team.id) ? undefined : teamAssignmentReason(me, team)} value={subteamIds} error={errors.subteamIds ?? errors.subteamId} onChange={setSubteamIds} />
+        <div class="grid-fields">
         <div class="field">
           <label class="field-label" for="inv-edit-school">
             {SCHOOL_EMAIL_LABEL} {!emailLocked && <span class="muted">(required)</span>}
@@ -646,6 +647,7 @@ function InviteEditDialog({ me, invite, subteams, onClose, onSaved }: { me: Curr
             data-invite-edit-personal-email
           />
           {fe('personalEmail')}
+        </div>
         </div>
         <fieldset class="fieldset" disabled={emailLocked}>
           <legend>Sign-in</legend>
@@ -1155,15 +1157,14 @@ function OfficerDrawer({
           {canEditTeam && o.profileComplete && (
             <section class="stack" data-officer-edit>
               <h3>Teams, title and start term</h3>
-              <div class="grid-fields">
-                <TeamPicker id="pd-team" teams={subteams} value={team} blockedReason={(team) => o.subteams.some(({ id }) => id === team.id) ? undefined : teamAssignmentReason(me, team)} onChange={setTeam} error={team.length ? undefined : 'Choose at least one team'} />
+              <div class="form-row form-row--short-end">
                 <div class="field">
                   <label class="field-label" for="pd-title">
                     Title
                   </label>
                   <input class="input" id="pd-title" value={title} maxLength={100} onInput={(e) => setTitle((e.target as HTMLInputElement).value)} />
                 </div>
-                <div class="field">
+                <div class="field field--sm">
                   <label class="field-label" for="pd-term">
                     Start term
                   </label>
@@ -1171,8 +1172,9 @@ function OfficerDrawer({
                   <p class="field-hint">Set automatically at first sign-in. Changing it requires Edit officers.</p>
                 </div>
               </div>
+              <TeamPicker columns id="pd-team" teams={subteams} value={team} blockedReason={(team) => o.subteams.some(({ id }) => id === team.id) ? undefined : teamAssignmentReason(me, team)} onChange={setTeam} error={team.length ? undefined : 'Choose at least one team'} />
               <div class="action-row">
-                <button class="btn" onClick={saveTeam} disabled={busy || team.length === 0 || (!teamsChanged && title.trim() === (o.title ?? '') && term.trim() === (o.startTerm ?? ''))}>
+                <button class="btn btn--primary" onClick={saveTeam} disabled={busy || team.length === 0 || (!teamsChanged && title.trim() === (o.title ?? '') && term.trim() === (o.startTerm ?? ''))}>
                   Save changes
                 </button>
               </div>
@@ -1201,65 +1203,69 @@ function OfficerDrawer({
                   )}
                 </div>
               )}
-              <div class="field">
-                <label class="field-label" for="pd-school">
-                  {SCHOOL_EMAIL_LABEL}
-                </label>
-                <input
-                  class="input"
-                  id="pd-school"
-                  type="email"
-                  autocomplete="off"
-                  value={schoolEmail}
-                  maxLength={254}
-                  aria-describedby="pd-access-hint"
-                  onInput={(e) => setSchoolEmail((e.target as HTMLInputElement).value)}
-                  data-drawer-school-email
-                />
-              </div>
-              <div class="field">
-                <label class="field-label" for="pd-personal">
-                  {PERSONAL_EMAIL_LABEL}
-                </label>
-                <input
-                  class="input"
-                  id="pd-personal"
-                  type="email"
-                  autocomplete="off"
-                  value={personalEmail}
-                  maxLength={254}
-                  onInput={(e) => setPersonalEmail((e.target as HTMLInputElement).value)}
-                  data-drawer-personal-email
-                />
-              </div>
-              <div class="field">
-                <label class="choice">
-                  <input
-                    type="checkbox"
-                    checked={usePersonal}
-                    disabled={self && !me.isOwner}
-                    aria-describedby="pd-use-personal-hint"
-                    onChange={(e) => setUsePersonal((e.target as HTMLInputElement).checked)}
-                    data-use-personal-email
-                  />
-                  <span class="choice-title">{USE_PERSONAL_LABEL}</span>
-                </label>
-                <p class="field-hint" id="pd-use-personal-hint">
-                  {self && !me.isOwner ? 'You can’t change your own sign-in email. Ask another admin.' : USE_PERSONAL_HELP}
+              <div class="form-narrow form-section">
+                <div class="form-row">
+                  <div class="field">
+                    <label class="field-label" for="pd-school">
+                      {SCHOOL_EMAIL_LABEL}
+                    </label>
+                    <input
+                      class="input"
+                      id="pd-school"
+                      type="email"
+                      autocomplete="off"
+                      value={schoolEmail}
+                      maxLength={254}
+                      aria-describedby="pd-access-hint"
+                      onInput={(e) => setSchoolEmail((e.target as HTMLInputElement).value)}
+                      data-drawer-school-email
+                    />
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="pd-personal">
+                      {PERSONAL_EMAIL_LABEL}
+                    </label>
+                    <input
+                      class="input"
+                      id="pd-personal"
+                      type="email"
+                      autocomplete="off"
+                      value={personalEmail}
+                      maxLength={254}
+                      onInput={(e) => setPersonalEmail((e.target as HTMLInputElement).value)}
+                      data-drawer-personal-email
+                    />
+                  </div>
+                </div>
+                <div class="field">
+                  <label class="choice">
+                    <input
+                      type="checkbox"
+                      checked={usePersonal}
+                      disabled={self && !me.isOwner}
+                      aria-describedby="pd-use-personal-hint"
+                      onChange={(e) => setUsePersonal((e.target as HTMLInputElement).checked)}
+                      data-use-personal-email
+                    />
+                    <span class="choice-title">{USE_PERSONAL_LABEL}</span>
+                  </label>
+                  <p class="field-hint" id="pd-use-personal-hint">
+                    {self && !me.isOwner ? 'You can’t change your own sign-in email. Ask another admin.' : USE_PERSONAL_HELP}
+                  </p>
+                </div>
+                <p class="field-hint" id="pd-access-hint">
+                  {accessEmailHint(syncOn)}
                 </p>
-              </div>
-              <p class="field-hint" id="pd-access-hint">
-                {accessEmailHint(syncOn)}
-              </p>
-              <div class="action-row">
-                <button class="btn" onClick={saveAccess} disabled={busy || !emailsChanged} data-access-email-save>
-                  Save sign-in
-                </button>
-                {!o.accessEmail && !!o.schoolEmail && !emailsChanged && !(self && !me.isOwner) && (
-                  <button class="btn" onClick={confirmAccess} disabled={busy} data-access-email-confirm>
-                    Confirm {o.schoolEmail} for sign-in
+                <div class="action-row">
+                  <button class="btn btn--primary" onClick={saveAccess} disabled={busy || !emailsChanged} data-access-email-save>
+                    Save sign-in
                   </button>
-                )}
+                  {!o.accessEmail && !!o.schoolEmail && !emailsChanged && !(self && !me.isOwner) && (
+                    <button class="btn" onClick={confirmAccess} disabled={busy} data-access-email-confirm>
+                      Confirm {o.schoolEmail} for sign-in
+                    </button>
+                  )}
+                </div>
               </div>
               {accessNote && (
                 <p class={`notice${accessNote.ok ? ' notice--positive' : ' notice--negative'}`} role={accessNote.ok ? 'status' : 'alert'}>

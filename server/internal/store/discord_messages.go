@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/url"
+	"path/filepath"
 )
 
 func (q *Queries) DiscordMessageEnabled(ctx context.Context, id string, fallback bool) (bool, error) {
@@ -43,4 +45,34 @@ func (q *Queries) DiscordTeamMembers(ctx context.Context, teamID string) ([]Disc
 		members = append(members, member)
 	}
 	return members, rows.Err()
+}
+
+// ReadHostDiscordMessages reads the existing database without migrating or creating it.
+// Maintenance commands and the backup sidecar use it even while the app is down.
+func ReadHostDiscordMessages(ctx context.Context, path string) (map[string]bool, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	u := url.URL{Scheme: "file", Path: absolute, RawQuery: "mode=ro&_busy_timeout=1000"}
+	db, err := sql.Open(driverName, u.String())
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	rows, err := db.QueryContext(ctx, "SELECT message_id, enabled FROM discord_message_settings WHERE message_id LIKE 'host.%'")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	settings := map[string]bool{}
+	for rows.Next() {
+		var id string
+		var enabled bool
+		if err := rows.Scan(&id, &enabled); err != nil {
+			return nil, err
+		}
+		settings[id] = enabled
+	}
+	return settings, rows.Err()
 }

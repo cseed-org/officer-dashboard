@@ -385,3 +385,34 @@ func TestVerifyDiscordFromProductionFileSettings(t *testing.T) {
 		t.Fatal("logged webhook path")
 	}
 }
+
+func TestDiscordDeliveryChecksRespectBothHostSwitches(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "dashboard.db")
+	db, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	sent := 0
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent++
+		fmt.Fprint(w, `{"id":"receipt"}`)
+	}))
+	defer hook.Close()
+	set := func(id string, enabled bool) {
+		t.Helper()
+		if err := db.Write(context.Background(), func(q *store.Queries) error { return q.SetDiscordMessage(context.Background(), id, enabled) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set("host.test.purchase", false)
+	set("host.test.ops", false)
+	config := env(map[string]string{"DB_PATH": path, "DISCORD_WEBHOOK_URL": hook.URL})
+	if run([]string{"verify-discord"}, config, io.Discard, io.Discard) != 0 || sent != 0 {
+		t.Fatal("muted tests sent")
+	}
+	set("host.test.ops", true)
+	if run([]string{"verify-discord"}, config, io.Discard, io.Discard) != 0 || sent != 1 {
+		t.Fatal("ops test switch did not apply independently")
+	}
+}

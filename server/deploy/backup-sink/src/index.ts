@@ -7,7 +7,7 @@ const CHUNK = 1_900_000;
 // server/internal/setup/sinkbundle (a Go test fails until both match the source). The
 // backup service alerts when the Worker reports an older revision than it was built
 // with. 1 is every Worker deployed before this endpoint existed (GET /version is 404).
-const SINK_REVISION = 5;
+const SINK_REVISION = 6;
 const REJECT_ALERT_INTERVAL = 5 * 60_000;
 // Ordinary pruning advances the hourly, daily and monthly retention windows.
 const NORMAL_PRUNE_COUNT = 3;
@@ -22,6 +22,20 @@ function alertContext(request: Request, now: number) {
 }
 
 let deliveryFailures = 0;
+
+// The authenticated backup service relays a short lease from the dashboard DB.
+// Missing, expired or unreadable settings always preserve alert delivery.
+export async function discordEnabled(db: D1Database, id: string, now = Date.now()) {
+ try {
+  const row = await db.prepare('SELECT messages,expires_at FROM discord_settings WHERE id=1').first<{messages: string; expires_at: number}>();
+  return !row || row.expires_at <= now || JSON.parse(row.messages)[id] !== false;
+ } catch { return true; }
+}
+
+async function discordFor(db: D1Database, id: string, webhook: string, content: string) {
+ if (!await discordEnabled(db, id)) return true;
+ return discord(webhook, content);
+}
 
 async function discord(webhook: string, content: string) {
  let status = 0;
@@ -61,7 +75,7 @@ async function alertRejected(db: D1Database, webhook: string, request: Request, 
    .bind(nextRejectCheck, now).run();
   if (!claim.meta.changes) return;
   const count = rejected;
-  if (await discord(webhook, `Backup store rejected ${count} ${count === 1 ? 'request' : 'requests'} in this Worker instance (missing or wrong bearer) ${alertContext(request, now)}.`)) rejected -= count;
+  if (await discordFor(db, "host.worker.rejected", webhook, `Backup store rejected ${count} ${count === 1 ? 'request' : 'requests'} in this Worker instance (missing or wrong bearer) ${alertContext(request, now)}.`)) rejected -= count;
  } catch {
   console.warn('Rejected alert database claim failed');
  }
@@ -103,9 +117,17 @@ export default {
   }
   try {
    const db = env.BACKUPS, path = new URL(request.url).pathname, method=request.method;
+   if (method==='PUT' && path==='/discord-settings') {
+    const body = await manifest(request);
+    if (!body.messages || typeof body.messages !== 'object' || Array.isArray(body.messages) ||
+      Object.entries(body.messages).some(([id, enabled]) => !/^host\.[a-z.-]{1,80}$/.test(id) || typeof enabled !== 'boolean')) fail(400, 'invalid Discord settings');
+    await db.prepare('INSERT INTO discord_settings(id,messages,expires_at) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET messages=excluded.messages,expires_at=excluded.expires_at')
+      .bind(JSON.stringify(body.messages), Date.now() + 150_000).run();
+    return json({ok:true});
+   }
    if (method==='POST' && path==='/verify-discord') {
     if (!webhook) return json({error:'Discord webhook unconfigured'},503);
-    const delivered = await discord(webhook, 'TEST: Backup Worker alert delivery test.');
+    const delivered = await discordFor(db, 'host.test.worker', webhook, 'TEST: Backup Worker alert delivery test.');
     return delivered ? json({ok:true}) : json({error:'Discord delivery failed'},502);
    }
    if (method==='GET' && path==='/version') return json({revision:SINK_REVISION});
@@ -160,7 +182,7 @@ export default {
      }
     } finally {
      if (webhook && deleted > NORMAL_PRUNE_COUNT) {
-      ctx.waitUntil(discord(webhook, `Backup store pruned ${deleted} snapshots ${alertContext(request, Date.now())}.`));
+      ctx.waitUntil(discordFor(db, "host.worker.pruned", webhook, `Backup store pruned ${deleted} snapshots ${alertContext(request, Date.now())}.`));
      }
     }
     return json(await usage(db));
@@ -189,7 +211,7 @@ export default {
      const row:any=await db.prepare('SELECT blob FROM chunks WHERE snapshot_id=? AND n=?').bind(id,n).first();
      const response = new Response(new Uint8Array(row.blob),{headers:{'Content-Type':'application/octet-stream','Cache-Control':'no-store'}});
      if (webhook && n===0) {
-      ctx.waitUntil(discord(webhook, `Backup snapshot read: ${id} (${s.kind}, created_at ${s.created_at}) ${alertContext(request, Date.now())}.`));
+      ctx.waitUntil(discordFor(db, "host.worker.read", webhook, `Backup snapshot read: ${id} (${s.kind}, created_at ${s.created_at}) ${alertContext(request, Date.now())}.`));
      }
      return response;
     }

@@ -173,8 +173,13 @@ func failureMessage(command string, err error) string {
 	return "Backup " + command + " failed: " + sanitize(err, os.Stderr)
 }
 
-func notify(message string) {
+func notify(message string) { notifyFor("host.backup.failed", message) }
+
+func notifyFor(id, message string) {
 	fmt.Fprintln(os.Stderr, message)
+	if !discordEnabled(id) {
+		return
+	}
 	if endpoint := setting("DISCORD_WEBHOOK_URL"); endpoint != "" {
 		if err := discord.PostContent(context.Background(), nil, endpoint, message); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -255,7 +260,7 @@ func (s *sink) upload(path, kind string, schedule backupcadence.D1) (snapshot, e
 		return snapshot{}, err
 	}
 	if schedule.Mode != backupcadence.D1Daily && (u.Bytes+allocation > 350000000 || allocation*history > 450000000) {
-		notify("Backup storage pressure: falling back to 24 hourly snapshots")
+		notifyFor("host.backup.pressure", "Backup storage pressure: falling back to 24 hourly snapshots")
 		prune["hourly"] = 24
 		if err = s.request("/prune", "POST", prune, &u); err != nil {
 			return snapshot{}, err
@@ -263,10 +268,10 @@ func (s *sink) upload(path, kind string, schedule backupcadence.D1) (snapshot, e
 	}
 	writes := 100 + 20*chunks
 	if u.Bytes+allocation >= 350000000 || u.Writes+writes+50000 >= 70000 {
-		notify("Backup usage reached 70% of a free-tier limit")
+		notifyFor("host.backup.budget", "Backup usage reached 70% of a free-tier limit")
 	}
 	if u.Bytes+allocation > u.ByteLimit || u.Writes+writes > u.WriteLimit || u.Uploads >= 200 {
-		notify("BACKUP BLOCKED: reservation or daily budget exhausted; operator action required if storage remains full")
+		notifyFor("host.backup.blocked", "BACKUP BLOCKED: reservation or daily budget exhausted; operator action required if storage remains full")
 		return snapshot{}, diagnostic("backup budget exhausted; upload skipped")
 	}
 	id := make([]byte, 16)
@@ -457,7 +462,7 @@ func backupWithPublish(schedule backupcadence.D1, kind string, publish func(stri
 			if errors.Is(err, context.Canceled) {
 				return snapshot{}, err
 			}
-			notify("Drive backup outbox publish failed (" + sanitize(err, os.Stderr) + "); the D1 snapshot continues")
+			notifyFor("host.backup.outbox-failed", "Drive backup outbox publish failed ("+sanitize(err, os.Stderr)+"); the D1 snapshot continues")
 		}
 	}
 	s, err := newSink()
@@ -632,7 +637,7 @@ func capDriveOutbox(dir string, periodLength, keep int) error {
 		if err := os.Remove(manifest); err != nil && !os.IsNotExist(err) {
 			return err
 		}
-		notify("Drive outbox dropped un-uploaded snapshot " + filepath.Base(victim) + ": the dashboard has not uploaded queued Drive backups")
+		notifyFor("host.backup.outbox-dropped", "Drive outbox dropped un-uploaded snapshot "+filepath.Base(victim)+": the dashboard has not uploaded queued Drive backups")
 	}
 	return nil
 }
@@ -890,6 +895,9 @@ func initialBackupSettings() (backupcadence.Settings, error) {
 }
 
 func loop() error {
+	ctx, cancel := context.WithCancel(operationContext)
+	defer cancel()
+	go relayDiscordSettings(ctx)
 	return runBackupLoop(func() (backupcadence.Settings, bool, error) {
 		return currentBackupSettings(true)
 	}, time.Now, pause, notify)
@@ -1003,6 +1011,9 @@ func run(args []string) error {
 	if len(args) == 0 {
 		return diagnostic("usage: dashboard-backup backup|loop|download|checkpoint|rollback|cleanup|membership|schedule")
 	}
+	if args[0] == "discord-setting" && len(args) == 2 {
+		return printDiscordSetting(args[1])
+	}
 	if args[0] == "schedule" {
 		s, _, err := currentBackupSettings(false)
 		if err != nil {
@@ -1015,7 +1026,10 @@ func run(args []string) error {
 	}
 	switch args[0] {
 	case "verify-discord":
-		err := discord.PostContent(operationContext, nil, setting("DISCORD_WEBHOOK_URL"), "TEST: Backup service alert delivery test.")
+		var err error
+		if discordEnabled("host.test.backup") {
+			err = discord.PostContent(operationContext, nil, setting("DISCORD_WEBHOOK_URL"), "TEST: Backup service alert delivery test.")
+		}
 		s, workerErr := newSink()
 		if workerErr == nil {
 			var receipt struct{ OK bool }
@@ -1166,10 +1180,10 @@ func main() {
 		}
 		if ctx.Err() != nil && errors.Is(err, context.Canceled) {
 			if command == "loop" {
-				notify("Backups paused: the backup service is stopping (host restart, update or manual stop). They resume when it starts again.")
+				notifyFor("host.backup.paused", "Backups paused: the backup service is stopping (host restart, update or manual stop). They resume when it starts again.")
 				return
 			}
-			notify("Backup " + command + " stopped by shutdown.")
+			notifyFor("host.backup.stopped", "Backup "+command+" stopped by shutdown.")
 		} else {
 			notify(failureMessage(command, err))
 		}

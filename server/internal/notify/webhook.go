@@ -46,16 +46,25 @@ func postWebhook(ctx context.Context, client *http.Client, endpoint string, payl
 }
 
 // VerifyDelivery exercises the same purchase and operations payloads used by the server.
-func VerifyDelivery(ctx context.Context, n Notifier, a *Alerter, link string) error {
+func VerifyDelivery(ctx context.Context, n Notifier, a *Alerter, link string, enabled func(string) bool) error {
+	if !enabled("host.test.purchase") && !enabled("host.test.ops") {
+		return nil
+	}
 	d, ok := n.(*Discord)
 	if !ok {
 		return errors.New("dashboard webhook is unconfigured")
 	}
-	purchase := d.deliver(ctx, Event{Type: "delivery.test", Number: "TEST", Title: "Dashboard purchase notification delivery test"}, link)
+	var purchase error
+	if enabled("host.test.purchase") {
+		purchase = d.deliver(ctx, Event{Type: "delivery.test", Number: "TEST", Title: "Dashboard purchase notification delivery test"}, link)
+	}
 	a.mu.Lock()
 	url := a.URL
 	a.mu.Unlock()
-	ops := a.deliver(ctx, url, "TEST: Dashboard operations alert delivery test.")
+	var ops error
+	if enabled("host.test.ops") {
+		ops = a.deliver(ctx, url, "TEST: Dashboard operations alert delivery test.")
+	}
 	if purchase != nil {
 		purchase = fmt.Errorf("purchase notification: %w", purchase)
 	}

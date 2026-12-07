@@ -15,10 +15,10 @@ async function mockSettings(page: Page, access: Access, unfinished = false) {
     '/api/settings/backups': { d1Schedule: 'daily', d1UtcHour: 17, driveSchedule: 'monthly' },
     '/api/settings/discord-messages': {
       messages: [
-        { id: 'request.submitted', label: 'Purchase submitted', description: 'A purchase request is submitted.', destination: 'channel', enabled: false, lockedReason: '' },
-        { id: 'access-sync-removed', label: 'Manual sign-in removals', description: 'Removed by hand.', destination: 'channel', enabled: true, lockedReason: 'This is a tampering signal.' },
-        { id: 'request.approved.dm', label: 'Your purchase approved', description: 'Tells the requester.', destination: 'dm', enabled: true, lockedReason: '' },
-        { id: 'team.added.dm', label: 'Added to a team', description: 'Tells the officer.', destination: 'dm', enabled: false, lockedReason: '' },
+        { id: 'request.submitted', label: 'Purchase submitted', description: 'A purchase request is submitted.', destination: 'channel', enabled: false, sensitive: false, warning: '' },
+        { id: 'access-sync-removed', label: 'Manual sign-in removals', description: 'Removed by hand.', destination: 'channel', enabled: true, sensitive: true, warning: 'This is a tampering signal.' },
+        { id: 'request.approved.dm', label: 'Your purchase approved', description: 'Tells the requester.', destination: 'dm', enabled: true, sensitive: false, warning: '' },
+        { id: 'team.added.dm', label: 'Added to a team', description: 'Tells the officer.', destination: 'dm', enabled: false, sensitive: false, warning: '' },
       ],
     },
     '/api/setup/status': {
@@ -44,7 +44,7 @@ test('settings starts collapsed and works with keyboard, fragments and narrow sc
   const teams = page.locator('#teams button');
   await expect(teams).toContainText('1 team');
   await expect(page.locator('.settings-toggle[aria-expanded=true]')).toHaveCount(0);
-  await expect(page.locator('#discord button')).toContainText('1 channel message off · 1 of 2 optional DMs on');
+  await expect(page.locator('#discord button')).toContainText('1 channel message off · 1 of 2 DMs on');
   await teams.focus();
   await teams.press('Enter');
   await expect(page.locator('#teams-panel')).toBeVisible();

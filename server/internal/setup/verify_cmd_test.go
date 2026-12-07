@@ -253,7 +253,7 @@ func TestVerifyHealthyInstallIsAllOK(t *testing.T) {
 		"Host files:", "Services:", "Dashboard and Access:", "Backups:", "Service tokens:", "Discord:",
 		"the site without signing in: Access stops it (HTTP 302 to https://club.cloudflareaccess.com/cdn-cgi/access/login/dash.club.example)",
 		"backup store without Access credentials: Access stops it", `backup store without the bearer: the Worker's 401 {"error":"unauthorized"}`,
-		"backup Worker revision: revision 5", "last backup: 2026-11-28 11:20 UTC (40m0s ago)", "officer-dashboard services: expires on 2027-09-24, in 300 days",
+		"backup Worker revision: revision 6", "last backup: 2026-11-28 11:20 UTC (40m0s ago)", "officer-dashboard services: expires on 2027-09-24, in 300 days",
 		"client ID and secret: accepted", "dashboard: running healthy",
 		"POST /api/ingest/luma", "Access let the service token through",
 		"Access sync:", "state: off: not configured in dashboard.env (it is optional)",
@@ -338,7 +338,7 @@ func TestVerifyNamesEachFailure(t *testing.T) {
 		{"challenge in front", func(v *verifyInstall) { v.world.Site.Challenge = true },
 			[]string{"problem: Dashboard and Access: the site without signing in", "challenge or firewall page", "not Access's sign-in"}, 1},
 		{"Worker too old", func(v *verifyInstall) { v.world.Worker.Revision = 4 },
-			[]string{"problem: Backups: backup Worker revision", "revision 4", "revision 5 retention", "Backup uploads can continue", "redeploy the Worker"}, 1},
+			[]string{"problem: Backups: backup Worker revision", "revision 4", "revision 6 features", "Backup uploads can continue", "redeploy the Worker"}, 1},
 		{"no backup yet", func(v *verifyInstall) { v.world.Worker.Snapshots = nil },
 			[]string{"problem: Backups: last backup", "no backup has succeeded yet", "--force-recreate backup"}, 1},
 		{"last backup too old", func(v *verifyInstall) {
