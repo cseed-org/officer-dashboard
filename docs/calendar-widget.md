@@ -26,6 +26,9 @@ example, **6p Hack Night**). Event, design, purchase and Buildspace links open t
 detail pages. Existing ICS email delivery and Google Calendar settings remain under Settings;
 they are invitation delivery rather than a public ICS subscription URL, and no such feed exists.
 
+The widget keeps its own layout and feed; the organization calendar's meetings live on
+[`/calendar`](org-calendar.md#calendar-page-web).
+
 Date-only deadlines stay on their calendar date. Events follow the effective time
 zone in Settings, including events spanning midnight and daylight-saving changes.
 Cancelled events are hidden by the widget; completed design requests are omitted

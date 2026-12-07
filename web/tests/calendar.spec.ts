@@ -3,10 +3,11 @@ import { expect, test, type Page } from '@playwright/test';
 import { devLogin, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
 
 /**
- * Organization calendar (V0.15, /calendar): month, week and the phone agenda, creating, editing
- * and deleting an Internal meeting with invitees, tentative ranges, locked Events items and the
- * calendar/overlay toggles. Every test works in its own week in March 2027 and removes what it
- * creates, so it can run against a shared seeded database.
+ * Organization calendar (/calendar, "Ink and Paper"): week, month and the phone agenda, creating,
+ * editing and deleting an Internal meeting with invitees, tentative ranges, locked Events items,
+ * the calendar/overlay toggles, the folding panel, the remembered view, the event popover, drag
+ * to create, the overlap cascade and the phone sheets. Every test works in its own week in 2027
+ * and removes what it creates, so it can run against a shared seeded database.
  *
  * EVIDENCE=1 also saves light and dark screenshots at 1440 and 390 to docs/evidence/org-calendar/.
  */
@@ -32,11 +33,28 @@ async function eventsIn(page: Page, from: string, to: string) {
 async function freshToggles(page: Page) {
   await page.addInitScript(() => {
     if (!sessionStorage.getItem('orgcal-e2e')) {
-      localStorage.removeItem('cseed-orgcal-toggles');
+      for (const k of ['cseed-orgcal-toggles', 'cseed-orgcal-view', 'cseed-orgcal-rail']) localStorage.removeItem(k);
       sessionStorage.setItem('orgcal-e2e', '1');
     }
   });
 }
+/** Show the calendar toggles: the phone's sheet, or the panel when it is folded to its rail. */
+async function openPanel(page: Page) {
+  const sheet = page.getByRole('button', { name: 'Calendars', exact: true });
+  if (await sheet.isVisible()) {
+    if ((await sheet.getAttribute('aria-expanded')) !== 'true') await sheet.click();
+  } else if (await page.locator('.orgcal[data-folded]').count()) {
+    await page.getByRole('button', { name: 'Show the calendar panel' }).click();
+  }
+  await expect(page.locator('[data-cal="internal"] input')).toBeVisible();
+}
+/** Close the phone's panel sheet (a no-op elsewhere). */
+async function closePanel(page: Page) {
+  if (await page.locator('.oc-panel[data-sheet]').count()) await page.locator('.oc-panel-close').click();
+}
+/** A timed item on the desktop or tablet week, or the phone agenda. */
+const weekItem = (page: Page, isPhone: boolean, date: string, text: string | RegExp) =>
+  isPhone ? page.locator('.oc-ag-list .oc-ag-i', { hasText: text }) : page.locator(`.oc-col[data-date="${date}"] .oc-ev`, { hasText: text });
 
 test.beforeEach(async ({ page }) => {
   await freshToggles(page);
@@ -47,19 +65,18 @@ test('calendar: month, week and agenda show meetings; toggles hide calendars and
   const errors = watchErrors(page);
   const m = await meeting(page, { title: `E2E standup ${stamp()}`, startsAt: '2027-03-10T10:00:00-08:00', endsAt: '2027-03-10T11:00:00-08:00' });
   try {
-    await page.goto('/calendar?m=2027-03');
+    await page.goto(`/calendar?view=month&m=2027-03&w=${WEEK}`);
     await settle(page);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Calendar');
     await expect(page.locator('#orgcal-period')).toContainText('March 2027');
     const toggles = page.locator('.orgcal-toggle:not([data-mine]) input');
     if (phone(info.project.name)) {
-      // Phones fold the calendar list above the agenda.
-      await expect(page.locator('details.orgcal-filters')).not.toHaveAttribute('open', '');
-      await expect(page.locator('.cal-agenda')).toBeVisible();
-      await expect(page.locator('.cal-agenda').getByRole('button', { name: m.title })).toBeVisible();
-      await page.locator('.orgcal-filters-summary').click();
+      // Phones get the agenda; the calendar list waits in a sheet.
+      await expect(page.locator('.oc-panel-body')).toBeHidden();
+      await expect(page.locator('.oc-ag-list')).toBeVisible();
+      await expect(page.locator('.oc-ag-list').getByRole('button', { name: m.title })).toBeVisible();
     } else {
-      await expect(page.locator(`.cal-day[data-date="2027-03-10"] [data-cal-event^="${m.id}"]`)).toBeVisible();
+      await expect(page.locator(`.oc-md[data-date="2027-03-10"] [data-cal-event^="${m.id}"]`)).toBeVisible();
     }
     // Everything is on by default, overlays included.
     await expect(toggles).toHaveCount(7);
@@ -67,13 +84,15 @@ test('calendar: month, week and agenda show meetings; toggles hide calendars and
     // "My meetings only" starts off (#188).
     await expect(page.locator('[data-mine] input')).not.toBeChecked();
 
-    // Month → week (segmented), then ‹ › and Today keep the URL in step.
-    await page.getByRole('group', { name: 'Calendar view' }).getByRole('button', { name: 'Week' }).click();
-    await expect(page).toHaveURL(/view=week/);
+    // Month → week (the view tabs), then ‹ › and Today keep the URL in step.
+    if (!phone(info.project.name)) {
+      await page.getByRole('group', { name: 'Calendar view' }).getByRole('button', { name: 'Week' }).click();
+      await expect(page).toHaveURL(/view=week/);
+    }
     await page.goto(`/calendar?view=week&w=${WEEK}`);
     await settle(page);
     await expect(page.locator('#orgcal-period')).toContainText('March 8–14, 2027');
-    const item = phone(info.project.name) ? page.locator('.cal-agenda').getByRole('button', { name: m.title }) : page.locator(`.cal-col[data-date="2027-03-10"] .cal-block`, { hasText: m.title });
+    const item = weekItem(page, phone(info.project.name), '2027-03-10', m.title);
     await expect(item).toBeVisible();
     await page.getByRole('button', { name: 'Next week' }).click();
     await expect(page).toHaveURL(/w=2027-03-15/);
@@ -81,15 +100,16 @@ test('calendar: month, week and agenda show meetings; toggles hide calendars and
     await expect(page).toHaveURL(/w=2027-03-08/);
 
     // Hide Internal Meetings: the meeting goes, and stays hidden after a reload.
-    if (!(await page.locator('details.orgcal-filters').evaluate((d) => (d as HTMLDetailsElement).open))) await page.locator('.orgcal-filters-summary').click();
+    await openPanel(page);
     await page.locator('[data-cal="internal"] input').uncheck();
     await expect(item).toHaveCount(0);
     await page.reload();
     await settle(page);
     await expect(page.locator('[data-cal="internal"] input')).not.toBeChecked();
     await expect(item).toHaveCount(0);
-    if (!(await page.locator('details.orgcal-filters').evaluate((d) => (d as HTMLDetailsElement).open))) await page.locator('.orgcal-filters-summary').click();
+    await openPanel(page);
     await page.locator('[data-cal="internal"] input').check();
+    await closePanel(page);
     await expect(item).toBeVisible();
     expect(await overflow(page)).toEqual([]);
   } finally {
@@ -105,14 +125,14 @@ test('calendar: create, edit and delete an internal meeting with invitees', asyn
   await settle(page);
   const editor = page.locator('dialog#orgcal-editor');
   if (phone(info.project.name)) {
-    await page.getByRole('button', { name: 'Create' }).click();
+    await page.getByRole('button', { name: 'New', exact: true }).click();
     await expect(editor).toBeVisible();
     await editor.getByLabel('Date', { exact: true }).fill('2027-03-10');
     await editor.getByLabel(/^Starts/).fill('14:00');
     await editor.getByLabel('Ends').fill('15:00');
   } else {
-    // Click an empty slot on Wednesday: the drawer opens on that day and half hour.
-    const col = page.locator('.cal-col[data-date="2027-03-10"]');
+    // Click an empty slot on Wednesday: the draft card opens on that day and half hour.
+    const col = page.locator('.oc-col[data-date="2027-03-10"]');
     const box = (await col.boundingBox())!;
     const rows = await col.evaluate((el) => Number(getComputedStyle(el).getPropertyValue('--rows')));
     await page.mouse.click(box.x + box.width / 2, box.y + (box.height / rows) * 10 + 3); // row 10 = 14:00 from 9:00
@@ -125,10 +145,16 @@ test('calendar: create, edit and delete an internal meeting with invitees', asyn
   // Invitations go out by default on both calendars (#188).
   await expect(editor.getByLabel(/^Email invitations/)).toBeChecked();
   // Required title.
-  await editor.getByRole('button', { name: 'Create meeting' }).click();
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(editor.getByText('Give the meeting a title.')).toBeVisible();
   await editor.getByLabel('Title').fill(title);
-  // Invitees: a subteam, an officer and a typed email.
+  // The draft card keeps the uncommon controls under More options.
+  await expect(editor.getByRole('button', { name: 'No set date yet' })).toHaveCount(0);
+  await editor.getByRole('button', { name: 'More options' }).click();
+  await expect(editor.getByRole('button', { name: 'No set date yet' })).toBeVisible();
+  await expect(editor.getByRole('button', { name: '+ Add reminder' })).toBeVisible();
+  // Invitees: a subteam, an officer and a typed email, behind "Add guests or a subteam".
+  await editor.getByRole('button', { name: 'Add guests or a subteam' }).click();
   await editor.getByLabel('Add a subteam').selectOption({ index: 1 });
   await editor.getByLabel('Add an officer').selectOption({ index: 1 });
   await editor.getByLabel('Add an email address').fill('not-an-email');
@@ -141,7 +167,7 @@ test('calendar: create, edit and delete an internal meeting with invitees', asyn
   // Every two weeks until the end of April.
   await editor.getByLabel('Repeat').selectOption({ label: 'Every 2 weeks' });
   await editor.getByLabel(/^Until/).fill('2027-04-30');
-  await editor.getByRole('button', { name: 'Create meeting' }).click();
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(editor).toBeHidden();
   await expect(page.getByText(`“${title}” added to Internal Meetings.`)).toBeVisible();
 
@@ -157,7 +183,7 @@ test('calendar: create, edit and delete an internal meeting with invitees', asyn
     // Open the third occurrence (Mar 24) → Edit → rename: the series keeps its Mar 10 start.
     await page.goto('/calendar?view=week&w=2027-03-22');
     await settle(page);
-    const later = phone(info.project.name) ? page.locator('.cal-agenda').getByRole('button', { name: title }) : page.locator('.cal-col[data-date="2027-03-24"] .cal-block', { hasText: title });
+    const later = weekItem(page, phone(info.project.name), '2027-03-24', title);
     await later.click();
     const card = page.locator('dialog#orgcal-item');
     await expect(card.getByRole('heading', { name: title })).toBeVisible();
@@ -166,23 +192,23 @@ test('calendar: create, edit and delete an internal meeting with invitees', asyn
     await expect(editor.getByLabel('Title')).toHaveValue(title);
     await expect(editor.getByLabel('Calendar')).toBeEnabled(); // a meeting can move to External (#188)
     await expect(editor).toContainText('Changes apply to every occurrence (series starts March 10, 2027).');
-    // The drawer edits the series' date and time, never this occurrence's.
+    // The card edits the series' date and time, never this occurrence's.
     await expect(editor.getByLabel('Date', { exact: true })).toHaveValue('2027-03-10');
     await expect(editor.getByLabel('Repeat')).toHaveValue('biweekly');
     await editor.getByLabel('Title').fill(`${title} v2`);
-    await editor.getByRole('button', { name: 'Save changes' }).click();
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(editor).toBeHidden();
     await expect(page.getByText(`“${title} v2” saved.`)).toBeVisible();
     expect((await eventsIn(page, '2027-03-22', '2027-03-29')).find((e) => e.id === saved.id)?.title).toBe(`${title} v2`);
     expect((await eventsIn(page, '2027-03-08', '2027-03-15')).find((e) => e.id === saved.id)?.startsAt).toMatch(/^2027-03-10T14:00/);
 
     // From the same later occurrence, move the time to 3 PM: every occurrence moves, none is dropped.
-    const renamedLater = phone(info.project.name) ? page.locator('.cal-agenda').getByRole('button', { name: `${title} v2` }) : page.locator('.cal-col[data-date="2027-03-24"] .cal-block', { hasText: `${title} v2` });
+    const renamedLater = weekItem(page, phone(info.project.name), '2027-03-24', `${title} v2`);
     await renamedLater.click();
     await card.getByRole('button', { name: 'Edit' }).click();
     await editor.getByLabel(/^Starts/).fill('15:00');
     await editor.getByLabel('Ends').fill('16:00');
-    await editor.getByRole('button', { name: 'Save changes' }).click();
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(editor).toBeHidden();
     expect((await eventsIn(page, '2027-03-08', '2027-03-15')).find((e) => e.id === saved.id)?.startsAt).toMatch(/^2027-03-10T15:00/);
     expect((await eventsIn(page, '2027-03-22', '2027-03-29')).find((e) => e.id === saved.id)?.startsAt).toMatch(/^2027-03-24T15:00/);
@@ -194,7 +220,7 @@ test('calendar: create, edit and delete an internal meeting with invitees', asyn
     await editor.getByRole('button', { name: 'Move series start' }).click();
     await expect(editor).toContainText('occurrences before it are removed');
     await editor.getByLabel('Date', { exact: true }).fill('2027-03-17');
-    await editor.getByRole('button', { name: 'Save changes' }).click();
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(editor).toBeHidden();
     expect((await eventsIn(page, '2027-03-08', '2027-03-15')).some((e) => e.id === saved.id)).toBe(false);
     expect((await eventsIn(page, '2027-03-15', '2027-03-22')).find((e) => e.id === saved.id)?.startsAt).toMatch(/^2027-03-17T15:00/);
@@ -202,7 +228,7 @@ test('calendar: create, edit and delete an internal meeting with invitees', asyn
     await settle(page);
 
     // Open → Delete → confirm.
-    const renamed = phone(info.project.name) ? page.locator('.cal-agenda').getByRole('button', { name: `${title} v2` }) : page.locator('.cal-col[data-date="2027-03-17"] .cal-block', { hasText: `${title} v2` });
+    const renamed = weekItem(page, phone(info.project.name), '2027-03-17', `${title} v2`);
     await renamed.click();
     await card.getByRole('button', { name: 'Delete' }).click();
     const confirm = page.locator('dialog#orgcal-delete');
@@ -247,20 +273,28 @@ test('calendar: a tentative range spans days in the all-day band', async ({ page
     await page.goto(`/calendar?view=week&w=${WEEK}`);
     await settle(page);
     if (phone(info.project.name)) {
-      const row = page.locator('.cal-agenda li', { hasText: m.title });
-      await expect(row.first()).toContainText('Tentative');
-      await expect(row.first().locator('.cal-event.is-tentative')).toBeVisible();
+      const row = page.locator('.oc-ag-list .oc-ag-i', { hasText: m.title });
+      await expect(row).toHaveCount(1);
+      await expect(row).toContainText('Tentative');
+      await expect(row).toHaveClass(/is-tentative/);
     } else {
-      const span = page.locator('.cal-allday .cal-span', { hasText: m.title });
+      const span = page.locator('.oc-wk-ad .oc-ad', { hasText: m.title });
       await expect(span).toHaveCount(1);
       await expect(span).toHaveClass(/is-tentative/);
       await expect(span).toContainText('Tentative');
       // Tuesday to Friday: four columns from the second.
       expect(await span.evaluate((el) => (el as HTMLElement).style.gridColumn)).toMatch(/^2 \/ span 4$/);
-      // Month view: dashed chips on each day of the range.
-      await page.goto('/calendar?m=2027-03');
+      // Month view: one dashed bar across the four days, not a chip a day.
+      await page.goto('/calendar?view=month&m=2027-03');
       await settle(page);
-      for (const d of ['2027-03-09', '2027-03-12']) await expect(page.locator(`.cal-day[data-date="${d}"] .cal-event.is-tentative`, { hasText: m.title })).toBeVisible();
+      const bar = page.locator('.oc-mo .oc-mbar.is-tentative', { hasText: m.title });
+      await expect(bar).toHaveCount(1);
+      expect(await bar.evaluate((el) => (el as HTMLElement).style.gridColumn)).toMatch(/^2 \/ span 4$/);
+      await expect(page.locator('.oc-md .oc-mi', { hasText: m.title })).toHaveCount(0);
+      // Only the days the bar crosses make room for it: the Saturday after it has no gap.
+      const lanes = (d: string) => page.locator(`.oc-md[data-date="${d}"]`).evaluate((el) => (el as HTMLElement).style.getPropertyValue('--lanes'));
+      expect(await lanes('2027-03-10')).toBe('1');
+      expect(await lanes('2027-03-13')).toBe('0');
     }
     // The card says it has no set date yet.
     await page.goto(`/calendar?view=week&w=${WEEK}&id=${m.id}`);
@@ -281,7 +315,7 @@ test('calendar: Events items are locked and link to their event', async ({ page 
   try {
     await page.goto(`/calendar?view=week&w=${WEEK}`);
     await settle(page);
-    const item = phone(info.project.name) ? page.locator('.cal-agenda').getByRole('button', { name: new RegExp(name) }) : page.locator('.cal-col[data-date="2027-03-11"] .cal-block', { hasText: name });
+    const item = weekItem(page, phone(info.project.name), '2027-03-11', name);
     await expect(item).toHaveAttribute('data-locked', 'true');
     await item.click();
     const card = page.locator('dialog#orgcal-item');
@@ -306,7 +340,7 @@ test('calendar: Events items are locked and link to their event', async ({ page 
   try {
     await page.goto(`/calendar?view=week&w=${WEEK}`);
     await settle(page);
-    const session = phone(info.project.name) ? page.locator('.cal-agenda').getByRole('button', { name: new RegExp(program.name) }) : page.locator('.cal-col[data-date="2027-03-09"] .cal-block', { hasText: program.name });
+    const session = weekItem(page, phone(info.project.name), '2027-03-09', program.name);
     await session.click();
     const card = page.locator('dialog#orgcal-item');
     await expect(card.getByRole('button', { name: 'Edit' })).toHaveCount(0);
@@ -331,18 +365,19 @@ test('calendar: overlays toggle off and on', async ({ page }, info) => {
   })();
   await page.goto(`/calendar?view=week&w=${monday}`);
   await settle(page);
-  const overlay = phone(info.project.name) ? page.locator('.cal-agenda .cal-event', { hasText: 'Weekly check-in due' }) : page.locator('.cal-allday .cal-span', { hasText: 'Weekly check-in due' });
+  const overlay = phone(info.project.name) ? page.locator('.oc-ag-list .oc-ag-i', { hasText: 'Weekly check-in due' }) : page.locator('.oc-wk-ad .oc-ad', { hasText: 'Weekly check-in due' });
   await expect(overlay.first()).toBeVisible();
-  if (!(await page.locator('details.orgcal-filters').evaluate((d) => (d as HTMLDetailsElement).open))) await page.locator('.orgcal-filters-summary').click();
+  await openPanel(page);
   await page.locator('[data-overlay="buildspace"] input').uncheck();
   await expect(overlay).toHaveCount(0);
   await page.locator('[data-overlay="buildspace"] input').check();
+  await closePanel(page);
   await expect(overlay.first()).toBeVisible();
   // Grouped: one entry per day, its card lists every check-in with a link.
   await overlay.first().click();
   const card = page.locator('dialog#orgcal-item');
   await expect(card.locator('[data-item-kind="overlay"]')).toBeVisible();
-  await expect(card.getByRole('link').first()).toHaveAttribute('href', /^\/buildspace-launchpad/);
+  await expect(card.locator('a[href^="/buildspace-launchpad"]').first()).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -364,7 +399,7 @@ test('calendar: evidence screenshots (EVIDENCE=1)', async ({ page }, info) => {
       await useTheme(page, theme);
       await page.evaluate((t) => localStorage.setItem('cseed-theme', t), theme);
       for (const [view, q] of [
-        ['month', '?m=2027-03'],
+        ['month', '?view=month&m=2027-03'],
         ['week', `?view=week&w=${WEEK}`],
       ] as const) {
         await page.goto(`/calendar${q}`);
@@ -383,4 +418,296 @@ test('calendar: evidence screenshots (EVIDENCE=1)', async ({ page }, info) => {
     await page.request.delete(`/api/events/${ev.event.id}`);
     if (prog.program) await page.request.delete(`/api/programs/${prog.program.id}`);
   }
+});
+
+test('calendar: the panel folds to its rail and stays folded after a reload', async ({ page }, info) => {
+  test.skip(phone(info.project.name), 'phones open the panel as a sheet (covered below)');
+  const errors = watchErrors(page);
+  await page.goto(`/calendar?w=${WEEK}`);
+  await settle(page);
+  const cal = page.locator('.orgcal');
+  if (info.project.name === 'tablet') {
+    // Narrow screens start folded.
+    await expect(cal).toHaveAttribute('data-folded', 'true');
+    await page.getByRole('button', { name: 'Show the calendar panel' }).click();
+  }
+  await expect(cal).not.toHaveAttribute('data-folded', 'true');
+  const fold = page.getByRole('button', { name: 'Collapse the calendar panel' });
+  await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  await fold.click();
+  await expect(cal).toHaveAttribute('data-folded', 'true');
+  const rail = page.locator('.oc-rail');
+  await expect(page.locator('.oc-panel-body')).toBeHidden();
+  // The rail keeps one swatch per calendar, so what shows can still change.
+  await expect(rail.locator('[data-rail-cal]')).toHaveCount(4);
+  await expect(rail.locator('[data-rail-cal="internal"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Show the calendar panel' })).toBeFocused();
+  await page.reload();
+  await settle(page);
+  await expect(cal).toHaveAttribute('data-folded', 'true');
+  await rail.locator('[data-rail-cal="internal"]').click();
+  await expect(rail.locator('[data-rail-cal="internal"]')).toHaveAttribute('aria-pressed', 'false');
+  await rail.locator('[data-rail-cal="internal"]').click();
+  // Keyboard: the rail's toggle opens it again, and that is remembered too (at desktop width).
+  await page.getByRole('button', { name: 'Show the calendar panel' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(cal).not.toHaveAttribute('data-folded', 'true');
+  if (info.project.name === 'desktop') {
+    await page.reload();
+    await settle(page);
+    await expect(cal).not.toHaveAttribute('data-folded', 'true');
+  }
+  expect(await overflow(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('calendar: Week by default, and the last view is remembered', async ({ page }, info) => {
+  test.skip(phone(info.project.name), 'phones always show the agenda');
+  const errors = watchErrors(page);
+  await page.goto('/calendar');
+  await settle(page);
+  const tabs = page.getByRole('group', { name: 'Calendar view' });
+  await expect(tabs.getByRole('button', { name: 'Week' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.oc-wk')).toBeVisible();
+  await tabs.getByRole('button', { name: 'Month' }).click();
+  await expect(page).toHaveURL(/view=month/);
+  await expect(page.locator('.oc-mo')).toBeVisible();
+  await page.goto('/calendar');
+  await settle(page);
+  await expect(tabs.getByRole('button', { name: 'Month' })).toHaveAttribute('aria-pressed', 'true');
+  await tabs.getByRole('button', { name: 'Agenda' }).click();
+  await expect(page.locator('.oc-ag .oc-ag-list')).toBeVisible();
+  await page.reload();
+  await settle(page);
+  await expect(tabs.getByRole('button', { name: 'Agenda' })).toHaveAttribute('aria-pressed', 'true');
+  // A link with its own view still wins.
+  await page.goto('/calendar?view=week');
+  await settle(page);
+  await expect(page.locator('.oc-wk')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('calendar: the event popover opens beside its item and closes on Close, Esc and an outside click', async ({ page }, info) => {
+  const errors = watchErrors(page);
+  const m = await meeting(page, { title: `E2E popover ${stamp()}`, startsAt: '2027-04-07T11:00:00-07:00', endsAt: '2027-04-07T12:00:00-07:00', location: 'Room 12', description: 'Bring the poster drafts.' });
+  try {
+    await page.goto('/calendar?view=week&w=2027-04-05');
+    await settle(page);
+    const item = weekItem(page, phone(info.project.name), '2027-04-07', m.title);
+    const card = page.locator('dialog#orgcal-item');
+    await item.click();
+    await expect(card).toBeVisible();
+    await expect(card.getByRole('heading', { name: m.title })).toBeFocused();
+    await expect(card).toContainText('Room 12');
+    await expect(card).toContainText('Bring the poster drafts.');
+    for (const name of ['Edit', 'Delete', 'Copy link', 'Close']) await expect(card.getByRole('button', { name, exact: true })).toBeVisible();
+    // No side drawer: a card beside the item, or a bottom sheet on a phone.
+    const c = (await card.boundingBox())!;
+    const vp = page.viewportSize()!;
+    if (phone(info.project.name)) {
+      expect(Math.round(c.y + c.height)).toBe(vp.height);
+      expect(Math.round(c.width)).toBe(vp.width);
+    } else {
+      const b = (await item.boundingBox())!;
+      // Beside it when there is room, else above or below; never on top of it.
+      const apart = c.x >= b.x + b.width || c.x + c.width <= b.x || c.y >= b.y + b.height || c.y + c.height <= b.y;
+      expect(apart, 'card sits next to the item without covering it').toBe(true);
+      expect(c.width).toBeLessThan(480);
+    }
+    // Esc closes it and focus goes back to the item.
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+    await expect(page).not.toHaveURL(/[?&]id=/);
+    await expect(item).toBeFocused();
+    // Close button.
+    await item.click();
+    await card.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(card).toHaveCount(0);
+    // A click outside it.
+    await item.click();
+    await expect(card).toBeVisible();
+    if (phone(info.project.name)) await page.mouse.click(vp.width / 2, 120);
+    else await page.locator('.oc-tb-title').click();
+    await expect(card).toHaveCount(0);
+    // Edit turns it into the editor in place.
+    await item.click();
+    await card.getByRole('button', { name: 'Edit', exact: true }).click();
+    const editor = page.locator('dialog#orgcal-editor');
+    await expect(editor.getByLabel('Title')).toHaveValue(m.title);
+    await expect(page.locator('dialog.drawer')).toHaveCount(0);
+    // Esc and outside clicks never discard typed input: only Close or Cancel leave the editor.
+    await page.keyboard.press('Escape');
+    // A tap on the page title (on a phone, the scrim over it).
+    const head = (await page.locator('#orgcal-period').boundingBox())!;
+    await page.mouse.click(head.x + 10, head.y + head.height / 2);
+    await expect(editor).toBeVisible();
+    await editor.getByRole('button', { name: 'Close' }).click();
+    await expect(editor).toHaveCount(0);
+  } finally {
+    await removeMeeting(page, m.id);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('calendar: a link to one item opens its card on the item’s own week', async ({ page }) => {
+  // Google event descriptions link to /calendar?id=<id> with no period.
+  const m = await meeting(page, { title: `E2E deep link ${stamp()}`, startsAt: '2027-03-10T10:00:00-08:00', endsAt: '2027-03-10T11:00:00-08:00' });
+  try {
+    await page.goto(`/calendar?id=${m.id}`);
+    await settle(page);
+    const card = page.locator('dialog#orgcal-item');
+    await expect(card.getByRole('heading', { name: m.title })).toBeVisible();
+    await expect(page).toHaveURL(/[?&]w=2027-03-08/);
+    // "My meetings only" hides a meeting the viewer isn't invited to; its link still opens it.
+    await page.evaluate(() => localStorage.setItem('cseed-orgcal-toggles', JSON.stringify({ mine: true })));
+    await page.goto(`/calendar?id=${m.id}`);
+    await settle(page);
+    await expect(card.getByRole('heading', { name: m.title })).toBeVisible();
+  } finally {
+    await page.evaluate(() => localStorage.removeItem('cseed-orgcal-toggles'));
+    await removeMeeting(page, m.id);
+  }
+});
+
+test('calendar: "n more" opens that week without changing the remembered view', async ({ page }, info) => {
+  test.skip(phone(info.project.name), 'phones always show the agenda');
+  const made: Created[] = [];
+  for (const h of [10, 11, 12, 13]) made.push(await meeting(page, { title: `E2E busy ${h} ${stamp()}`, startsAt: `2027-07-14T${h}:00:00-07:00`, endsAt: `2027-07-14T${h}:30:00-07:00` }));
+  try {
+    await page.goto('/calendar?view=month&m=2027-07');
+    await settle(page);
+    await page.getByRole('group', { name: 'Calendar view' }).getByRole('button', { name: 'Month' }).click();
+    await page.locator('.oc-md[data-date="2027-07-14"] .oc-more').click();
+    await expect(page.locator('.oc-wk')).toBeVisible();
+    await expect(page).toHaveURL(/w=2027-07-12/);
+    await page.goto('/calendar');
+    await settle(page);
+    await expect(page.locator('.oc-mo')).toBeVisible();
+  } finally {
+    for (const m of made) await removeMeeting(page, m.id);
+  }
+});
+
+test('calendar: drag down a day to draft a meeting of that length', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'mouse drag on the desktop week');
+  const errors = watchErrors(page);
+  await page.goto('/calendar?view=week&w=2027-04-05');
+  await settle(page);
+  const col = page.locator('.oc-col[data-date="2027-04-08"]');
+  const box = (await col.boundingBox())!;
+  const rows = await col.evaluate((el) => Number(getComputedStyle(el).getPropertyValue('--rows')));
+  const first = 9; // the week's first hour with nothing earlier in it
+  const y = (hour: number) => box.y + (box.height / rows) * (hour - first) * 2 + 4;
+  const x = box.x + box.width / 2;
+  await page.mouse.move(x, y(13));
+  await page.mouse.down();
+  await page.mouse.move(x, y(14), { steps: 5 });
+  // The draft grows with the pointer before release.
+  await expect(page.locator('[data-draft]')).toContainText('1–2:30 PM');
+  await page.mouse.move(x, y(14.5) - 6, { steps: 3 });
+  await page.mouse.up();
+  await expect(page).toHaveURL(/new=2027-04-08T13(%3A|:)00-14(%3A|:)30/);
+  const editor = page.locator('dialog#orgcal-editor');
+  await expect(editor).toBeVisible();
+  await expect(editor.getByRole('heading', { name: 'New meeting' })).toBeVisible();
+  await expect(editor.getByLabel('Date', { exact: true })).toHaveValue('2027-04-08');
+  await expect(editor.getByLabel(/^Starts/)).toHaveValue('13:00');
+  await expect(editor.getByLabel('Ends')).toHaveValue('14:30');
+  // The small draft card: guests and reminders wait behind a disclosure.
+  await expect(editor.getByLabel('Add a subteam')).toBeHidden();
+  await expect(page.locator('[data-draft]')).toBeVisible();
+  // The New button opens the same card.
+  await editor.getByRole('button', { name: 'Cancel' }).click();
+  await expect(editor).toHaveCount(0);
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await expect(editor.getByRole('heading', { name: 'New meeting' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('calendar: overlapping meetings cascade as layers instead of thin lanes', async ({ page }, info) => {
+  test.skip(phone(info.project.name), 'phones list them in the agenda');
+  const errors = watchErrors(page);
+  const made = [
+    await meeting(page, { title: `E2E layer A ${stamp()}`, startsAt: '2027-04-13T18:00:00-07:00', endsAt: '2027-04-13T19:00:00-07:00' }),
+    await meeting(page, { title: `E2E layer B ${stamp()}`, startsAt: '2027-04-13T18:30:00-07:00', endsAt: '2027-04-13T20:00:00-07:00' }),
+    await meeting(page, { title: `E2E layer C ${stamp()}`, startsAt: '2027-04-13T19:00:00-07:00', endsAt: '2027-04-13T20:00:00-07:00' }),
+  ];
+  try {
+    await page.goto('/calendar?view=week&w=2027-04-12');
+    await settle(page);
+    const col = page.locator('.oc-col[data-date="2027-04-13"]');
+    const colBox = (await col.boundingBox())!;
+    const blocks = await Promise.all(
+      made.map(async (m) => {
+        const el = col.locator('.oc-ev', { hasText: m.title });
+        await expect(el).toBeVisible();
+        return { box: (await el.boundingBox())!, z: Number(await el.evaluate((n) => getComputedStyle(n).zIndex)) };
+      }),
+    );
+    // Each later one steps right and sits on top; none is squeezed into a thin lane.
+    expect(blocks[1]!.box.x).toBeGreaterThan(blocks[0]!.box.x);
+    expect(blocks[2]!.box.x).toBeGreaterThan(blocks[1]!.box.x);
+    expect(blocks[1]!.z).toBeGreaterThan(blocks[0]!.z);
+    expect(blocks[2]!.z).toBeGreaterThan(blocks[1]!.z);
+    for (const b of blocks) expect(b.box.width).toBeGreaterThan(colBox.width * 0.6);
+    // Every title can still be clicked where it shows.
+    await col.locator('.oc-ev', { hasText: made[1]!.title }).click({ position: { x: 20, y: 8 } });
+    await expect(page.locator('dialog#orgcal-item').getByRole('heading', { name: made[1]!.title })).toBeVisible();
+  } finally {
+    for (const m of made) await removeMeeting(page, m.id);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('calendar: the phone agenda has a swipeable day strip and bottom sheets with a one-pill answer', async ({ page }, info) => {
+  test.skip(!phone(info.project.name), 'phone layout');
+  const errors = watchErrors(page);
+  const me = (await (await page.request.get('/api/me')).json()).user as { id: string };
+  const m = await meeting(page, { title: `E2E sheet ${stamp()}`, startsAt: '2027-04-21T15:00:00-07:00', endsAt: '2027-04-21T16:00:00-07:00', invitees: [{ kind: 'user', ref: me.id }] });
+  try {
+    await page.goto('/calendar?view=week&w=2027-04-19');
+    await settle(page);
+    // No grid on a phone: the strip and the agenda.
+    await expect(page.locator('.oc-wk, .oc-mo')).toHaveCount(0);
+    const strip = page.getByRole('group', { name: 'Pick a day' });
+    await expect(strip.getByRole('button')).toHaveCount(7);
+    await strip.locator('[data-date="2027-04-21"]').click();
+    await expect(strip.locator('[data-date="2027-04-21"]')).toHaveAttribute('aria-pressed', 'true');
+    const item = page.locator('.oc-ag-list .oc-ag-i', { hasText: m.title });
+    await expect(item).toBeInViewport();
+    // The item opens as a bottom sheet with Going / Maybe / Not going in one pill.
+    await item.click();
+    const card = page.locator('dialog#orgcal-item');
+    await expect(card).toBeVisible();
+    const answer = card.getByRole('group', { name: 'Your answer' });
+    const buttons = answer.getByRole('button');
+    await expect(buttons).toHaveCount(3);
+    const boxes = await Promise.all((await buttons.all()).map((b) => b.boundingBox()));
+    for (const b of boxes) expect(b!.height).toBeGreaterThanOrEqual(44);
+    expect(new Set(boxes.map((b) => Math.round(b!.y))).size).toBe(1);
+    await answer.getByRole('button', { name: 'Going', exact: true }).click();
+    await expect(answer.getByRole('button', { name: 'Going', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(async () => (await eventsIn(page, '2027-04-21', '2027-04-22')).find((e) => e.id === m.id) as unknown as { myStatus: string } | undefined).toMatchObject({ myStatus: 'accepted' });
+    await card.getByRole('button', { name: 'Close', exact: true }).click();
+    // The calendar panel is a sheet too.
+    await page.getByRole('button', { name: 'Calendars', exact: true }).click();
+    const sheet = page.locator('.oc-panel-body');
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toHaveAttribute('role', 'dialog');
+    const sb = (await sheet.boundingBox())!;
+    expect(Math.round(sb.y + sb.height)).toBe(page.viewportSize()!.height);
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+    // Swipe the strip left for the next week.
+    const s = (await strip.boundingBox())!;
+    await page.mouse.move(s.x + s.width - 20, s.y + s.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(s.x + 40, s.y + s.height / 2, { steps: 6 });
+    await page.mouse.up();
+    await expect(page).toHaveURL(/w=2027-04-26/);
+    expect(await overflow(page)).toEqual([]);
+  } finally {
+    await removeMeeting(page, m.id);
+  }
+  expect(errors).toEqual([]);
 });

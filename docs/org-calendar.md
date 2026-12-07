@@ -175,41 +175,65 @@ account's sign-in during integration QA.
 `/calendar` (sidebar **Calendar**, under Events) shows all four calendars in one view, in the
 viewer's time zone (Settings), weeks starting on Monday.
 
-- **Top bar:** Today, ‹ ›, the period, a Month/Week switch and **+ Create**. The view and period
-  live in the URL (`?view=week&w=2027-03-08`, `?m=2027-03`), so links and Back work.
-- **Left rail:** a small month to jump to a date, then one checkbox per calendar (in its hue;
-  Weekly Programs and Events are marked locked) and three dashboard overlays from
+The look is "Ink and Paper": hairline grid lines, quiet headers, no frame around the grid, and
+items as a soft tint of their calendar's hue with a coloured dot and dark text.
+
+- **Top bar:** the month as the title, the week and time zone under it, Today, ‹ ›, the
+  **Week / Month / Agenda** tabs and **New**. Week is the default. The last view chosen is kept
+  in this browser (`localStorage` `cseed-orgcal-view`); a `?view=` link still wins. The period
+  lives in the URL (`?view=week&w=2027-03-08`, `?view=month&m=2027-03`), so links and Back work.
+  A link to one item (`?id=`, as in Google event descriptions) moves to that item's week or month.
+- **Left panel:** a small month to jump to a date, **My meetings only**, one swatch per calendar
+  (Weekly Programs and Events carry a lock) and three dashboard overlays from
   `/api/calendar/feed`: design deadlines, purchase deadlines and Buildspace check-ins. All are on
-  by default; the choice is kept in this browser (`localStorage` `cseed-orgcal-toggles`).
-  Overlays stay on this page and are never sent to Google. They draw as outlined chips in
-  amber (design), green (purchases) or neutral ink (check-ins), colours no calendar uses.
-  Same-day overlay items from one source collapse into one entry ("Weekly check-in due (10)")
-  whose card lists each with a link.
-- **Month:** up to three chips per day, then "+n more" (opens that week). **Week:** an hour grid
-  with overlapping meetings side by side, an all-day band for all-day meetings and tentative
-  ranges (dashed, "Tentative ·", spanning their days), and a red now-line. **Phone:** the
-  calendar list is folded and both views read as an agenda list.
-- **Create:** click an empty week slot (prefills that day and half hour), a month day, or
-  + Create. Slot clicks are mouse and touch only; keyboard users use + Create or a month day's
-  number (a button named "New meeting on <date>"). The drawer has calendar (Internal/External only), title, date and time or **No set
-  date yet** (an inclusive earliest/latest range), all day, repeat (daily, weekly, every 2 weeks,
-  monthly, optional until date; other pulled rules are kept as "Custom"), invitees (subteams and
-  officers from `/api/lookups`, plus typed emails), **Send invites** (defaults on for External,
-  off for Internal until you change it), reminders, location and description.
-- **Open an item:** a card with when, repeat, location, invitees and reminders. Internal/External
-  meetings offer Edit and Delete (delete asks first). Editing a repeating meeting edits the
-  series from any occurrence: the drawer shows the series' own date and times
-  (`seriesStartsAt`/`seriesEndsAt`) and says when it starts. Only changed fields are sent; a
-  new time applies to every occurrence on the series' original date. The date field is locked;
-  **Move series start** unlocks it, warns that earlier occurrences are removed, and only then
-  is `moveSeriesStart` sent. Weekly Programs and Events items are read-only and link to their source ("Open
-  program" / "Open event"); `?edit=` on a locked item does not open the editor.
+  by default; the choice is kept in this browser (`cseed-orgcal-toggles`). Overlays stay on this
+  page and are never sent to Google; they draw outlined in amber, green or neutral ink. Same-day
+  overlay items from one source collapse into one entry ("Weekly check-in due (10)"). The Google
+  sync state is a line at the foot of the panel.
+- **Folding the panel:** its collapse button folds it to a thin icon rail, like the main
+  navigation's rail. The rail keeps a button to open it again, a date picker, **My meetings only**
+  and one swatch per calendar, so what shows can still change. The state is kept in this browser
+  (`cseed-orgcal-rail`). Below 1100px wide the panel starts folded.
+- **Week:** an hour grid that fills the page's height and scrolls inside itself when it can't, an
+  all-day band for all-day meetings and tentative ranges (dashed, "Tentative ·"), and an ink
+  now-line. Overlapping meetings **cascade**: each later one steps right of the one still running
+  and sits on top, so every title stays readable. **Month:** up to three items a day, then
+  "n more" (opens that week; the remembered view stays). A range of several days is one bar
+  across each week row. **Agenda:** a day strip with dots on busy days over the week's
+  items, day by day (start and end on the left, the place under the title); picking a day
+  scrolls to it.
+- **Phone:** always the agenda, under one header row (filter, Today, **+**). Swipe the day strip
+  (or use ‹ ›) for another week. The panel opens as a bottom sheet from the filter button.
+- **Create:** click an empty week slot for an hour, drag down a day for any length (30-minute
+  steps), click a month day, or press **New**. Each opens the same small draft card beside the
+  draft block: a large title, then rows of chips for date and time, repeat and all day, the
+  calendar, guests (**Add guests or a subteam**: subteams, officers from `/api/lookups` and typed
+  emails), the place, notes (the rich text description) and **Email invitations** (on by default). **More options**
+  holds **No set date yet** and reminders. The editor closes only from Close, Cancel or Save, so
+  Esc or a stray click never loses what was typed. Slot
+  clicks and drags are pointer only; keyboard users press **New** or a month day's number (a
+  button named "New meeting on <date>"). `?new=` carries the draft (`2027-03-10T14:00-15:30`).
+- **Open an item:** a compact card beside it (Google Calendar style), or a bottom sheet on a
+  phone. No side drawer. It shows the title, time and repeat, calendar, location, the start of the
+  description, the guests with their answers, and icon buttons: Edit and Delete (Internal and
+  External meetings), Copy link, Open in Google Calendar (when synced) and Close. Esc, Close or a
+  click outside closes it and focus returns to the item. Edit turns it into the editor in place.
+  Invited officers answer **Going / Maybe / Not going** from the card ([officer delivery modes](#officer-delivery-modes)
+  has the rules); on a phone the three are one segmented pill. Invitations from outside the club
+  are answered in Google.
+- **Editing:** a repeating meeting is edited as a series from any occurrence: the editor shows the
+  series' own date and times (`seriesStartsAt`/`seriesEndsAt`) and says when it starts. Only
+  changed fields are sent; a new time applies to every occurrence on the series' original date.
+  The date field is locked; **Move series start** unlocks it, warns that earlier occurrences are
+  removed, and only then is `moveSeriesStart` sent. Weekly Programs and Events items are
+  read-only and link to their source ("Open program" / "Open event"); `?edit=` on a locked item
+  does not open the editor. Delete asks first.
 - **States:** loading and error use the shared states; an empty period (counting only the days
-  on screen) offers Create. Every role gets a notice from the calendars response's
+  on screen) offers Create. Every role sees the sync line from the calendars response's
   `googleConnected`/`syncProblem` flags: not connected or revoked (meetings save here, but
   nothing reaches Google and no invites go out), or connected with a failed last sync.
-  With **Manage connections** the notice links to the card in Settings → Advanced; everyone else
-  reads "Ask someone with Manage connections to connect Google Calendar" (or "tell someone with
+  With **Manage connections** it links to the card in Settings → Advanced; everyone else reads
+  "Ask someone with Manage connections to connect Google Calendar" (or "tell someone with
   Manage connections" for a failing sync).
 
 ### Settings → Advanced → Google connectors → org Google Calendar (Manage connections)
@@ -235,11 +259,13 @@ no org account) and checks the real status loads. Screenshots:
 `docs/evidence/org-calendar/settings-org-google-*.png`.
 
 Code: `web/src/pages/calendar.astro` → `ui/pages/CalendarPage.tsx` → `ui/views/calendar/*`
-(`CalendarView`, `MeetingForm`, `ItemCard`, `MiniMonth`); pure helpers in `lib/orgcal.ts`. The
-month and week grids are shared with the Events page in `ui/components/calendar/`
-(`MonthView`, `WeekView`, `layout.ts` for bucketing, overlap columns and span clipping) and
-`styles/calendar.css`. Tests: `web/tests/calendar.spec.ts` (phone, tablet, desktop) and the
-"org calendar" cases in `tests/unit.spec.ts`. Screenshots: `docs/evidence/org-calendar/`.
+(`CalendarView`, `CalendarPanel`, `WeekGrid`, `MonthGrid`, `AgendaView`, `ItemCard`, `MeetingForm`,
+`MiniMonth`), the card shell `ui/components/calendar/AnchoredCard.tsx`, styles in
+`styles/org-calendar.css`, and pure helpers in `lib/orgcal.ts` and `ui/components/calendar/layout.ts`
+(`cascade`, span clipping, bucketing). The Events page keeps its own `MonthView`/`WeekView` and
+`styles/calendar.css`. Tests: `web/tests/calendar.spec.ts` (phone, tablet, desktop) and the "org
+calendar" cases in `tests/unit.spec.ts`. Screenshots: `docs/evidence/org-calendar/` and
+`docs/evidence/calendar-redesign/`.
 
 ## Retired personal sync
 
