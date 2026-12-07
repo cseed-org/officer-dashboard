@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -153,6 +154,45 @@ func TestIngestedEventStatusWithoutHosts(t *testing.T) {
 	saved := e.mustOK(e.do("PATCH", path, save, e.officer()))
 	if ids(saved, "hostTeams") != "team-events" || saved.str("event", "host", "id") != "user-ava" {
 		t.Fatalf("saved %s", saved.Raw)
+	}
+}
+
+// statusOnly must see every field of eventInput: a field added without updating it would let
+// a status-only PATCH carry that change past the lead and host team rules (D-53).
+func TestStatusOnlyCoversEveryEventField(t *testing.T) {
+	var base eventInput
+	base.Status.Set = true
+	if !base.statusOnly() {
+		t.Fatal("status alone is not status-only")
+	}
+	typ := reflect.TypeOf(base)
+	for i := 0; i < typ.NumField(); i++ {
+		name := typ.Field(i).Name
+		if name == "Status" {
+			continue
+		}
+		f := reflect.ValueOf(&base).Elem().Field(i)
+		// Each way the field can be sent: a validate.Field's Set, or each Set flag of hostInput.
+		var flags []string
+		switch {
+		case f.Kind() == reflect.Struct && f.FieldByName("Set").IsValid():
+			flags = []string{"Set"}
+		case f.Type() == reflect.TypeOf(hostInput{}):
+			for j := 0; j < f.NumField(); j++ {
+				if f.Field(j).Kind() == reflect.Bool {
+					flags = append(flags, f.Type().Field(j).Name)
+				}
+			}
+		default:
+			t.Fatalf("eventInput.%s: unknown field type %s; teach statusOnly and this test about it", name, f.Type())
+		}
+		for _, flag := range flags {
+			in := base
+			reflect.ValueOf(&in).Elem().Field(i).FieldByName(flag).SetBool(true)
+			if in.statusOnly() {
+				t.Errorf("statusOnly ignores eventInput.%s.%s", name, flag)
+			}
+		}
 	}
 }
 
