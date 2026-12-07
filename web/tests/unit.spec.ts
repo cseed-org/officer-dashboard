@@ -5,6 +5,7 @@ import { byDesigner, designMoveTargets, designStats, designTool, laneOf, laneTar
 import type { CalendarFeedItem, DesignRequestItem } from '../src/lib/contracts';
 import { isGradMonth, isLinkedIn } from '../src/lib/profileRules';
 import { normalizeHref } from '../src/lib/routes';
+import { listUrl, pageOf, recordAt, recordHref, routeFor } from '../src/lib/records';
 import { sanitizeResults } from '../src/lib/search';
 import { internalPath, internalRoute, safeImageUrl, safeUrl } from '../src/lib/url';
 import { migrateLayout, moveTo, nearestSize } from '../src/ui/widgets/layout';
@@ -630,4 +631,20 @@ test('org calendar: the remembered view and the overlap cascade', () => {
     { depth: 1, z: 2, room: 1 },
   ]);
   expect(cascade([])).toEqual([]);
+});
+
+test('D-51: record links map to their list page and panel parameter, and back', () => {
+  expect(recordAt('/events/ev-1')).toMatchObject({ id: 'ev-1', route: { list: '/events', param: 'id' } });
+  expect(recordAt('/requests/a%20b/')).toMatchObject({ id: 'a b', route: { list: '/finance', param: 'id' } });
+  expect(recordAt('/buildspace/projects/bs-moss')).toMatchObject({ id: 'bs-moss', route: { param: 'project' } });
+  expect(recordAt('/buildspace/bs-person-01')).toMatchObject({ id: 'bs-person-01', route: { param: 'person' } });
+  for (const p of ['/events', '/events/', '/events/import', '/requests/new', '/buildspace/projects', '/finance/x', '/events/a/b', '/events/.env', '/events/%E0%A4%A']) expect(recordAt(p), p).toBeNull();
+  expect(pageOf('/requests/r1')).toBe('/finance');
+  expect(pageOf('/events/')).toBe('/events');
+  expect(listUrl(new URL('/buildspace/programs/p1?x=1', O)).href).toBe(`${O}/buildspace-launchpad?x=1&tab=programs&program=p1`);
+  expect(listUrl(new URL('/finance?tab=reports', O)).href).toBe(`${O}/finance?tab=reports`);
+  const programs = routeFor('/buildspace-launchpad', 'program')!;
+  expect(recordHref(programs, 'p 1', new URLSearchParams('tab=programs&program=p&view=list'))).toBe('/buildspace/programs/p%201?view=list');
+  expect(routeFor('/finance/', 'id')?.prefix).toBe('/requests');
+  expect(routeFor('/events', 'new')).toBeUndefined();
 });
