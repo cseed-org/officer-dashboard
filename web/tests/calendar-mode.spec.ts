@@ -47,7 +47,9 @@ for(const theme of ['light','dark'] as const) {
     await expect(page.locator('.onb[data-step="4"]')).toBeVisible();
     const panel=page.locator('[data-calendar-invites]');await expect(panel).toBeVisible();
     await panel.getByRole('radio',{name:/^CSEED calendar/}).check();await expect(panel).toContainText('Creating');
-    await page.evaluate(()=>window.scrollTo(0,0));await shot(page,'onboarding',info.project.use.viewport!.width,theme);
+    await page.locator('#step-title').scrollIntoViewIfNeeded();
+    await expect(page.locator('#step-title')).toBeInViewport();
+    await shot(page,'onboarding',info.project.use.viewport!.width,theme);
     await panel.getByRole('radio',{name:/^Invites /}).check();
     await page.request.post('/api/me/onboarding/complete');
   });
