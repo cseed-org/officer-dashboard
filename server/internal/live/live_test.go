@@ -159,6 +159,22 @@ func TestDraftsReachOnlyPeersOnTheSameRecord(t *testing.T) {
 	}
 }
 
+func TestTypingAfterLeaveRequiresRejoin(t *testing.T) {
+	_, srv := testHub(t)
+	ada, bo := open(t, srv, "ada"), open(t, srv, "bo")
+	for _, op := range []string{"join", "leave"} {
+		if code := post(t, srv, "ada", Op{Conn: ada.conn, Record: "event:open", Op: op}); code != 204 {
+			t.Fatalf("%s: %d", op, code)
+		}
+	}
+	post(t, srv, "bo", Op{Conn: bo.conn, Record: "event:open", Op: "join"})
+	cleanup := Op{Conn: ada.conn, Record: "event:open", Op: "typing", Field: "description"}
+	if code := post(t, srv, "ada", cleanup); code != 409 {
+		t.Fatalf("field cleanup after leave: %d", code)
+	}
+	bo.quiet()
+}
+
 func TestJoinAsksThePermissionCheck(t *testing.T) {
 	_, srv := testHub(t)
 	ada, cy := open(t, srv, "ada"), open(t, srv, "cy")

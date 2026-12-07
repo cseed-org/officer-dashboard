@@ -88,7 +88,8 @@ class LiveClient {
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private watchdog: ReturnType<typeof setInterval> | null = null;
   private lastSeen = 0;
-  private records = new Map<string, { refs: number; joined: boolean; peers: Map<string, Peer & { field: string }>; subs: Set<() => void> }>();
+  private records = new Map<string, { refs: number; membership: { joined: boolean } | null; peers: Map<string, Peer & { field: string }>; subs: Set<() => void> }>();
+  private pending = new Map<string, Promise<void>>();
   private mine = new Map<string, Mine>();
   private saves = new Map<string, Saved>();
   private ownSaves = new Map<string, { text: string; at: number }>();
@@ -104,13 +105,13 @@ class LiveClient {
   subscribe(record: string, cb: () => void): () => void {
     let r = this.records.get(record);
     if (!r) {
-      r = { refs: 0, joined: false, peers: new Map(), subs: new Set() };
+      r = { refs: 0, membership: null, peers: new Map(), subs: new Set() };
       this.records.set(record, r);
     }
     r.refs++;
     r.subs.add(cb);
     if (this.idleTimer) clearTimeout(this.idleTimer), (this.idleTimer = null);
-    if (this.conn && !r.joined) void this.join(record);
+    if (this.conn && !r.membership) this.join(record);
     else if (!this.ctl && !this.retryTimer) this.connect(false);
     return () => {
       const cur = this.records.get(record);
@@ -119,7 +120,7 @@ class LiveClient {
       if (--cur.refs > 0) return;
       this.records.delete(record);
       for (const m of [this.mine, this.saves, this.ownSaves]) for (const k of [...m.keys()]) if (k.startsWith(record + '\n')) m.delete(k);
-      if (this.conn && cur.joined) void this.post({ op: 'leave', record });
+      if (cur.membership) this.send(record, cur.membership, { op: 'leave', record });
       if (!this.records.size) this.idleTimer = setTimeout(() => this.close(), IDLE_CLOSE);
     };
   }
@@ -163,10 +164,11 @@ class LiveClient {
     const send = () => {
       this.sendTimers.delete(key);
       const m = this.mine.get(key);
-      if (!m || !this.conn || !this.records.get(record)?.joined) return;
-      const sent = this.post({ op: 'typing', record, field, editing: m.editing, text: m.text, saved: m.saved });
+      const membership = this.records.get(record)?.membership;
+      if (!m || !membership) return;
+      this.send(record, membership, { op: 'typing', record, field, editing: m.editing, text: m.text, saved: m.saved });
       // Saved after leaving the field: once peers have the save, the draft is done with.
-      if (m.saved && !m.editing) void sent.then(() => this.mine.has(key) || this.post({ op: 'typing', record, field, editing: false, saved: false }));
+      if (m.saved && !m.editing) this.send(record, membership, { op: 'typing', record, field, editing: false, saved: false });
       if (m.saved) m.saved = false;
       if (!m.editing && !m.saved) this.mine.delete(key);
     };
@@ -178,15 +180,36 @@ class LiveClient {
     this.records.get(record)?.subs.forEach((cb) => cb());
   }
 
-  private async join(record: string) {
+  // A reopened record must wait for the previous subscription's leave, even on the same tab.
+  private enqueue(record: string, run: () => Promise<void>) {
+    const conn = this.conn;
+    const next = (this.pending.get(record) ?? Promise.resolve()).then(() => {
+      if (conn && this.conn === conn) return run();
+    });
+    this.pending.set(record, next);
+    void next.then(() => {
+      if (this.pending.get(record) === next) this.pending.delete(record);
+    });
+  }
+
+  private send(record: string, membership: { joined: boolean }, body: Record<string, unknown>) {
+    this.enqueue(record, async () => {
+      if (membership.joined) await this.post(body);
+    });
+  }
+
+  private join(record: string) {
     const r = this.records.get(record);
     if (!r || !this.conn) return;
-    r.joined = true;
-    const ok = await this.post({ op: 'join', record });
-    if (!ok) r.joined = false;
-    // Resend open drafts after a reconnect.
+    const membership = { joined: false };
+    r.membership = membership;
+    this.enqueue(record, async () => {
+      membership.joined = await this.post({ op: 'join', record });
+      if (!membership.joined && r.membership === membership) r.membership = null;
+    });
+    // Snapshot open drafts now so edits during the join follow them in order.
     for (const m of this.mine.values())
-      if (m.record === record && this.conn && r.joined && m.editing) void this.post({ op: 'typing', record, field: m.field, editing: true, text: m.text, saved: false });
+      if (m.record === record && m.editing) this.send(record, membership, { op: 'typing', record, field: m.field, editing: true, text: m.text, saved: false });
   }
 
   private async post(body: Record<string, unknown>): Promise<boolean> {
@@ -221,8 +244,9 @@ class LiveClient {
   private drop() {
     this.conn = null;
     this.saves.clear();
+    this.pending.clear();
     for (const [rec, r] of this.records) {
-      r.joined = false;
+      r.membership = null;
       if (r.peers.size) {
         r.peers.clear();
         this.notify(rec);

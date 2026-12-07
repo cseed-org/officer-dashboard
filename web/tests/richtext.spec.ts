@@ -351,12 +351,17 @@ test.describe('Live client', () => {
       notes.editing(false);
       notes.saved('Prefers mornings');
       expect(notes.ownSave()?.text).toBe('Prefers mornings');
+      // Saving closes the form immediately. Reopening it must follow the save, cleanup and leave.
+      off();
+      const reopened = notes.subscribe(() => {});
+      await expect.poll(() => posts.slice(-4).map((p) => p.op)).toEqual(['typing', 'typing', 'leave', 'join']);
       await expect.poll(() => posts.filter((p) => p.field === 'notes').slice(-2)).toEqual([
         expect.objectContaining({ op: 'typing', editing: false, saved: true, text: 'Prefers mornings' }),
         expect.objectContaining({ op: 'typing', editing: false, saved: false }),
       ]);
       expect(posts.filter((p) => p.field === 'outreach' && p.saved)).toEqual([]);
-      off();
+      reopened();
+      await expect.poll(() => posts.at(-1)?.op).toBe('leave');
     } finally {
       globalThis.fetch = realFetch;
     }

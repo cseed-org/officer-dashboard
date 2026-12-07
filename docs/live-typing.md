@@ -60,7 +60,8 @@ browser tab ── GET  /api/live  (one event stream per tab) ──▶ internal
   peer's tab closes. A `: ping` comment every 25 s keeps proxies from closing it; `retry: 3000`.
 - **Ops.** `POST /api/live` with `{conn, op, record, field?, editing?, text?, saved?}`. `join`
   answers with the drafts already open on the record; `typing` needs a join first (409).
-  Drafts are sent at most every ~300 ms. Unknown `conn` is 404 (the client reconnects), too
+  The tab waits for the join response before sending field updates and finishes pending saves
+  before leaving or rejoining that record. Drafts are sent at most every ~300 ms. Unknown `conn` is 404 (the client reconnects), too
   large 413, too fast 429.
 - **Saves.** Once a form's write succeeds, it calls `presence.saved(text)`, which sends the
   text as `saved`; a failed or cancelled save sends nothing. A tab with no local edits takes it

@@ -1,5 +1,5 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
-import { devSignIn, openDialog } from './helpers';
+import { expect, test, type Browser, type Page, type Request } from '@playwright/test';
+import { devSignIn, openDialog, watchErrors } from './helpers';
 
 /**
  * The Notion-style editor in a real browser, and live typing between two officers in two
@@ -90,6 +90,40 @@ test('the editor turns Markdown shortcuts, the slash menu and pasted Markdown in
   } finally {
     await a.page.request.delete(`/api/contacts/${c.id}`);
     await a.ctx.close();
+  }
+});
+
+test('a draft typed while the record join is pending reaches the other officer', async ({ browser }) => {
+  const a = await officer(browser, 'coordinator');
+  const b = await officer(browser, 'officer');
+  const ev = await newEvent(a.page);
+  const errors = watchErrors(a.page);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const isJoin = (r: Request) =>
+    r.method() === 'POST' && r.url().endsWith('/api/live') &&
+    r.postDataJSON().op === 'join' && r.postDataJSON().record === `event:${ev.id}`;
+  try {
+    const watching = b.page.waitForResponse((r) => isJoin(r.request()) && r.ok());
+    await b.page.goto(`/events?id=${ev.id}`);
+    await watching;
+    await a.page.route('**/api/live', async (route) => {
+      if (isJoin(route.request())) await gate;
+      await route.continue();
+    });
+    const joining = a.page.waitForRequest(isJoin);
+    await a.page.goto(`/events?edit=${ev.id}`);
+    await joining;
+    const desc = editorIn(openDialog(a.page), /^Description/);
+    await desc.fill('Draft during join');
+    release();
+    await expect(b.page.locator('[data-event-description]')).toContainText('Draft during join');
+    expect(errors).toEqual([]);
+  } finally {
+    release();
+    await a.page.request.delete(`/api/events/${ev.id}`);
+    await a.ctx.close();
+    await b.ctx.close();
   }
 });
 
