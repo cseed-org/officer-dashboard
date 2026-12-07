@@ -51,7 +51,7 @@ test('calendar: month, week and agenda show meetings; toggles hide calendars and
     await settle(page);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Calendar');
     await expect(page.locator('#orgcal-period')).toContainText('March 2027');
-    const toggles = page.locator('.orgcal-toggle input');
+    const toggles = page.locator('.orgcal-toggle:not([data-mine]) input');
     if (phone(info.project.name)) {
       // Phones fold the calendar list above the agenda.
       await expect(page.locator('details.orgcal-filters')).not.toHaveAttribute('open', '');
@@ -64,6 +64,8 @@ test('calendar: month, week and agenda show meetings; toggles hide calendars and
     // Everything is on by default, overlays included.
     await expect(toggles).toHaveCount(7);
     for (const box of await toggles.all()) await expect(box).toBeChecked();
+    // "My meetings only" starts off (#188).
+    await expect(page.locator('[data-mine] input')).not.toBeChecked();
 
     // Month → week (segmented), then ‹ › and Today keep the URL in step.
     await page.getByRole('group', { name: 'Calendar view' }).getByRole('button', { name: 'Week' }).click();

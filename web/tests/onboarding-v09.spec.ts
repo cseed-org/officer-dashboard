@@ -47,8 +47,8 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   await stage(page, 1);
   await expect(page.locator('#step-title')).toBeFocused();
   // An ordered stepper of six named steps: the five saved stages and the review.
-  await expect(page.locator('ol.onb-progress > li')).toHaveCount(6);
-  await expect(page.locator('ol.onb-progress > li')).toHaveText([/Details\s*Current/, /About you\s*Not started/, /Your role\s*Not started/, /Calendar\s*Not started/, /Widgets\s*Not started/, /Review\s*Not started/]);
+  await expect(page.locator('ol.onb-progress > li')).toHaveCount(5);
+  await expect(page.locator('ol.onb-progress > li')).toHaveText([/Details\s*Current/, /About you\s*Not started/, /Your role\s*Not started/, /Widgets\s*Not started/, /Review\s*Not started/]);
   await expect(page.locator('#step-title')).toHaveText('Your details');
   await expect(page.locator('[data-step-required]')).toContainText('a phone number and your birthday');
   await expect(page.locator('[data-onb-user]')).toHaveText('Signed in as Quinn Intake');
