@@ -19,6 +19,7 @@ import (
 	"officerdashboard/internal/cfsync"
 	"officerdashboard/internal/cloudflare"
 	"officerdashboard/internal/files"
+	"officerdashboard/internal/live"
 	"officerdashboard/internal/lumasync"
 	"officerdashboard/internal/notify"
 	"officerdashboard/internal/notion"
@@ -65,6 +66,9 @@ type Config struct {
 	// OrgCalendarPersonalMode (ORG_CALENDAR_PERSONAL_MODE=1) offers officers the CSEED
 	// calendar delivery mode. Off by default until its operator live check passes.
 	OrgCalendarPersonalMode bool
+	// LiveTypingOff (LIVE_TYPING=off) turns the live typing channel off: /api/live answers 404
+	// and the editors work without presence.
+	LiveTypingOff bool
 	// Google syncs officers' Google Calendars; nil when the OAuth client is not configured.
 	Google *calendar.Google
 	// Notion drafts each event's Notion page. TODO(notion): only the stub exists so far.
@@ -181,6 +185,8 @@ type Server struct {
 	orgNeedsReauth bool
 	orgFailures    int
 	orgRetryAt     time.Time
+	// typing is the live typing hub (live.go); nil when LIVE_TYPING=off.
+	typing *live.Hub
 	// The last Drive usage measurement, shown by the Settings status (drive.go).
 	driveUsageMu sync.Mutex
 	driveUsage   *driveUsageSnap
@@ -214,6 +220,9 @@ func New(cfg Config) *Server {
 	}
 	s := &Server{cfg: cfg, db: cfg.DB, log: cfg.Log, mcpInFlight: make(chan struct{}, mcpGlobalInFlight), mcpGrantInFlight: map[string]int{}}
 	s.startedAt = cfg.Now()
+	if !cfg.LiveTypingOff {
+		s.typing = live.New(s.liveAllow)
+	}
 	cfg.Alerts.DiscordEnabled = s.discordEnabled
 	s.trustedProxies = cfg.TrustedProxies
 	if s.trustedProxies == nil {

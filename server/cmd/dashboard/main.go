@@ -162,6 +162,7 @@ type settings struct {
 	ReceiptsDir                      string
 	OrgCalendarPushOff               bool // ORG_CALENDAR_PUSH=off
 	OrgCalendarPersonalMode          bool // ORG_CALENDAR_PERSONAL_MODE=1
+	LiveTypingOff                    bool // LIVE_TYPING=off
 	DevAuth                          bool
 	DevAuthKey                       string
 	TolerancePercent, ToleranceCents string
@@ -218,6 +219,7 @@ func loadSettings(fs *flag.FlagSet, args []string, getenv func(string) string) (
 	s.ReceiptsDir = env("RECEIPTS_DIR", "")
 	s.OrgCalendarPushOff = strings.EqualFold(env("ORG_CALENDAR_PUSH", ""), "off")
 	s.OrgCalendarPersonalMode = env("ORG_CALENDAR_PERSONAL_MODE", "") == "1"
+	s.LiveTypingOff = strings.EqualFold(env("LIVE_TYPING", ""), "off")
 	s.ManagedDir, s.Host = env(managed.EnvDir, ""), map[string]string{}
 	for _, key := range managed.Keys() {
 		if getenv(hostValuesKey) == "1" {
@@ -335,6 +337,7 @@ func buildServer(s settings, db *store.DB, log *slog.Logger) (*api.Server, error
 		Tolerance: purchases.ToleranceFromEnv(s.TolerancePercent, s.ToleranceCents),
 		DevAuth:   s.DevAuth, DevAuthKey: s.DevAuthKey,
 		OrgCalendarPushOff: s.OrgCalendarPushOff, OrgCalendarPersonalMode: s.OrgCalendarPersonalMode,
+		LiveTypingOff: s.LiveTypingOff,
 	}
 	if s.DevAuth && !api.DevBuild {
 		log.Warn("DEV_AUTH=1 is ignored: this binary was not built with -tags dev, so /auth/dev does not exist")
@@ -475,6 +478,8 @@ func serve(args []string, getenv func(string) string, log *slog.Logger) error {
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 60 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 2 * time.Minute,
 		MaxHeaderBytes: 1 << 16,
 	}
+	// Live typing streams stay open until the tab closes; end them so Shutdown can finish.
+	httpSrv.RegisterOnShutdown(srv.CloseLive)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	// Resolve the server's current Drive each pass so Settings connections and
