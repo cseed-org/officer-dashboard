@@ -1,9 +1,9 @@
 import type { ComponentChildren } from 'preact';
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { api } from '../../../lib/api/client';
 import { addDays, longDay, pacificParts, timeRange } from '../../../lib/calendar';
 import type { CalendarFeedItem, CalendarFeedSource, OrgCalendar, OrgCalendarEvent, OrgInvitee } from '../../../lib/contracts';
-import { rangeText, reminderText, repeatText } from '../../../lib/orgcal';
+import { canRSVP, occurrenceKey, rangeText, reminderText, repeatText } from '../../../lib/orgcal';
 import { internalPath } from '../../../lib/url';
 import { effectiveTimezone } from '../../../lib/timezone';
 import { errorMessage, Notice } from '../../components/states';
@@ -104,7 +104,7 @@ export function ItemCard({
         <Fact label="Email invitations">{e.sendInvites ? 'On: Google emails guests' : 'Off: guests are added silently'}</Fact>
       </dl>
       {e.description && <p class="orgcal-desc">{e.description}</p>}
-      {e.myStatus !== null && <RSVPButtons event={e} onChanged={onChanged} />}
+      {canRSVP(e) && <RSVPButtons key={occurrenceKey(e)} event={e} onChanged={onChanged} />}
       {locked ? (
         <>
           <Notice tone="info">
@@ -189,6 +189,7 @@ function Answers({ event: e }: { event: OrgCalendarEvent }) {
 function RSVPButtons({event:e,onChanged}:{event:OrgCalendarEvent;onChanged?: (e:OrgCalendarEvent)=>void}) {
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState(e.myStatus);
+  useEffect(()=>setStatus(e.myStatus),[e.myStatus]); // a pull can change the answer while the card is open
   const [error,setError]=useState<string|null>(null);
   const answer=async(status:'accepted'|'declined'|'tentative')=>{
     setBusy(true);setError(null);

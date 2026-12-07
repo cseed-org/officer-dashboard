@@ -94,6 +94,9 @@ func (c *Ctx) orgRSVP() error {
 	if err != nil {
 		return err
 	}
+	if c.Token != nil || c.Agent != "" {
+		return forbidden("Answer invitations from your own dashboard session, not through a token or agent")
+	}
 	var status validate.Field[string]
 	if err = c.jsonBody(func(r *validate.Reader) {
 		status = r.Str("status", validate.S{Req: true, Enum: []string{"accepted", "declined", "tentative"}})
@@ -368,7 +371,9 @@ func (s *Server) reconcileOfficerCalendar(ctx context.Context, client orgcal.Cli
 			}
 			page = list.NextPageToken
 		}
+		action := "calendar.recovered"
 		if c.GoogleCalendarID == nil {
+			action = "calendar.created"
 			var out struct {
 				ID string `json:"id"`
 			}
@@ -383,12 +388,12 @@ func (s *Server) reconcileOfficerCalendar(ctx context.Context, client orgcal.Cli
 		if err := save(); err != nil {
 			return err
 		}
-		if err := s.personalAudit(ctx, *c, "calendar.created"); err != nil {
+		if err := s.personalAudit(ctx, *c, action); err != nil {
 			return err
 		}
 	}
 	c.CalendarName = name
-	if c.SharedTo != nil && *c.SharedTo != *c.Email {
+	if c.SharedTo != nil && !strings.EqualFold(*c.SharedTo, *c.Email) {
 		if err := removeShare(); err != nil {
 			return err
 		}

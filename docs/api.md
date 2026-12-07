@@ -1202,7 +1202,8 @@ These endpoints are available during officer onboarding. Invites is the default.
 
 `POST /api/orgcal/events/{id}/rsvp` accepts a `status` of `accepted`, `declined` or `tentative`
 and returns `{ok:true}` after queuing the current invited officer's answer. It requires
-an officer session; tokens cannot answer as their creator. A non-invitee is 403.
+an officer session: service tokens and MCP agents get 403. A non-invitee, or an invitee of
+a draft or tentative Event (its invites are held), is 403.
 
 `GET /api/settings/officer-calendars` returns an `officers` array containing `userId`, `name`,
 `mode`, `active`, `email`, `googleCalendarId`, `sharedTo`, `state`, `offboardedAt` and

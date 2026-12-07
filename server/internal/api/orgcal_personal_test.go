@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -227,5 +229,56 @@ func TestPersonalCalendarExplicitEmailKeepsItsAnswer(t *testing.T) {
 	g, _ = f.event("internal", gid)
 	if g.Attendees[0].ResponseStatus != "tentative" {
 		t.Fatal(g.Attendees)
+	}
+}
+
+func TestOrgQuotaHoldbackStillPulls(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Held writes", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
+	e.srv.orgRunMu.Lock()
+	e.srv.orgQuotaUntil = e.clock.Add(time.Hour)
+	e.srv.orgRunMu.Unlock()
+	f.rsvp("internal", e.orgGoogleID(id), "priya@example.org", "accepted")
+	e.syncOrg(6 * time.Minute)
+	r := e.mustOK(e.get("/api/orgcal/events?from=2026-11-24&to=2026-11-25", e.as("user-priya")))
+	if r.str("events", 0, "myStatus") != "accepted" {
+		t.Fatal("quota holdback stopped the pull:", string(r.Raw))
+	}
+}
+
+func TestOrgRSVPRefusesAgents(t *testing.T) {
+	e, _ := orgGoogleEnv(t)
+	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Agent answer", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
+	u, err := e.db.Read().UserByID(context.Background(), "user-priya")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The principal MCP dispatches with when an agent acts as the officer.
+	mux := http.NewServeMux()
+	e.srv.routes(mux)
+	req := httptest.NewRequest("POST", "http://localhost:8090/api/orgcal/events/"+id+"/rsvp", strings.NewReader(`{"status":"accepted"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req = req.WithContext(context.WithValue(req.Context(), principalKey{}, principal{user: u, agentID: "grant-1"}))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != 403 || e.auditCount("orgcal.rsvp_changed", id) != 0 {
+		t.Fatal(rec.Code, rec.Body)
+	}
+	e.mustOK(e.post("/api/orgcal/events/"+id+"/rsvp", map[string]any{"status": "accepted"}, e.as("user-priya")))
+}
+
+func TestPersonalCalendarMarkerRecoveryAndCaseOnlyEmail(t *testing.T) {
+	e, f := orgGoogleEnv(t)
+	e.mustOK(e.do("PUT", "/api/me/calendar", map[string]any{"mode": "calendar"}, e.as("user-priya")))
+	e.srv.WaitBackground()
+	// A create whose local commit was lost, and a share recorded in another case.
+	e.exec(`UPDATE officer_calendars SET google_calendar_id=NULL, shared_to=upper(shared_to), next_attempt_at=0 WHERE user_id='user-priya'`)
+	f.clear()
+	e.syncOrg(time.Minute)
+	if len(f.writes("POST", "/calendars")) != 0 || len(f.writes("DELETE", "/acl/")) != 0 {
+		t.Fatal("recreated or reshared the calendar")
+	}
+	if e.auditCount("calendar.created", "user-priya") != 1 || e.auditCount("calendar.recovered", "user-priya") != 1 {
+		t.Fatal("recovery audited as a create")
 	}
 }

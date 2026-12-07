@@ -270,9 +270,9 @@ Settings shows Creating, Ready or Problem. Manage connections also grants an Off
 calendars section in Settings listing delivery modes and health, with Repair and Refresh.
 Repair schedules a reconcile; it cannot bypass Google's quota holdback. The sync loop
 reconciles changes each minute and checks calendar existence, name and reader access daily.
-It recovers ambiguous creates by a calendar description marker, repairs missing ACLs or
-calendars, renames on name changes, and removes the previous share before re-sharing an
-address change. Failed work keeps durable exponential retry state (one minute to one hour).
+It recovers ambiguous creates by a calendar description marker (audited as
+`calendar.recovered`), repairs missing ACLs or calendars, renames on name changes, and
+removes the previous share before re-sharing an address change. Failed work keeps durable exponential retry state (one minute to one hour).
 The connected account's subject binds ownership, so a replacement account never mutates
 calendars created by a previous account.
 

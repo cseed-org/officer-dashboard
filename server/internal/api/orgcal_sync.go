@@ -134,12 +134,8 @@ func (s *Server) cancelOrgPass() {
 	}
 }
 func (s *Server) syncOrgLocked(ctx context.Context) error {
-	s.orgRunMu.Lock()
-	limited := s.orgQuotaUntil.After(s.now())
-	s.orgRunMu.Unlock()
-	if limited {
-		return nil
-	}
+	// A quota holdback only defers writes: the officer-calendar reconcile and the outbox
+	// check orgQuotaUntil themselves, so pulls and channel upkeep keep running.
 	token, err := s.orgAccess(ctx)
 	if err != nil {
 		return err

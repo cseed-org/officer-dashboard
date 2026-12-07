@@ -112,7 +112,8 @@ func orgRSVPBlock(people []store.OrgAttendee, status map[string]string, link str
 }
 
 // orgInvitesHeld: Events send no invites while they are drafts or tentative (and cancelled
-// ones are deleted), so nobody is invited to something that may not happen.
+// ones are deleted), so nobody is invited to something that may not happen. The web's
+// invitesHeld (web/src/lib/orgcal.ts) mirrors it to hide RSVP buttons orgRSVP would refuse.
 func orgInvitesHeld(e store.OrgEvent) bool {
 	return e.SourceKind == "event" && (e.StartsAt == nil || strings.HasPrefix(e.Title, "[Draft] "))
 }
