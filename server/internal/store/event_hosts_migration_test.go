@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// Migration 0053 keeps an event's host officer as its lead, makes whoever created a hostless
+// Migration 0054 keeps an event's host officer as its lead, makes whoever created a hostless
 // event its lead, and moves the one host team into the host teams.
 func TestEventHostsMigrationBackfillsLeadAndTeams(t *testing.T) {
 	db, err := sql.Open(driverName, "file:"+t.TempDir()+"/upgrade.db")
@@ -28,7 +28,7 @@ func TestEventHostsMigrationBackfillsLeadAndTeams(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, entry := range entries {
-		if entry.Name() >= "0053" {
+		if entry.Name() >= "0054" {
 			continue
 		}
 		raw, err := migrationFS.ReadFile("migrations/" + entry.Name())
