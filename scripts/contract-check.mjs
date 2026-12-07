@@ -729,6 +729,7 @@ await call('calendarGet', { who: invitee });
 must((await call('calendarPut', { who: invitee, body: { calendarEmail: 'invitee.cal@example.org' } })).json.effectiveEmail === 'invitee.cal@example.org', 'calendar email is used for invitations');
 await call('calendarPut', { who: invitee, body: { calendarEmail: null } });
 await call('calendarPut', { who: invitee, body: { mode: 'google' }, expect: 400 });
+await call('calendarPut', { who: invitee, body: { mode: 'calendar' }, expect: 409 }); // ORG_CALENDAR_PERSONAL_MODE is off
 await call('onboardingComplete', { who: invitee });
 must((await call('me', { who: invitee })).json.onboarding === null, 'onboarding done');
 await call('adminUserUpdate', { who: officer, params:{id:'user-priya'}, body:{title:'Changed'}, expect:403 });

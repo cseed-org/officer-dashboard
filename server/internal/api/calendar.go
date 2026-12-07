@@ -21,6 +21,9 @@ import (
 type CalendarSettings struct {
 	Mode          string `json:"mode"`
 	CalendarState string `json:"calendarState"`
+	// CalendarModeAvailable is false until ORG_CALENDAR_PERSONAL_MODE=1: Settings and
+	// setup then offer only invites.
+	CalendarModeAvailable bool `json:"calendarModeAvailable"`
 	// AccountEmail is the person's account email; CalendarEmail the optional address for
 	// calendar invites; EffectiveEmail the one the org calendar invites.
 	AccountEmail   *string `json:"accountEmail"`
@@ -43,7 +46,7 @@ func (c *Ctx) calendarSettings(ctx context.Context, q *store.Queries, userID str
 	if err != nil {
 		return nil, err
 	}
-	out.Mode, out.CalendarState = pc.Mode, pc.State
+	out.Mode, out.CalendarState, out.CalendarModeAvailable = pc.Mode, pc.State, c.S.cfg.OrgCalendarPersonalMode
 	u, err := q.UserByID(ctx, userID)
 	if err != nil {
 		return nil, err
@@ -111,6 +114,9 @@ func (c *Ctx) calendarPut() error {
 			return err
 		}
 		if mode.Set && mode.V != old.Mode {
+			if mode.V == "calendar" && !c.S.cfg.OrgCalendarPersonalMode {
+				return conflict("CSEED calendar delivery isn't available yet. Keep email invites.")
+			}
 			if err = q.SetCalendarMode(ctx, u.ID, mode.V); err != nil {
 				return err
 			}

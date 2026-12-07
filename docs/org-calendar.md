@@ -257,7 +257,13 @@ until the next release drops them.
 
 ## Officer delivery modes
 
-Invites is the default. During onboarding (the Home widgets stage) and in Settings >
+Invites is the default. CSEED calendar is off unless the server sets
+`ORG_CALENDAR_PERSONAL_MODE=1`. While it is off, Settings and onboarding offer only
+invites, the Officer calendars section is hidden, `PUT /api/me/calendar` refuses
+`mode: calendar` with 409 (switching back to invites still works) and the sync loop
+skips officer calendars. `GET /api/me/calendar` reports it as `calendarModeAvailable`.
+
+When it is on, during onboarding (the Home widgets stage) and in Settings >
 Calendar, officers choose Invites or CSEED calendar. Invites uses their calendar email
 (or account email) as a guest. CSEED calendar uses an org-owned secondary calendar named
 `CSEED – First Last`, shared to that address with **See all event details** (`reader`).
@@ -300,7 +306,7 @@ before deletion cancels the deadline and restores access when calendar mode is s
 ### Operator live check before enabling
 
 Secondary-calendar invitation delivery and organizer-written responses require a live
-Google check. Do not enable this rollout for officers until it passes. The adapter is
+Google check. Keep `ORG_CALENDAR_PERSONAL_MODE` unset until it passes. The adapter is
 `calendarGuest` in `server/internal/api/orgcal_personal.go`; a copy-based fallback can
 replace it if Google does not support this behavior. No fallback is enabled automatically.
 

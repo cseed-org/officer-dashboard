@@ -194,6 +194,9 @@ func (s *Server) personalAudit(ctx context.Context, c store.OfficerCalendar, act
 	})
 }
 func (s *Server) reconcileOfficerCalendars(ctx context.Context, client orgcal.Client, token string) error {
+	if !s.cfg.OrgCalendarPersonalMode {
+		return nil // hidden until its live check passes (ORG_CALENDAR_PERSONAL_MODE)
+	}
 	s.orgRunMu.Lock()
 	quota := s.orgQuotaUntil
 	s.orgRunMu.Unlock()

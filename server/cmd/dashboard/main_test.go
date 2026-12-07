@@ -24,16 +24,16 @@ func env(m map[string]string) func(string) string { return func(k string) string
 
 func TestSettingsFromEnvAndFlags(t *testing.T) {
 	fs := flag.NewFlagSet("t", flag.ContinueOnError)
-	s, err := loadSettings(fs, nil, env(map[string]string{"ADDR": ":9000", "DB_PATH": "/tmp/x.db", "DEV_AUTH": "1", "DRIVE_ROOT_FOLDER_ID": "root"}))
+	s, err := loadSettings(fs, nil, env(map[string]string{"ADDR": ":9000", "DB_PATH": "/tmp/x.db", "DEV_AUTH": "1", "DRIVE_ROOT_FOLDER_ID": "root", "ORG_CALENDAR_PERSONAL_MODE": "1"}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Addr != ":9000" || s.DBPath != "/tmp/x.db" || !s.DevAuth || s.DriveRoot != "root" || s.AppURL != "http://localhost:9000" || s.StaticFallback != "404.html" || s.StaticFallbackStatus != 404 {
+	if s.Addr != ":9000" || !s.OrgCalendarPersonalMode || s.DBPath != "/tmp/x.db" || !s.DevAuth || s.DriveRoot != "root" || s.AppURL != "http://localhost:9000" || s.StaticFallback != "404.html" || s.StaticFallbackStatus != 404 {
 		t.Errorf("settings %+v", s)
 	}
 	fs = flag.NewFlagSet("t", flag.ContinueOnError)
 	s, _ = loadSettings(fs, []string{"-addr", ":1234", "-app-url", "https://officers.example/"}, env(nil))
-	if s.Addr != ":1234" || s.AppURL != "https://officers.example" || s.DBPath != "./data/dashboard.db" {
+	if s.Addr != ":1234" || s.OrgCalendarPersonalMode || s.AppURL != "https://officers.example" || s.DBPath != "./data/dashboard.db" {
 		t.Errorf("defaults/flags %+v", s)
 	}
 	fs = flag.NewFlagSet("t", flag.ContinueOnError)
