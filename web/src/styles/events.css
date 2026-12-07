@@ -34,6 +34,8 @@
 
 /* Luma (events/luma/): the editor template, the status card and the Plus guest list. */
 .luma-fields {display:grid;gap:8px;}
+/* Like Needs design (outside a fieldset): no extra space between the box and its hint. */
+.luma-fields .field > .check {padding-bottom:0;}
 .luma-card {display:grid;gap:10px;padding:16px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface);}
 .luma-card > *, .luma-guests > * {margin:0;}
 .luma-guests {display:grid;gap:10px;}

@@ -419,6 +419,8 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
   const m = e.metrics;
   const upcoming = isUpcoming(e);
   const lumaCount = e.luma.plan !== 'none' && !e.luma.noLuma ? e.luma.registered : null;
+  // With a live Luma count on the tile, the attendance figures below are the imported list.
+  const importedLabel = lumaCount !== null ? 'registered (imported)' : 'registered';
   const luma = safeUrl(e.lumaUrl) ?? safeUrl(e.url) ?? lumaManageUrl(e.lumaId);
   const sub = e.location ?? '';
 
@@ -501,7 +503,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
         <FunnelChart
           label={`Turnout for ${e.name}`}
           steps={[
-            { label: 'registered', value: m.registered, hue: 'blue' },
+            { label: importedLabel, value: m.registered, hue: 'blue' },
             { label: 'checked in', value: m.checkedIn, rate: m.checkInRate, hue: 'teal' },
             { label: 'reflected', value: m.matchedReflections, rate: m.reflectionRate, hue: 'violet' },
           ]}
@@ -536,7 +538,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
       <Section title="guests" id={`guests-${e.id}`}>
         <dl class="facts">
           <div>
-            <dt>registered</dt>
+            <dt>{importedLabel}</dt>
             <dd>{m.registered}</dd>
           </div>
           <div>

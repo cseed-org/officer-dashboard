@@ -129,6 +129,18 @@ test('templates: Free needs the Luma link unless the event is No Luma; Plus says
   }
 });
 
+/** Scrolls the open drawer (not the page) so el's top sits just under the drawer header. */
+async function scrollDrawerTo(page: Page, selector: string) {
+  await page.locator(selector).first().evaluate((el) => {
+    let box: HTMLElement | null = el.parentElement;
+    while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+    if (!box) return;
+    const head = box.closest('dialog')?.querySelector('header, .drawer-head, .dialog-head');
+    const gap = head ? head.getBoundingClientRect().bottom - box.getBoundingClientRect().top + 12 : 12;
+    box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - Math.max(12, gap);
+  });
+}
+
 /** Shows the event page with a Luma status read (the test server cannot reach Luma). */
 async function withStatus(page: Page, id: string, luma: Record<string, unknown>) {
   await page.route(`**/api/events/${id}`, async (route) => {
@@ -163,6 +175,8 @@ test('status card: counts, capacity, state and last checked; unavailable keeps t
     await expect(tile).toContainText('211');
     await expect(tile).toContainText('on Luma');
     await expect(page.getByText('no Luma id')).toHaveCount(0);
+    // Further down, the attendance figures say they are the imported list.
+    await expect(page.locator(`section[aria-labelledby="guests-${id}"]`).getByText('registered (imported)')).toBeVisible();
     await page.unroute(`**/api/events/${id}`);
     await withStatus(page, id, { ...freeStatus, unavailable: true, checkedAt: now - 60_000, okAt: now - 3 * 3_600_000 });
     await page.reload();
@@ -213,7 +227,7 @@ test.describe('luma screenshots', () => {
           await page.screenshot({ path: shot(`editor-${plan}`), animations: 'disabled' });
           if (plan === 'free') {
             // The lead, host teams and host officers, from the top of the lead field.
-            await editor.locator('#ev-host').evaluate((el) => el.closest('.field')!.scrollIntoView({ block: 'start' }));
+            await scrollDrawerTo(page, 'dialog[open] .field:has(#ev-host)');
             await page.waitForTimeout(300);
             await page.screenshot({ path: shot('editor-hosts'), animations: 'disabled' });
           }
@@ -246,10 +260,10 @@ test.describe('luma screenshots', () => {
           // Luma status unavailable: the last good figures, when they were read, the last try.
           await setPlan(page, 'free');
           await page.unroute(`**/api/events/${id}`);
-          await withStatus(page, id, { ...freeStatus, unavailable: true, checkedAt: now - 60_000, okAt: now - 3 * 3_600_000 });
+          await withStatus(page, id, { ...freeStatus, syncError: null, unavailable: true, checkedAt: now - 60_000, okAt: now - 3 * 3_600_000 });
           await page.goto(`/events?id=${id}`);
           await settle(page);
-          await page.locator('[data-luma-card]').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+          await scrollDrawerTo(page, '[data-luma-card]');
           await page.waitForTimeout(200);
           await page.screenshot({ path: shot('event-unavailable'), animations: 'disabled' });
         } finally {
