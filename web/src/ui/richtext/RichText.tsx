@@ -1,0 +1,351 @@
+/**
+ * <RichText>: a Notion-style editor for long text, saved as Markdown. A drop-in for a
+ * <textarea>: controlled (`value` + `onChange`) or uncontrolled (`name` + `defaultValue`, read
+ * from FormData through a hidden input). The editor core loads lazily on first render.
+ *
+ * With a `presence` handle it shows who else is in the field and sends this draft live. If
+ * someone else saves while this copy has unsaved changes, submitting the form asks first.
+ */
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { usePeers, type Presence } from '../../lib/live';
+import type { RichEditor, SlashState } from './editor';
+import { PeerBar } from './Presence';
+import { Rendered } from './RichTextView';
+import './richtext.css';
+
+let loading: Promise<typeof import('./editor')> | null = null;
+const loadEditor = () => (loading ??= import('./editor'));
+
+export const PLACEHOLDER = 'Write something, or type / for commands';
+
+export interface RichTextProps {
+  value?: string;
+  defaultValue?: string | null;
+  onChange?: (markdown: string) => void;
+  /** Uncontrolled forms: the Markdown is posted under this name. */
+  name?: string;
+  required?: boolean;
+  maxLength?: number;
+  placeholder?: string;
+  id?: string;
+  'aria-describedby'?: string;
+  'aria-invalid'?: boolean | 'true' | 'false';
+  'aria-label'?: string;
+  disabled?: boolean;
+  presence?: Presence | null;
+  /** "page": an open section that fills the rest of the page (event descriptions). */
+  size?: 'short' | 'normal' | 'page';
+}
+
+type Menu = { s: SlashState; top: number; left: number };
+
+export function RichText(props: RichTextProps) {
+  const { presence, maxLength } = props;
+  const controlled = props.value !== undefined;
+  const initial = props.value ?? props.defaultValue ?? '';
+  const [own, setOwn] = useState(initial);
+  const value = controlled ? props.value! : own;
+  const root = useRef<HTMLDivElement>(null);
+  const mount = useRef<HTMLDivElement>(null);
+  const ed = useRef<RichEditor | null>(null);
+  const latest = useRef(value);
+  const baseline = useRef(value);
+  const conflictRef = useRef<{ name: string; text: string } | null>(null);
+  const handledSave = useRef<number>(0);
+  const cb = useRef(props.onChange);
+  cb.current = props.onChange;
+  // The editor's callbacks outlive renders: they read the current handle and focus from refs.
+  const live = useRef(presence);
+  live.current = presence;
+  const focusedRef = useRef(false);
+  const mod = useRef<typeof import('./editor') | null>(null);
+  const keepBtn = useRef<HTMLButtonElement>(null);
+  const [ready, setReady] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [menu, setMenu] = useState<Menu | null>(null);
+  const [conflict, setConflict] = useState<{ name: string; text: string } | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [adopted, setAdopted] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [len, setLen] = useState(value.length);
+  const peers = usePeers(presence);
+  const menuId = useId();
+  const submitter = useRef<HTMLElement | null>(null);
+
+  const emit = (md: string) => {
+    latest.current = md;
+    setLen(md.length);
+    if (!controlled) setOwn(md);
+    cb.current?.(md);
+  };
+  const replace = (md: string) => {
+    ed.current?.setValue(md);
+    emit(md);
+  };
+  const setConflictBoth = (c: { name: string; text: string } | null) => {
+    conflictRef.current = c;
+    setConflict(c);
+    if (!c) setAsking(false);
+  };
+
+  const attrs = (): Record<string, string> => {
+    const a: Record<string, string> = {};
+    if (props.id) a.id = props.id;
+    if (props['aria-describedby']) a['aria-describedby'] = props['aria-describedby'];
+    if (props['aria-invalid'] === true || props['aria-invalid'] === 'true' || problem) a['aria-invalid'] = 'true';
+    if (props['aria-label']) a['aria-label'] = props['aria-label'];
+    if (props.required) a['aria-required'] = 'true';
+    // A <label for> or a wrapping <label> names the editor, and clicking it focuses the editor.
+    const label = (props.id && document.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(props.id)}"]`)) || root.current?.closest('label');
+    if (label && !props['aria-label']) {
+      label.id ||= `${props.id ?? menuId}-label`;
+      a['aria-labelledby'] = label.id;
+    }
+    a['aria-placeholder'] = props.placeholder ?? PLACEHOLDER;
+    return a;
+  };
+
+  // Create the editor once its code has loaded.
+  useEffect(() => {
+    let gone = false;
+    void loadEditor().then((m) => {
+      if (gone || !mount.current) return;
+      mod.current = m;
+      ed.current = m.createEditor(mount.current, {
+        value: latest.current,
+        placeholder: props.placeholder ?? PLACEHOLDER,
+        attributes: attrs(),
+        editable: !props.disabled,
+        onChange: (md) => {
+          emit(md);
+          setProblem(null);
+          live.current?.typing(md);
+        },
+        onState: (view) => {
+          const s = m.slashKey.getState(view.state);
+          if (!s?.active || !root.current) return setMenu(null);
+          const at = view.coordsAtPos(s.from);
+          const box = root.current.getBoundingClientRect();
+          setMenu({ s, top: at.bottom - box.top + 4, left: Math.max(0, Math.min(at.left - box.left, box.width - 260)) });
+        },
+        onFocus: (on) => {
+          setFocused(on);
+          focusedRef.current = on;
+          live.current?.editing(on, latest.current);
+          if (!on) setMenu(null);
+        },
+      });
+      setReady(true);
+    });
+    return () => {
+      gone = true;
+      if (focusedRef.current) live.current?.editing(false);
+      ed.current?.destroy();
+      ed.current = null;
+    };
+  }, []);
+
+  // A label outside the editor focuses it, as it would a textarea.
+  useEffect(() => {
+    if (!ready) return;
+    const label = (props.id && document.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(props.id)}"]`)) || null;
+    if (!label) return;
+    const go = (e: MouseEvent) => {
+      e.preventDefault();
+      ed.current?.focus();
+    };
+    label.addEventListener('click', go);
+    return () => label.removeEventListener('click', go);
+  }, [ready, props.id]);
+
+  useLayoutEffect(() => {
+    if (!ready || !ed.current) return;
+    const a = attrs();
+    if (menu) {
+      a['aria-expanded'] = 'true';
+      a['aria-controls'] = menuId;
+      a['aria-activedescendant'] = `${menuId}-${menu.s.index}`;
+    }
+    ed.current.setAttributes(a);
+    ed.current.setEditable(!props.disabled);
+  }, [ready, props.id, props['aria-describedby'], props['aria-invalid'], props.disabled, problem, menu?.s.index, !!menu]);
+
+  // The parent replaced the value (loaded a record, or cleared the field after a save).
+  useEffect(() => {
+    if (!controlled || props.value === latest.current) return;
+    latest.current = props.value!;
+    baseline.current = props.value!;
+    setLen(props.value!.length);
+    setConflictBoth(null);
+    ed.current?.setValue(props.value!);
+  }, [props.value]);
+
+  // Someone else saved this field.
+  const saved = presence?.lastSaved();
+  useEffect(() => {
+    if (!saved || saved.at === handledSave.current) return;
+    handledSave.current = saved.at;
+    if (saved.text === latest.current) return;
+    if (latest.current === baseline.current) {
+      // Nothing changed here: take their version, so saving this form keeps it.
+      baseline.current = saved.text;
+      replace(saved.text);
+      setAdopted(saved.user.name);
+    } else setConflictBoth({ name: saved.user.name, text: saved.text });
+  }, [saved?.at]);
+
+  // Before the form saves: required, length, and the overwrite question.
+  useEffect(() => {
+    const form = root.current?.closest('form');
+    if (!form) return;
+    const doc = form.ownerDocument;
+    const onSubmit = (e: SubmitEvent) => {
+      if (e.target !== form) return;
+      const md = latest.current;
+      const stop = () => {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      };
+      if (props.required && !md.trim()) {
+        stop();
+        setProblem('Fill in this field.');
+        ed.current?.focus();
+        return;
+      }
+      if (maxLength && md.length > maxLength) {
+        stop();
+        setProblem(`Shorten this to ${maxLength.toLocaleString()} characters or fewer.`);
+        ed.current?.focus();
+        return;
+      }
+      if (conflictRef.current) {
+        stop();
+        submitter.current = (e.submitter as HTMLElement | null) ?? null;
+        setAsking(true);
+        return;
+      }
+      baseline.current = md;
+      live.current?.saved(md);
+    };
+    const onReset = (e: Event) => {
+      if (e.target !== form || controlled) return;
+      setTimeout(() => replace(props.defaultValue ?? ''));
+    };
+    // Capture on the document runs before the form's own submit handler.
+    doc.addEventListener('submit', onSubmit, true);
+    doc.addEventListener('reset', onReset, true);
+    return () => {
+      doc.removeEventListener('submit', onSubmit, true);
+      doc.removeEventListener('reset', onReset, true);
+    };
+  }, [props.required, maxLength]);
+
+  useEffect(() => {
+    if (asking) keepBtn.current?.focus();
+  }, [asking]);
+
+  const keepMine = () => {
+    const form = root.current?.closest('form');
+    setConflictBoth(null);
+    if (form) form.requestSubmit(submitter.current && form.contains(submitter.current) ? (submitter.current as HTMLButtonElement) : undefined);
+  };
+  const takeTheirs = () => {
+    const c = conflictRef.current;
+    if (!c) return;
+    baseline.current = c.text;
+    replace(c.text);
+    setConflictBoth(null);
+    ed.current?.focus();
+  };
+
+  const others = peers.filter((p) => p.editing);
+  const draft = others.find((p) => p.text !== null && p.text !== latest.current);
+  const size = props.size ?? 'normal';
+  const near = maxLength && len > maxLength * 0.9;
+  return (
+    <div
+      ref={root}
+      class={`rt rt-field rt-field--${size}${focused ? ' is-focused' : ''}${props.disabled ? ' is-disabled' : ''}`}
+      data-rich-text={props.name ?? props.id ?? ''}
+      data-state={ready ? 'ready' : 'loading'}
+    >
+      <PeerBar peers={peers} also={others.length > 0 && (focused || latest.current !== baseline.current)} />
+      <div class="rt-editor" ref={mount}>
+        {!ready && (value ? <div class="rt-doc rt-doc--static"><Rendered value={value} /></div> : <div class="rt-doc rt-doc--static rt-placeholder-static">{props.placeholder ?? PLACEHOLDER}</div>)}
+      </div>
+      {props.name && <input type="hidden" name={props.name} value={value} />}
+      {menu && (
+        <div class="rt-slash" id={menuId} role="listbox" aria-label="Turn into" style={{ top: `${menu.top}px`, left: `${menu.left}px` }} onMouseDown={(e) => e.preventDefault()}>
+          {menu.s.items.length ? (
+            menu.s.items.map((it, i) => (
+              <div
+                key={it.id}
+                id={`${menuId}-${i}`}
+                role="option"
+                aria-selected={i === menu.s.index}
+                class="rt-slash-item"
+                data-slash={it.id}
+                onMouseEnter={() => {
+                  const v = ed.current?.view;
+                  if (v && mod.current) v.dispatch(v.state.tr.setMeta(mod.current.slashKey, mod.current.pickMeta(i)));
+                }}
+                onClick={() => ed.current?.runSlash(it)}
+              >
+                <span class="rt-slash-glyph" aria-hidden="true">
+                  {it.glyph}
+                </span>
+                <span class="rt-slash-text">
+                  <span class="rt-slash-title">{it.title}</span>
+                  <span class="rt-slash-hint">{it.hint}</span>
+                </span>
+              </div>
+            ))
+          ) : (
+            <div class="rt-slash-empty">No matching block</div>
+          )}
+        </div>
+      )}
+      {draft && (
+        <details class="rt-peer-draft">
+          <summary>See {draft.user.name.split(/\s+/)[0]}’s draft</summary>
+          <div class="rt-doc">
+            <Rendered value={draft.text!} />
+          </div>
+        </details>
+      )}
+      {adopted && !conflict && (
+        <p class="field-hint rt-note" role="status">
+          Updated with {adopted}’s saved changes.
+        </p>
+      )}
+      {conflict && !asking && (
+        <p class="field-hint rt-note" role="status">
+          {conflict.name} saved a newer version while you were editing. Saving will ask first.
+        </p>
+      )}
+      {conflict && asking && (
+        <div class="notice notice--attention rt-conflict" role="alertdialog" aria-label="Overwrite their changes?" data-rt-conflict>
+          <p>{conflict.name} changed this while you were editing.</p>
+          <div class="action-row">
+            <button type="button" class="btn btn--primary btn--small" onClick={keepMine} ref={keepBtn}>
+              Keep yours
+            </button>
+            <button type="button" class="btn btn--small" onClick={takeTheirs}>
+              Take theirs
+            </button>
+          </div>
+        </div>
+      )}
+      {problem && (
+        <p class="field-error" role="alert">
+          {problem}
+        </p>
+      )}
+      {near && (
+        <p class={`field-hint rt-count${maxLength && len > maxLength ? ' is-over' : ''}`}>
+          {len.toLocaleString()} / {maxLength!.toLocaleString()}
+        </p>
+      )}
+    </div>
+  );
+}

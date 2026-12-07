@@ -1,0 +1,280 @@
+import { expect, test } from '@playwright/test';
+import type { VNode } from 'preact';
+import { EditorState, TextSelection } from 'prosemirror-state';
+import { __test } from '../src/lib/live';
+import { parseMarkdown, safeHref, schema, toMarkdown } from '../src/ui/richtext/markdown';
+import { renderMarkdown } from '../src/ui/richtext/render';
+import { typeInto } from '../src/ui/richtext/shortcuts';
+import { filterSlash, runSlash, SLASH_ITEMS, slashKey, slashPlugin } from '../src/ui/richtext/slash';
+
+/** Rich text editor and live client logic (no browser); run once, in the desktop project. */
+test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'unit tests run once'));
+
+const fresh = (md = '') => {
+  const state = EditorState.create({ doc: parseMarkdown(md), plugins: [slashPlugin()] });
+  return state.apply(state.tr.setSelection(TextSelection.atEnd(state.doc)));
+};
+const shape = (s: EditorState) => s.doc.toJSON();
+
+test.describe('Markdown storage', () => {
+  test('every essential block and mark round-trips without loss', () => {
+    const md = [
+      '# Title',
+      '## Section',
+      '### Detail',
+      'A paragraph with **bold**, *italic*, `code` and a [link](https://cseed.org/events "Events").',
+      '- one\n- two\n  - nested',
+      '1. first\n2. second',
+      'Then:',
+      '3. starts at three\n4. four',
+      '- [ ] to do\n- [x] done',
+      '> a quote\n> on two lines',
+      '---',
+      '```js\nconst a = 1;\n```',
+    ].join('\n\n');
+    expect(toMarkdown(parseMarkdown(md))).toBe(md);
+  });
+
+  test('real old plain-text values stay as they were: line breaks, bare URLs and emails', () => {
+    const old = [
+      'Pizza for 40 people.\nOrder from Pagliacci on the Ave.\n\nMenu: https://pagliacci.com/menu?size=large_pie\nQuestions: priya@example.org',
+      'Room booked through www.washington.edu/ems and cseed.org/events.\nBring the banner.',
+      'Snacks and drinks for 40 people at Hack Night',
+      'Lead with Nov 13, 6 PM, Engineering Atrium, and include the RSVP QR code.\n\n\nThanks!',
+    ];
+    for (const text of old) {
+      const doc = parseMarkdown(text);
+      expect(toMarkdown(doc), text).toBe(text.replace(/\n{3,}/g, '\n\n'));
+    }
+    // A single newline is a line break (not a space), and the URL is a link to itself.
+    const first = parseMarkdown(old[0]!).firstChild!;
+    expect(first.child(1).type.name).toBe('hard_break');
+    const links: string[] = [];
+    parseMarkdown(old[0]!).descendants((n) => {
+      const l = n.marks.find((m) => m.type.name === 'link');
+      if (l) links.push(l.attrs.href);
+    });
+    expect(links).toEqual(['https://pagliacci.com/menu?size=large_pie', 'mailto:priya@example.org']);
+  });
+
+  test('text that looks like Markdown after a line break is escaped, not turned into a list', () => {
+    const p = schema.nodes.paragraph!.create(null, [schema.text('Notes'), schema.nodes.hard_break!.create(), schema.text('- not a list * 2 [x]')]);
+    const md = toMarkdown(schema.nodes.doc!.create(null, [p]));
+    expect(md).toBe('Notes\n\\- not a list \\* 2 \\[x\\]');
+    expect(parseMarkdown(md).toJSON()).toEqual(schema.nodes.doc!.create(null, [p]).toJSON());
+  });
+
+  test('an empty document is an empty string', () => {
+    expect(toMarkdown(parseMarkdown(''))).toBe('');
+    expect(toMarkdown(parseMarkdown('   \n\n'))).toBe('');
+  });
+});
+
+test.describe('Markdown shortcuts as you type', () => {
+  const block = (typed: string) => {
+    const s = typeInto(fresh(), typed);
+    return { s, first: s.doc.firstChild!, md: toMarkdown(s.doc) };
+  };
+
+  test('headings, lists, checklists, quotes, dividers and code blocks', () => {
+    expect(block('# Big').md).toBe('# Big');
+    expect(block('## Mid').md).toBe('## Mid');
+    expect(block('### Small').md).toBe('### Small');
+    expect(block('- item').md).toBe('- item');
+    expect(block('* item').md).toBe('- item');
+    expect(block('1. first').md).toBe('1. first');
+    expect(block('4. fourth').md).toBe('4. fourth');
+    expect(block('[] task').md).toBe('- [ ] task');
+    expect(block('[x] done').md).toBe('- [x] done');
+    expect(block('> said').md).toBe('> said');
+    const hr = block('---');
+    expect(hr.first.type.name).toBe('horizontal_rule');
+    expect(hr.s.selection.$from.parent.type.name).toBe('paragraph');
+    const code = block('```');
+    expect(code.first.type.name).toBe('code_block');
+    // Inside a code block nothing converts.
+    expect(toMarkdown(typeInto(code.s, '# not a heading **x**').doc)).toBe('```\n# not a heading **x**\n```');
+  });
+
+  test('a checklist starts from a bullet item too', () => {
+    expect(block('- [] task').md).toBe('- [ ] task');
+  });
+
+  test('inline bold, italic, code and bare links', () => {
+    expect(block('a **bold** b').md).toBe('a **bold** b');
+    expect(block('an *italic* word').md).toBe('an *italic* word');
+    expect(block('an _italic_ word').md).toBe('an *italic* word');
+    expect(block('run `npm ci` now').md).toBe('run `npm ci` now');
+    const link = block('see https://cseed.org/a_b now');
+    expect(link.md).toBe('see https://cseed.org/a_b now');
+    expect(link.first.child(1).marks[0]?.attrs.href).toBe('https://cseed.org/a_b');
+    // Not a shortcut mid-line, or without the space.
+    expect(block('a # b').md).toBe('a # b');
+    expect(block('5 * 3 = 15').md).toBe('5 \\* 3 = 15');
+  });
+});
+
+test.describe('Slash menu', () => {
+  test('filters by what is typed after the slash', () => {
+    expect(filterSlash('').length).toBe(SLASH_ITEMS.length);
+    expect(filterSlash('head').map((i) => i.id)).toEqual(['h1', 'h2', 'h3']);
+    expect(filterSlash('h2')[0]?.id).toBe('h2');
+    expect(filterSlash('todo')[0]?.id).toBe('todo');
+    expect(filterSlash('list').map((i) => i.id)).toEqual(['bullet', 'numbered', 'todo']);
+    expect(filterSlash('quo')[0]?.id).toBe('quote');
+    expect(filterSlash('zzz')).toEqual([]);
+  });
+
+  test('opens on a typed slash, moves with the arrows, and runs the pick as one change', () => {
+    let s = typeInto(fresh(), 'Agenda ');
+    expect(slashKey.getState(s)?.active).toBe(false);
+    s = typeInto(s, '/');
+    expect(slashKey.getState(s)).toMatchObject({ active: true, query: '', index: 0 });
+    s = typeInto(s, 'hea');
+    expect(slashKey.getState(s)?.items.map((i) => i.id)).toEqual(['h1', 'h2', 'h3']);
+    s = s.apply(s.tr.setMeta(slashKey, { move: 1 }));
+    s = s.apply(s.tr.setMeta(slashKey, { move: 1 }));
+    s = s.apply(s.tr.setMeta(slashKey, { move: 1 }));
+    expect(slashKey.getState(s)?.index).toBe(0); // wraps
+    s = s.apply(s.tr.setMeta(slashKey, { move: -1 }));
+    const st = slashKey.getState(s)!;
+    expect(st.items[st.index]?.id).toBe('h3');
+    let out = s;
+    runSlash(s, (tr) => (out = s.apply(tr)), st.items[st.index]!);
+    expect(toMarkdown(out.doc)).toBe('### Agenda');
+    expect(slashKey.getState(out)?.active).toBe(false);
+  });
+
+  test('every item turns a line into its block', () => {
+    const want: Record<string, string> = { text: 'x', h1: '# x', h2: '## x', h3: '### x', bullet: '- x', numbered: '1. x', todo: '- [ ] x', quote: '> x', code: '```\nx\n```' };
+    for (const item of SLASH_ITEMS) {
+      let s = typeInto(fresh(), 'x /');
+      let out = s;
+      runSlash(s, (tr) => (out = s.apply(tr)), item);
+      if (item.id === 'divider') expect(toMarkdown(out.doc)).toBe('x\n\n---');
+      else expect(toMarkdown(out.doc), item.id).toBe(want[item.id]);
+      s = out;
+    }
+  });
+
+  test('stays shut inside words, in code, after Escape, and for an old slash', () => {
+    expect(slashKey.getState(typeInto(fresh(), 'and/or'))?.active).toBe(false);
+    expect(slashKey.getState(typeInto(fresh(), '```/'))?.active).toBe(false);
+    let s = typeInto(fresh(), '/');
+    s = s.apply(s.tr.setMeta(slashKey, { close: true }));
+    expect(slashKey.getState(s)?.active).toBe(false);
+    s = typeInto(s, 'h');
+    expect(slashKey.getState(s)?.active).toBe(false);
+    // Clicking next to a slash written earlier does not open the menu.
+    const old = fresh('see /usr/bin');
+    expect(slashKey.getState(old)?.active).toBe(false);
+    // Two words with no match: it was prose, not a command.
+    expect(slashKey.getState(typeInto(fresh(), '/no such'))?.active).toBe(false);
+  });
+});
+
+test.describe('Sanitizing', () => {
+  test('only http, https and mailto links survive', () => {
+    for (const ok of ['https://cseed.org', 'http://a.b/c?d=e', 'mailto:ada@uw.edu']) expect(safeHref(ok), ok).toBe(ok);
+    for (const bad of ['javascript:alert(1)', ' JAVASCRIPT:alert(1)', 'data:text/html,x', 'vbscript:x', 'file:///etc/passwd', '/relative', '//evil.example', 'https://a.b/\\x', 'java\nscript:alert(1)', '']) {
+      expect(safeHref(bad), bad).toBeNull();
+    }
+    const doc = parseMarkdown('[x](javascript:alert(1)) [y](data:text/html,hi) <a href="javascript:1">z</a> <script>alert(1)</script> ![i](https://a.b/i.png)');
+    const hrefs: string[] = [];
+    doc.descendants((n) => {
+      for (const m of n.marks) if (m.type.name === 'link') hrefs.push(m.attrs.href);
+    });
+    expect(hrefs).toEqual(['https://a.b/i.png']);
+    // Raw HTML is text, never markup.
+    expect(doc.textContent).toContain('<script>alert(1)</script>');
+  });
+
+  test('the read-only renderer builds elements, never HTML, and links open safely', () => {
+    const tree = renderMarkdown('# Hi <b>there</b>\n\n[site](https://cseed.org) and [bad](javascript:alert(1)) and https://x.org\n\n- [x] done') as VNode[];
+    const found: VNode[] = [];
+    const walk = (v: unknown) => {
+      if (Array.isArray(v)) return v.forEach(walk);
+      if (!v || typeof v !== 'object') return;
+      const node = v as VNode<Record<string, unknown>>;
+      expect(node.props.dangerouslySetInnerHTML).toBeUndefined();
+      found.push(node);
+      walk(node.props.children);
+    };
+    walk(tree);
+    const tags = found.map((n) => n.type);
+    expect(tags).not.toContain('b');
+    expect(tags).not.toContain('script');
+    const anchors = found.filter((n) => n.type === 'a').map((n) => n.props as Record<string, unknown>);
+    expect(anchors.map((a) => a.href)).toEqual(['https://cseed.org', 'https://x.org']);
+    for (const a of anchors) expect(a).toMatchObject({ rel: 'noopener noreferrer', target: '_blank' });
+    const box = found.find((n) => n.type === 'input')!.props as Record<string, unknown>;
+    expect(box).toMatchObject({ type: 'checkbox', checked: true, disabled: true });
+  });
+});
+
+test.describe('Live client', () => {
+  test('reconnects after the stream drops, rejoins, and resends its open draft', async () => {
+    const posts: Record<string, unknown>[] = [];
+    let streams = 0;
+    const enc = new TextEncoder();
+    const ends: (() => void)[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        posts.push(JSON.parse(String(init.body)));
+        return new Response(null, { status: 204 });
+      }
+      const n = ++streams;
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(enc.encode(`retry: 3000\nevent: hello\ndata: {"conn":"c${n}","user":{"id":"me","name":"Me","avatarUrl":null}}\n\n`));
+          ends.push(() => c.close());
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }) as typeof fetch;
+    try {
+      const client = new __test.LiveClient('/test/live');
+      const seen: number[] = [];
+      const off = client.subscribe('event:1', () => seen.push(1));
+      await expect.poll(() => posts.find((p) => p.op === 'join')).toMatchObject({ conn: 'c1', op: 'join', record: 'event:1' });
+      client.setMine('event:1', 'description', { editing: true, text: '## Draft' }, 0);
+      await expect.poll(() => posts.filter((p) => p.op === 'typing').length).toBe(1);
+      // A peer types; then a peer from the same person (another tab) is ignored.
+      client.handle('state', { record: 'event:1', conn: 'p1', user: { id: 'ada', name: 'Ada', avatarUrl: null }, field: 'description', editing: true, text: 'hi' });
+      client.handle('state', { record: 'event:1', conn: 'p2', user: { id: 'me', name: 'Me', avatarUrl: null }, field: 'description', editing: true, text: 'mine' });
+      expect(client.peers('event:1', 'description').map((p) => p.user.id)).toEqual(['ada']);
+      client.handle('state', { record: 'event:1', conn: 'p1', user: { id: 'ada', name: 'Ada', avatarUrl: null }, field: 'description', editing: true, saved: true, text: 'final' });
+      expect(client.lastSaved('event:1', 'description')).toMatchObject({ text: 'final', user: { id: 'ada' } });
+      // The stream ends (tunnel restart): peers are cleared, then it reconnects and catches up.
+      ends[0]!();
+      await expect.poll(() => client.peers('event:1', 'description').length).toBe(0);
+      await expect.poll(() => streams, { timeout: 5000 }).toBe(2);
+      await expect.poll(() => posts.filter((p) => p.conn === 'c2').map((p) => p.op)).toEqual(['join', 'typing']);
+      expect(posts.at(-1)).toMatchObject({ op: 'typing', field: 'description', editing: true, text: '## Draft' });
+      off();
+      await expect.poll(() => posts.at(-1)).toMatchObject({ op: 'leave', record: 'event:1' });
+      expect(seen.length).toBeGreaterThan(0);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  test('stays off when the server has live typing turned off', async () => {
+    let calls = 0;
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      calls++;
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+    try {
+      const client = new __test.LiveClient('/test/live');
+      client.subscribe('event:1', () => {});
+      await expect.poll(() => client.disabled).toBe(true);
+      await new Promise((r) => setTimeout(r, 1500));
+      expect(calls).toBe(1);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+});

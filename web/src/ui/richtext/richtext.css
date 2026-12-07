@@ -1,0 +1,77 @@
+/* Rich text: the editor (.rt-field) and the read-only view (.rt-view) share .rt-doc, so a
+   saved field looks the same as it did while it was edited. Open, borderless, Notion-like,
+   on the dashboard's type scale (web/design/spec.md): 14px body, 21.6/16/14px headings. */
+
+.rt {position:relative;min-width:0;font-size:14px;line-height:1.5;color:var(--text);}
+.rt-doc {outline:none;word-wrap:break-word;overflow-wrap:anywhere;white-space:pre-wrap;white-space:break-spaces;font-variant-ligatures:none;}
+.rt-doc > :first-child {margin-top:0;}
+.rt-doc > :last-child {margin-bottom:0;}
+.rt-doc p {margin:0;}
+.rt-doc p + p, .rt-doc p + ul, .rt-doc p + ol, .rt-doc ul + p, .rt-doc ol + p {margin-top:6px;}
+.rt-doc h1, .rt-doc h2, .rt-doc h3 {line-height:1.25;font-weight:600;margin:20px 0 4px;letter-spacing:0;}
+.rt-doc h1 {font-size:21.6px;}
+.rt-doc h2 {font-size:16px;margin-top:16px;}
+.rt-doc h3 {font-size:14px;margin-top:12px;}
+.rt-doc ul, .rt-doc ol {margin:4px 0;padding-left:24px;}
+.rt-doc li + li {margin-top:2px;}
+.rt-doc li > p {margin:0;}
+.rt-doc li.rt-task {list-style:none;display:flex;align-items:flex-start;gap:8px;margin-left:-22px;}
+.rt-doc li.rt-task > div {flex:1;min-width:0;}
+.rt-doc li.rt-task[data-checked="true"] > div {color:var(--muted);text-decoration:line-through;text-decoration-color:var(--control);}
+.rt-check {width:14px;height:14px;margin:4px 0 0;flex:none;accent-color:var(--text);cursor:pointer;}
+.rt-view .rt-check {cursor:default;opacity:1;}
+.rt-doc blockquote {margin:8px 0;padding:0 0 0 14px;border-left:3px solid var(--text);}
+.rt-doc hr {border:0;border-top:1px solid var(--line);margin:16px 0;}
+.rt-doc pre {margin:8px 0;padding:12px 14px;background:var(--sunken);border-radius:var(--radius);font:13px/1.5 var(--mono);white-space:pre-wrap;overflow-x:auto;}
+.rt-doc pre code {background:none;padding:0;font-size:inherit;}
+.rt-doc code {font-family:var(--mono);font-size:.9em;background:var(--sunken);padding:1px 4px;border-radius:3px;}
+.rt-doc a {color:inherit;text-decoration:underline;text-decoration-color:var(--control);text-underline-offset:2px;}
+.rt-doc a:hover {text-decoration-color:currentColor;}
+.rt-doc strong {font-weight:600;}
+.rt-pending {white-space:pre-wrap;margin:0;}
+
+/* The editor: no box, the text sits on the page. */
+.rt-field {display:grid;gap:4px;}
+.rt-editor {position:relative;min-height:calc(3 * 1.5em);cursor:text;}
+.rt-field--short .rt-editor {min-height:calc(2 * 1.5em);}
+.rt-field--page .rt-editor {min-height:max(40vh, 240px);}
+.rt-field .rt-doc {min-height:inherit;padding:2px 0;}
+.rt-field.is-disabled .rt-editor {cursor:default;opacity:.7;}
+.rt-doc .rt-placeholder::before, .rt-placeholder-static {color:var(--muted);pointer-events:none;}
+.rt-doc .rt-placeholder::before {content:attr(data-placeholder);float:left;height:0;}
+.rt-doc .ProseMirror-selectednode {outline:2px solid var(--info);outline-offset:2px;border-radius:2px;}
+.rt-doc hr.ProseMirror-selectednode {outline-offset:4px;}
+.rt-field [aria-invalid="true"].rt-doc {box-shadow:inset 2px 0 0 var(--negative);padding-left:10px;}
+.ProseMirror-hideselection *::selection {background:transparent;}
+.ProseMirror-hideselection {caret-color:transparent;}
+
+/* Hover handle: drag to move a block, click to add one below. Pointer devices only. */
+.rt-handle {position:absolute;left:-22px;top:0;display:flex;opacity:0;transition:opacity var(--motion);pointer-events:none;}
+.rt-handle.is-on {opacity:1;pointer-events:auto;}
+.rt-handle button {width:18px;height:24px;padding:0;border:0;border-radius:3px;background:none;color:var(--muted);font-size:14px;line-height:24px;cursor:grab;}
+.rt-handle button:hover {background:var(--hover);color:var(--text);}
+@media (hover:none) {.rt-handle {display:none;}}
+
+/* The / menu. */
+.rt-slash {position:absolute;z-index:30;width:260px;max-height:300px;overflow-y:auto;padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-overlay, 8px);box-shadow:0 6px 24px rgb(0 0 0 / 8%);}
+.rt-slash-item {display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:var(--radius);cursor:pointer;}
+.rt-slash-item[aria-selected="true"] {background:var(--hover);}
+.rt-slash-glyph {display:inline-grid;place-items:center;width:32px;height:32px;flex:none;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);font-size:13px;font-weight:600;color:var(--text);}
+.rt-slash-text {display:grid;min-width:0;}
+.rt-slash-title {font-size:13px;}
+.rt-slash-hint {font-size:12px;color:var(--muted);}
+.rt-slash-empty {padding:8px;font-size:13px;color:var(--muted);}
+
+/* Presence and the overwrite question. */
+.rt-peers {display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);}
+.rt-peer-faces {display:inline-flex;}
+.rt-peer-faces .avatar + .avatar {margin-left:-6px;box-shadow:0 0 0 2px var(--surface);}
+.rt-peer-note {color:var(--attention);}
+.rt-view[data-live="draft"] .rt-doc {color:var(--muted);}
+.rt-peer-draft {font-size:12px;color:var(--muted);}
+.rt-peer-draft summary {cursor:pointer;}
+.rt-peer-draft .rt-doc {margin-top:6px;padding-left:12px;border-left:2px solid var(--line);font-size:13px;}
+.rt-conflict {display:grid;gap:8px;}
+.rt-conflict p {margin:0;}
+.rt-count.is-over {color:var(--negative);}
+@media (prefers-reduced-motion:reduce) {.rt-handle {transition:none;}}

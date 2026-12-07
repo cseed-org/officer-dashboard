@@ -137,7 +137,7 @@ func newID() string {
 }
 
 // ServeStream holds a tab's event stream open until the tab goes away. The first event,
-// "hello", carries the connection id the tab sends with each post.
+// "hello", carries the connection id the tab sends with each post, and who it is.
 func (h *Hub) ServeStream(w http.ResponseWriter, r *http.Request, u User) {
 	c := &conn{id: newID(), user: u, out: make(chan []byte, QueueLen), done: make(chan struct{}), records: map[string]bool{}, drafts: map[string]map[string]draft{}}
 	h.mu.Lock()
@@ -177,7 +177,7 @@ func (h *Hub) ServeStream(w http.ResponseWriter, r *http.Request, u User) {
 		}
 		return rc.Flush() == nil
 	}
-	if !write(append([]byte("retry: 3000\n"), frame(Event{Type: "hello", Conn: c.id})...)) {
+	if !write(append([]byte("retry: 3000\n"), frame(Event{Type: "hello", Conn: c.id, User: &u})...)) {
 		return
 	}
 	tick := time.NewTicker(Heartbeat)
