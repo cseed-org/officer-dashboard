@@ -95,6 +95,9 @@ test('events: calendar helpers keep the Pacific wall clock and Monday weeks', as
   expect(grid.filter((d) => !d.outside)).toHaveLength(30);
   expect(c.addMonths('2026-12', 1)).toBe('2027-01');
   expect(c.weekLabel('2026-11-09')).toBe('November 9–15, 2026');
+  expect(c.minuteRange(18 * 60, 20 * 60)).toBe('6–8 PM');
+  expect(c.minuteRange(11 * 60, 13 * 60)).toBe('11 AM–1 PM');
+  expect(c.minuteRange(23 * 60 + 30, 24 * 60)).toBe('11:30 PM–12 AM');
   expect(c.weekLabel('2026-11-30')).toBe('Nov 30 – Dec 6, 2026');
   expect(c.timeRange('2026-11-12T18:00:00-08:00', '2026-11-12T20:00:00-08:00')).toBe('6–8 PM');
   expect(c.timeRange('2026-11-21T10:00:00-08:00', '2026-11-21T11:30:00-08:00')).toBe('10–11:30 AM');

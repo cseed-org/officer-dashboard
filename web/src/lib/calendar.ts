@@ -96,7 +96,8 @@ export function timeRange(startsAt: string, endsAt?: string | null): string {
 
 /** Minutes after midnight → "6–8 PM", "12–12:30 PM", "11 AM–1 PM": the one range format. */
 export function minuteRange(start: number, end: number): string {
-  const samePeriod = start < 720 === end < 720;
+  // An end at 24:00 (a draft dragged to the bottom of the day) is midnight: "11:30 PM–12 AM".
+  const samePeriod = start < 720 === end < 720 && end < 1440;
   return `${clock(start, !samePeriod)}–${clock(end, true)}`;
 }
 
