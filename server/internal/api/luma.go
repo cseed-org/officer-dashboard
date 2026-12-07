@@ -106,7 +106,7 @@ func (c *Ctx) lumaKeyPut() error {
 	if c.S.cfg.Connections == nil || !c.S.cfg.Connections.Dir.Configured() {
 		return conflict("This install cannot save keys: MANAGED_SECRETS_DIR is not set. Set LUMA_API_KEY_FILE on the host instead")
 	}
-	if err := c.S.luma.SaveKey(key.V); err != nil {
+	if err := c.S.luma.SaveKey(c.Context(), key.V); err != nil {
 		if strings.HasPrefix(err.Error(), "Paste") {
 			return badRequest(err.Error())
 		}
@@ -118,6 +118,7 @@ func (c *Ctx) lumaKeyPut() error {
 	}); err != nil {
 		return err
 	}
+	c.S.luma.Kick()
 	return c.lumaSettings(c.S.db.Read())
 }
 
@@ -128,7 +129,7 @@ func (c *Ctx) lumaKeyDelete() error {
 	if c.S.cfg.Connections == nil || !c.S.cfg.Connections.Dir.Configured() {
 		return conflict("This install has no saved keys")
 	}
-	if err := c.S.luma.RemoveKey(); err != nil {
+	if err := c.S.luma.RemoveKey(c.Context()); err != nil {
 		return err
 	}
 	ctx := c.Context()
@@ -137,6 +138,7 @@ func (c *Ctx) lumaKeyDelete() error {
 	}); err != nil {
 		return err
 	}
+	c.S.luma.Kick()
 	return c.lumaSettings(c.S.db.Read())
 }
 

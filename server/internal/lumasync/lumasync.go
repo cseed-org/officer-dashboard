@@ -3,7 +3,7 @@
 // Plus publishing and guest lists, the webhook and the milestone alerts.
 //
 // The events code calls the Service and never sees which plan is on: the Service picks a
-// Provider (none, free or plus) each time from the saved plan. Luma state lives in tables
+// Provider (none, free or plus) each time from the plan in force. Luma state lives in tables
 // of its own (luma_*), keyed by event id, so turning Luma off leaves events as they are.
 package lumasync
 
@@ -157,18 +157,38 @@ func New(d Deps) *Service {
 func (s *Service) now() time.Time { return s.d.Now() }
 func (s *Service) ms() int64      { return s.now().UnixMilli() }
 
-// Plan is the saved plan.
+// Why the plan in force is what it is.
+const (
+	ReasonChosen  = "chosen"  // an owner chose it
+	ReasonDefault = "default" // no owner has chosen a plan: Free
+	ReasonNoKey   = "no_key"  // Plus is chosen but no API key is saved: Free until one is
+)
+
+// Plan is the plan in force (see effectivePlan).
 func (s *Service) Plan(ctx context.Context) (string, error) {
-	return planOf(ctx, s.d.DB.Read())
+	return s.planOf(ctx, s.d.DB.Read())
 }
 
-func planOf(ctx context.Context, q *store.Queries) (string, error) {
-	var plan string
-	err := q.Conn().QueryRowContext(ctx, `SELECT plan FROM luma_settings WHERE id = 1`).Scan(&plan)
-	if err != nil {
-		return PlanNone, err
+func (s *Service) planOf(ctx context.Context, q *store.Queries) (string, error) {
+	_, plan, _, err := s.effectivePlan(ctx, q)
+	return plan, err
+}
+
+// effectivePlan is the one place the plan in force is decided. chosen is the owner's
+// choice (Free when none was ever saved). Plus with no usable API key runs as Free and
+// stays chosen, so saving a key brings Plus back.
+func (s *Service) effectivePlan(ctx context.Context, q *store.Queries) (chosen, plan, reason string, err error) {
+	var at *int64
+	if err := q.Conn().QueryRowContext(ctx, `SELECT plan, updated_at FROM luma_settings WHERE id = 1`).Scan(&chosen, &at); err != nil {
+		return PlanNone, PlanNone, ReasonChosen, err
 	}
-	return plan, nil
+	switch {
+	case at == nil:
+		return PlanFree, PlanFree, ReasonDefault, nil
+	case chosen == PlanPlus && s.key() == "":
+		return chosen, PlanFree, ReasonNoKey, nil
+	}
+	return chosen, chosen, ReasonChosen, nil
 }
 
 func (s *Service) provider(plan string) Provider {
@@ -214,4 +234,11 @@ func (s *Service) Routes(mux *http.ServeMux) {
 }
 
 // Start runs the worker (status checks, Plus pushes, milestone alerts) until ctx ends.
-func (s *Service) Start(ctx context.Context) { go s.run(ctx) }
+func (s *Service) Start(ctx context.Context) {
+	go func() {
+		if err := s.queueUnread(ctx); err != nil {
+			s.d.Log.Warn("luma: queueing status reads failed", "error", err)
+		}
+		s.run(ctx)
+	}()
+}
