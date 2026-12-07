@@ -4,13 +4,14 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, fieldErrors } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
 import { fromLocalInput, toLocalInput } from '../../../lib/calendar';
-import type { DesignNeed, EventDetailResponse, EventStatus, EventUpsertRequest, LookupsResponse } from '../../../lib/contracts';
+import { type DesignNeed, type EventDetailResponse, type EventStatus, type EventUpsertRequest, type LookupsResponse, lumaEventUrlProblem } from '../../../lib/contracts';
 import { safeUrl } from '../../../lib/format';
 import { can, useMe } from '../../../lib/session';
 import { describe, Field } from '../../components/kit';
 import { errorMessage, ErrorState, Loading, Notice } from '../../components/states';
 import { TeamPicker } from '../../components/TeamPicker';
 import { OfficerPicker } from './HostPickers';
+import { LumaSlot } from './luma/LumaSlot';
 
 type Detail = EventDetailResponse['event'];
 type Flash = { tone: 'positive' | 'negative'; text: string };
@@ -36,9 +37,12 @@ interface Draft {
   status: EventStatus;
   /** "Needs design" toggle: unchecked means not_needed. Unknown stays unknown until changed. */
   designNeed: DesignNeed;
+  /** The Luma template: the Free link, and No Luma (any plan). */
+  lumaUrl: string;
+  noLuma: boolean;
 }
 
-const blank: Draft = { name: '', tentative: false, tentativeFrom: '', tentativeTo: '', starts: '', ends: '', location: '', hostTeamIds: [], hostOfficerIds: [], hostUserId: '', description: '', capacity: '', status: 'draft', designNeed: 'unknown' };
+const blank: Draft = { name: '', tentative: false, tentativeFrom: '', tentativeTo: '', starts: '', ends: '', location: '', hostTeamIds: [], hostOfficerIds: [], hostUserId: '', description: '', capacity: '', status: 'draft', designNeed: 'unknown', lumaUrl: '', noLuma: false };
 
 function fromEvent(e: Detail): Draft {
   return {
@@ -56,6 +60,8 @@ function fromEvent(e: Detail): Draft {
     capacity: e.capacity === null ? '' : String(e.capacity),
     status: e.status,
     designNeed: e.designNeed,
+    lumaUrl: e.lumaUrl ?? '',
+    noLuma: e.luma.noLuma,
   };
 }
 
@@ -132,6 +138,7 @@ function EditorForm({
   // Once an event has a lead, the lead or someone with Organization settings hands it on (the server checks too).
   const canChangeHost = !event?.host || can(user, 'organization_settings') || event.host.id === user?.id;
   const savedNeed = event?.designNeed ?? 'unknown';
+  const plan = lookups.lumaPlan;
   const hostTouched = useRef(false);
   const set = (k: keyof Draft) => (e: Event) => {
     if (k === 'hostUserId') hostTouched.current = true;
@@ -168,6 +175,13 @@ function EditorForm({
       if (starts && ends && new Date(ends) < new Date(starts)) e.endsAt = 'The event ends before it starts.';
     }
     if (!d.hostUserId) e.hostUserId = 'Pick the lead.';
+    if (plan === 'free' && !d.noLuma) {
+      const link = d.lumaUrl.trim();
+      if (link) {
+        const problem = lumaEventUrlProblem(link);
+        if (problem) e.lumaUrl = problem;
+      } else if (!event) e.lumaUrl = "Paste the event's Luma link, or choose No Luma.";
+    }
     if (d.capacity.trim() && !/^\d+$/.test(d.capacity.trim())) e.capacity = 'Capacity is a whole number.';
     else if (d.capacity.trim() && (Number(d.capacity) < 1 || Number(d.capacity) > 100000)) e.capacity = 'Capacity is between 1 and 100,000.';
     return e;
@@ -196,6 +210,8 @@ function EditorForm({
       capacity: d.capacity.trim() ? Number(d.capacity) : null,
       ...(event ? { status: d.status } : {}),
       ...(d.designNeed !== savedNeed ? { designNeed: d.designNeed } : {}),
+      ...(plan !== 'none' || d.noLuma !== (event?.luma.noLuma ?? false) ? { noLuma: d.noLuma } : {}),
+      ...(plan === 'free' && !d.noLuma ? { lumaUrl: d.lumaUrl.trim() || null } : {}),
     };
     setBusy(true);
     setMessage(null);
@@ -253,14 +269,19 @@ function EditorForm({
   }
 
   const isDraft = (event?.status ?? 'draft') === 'draft';
+  const plus = plan === 'plus' && !d.noLuma;
   return (
     <div class="stack" data-event-editor={id ?? 'new'}>
       <Notice tone="info">
         {isDraft
-          ? 'Draft · Only saved in this workspace until you publish in Luma.'
+          ? plus
+            ? 'Draft · Publishing it creates the Luma event.'
+            : 'Draft · Only saved in this workspace until you publish in Luma.'
           : event?.status === 'cancelled'
             ? 'Cancelled · If it was published in Luma, cancel it there too.'
-            : 'Published in Luma · Changes here do not update the Luma page.'}
+            : plus
+              ? 'Published · Changes here update the Luma event.'
+              : 'Published in Luma · Changes here do not update the Luma page.'}
       </Notice>
       <form class="stack" onSubmit={save} noValidate>
         <Field id="ev-name" label="Event name" error={errors.name}>
@@ -359,6 +380,7 @@ function EditorForm({
                 : 'Shown on the Design page until a request is made. The host or someone with Handles design requests can mark it as not needed.'}
           </p>
         </div>
+        <LumaSlot where="editor" plan={plan} value={{ lumaUrl: d.lumaUrl, noLuma: d.noLuma }} onChange={(v) => setD({ ...d, ...v })} error={errors.lumaUrl} />
         <div class={`field${errors.cover ? ' field--error' : ''}`}>
           <label class="dropzone" for="ev-cover">
             <span>Cover image · JPG, PNG or WebP, up to 5 MB</span>
@@ -401,7 +423,7 @@ function EditorForm({
             </p>
           )}
         </div>
-        <Field id="ev-description" label="Description" error={errors.description} optional hint="Copied into Luma from the handoff kit.">
+        <Field id="ev-description" label="Description" error={errors.description} optional hint={plus ? 'Sent to Luma as Markdown.' : 'Copied into Luma from the handoff kit.'}>
           <textarea class="textarea event-description-input" rows={8} maxLength={5000} value={d.description} onInput={set('description')} {...describe('ev-description', errors.description, true)} />
         </Field>
         <div class="action-row">

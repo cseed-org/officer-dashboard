@@ -27,3 +27,18 @@
 .event-description {padding-top:var(--space-6);border-top:1px solid var(--line);}
 .event-description h2 {margin:0 0 var(--space-3);}
 .event-description-body {margin:0;white-space:pre-wrap;overflow-wrap:anywhere;}
+
+/* Luma (events/luma/): the editor template, the status card and the Plus guest list. */
+.luma-fields {display:grid;gap:8px;}
+.luma-card {display:grid;gap:10px;padding:16px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface);}
+.luma-card-head {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;}
+.luma-card-title {margin:0;font-size:15px;}
+.luma-badges {display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
+.luma-count {margin:0;font-size:14px;}
+.luma-count strong {font-size:20px;font-family:var(--mono);}
+.luma-meter {height:6px;border-radius:3px;background:var(--sunken);overflow:hidden;}
+.luma-meter span {display:block;height:100%;background:var(--accent);}
+.luma-guest-list {margin:0;padding:0;list-style:none;}
+.luma-guest-list li {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:10px 0;border-bottom:1px solid var(--line);}
+.luma-guest-who {display:grid;min-width:0;overflow-wrap:anywhere;}
+.luma-guest-name {font-weight:500;}

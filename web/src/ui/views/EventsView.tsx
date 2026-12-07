@@ -17,9 +17,10 @@ import { Async, Empty, ErrorState, Loading, Notice } from '../components/states'
 import { requestColumns } from './columns';
 import { MonthView, WeekView } from './events/EventCalendar';
 import { EventEditor } from './events/EventEditor';
-import { HandoffKit } from './events/HandoffKit';
+import { HandoffKit } from './events/luma/HandoffKit';
 import { DeleteEvent } from './events/DeleteEvent';
 import { HostRow } from './events/HostRow';
+import { LumaSlot } from './events/luma/LumaSlot';
 import { designRequestHref, EventStatusBadge, EventWhen, hostLabel, isTentative, isUpcoming, listOrder, openPatch, tentativeEnd, tentativeIn } from './events/shared';
 
 type View = 'list' | 'month' | 'week';
@@ -463,6 +464,8 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
         </div>
         <HostRow hosts={e.hostProfiles} />
       </div>
+
+      <LumaSlot where="event" event={e} />
 
       <section aria-label="Turnout figures">
         <div class="kpis kpis--4">
