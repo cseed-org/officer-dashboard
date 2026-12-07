@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -113,6 +114,45 @@ func TestEventHostTeamRequired(t *testing.T) {
 	fixed := e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"location": "Room 2", "hostTeamIds": []string{"team-design"}}, e.officer()))
 	if ids(fixed, "hostTeams") != "team-design" {
 		t.Fatalf("team picked %s", fixed.Raw)
+	}
+}
+
+// D-53: a Luma ingest makes events with no lead or host team. Changing only the status
+// (publish, cancel) goes through; any other change still asks for both.
+func TestIngestedEventStatusWithoutHosts(t *testing.T) {
+	e := newEnv(t)
+	tok := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "hosts ingest", "scopes": []string{"ingest:luma"}}, e.director())).str("plaintext")
+	e.mustOK(e.post("/api/ingest/luma", map[string]any{"event": map[string]any{"lumaId": "evt-nohosts", "name": "Spring Gala", "startsAt": "2026-12-05T02:00:00Z"}, "guests": []any{}}, bearer(tok)))
+	ev, err := e.db.Read().EventByLumaID(context.Background(), "evt-nohosts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/events/" + ev.ID
+	got := e.mustOK(e.get(path, e.officer()))
+	if got.at("event", "host") != nil || ids(got, "hostTeams") != "" {
+		t.Fatalf("ingested hosts %s", got.Raw)
+	}
+	cancelled := e.mustOK(e.do("PATCH", path, map[string]any{"status": "cancelled"}, e.officer()))
+	if cancelled.str("event", "status") != "cancelled" {
+		t.Fatalf("cancel %s", cancelled.Raw)
+	}
+	// Any other change, such as an editor save, needs the lead, then a host team.
+	save := map[string]any{"status": "published", "name": "Spring Gala", "location": "Hall", "hostOfficerIds": []string{}}
+	if r := e.do("PATCH", path, save, e.officer()); r.Status != 400 || r.str("error", "message") != leadMissingMsg {
+		t.Fatalf("lead missing answer %d %s", r.Status, r.Raw)
+	}
+	save["hostUserId"] = "user-ava"
+	if r := e.do("PATCH", path, save, e.officer()); r.Status != 400 || r.str("error", "message") != teamMissingMsg {
+		t.Fatalf("team missing answer %d %s", r.Status, r.Raw)
+	}
+	save["hostTeamIds"] = []string{}
+	if r := e.do("PATCH", path, save, e.officer()); r.Status != 400 || r.str("error", "details", "fieldErrors", "hostTeamIds", 0) != teamRequired {
+		t.Fatalf("empty teams answer %d %s", r.Status, r.Raw)
+	}
+	save["hostTeamIds"] = []string{"team-events"}
+	saved := e.mustOK(e.do("PATCH", path, save, e.officer()))
+	if ids(saved, "hostTeams") != "team-events" || saved.str("event", "host", "id") != "user-ava" {
+		t.Fatalf("saved %s", saved.Raw)
 	}
 }
 

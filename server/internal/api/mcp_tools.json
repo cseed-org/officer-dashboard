@@ -1007,7 +1007,7 @@
     {
       "name": "update_event",
       "title": "Update event",
-      "description": "Change fields of an event (partial update: send only what changes). Every event needs a lead: if get_event shows no lead (hostUserId null), include hostUserId (an officer id from lookups.hosts) or the update is refused with 400. Every event needs a host team too: if get_event shows no hostTeams, include hostTeamIds (team ids from lookups.subteams) the same way.",
+      "description": "Change fields of an event (partial update: send only what changes). Every event needs a lead and a host team: if get_event shows no lead (hostUserId null) or no hostTeams, include hostUserId (an officer id from lookups.hosts) and hostTeamIds (team ids from lookups.subteams), or the update is refused with 400. A change of status alone (publish, cancel, complete) needs neither.",
       "endpoint": "eventUpdate",
       "method": "PATCH",
       "path": "/api/events/:id",

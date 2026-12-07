@@ -882,10 +882,11 @@ no permission adds event powers except changing a host and marking design not ne
   host teams and host officers; lists return `hostTeams` and `hostOfficers` (lead first), the
   detail `hostProfiles`. `hostUserId` is the lead: it defaults to the caller on create, is
   always a host, and cannot be cleared (400). An event saved before leads existed may have
-  none ("Lead needed"); `PATCH` on it answers 400 on `hostUserId` unless the body picks one.
-  Every event needs a host team too: create answers 400 on `hostTeamIds` without one, and
-  teams cannot be cleared. An event saved before that rule may have none; `PATCH` on it
-  answers 400 on `hostTeamIds` unless the body picks one. Host officers are optional.
+  none ("Lead needed"). `POST /api/events` needs a host team (400 on `hostTeamIds`), and a
+  `PATCH` cannot clear the teams. Host officers are optional. Events made before these rules,
+  or by a Luma ingest or CSV import, may have no lead or no host team; the UI marks the latter
+  "Needs a host team". A `PATCH` to such an event that sends only `status` goes through; any
+  other `PATCH` answers 400 on `hostUserId`, then on `hostTeamIds`, unless the body picks them.
   `hostSubteamId` still works and is the first host team.
 - **Luma plan.** `noLuma: true` gives any event No Luma whatever the plan. On Luma Free a new
   event needs `lumaUrl` otherwise (400 on `lumaUrl`). The detail's `luma` block is the plan,

@@ -454,7 +454,7 @@ export const EventUpsertRequest = z.object({
   lumaId: z.string().max(100).nullable().optional(),
   /** The lead, always a host. Defaults to the caller on create; it can be changed but not cleared. */
   hostUserId: Id.optional(),
-  /** Host teams, replacing the stored ones. Without it, hostSubteamId sets the first team. At least one is required on create, and on update when the event has none; it cannot be cleared. */
+  /** Host teams, replacing the stored ones. Without it, hostSubteamId sets the first team. At least one is required on create, and on update when the event has none (except a status-only change); it cannot be cleared. */
   hostTeamIds: z.array(Id).max(20).optional(),
   /** Host officers, replacing the stored ones; the lead is always added. */
   hostOfficerIds: z.array(Id).max(50).optional(),
