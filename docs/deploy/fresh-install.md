@@ -593,7 +593,9 @@ a second copy, and copy the `age1…` recipient it prints. Then on the host:
 
 It prints a short encrypted block. On the other computer, run
 `age -d -i dashboard.agekey`, paste the block, end the input (Ctrl-D on Linux and
-macOS; Ctrl-Z then Enter on Windows), and type back the code it prints.
+macOS; Ctrl-Z then Enter on Windows), and type back the code it prints. age 1.4 and
+later first warn that the file "could be decrypted by a future quantum computer"; that
+is expected for these keys, and a restore prints the same warning.
 
 *You should see, either way,* a paragraph beginning "Setup restarted nothing", then a
 numbered list headed **"The rest of the recovery kit"**. That is a successful end, not
