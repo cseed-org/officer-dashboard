@@ -36,6 +36,9 @@
 .rt-field--short .rt-editor {min-height:calc(2 * 1.5em);}
 .rt-field--page .rt-editor {min-height:max(40vh, 240px);}
 .rt-field .rt-doc {min-height:inherit;padding:2px 0;}
+/* No box: keyboard focus shows as a thin rule in the margin instead. */
+.rt-field .rt-doc:focus-visible {outline:none;box-shadow:none;}
+.rt-field.is-focused .rt-editor::before {content:"";position:absolute;left:-4px;top:2px;bottom:2px;width:2px;border-radius:1px;background:var(--brand);}
 .rt-field.is-disabled .rt-editor {cursor:default;opacity:.7;}
 .rt-doc .rt-placeholder::before, .rt-placeholder-static {color:var(--muted);pointer-events:none;}
 .rt-doc .rt-placeholder::before {content:attr(data-placeholder);float:left;height:0;}
