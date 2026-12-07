@@ -125,8 +125,9 @@ test('templates: Free needs the Luma link unless the event is No Luma; Plus says
       expect(plusSettings.planReason).toBe('no_key');
       await page.goto('/settings#luma');
       await settle(page);
-      await expect(page.locator('[data-luma-plan-in-use]')).toContainText('Free (no Plus key)');
-      await expect(page.locator('[data-luma-no-key]')).toContainText('Luma Plus needs an API key; using Free until one is saved');
+      await expect(page.locator('[data-luma-plan-in-use]')).toContainText("In use: Luma Free · Luma Plus isn't connected yet");
+      await expect(page.locator('[data-luma-no-key]')).toContainText('Luma Plus is chosen but not connected, so events use Luma Free');
+      await expect(page.locator('#luma')).toContainText('Luma Free (Plus not connected) · integration');
       await asPlus(page);
     }
     await page.goto('/events?new=1');
