@@ -42,7 +42,7 @@ func TestPullIdempotentAndFailureRetainsMirror(t *testing.T) {
 		}
 		if strings.HasSuffix(r.URL.Path, "graphql") {
 			if strings.Contains(body.Query, "settings") {
-				_, _ = w.Write([]byte(`{"data":{"viewer":{"zones":[{"settings":[{"firewallEventsAdaptiveGroups":{"enabled":false}}]}]}}}`))
+				_, _ = w.Write([]byte(`{"data":{"viewer":{"zones":[{"settings":{"firewallEventsAdaptiveGroups":{"enabled":false}}}]}}}`))
 				return
 			}
 			if strings.Contains(body.Query, "httpRequestsAdaptiveGroups") {

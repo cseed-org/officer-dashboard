@@ -56,16 +56,17 @@ func (s *Service) securityEvents(ctx context.Context, variables map[string]any) 
 	if len(configured.Viewer.Zones) == 0 {
 		return nil, "", errors.New("Cloudflare returned no settings zone")
 	}
-	var nodes []map[string]struct {
+	// ZoneSettings is an object keyed by dataset, e.g. {"firewallEventsAdaptiveGroups":{"enabled":false}}.
+	var datasets map[string]struct {
 		Enabled *bool `json:"enabled"`
 	}
-	if err = json.Unmarshal(configured.Viewer.Zones[0]["settings"], &nodes); err != nil {
+	if err = json.Unmarshal(configured.Viewer.Zones[0]["settings"], &datasets); err != nil {
 		return nil, "", errors.New("Cloudflare returned invalid dataset settings")
 	}
-	if len(nodes) == 0 || nodes[0]["firewallEventsAdaptiveGroups"].Enabled == nil {
+	if datasets["firewallEventsAdaptiveGroups"].Enabled == nil {
 		return nil, "", errors.New("Cloudflare returned no security dataset settings")
 	}
-	if !*nodes[0]["firewallEventsAdaptiveGroups"].Enabled {
+	if !*datasets["firewallEventsAdaptiveGroups"].Enabled {
 		return nil, "unavailable", nil
 	}
 	raw, err := s.Client.GraphQL(ctx, securityCountsQuery, variables)
