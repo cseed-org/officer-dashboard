@@ -11,6 +11,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,19 +24,31 @@ const Scope = "openid email https://www.googleapis.com/auth/calendar"
 
 type Client struct{ OAuth *calendar.Google }
 
-// HTTPError is a non-2xx answer. Reason is Google's first error reason (quotaExceeded,
-// forbiddenForNonOrganizer, …) when the body carries one.
+// HTTPError carries the diagnostic fields of a non-2xx Calendar response.
 type HTTPError struct {
-	Status int
-	Reason string
+	Status  int `json:"-"`
+	Message string
+	Details []struct {
+		Reason   string
+		Location string
+	} `json:"errors"`
 }
 
 func (e *HTTPError) Error() string {
-	if e.Reason != "" {
-		return fmt.Sprintf("org Google calendar: HTTP %d (%s)", e.Status, e.Reason)
+	msg := fmt.Sprintf("org Google calendar: HTTP %d", e.Status)
+	for _, d := range e.Details {
+		if detail := strings.TrimSpace(d.Reason + " " + d.Location); detail != "" {
+			msg += " (" + detail + ")"
+		}
 	}
-	return fmt.Sprintf("org Google calendar: HTTP %d", e.Status)
+	if e.Message != "" {
+		msg += ": " + e.Message
+	}
+	return msg
 }
+
+var googleCredential = regexp.MustCompile(`(?i)(?:(?:proxy-)?authorization["']?\s*[:=]\s*[^\r\n]+|(?:bearer|basic)\s+[^\s,;]+|(?:access_token|refresh_token|id_token|client_secret|token)["']?\s*[:=]\s*["']?[^\s&"',;]+)`)
+
 func IsStatus(err error, status int) bool {
 	var e *HTTPError
 	return errors.As(err, &e) && e.Status == status
@@ -46,8 +60,8 @@ func IsReason(err error, reasons ...string) bool {
 	if !errors.As(err, &e) {
 		return false
 	}
-	for _, r := range reasons {
-		if e.Reason == r {
+	for _, d := range e.Details {
+		if slices.Contains(reasons, d.Reason) {
 			return true
 		}
 	}
@@ -93,21 +107,27 @@ func (c Client) Do(ctx context.Context, token, method, path string, header map[s
 	}
 	defer res.Body.Close()
 	if res.StatusCode/100 != 2 {
-		var e struct {
-			Error struct {
-				Errors []struct {
-					Reason string `json:"reason"`
-				} `json:"errors"`
-			} `json:"error"`
+		var response struct{ Error HTTPError }
+		_ = json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&response)
+		scrub := func(value string) string {
+			value = googleCredential.ReplaceAllString(value, "[redacted]")
+			for _, secret := range []string{token, c.OAuth.ClientSecret} {
+				if secret != "" {
+					value = strings.ReplaceAll(value, secret, "[redacted]")
+				}
+			}
+			return strings.Join(strings.Fields(value), " ")
 		}
-		_ = json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&e)
-		out := &HTTPError{Status: res.StatusCode}
-		if len(e.Error.Errors) > 0 {
-			out.Reason = e.Error.Errors[0].Reason
+		out := &response.Error
+		out.Status = res.StatusCode
+		out.Message = scrub(out.Message)
+		for i, d := range out.Details {
+			out.Details[i].Reason = scrub(d.Reason)
+			out.Details[i].Location = scrub(d.Location)
 		}
 		// A 401 is a revoked grant, except Google's refusal of a push address
 		// ("Unauthorized WebHook callback channel"), which says nothing about the token.
-		if res.StatusCode == 401 && !strings.HasPrefix(out.Reason, "push.") {
+		if res.StatusCode == 401 && (len(out.Details) == 0 || !strings.HasPrefix(out.Details[0].Reason, "push.")) {
 			return calendar.ErrGoogleRevoked
 		}
 		return out
