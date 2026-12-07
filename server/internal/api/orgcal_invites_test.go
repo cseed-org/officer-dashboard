@@ -151,21 +151,24 @@ func TestOrgInvitesSendUpdatesPolicy(t *testing.T) {
 		e.srv.WaitBackground()
 		return lastWrite(t, f, "PATCH", "/calendars/internal/events/").Query
 	}
-	for name, c := range map[string]struct {
+	// The cases share the event, so they run in order: "guest removed" undoes
+	// "guest added", and the checks after the loop rely on the final state.
+	for _, c := range []struct {
+		name string
 		body map[string]any
 		want string
 	}{
-		"description only": {map[string]any{"description": "New notes"}, "sendUpdates=none"},
-		"reminders":        {map[string]any{"reminders": []any{map[string]any{"method": "popup", "minutes": 10}}}, "sendUpdates=none"},
-		"time":             {map[string]any{"startsAt": "2026-11-24T20:00:00Z", "endsAt": "2026-11-24T21:00:00Z"}, "sendUpdates=all"},
-		"title":            {map[string]any{"title": "Planning v2"}, "sendUpdates=all"},
-		"location":         {map[string]any{"location": "Room 4"}, "sendUpdates=all"},
-		"guest added":      {map[string]any{"invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}, map[string]any{"kind": "email", "ref": "new@example.org"}}}, "sendUpdates=all"},
-		"guest removed":    {map[string]any{"invitees": []any{map[string]any{"kind": "email", "ref": "new@example.org"}}}, "sendUpdates=all"},
-		"repeat":           {map[string]any{"rrule": "RRULE:FREQ=WEEKLY;COUNT=3"}, "sendUpdates=all"},
+		{"description only", map[string]any{"description": "New notes"}, "sendUpdates=none"},
+		{"reminders", map[string]any{"reminders": []any{map[string]any{"method": "popup", "minutes": 10}}}, "sendUpdates=none"},
+		{"time", map[string]any{"startsAt": "2026-11-24T20:00:00Z", "endsAt": "2026-11-24T21:00:00Z"}, "sendUpdates=all"},
+		{"title", map[string]any{"title": "Planning v2"}, "sendUpdates=all"},
+		{"location", map[string]any{"location": "Room 4"}, "sendUpdates=all"},
+		{"guest added", map[string]any{"invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}, map[string]any{"kind": "email", "ref": "new@example.org"}}}, "sendUpdates=all"},
+		{"guest removed", map[string]any{"invitees": []any{map[string]any{"kind": "email", "ref": "new@example.org"}}}, "sendUpdates=all"},
+		{"repeat", map[string]any{"rrule": "RRULE:FREQ=WEEKLY;COUNT=3"}, "sendUpdates=all"},
 	} {
 		if got := patch(c.body); got != c.want {
-			t.Errorf("%s: %s, want %s", name, got, c.want)
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
 		}
 	}
 	// The same body again is no news.
