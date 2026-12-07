@@ -38,3 +38,10 @@ condition = "AND"
 regexTarget = "secret"
 paths = ['''^scripts/backup-roundtrip\.mjs$''']
 regexes = ['''^roundtrip-test-secret-at-least-32-bytes$''']
+
+[[allowlists]]
+description = "Rejected-key fixture in the Luma Plus client test against the local mock; no external account"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^server/internal/lumasync/plus/plus_test\.go$''']
+regexes = ['''^wrong-key-123$''']
