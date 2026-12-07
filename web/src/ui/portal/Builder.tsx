@@ -14,6 +14,9 @@ import { fmtDate } from "../../lib/format";
 import { Drawer } from "../components/Drawer";
 import { Async, Empty, errorMessage, Notice } from "../components/states";
 import { Card, firstName, PortalTimeline, TrackChip, WeekChip } from "./shared";
+import { RichText } from "../richtext/RichText";
+import { RichTextView } from "../richtext/RichTextView";
+import { plainText } from "../richtext/plain";
 
 type Track = (typeof BUILDSPACE_TRACKS)[number];
 type Stage = (typeof BUILDSPACE_STAGES)[number];
@@ -204,7 +207,7 @@ function Onboarding({ d, me, done }: { d: PortalBuilderResponse; me: PortalMe; d
                         {p.name} <TrackChip track={p.track} />
                       </span>
                       <span class="choice-sub">{p.builders.length ? `With ${p.builders.join(", ")}` : "No builders yet"}</span>
-                      {p.description && <span class="choice-sub portal-clamp">{p.description}</span>}
+                      {p.description && <span class="choice-sub portal-clamp">{plainText(p.description)}</span>}
                     </span>
                   </label>
                 ))}
@@ -225,7 +228,7 @@ function Onboarding({ d, me, done }: { d: PortalBuilderResponse; me: PortalMe; d
                 </label>
                 <label>
                   What are you building? · optional
-                  <textarea class="textarea" rows={4} maxLength={10000} value={draft.description} onInput={(e) => set({ description: e.currentTarget.value })} />
+                  <RichText maxLength={10000} value={draft.description} onChange={(description) => set({ description })} />
                 </label>
                 <label>
                   Links · optional, one per line
@@ -344,7 +347,7 @@ function Dashboard({ d, reload }: { d: PortalBuilderResponse; reload: () => void
                 <TrackChip track={p.track} />
                 <span class="badge badge--neutral">{p.stage}</span>
               </div>
-              <p class="flush portal-pre">{p.description || <span class="muted">No description yet.</span>}</p>
+              <RichTextView value={p.description} empty={<p class="flush muted">No description yet.</p>} />
               {p.links.length > 0 && (
                 <ul class="portal-links" role="list">
                   {p.links.filter((l) => safeUrl(l)).map((l) => (
@@ -444,7 +447,7 @@ function EntryForm({ kind: initial, today, done }: { kind: "weekly" | "request";
       )}
       <label>
         {kind === "weekly" ? "Your update" : kind === "absence" ? "When and why (optional detail)" : "What do you need?"}
-        <textarea class="textarea" name="body" required maxLength={10000} rows={kind === "weekly" ? 4 : 3} />
+        <RichText name="body" required maxLength={10000} size={kind === "weekly" ? "normal" : "short"} />
       </label>
       <div class="portal-entry-row">
         <label>
@@ -558,7 +561,7 @@ function ProjectForm({ p, saved }: { p: NonNullable<PortalBuilderResponse["proje
       </label>
       <label>
         What are you building?
-        <textarea class="textarea" name="description" rows={5} maxLength={10000} defaultValue={p.description} />
+        <RichText name="description" maxLength={10000} defaultValue={p.description} />
       </label>
       <label>
         Track

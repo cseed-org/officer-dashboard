@@ -15,6 +15,7 @@ import { Async, errorMessage, Loading, Notice } from '../components/states';
 import type { Flash } from './RequestDetail';
 import { bytes, dollarsToCents, fmtEventDate, formatCents, FUNCTIONAL_LABEL } from '../../lib/format';
 import { pacificToday } from '../../lib/calendar';
+import { RichText } from '../richtext/RichText';
 
 interface FormState {
   type: PurchaseType;
@@ -342,7 +343,7 @@ function RequestForm({ lookups, initialEventId, onCreated, onCancel }: { lookups
       <fieldset class="fieldset">
         <legend>why</legend>
         <Field id="rq-why" label="justification" error={errors.justification} hint="Who it's for, how many people, and why this vendor.">
-          <textarea class="textarea" {...describe('rq-why', errors.justification, true)} value={f.justification} maxLength={4000} onInput={(e) => set('justification', e.currentTarget.value)} />
+          <RichText {...describe('rq-why', errors.justification, true)} value={f.justification} maxLength={4000} onChange={(v) => set('justification', v)} />
         </Field>
       </fieldset>
 

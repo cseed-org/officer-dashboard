@@ -162,7 +162,7 @@ for (const theme of THEMES) {
     await d.getByRole('button', { name: 'Save contact' }).click();
     await expect(d.getByRole('alert')).toBeVisible();
     await expect(d.getByLabel('Role')).toHaveValue('Partner');
-    await expect(d.getByLabel('General notes')).toHaveValue('Prefers a small Q&A.');
+    await expect(d.getByLabel('General notes')).toHaveText('Prefers a small Q&A.');
     await shot(page, 'save-error', info.project.name, theme);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await d.getByRole('button', { name: 'Save contact' }).click();
@@ -206,7 +206,7 @@ for (const theme of THEMES) {
     await page.route('**/api/contacts/*/outreach', (r) => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable"}' }));
     await d.getByRole('button', { name: 'Save outreach' }).click();
     await expect(d.getByRole('alert')).toBeVisible();
-    await expect(d.getByLabel('Notes')).toHaveValue('Follow up Nov 5');
+    await expect(d.getByLabel('Notes')).toHaveText('Follow up Nov 5');
     await expect(d.getByLabel('Channel', { exact: true })).toHaveValue('linkedin');
     await shot(page, 'outreach-error', info.project.name, theme);
     await page.unrouteAll({ behavior: 'ignoreErrors' });

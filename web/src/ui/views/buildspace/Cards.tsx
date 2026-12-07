@@ -16,6 +16,7 @@ import { pushEntry } from "./history";
 import { Icon, type IconName } from "../../components/Icon";
 import { PeopleChip } from "../../components/PeopleTable";
 import { Avatar, RowMenu, type MenuItem } from "../../components/people";
+import { plainText } from "../../richtext/plain";
 import {
   absenceThisWeek,
   missed,
@@ -226,7 +227,7 @@ export function ProjectCard({ p, b, readOnly = false, scope = "", onPerson }: { 
           <span class="person-sub">{p.track}</span>
         </div>
       </header>
-      {p.description && <p class="bs-card-desc">{p.description}</p>}
+      {p.description && <p class="bs-card-desc">{plainText(p.description)}</p>}
       <div class="people-chips bs-card-chips">
         <PeopleChip hue={STAGE_HUE[p.stage]}>{p.stage}</PeopleChip>
         {awaiting > 0 && <PeopleChip hue="amber">{awaiting} awaiting check-in</PeopleChip>}

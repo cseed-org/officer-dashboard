@@ -8,6 +8,8 @@ import type {
 import { api, fieldErrors } from "../../../lib/api/client";
 import type { Member } from "../../../lib/contracts";
 import { errorMessage, Notice } from "../../components/states";
+import { usePresence } from "../../../lib/live";
+import { RichText } from "../../richtext/RichText";
 export function ProjectForm({
   b,
   project,
@@ -20,6 +22,7 @@ export function ProjectForm({
   readOnly?: boolean;
 }) {
   const newId = useRef(project?.id || crypto.randomUUID()).current;
+  const descLive = usePresence(project ? `project:${project.id}` : null, "description");
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [track, setTrack] = useState(project?.track || "Software");
@@ -70,12 +73,12 @@ export function ProjectForm({
       </label>
       <label>
         Description
-        <textarea
-          class="textarea"
+        <RichText
           name="description"
-          rows={4}
           maxLength={10000}
-          defaultValue={project?.description}
+          defaultValue={project?.description ?? ""}
+          disabled={readOnly}
+          presence={descLive}
         />
       </label>
       <label>

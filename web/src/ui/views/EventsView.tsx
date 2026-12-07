@@ -18,6 +18,8 @@ import { requestColumns } from './columns';
 import { MonthView, WeekView } from './events/EventCalendar';
 import { EventEditor } from './events/EventEditor';
 import { HandoffKit } from './events/luma/HandoffKit';
+import { usePresence } from '../../lib/live';
+import { RichTextView } from '../richtext/RichTextView';
 import { DeleteEvent } from './events/DeleteEvent';
 import { HostRow } from './events/HostRow';
 import { LumaSlot } from './events/luma/LumaSlot';
@@ -406,6 +408,7 @@ export default function EventsView() {
 
 export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?: () => void; onTitle?: (name: string) => void }) {
   const detail = useApi('eventDetail', { params: { id } });
+  const descLive = usePresence(`event:${id}`, 'description');
   const loadedName = detail.status === 'ready' ? detail.data.event.name : null;
   useEffect(() => {
     if (loadedName) onTitle?.(loadedName);
@@ -582,7 +585,15 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
       {/* The description runs open to the bottom of the page, below the event's details. */}
       <section class="event-description" aria-labelledby={`description-${e.id}-h`} data-event-description>
         <h2 id={`description-${e.id}-h`}>Description</h2>
-        {e.description ? <p class="event-description-body">{e.description}</p> : <p class="muted">No description yet. Add one in the editor.</p>}
+        <RichTextView
+          value={e.description}
+          presence={descLive}
+          empty={
+            <p class="muted">
+              No description yet. <a href={href.eventEdit(e.id)}>Add one</a>
+            </p>
+          }
+        />
       </section>
     </div>
   );

@@ -15,6 +15,10 @@ import { href } from "../../../lib/routes";
 import { fmtDate, fmtShort } from "../../../lib/format";
 import { Badge } from "../../components/kit";
 import { Empty, errorMessage, Notice } from "../../components/states";
+import { usePresence } from "../../../lib/live";
+import { RichText } from "../../richtext/RichText";
+import { RichTextView } from "../../richtext/RichTextView";
+import { plainText } from "../../richtext/plain";
 import type { LifecycleAction } from "./lifecycle";
 import {
   kindLabel,
@@ -68,6 +72,8 @@ export function BuildspaceDetail({
           ? activities.filter((a) => a.kind === "purchase")
           : activities.filter((a) => a.kind === "absence");
   const [kind, setKind] = useState<BuildspaceActivity["kind"]>("weekly");
+  const descLive = usePresence(`project:${project.id}`, "description");
+  const bodyLive = usePresence(`project:${project.id}`, "activity");
   const [builderId, setBuilderId] = useState(person?.id || "");
   const [entryStatus, setEntryStatus] =
     useState<BuildspaceActivity["status"]>("on-track");
@@ -185,7 +191,7 @@ export function BuildspaceDetail({
           <>
             <section>
               <h3>The project</h3>
-              <p>{project.description || "No description yet."}</p>
+              <RichTextView value={project.description} presence={descLive} empty={<p>No description yet.</p>} />
               {project.links.map((l) => (
                 <p>
                   <a href={safeUrl(l) ?? undefined} target="_blank" rel="noreferrer">
@@ -234,7 +240,7 @@ export function BuildspaceDetail({
               <h3>Latest check-in</h3>
               {timeline[0] ? (
                 <p>
-                  {timeline[0].body}
+                  {plainText(timeline[0].body)}
                   <span class="bs-sub">
                     {timeline[0].date} · {kindLabel[timeline[0].kind]}
                   </span>
@@ -356,13 +362,7 @@ export function BuildspaceDetail({
             </label>
             <label>
               {kind === "absence" ? "Reason / context" : "Update / notes"}
-              <textarea
-                class="textarea"
-                name="body"
-                required
-                maxLength={10000}
-                rows={4}
-              />
+              <RichText name="body" required maxLength={10000} size="short" presence={bodyLive} />
             </label>
             <label>
               Status
@@ -425,7 +425,7 @@ export function BuildspaceDetail({
                   <span>{kindLabel[a.kind]}</span>
                   <time dateTime={a.date}>{a.date}</time>
                 </div>
-                <p>{a.body}</p>
+                <RichTextView value={a.body} />
                 <div class="bs-activity-meta">
                   <Badge
                     tone={

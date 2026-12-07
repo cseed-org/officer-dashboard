@@ -178,7 +178,7 @@ for (const theme of THEMES) {
     await expect(drawer.getByLabel("Major", { exact: true })).toHaveValue(
       "Mathematics",
     );
-    await expect(drawer.getByLabel("Audit note")).toHaveValue(
+    await expect(drawer.getByLabel("Audit note")).toHaveText(
       "Correcting major",
     );
     expect(writes).toBe(1);
