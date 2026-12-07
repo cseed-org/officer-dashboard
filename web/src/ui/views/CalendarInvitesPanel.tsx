@@ -67,6 +67,14 @@ export function CalendarInvitesPanel({ onState }: { onState?: (s: CalendarSettin
   };
 
   const retired = st.retiredGoogle && !hideRetired && !dismissed(st.retiredGoogle.retiredAt) ? st.retiredGoogle : null;
+  const setMode = async (mode: CalendarSettings['mode']) => {
+    const before = st;
+    apply({...st, mode, calendarState: mode === 'calendar' ? 'creating' : st.calendarState});
+    setBusy(true); setNote(null);
+    try { apply(await api('calendarPut', {body:{mode}})); setNote('Calendar choice saved. Upcoming meetings will move with your answer.'); }
+    catch(e) { apply(before); setNote(e instanceof Error ? e.message : 'Could not save calendar choice.'); }
+    finally { setBusy(false); }
+  };
   const dismiss = () => {
     try {
       if (st.retiredGoogle) localStorage.setItem(DISMISS_KEY, st.retiredGoogle.retiredAt);
@@ -78,6 +86,19 @@ export function CalendarInvitesPanel({ onState }: { onState?: (s: CalendarSettin
 
   return (
     <div class="stack" data-calendar-invites>
+      <fieldset class="fieldset" disabled={busy}>
+        <legend>How you get CSEED meetings</legend>
+        <div class="choice-row">
+          {([
+            ['invites', 'Invites', 'Get email invitations and RSVP in Gmail or your calendar.'],
+            ['calendar', 'CSEED calendar', 'See meetings under Other calendars, without invite emails. RSVP in the dashboard.'],
+          ] as const).map(([mode,title,sub]) => <label class="choice" key={mode}>
+            <input type="radio" name="calendar-mode" value={mode} checked={st.mode === mode} onChange={() => void setMode(mode)} />
+            <span class="choice-title">{title}</span><span class="choice-sub">{sub}</span>
+          </label>)}
+        </div>
+      </fieldset>
+      {st.mode === 'calendar' && <p role="status">CSEED calendar: <strong>{st.calendarState === 'ready' ? 'Ready' : st.calendarState === 'creating' ? 'Creating' : 'Problem'}</strong>. Sharing address: {st.effectiveEmail ?? 'no address yet'}. Access: See all event details. <button type="button" class="linkish" onClick={() => void load()} disabled={busy}>Refresh status</button></p>}
       {(retired || (retiredLink && !st.retiredGoogle)) && (
         <div class="notice notice--info" role="status" data-calendar-retired>
           <p>
@@ -95,7 +116,7 @@ export function CalendarInvitesPanel({ onState }: { onState?: (s: CalendarSettin
         </div>
       )}
       <p data-calendar-effective>
-        {st.effectiveEmail ? (
+        {st.mode === 'calendar' ? 'Your calendar is managed by CSEED. Choose Going, Not going or Maybe on a meeting in the dashboard.' : st.effectiveEmail ? (
           <>
             Meetings and events come as Google Calendar invitations to <strong>{st.effectiveEmail}</strong>. Answer them in your calendar; the dashboard
             shows who’s going.

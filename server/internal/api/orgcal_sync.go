@@ -134,6 +134,8 @@ func (s *Server) cancelOrgPass() {
 	}
 }
 func (s *Server) syncOrgLocked(ctx context.Context) error {
+	// A quota holdback only defers writes: the officer-calendar reconcile and the outbox
+	// check orgQuotaUntil themselves, so pulls and channel upkeep keep running.
 	token, err := s.orgAccess(ctx)
 	if err != nil {
 		return err
@@ -143,6 +145,9 @@ func (s *Server) syncOrgLocked(ctx context.Context) error {
 		return errGoogleNotConfigured // removed since the token was read
 	}
 	client := orgcal.Client{OAuth: g}
+	if err = s.reconcileOfficerCalendars(ctx, client, token); err != nil {
+		return err
+	}
 	cals, err := s.db.Read().OrgCalendars(ctx)
 	if err != nil {
 		return err
@@ -352,7 +357,11 @@ func (s *Server) orgDrain(ctx context.Context, client orgcal.Client, token strin
 			}
 			if err == nil {
 				err = s.db.Write(ctx, func(q *store.Queries) error {
-					if status != nil {
+					current, err := q.OrgEvent(ctx, e.ID)
+					if err != nil {
+						return err
+					}
+					if status != nil && current.Revision == job.Revision {
 						if err := q.SetOrgAttendeeStatus(ctx, e.ID, status); err != nil {
 							return err
 						}

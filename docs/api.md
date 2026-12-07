@@ -1191,3 +1191,24 @@ actor, the source and the non-secret values.
 - `POST /api/settings/discord-messages/{id}/test` sends a labeled sample for a dashboard channel message and returns `{ok, message}`.
 
 Admin agent management lists every user's unrevoked connections with unexpired refresh tokens, including user, client name, scopes (`dashboard`), connection time and last use. Revocation invalidates access and refresh tokens immediately and writes `agent.revoked` to the audit log with the actor and target user. Personal agent routes remain restricted to the caller's own connections.
+
+
+### Officer calendar delivery
+
+`GET /api/me/calendar` includes `mode` (`invites` or `calendar`) and `calendarState`
+(`creating`, `ready`, `problem`, `offboarded`, `deleted`). `PUT /api/me/calendar`
+accepts either or both `mode` and nullable `calendarEmail`; omitted fields stay unchanged.
+These endpoints are available during officer onboarding. Invites is the default.
+
+`POST /api/orgcal/events/{id}/rsvp` accepts a `status` of `accepted`, `declined` or `tentative`
+and returns `{ok:true}` after queuing the current invited officer's answer. It requires
+an officer session: service tokens and MCP agents get 403. A non-invitee, or an invitee of
+a draft or tentative Event (its invites are held), is 403.
+
+`GET /api/settings/officer-calendars` returns an `officers` array containing `userId`, `name`,
+`mode`, `active`, `email`, `googleCalendarId`, `sharedTo`, `state`, `offboardedAt` and
+`deleteAfter`; timestamps are nullable epoch milliseconds.
+`POST /api/settings/officer-calendars/{id}/repair` queues lifecycle repair and returns
+`{ok:true}`. Both require Manage connections. See
+[org calendar](org-calendar.md#officer-delivery-modes) for lifecycle, audit actions,
+retries and the required operator live check.

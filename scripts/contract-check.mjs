@@ -283,8 +283,11 @@ await call('driveStatus', {who: leadership});
 await call('driveStatus', {who: leadership, query: {refresh: '1'}});
 await call('driveRootPut', {who: leadership, body: {folderId: 'contractRootFolder01'}, expect: 409});
 await call('driveDisconnect', {who: leadership});
-const orgMeeting = await call('orgEventCreate', {who: officer, body: {calendarKey:'internal',title:'Contract meeting',startsAt:'2026-11-24T18:00:00Z',endsAt:'2026-11-24T19:00:00Z'}});
+const orgMeeting = await call('orgEventCreate', {who: officer, body: {calendarKey:'internal',title:'Contract meeting',invitees:[{kind:'all',ref:''}],startsAt:'2026-11-24T18:00:00Z',endsAt:'2026-11-24T19:00:00Z'}});
 const orgId = orgMeeting.json.event.id;
+await call('orgRSVP', {who: officer,params:{id:orgId},body:{status:'accepted'}});
+await call('officerCalendars', {who: leadership});
+await call('repairOfficerCalendar', {who: leadership,params:{id:orgMeeting.json.event.createdBy}});
 await call('orgEventUpdate', {who: officer,params:{id:orgId},body:{title:'Updated meeting'}});
 await call('orgEvents', {who: officer,query:{from:'2026-11-01',to:'2026-12-01'}});
 // Recurring meetings: occurrences carry the series times; PATCH from an occurrence keeps the series date.

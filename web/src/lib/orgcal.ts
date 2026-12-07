@@ -124,6 +124,10 @@ export function stepView(view: 'month' | 'week', month: string, monday: string, 
 export const occurrenceKey = (e: Pick<OrgCalendarEvent, 'id' | 'startsAt' | 'tentativeFrom'>) => `${e.id}~${e.startsAt ?? e.tentativeFrom ?? ''}`;
 
 export const isTentative = (e: Pick<OrgCalendarEvent, 'startsAt'>) => e.startsAt === null;
+/** Mirrors orgInvitesHeld (server/internal/api/orgcal_invites.go): draft and tentative Events invite nobody yet. */
+export const invitesHeld = (e: Pick<OrgCalendarEvent, 'sourceKind' | 'startsAt' | 'title'>) => e.sourceKind === 'event' && (e.startsAt === null || e.title.startsWith('[Draft] '));
+/** Whether POST /api/orgcal/events/{id}/rsvp accepts the viewer's answer (orgRSVP's checks). */
+export const canRSVP = (e: Pick<OrgCalendarEvent, 'origin' | 'myStatus' | 'sourceKind' | 'startsAt' | 'title'>) => e.origin === 'dashboard' && e.myStatus !== null && !invitesHeld(e);
 const isDateOnly = (s: string | null | undefined) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
 /** The shared calendar's entry for an org calendar item. */
