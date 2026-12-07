@@ -304,9 +304,9 @@ on the org event. Their answers are stored under a dashboard-only address
 (`<user id>@officer-calendar.invalid`) that never reaches Google. Instead the sync loop
 imports a copy of every club meeting, program and Event they are invited to onto their
 CSEED calendar (`org_cal_copies` maps event, moved occurrence, officer and copy). Import
-(with `sendUpdates=none`) makes a private copy: nobody is notified and nothing is added to
-guests' calendars. A
-copy carries the org event's guests with their answers, and its description lists who is
+by `iCalUID` makes a private copy: nobody is notified and nothing is added to
+guests' calendars. The destination CSEED calendar organizes the copy, which keeps the
+org event's guests and their answers. Its description lists who is
 going (External meetings included, since only the officer sees the copy). A recurring
 series is one copy; each occurrence moved in Google or by a program exception gets its own
 copy and is excluded from the series, and cancelled ones are excluded. Copies are written
@@ -372,7 +372,7 @@ guests (the org account and `copy-check@example.com`) and their answers, reads t
 back (or the description fallback if Google refuses guests), updates one and reads it
 again, checks for 15 seconds that the copy did not reach the org account's own calendar,
 then deletes the copy and calendar. It prints plain PASS/FAIL lines and exits nonzero on
-failure, including cleanup failure. It invites no officer. The production binary refuses
+failure, including cleanup failure. Google errors include the message, reason and field when available. It invites no officer. The production binary refuses
 the command. Tests run it against fake Google only; startup and
 the sync loop never run it. If it fails, keep officers on Invites and investigate
 before rollout. Verify the shared calendar appears under Other calendars during operator QA.
