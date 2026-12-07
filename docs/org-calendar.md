@@ -3,8 +3,10 @@
 Four calendars belong to one dedicated organization Google account: Internal Meetings,
 External Meetings, Weekly Programs, and Events. Officers can edit any Internal/External
 meeting. Programs and Events are locked; `sourceHref` links to their source workflows.
-These locks apply to service tokens and MCP. Existing per-officer Google/ICS delivery and
-the Home calendar feed continue independently.
+These locks apply to service tokens and MCP. Officers get everything as Google Calendar
+invitations from the org account, at their account email or the address they set in
+**Settings → Calendar**; the personal Google sync and `.ics` delivery were retired in 0.21
+([below](#retired-personal-sync)). The Home calendar feed is separate.
 
 Someone with **Manage connections**, in the browser, navigates to `GET /api/settings/org-google/connect` to connect the org account.
 This reuses the existing Google OAuth credentials, PKCE and AES-GCM token sealer, with
@@ -24,11 +26,11 @@ The account email and error text stay on the status endpoint (**Manage connectio
 `googleConnected` is false, meetings save locally and no invites go out until someone
 connects again. The error flags are kept in memory, so after a restart the next pass sets them again.
 
-All active officers with an account email in People/Officers receive reader access on all
-four calendars. Email/active changes increment a roster generation checked within a minute;
-ACLs also reconcile daily. Non-roster reader access is removed. Owner access is preserved.
-ACL sync is best effort with its own backoff: an address Google rejects is logged with the
-address and skipped, and meeting/Event/program delivery and pulls continue.
+The calendars are not shared with officers: people see what invites them on their own
+calendar. Reader access the dashboard granted before 0.21 is removed (with no email) on the
+first pass after the upgrade and on the daily reconcile; owner access is preserved. ACL sync
+is best effort with its own backoff: an address Google rejects is logged and skipped, and
+delivery and pulls continue.
 
 Meetings support title, description, location, start/end, all-day, recurrence, reminders,
 invitees and send-invites. Invitees use `{kind,ref}` with kind user/subteam/email. User and
@@ -71,9 +73,8 @@ Google receives an all-day `[Tentative]` entry, ending the day after tentativeTo
 fixed start/end clears the range and replaces the same Google event. Fixed all-day meetings
 use date strings and an exclusive endsAt. Dashboard drafts carry `[Draft]`; cancelled or
 deleted source events are removed. See [programs](programs.md) for recurring source sessions.
-Changing a fixed source event back to tentative withdraws its old per-officer invitation.
-The last fixed window is retained for retries and deletion; setting a fixed date again
-restores delivery through the existing Google/ICS path.
+Changing a fixed source event back to tentative keeps it on the Events calendar as an all-day
+`[Tentative]` entry without guests; setting a fixed date again invites them again.
 
 Writes save their projection and outbox in one SQLite transaction. Failures retain jobs with
 exponential backoff from one minute to one hour. Startup/hourly retry resumes jobs;
@@ -239,3 +240,16 @@ month and week grids are shared with the Events page in `ui/components/calendar/
 (`MonthView`, `WeekView`, `layout.ts` for bucketing, overlap columns and span clipping) and
 `styles/calendar.css`. Tests: `web/tests/calendar.spec.ts` (phone, tablet, desktop) and the
 "org calendar" cases in `tests/unit.spec.ts`. Screenshots: `docs/evidence/org-calendar/`.
+
+## Retired personal sync
+
+Before 0.21 each officer could connect their own Google Calendar, or get `.ics` emails, and
+the dashboard copied every club Event into it. 0.21 replaces both with invitations from the
+org account. At startup and hourly the server revokes each stored personal grant at Google,
+deletes it and audits `calendar.google_retired` (`{accountEmail, revoked}`). A revoke that
+fails is retried hourly and the grant is deleted anyway after a week. Nothing is deleted from
+anyone's calendar and no cancellations are sent, so **people who used the old sync may see
+upcoming Events twice until those dates pass** (the old copy, and the invitation). They can
+delete the old copies. Settings shows them a one-time notice saying so. The legacy tables
+(`google_calendar_tokens`, `calendar_deliveries`, `calendar_outbox`, `calendar_emails`) stay
+until the next release drops them.

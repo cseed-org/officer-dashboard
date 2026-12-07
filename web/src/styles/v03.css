@@ -279,32 +279,6 @@
   .widget-grid.is-editing .widget {transform:none;}
 }
 
-/* ───────────── Calendar-email picker: up to five saved addresses ───────────── */
-.email-picker {position:relative;display:grid;gap:4px;max-width:420px;}
-.email-picker-btn {display:flex;align-items:center;gap:8px;width:100%;min-height:36px;padding:6px 10px;border:1px solid var(--control);border-radius:var(--radius-control);background:var(--surface);color:var(--text);font:inherit;text-align:left;cursor:pointer;}
-.email-picker-btn[aria-expanded="true"] {border-color:var(--text);}
-.email-picker-value {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.email-picker-chev {flex:none;color:var(--muted);transition:transform var(--dur-1) var(--ease-out);}
-.email-picker-btn[aria-expanded="true"] .email-picker-chev {transform:rotate(180deg);}
-.email-picker-list {z-index:20;display:grid;gap:2px;margin:0;padding:4px;list-style:none;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 20px rgb(0 0 0 / .08);animation:pop-in var(--dur-2) var(--ease-out);transform-origin:top center;}
-.email-picker-list--float {position:absolute;left:0;right:0;top:calc(100% + 4px);}
-.email-option {display:flex;align-items:center;gap:10px;min-height:36px;padding:6px 10px;border-radius:6px;font-size:13px;cursor:pointer;}
-.email-option:hover, .email-option.is-active {background:var(--hover);}
-.email-option-check {flex:none;width:16px;height:16px;color:var(--text);visibility:hidden;}
-.email-option[aria-selected="true"] .email-option-check {visibility:visible;}
-.email-option-text {flex:1;min-width:0;overflow-wrap:anywhere;}
-.email-option-tag {font-size:11px;color:var(--muted);}
-.email-option--add {margin-top:2px;border-top:1px solid var(--line);border-radius:0 0 6px 6px;color:var(--text);font-weight:500;}
-.email-option--add[aria-disabled="true"] {color:var(--muted);font-weight:400;cursor:not-allowed;background:none;}
-.email-picker-note {margin:0;padding:2px 10px 6px 36px;font-size:12px;color:var(--muted);}
-.email-picker-count {font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;}
-.email-picker-add {display:grid;grid-template-columns:minmax(0, 1fr) auto auto;gap:8px;padding:6px;}
-@media (max-width: 767px) {
-  .email-picker-btn, .email-option {min-height:44px;}
-  .email-picker-add {grid-template-columns:1fr 1fr;}
-  .email-picker-add .input {grid-column:1 / -1;}
-}
-
 /* ───────────── Invite dialog states ───────────── */
 .invite-delivery {display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:8px;}
 .invite-delivery .choice input {margin-top:4px;}

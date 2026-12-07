@@ -568,8 +568,8 @@ func exportDriveResolver(resolve func(context.Context) (*files.Drive, error)) fu
 	}
 }
 
-// calendarRetry restarts the calendar outbox worker hourly, so every job that failed (SMTP
-// relay or Google down) is retried, whatever its backoff, without waiting for a change.
+// calendarRetry reruns the calendar work hourly: a full org calendar pass, whatever its
+// backoff, and the job that retires personal Google Calendar grants until none are left.
 func calendarRetry(ctx context.Context, srv *api.Server) {
 	t := time.NewTicker(time.Hour)
 	defer t.Stop()

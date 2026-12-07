@@ -362,7 +362,7 @@ func (c *Ctx) orgEventWrite() error {
 	}
 	var out *store.OrgEvent
 	err = c.S.db.Write(ctx, func(q *store.Queries) error {
-		e := &store.OrgEvent{ID: id, SourceKind: "manual", CreatedBy: &c.User.ID, UpdatedBy: &c.User.ID, CreatedAt: c.S.nowMs(), Reminders: []store.OrgReminder{}, Invitees: []store.OrgInvitee{}}
+		e := &store.OrgEvent{ID: id, SourceKind: "manual", Origin: "dashboard", CreatedBy: &c.User.ID, UpdatedBy: &c.User.ID, CreatedAt: c.S.nowMs(), Reminders: []store.OrgReminder{}, Invitees: []store.OrgInvitee{}}
 		if !create {
 			var err error
 			e, err = q.OrgEvent(ctx, id)

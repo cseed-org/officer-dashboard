@@ -265,7 +265,7 @@ func (c *Ctx) eventCreate() error {
 		if err := c.audit(ctx, w, "event.created", "event", id, nil, eventSnapshot(&e)); err != nil {
 			return err
 		}
-		if err := c.S.syncEventInTx(ctx, w, id); err != nil {
+		if err := c.S.projectOrgEvent(ctx, w, id); err != nil {
 			return err
 		}
 		items, err := c.S.eventItems(ctx, w, cat, []store.Event{e}, id)
@@ -278,7 +278,7 @@ func (c *Ctx) eventCreate() error {
 	if err != nil {
 		return err
 	}
-	c.S.kickCalendar()
+	c.S.kickOrgCalendar()
 	writeJSON(c.W, 200, map[string]any{"event": out})
 	return nil
 }
@@ -358,7 +358,7 @@ func (c *Ctx) eventUpdate() error {
 		if err := c.audit(ctx, w, "event.updated", "event", id, before, eventSnapshot(updated)); err != nil {
 			return err
 		}
-		if err := c.S.syncEventInTx(ctx, w, id); err != nil {
+		if err := c.S.projectOrgEvent(ctx, w, id); err != nil {
 			return err
 		}
 		items, err := c.S.eventItems(ctx, w, cat, []store.Event{*updated}, id)
@@ -371,7 +371,7 @@ func (c *Ctx) eventUpdate() error {
 	if err != nil {
 		return err
 	}
-	c.S.kickCalendar()
+	c.S.kickOrgCalendar()
 	writeJSON(c.W, 200, map[string]any{"event": out})
 	return nil
 }
@@ -382,12 +382,6 @@ func (c *Ctx) eventDelete() error {
 	}
 	ctx := c.Context()
 	id := c.R.PathValue("id")
-	// Wait for any delivery of this event that is mid-send, so its delivery row is part of
-	// the snapshot below (and a later send finds the event gone).
-	if testDeleteHook != nil {
-		testDeleteHook(id)
-	}
-	unlock := c.S.eventLock(id)
 	err := c.S.db.Write(ctx, func(w *store.Queries) error {
 		e, err := w.EventByID(ctx, id)
 		if err != nil {
@@ -401,33 +395,6 @@ func (c *Ctx) eventDelete() error {
 			return conflict(fmt.Sprintf("%s has %d purchase request%s. Move them to another event before deleting it.", e.Name, n, map[bool]string{true: "", false: "s"}[n == 1]))
 		}
 		before := eventSnapshot(e)
-		// Calendar deliveries cascade with the event: queue a cancellation for every
-		// destination that has it, or may have it from a send whose outcome was never
-		// recorded (a crash mid-send), in this transaction.
-		priors, err := w.DeliveriesForEvent(ctx, id, "")
-		if err != nil {
-			return err
-		}
-		var live []store.Delivery
-		for _, d := range priors {
-			if d.NeedsCancel() {
-				live = append(live, d)
-			}
-		}
-		if len(live) > 0 {
-			snap := store.SnapshotOf(e)
-			if e.StartsAt == "" {
-				fixed, err := w.LastFixedCalendarEvent(ctx, id)
-				if err == nil {
-					snap = store.SnapshotOf(fixed)
-				} else if !errors.Is(err, store.ErrNotFound) {
-					return err
-				}
-			}
-			if err := c.S.enqueueCalendar(ctx, w, store.CalendarJob{Kind: "cancel", EventID: id, Snapshot: &snap, Priors: live}); err != nil {
-				return err
-			}
-		}
 		if err := w.DeleteOrgSource(ctx, "event", id, c.S.nowMs()); err != nil {
 			return err
 		}
@@ -436,11 +403,10 @@ func (c *Ctx) eventDelete() error {
 		}
 		return c.audit(ctx, w, "event.deleted", "event", id, before, nil)
 	})
-	unlock()
 	if err != nil {
 		return err
 	}
-	c.S.kickCalendar()
+	c.S.kickOrgCalendar()
 	writeJSON(c.W, 200, map[string]any{"ok": true})
 	return nil
 }
@@ -948,7 +914,7 @@ func (c *Ctx) eventsImport() error {
 		}
 		k, d := kind.V, dryRun
 		result = importResult{EventID: id, Kind: &k, DryRun: &d, Rows: total, Created: created, Updated: updated, Skipped: total - created - updated, Errors: errs, Metrics: eventCounts(counts[id])}
-		if err := c.S.syncEventInTx(ctx, w, id); err != nil { // a new event from the CSV reaches calendars too
+		if err := c.S.projectOrgEvent(ctx, w, id); err != nil { // a new event from the CSV reaches the Events calendar too
 			return err
 		}
 		if dryRun {
@@ -960,7 +926,7 @@ func (c *Ctx) eventsImport() error {
 		return err
 	}
 	if err == nil && result.EventID != "" {
-		c.S.kickCalendar()
+		c.S.kickOrgCalendar()
 	}
 	writeJSON(c.W, 200, result)
 	return nil
@@ -1113,7 +1079,7 @@ func (c *Ctx) ingestLuma() error {
 		}
 		total := len(guests)
 		result = importResult{EventID: id, Rows: total, Created: created, Updated: updated, Skipped: total - created - updated, Errors: []rowError{}, Metrics: eventCounts(counts[id])}
-		if err := c.S.syncEventInTx(ctx, w, id); err != nil {
+		if err := c.S.projectOrgEvent(ctx, w, id); err != nil {
 			return err
 		}
 		return nil
@@ -1121,7 +1087,7 @@ func (c *Ctx) ingestLuma() error {
 	if err != nil {
 		return err
 	}
-	c.S.kickCalendar() // unchanged events are skipped per recipient
+	c.S.kickOrgCalendar()
 	writeJSON(c.W, 200, result)
 	return nil
 }
@@ -1138,7 +1104,3 @@ func eventForLuma(ctx context.Context, w *store.Queries, lumaID string) (*store.
 	}
 	return nil, err
 }
-
-// testDeleteHook, when a test sets it, runs in eventDelete just before it waits for the
-// event lock.
-var testDeleteHook func(eventID string)

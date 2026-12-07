@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -46,40 +45,6 @@ func TestV03WidgetPrefsArePrivateValidatedAndAudited(t *testing.T) {
 	var count int
 	if err := e.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE action='prefs.updated' AND actor_user_id='user-priya'`).Scan(&count); err != nil || count != 2 {
 		t.Fatalf("audit %d %v", count, err)
-	}
-}
-
-func TestV03CalendarLimitOwnershipAndActiveSelection(t *testing.T) {
-	e := newEnv(t)
-	ids := []string{}
-	for i := 0; i < 5; i++ {
-		r := e.mustOK(e.post("/api/me/calendar-emails", map[string]any{"email": fmt.Sprintf("Calendar%d@example.org", i)}, e.officer()))
-		ids = append(ids, r.str("email", "id"))
-	}
-	sixth := e.post("/api/me/calendar-emails", map[string]any{"email": "six@example.org"}, e.officer())
-	expectStatus(t, "sixth", sixth, 409)
-	if !strings.Contains(sixth.str("error", "message"), "5") {
-		t.Fatal("unclear limit error")
-	}
-	expectStatus(t, "other user update", e.do("PATCH", "/api/me/calendar-emails/"+ids[0], map[string]any{"active": true}, e.director()), 404)
-	expectStatus(t, "other user delete", e.do("DELETE", "/api/me/calendar-emails/"+ids[0], nil, e.director()), 404)
-	e.mustOK(e.do("PATCH", "/api/me/calendar-emails/"+ids[2], map[string]any{"active": true}, e.officer()))
-	e.mustOK(e.do("DELETE", "/api/me/calendar-emails/"+ids[2], nil, e.officer()))
-	rows, err := e.db.Read().CalendarEmails(context.Background(), "user-priya")
-	if err != nil {
-		t.Fatal(err)
-	}
-	active := 0
-	for _, r := range rows {
-		if r.Active {
-			active++
-		}
-		if r.Email != strings.ToLower(r.Email) {
-			t.Fatal("not normalized")
-		}
-	}
-	if len(rows) != 4 || active != 1 {
-		t.Fatalf("rows=%d active=%d", len(rows), active)
 	}
 }
 

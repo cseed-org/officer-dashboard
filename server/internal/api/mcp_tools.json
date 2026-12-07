@@ -5569,13 +5569,6 @@
                     "type": "null"
                   }
                 ]
-              },
-              "calendarDeliveryMode": {
-                "type": "string",
-                "enum": [
-                  "ics",
-                  "google"
-                ]
               }
             },
             "required": [

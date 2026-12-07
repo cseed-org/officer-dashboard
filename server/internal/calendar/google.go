@@ -1,7 +1,6 @@
 package calendar
 
 import (
-	"bytes"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -23,14 +22,14 @@ import (
 // ErrGoogleRevoked means the refresh token no longer works; the officer must reconnect.
 var ErrGoogleRevoked = errors.New("google calendar access was revoked; reconnect it in Settings")
 
-// Google is the OAuth 2.0 web-server flow plus the two Calendar API calls we need.
+// Google is the OAuth 2.0 web-server flow the Drive and org calendar connections share.
 type Google struct {
 	ClientID, ClientSecret, RedirectURL   string
 	AuthURL, TokenURL, APIBase, RevokeURL string // overridable in tests
 	HTTP                                  *http.Client
 }
 
-// NewGoogle configures Google Calendar sync (GOOGLE_OAUTH_CLIENT_ID / _SECRET).
+// NewGoogle configures the Google OAuth client (GOOGLE_OAUTH_CLIENT_ID / _SECRET).
 func NewGoogle(clientID, secret, redirect string) *Google {
 	return &Google{
 		ClientID: clientID, ClientSecret: secret, RedirectURL: redirect,
@@ -107,16 +106,24 @@ func (g *Google) Refresh(ctx context.Context, refreshToken string) (*Token, erro
 	return g.token(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refreshToken}})
 }
 
-// Revoke is best effort when an officer disconnects.
-func (g *Google) Revoke(ctx context.Context, token string) {
+// Revoke withdraws a grant. Disconnects call it best effort and ignore the result; the
+// personal-sync retire job retries until it succeeds. A token Google no longer knows
+// (400 invalid_token) is already revoked, so it counts as success.
+func (g *Google) Revoke(ctx context.Context, token string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.RevokeURL, strings.NewReader(url.Values{"token": {token}}.Encode()))
 	if err != nil {
-		return
+		return err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if res, err := g.client().Do(req); err == nil {
-		res.Body.Close()
+	res, err := g.client().Do(req)
+	if err != nil {
+		return err
 	}
+	res.Body.Close()
+	if res.StatusCode/100 == 2 || res.StatusCode == http.StatusBadRequest {
+		return nil
+	}
+	return fmt.Errorf("google revoke: HTTP %d", res.StatusCode)
 }
 
 // Account is who a grant belongs to, read from the ID token: Sub is Google's stable,
@@ -146,120 +153,12 @@ func AccountFromIDToken(idToken string) Account {
 	return Account{Sub: claims.Sub, Email: claims.Email}
 }
 
-type gTime struct {
-	DateTime string `json:"dateTime"`
-}
-
 // EventID is the Google event id the dashboard gives an invite on one calendar: a hex
 // digest of the invite UID and the destination, so it is stable across retries and
 // restarts. Hex digits are valid base32hex, which events.insert accepts as a client id.
 func EventID(uid, destination string) string {
 	sum := sha256.Sum256([]byte(uid + "\x00" + destination))
 	return hex.EncodeToString(sum[:])
-}
-
-// UpsertEvent writes the event to the primary calendar and returns its Google event id.
-// eventID, when set, is an event that may already be there (stored from an earlier
-// delivery, possibly one assigned by Google before V0.14.1): it is updated. Otherwise, or
-// when that event is gone (404/410), the event is created with newID as its id. Creating
-// is idempotent: when newID already exists (409, a repeated insert whose answer or record
-// was lost) that same event is updated instead of a second one being added. A
-// cancellation of an event that is gone succeeds without creating anything.
-func (g *Google) UpsertEvent(ctx context.Context, accessToken, eventID, newID string, e Event) (string, error) {
-	body := map[string]any{
-		"summary":     e.Summary,
-		"description": strings.TrimSpace(e.Description + "\n\n" + e.URL),
-		"location":    e.Location,
-		"start":       gTime{e.Start.Format(time.RFC3339)},
-		"end":         gTime{e.End.Format(time.RFC3339)},
-		"source":      map[string]string{"title": "CSEED Officer Dashboard", "url": e.URL},
-	}
-	if e.URL == "" {
-		delete(body, "source")
-	}
-	// An explicit status lets a PATCH restore an event that was cancelled earlier.
-	body["status"] = "confirmed"
-	if e.Cancelled {
-		body["status"] = "cancelled"
-	}
-	gone := func(status int) bool { return status == http.StatusNotFound || status == http.StatusGone }
-	if e.Cancelled && eventID == "" {
-		eventID = newID // never create an event just to cancel it
-	}
-	if eventID != "" {
-		status, id, err := g.writeEvent(ctx, accessToken, http.MethodPatch, eventID, body)
-		switch {
-		case err != nil:
-			return "", err
-		case status/100 == 2:
-			return id, nil
-		case gone(status) && e.Cancelled:
-			return eventID, nil // already gone from that calendar: nothing left to cancel
-		case !gone(status):
-			return "", fmt.Errorf("google calendar: HTTP %d", status)
-		}
-	}
-	if newID != "" {
-		body["id"] = newID
-	}
-	status, id, err := g.writeEvent(ctx, accessToken, http.MethodPost, "", body)
-	switch {
-	case err != nil:
-		return "", err
-	case status/100 == 2:
-		return id, nil
-	case status == http.StatusConflict && newID != "" && newID != eventID:
-		// The id is taken: an earlier insert of this same invite got through. Update it.
-		delete(body, "id")
-		status, id, err = g.writeEvent(ctx, accessToken, http.MethodPatch, newID, body)
-		if err != nil {
-			return "", err
-		}
-		if status/100 == 2 {
-			return id, nil
-		}
-	}
-	return "", fmt.Errorf("google calendar: HTTP %d", status)
-}
-
-// writeEvent sends one Calendar API write: POST to create (eventID ""), PATCH to update.
-// It returns the HTTP status and, on success, the event id.
-func (g *Google) writeEvent(ctx context.Context, accessToken, method, eventID string, body map[string]any) (int, string, error) {
-	target := g.APIBase + "/calendars/primary/events"
-	if eventID != "" {
-		target += "/" + url.PathEscape(eventID)
-	}
-	raw, _ := json.Marshal(body)
-	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(raw))
-	if err != nil {
-		return 0, "", err
-	}
-	req.Header.Set("Authorization", "Bearer "+accessToken)
-	req.Header.Set("Content-Type", "application/json")
-	res, err := g.client().Do(req)
-	if err != nil {
-		return 0, "", fmt.Errorf("google calendar: %w", err)
-	}
-	defer res.Body.Close()
-	if res.StatusCode == http.StatusUnauthorized {
-		return 0, "", ErrGoogleRevoked
-	}
-	if res.StatusCode/100 != 2 {
-		return res.StatusCode, "", nil
-	}
-	var out struct {
-		ID string `json:"id"`
-	}
-	_ = json.NewDecoder(io.LimitReader(res.Body, 256<<10)).Decode(&out)
-	if out.ID == "" {
-		out.ID = eventID
-	}
-	if out.ID == "" {
-		if id, ok := body["id"].(string); ok {
-			out.ID = id
-		}
-	}
-	return res.StatusCode, out.ID, nil
 }
 
 // Sealer encrypts OAuth tokens at rest with AES-256-GCM.

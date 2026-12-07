@@ -62,6 +62,8 @@ type connFake struct {
 	// codeGrant answers an authorization-code exchange with a full grant (refresh token
 	// and ID token), so an OAuth callback can store one.
 	codeGrant bool
+	// revokeStatus is the answer to a token revocation (0: 200).
+	revokeStatus int
 }
 
 func (f *connFake) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -92,6 +94,11 @@ func (f *connFake) RoundTrip(r *http.Request) (*http.Response, error) {
 			return answer(200, `{"id":"1"}`)
 		}
 		return answer(404, `{"message":"Unknown Webhook"}`)
+	case r.URL.Host == "oauth2.googleapis.com" && r.URL.Path == "/revoke":
+		if f.revokeStatus != 0 {
+			return answer(f.revokeStatus, `{"error":"invalid_token"}`)
+		}
+		return answer(200, `{}`)
 	case r.URL.Host == "oauth2.googleapis.com" && r.URL.Path == "/token":
 		if f.tokenStatus != 0 && f.tokenStatus != 200 {
 			return answer(f.tokenStatus, `{"error":"invalid_grant"}`)
@@ -99,7 +106,7 @@ func (f *connFake) RoundTrip(r *http.Request) (*http.Response, error) {
 		if f.codeGrant && r.Body != nil {
 			raw, _ := io.ReadAll(r.Body)
 			if form, _ := url.ParseQuery(string(raw)); form.Get("grant_type") == "authorization_code" {
-				return answer(200, `{"access_token":"code-access","refresh_token":"code-refresh","expires_in":3600,"scope":"openid email https://www.googleapis.com/auth/calendar.events","id_token":"`+idToken("sub-priya", "priya@example.org")+`"}`)
+				return answer(200, `{"access_token":"code-access","refresh_token":"code-refresh","expires_in":3600,"scope":"openid email https://www.googleapis.com/auth/calendar","id_token":"`+idToken("sub-priya", "priya@example.org")+`"}`)
 			}
 		}
 		return answer(200, `{"access_token":"sa-access","expires_in":3600}`)

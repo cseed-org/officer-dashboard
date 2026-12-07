@@ -49,7 +49,7 @@ func (c *Ctx) robots() error {
 func (c *Ctx) googleCalendarHook() error {
 	if c.R.Method != http.MethodPost {
 		c.W.Header().Set("Allow", http.MethodPost)
-		return fail(405, "method_not_allowed", "Use POST")
+		return fail(405, "bad_request", "Use POST")
 	}
 	c.R.Body = http.MaxBytesReader(c.W, c.R.Body, 0)
 	_ = c.R.Body.Close()

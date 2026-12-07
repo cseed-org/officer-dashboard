@@ -14,7 +14,7 @@ import RequestForm from '../src/ui/views/RequestForm';
 import DesignForm from '../src/ui/views/DesignRequestForm';
 import DesignDetail from '../src/ui/views/DesignRequestDetail';
 import { ProfileForm } from '../src/ui/views/ProfileForm';
-import { CalendarPanel } from '../src/ui/views/CalendarPanel';
+import { CalendarInvitesPanel } from '../src/ui/views/CalendarInvitesPanel';
 import { TimezonePanel } from '../src/ui/views/TimezonePanel';
 import Calendar from '../src/ui/widgets/calendar/CalendarWidget';
 import Budget from '../src/ui/widgets/budget/BudgetWidget';
@@ -65,7 +65,7 @@ function Write() {
 }
 const components: Record<string, ComponentType<any>> = {
   Hook, Drawers, Sidebar, Write, Finance, Events, Officers, Admin, Buildspace, Request,
-  RequestForm, DesignForm, DesignDetail, ProfileForm, CalendarPanel, TimezonePanel,
+  RequestForm, DesignForm, DesignDetail, ProfileForm, CalendarInvitesPanel, TimezonePanel,
   Calendar, Budget, Links, MyAction, CalendarChip, Tour, Search, BuilderHome, MentorHome,
   ProjectForm, PersonForm, CohortBar, MentorRoster, PersonCard, ProjectCard, Settings, MonthView, WeekView, Report,
 };

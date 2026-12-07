@@ -14,14 +14,13 @@ The Drive and org-calendar Settings panels show the exact URI used by the server
 
 | Integration | Redirect URI | Requested scopes | Account that connects | Purpose |
 | --- | --- | --- | --- | --- |
-| Org calendar | `${APP_URL}/auth/org-google/callback` | `openid email https://www.googleapis.com/auth/calendar` | Dedicated org Gmail, connected by someone with Manage connections | Owns and shares Internal Meetings, External Meetings, Weekly Programs and Events calendars |
+| Org calendar | `${APP_URL}/auth/org-google/callback` | `openid email https://www.googleapis.com/auth/calendar` | Dedicated org Gmail, connected by someone with Manage connections | Owns the Internal Meetings, External Meetings, Weekly Programs and Events calendars and sends officers their invitations |
 | Drive / Shared Drive backups | `${APP_URL}/auth/drive-google/callback` | `openid email https://www.googleapis.com/auth/drive` | Durable club account with Content manager access to the Shared Drive, connected by someone with Manage connections | Receipts, design files, event exports and encrypted database backup copies |
-| Personal calendar — **being replaced by native invites ([#188](https://github.com/cseed-org/officer-dashboard/issues/188))** | `${APP_URL}/auth/google/callback` | `openid email https://www.googleapis.com/auth/calendar.events` | Each officer connects their own Google account | Legacy personal event delivery; still register its callback while this flow exists |
 
 `email` is the OpenID scope also displayed in Console as
 `https://www.googleapis.com/auth/userinfo.email`. Drive requests full `drive` access:
 `drive.file` cannot access the existing Shared Drive created by somebody else.
-The org connection needs full `calendar` access to create and share calendars.
+The org connection needs full `calendar` access to create its calendars and invite people.
 
 ## 1. Cloud Console checklist
 
@@ -35,16 +34,19 @@ The org connection needs full `calendar` access to create and share calendars.
    Choose **External** for normal Gmail or accounts across organizations; **Internal** is
    only suitable when the project and all connecting users belong to one Workspace organization.
 4. Under **Data access**, add the union of the scopes in the table: `openid`, email,
-   `calendar`, `calendar.events` and `drive`. Save. Each connection requests only its own scopes.
+   `calendar` and `drive`. Save. Each connection requests only its own scopes. (Before 0.21 the
+   personal calendar sync also needed `calendar.events`; remove it after upgrading.)
 5. Under **Clients**, create or open a **Web application** OAuth client. Under
-   **Authorized redirect URIs**, register **all three**, exactly, without a slash at the end.
+   **Authorized redirect URIs**, register **both**, exactly, without a slash at the end.
    For the production CSEED deployment these are:
 
    ```text
    https://officers.cseed.co/auth/org-google/callback
    https://officers.cseed.co/auth/drive-google/callback
-   https://officers.cseed.co/auth/google/callback
    ```
+
+   Before 0.21 a third URI, `/auth/google/callback`, served the personal calendar sync. It is
+   no longer used: remove it once the upgrade is running.
 
    Other installations must replace `https://officers.cseed.co` with their server's `APP_URL`.
    These belong in redirect URIs, not JavaScript origins. Save the client. The ID must be
@@ -102,7 +104,7 @@ docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.y
 docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml logs --since 2m dashboard
 ```
 
-Check that the server is listening and no longer warns that Google Calendar sync is not configured.
+Check that the server is listening and no longer warns that the Google OAuth client is not configured.
 The same client settings enable every OAuth flow; each account still needs its own consent.
 
 ## 3. Org calendar
@@ -215,22 +217,21 @@ Drive upload failures. An existing copy for the period may already satisfy the s
 The D1 backup and Drive copy are separate destinations: verify both. For a recovery check,
 use the [restore procedure](upgrade-existing.md); ciphertext still needs the offline age identity.
 
-## 5. Personal calendar (legacy)
+## 5. Personal calendar (retired)
 
-This integration is **being replaced by native invites ([#188](https://github.com/cseed-org/officer-dashboard/issues/188))**.
-While present, each officer uses **Settings → Calendar & Dashboard** to choose Google Calendar,
-connect their own account and send a test invite. It uses the same OAuth client/secret/sealing
-variables, but its own `/auth/google/callback` and `calendar.events` grant. Register that URI
-and allowlist the officer if the app is in Testing. Verify the test event reaches that officer's
-calendar. Disconnect removes the stored grant and attempts revocation; it does not disconnect
-the org calendar or Drive. Email invitation delivery instead needs `SMTP_HOST` and `SMTP_FROM`;
-see [Calendar delivery](../integrations.md#calendar-delivery).
+Until 0.21 each officer could connect their own Google Calendar under **Settings → Calendar**,
+and the dashboard copied club Events into it. That sync is gone: officers now get invitations
+from the org account (section 3) at their account email, or at the address they set in
+**Settings → Calendar**. On the first start of 0.21 the server revokes and deletes every stored
+personal grant; nobody needs to do anything. After upgrading, remove the
+`/auth/google/callback` redirect URI and the `calendar.events` scope from the Cloud Console
+(step 1). See [Retired personal sync](../org-calendar.md#retired-personal-sync).
 
 ## Troubleshooting
 
 | Symptom | Check and repair |
 | --- | --- |
-| `redirect_uri_mismatch` | Copy the exact URI from the Drive or org panel. For personal calendars use `${APP_URL}/auth/google/callback`. Register it under Authorized redirect URIs of the client actually configured on the server. Match HTTPS, hostname, port, case and final slash. Production Drive is `https://officers.cseed.co/auth/drive-google/callback`. Check Compose `.env` and managed-key overrides; the browser origin can differ. Retry Connect after saving. |
+| `redirect_uri_mismatch` | Copy the exact URI from the Drive or org panel. Register it under Authorized redirect URIs of the client actually configured on the server. Match HTTPS, hostname, port, case and final slash. Production Drive is `https://officers.cseed.co/auth/drive-google/callback`. Check Compose `.env` and managed-key overrides; the browser origin can differ. Retry Connect after saving. |
 | `access_denied` | If consent was cancelled, retry. For External Testing add the actual Google account under Test users. Check Internal audience membership and ask the Workspace administrator about blocked apps or restricted scopes. Publication alone does not override Workspace policy. |
 | Google has not verified this app | Confirm the app/client belongs to the club. Where Google offers Advanced → continue, only proceed for this known installation. If continuation is unavailable, resolve verification, user limits or administrator restrictions with the project owner; see Google's app-state rules above. |
 | Reconnect every week / `invalid_grant` | Check Testing status, revoked permissions, client changes and token sealing key. Publish for durable grants where appropriate, then reconnect. |

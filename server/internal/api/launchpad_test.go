@@ -119,7 +119,7 @@ func TestLaunchpadInvitesEmailLinksAndAccounts(t *testing.T) {
 	}
 	e.srv.WaitBackground()
 	mails := m.all()
-	if len(mails) != 2 || !strings.Contains(mails[0].Text+mails[1].Text, "/launchpad/join?token=") || mails[0].ICS != "" {
+	if len(mails) != 2 || !strings.Contains(mails[0].Text+mails[1].Text, "/launchpad/join?token=") {
 		t.Fatalf("mails %+v", mails)
 	}
 	if e.scalar(`SELECT count(*) FROM buildspace_launchpad_accounts WHERE invite_sent_at IS NOT NULL AND cohort_id='cohort-fall-2026' AND status='invited'`).(int64) != 2 {

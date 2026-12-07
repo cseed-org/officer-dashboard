@@ -88,14 +88,12 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   await stage(page, 3);
   await expect(page.locator('#pf-title')).toHaveValue('Outreach lead');
   await next(page);
-  await stage(page, 4);
-  await next(page); // calendar is optional
-  await stage(page, 5);
+  await stage(page, 4); // Home widgets: there is no calendar step, invitations need no setup
   await expect(page.locator('[data-onb-next]')).toHaveText('Continue');
   await next(page);
 
   // Review before finishing: every section, each with Edit, which comes back here.
-  await stage(page, 6);
+  await stage(page, 5);
   await expect(page.locator('#step-title')).toHaveText('Review');
   await expect(page.locator('#step-title')).toBeFocused();
   await expect(page.locator('[data-onb-summary="required"]')).toContainText('+1 206 555 0142');
@@ -103,23 +101,23 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   await expect(page.locator('[data-onb-summary="required"]')).toContainText('Events');
   await expect(page.locator('[data-onb-summary="about"]')).toContainText('they/them');
   await expect(page.locator('[data-onb-summary="role"]')).toContainText('Outreach lead');
-  await expect(page.locator('[data-onb-summary="calendar"]')).toContainText('.ics email invitations');
+  await expect(page.locator('[data-onb-summary="calendar"]')).toHaveCount(0);
   await page.locator('[data-onb-edit="2"]').click();
   await stage(page, 2);
   await expect(page.locator('[data-onb-next]')).toHaveText('Save and return to review');
   await page.fill('#pf-preferredName', 'Q');
   await next(page);
-  await stage(page, 6);
+  await stage(page, 5);
   await expect(page.locator('[data-onb-summary="about"]')).toContainText('Q');
   // The stepper opens any step already reached; Back from the review returns to the widgets.
-  await page.locator('[data-step-item="calendar"]').getByRole('button').click();
-  await stage(page, 4);
+  await page.locator('[data-step-item="role"]').getByRole('button').click();
+  await stage(page, 3);
   await page.locator('[data-step-item="review"]').getByRole('button').click();
-  await stage(page, 6);
-  await page.locator('[data-onb-back]').click();
   await stage(page, 5);
+  await page.locator('[data-onb-back]').click();
+  await stage(page, 4);
   await next(page);
-  await stage(page, 6);
+  await stage(page, 5);
   await expect(page.locator('[data-onb-next]')).toHaveText('Finish setup');
   await next(page);
 
@@ -214,7 +212,7 @@ test('an invitee who leaves at each step resumes there in a new browser, long af
   await page.selectOption('#pf-month', '07');
   await page.selectOption('#pf-day', '09');
   await next(page);
-  for (const n of [2, 3, 4, 5]) {
+  for (const n of [2, 3, 4]) {
     await stage(page, n);
     await returns(n, async (p) => {
       // What was saved is intact.
@@ -226,8 +224,8 @@ test('an invitee who leaves at each step resumes there in a new browser, long af
     await next(page);
   }
   // The review is not a saved stage: a return resumes at the last one, with the review a step away.
-  await stage(page, 6);
-  await returns(5, async (p) => {
+  await stage(page, 5);
+  await returns(4, async (p) => {
     await p.locator('[data-onb-next]').click();
     await expect(p.locator('#step-title')).toHaveText('Review');
     await expect(p.locator('[data-onb-summary="required"]')).toContainText('July 9');
@@ -255,8 +253,7 @@ test('an existing officer sees the intro and intake once, with their details fil
   await stage(page, 3);
   await next(page);
   await next(page);
-  await next(page);
-  await stage(page, 6);
+  await stage(page, 5);
   await next(page); // the review, then Finish setup
   await expect(page).toHaveURL(/\/\?tutorial=onboarding/);
   await expect(page.locator('[data-home-tour]')).toBeVisible();

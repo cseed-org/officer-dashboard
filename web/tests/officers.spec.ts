@@ -84,27 +84,11 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   await expect(page.locator('.onb')).toHaveAttribute('data-step', '3');
   await page.locator('[data-onb-next]').click(); // your role
 
-  // Calendar: the custom picker, ".ics not configured", Google "not configured".
-  const picker = page.locator('[data-email-picker]');
-  await picker.getByRole('button').click();
-  await picker.getByLabel('New calendar email').fill('robin@example.org');
-  await picker.getByRole('button', { name: 'Save' }).click();
-  await expect(picker.locator('.email-picker-value')).toHaveText('robin@example.org');
-  await expect(picker.locator('[data-email-count]')).toHaveText('1 of 5 saved');
-  // Saving an address updates the step: Continue (not "Set up later").
-  await expect(page.locator('[data-onb-next]')).toHaveText('Continue');
-  await expect(page.locator('[data-ics-status]')).toContainText('aren’t set up');
-  await page.getByLabel('Google Calendar sync').check();
-  await expect(page.locator('[data-google-status]')).toContainText('not configured');
-  await page.getByLabel('.ics email invites').check();
-  await page.locator('[data-onb-next]').click();
-
   // Widgets, then done.
   await page.getByLabel('Budget vs actual').uncheck();
   await page.locator('[data-onb-next]').click();
   // Review, then finish.
   await expect(page.locator('#step-title')).toHaveText('Review');
-  await expect(page.locator('[data-onb-summary="calendar"]')).toContainText('robin@example.org');
   await expect(page.locator('[data-onb-summary="widgets"]')).not.toContainText('Budget vs actual');
   await expect(page.locator('[data-onb-next]')).toHaveText('Finish setup');
   await page.locator('[data-onb-next]').click();

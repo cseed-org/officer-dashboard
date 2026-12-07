@@ -137,12 +137,8 @@ type Server struct {
 	clientChanging          atomic.Bool
 	connMu                  sync.Mutex // one connection change at a time
 	connLimit               *rateLimiter
-	bg                      sync.WaitGroup // background calendar deliveries
-	calMu                   sync.Mutex     // guards calRunning, calKicked and calAll
-	calKicked               bool           // new outbox rows since the worker last looked
-	calAll                  bool           // the next pass retries every job, backoff or not
-	calRunning              bool           // one worker drains calendar_outbox
-	evLocks                 [64]sync.Mutex // eventLock stripes
+	bg                      sync.WaitGroup // background calendar work
+	retireMu                sync.Mutex     // one personal-Google retire run at a time
 	orgMu                   sync.Mutex
 	orgRunMu                sync.Mutex
 	orgRunning, orgKicked   bool

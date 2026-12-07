@@ -162,7 +162,7 @@ test('calendar: create, edit and delete an internal meeting with invitees', asyn
     await expect(card).toContainText('guest@example.org');
     await card.getByRole('button', { name: 'Edit' }).click();
     await expect(editor.getByLabel('Title')).toHaveValue(title);
-    await expect(editor.getByLabel('Calendar')).toBeDisabled();
+    await expect(editor.getByLabel('Calendar')).toBeEnabled(); // a meeting can move to External (#188)
     await expect(editor).toContainText('Changes apply to every occurrence (series starts March 10, 2027).');
     // The drawer edits the series' date and time, never this occurrence's.
     await expect(editor.getByLabel('Date', { exact: true })).toHaveValue('2027-03-10');
