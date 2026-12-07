@@ -86,7 +86,7 @@ func TestOrgInvitesTitlePrefixAndGuestBlock(t *testing.T) {
 	if g.Summary != "[Internal] Weekly sync" {
 		t.Fatal(g.Summary)
 	}
-	want := "Agenda in the doc." + orgBlockMark + "No reply (2): Priya Shah, guest@example.org\n" + orgBlockLink + "http://localhost:8090/calendar?id=" + in
+	want := "Agenda in the doc." + orgBlockMark + "No reply (2): Priya Shah, guest@example.org\n" + orgBlockLink + "http://localhost:8090/calendar?id=" + in + "&m=2026-11"
 	if g.Description != want {
 		t.Fatalf("description:\n%q\nwant\n%q", g.Description, want)
 	}

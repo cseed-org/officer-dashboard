@@ -65,7 +65,12 @@ func TestPersonalCalendarSwitchAndRSVP(t *testing.T) {
 	e.mustOK(e.do("PUT", "/api/me/calendar", map[string]any{"mode": "calendar"}, e.as("user-priya")))
 	e.srv.WaitBackground()
 	expectStatus(t, "not invited", e.post("/api/orgcal/events/"+id+"/rsvp", map[string]any{"status": "accepted"}, e.as("user-leadership")), 403)
-	e.exec(`UPDATE users SET active=0 WHERE id='user-priya'`)
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"active": false}, e.as("user-leadership")))
+	e.srv.WaitBackground()
+	pc, err := e.db.Read().OfficerCalendar(context.Background(), "user-priya")
+	if err != nil || pc.State != "offboarded" {
+		t.Fatal("offboarding did not immediately reconcile", pc, err)
+	}
 	e.syncOrg(time.Minute)
 	if len(f.writes("DELETE", "/acl/")) == 0 {
 		t.Fatal("not unshared")

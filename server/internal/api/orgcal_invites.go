@@ -117,6 +117,18 @@ func orgInvitesHeld(e store.OrgEvent) bool {
 	return e.SourceKind == "event" && (e.StartsAt == nil || strings.HasPrefix(e.Title, "[Draft] "))
 }
 
+func (s *Server) orgEventDashboardLink(e store.OrgEvent) string {
+	link := strings.TrimRight(s.cfg.AppURL, "/") + "/calendar?id=" + url.QueryEscape(e.ID)
+	date := e.StartsAt
+	if date == nil {
+		date = e.TentativeFrom
+	}
+	if date != nil && len(*date) >= 7 {
+		link += "&m=" + url.QueryEscape((*date)[:7])
+	}
+	return link
+}
+
 // orgPush is the body the dashboard wants on Google, with what decides how it is sent.
 type orgPush struct {
 	Body orgcal.Event
@@ -198,7 +210,7 @@ func (s *Server) orgGoogleEvent(ctx context.Context, e store.OrgEvent, cals map[
 		body.Attendees = append(body.Attendees, orgcal.Attendee{Email: p.Email, ResponseStatus: status[p.Email]})
 	}
 	if orgShowsRSVPs(e.CalendarKey) {
-		link := strings.TrimRight(s.cfg.AppURL, "/") + "/calendar?id=" + url.QueryEscape(e.ID)
+		link := s.orgEventDashboardLink(e)
 		block := orgRSVPBlock(people, status, link)
 		if body.Description == "" {
 			body.Description = strings.TrimPrefix(orgBlockMark, "\n\n") + block
@@ -206,7 +218,7 @@ func (s *Server) orgGoogleEvent(ctx context.Context, e store.OrgEvent, cals map[
 			body.Description += orgBlockMark + block
 		}
 	} else {
-		link := strings.TrimRight(s.cfg.AppURL, "/") + "/calendar?id=" + url.QueryEscape(e.ID)
+		link := s.orgEventDashboardLink(e)
 		body.Description += orgBlockMark + orgBlockLink + link
 	}
 	for _, r := range e.Reminders {
