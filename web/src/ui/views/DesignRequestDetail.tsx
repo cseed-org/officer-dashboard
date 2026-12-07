@@ -21,6 +21,9 @@ import { DesignLinks } from '../components/DesignLinks';
 import { Badge, describe, Field } from '../components/kit';
 import { errorMessage, ErrorState, Loading, Notice } from '../components/states';
 import DesignRequestForm, { type Created } from './DesignRequestForm';
+import { usePresence } from '../../lib/live';
+import { RichText } from '../richtext/RichText';
+import { RichTextView } from '../richtext/RichTextView';
 
 /** The one-click next step in the detail (the select in Designer actions still offers every move). */
 const NEXT: Partial<Record<DesignStage, { to: DesignStage; label: string }>> = {
@@ -95,6 +98,8 @@ export default function DesignRequestDetail({
 function Body({ data, me, onUpdate, onDeleted, onRefresh }: { data: DesignRequestResponse; me: CurrentUser; onUpdate: (d: DesignRequestResponse) => void; onDeleted: (title: string) => void; onRefresh: () => void }) {
   const r = data.request;
   const p = r.permissions;
+  const briefLive = usePresence(`design:${r.id}`, 'brief');
+  const refsLive = usePresence(`design:${r.id}`, 'references');
   const [busy, setBusy] = useState<string | null>(null);
   const locked = useRef(false);
   const begin = (label: string) => { if (locked.current) return false; locked.current = true; setBusy(label); return true; };
@@ -255,12 +260,12 @@ function Body({ data, me, onUpdate, onDeleted, onRefresh }: { data: DesignReques
 
       <section class="stack stack--tight" aria-labelledby="dr-brief-h">
         <h3 id="dr-brief-h">Brief</h3>
-        <p class="design-prose">{r.brief}</p>
+        <RichTextView value={r.brief} presence={briefLive} />
       </section>
 
       <section class="stack stack--tight" aria-labelledby="dr-refs-h">
         <h3 id="dr-refs-h">References & attachments</h3>
-        {r.references ? <p class="design-prose">{r.references}</p> : files('reference').length === 0 && <p class="muted">No references yet.</p>}
+        <RichTextView value={r.references} presence={refsLive} empty={files('reference').length === 0 && <p class="muted">No references yet.</p>} />
         <FileList files={files('reference')} label="Reference files" />
       </section>
 
@@ -480,6 +485,7 @@ function Upload({ r, kinds, onUpdate, mutation }: { mutation: Mutation; r: Detai
 
 function Comments({ r, me, onUpdate, mutation }: { mutation: Mutation; r: Detail; me: CurrentUser; onUpdate: (d: DesignRequestResponse) => void }) {
   const [body, setBody] = useState('');
+  const commentLive = usePresence(`design:${r.id}`, 'comment', { overwrites: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   return (
@@ -494,7 +500,7 @@ function Comments({ r, me, onUpdate, mutation }: { mutation: Mutation; r: Detail
                 {c.author.id === r.requester.id ? ' · requester' : c.author.id === r.assignee?.id ? ' · designer' : ''}
               </span>
               <span class="timeline-meta">{fmtDateTime(c.createdAt)}</span>
-              <p class="design-prose">{c.body}</p>
+              <RichTextView value={c.body} />
             </li>
           ))}
         </ol>
@@ -526,7 +532,7 @@ function Comments({ r, me, onUpdate, mutation }: { mutation: Mutation; r: Detail
         }}
       >
         <Field id="dr-comment" label="Add a comment" error={error}>
-          <textarea class="textarea" rows={3} {...describe('dr-comment', error)} value={body} maxLength={4000} onInput={(e) => setBody(e.currentTarget.value)} />
+          <RichText size="short" {...describe('dr-comment', error)} value={body} maxLength={4000} onChange={setBody} presence={commentLive} />
         </Field>
         <div class="form-actions">
           <button type="submit" class="btn" disabled={mutation.busy}>

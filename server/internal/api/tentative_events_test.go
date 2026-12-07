@@ -114,6 +114,9 @@ func TestTentativeEventSweepAllGetRoutes(t *testing.T) {
 	param := regexp.MustCompile(`\{([a-zA-Z]+)\}`)
 	n := 0
 	for _, m := range pattern.FindAllStringSubmatch(string(src), -1) {
+		if m[1] == "/api/live" {
+			continue // an open event stream; live_test.go covers it
+		}
 		path := param.ReplaceAllStringFunc(m[1], func(p string) string {
 			if v, ok := params[strings.Trim(p, "{}")]; ok {
 				return url.PathEscape(v)

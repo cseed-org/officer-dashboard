@@ -1,0 +1,280 @@
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { devSignIn, openDialog } from './helpers';
+
+/**
+ * The Notion-style editor in a real browser, and live typing between two officers in two
+ * browser contexts: an event description and a contact's notes. See docs/live-typing.md.
+ */
+test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'Two browser contexts, once, at desktop size.'));
+
+const tag = () => Date.now().toString(36);
+
+async function officer(browser: Browser, as: 'coordinator' | 'officer') {
+  const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, viewport: { width: 1440, height: 900 }, locale: 'en-US', timezoneId: 'America/Los_Angeles' });
+  const page = await ctx.newPage();
+  await devSignIn(page, { as });
+  await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
+  return { ctx, page };
+}
+
+/** The ready editor inside a field (it loads lazily; until then the field shows plain text). */
+const editorIn = (scope: ReturnType<Page['locator']>, label: RegExp | string) => scope.getByRole('textbox', { name: label });
+
+async function newEvent(page: Page) {
+  const r = await page.request.post('/api/events', { data: { name: `Live typing ${tag()}`, startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00' } });
+  expect(r.ok(), `create event → ${r.status()}`).toBe(true);
+  return (await r.json()).event as { id: string };
+}
+
+async function newContact(page: Page) {
+  const r = await page.request.post('/api/contacts', { data: { name: `Live typing ${tag()}`, type: 'speaker' } });
+  expect(r.ok(), `create contact → ${r.status()}`).toBe(true);
+  return (await r.json()).contact as { id: string };
+}
+
+test('the editor turns Markdown shortcuts, the slash menu and pasted Markdown into blocks, and saves Markdown', async ({ browser }) => {
+  const a = await officer(browser, 'officer');
+  const c = await newContact(a.page);
+  try {
+    await a.page.goto(`/contacts?person=${c.id}`);
+    await openDialog(a.page).getByRole('tab', { name: 'Manage', exact: true }).click();
+    const notes = editorIn(openDialog(a.page), 'General notes');
+    await expect(notes).toHaveAttribute('contenteditable', 'true');
+    await expect(notes.locator('p.rt-placeholder')).toHaveAttribute('data-placeholder', 'Write something, or type / for commands');
+    await notes.click();
+    const k = a.page.keyboard;
+    await k.type('## Talk ideas');
+    await k.press('Enter');
+    await k.type('- AI tools');
+    await k.press('Enter');
+    await k.type('Hiring');
+    await k.press('Enter');
+    await k.press('Enter');
+    await k.type('[] Send the date');
+    await k.press('Enter');
+    await k.press('Enter');
+    // The slash menu: filtered by what follows "/", picked with the keyboard.
+    await k.type('/quo');
+    const menu = a.page.getByRole('listbox');
+    await expect(menu.getByRole('option')).toHaveText([/Quote/]);
+    await k.press('Enter');
+    await expect(menu).toHaveCount(0);
+    await k.type('Be brief.');
+    await expect(notes.locator('h2')).toHaveText('Talk ideas');
+    await expect(notes.locator('ul > li')).toHaveCount(3);
+    await expect(notes.locator('blockquote')).toHaveText('Be brief.');
+
+    // Pasting Markdown formats it.
+    await k.press('Enter');
+    await k.press('Enter');
+    await notes.evaluate((el) => {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', '**Bold** and [site](https://example.com)\n\n1. one\n2. two');
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    });
+    await expect(notes.locator('strong')).toHaveText('Bold');
+    await expect(notes.locator('ol > li')).toHaveCount(2);
+
+    await openDialog(a.page).getByRole('button', { name: 'Save contact' }).click();
+    await expect(a.page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
+    const saved = (await (await a.page.request.get(`/api/contacts/${c.id}`)).json()).contact.notes as string;
+    expect(saved).toBe(
+      ['## Talk ideas', '- AI tools\n- Hiring', '* [ ] Send the date', '> Be brief.', '**Bold** and [site](https://example.com)', '1. one\n2. two'].join('\n\n'),
+    );
+
+    // Read-only: the same Markdown, rendered as elements, with safe links.
+    await openDialog(a.page).getByRole('tab', { name: 'Overview', exact: true }).click();
+    const view = openDialog(a.page).locator('[data-rich-text-view]');
+    await expect(view.locator('h2')).toHaveText('Talk ideas');
+    await expect(view.getByRole('link', { name: 'site' })).toHaveAttribute('rel', 'noopener noreferrer');
+  } finally {
+    await a.page.request.delete(`/api/contacts/${c.id}`);
+    await a.ctx.close();
+  }
+});
+
+test('two officers see each other type in an event description and in contact notes, and the later save asks first', async ({ browser }) => {
+  const a = await officer(browser, 'coordinator');
+  const b = await officer(browser, 'officer');
+  const ev = await newEvent(a.page);
+  const c = await newContact(a.page);
+  try {
+    // 1. Event description: A edits, B reads the event page.
+    await b.page.goto(`/events?id=${ev.id}`);
+    const shown = b.page.locator('[data-event-description]');
+    await expect(shown).toContainText('No description yet');
+    await a.page.goto(`/events?edit=${ev.id}`);
+    const desc = editorIn(openDialog(a.page), /^Description/);
+    await expect(desc).toHaveAttribute('contenteditable', 'true');
+    await desc.click();
+    await a.page.keyboard.type('# Agenda');
+    await a.page.keyboard.press('Enter');
+    await a.page.keyboard.type('Doors at six');
+    await expect(shown.getByRole('heading', { name: 'Agenda' })).toBeVisible();
+    await expect(shown).toContainText('Doors at six');
+    await expect(shown.locator('[data-rich-text-view]')).toHaveAttribute('data-live', 'draft');
+    await expect(shown.locator('[data-rt-peers]')).toContainText(/is (typing…|editing)/);
+    await openDialog(a.page).getByRole('button', { name: 'Save changes' }).click();
+    await expect(a.page.locator('#ev-saved')).toHaveClass(/notice--positive/);
+    await b.page.reload();
+    await expect(b.page.locator('[data-event-description]').getByRole('heading', { name: 'Agenda' })).toBeVisible();
+
+    // 2. Contact notes: B writes the first notes; A sees them arrive on the read-only page.
+    await a.page.goto(`/contacts?person=${c.id}`);
+    await b.page.goto(`/contacts?person=${c.id}`);
+    await openDialog(b.page).getByRole('tab', { name: 'Manage', exact: true }).click();
+    const bNotes = editorIn(openDialog(b.page), 'General notes');
+    await expect(bNotes).toHaveAttribute('contenteditable', 'true');
+    await bNotes.click();
+    await b.page.keyboard.type('Prefers mornings');
+    const aView = openDialog(a.page).locator('[data-rich-text-view]');
+    await expect(aView).toContainText('Prefers mornings');
+    await expect(openDialog(a.page).locator('[data-rt-peers]')).toContainText(/is (typing…|editing)/);
+
+    // 3. Both edit the same field: a gentle warning, then the later save asks before it overwrites.
+    await openDialog(a.page).getByRole('tab', { name: 'Manage', exact: true }).click();
+    const aNotes = editorIn(openDialog(a.page), 'General notes');
+    await expect(aNotes).toHaveAttribute('contenteditable', 'true');
+    await aNotes.click();
+    await a.page.keyboard.type('Bring a mic.');
+    await expect(openDialog(a.page).locator('[data-rt-peers]')).toContainText('You are both editing');
+    await openDialog(b.page).getByRole('button', { name: 'Save contact' }).click();
+    await expect(b.page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
+    await expect(openDialog(a.page)).toContainText('saved a newer version while you were editing');
+    await openDialog(a.page).getByRole('button', { name: 'Save contact' }).click();
+    const ask = openDialog(a.page).getByRole('alertdialog');
+    await expect(ask).toContainText('changed this while you were editing');
+    await expect(ask.getByRole('button', { name: 'Keep yours' })).toBeFocused();
+    await ask.getByRole('button', { name: 'Keep yours' }).click();
+    await expect(a.page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
+    const notes = (await (await a.page.request.get(`/api/contacts/${c.id}`)).json()).contact.notes;
+    expect(notes).toBe('Bring a mic.');
+  } finally {
+    await a.page.request.delete(`/api/events/${ev.id}`);
+    await a.page.request.delete(`/api/contacts/${c.id}`);
+    await a.ctx.close();
+    await b.ctx.close();
+  }
+});
+
+test('a failed save tells no one; a peer takes the text only once the write succeeds', async ({ browser }) => {
+  const a = await officer(browser, 'coordinator');
+  const b = await officer(browser, 'officer');
+  const c = await newContact(a.page);
+  try {
+    for (const p of [a.page, b.page]) {
+      await p.goto(`/contacts?person=${c.id}`);
+      await openDialog(p).getByRole('tab', { name: 'Manage', exact: true }).click();
+    }
+    const bNotes = editorIn(openDialog(b.page), 'General notes');
+    await expect(bNotes).toHaveAttribute('contenteditable', 'true');
+    const saves: unknown[] = [];
+    a.page.on('request', (r) => {
+      if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/live' && r.postDataJSON()?.saved) saves.push(r.postDataJSON());
+    });
+    const aNotes = editorIn(openDialog(a.page), 'General notes');
+    await expect(aNotes).toHaveAttribute('contenteditable', 'true');
+    await aNotes.click();
+    await a.page.keyboard.type('Vegetarian');
+    await expect(openDialog(b.page).locator('[data-rt-peers]')).toContainText(/is (typing…|editing)/);
+
+    // The write fails: nothing is announced, and B's untouched field keeps the stored text.
+    const contactUrl = `**/api/contacts/${c.id}`;
+    await a.page.route(contactUrl, (r) => (r.request().method() === 'PATCH' ? r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable"}' }) : r.continue()));
+    await openDialog(a.page).getByRole('button', { name: 'Save contact' }).click();
+    await expect(openDialog(a.page).locator('p.field-error[role=alert]')).toBeVisible();
+    await a.page.waitForTimeout(1000);
+    expect(saves).toEqual([]);
+    await expect(bNotes).toHaveText('');
+    await expect(openDialog(b.page).getByText(/saved changes/)).toHaveCount(0);
+
+    // The write succeeds: now B's field takes the saved text.
+    await a.page.unroute(contactUrl);
+    await openDialog(a.page).getByRole('button', { name: 'Save contact' }).click();
+    await expect(a.page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
+    await expect.poll(() => saves.length).toBe(1);
+    await expect(bNotes).toHaveText('Vegetarian');
+    await expect(openDialog(b.page).getByText(/Updated with .+ saved changes\./)).toBeVisible();
+  } finally {
+    await a.page.request.delete(`/api/contacts/${c.id}`);
+    await a.ctx.close();
+    await b.ctx.close();
+  }
+});
+
+test('create-only fields show who is typing, but saving one never asks or replaces the other', async ({ browser }) => {
+  const a = await officer(browser, 'coordinator');
+  const b = await officer(browser, 'officer');
+  const c = await newContact(a.page);
+  try {
+    const open = async (p: Page) => {
+      await p.goto(`/contacts?person=${c.id}`);
+      await openDialog(p).getByRole('button', { name: 'Log outreach' }).click();
+      const note = editorIn(openDialog(p), /^Notes$/);
+      await expect(note).toHaveAttribute('contenteditable', 'true');
+      return note;
+    };
+    const aNote = await open(a.page);
+    const bNote = await open(b.page);
+    await aNote.click();
+    await a.page.keyboard.type('Emailed about the spring panel');
+    await bNote.click();
+    await b.page.keyboard.type('Called; she prefers mornings');
+    await expect(openDialog(b.page).locator('[data-rt-peers]')).toContainText('You are both editing');
+
+    await openDialog(a.page).getByRole('button', { name: 'Save outreach' }).click();
+    await expect(a.page.getByRole('status').filter({ hasText: 'Outreach logged.' })).toBeAttached();
+    await b.page.waitForTimeout(1000);
+    await expect(openDialog(b.page)).not.toContainText('saved a newer version');
+    await expect(bNote).toHaveText('Called; she prefers mornings');
+    await openDialog(b.page).getByRole('button', { name: 'Save outreach' }).click();
+    await expect(b.page.getByRole('alertdialog')).toHaveCount(0);
+    await expect(b.page.getByRole('status').filter({ hasText: 'Outreach logged.' })).toBeAttached();
+
+    const outreach = (await (await a.page.request.get(`/api/contacts/${c.id}`)).json()).contact.outreach as { note: string }[];
+    expect(outreach.map((o) => o.note).sort()).toEqual(['Called; she prefers mornings', 'Emailed about the spring panel']);
+  } finally {
+    await a.page.request.delete(`/api/contacts/${c.id}`);
+    await a.ctx.close();
+    await b.ctx.close();
+  }
+});
+
+test('near the bottom of the screen the slash menu opens above the caret, fits, and keeps the pick in view', async ({ browser }) => {
+  const a = await officer(browser, 'coordinator');
+  const ev = await newEvent(a.page);
+  try {
+    await a.page.goto(`/events?edit=${ev.id}`);
+    const desc = editorIn(openDialog(a.page), /^Description/);
+    await expect(desc).toHaveAttribute('contenteditable', 'true');
+    await desc.click();
+    for (const line of ['Doors at six', 'Talks at seven', 'Pizza after']) {
+      await a.page.keyboard.type(line);
+      await a.page.keyboard.press('Enter');
+    }
+    // Put the caret's line at the very bottom of the viewport, then open the menu there.
+    await desc.locator('p').last().evaluate((p) => p.scrollIntoView({ block: 'end' }));
+    const caret = (await desc.locator('p').last().boundingBox())!;
+    const view = a.page.viewportSize()!;
+    expect(view.height - (caret.y + caret.height)).toBeLessThan(120);
+    await a.page.keyboard.type('/');
+    const menu = a.page.getByRole('listbox', { name: 'Turn into' });
+    await expect(menu).toBeVisible();
+    await expect(menu).toHaveClass(/is-above/);
+    const box = (await menu.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(caret.y + 1);
+    // ArrowUp wraps to the last item, below the menu's fold: it scrolls into view.
+    await a.page.keyboard.press('ArrowUp');
+    const picked = menu.getByRole('option', { selected: true });
+    await expect(picked).toContainText('Code');
+    const item = (await picked.boundingBox())!;
+    expect(item.y).toBeGreaterThanOrEqual(box.y);
+    expect(item.y + item.height).toBeLessThanOrEqual(box.y + box.height + 1);
+    await a.page.keyboard.press('Enter');
+    await expect(desc.locator('pre')).toBeVisible();
+  } finally {
+    await a.page.request.delete(`/api/events/${ev.id}`);
+    await a.ctx.close();
+  }
+});

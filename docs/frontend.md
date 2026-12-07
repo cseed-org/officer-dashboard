@@ -165,6 +165,13 @@ Put `hello-loop.mp4` (one short, silent, landscape loop: H.264, under about 8 s 
 
 The full logo is the `cseed-wordmark` images (ink on light, white on dark). The single-item mark is the sapling from `public/favicon.svg`, as an inline SVG: `Sapling` in `src/ui/brand/Sapling.tsx` (it renders statically from Astro too) and `saplingSvg()` in `src/ui/brand/saplingMarkup.ts` (a different name from `Sapling.tsx`, not just a different case, so case-insensitive file systems never mix them up) for markup built as a string. Its colours are `--sapling-leaf` / `--sapling-stem` in tokens.css, with lighter greens in dark. It is used inside `.wordmark-mark` on the sidebar rail, the sign-in and 404 cards, the onboarding logo ghost, and as the club-website chip in the Links widget. There is no "C" monogram any more.
 
+## Rich text
+
+Long text fields use `<RichText>` and `<RichTextView>` from `src/ui/richtext/` (Markdown, a slash
+menu, lazy-loaded) and `src/lib/live.ts` for live typing; see
+[Rich text and live typing](live-typing.md). `richtext.spec.ts` holds its node-side unit tests,
+`live-typing.spec.ts` the two-browser test.
+
 ## Resizable sidebar
 
 Desktop and tablet users can drag the sidebar's right edge (`SidebarResizer`, a focusable

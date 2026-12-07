@@ -11,6 +11,9 @@ import { safeUrl, fmtDate, fmtDateTime, fmtEventDate, eventIsPast } from "../../
 import { Drawer } from "../components/Drawer";
 import { Async, ErrorState, errorMessage } from "../components/states";
 import { Gate } from "../shell/Gate";
+import { usePeers, usePresence } from "../../lib/live";
+import { RichText } from "../richtext/RichText";
+import { RichTextView } from "../richtext/RichTextView";
 
 const label = (s: string) =>
   s === "linkedin" ? "LinkedIn" : s
@@ -112,6 +115,10 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const returnToLog = useRef(false);
+  const notesLive = usePresence(!adding && contact ? `contact:${contact.id}` : null, "notes");
+  const outreachLive = usePresence(contact ? `contact:${contact.id}` : null, "outreach", { overwrites: false });
+  // An empty Notes section still appears while someone writes the first notes.
+  const notesBeingWritten = usePeers(notesLive).some((p) => p.editing);
   useEffect(() => {
     setError("");
     setConfirmDelete(false);
@@ -178,6 +185,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
         : await api("contactUpdate", { params: { id: openId! }, body });
       setContact(d.contact);
       setDraft(draftOf(d.contact));
+      notesLive?.saved(d.contact.notes ?? "");
       list.reload();
       setNotice(adding ? "Contact added." : "Contact saved.");
       if (adding) {
@@ -315,13 +323,11 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
                 {field("linkedin", "LinkedIn", "url")}
                 <label class="field">
                   <span class="field-label">General notes</span>
-                  <textarea
-                    class="textarea"
+                  <RichText
                     maxLength={10000}
                     value={draft.notes}
-                    onInput={(e) =>
-                      setDraft({ ...draft, notes: e.currentTarget.value })
-                    }
+                    onChange={(notes) => setDraft((d) => ({ ...d, notes }))}
+                    presence={notesLive}
                   />
                 </label>
                 <LinkedEvents draft={draft} contact={contact} onChange={setDraft} />
@@ -367,9 +373,9 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
                   ]}
                 />
               </PersonSection>
-              {contact.notes && (
+              {(contact.notes || notesBeingWritten) && (
                 <PersonSection title="Notes">
-                  <p class="speakers-note">{contact.notes}</p>
+                  <RichTextView value={contact.notes} presence={notesLive} />
                 </PersonSection>
               )}
               <PersonSection title="Past events">
@@ -393,7 +399,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
                       <p>
                         {label(o.channel)} · {label(o.outcome)}
                       </p>
-                      <p class="speakers-note">{o.note}</p>
+                      <RichTextView value={o.note} />
                     </li>
                   ))}
                 </ol>
@@ -685,13 +691,11 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
             </label>
             <label class="field">
               <span class="field-label">Notes</span>
-              <textarea
-                class="textarea"
+              <RichText
                 maxLength={10000}
                 value={outDraft.note}
-                onInput={(e) =>
-                  setOutDraft({ ...outDraft, note: e.currentTarget.value })
-                }
+                onChange={(note) => setOutDraft((d) => ({ ...d, note }))}
+                presence={outreachLive}
               />
             </label>
             <p class="small muted">

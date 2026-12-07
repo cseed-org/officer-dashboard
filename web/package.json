@@ -16,7 +16,18 @@
   "dependencies": {
     "@astrojs/preact": "6.1.6",
     "astro": "7.4.13",
+    "markdown-it": "15.0.3",
     "preact": "11.2.0",
+    "prosemirror-commands": "1.7.2",
+    "prosemirror-history": "1.5.3",
+    "prosemirror-inputrules": "1.7.0",
+    "prosemirror-keymap": "1.2.3",
+    "prosemirror-markdown": "1.14.1",
+    "prosemirror-model": "1.25.13",
+    "prosemirror-schema-list": "1.6.1",
+    "prosemirror-state": "1.4.4",
+    "prosemirror-transform": "1.12.8",
+    "prosemirror-view": "1.44.1",
     "zod": "4.6.7"
   },
   "devDependencies": {

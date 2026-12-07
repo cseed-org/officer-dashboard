@@ -43,6 +43,7 @@
 - [Architecture](architecture.md): Go packages, SQLite, authentication, and data flow.
 - [Frontend](frontend.md): routes, preferences, development proxy, and UI layout.
 - [API](api.md): endpoints and payloads.
+- [Rich text and live typing](live-typing.md): the Markdown editor and the live typing channel.
 - [Releases and dependency updates](releases.md): maintainer workflows and repository setup.
 
 [Project overview](../README.md) · [Support](../SUPPORT.md) · [Security](../SECURITY.md)

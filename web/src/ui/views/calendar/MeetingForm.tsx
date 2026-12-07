@@ -8,6 +8,8 @@ import { MANUAL_KEYS, REMINDER_MINUTES, REPEAT_LABEL, reminderText, type Repeat 
 import { effectiveTimezone } from '../../../lib/timezone';
 import { describe, Field } from '../../components/kit';
 import { errorMessage, Notice } from '../../components/states';
+import { usePresence } from '../../../lib/live';
+import { RichText } from '../../richtext/RichText';
 
 export function MeetingForm({
   event,
@@ -29,6 +31,7 @@ export function MeetingForm({
 }) {
   const base = useMemo(() => draftOf(event, newParam, defaultKey), [event?.id, newParam]);
   const [d, setD] = useState<Draft>(base);
+  const descLive = usePresence(event ? `meeting:${event.id}` : null, 'description');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -89,6 +92,7 @@ export function MeetingForm({
         return;
       }
       const saved = event ? await api('orgEventUpdate', { params: { id: event.id }, body }) : await api('orgEventCreate', { body: body as OrgEventWriteRequest });
+      descLive?.saved(saved.event.description ?? '');
       onSaved(saved.event, !event);
     } catch (err) {
       setMessage(errorMessage(err));
@@ -265,7 +269,7 @@ export function MeetingForm({
         <input class="input" type="text" maxLength={500} value={d.location} onInput={set('location')} id="mt-location" />
       </Field>
       <Field id="mt-description" label="Description" optional>
-        <textarea class="textarea" rows={4} maxLength={10000} value={d.description} onInput={set('description')} id="mt-description" />
+        <RichText maxLength={10000} value={d.description} onChange={(description) => setD((x) => ({ ...x, description }))} id="mt-description" presence={descLive} />
       </Field>
 
       {message && <Notice tone="negative">{message}</Notice>}

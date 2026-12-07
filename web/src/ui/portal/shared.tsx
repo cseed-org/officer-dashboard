@@ -9,6 +9,7 @@ import { PeopleChip } from "../components/PeopleTable";
 import { Empty } from "../components/states";
 import { kindLabel, trackShort, VISIBILITY_LABEL } from "../views/buildspace/model";
 import { TRACK_HUE } from "../views/buildspace/Cards";
+import { RichTextView } from "../richtext/RichTextView";
 
 export type WeekStatus = "done" | "awaiting" | "past-due" | "not-joined";
 
@@ -94,7 +95,7 @@ export function PortalTimeline({
             <span>{kindLabel[a.kind]}</span>
             <time dateTime={a.date}>{fmtDate(a.date)}</time>
           </div>
-          <p>{a.body}</p>
+          <RichTextView value={a.body} />
           <div class="bs-activity-meta">
             <Badge tone={STATUS_TONE[a.status]}>{STATUS_LABEL[a.status]}</Badge>
             <span>

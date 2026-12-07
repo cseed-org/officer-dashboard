@@ -11,6 +11,10 @@ import { Badge, DataTable, Field, describe, type Column } from "../../components
 import { PeopleChip } from "../../components/PeopleTable";
 import { Empty, ErrorState, Loading, Notice, errorMessage } from "../../components/states";
 import { leaveEntry, pushEntry } from "./history";
+import { usePresence } from "../../../lib/live";
+import { RichText } from "../../richtext/RichText";
+import { RichTextView } from "../../richtext/RichTextView";
+import { plainText } from "../../richtext/plain";
 import {
   WEEKDAYS,
   addDays,
@@ -77,7 +81,7 @@ export function ProgramsPanel({ me }: { me: CurrentUser }) {
           <button class="cell-title bs-title" data-program-open={p.id} onClick={() => pushEntry({ program: p.id })}>
             {p.name}
           </button>
-          {p.description && <span class="cell-sub">{p.description}</span>}
+          {p.description && <span class="cell-sub">{plainText(p.description)}</span>}
         </>
       ),
     },
@@ -194,6 +198,7 @@ function ProgramForm({ tracks, program, saved, cancel }: { tracks: ProgramTrack[
   const [error, setError] = useState("");
   const [fields, setFields] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const descLive = usePresence(program ? `program:${program.id}` : null, "description");
   // Changing the weekday or shortening the dates drops skips and moves that no longer fall on a
   // session (the server prunes them on save), so say so before saving.
   const [schedule, setSchedule] = useState({ weekday: program?.weekday ?? 3, startsOn: program?.startsOn ?? "", endsOn: program?.endsOn ?? "" });
@@ -228,6 +233,7 @@ function ProgramForm({ tracks, program, saved, cancel }: { tracks: ProgramTrack[
           };
           if (program) await api("programUpdate", { params: { id: program.id }, body });
           else await api("programCreate", { body });
+          descLive?.saved(body.description);
           saved();
         } catch (err) {
           setFields(fieldErrors(err));
@@ -298,7 +304,7 @@ function ProgramForm({ tracks, program, saved, cancel }: { tracks: ProgramTrack[
         </Field>
       </div>
       <Field id="pg-description" label="Description" error={fields.description} optional>
-        <textarea class="textarea" name="description" rows={3} maxLength={10000} defaultValue={program?.description} {...describe("pg-description", fields.description, true)} />
+        <RichText name="description" maxLength={10000} defaultValue={program?.description ?? ""} presence={descLive} {...describe("pg-description", fields.description, true)} />
       </Field>
       {stranded.length > 0 && (
         <Notice tone="attention">
@@ -343,6 +349,7 @@ function ProgramDetail({
   setNotice: (s: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const descLive = usePresence(`program:${program.id}`, "description");
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   // Errors show inside the drawer: it is a modal, so a page-level notice would sit behind it.
@@ -382,7 +389,7 @@ function ProgramDetail({
         {track && <PeopleChip hue={asHue(track.hue)}>{track.name}</PeopleChip>} {WEEKDAYS[program.weekday]}s · {clock(program.startTime)}–
         {clock(addMinutes(program.startTime, program.durationMin))} · {program.location || "no location"} · {fmtDate(program.startsOn)} – {fmtDate(program.endsOn)}
       </p>
-      {program.description && <p>{program.description}</p>}
+      <RichTextView value={program.description} presence={descLive} />
       <div class="action-row">
         <button type="button" class="btn btn--small" data-edit-program onClick={() => setEditing(true)}>
           Edit

@@ -126,6 +126,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	h("GET /api/lookups", (*Ctx).lookups)
 	h("GET /api/overview", (*Ctx).overview)
 	h("GET /api/search", (*Ctx).search)
+	h("GET /api/live", (*Ctx).liveStream)
+	h("POST /api/live", (*Ctx).livePost)
 
 	h("GET /api/contacts", (*Ctx).contactsList)
 	h("POST /api/contacts", (*Ctx).contactCreate)

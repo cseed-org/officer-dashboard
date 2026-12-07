@@ -17,6 +17,8 @@ import { TYPE_LABEL, URGENCY_LABEL } from '../../lib/design';
 import { bytes, eventMillis, fmtEventDate } from '../../lib/format';
 import { describe, Field } from '../components/kit';
 import { Async, errorMessage, Loading, Notice } from '../components/states';
+import { usePresence } from '../../lib/live';
+import { RichText } from '../richtext/RichText';
 
 interface FormState {
   title: string;
@@ -145,6 +147,8 @@ function Form({ userId = '', lookups, editing, initial, persist = false, onDone,
   const [failure, setFailure] = useState<string | null>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setF((s) => ({ ...s, [k]: v }));
+  const briefLive = usePresence(editing ? `design:${editing.id}` : null, 'brief');
+  const refsLive = usePresence(editing ? `design:${editing.id}` : null, 'references');
 
   // Keep an unsent new request across reloads and network failures (cleared on success).
   useEffect(() => {
@@ -196,6 +200,8 @@ function Form({ userId = '', lookups, editing, initial, persist = false, onDone,
     setBusy(editing ? 'Saving…' : 'Submitting…');
     try {
       let { request } = editing ? await api('designRequestUpdate', { params: { id: editing.id }, body: parsed.data }) : await api('designRequestCreate', { body: parsed.data });
+      briefLive?.saved(request.brief);
+      refsLive?.saved(request.references ?? '');
       if (persist) writeDraft(userId, null);
       let failed = 0;
       let storageOff = false;
@@ -287,10 +293,10 @@ function Form({ userId = '', lookups, editing, initial, persist = false, onDone,
         </Field>
       </div>
       <Field id="dr-brief" label="Brief" error={errors.brief} hint="The message, the audience, and anything that must appear (date, place, QR code, sponsors).">
-        <textarea class="textarea" rows={5} {...describe('dr-brief', errors.brief, true)} value={f.brief} maxLength={4000} onInput={(e) => set('brief', e.currentTarget.value)} />
+        <RichText {...describe('dr-brief', errors.brief, true)} value={f.brief} maxLength={4000} onChange={(v) => set('brief', v)} presence={briefLive} />
       </Field>
       <Field id="dr-refs" label="References" optional error={errors.references} hint="Templates, links or past work to follow.">
-        <textarea class="textarea" rows={3} {...describe('dr-refs', errors.references, true)} value={f.references} maxLength={4000} onInput={(e) => set('references', e.currentTarget.value)} />
+        <RichText size="short" {...describe('dr-refs', errors.references, true)} value={f.references} maxLength={4000} onChange={(v) => set('references', v)} presence={refsLive} />
       </Field>
       <Field id="dr-files" label={editing ? 'Add reference files' : 'Attachments'} optional error={errors.files} hint={`Copy, logos or examples · PDF, PNG, JPEG, WebP or HEIC, up to ${bytes(ATTACHMENT_MAX_BYTES)} each`}>
         <input

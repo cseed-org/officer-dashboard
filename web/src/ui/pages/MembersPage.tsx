@@ -9,6 +9,9 @@ import type { BodyOf, ResponseOf } from "../../lib/api/client";
 import type { CurrentUser, Member, OfficerActivityResponse } from "../../lib/contracts";
 import { ErrorState, Loading } from "../components/states";
 import "../../styles/members.css";
+import { usePresence } from "../../lib/live";
+import { RichText } from "../richtext/RichText";
+import { RichTextView } from "../richtext/RichTextView";
 
 type Filters = {
   q: string;
@@ -526,6 +529,7 @@ function MemberEditor({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [issues, setIssues] = useState<Record<string, string>>({});
+  const noteLive = usePresence(`member:${member.person_id}`, "auditNote", { overwrites: false });
   const changed = fields.filter(
     ([key]) => (draft[key] || null) !== (member[key] || null),
   );
@@ -601,13 +605,15 @@ function MemberEditor({
             ))}
             <label class="field members-audit">
               <span class="field-label">Audit note</span>
-              <textarea
-                class="textarea"
+              <RichText
+                size="short"
                 required
                 maxLength={2000}
                 value={note}
-                onInput={(e) => setNote(e.currentTarget.value)}
+                onChange={setNote}
                 placeholder="Why is this record changing?"
+                disabled={busy || !connected || review}
+                presence={noteLive}
               />
               <span class="field-hint">
                 Required. Saved with your name and the changed fields.
@@ -667,7 +673,7 @@ function MemberEditor({
                     {error}
                   </p>
                 )}
-                <p>Audit note: {note}</p>
+                <div>Audit note: <RichTextView value={note} /></div>
                 <div class="action-row">
                   <button
                     class="btn btn--primary"

@@ -30,7 +30,8 @@
 .host-lead {font-weight:400;color:var(--muted);}
 .event-description {padding-top:var(--space-6);border-top:1px solid var(--line);}
 .event-description h2 {margin:0 0 var(--space-3);}
-.event-description-body {margin:0;white-space:pre-wrap;overflow-wrap:anywhere;}
+/* The description is the page's last section and stays open below its text, as the editor's page-size field does. */
+.event-description .rt-view {min-height:max(40vh, 240px);}
 
 /* Luma (events/luma/): the editor template, the status card and the Plus guest list. */
 .luma-fields {display:grid;gap:8px;}

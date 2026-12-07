@@ -8,6 +8,8 @@ import { internalPath } from '../../../lib/url';
 import { effectiveTimezone } from '../../../lib/timezone';
 import { errorMessage, Notice } from '../../components/states';
 import { InviteesField, SendInvitesCheck, useInviteeNames, usePendingEmail, withPendingEmail } from './InviteesField';
+import { usePresence } from '../../../lib/live';
+import { RichTextView } from '../../richtext/RichTextView';
 
 type Item = { kind: 'org'; event: OrgCalendarEvent; calendar: OrgCalendar } | { kind: 'feed'; items: CalendarFeedItem[]; source: CalendarFeedSource | undefined };
 
@@ -49,6 +51,7 @@ export function ItemCard({
   onChanged?: (e: OrgCalendarEvent) => void;
 }) {
   const [audience, setAudience] = useState(false);
+  const descLive = usePresence(item.kind !== 'feed' && item.event.origin !== 'inbound' ? `meeting:${item.event.id}` : null, 'description');
   if (item.kind === 'feed') {
     const first = item.items[0]!;
     const when = first.startsAt ? `${longDay(pacificParts(first.startsAt).date)} · ${timeRange(first.startsAt, first.endsAt)}` : longDay(first.date);
@@ -103,7 +106,7 @@ export function ItemCard({
         {!locked && e.reminders.length > 0 && <Fact label="Reminders">{e.reminders.map((r) => `${reminderText(r.minutes)} (${r.method === 'email' ? 'email' : 'notification'})`).join(', ')}</Fact>}
         <Fact label="Email invitations">{e.sendInvites ? 'On: Google emails guests' : 'Off: guests are added silently'}</Fact>
       </dl>
-      {e.description && <p class="orgcal-desc">{e.description}</p>}
+      <RichTextView class="orgcal-desc" value={e.description} presence={descLive} />
       {canRSVP(e) && <RSVPButtons key={occurrenceKey(e)} event={e} onChanged={onChanged} />}
       {locked ? (
         <>

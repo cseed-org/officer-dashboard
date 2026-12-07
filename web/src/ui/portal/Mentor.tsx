@@ -14,6 +14,9 @@ import { fmtShort, plural } from "../../lib/format";
 import { Drawer } from "../components/Drawer";
 import { Async, Empty, errorMessage, Notice } from "../components/states";
 import { Card, firstName, PortalTimeline, TrackChip, WeekChip } from "./shared";
+import { RichText } from "../richtext/RichText";
+import { RichTextView } from "../richtext/RichTextView";
+import { plainText } from "../richtext/plain";
 
 export function MentorHome({ me }: { me: PortalMe }) {
   const state = useApi("portalMentor");
@@ -110,7 +113,7 @@ function ProjectCard({ p, onOpen }: { p: PortalMentorProject; onOpen: () => void
       {p.lastActivityDate && <p class="small muted flush">Last active: {fmtShort(p.lastActivityDate)}</p>}
       {last && (
         <p class="small muted flush portal-clamp">
-          Latest: {last.body}
+          Latest: {plainText(last.body)}
         </p>
       )}
       <button type="button" class="btn btn--small" onClick={onOpen}>
@@ -125,7 +128,7 @@ function ProjectDetail({ p, today, schedule, added }: { p: PortalMentorProject; 
   return (
     <div class="stack" data-mentor-detail>
       <section class="stack stack--tight">
-        <p class="flush portal-pre">{p.description || <span class="muted">No description yet.</span>}</p>
+        <RichTextView value={p.description} empty={<p class="flush muted">No description yet.</p>} />
         {p.links.length > 0 && (
           <ul class="portal-links" role="list">
             {p.links.filter((l) => safeUrl(l)).map((l) => (
@@ -201,7 +204,7 @@ function NoteForm({ p, today, added }: { p: PortalMentorProject; today: string; 
     >
       <label>
         Note
-        <textarea class="textarea" name="body" required rows={4} maxLength={10000} placeholder="What you covered, what they should try next, anything the officers should know." />
+        <RichText name="body" required maxLength={10000} placeholder="What you covered, what they should try next, anything the officers should know." />
       </label>
       <div class="portal-entry-row">
         <label>

@@ -14,6 +14,9 @@ import { href } from '../../lib/routes';
 import { SettlementHoldNotice } from '../components/SettlementHoldNotice';
 import { DueDate } from '../components/DueDate';
 import { pacificToday } from '../../lib/calendar';
+import { usePresence } from '../../lib/live';
+import { RichText } from '../richtext/RichText';
+import { RichTextView } from '../richtext/RichTextView';
 
 export interface Flash {
   created?: 'submitted' | 'draft' | null;
@@ -52,6 +55,7 @@ export default function RequestDetail({
   onDeleted?: () => void;
 }) {
   const state = useApi('requestDetail', { params: { id } });
+  const whyLive = usePresence(`request:${id}`, 'justification');
   const created = flash.created ?? null;
   const uploadFailed = flash.uploadFailed ?? 0;
   const [notice, setNotice] = useState<{ tone: 'positive' | 'negative'; text: string; n: number } | null>(null);
@@ -154,7 +158,7 @@ export default function RequestDetail({
             <p class="small muted flush">
               justification
             </p>
-            <p class="prose-pre flush">{r.justification}</p>
+            <RichTextView value={r.justification} presence={whyLive} />
           </div>
         </Section>
 
@@ -327,7 +331,7 @@ function Timeline({ r }: { r: PurchaseRequestDetail }) {
           <span class="timeline-meta">
             {[i.by, i.when ? fmtDateTime(i.when) : null].filter(Boolean).join(' · ')}
           </span>
-          {i.comment && <p class="timeline-comment">“{i.comment}”</p>}
+          {i.comment && <RichTextView class="timeline-comment" value={i.comment} />}
         </li>
       ))}
       {next[r.status] && (
@@ -354,6 +358,7 @@ function Actions({
 }) {
   const [comment, setComment] = useState('');
   const [commentError, setCommentError] = useState<string | undefined>();
+  const commentLive = usePresence(`request:${r.id}`, 'comment', { overwrites: false });
   const [busy, setBusy] = useState<string | null>(null);
   const [actual, setActual] = useState(() => (r.totalCents / 100).toFixed(2));
   const [orderRef, setOrderRef] = useState('');
@@ -400,7 +405,7 @@ function Actions({
             </p>
           )}
           <Field id="decision-comment" label="comment" optional={!commentError} error={commentError} hint="Required to deny. The requester sees it.">
-            <textarea class="textarea" {...describe('decision-comment', commentError, true)} value={comment} maxLength={2000} onInput={(e) => setComment(e.currentTarget.value)} />
+            <RichText size="short" {...describe('decision-comment', commentError, true)} value={comment} maxLength={2000} onChange={setComment} presence={commentLive} />
           </Field>
           <div class="action-row">
             {canApprove && (

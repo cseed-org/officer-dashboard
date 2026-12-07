@@ -12,6 +12,8 @@ import { errorMessage, ErrorState, Loading, Notice } from '../../components/stat
 import { TeamPicker } from '../../components/TeamPicker';
 import { OfficerPicker } from './HostPickers';
 import { LumaSlot } from './luma/LumaSlot';
+import { usePresence } from '../../../lib/live';
+import { RichText } from '../../richtext/RichText';
 
 type Detail = EventDetailResponse['event'];
 type Flash = { tone: 'positive' | 'negative'; text: string };
@@ -140,6 +142,7 @@ function EditorForm({
   const savedNeed = event?.designNeed ?? 'unknown';
   const plan = lookups.lumaPlan;
   const hostTouched = useRef(false);
+  const descLive = usePresence(event ? `event:${event.id}` : null, 'description');
   const set = (k: keyof Draft) => (e: Event) => {
     if (k === 'hostUserId') hostTouched.current = true;
     setD({ ...d, [k]: (e.currentTarget as HTMLInputElement).value });
@@ -219,6 +222,7 @@ function EditorForm({
     try {
       const saved = event ? await api('eventUpdate', { params: { id: event.id }, body }) : await api('eventCreate', { body });
       sid = saved.event.id;
+      descLive?.saved(body.description ?? '');
     } catch (err) {
       setErrors(fieldErrors(err));
       setMessage({ tone: 'negative', text: errorMessage(err) });
@@ -430,7 +434,7 @@ function EditorForm({
           )}
         </div>
         <Field id="ev-description" label="Description" error={errors.description} optional hint={plus ? 'Sent to Luma as Markdown.' : 'Copied into Luma from the handoff kit.'}>
-          <textarea class="textarea event-description-input" rows={8} maxLength={5000} value={d.description} onInput={set('description')} {...describe('ev-description', errors.description, true)} />
+          <RichText size="page" maxLength={5000} value={d.description} onChange={(description) => setD((cur) => ({ ...cur, description }))} presence={descLive} {...describe('ev-description', errors.description, true)} />
         </Field>
         <div class="action-row">
           <button class="btn btn--primary" type="submit" disabled={busy}>
