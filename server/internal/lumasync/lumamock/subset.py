@@ -17,6 +17,8 @@ OPS = {
     '/v1/events/guests/update-status': 'post',
     '/v1/images/create-upload-url': 'post',
     '/v2/webhooks/create': 'post',
+    '/v1/webhooks/list': 'get',
+    '/v1/webhooks/delete': 'post',
 }
 HOOKS = ['event.updated', 'event.canceled', 'guest.registered', 'guest.updated']
 DROP = ('example', 'examples', 'description', 'summary', 'tags', 'x-mint', 'deprecated')

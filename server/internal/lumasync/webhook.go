@@ -217,10 +217,7 @@ func diffEvent(e *store.Event, ev hookEvent) (store.EventPatch, map[string]any, 
 		before["endsAt"], after["endsAt"] = e.EndsAt, v
 	}
 	if ev.DescriptionMD != nil && strings.TrimSpace(*ev.DescriptionMD) != strings.TrimSpace(deref(e.Description)) {
-		v := *ev.DescriptionMD
-		if len(v) > 5000 {
-			v = v[:5000]
-		}
+		v := clip(*ev.DescriptionMD, 5000)
 		p.Description = store.Opt[string]{Set: true, V: v}
 		before["description"], after["description"] = e.Description, v
 	}
@@ -234,9 +231,7 @@ func diffEvent(e *store.Event, ev hookEvent) (store.EventPatch, map[string]any, 
 		if ev.GeoAddress.FullAddress != nil && strings.TrimSpace(*ev.GeoAddress.FullAddress) != "" {
 			addr = strings.TrimSpace(*ev.GeoAddress.FullAddress)
 		}
-		if len(addr) > 200 {
-			addr = addr[:200]
-		}
+		addr = clip(addr, 200)
 		if addr != "" && addr != deref(e.Location) {
 			p.Location = store.Opt[string]{Set: true, V: addr}
 			before["location"], after["location"] = e.Location, addr

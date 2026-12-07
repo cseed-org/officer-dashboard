@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"unicode/utf8"
 
 	"officerdashboard/internal/luma"
 	"officerdashboard/internal/store"
@@ -24,9 +25,18 @@ const (
 // NextCheck is when to read an event again, or zero to stop.
 func NextCheck(now, end time.Time) time.Time {
 	switch {
-	case end.IsZero() || now.Before(end):
+	case now.Before(end):
 		return now.Add(liveEvery)
 	case now.Before(end.Add(afterFor)):
+		return now.Add(afterEvery)
+	}
+	return time.Time{}
+}
+
+// NextCheckTentative is NextCheck for an event with no date yet: daily for 30 days after it
+// was last edited (setting a date or the link starts the window again), then zero.
+func NextCheckTentative(now, edited time.Time) time.Time {
+	if now.Before(edited.Add(afterFor)) {
 		return now.Add(afterEvery)
 	}
 	return time.Time{}
@@ -158,11 +168,18 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 }
 
 func short(err error) string {
-	m := err.Error()
-	if len(m) > 300 {
-		m = m[:300]
+	return clip(err.Error(), 300)
+}
+
+// clip shortens s to at most n bytes without splitting a UTF-8 character.
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
 	}
-	return m
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // check reads one event's status (and Plus guests), saves it and fires milestones.
@@ -194,18 +211,32 @@ func (s *Service) check(ctx context.Context, eventID string) error {
 	}
 	p := s.provider(plan)
 	snap, serr := p.Status(ctx, lk)
+	// The guest list is a separate, larger read: its failure must not discard a good status.
 	var guests []Guest
+	var gerr error
 	if serr == nil && plan == PlanPlus {
-		guests, serr = p.Guests(ctx, lk)
+		guests, gerr = p.Guests(ctx, lk)
 	}
 	now := s.now()
-	_, end := eventTimes(e)
-	if serr == nil && !snap.EndsAt.IsZero() {
-		end = snap.EndsAt
+	start, end := eventTimes(e)
+	if serr == nil {
+		if !snap.StartsAt.IsZero() {
+			start = snap.StartsAt
+		}
+		if !snap.EndsAt.IsZero() {
+			end = snap.EndsAt
+		}
+	}
+	// A tentative event (no date on either side) is read daily for 30 days after its last
+	// edit, and fires no milestones.
+	tentative := start.IsZero() && end.IsZero()
+	nextAt := NextCheck(now, end)
+	if tentative {
+		nextAt = NextCheckTentative(now, time.UnixMilli(int64(e.UpdatedAt)))
 	}
 	var next any
-	if t := NextCheck(now, end); !t.IsZero() {
-		next = t.UnixMilli()
+	if !nextAt.IsZero() {
+		next = nextAt.UnixMilli()
 	}
 	var fired []string
 	err = s.d.DB.Write(ctx, func(w *store.Queries) error {
@@ -224,20 +255,24 @@ func (s *Service) check(ctx context.Context, eventID string) error {
 		if snap.Registration != "" {
 			reg = snap.Registration
 		}
-		if _, err := db.ExecContext(ctx, `INSERT INTO luma_status(event_id, registered, capacity, registration, approval_required, starts_at, ends_at, ok_at, checked_at, error, next_check_at)
-			VALUES(?,?,?,?,?,?,?,?,?,NULL,?)
+		var guestsErr any
+		if gerr != nil {
+			guestsErr = short(gerr)
+		}
+		if _, err := db.ExecContext(ctx, `INSERT INTO luma_status(event_id, registered, capacity, registration, approval_required, starts_at, ends_at, ok_at, checked_at, error, guests_error, next_check_at)
+			VALUES(?,?,?,?,?,?,?,?,?,NULL,?,?)
 			ON CONFLICT(event_id) DO UPDATE SET registered = excluded.registered, capacity = excluded.capacity, registration = excluded.registration,
 			  approval_required = excluded.approval_required, starts_at = excluded.starts_at, ends_at = excluded.ends_at, ok_at = excluded.ok_at,
-			  checked_at = excluded.checked_at, error = NULL, next_check_at = excluded.next_check_at`,
-			eventID, snap.Registered, snap.Capacity, reg, approval, stamp(snap.StartsAt), stamp(snap.EndsAt), now.UnixMilli(), now.UnixMilli(), next); err != nil {
+			  checked_at = excluded.checked_at, error = NULL, guests_error = excluded.guests_error, next_check_at = excluded.next_check_at`,
+			eventID, snap.Registered, snap.Capacity, reg, approval, stamp(snap.StartsAt), stamp(snap.EndsAt), now.UnixMilli(), now.UnixMilli(), guestsErr, next); err != nil {
 			return err
 		}
-		if plan == PlanPlus {
+		if plan == PlanPlus && gerr == nil {
 			if err := s.saveGuests(ctx, w, eventID, guests); err != nil {
 				return err
 			}
 		}
-		if now.Before(end) || end.IsZero() {
+		if !tentative && now.Before(end) {
 			var err error
 			fired, err = milestonesHit(ctx, w, eventID, snap, now.UnixMilli())
 			return err
@@ -249,6 +284,9 @@ func (s *Service) check(ctx context.Context, eventID string) error {
 	}
 	for _, m := range fired {
 		s.alert(ctx, e, m, snap)
+	}
+	if gerr != nil {
+		s.d.Log.Warn("luma: guest list unavailable", "event", eventID, "error", gerr)
 	}
 	return serr
 }

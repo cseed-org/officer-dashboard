@@ -64,13 +64,14 @@ type Server struct {
 	// Lenient lets a test send a request the spec refuses without failing; it still gets 400.
 	Lenient  bool
 	HookURL  string
+	Webhooks map[string]map[string]any // id → the webhook as /v1/webhooks/list shows it
 	PageSize int
 	seq      int
 }
 
 // New starts a mock that accepts key.
 func New(t testing.TB, key string) *Server {
-	s := &Server{t: t, Key: key, Events: map[string]*Event{}, Guests: map[string][]*Guest{}, Slugs: map[string]string{}, Bodies: map[string][]map[string]any{}, Secret: "whsec_test", PageSize: 100}
+	s := &Server{t: t, Key: key, Events: map[string]*Event{}, Guests: map[string][]*Guest{}, Slugs: map[string]string{}, Bodies: map[string][]map[string]any{}, Webhooks: map[string]map[string]any{}, Secret: "whsec_test", PageSize: 100}
 	if err := json.Unmarshal(specJSON, &s.spec); err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +329,21 @@ func (s *Server) answer(r *http.Request, b map[string]any) (any, int, string) {
 		return map[string]any{"upload_url": s.URL + "/upload/" + id, "file_url": "https://images.lumacdn.com/mock/" + id}, 200, ""
 	case "/v2/webhooks/create":
 		s.HookURL = str(b["url"])
-		return map[string]any{"id": s.newID("whk"), "url": s.HookURL, "secret": s.Secret, "event_types": b["event_types"], "status": "active", "created_at": "2026-01-01T00:00:00Z"}, 200, ""
+		hook := map[string]any{"id": s.newID("whk"), "url": s.HookURL, "secret": s.Secret, "event_types": b["event_types"], "status": "active", "created_at": "2026-01-01T00:00:00Z"}
+		s.Webhooks[hook["id"].(string)] = hook
+		return hook, 200, ""
+	case "/v1/webhooks/list":
+		entries := []any{}
+		for _, h := range s.Webhooks {
+			entries = append(entries, h)
+		}
+		return map[string]any{"entries": entries, "has_more": false}, 200, ""
+	case "/v1/webhooks/delete":
+		if _, ok := s.Webhooks[str(b["id"])]; !ok {
+			return nil, 404, "webhook not found"
+		}
+		delete(s.Webhooks, str(b["id"]))
+		return map[string]any{}, 200, ""
 	}
 	return nil, 404, "not mocked"
 }

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"officerdashboard/internal/lumasync/lumamock"
 	"officerdashboard/internal/managed"
@@ -338,7 +339,7 @@ func TestPlusPublishUpdateAndGuests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 3 || counts.Approved != 1 || counts.Pending != 1 || counts.Waitlist != 1 || counts.CheckedIn != 1 || counts.Registered != 3 {
+	if len(rows) != 3 || counts.Approved != 1 || counts.Pending != 1 || counts.Waitlist != 1 || counts.CheckedIn != 1 || counts.Registered != 1 {
 		t.Fatalf("guests %+v %+v", rows, counts)
 	}
 	for _, g := range rows {
@@ -354,6 +355,13 @@ func TestPlusPublishUpdateAndGuests(t *testing.T) {
 	}
 	if b := mock.Last("POST /v1/events/guests/update-status"); b["guest_id"] != "gst-2" || b["status"] != "approved" {
 		t.Fatalf("approve %v", b)
+	}
+	// The attendance copy changes at once, not at the next check.
+	if got := e.scalar(`SELECT approval_status FROM event_guests WHERE event_id='ev-p' AND luma_guest_id='gst-2'`); got != "approved" {
+		t.Fatalf("attendance mirror after approve: %v", got)
+	}
+	if _, c, _ := e.s.Guests(e.ctx, e.db.Read(), "ev-p"); c.Registered != 2 || c.Pending != 0 {
+		t.Fatalf("counts after approve %+v", c)
 	}
 	if err := e.s.SetGuest(e.ctx, "ev-p", "gst-404", "declined"); !errors.Is(err, ErrNoGuest) {
 		t.Fatalf("unknown guest %v", err)
@@ -468,6 +476,22 @@ func TestRegisterWebhookSavesNothingVisible(t *testing.T) {
 	if v, _, ok, _ := dir.Read(managed.LumaWebhookSecret); !ok || v != mock.Secret {
 		t.Fatal("secret not saved")
 	}
+	// Registering again (say the id was never saved) replaces the webhook: Luma keeps one,
+	// and webhooks for other addresses are left alone.
+	mock.Webhooks["whk-other"] = map[string]any{"id": "whk-other", "url": "https://elsewhere.example.org/hook"}
+	e.write(func(w *store.Queries) error { return w.Exec(e.ctx, `UPDATE luma_settings SET webhook_id = NULL`) })
+	if err := e.s.RegisterWebhook(e.ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	ours := 0
+	for _, h := range mock.Webhooks {
+		if h["url"] == "https://dash.example.org/api/hooks/luma" {
+			ours++
+		}
+	}
+	if ours != 1 || mock.Webhooks["whk-other"] == nil {
+		t.Fatalf("webhooks after registering again %v", mock.Webhooks)
+	}
 	st, err := e.s.Settings(e.ctx, e.db.Read())
 	if err != nil || !st.WebhookRegistered || !st.KeySaved || !st.KeyFromHost {
 		t.Fatalf("settings %+v %v", st, err)
@@ -505,5 +529,71 @@ func TestPlusFailedSendIsRecordedAndBacksOff(t *testing.T) {
 	e.s.Pass(e.ctx)
 	if got := e.scalar(`SELECT pushed_at FROM luma_links WHERE event_id = 'ev-f'`); got != e.now.Add(-time.Minute).UnixMilli() {
 		t.Fatalf("retried within a minute: pushed_at %v", got)
+	}
+}
+
+// guestFail reads a status but cannot read the guest list.
+type guestFail struct{ fakeProvider }
+
+func (g *guestFail) Guests(context.Context, Link) ([]Guest, error) {
+	return nil, errors.New("Luma answered 500")
+}
+
+// A failed guest-list read keeps the fresh status, fires milestones, and is shown on its own.
+func TestPlusGuestFailureKeepsTheStatus(t *testing.T) {
+	fake := &guestFail{fakeProvider{snaps: []*Snapshot{{Registered: n(60), Capacity: n(100), Registration: RegOpen}}}}
+	e := newEnv(t, Deps{Provider: func(string) Provider { return fake }})
+	e.plan(PlanPlus)
+	e.event("ev-g", "published", "", e.now.Add(72*time.Hour))
+	e.write(func(w *store.Queries) error {
+		return w.Exec(e.ctx, `INSERT INTO luma_links(event_id, luma_event_id, url) VALUES('ev-g','evt-g','https://luma.com/g')`)
+	})
+	if err := e.s.Refresh(e.ctx, "ev-g"); err != nil {
+		t.Fatalf("a guest-list failure failed the refresh: %v", err)
+	}
+	v := e.view("ev-g")
+	if v.Unavailable || v.Registered == nil || *v.Registered != 60 || v.GuestsError == nil || !strings.Contains(*v.GuestsError, "500") {
+		t.Fatalf("view %+v", v)
+	}
+	if len(*e.alerts) != 1 || !strings.Contains((*e.alerts)[0], "half full") {
+		t.Fatalf("milestone not fired: %v", *e.alerts)
+	}
+}
+
+// A tentative event (no date) is read daily for 30 days after its last edit and fires no
+// milestones.
+func TestTentativeEventIsReadDailyThenStops(t *testing.T) {
+	fake := &fakeProvider{snaps: []*Snapshot{{Registered: n(90), Capacity: n(100), Registration: RegOpen}}}
+	e := newEnv(t, Deps{Provider: func(string) Provider { return fake }})
+	e.event("ev-t", "published", "https://lu.ma/tbd", e.now)
+	e.write(func(w *store.Queries) error {
+		return w.Exec(e.ctx, `UPDATE events SET starts_at = NULL, ends_at = NULL, starts_at_ms = NULL, tentative_from = '2027-01-10', tentative_to = '2027-01-20' WHERE id = 'ev-t'`)
+	})
+	e.plan(PlanFree)
+	e.saved("ev-t", nil)
+	e.s.Pass(e.ctx)
+	if got := e.scalar(`SELECT next_check_at FROM luma_status WHERE event_id='ev-t'`); got != e.now.Add(24*time.Hour).UnixMilli() {
+		t.Fatalf("next check %v", got)
+	}
+	if len(*e.alerts) != 0 {
+		t.Fatalf("a tentative event fired %v", *e.alerts)
+	}
+	if got := NextCheckTentative(e.now.Add(31*24*time.Hour), e.now); !got.IsZero() {
+		t.Fatalf("still reading after 30 days: %v", got)
+	}
+}
+
+// Truncation never splits a character.
+func TestClipKeepsWholeCharacters(t *testing.T) {
+	s := strings.Repeat("a", 4999) + "é" + "tail" // é is 2 bytes and straddles byte 5000
+	got := clip(s, 5000)
+	if !utf8.ValidString(got) || len(got) != 4999 {
+		t.Fatalf("clip gave %d bytes, valid %v", len(got), utf8.ValidString(got))
+	}
+	if got := short(errors.New(strings.Repeat("x", 299) + "😀")); !utf8.ValidString(got) || len(got) != 299 {
+		t.Fatalf("short gave %q", got[len(got)-3:])
+	}
+	if clip("café", 10) != "café" {
+		t.Fatal("clip changed a short string")
 	}
 }

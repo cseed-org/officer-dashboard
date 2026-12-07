@@ -4818,6 +4818,144 @@
     }
    }
   },
+  "/v1/webhooks/delete": {
+   "post": {
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+         "id": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id"
+        ],
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": false,
+         "properties": {},
+         "type": "object"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/webhooks/list": {
+   "get": {
+    "parameters": [
+     {
+      "in": "query",
+      "name": "pagination_cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "pagination_limit",
+      "required": false,
+      "schema": {
+       "type": "number"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$schema": "https://json-schema.org/draft/2020-12/schema",
+         "properties": {
+          "entries": {
+           "items": {
+            "properties": {
+             "created_at": {
+              "format": "date-time",
+              "type": "string"
+             },
+             "event_types": {
+              "items": {
+               "enum": [
+                "*",
+                "calendar.event.added",
+                "calendar.event.submitted",
+                "calendar.person.subscribed",
+                "calendar.person.unsubscribed",
+                "event.canceled",
+                "event.created",
+                "event.updated",
+                "guest.registered",
+                "guest.refunded",
+                "guest.updated",
+                "ticket.registered"
+               ],
+               "type": "string"
+              },
+              "type": "array"
+             },
+             "id": {
+              "type": "string"
+             },
+             "secret": {
+              "type": "string"
+             },
+             "status": {
+              "enum": [
+               "active",
+               "paused"
+              ],
+              "type": "string"
+             },
+             "url": {
+              "type": "string"
+             }
+            },
+            "required": [
+             "id",
+             "url",
+             "event_types",
+             "status",
+             "secret",
+             "created_at"
+            ],
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "has_more": {
+           "type": "boolean"
+          },
+          "next_cursor": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "entries",
+          "has_more"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/v2/webhooks/create": {
    "post": {
     "requestBody": {

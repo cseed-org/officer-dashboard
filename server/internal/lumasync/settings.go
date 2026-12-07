@@ -127,7 +127,21 @@ func (s *Service) RegisterWebhook(ctx context.Context, by string) error {
 	if !strings.HasPrefix(s.d.AppURL, "https://") {
 		return errors.New("Luma can only reach a dashboard with a public https APP_URL")
 	}
-	hook, err := c.CreateWebhook(ctx, strings.TrimRight(s.d.AppURL, "/")+HookPath)
+	address := strings.TrimRight(s.d.AppURL, "/") + HookPath
+	// Registering again replaces the webhook: remove every one that already points here,
+	// including one whose id was never saved, so Luma never delivers twice.
+	hooks, err := c.WebhookURLs(ctx)
+	if err != nil {
+		return err
+	}
+	for id, u := range hooks {
+		if u == address {
+			if err := c.DeleteWebhook(ctx, id); err != nil {
+				return err
+			}
+		}
+	}
+	hook, err := c.CreateWebhook(ctx, address)
 	if err != nil {
 		return err
 	}

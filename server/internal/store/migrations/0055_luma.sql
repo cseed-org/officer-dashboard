@@ -17,25 +17,25 @@ CREATE TABLE luma_links (
  url TEXT,
  push_pending INTEGER NOT NULL DEFAULT 0 CHECK(push_pending IN (0,1)),
  pushed_at INTEGER,
- pulled_at INTEGER,
  sync_error TEXT
 );
 CREATE UNIQUE INDEX luma_links_luma_event ON luma_links(luma_event_id) WHERE luma_event_id IS NOT NULL;
 CREATE INDEX luma_links_pending ON luma_links(push_pending) WHERE push_pending = 1;
 -- The last status read from Luma. The figures are the last good ones; error and checked_at
--- say how the latest check went.
+-- say how the latest check went. guests_error is a failed Plus guest-list read (the status
+-- read is kept). The phase is worked out on read.
 CREATE TABLE luma_status (
  event_id TEXT PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
  registered INTEGER,
  capacity INTEGER,
  registration TEXT CHECK(registration IN ('open','waitlist','sold_out','closed')),
  approval_required INTEGER CHECK(approval_required IN (0,1)),
- phase TEXT CHECK(phase IN ('upcoming','live','ended')),
  starts_at TEXT,
  ends_at TEXT,
  ok_at INTEGER,
  checked_at INTEGER,
  error TEXT,
+ guests_error TEXT,
  next_check_at INTEGER
 );
 CREATE INDEX luma_status_due ON luma_status(next_check_at) WHERE next_check_at IS NOT NULL;

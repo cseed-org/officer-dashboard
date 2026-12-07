@@ -25,10 +25,12 @@ type View struct {
 	OkAt             *int64       `json:"okAt"`
 	Unavailable      bool         `json:"unavailable"`
 	SyncError        *string      `json:"syncError"`
+	GuestsError      *string      `json:"guestsError"`
 	Guests           *GuestCounts `json:"guests"`
 }
 
-// GuestCounts are a Plus event's guests by status.
+// GuestCounts are a Plus event's guests by status. Registered is the guests holding a spot
+// (approved, including checked in), the same meaning as View.Registered.
 type GuestCounts struct {
 	Registered int `json:"registered"`
 	Approved   int `json:"approved"`
@@ -170,10 +172,10 @@ func (s *Service) View(ctx context.Context, q *store.Queries, e *store.Event) (*
 	if plan == PlanNone || l.noLuma {
 		return v, nil
 	}
-	var reg, phaseStart, phaseEnd, lastErr sql.NullString
+	var reg, phaseStart, phaseEnd, lastErr, guestsErr sql.NullString
 	var registered, capacity, approval sql.NullInt64
-	err = q.Conn().QueryRowContext(ctx, `SELECT registered, capacity, registration, approval_required, starts_at, ends_at, ok_at, checked_at, error FROM luma_status WHERE event_id = ?`, e.ID).
-		Scan(&registered, &capacity, &reg, &approval, &phaseStart, &phaseEnd, &v.OkAt, &v.CheckedAt, &lastErr)
+	err = q.Conn().QueryRowContext(ctx, `SELECT registered, capacity, registration, approval_required, starts_at, ends_at, ok_at, checked_at, error, guests_error FROM luma_status WHERE event_id = ?`, e.ID).
+		Scan(&registered, &capacity, &reg, &approval, &phaseStart, &phaseEnd, &v.OkAt, &v.CheckedAt, &lastErr, &guestsErr)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
@@ -193,6 +195,9 @@ func (s *Service) View(ctx context.Context, q *store.Queries, e *store.Event) (*
 		v.ApprovalRequired = &b
 	}
 	v.Unavailable = lastErr.Valid
+	if guestsErr.Valid {
+		v.GuestsError = &guestsErr.String
+	}
 	start, end := eventTimes(e)
 	if t, err := time.Parse(time.RFC3339, phaseStart.String); err == nil {
 		start = t
@@ -267,7 +272,8 @@ func guestCounts(ctx context.Context, q *store.Queries, eventID string) (*GuestC
 			c.CheckedIn += n
 		}
 	}
-	c.Registered = c.Approved + c.Pending + c.Waitlist
+	// Registered means holding a spot, as on the status card: approved, checked in or not.
+	c.Registered = c.Approved
 	return c, rows.Err()
 }
 
@@ -344,8 +350,20 @@ func (s *Service) SetGuest(ctx context.Context, eventID, guestID, status string)
 		return err
 	}
 	return s.d.DB.Write(ctx, func(w *store.Queries) error {
-		_, err := w.Conn().ExecContext(ctx, `UPDATE luma_guests SET status = ?, updated_at = ? WHERE event_id = ? AND guest_id = ?`, status, s.ms(), eventID, guestID)
-		return err
+		now := s.ms()
+		db := w.Conn()
+		if _, err := db.ExecContext(ctx, `UPDATE luma_guests SET status = ?, updated_at = ? WHERE event_id = ? AND guest_id = ?`, status, now, eventID, guestID); err != nil {
+			return err
+		}
+		// The attendance copy (event_guests) changes with it, as a webhook would.
+		g := Guest{ID: guestID, Status: status}
+		var name, registered, checkedIn sql.NullString
+		if err := db.QueryRowContext(ctx, `SELECT email, name, registered_at, checked_in_at FROM luma_guests WHERE event_id = ? AND guest_id = ?`, eventID, guestID).
+			Scan(&g.Email, &name, &registered, &checkedIn); err != nil {
+			return err
+		}
+		g.Name, g.RegisteredAt, g.CheckedInAt = name.String, registered.String, checkedIn.String
+		return mirrorGuests(ctx, w, eventID, []Guest{g}, now)
 	})
 }
 
@@ -355,11 +373,18 @@ var ErrTooSoon = errors.New("refreshed less than a minute ago")
 // Refresh reads the event's status now (the Refresh button), at most once a minute.
 func (s *Service) Refresh(ctx context.Context, eventID string) error {
 	s.refreshMu.Lock()
-	if t, ok := s.refreshed[eventID]; ok && s.now().Sub(t) < time.Minute {
+	now := s.now()
+	if t, ok := s.refreshed[eventID]; ok && now.Sub(t) < time.Minute {
 		s.refreshMu.Unlock()
 		return ErrTooSoon
 	}
-	s.refreshed[eventID] = s.now()
+	// Entries only matter for a minute: drop the old ones so the map stays small.
+	for id, t := range s.refreshed {
+		if now.Sub(t) >= time.Minute {
+			delete(s.refreshed, id)
+		}
+	}
+	s.refreshed[eventID] = now
 	s.refreshMu.Unlock()
 	return s.check(ctx, eventID)
 }

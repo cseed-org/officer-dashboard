@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // BaseURL is Luma's API.
@@ -101,11 +102,16 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	return nil
 }
 
+// trim shortens s to at most 200 bytes without splitting a UTF-8 character.
 func trim(s string) string {
-	if len(s) > 200 {
-		return s[:200]
+	n := 200
+	if len(s) <= n {
+		return s
 	}
-	return s
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // KeySelf is GET /v1/api-keys/get-self: what the key can reach.
@@ -329,6 +335,42 @@ type Webhook struct {
 
 // HookEvents are the webhook types the dashboard listens to.
 var HookEvents = []string{"event.updated", "event.canceled", "guest.registered", "guest.updated"}
+
+// WebhookURLs is GET /v1/webhooks/list: each webhook's id → url, all pages.
+func (c *Client) WebhookURLs(ctx context.Context) (map[string]string, error) {
+	out := map[string]string{}
+	cursor := ""
+	for page := 0; page < 50; page++ {
+		q := url.Values{}
+		if cursor != "" {
+			q.Set("pagination_cursor", cursor)
+		}
+		var res struct {
+			Entries []struct {
+				ID  string `json:"id"`
+				URL string `json:"url"`
+			} `json:"entries"`
+			HasMore    bool   `json:"has_more"`
+			NextCursor string `json:"next_cursor"`
+		}
+		if err := c.do(ctx, http.MethodGet, "/v1/webhooks/list", q, nil, &res); err != nil {
+			return nil, err
+		}
+		for _, e := range res.Entries {
+			out[e.ID] = e.URL
+		}
+		if !res.HasMore || res.NextCursor == "" {
+			break
+		}
+		cursor = res.NextCursor
+	}
+	return out, nil
+}
+
+// DeleteWebhook is POST /v1/webhooks/delete.
+func (c *Client) DeleteWebhook(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodPost, "/v1/webhooks/delete", nil, map[string]any{"id": id}, nil)
+}
 
 // CreateWebhook is POST /v2/webhooks/create.
 func (c *Client) CreateWebhook(ctx context.Context, address string) (*Webhook, error) {
