@@ -139,12 +139,14 @@ func TestEventWithDeactivatedHostStaysEditable(t *testing.T) {
 	expectStatus(t, "inactive host on another event", e.do("PATCH", "/api/events/"+other, map[string]any{"hostUserId": "user-ava"}, e.director()), 400)
 }
 
-// Clearing the host is a host change: another officer can't null it out and then claim it.
-func TestClearingTheHostNeedsHostOrDirector(t *testing.T) {
+// The lead (hostUserId) is required, and only the lead or a director hands it on: another
+// officer can't claim it.
+func TestChangingTheLeadNeedsLeadOrDirector(t *testing.T) {
 	e := newEnv(t)
 	id := e.mustOK(e.post("/api/events", map[string]any{"name": "Hosted", "startsAt": "2026-12-04T02:00:00Z", "hostUserId": "user-ava"}, e.officer())).str("event", "id")
-	expectStatus(t, "officer clears host", e.do("PATCH", "/api/events/"+id, map[string]any{"hostUserId": nil}, e.as("user-marcus")), 403)
-	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"hostUserId": nil}, e.as("user-ava")))
+	expectStatus(t, "lead cleared", e.do("PATCH", "/api/events/"+id, map[string]any{"hostUserId": nil}, e.as("user-ava")), 400)
+	expectStatus(t, "officer claims lead", e.do("PATCH", "/api/events/"+id, map[string]any{"hostUserId": "user-marcus"}, e.as("user-marcus")), 403)
+	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"hostUserId": "user-marcus"}, e.as("user-ava")))
 }
 
 // Designers see that a linked event was cancelled, and its deadline leaves the calendar.

@@ -61,6 +61,10 @@ type EventListItem struct {
 	CoverURL      *string       `json:"coverUrl"`
 	Metrics       EventCounts   `json:"metrics"`
 	DesignNeed    string        `json:"designNeed"`
+
+	// HostTeams and HostOfficers are every host, in the order picked; the lead (Host) comes first.
+	HostTeams    []SubteamBrief `json:"hostTeams"`
+	HostOfficers []UserSummary  `json:"hostOfficers"`
 }
 
 type SubteamBrief struct {
@@ -80,6 +84,15 @@ type EventDetail struct {
 	Description *string    `json:"description"`
 	Notion      NotionLink `json:"notion"`
 	UpdatedAt   string     `json:"updatedAt"`
+	// HostProfiles are the host officers with their role and teams, for the event page.
+	HostProfiles []HostProfile `json:"hostProfiles"`
+}
+
+type HostProfile struct {
+	UserSummary
+	Title *string  `json:"title"`
+	Teams []string `json:"teams"`
+	Lead  bool     `json:"lead"`
 }
 
 type AccountBrief = accounting.AccountBrief

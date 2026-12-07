@@ -200,16 +200,41 @@ func (s *Server) eventItems(ctx context.Context, q *store.Queries, cat *catalog,
 	if err != nil {
 		return nil, err
 	}
+	hosts, err := eventHosts(ctx, q, events)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]EventListItem, 0, len(events))
 	for _, e := range events {
-		out = append(out, eventItem(cat, e, counts[e.ID]))
+		out = append(out, eventItem(cat, e, counts[e.ID], hosts[e.ID]))
 	}
 	return out, nil
 }
 
-func eventItem(cat *catalog, e store.Event, counts *store.Counts) EventListItem {
+func eventHosts(ctx context.Context, q *store.Queries, events []store.Event) (map[string]*store.EventHosts, error) {
+	ids := make([]string, len(events))
+	for i := range events {
+		ids[i] = events[i].ID
+	}
+	return q.EventHostsFor(ctx, ids)
+}
+
+// eventItem builds the list DTO. hosts may be nil (no host teams or officers loaded).
+func eventItem(cat *catalog, e store.Event, counts *store.Counts, hosts *store.EventHosts) EventListItem {
 	item := EventListItem{TentativeFrom: e.TentativeFrom, TentativeTo: e.TentativeTo, ID: e.ID, LumaID: e.LumaID, Name: e.Name, StartsAt: e.StartsAt, EndsAt: e.EndsAt, Location: e.Location, Status: e.Status,
-		Capacity: e.Capacity, LumaURL: e.LumaURL, Metrics: eventCounts(counts), DesignNeed: e.DesignNeed}
+		Capacity: e.Capacity, LumaURL: e.LumaURL, Metrics: eventCounts(counts), DesignNeed: e.DesignNeed, HostTeams: []SubteamBrief{}, HostOfficers: []UserSummary{}}
+	if hosts != nil {
+		for _, id := range hosts.Teams {
+			if t := cat.teamByID[id]; t != nil {
+				item.HostTeams = append(item.HostTeams, SubteamBrief{ID: t.ID, Name: t.Name})
+			}
+		}
+		for _, id := range leadFirst(hosts.Officers, e.HostUserID) {
+			if u := cat.users[id]; u != nil {
+				item.HostOfficers = append(item.HostOfficers, userSummary(u))
+			}
+		}
+	}
 	if e.HostUserID != nil {
 		if u := cat.users[*e.HostUserID]; u != nil {
 			s := userSummary(u)

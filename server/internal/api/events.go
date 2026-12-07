@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -104,8 +105,12 @@ func (c *Ctx) eventsList() error {
 	if err != nil {
 		return err
 	}
+	hosts, err := q.EventHostsFor(ctx, ids)
+	if err != nil {
+		return err
+	}
 	for _, e := range rows {
-		p.Items = append(p.Items, eventItem(cat, e, counts[e.ID]))
+		p.Items = append(p.Items, eventItem(cat, e, counts[e.ID], hosts[e.ID]))
 	}
 	writeJSON(c.W, 200, p)
 	return nil
@@ -127,6 +132,7 @@ type eventInput struct {
 	HostSubteamID validate.Field[string]
 	LumaURL       validate.Field[string]
 	DesignNeed    validate.Field[string]
+	Hosts         hostInput
 }
 
 func readEvent(r *validate.Reader, create bool) eventInput {
@@ -146,6 +152,10 @@ func readEvent(r *validate.Reader, create bool) eventInput {
 		HostSubteamID: r.Str("hostSubteamId", validate.S{Null: true, Min: 1, Max: 64}),
 		LumaURL:       r.Str("lumaUrl", validate.S{Null: true, Max: 300}),
 		DesignNeed:    r.Str("designNeed", validate.S{Enum: store.DesignNeeds, HasDef: create, Default: "unknown"}),
+		Hosts:         readHosts(r),
+	}
+	if in.HostUserID.Set && in.HostUserID.Null {
+		r.Issues.Add("hostUserId", leadRequired)
 	}
 	if in.LumaURL.Has() {
 		if norm, err := luma.NormalizeEventURL(in.LumaURL.V); err != nil {
@@ -230,6 +240,10 @@ func (c *Ctx) eventCreate() error {
 		in.TentativeFrom = validate.Field[string]{}
 		in.TentativeTo = validate.Field[string]{}
 	}
+	if !in.HostUserID.Set && c.User != nil {
+		// Whoever creates an event leads it unless they pick someone else.
+		in.HostUserID = validate.Field[string]{Set: true, V: c.User.ID}
+	}
 	ctx := c.Context()
 	id := auth.UUID()
 	var out EventListItem
@@ -239,6 +253,10 @@ func (c *Ctx) eventCreate() error {
 			return err
 		}
 		if err := c.refsOK(ctx, w, cat, in, id); err != nil {
+			return err
+		}
+		teams, officers := planHosts(in, nil, ptrIf(in.HostUserID))
+		if err := hostsOK(cat, teams, officers, nil); err != nil {
 			return err
 		}
 		if in.EndsAt.Has() && endsBeforeStarts(in.StartsAt.V, in.EndsAt.V) {
@@ -262,7 +280,14 @@ func (c *Ctx) eventCreate() error {
 		if err := w.InsertEvent(ctx, e); err != nil {
 			return err
 		}
-		if err := c.audit(ctx, w, "event.created", "event", id, nil, eventSnapshot(&e)); err != nil {
+		hosts, err := saveHosts(ctx, w, id, teams, officers, int64(now))
+		if err != nil {
+			return err
+		}
+		if len(teams) > 0 {
+			e.HostSubteamID = &teams[0]
+		}
+		if err := c.audit(ctx, w, "event.created", "event", id, nil, hostSnapshot(eventSnapshot(&e), hosts)); err != nil {
 			return err
 		}
 		if err := c.S.projectOrgEvent(ctx, w, id); err != nil {
@@ -306,6 +331,18 @@ func (c *Ctx) eventUpdate() error {
 		if err := c.refsOK(ctx, w, cat, in, id); err != nil {
 			return err
 		}
+		curHosts, err := currentHosts(ctx, w, id)
+		if err != nil {
+			return err
+		}
+		lead := e.HostUserID
+		if in.HostUserID.Has() {
+			lead = &in.HostUserID.V
+		}
+		teams, officers := planHosts(in, curHosts, lead)
+		if err := hostsOK(cat, teams, officers, curHosts); err != nil {
+			return err
+		}
 		startsAt, endsAt := e.StartsAt, e.EndsAt
 		if in.StartsAt.Has() {
 			startsAt = in.StartsAt.V
@@ -344,18 +381,24 @@ func (c *Ctx) eventUpdate() error {
 			in.TentativeFrom = validate.Field[string]{Set: true, Null: true}
 			in.TentativeTo = validate.Field[string]{Set: true, Null: true}
 		}
-		before := eventSnapshot(e)
+		before := hostSnapshot(eventSnapshot(e), curHosts)
 		patch := store.EventPatch{TentativeFrom: optOf(in.TentativeFrom), TentativeTo: optOf(in.TentativeTo), Name: optOf(in.Name), StartsAt: optOf(in.StartsAt), EndsAt: optOf(in.EndsAt), Location: optOf(in.Location),
 			URL: optOf(in.URL), LumaID: optOf(in.LumaID), HostUserID: optOf(in.HostUserID), Status: optOf(in.Status), Description: optOf(in.Description),
 			Capacity: optOf(in.Capacity), HostSubteamID: optOf(in.HostSubteamID), LumaURL: optOf(in.LumaURL), DesignNeed: optOf(in.DesignNeed)}
 		if err := w.UpdateEvent(ctx, id, patch, c.S.nowMs()); err != nil {
 			return err
 		}
+		hosts := curHosts
+		if !slices.Equal(teams, curHosts.Teams) || !slices.Equal(officers, curHosts.Officers) {
+			if hosts, err = saveHosts(ctx, w, id, teams, officers, c.S.nowMs()); err != nil {
+				return err
+			}
+		}
 		updated, err := w.EventByID(ctx, id)
 		if err != nil {
 			return err
 		}
-		if err := c.audit(ctx, w, "event.updated", "event", id, before, eventSnapshot(updated)); err != nil {
+		if err := c.audit(ctx, w, "event.updated", "event", id, before, hostSnapshot(eventSnapshot(updated), hosts)); err != nil {
 			return err
 		}
 		if err := c.S.projectOrgEvent(ctx, w, id); err != nil {
@@ -430,6 +473,10 @@ func (c *Ctx) eventDetail() error {
 	if err != nil {
 		return err
 	}
+	profiles, err := hostProfiles(ctx, q, cat, e)
+	if err != nil {
+		return err
+	}
 	filter := store.RequestFilter{EventID: e.ID}
 	if !c.has(auth.ApprovePurchases) {
 		filter.DraftsOf = u.ID
@@ -452,7 +499,7 @@ func (c *Ctx) eventDetail() error {
 	}
 	writeJSON(c.W, 200, map[string]any{
 		"event": EventDetail{EventListItem: items[0], URL: e.URL, Description: e.Description, UpdatedAt: isoMs(int64(e.UpdatedAt)),
-			Notion: NotionLink{URL: e.NotionURL, Placeholder: e.NotionURL == nil || notion.IsPlaceholder(*e.NotionURL)}},
+			Notion: NotionLink{URL: e.NotionURL, Placeholder: e.NotionURL == nil || notion.IsPlaceholder(*e.NotionURL)}, HostProfiles: profiles},
 		"requests":   list,
 		"spentCents": spent,
 	})

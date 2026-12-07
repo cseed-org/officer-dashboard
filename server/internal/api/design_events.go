@@ -74,7 +74,7 @@ func designIndicator(need string, reqs []DesignEventRequest) string {
 
 // upcomingEvent builds the rail entry for e from the requests linked to it.
 func (d *designCtx) upcomingEvent(e *store.Event, linked []store.DesignRequest) DesignUpcomingEvent {
-	it := eventItem(d.cat, *e, nil)
+	it := eventItem(d.cat, *e, nil, nil)
 	out := DesignUpcomingEvent{ID: e.ID, Name: e.Name, StartsAt: e.StartsAt, Status: e.Status, Host: it.Host, HostSubteam: it.HostSubteam,
 		DesignNeed: e.DesignNeed, Requests: []DesignEventRequest{}, CanSetNotNeeded: canSkipDesign(d.viewer, d.worker(), e.HostUserID)}
 	// Open work first, then most recently created.

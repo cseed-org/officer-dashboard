@@ -240,8 +240,8 @@ export const LookupsResponse = z.object({
   funds: z.array(FundOption),
   events: z.array(z.object({ id: Id, name: z.string(), startsAt: z.union([IsoDateTime, z.literal('')]), tentativeFrom: IsoDate.nullable(), tentativeTo: IsoDate.nullable() })),
   subteams: z.array(z.object({ id: Id, name: z.string() })),
-  /** Active officers, by name: the event host picker. */
-  hosts: z.array(UserSummary),
+  /** Active officers, by name, with their team ids: the event host and lead pickers. */
+  hosts: z.array(UserSummary.extend({ teamIds: z.array(Id) })),
   currentFiscalYear: FiscalYear,
 });
 export type LookupsResponse = z.infer<typeof LookupsResponse>;
@@ -340,8 +340,16 @@ export const EventListItem = z.object({
   coverUrl: z.string().nullable(),
   metrics: EventCounts,
   designNeed: DesignNeed,
+  /** Every host team, in the order picked (hostSubteam is the first). */
+  hostTeams: z.array(SubteamBrief),
+  /** Every host officer, the lead (host) first. */
+  hostOfficers: z.array(UserSummary),
 });
 export type EventListItem = z.infer<typeof EventListItem>;
+
+/** A host officer on the event page: role (title), team names, and whether they lead. */
+export const HostProfile = UserSummary.extend({ title: z.string().nullable(), teams: z.array(z.string()), lead: z.boolean() });
+export type HostProfile = z.infer<typeof HostProfile>;
 
 /** GET /api/overview */
 export const OverviewResponse = z.object({
@@ -386,6 +394,8 @@ export const EventDetailResponse = z.object({
     /** TODO(notion): placeholder is true while the NotionSync stub is in use (no page exists). */
     notion: z.object({ url: z.string().nullable(), placeholder: z.boolean() }),
     updatedAt: IsoDateTime,
+    /** The host officers, lead first. */
+    hostProfiles: z.array(HostProfile),
   }),
   /** Purchase requests linked to this event. */
   requests: z.array(z.lazy(() => PurchaseRequestListItem)),
@@ -416,7 +426,12 @@ export const EventUpsertRequest = z.object({
   location: z.string().max(200).nullable().optional(),
   url: HttpUrl.nullable().optional(),
   lumaId: z.string().max(100).nullable().optional(),
-  hostUserId: Id.nullable().optional(),
+  /** The lead, always a host. Defaults to the caller on create; it can be changed but not cleared. */
+  hostUserId: Id.optional(),
+  /** Host teams, replacing the stored ones. Without it, hostSubteamId sets the first team. */
+  hostTeamIds: z.array(Id).max(20).optional(),
+  /** Host officers, replacing the stored ones; the lead is always added. */
+  hostOfficerIds: z.array(Id).max(50).optional(),
   /** Defaults to draft on create. */
   status: EventStatus.optional(),
   description: z.string().max(5000).nullable().optional(),

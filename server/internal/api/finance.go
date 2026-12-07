@@ -713,10 +713,19 @@ func (c *Ctx) lookups() error {
 	for i, t := range cat.subteams {
 		teams[i] = SubteamBrief{ID: t.ID, Name: t.Name}
 	}
-	hosts := []UserSummary{}
+	// Each host carries their team ids, so the event editor can filter officers by host team.
+	type host struct {
+		UserSummary
+		TeamIDs []string `json:"teamIds"`
+	}
+	officerTeams, err := c.S.db.Read().OfficerTeams(ctx)
+	if err != nil {
+		return err
+	}
+	hosts := []host{}
 	for _, u := range cat.users {
 		if u.Active {
-			hosts = append(hosts, userSummary(u))
+			hosts = append(hosts, host{userSummary(u), append([]string{}, officerTeams[u.ID]...)})
 		}
 	}
 	sort.Slice(hosts, func(i, j int) bool { return hosts[i].Name < hosts[j].Name })

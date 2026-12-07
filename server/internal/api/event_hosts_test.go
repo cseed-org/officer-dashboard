@@ -1,0 +1,80 @@
+package api
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestEventHostsAndLead(t *testing.T) {
+	e := newEnv(t)
+	// Without a lead, whoever creates the event leads it.
+	mine := e.mustOK(e.post("/api/events", map[string]any{"name": "Mine", "startsAt": "2026-12-04T02:00:00Z"}, e.as("user-ava")))
+	if mine.str("event", "host", "id") != "user-ava" || mine.str("event", "hostOfficers", 0, "id") != "user-ava" {
+		t.Fatalf("default lead %s", mine.Raw)
+	}
+	expectStatus(t, "no lead", e.post("/api/events", map[string]any{"name": "x", "startsAt": "2026-12-04T02:00:00Z", "hostUserId": nil}, e.officer()), 400)
+
+	// Several teams and chosen officers; the lead is always a host, listed first.
+	created := e.mustOK(e.post("/api/events", map[string]any{"name": "Team night", "startsAt": "2026-12-05T02:00:00Z", "hostUserId": "user-marcus",
+		"hostTeamIds": []string{"team-build", "team-coordination", "team-build"}, "hostOfficerIds": []string{"user-ava"}}, e.officer()))
+	id := created.str("event", "id")
+	if got := ids(created, "hostOfficers"); got != "user-marcus,user-ava" {
+		t.Fatalf("officers %s", got)
+	}
+	if got := ids(created, "hostTeams"); got != "team-build,team-coordination" || created.str("event", "hostSubteam", "id") != "team-build" {
+		t.Fatalf("teams %s / %s", got, created.Raw)
+	}
+	expectStatus(t, "unknown team", e.do("PATCH", "/api/events/"+id, map[string]any{"hostTeamIds": []string{"nope"}}, e.officer()), 400)
+	expectStatus(t, "unknown officer", e.do("PATCH", "/api/events/"+id, map[string]any{"hostOfficerIds": []string{"nope"}}, e.officer()), 400)
+
+	// Picking officers keeps the lead; the lead handing on adds the new lead first.
+	upd := e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"hostOfficerIds": []string{"user-ava"}}, e.officer()))
+	if got := ids(upd, "hostOfficers"); got != "user-marcus,user-ava" {
+		t.Fatalf("lead dropped: %s", got)
+	}
+	upd = e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"hostUserId": "user-ava"}, e.as("user-marcus")))
+	if got := ids(upd, "hostOfficers"); got != "user-ava,user-marcus" {
+		t.Fatalf("new lead %s", got)
+	}
+
+	// An older client's hostSubteamId still sets the host team.
+	upd = e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"hostTeamIds": []string{}}, e.officer()))
+	if ids(upd, "hostTeams") != "" || upd.at("event", "hostSubteam") != nil {
+		t.Fatalf("teams cleared %s", upd.Raw)
+	}
+	upd = e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"hostSubteamId": "team-coordination"}, e.officer()))
+	if ids(upd, "hostTeams") != "team-coordination" || upd.str("event", "hostSubteam", "id") != "team-coordination" {
+		t.Fatalf("legacy team %s", upd.Raw)
+	}
+
+	// The event page lists each host with role and teams, the lead marked.
+	detail := e.mustOK(e.get("/api/events/"+id, e.officer()))
+	if detail.str("event", "hostProfiles", 0, "id") != "user-ava" || detail.at("event", "hostProfiles", 0, "lead") != true || detail.at("event", "hostProfiles", 1, "lead") != false {
+		t.Fatalf("profiles %s", detail.Raw)
+	}
+	if _, ok := detail.at("event", "hostProfiles", 0, "teams").([]any); !ok {
+		t.Fatalf("profile teams %s", detail.Raw)
+	}
+
+	// The audit log records the hosts.
+	if after, _ := e.scalar(`SELECT after_json FROM audit_log WHERE entity_id = ? AND action = 'event.updated' ORDER BY rowid DESC LIMIT 1`, id).(string); !strings.Contains(after, `"hostOfficerIds":["user-ava","user-marcus"]`) {
+		t.Fatalf("audit %s", after)
+	}
+
+	// Removing a team moves its events' host teams to the chosen one.
+	expectStatus(t, "team removed", e.do("DELETE", "/api/subteams/team-coordination?reassignTo=team-build", nil, e.owner()), 204)
+	after := e.mustOK(e.get("/api/events/"+id, e.officer()))
+	if ids(after, "hostTeams") != "team-build" {
+		t.Fatalf("reassigned %s", after.Raw)
+	}
+}
+
+// ids joins the ids of a list under event.
+func ids(r reply, key string) string {
+	list, _ := r.at("event", key).([]any)
+	out := []string{}
+	for _, it := range list {
+		out = append(out, it.(map[string]any)["id"].(string))
+	}
+	return strings.Join(out, ",")
+}
