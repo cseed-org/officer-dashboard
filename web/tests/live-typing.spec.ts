@@ -239,3 +239,42 @@ test('create-only fields show who is typing, but saving one never asks or replac
     await b.ctx.close();
   }
 });
+
+test('near the bottom of the screen the slash menu opens above the caret, fits, and keeps the pick in view', async ({ browser }) => {
+  const a = await officer(browser, 'coordinator');
+  const ev = await newEvent(a.page);
+  try {
+    await a.page.goto(`/events?edit=${ev.id}`);
+    const desc = editorIn(openDialog(a.page), /^Description/);
+    await expect(desc).toHaveAttribute('contenteditable', 'true');
+    await desc.click();
+    for (const line of ['Doors at six', 'Talks at seven', 'Pizza after']) {
+      await a.page.keyboard.type(line);
+      await a.page.keyboard.press('Enter');
+    }
+    // Put the caret's line at the very bottom of the viewport, then open the menu there.
+    await desc.locator('p').last().evaluate((p) => p.scrollIntoView({ block: 'end' }));
+    const caret = (await desc.locator('p').last().boundingBox())!;
+    const view = a.page.viewportSize()!;
+    expect(view.height - (caret.y + caret.height)).toBeLessThan(120);
+    await a.page.keyboard.type('/');
+    const menu = a.page.getByRole('listbox', { name: 'Turn into' });
+    await expect(menu).toBeVisible();
+    await expect(menu).toHaveClass(/is-above/);
+    const box = (await menu.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(caret.y + 1);
+    // ArrowUp wraps to the last item, below the menu's fold: it scrolls into view.
+    await a.page.keyboard.press('ArrowUp');
+    const picked = menu.getByRole('option', { selected: true });
+    await expect(picked).toContainText('Code');
+    const item = (await picked.boundingBox())!;
+    expect(item.y).toBeGreaterThanOrEqual(box.y);
+    expect(item.y + item.height).toBeLessThanOrEqual(box.y + box.height + 1);
+    await a.page.keyboard.press('Enter');
+    await expect(desc.locator('pre')).toBeVisible();
+  } finally {
+    await a.page.request.delete(`/api/events/${ev.id}`);
+    await a.ctx.close();
+  }
+});

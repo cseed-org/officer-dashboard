@@ -54,6 +54,7 @@ for (const theme of THEMES) {
       await shot(a.page, 'event-editing', theme);
       await b.page.locator('[data-event-description]').scrollIntoViewIfNeeded();
       await shot(b.page, 'event-read-only', theme);
+      await a.page.mouse.move(0, 0); // so the pointer does not hover an item and pick it
       await a.page.keyboard.type('/');
       await expect(a.page.getByRole('listbox')).toBeVisible();
       await shot(a.page, 'event-slash-menu', theme);
