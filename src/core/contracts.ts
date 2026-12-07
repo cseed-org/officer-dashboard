@@ -392,8 +392,7 @@ export const LumaPlan = z.enum(['none', 'free', 'plus']);
 export type LumaPlan = z.infer<typeof LumaPlan>;
 export const LumaRegistration = z.enum(['open', 'waitlist', 'sold_out', 'closed']);
 
-/** Plus guests by status. registered counts approved, pending and waitlisted guests. */
-/** registered is the guests holding a spot (approved, checked in or not), as on the status card. */
+/** Plus guests by status. registered is the guests holding a spot (approved, checked in or not), as on the status card. */
 export const LumaGuestCounts = z.object({
   registered: z.number().int(), approved: z.number().int(), pending: z.number().int(),
   waitlist: z.number().int(), declined: z.number().int(), checkedIn: z.number().int(),
