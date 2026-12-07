@@ -1386,7 +1386,7 @@ function OfficerDrawer({
       personKey={o.id}
       name={o.name}
       avatarUrl={o.avatarUrl}
-      eyebrow={o.active ? 'Officer' : 'Ex-officer'}
+      eyebrow={o.active ? 'officer' : 'ex-officer'}
       subtitle={[o.title, teamNames(o.subteams), o.pronouns].filter(Boolean).join(' · ') || 'No profile yet'}
       chips={
         <>
@@ -1421,7 +1421,7 @@ function SupportDrawer({ contact, onClose }: { contact: Contact | null; onClose:
       onClose={onClose}
       personKey={c.id}
       name={c.name}
-      eyebrow="Club support contact"
+      eyebrow="club support contact"
       subtitle={[c.role, c.org].filter(Boolean).join(' · ') || undefined}
       chips={<PeopleChip hue="teal">{c.type === 'both' ? 'Speaker & mentor' : c.type === 'mentor' ? 'Mentor' : 'Speaker'}</PeopleChip>}
       actions={[

@@ -243,7 +243,7 @@ export function PersonDrawer<K extends string>({
   personKey: string;
   name: string;
   avatarUrl?: string | null;
-  /** Small label above the name: "Officer", "Member", "External contact". */
+  /** Small label above the name, lowercase like the other panels': "officer", "member", "external contact". */
   eyebrow?: string;
   subtitle?: ComponentChildren;
   chips?: ComponentChildren;

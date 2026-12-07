@@ -277,6 +277,8 @@ test('a dialog opened over a full page shows above it, and Cancel returns to the
   await settle(page);
   await expect(pageDialog(page)).toBeVisible();
   await expect(pageDialog(page).getByRole('link', { name: 'Back to Board/Officers' })).toBeVisible();
+  // The selected tab's underline is placed once the dialog has a size (it opens after mounting).
+  await expect.poll(() => pageDialog(page).locator('.tab-indicator').evaluate((e) => e.getBoundingClientRect().width)).toBeGreaterThan(20);
   await pageDialog(page).getByRole('tab', { name: 'Manage', exact: true }).click();
   await pageDialog(page).getByRole('button', { name: 'Deactivate officer' }).click();
   const confirm = page.locator('dialog#confirm');
