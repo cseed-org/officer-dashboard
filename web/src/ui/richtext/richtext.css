@@ -48,8 +48,8 @@
 /* Hover handle: drag to move a block, click to add one below. Pointer devices only. */
 .rt-handle {position:absolute;left:-22px;top:0;display:flex;opacity:0;transition:opacity var(--motion);pointer-events:none;}
 .rt-handle.is-on {opacity:1;pointer-events:auto;}
-.rt-handle button {width:18px;height:24px;padding:0;border:0;border-radius:3px;background:none;color:var(--muted);font-size:14px;line-height:24px;cursor:grab;}
-.rt-handle button:hover {background:var(--hover);color:var(--text);}
+.rt-grip {display:block;user-select:none;width:18px;height:24px;padding:0;border:0;border-radius:3px;background:none;color:var(--muted);font-size:14px;line-height:24px;cursor:grab;}
+.rt-grip:hover {background:var(--hover);color:var(--text);}
 @media (hover:none) {.rt-handle {display:none;}}
 
 /* The / menu. */

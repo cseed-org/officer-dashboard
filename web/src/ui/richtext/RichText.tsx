@@ -351,10 +351,11 @@ export function RichText(props: RichTextProps) {
         <div class="notice notice--attention rt-conflict" role="alertdialog" aria-label="Overwrite their changes?" data-rt-conflict>
           <p>{conflict.name} changed this while you were editing.</p>
           <div class="action-row">
-            <button type="button" class="btn btn--primary btn--small" onClick={keepMine} ref={keepBtn}>
+            {/* aria-label: inside a field's wrapping <label>, the label would name these buttons. */}
+            <button type="button" class="btn btn--primary btn--small" onClick={keepMine} ref={keepBtn} aria-label="Keep yours">
               Keep yours
             </button>
-            <button type="button" class="btn btn--small" onClick={takeTheirs}>
+            <button type="button" class="btn btn--small" onClick={takeTheirs} aria-label="Take theirs">
               Take theirs
             </button>
           </div>

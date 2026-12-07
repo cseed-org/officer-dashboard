@@ -75,7 +75,7 @@ test('club purchase: officer submits, an approver approves, records the purchase
   await d.getByRole('button', { name: 'approve $159.30' }).click();
   await expect(d.getByText('Approved. The requester has been notified.')).toBeVisible();
   await expect(badge(page)).toHaveText('approved');
-  await expect(d.getByText('“Approved for Hack Night.”')).toBeVisible();
+  await expect(d.locator('.timeline-comment')).toHaveText('Approved for Hack Night.');
 
   await d.getByRole('button', { name: 'mark as buying' }).click();
   await expect(badge(page)).toHaveText('buying');

@@ -229,9 +229,9 @@ function handles() {
       const bar = document.createElement('div');
       bar.className = 'rt-handle';
       bar.setAttribute('aria-hidden', 'true');
-      const grip = document.createElement('button');
-      grip.type = 'button';
-      grip.tabIndex = -1;
+      // A span, not a button: a field's wrapping <label> would label (and click) a button.
+      const grip = document.createElement('span');
+      grip.className = 'rt-grip';
       grip.title = 'Drag to move · click to add a block below';
       grip.textContent = '⠿';
       grip.draggable = true;
