@@ -535,6 +535,13 @@ func TestRegisterWebhookSavesNothingVisible(t *testing.T) {
 	if mock.HookURL != "https://dash.example.org/api/hooks/luma" {
 		t.Fatalf("hook url %s", mock.HookURL)
 	}
+	// Registering the webhook is not a plan choice: a plan never chosen stays Free (default).
+	if e.scalar(`SELECT updated_at IS NULL FROM luma_settings WHERE id = 1`) != int64(1) {
+		t.Fatal("registering the webhook set updated_at")
+	}
+	if st, _ := e.s.Settings(e.ctx, e.db.Read()); st.PlanReason != ReasonDefault || st.EffectivePlan != PlanFree {
+		t.Fatalf("registering the webhook chose a plan: %+v", st)
+	}
 	if v, _, ok, _ := dir.Read(managed.LumaWebhookSecret); !ok || v != mock.Secret {
 		t.Fatal("secret not saved")
 	}

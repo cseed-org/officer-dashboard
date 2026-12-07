@@ -135,16 +135,19 @@ func (s *Service) RemoveKey(ctx context.Context) error {
 	})
 }
 
-// keyChange saves or removes the key, then queues what the plan in force now needs.
+// keyChange saves or removes the key, then queues what the plan in force now needs. It runs
+// inside a write transaction, so it is serialized with other key changes and SetPlan.
 func (s *Service) keyChange(ctx context.Context, change func() error) error {
-	before, err := s.Plan(ctx)
-	if err != nil {
-		return err
-	}
-	if err := change(); err != nil {
-		return err
-	}
-	return s.d.DB.Write(ctx, func(w *store.Queries) error { return s.entered(ctx, w, before) })
+	return s.d.DB.Write(ctx, func(w *store.Queries) error {
+		before, err := s.planOf(ctx, w)
+		if err != nil {
+			return err
+		}
+		if err := change(); err != nil {
+			return err
+		}
+		return s.entered(ctx, w, before)
+	})
 }
 
 // TestKey makes one cheap authenticated call and says which calendar the key reaches.

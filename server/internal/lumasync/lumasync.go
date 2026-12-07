@@ -235,8 +235,10 @@ func (s *Service) Routes(mux *http.ServeMux) {
 
 // Start runs the worker (status checks, Plus pushes, milestone alerts) until ctx ends.
 func (s *Service) Start(ctx context.Context) {
-	if err := s.queueUnread(ctx); err != nil {
-		s.d.Log.Warn("luma: queueing status reads failed", "error", err)
-	}
-	go s.run(ctx)
+	go func() {
+		if err := s.queueUnread(ctx); err != nil {
+			s.d.Log.Warn("luma: queueing status reads failed", "error", err)
+		}
+		s.run(ctx)
+	}()
 }
