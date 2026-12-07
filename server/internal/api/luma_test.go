@@ -71,11 +71,21 @@ func TestLumaSettingsAndKey(t *testing.T) {
 	if got.str("settings", "plan") != "plus" || e.scalar(`SELECT after_json FROM audit_log WHERE action='luma.plan'`) != `{"plan":"plus"}` {
 		t.Fatalf("plan %s", got.Raw)
 	}
-	if l := e.mustOK(e.get("/api/lookups", e.officer())); l.str("lumaPlan") != "plus" {
+	// Plus without a key runs as Free; saving the key brings Plus with no further step.
+	if got.str("settings", "effectivePlan") != "free" || got.str("settings", "planReason") != "no_key" {
+		t.Fatalf("plus without a key %s", got.Raw)
+	}
+	if l := e.mustOK(e.get("/api/lookups", e.officer())); l.str("lumaPlan") != "free" {
 		t.Fatalf("lookups plan %q", l.str("lumaPlan"))
 	}
 	expectStatus(t, "key with spaces", e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "two words"}, owner), 400)
 	saved := e.mustOK(e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "secret-key-1"}, owner))
+	if saved.str("settings", "effectivePlan") != "plus" || saved.str("settings", "planReason") != "chosen" {
+		t.Fatalf("plus with a key %s", saved.Raw)
+	}
+	if l := e.mustOK(e.get("/api/lookups", e.officer())); l.str("lumaPlan") != "plus" {
+		t.Fatalf("lookups plan %q", l.str("lumaPlan"))
+	}
 	test := e.mustOK(e.post(lumaSettingsPath+"/test", nil, owner))
 	again := e.mustOK(e.get(lumaSettingsPath, owner))
 	for _, r := range []reply{saved, test, again} {
@@ -101,6 +111,31 @@ func TestLumaSettingsAndKey(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "luma-api-key")); !os.IsNotExist(err) {
 		t.Fatal("key file kept")
 	}
+}
+
+// A new install where no owner has chosen a plan runs Luma Free: a new event needs its
+// link unless it chooses No Luma.
+func TestLumaDefaultsToFree(t *testing.T) {
+	e, ownerID := newBareEnv(t)
+	owner := e.as(ownerID)
+	got := e.mustOK(e.get(lumaSettingsPath, owner))
+	if got.str("settings", "plan") != "free" || got.str("settings", "effectivePlan") != "free" || got.str("settings", "planReason") != "default" {
+		t.Fatalf("defaults %s", got.Raw)
+	}
+	if l := e.mustOK(e.get("/api/lookups", owner)); l.str("lumaPlan") != "free" {
+		t.Fatalf("lookups plan %q", l.str("lumaPlan"))
+	}
+	starts := testNow.Add(72 * time.Hour).UTC().Format(time.RFC3339)
+	if r := e.post("/api/events", map[string]any{"name": "No link", "startsAt": starts}, owner); r.Status != 400 || !strings.Contains(string(r.Raw), "lumaUrl") {
+		t.Fatalf("no link: %d %s", r.Status, r.Raw)
+	}
+	e.mustOK(e.post("/api/events", map[string]any{"name": "Offline", "startsAt": starts, "noLuma": true}, owner))
+	// An explicit No Luma is kept.
+	got = e.mustOK(e.do("PUT", lumaSettingsPath, map[string]any{"plan": "none"}, owner))
+	if got.str("settings", "effectivePlan") != "none" || got.str("settings", "planReason") != "chosen" {
+		t.Fatalf("explicit none %s", got.Raw)
+	}
+	e.mustOK(e.post("/api/events", map[string]any{"name": "No link", "startsAt": starts}, owner))
 }
 
 // Every template can choose No Luma; on Free a new event otherwise needs its link; the

@@ -94,6 +94,10 @@ func apply(ctx context.Context, w *store.Queries) error {
 	if err := w.Exec(ctx, `UPDATE users SET is_owner=1 WHERE id='user-leadership' AND NOT EXISTS(SELECT 1 FROM users WHERE is_owner=1)`); err != nil {
 		return err
 	}
+	// The sample club has chosen No Luma; a new install with no choice runs Luma Free.
+	if err := w.Exec(ctx, `UPDATE luma_settings SET updated_at=? WHERE id=1 AND updated_at IS NULL`, now); err != nil {
+		return err
+	}
 	// The sample organization has a Design team and a separate Coordination team for
 	// delegated permissions. New installs have no preset teams.
 	for _, team := range []struct{ id, name string }{

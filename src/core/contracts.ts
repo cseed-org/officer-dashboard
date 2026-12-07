@@ -243,7 +243,7 @@ export const LookupsResponse = z.object({
   /** Active officers, by name, with their team ids: the event host and lead pickers. */
   hosts: z.array(UserSummary.extend({ teamIds: z.array(Id) })),
   currentFiscalYear: FiscalYear,
-  /** The club's Luma plan (Settings → Luma): which event template the editor shows. */
+  /** The Luma plan in force (Settings → Luma): which event template the editor shows. */
   lumaPlan: z.lazy(() => LumaPlan),
 });
 export type LookupsResponse = z.infer<typeof LookupsResponse>;
@@ -1752,7 +1752,11 @@ export type ConnectionTest = z.infer<typeof ConnectionTest>;
 
 /** Settings → Luma. The API key is never sent back: keySaved says whether one is in effect. */
 export const LumaSettings = z.object({
+  /** The owner's choice; free when no owner has chosen one. */
   plan: LumaPlan,
+  /** The plan in force: Free when none was chosen (default) or Plus has no API key (no_key). */
+  effectivePlan: LumaPlan,
+  planReason: z.enum(['chosen', 'default', 'no_key']),
   keySaved: z.boolean(),
   keySavedAt: z.number().int().nullable(),
   /** The key comes from the host (LUMA_API_KEY_FILE), not Settings. */

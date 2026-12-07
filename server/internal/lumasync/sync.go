@@ -126,7 +126,7 @@ func (s *Service) eventOf(e *store.Event) Event {
 // push creates, adopts or updates the event's Luma event.
 func (s *Service) push(ctx context.Context, eventID string) error {
 	q := s.d.DB.Read()
-	plan, err := planOf(ctx, q)
+	plan, err := s.planOf(ctx, q)
 	if err != nil || plan != PlanPlus {
 		return err
 	}
@@ -185,7 +185,7 @@ func clip(s string, n int) string {
 // check reads one event's status (and Plus guests), saves it and fires milestones.
 func (s *Service) check(ctx context.Context, eventID string) error {
 	q := s.d.DB.Read()
-	plan, err := planOf(ctx, q)
+	plan, err := s.planOf(ctx, q)
 	if err != nil {
 		return err
 	}

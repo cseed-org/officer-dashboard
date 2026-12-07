@@ -14,7 +14,9 @@ import (
 
 // Settings is Settings → Integrations → Luma. The key itself is never in it.
 type Settings struct {
-	Plan              string  `json:"plan"`
+	Plan              string  `json:"plan"` // the owner's choice; Free when none was saved
+	EffectivePlan     string  `json:"effectivePlan"`
+	PlanReason        string  `json:"planReason"` // chosen | default | no_key
 	KeySaved          bool    `json:"keySaved"`
 	KeySavedAt        *int64  `json:"keySavedAt"`
 	KeyFromHost       bool    `json:"keyFromHost"`
@@ -29,8 +31,11 @@ type Settings struct {
 func (s *Service) Settings(ctx context.Context, q *store.Queries) (Settings, error) {
 	var out Settings
 	var webhook *string
-	err := q.Conn().QueryRowContext(ctx, `SELECT plan, webhook_id, updated_at, updated_by FROM luma_settings WHERE id = 1`).Scan(&out.Plan, &webhook, &out.UpdatedAt, &out.UpdatedBy)
+	err := q.Conn().QueryRowContext(ctx, `SELECT webhook_id, updated_at, updated_by FROM luma_settings WHERE id = 1`).Scan(&webhook, &out.UpdatedAt, &out.UpdatedBy)
 	if err != nil {
+		return out, err
+	}
+	if out.Plan, out.EffectivePlan, out.PlanReason, err = s.effectivePlan(ctx, q); err != nil {
 		return out, err
 	}
 	if _, changed, ok, _ := s.d.Dir.Read(managed.LumaAPIKey); ok {
@@ -46,56 +51,107 @@ func (s *Service) Settings(ctx context.Context, q *store.Queries) (Settings, err
 	return out, nil
 }
 
-// SetPlan saves the plan inside the caller's transaction and returns the previous one.
-// Switching to Free schedules a status read of every recent event with a link; switching to
-// Plus adopts the upcoming published events that already link to Luma, by their Luma id.
+// SetPlan saves the plan inside the caller's transaction and returns the previous choice.
 func (s *Service) SetPlan(ctx context.Context, w *store.Queries, plan, by string) (string, error) {
 	if !slices.Contains(Plans, plan) {
 		return "", errors.New("unknown plan")
 	}
-	old, err := planOf(ctx, w)
+	old, before, _, err := s.effectivePlan(ctx, w)
 	if err != nil {
 		return "", err
 	}
-	db := w.Conn()
-	now := s.now()
-	if _, err := db.ExecContext(ctx, `UPDATE luma_settings SET plan = ?, updated_at = ?, updated_by = nullif(?, '') WHERE id = 1`, plan, now.UnixMilli(), by); err != nil {
+	if _, err := w.Conn().ExecContext(ctx, `UPDATE luma_settings SET plan = ?, updated_at = ?, updated_by = nullif(?, '') WHERE id = 1`, plan, s.ms(), by); err != nil {
 		return "", err
 	}
-	if plan == old {
-		return old, nil
+	return old, s.entered(ctx, w, before)
+}
+
+// entered queues what the plan in force needs when it changes from before. Free schedules a
+// status read of every recent event with a link; Plus adopts the upcoming published events
+// that already link to Luma, by their Luma id.
+func (s *Service) entered(ctx context.Context, w *store.Queries, before string) error {
+	plan, err := s.planOf(ctx, w)
+	if err != nil || plan == before {
+		return err
 	}
-	since := now.Add(-afterFor).UTC().Format(time.RFC3339)
+	now := s.now()
 	switch plan {
 	case PlanFree:
-		_, err = db.ExecContext(ctx, `INSERT INTO luma_status(event_id, next_check_at)
-			SELECT e.id, ? FROM events e LEFT JOIN luma_links l ON l.event_id = e.id
-			WHERE e.luma_url IS NOT NULL AND coalesce(l.no_luma, 0) = 0 AND e.starts_at >= ?
-			ON CONFLICT(event_id) DO UPDATE SET next_check_at = excluded.next_check_at`, now.UnixMilli(), since)
+		err = queueFree(ctx, w, now, true)
 	case PlanPlus:
-		_, err = db.ExecContext(ctx, `INSERT INTO luma_links(event_id, push_pending)
+		_, err = w.Conn().ExecContext(ctx, `INSERT INTO luma_links(event_id, push_pending)
 			SELECT e.id, 1 FROM events e LEFT JOIN luma_links l ON l.event_id = e.id
 			WHERE e.status = 'published' AND e.starts_at >= ? AND (e.luma_url IS NOT NULL OR e.luma_id IS NOT NULL)
 			  AND coalesce(l.no_luma, 0) = 0 AND l.luma_event_id IS NULL
 			ON CONFLICT(event_id) DO UPDATE SET push_pending = 1, pushed_at = NULL`, now.UTC().Format(time.RFC3339))
 	}
-	return old, err
+	return err
+}
+
+// queueFree schedules a status read now of every recent event with a link: all of them, or
+// only those never read.
+func queueFree(ctx context.Context, w *store.Queries, now time.Time, all bool) error {
+	conflict := "DO NOTHING"
+	if all {
+		conflict = "DO UPDATE SET next_check_at = excluded.next_check_at"
+	}
+	_, err := w.Conn().ExecContext(ctx, `INSERT INTO luma_status(event_id, next_check_at)
+		SELECT e.id, ? FROM events e LEFT JOIN luma_links l ON l.event_id = e.id
+		WHERE e.luma_url IS NOT NULL AND coalesce(l.no_luma, 0) = 0 AND e.starts_at >= ?
+		ON CONFLICT(event_id) `+conflict, now.UnixMilli(), now.Add(-afterFor).UTC().Format(time.RFC3339))
+	return err
+}
+
+// queueUnread runs at start. A Free plan nobody chose was never switched to, so on Free it
+// queues the recent linked events never read.
+func (s *Service) queueUnread(ctx context.Context) error {
+	return s.d.DB.Write(ctx, func(w *store.Queries) error {
+		plan, err := s.planOf(ctx, w)
+		if err != nil || plan != PlanFree {
+			return err
+		}
+		return queueFree(ctx, w, s.now(), false)
+	})
 }
 
 // SaveKey saves the Plus API key as a file in the managed directory. It is never read back
-// out, logged or put in a backup.
-func (s *Service) SaveKey(key string) error {
+// out, logged or put in a backup. When Plus was waiting for a key, Plus starts.
+func (s *Service) SaveKey(ctx context.Context, key string) error {
 	key = strings.TrimSpace(key)
 	if key == "" || len(key) > 500 || strings.ContainsAny(key, " \t\r\n") {
 		return errors.New("Paste the API key from Luma (Calendar → Settings → Developer)")
 	}
-	_, err := s.d.Dir.Write(map[string]string{managed.LumaAPIKey: key})
-	return err
+	return s.keyChange(ctx, func() (func() error, error) {
+		return s.d.Dir.Write(map[string]string{managed.LumaAPIKey: key})
+	})
 }
 
-// RemoveKey removes the saved key.
-func (s *Service) RemoveKey() error {
-	_, err := s.d.Dir.Remove(managed.LumaAPIKey)
+// RemoveKey removes the saved key. A chosen Plus then runs as Free.
+func (s *Service) RemoveKey(ctx context.Context) error {
+	return s.keyChange(ctx, func() (func() error, error) {
+		return s.d.Dir.Remove(managed.LumaAPIKey)
+	})
+}
+
+// keyChange saves or removes the key, then queues what the plan in force now needs. It runs
+// inside a write transaction, so it is serialized with other key changes and SetPlan. The key
+// file is not part of the transaction: when the transaction fails after the file changed,
+// change's undo puts the file back, so a retry still sees the plan change and queues its work.
+func (s *Service) keyChange(ctx context.Context, change func() (undo func() error, err error)) error {
+	var undo func() error
+	err := s.d.DB.Write(ctx, func(w *store.Queries) error {
+		before, err := s.planOf(ctx, w)
+		if err != nil {
+			return err
+		}
+		if undo, err = change(); err != nil {
+			return err
+		}
+		return s.entered(ctx, w, before)
+	})
+	if err != nil && undo != nil {
+		err = errors.Join(err, undo())
+	}
 	return err
 }
 
@@ -149,7 +205,8 @@ func (s *Service) RegisterWebhook(ctx context.Context, by string) error {
 		return err
 	}
 	return s.d.DB.Write(ctx, func(w *store.Queries) error {
-		_, err := w.Conn().ExecContext(ctx, `UPDATE luma_settings SET webhook_id = ?, updated_at = ?, updated_by = nullif(?, '') WHERE id = 1`, hook.ID, s.ms(), by)
+		_, err := w.Conn().ExecContext(ctx, `UPDATE luma_settings SET webhook_id = ?, updated_at = iif(updated_at IS NULL, NULL, ?),
+			updated_by = iif(updated_at IS NULL, NULL, nullif(?, '')) WHERE id = 1`, hook.ID, s.ms(), by)
 		return err
 	})
 }
