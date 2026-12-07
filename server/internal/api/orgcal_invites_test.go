@@ -95,7 +95,7 @@ func TestOrgInvitesTitlePrefixAndGuestBlock(t *testing.T) {
 	}
 	// External: the neutral club prefix and no guest list, since partners see both (Q-3).
 	x, _ := f.event("external", e.orgGoogleID(ex))
-	if x.Summary != "[CSEED] Meeting with Acme" || x.Description != "Bring the deck." {
+	if x.Summary != "[CSEED] Meeting with Acme" || stripOrgBlock(x.Description) != "Bring the deck." || !strings.Contains(x.Description, orgBlockLink) {
 		t.Fatalf("external: %q %q", x.Summary, x.Description)
 	}
 	// A pull strips both, so they never reach the dashboard.

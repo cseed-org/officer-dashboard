@@ -131,6 +131,15 @@ type orgPush struct {
 // orgGoogleEvent builds the Google body for e. status holds the live answers by address;
 // they go on the attendees (a PATCH replaces the list) and into the block.
 func (s *Server) orgGoogleEvent(ctx context.Context, e store.OrgEvent, cals map[string]store.OrgCalendar, status map[string]string) (orgPush, error) {
+	if !orgInvitesHeld(e) {
+		pending, err := s.db.Read().OrgCalendarsPending(ctx, e.ID)
+		if err != nil {
+			return orgPush{}, err
+		}
+		if pending {
+			return orgPush{}, errPersonalCalendarPending
+		}
+	}
 	zone := e.TimeZone
 	if zone == "" {
 		zone = "America/Los_Angeles"
@@ -196,6 +205,9 @@ func (s *Server) orgGoogleEvent(ctx context.Context, e store.OrgEvent, cals map[
 		} else {
 			body.Description += orgBlockMark + block
 		}
+	} else {
+		link := strings.TrimRight(s.cfg.AppURL, "/") + "/calendar?id=" + url.QueryEscape(e.ID)
+		body.Description += orgBlockMark + orgBlockLink + link
 	}
 	for _, r := range e.Reminders {
 		body.Reminders.Overrides = append(body.Reminders.Overrides, orgcal.Reminder{Method: r.Method, Minutes: r.Minutes})
@@ -340,7 +352,7 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 	for attempt := 0; ; attempt++ {
 		var cur *orgcal.Event
 		if existing != "" {
-			g, err := client.Get(ctx, token, calID, existing)
+			g, err := personalGuest.Read(ctx, client, token, calID, existing)
 			switch {
 			case err == nil:
 				cur = &g
@@ -353,6 +365,43 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 		if cur != nil {
 			status = orgAttendeeStatus(cur.Attendees)
 		}
+		changes, err := s.db.Read().OrgGuestChanges(ctx, e.ID)
+		if err != nil {
+			return orgPushResult{}, err
+		}
+		people, err := s.db.Read().OrgInviteePeople(ctx, e.ID)
+		if err != nil {
+			return orgPushResult{}, err
+		}
+		invited := map[string]bool{}
+		for _, p := range people {
+			invited[p.Email] = true
+		}
+		for _, change := range changes {
+			pc, err := s.db.Read().OfficerCalendar(ctx, change.UserID)
+			if err != nil {
+				return orgPushResult{}, err
+			}
+			address := officerDelivery(*pc)
+			if change.Status != nil && !invited[address] && invited[change.OldAddress] {
+				address = change.OldAddress
+			}
+			if pc.Mode == "calendar" && pc.State != "ready" && address == personalGuest.Address(*pc) {
+				return orgPushResult{}, errors.New("officer calendar is not ready")
+			}
+			answer := status[change.OldAddress]
+			if answer == "" {
+				answer = e.AttendeeStatus[change.OldAddress]
+			}
+			if change.Status != nil {
+				answer = *change.Status
+			}
+			if answer != "" {
+				a := orgcal.Attendee{}
+				personalGuest.Answer(&a, answer)
+				status[address] = a.ResponseStatus
+			}
+		}
 		want, err := s.orgGoogleEvent(ctx, e, cals, status)
 		if err != nil {
 			return orgPushResult{}, err
@@ -361,9 +410,12 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 			return orgPushResult{}, errTooManyGuests
 		}
 		send := orgSendUpdates(e, want, cur)
+		if len(changes) > 0 {
+			send = orgcal.SendNone
+		}
 		var out orgcal.Event
 		if cur != nil {
-			out, err = client.Patch(ctx, token, calID, existing, cur.ETag, want.Body, send)
+			out, err = personalGuest.Write(ctx, client, token, calID, cur, want.Body, send)
 			if orgcal.IsStatus(err, 412) && attempt == 0 {
 				continue
 			}
@@ -375,7 +427,7 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 			}
 		} else {
 			want.Body.ID = calendar.EventID(e.ID, calID)
-			out, err = client.Insert(ctx, token, calID, want.Body, send)
+			out, err = personalGuest.Write(ctx, client, token, calID, nil, want.Body, send)
 			if orgcal.IsStatus(err, 409) && attempt == 0 {
 				// Inserted before, its answer lost: read it and patch it like any other.
 				existing = want.Body.ID
@@ -385,8 +437,8 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 		if err != nil {
 			return orgPushResult{}, err
 		}
-		r := orgPushResult{Event: out, Status: status, Owned: want.Owned}
-		if e.SendInvites && (send == orgcal.SendAll || e.InviteHash == nil) {
+		r := orgPushResult{Event: out, Status: orgAttendeeStatus(want.Body.Attendees), Owned: want.Owned}
+		if e.SendInvites && (send == orgcal.SendAll || e.InviteHash == nil || len(changes) > 0) {
 			r.Invite = &want.Material
 		}
 		return r, nil
@@ -427,6 +479,9 @@ func (s *Server) orgRequeueRoster(ctx context.Context, cals map[string]store.Org
 		}
 		want, err := s.orgGoogleEvent(ctx, *e, cals, e.AttendeeStatus)
 		if err != nil {
+			if errors.Is(err, errPersonalCalendarPending) {
+				continue
+			}
 			return err
 		}
 		if e.PushedHash != nil && *e.PushedHash == want.Owned {
