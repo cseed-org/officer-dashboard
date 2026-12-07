@@ -121,33 +121,38 @@ func (s *Service) SaveKey(ctx context.Context, key string) error {
 	if key == "" || len(key) > 500 || strings.ContainsAny(key, " \t\r\n") {
 		return errors.New("Paste the API key from Luma (Calendar → Settings → Developer)")
 	}
-	return s.keyChange(ctx, func() error {
-		_, err := s.d.Dir.Write(map[string]string{managed.LumaAPIKey: key})
-		return err
+	return s.keyChange(ctx, func() (func() error, error) {
+		return s.d.Dir.Write(map[string]string{managed.LumaAPIKey: key})
 	})
 }
 
 // RemoveKey removes the saved key. A chosen Plus then runs as Free.
 func (s *Service) RemoveKey(ctx context.Context) error {
-	return s.keyChange(ctx, func() error {
-		_, err := s.d.Dir.Remove(managed.LumaAPIKey)
-		return err
+	return s.keyChange(ctx, func() (func() error, error) {
+		return s.d.Dir.Remove(managed.LumaAPIKey)
 	})
 }
 
 // keyChange saves or removes the key, then queues what the plan in force now needs. It runs
-// inside a write transaction, so it is serialized with other key changes and SetPlan.
-func (s *Service) keyChange(ctx context.Context, change func() error) error {
-	return s.d.DB.Write(ctx, func(w *store.Queries) error {
+// inside a write transaction, so it is serialized with other key changes and SetPlan. The key
+// file is not part of the transaction: when the transaction fails after the file changed,
+// change's undo puts the file back, so a retry still sees the plan change and queues its work.
+func (s *Service) keyChange(ctx context.Context, change func() (undo func() error, err error)) error {
+	var undo func() error
+	err := s.d.DB.Write(ctx, func(w *store.Queries) error {
 		before, err := s.planOf(ctx, w)
 		if err != nil {
 			return err
 		}
-		if err := change(); err != nil {
+		if undo, err = change(); err != nil {
 			return err
 		}
 		return s.entered(ctx, w, before)
 	})
+	if err != nil && undo != nil {
+		err = errors.Join(err, undo())
+	}
+	return err
 }
 
 // TestKey makes one cheap authenticated call and says which calendar the key reaches.

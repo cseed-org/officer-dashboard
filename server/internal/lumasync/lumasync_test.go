@@ -244,6 +244,53 @@ func TestEffectivePlan(t *testing.T) {
 	want(PlanPlus, PlanFree, ReasonNoKey)
 }
 
+// When queueing fails after the key file changed, the key change is undone: the API reports
+// the failure and a retry still sees the plan change and queues its work.
+func TestKeyChangeIsUndoneWhenQueueingFails(t *testing.T) {
+	dir := managed.Dir{Path: t.TempDir()}
+	e := newEnv(t, Deps{Dir: dir})
+	e.plan(PlanPlus)
+	e.event("ev-u", "published", "https://lu.ma/u", e.now.Add(96*time.Hour))
+	fail := func(table string) {
+		e.write(func(w *store.Queries) error {
+			return w.Exec(e.ctx, `CREATE TRIGGER luma_fail BEFORE INSERT ON `+table+` BEGIN SELECT RAISE(ABORT, 'queue failed'); END`)
+		})
+	}
+	healed := func() {
+		e.write(func(w *store.Queries) error { return w.Exec(e.ctx, `DROP TRIGGER luma_fail`) })
+	}
+	// Saving the key: the Plus adoption fails, so the key is not left saved.
+	fail("luma_links")
+	if err := e.s.SaveKey(e.ctx, "secret-key"); err == nil {
+		t.Fatal("a failed adoption was not reported")
+	}
+	if _, _, ok, _ := dir.Read(managed.LumaAPIKey); ok {
+		t.Fatal("the key stayed saved after the transaction failed")
+	}
+	healed()
+	if err := e.s.SaveKey(e.ctx, "secret-key"); err != nil {
+		t.Fatal(err)
+	}
+	if e.scalar(`SELECT push_pending FROM luma_links WHERE event_id = 'ev-u'`) != int64(1) {
+		t.Fatal("the retry did not adopt the linked event")
+	}
+	// Removing the key: the Free status reads fail to queue, so the key is put back.
+	fail("luma_status")
+	if err := e.s.RemoveKey(e.ctx); err == nil {
+		t.Fatal("a failed queue was not reported")
+	}
+	if v, _, ok, _ := dir.Read(managed.LumaAPIKey); !ok || v != "secret-key" {
+		t.Fatal("the key was not put back after the transaction failed")
+	}
+	healed()
+	if err := e.s.RemoveKey(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := e.s.Plan(e.ctx); p != PlanFree {
+		t.Fatalf("plan after removing the key %s", p)
+	}
+}
+
 // Free reads the page on a schedule, keeps the last good values when a read fails, and
 // sends each milestone once.
 func TestFreeStatusRefreshAndMilestones(t *testing.T) {
