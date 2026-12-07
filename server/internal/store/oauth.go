@@ -238,6 +238,35 @@ func (q *Queries) UserGrants(ctx context.Context, userID string, now int64) ([]O
 	return out, rows.Err()
 }
 
+// AdminGrant is safe connection metadata, without token hashes or secrets.
+type AdminGrant struct {
+	ID            string
+	ClientName    string
+	UserID        string
+	UserName      string
+	UserAvatarURL *string
+	CreatedAt     int64
+	LastUsedAt    *int64
+}
+
+// AllGrants lists every user's live connections, newest first.
+func (q *Queries) AllGrants(ctx context.Context, now int64) ([]AdminGrant, error) {
+	rows, err := q.q.QueryContext(ctx, `SELECT g.id, c.name, u.id, u.name, u.avatar_url, g.created_at, g.last_used_at`+grantFrom+` JOIN users u ON u.id = g.user_id WHERE g.revoked_at IS NULL AND g.refresh_expires_at > ? ORDER BY g.created_at DESC, g.rowid DESC`, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AdminGrant
+	for rows.Next() {
+		var g AdminGrant
+		if err := rows.Scan(&g.ID, &g.ClientName, &g.UserID, &g.UserName, &g.UserAvatarURL, &g.CreatedAt, &g.LastUsedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
 // RotateGrant replaces both tokens of a grant (refresh-token rotation), retaining the
 // replaced refresh hash and its own rotation time for replay detection.
 func (q *Queries) RotateGrant(ctx context.Context, id, accessHash string, accessExp int64, refreshHash string, refreshExp, now int64) error {

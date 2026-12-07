@@ -624,7 +624,12 @@ await call('calendarEmailDelete', { who: officer, params: { id: savedEmail.json.
   const trail = await call('adminAudit', { who: directorA, query: { limit: '20' } });
   must(trail.json.items.some((e) => e.actorAgentName === 'Contract agent' && e.actor?.id === 'user-priya'), 'audit shows the officer via the agent');
   await call('agentDisconnect', { who: directorA, params: { id: agent.id }, expect: 404 });
-  await call('agentDisconnect', { who: officer, params: { id: agent.id } });
+  await call('adminAgents', { who: officer, expect: 403 });
+  const allAgents = await call('adminAgents', { who: syncOwner });
+  must(allAgents.json.agents.some((a) => a.id === agent.id && a.user.id === 'user-priya' && a.scopes.includes('dashboard')), 'admin sees other users connections');
+  await call('adminAgentRevoke', { who: officer, params: { id: agent.id }, expect: 403 });
+  await call('adminAgentRevoke', { who: syncOwner, params: { id: agent.id } });
+  await call('agentDisconnect', { who: officer, params: { id: agent.id }, expect: 404 });
   must((await rpc({ jsonrpc: '2.0', id: 2, method: 'ping' })).status === 401, 'disconnected agent is refused');
 }
 await call('inviteCreate', { who: officer, body: {}, expect: 403 });

@@ -135,6 +135,10 @@ once. Large files (backups) use resumable uploads in 8 MiB chunks.
 Uploads happen before the attachment row is written; when that write fails, the uploaded
 file is trashed again. There is no virus scan or content classification.
 
+Setup and verification for every Google connection: [Google setup](deploy/google.md).
+Register all three callbacks on the shared OAuth client, including Drive; connecting calendars
+does not connect Drive or enable its backups.
+
 ### The connected account's tokens
 
 The connect flow (`/api/settings/drive/connect` → Google → `/auth/drive-google/callback`)
@@ -189,6 +193,9 @@ Discord OAuth uses PKCE and `${APP_URL}/auth/callback`. Ordinary login only perm
 Event planning generates a handoff kit for creating the Luma listing; CSV import then reconciles registrations/check-ins and survey reflections. It is not automatic Luma event publishing. The Notion adapter currently returns an explicit placeholder link and placeholder status; see [Notion integration](notion-integration.md). No live Notion credentials are consumed.
 
 ## Calendar delivery
+
+See [Google setup](deploy/google.md) for the shared client, scopes and all redirect URIs.
+Personal Google sync is being replaced by native invites ([#188](https://github.com/cseed-org/officer-dashboard/issues/188)).
 
 Officers save their required profile fields before choosing delivery, then select email invitations or connect Google Calendar. SMTP uses `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_FROM`. Google uses `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET`, redirect `${APP_URL}/auth/google/callback`, PKCE, and `openid email https://www.googleapis.com/auth/calendar.events` scopes. This is per-user consent, separate from the Drive service account.
 

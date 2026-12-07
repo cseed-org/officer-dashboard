@@ -1180,6 +1180,12 @@ export type ConnectedAgent = z.infer<typeof ConnectedAgent>;
 export const ConnectedAgentsResponse = z.object({ agents: z.array(ConnectedAgent) });
 export type ConnectedAgentsResponse = z.infer<typeof ConnectedAgentsResponse>;
 
+/** Browser-only management of every user's live OAuth agent connections. */
+export const AdminAgent = ConnectedAgent.extend({ user: UserSummary, scopes: z.array(z.literal('dashboard')) });
+export type AdminAgent = z.infer<typeof AdminAgent>;
+export const AdminAgentsResponse = z.object({ agents: z.array(AdminAgent) });
+export type AdminAgentsResponse = z.infer<typeof AdminAgentsResponse>;
+
 // ───────────────────────────── Agent (service token `agent:jobs`) ─────────────────────────────
 
 export const FulfillmentJob = z.object({
@@ -1971,10 +1977,11 @@ export const ProgramsResponse = z.object({programs: z.array(Program)});
 export const ProgramResponse = z.object({program: Program});
 export const ProgramTracksResponse = z.object({tracks: z.array(ProgramTrack)});
 /** needsReconnect: the org refresh token was revoked, or was issued by an OAuth client the dashboard no longer uses. lastSyncError: the last failed pass (null when healthy). */
-export const OrgGoogleStatus = z.object({configured: z.boolean(), connected: z.boolean(), email: z.string().nullable(), needsReconnect: z.boolean(), lastSyncError: z.string().nullable()});
+export const OrgGoogleStatus = z.object({redirectUri: z.url(), configured: z.boolean(), connected: z.boolean(), email: z.string().nullable(), needsReconnect: z.boolean(), lastSyncError: z.string().nullable()});
 export type OrgGoogleStatus = z.infer<typeof OrgGoogleStatus>;
 /** Owners' view of file storage (server/internal/api/drive.go). Never carries tokens. */
 export const DriveStatus = z.object({
+  redirectUri: z.url(),
   configured: z.boolean(), connected: z.boolean(), email: z.string().nullable(), needsReconnect: z.boolean(),
   rootFolderId: z.string(), rootFromEnv: z.boolean(), rootReachable: z.boolean(), rootName: z.string().nullable(),
   sharedDrive: z.boolean(), canWrite: z.boolean(), storage: z.enum(['drive', 'local', '']),
@@ -2186,6 +2193,8 @@ export const ENDPOINTS = {
   accessSyncTakeOverPreview: { method: 'POST', path: '/api/admin/access-sync/take-over/preview', auth: 'owner', body: AccessTakeOverPreviewRequest, response: AccessTakeOverPreview },
   accessSyncTakeOver: { method: 'POST', path: '/api/admin/access-sync/take-over', auth: 'owner', body: AccessTakeOverRequest, response: AccessTakeOverResponse },
   accessSyncRelease: { method: 'POST', path: '/api/admin/access-sync/release', auth: 'owner', body: AccessSyncReleaseRequest, response: AccessSyncOkResponse },
+  adminAgents: { method: 'GET', path: '/api/admin/agents', auth: 'manage_connections', response: AdminAgentsResponse },
+  adminAgentRevoke: { method: 'DELETE', path: '/api/admin/agents/:id', auth: 'manage_connections', response: OkResponse },
   agentsList: { method: 'GET', path: '/api/me/agents', auth: 'officer', response: ConnectedAgentsResponse },
   agentDisconnect: { method: 'DELETE', path: '/api/me/agents/:id', auth: 'officer', response: OkResponse },
 

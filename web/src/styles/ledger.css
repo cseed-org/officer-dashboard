@@ -23,8 +23,7 @@
 .onb-required {margin:0;font-size:13px;}
 .onb-required strong {font-weight:600;}
 .onb-form {display:grid;gap:16px;min-width:0;}
-.onb-form .grid-fields {gap:16px 20px;align-items:start;}
-.onb-form .field {align-content:start;}
+.onb-form .grid-fields {gap:16px 20px;}
 .onb-form fieldset.field > legend {margin-bottom:4px;padding:0;}
 .onb .input, .onb .select {height:40px;}
 .onb-sec {display:grid;gap:12px;min-width:0;padding-top:20px;border-top:1px solid var(--line);}
@@ -138,7 +137,6 @@ button.step-item:hover .step-name {text-decoration:underline;text-underline-offs
 /* Invite form (the dialog on Officers and in organization setup) */
 .invite-form {display:grid;gap:18px;}
 .invite-form .grid-fields {grid-template-columns:repeat(2, minmax(0, 1fr));gap:16px 20px;}
-.invite-form .field {align-content:start;}
 .invite-form .team-picker {gap:4px;align-content:start;}
 .invite-form .team-picker > legend {margin-bottom:2px;font-size:12px;}
 .invite-form .choice {padding:12px 14px;}
