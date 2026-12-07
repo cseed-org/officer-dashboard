@@ -29,6 +29,9 @@
 .oc-tab {height:28px;padding:0 14px;border:0;border-radius:4px;background:none;color:var(--muted);font:inherit;font-size:13px;cursor:pointer;}
 .oc-tab:hover {color:var(--text);}
 .oc-tab[aria-pressed="true"] {background:var(--surface);color:var(--text);font-weight:500;box-shadow:0 1px 3px rgb(0 0 0 / .12), 0 0 0 .5px rgb(0 0 0 / .08);}
+/* Dark: the surface is darker than the track, so the chosen segment takes the lighter hover fill. */
+:root[data-theme="dark"] .oc-tab[aria-pressed="true"] {background:var(--hover);}
+@media (prefers-color-scheme: dark) { :root[data-theme="system"] .oc-tab[aria-pressed="true"] {background:var(--hover);} }
 .oc-new {min-height:32px;padding:0 12px;border-radius:6px;font-size:13px;font-weight:500;}
 .oc-sheet-btn {display:none;}
 
@@ -161,7 +164,7 @@
 .oc-md {display:flex;flex-direction:column;gap:2px;min-width:0;padding:6px 6px 4px;border-left:1px solid var(--grid-soft);border-bottom:1px solid var(--grid);overflow:hidden;cursor:copy;}
 .oc-md.is-mon {border-left:0;}
 .oc-md.is-draft {background:color-mix(in srgb, var(--c-blue) 6%, transparent);}
-.oc-md-n {align-self:flex-start;flex:none;min-width:24px;height:24px;margin-bottom:calc(var(--lanes, 0) * 21px);padding:0 6px;border:0;border-radius:999px;background:none;color:var(--text);font:inherit;font-size:13px;font-weight:500;font-variant-numeric:tabular-nums;cursor:pointer;}
+.oc-md-n {align-self:center;flex:none;min-width:24px;height:24px;margin-bottom:calc(var(--lanes, 0) * 21px);padding:0 6px;border:0;border-radius:999px;background:none;color:var(--text);font:inherit;font-size:13px;font-weight:500;font-variant-numeric:tabular-nums;cursor:pointer;}
 .oc-md-n:hover {background:var(--hover);}
 .oc-md.is-outside .oc-md-n {color:var(--muted);font-weight:400;}
 .oc-md.is-today .oc-md-n {background:var(--accent);color:var(--accent-ink);}
@@ -357,7 +360,7 @@
   .oc-panel-top {justify-content:space-between;margin:0;}
   .oc-panel-title {position:static;width:auto;height:auto;overflow:visible;clip-path:none;}
   .oc-panel-fold {display:none;}
-  .oc-panel-close {display:inline-grid;width:40px;height:40px;}
+  .oc-panel-close {display:inline-grid;width:40px;height:40px;margin-right:-12px;}
   .orgcal-mini-head {margin-right:0;}
   .oc-tg, .oc-mine {min-height:44px;}
   .oc-strip-wrap {padding:0;}
