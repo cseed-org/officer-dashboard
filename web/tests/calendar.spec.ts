@@ -772,6 +772,42 @@ test('calendar: the week covers the whole day under sticky headers and opens on 
   expect(errors).toEqual([]);
 });
 
+test('calendar: a late overlay can set where the week opens; selected overlays stay outlined; the hours scroll by keyboard', async ({ page }, info) => {
+  test.skip(phone(info.project.name), 'phones get the agenda');
+  const errors = watchErrors(page);
+  // The overlay feed answers after the meetings, with a design deadline at 6:30 AM.
+  await page.route('**/api/calendar/feed**', async (route) => {
+    await new Promise((r) => setTimeout(r, 1000));
+    await route.fulfill({
+      json: {
+        timezone: 'America/Los_Angeles',
+        sources: [{ id: 'design', label: 'Design', icon: 'brush', hue: 'amber' }],
+        items: [{ id: 'e2e-early', source: 'design', type: 'deadline', title: 'E2E early deadline', date: '2027-05-12', startsAt: '2027-05-12T06:30:00-07:00', endsAt: '2027-05-12T07:00:00-07:00', lumaUrl: null, location: null, href: '/design' }],
+      },
+    });
+  });
+  await page.goto('/calendar?view=week&w=2027-05-10');
+  await settle(page);
+  const item = page.locator('.oc-col[data-date="2027-05-12"] .oc-ev', { hasText: 'E2E early deadline' });
+  await expect(item).toBeVisible();
+  // The week opened at 8 AM at the latest; the 6:30 item, once it arrives, moves it up.
+  const head = (await page.locator('.oc-wk-head').boundingBox())!;
+  await expect.poll(async () => (await item.boundingBox())!.y - (head.y + head.height)).toBeGreaterThan(0);
+  expect((await item.boundingBox())!.y - (head.y + head.height)).toBeLessThan(80);
+  // Selected, it shows the ink outline like a meeting.
+  await item.click();
+  await expect(item).toHaveClass(/is-selected/);
+  expect(await item.evaluate((el) => getComputedStyle(el).boxShadow.includes(getComputedStyle(document.body).color))).toBe(true);
+  await page.keyboard.press('Escape');
+  // The hour pane takes focus and scrolls with the keyboard.
+  const scroller = page.getByRole('region', { name: 'Hours, midnight to midnight' });
+  await scroller.focus();
+  const before = await scroller.evaluate((el) => el.scrollTop);
+  await page.keyboard.press('PageDown');
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(before);
+  expect(errors).toEqual([]);
+});
+
 test('calendar: drag to create works in the early morning', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'mouse drag on the desktop week');
   const errors = watchErrors(page);

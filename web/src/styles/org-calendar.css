@@ -118,6 +118,7 @@
 /* Week */
 .oc-wk {flex:1;min-height:0;display:flex;flex-direction:column;}
 .oc-wk-scroll {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;}
+.oc-wk-scroll:focus-visible {outline-offset:-2px;}
 .oc-wk-head {position:sticky;top:0;z-index:30;display:grid;grid-template-columns:var(--gut) repeat(7, minmax(0, 1fr));background:var(--bg);}
 /* The zone ("PT") sits quietly in the corner above the hour column. */
 .oc-wk-corner {display:flex;align-items:flex-end;justify-content:flex-end;padding:0 8px 8px 0;border-bottom:1px solid var(--line);font-size:10px;color:var(--muted);letter-spacing:.02em;}
@@ -139,6 +140,7 @@
  * the page colour keeps stacked cards apart, as in Apple Calendar. */
 .oc-ev {--step:min(16px, 14%);position:absolute;top:calc(var(--start) * var(--slot) + 1px);height:calc(var(--len) * var(--slot) - 2px);left:calc(2px + var(--layer, 0) * var(--step));right:3px;z-index:var(--z, 1);display:flex;flex-direction:column;gap:1px;min-width:0;margin:0;padding:3px 7px;border:0;border-radius:6px;color:var(--text);font:inherit;font-size:12px;line-height:1.35;text-align:left;overflow:hidden;box-shadow:0 0 0 1.5px var(--bg);cursor:pointer;}
 .oc-ev.is-overlay {box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--hue) 55%, var(--line)), 0 0 0 1.5px var(--bg);}
+.oc-ev.is-overlay.is-selected {box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--hue) 55%, var(--line)), 0 0 0 1.5px var(--text);}
 .oc-ev-t {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-weight:500;overflow-wrap:anywhere;}
 .oc-ev-m {display:block;overflow:hidden;font-size:11px;color:var(--muted);white-space:nowrap;text-overflow:ellipsis;font-variant-numeric:tabular-nums;}
 /* One line in the top half hour: a short block, or one the next layer covers from there down. */

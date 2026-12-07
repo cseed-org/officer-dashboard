@@ -96,10 +96,17 @@ export function WeekGrid({
   const release = () => {
     opening.current = null;
   };
+  const starts = inWeek.map((e) => pacificParts(e.startsAt!).minutes);
   useLayoutEffect(() => {
-    opening.current = weekOpensAt(days, today, pacificParts(new Date()).minutes, inWeek.map((e) => pacificParts(e.startsAt!).minutes));
+    opening.current = weekOpensAt(days, today, pacificParts(new Date()).minutes, starts);
     place();
   }, [monday, home]);
+  // Overlay items arrive after the meetings: while the opening still holds, take them into account.
+  useLayoutEffect(() => {
+    if (!opening.current) return;
+    opening.current = weekOpensAt(days, today, pacificParts(new Date()).minutes, starts);
+    place();
+  }, [starts.join()]);
   // Twelve hours share the height the page gives the week (half-hours at least 22px); the rest
   // of the day scrolls.
   const [slot, setSlot] = useState(24);
@@ -121,7 +128,7 @@ export function WeekGrid({
 
   return (
     <section class="oc-wk" aria-label={`Week of ${weekLabel(monday)}`} style={{ '--rows': rows, '--slot': `${slot}px` } as Record<string, string | number>}>
-      <div class="oc-wk-scroll" ref={scroller} onWheel={release} onTouchStart={release} onKeyDown={release} onPointerDown={release}>
+      <div class="oc-wk-scroll" ref={scroller} tabIndex={0} role="region" aria-label="Hours, midnight to midnight" onWheel={release} onTouchStart={release} onKeyDown={release} onPointerDown={release}>
         <div class="oc-wk-head">
           <div class="oc-wk-corner" aria-hidden="true" title={zoneName(tz)} data-zone>
             {zoneAbbr(tz)}

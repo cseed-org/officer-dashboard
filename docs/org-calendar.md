@@ -189,7 +189,7 @@ items as a soft tint of their calendar's hue with a coloured dot and dark text.
   `/api/calendar/feed`: design deadlines, purchase deadlines and Buildspace check-ins. All are on
   by default; the choice is kept in this browser (`cseed-orgcal-toggles`). Overlays stay on this
   page and are never sent to Google; their circles are rings with a coloured check, and their
-items draw outlined in amber, green or neutral ink. Same-day
+  items draw outlined in amber, green or neutral ink. Same-day
   overlay items from one source collapse into one entry ("Weekly check-in due (10)"). The Google
   sync state is a line at the foot of the panel.
 - **Folding the panel:** its collapse button folds it to a thin floating rail. The rail keeps a
