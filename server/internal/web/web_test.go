@@ -239,23 +239,37 @@ func TestBuildspaceLegacyRedirect(t *testing.T) {
 	}
 }
 
-// M-015: v1 detail links in old Discord messages redirect to their v2 pages.
-func TestLegacyDetailRedirects(t *testing.T) {
+// Full-page record links (and v1 detail links in old Discord messages, M-015) serve the
+// list page that renders the record; the page reads the id from the path.
+func TestRecordPages(t *testing.T) {
+	root := site()
+	for _, name := range []string{"finance", "design", "members", "officers", "contacts", "buildspace-launchpad"} {
+		root[name+"/index.html"] = &fstest.MapFile{Data: []byte("<h1>" + name + "</h1>")}
+	}
+	h := Handler(root, Options{})
 	for path, want := range map[string]string{
-		"/requests/abc":       "/finance?id=abc",
-		"/requests/abc/":      "/finance?id=abc",
-		"/events/ev-1":        "/events?id=ev-1",
-		"/requests/a%20b":     "/finance?id=a+b",
-		"/requests/2027-0007": "/finance?id=2027-0007",
+		"/events/ev-1":                    "events",
+		"/events/ev-1/":                   "events",
+		"/requests/abc":                   "finance",
+		"/requests/2027-0007":             "finance",
+		"/requests/a%20b":                 "finance",
+		"/design/d1":                      "design",
+		"/members/m1":                     "members",
+		"/officers/u1":                    "officers",
+		"/contacts/c1":                    "contacts",
+		"/buildspace/p1":                  "buildspace-launchpad",
+		"/buildspace/projects/pr1":        "buildspace-launchpad",
+		"/buildspace/programs/prog1":      "buildspace-launchpad",
+		"/events/ev-1?from=discord#notes": "events",
 	} {
-		r := get(Handler(site(), Options{}), "GET", path)
-		if r.Code != 301 || r.Header().Get("Location") != want {
-			t.Errorf("%s: %d %q, want 301 %q", path, r.Code, r.Header().Get("Location"), want)
+		r := get(h, "GET", path)
+		if r.Code != 200 || !strings.Contains(r.Body.String(), "<h1>"+want+"</h1>") || r.Header().Get("Content-Security-Policy") == "" {
+			t.Errorf("%s: %d %q, want the %s page", path, r.Code, r.Body.String(), want)
 		}
 	}
-	for _, path := range []string{"/requests/new", "/events/import", "/requests/a/b", "/requests/"} {
-		if r := get(Handler(site(), Options{}), "GET", path); r.Code == 301 {
-			t.Errorf("%s redirected to %s", path, r.Header().Get("Location"))
+	for _, path := range []string{"/requests/new", "/events/import", "/requests/a/b", "/requests/", "/buildspace/projects", "/events/.env", "/finance/abc", "/nope/abc"} {
+		if r := get(h, "GET", path); r.Code != 404 {
+			t.Errorf("%s: %d, want 404", path, r.Code)
 		}
 	}
 }
