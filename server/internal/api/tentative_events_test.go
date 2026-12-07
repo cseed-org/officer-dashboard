@@ -11,7 +11,7 @@ import (
 // tentativeEvent creates a published Event with no fixed date, hosted by Priya.
 func tentativeEvent(t *testing.T, e *testEnv) string {
 	t.Helper()
-	r := e.mustOK(e.post("/api/events", map[string]any{"name": "Tentative mixer", "startsAt": nil, "tentativeFrom": "2026-11-24", "tentativeTo": "2026-11-30", "status": "published", "hostUserId": "user-priya"}, e.officer()))
+	r := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Tentative mixer", "startsAt": nil, "tentativeFrom": "2026-11-24", "tentativeTo": "2026-11-30", "status": "published", "hostUserId": "user-priya"}, e.officer()))
 	return r.str("event", "id")
 }
 

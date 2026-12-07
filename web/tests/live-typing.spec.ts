@@ -21,7 +21,7 @@ async function officer(browser: Browser, as: 'coordinator' | 'officer') {
 const editorIn = (scope: ReturnType<Page['locator']>, label: RegExp | string) => scope.getByRole('textbox', { name: label });
 
 async function newEvent(page: Page) {
-  const r = await page.request.post('/api/events', { data: { name: `Live typing ${tag()}`, startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00' } });
+  const r = await page.request.post('/api/events', { data: { name: `Live typing ${tag()}`, hostTeamIds: ['team-events'], startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00' } });
   expect(r.ok(), `create event → ${r.status()}`).toBe(true);
   return (await r.json()).event as { id: string };
 }

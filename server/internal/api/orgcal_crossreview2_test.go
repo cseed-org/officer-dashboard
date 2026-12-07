@@ -224,7 +224,7 @@ func TestOrgCalendarLockedRowsRefuseAllWriters(t *testing.T) {
 	who := e.officer()
 	p := e.mustOK(e.post("/api/programs", map[string]any{"trackId": "buildspace", "name": "Locked lab", "weekday": 2, "startTime": "18:00", "durationMin": 60, "startsOn": "2026-11-01", "endsOn": "2026-11-30"}, who))
 	programID := p.str("program", "id")
-	ev := e.mustOK(e.post("/api/events", map[string]any{"name": "Locked event", "startsAt": "2026-11-20T18:00:00Z", "endsAt": "2026-11-20T20:00:00Z", "status": "published"}, who))
+	ev := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Locked event", "startsAt": "2026-11-20T18:00:00Z", "endsAt": "2026-11-20T20:00:00Z", "status": "published"}, who))
 	eventID := ev.str("event", "id")
 	list := e.mustOK(e.get("/api/orgcal/events?from=2026-11-01&to=2026-12-01&cal=programs,events", who))
 	locked := map[string]string{}

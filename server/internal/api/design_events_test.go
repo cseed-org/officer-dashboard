@@ -19,13 +19,13 @@ func TestDesignUpcomingEvents(t *testing.T) {
 	priya, ava, designer := e.officer(), e.as("user-ava"), e.as("user-riley")
 
 	// A draft Priya does not host, inside the window; one past the six weeks; one cancelled.
-	draft := e.mustOK(e.post("/api/events", map[string]any{"name": "Pitch practice", "startsAt": "2026-11-20T18:00:00-08:00", "hostUserId": "user-ava"}, priya))
+	draft := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Pitch practice", "startsAt": "2026-11-20T18:00:00-08:00", "hostUserId": "user-ava"}, priya))
 	draftID := draft.str("event", "id")
 	if draft.str("event", "designNeed") != "unknown" {
 		t.Fatalf("new events start unknown: %s", draft.Raw)
 	}
-	e.mustOK(e.post("/api/events", map[string]any{"name": "Spring gala", "startsAt": "2027-02-20T18:00:00-08:00"}, priya))
-	e.mustOK(e.post("/api/events", map[string]any{"name": "Called off", "startsAt": "2026-11-21T18:00:00-08:00", "status": "cancelled"}, priya))
+	e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Spring gala", "startsAt": "2027-02-20T18:00:00-08:00"}, priya))
+	e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Called off", "startsAt": "2026-11-21T18:00:00-08:00", "status": "cancelled"}, priya))
 
 	board := e.mustOK(e.get("/api/design-requests", priya))
 	up := upcomingByID(board)
@@ -82,8 +82,8 @@ func TestDesignUpcomingEvents(t *testing.T) {
 	}
 	// Saving the editor again with the stored value is fine for anyone.
 	e.mustOK(e.do("PATCH", "/api/events/event-hack-night", map[string]any{"designNeed": "not_needed", "name": "Hack Night"}, priya))
-	expectStatus(t, "create not needed for another host", e.post("/api/events", map[string]any{"name": "X", "startsAt": "2026-11-22T18:00:00-08:00", "designNeed": "not_needed", "hostUserId": "user-ava"}, priya), 403)
-	e.mustOK(e.post("/api/events", map[string]any{"name": "Y", "startsAt": "2026-11-22T18:00:00-08:00", "designNeed": "not_needed", "hostUserId": "user-priya"}, priya))
+	expectStatus(t, "create not needed for another host", e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "X", "startsAt": "2026-11-22T18:00:00-08:00", "designNeed": "not_needed", "hostUserId": "user-ava"}, priya), 403)
+	e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Y", "startsAt": "2026-11-22T18:00:00-08:00", "designNeed": "not_needed", "hostUserId": "user-priya"}, priya))
 	expectStatus(t, "unknown event", e.do("PUT", "/api/events/nope/design-need", map[string]any{"designNeed": "needed"}, priya), 404)
 }
 
@@ -98,7 +98,7 @@ func TestOverviewUpcomingSkipsDraftsAndCancelled(t *testing.T) {
 	}
 	base := count()
 	for i, status := range []string{"draft", "cancelled", "published"} {
-		e.mustOK(e.post("/api/events", map[string]any{"name": "Upcoming " + status, "startsAt": "2026-12-0" + string(rune('1'+i)) + "T18:00:00Z", "status": status}, d))
+		e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Upcoming " + status, "startsAt": "2026-12-0" + string(rune('1'+i)) + "T18:00:00Z", "status": status}, d))
 	}
 	if got := count(); got != base+1 {
 		t.Fatalf("upcomingEvents %v, want %v (only the published event)", got, base+1)

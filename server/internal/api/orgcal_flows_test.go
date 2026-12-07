@@ -7,7 +7,7 @@ import (
 func TestOrgCalendarTentativeProjectionAndFixedTransition(t *testing.T) {
 	e := newEnv(t)
 	who := e.officer()
-	r := e.mustOK(e.post("/api/events", map[string]any{"name": "Unscheduled", "tentativeFrom": "2026-11-24", "tentativeTo": "2026-11-28"}, who))
+	r := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Unscheduled", "tentativeFrom": "2026-11-24", "tentativeTo": "2026-11-28"}, who))
 	id := r.str("event", "id")
 	if r.str("event", "startsAt") != "" || r.str("event", "tentativeFrom") != "2026-11-24" {
 		t.Fatal(string(r.Raw))

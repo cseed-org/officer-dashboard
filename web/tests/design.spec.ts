@@ -137,7 +137,7 @@ test('upcoming events show their design needs on the Design page', async ({ page
   const name = `E2E rail ${info.project.name} ${Date.now()}`;
   await signIn(page, 'user-priya');
   const made = await page.request.post('/api/events', {
-    data: { name, startsAt: inDays(9), hostUserId: 'user-priya' },
+    data: { name, startsAt: inDays(9), hostUserId: 'user-priya', hostTeamIds: ['team-events'] },
   });
   expect(made.ok()).toBe(true);
   const eventId = (await made.json()).event.id as string;

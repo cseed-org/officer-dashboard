@@ -10,7 +10,7 @@ import (
 
 func TestP2EventPurchaseDraftPrivacyHTTPAndMCP(t *testing.T) {
 	e := newEnv(t)
-	event := e.mustOK(e.post("/api/events", map[string]any{"name": "Draft boundary", "startsAt": "2026-11-07T18:00:00-08:00"}, e.officer())).str("event", "id")
+	event := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Draft boundary", "startsAt": "2026-11-07T18:00:00-08:00"}, e.officer())).str("event", "id")
 	a := e.mustOK(e.post("/api/requests", with(purchase, "eventId", event, "title", "private-draft-alpha"), e.officer())).str("request", "id")
 	b := e.mustOK(e.post("/api/requests", with(purchase, "eventId", event, "title", "private-draft-beta"), e.as("user-marcus"))).str("request", "id")
 	public := e.mustOK(e.post("/api/requests", with(purchase, "eventId", event, "submit", true), e.officer())).str("request", "id")

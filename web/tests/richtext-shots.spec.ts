@@ -36,7 +36,7 @@ for (const theme of THEMES) {
   test(`event description and contact notes, editing and read-only (${theme})`, async ({ browser }) => {
     const a = await officer(browser, 'coordinator', theme);
     const b = await officer(browser, 'officer', theme);
-    const ev = (await (await a.page.request.post('/api/events', { data: { name: 'Founder stories', startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00', location: 'The Nest · Room 250', description: DESCRIPTION } })).json()).event;
+    const ev = (await (await a.page.request.post('/api/events', { data: { name: 'Founder stories', hostTeamIds: ['team-events'], startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00', location: 'The Nest · Room 250', description: DESCRIPTION } })).json()).event;
     const c = (await (await a.page.request.post('/api/contacts', { data: { name: 'Jordan Lee', org: 'Northwind Ventures', role: 'Partner', type: 'speaker', notes: '## Talk ideas\n\n- First hires\n- Fundraising in a downturn\n\nPrefers mornings. Site: https://example.com' } })).json()).contact;
     try {
       // Event: A edits the description while B reads the event page.

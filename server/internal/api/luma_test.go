@@ -126,16 +126,20 @@ func TestLumaDefaultsToFree(t *testing.T) {
 		t.Fatalf("lookups plan %q", l.str("lumaPlan"))
 	}
 	starts := testNow.Add(72 * time.Hour).UTC().Format(time.RFC3339)
-	if r := e.post("/api/events", map[string]any{"name": "No link", "startsAt": starts}, owner); r.Status != 400 || !strings.Contains(string(r.Raw), "lumaUrl") {
+	// Every event needs a host team, and a bare install has none yet.
+	made := e.post("/api/subteams", map[string]any{"name": "Events"}, owner)
+	expectStatus(t, "create a team", made, 201)
+	team := made.str("subteam", "id")
+	if r := e.post("/api/events", map[string]any{"hostTeamIds": []string{team}, "name": "No link", "startsAt": starts}, owner); r.Status != 400 || !strings.Contains(string(r.Raw), "lumaUrl") {
 		t.Fatalf("no link: %d %s", r.Status, r.Raw)
 	}
-	e.mustOK(e.post("/api/events", map[string]any{"name": "Offline", "startsAt": starts, "noLuma": true}, owner))
+	e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{team}, "name": "Offline", "startsAt": starts, "noLuma": true}, owner))
 	// An explicit No Luma is kept.
 	got = e.mustOK(e.do("PUT", lumaSettingsPath, map[string]any{"plan": "none"}, owner))
 	if got.str("settings", "effectivePlan") != "none" || got.str("settings", "planReason") != "chosen" {
 		t.Fatalf("explicit none %s", got.Raw)
 	}
-	e.mustOK(e.post("/api/events", map[string]any{"name": "No link", "startsAt": starts}, owner))
+	e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{team}, "name": "No link", "startsAt": starts}, owner))
 }
 
 // Every template can choose No Luma; on Free a new event otherwise needs its link; the
@@ -148,15 +152,15 @@ func TestLumaFreeTemplateAndRefresh(t *testing.T) {
 	owner, officer := e.owner(), e.officer()
 	e.mustOK(e.do("PUT", lumaSettingsPath, map[string]any{"plan": "free"}, owner))
 	starts := testNow.Add(72 * time.Hour).UTC().Format(time.RFC3339)
-	r := e.post("/api/events", map[string]any{"name": "Free event", "startsAt": starts}, officer)
+	r := e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Free event", "startsAt": starts}, officer)
 	if r.Status != 400 || !strings.Contains(string(r.Raw), "lumaUrl") {
 		t.Fatalf("no link: %d %s", r.Status, r.Raw)
 	}
-	none := e.mustOK(e.post("/api/events", map[string]any{"name": "Offline event", "startsAt": starts, "noLuma": true}, officer)).str("event", "id")
+	none := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Offline event", "startsAt": starts, "noLuma": true}, officer)).str("event", "id")
 	if d := e.mustOK(e.get("/api/events/"+none, officer)); d.at("event", "luma", "noLuma") != true || d.at("event", "luma", "registered") != nil {
 		t.Fatalf("no luma detail %s", d.Raw)
 	}
-	id := e.mustOK(e.post("/api/events", map[string]any{"name": "Free event", "startsAt": starts, "lumaUrl": "https://lu.ma/free-event"}, officer)).str("event", "id")
+	id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Free event", "startsAt": starts, "lumaUrl": "https://lu.ma/free-event"}, officer)).str("event", "id")
 	r = e.mustOK(e.post("/api/events/"+id+"/luma/refresh", nil, officer))
 	if r.num("luma", "registered") != 10 || r.num("luma", "capacity") != 40 || r.str("luma", "registration") != "open" || r.str("luma", "phase") != "upcoming" {
 		t.Fatalf("refresh %s", r.Raw)
@@ -183,7 +187,7 @@ func TestLumaPlusGuestsAndWebhook(t *testing.T) {
 	e.mustOK(e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "secret-key-1"}, owner))
 	e.mustOK(e.do("PUT", lumaSettingsPath, map[string]any{"plan": "plus"}, owner))
 	starts := testNow.Add(72 * time.Hour).UTC().Format(time.RFC3339)
-	id := e.mustOK(e.post("/api/events", map[string]any{"name": "Plus event", "startsAt": starts, "status": "published", "description": "**Snacks**"}, officer)).str("event", "id")
+	id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Plus event", "startsAt": starts, "status": "published", "description": "**Snacks**"}, officer)).str("event", "id")
 	e.srv.luma.Pass(context.Background())
 	if b := mock.Last("POST /v1/events/create"); b == nil || b["name"] != "Plus event" || b["description_md"] != "**Snacks**" {
 		t.Fatalf("create %v", b)

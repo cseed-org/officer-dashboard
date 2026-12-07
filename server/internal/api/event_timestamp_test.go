@@ -32,7 +32,7 @@ func TestEveryEventWritePathKeepsTimestampColumnInSync(t *testing.T) {
 		check(event.ID, event.StartsAt)
 	}
 	start := "2026-12-01T19:00:00.123-08:00"
-	id := e.mustOK(e.post("/api/events", map[string]any{"name": "Timestamp create", "startsAt": start}, e.officer())).str("event", "id")
+	id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Timestamp create", "startsAt": start}, e.officer())).str("event", "id")
 	check(id, start)
 	updated := "2026-12-02T19:00:00.456-08:00"
 	e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"startsAt": updated}, e.director()))
