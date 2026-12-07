@@ -6,6 +6,7 @@ import (
 
 	"officerdashboard/internal/accounting"
 	"officerdashboard/internal/luma"
+	"officerdashboard/internal/lumasync"
 	"officerdashboard/internal/store"
 )
 
@@ -86,6 +87,8 @@ type EventDetail struct {
 	UpdatedAt   string     `json:"updatedAt"`
 	// HostProfiles are the host officers with their role and teams, for the event page.
 	HostProfiles []HostProfile `json:"hostProfiles"`
+	// Luma is the event's Luma block: the plan, its link, and the status last read.
+	Luma *lumasync.View `json:"luma"`
 }
 
 type HostProfile struct {

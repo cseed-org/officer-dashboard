@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"officerdashboard/internal/cloudflare"
+	"officerdashboard/internal/lumasync"
 	"officerdashboard/internal/validate"
 )
 
@@ -295,7 +296,7 @@ func normalAudience(aud string) string { return strings.ToLower(strings.TrimSpac
 func accessBypass(path string) bool {
 	p := strings.TrimSuffix(path, "/")
 	switch p {
-	case "/api/health", orgHookPath, "/robots.txt", "/mcp", "/oauth/register", "/oauth/token", "/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp":
+	case "/api/health", orgHookPath, lumasync.HookPath, "/robots.txt", "/mcp", "/oauth/register", "/oauth/token", "/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp":
 		return true
 	}
 	return false

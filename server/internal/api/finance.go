@@ -730,7 +730,11 @@ func (c *Ctx) lookups() error {
 	}
 	sort.Slice(hosts, func(i, j int) bool { return hosts[i].Name < hosts[j].Name })
 	fy, _ := fiscal.YearFor(fiscal.PacificDate(c.S.now()), fiscal.DefaultStartMonth)
-	writeJSON(c.W, 200, map[string]any{"expenseAccounts": expense, "funds": funds, "events": events, "subteams": teams, "hosts": hosts, "currentFiscalYear": fy})
+	plan, err := c.S.luma.Plan(ctx)
+	if err != nil {
+		return err
+	}
+	writeJSON(c.W, 200, map[string]any{"expenseAccounts": expense, "funds": funds, "events": events, "subteams": teams, "hosts": hosts, "currentFiscalYear": fy, "lumaPlan": plan})
 	return nil
 }
 

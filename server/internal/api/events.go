@@ -14,6 +14,7 @@ import (
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/files"
 	"officerdashboard/internal/luma"
+	"officerdashboard/internal/lumasync"
 	"officerdashboard/internal/notion"
 	"officerdashboard/internal/store"
 	"officerdashboard/internal/validate"
@@ -132,6 +133,7 @@ type eventInput struct {
 	HostSubteamID validate.Field[string]
 	LumaURL       validate.Field[string]
 	DesignNeed    validate.Field[string]
+	NoLuma        validate.Field[bool]
 	Hosts         hostInput
 }
 
@@ -152,6 +154,7 @@ func readEvent(r *validate.Reader, create bool) eventInput {
 		HostSubteamID: r.Str("hostSubteamId", validate.S{Null: true, Min: 1, Max: 64}),
 		LumaURL:       r.Str("lumaUrl", validate.S{Null: true, Max: 300}),
 		DesignNeed:    r.Str("designNeed", validate.S{Enum: store.DesignNeeds, HasDef: create, Default: "unknown"}),
+		NoLuma:        r.BoolField("noLuma"),
 		Hosts:         readHosts(r),
 	}
 	if in.HostUserID.Set && in.HostUserID.Null {
@@ -255,6 +258,11 @@ func (c *Ctx) eventCreate() error {
 		if err := c.refsOK(ctx, w, cat, in, id); err != nil {
 			return err
 		}
+		if msg, err := c.S.luma.CheckSave(ctx, w, id, lumasync.SaveCheck{Create: true, NoLuma: boolIf(in.NoLuma), LumaURL: in.LumaURL.V}); err != nil {
+			return err
+		} else if msg != "" {
+			return fieldIssue("lumaUrl", msg)
+		}
 		teams, officers := planHosts(in, nil, ptrIf(in.HostUserID))
 		if err := hostsOK(cat, teams, officers, nil); err != nil {
 			return err
@@ -287,6 +295,9 @@ func (c *Ctx) eventCreate() error {
 		if len(teams) > 0 {
 			e.HostSubteamID = &teams[0]
 		}
+		if err := c.S.luma.Saved(ctx, w, id, boolIf(in.NoLuma)); err != nil {
+			return err
+		}
 		if err := c.audit(ctx, w, "event.created", "event", id, nil, hostSnapshot(eventSnapshot(&e), hosts)); err != nil {
 			return err
 		}
@@ -304,8 +315,17 @@ func (c *Ctx) eventCreate() error {
 		return err
 	}
 	c.S.kickOrgCalendar()
+	c.S.luma.Kick()
 	writeJSON(c.W, 200, map[string]any{"event": out})
 	return nil
+}
+
+// boolIf is a set (non-null) boolean field, or nil.
+func boolIf(f validate.Field[bool]) *bool {
+	if !f.Set {
+		return nil
+	}
+	return &f.V
 }
 
 func (c *Ctx) eventUpdate() error {
@@ -394,6 +414,9 @@ func (c *Ctx) eventUpdate() error {
 				return err
 			}
 		}
+		if err := c.S.luma.Saved(ctx, w, id, boolIf(in.NoLuma)); err != nil {
+			return err
+		}
 		updated, err := w.EventByID(ctx, id)
 		if err != nil {
 			return err
@@ -415,6 +438,7 @@ func (c *Ctx) eventUpdate() error {
 		return err
 	}
 	c.S.kickOrgCalendar()
+	c.S.luma.Kick()
 	writeJSON(c.W, 200, map[string]any{"event": out})
 	return nil
 }
@@ -477,6 +501,10 @@ func (c *Ctx) eventDetail() error {
 	if err != nil {
 		return err
 	}
+	lumaView, err := c.S.luma.View(ctx, q, e)
+	if err != nil {
+		return err
+	}
 	filter := store.RequestFilter{EventID: e.ID}
 	if !c.has(auth.ApprovePurchases) {
 		filter.DraftsOf = u.ID
@@ -499,7 +527,7 @@ func (c *Ctx) eventDetail() error {
 	}
 	writeJSON(c.W, 200, map[string]any{
 		"event": EventDetail{EventListItem: items[0], URL: e.URL, Description: e.Description, UpdatedAt: isoMs(int64(e.UpdatedAt)),
-			Notion: NotionLink{URL: e.NotionURL, Placeholder: e.NotionURL == nil || notion.IsPlaceholder(*e.NotionURL)}, HostProfiles: profiles},
+			Notion: NotionLink{URL: e.NotionURL, Placeholder: e.NotionURL == nil || notion.IsPlaceholder(*e.NotionURL)}, HostProfiles: profiles, Luma: lumaView},
 		"requests":   list,
 		"spentCents": spent,
 	})
