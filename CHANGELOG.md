@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.23.0](https://github.com/cseed-org/officer-dashboard/compare/v0.22.0...v0.23.0) (2026-12-07)
+
+
+### Features
+
+* **calendar:** copy events into personal CSEED calendars ([#216](https://github.com/cseed-org/officer-dashboard/issues/216)) ([7754fad](https://github.com/cseed-org/officer-dashboard/commit/7754fad369d14dd25ac343e3c8fea49f6dcc0896)), refs [#211](https://github.com/cseed-org/officer-dashboard/issues/211)
+* **calendar:** Ink and Paper calendar with a folding panel, event popover and chip editor ([#214](https://github.com/cseed-org/officer-dashboard/issues/214)) ([30d53f5](https://github.com/cseed-org/officer-dashboard/commit/30d53f5632b673f4b0d409eececda173241a9e0b)), refs [#205](https://github.com/cseed-org/officer-dashboard/issues/205)
+* **editor:** Notion-style Markdown editor in every description field, with live typing ([#213](https://github.com/cseed-org/officer-dashboard/issues/213)) ([3682e39](https://github.com/cseed-org/officer-dashboard/commit/3682e39e08ed8d7be08af65e3095e198df18d27c)), refs [#207](https://github.com/cseed-org/officer-dashboard/issues/207)
+* **events:** Luma Free and Plus templates, host teams, officers and a required lead ([#209](https://github.com/cseed-org/officer-dashboard/issues/209)) ([2d30c42](https://github.com/cseed-org/officer-dashboard/commit/2d30c424407df21f97470135f31637cc5ff071e8)), refs [#206](https://github.com/cseed-org/officer-dashboard/issues/206)
+
+
+### Bug Fixes
+
+* **calendar:** hide personal calendar mode until its live check passes ([#212](https://github.com/cseed-org/officer-dashboard/issues/212)) ([1ed9f27](https://github.com/cseed-org/officer-dashboard/commit/1ed9f274ae76b54202414e258c8e9daee7ac4616))
+* **cloudflare:** read zone dataset settings as an object ([#210](https://github.com/cseed-org/officer-dashboard/issues/210)) ([b747130](https://github.com/cseed-org/officer-dashboard/commit/b747130aa396351c717b1805e37e507299a0c37f))
+
 ## [0.22.0](https://github.com/cseed-org/officer-dashboard/compare/v0.21.0...v0.22.0) (2026-12-07)
 
 
