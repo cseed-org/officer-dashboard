@@ -57,9 +57,9 @@ up, arrows choose a lane, Space drops, Escape cancels, Enter opens. Cards and th
 Pass `links={{ design, folder }}` once something stores them.
 
 Each page is a static file. Details, drawers, tabs and filters live in the query
-string, so **no rewrite or SPA fallback is needed**: serve `<path>/index.html` for `<path>`
-and `<path>/` (Astro `build.format: 'directory'`), static assets as files, and `404.html`
-for anything else (status 404).
+string, so **no SPA fallback is needed**: serve `<path>/index.html` for `<path>`
+and `<path>/` (Astro `build.format: 'directory'`), static assets as files, the list page for a
+record's full-page link (below), and `404.html` for anything else (status 404).
 
 | URL | File in `dist/` | Notes |
 | --- | --- | --- |
@@ -88,6 +88,7 @@ for anything else (status 404).
 | `/login` | `login/index.html` | `?next=`, `?error=not_allowlisted\|inactive\|state\|discord\|invite_unavailable` |
 | `/speakers` | Go redirect | 308 to `/contacts`, preserving the query string |
 | `/buildspace` | Go redirect | 301 to `/buildspace-launchpad`, preserving the query string |
+| `/events/<id>` · `/requests/<id>` · `/design/<id>` · `/members/<id>` · `/officers/<id>` · `/contacts/<id>` · `/buildspace/<personId>` · `/buildspace/projects/<id>` · `/buildspace/programs/<id>` | the list page (`events/`, `finance/`, `design/`, `members/`, `officers/`, `contacts/`, `buildspace-launchpad/` `index.html`) | A record's full page (see Side panels below), status 200. `/events/import` and `/requests/new` are not records |
 | anything else | `404.html` | |
 
 `/api/*` and `/auth/*` are the backend's. Sign-out is a form `POST /auth/logout`.
@@ -98,6 +99,21 @@ paths (`/requests/:id`, `/events/:id`, `/requests/new`, `/events/import`, `/admi
 through `normalizeHref` in `src/lib/routes.ts`. For compatibility with older backends, when
 `/api/search` answers 404, the palette falls back to `GET /api/requests?scope=all&q=` and
 `GET /api/events?q=`.
+
+**Side panels.** Every `kind="drawer"` `Drawer` resizes from its left edge on desktop and
+tablet: drag the handle, or focus it and use Left/Right (Shift for 64px steps, Home/End for the
+limits, double-click for the default). The width runs from 380px to 85% of the window and is
+saved per panel `id` in `localStorage` (`cseed-drawer-w:<id>`). Phones keep full-screen sheets.
+A drawer given `record` (the query parameter naming its record: `id`, `person`, `project`,
+`program`) also opens as a full page at the record's own link: the expand button in its header,
+Ctrl/Cmd+Enter, or a drag past 85%. `src/lib/records.ts` maps each link to its list page and
+parameter; `lib/nav.ts` reads the id back into the query, so the page sees `/events/<id>` as
+`/events?id=<id>` and moves between the two with `pushState` (Back returns to the panel). On
+the link the same dialog shows in the page, non-modal and 880px wide, the rest of `#main` is
+hidden, and the header has Copy link and Open in side panel. The page uses the panel's API
+calls, so permissions and live typing are the same. The Go server (`internal/web`) and the dev
+server (`integrations/records.mjs`) serve the list page for these paths; sign-in keeps them as
+`?next=`.
 
 ## Preferences
 
