@@ -21,9 +21,18 @@ async function asManager(page: Page) {
   await devLoginOwner(page);
 }
 
-async function setPlan(page: Page, plan: 'none' | 'free' | 'plus') {
+async function setPlan(page: Page, plan: 'none' | 'free' | 'plus'): Promise<{ effectivePlan: string; planReason: string }> {
   const r = await page.request.put('/api/settings/luma', { data: { plan } });
   expect(r.ok(), `PUT /api/settings/luma → ${r.status()}`).toBe(true);
+  return (await r.json()).settings;
+}
+
+/** Plus runs as Free on a server with no Luma key: show the editor as Plus runs with one. */
+async function asPlus(page: Page) {
+  await page.route('**/api/lookups', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), lumaPlan: 'plus' } });
+  });
 }
 
 async function lookups(page: Page) {
@@ -110,7 +119,16 @@ test('templates: Free needs the Luma link unless the event is No Luma; Plus says
     expect(saved.event.luma).toMatchObject({ plan: 'free', noLuma: true });
     await page.request.delete(`/api/events/${id}`);
 
-    await setPlan(page, 'plus');
+    const plusSettings = await setPlan(page, 'plus');
+    if (plusSettings.effectivePlan !== 'plus') {
+      // No key on this server: Plus runs as Free until one is saved, and Settings says so.
+      expect(plusSettings.planReason).toBe('no_key');
+      await page.goto('/settings#luma');
+      await settle(page);
+      await expect(page.locator('[data-luma-plan-in-use]')).toContainText('Free (no Plus key)');
+      await expect(page.locator('[data-luma-no-key]')).toContainText('Luma Plus needs an API key; using Free until one is saved');
+      await asPlus(page);
+    }
     await page.goto('/events?new=1');
     await settle(page);
     const plus = openDialog(page);
@@ -118,6 +136,7 @@ test('templates: Free needs the Luma link unless the event is No Luma; Plus says
     await expect(plus.locator('[data-luma-plus-note]')).toContainText('Publishing creates the Luma event');
     await expect(plus.getByText('Draft · Publishing it creates the Luma event.')).toBeVisible();
     await expect(plus.getByLabel('Luma link')).toHaveCount(0);
+    await page.unroute('**/api/lookups');
 
     await setPlan(page, 'none');
     await page.goto('/events?new=1');
@@ -216,8 +235,29 @@ test.describe('luma screenshots', () => {
       mkdirSync(resolve(out!), { recursive: true });
       const shot = (name: string) => resolve(out!, `${name}-${width}-${theme}.png`);
       try {
+        // Settings → Luma: Plus with no key, and Free by default (no plan chosen).
+        if ((await setPlan(page, 'plus')).planReason === 'no_key') {
+          await page.goto('/settings#luma');
+          await settle(page);
+          await page.locator('[data-luma-plan-in-use]').scrollIntoViewIfNeeded();
+          await page.waitForTimeout(300);
+          await page.screenshot({ path: shot('settings-no-key'), animations: 'disabled' });
+        }
+        await page.route('**/api/settings/luma', async (route) => {
+          if (route.request().method() !== 'GET') return route.continue();
+          const res = await route.fetch();
+          const body = await res.json();
+          await route.fulfill({ response: res, json: { settings: { ...body.settings, plan: 'free', effectivePlan: 'free', planReason: 'default', updatedAt: null, updatedBy: null } } });
+        });
+        await page.goto('/settings#luma');
+        await page.reload(); // the same URL as the shot above: load it again
+        await settle(page);
+        await page.locator('[data-luma-plan-in-use]').scrollIntoViewIfNeeded();
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: shot('settings-default'), animations: 'disabled' });
+        await page.unroute('**/api/settings/luma');
         for (const plan of ['free', 'plus'] as const) {
-          await setPlan(page, plan);
+          if ((await setPlan(page, plan)).effectivePlan !== plan) await asPlus(page);
           await page.goto('/events?new=1');
           await settle(page);
           const editor = openDialog(page);
@@ -232,6 +272,7 @@ test.describe('luma screenshots', () => {
             await page.screenshot({ path: shot('editor-hosts'), animations: 'disabled' });
           }
         }
+        await page.unroute('**/api/lookups');
         await setPlan(page, 'free');
         const { id } = await hostedEvent(page, 'Demo night', { lumaUrl: `https://lu.ma/demo-${width}-${theme}`, status: 'published' });
         try {

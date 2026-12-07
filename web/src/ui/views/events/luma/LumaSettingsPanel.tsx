@@ -13,6 +13,10 @@ const PLANS: { key: LumaPlan; label: string; sub: string }[] = [
 
 export const lumaPlanLabel = (plan: LumaPlan) => PLANS.find((p) => p.key === plan)?.label ?? plan;
 
+/** The plan in force and why: Free (default), Free (no Plus key), Free, Plus or No Luma. */
+export const lumaPlanInUse = (s: LumaSettings) =>
+  s.planReason === 'default' ? 'Free (default)' : s.planReason === 'no_key' ? 'Free (no Plus key)' : ({ none: 'No Luma', free: 'Free', plus: 'Plus' } as const)[s.effectivePlan];
+
 /** Settings → Luma (Manage connections): the plan, the Plus API key, Test and the webhook. */
 export function LumaSettingsPanel({ onChange }: { onChange?: (s: LumaSettings) => void }) {
   const res = useApi('lumaSettingsGet');
@@ -57,6 +61,15 @@ export function LumaSettingsPanel({ onChange }: { onChange?: (s: LumaSettings) =
           ))}
         </div>
       </fieldset>
+      <p class="small" data-luma-plan-in-use>
+        In use: <strong>{lumaPlanInUse(s)}</strong>
+        {s.planReason === 'default' && <span class="muted"> · no plan has been chosen yet</span>}
+      </p>
+      {s.planReason === 'no_key' && (
+        <p class="notice notice--attention small" data-luma-no-key>
+          Luma Plus needs an API key; using Free until one is saved.
+        </p>
+      )}
       <div class="action-row">
         <button type="button" class="btn btn--primary" disabled={busy !== null || chosen === s.plan} onClick={() => void run('plan', () => api('lumaSettingsPut', { body: { plan: chosen } }), `Plan saved: ${lumaPlanLabel(chosen)}.`)}>
           {busy === 'plan' ? 'Saving…' : 'Save plan'}
