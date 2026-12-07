@@ -49,8 +49,12 @@ type orgFake struct {
 	stopped   []string
 	failWatch string
 	clock     func() time.Time
-	// refuseCopyGuests answers an import with guests 400, as Google might for copies.
+	// refuseCopyGuests answers an import with guests 400, as Google might for copies;
+	// refuseCopyGuest does so only when this address is among them (one bad event).
 	refuseCopyGuests bool
+	refuseCopyGuest  string
+	// failImports answers every import 400, guests or not (a body bad for another reason).
+	failImports bool
 }
 
 type orgWatch struct{ Cal, Resource, Token, Address string }
@@ -340,7 +344,14 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "POST" && id == "import" {
 		// events.import upserts by iCalUID; the dashboard derives it from the id it sends.
 		id, _ = b["id"].(string)
-		if guests, _ := b["attendees"].([]any); f.refuseCopyGuests && len(guests) > 0 {
+		guests, _ := b["attendees"].([]any)
+		bad := f.refuseCopyGuests && len(guests) > 0
+		for _, g := range guests {
+			if m, _ := g.(map[string]any); f.refuseCopyGuest != "" && m["email"] == f.refuseCopyGuest {
+				bad = true
+			}
+		}
+		if bad || f.failImports {
 			w.WriteHeader(400)
 			_, _ = w.Write([]byte(`{"error":{"code":400,"errors":[{"reason":"invalid"}]}}`))
 			return

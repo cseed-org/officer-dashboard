@@ -22,7 +22,7 @@ func TestCalendarCopyLiveCheckAgainstFake(t *testing.T) {
 			t.Fatal(err, out.String())
 		}
 		got := out.String()
-		for _, line := range []string{"PASS create temporary calendar", "PASS import copy with guests", "PASS copy keeps guest answers", "PASS update copy guest answers", "PASS copy stays off guests' calendars", "PASS cleanup temporary copy", "PASS cleanup temporary calendar"} {
+		for _, line := range []string{"PASS create temporary calendar", "PASS import copy with guests sendUpdates=none", "PASS copy keeps guest answers", "PASS update copy guest answers", "PASS copy stays off guests' calendars", "PASS cleanup temporary copy", "PASS cleanup temporary calendar"} {
 			if !strings.Contains(got, line) {
 				t.Fatal(refuse, "missing", line, "\n"+got)
 			}
@@ -30,8 +30,14 @@ func TestCalendarCopyLiveCheckAgainstFake(t *testing.T) {
 		if strings.Contains(got, "FAIL") || strings.Contains(got, "description fallback") != refuse {
 			t.Fatal(refuse, got)
 		}
-		if n := len(f.writes("POST", "/events/import")); n < 2 {
-			t.Fatal("check did not import", n)
+		imports := f.writes("POST", "/events/import")
+		if len(imports) < 2 {
+			t.Fatal("check did not import", len(imports))
+		}
+		for _, w := range imports {
+			if w.Query != "sendUpdates=none" {
+				t.Fatal("import without sendUpdates=none:", w.Query)
+			}
 		}
 	}
 }

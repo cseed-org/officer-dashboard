@@ -83,6 +83,9 @@ func orgPersonLabel(a store.OrgAttendee) string {
 	if a.Name != nil && strings.TrimSpace(*a.Name) != "" {
 		return *a.Name
 	}
+	if !personalGuest.Attends(a.Email) { // never show the dashboard-only key
+		return a.RealEmail
+	}
 	return a.Email
 }
 

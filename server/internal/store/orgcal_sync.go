@@ -190,20 +190,20 @@ func (q *Queries) OrgInviteeEmails(ctx context.Context, id string) ([]string, er
 // OrgInviteePeople is OrgInviteeEmails with the officer behind each address (when there is
 // one), sorted by address. Status is left empty.
 func (q *Queries) OrgInviteePeople(ctx context.Context, id string) ([]OrgAttendee, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT DISTINCT u.id, u.name, `+orgInviteAddress+` FROM org_cal_invitees i JOIN users u ON `+orgInviteeJoin+`
+	rows, err := q.q.QueryContext(ctx, `SELECT DISTINCT u.id, u.name, `+orgInviteAddress+`, coalesce(u.calendar_email, lower(trim(u.email))) FROM org_cal_invitees i JOIN users u ON `+orgInviteeJoin+`
  WHERE i.event_id=? AND u.active=1 AND coalesce(u.calendar_email,u.email) IS NOT NULL`, id)
 	if err != nil {
 		return nil, err
 	}
 	byEmail := map[string]OrgAttendee{}
 	for rows.Next() {
-		var uid, name, email string
-		if err = rows.Scan(&uid, &name, &email); err != nil {
+		var uid, name, email, real string
+		if err = rows.Scan(&uid, &name, &email, &real); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		if strings.Contains(email, "@") {
-			byEmail[email] = OrgAttendee{Email: email, UserID: &uid, Name: &name}
+			byEmail[email] = OrgAttendee{Email: email, UserID: &uid, Name: &name, RealEmail: real}
 		}
 	}
 	if err = closeRows(rows); err != nil {

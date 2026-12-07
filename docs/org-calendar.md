@@ -274,7 +274,8 @@ on the org event. Their answers are stored under a dashboard-only address
 (`<user id>@officer-calendar.invalid`) that never reaches Google. Instead the sync loop
 imports a copy of every club meeting, program and Event they are invited to onto their
 CSEED calendar (`org_cal_copies` maps event, moved occurrence, officer and copy). Import
-makes a private copy: nobody is notified and nothing is added to guests' calendars. A
+(with `sendUpdates=none`) makes a private copy: nobody is notified and nothing is added to
+guests' calendars. A
 copy carries the org event's guests with their answers, and its description lists who is
 going (External meetings included, since only the officer sees the copy). A recurring
 series is one copy; each occurrence moved in Google or by a program exception gets its own
@@ -282,8 +283,10 @@ copy and is excluded from the series, and cancelled ones are excluded. Copies ar
 only when their content or answers change, at most 60 writes a pass, and never during a
 quota holdback. They are deleted when the officer is uninvited, the event is deleted or
 the officer switches back to invites; offboarding leaves them until the calendar is
-deleted. If Google refuses guests on a copy, copies are written without guests and the
-description block alone lists answers (logged once). Copies of past meetings are kept.
+deleted. If Google answers 400 to a copy and accepts it without guests, that copy alone is
+written without guests and its description block lists the answers (logged); other copies
+keep theirs. The dashboard-only address is never shown: the API and generated guest lists
+use the officer's name or email. Copies of past meetings are kept.
 Meetings organized outside the club still invite the officer's email. Until the calendar
 is ready the officer gets no copy, and never an email instead.
 

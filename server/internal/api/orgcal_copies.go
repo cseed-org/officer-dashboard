@@ -155,7 +155,7 @@ func (s *Server) syncOfficerCopies(ctx context.Context, client orgcal.Client, to
 			break
 		}
 		writes++
-		out, err := s.writeCopy(ctx, client, token, w)
+		out, _, err := s.writeCopy(ctx, client, token, w)
 		if err != nil {
 			if s.copyFailed(ctx, err, w.row) {
 				return err
@@ -172,25 +172,25 @@ func (s *Server) syncOfficerCopies(ctx context.Context, client orgcal.Client, to
 	return nil
 }
 
-// writeCopy imports (creates or updates) one copy. If Google refuses its guest list, the
-// copy is written without guests; the description block still lists who is coming.
-func (s *Server) writeCopy(ctx context.Context, client orgcal.Client, token string, w copyWant) (orgcal.Event, error) {
+// writeCopy imports (creates or updates) one copy, with sendUpdates=none. If Google answers
+// 400 and the same copy without guests is accepted, that copy alone is written without
+// guests (dropped=true); its description block still lists who is coming. Other copies
+// keep their guests, and a 400 for another reason fails as it is.
+func (s *Server) writeCopy(ctx context.Context, client orgcal.Client, token string, w copyWant) (out orgcal.Event, dropped bool, err error) {
 	if seq := s.now().Unix(); seq > w.body.Sequence {
 		w.body.Sequence = seq // an update needs a higher sequence than the last import
 	}
-	if s.copyNoGuests.Load() {
-		w.body.Attendees = []orgcal.Attendee{}
-	}
-	var out orgcal.Event
-	path := orgcal.CalendarPath(w.row.CalendarID) + "/events/import"
-	err := client.Request(ctx, token, "POST", path, w.body, &out)
+	path := orgcal.CalendarPath(w.row.CalendarID) + "/events/import?sendUpdates=" + orgcal.SendNone
+	err = client.Request(ctx, token, "POST", path, w.body, &out)
 	if orgcal.IsStatus(err, 400) && len(w.body.Attendees) > 0 {
-		s.copyNoGuests.Store(true)
-		s.log.Warn("Google refused guests on a calendar copy; copies list them in the description only")
 		w.body.Attendees = []orgcal.Attendee{}
-		err = client.Request(ctx, token, "POST", path, w.body, &out)
+		var bare orgcal.Event
+		if client.Request(ctx, token, "POST", path, w.body, &bare) == nil {
+			s.log.Warn("Google refused the guests on a calendar copy; it lists them in its description only", "user", w.row.UserID, "event", w.row.EventID)
+			return bare, true, nil
+		}
 	}
-	return out, err
+	return out, false, err
 }
 
 // copyFailed logs a failed copy write and reports whether the pass must stop (quota or a
@@ -305,6 +305,9 @@ func (s *Server) copyOccurrences(ctx context.Context, e store.OrgEvent, base org
 		if t, err := time.Parse(time.RFC3339Nano, key); err == nil {
 			key = t.UTC().Format(time.RFC3339)
 		}
+		if copyExdate(key, base.Start) == "" {
+			continue // no usable original start: leave the series as it is
+		}
 		if g.Status == "cancelled" {
 			out[key] = nil
 			continue
@@ -321,6 +324,9 @@ func (s *Server) copyOccurrences(ctx context.Context, e store.OrgEvent, base org
 // copyExdate excludes the occurrence that originally started at key from a series copy.
 func copyExdate(key string, start orgcal.Time) string {
 	if len(key) == len("2006-01-02") {
+		if _, err := time.Parse("2006-01-02", key); err != nil {
+			return ""
+		}
 		return "EXDATE;VALUE=DATE:" + strings.ReplaceAll(key, "-", "")
 	}
 	zone := start.TimeZone
@@ -331,6 +337,9 @@ func copyExdate(key string, start orgcal.Time) string {
 	if err != nil {
 		loc = orgTZ()
 	}
-	t, _ := time.Parse(time.RFC3339, key)
+	t, err := time.Parse(time.RFC3339, key)
+	if err != nil || t.IsZero() {
+		return ""
+	}
 	return "EXDATE;TZID=" + zone + ":" + t.In(loc).Format("20060102T150405")
 }

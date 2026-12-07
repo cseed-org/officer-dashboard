@@ -24,7 +24,7 @@ func TestCalendarCopyLifecycle(t *testing.T) {
 		t.Fatal(c.Summary, c.Description, c.Start)
 	}
 	imports := f.writes("POST", "/events/import")
-	if len(imports) != 1 || imports[0].Body["iCalUID"] == "" || !strings.HasPrefix(imports[0].Path, "/calendars/"+cal+"/") {
+	if len(imports) != 1 || imports[0].Body["iCalUID"] == "" || !strings.HasPrefix(imports[0].Path, "/calendars/"+cal+"/") || imports[0].Query != "sendUpdates=none" {
 		t.Fatal(imports)
 	}
 	// Nothing changed: no writes on later passes.
@@ -38,6 +38,11 @@ func TestCalendarCopyLifecycle(t *testing.T) {
 	e.syncOrg(time.Minute)
 	if c = e.onlyCopy(f, cal); c.Summary != "[CSEED] Sponsor call v2" {
 		t.Fatal(c.Summary)
+	}
+	for _, w := range f.writes("POST", "/events/import") {
+		if w.Query != "sendUpdates=none" { // every import, updates included
+			t.Fatal(w.Query)
+		}
 	}
 	// Uninvited: the copy goes.
 	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"invitees": []any{map[string]any{"kind": "email", "ref": "guest@example.org"}}}, e.officer()))
@@ -183,5 +188,118 @@ func TestCalendarCopyQuota(t *testing.T) {
 	e.syncOrg(2 * time.Hour)
 	if n := len(e.copies(f, cal)); n != 3 {
 		t.Fatal("copies did not catch up", n)
+	}
+}
+
+// One copy Google refuses with guests is written without them; the others keep theirs.
+func TestCalendarCopyGuestFallbackIsPerCopy(t *testing.T) {
+	e, f := orgGoogleEnv(t, personalOn)
+	f.mu.Lock()
+	f.refuseCopyGuest = "bad@example.org"
+	f.mu.Unlock()
+	cal := calendarOfficer(t, e)
+	e.meeting(map[string]any{"calendarKey": "internal", "title": "Bad guest", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}, map[string]any{"kind": "email", "ref": "bad@example.org"}}})
+	e.meeting(map[string]any{"calendarKey": "internal", "title": "Good guest", "startsAt": "2026-11-25T18:00:00Z", "endsAt": "2026-11-25T19:00:00Z", "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}, map[string]any{"kind": "email", "ref": "guest@example.org"}}})
+	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+e.scalar(`SELECT id FROM org_cal_events WHERE title='Good guest'`).(string), map[string]any{"location": "Room 1"}, e.officer()))
+	e.syncOrg(time.Minute)
+	for _, c := range e.copies(f, cal) {
+		switch {
+		case strings.HasSuffix(c.Summary, "Bad guest") && (len(c.Attendees) != 0 || !strings.Contains(c.Description, "bad@example.org")):
+			t.Fatal("bad copy", c.Attendees, c.Description)
+		case strings.HasSuffix(c.Summary, "Good guest") && (len(c.Attendees) != 1 || c.Location != "Room 1"):
+			t.Fatal("a bad event disabled guests on another copy", c.Attendees)
+		}
+	}
+}
+
+// A 400 that is not about guests fails the write (retried next pass) instead of being
+// hidden by writing the copy without guests.
+func TestCalendarCopyOther400Fails(t *testing.T) {
+	e, f := orgGoogleEnv(t, personalOn)
+	cal := calendarOfficer(t, e)
+	f.mu.Lock()
+	f.failImports = true
+	f.mu.Unlock()
+	e.meeting(map[string]any{"calendarKey": "internal", "title": "Retry", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}, map[string]any{"kind": "email", "ref": "guest@example.org"}}})
+	if n := e.scalar(`SELECT count(*) FROM org_cal_copies`); n != int64(0) || len(f.writes("POST", "/events/import")) != 2 {
+		t.Fatal("a failed copy was recorded", n)
+	}
+	f.mu.Lock()
+	f.failImports = false
+	f.mu.Unlock()
+	e.syncOrg(time.Minute)
+	if c := e.onlyCopy(f, cal); len(c.Attendees) != 1 {
+		t.Fatal("guests dropped after an unrelated 400", c.Attendees)
+	}
+}
+
+func TestCalendarCopyExdateNeedsAStart(t *testing.T) {
+	start := orgcal.Time{DateTime: "2026-11-03T10:00:00-08:00", TimeZone: "America/Los_Angeles"}
+	for _, key := range []string{"", "0001-01-01T00:00:00Z", "not a time", "2026-13-45"} {
+		if v := copyExdate(key, start); v != "" {
+			t.Fatal(key, v)
+		}
+	}
+	if v := copyExdate("2026-11-10T18:00:00Z", start); v != "EXDATE;TZID=America/Los_Angeles:20261110T100000" {
+		t.Fatal(v)
+	}
+}
+
+// Offboarding keeps copies untouched while the calendar exists, then drops the rows when
+// the calendar is deleted 30 days later.
+func TestCalendarCopyOffboarding(t *testing.T) {
+	e, f := orgGoogleEnv(t, personalOn)
+	cal := calendarOfficer(t, e)
+	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Offboard", "startsAt": "2027-02-24T18:00:00Z", "endsAt": "2027-02-24T19:00:00Z", "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
+	e.onlyCopy(f, cal)
+	e.mustOK(e.do("PATCH", "/api/admin/users/user-priya", map[string]any{"active": false}, e.as("user-leadership")))
+	e.syncOrg(time.Minute)
+	f.clear()
+	e.mustOK(e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"title": "Offboard v2"}, e.owner()))
+	e.syncOrg(24 * time.Hour)
+	if n := len(f.writes("POST", "/calendars/"+cal+"/events")) + len(f.writes("DELETE", "/calendars/"+cal+"/events")); n != 0 {
+		t.Fatal("touched copies of an offboarded officer", n)
+	}
+	if c := e.onlyCopy(f, cal); c.Summary != "[Internal] Offboard" {
+		t.Fatal(c.Summary)
+	}
+	if n := e.scalar(`SELECT count(*) FROM org_cal_copies`); n != int64(1) {
+		t.Fatal("rows dropped early", n)
+	}
+	e.syncOrg(30 * 24 * time.Hour)
+	f.mu.Lock()
+	_, exists := f.personal[cal]
+	f.mu.Unlock()
+	if exists || e.scalar(`SELECT count(*) FROM org_cal_copies`) != int64(0) {
+		t.Fatal("calendar or copy rows kept after deletion", exists)
+	}
+}
+
+func TestCalendarCopyInboundAddresses(t *testing.T) {
+	e, _ := orgGoogleEnv(t, personalOn)
+	calendarOfficer(t, e)
+	got, err := e.srv.inboundAddresses(t.Context(), []string{"user-priya@officer-calendar.invalid", "ghost@officer-calendar.invalid", "guest@example.org"})
+	if err != nil || strings.Join(got, ",") != "priya@example.org,,guest@example.org" {
+		t.Fatal(got, err)
+	}
+}
+
+// The dashboard-only address never shows: not in the API, the org event or a copy.
+func TestCalendarCopyHidesDashboardAddress(t *testing.T) {
+	e, f := orgGoogleEnv(t, personalOn)
+	cal := calendarOfficer(t, e)
+	e.exec(`UPDATE users SET name='' WHERE id='user-priya'`)
+	id := e.meeting(map[string]any{"calendarKey": "internal", "title": "Hidden", "startsAt": "2026-11-24T18:00:00Z", "endsAt": "2026-11-24T19:00:00Z", "invitees": []any{map[string]any{"kind": "user", "ref": "user-priya"}}})
+	e.syncOrg(time.Minute)
+	r := e.mustOK(e.get("/api/orgcal/events?from=2026-11-24&to=2026-11-25", e.as("user-priya")))
+	g, _ := f.event("internal", e.orgGoogleID(id))
+	c := e.onlyCopy(f, cal)
+	for where, text := range map[string]string{"api": string(r.Raw), "org event": g.Description, "copy": c.Description} {
+		if strings.Contains(text, "officer-calendar.invalid") {
+			t.Fatal(where, text)
+		}
+	}
+	if r.str("events", 0, "attendees", 0, "email") != "priya@example.org" || !strings.Contains(c.Description, "No reply (1): priya@example.org") {
+		t.Fatal(string(r.Raw), c.Description)
 	}
 }

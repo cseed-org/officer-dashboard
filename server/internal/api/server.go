@@ -110,8 +110,6 @@ type Server struct {
 	host   string // APP_URL host, for the Origin check
 	// hostWarned is set once a proxied request named another host (withForwardedHostCheck).
 	hostWarned atomic.Bool
-	// copyNoGuests is set once Google refuses guests on a CSEED calendar copy (orgcal_copies.go).
-	copyNoGuests atomic.Bool
 	// relaySeen holds the setup states whose code page was shown, and startedAt is when this
 	// server was built: setup states minted before it are refused (setuprelay.go).
 	relaySeen relaySeen

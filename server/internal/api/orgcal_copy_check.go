@@ -63,6 +63,7 @@ func (s *Server) CheckCalendarCopy(ctx context.Context, out io.Writer) (result e
 	start := s.now().Add(24 * time.Hour).Truncate(time.Minute)
 	id := fmt.Sprintf("c5eedc0py%x", s.now().UnixNano())
 	people := []store.OrgAttendee{{Email: account.Email}, {Email: guest}}
+	dropped := false
 	write := func(guestStatus string, seq int64) (orgcal.Event, error) {
 		status := map[string]string{account.Email: "accepted", guest: guestStatus}
 		w := copyWant{row: store.OfficerCopy{CalendarID: cal.ID}, body: copyEvent{ICalUID: id + "@cseed-copy", Sequence: seq}}
@@ -77,7 +78,9 @@ func (s *Server) CheckCalendarCopy(ctx context.Context, out io.Writer) (result e
 		for _, p := range people {
 			w.body.Attendees = append(w.body.Attendees, orgcal.Attendee{Email: p.Email, ResponseStatus: status[p.Email]})
 		}
-		return s.writeCopy(ctx, client, token, w)
+		out, d, err := s.writeCopy(ctx, client, token, w)
+		dropped = d
+		return out, err
 	}
 	// check reads the copy back: guests with their answers, or (Google refused guests) the
 	// description fallback naming them.
@@ -86,7 +89,7 @@ func (s *Server) CheckCalendarCopy(ctx context.Context, out io.Writer) (result e
 		if err != nil {
 			return fail(label, err)
 		}
-		if s.copyNoGuests.Load() {
+		if dropped {
 			if len(g.Attendees) == 0 && strings.Contains(g.Description, block) {
 				pass(label + " (Google refused guests: description fallback)")
 				return nil
@@ -113,9 +116,9 @@ func (s *Server) CheckCalendarCopy(ctx context.Context, out io.Writer) (result e
 	}()
 	seq := s.now().Unix()
 	if _, err = write("tentative", seq); err != nil {
-		return fail("import copy with guests", err)
+		return fail("import copy with guests sendUpdates=none", err)
 	}
-	pass("import copy with guests")
+	pass("import copy with guests sendUpdates=none")
 	if err = check("copy keeps guest answers", "tentative", "Maybe (1): "+guest); err != nil {
 		return err
 	}
