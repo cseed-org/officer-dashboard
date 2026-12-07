@@ -129,8 +129,13 @@ manifest, at most three waiting. The dashboard, which holds the Drive sign-in, u
 each waiting file to `Backups/monthly/` (or `Backups/weekly/`), verifies Drive's stored
 size and sha256, and only then deletes its local copy. Uploads are idempotent (a file
 already in Drive under the same name and sha is only deleted locally) and retried hourly
-after quota, rate-limit or network failures; failures and any snapshot waiting over 36
-hours alert on Discord. After each verified upload the uploader keeps the newest 12 copies
+after quota, rate-limit or network failures. Upload failures alert on Discord.
+`drive-backup-stuck` fires only for snapshots older than 36 hours that remain queued
+after a pass because Drive is disconnected or the current pass's upload failed.
+An old snapshot that uploads successfully does not trigger it, even if retention fails
+and the pair stays in the outbox for retry; retention failures have their own alert.
+Permanent upload failures are alerted and set aside, rather than reported as stuck.
+After each verified upload the uploader keeps the newest 12 copies
 in the current schedule's folder. It never deletes from another folder, so
 `Backups/daily/`, written before 0.19.0, is no longer pruned: delete it by hand once you
 no longer need it. `entrypoint.sh` keeps every `BACKUP_*` variable out of the app, both
