@@ -485,14 +485,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
             Delete
           </a>
         </div>
-        <HostRow hosts={e.hostProfiles} />
-        {!e.hostTeams.length && (
-          <p class="flush">
-            <span class="badge badge--off" data-needs-team>
-              Needs a host team
-            </span>
-          </p>
-        )}
+        <HostRow hosts={e.hostProfiles} needsTeam={!e.hostTeams.length} />
       </div>
 
       <LumaSlot where="event" event={e} />

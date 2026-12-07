@@ -19,6 +19,7 @@
 .host-face--lead {box-shadow:0 0 0 2px var(--surface), 0 0 0 4px var(--accent);position:relative;z-index:1;}
 .host-more {width:32px;height:32px;background:var(--sunken);font-size:12px;font-weight:600;font-family:var(--mono);}
 .host-summary {margin-left:12px;font-size:13px;}
+.host-needs-team {margin-left:12px;}
 .host-list-wrap {display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--dur-2) var(--ease-out);}
 .host-row.is-open .host-list-wrap {grid-template-rows:1fr;}
 .host-list {overflow:hidden;margin:0;padding:0;list-style:none;min-height:0;}

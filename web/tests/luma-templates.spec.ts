@@ -252,7 +252,7 @@ test.describe('luma screenshots', () => {
     counts: plusStatus.guests,
   };
   for (const width of [1440, 390]) for (const theme of ['light', 'dark'] as const) {
-    test(`luma ${width} ${theme}`, async ({ page }, info) => {
+    test(`luma ${width} ${theme}`, async ({ page, request }, info) => {
       test.skip(info.project.name !== 'desktop', 'capture each size once');
       await page.setViewportSize({ width, height: 900 });
       await useTheme(page, theme);
@@ -301,6 +301,8 @@ test.describe('luma screenshots', () => {
             for (let i = 0; i < Math.min(5, await options.count()); i++) await options.nth(i).click();
             await page.keyboard.press('Escape');
           }
+          // Closed shots without a focus ring, so Free and Plus match.
+          await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
           await scrollDrawerTo(page, 'dialog[open] .field:has(#ev-host)');
           await page.waitForTimeout(300);
           await page.screenshot({ path: shot(`editor-hosts-${plan}`), animations: 'disabled' });
@@ -311,6 +313,7 @@ test.describe('luma screenshots', () => {
           if (plan === 'free') {
             // No Luma: the same host fields.
             await editor.getByLabel('No Luma for this event').check();
+            await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
             await scrollDrawerTo(page, 'dialog[open] .field:has(#ev-host)');
             await page.waitForTimeout(300);
             await page.screenshot({ path: shot('editor-hosts-noluma'), animations: 'disabled' });
@@ -353,6 +356,30 @@ test.describe('luma screenshots', () => {
           await page.screenshot({ path: shot('event-unavailable'), animations: 'disabled' });
         } finally {
           await page.request.delete(`/api/events/${id}`);
+        }
+        // An event a Luma ingest made with no host team: the list row and the event panel.
+        if ((width === 1440 && theme === 'light') || (width === 390 && theme === 'dark')) {
+          const stamp = Date.now().toString(36);
+          const issued = await page.request.post('/api/admin/tokens', { data: { name: `shots ingest ${stamp}`, scopes: ['ingest:luma'] } }).then((r) => r.json());
+          const lumaId = `evt-shot-${stamp}`;
+          const made = await request.post('/api/ingest/luma', { headers: { authorization: `Bearer ${issued.plaintext}` }, data: { event: { lumaId, name: 'Spring Gala', startsAt: inDays(12), location: 'Husky Union Building' }, guests: [] } });
+          expect(made.ok(), `ingest → ${made.status()}`).toBe(true);
+          const found = await page.request.get('/api/events?q=Spring%20Gala').then((r) => r.json());
+          const gala = found.items.find((e: { lumaId: string | null }) => e.lumaId === lumaId).id as string;
+          try {
+            await page.goto('/events?q=Spring%20Gala');
+            await settle(page);
+            await expect(page.locator('[data-needs-team]').first()).toBeVisible();
+            await page.screenshot({ path: shot('events-needs-team-list'), animations: 'disabled' });
+            await page.goto(`/events?id=${gala}`);
+            await settle(page);
+            await page.locator('dialog[open] [data-needs-team]').scrollIntoViewIfNeeded();
+            await page.waitForTimeout(300);
+            await page.screenshot({ path: shot('events-needs-team-detail'), animations: 'disabled' });
+          } finally {
+            await page.request.delete(`/api/events/${gala}`);
+            await page.request.delete(`/api/admin/tokens/${issued.token.id}`);
+          }
         }
       } finally {
         await setPlan(page, 'none');
