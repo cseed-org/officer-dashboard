@@ -76,6 +76,7 @@ export default function FinanceView({ me }: { me: CurrentUser }) {
 
       <Drawer
         id="request-panel"
+        record="id"
         open={!!openId}
         onClose={() => {
           setFlash({});

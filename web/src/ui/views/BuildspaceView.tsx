@@ -7,7 +7,7 @@ import { BUILDSPACE_STAGES, BUILDSPACE_TRACKS } from "../../core/constants";
 import type { BuildspaceData, BuildspaceProject } from "../../lib/contracts";
 import { useApi } from "../../lib/api/useApi";
 import { fmtDate, fmtShort } from "../../lib/format";
-import { setParams, useSearch } from "../../lib/nav";
+import { currentParams, setParams, useSearch } from "../../lib/nav";
 import { Async, Empty, Notice } from "../components/states";
 import { Badge, Tabs } from "../components/kit";
 import { plural } from "../../lib/format";
@@ -790,7 +790,7 @@ function BuildspaceContent({
       <PersonDrawer
         open={!!qs.get("person") && !form}
         onClose={() => {
-          const current = new URLSearchParams(location.search);
+          const current = currentParams();
           if (!current.has("edit") && !current.has("new")) personDrawer.close();
         }}
         id="buildspace-person"
@@ -842,7 +842,7 @@ function BuildspaceContent({
           !!form || (!qs.get("person") && !!qs.get("project"))
         }
         onClose={() => {
-          const current = new URLSearchParams(location.search);
+          const current = currentParams();
           if (current.has("person") && !current.has("edit") && !current.has("new")) return;
           // Leaving a builder form steps back to the profile it came from; everything else
           // (project, project edit, new record) closes back to the list (R-4, F-2).
@@ -850,6 +850,7 @@ function BuildspaceContent({
           else close();
         }}
         id="buildspace-detail"
+        record={form ? undefined : "project"}
         size="lg"
         title={
           form

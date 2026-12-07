@@ -12,9 +12,9 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { personHue } from '../../lib/colors';
 import { fmtDate, fmtRange } from '../../lib/format';
-import { setParams, useSearch } from '../../lib/nav';
+import { currentParams, setParams, useSearch } from '../../lib/nav';
 import type { PersonActivityItem } from '../../lib/contracts';
-import { Drawer } from './Drawer';
+import { Drawer, DrawerPageButtons } from './Drawer';
 import { Icon, type IconName } from './Icon';
 import { Tabs } from './kit';
 import { Avatar } from './people';
@@ -41,14 +41,14 @@ export function usePersonParam(legacy?: string) {
   }, [old]);
   const personId = search.get('person') ?? (old || null);
   const open = (id: string) => {
-    if (new URLSearchParams(location.search).get('person') === id) return;
-    const replace = new URLSearchParams(location.search).has('person');
+    if (currentParams().get('person') === id) return;
+    const replace = currentParams().has('person');
     const marked = history.state?.[MARK];
     setParams({ person: id }, { replace });
     if (!replace || marked) history.replaceState({ ...(history.state ?? {}), [MARK]: true }, '', location.href);
   };
   const close = () => {
-    if (!new URLSearchParams(location.search).has('person')) return; // Back already closed it
+    if (!currentParams().has('person')) return; // Back already closed it
     if (history.state?.[MARK]) history.back();
     else setParams({ person: null }, { replace: true });
   };
@@ -234,6 +234,7 @@ export function PersonDrawer<K extends string>({
   tabs,
   status,
   dismissible = true,
+  record = 'person',
 }: {
   open: boolean;
   onClose: () => void;
@@ -252,6 +253,8 @@ export function PersonDrawer<K extends string>({
   /** Replaces the tabs while the person loads or fails to (Loading / ErrorState). */
   status?: ComponentChildren;
   dismissible?: boolean;
+  /** The query parameter naming the person, for the full page (Drawer `record`). */
+  record?: string;
 }) {
   const [tab, setTab] = useState<K | null>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -264,9 +267,12 @@ export function PersonDrawer<K extends string>({
   const close = (e: Event) => (e.currentTarget as HTMLElement).closest('dialog')?.close();
 
   return (
-    <Drawer open={open} onClose={onClose} id={id} title={name} bare className="person-drawer" dismissible={dismissible}>
+    <Drawer open={open} onClose={onClose} id={id} title={name} bare className="person-drawer" dismissible={dismissible} record={record}>
       <div class="person-scroll" ref={body} data-person={personKey}>
         <div class="person-band" data-hue={personHue(personKey)} aria-hidden="true" />
+        <div class="person-tools">
+          <DrawerPageButtons />
+        </div>
         <button type="button" class="icon-btn person-close" aria-label="Close" disabled={!dismissible} onClick={close}>
           <Icon name="close" />
         </button>

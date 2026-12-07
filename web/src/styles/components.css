@@ -718,6 +718,30 @@ a.stat-tile[data-pressed="true"] {border-color:var(--text);}
    clears this once /api/me/prefs answers, or after 1.5s), so it never jumps. */
 html[data-sidebar-wait] .app {visibility:hidden;}
 
+/* Side panels (Drawer.tsx): a drag handle on the left edge (desktop + tablet; phones keep the
+   full-screen sheet) and the width saved per panel. Dragging past 85% previews the full page. */
+.drawer-tools {display:flex;align-items:center;gap:2px;flex:none;}
+.drawer-resize {display:none;}
+@media (min-width: 768px) {
+  dialog.drawer.is-sized {width:min(var(--drawer-w), 85vw);}
+  dialog.drawer.is-snap {width:calc(100vw - var(--sidebar));}
+  .drawer-resize {display:block;position:absolute;z-index:2;top:0;bottom:0;left:0;width:8px;cursor:col-resize;touch-action:none;}
+  .drawer-resize::after {content:'';position:absolute;top:0;bottom:0;left:0;width:2px;background:transparent;transition:background-color var(--dur-1) ease;}
+  .drawer-resize:hover::after, .drawer-resize:focus-visible::after, .drawer.is-resizing .drawer-resize::after {background:var(--brand);}
+  .drawer-resize:focus-visible {outline:none;}
+  .drawer.is-resizing, .drawer.is-resizing * {cursor:col-resize !important;user-select:none;}
+  .drawer.is-resizing {transition:none;}
+  .drawer-snap-hint {position:absolute;top:50%;left:16px;transform:translateY(-50%);padding:6px 10px;border-radius:var(--radius-control);background:var(--accent);color:var(--accent-ink);font-size:.8125rem;white-space:nowrap;pointer-events:none;}
+}
+/* A record's own link (/events/<id>): the panel's dialog shows in the page, non-modal, at a
+   readable width, and the rest of the page is hidden. */
+.main:has(.drawer--page[open]) :not(:has(.drawer--page[open]), .drawer--page, .drawer--page *) {display:none;}
+dialog.drawer.drawer--page {position:static;inset:auto;width:100%;max-width:880px;height:auto;max-height:none;margin:0 auto;padding:0;border:0;border-radius:0;box-shadow:none;background:transparent;overflow:visible;animation:none;transition:none;}
+.drawer--page .drawer-inner {height:auto;}
+.drawer--page .drawer-head {padding:0 0 12px;}
+.drawer--page .drawer-head h2 {font-size:1.75rem;}
+.drawer--page .drawer-body {padding:0 0 32px;overflow:visible;}
+
 /* V0.10 sidebar People folder. Height animates with the grid 1fr -> 0fr trick (no measuring);
    base.css removes the transitions under prefers-reduced-motion. */
 .nav-folder {display:block;}

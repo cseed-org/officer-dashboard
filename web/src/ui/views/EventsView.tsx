@@ -373,7 +373,7 @@ export default function EventsView() {
 
       {health && state.status === 'ready' && <EventHealth e={health} />}
 
-      <Drawer id="event-panel" open={!!openId} onClose={() => openId && setParams({ id: null })} title={title} eyebrow="event" size="lg">
+      <Drawer id="event-panel" record="id" open={!!openId} onClose={() => openId && setParams({ id: null })} title={title} eyebrow="event" size="lg">
         {openId && <EventDetail key={openId} id={openId} onChanged={reload} onTitle={setTitle} />}
       </Drawer>
 

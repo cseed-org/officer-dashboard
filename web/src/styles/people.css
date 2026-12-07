@@ -147,6 +147,10 @@
   background: linear-gradient(135deg, color-mix(in srgb, var(--hue) 24%, var(--surface)), color-mix(in srgb, var(--hue) 6%, var(--surface)));
 }
 .person-close {position: absolute; top: 10px; right: 10px; z-index: 1; background: color-mix(in srgb, var(--surface) 72%, transparent);}
+.person-tools {position: absolute; top: 10px; right: 54px; z-index: 1; display: flex; gap: 4px;}
+.person-tools .icon-btn {background: color-mix(in srgb, var(--surface) 72%, transparent);}
+.drawer--page .person-scroll {overflow: visible;}
+.drawer--page .person-band {border-radius: var(--radius-card);}
 .person-hero {position: relative; display: flex; flex-direction: column; gap: 10px; padding: 0 24px 16px; margin-top: -40px;}
 .person-hero .avatar {border: 4px solid var(--surface); box-sizing: content-box; margin-left: -4px;}
 .person-id {display: flex; flex-direction: column; gap: 2px; min-width: 0;}

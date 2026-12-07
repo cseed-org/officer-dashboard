@@ -320,11 +320,11 @@
   .dlink {width:36px;height:36px;}
   .design-filter {min-height:40px;}
   /* Bottom sheet */
-  #design-detail.drawer {margin:auto 0 0;width:100vw;height:auto;max-height:90dvh;border:0;border-radius:20px 20px 0 0;box-shadow:0 -20px 40px -20px rgb(0 0 0 / .4);}
-  #design-detail.drawer[open] {animation:sheet-in var(--dur-3) var(--ease-out);}
-  #design-detail .drawer-inner {max-height:90dvh;}
-  #design-detail .drawer-inner::before {content:'';display:block;width:40px;height:5px;margin:8px auto 0;border-radius:3px;background:var(--line);}
-  #design-detail .drawer-head {padding-top:10px;}
+  #design-detail.drawer:not(.drawer--page) {margin:auto 0 0;width:100vw;height:auto;max-height:90dvh;border:0;border-radius:20px 20px 0 0;box-shadow:0 -20px 40px -20px rgb(0 0 0 / .4);}
+  #design-detail.drawer:not(.drawer--page)[open] {animation:sheet-in var(--dur-3) var(--ease-out);}
+  #design-detail:not(.drawer--page) .drawer-inner {max-height:90dvh;}
+  #design-detail:not(.drawer--page) .drawer-inner::before {content:'';display:block;width:40px;height:5px;margin:8px auto 0;border-radius:3px;background:var(--line);}
+  #design-detail:not(.drawer--page) .drawer-head {padding-top:10px;}
   .design-next {flex:1 1 100%;margin-left:0;min-height:44px;justify-content:center;}
   .dlinks--full {width:100%;}
   .dlinks--full .dlink-wrap {flex:1 1 100%;min-width:0;}
