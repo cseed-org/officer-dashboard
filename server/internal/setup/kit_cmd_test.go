@@ -972,3 +972,36 @@ func TestKitSaysTheRecipientWasWrittenWhenItDoesNotReadBack(t *testing.T) {
 		t.Error("tells the admin to destroy a key that is now in use")
 	}
 }
+
+// Review F-1 of #234: a post-quantum recipient (age-keygen's default on age 1.4 and later)
+// is refused by `setup kit` and `setup host`, naming the cause and `age-keygen -pq=false`.
+func TestPostQuantumRecipientIsRefusedWithTheFix(t *testing.T) {
+	pq, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rcpt := pq.Recipient().String()
+	check := func(t *testing.T, code int, stderr string) {
+		t.Helper()
+		if code != 2 {
+			t.Fatalf("exit %d\n%s", code, stderr)
+		}
+		for _, want := range []string{"post-quantum", "age-keygen -pq=false", "age 1.3 or older"} {
+			if !strings.Contains(stderr, want) {
+				t.Errorf("%q does not say %q", stderr, want)
+			}
+		}
+	}
+	t.Run("kit", func(t *testing.T) {
+		dir, _ := kitDir(t)
+		res := runKitTest(t, dir, kitOpts{}, nil, "--age-recipient", rcpt)
+		check(t, res.code, res.stderr)
+		if res.events != nil || len(res.keys) != 0 {
+			t.Errorf("the run went on: events %v, %d keys", res.events, len(res.keys))
+		}
+	})
+	t.Run("host", func(t *testing.T) {
+		r := hostCmd(t, &memOwner{}, "", "--deploy-dir", deployDir(t), "--age-recipient", rcpt)
+		check(t, r.code, r.stderr)
+	})
+}

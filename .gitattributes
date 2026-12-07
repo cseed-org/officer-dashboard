@@ -10,3 +10,5 @@ web/src/lib/endpoints.generated.ts text eol=lf
 # "Source code" archives (scripts/release-package.mjs, docs/releases.md).
 docs/evidence export-ignore
 web/design/**/*.png export-ignore
+# age files are binary; a CRLF checkout would break their MAC (dashboard-backup testdata).
+*.age binary

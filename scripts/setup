@@ -784,8 +784,15 @@ def cmd_kit(deploy, opts, rest):
                              'as exposed and make a new one. Nothing was written.')
         if rest:
             raise SetupError('kit takes only --age-recipient age1... and --only-list. See `scripts/setup kit -h`.')
+        if opts.age_recipient.lower().startswith('age1pq1'):
+            # age-keygen makes post-quantum keys by default from age 1.4 (review F-1 of #234).
+            raise SetupError('--age-recipient is a post-quantum age recipient (age1pq1...), which dashboard backups do not '
+                             'use: they take only a classic age1... recipient. age 1.4 and later make post-quantum keys '
+                             'unless told not to: make the key with `age-keygen -pq=false -o dashboard.agekey` (on age 1.3 '
+                             'or older, plain `age-keygen -o dashboard.agekey` makes the same kind), then pass the age1... '
+                             'recipient it prints.')
         raise SetupError('--age-recipient must be an age recipient: age1 followed by 58 lower-case characters, the public '
-                         'key age-keygen prints.')
+                         'key age-keygen -pq=false prints.')
     if opts.only_list and opts.age_recipient:
         raise SetupError('--only-list writes nothing, so it takes no --age-recipient')
     if not (deploy / 'prod-image.env').exists():
@@ -1017,7 +1024,7 @@ def parser():
                               'age reads it. An existing BACKUP_AGE_RECIPIENT is never changed. Secrets are shown only on a '
                               'terminal, after you confirm the screen is private.')
     quiet_errors(k)
-    k.add_argument('--age-recipient', metavar='age1...', help='the public recipient of a key you made with age-keygen (recommended)')
+    k.add_argument('--age-recipient', metavar='age1...', help='the public recipient of a key you made with age-keygen -pq=false (recommended)')
     k.add_argument('--only-list', action='store_true', help='print what the kit holds and where, without any value')
     sub.add_parser('verify', allow_abbrev=False, help='check that the finished install works; changes nothing',
                    epilog='Run it once the stack is up and `discord connect` is done. It reads the host files, the '

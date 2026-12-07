@@ -104,6 +104,9 @@ func runHost(_ context.Context, args []string, deps Deps) int {
 	if dryRun && yes {
 		return usageErr("--dry-run and --yes contradict each other")
 	}
+	if kit.IsPostQuantumRecipient(age) {
+		return usageErr("--age-recipient: %v", kit.ErrPostQuantumRecipient)
+	}
 	for _, c := range []struct {
 		value, flag string
 		re          *regexp.Regexp
@@ -299,7 +302,7 @@ func planHost(deps Deps, in hostInputs) (p *hostfiles.Plan, generatedBearer bool
 	pl.Hint("BACKUP_SINK_URL", "pass --app-url or --backup-hostname")
 	pl.Hint("DISCORD_CLIENT_ID", "pass --discord-client-id (Discord Developer Portal → your app → OAuth2)")
 	pl.Hint("BOOTSTRAP_OWNER_DISCORD_ID", "pass --owner-discord-id (fresh-install.md step 3)")
-	pl.Hint("BACKUP_AGE_RECIPIENT", "pass --age-recipient age1… (age-keygen on the recovery workstation, fresh-install.md step 4)")
+	pl.Hint("BACKUP_AGE_RECIPIENT", "pass --age-recipient age1… (age-keygen -pq=false on the recovery workstation, fresh-install.md step 4)")
 
 	// BACKUP_AGE_RECIPIENT is read the strict way the recovery kit reads it (review F-2 of
 	// #133): a recipient already there, in any spelling, is never planned over, and a line

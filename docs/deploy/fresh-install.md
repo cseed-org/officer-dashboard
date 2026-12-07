@@ -584,8 +584,11 @@ There are two ways. Pick one.
 4. Only then does it write `BACKUP_AGE_RECIPIENT`, which turns backups on.
 
 **The stricter way: the private key never touches the host.** On a separate computer
-with the `age` tool, run `age-keygen -o dashboard.agekey`, keep that file offline with
-a second copy, and copy the `age1…` recipient it prints. Then on the host:
+with the `age` tool, run `age-keygen -pq=false -o dashboard.agekey`, keep that file
+offline with a second copy, and copy the `age1…` recipient it prints. Backups take only
+this classic key. From age 1.4, plain `age-keygen` makes a post-quantum `age1pq1…` key,
+which setup refuses. On age 1.3 or older, plain `age-keygen -o dashboard.agekey` makes
+the classic key (age 1.2 and older have no `-pq` flag). Then on the host:
 
 ```sh
 <install-dir>/scripts/setup kit --age-recipient <the age1… recipient>
@@ -593,7 +596,9 @@ a second copy, and copy the `age1…` recipient it prints. Then on the host:
 
 It prints a short encrypted block. On the other computer, run
 `age -d -i dashboard.agekey`, paste the block, end the input (Ctrl-D on Linux and
-macOS; Ctrl-Z then Enter on Windows), and type back the code it prints.
+macOS; Ctrl-Z then Enter on Windows), and type back the code it prints. age 1.4 and
+later first warn that the file "could be decrypted by a future quantum computer"; that
+is expected for these keys, and a restore prints the same warning.
 
 *You should see, either way,* a paragraph beginning "Setup restarted nothing", then a
 numbered list headed **"The rest of the recovery kit"**. That is a successful end, not
@@ -945,7 +950,8 @@ off and its custom domain attached last. No Node is needed on any machine. Step 
 does item 1, and step H does item 7's checks. The items below stay the way to do
 it by hand.
 
-1. On the recovery workstation, run `age-keygen -o dashboard.agekey`.
+1. On the recovery workstation, run `age-keygen -pq=false -o dashboard.agekey`
+   (plain `age-keygen` on age 1.3 or older; see step 4 of the setup).
    Save the private identity in offline recovery storage with a second offline copy.
    Copy only its printed `age1…` public recipient into `BACKUP_AGE_RECIPIENT`.
 2. Create a D1 database named `dashboard-backups`. Check account capacity using

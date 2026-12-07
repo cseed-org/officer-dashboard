@@ -26,8 +26,10 @@ The recovery kit: everything a restore on a new machine needs, with where each i
 lives. Run it at the end of setup, in a terminal on the host.
 
   --age-recipient age1…  (recommended) you made the age key on the recovery workstation
-                         with age-keygen, so this host never sees the private key. Setup
-                         prints a short encrypted block to paste into ` + "`age -d -i <key file>`" + `
+                         with age-keygen -pq=false (plain age-keygen on age 1.3 or older:
+                         backups take only a classic age1… key), so this host never sees
+                         the private key. Setup prints a short encrypted block to paste
+                         into ` + "`age -d -i <key file>`" + `
                          there, and writes the recipient to backup.env only after you
                          type back the code it prints.
   (default)              setup makes the age key in memory and shows the private key once,
@@ -322,7 +324,8 @@ func (k *kitRun) generate() int {
 	if !k.inTerm || !k.outTerm {
 		return k.fail("making the backup key needs a terminal for both input and output: setup shows the private key once, on the screen, " +
 			"and never into a file, a pipe or a log. Nothing was written and no key was made. Run `scripts/setup kit` in a terminal, " +
-			"or make the key on the recovery workstation (age-keygen -o dashboard.agekey) and run `scripts/setup kit --age-recipient age1…`")
+			"or make the key on the recovery workstation (age-keygen -pq=false -o dashboard.agekey; plain age-keygen on age 1.3 or older) " +
+			"and run `scripts/setup kit --age-recipient age1…`")
 	}
 	stop := k.guard()
 	defer stop()
