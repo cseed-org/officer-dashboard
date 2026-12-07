@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"officerdashboard/internal/orgcal"
+	"officerdashboard/internal/store"
 )
 
 // calendarOfficer switches Priya to CSEED calendar mode and returns her calendar id.
@@ -389,5 +390,51 @@ func TestImportRequiresCalendarOwnerParticipation(t *testing.T) {
 				t.Fatalf("expected owner participation error, got %v", err)
 			}
 		})
+	}
+}
+
+func TestCopyGuestRetryQuotaHoldsBack(t *testing.T) {
+	calls := 0
+	google := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			w.WriteHeader(400)
+			_, _ = w.Write([]byte(`{"error":{"errors":[{"reason":"invalid"}]}}`))
+			return
+		}
+		w.WriteHeader(403)
+		_, _ = w.Write([]byte(`{"error":{"errors":[{"reason":"quotaExceeded"}]}}`))
+	}))
+	defer google.Close()
+	client := orgcal.Client{OAuth: &calendar.Google{APIBase: google.URL}}
+	s := Server{cfg: Config{Now: time.Now}}
+	w := copyWant{row: store.OfficerCopy{CalendarID: "officer@group.calendar.google.com"}}
+	w.body.Attendees = []orgcal.Attendee{{Email: "guest@example.com"}}
+	_, _, err := s.writeCopy(t.Context(), client, "token", w)
+	if calls != 2 || !orgcal.IsReason(err, "quotaExceeded") {
+		t.Fatalf("calls=%d err=%v, want the retry's quota error", calls, err)
+	}
+	if !s.copyFailed(t.Context(), err, w.row) || !s.orgQuotaHeld() {
+		t.Fatal("quota error on the guestless retry did not hold back the pass")
+	}
+}
+
+func TestFakeAllowsFloatingAllDayRecurrence(t *testing.T) {
+	const target = "officer@group.calendar.google.com"
+	fake := &orgFake{events: map[string][]orgcal.Event{}}
+	google := httptest.NewServer(http.HandlerFunc(fake.serve))
+	defer google.Close()
+	client := orgcal.Client{OAuth: &calendar.Google{APIBase: google.URL}}
+	b := copyEvent{ICalUID: "allday@example.com"}
+	b.Organizer = &orgcal.Person{Email: target}
+	b.Recurrence = []string{"RRULE:FREQ=WEEKLY;COUNT=3"}
+	b.Start, b.End = orgcal.Time{Date: "2026-12-07"}, orgcal.Time{Date: "2026-12-08"}
+	if err := client.Request(t.Context(), "token", "POST", orgcal.CalendarPath(target)+"/events/import", b, nil); err != nil {
+		t.Fatalf("all-day recurrence without timeZone: %v", err)
+	}
+	b.ICalUID = "timed@example.com"
+	b.Start, b.End = orgcal.Time{DateTime: "2026-12-07T10:00:00Z"}, orgcal.Time{DateTime: "2026-12-07T11:00:00Z"}
+	if err := client.Request(t.Context(), "token", "POST", orgcal.CalendarPath(target)+"/events/import", b, nil); !orgcal.IsStatus(err, 400) {
+		t.Fatalf("timed recurrence without timeZone: got %v, want 400", err)
 	}
 }

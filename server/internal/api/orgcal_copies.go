@@ -171,7 +171,8 @@ func (s *Server) syncOfficerCopies(ctx context.Context, client orgcal.Client, to
 // writeCopy imports (creates or updates) one private copy. If Google answers
 // 400 and the same copy without guests is accepted, that copy alone is written without
 // guests (dropped=true); its description block still lists who is coming. Other copies
-// keep their guests, and a 400 for another reason fails as it is.
+// keep their guests, and a 400 for another reason fails as it is, unless the retry hit a
+// quota or rate limit, which is returned instead so the pass holds back.
 func (s *Server) writeCopy(ctx context.Context, client orgcal.Client, token string, w copyWant) (out orgcal.Event, dropped bool, err error) {
 	// Google requires the destination calendar to organize or attend an import.
 	w.body.Organizer = &orgcal.Person{Email: w.row.CalendarID}
@@ -183,9 +184,11 @@ func (s *Server) writeCopy(ctx context.Context, client orgcal.Client, token stri
 	if orgcal.IsStatus(err, 400) && len(w.body.Attendees) > 0 {
 		w.body.Attendees = []orgcal.Attendee{}
 		var bare orgcal.Event
-		if client.Request(ctx, token, "POST", path, w.body, &bare) == nil {
+		if rerr := client.Request(ctx, token, "POST", path, w.body, &bare); rerr == nil {
 			s.log.Warn("Google refused the guests on a calendar copy; it lists them in its description only", "user", w.row.UserID, "event", w.row.EventID)
 			out, dropped, err = bare, true, nil
+		} else if quotaError(rerr) {
+			err = rerr // so copyFailed holds back the pass
 		}
 	}
 	if err == nil && out.ID == "" {
@@ -197,7 +200,7 @@ func (s *Server) writeCopy(ctx context.Context, client orgcal.Client, token stri
 // copyFailed logs a failed copy write and reports whether the pass must stop (quota or a
 // cancelled pass). Other failures are retried on the next pass.
 func (s *Server) copyFailed(ctx context.Context, err error, row store.OfficerCopy) bool {
-	if orgcal.IsReason(err, "quotaExceeded", "rateLimitExceeded", "userRateLimitExceeded") {
+	if quotaError(err) {
 		s.orgRunMu.Lock()
 		s.orgQuotaUntil = s.now().Add(time.Hour)
 		s.orgRunMu.Unlock()
@@ -208,6 +211,10 @@ func (s *Server) copyFailed(ctx context.Context, err error, row store.OfficerCop
 	}
 	s.log.Warn("calendar copy write retained for retry", "user", row.UserID, "event", row.EventID)
 	return false
+}
+
+func quotaError(err error) bool {
+	return orgcal.IsReason(err, "quotaExceeded", "rateLimitExceeded", "userRateLimitExceeded")
 }
 
 func (s *Server) orgQuotaHeld() bool {

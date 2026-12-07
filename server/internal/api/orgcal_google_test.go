@@ -88,14 +88,14 @@ func invalidImportField(body map[string]any) string {
 				return part + ".timeZone"
 			}
 		}
-		if len(event.Recurrence) > 0 && t.TimeZone == "" {
-			return part + ".timeZone"
-		}
-		if t.Date != "" {
+		if t.Date != "" { // all-day recurrences are floating: no timeZone needed
 			if _, err := time.Parse(time.DateOnly, t.Date); err != nil || t.DateTime != "" {
 				return part
 			}
 			continue
+		}
+		if len(event.Recurrence) > 0 && t.TimeZone == "" {
+			return part + ".timeZone"
 		}
 		if _, err := time.Parse(time.RFC3339, t.DateTime); err != nil {
 			if _, localErr := time.Parse("2006-01-02T15:04:05", t.DateTime); localErr != nil || t.TimeZone == "" {
