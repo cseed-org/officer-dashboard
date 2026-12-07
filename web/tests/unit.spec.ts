@@ -10,7 +10,7 @@ import { internalPath, internalRoute, safeImageUrl, safeUrl } from '../src/lib/u
 import { migrateLayout, moveTo, nearestSize } from '../src/ui/widgets/layout';
 import { defaultWidgetLayout, layoutForChoices } from '../src/ui/widgets/catalog';
 import { mergeActivity } from '../src/ui/components/LoadHistory';
-import { byDay, cascade, clipSpan, entryDays, hourRange, overlapLanes, type CalEntry } from '../src/ui/components/calendar/layout';
+import { byDay, cascade, clipSpan, entryDays, hourRange, overlapLanes, weekOpensAt, type CalEntry } from '../src/ui/components/calendar/layout';
 import { buildRepeat, canRSVP, occurrenceKey, orgEntry, overlayEntry, overlayGroups, overlayTitle, parseRepeat, periodFromParams, periodParams, pickView, prefill, readToggles, stepView, viewRange } from '../src/lib/orgcal';
 import type { OrgCalendarEvent } from '../src/lib/contracts';
 import { orgDateOf } from '../src/lib/orgcal';
@@ -449,6 +449,16 @@ test('calendar layout: spans clip to the week; days bucket spans first, then by 
   // Hours widen from 9–21 to fit an early start and a late end.
   expect(hourRange([early, late])).toEqual([9, 21]);
   expect(hourRange([{ id: 'x', title: 'x', startsAt: '2027-03-10T07:30:00-08:00', endsAt: '2027-03-10T22:15:00-08:00' }])).toEqual([7, 23]);
+});
+
+test('org calendar: the full-day week opens at now, the earliest start or 8 AM', () => {
+  const week = ['2027-03-08', '2027-03-09', '2027-03-10', '2027-03-11', '2027-03-12', '2027-03-13', '2027-03-14'];
+  // Today's week: the now line about a third of the way down.
+  expect(weekOpensAt(week, '2027-03-10', 14 * 60 + 40, [9 * 60])).toEqual({ minute: 14 * 60 + 40, at: 1 / 3 });
+  // Another week: 8 AM, or the earliest start when it is earlier.
+  expect(weekOpensAt(week, '2027-04-01', 600, [])).toEqual({ minute: 8 * 60, at: 0 });
+  expect(weekOpensAt(week, '2027-04-01', 600, [13 * 60, 6 * 60 + 30])).toEqual({ minute: 6 * 60 + 30, at: 0 });
+  expect(weekOpensAt(week, '2027-04-01', 600, [18 * 60])).toEqual({ minute: 8 * 60, at: 0 });
 });
 
 test('org calendar: items become entries (timed, all-day, tentative, locked)', () => {
