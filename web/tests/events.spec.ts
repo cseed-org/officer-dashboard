@@ -114,7 +114,7 @@ test('events: a new event is led by its creator, who may then rule out design', 
   expect(errors).toEqual([]);
 });
 
-test('events: host teams are required; host officers are an optional dropdown with the lead locked', async ({ page }) => {
+test('events: host teams are required; host officers are an optional dropdown with the lead locked', async ({ page }, info) => {
   const errors = watchErrors(page);
   await devLogin(page, 'officer');
   const me = (await page.request.get('/api/me').then((r) => r.json())).user;
@@ -134,7 +134,7 @@ test('events: host teams are required; host officers are an optional dropdown wi
 
   // Closed, the field says it is optional; open, the lead is listed first, checked and locked.
   const field = editor.locator('[data-officer-picker-btn]');
-  await expect(field).toHaveText(/Add officers \(optional\)/);
+  await expect(field).toContainText('Add officers');
   await expect(field).toHaveAttribute('aria-expanded', 'false');
   await field.click();
   await expect(field).toHaveAttribute('aria-expanded', 'true');
@@ -179,6 +179,24 @@ test('events: host teams are required; host officers are an optional dropdown wi
   await expect(field).toBeFocused();
   await expect(editor).toBeVisible();
 
+  // Typing in the list carries on in the search box, first character included; closing with
+  // an outside click clears the search.
+  await field.click();
+  await expect(search).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(list).toBeFocused();
+  await page.keyboard.type('zzz');
+  await expect(search).toHaveValue('zzz');
+  await expect(list.getByText('No officers match.')).toBeVisible();
+  // On a phone the list is a sheet over a scrim, so the outside tap lands on the scrim.
+  await (info.project.name === 'phone' ? page.locator('.officer-pick-scrim') : editor.getByLabel('Event name')).click({ position: { x: 10, y: 10 } });
+  await expect(pop).toHaveCount(0);
+  await field.click();
+  await expect(search).toHaveValue('');
+  await expect(search).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(field).toBeFocused();
+
   // Closed, it shows the picked officers (not the lead) as avatars and names them to screen readers.
   await expect(field.locator('.officer-pick-faces .avatar')).toHaveCount(2);
   await expect(field).toHaveAccessibleName(`Host officers (optional) 2 picked: ${others[1]}, ${others[2]}`);
@@ -197,6 +215,39 @@ test('events: host teams are required; host officers are an optional dropdown wi
   expect(saved.hostTeams.map((t: { id: string }) => t.id)).toEqual(['team-events']);
   expect(saved.hostOfficers.map((u: { name: string }) => u.name)).toEqual([me.name, others[1], others[2]]);
   await page.request.delete(`/api/events/${id}`);
+  expect(errors).toEqual([]);
+});
+
+test('events: an event made by a Luma ingest with no host team is marked "Needs a host team"', async ({ page, request }) => {
+  const errors = watchErrors(page);
+  await devLogin(page, 'coordinator');
+  const stamp = Date.now().toString(36);
+  const name = `E2E ingested ${stamp}`;
+  const issued = await page.request.post('/api/admin/tokens', { data: { name: `e2e ingest ${stamp}`, scopes: ['ingest:luma'] } }).then((r) => r.json());
+  // The ingest is a service call: a separate request context, so no session cookie rides along.
+  const ingest = await request.post('/api/ingest/luma', { headers: { authorization: `Bearer ${issued.plaintext}` }, data: { event: { lumaId: `evt-e2e-${stamp}`, name, startsAt: `${day(10)}T18:00:00-08:00` }, guests: [] } });
+  expect(ingest.ok(), `ingest → ${ingest.status()}`).toBe(true);
+  const id: string = (await page.request.get(`/api/events?q=${encodeURIComponent(name)}`).then((r) => r.json())).items[0].id;
+  try {
+    await page.goto(`/events?q=${encodeURIComponent(name)}`);
+    await settle(page);
+    const row = page.locator('tr', { has: page.locator(`[data-event-link="${id}"]`) });
+    await expect(row.locator('[data-needs-team]')).toHaveText('Needs a host team');
+    await page.goto(`/events?id=${id}`);
+    await settle(page);
+    await expect(openDialog(page).locator('[data-needs-team]')).toHaveText('Needs a host team');
+    // Cancelling alone goes through; picking a team clears the marker.
+    expect((await page.request.patch(`/api/events/${id}`, { data: { status: 'cancelled' } })).ok()).toBe(true);
+    expect((await page.request.patch(`/api/events/${id}`, { data: { location: 'Hall' } })).status()).toBe(400);
+    expect((await page.request.patch(`/api/events/${id}`, { data: { hostUserId: 'user-director', hostTeamIds: ['team-events'] } })).ok()).toBe(true);
+    await page.reload();
+    await settle(page);
+    await expect(openDialog(page).locator('[data-host-row]')).toBeVisible();
+    await expect(page.locator('[data-needs-team]')).toHaveCount(0);
+  } finally {
+    await page.request.delete(`/api/events/${id}`);
+    await page.request.delete(`/api/admin/tokens/${issued.token.id}`);
+  }
   expect(errors).toEqual([]);
 });
 

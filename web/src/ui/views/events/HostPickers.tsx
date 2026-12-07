@@ -38,6 +38,7 @@ export function OfficerPicker({
   const [active, setActive] = useState(0);
   const btn = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
+  const scrim = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const uid = useId();
@@ -54,11 +55,17 @@ export function OfficerPicker({
   const at = Math.min(active, Math.max(shown.length - 1, 0));
 
   useEffect(() => {
-    if (!open) return;
+    // However it closes (outside click, Tab, Escape), it reopens with an empty search.
+    if (!open) {
+      setQ('');
+      return;
+    }
     search.current?.focus();
+    // The phone sheet's scrim closes it on its own click: closing on its mousedown would remove
+    // it, and the click would land on the editor drawer's backdrop and close the drawer too.
     const onDoc = (e: MouseEvent) => {
       const t = e.target as Node;
-      if (!pop.current?.contains(t) && !btn.current?.contains(t)) setOpen(false);
+      if (!pop.current?.contains(t) && !btn.current?.contains(t) && !scrim.current?.contains(t)) setOpen(false);
     };
     document.addEventListener('mousedown', onDoc);
     return () => document.removeEventListener('mousedown', onDoc);
@@ -70,7 +77,6 @@ export function OfficerPicker({
 
   const close = () => {
     setOpen(false);
-    setQ('');
     btn.current?.focus();
   };
   const toggle = (h?: Host) => {
@@ -125,6 +131,8 @@ export function OfficerPicker({
             e.preventDefault();
             setActive(0);
             setOpen(true);
+          } else if (open) {
+            onKey(e);
           }
         }}
         data-officer-picker-btn
@@ -138,7 +146,7 @@ export function OfficerPicker({
           </span>
         ) : (
           <span class="officer-pick-empty" aria-hidden="true">
-            Add officers (optional)
+            Add officers
           </span>
         )}
         <span class="visually-hidden" id={`${id}-value`}>
@@ -155,7 +163,7 @@ export function OfficerPicker({
       )}
       {open && (
         <>
-          <div class="officer-pick-scrim" aria-hidden="true" onClick={close} />
+          <div class="officer-pick-scrim" aria-hidden="true" ref={scrim} onClick={close} />
           <div class="officer-pick-pop" id={`${id}-pop`} role="dialog" aria-label="Host officers" 
             ref={pop}
             onKeyDown={onKey}
@@ -212,7 +220,10 @@ export function OfficerPicker({
                   e.preventDefault();
                   toggle(shown[at]);
                 } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-                  // Typing in the list goes on in the search box.
+                  // Typing in the list goes on in the search box, keeping this character.
+                  e.preventDefault();
+                  setQ((s) => s + e.key);
+                  setActive(0);
                   search.current?.focus();
                 }
               }}
@@ -251,7 +262,8 @@ export function OfficerPicker({
               )}
             </ul>
             <p class="field-hint officer-pick-hint">
-              {filtered && !term ? 'Officers on the host teams. ' : 'Only the officers you pick are hosts. '}
+              {term ? 'Searching all officers' : filtered ? 'Showing host team officers' : 'Showing all officers'}
+              {teamIds.length > 0 && !term && ' · '}
               {teamIds.length > 0 && !term && (
                 <button type="button" class="linkish" aria-pressed={showAll} onClick={() => setShowAll(!showAll)} data-show-all-officers>
                   {showAll ? 'Show host team officers' : 'Show all officers'}

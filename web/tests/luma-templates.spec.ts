@@ -111,7 +111,7 @@ test('templates: Free needs the Luma link unless the event is No Luma; Plus says
     await expect(editor.getByText("Paste the event's Luma link, or choose No Luma.")).toBeVisible();
     // Host teams are required and host officers are an optional dropdown, on every template.
     await expect(editor.getByText('Pick at least one host team.')).toBeVisible();
-    await expect(editor.locator('[data-officer-picker-btn]')).toContainText('Add officers (optional)');
+    await expect(editor.locator('[data-officer-picker-btn]')).toContainText('Add officers');
     await editor.locator('#ev-teams').getByLabel('Events').check();
     await expect(editor.getByLabel('Luma link')).toHaveAttribute('aria-invalid', 'true');
     await editor.getByLabel('No Luma for this event').check();
@@ -158,7 +158,7 @@ test('templates: Free needs the Luma link unless the event is No Luma; Plus says
     await expect(plus.locator('[data-luma-plus-note]')).toContainText('Publishing creates the Luma event');
     await expect(plus.getByText('Draft · Publishing it creates the Luma event.')).toBeVisible();
     await expect(plus.getByLabel('Luma link')).toHaveCount(0);
-    await expect(plus.locator('[data-officer-picker-btn]')).toContainText('Add officers (optional)');
+    await expect(plus.locator('[data-officer-picker-btn]')).toContainText('Add officers');
     await expect(plus.locator('#ev-teams')).toBeVisible();
     await page.unroute('**/api/lookups');
 
@@ -166,7 +166,7 @@ test('templates: Free needs the Luma link unless the event is No Luma; Plus says
     await page.goto('/events?new=1');
     await settle(page);
     await expect(openDialog(page).locator('[data-luma-template]')).toHaveCount(0);
-    await expect(openDialog(page).locator('[data-officer-picker-btn]')).toContainText('Add officers (optional)');
+    await expect(openDialog(page).locator('[data-officer-picker-btn]')).toContainText('Add officers');
     expect(errors).toEqual([]);
   } finally {
     await setPlan(page, 'none');
@@ -308,6 +308,13 @@ test.describe('luma screenshots', () => {
           await page.waitForTimeout(300);
           await page.screenshot({ path: shot(`editor-hosts-${plan}-open`), animations: 'disabled' });
           await page.keyboard.press('Escape');
+          if (plan === 'free') {
+            // No Luma: the same host fields.
+            await editor.getByLabel('No Luma for this event').check();
+            await scrollDrawerTo(page, 'dialog[open] .field:has(#ev-host)');
+            await page.waitForTimeout(300);
+            await page.screenshot({ path: shot('editor-hosts-noluma'), animations: 'disabled' });
+          }
         }
         await page.unroute('**/api/lookups');
         await setPlan(page, 'free');
