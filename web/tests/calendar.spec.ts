@@ -52,15 +52,19 @@ async function openPanel(page: Page) {
 async function closePanel(page: Page) {
   if (await page.locator('.oc-panel[data-sheet]').count()) await page.locator('.oc-panel-close').click();
 }
-/** Scroll the week with the mouse wheel, as a person would, to `top` (clamped). */
+/**
+ * Scroll the week with the mouse wheel, as a person would, to `top` (clamped). It tries again
+ * when the all-day row arrives mid-way and scroll anchoring moves the pane.
+ */
 async function scrollWeek(page: Page, top: number) {
   const scroller = page.locator('.oc-wk-scroll');
   const b = (await scroller.boundingBox())!;
   await page.mouse.move(b.x + b.width / 2, b.y + b.height - 20);
-  const at = () => scroller.evaluate((el) => el.scrollTop);
-  const goal = await scroller.evaluate((el, t) => Math.max(0, Math.min(t, el.scrollHeight - el.clientHeight)), top);
-  await page.mouse.wheel(0, goal - (await at()));
-  await expect.poll(async () => Math.abs((await at()) - goal)).toBeLessThan(2);
+  await expect(async () => {
+    const [now, goal] = await scroller.evaluate((el, t) => [el.scrollTop, Math.max(0, Math.min(t, el.scrollHeight - el.clientHeight))], top);
+    if (Math.abs(now - goal) >= 2) await page.mouse.wheel(0, goal - now);
+    await expect.poll(() => scroller.evaluate((el, g) => Math.abs(el.scrollTop - g), goal), { timeout: 2000 }).toBeLessThan(2);
+  }).toPass({ timeout: 15_000 });
 }
 /**
  * The page y of an hour in a week column (0–24, the grid covers the whole day). It scrolls the
