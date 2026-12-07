@@ -79,7 +79,11 @@ func (s *Server) liveAllow(ctx context.Context, userID, record string) bool {
 		if err == nil && r.Status == "draft" && r.RequesterID != u.ID && !hasPermission(ctx, q, u, auth.ApprovePurchases) {
 			return false
 		}
-	case "project", "person": // GET /api/buildspace-launchpad: any officer
+	case "project": // GET /api/buildspace-launchpad: any officer
+		var ok bool
+		if ok, err = q.BuildspaceProjectExists(ctx, id); err == nil && !ok {
+			return false
+		}
 	default:
 		return false
 	}

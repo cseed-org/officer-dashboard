@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"officerdashboard/internal/store"
 )
 
 func TestLiveTypingOffAnswers404(t *testing.T) {
@@ -21,6 +23,11 @@ func TestLiveTypingOffAnswers404(t *testing.T) {
 func TestLiveJoinUsesEachRecordsReadRule(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
+	if err := e.db.Write(ctx, func(q *store.Queries) error {
+		return q.SaveBuildspaceProject(ctx, store.BuildspaceProject{ID: "live-project", Name: "Live project", Track: "Software", Stage: "Building", Links: []string{}, MentorIDs: []string{}, CohortID: "cohort-fall-2026"})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	cases := []struct {
 		user, record string
 		want         bool
@@ -33,7 +40,9 @@ func TestLiveJoinUsesEachRecordsReadRule(t *testing.T) {
 		{"user-priya", "request:req-0006", false},
 		{"user-marcus", "request:req-0006", true},
 		{"user-director", "request:req-0006", true},
-		{"user-priya", "project:any", true},
+		{"user-priya", "project:live-project", true},
+		{"user-priya", "project:missing", false},
+		{"user-priya", "person:any", false},
 		{"user-priya", "secret:x", false},
 		{"user-nobody", "event:event-hack-night", false},
 	}
