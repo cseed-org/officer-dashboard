@@ -104,6 +104,7 @@ export function ItemCard({
         <Fact label="Email invitations">{e.sendInvites ? 'On: Google emails guests' : 'Off: guests are added silently'}</Fact>
       </dl>
       {e.description && <p class="orgcal-desc">{e.description}</p>}
+      {e.myStatus !== null && <RSVPButtons event={e} onChanged={onChanged} />}
       {locked ? (
         <>
           <Notice tone="info">
@@ -159,7 +160,7 @@ function Answers({ event: e }: { event: OrgCalendarEvent }) {
           <span class={`badge badge--${ANSWER[e.myStatus].tone}`} data-my-status={e.myStatus}>
             {ANSWER[e.myStatus].label}
           </span>{' '}
-          <span class="muted small">Answer from the invitation in your calendar.</span>
+          {e.origin === 'inbound' && <span class="muted small">Answer from the invitation in your calendar.</span>}
         </Fact>
       )}
       <Fact label="Answers">
@@ -183,6 +184,21 @@ function Answers({ event: e }: { event: OrgCalendarEvent }) {
       </Fact>
     </>
   );
+}
+
+function RSVPButtons({event:e,onChanged}:{event:OrgCalendarEvent;onChanged?: (e:OrgCalendarEvent)=>void}) {
+  const [busy,setBusy]=useState(false);
+  const [status,setStatus]=useState(e.myStatus);
+  const [error,setError]=useState<string|null>(null);
+  const answer=async(status:'accepted'|'declined'|'tentative')=>{
+    setBusy(true);setError(null);
+    try{await api('orgRSVP',{params:{id:e.id},body:{status}});setStatus(status);onChanged?.({...e,myStatus:status});}
+    catch(err){setError(errorMessage(err));}finally{setBusy(false);}
+  };
+  return <div class="stack stack--tight" data-rsvp-buttons>
+    <p class="field-label">Your answer</p><div class="action-row">{([['accepted','Going'],['declined','Not going'],['tentative','Maybe']] as const).map(([value,label])=><button type="button" class="btn" aria-pressed={status===value} disabled={busy} onClick={()=>void answer(value)}>{label}</button>)}</div>
+    {error&&<Notice tone="negative">{error}</Notice>}
+  </div>;
 }
 
 function Invitees({ list }: { list: OrgInvitee[] }) {

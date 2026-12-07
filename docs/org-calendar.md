@@ -253,3 +253,71 @@ upcoming Events twice until those dates pass** (the old copy, and the invitation
 delete the old copies. Settings shows them a one-time notice saying so. The legacy tables
 (`google_calendar_tokens`, `calendar_deliveries`, `calendar_outbox`, `calendar_emails`) stay
 until the next release drops them.
+
+
+## Officer delivery modes
+
+Invites is the default. During onboarding (the Home widgets stage) and in Settings >
+Calendar, officers choose Invites or CSEED calendar. Invites uses their calendar email
+(or account email) as a guest. CSEED calendar uses an org-owned secondary calendar named
+`CSEED – First Last`, shared to that address with **See all event details** (`reader`).
+It appears under Other calendars; no invitation or sharing emails go to the officer.
+Both modes use one organizer event and one guest list. User, subteam and All officers
+invitees expand to the chosen delivery address. Calendar mode never silently falls back
+to email when provisioning fails: jobs stay queued until the calendar is ready.
+
+Settings shows Creating, Ready or Problem. Manage connections also grants an Officer
+calendars section in Settings listing delivery modes and health, with Repair and Refresh.
+Repair schedules a reconcile; it cannot bypass Google's quota holdback. The sync loop
+reconciles changes each minute and checks calendar existence, name and reader access daily.
+It recovers ambiguous creates by a calendar description marker, repairs missing ACLs or
+calendars, renames on name changes, and removes the previous share before re-sharing an
+address change. Failed work keeps durable exponential retry state (one minute to one hour).
+The connected account's subject binds ownership, so a replacement account never mutates
+calendars created by a previous account.
+
+Switching modes queues attendee swaps on upcoming org-owned meetings (including recurring
+series and Events/program projections). The old attendee's latest answer is carried to the
+new address. These changes use `sendUpdates=none`, including on retry; ordinary email-guest
+invitation policy remains unchanged. Past meetings are left alone.
+
+Invited officers can choose Going, Not going or Maybe on an org-owned meeting's detail card.
+`POST /api/orgcal/events/{id}/rsvp` accepts `accepted`, `declined` or `tentative`; the
+current officer alone can answer, and only if invited. Answers travel through the durable
+org outbox, preserve other guests and use conditional writes. Google pulls map secondary
+calendar attendee answers back to the officer just as they do email attendee answers.
+Generated descriptions link to `/calendar?id=...`. Outside-organized inbound meetings
+continue to be answered in Google Calendar.
+
+Offboarding schedules unsharing on the next sync pass, then deletion 30 days after the
+recorded offboarding time. Google's availability and quota may delay either operation.
+The daily reconcile deletes due calendars; `calendar.unshared` and `calendar.deleted` audit
+both steps. Other actions include `calendar.created`, `calendar.shared`, `calendar.renamed`,
+`calendar.mode_changed`, `calendar.repair_requested` and
+`orgcal.rsvp_changed` (address changes retain `calendar.email_changed`). Reactivation
+before deletion cancels the deadline and restores access when calendar mode is selected.
+
+### Operator live check before enabling
+
+Secondary-calendar invitation delivery and organizer-written responses require a live
+Google check. Do not enable this rollout for officers until it passes. The adapter is
+`calendarGuest` in `server/internal/api/orgcal_personal.go`; a copy-based fallback can
+replace it if Google does not support this behavior. No fallback is enabled automatically.
+
+On an operator-controlled host with the connected org account's database, OAuth settings
+and token sealing key configured, build a dev binary and run:
+
+```sh
+cd server
+go build -tags dev -o ../calendar-check ./cmd/dashboard
+../calendar-check calendar-guest-check
+```
+
+Use the same DB_PATH and secret-file settings as the connected instance. This explicit
+command creates a temporary calendar and two temporary events, checks delivery with both
+`sendUpdates=none` and `all`, verifies setting the secondary guest's response, and cleans
+up events and calendar with independent cleanup timeouts. It prints plain PASS/FAIL lines
+and exits nonzero on failure, including cleanup failure. It invites no officer address.
+The production binary refuses the command. Tests use fake Google; the live check is never
+run by tests, startup or the sync loop. If it fails, keep officers on Invites and investigate
+before rollout. Verify the shared calendar appears under Other calendars during operator QA.
