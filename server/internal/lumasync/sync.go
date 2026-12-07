@@ -138,12 +138,17 @@ func (s *Service) push(ctx context.Context, eventID string) error {
 		err = p.Update(ctx, out, ev)
 	}
 	now := s.ms()
+	if err != nil {
+		// Keep the failure (the event shows it) and the attempt time, so the next try waits
+		// retryPush. The write commits; the send error is still returned.
+		werr := s.d.DB.Write(ctx, func(w *store.Queries) error {
+			_, e := w.Conn().ExecContext(ctx, `UPDATE luma_links SET sync_error = ?, pushed_at = ? WHERE event_id = ?`, short(err), now, eventID)
+			return e
+		})
+		return errors.Join(err, werr)
+	}
 	return s.d.DB.Write(ctx, func(w *store.Queries) error {
 		db := w.Conn()
-		if err != nil {
-			_, werr := db.ExecContext(ctx, `UPDATE luma_links SET sync_error = ?, pushed_at = ? WHERE event_id = ?`, short(err), now, eventID)
-			return errors.Join(err, werr)
-		}
 		if _, err := db.ExecContext(ctx, `UPDATE luma_links SET luma_event_id = ?, url = nullif(?, ''), push_pending = 0, pushed_at = ?, sync_error = NULL WHERE event_id = ?`,
 			out.LumaEventID, out.URL, now, eventID); err != nil {
 			return err

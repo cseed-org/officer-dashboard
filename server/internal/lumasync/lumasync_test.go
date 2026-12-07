@@ -485,3 +485,25 @@ func TestRegisterWebhookSavesNothingVisible(t *testing.T) {
 		t.Fatal("saved key not used")
 	}
 }
+
+// A failed send is kept (shown on the event) and retried after retryPush, not every pass.
+func TestPlusFailedSendIsRecordedAndBacksOff(t *testing.T) {
+	mock := lumamock.New(t, "secret-key")
+	e := newEnv(t, Deps{PlusBase: mock.URL, PlusHTTP: mock.Server.Client(), Host: func(string) string { return "" }})
+	e.plan(PlanPlus)
+	e.event("ev-f", "published", "", e.now.Add(96*time.Hour))
+	e.saved("ev-f", nil)
+	e.s.Pass(e.ctx)
+	v := e.view("ev-f")
+	if v.SyncError == nil || !strings.Contains(*v.SyncError, "key") {
+		t.Fatalf("sync error not kept: %+v", v)
+	}
+	if e.scalar(`SELECT pushed_at IS NOT NULL FROM luma_links WHERE event_id = 'ev-f'`) != int64(1) {
+		t.Fatal("the attempt time was not kept")
+	}
+	e.now = e.now.Add(time.Minute)
+	e.s.Pass(e.ctx)
+	if got := e.scalar(`SELECT pushed_at FROM luma_links WHERE event_id = 'ev-f'`); got != e.now.Add(-time.Minute).UnixMilli() {
+		t.Fatalf("retried within a minute: pushed_at %v", got)
+	}
+}
