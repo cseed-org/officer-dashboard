@@ -809,8 +809,9 @@ existing secret file, shows as `conflict` or `exists` and is left alone. Each
 missing input is listed as `missing`, with the flag that supplies it. Run against
 a complete install, `host` prints `nothing to do` and changes no file. Pass
 `--rotate NAME` to replace one secret on purpose. It does not create the backup
-age key: pass the public recipient from `age-keygen` on the recovery workstation
-as `--age-recipient`.
+age key: pass the public recipient from `age-keygen -pq=false` (plain `age-keygen`
+on age 1.3 or older) on the recovery workstation as `--age-recipient`. A post-quantum
+`age1pq1…` recipient is refused.
 
 ## Discord setup (`scripts/setup discord`)
 
@@ -1106,7 +1107,7 @@ item lives. Run it last, in a terminal on the host, after `scripts/setup apply`:
 
 | Command | What it does |
 | --- | --- |
-| `scripts/setup kit --age-recipient age1…` | **Recommended.** You made the age key on the recovery workstation (`age-keygen -o dashboard.agekey`), so this host never sees the private key. The kit prints a short encrypted block. On that workstation, run `age -d -i <your key file>`, paste the block, and end the input (Ctrl-D on Linux and macOS; Ctrl-Z, then Enter, on Windows). age prints a code only that key opens. The kit writes `BACKUP_AGE_RECIPIENT` once you type the code back. A wrong code writes nothing |
+| `scripts/setup kit --age-recipient age1…` | **Recommended.** You made the age key on the recovery workstation (`age-keygen -pq=false -o dashboard.agekey`; plain `age-keygen` on age 1.3 or older, as a post-quantum `age1pq1…` key is refused), so this host never sees the private key. The kit prints a short encrypted block. On that workstation, run `age -d -i <your key file>`, paste the block, and end the input (Ctrl-D on Linux and macOS; Ctrl-Z, then Enter, on Windows). age prints a code only that key opens. The kit writes `BACKUP_AGE_RECIPIENT` once you type the code back. A wrong code writes nothing |
 | `scripts/setup kit` | Makes the age key in memory and shows the private key once, alone on its line, after you confirm the screen is private. You save that line as a file, press Enter (the screen is cleared), and paste the whole key back **from the file you saved**, hidden. Setup reads what you pasted with age's own parser: it must be the exact line an age key file holds (capital letters, nothing before or after it, not wrapped), and it must open what is encrypted to the recipient. Only then is `BACKUP_AGE_RECIPIENT` written. A copy that fails is refused with what is wrong with it, and you can fix the saved file and paste again, three tries in all. After the third, the kit writes nothing and discards the key: destroy the copy you saved, then run the kit again for a new key. No terminal, or Ctrl-C, writes nothing too |
 | `scripts/setup kit --only-list` | Prints what the kit holds and where each item lives, without any value. Writes nothing and makes no key |
 
