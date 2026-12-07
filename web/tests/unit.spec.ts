@@ -10,8 +10,8 @@ import { internalPath, internalRoute, safeImageUrl, safeUrl } from '../src/lib/u
 import { migrateLayout, moveTo, nearestSize } from '../src/ui/widgets/layout';
 import { defaultWidgetLayout, layoutForChoices } from '../src/ui/widgets/catalog';
 import { mergeActivity } from '../src/ui/components/LoadHistory';
-import { byDay, clipSpan, entryDays, hourRange, overlapLanes, type CalEntry } from '../src/ui/components/calendar/layout';
-import { buildRepeat, canRSVP, occurrenceKey, orgEntry, overlayEntry, overlayGroups, overlayTitle, parseRepeat, periodFromParams, periodParams, prefill, readToggles, stepView, viewRange } from '../src/lib/orgcal';
+import { byDay, cascade, clipSpan, entryDays, hourRange, overlapLanes, type CalEntry } from '../src/ui/components/calendar/layout';
+import { buildRepeat, canRSVP, occurrenceKey, orgEntry, overlayEntry, overlayGroups, overlayTitle, parseRepeat, periodFromParams, periodParams, pickView, prefill, readToggles, stepView, viewRange } from '../src/lib/orgcal';
 import type { OrgCalendarEvent } from '../src/lib/contracts';
 import { orgDateOf } from '../src/lib/orgcal';
 import { draftOf, meetingBody } from '../src/ui/views/calendar/meeting';
@@ -496,6 +496,9 @@ test('org calendar: toggles, ranges and create prefill', () => {
   expect(stepView('month', '2027-12', '2027-12-06', 1)).toEqual({ m: '2028-01', w: '2027-12-27' });
   expect(stepView('week', '2027-03', '2027-03-29', 1)).toEqual({ m: '2027-04', w: '2027-04-05' });
   expect(prefill('2027-03-10T14:30')).toEqual({ date: '2027-03-10', start: '14:30', end: '15:30' });
+  // A drag carries its end; a backwards or empty range still lasts half an hour.
+  expect(prefill('2027-03-10T13:00-14:30')).toEqual({ date: '2027-03-10', start: '13:00', end: '14:30' });
+  expect(prefill('2027-03-10T13:00-13:00')).toEqual({ date: '2027-03-10', start: '13:00', end: '13:30' });
   expect(prefill('2027-03-10')).toEqual({ date: '2027-03-10', start: '10:00', end: '11:00' });
   expect(prefill('1', new Date('2027-03-10T17:20:00Z'))).toEqual({ date: '2027-03-10', start: '10:00', end: '11:00' });
 });
@@ -589,4 +592,18 @@ test('org calendar: an edit sends calendarKey only when the meeting moves calend
   // New meetings invite by default on both calendars.
   expect(draftOf(null, '1', 'internal').sendInvites).toBe(true);
   expect(readToggles(null).mine).toBe(false);
+});
+
+test('org calendar: the remembered view and the overlap cascade', () => {
+  // The URL wins, then the person's last choice, then Week.
+  expect(pickView(null, null)).toBe('week');
+  expect(pickView(null, 'month')).toBe('month');
+  expect(pickView('agenda', 'month')).toBe('agenda');
+  expect(pickView('bogus', 'nonsense')).toBe('week');
+  // 6–7, 6:30–8 and 7–8 PM: each later one steps right of the deepest one still running and
+  // sits on top; the 7 PM one starts after the first ends, so it steps from the 6:30 one.
+  expect(cascade([{ start: 18, len: 2 }, { start: 19, len: 3 }, { start: 20, len: 2 }])).toEqual([{ depth: 0, z: 1 }, { depth: 1, z: 2 }, { depth: 2, z: 3 }]);
+  // Order in the input doesn't matter; separate clusters start again at depth 0.
+  expect(cascade([{ start: 8, len: 2 }, { start: 0, len: 4 }, { start: 1, len: 1 }])).toEqual([{ depth: 0, z: 3 }, { depth: 0, z: 1 }, { depth: 1, z: 2 }]);
+  expect(cascade([])).toEqual([]);
 });

@@ -74,6 +74,58 @@ export function saveToggles(t: Toggles) {
   }
 }
 
+/** "Pacific Time" for America/Los_Angeles; the zone id when the browser has no name for it. */
+export function zoneName(tz: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'longGeneric' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value ?? tz;
+  } catch {
+    return tz;
+  }
+}
+
+// ───────────────────────────── View and panel memory ─────────────────────────────
+
+export type View = 'week' | 'month' | 'agenda';
+export const VIEWS: View[] = ['week', 'month', 'agenda'];
+const VIEW_KEY = 'cseed-orgcal-view';
+const RAIL_KEY = 'cseed-orgcal-rail';
+const isView = (v: unknown): v is View => v === 'week' || v === 'month' || v === 'agenda';
+
+/** The view in the URL, else the person's last choice on this device, else Week. */
+export function pickView(param: string | null | undefined, saved: string | null | undefined): View {
+  return isView(param) ? param : isView(saved) ? saved : 'week';
+}
+export function loadView(): string | null {
+  try {
+    return localStorage.getItem(VIEW_KEY);
+  } catch {
+    return null;
+  }
+}
+export function saveView(v: View) {
+  try {
+    localStorage.setItem(VIEW_KEY, v);
+  } catch {
+    /* private mode */
+  }
+}
+/** The left panel's saved state: true folded to the rail, false open, null never chosen. */
+export function loadRailFolded(): boolean | null {
+  try {
+    const v = localStorage.getItem(RAIL_KEY);
+    return v === '1' ? true : v === '0' ? false : null;
+  } catch {
+    return null;
+  }
+}
+export function saveRailFolded(folded: boolean) {
+  try {
+    localStorage.setItem(RAIL_KEY, folded ? '1' : '0');
+  } catch {
+    /* private mode */
+  }
+}
+
 // ───────────────────────────── Ranges ─────────────────────────────
 
 /**
@@ -149,7 +201,7 @@ export function orgEntry(e: OrgCalendarEvent, hue: string, calendarName: string)
     const to = e.endsAt && isDateOnly(e.endsAt) ? addDays(e.endsAt, -1) : from;
     return { ...base, from, to: to < from ? from : to, agendaWhen: `All day · ${rangeText(from, to < from ? from : to)}`, agendaSuffix: ` · ${calendarName}` };
   }
-  return { ...base, startsAt: e.startsAt, endsAt: e.endsAt, agendaWhen: whenShort(e.startsAt, e.endsAt), agendaSuffix: ` · ${calendarName}` };
+  return { ...base, location: e.location || undefined, startsAt: e.startsAt, endsAt: e.endsAt, agendaWhen: whenShort(e.startsAt, e.endsAt), agendaSuffix: ` · ${calendarName}` };
 }
 
 /**
@@ -296,16 +348,18 @@ export function reminderText(minutes: number): string {
 // ───────────────────────────── Create prefill ─────────────────────────────
 
 /**
- * `?new=` → the drawer's starting date and time. `1` is blank (next whole hour today), a date
- * comes from a month day, and a date with a time from a week slot.
+ * `?new=` → the draft's starting date and time. `1` is blank (next whole hour today), a date
+ * comes from a month day, a date with a time from a week slot, and `…T14:00-15:30` from a drag.
  */
 export function prefill(param: string, now = new Date()): { date: string; start: string; end: string } {
   const pad = (n: number) => String(n).padStart(2, '0');
   const clock = (min: number) => `${pad(Math.floor(min / 60) % 24)}:${pad(min % 60)}`;
-  const m = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}):(\d{2}))?$/.exec(param);
+  const m = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}):(\d{2})(?:-(\d{2}):(\d{2}))?)?$/.exec(param);
   if (m && m[2]) {
     const start = +m[2] * 60 + +m[3]!;
-    return { date: m[1]!, start: clock(start), end: clock(Math.min(start + 60, 23 * 60 + 59)) };
+    // A dragged range carries its end (`…T14:00-15:30`); a click is an hour.
+    const end = m[4] ? +m[4] * 60 + +m[5]! : start + 60;
+    return { date: m[1]!, start: clock(start), end: clock(Math.min(Math.max(end, start + 30), 23 * 60 + 59)) };
   }
   if (m) return { date: m[1]!, start: '10:00', end: '11:00' };
   const p = pacificParts(now);

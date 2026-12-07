@@ -30,6 +30,8 @@ export interface CalEntry {
   agendaWhen?: string;
   /** Visible suffix inside the agenda button. */
   agendaSuffix?: string;
+  /** Where it happens (timed org meetings): shown under the title on a tall block. */
+  location?: string;
   /** Locked item: opens a read-only panel instead of an editor. */
   locked?: boolean;
   /** Dashboard overlay (deadline, check-in): an outlined chip, never a calendar's fill. */
@@ -82,6 +84,24 @@ export function overlapLanes(slots: { start: number; len: number }[]): { lane: n
     out[i] = { lane, lanes: 1 };
   }
   if (cluster.length > 0) close();
+  return out;
+}
+
+/**
+ * Overlapping timed entries as cascading layers (the org Calendar's week): each entry steps
+ * `depth` to the right of the deepest one still running when it starts, and later starts sit on
+ * top (`z`), so every title stays readable instead of splitting the day into thin lanes.
+ */
+export function cascade(slots: { start: number; len: number }[]): { depth: number; z: number }[] {
+  const order = slots.map((s, i) => ({ s, i })).sort((a, b) => a.s.start - b.s.start || b.s.len - a.s.len);
+  const out = slots.map(() => ({ depth: 0, z: 1 }));
+  let active: { end: number; depth: number }[] = [];
+  order.forEach(({ s, i }, k) => {
+    active = active.filter((a) => a.end > s.start);
+    const depth = active.length ? Math.max(...active.map((a) => a.depth)) + 1 : 0;
+    active.push({ end: s.start + s.len, depth });
+    out[i] = { depth, z: k + 1 };
+  });
   return out;
 }
 
