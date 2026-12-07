@@ -4,11 +4,13 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, fieldErrors } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
 import { fromLocalInput, toLocalInput } from '../../../lib/calendar';
-import type { DesignNeed, EventDetailResponse, EventStatus, EventUpsertRequest } from '../../../lib/contracts';
+import type { DesignNeed, EventDetailResponse, EventStatus, EventUpsertRequest, LookupsResponse } from '../../../lib/contracts';
 import { safeUrl } from '../../../lib/format';
 import { can, useMe } from '../../../lib/session';
 import { describe, Field } from '../../components/kit';
 import { errorMessage, ErrorState, Loading, Notice } from '../../components/states';
+import { TeamPicker } from '../../components/TeamPicker';
+import { OfficerPicker } from './HostPickers';
 
 type Detail = EventDetailResponse['event'];
 type Flash = { tone: 'positive' | 'negative'; text: string };
@@ -25,7 +27,9 @@ interface Draft {
   starts: string;
   ends: string;
   location: string;
-  hostSubteamId: string;
+  hostTeamIds: string[];
+  hostOfficerIds: string[];
+  /** The lead ("" until one is picked: older events can have none). */
   hostUserId: string;
   description: string;
   capacity: string;
@@ -34,7 +38,7 @@ interface Draft {
   designNeed: DesignNeed;
 }
 
-const blank: Draft = { name: '', tentative: false, tentativeFrom: '', tentativeTo: '', starts: '', ends: '', location: '', hostSubteamId: '', hostUserId: '', description: '', capacity: '', status: 'draft', designNeed: 'unknown' };
+const blank: Draft = { name: '', tentative: false, tentativeFrom: '', tentativeTo: '', starts: '', ends: '', location: '', hostTeamIds: [], hostOfficerIds: [], hostUserId: '', description: '', capacity: '', status: 'draft', designNeed: 'unknown' };
 
 function fromEvent(e: Detail): Draft {
   return {
@@ -45,7 +49,8 @@ function fromEvent(e: Detail): Draft {
     starts: toLocalInput(e.startsAt),
     ends: toLocalInput(e.endsAt),
     location: e.location ?? '',
-    hostSubteamId: e.hostSubteam?.id ?? '',
+    hostTeamIds: e.hostTeams.map((t) => t.id),
+    hostOfficerIds: e.hostOfficers.map((u) => u.id),
     hostUserId: e.host?.id ?? '',
     description: e.description ?? '',
     capacity: e.capacity === null ? '' : String(e.capacity),
@@ -103,7 +108,7 @@ function EditorForm({
   flash,
 }: {
   event: Detail | null;
-  lookups: { subteams: { id: string; name: string }[]; hosts: { id: string; name: string }[] };
+  lookups: LookupsResponse;
   onSaved: (id: string, created: boolean, message: Flash) => void;
   onRequestDesign: (id: string) => void;
   onDelete: (id: string) => void;
@@ -124,7 +129,7 @@ function EditorForm({
   const user = me.status === 'ready' ? me.user : null;
   // Ruling an event out of design is a design team member or the host's call (the server checks the saved host).
   const canSkipDesign = can(user, 'handles_design') || (!!user && (event ? event.host?.id === user.id : d.hostUserId === user.id));
-  // Once an event has a host, the host or someone with Organization settings can change it (the server checks too).
+  // Once an event has a lead, the lead or someone with Organization settings hands it on (the server checks too).
   const canChangeHost = !event?.host || can(user, 'organization_settings') || event.host.id === user?.id;
   const savedNeed = event?.designNeed ?? 'unknown';
   const hostTouched = useRef(false);
@@ -162,6 +167,7 @@ function EditorForm({
       if (d.ends && !ends) e.endsAt = 'Pick a valid end time.';
       if (starts && ends && new Date(ends) < new Date(starts)) e.endsAt = 'The event ends before it starts.';
     }
+    if (!d.hostUserId) e.hostUserId = 'Pick the lead.';
     if (d.capacity.trim() && !/^\d+$/.test(d.capacity.trim())) e.capacity = 'Capacity is a whole number.';
     else if (d.capacity.trim() && (Number(d.capacity) < 1 || Number(d.capacity) > 100000)) e.capacity = 'Capacity is between 1 and 100,000.';
     return e;
@@ -183,8 +189,9 @@ function EditorForm({
       tentativeFrom: d.tentative ? d.tentativeFrom : null,
       tentativeTo: d.tentative ? d.tentativeTo || d.tentativeFrom : null,
       location: d.location.trim() || null,
-      hostSubteamId: d.hostSubteamId || null,
-      hostUserId: d.hostUserId || null,
+      hostTeamIds: d.hostTeamIds,
+      hostOfficerIds: d.hostOfficerIds.filter((id) => id !== d.hostUserId),
+      hostUserId: d.hostUserId,
       description: d.description.trim() || null,
       capacity: d.capacity.trim() ? Number(d.capacity) : null,
       ...(event ? { status: d.status } : {}),
@@ -298,38 +305,25 @@ function EditorForm({
         <Field id="ev-location" label="Location" error={errors.location} optional>
           <input class="input" type="text" maxLength={200} value={d.location} onInput={set('location')} {...describe('ev-location', errors.location)} />
         </Field>
-        <div class="grid-fields">
-          <Field id="ev-team" label="Host team" error={errors.hostSubteamId} optional>
-            <select class="select" value={d.hostSubteamId} onChange={set('hostSubteamId')} {...describe('ev-team', errors.hostSubteamId)}>
-              <option value="">No team</option>
-              {lookups.subteams.map((t) => (
-                <option value={t.id} key={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field id="ev-host" label="Host officer" error={errors.hostUserId} optional>
-            <select
-              class="select"
-              value={d.hostUserId}
-              onChange={set('hostUserId')}
-              disabled={!canChangeHost}
-              title={canChangeHost ? undefined : 'Changing hosts requires Organization settings or being the current host.'}
-              {...describe('ev-host', errors.hostUserId)}
-            >
-              <option value="">No one yet</option>
-              {lookups.hosts.map((u) => (
-                <option value={u.id} key={u.id}>
-                  {u.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </div>
-        <Field id="ev-description" label="Description" error={errors.description} optional hint="Copied into Luma from the handoff kit.">
-          <textarea class="textarea" rows={5} maxLength={5000} value={d.description} onInput={set('description')} {...describe('ev-description', errors.description, true)} />
+        <Field id="ev-host" label="Lead" error={errors.hostUserId} hint={event && !event.host ? 'Lead needed · Pick who leads this event.' : 'Any officer can lead. The lead is always a host.'}>
+          <select
+            class="select"
+            value={d.hostUserId}
+            onChange={set('hostUserId')}
+            disabled={!canChangeHost}
+            title={canChangeHost ? undefined : 'Changing the lead requires Organization settings or being the current lead.'}
+            {...describe('ev-host', errors.hostUserId, true)}
+          >
+            <option value="">Lead needed</option>
+            {lookups.hosts.map((u) => (
+              <option value={u.id} key={u.id}>
+                {u.name}
+              </option>
+            ))}
+          </select>
         </Field>
+        <TeamPicker id="ev-teams" label="Host teams" teams={lookups.subteams} value={d.hostTeamIds} onChange={(ids) => setD({ ...d, hostTeamIds: ids })} error={errors.hostTeamIds} columns />
+        <OfficerPicker hosts={lookups.hosts} teamIds={d.hostTeamIds} value={d.hostOfficerIds} lead={d.hostUserId} onChange={(ids) => setD({ ...d, hostOfficerIds: ids })} error={errors.hostOfficerIds} />
         <div class="grid-fields">
           <Field id="ev-capacity" label="Capacity" error={errors.capacity} optional>
             <input class="input" type="number" inputMode="numeric" min={1} max={100000} step={1} value={d.capacity} onInput={set('capacity')} {...describe('ev-capacity', errors.capacity)} />
@@ -407,6 +401,9 @@ function EditorForm({
             </p>
           )}
         </div>
+        <Field id="ev-description" label="Description" error={errors.description} optional hint="Copied into Luma from the handoff kit.">
+          <textarea class="textarea event-description-input" rows={8} maxLength={5000} value={d.description} onInput={set('description')} {...describe('ev-description', errors.description, true)} />
+        </Field>
         <div class="action-row">
           <button class="btn btn--primary" type="submit" disabled={busy}>
             {busy ? 'Saving…' : event ? 'Save changes' : 'Save draft'}

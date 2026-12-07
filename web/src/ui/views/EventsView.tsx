@@ -19,6 +19,7 @@ import { MonthView, WeekView } from './events/EventCalendar';
 import { EventEditor } from './events/EventEditor';
 import { HandoffKit } from './events/HandoffKit';
 import { DeleteEvent } from './events/DeleteEvent';
+import { HostRow } from './events/HostRow';
 import { designRequestHref, EventStatusBadge, EventWhen, hostLabel, isTentative, isUpcoming, listOrder, openPatch, tentativeEnd, tentativeIn } from './events/shared';
 
 type View = 'list' | 'month' | 'week';
@@ -417,7 +418,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
   const m = e.metrics;
   const upcoming = isUpcoming(e);
   const luma = safeUrl(e.lumaUrl) ?? safeUrl(e.url) ?? lumaManageUrl(e.lumaId);
-  const sub = [e.location, e.host ? `hosted by ${e.host.name}` : null].filter(Boolean).join(' · ');
+  const sub = e.location ?? '';
 
   return (
     <div class="stack" data-state="ready" data-event-detail={e.id}>
@@ -460,6 +461,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
             Delete
           </a>
         </div>
+        <HostRow hosts={e.hostProfiles} />
       </div>
 
       <section aria-label="Turnout figures">
@@ -558,6 +560,12 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
             onChanged?.();
           }}
         />
+      </section>
+
+      {/* The description runs open to the bottom of the page, below the event's details. */}
+      <section class="event-description" aria-labelledby={`description-${e.id}-h`} data-event-description>
+        <h2 id={`description-${e.id}-h`}>Description</h2>
+        {e.description ? <p class="event-description-body">{e.description}</p> : <p class="muted">No description yet. Add one in the editor.</p>}
       </section>
     </div>
   );

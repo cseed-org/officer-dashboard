@@ -53,8 +53,8 @@ export const eventPanel = {
 };
 export const openPatch = (e: Pick<EventListItem, 'id' | 'status'>) => (e.status === 'draft' ? eventPanel.edit(e.id) : eventPanel.detail(e.id));
 
-export const hostLabel = (e: Pick<EventListItem, 'host' | 'hostSubteam'>) =>
-  [e.hostSubteam?.name, e.host?.name].filter(Boolean).join(' · ') || null;
+export const hostLabel = (e: Pick<EventListItem, 'host' | 'hostSubteam' | 'hostTeams'>) =>
+  [e.hostTeams.length ? e.hostTeams.map((t) => t.name).join(', ') : e.hostSubteam?.name, e.host?.name].filter(Boolean).join(' · ') || null;
 
 /** The list's When cell: a fixed start/end, or the tentative range with its badge. */
 export function EventWhen({ e }: { e: Pick<EventListItem, 'startsAt' | 'endsAt' | 'tentativeFrom' | 'tentativeTo'> }) {

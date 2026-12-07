@@ -6,3 +6,24 @@
 .event-copy .btn {flex:none;}
 .event-cover {display:block;width:100%;max-height:240px;object-fit:cover;border-radius:var(--radius-control);}
 @media(max-width:767px) {.event-copy {flex-direction:column;gap:8px;} }
+
+/* Event hosts: a row of profile pictures that opens into a list (HostRow.tsx). */
+.host-row {position:relative;}
+.host-faces {display:inline-flex;align-items:center;gap:0;padding:4px 8px 4px 4px;border:1px solid transparent;border-radius:var(--radius-control);background:none;color:var(--text);font:inherit;cursor:pointer;}
+.host-faces:hover, .host-row.is-open .host-faces {background:var(--hover);}
+.host-face {display:inline-grid;place-items:center;border-radius:50%;box-shadow:0 0 0 2px var(--surface);}
+.host-faces .host-face + .host-face {margin-left:-8px;}
+.host-face--lead {box-shadow:0 0 0 2px var(--surface), 0 0 0 4px var(--accent);position:relative;z-index:1;}
+.host-more {width:32px;height:32px;background:var(--sunken);font-size:12px;font-weight:600;font-family:var(--mono);}
+.host-summary {margin-left:12px;font-size:13px;}
+.host-list-wrap {display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--dur-2) var(--ease-out);}
+.host-row.is-open .host-list-wrap {grid-template-rows:1fr;}
+.host-list {overflow:hidden;margin:0;padding:0;list-style:none;min-height:0;}
+.host-row.is-open .host-list {padding-top:8px;}
+.host-item {display:flex;align-items:center;gap:12px;padding:6px 4px;}
+.host-item-text {display:grid;min-width:0;}
+.host-item-name {font-weight:500;}
+.host-lead {font-weight:400;color:var(--muted);}
+.event-description {padding-top:var(--space-6);border-top:1px solid var(--line);}
+.event-description h2 {margin:0 0 var(--space-3);}
+.event-description-body {margin:0;white-space:pre-wrap;overflow-wrap:anywhere;}
