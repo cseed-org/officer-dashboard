@@ -2,6 +2,7 @@ package kit
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -60,8 +61,8 @@ func TestCheckTypedAgreesWithTheAgeCLI(t *testing.T) {
 			if err := os.WriteFile(id, []byte(sh.File), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			out, err := exec.Command(cli, "-d", "-i", id, msg).CombinedOutput()
-			ageOK := err == nil && string(out) == "a backup"
+			out, err := ageDecrypt(cli, id, msg, "")
+			ageOK := err == nil && out == "a backup"
 			if ageOK != sh.AgeOK {
 				t.Fatalf("age -d -i: ok=%v, the shape table says %v", ageOK, sh.AgeOK)
 			}
@@ -86,10 +87,27 @@ func TestChallengeDecryptsWithTheAgeCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(cli, "-d", "-i", id)
-	cmd.Stdin = strings.NewReader(ch.Armored + "\n")
-	out, err := cmd.CombinedOutput()
-	if err != nil || !ch.Matches(string(out)) {
+	out, err := ageDecrypt(cli, id, "", ch.Armored+"\n")
+	if err != nil || !ch.Matches(out) {
 		t.Fatalf("age -d: %v, output does not match the code", err)
 	}
+}
+
+// ageDecrypt runs `age -d -i id [file]` and returns what it printed on standard output.
+// age 1.4.0 and later also warn on standard error that an X25519 file is not
+// post-quantum; that warning is not part of the output (its exit status stays 0).
+func ageDecrypt(cli, id, file, stdin string) (string, error) {
+	args := []string{"-d", "-i", id}
+	if file != "" {
+		args = append(args, file)
+	}
+	cmd := exec.Command(cli, args...)
+	cmd.Stdin = strings.NewReader(stdin)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("%w: %s", err, stderr.String())
+	}
+	return string(out), nil
 }
