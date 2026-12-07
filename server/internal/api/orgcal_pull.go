@@ -140,7 +140,7 @@ func (s *Server) orgPull(ctx context.Context, client orgcal.Client, token string
 			if e.Invitees, err = mergePulledInvitees(ctx, q, e, g.Attendees); err != nil {
 				return err
 			}
-			e.AttendeeStatus = orgAttendeeStatus(g.Attendees)
+			e.AttendeeStatus = keepCopyAnswers(before, orgAttendeeStatus(g.Attendees))
 			if err = q.SaveOrgEvent(ctx, *e, false); err != nil {
 				return err
 			}
@@ -203,7 +203,7 @@ func (s *Server) orgPullLocked(ctx context.Context, client orgcal.Client, token 
 			continue
 		}
 		drift := g.Status == "cancelled" || e.PushedHash == nil || *e.PushedHash != orgOwnedHash(g, cals, cal.Key)
-		status := orgAttendeeStatus(g.Attendees)
+		status := keepCopyAnswers(e.AttendeeStatus, orgAttendeeStatus(g.Attendees))
 		err = s.db.Write(ctx, func(q *store.Queries) error {
 			if drift {
 				return q.EnqueueOrgEvent(ctx, e.ID)
@@ -273,7 +273,7 @@ func mergePulledInvitees(ctx context.Context, q *store.Queries, e *store.OrgEven
 		emails := expansion[v.Kind+":"+v.Ref]
 		present := true
 		for _, email := range emails {
-			present = present && remote[email]
+			present = present && (remote[email] || !personalGuest.Attends(email))
 		}
 		if present {
 			out = append(out, v)

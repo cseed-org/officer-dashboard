@@ -164,8 +164,14 @@ func (q *Queries) OrgACLGeneration(ctx context.Context) (int64, error) {
 // active user (the WHERE clause keeps only active users with an address).
 const orgInviteeJoin = `(i.kind='user' AND i.ref=u.id) OR (i.kind='subteam' AND EXISTS(SELECT 1 FROM officer_subteams p WHERE p.user_id=u.id AND p.subteam_id=i.ref)) OR i.kind='all'`
 
-// orgInviteAddress is where an officer's invites go: their calendar email, else their account email.
-const orgInviteAddress = `CASE WHEN u.calendar_mode='calendar' THEN coalesce((SELECT google_calendar_id FROM officer_calendars WHERE user_id=u.id),'') ELSE coalesce(u.calendar_email, lower(trim(u.email))) END`
+// orgInviteAddress is where an officer's invites go: their calendar email, else their account
+// email. A CSEED-calendar officer gets a dashboard-only key (OfficerCopyAddress) instead: they
+// get copies, never a Google invitation.
+const orgInviteAddress = `CASE WHEN u.calendar_mode='calendar' THEN u.id||'` + OfficerCopyDomain + `' ELSE coalesce(u.calendar_email, lower(trim(u.email))) END`
+
+// OfficerCopyDomain ends the dashboard-only address of an officer in CSEED calendar mode.
+// Their answers are stored under it; it never goes to Google.
+const OfficerCopyDomain = "@officer-calendar.invalid"
 
 // OrgInviteeEmails expands invitees against the live roster when a job is sent: each
 // officer's invite address plus the plain email rows, sorted and unique.

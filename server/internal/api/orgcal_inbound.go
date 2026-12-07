@@ -211,6 +211,19 @@ func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token
 	if err != nil {
 		return err
 	}
+	for i, email := range want {
+		if !personalGuest.Attends(email) {
+			// Copies are of club meetings only: someone else's meeting invites the email.
+			pc, err := s.db.Read().OfficerCalendar(ctx, strings.TrimSuffix(email, store.OfficerCopyDomain))
+			if err != nil {
+				return err
+			}
+			want[i] = ""
+			if pc.Email != nil {
+				want[i] = *pc.Email
+			}
+		}
+	}
 	for attempt := 0; ; attempt++ {
 		g, err := client.Get(ctx, token, orgInbox, *e.InboundGoogleID)
 		if orgcal.IsStatus(err, 404) || orgcal.IsStatus(err, 410) {
@@ -225,7 +238,7 @@ func (s *Server) orgPushInbound(ctx context.Context, client orgcal.Client, token
 		}
 		attendees := append([]orgcal.Attendee{}, g.Attendees...)
 		for _, email := range want {
-			if !have[email] {
+			if email != "" && !have[email] {
 				attendees = append(attendees, orgcal.Attendee{Email: email, ResponseStatus: "needsAction"})
 			}
 		}

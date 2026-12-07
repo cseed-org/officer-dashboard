@@ -13,35 +13,53 @@ import (
 	"officerdashboard/internal/validate"
 )
 
-// calendarGuest isolates the unconfirmed Google secondary-calendar attendee behavior.
-// A copy-based implementation can replace this adapter without changing settings or RSVP.
+// calendarGuest isolates how an officer in CSEED calendar mode takes part in a meeting.
+// Google refuses a secondary calendar as an attendee (D-37), so copyCalendarGuest keeps
+// them off the Google event: their answer is stored under a dashboard-only address and
+// syncOfficerCopies writes a copy of the event onto their calendar.
 type calendarGuest interface {
 	Address(store.OfficerCalendar) string
+	// Attends reports whether an invitee address goes on the Google event.
+	Attends(address string) bool
 	Answer(*orgcal.Attendee, string)
 	Read(context.Context, orgcal.Client, string, string, string) (orgcal.Event, error)
 	Write(context.Context, orgcal.Client, string, string, *orgcal.Event, orgcal.Event, string) (orgcal.Event, error)
 }
-type secondaryCalendarGuest struct{}
+type copyCalendarGuest struct{}
 
-func (secondaryCalendarGuest) Address(c store.OfficerCalendar) string {
-	if c.GoogleCalendarID != nil {
-		return *c.GoogleCalendarID
-	}
-	return ""
+func (copyCalendarGuest) Address(c store.OfficerCalendar) string {
+	return c.UserID + store.OfficerCopyDomain
 }
-func (secondaryCalendarGuest) Answer(a *orgcal.Attendee, status string) { a.ResponseStatus = status }
-func (secondaryCalendarGuest) Read(ctx context.Context, client orgcal.Client, token, cal, id string) (orgcal.Event, error) {
+func (copyCalendarGuest) Attends(address string) bool {
+	return !strings.HasSuffix(address, store.OfficerCopyDomain)
+}
+func (copyCalendarGuest) Answer(a *orgcal.Attendee, status string) { a.ResponseStatus = status }
+func (copyCalendarGuest) Read(ctx context.Context, client orgcal.Client, token, cal, id string) (orgcal.Event, error) {
 	return client.Get(ctx, token, cal, id)
 }
-func (secondaryCalendarGuest) Write(ctx context.Context, client orgcal.Client, token, cal string, current *orgcal.Event, want orgcal.Event, send string) (orgcal.Event, error) {
+func (copyCalendarGuest) Write(ctx context.Context, client orgcal.Client, token, cal string, current *orgcal.Event, want orgcal.Event, send string) (orgcal.Event, error) {
 	if current != nil {
 		return client.Patch(ctx, token, cal, current.ID, current.ETag, want, send)
 	}
 	return client.Insert(ctx, token, cal, want, send)
 }
 
-var personalGuest calendarGuest = secondaryCalendarGuest{}
-var errPersonalCalendarPending = errors.New("officer calendar is not ready")
+var personalGuest calendarGuest = copyCalendarGuest{}
+
+// keepCopyAnswers returns fresh (answers read from Google) plus the answers of officers in
+// calendar mode from old: those never reach Google, so a pull must not drop them.
+func keepCopyAnswers(old, fresh map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, v := range old {
+		if !personalGuest.Attends(k) {
+			out[k] = v
+		}
+	}
+	for k, v := range fresh {
+		out[k] = v
+	}
+	return out
+}
 
 func officerDelivery(c store.OfficerCalendar) string {
 	if c.Mode == "calendar" {

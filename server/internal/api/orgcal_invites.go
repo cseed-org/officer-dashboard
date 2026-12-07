@@ -144,15 +144,6 @@ type orgPush struct {
 // orgGoogleEvent builds the Google body for e. status holds the live answers by address;
 // they go on the attendees (a PATCH replaces the list) and into the block.
 func (s *Server) orgGoogleEvent(ctx context.Context, e store.OrgEvent, cals map[string]store.OrgCalendar, status map[string]string) (orgPush, error) {
-	if !orgInvitesHeld(e) {
-		pending, err := s.db.Read().OrgCalendarsPending(ctx, e.ID)
-		if err != nil {
-			return orgPush{}, err
-		}
-		if pending {
-			return orgPush{}, errPersonalCalendarPending
-		}
-	}
 	zone := e.TimeZone
 	if zone == "" {
 		zone = "America/Los_Angeles"
@@ -208,7 +199,9 @@ func (s *Server) orgGoogleEvent(ctx context.Context, e store.OrgEvent, cals map[
 		}
 	}
 	for _, p := range people {
-		body.Attendees = append(body.Attendees, orgcal.Attendee{Email: p.Email, ResponseStatus: status[p.Email]})
+		if personalGuest.Attends(p.Email) { // CSEED calendar officers get copies instead
+			body.Attendees = append(body.Attendees, orgcal.Attendee{Email: p.Email, ResponseStatus: status[p.Email]})
+		}
 	}
 	if orgShowsRSVPs(e.CalendarKey) {
 		link := s.orgEventDashboardLink(e)
@@ -374,9 +367,9 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 				return orgPushResult{}, err
 			}
 		}
-		status := map[string]string{}
+		status := keepCopyAnswers(e.AttendeeStatus, nil)
 		if cur != nil {
-			status = orgAttendeeStatus(cur.Attendees)
+			status = keepCopyAnswers(e.AttendeeStatus, orgAttendeeStatus(cur.Attendees))
 		}
 		changes, err := s.db.Read().OrgGuestChanges(ctx, e.ID)
 		if err != nil {
@@ -398,9 +391,6 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 			address := officerDelivery(*pc)
 			if change.Status != nil && !invited[address] && invited[change.OldAddress] {
 				address = change.OldAddress
-			}
-			if pc.Mode == "calendar" && pc.State != "ready" && address == personalGuest.Address(*pc) {
-				return orgPushResult{}, errors.New("officer calendar is not ready")
 			}
 			answer := status[change.OldAddress]
 			if answer == "" {
@@ -451,6 +441,11 @@ func (s *Server) orgPushEvent(ctx context.Context, client orgcal.Client, token s
 			return orgPushResult{}, err
 		}
 		r := orgPushResult{Event: out, Status: orgAttendeeStatus(want.Body.Attendees), Owned: want.Owned}
+		for _, p := range want.People {
+			if v := status[p.Email]; v != "" && !personalGuest.Attends(p.Email) {
+				r.Status[p.Email] = v
+			}
+		}
 		if e.SendInvites && (send == orgcal.SendAll || e.InviteHash == nil || len(changes) > 0) {
 			r.Invite = &want.Material
 		}
@@ -492,9 +487,6 @@ func (s *Server) orgRequeueRoster(ctx context.Context, cals map[string]store.Org
 		}
 		want, err := s.orgGoogleEvent(ctx, *e, cals, e.AttendeeStatus)
 		if err != nil {
-			if errors.Is(err, errPersonalCalendarPending) {
-				continue
-			}
 			return err
 		}
 		if e.PushedHash != nil && *e.PushedHash == want.Owned {
