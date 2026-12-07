@@ -272,7 +272,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
             onEdit={(e) => setParams({ ...PANELS, edit: e.id, at: occurrenceKey(e) })}
             onDelete={(e) => setParams({ ...PANELS, delete: e.id })}
             onChanged={(e) => {
-              setFlash(`Invitees for “${e.title}” saved. Google sends the invitations shortly.`);
+              setFlash(`“${e.title}” saved. Google sends any new invitations shortly.`);
               reload();
             }}
           />

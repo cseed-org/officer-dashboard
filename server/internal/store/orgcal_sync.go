@@ -35,7 +35,8 @@ func (q *Queries) ResetOrgGoogle(ctx context.Context) error {
 type OrgRemoteOverride struct{ ID, MasterID, OriginalStart, Payload string }
 
 func (q *Queries) ClearOrgOverrides(ctx context.Context, key string) error {
-	_, err := q.q.ExecContext(ctx, `DELETE FROM org_cal_overrides WHERE calendar_key=?`, key)
+	// An imported series' overrides come from the org account's own calendar, not this one.
+	_, err := q.q.ExecContext(ctx, `DELETE FROM org_cal_overrides WHERE calendar_key=? AND master_google_id NOT IN (SELECT inbound_google_id FROM org_cal_events WHERE inbound_google_id IS NOT NULL)`, key)
 	return err
 }
 func (q *Queries) SaveOrgOverride(ctx context.Context, key string, o OrgRemoteOverride) error {

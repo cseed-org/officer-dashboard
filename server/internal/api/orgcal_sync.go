@@ -212,6 +212,12 @@ func (s *Server) syncOrgLocked(ctx context.Context) error {
 				return err
 			}
 		}
+		// Invitations someone else sent the org account (orgcal_inbound.go).
+		if due || dirty["inbox"] {
+			if err = s.orgPullInbox(ctx, client, token); err != nil {
+				return err
+			}
+		}
 		if due {
 			s.orgNextPull = s.now().Add(5 * time.Minute)
 		}
@@ -225,7 +231,7 @@ func (s *Server) syncOrgLocked(ctx context.Context) error {
 
 // orgWatchTargets maps each watched calendar to its Google id.
 func orgWatchTargets(cals []store.OrgCalendar) map[string]string {
-	out := map[string]string{}
+	out := map[string]string{"inbox": orgInbox}
 	for _, c := range cals {
 		if c.GoogleCalendarID != nil {
 			out[c.Key] = *c.GoogleCalendarID

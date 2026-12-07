@@ -132,6 +132,12 @@ type Attendee struct {
 	// Self and Organizer are read-only: the calendar owner's own entry, and the organizer's.
 	Self      bool `json:"self,omitempty"`
 	Organizer bool `json:"organizer,omitempty"`
+	// Kept as Google sent them when a guest list is written back (PATCH replaces it).
+	DisplayName      string `json:"displayName,omitempty"`
+	Optional         bool   `json:"optional,omitempty"`
+	Resource         bool   `json:"resource,omitempty"`
+	Comment          string `json:"comment,omitempty"`
+	AdditionalGuests int    `json:"additionalGuests,omitempty"`
 }
 type Person struct {
 	Email string `json:"email,omitempty"`
@@ -235,6 +241,14 @@ func (c Client) Patch(ctx context.Context, token, calID, id, etag string, e Even
 	if out.ID == "" {
 		out.ID = id
 	}
+	return out, err
+}
+
+// PatchAttendees replaces only the guest list of event id (If-Match etag), as a guest
+// adding people in Google does; every other field is left alone.
+func (c Client) PatchAttendees(ctx context.Context, token, calID, id, etag string, attendees []Attendee, send string) (Event, error) {
+	var out Event
+	err := c.Do(ctx, token, "PATCH", eventPath(calID, id)+"?sendUpdates="+send, map[string]string{"If-Match": etag}, map[string]any{"attendees": attendees}, &out)
 	return out, err
 }
 

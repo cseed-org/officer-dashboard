@@ -9,7 +9,8 @@ import (
 	"time"
 )
 
-// Google push notifications (design §9): channels on the four org calendars, a public hook
+// Google push notifications (design §9): channels on the four org calendars and the org
+// account's own calendar, a public hook
 // that only marks calendars dirty, and renewal before the week-long channels expire.
 
 func pushEnv(t *testing.T) (*testEnv, *orgFake) {
@@ -57,10 +58,10 @@ func TestOrgPushOpensOneChannelPerCalendar(t *testing.T) {
 		}
 	}
 	f.mu.Unlock()
-	if n != 4 {
+	if n != 5 {
 		t.Fatal("channels:", n)
 	}
-	if got := e.scalar(`SELECT count(*) FROM org_cal_channels WHERE token_hash<>'' AND resource_id LIKE 'res-%'`).(int64); got != 4 {
+	if got := e.scalar(`SELECT count(*) FROM org_cal_channels WHERE token_hash<>'' AND resource_id LIKE 'res-%'`).(int64); got != 5 {
 		t.Fatal("stored:", got)
 	}
 	// The token is stored only as a hash.
@@ -75,7 +76,7 @@ func TestOrgPushOpensOneChannelPerCalendar(t *testing.T) {
 		t.Fatal("re-watched a live channel")
 	}
 	s := e.mustOK(e.get("/api/settings/org-google/status", e.owner()))
-	if s.at("push", "enabled") != true || s.at("push", "reason") != nil || len(s.list("push", "channels")) != 4 {
+	if s.at("push", "enabled") != true || s.at("push", "reason") != nil || len(s.list("push", "channels")) != 5 {
 		t.Fatal(string(s.Raw))
 	}
 }
@@ -145,7 +146,7 @@ func TestOrgPushRenewsWithOverlapThenStopsTheOld(t *testing.T) {
 	f.clear()
 	e.syncOrg(6*24*time.Hour + time.Hour) // under a day left
 	newID, newW := e.channel(f, "events")
-	if newID == oldID || newW.Token == oldW.Token || len(f.writes("POST", "/events/watch")) != 4 {
+	if newID == oldID || newW.Token == oldW.Token || len(f.writes("POST", "/events/watch")) != 5 {
 		t.Fatal("not renewed", newID, oldID)
 	}
 	// Both are accepted during the overlap.
@@ -216,7 +217,7 @@ func TestOrgPushDisconnectStopsChannelsFirst(t *testing.T) {
 	f.mu.Lock()
 	n, left := len(f.stopped), len(f.watched)
 	f.mu.Unlock()
-	if n != 4 || left != 0 {
+	if n != 5 || left != 0 {
 		t.Fatal("stopped", n, "left", left)
 	}
 	if e.scalar(`SELECT count(*) FROM org_cal_channels`).(int64) != 0 {

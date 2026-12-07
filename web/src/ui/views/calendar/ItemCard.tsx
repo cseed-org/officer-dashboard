@@ -87,6 +87,7 @@ export function ItemCard({
     );
   }
   const e = item.event;
+  if (e.origin === 'inbound') return <InboundCard event={e} audience={audience} setAudience={setAudience} onChanged={onChanged} />;
   const locked = e.sourceKind !== 'manual' || item.calendar.locked;
   const source = e.sourceHref ? internalPath(e.sourceHref) : null;
   const repeat = repeatText(e.rrule, e.startsAt);
@@ -143,8 +144,73 @@ function Invitees({ list }: { list: OrgInvitee[] }) {
   return <span>{list.map(nameOf).join(', ')}</span>;
 }
 
-/** Who an Event or Weekly Program invites: the only part of a locked item edited here. */
-function AudienceForm({ event, onCancel, onSaved }: { event: OrgCalendarEvent; onCancel: () => void; onSaved: (e: OrgCalendarEvent) => void }) {
+/**
+ * An invitation someone else sent the org account. Its details are the organizer's; here it
+ * can be filed under Internal or External, and officers added when the organizer allows it.
+ */
+function InboundCard({
+  event: e,
+  audience,
+  setAudience,
+  onChanged,
+}: {
+  event: OrgCalendarEvent;
+  audience: boolean;
+  setAudience: (v: boolean) => void;
+  onChanged?: (e: OrgCalendarEvent) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const repeat = repeatText(e.rrule, e.startsAt);
+  const other = e.calendarKey === 'internal' ? 'external' : 'internal';
+  const refile = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const saved = await api('orgEventUpdate', { params: { id: e.id }, body: { calendarKey: other } });
+      onChanged?.(saved.event);
+    } catch (err) {
+      setMessage(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div class="stack orgcal-card" data-item-kind="inbound">
+      <dl class="facts">
+        <Fact label="When">{whenText(e)}</Fact>
+        {repeat && <Fact label="Repeats">{repeat}</Fact>}
+        {e.location && <Fact label="Location">{e.location}</Fact>}
+        <Fact label="Organizer">{e.organizerEmail ?? 'Someone outside the club'}</Fact>
+        <Fact label="Guests">{e.invitees.length === 0 ? 'Only the club' : <Invitees list={e.invitees} />}</Fact>
+      </dl>
+      {e.description && <p class="orgcal-desc">{e.description}</p>}
+      <Notice tone="info">
+        An invitation to the club’s Google account. Its time, place and guests belong to the organizer: change them in Google, or ask them.
+        {!e.guestsCanInvite && ' The organizer doesn’t let guests add people.'}
+      </Notice>
+      {message && <Notice tone="negative">{message}</Notice>}
+      {audience ? (
+        <AudienceForm event={e} addOnly onCancel={() => setAudience(false)} onSaved={(saved) => (setAudience(false), onChanged?.(saved))} />
+      ) : (
+        <div class="action-row">
+          <button type="button" class="btn" onClick={() => setAudience(true)} disabled={!e.guestsCanInvite} data-edit-audience>
+            Add officers
+          </button>
+          <button type="button" class="btn" onClick={refile} disabled={busy} data-refile>
+            {other === 'internal' ? 'File under Internal' : 'File under External'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Who an Event or Weekly Program invites: the only part of a locked item edited here. With
+ * addOnly (an invitation from outside), the organizer's guests stay and only additions go.
+ */
+function AudienceForm({ event, addOnly, onCancel, onSaved }: { event: OrgCalendarEvent; addOnly?: boolean; onCancel: () => void; onSaved: (e: OrgCalendarEvent) => void }) {
   const [invitees, setInvitees] = useState<OrgInvitee[]>(() => event.invitees.map((i) => ({ ...i })));
   const [send, setSend] = useState(event.sendInvites);
   const [busy, setBusy] = useState(false);
@@ -160,7 +226,7 @@ function AudienceForm({ event, onCancel, onSaved }: { event: OrgCalendarEvent; o
     setBusy(true);
     setMessage(null);
     try {
-      const saved = await api('orgEventUpdate', { params: { id: event.id }, body: { invitees: list, sendInvites: send } });
+      const saved = await api('orgEventUpdate', { params: { id: event.id }, body: addOnly ? { invitees: list } : { invitees: list, sendInvites: send } });
       onSaved(saved.event);
     } catch (err) {
       setMessage(errorMessage(err));
@@ -171,8 +237,8 @@ function AudienceForm({ event, onCancel, onSaved }: { event: OrgCalendarEvent; o
     <form class="stack" onSubmit={save} noValidate data-audience-form>
       <fieldset class="fieldset">
         <legend class="field-label">Who's invited</legend>
-        <InviteesField id="aud" invitees={invitees} onChange={setInvitees} {...pending} />
-        <SendInvitesCheck checked={send} onChange={setSend} />
+        <InviteesField id="aud" invitees={invitees} onChange={setInvitees} fixed={addOnly ? event.invitees : undefined} {...pending} />
+        {addOnly ? <p class="field-hint">Google emails the people you add.</p> : <SendInvitesCheck checked={send} onChange={setSend} />}
       </fieldset>
       {message && <Notice tone="negative">{message}</Notice>}
       <div class="action-row">

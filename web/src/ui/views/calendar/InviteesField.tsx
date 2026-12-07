@@ -28,8 +28,11 @@ export function InviteesField({
   onEmailError,
   pendingEmail,
   onPendingEmail,
+  fixed,
 }: {
   id: string;
+  /** Rows that can't be removed here (an outside organizer's guests). */
+  fixed?: OrgInvitee[];
   invitees: OrgInvitee[];
   onChange: (next: OrgInvitee[]) => void;
   emailError: string | null;
@@ -62,9 +65,11 @@ export function InviteesField({
             <li class="orgcal-invitee" key={`${i.kind}:${i.ref}`} data-invitee-kind={i.kind}>
               <span class="orgcal-invitee-kind">{KIND_LABEL[i.kind]}</span>
               <span class="orgcal-invitee-name">{nameOf(i)}</span>
-              <button type="button" class="icon-btn icon-btn--small" aria-label={`Remove ${nameOf(i)}`} onClick={() => onChange(invitees.filter((y) => !(y.kind === i.kind && y.ref === i.ref)))}>
-                ×
-              </button>
+              {!fixed?.some((f) => f.kind === i.kind && f.ref === i.ref) && (
+                <button type="button" class="icon-btn icon-btn--small" aria-label={`Remove ${nameOf(i)}`} onClick={() => onChange(invitees.filter((y) => !(y.kind === i.kind && y.ref === i.ref)))}>
+                  ×
+                </button>
+              )}
             </li>
           ))}
         </ul>

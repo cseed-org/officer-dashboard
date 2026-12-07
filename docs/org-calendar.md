@@ -86,6 +86,28 @@ writes win. Locked calendars never import source changes: drift queues a re-push
 Google events are removed. The loop uses TryLock, backoff and the server shutdown context.
 Disconnected or unconfigured servers make no Google calls.
 
+## Invitations sent to the org account
+
+When a partner invites the org Gmail to their meeting, it lands on the org account's own
+calendar (once **Add invitations to my calendar** is **From everyone**, see
+[Google setup](deploy/google.md#org-calendar-invitations)). The sync loop reads that calendar
+with the others and imports each ordinary event someone else organizes, with the org account
+a guest, as an External meeting with `origin: "inbound"`, the `organizerEmail`, and
+`sendInvites: false`. The org account's own entries are never imported. Guests the dashboard
+knows (by account, calendar, school, personal or sign-in email) become officer invitees, so
+the meeting is theirs; everyone else is an email invitee. Their answers are stored like any
+other meeting's.
+
+The organizer owns it. Their changes (time, place, description, guests) overwrite the row;
+cancelling it, or taking the org account off the guest list, removes it. On the dashboard,
+`PATCH /api/orgcal/events/{id}` accepts only `calendarKey` (`internal` or `external`: filed
+there locally, nothing changes in Google) and `invitees` that add people. Adding officers
+adds them to the organizer's event the way a guest does in Google (a PATCH of the guest list
+only, with `If-Match` and `sendUpdates=all`), when the organizer lets guests invite others
+(`guestsCanInvite`). If they don't, the PATCH is `409`; if Google refuses later, the row
+records it and goes back to the organizer's guest list. Removing someone is `400`, any other
+field `403`, and `DELETE` is `403`: decline it in Google, or ask the organizer.
+
 ## Live updates from Google
 
 Google tells the dashboard when one of the org calendars changes, so an answer or an edit

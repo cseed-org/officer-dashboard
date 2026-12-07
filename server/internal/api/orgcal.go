@@ -125,8 +125,12 @@ func (c *Ctx) orgEvents() error {
 			}
 		} else {
 			items := expandOrgEvent(e, from, to)
-			if e.GoogleEventID != nil && e.RRule != nil {
-				overrides, err := c.S.db.Read().OrgOverrides(c.Context(), e.CalendarKey, *e.GoogleEventID)
+			master := e.GoogleEventID
+			if e.Origin == "inbound" {
+				master = e.InboundGoogleID // overrides from the org account's own calendar
+			}
+			if master != nil && e.RRule != nil {
+				overrides, err := c.S.db.Read().OrgOverrides(c.Context(), e.CalendarKey, *master)
 				if err != nil {
 					return err
 				}
@@ -322,6 +326,29 @@ func (c *Ctx) orgEventWrite() error {
 			if e.DeletedAt != nil {
 				return store.ErrNotFound
 			}
+			if e.Origin == "inbound" {
+				before := *e
+				before.Invitees = append([]store.OrgInvitee{}, e.Invitees...)
+				enqueue, err := c.orgInboundWrite(ctx, q, e, fields)
+				if err != nil {
+					return err
+				}
+				e.UpdatedBy, e.UpdatedAt = &c.User.ID, c.S.nowMs()
+				if c.Token != nil {
+					if _, err := c.serviceTokenIn(q, "calendar:write"); err != nil {
+						return err
+					}
+				}
+				if err := q.SaveOrgEvent(ctx, *e, enqueue); err != nil {
+					return err
+				}
+				if err := c.audit(ctx, q, "orgcal.saved", "org_cal_event", id, before, e); err != nil {
+					return err
+				}
+				saved := withSeries(*e)
+				out = &saved
+				return nil
+			}
 			if e.SourceKind != "manual" {
 				// Events and Weekly Programs: only who is invited, and whether they are emailed.
 				for k := range fields {
@@ -429,6 +456,9 @@ func (c *Ctx) orgEventDelete() error {
 		}
 		if e.SourceKind != "manual" || (e.CalendarKey != "internal" && e.CalendarKey != "external") {
 			return forbidden("This calendar is locked; edit the source event or program")
+		}
+		if e.Origin == "inbound" {
+			return forbidden("This is an invitation from someone else: decline it in Google, or ask the organizer")
 		}
 		if e.DeletedAt != nil {
 			return store.ErrNotFound
