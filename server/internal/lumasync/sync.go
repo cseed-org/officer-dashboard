@@ -1,0 +1,408 @@
+package lumasync
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"officerdashboard/internal/luma"
+	"officerdashboard/internal/store"
+)
+
+// Refresh schedule: every 30 minutes until the event ends, then daily for 30 days.
+const (
+	liveEvery  = 30 * time.Minute
+	afterEvery = 24 * time.Hour
+	afterFor   = 30 * 24 * time.Hour
+	retryPush  = 10 * time.Minute
+	passEvery  = time.Minute
+	perPass    = 20
+)
+
+// NextCheck is when to read an event again, or zero to stop.
+func NextCheck(now, end time.Time) time.Time {
+	switch {
+	case end.IsZero() || now.Before(end):
+		return now.Add(liveEvery)
+	case now.Before(end.Add(afterFor)):
+		return now.Add(afterEvery)
+	}
+	return time.Time{}
+}
+
+func (s *Service) run(ctx context.Context) {
+	t := time.NewTicker(passEvery)
+	defer t.Stop()
+	for {
+		s.Pass(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		case <-s.kick:
+		}
+	}
+}
+
+// Pass sends pending Plus changes and reads the statuses that are due.
+func (s *Service) Pass(ctx context.Context) {
+	plan, err := s.Plan(ctx)
+	if err != nil || plan == PlanNone {
+		return
+	}
+	now := s.ms()
+	if plan == PlanPlus {
+		for _, id := range s.ids(ctx, `SELECT event_id FROM luma_links WHERE push_pending = 1 AND no_luma = 0 AND (pushed_at IS NULL OR pushed_at < ?) LIMIT ?`, now-retryPush.Milliseconds(), perPass) {
+			if err := s.push(ctx, id); err != nil {
+				s.d.Log.Warn("luma: sending an event failed", "event", id, "error", err)
+			}
+		}
+	}
+	for _, id := range s.ids(ctx, `SELECT event_id FROM luma_status WHERE next_check_at <= ? ORDER BY next_check_at LIMIT ?`, now, perPass) {
+		if err := s.check(ctx, id); err != nil && !errors.Is(err, ErrOff) {
+			s.d.Log.Info("luma: status unavailable", "event", id, "error", err)
+		}
+	}
+}
+
+func (s *Service) ids(ctx context.Context, query string, args ...any) []string {
+	rows, err := s.d.DB.Read().Conn().QueryContext(ctx, query, args...)
+	if err != nil {
+		s.d.Log.Error("luma: reading the queue failed", "error", err)
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// eventOf is the dashboard event as Luma sees it.
+func (s *Service) eventOf(e *store.Event) Event {
+	start, end := eventTimes(e)
+	out := Event{ID: e.ID, Name: e.Name, StartsAt: start, EndsAt: end, TimeZone: s.d.TimeZone, Capacity: e.Capacity}
+	if e.Location != nil {
+		out.Location = *e.Location
+	}
+	if e.Description != nil {
+		out.DescriptionMD = *e.Description
+	}
+	if e.LumaURL != nil {
+		out.LumaURL = *e.LumaURL
+	}
+	if e.LumaID != nil {
+		out.LumaID = *e.LumaID
+	}
+	if e.CoverUpdatedAt != nil {
+		id := e.ID
+		out.Cover = func(ctx context.Context) (string, []byte, error) {
+			c, err := s.d.DB.Read().EventCover(ctx, id)
+			if err != nil {
+				return "", nil, err
+			}
+			return c.MimeType, c.Bytes, nil
+		}
+	}
+	return out
+}
+
+// push creates, adopts or updates the event's Luma event.
+func (s *Service) push(ctx context.Context, eventID string) error {
+	q := s.d.DB.Read()
+	plan, err := planOf(ctx, q)
+	if err != nil || plan != PlanPlus {
+		return err
+	}
+	e, err := q.EventByID(ctx, eventID)
+	if err != nil {
+		return err
+	}
+	l, err := linkOf(ctx, q, eventID)
+	if err != nil || l.noLuma {
+		return err
+	}
+	p := s.provider(plan)
+	ev := s.eventOf(e)
+	var out Link
+	if l.lumaID == "" {
+		out, err = p.Publish(ctx, ev)
+	} else {
+		out = Link{EventID: eventID, LumaEventID: l.lumaID, URL: l.url}
+		err = p.Update(ctx, out, ev)
+	}
+	now := s.ms()
+	return s.d.DB.Write(ctx, func(w *store.Queries) error {
+		db := w.Conn()
+		if err != nil {
+			_, werr := db.ExecContext(ctx, `UPDATE luma_links SET sync_error = ?, pushed_at = ? WHERE event_id = ?`, short(err), now, eventID)
+			return errors.Join(err, werr)
+		}
+		if _, err := db.ExecContext(ctx, `UPDATE luma_links SET luma_event_id = ?, url = nullif(?, ''), push_pending = 0, pushed_at = ?, sync_error = NULL WHERE event_id = ?`,
+			out.LumaEventID, out.URL, now, eventID); err != nil {
+			return err
+		}
+		return checkSoon(ctx, w, eventID, now)
+	})
+}
+
+func short(err error) string {
+	m := err.Error()
+	if len(m) > 300 {
+		m = m[:300]
+	}
+	return m
+}
+
+// check reads one event's status (and Plus guests), saves it and fires milestones.
+func (s *Service) check(ctx context.Context, eventID string) error {
+	q := s.d.DB.Read()
+	plan, err := planOf(ctx, q)
+	if err != nil {
+		return err
+	}
+	e, err := q.EventByID(ctx, eventID)
+	if err != nil {
+		return err
+	}
+	l, err := linkOf(ctx, q, eventID)
+	if err != nil {
+		return err
+	}
+	lk := Link{EventID: eventID, LumaEventID: l.lumaID, URL: l.url}
+	if plan == PlanFree && e.LumaURL != nil {
+		lk.URL = *e.LumaURL
+	}
+	stop := plan == PlanNone || l.noLuma || (plan == PlanFree && lk.URL == "") || (plan == PlanPlus && lk.LumaEventID == "")
+	if stop {
+		_ = s.d.DB.Write(ctx, func(w *store.Queries) error {
+			_, err := w.Conn().ExecContext(ctx, `UPDATE luma_status SET next_check_at = NULL WHERE event_id = ?`, eventID)
+			return err
+		})
+		return ErrOff
+	}
+	p := s.provider(plan)
+	snap, serr := p.Status(ctx, lk)
+	var guests []Guest
+	if serr == nil && plan == PlanPlus {
+		guests, serr = p.Guests(ctx, lk)
+	}
+	now := s.now()
+	_, end := eventTimes(e)
+	if serr == nil && !snap.EndsAt.IsZero() {
+		end = snap.EndsAt
+	}
+	var next any
+	if t := NextCheck(now, end); !t.IsZero() {
+		next = t.UnixMilli()
+	}
+	var fired []string
+	err = s.d.DB.Write(ctx, func(w *store.Queries) error {
+		db := w.Conn()
+		if serr != nil {
+			_, err := db.ExecContext(ctx, `INSERT INTO luma_status(event_id, checked_at, error, next_check_at) VALUES(?,?,?,?)
+				ON CONFLICT(event_id) DO UPDATE SET checked_at = excluded.checked_at, error = excluded.error, next_check_at = excluded.next_check_at`,
+				eventID, now.UnixMilli(), short(serr), next)
+			return err
+		}
+		var approval any
+		if snap.ApprovalRequired != nil {
+			approval = boolInt(*snap.ApprovalRequired)
+		}
+		var reg any
+		if snap.Registration != "" {
+			reg = snap.Registration
+		}
+		if _, err := db.ExecContext(ctx, `INSERT INTO luma_status(event_id, registered, capacity, registration, approval_required, starts_at, ends_at, ok_at, checked_at, error, next_check_at)
+			VALUES(?,?,?,?,?,?,?,?,?,NULL,?)
+			ON CONFLICT(event_id) DO UPDATE SET registered = excluded.registered, capacity = excluded.capacity, registration = excluded.registration,
+			  approval_required = excluded.approval_required, starts_at = excluded.starts_at, ends_at = excluded.ends_at, ok_at = excluded.ok_at,
+			  checked_at = excluded.checked_at, error = NULL, next_check_at = excluded.next_check_at`,
+			eventID, snap.Registered, snap.Capacity, reg, approval, stamp(snap.StartsAt), stamp(snap.EndsAt), now.UnixMilli(), now.UnixMilli(), next); err != nil {
+			return err
+		}
+		if plan == PlanPlus {
+			if err := s.saveGuests(ctx, w, eventID, guests); err != nil {
+				return err
+			}
+		}
+		if now.Before(end) || end.IsZero() {
+			var err error
+			fired, err = milestonesHit(ctx, w, eventID, snap, now.UnixMilli())
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, m := range fired {
+		s.alert(ctx, e, m, snap)
+	}
+	return serr
+}
+
+func stamp(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
+// Milestones, each sent once per event.
+const (
+	MilestoneHalf     = "half_full"
+	MilestoneSoldOut  = "sold_out"
+	MilestoneWaitlist = "waitlist"
+)
+
+// AlertIDs are the Discord message ids of the milestones (Settings → Discord).
+var AlertIDs = map[string]string{MilestoneHalf: "luma.half-full", MilestoneSoldOut: "luma.sold-out", MilestoneWaitlist: "luma.waitlist"}
+
+// Reached lists the milestones a snapshot has reached.
+func Reached(s *Snapshot) []string {
+	var out []string
+	reg, capacity := 0, 0
+	if s.Registered != nil {
+		reg = *s.Registered
+	}
+	if s.Capacity != nil {
+		capacity = *s.Capacity
+	}
+	if capacity > 0 && reg*2 >= capacity {
+		out = append(out, MilestoneHalf)
+	}
+	if s.Registration == RegSoldOut || s.Registration == RegWaitlist || (capacity > 0 && reg >= capacity) {
+		out = append(out, MilestoneSoldOut)
+	}
+	if s.Registration == RegWaitlist {
+		out = append(out, MilestoneWaitlist)
+	}
+	return out
+}
+
+// milestonesHit records the milestones reached for the first time.
+func milestonesHit(ctx context.Context, w *store.Queries, eventID string, snap *Snapshot, now int64) ([]string, error) {
+	var fired []string
+	for _, m := range Reached(snap) {
+		res, err := w.Conn().ExecContext(ctx, `INSERT OR IGNORE INTO luma_milestones(event_id, milestone, fired_at) VALUES(?,?,?)`, eventID, m, now)
+		if err != nil {
+			return nil, err
+		}
+		if n, _ := res.RowsAffected(); n == 1 {
+			fired = append(fired, m)
+		}
+	}
+	return fired, nil
+}
+
+func (s *Service) alert(ctx context.Context, e *store.Event, m string, snap *Snapshot) {
+	counts := ""
+	if snap.Registered != nil && snap.Capacity != nil {
+		counts = fmt.Sprintf(" (%d of %d)", *snap.Registered, *snap.Capacity)
+	}
+	var msg string
+	switch m {
+	case MilestoneHalf:
+		msg = "Luma: " + e.Name + " is half full" + counts + "."
+	case MilestoneSoldOut:
+		msg = "Luma: " + e.Name + " is sold out" + counts + "."
+	case MilestoneWaitlist:
+		msg = "Luma: " + e.Name + " opened its waitlist" + counts + "."
+	}
+	id := AlertIDs[m]
+	s.d.Alerts.AlertFor(ctx, id, id+":"+e.ID, msg)
+}
+
+// saveGuests replaces the event's Plus guests, matches them to members by email, and
+// copies them into the event's attendance (event_guests) like an import.
+func (s *Service) saveGuests(ctx context.Context, w *store.Queries, eventID string, guests []Guest) error {
+	db := w.Conn()
+	members, err := w.MemberIDsByEmail(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM luma_guests WHERE event_id = ?`, eventID); err != nil {
+		return err
+	}
+	now := s.ms()
+	seen := map[string]bool{}
+	for _, g := range guests {
+		if g.ID == "" || g.Email == "" || seen[g.ID] {
+			continue
+		}
+		seen[g.ID] = true
+		var member any
+		if id, ok := members[store.Fold(g.Email)]; ok {
+			member = id
+		}
+		if _, err := db.ExecContext(ctx, `INSERT INTO luma_guests(event_id, guest_id, email, name, status, registered_at, checked_in_at, member_id, updated_at) VALUES(?,?,?,?,?,?,?,?,?)`,
+			eventID, g.ID, g.Email, nullStr(g.Name), g.Status, nullStr(g.RegisteredAt), nullStr(g.CheckedInAt), member, now); err != nil {
+			return err
+		}
+	}
+	return mirrorGuests(ctx, w, eventID, guests, now)
+}
+
+func mirrorGuests(ctx context.Context, w *store.Queries, eventID string, guests []Guest, now int64) error {
+	if len(guests) == 0 {
+		return nil
+	}
+	old, err := w.ExistingGuests(ctx, eventID)
+	if err != nil {
+		return err
+	}
+	in := make([]store.GuestIn, 0, len(guests))
+	done := map[string]bool{}
+	for _, g := range guests {
+		if g.Email == "" || done[g.Email] {
+			continue
+		}
+		done[g.Email] = true
+		id, ok := old[g.Email]
+		if !ok {
+			id = newID()
+		}
+		gid, status := g.ID, g.Status
+		row := store.GuestIn{ID: id, Email: g.Email, LumaGuestID: &gid, ApprovalStatus: &status, RegisteredAt: msOf(g.RegisteredAt), CheckedInAt: msOf(g.CheckedInAt)}
+		if g.Name != "" {
+			name := g.Name
+			row.Name = &name
+		}
+		in = append(in, row)
+	}
+	return w.UpsertGuests(ctx, eventID, in, now)
+}
+
+func msOf(s string) *int64 {
+	if s == "" {
+		return nil
+	}
+	t, err := luma.ParseInstant(s)
+	if err != nil {
+		return nil
+	}
+	v := t.UnixMilli()
+	return &v
+}
+
+func nullStr(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+// history appends an event history entry written by Luma (no officer acted).
+func history(ctx context.Context, w *store.Queries, action, eventID string, before, after any, now int64) error {
+	b, _ := json.Marshal(before)
+	a, _ := json.Marshal(after)
+	bs, as := string(b), string(a)
+	return w.InsertAudit(ctx, store.AuditEntry{ID: newID(), Action: action, EntityType: "event", EntityID: &eventID, BeforeJSON: &bs, AfterJSON: &as, CreatedAt: store.Ms(now)})
+}

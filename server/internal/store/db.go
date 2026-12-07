@@ -406,6 +406,10 @@ func (q *Queries) Exec(ctx context.Context, query string, args ...any) error {
 	return err
 }
 
+// Conn is the connection or transaction behind q, for a package that keeps its own
+// tables (lumasync) and must write inside the caller's transaction.
+func (q *Queries) Conn() Q { return q.q }
+
 // On binds typed queries to an explicit read transaction.
 func On(q Q) *Queries { return &Queries{q: q} }
 

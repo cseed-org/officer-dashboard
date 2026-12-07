@@ -1,0 +1,5083 @@
+{
+ "components": {
+  "schemas": {
+   "Address": {
+    "properties": {
+     "address": {
+      "type": "string"
+     },
+     "apple_maps_place_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "city": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "city_state": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "country": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "full_address": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "google_maps_place_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "region": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "address",
+     "city",
+     "region",
+     "country",
+     "city_state",
+     "full_address",
+     "google_maps_place_id",
+     "apple_maps_place_id",
+     "description"
+    ],
+    "type": "object"
+   },
+   "ApiKeySelf": {
+    "properties": {
+     "acting_user": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PublicUser"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "calendar": {
+      "anyOf": [
+       {
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "is_personal": {
+          "type": "boolean"
+         },
+         "name": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "name",
+         "is_personal"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "last_used_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "masked_key": {
+      "type": "string"
+     },
+     "name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "scope": {
+      "oneOf": [
+       {
+        "properties": {
+         "calendar": {
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "is_personal": {
+            "type": "boolean"
+           },
+           "name": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "id",
+           "name",
+           "is_personal"
+          ],
+          "type": "object"
+         },
+         "type": {
+          "const": "calendar",
+          "type": "string"
+         }
+        },
+        "required": [
+         "type",
+         "calendar"
+        ],
+        "type": "object"
+       },
+       {
+        "properties": {
+         "organization": {
+          "properties": {
+           "id": {
+            "type": "string"
+           },
+           "name": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "id",
+           "name"
+          ],
+          "type": "object"
+         },
+         "type": {
+          "const": "organization",
+          "type": "string"
+         }
+        },
+        "required": [
+         "type",
+         "organization"
+        ],
+        "type": "object"
+       }
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "masked_key",
+     "scope",
+     "calendar",
+     "acting_user",
+     "created_at",
+     "last_used_at"
+    ],
+    "type": "object"
+   },
+   "Currency": {
+    "enum": [
+     "solana_sol",
+     "solana_usdc",
+     "aed",
+     "afn",
+     "all",
+     "amd",
+     "ang",
+     "aoa",
+     "ars",
+     "aud",
+     "awg",
+     "azn",
+     "bam",
+     "bbd",
+     "bdt",
+     "bgn",
+     "bhd",
+     "bif",
+     "bmd",
+     "bnd",
+     "bob",
+     "brl",
+     "bsd",
+     "bwp",
+     "byn",
+     "bzd",
+     "cad",
+     "cdf",
+     "chf",
+     "clp",
+     "cny",
+     "cop",
+     "crc",
+     "cve",
+     "czk",
+     "djf",
+     "dkk",
+     "dop",
+     "dzd",
+     "egp",
+     "etb",
+     "eur",
+     "fjd",
+     "fkp",
+     "gbp",
+     "gel",
+     "ghs",
+     "gip",
+     "gmd",
+     "gnf",
+     "gtq",
+     "gyd",
+     "hkd",
+     "hnl",
+     "htg",
+     "huf",
+     "idr",
+     "ils",
+     "inr",
+     "isk",
+     "jmd",
+     "jod",
+     "jpy",
+     "kes",
+     "kgs",
+     "khr",
+     "kmf",
+     "krw",
+     "kwd",
+     "kyd",
+     "kzt",
+     "lak",
+     "lbp",
+     "lkr",
+     "lrd",
+     "lsl",
+     "mad",
+     "mdl",
+     "mga",
+     "mkd",
+     "mmk",
+     "mnt",
+     "mop",
+     "mur",
+     "mvr",
+     "mwk",
+     "mxn",
+     "myr",
+     "mzn",
+     "nad",
+     "ngn",
+     "nio",
+     "nok",
+     "npr",
+     "nzd",
+     "omr",
+     "pab",
+     "pen",
+     "pgk",
+     "php",
+     "pkr",
+     "pln",
+     "pyg",
+     "qar",
+     "ron",
+     "rsd",
+     "rub",
+     "rwf",
+     "sar",
+     "sbd",
+     "scr",
+     "sek",
+     "sgd",
+     "shp",
+     "sle",
+     "sos",
+     "srd",
+     "std",
+     "szl",
+     "thb",
+     "tjs",
+     "tnd",
+     "top",
+     "try",
+     "ttd",
+     "twd",
+     "tzs",
+     "uah",
+     "ugx",
+     "usd",
+     "uyu",
+     "uzs",
+     "vnd",
+     "vuv",
+     "wst",
+     "xaf",
+     "xcd",
+     "xof",
+     "xpf",
+     "yer",
+     "zar",
+     "zmw"
+    ],
+    "type": "string"
+   },
+   "Entity": {
+    "oneOf": [
+     {
+      "properties": {
+       "calendar": {
+        "properties": {
+         "avatar_url": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "id": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "slug": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "id",
+         "name",
+         "slug"
+        ],
+        "type": "object"
+       },
+       "type": {
+        "const": "calendar",
+        "type": "string"
+       }
+      },
+      "required": [
+       "type",
+       "calendar"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "event": {
+        "properties": {
+         "cover_url": {
+          "type": "string"
+         },
+         "end_at": {
+          "format": "date-time",
+          "type": "string"
+         },
+         "id": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "slug": {
+          "type": "string"
+         },
+         "start_at": {
+          "format": "date-time",
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "name",
+         "slug",
+         "cover_url",
+         "start_at",
+         "end_at"
+        ],
+        "type": "object"
+       },
+       "type": {
+        "const": "event",
+        "type": "string"
+       }
+      },
+      "required": [
+       "type",
+       "event"
+      ],
+      "type": "object"
+     }
+    ]
+   },
+   "EventCreateRequest": {
+    "properties": {
+     "can_register_for_multiple_tickets": {
+      "type": "boolean"
+     },
+     "confirmation_email_md": {
+      "type": "string"
+     },
+     "cover_url": {
+      "format": "starts_with",
+      "pattern": "^https:\\/\\/images\\.lumacdn\\.com\\/.*",
+      "type": "string"
+     },
+     "create_meeting": {
+      "enum": [
+       "zoom",
+       "google-meet"
+      ],
+      "type": "string"
+     },
+     "declined_email_md": {
+      "type": "string"
+     },
+     "description_md": {
+      "type": "string"
+     },
+     "end_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "feedback_email": {
+      "properties": {
+       "delay": {
+        "type": "string"
+       },
+       "enabled": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "enabled"
+      ],
+      "type": "object"
+     },
+     "font": {
+      "anyOf": [
+       {
+        "enum": [
+         "alternate",
+         "alverata",
+         "avant-garde",
+         "beaufort",
+         "berkeley",
+         "blithe",
+         "caslon",
+         "degular",
+         "departure",
+         "factoria",
+         "futura",
+         "garamond",
+         "geist-mono",
+         "google",
+         "ivy-mode",
+         "ivy-presto",
+         "museo",
+         "neuzeit",
+         "new-spirit",
+         "poster",
+         "roc-grotesk",
+         "season",
+         "snpro",
+         "strenuous",
+         "pearl"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "geo_address_json": {
+      "oneOf": [
+       {
+        "properties": {
+         "address": {
+          "type": "string"
+         },
+         "type": {
+          "const": "manual",
+          "type": "string"
+         }
+        },
+        "required": [
+         "type",
+         "address"
+        ],
+        "type": "object"
+       },
+       {
+        "properties": {
+         "place_id": {
+          "type": "string"
+         },
+         "type": {
+          "const": "google",
+          "type": "string"
+         }
+        },
+        "required": [
+         "type",
+         "place_id"
+        ],
+        "type": "object"
+       },
+       {
+        "properties": {
+         "query": {
+          "minLength": 1,
+          "type": "string"
+         },
+         "type": {
+          "const": "lookup",
+          "type": "string"
+         }
+        },
+        "required": [
+         "type",
+         "query"
+        ],
+        "type": "object"
+       }
+      ]
+     },
+     "location_visibility": {
+      "enum": [
+       "public",
+       "guests-only"
+      ],
+      "type": "string"
+     },
+     "max_capacity": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "meeting_owner_email": {
+      "format": "email",
+      "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+      "type": "string"
+     },
+     "meeting_url": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "name_requirement": {
+      "enum": [
+       "full-name",
+       "first-last"
+      ],
+      "type": "string"
+     },
+     "pending_approval_email_md": {
+      "type": "string"
+     },
+     "phone_number_requirement": {
+      "anyOf": [
+       {
+        "enum": [
+         "optional",
+         "required"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "registration_open": {
+      "type": "boolean"
+     },
+     "registration_questions": {
+      "items": {
+       "$ref": "#/components/schemas/RegistrationQuestion"
+      },
+      "type": "array"
+     },
+     "reminders_disabled": {
+      "type": "boolean"
+     },
+     "show_guest_list": {
+      "type": "boolean"
+     },
+     "slug": {
+      "maxLength": 50,
+      "minLength": 3,
+      "type": "string"
+     },
+     "start_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "theme": {
+      "enum": [
+       "standard",
+       "cross",
+       "diamond",
+       "falling-leaves",
+       "fireworks",
+       "floral",
+       "grain-dark",
+       "grain-light",
+       "grid",
+       "bats",
+       "holiday-diwali",
+       "holiday-foliage",
+       "holiday-hanukkah",
+       "lights",
+       "holiday-pie",
+       "holiday-santa",
+       "holiday-sweater",
+       "holiday-turkey",
+       "hypnotic",
+       "ascii-dark",
+       "ascii-light",
+       "celebrate-dark",
+       "celebrate-light",
+       "clouds",
+       "impressionist",
+       "starry",
+       "aurora",
+       "rain-dark",
+       "rain-light",
+       "arcade",
+       "seaside-dark",
+       "seaside-light",
+       "glow-dark",
+       "glow-light",
+       "paper-dark",
+       "paper-light",
+       "tiles-dark",
+       "tiles-light",
+       "rothko-dark",
+       "rothko-light",
+       "riso-dark",
+       "riso-light",
+       "pegboard-dark",
+       "pegboard-light",
+       "glass-dark",
+       "glass-light",
+       "knit-dark",
+       "knit-light",
+       "denim-dark",
+       "denim-light",
+       "banknote-dark",
+       "banknote-light",
+       "blueprint-dark",
+       "blueprint-light",
+       "life",
+       "matrix",
+       "particles-bokeh",
+       "particles-champagne",
+       "plus",
+       "iridescent-dark",
+       "iridescent-light",
+       "polkadot",
+       "pool-dark",
+       "pool-light",
+       "snake",
+       "blocks",
+       "snow-dark",
+       "snow-light",
+       "space-war",
+       "sunny-shades",
+       "tamagotchi",
+       "warp",
+       "wave",
+       "zigzag"
+      ],
+      "type": "string"
+     },
+     "ticket_types": {
+      "items": {
+       "$ref": "#/components/schemas/TicketTypeCreateInput"
+      },
+      "maxItems": 200,
+      "minItems": 1,
+      "type": "array"
+     },
+     "timezone": {
+      "type": "string"
+     },
+     "tint_color": {
+      "type": "string"
+     },
+     "visibility": {
+      "enum": [
+       "public",
+       "members-only",
+       "private"
+      ],
+      "type": "string"
+     },
+     "waitlist_status": {
+      "enum": [
+       "disabled",
+       "enabled"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "start_at",
+     "timezone"
+    ],
+    "type": "object"
+   },
+   "EventDetail": {
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/EventDetailForView"
+     },
+     {
+      "$ref": "#/components/schemas/EventDetailForManage"
+     }
+    ]
+   },
+   "EventDetailForManage": {
+    "properties": {
+     "access": {
+      "const": "manage",
+      "type": "string"
+     },
+     "calendar_id": {
+      "type": "string"
+     },
+     "can_register_for_multiple_tickets": {
+      "type": "boolean"
+     },
+     "confirmation_email_md": {
+      "type": "string"
+     },
+     "coordinate": {
+      "anyOf": [
+       {
+        "properties": {
+         "latitude": {
+          "type": "number"
+         },
+         "longitude": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "longitude",
+         "latitude"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "cover_url": {
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "created_by_api_key_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "declined_email_md": {
+      "type": "string"
+     },
+     "description_md": {
+      "type": "string"
+     },
+     "display_price": {
+      "anyOf": [
+       {
+        "properties": {
+         "amount": {
+          "type": "number"
+         },
+         "currency": {
+          "$ref": "#/components/schemas/Currency"
+         },
+         "is_flexible": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "amount",
+         "currency",
+         "is_flexible"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "duration_interval": {
+      "type": "string"
+     },
+     "end_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "feedback_email": {
+      "properties": {
+       "delay": {
+        "type": "string"
+       },
+       "enabled": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "enabled"
+      ],
+      "type": "object"
+     },
+     "geo_address_json": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Address"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "guest_counts": {
+      "properties": {
+       "approved": {
+        "properties": {
+         "guests": {
+          "type": "number"
+         },
+         "tickets": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "guests",
+         "tickets"
+        ],
+        "type": "object"
+       },
+       "checked_in": {
+        "properties": {
+         "guests": {
+          "type": "number"
+         },
+         "tickets": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "guests",
+         "tickets"
+        ],
+        "type": "object"
+       },
+       "declined": {
+        "properties": {
+         "guests": {
+          "type": "number"
+         },
+         "tickets": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "guests",
+         "tickets"
+        ],
+        "type": "object"
+       },
+       "invited": {
+        "properties": {
+         "guests": {
+          "type": "number"
+         },
+         "tickets": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "guests",
+         "tickets"
+        ],
+        "type": "object"
+       },
+       "pending_approval": {
+        "properties": {
+         "guests": {
+          "type": "number"
+         },
+         "tickets": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "guests",
+         "tickets"
+        ],
+        "type": "object"
+       },
+       "waitlist": {
+        "properties": {
+         "guests": {
+          "type": "number"
+         },
+         "tickets": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "guests",
+         "tickets"
+        ],
+        "type": "object"
+       }
+      },
+      "required": [
+       "approved",
+       "pending_approval",
+       "waitlist",
+       "invited",
+       "declined",
+       "checked_in"
+      ],
+      "type": "object"
+     },
+     "hosts": {
+      "items": {
+       "$ref": "#/components/schemas/Host"
+      },
+      "type": "array"
+     },
+     "id": {
+      "type": "string"
+     },
+     "location_type": {
+      "enum": [
+       "discord",
+       "meet",
+       "twitch",
+       "twitter",
+       "youtube",
+       "zoom",
+       "offline",
+       "missing",
+       "unknown"
+      ],
+      "type": "string"
+     },
+     "location_visibility": {
+      "enum": [
+       "public",
+       "guests-only"
+      ],
+      "type": "string"
+     },
+     "max_capacity": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "meeting_url": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "name": {
+      "type": "string"
+     },
+     "name_requirement": {
+      "enum": [
+       "full-name",
+       "first-last"
+      ],
+      "type": "string"
+     },
+     "pending_approval_email_md": {
+      "type": "string"
+     },
+     "phone_number_requirement": {
+      "anyOf": [
+       {
+        "enum": [
+         "optional",
+         "required"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "platform": {
+      "const": "luma",
+      "type": "string"
+     },
+     "registration_open": {
+      "type": "boolean"
+     },
+     "registration_questions": {
+      "items": {
+       "$ref": "#/components/schemas/RegistrationQuestion"
+      },
+      "type": "array"
+     },
+     "reminders_disabled": {
+      "type": "boolean"
+     },
+     "require_approval": {
+      "type": "boolean"
+     },
+     "show_guest_list": {
+      "type": "boolean"
+     },
+     "spots_remaining": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "start_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "tax_config": {
+      "$ref": "#/components/schemas/EventTaxConfig"
+     },
+     "timezone": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     },
+     "user_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "visibility": {
+      "enum": [
+       "public",
+       "members-only",
+       "private"
+      ],
+      "type": "string"
+     },
+     "waitlist_status": {
+      "enum": [
+       "disabled",
+       "enabled"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "platform",
+     "id",
+     "user_id",
+     "created_by_api_key_id",
+     "calendar_id",
+     "start_at",
+     "duration_interval",
+     "end_at",
+     "created_at",
+     "timezone",
+     "name",
+     "geo_address_json",
+     "coordinate",
+     "meeting_url",
+     "location_type",
+     "location_visibility",
+     "cover_url",
+     "url",
+     "visibility",
+     "waitlist_status",
+     "registration_open",
+     "require_approval",
+     "max_capacity",
+     "can_register_for_multiple_tickets",
+     "spots_remaining",
+     "display_price",
+     "feedback_email",
+     "name_requirement",
+     "phone_number_requirement",
+     "reminders_disabled",
+     "show_guest_list",
+     "access",
+     "description",
+     "description_md",
+     "confirmation_email_md",
+     "pending_approval_email_md",
+     "declined_email_md",
+     "hosts",
+     "guest_counts",
+     "tax_config"
+    ],
+    "type": "object"
+   },
+   "EventDetailForView": {
+    "properties": {
+     "access": {
+      "const": "view",
+      "type": "string"
+     },
+     "calendar_id": {
+      "type": "string"
+     },
+     "coordinate": {
+      "anyOf": [
+       {
+        "properties": {
+         "latitude": {
+          "type": "number"
+         },
+         "longitude": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "longitude",
+         "latitude"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "cover_url": {
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "description_md": {
+      "type": "string"
+     },
+     "display_price": {
+      "anyOf": [
+       {
+        "properties": {
+         "amount": {
+          "type": "number"
+         },
+         "currency": {
+          "$ref": "#/components/schemas/Currency"
+         },
+         "is_flexible": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "amount",
+         "currency",
+         "is_flexible"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "duration_interval": {
+      "type": "string"
+     },
+     "end_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "geo_address_json": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Address"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "hosts": {
+      "items": {
+       "$ref": "#/components/schemas/PublicUser"
+      },
+      "type": "array"
+     },
+     "id": {
+      "type": "string"
+     },
+     "location_type": {
+      "enum": [
+       "discord",
+       "meet",
+       "twitch",
+       "twitter",
+       "youtube",
+       "zoom",
+       "offline",
+       "missing",
+       "unknown"
+      ],
+      "type": "string"
+     },
+     "location_visibility": {
+      "enum": [
+       "public",
+       "guests-only"
+      ],
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "platform": {
+      "const": "luma",
+      "type": "string"
+     },
+     "registration_open": {
+      "type": "boolean"
+     },
+     "require_approval": {
+      "type": "boolean"
+     },
+     "spots_remaining": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "start_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "timezone": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     },
+     "user_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "visibility": {
+      "enum": [
+       "public",
+       "members-only",
+       "private"
+      ],
+      "type": "string"
+     },
+     "waitlist_status": {
+      "enum": [
+       "disabled",
+       "enabled"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "platform",
+     "id",
+     "user_id",
+     "calendar_id",
+     "start_at",
+     "duration_interval",
+     "end_at",
+     "created_at",
+     "timezone",
+     "name",
+     "cover_url",
+     "url",
+     "visibility",
+     "location_type",
+     "location_visibility",
+     "waitlist_status",
+     "registration_open",
+     "require_approval",
+     "spots_remaining",
+     "display_price",
+     "access",
+     "geo_address_json",
+     "coordinate",
+     "description",
+     "description_md",
+     "hosts"
+    ],
+    "type": "object"
+   },
+   "EventTaxConfig": {
+    "anyOf": [
+     {
+      "properties": {
+       "tax_name": {
+        "maxLength": 30,
+        "minLength": 2,
+        "type": "string"
+       },
+       "tax_percent": {
+        "type": "number"
+       }
+      },
+      "required": [
+       "tax_percent",
+       "tax_name"
+      ],
+      "type": "object"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "EventTicket": {
+    "properties": {
+     "amount": {
+      "type": "number"
+     },
+     "amount_discount": {
+      "type": "number"
+     },
+     "amount_tax": {
+      "type": "number"
+     },
+     "checked_in_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "currency": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Currency"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "event_ticket_type_id": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "is_captured": {
+      "type": "boolean"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "amount",
+     "amount_discount",
+     "amount_tax",
+     "currency",
+     "checked_in_at",
+     "event_ticket_type_id",
+     "is_captured",
+     "name"
+    ],
+    "type": "object"
+   },
+   "EventTicketLegacy": {
+    "properties": {
+     "amount": {
+      "type": "number"
+     },
+     "amount_discount": {
+      "type": "number"
+     },
+     "amount_tax": {
+      "type": "number"
+     },
+     "api_id": {
+      "type": "string"
+     },
+     "checked_in_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "currency": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Currency"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "event_ticket_type_id": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "is_captured": {
+      "type": "boolean"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "amount",
+     "amount_discount",
+     "amount_tax",
+     "currency",
+     "checked_in_at",
+     "event_ticket_type_id",
+     "is_captured",
+     "name",
+     "api_id"
+    ],
+    "type": "object"
+   },
+   "EventTicketOrderLegacy": {
+    "properties": {
+     "amount": {
+      "type": "number"
+     },
+     "amount_discount": {
+      "type": "number"
+     },
+     "amount_refunded": {
+      "type": "number"
+     },
+     "amount_tax": {
+      "type": "number"
+     },
+     "api_id": {
+      "type": "string"
+     },
+     "coupon_info": {
+      "anyOf": [
+       {
+        "properties": {
+         "api_id": {
+          "type": "string"
+         },
+         "cents_off": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "code": {
+          "type": "string"
+         },
+         "currency": {
+          "anyOf": [
+           {
+            "$ref": "#/components/schemas/Currency"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "percent_off": {
+          "type": [
+           "number",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "api_id",
+         "percent_off",
+         "cents_off",
+         "currency",
+         "code"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "currency": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Currency"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "id": {
+      "type": "string"
+     },
+     "is_captured": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "amount",
+     "amount_discount",
+     "amount_tax",
+     "currency",
+     "coupon_info",
+     "is_captured",
+     "amount_refunded",
+     "api_id"
+    ],
+    "type": "object"
+   },
+   "Guest": {
+    "properties": {
+     "approval_status": {
+      "enum": [
+       "approved",
+       "session",
+       "pending_approval",
+       "invited",
+       "declined",
+       "waitlist"
+      ],
+      "type": "string"
+     },
+     "attribution_params": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "propertyNames": {
+         "enum": [
+          "utm_source",
+          "utm_medium",
+          "utm_campaign",
+          "utm_term",
+          "utm_content",
+          "fbclid",
+          "gclid",
+          "wbraid",
+          "gbraid",
+          "twclid",
+          "li_fat_id",
+          "ttclid",
+          "rdt_cid",
+          "yclid"
+         ],
+         "type": "string"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "check_in_qr_code": {
+      "type": "string"
+     },
+     "eth_address": {
+      "anyOf": [
+       {
+        "pattern": "^0x[0-9a-fA-F]{40}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "event_tickets": {
+      "items": {
+       "$ref": "#/components/schemas/EventTicket"
+      },
+      "type": "array"
+     },
+     "id": {
+      "type": "string"
+     },
+     "invited_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "joined_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "phone_number": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "registered_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "registration_answers": {
+      "anyOf": [
+       {
+        "items": {
+         "anyOf": [
+          {
+           "properties": {
+            "label": {
+             "type": "string"
+            },
+            "question_id": {
+             "type": "string"
+            },
+            "question_type": {
+             "const": "agree-check",
+             "type": "string"
+            },
+            "value": {
+             "type": "boolean"
+            }
+           },
+           "required": [
+            "label",
+            "question_id",
+            "value",
+            "question_type"
+           ],
+           "type": "object"
+          },
+          {
+           "properties": {
+            "job_title_label": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "label": {
+             "type": "string"
+            },
+            "question_id": {
+             "type": "string"
+            },
+            "question_type": {
+             "const": "company",
+             "type": "string"
+            },
+            "value": {
+             "properties": {
+              "company": {
+               "type": [
+                "string",
+                "null"
+               ]
+              },
+              "job_title": {
+               "type": [
+                "string",
+                "null"
+               ]
+              }
+             },
+             "type": "object"
+            }
+           },
+           "required": [
+            "label",
+            "question_id",
+            "value",
+            "question_type"
+           ],
+           "type": "object"
+          },
+          {
+           "properties": {
+            "label": {
+             "type": "string"
+            },
+            "question_id": {
+             "type": "string"
+            },
+            "question_type": {
+             "const": "phone-number",
+             "type": "string"
+            },
+            "value": {
+             "type": [
+              "string",
+              "null"
+             ]
+            }
+           },
+           "required": [
+            "label",
+            "question_id",
+            "value",
+            "question_type"
+           ],
+           "type": "object"
+          },
+          {
+           "properties": {
+            "label": {
+             "type": "string"
+            },
+            "multiple": {
+             "anyOf": [
+              {
+               "const": false,
+               "type": "boolean"
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "question_id": {
+             "type": "string"
+            },
+            "question_type": {
+             "const": "select",
+             "type": "string"
+            },
+            "value": {
+             "type": [
+              "string",
+              "null"
+             ]
+            }
+           },
+           "required": [
+            "label",
+            "question_id",
+            "value",
+            "question_type"
+           ],
+           "type": "object"
+          },
+          {
+           "properties": {
+            "label": {
+             "type": "string"
+            },
+            "multiple": {
+             "const": true,
+             "type": "boolean"
+            },
+            "question_id": {
+             "type": "string"
+            },
+            "question_type": {
+             "const": "select",
+             "type": "string"
+            },
+            "value": {
+             "anyOf": [
+              {
+               "items": {
+                "type": "string"
+               },
+               "type": "array"
+              },
+              {
+               "type": "null"
+              }
+             ]
+            }
+           },
+           "required": [
+            "label",
+            "question_id",
+            "value",
+            "question_type",
+            "multiple"
+           ],
+           "type": "object"
+          },
+          {
+           "properties": {
+            "label": {
+             "type": "string"
+            },
+            "question_id": {
+             "type": "string"
+            },
+            "question_type": {
+             "const": "terms",
+             "type": "string"
+            },
+            "value": {
+             "anyOf": [
+              {
+               "anyOf": [
+                {
+                 "type": "string"
+                },
+                {
+                 "const": true,
+                 "type": "boolean"
+                }
+               ]
+              },
+              {
+               "type": "null"
+              }
+             ]
+            }
+           },
+           "required": [
+            "label",
+            "question_id",
+            "value",
+            "question_type"
+           ],
+           "type": "object"
+          },
+          {
+           "properties": {
+            "label": {
+             "type": "string"
+            },
+            "multiline": {
+             "type": [
+              "boolean",
+              "null"
+             ]
+            },
+            "question_id": {
+             "type": "string"
+            },
+            "question_type": {
+             "anyOf": [
+              {
+               "const": "github",
+               "type": "string"
+              },
+              {
+               "const": "instagram",
+               "type": "string"
+              },
+              {
+               "const": "linkedin",
+               "type": "string"
+              },
+              {
+               "const": "telegram",
+               "type": "string"
+              },
+              {
+               "const": "text",
+               "type": "string"
+              },
+              {
+               "const": "twitter",
+               "type": "string"
+              },
+              {
+               "const": "youtube",
+               "type": "string"
+              }
+             ]
+            },
+            "value": {
+             "type": [
+              "string",
+              "null"
+             ]
+            }
+           },
+           "required": [
+            "label",
+            "question_id",
+            "value",
+            "question_type"
+           ],
+           "type": "object"
+          },
+          {
+           "properties": {
+            "label": {
+             "type": "string"
+            },
+            "question_id": {
+             "type": "string"
+            },
+            "question_type": {
+             "const": "url",
+             "type": "string"
+            },
+            "value": {
+             "type": [
+              "string",
+              "null"
+             ]
+            }
+           },
+           "required": [
+            "label",
+            "question_id",
+            "value",
+            "question_type"
+           ],
+           "type": "object"
+          }
+         ]
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "solana_address": {
+      "anyOf": [
+       {
+        "pattern": "^[5KL1-9A-HJ-NP-Za-km-z]{32,44}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "user_email": {
+      "type": "string"
+     },
+     "user_first_name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "user_id": {
+      "type": "string"
+     },
+     "user_last_name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "user_name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "utm_source": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "user_id",
+     "user_email",
+     "user_name",
+     "user_first_name",
+     "user_last_name",
+     "approval_status",
+     "check_in_qr_code",
+     "eth_address",
+     "invited_at",
+     "joined_at",
+     "phone_number",
+     "registered_at",
+     "registration_answers",
+     "solana_address",
+     "utm_source",
+     "attribution_params",
+     "event_tickets"
+    ],
+    "type": "object"
+   },
+   "Host": {
+    "properties": {
+     "avatar_url": {
+      "type": "string"
+     },
+     "email": {
+      "type": "string"
+     },
+     "first_name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "id": {
+      "type": "string"
+     },
+     "last_name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "email",
+     "name",
+     "first_name",
+     "last_name",
+     "avatar_url"
+    ],
+    "type": "object"
+   },
+   "PublicUser": {
+    "properties": {
+     "avatar_url": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "avatar_url"
+    ],
+    "type": "object"
+   },
+   "RegistrationQuestion": {
+    "anyOf": [
+     {
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "label": {
+        "type": "string"
+       },
+       "question_type": {
+        "const": "agree-check",
+        "type": "string"
+       },
+       "required": {
+        "type": "boolean"
+       },
+       "source": {
+        "anyOf": [
+         {
+          "properties": {
+           "calendar_api_id": {
+            "type": "string"
+           },
+           "question_id": {
+            "type": "string"
+           },
+           "type": {
+            "const": "calendar",
+            "type": "string"
+           }
+          },
+          "required": [
+           "type",
+           "calendar_api_id",
+           "question_id"
+          ],
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "label",
+       "required",
+       "question_type"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "collect_job_title": {
+        "type": [
+         "boolean",
+         "null"
+        ]
+       },
+       "id": {
+        "type": "string"
+       },
+       "job_title_label": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "label": {
+        "type": "string"
+       },
+       "question_type": {
+        "const": "company",
+        "type": "string"
+       },
+       "required": {
+        "type": "boolean"
+       },
+       "source": {
+        "anyOf": [
+         {
+          "properties": {
+           "calendar_api_id": {
+            "type": "string"
+           },
+           "question_id": {
+            "type": "string"
+           },
+           "type": {
+            "const": "calendar",
+            "type": "string"
+           }
+          },
+          "required": [
+           "type",
+           "calendar_api_id",
+           "question_id"
+          ],
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "label",
+       "required",
+       "question_type"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "label": {
+        "type": "string"
+       },
+       "question_type": {
+        "const": "github",
+        "type": "string"
+       },
+       "required": {
+        "type": "boolean"
+       },
+       "source": {
+        "anyOf": [
+         {
+          "properties": {
+           "calendar_api_id": {
+            "type": "string"
+           },
+           "question_id": {
+            "type": "string"
+           },
+           "type": {
+            "const": "calendar",
+            "type": "string"
+           }
+          },
+          "required": [
+           "type",
+           "calendar_api_id",
+           "question_id"
+          ],
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "label",
+       "required",
+       "question_type"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "label": {
+        "type": "string"
+       },
+       "question_type": {
+        "const": "instagram",
+        "type": "string"
+       },
+       "required": {
+        "type": "boolean"
+       },
+       "source": {
+        "anyOf": [
+         {
+          "properties": {
+           "calendar_api_id": {
+            "type": "string"
+           },
+           "question_id": {
+            "type": "string"
+           },
+           "type": {
+            "const": "calendar",
+            "type": "string"
+           }
+          },
+          "required": [
+           "type",
+           "calendar_api_id",
+           "question_id"
+          ],
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "label",
+       "required",
+       "question_type"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "label": {
+        "type": "string"
+       },
+       "question_type": {
+        "const": "linkedin",
+        "type": "string"
+       },
+       "required": {
+        "type": "boolean"
+       },
+       "source": {
+        "anyOf": [
+         {
+          "properties": {
+           "calendar_api_id": {
+            "type": "string"
+           },
+           "question_id": {
+            "type": "string"
+           },
+           "type": {
+            "const": "calendar",
+            "type": "string"
+           }
+          },
+          "required": [
+           "type",
+           "calendar_api_id",
+           "question_id"
+          ],
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "label",
+       "required",
+       "question_type"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "label": {
+        "type": "string"
+       },
+       "question_type": {
+        "const": "phone-number",
+        "type": "string"
+       },
+       "required": {
+        "type": "boolean"
+       },
+       "source": {
+        "anyOf": [
+         {
+          "properties": {
+           "calendar_api_id": {
+            "type": "string"
+           },
+           "question_id": {
+            "type": "string"
+           },
+           "type": {
+            "const": "calendar",
+            "type": "string"
+           }
+          },
+          "required": [
+           "type",
+           "calendar_api_id",
+           "question_id"
+          ],
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "label",
+       "required",
+       "question_type"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "label": {
+        "type": "string"
+       },
+       "multiple": {
+        "type": [
+         "boolean",
+         "null"
+        ]
+       },
+       "options": {
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 250,
+        "type": "array"
+       },
+       "question_type": {
+        "const": "select",
+        "type": "string"
+       },
+       "required": {
+        "type": "boolean"
+       },
+       "source": {
+        "anyOf": [
+         {
+          "properties": {
+           "calendar_api_id": {
+            "type": "string"
+           },
+           "question_id": {
+            "type": "string"
+           },
+           "type": {
+            "const": "calendar",
+            "type": "string"
+           }
+          },
+          "required": [
+           "type",
+           "calendar_api_id",
+           "question_id"
+          ],
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "label",
+       "required",
+       "question_type",
+       "options"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "label": {
+        "type": "string"
+       },
+       "question_type": {
+        "const": "telegram",
+        "type": "string"
+       },
+       "required": {
+        "type": "boolean"
+       },
+       "source": {
+        "anyOf": [
+         {
+          "properties": {
+           "calendar_api_id": {
+            "type": "string"
+           },
+           "question_id": {
+            "type": "string"
+           },
+           "type": {
+            "const": "calendar",
+            "type": "string"
+           }
+          },
+          "required": [
+           "type",
+           "calendar_api_id",
+           "question_id"
+          ],
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "label",
+       "required",
+       "question_type"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "label": {
+        "type": "string"
+       },
+       "multiline": {
+        "type": [
+         "boolean",
+         "null"
+        ]
+       },
+       "question_type": {
+        "const": "text",
+        "type": "string"
+       },
+       "required": {
+        "type": "boolean"
+       },
+       "source": {
+        "anyOf": [
+         {
+          "properties": {
+           "calendar_api_id": {
+            "type": "string"
+           },
+           "question_id": {
+            "type": "string"
+           },
+           "type": {
+            "const": "calendar",
+            "type": "string"
+           }
+          },
+          "required": [
+           "type",
+           "calendar_api_id",
+           "question_id"
+          ],
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "label",
+       "required",
+       "question_type"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "label": {
+        "type": "string"
+       },
+       "question_type": {
+        "const": "twitter",
+        "type": "string"
+       },
+       "required": {
+        "type": "boolean"
+       },
+       "source": {
+        "anyOf": [
+         {
+          "properties": {
+           "calendar_api_id": {
+            "type": "string"
+           },
+           "question_id": {
+            "type": "string"
+           },
+           "type": {
+            "const": "calendar",
+            "type": "string"
+           }
+          },
+          "required": [
+           "type",
+           "calendar_api_id",
+           "question_id"
+          ],
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "label",
+       "required",
+       "question_type"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "label": {
+        "type": "string"
+       },
+       "question_type": {
+        "const": "url",
+        "type": "string"
+       },
+       "required": {
+        "type": "boolean"
+       },
+       "source": {
+        "anyOf": [
+         {
+          "properties": {
+           "calendar_api_id": {
+            "type": "string"
+           },
+           "question_id": {
+            "type": "string"
+           },
+           "type": {
+            "const": "calendar",
+            "type": "string"
+           }
+          },
+          "required": [
+           "type",
+           "calendar_api_id",
+           "question_id"
+          ],
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "label",
+       "required",
+       "question_type"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "label": {
+        "type": "string"
+       },
+       "question_type": {
+        "const": "youtube",
+        "type": "string"
+       },
+       "required": {
+        "type": "boolean"
+       },
+       "source": {
+        "anyOf": [
+         {
+          "properties": {
+           "calendar_api_id": {
+            "type": "string"
+           },
+           "question_id": {
+            "type": "string"
+           },
+           "type": {
+            "const": "calendar",
+            "type": "string"
+           }
+          },
+          "required": [
+           "type",
+           "calendar_api_id",
+           "question_id"
+          ],
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "label",
+       "required",
+       "question_type"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "label": {
+        "type": "string"
+       },
+       "question_type": {
+        "const": "terms",
+        "type": "string"
+       },
+       "required": {
+        "type": "boolean"
+       },
+       "terms": {
+        "oneOf": [
+         {
+          "properties": {
+           "collect_signature": {
+            "type": "boolean"
+           },
+           "content_md": {
+            "type": "string"
+           },
+           "content_type": {
+            "const": "text",
+            "type": "string"
+           },
+           "require_review": {
+            "type": "boolean"
+           }
+          },
+          "required": [
+           "content_type",
+           "content_md",
+           "collect_signature"
+          ],
+          "type": "object"
+         },
+         {
+          "properties": {
+           "collect_signature": {
+            "type": "boolean"
+           },
+           "content_type": {
+            "const": "link",
+            "type": "string"
+           },
+           "url": {
+            "format": "uri",
+            "type": "string"
+           }
+          },
+          "required": [
+           "content_type",
+           "url",
+           "collect_signature"
+          ],
+          "type": "object"
+         }
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "label",
+       "required",
+       "question_type",
+       "terms"
+      ],
+      "type": "object"
+     }
+    ]
+   },
+   "TicketTypeCreateInput": {
+    "properties": {
+     "cents": {
+      "anyOf": [
+       {
+        "maximum": 9007199254740991,
+        "minimum": 0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "currency": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "is_flexible": {
+      "type": "boolean"
+     },
+     "is_hidden": {
+      "type": "boolean"
+     },
+     "max_capacity": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "max_per_guest": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "min_cents": {
+      "anyOf": [
+       {
+        "maximum": 9007199254740991,
+        "minimum": 0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "name": {
+      "maxLength": 30,
+      "minLength": 1,
+      "type": "string"
+     },
+     "require_approval": {
+      "type": "boolean"
+     },
+     "tint_color": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "type": {
+      "enum": [
+       "free",
+       "paid"
+      ],
+      "type": "string"
+     },
+     "valid_end_at": {
+      "anyOf": [
+       {
+        "anyOf": [
+         {
+          "format": "date-time",
+          "type": "string"
+         },
+         {
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+          "type": "string"
+         }
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "valid_start_at": {
+      "anyOf": [
+       {
+        "anyOf": [
+         {
+          "format": "date-time",
+          "type": "string"
+         },
+         {
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+          "type": "string"
+         }
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "name",
+     "type"
+    ],
+    "type": "object"
+   },
+   "WebhookActor": {
+    "oneOf": [
+     {
+      "properties": {
+       "api_key_id": {
+        "type": "string"
+       },
+       "type": {
+        "const": "api_key",
+        "type": "string"
+       }
+      },
+      "required": [
+       "type",
+       "api_key_id"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "app_id": {
+        "type": "string"
+       },
+       "type": {
+        "const": "app",
+        "type": "string"
+       }
+      },
+      "required": [
+       "type",
+       "app_id"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "type": {
+        "const": "user",
+        "type": "string"
+       }
+      },
+      "required": [
+       "type"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "type": {
+        "const": "system",
+        "type": "string"
+       }
+      },
+      "required": [
+       "type"
+      ],
+      "type": "object"
+     }
+    ]
+   },
+   "WebhookEvent": {
+    "properties": {
+     "calendar_id": {
+      "type": "string"
+     },
+     "can_register_for_multiple_tickets": {
+      "type": "boolean"
+     },
+     "coordinate": {
+      "anyOf": [
+       {
+        "properties": {
+         "latitude": {
+          "type": "number"
+         },
+         "longitude": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "longitude",
+         "latitude"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "cover_url": {
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "created_by_api_key_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "description_md": {
+      "type": "string"
+     },
+     "display_price": {
+      "anyOf": [
+       {
+        "properties": {
+         "amount": {
+          "type": "number"
+         },
+         "currency": {
+          "$ref": "#/components/schemas/Currency"
+         },
+         "is_flexible": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "amount",
+         "currency",
+         "is_flexible"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "duration_interval": {
+      "type": "string"
+     },
+     "end_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "feedback_email": {
+      "properties": {
+       "delay": {
+        "type": "string"
+       },
+       "enabled": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "enabled"
+      ],
+      "type": "object"
+     },
+     "geo_address_json": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Address"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "geo_latitude": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "geo_longitude": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "id": {
+      "type": "string"
+     },
+     "location_type": {
+      "enum": [
+       "discord",
+       "meet",
+       "twitch",
+       "twitter",
+       "youtube",
+       "zoom",
+       "offline",
+       "missing",
+       "unknown"
+      ],
+      "type": "string"
+     },
+     "location_visibility": {
+      "enum": [
+       "public",
+       "guests-only"
+      ],
+      "type": "string"
+     },
+     "max_capacity": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "meeting_url": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "name": {
+      "type": "string"
+     },
+     "name_requirement": {
+      "enum": [
+       "full-name",
+       "first-last"
+      ],
+      "type": "string"
+     },
+     "phone_number_requirement": {
+      "anyOf": [
+       {
+        "enum": [
+         "optional",
+         "required"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "platform": {
+      "const": "luma",
+      "type": "string"
+     },
+     "registration_open": {
+      "type": "boolean"
+     },
+     "registration_questions": {
+      "items": {
+       "$ref": "#/components/schemas/RegistrationQuestion"
+      },
+      "type": "array"
+     },
+     "reminders_disabled": {
+      "type": "boolean"
+     },
+     "require_approval": {
+      "type": "boolean"
+     },
+     "show_guest_list": {
+      "type": "boolean"
+     },
+     "spots_remaining": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "start_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "timezone": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     },
+     "user_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "visibility": {
+      "enum": [
+       "public",
+       "members-only",
+       "private"
+      ],
+      "type": "string"
+     },
+     "waitlist_status": {
+      "enum": [
+       "disabled",
+       "enabled"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "platform",
+     "id",
+     "user_id",
+     "created_by_api_key_id",
+     "calendar_id",
+     "start_at",
+     "duration_interval",
+     "end_at",
+     "created_at",
+     "timezone",
+     "name",
+     "geo_address_json",
+     "coordinate",
+     "meeting_url",
+     "location_type",
+     "location_visibility",
+     "cover_url",
+     "url",
+     "visibility",
+     "waitlist_status",
+     "registration_open",
+     "require_approval",
+     "max_capacity",
+     "can_register_for_multiple_tickets",
+     "spots_remaining",
+     "display_price",
+     "feedback_email",
+     "name_requirement",
+     "phone_number_requirement",
+     "reminders_disabled",
+     "show_guest_list",
+     "description",
+     "description_md",
+     "geo_latitude",
+     "geo_longitude",
+     "tags"
+    ],
+    "type": "object"
+   },
+   "WebhookEventWithHosts": {
+    "properties": {
+     "calendar_id": {
+      "type": "string"
+     },
+     "can_register_for_multiple_tickets": {
+      "type": "boolean"
+     },
+     "coordinate": {
+      "anyOf": [
+       {
+        "properties": {
+         "latitude": {
+          "type": "number"
+         },
+         "longitude": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "longitude",
+         "latitude"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "cover_url": {
+      "type": "string"
+     },
+     "created_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "created_by_api_key_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "description_md": {
+      "type": "string"
+     },
+     "display_price": {
+      "anyOf": [
+       {
+        "properties": {
+         "amount": {
+          "type": "number"
+         },
+         "currency": {
+          "$ref": "#/components/schemas/Currency"
+         },
+         "is_flexible": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "amount",
+         "currency",
+         "is_flexible"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "duration_interval": {
+      "type": "string"
+     },
+     "end_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "feedback_email": {
+      "properties": {
+       "delay": {
+        "type": "string"
+       },
+       "enabled": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "enabled"
+      ],
+      "type": "object"
+     },
+     "geo_address_json": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Address"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "geo_latitude": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "geo_longitude": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "hosts": {
+      "items": {
+       "$ref": "#/components/schemas/PublicUser"
+      },
+      "type": "array"
+     },
+     "id": {
+      "type": "string"
+     },
+     "location_type": {
+      "enum": [
+       "discord",
+       "meet",
+       "twitch",
+       "twitter",
+       "youtube",
+       "zoom",
+       "offline",
+       "missing",
+       "unknown"
+      ],
+      "type": "string"
+     },
+     "location_visibility": {
+      "enum": [
+       "public",
+       "guests-only"
+      ],
+      "type": "string"
+     },
+     "max_capacity": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "meeting_url": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "name": {
+      "type": "string"
+     },
+     "name_requirement": {
+      "enum": [
+       "full-name",
+       "first-last"
+      ],
+      "type": "string"
+     },
+     "phone_number_requirement": {
+      "anyOf": [
+       {
+        "enum": [
+         "optional",
+         "required"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "platform": {
+      "const": "luma",
+      "type": "string"
+     },
+     "registration_open": {
+      "type": "boolean"
+     },
+     "registration_questions": {
+      "items": {
+       "$ref": "#/components/schemas/RegistrationQuestion"
+      },
+      "type": "array"
+     },
+     "reminders_disabled": {
+      "type": "boolean"
+     },
+     "require_approval": {
+      "type": "boolean"
+     },
+     "show_guest_list": {
+      "type": "boolean"
+     },
+     "spots_remaining": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "start_at": {
+      "format": "date-time",
+      "type": "string"
+     },
+     "timezone": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     },
+     "user_id": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "visibility": {
+      "enum": [
+       "public",
+       "members-only",
+       "private"
+      ],
+      "type": "string"
+     },
+     "waitlist_status": {
+      "enum": [
+       "disabled",
+       "enabled"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "platform",
+     "id",
+     "user_id",
+     "created_by_api_key_id",
+     "calendar_id",
+     "start_at",
+     "duration_interval",
+     "end_at",
+     "created_at",
+     "timezone",
+     "name",
+     "geo_address_json",
+     "coordinate",
+     "meeting_url",
+     "location_type",
+     "location_visibility",
+     "cover_url",
+     "url",
+     "visibility",
+     "waitlist_status",
+     "registration_open",
+     "require_approval",
+     "max_capacity",
+     "can_register_for_multiple_tickets",
+     "spots_remaining",
+     "display_price",
+     "feedback_email",
+     "name_requirement",
+     "phone_number_requirement",
+     "reminders_disabled",
+     "show_guest_list",
+     "description",
+     "description_md",
+     "geo_latitude",
+     "geo_longitude",
+     "tags",
+     "hosts"
+    ],
+    "type": "object"
+   },
+   "WebhookGuest": {
+    "properties": {
+     "approval_status": {
+      "enum": [
+       "approved",
+       "session",
+       "pending_approval",
+       "invited",
+       "declined",
+       "waitlist"
+      ],
+      "type": "string"
+     },
+     "attribution_params": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "propertyNames": {
+         "enum": [
+          "utm_source",
+          "utm_medium",
+          "utm_campaign",
+          "utm_term",
+          "utm_content",
+          "fbclid",
+          "gclid",
+          "wbraid",
+          "gbraid",
+          "twclid",
+          "li_fat_id",
+          "ttclid",
+          "rdt_cid",
+          "yclid"
+         ],
+         "type": "string"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "check_in_qr_code": {
+      "type": "string"
+     },
+     "custom_source": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "eth_address": {
+      "anyOf": [
+       {
+        "pattern": "^0x[0-9a-fA-F]{40}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "event": {
+      "$ref": "#/components/schemas/WebhookEvent"
+     },
+     "event_ticket_orders": {
+      "items": {
+       "$ref": "#/components/schemas/EventTicketOrderLegacy"
+      },
+      "type": "array"
+     },
+     "event_tickets": {
+      "items": {
+       "$ref": "#/components/schemas/EventTicketLegacy"
+      },
+      "type": "array"
+     },
+     "id": {
+      "type": "string"
+     },
+     "invited_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "joined_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "phone_number": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "registered_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "registration_answers": {
+      "anyOf": [
+       {
+        "items": {
+         "anyOf": [
+          {
+           "properties": {
+            "label": {
+             "type": "string"
+            },
+            "question_id": {
+             "type": "string"
+            },
+            "question_type": {
+             "const": "agree-check",
+             "type": "string"
+            },
+            "value": {
+             "type": "boolean"
+            }
+           },
+           "required": [
+            "label",
+            "question_id",
+            "value",
+            "question_type"
+           ],
+           "type": "object"
+          },
+          {
+           "properties": {
+            "job_title_label": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "label": {
+             "type": "string"
+            },
+            "question_id": {
+             "type": "string"
+            },
+            "question_type": {
+             "const": "company",
+             "type": "string"
+            },
+            "value": {
+             "properties": {
+              "company": {
+               "type": [
+                "string",
+                "null"
+               ]
+              },
+              "job_title": {
+               "type": [
+                "string",
+                "null"
+               ]
+              }
+             },
+             "type": "object"
+            }
+           },
+           "required": [
+            "label",
+            "question_id",
+            "value",
+            "question_type"
+           ],
+           "type": "object"
+          },
+          {
+           "properties": {
+            "label": {
+             "type": "string"
+            },
+            "question_id": {
+             "type": "string"
+            },
+            "question_type": {
+             "const": "phone-number",
+             "type": "string"
+            },
+            "value": {
+             "type": [
+              "string",
+              "null"
+             ]
+            }
+           },
+           "required": [
+            "label",
+            "question_id",
+            "value",
+            "question_type"
+           ],
+           "type": "object"
+          },
+          {
+           "properties": {
+            "label": {
+             "type": "string"
+            },
+            "multiple": {
+             "anyOf": [
+              {
+               "const": false,
+               "type": "boolean"
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "question_id": {
+             "type": "string"
+            },
+            "question_type": {
+             "const": "select",
+             "type": "string"
+            },
+            "value": {
+             "type": [
+              "string",
+              "null"
+             ]
+            }
+           },
+           "required": [
+            "label",
+            "question_id",
+            "value",
+            "question_type"
+           ],
+           "type": "object"
+          },
+          {
+           "properties": {
+            "label": {
+             "type": "string"
+            },
+            "multiple": {
+             "const": true,
+             "type": "boolean"
+            },
+            "question_id": {
+             "type": "string"
+            },
+            "question_type": {
+             "const": "select",
+             "type": "string"
+            },
+            "value": {
+             "anyOf": [
+              {
+               "items": {
+                "type": "string"
+               },
+               "type": "array"
+              },
+              {
+               "type": "null"
+              }
+             ]
+            }
+           },
+           "required": [
+            "label",
+            "question_id",
+            "value",
+            "question_type",
+            "multiple"
+           ],
+           "type": "object"
+          },
+          {
+           "properties": {
+            "label": {
+             "type": "string"
+            },
+            "question_id": {
+             "type": "string"
+            },
+            "question_type": {
+             "const": "terms",
+             "type": "string"
+            },
+            "value": {
+             "anyOf": [
+              {
+               "anyOf": [
+                {
+                 "type": "string"
+                },
+                {
+                 "const": true,
+                 "type": "boolean"
+                }
+               ]
+              },
+              {
+               "type": "null"
+              }
+             ]
+            }
+           },
+           "required": [
+            "label",
+            "question_id",
+            "value",
+            "question_type"
+           ],
+           "type": "object"
+          },
+          {
+           "properties": {
+            "label": {
+             "type": "string"
+            },
+            "multiline": {
+             "type": [
+              "boolean",
+              "null"
+             ]
+            },
+            "question_id": {
+             "type": "string"
+            },
+            "question_type": {
+             "anyOf": [
+              {
+               "const": "github",
+               "type": "string"
+              },
+              {
+               "const": "instagram",
+               "type": "string"
+              },
+              {
+               "const": "linkedin",
+               "type": "string"
+              },
+              {
+               "const": "telegram",
+               "type": "string"
+              },
+              {
+               "const": "text",
+               "type": "string"
+              },
+              {
+               "const": "twitter",
+               "type": "string"
+              },
+              {
+               "const": "youtube",
+               "type": "string"
+              }
+             ]
+            },
+            "value": {
+             "type": [
+              "string",
+              "null"
+             ]
+            }
+           },
+           "required": [
+            "label",
+            "question_id",
+            "value",
+            "question_type"
+           ],
+           "type": "object"
+          },
+          {
+           "properties": {
+            "label": {
+             "type": "string"
+            },
+            "question_id": {
+             "type": "string"
+            },
+            "question_type": {
+             "const": "url",
+             "type": "string"
+            },
+            "value": {
+             "type": [
+              "string",
+              "null"
+             ]
+            }
+           },
+           "required": [
+            "label",
+            "question_id",
+            "value",
+            "question_type"
+           ],
+           "type": "object"
+          }
+         ]
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "solana_address": {
+      "anyOf": [
+       {
+        "pattern": "^[5KL1-9A-HJ-NP-Za-km-z]{32,44}$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "user_email": {
+      "type": "string"
+     },
+     "user_first_name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "user_id": {
+      "type": "string"
+     },
+     "user_last_name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "user_name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "utm_source": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "user_id",
+     "user_email",
+     "user_name",
+     "user_first_name",
+     "user_last_name",
+     "approval_status",
+     "check_in_qr_code",
+     "eth_address",
+     "invited_at",
+     "joined_at",
+     "phone_number",
+     "registered_at",
+     "registration_answers",
+     "solana_address",
+     "utm_source",
+     "attribution_params",
+     "event_tickets",
+     "custom_source",
+     "event_ticket_orders",
+     "event"
+    ],
+    "type": "object"
+   }
+  },
+  "securitySchemes": {
+   "apiKeyAuth": {
+    "description": "API key to authenticate requests to the Luma API. Generate an API key on your Luma dashboard.",
+    "in": "header",
+    "name": "x-luma-api-key",
+    "type": "apiKey"
+   }
+  }
+ },
+ "info": {
+  "title": "Luma API",
+  "version": "1.0.0"
+ },
+ "openapi": "3.1.0",
+ "paths": {
+  "/v1/api-keys/get-self": {
+   "get": {
+    "parameters": [],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiKeySelf"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/entities/lookup": {
+   "get": {
+    "parameters": [
+     {
+      "in": "query",
+      "name": "slug",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$schema": "https://json-schema.org/draft/2020-12/schema",
+         "properties": {
+          "entity": {
+           "anyOf": [
+            {
+             "$ref": "#/components/schemas/Entity"
+            },
+            {
+             "type": "null"
+            }
+           ]
+          }
+         },
+         "required": [
+          "entity"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/events/create": {
+   "post": {
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/EventCreateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$schema": "https://json-schema.org/draft/2020-12/schema",
+         "properties": {
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/events/get": {
+   "get": {
+    "parameters": [
+     {
+      "in": "query",
+      "name": "event_id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/EventDetail"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/events/guests/list": {
+   "get": {
+    "parameters": [
+     {
+      "in": "query",
+      "name": "event_id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "approval_status",
+      "required": false,
+      "schema": {
+       "enum": [
+        "approved",
+        "session",
+        "pending_approval",
+        "invited",
+        "declined",
+        "waitlist"
+       ],
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "pagination_cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "pagination_limit",
+      "required": false,
+      "schema": {
+       "type": "number"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sort_column",
+      "required": false,
+      "schema": {
+       "enum": [
+        "name",
+        "email",
+        "created_at",
+        "registered_at",
+        "checked_in_at"
+       ],
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sort_direction",
+      "required": false,
+      "schema": {
+       "enum": [
+        "asc",
+        "desc",
+        "asc nulls last",
+        "desc nulls last"
+       ],
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$schema": "https://json-schema.org/draft/2020-12/schema",
+         "properties": {
+          "entries": {
+           "items": {
+            "$ref": "#/components/schemas/Guest"
+           },
+           "type": "array"
+          },
+          "has_more": {
+           "type": "boolean"
+          },
+          "next_cursor": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "entries",
+          "has_more"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/events/guests/update-status": {
+   "post": {
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+         "event_id": {
+          "type": "string"
+         },
+         "guest_id": {
+          "type": "string"
+         },
+         "message": {
+          "anyOf": [
+           {
+            "maxLength": 200,
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "send_email": {
+          "type": [
+           "boolean",
+           "null"
+          ]
+         },
+         "should_refund": {
+          "type": "boolean"
+         },
+         "status": {
+          "enum": [
+           "approved",
+           "declined",
+           "pending_approval",
+           "waitlist"
+          ],
+          "type": "string"
+         }
+        },
+        "required": [
+         "event_id",
+         "guest_id",
+         "status"
+        ],
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": false,
+         "properties": {},
+         "type": "object"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/events/update": {
+   "post": {
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+         "can_register_for_multiple_tickets": {
+          "type": "boolean"
+         },
+         "confirmation_email_md": {
+          "type": "string"
+         },
+         "cover_url": {
+          "format": "starts_with",
+          "pattern": "^https:\\/\\/images\\.lumacdn\\.com\\/.*",
+          "type": "string"
+         },
+         "create_meeting": {
+          "enum": [
+           "zoom",
+           "google-meet"
+          ],
+          "type": "string"
+         },
+         "declined_email_md": {
+          "type": "string"
+         },
+         "description_md": {
+          "type": "string"
+         },
+         "end_at": {
+          "format": "date-time",
+          "type": "string"
+         },
+         "event_id": {
+          "type": "string"
+         },
+         "feedback_email": {
+          "properties": {
+           "delay": {
+            "type": "string"
+           },
+           "enabled": {
+            "type": "boolean"
+           }
+          },
+          "required": [
+           "enabled"
+          ],
+          "type": "object"
+         },
+         "font": {
+          "anyOf": [
+           {
+            "enum": [
+             "alternate",
+             "alverata",
+             "avant-garde",
+             "beaufort",
+             "berkeley",
+             "blithe",
+             "caslon",
+             "degular",
+             "departure",
+             "factoria",
+             "futura",
+             "garamond",
+             "geist-mono",
+             "google",
+             "ivy-mode",
+             "ivy-presto",
+             "museo",
+             "neuzeit",
+             "new-spirit",
+             "poster",
+             "roc-grotesk",
+             "season",
+             "snpro",
+             "strenuous",
+             "pearl"
+            ],
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "geo_address_json": {
+          "oneOf": [
+           {
+            "properties": {
+             "address": {
+              "type": "string"
+             },
+             "type": {
+              "const": "manual",
+              "type": "string"
+             }
+            },
+            "required": [
+             "type",
+             "address"
+            ],
+            "type": "object"
+           },
+           {
+            "properties": {
+             "place_id": {
+              "type": "string"
+             },
+             "type": {
+              "const": "google",
+              "type": "string"
+             }
+            },
+            "required": [
+             "type",
+             "place_id"
+            ],
+            "type": "object"
+           },
+           {
+            "properties": {
+             "query": {
+              "minLength": 1,
+              "type": "string"
+             },
+             "type": {
+              "const": "lookup",
+              "type": "string"
+             }
+            },
+            "required": [
+             "type",
+             "query"
+            ],
+            "type": "object"
+           }
+          ]
+         },
+         "location_visibility": {
+          "enum": [
+           "public",
+           "guests-only"
+          ],
+          "type": "string"
+         },
+         "max_capacity": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "meeting_owner_email": {
+          "format": "email",
+          "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+          "type": "string"
+         },
+         "meeting_url": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "name_requirement": {
+          "enum": [
+           "full-name",
+           "first-last"
+          ],
+          "type": "string"
+         },
+         "pending_approval_email_md": {
+          "type": "string"
+         },
+         "phone_number_requirement": {
+          "anyOf": [
+           {
+            "enum": [
+             "optional",
+             "required"
+            ],
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "registration_open": {
+          "type": "boolean"
+         },
+         "registration_questions": {
+          "items": {
+           "$ref": "#/components/schemas/RegistrationQuestion"
+          },
+          "type": "array"
+         },
+         "reminders_disabled": {
+          "type": "boolean"
+         },
+         "show_guest_list": {
+          "type": "boolean"
+         },
+         "slug": {
+          "maxLength": 50,
+          "minLength": 3,
+          "type": "string"
+         },
+         "start_at": {
+          "format": "date-time",
+          "type": "string"
+         },
+         "suppress_email": {
+          "type": "boolean"
+         },
+         "suppress_notifications": {
+          "type": "boolean"
+         },
+         "tax_config": {
+          "$ref": "#/components/schemas/EventTaxConfig"
+         },
+         "theme": {
+          "enum": [
+           "standard",
+           "cross",
+           "diamond",
+           "falling-leaves",
+           "fireworks",
+           "floral",
+           "grain-dark",
+           "grain-light",
+           "grid",
+           "bats",
+           "holiday-diwali",
+           "holiday-foliage",
+           "holiday-hanukkah",
+           "lights",
+           "holiday-pie",
+           "holiday-santa",
+           "holiday-sweater",
+           "holiday-turkey",
+           "hypnotic",
+           "ascii-dark",
+           "ascii-light",
+           "celebrate-dark",
+           "celebrate-light",
+           "clouds",
+           "impressionist",
+           "starry",
+           "aurora",
+           "rain-dark",
+           "rain-light",
+           "arcade",
+           "seaside-dark",
+           "seaside-light",
+           "glow-dark",
+           "glow-light",
+           "paper-dark",
+           "paper-light",
+           "tiles-dark",
+           "tiles-light",
+           "rothko-dark",
+           "rothko-light",
+           "riso-dark",
+           "riso-light",
+           "pegboard-dark",
+           "pegboard-light",
+           "glass-dark",
+           "glass-light",
+           "knit-dark",
+           "knit-light",
+           "denim-dark",
+           "denim-light",
+           "banknote-dark",
+           "banknote-light",
+           "blueprint-dark",
+           "blueprint-light",
+           "life",
+           "matrix",
+           "particles-bokeh",
+           "particles-champagne",
+           "plus",
+           "iridescent-dark",
+           "iridescent-light",
+           "polkadot",
+           "pool-dark",
+           "pool-light",
+           "snake",
+           "blocks",
+           "snow-dark",
+           "snow-light",
+           "space-war",
+           "sunny-shades",
+           "tamagotchi",
+           "warp",
+           "wave",
+           "zigzag"
+          ],
+          "type": "string"
+         },
+         "timezone": {
+          "type": "string"
+         },
+         "tint_color": {
+          "type": "string"
+         },
+         "visibility": {
+          "enum": [
+           "public",
+           "members-only",
+           "private"
+          ],
+          "type": "string"
+         },
+         "waitlist_status": {
+          "enum": [
+           "disabled",
+           "enabled"
+          ],
+          "type": "string"
+         }
+        },
+        "required": [
+         "event_id"
+        ],
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": false,
+         "properties": {},
+         "type": "object"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/images/create-upload-url": {
+   "post": {
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+         "content_type": {
+          "anyOf": [
+           {
+            "enum": [
+             "image/jpeg",
+             "image/png"
+            ],
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$schema": "https://json-schema.org/draft/2020-12/schema",
+         "properties": {
+          "file_url": {
+           "type": "string"
+          },
+          "upload_url": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "upload_url",
+          "file_url"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v2/webhooks/create": {
+   "post": {
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+         "event_types": {
+          "items": {
+           "enum": [
+            "*",
+            "calendar.event.added",
+            "calendar.event.submitted",
+            "calendar.person.subscribed",
+            "calendar.person.unsubscribed",
+            "event.canceled",
+            "event.created",
+            "event.updated",
+            "guest.registered",
+            "guest.refunded",
+            "guest.updated",
+            "ticket.registered"
+           ],
+           "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+         },
+         "url": {
+          "format": "starts_with",
+          "pattern": "^http.*",
+          "type": "string"
+         }
+        },
+        "required": [
+         "url",
+         "event_types"
+        ],
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$schema": "https://json-schema.org/draft/2020-12/schema",
+         "properties": {
+          "created_at": {
+           "format": "date-time",
+           "type": "string"
+          },
+          "event_types": {
+           "items": {
+            "enum": [
+             "*",
+             "calendar.event.added",
+             "calendar.event.submitted",
+             "calendar.person.subscribed",
+             "calendar.person.unsubscribed",
+             "event.canceled",
+             "event.created",
+             "event.updated",
+             "guest.registered",
+             "guest.refunded",
+             "guest.updated",
+             "ticket.registered"
+            ],
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "id": {
+           "type": "string"
+          },
+          "secret": {
+           "type": "string"
+          },
+          "status": {
+           "enum": [
+            "active",
+            "paused"
+           ],
+           "type": "string"
+          },
+          "url": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id",
+          "url",
+          "event_types",
+          "status",
+          "secret",
+          "created_at"
+         ],
+         "type": "object"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "servers": [
+  {
+   "description": "Production server",
+   "url": "https://public-api.luma.com"
+  }
+ ],
+ "webhooks": {
+  "event.canceled": {
+   "post": {
+    "operationId": "webhook_event_canceled",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+         "actor": {
+          "$ref": "#/components/schemas/WebhookActor"
+         },
+         "data": {
+          "$ref": "#/components/schemas/WebhookEventWithHosts"
+         },
+         "type": {
+          "const": "event.canceled",
+          "type": "string"
+         }
+        },
+        "required": [
+         "type",
+         "actor",
+         "data"
+        ],
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {}
+    }
+   }
+  },
+  "event.updated": {
+   "post": {
+    "operationId": "webhook_event_updated",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+         "actor": {
+          "$ref": "#/components/schemas/WebhookActor"
+         },
+         "data": {
+          "$ref": "#/components/schemas/WebhookEventWithHosts"
+         },
+         "type": {
+          "const": "event.updated",
+          "type": "string"
+         }
+        },
+        "required": [
+         "type",
+         "actor",
+         "data"
+        ],
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {}
+    }
+   }
+  },
+  "guest.registered": {
+   "post": {
+    "operationId": "webhook_guest_registered",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+         "actor": {
+          "$ref": "#/components/schemas/WebhookActor"
+         },
+         "data": {
+          "$ref": "#/components/schemas/WebhookGuest"
+         },
+         "type": {
+          "const": "guest.registered",
+          "type": "string"
+         }
+        },
+        "required": [
+         "type",
+         "actor",
+         "data"
+        ],
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {}
+    }
+   }
+  },
+  "guest.updated": {
+   "post": {
+    "operationId": "webhook_guest_updated",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+         "actor": {
+          "$ref": "#/components/schemas/WebhookActor"
+         },
+         "data": {
+          "$ref": "#/components/schemas/WebhookGuest"
+         },
+         "type": {
+          "const": "guest.updated",
+          "type": "string"
+         }
+        },
+        "required": [
+         "type",
+         "actor",
+         "data"
+        ],
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {}
+    }
+   }
+  }
+ }
+}

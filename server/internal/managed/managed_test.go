@@ -83,7 +83,7 @@ func TestOnlyAllowListedNamesAndNothingOutsideTheDirectory(t *testing.T) {
 	if got := list(t, root); len(got) != 1 {
 		t.Fatalf("something was written outside the managed directory: %v", got)
 	}
-	if len(FileNames()) != len(Keys()) || len(Keys()) != 6 {
+	if len(FileNames()) != len(Keys()) || len(Keys()) != 8 {
 		t.Fatalf("the allow-list changed size: %v", FileNames())
 	}
 	for _, name := range FileNames() {

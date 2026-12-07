@@ -1,0 +1,365 @@
+package lumasync
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+
+	"officerdashboard/internal/luma"
+	"officerdashboard/internal/store"
+)
+
+// View is the Luma block of an event's detail.
+type View struct {
+	Plan             string       `json:"plan"`
+	NoLuma           bool         `json:"noLuma"`
+	URL              *string      `json:"url"`
+	LumaEventID      *string      `json:"lumaEventId"`
+	Registered       *int         `json:"registered"`
+	Capacity         *int         `json:"capacity"`
+	Registration     *string      `json:"registration"`
+	ApprovalRequired *bool        `json:"approvalRequired"`
+	Phase            *string      `json:"phase"`
+	CheckedAt        *int64       `json:"checkedAt"`
+	OkAt             *int64       `json:"okAt"`
+	Unavailable      bool         `json:"unavailable"`
+	SyncError        *string      `json:"syncError"`
+	Guests           *GuestCounts `json:"guests"`
+}
+
+// GuestCounts are a Plus event's guests by status.
+type GuestCounts struct {
+	Registered int `json:"registered"`
+	Approved   int `json:"approved"`
+	Pending    int `json:"pending"`
+	Waitlist   int `json:"waitlist"`
+	Declined   int `json:"declined"`
+	CheckedIn  int `json:"checkedIn"`
+}
+
+// SaveCheck is what the events code knows about an event being saved.
+type SaveCheck struct {
+	Create  bool
+	NoLuma  *bool  // nil: unchanged
+	LumaURL string // the link in effect after the save
+}
+
+// CheckSave returns a problem with the save, for the lumaUrl field, or "". On Free a new
+// event needs its Luma link unless it is No Luma.
+func (s *Service) CheckSave(ctx context.Context, q *store.Queries, eventID string, in SaveCheck) (string, error) {
+	plan, err := planOf(ctx, q)
+	if err != nil || plan != PlanFree || !in.Create || in.LumaURL != "" {
+		return "", err
+	}
+	if in.NoLuma != nil && *in.NoLuma {
+		return "", nil
+	}
+	return "Paste the event's Luma link, or choose No Luma", nil
+}
+
+// Saved records the No Luma choice and queues Luma work, inside the save's transaction.
+// The caller runs Kick once it commits.
+func (s *Service) Saved(ctx context.Context, w *store.Queries, eventID string, noLuma *bool) error {
+	db := w.Conn()
+	if noLuma != nil {
+		if _, err := db.ExecContext(ctx, `INSERT INTO luma_links(event_id, no_luma) VALUES(?, ?)
+			ON CONFLICT(event_id) DO UPDATE SET no_luma = excluded.no_luma`, eventID, boolInt(*noLuma)); err != nil {
+			return err
+		}
+	}
+	plan, err := planOf(ctx, w)
+	if err != nil || plan == PlanNone {
+		return err
+	}
+	e, err := w.EventByID(ctx, eventID)
+	if err != nil {
+		return err
+	}
+	l, err := linkOf(ctx, w, eventID)
+	if err != nil || l.noLuma {
+		return err
+	}
+	now := s.ms()
+	if plan == PlanPlus && (e.Status == "published" || l.lumaID != "") && e.StartsAt != "" {
+		if _, err := db.ExecContext(ctx, `INSERT INTO luma_links(event_id, push_pending) VALUES(?, 1)
+			ON CONFLICT(event_id) DO UPDATE SET push_pending = 1, pushed_at = NULL`, eventID); err != nil {
+			return err
+		}
+	}
+	if plan == PlanFree && e.LumaURL != nil || plan == PlanPlus && l.lumaID != "" {
+		return checkSoon(ctx, w, eventID, now)
+	}
+	return nil
+}
+
+func checkSoon(ctx context.Context, w *store.Queries, eventID string, now int64) error {
+	_, err := w.Conn().ExecContext(ctx, `INSERT INTO luma_status(event_id, next_check_at) VALUES(?, ?)
+		ON CONFLICT(event_id) DO UPDATE SET next_check_at = excluded.next_check_at`, eventID, now)
+	return err
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+type link struct {
+	noLuma      bool
+	lumaID, url string
+	pending     bool
+	syncError   *string
+	pushedAt    *int64
+	found       bool
+}
+
+func linkOf(ctx context.Context, q *store.Queries, eventID string) (link, error) {
+	var l link
+	var id, u sql.NullString
+	var pending int
+	err := q.Conn().QueryRowContext(ctx, `SELECT no_luma, luma_event_id, url, push_pending, sync_error, pushed_at FROM luma_links WHERE event_id = ?`, eventID).
+		Scan(&l.noLuma, &id, &u, &pending, &l.syncError, &l.pushedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return l, nil
+	}
+	l.lumaID, l.url, l.pending, l.found = id.String, u.String, pending == 1, true
+	return l, err
+}
+
+// NoLuma reports the events that chose No Luma, for the list.
+func (s *Service) NoLuma(ctx context.Context, q *store.Queries) (map[string]bool, error) {
+	rows, err := q.Conn().QueryContext(ctx, `SELECT event_id FROM luma_links WHERE no_luma = 1`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+// View is the event's Luma block.
+func (s *Service) View(ctx context.Context, q *store.Queries, e *store.Event) (*View, error) {
+	plan, err := planOf(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	v := &View{Plan: plan}
+	l, err := linkOf(ctx, q, e.ID)
+	if err != nil {
+		return nil, err
+	}
+	v.NoLuma, v.SyncError = l.noLuma, l.syncError
+	switch {
+	case l.url != "":
+		v.URL = &l.url
+	case e.LumaURL != nil:
+		v.URL = e.LumaURL
+	}
+	if l.lumaID != "" {
+		v.LumaEventID = &l.lumaID
+	}
+	if plan == PlanNone || l.noLuma {
+		return v, nil
+	}
+	var reg, phaseStart, phaseEnd, lastErr sql.NullString
+	var registered, capacity, approval sql.NullInt64
+	err = q.Conn().QueryRowContext(ctx, `SELECT registered, capacity, registration, approval_required, starts_at, ends_at, ok_at, checked_at, error FROM luma_status WHERE event_id = ?`, e.ID).
+		Scan(&registered, &capacity, &reg, &approval, &phaseStart, &phaseEnd, &v.OkAt, &v.CheckedAt, &lastErr)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	if registered.Valid {
+		n := int(registered.Int64)
+		v.Registered = &n
+	}
+	if capacity.Valid {
+		n := int(capacity.Int64)
+		v.Capacity = &n
+	}
+	if reg.Valid {
+		v.Registration = &reg.String
+	}
+	if approval.Valid {
+		b := approval.Int64 == 1
+		v.ApprovalRequired = &b
+	}
+	v.Unavailable = lastErr.Valid
+	start, end := eventTimes(e)
+	if t, err := time.Parse(time.RFC3339, phaseStart.String); err == nil {
+		start = t
+	}
+	if t, err := time.Parse(time.RFC3339, phaseEnd.String); err == nil {
+		end = t
+	}
+	if !start.IsZero() {
+		p := phase(s.now(), start, end)
+		v.Phase = &p
+	}
+	if plan == PlanPlus && l.lumaID != "" {
+		c, err := guestCounts(ctx, q, e.ID)
+		if err != nil {
+			return nil, err
+		}
+		v.Guests = c
+	}
+	return v, nil
+}
+
+// eventTimes are the dashboard's start and end (end: start plus two hours when unset).
+func eventTimes(e *store.Event) (start, end time.Time) {
+	if e.StartsAt == "" {
+		return
+	}
+	start, _ = luma.ParseInstant(e.StartsAt)
+	if e.EndsAt != nil {
+		end, _ = luma.ParseInstant(*e.EndsAt)
+	}
+	if end.IsZero() && !start.IsZero() {
+		end = start.Add(2 * time.Hour)
+	}
+	return
+}
+
+func phase(now, start, end time.Time) string {
+	switch {
+	case now.Before(start):
+		return "upcoming"
+	case now.Before(end):
+		return "live"
+	}
+	return "ended"
+}
+
+func guestCounts(ctx context.Context, q *store.Queries, eventID string) (*GuestCounts, error) {
+	rows, err := q.Conn().QueryContext(ctx, `SELECT status, checked_in_at IS NOT NULL, count(*) FROM luma_guests WHERE event_id = ? GROUP BY 1, 2`, eventID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	c := &GuestCounts{}
+	for rows.Next() {
+		var status string
+		var in bool
+		var n int
+		if err := rows.Scan(&status, &in, &n); err != nil {
+			return nil, err
+		}
+		switch status {
+		case "approved":
+			c.Approved += n
+		case "pending_approval":
+			c.Pending += n
+		case "waitlist":
+			c.Waitlist += n
+		case "declined":
+			c.Declined += n
+		}
+		if in {
+			c.CheckedIn += n
+		}
+	}
+	c.Registered = c.Approved + c.Pending + c.Waitlist
+	return c, rows.Err()
+}
+
+// GuestRow is one guest in the Plus guest panel.
+type GuestRow struct {
+	ID           string  `json:"id"`
+	Email        string  `json:"email"`
+	Name         *string `json:"name"`
+	Status       string  `json:"status"`
+	RegisteredAt *string `json:"registeredAt"`
+	CheckedInAt  *string `json:"checkedInAt"`
+	MemberID     *string `json:"memberId"`
+}
+
+// Guests lists a Plus event's guests as last synced.
+func (s *Service) Guests(ctx context.Context, q *store.Queries, eventID string) ([]GuestRow, *GuestCounts, error) {
+	plan, err := planOf(ctx, q)
+	if err != nil {
+		return nil, nil, err
+	}
+	l, err := linkOf(ctx, q, eventID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if plan != PlanPlus || l.lumaID == "" {
+		return nil, nil, ErrOff
+	}
+	rows, err := q.Conn().QueryContext(ctx, `SELECT guest_id, email, name, status, registered_at, checked_in_at, member_id FROM luma_guests
+		WHERE event_id = ? ORDER BY CASE status WHEN 'pending_approval' THEN 0 WHEN 'waitlist' THEN 1 WHEN 'approved' THEN 2 ELSE 3 END, registered_at, email`, eventID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	out := []GuestRow{}
+	for rows.Next() {
+		var g GuestRow
+		if err := rows.Scan(&g.ID, &g.Email, &g.Name, &g.Status, &g.RegisteredAt, &g.CheckedInAt, &g.MemberID); err != nil {
+			return nil, nil, err
+		}
+		out = append(out, g)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	c, err := guestCounts(ctx, q, eventID)
+	return out, c, err
+}
+
+// ErrNoGuest means the guest is not on the event.
+var ErrNoGuest = errors.New("that guest is not on this event")
+
+// SetGuest approves or declines a guest on Luma, then saves the new status.
+func (s *Service) SetGuest(ctx context.Context, eventID, guestID, status string) error {
+	q := s.d.DB.Read()
+	plan, err := planOf(ctx, q)
+	if err != nil {
+		return err
+	}
+	l, err := linkOf(ctx, q, eventID)
+	if err != nil {
+		return err
+	}
+	if plan != PlanPlus || l.lumaID == "" {
+		return ErrOff
+	}
+	var n int
+	if err := q.Conn().QueryRowContext(ctx, `SELECT count(*) FROM luma_guests WHERE event_id = ? AND guest_id = ?`, eventID, guestID).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNoGuest
+	}
+	if err := s.provider(plan).SetGuest(ctx, Link{EventID: eventID, LumaEventID: l.lumaID}, guestID, status); err != nil {
+		return err
+	}
+	return s.d.DB.Write(ctx, func(w *store.Queries) error {
+		_, err := w.Conn().ExecContext(ctx, `UPDATE luma_guests SET status = ?, updated_at = ? WHERE event_id = ? AND guest_id = ?`, status, s.ms(), eventID, guestID)
+		return err
+	})
+}
+
+// ErrTooSoon means the event was refreshed less than a minute ago.
+var ErrTooSoon = errors.New("refreshed less than a minute ago")
+
+// Refresh reads the event's status now (the Refresh button), at most once a minute.
+func (s *Service) Refresh(ctx context.Context, eventID string) error {
+	s.refreshMu.Lock()
+	if t, ok := s.refreshed[eventID]; ok && s.now().Sub(t) < time.Minute {
+		s.refreshMu.Unlock()
+		return ErrTooSoon
+	}
+	s.refreshed[eventID] = s.now()
+	s.refreshMu.Unlock()
+	return s.check(ctx, eventID)
+}
