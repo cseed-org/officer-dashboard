@@ -68,6 +68,7 @@ type Wire = { record?: string; conn?: string; user?: LiveUser; field?: string; e
 
 export const TYPING_MS = 300;
 const HEARTBEAT_GRACE = 70_000;
+const POST_TIMEOUT = 5_000;
 const IDLE_CLOSE = 10_000;
 
 interface Mine {
@@ -168,7 +169,11 @@ class LiveClient {
       if (!m || !membership) return;
       this.send(record, membership, { op: 'typing', record, field, editing: m.editing, text: m.text, saved: m.saved });
       // Saved after leaving the field: once peers have the save, the draft is done with.
-      if (m.saved && !m.editing) this.send(record, membership, { op: 'typing', record, field, editing: false, saved: false });
+      if (m.saved && !m.editing) {
+        this.enqueue(record, async () => {
+          if (membership.joined && !this.mine.has(key)) await this.post({ op: 'typing', record, field, editing: false, saved: false });
+        });
+      }
       if (m.saved) m.saved = false;
       if (!m.editing && !m.saved) this.mine.delete(key);
     };
@@ -185,7 +190,7 @@ class LiveClient {
     const conn = this.conn;
     const next = (this.pending.get(record) ?? Promise.resolve()).then(() => {
       if (conn && this.conn === conn) return run();
-    });
+    }).catch(() => { /* Keep later operations runnable after a failed update. */ });
     this.pending.set(record, next);
     void next.then(() => {
       if (this.pending.get(record) === next) this.pending.delete(record);
@@ -215,18 +220,26 @@ class LiveClient {
   private async post(body: Record<string, unknown>): Promise<boolean> {
     const conn = this.conn;
     if (!conn) return false;
+    const controller = new AbortController();
+    const deadline = setTimeout(() => controller.abort(), POST_TIMEOUT);
     try {
       const res = await fetch(this.base, {
         method: 'POST',
+        signal: controller.signal,
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ conn, ...body }),
       });
       // The server forgot this tab (restart, or its stream dropped): start over.
       if (res.status === 404 && body.op !== 'join' && conn === this.conn) this.reconnect();
+      if (body.op === 'join' && res.status >= 500 && conn === this.conn) this.ctl?.abort();
       return res.ok;
     } catch {
+      // A lost join response leaves membership uncertain. Ending this stream triggers a fresh join.
+      if (body.op === 'join' && conn === this.conn) this.ctl?.abort();
       return false;
+    } finally {
+      clearTimeout(deadline);
     }
   }
 

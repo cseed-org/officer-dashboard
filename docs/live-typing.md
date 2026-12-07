@@ -61,8 +61,8 @@ browser tab ── GET  /api/live  (one event stream per tab) ──▶ internal
 - **Ops.** `POST /api/live` with `{conn, op, record, field?, editing?, text?, saved?}`. `join`
   answers with the drafts already open on the record; `typing` needs a join first (409).
   The tab waits for the join response before sending field updates and finishes pending saves
-  before leaving or rejoining that record. Drafts are sent at most every ~300 ms. Unknown `conn` is 404 (the client reconnects), too
-  large 413, too fast 429.
+  before leaving or rejoining that record. Each POST has a five-second deadline. Drafts are sent at most
+  every ~300 ms. Unknown `conn` is 404 (the client reconnects), too large 413, too fast 429.
 - **Saves.** Once a form's write succeeds, it calls `presence.saved(text)`, which sends the
   text as `saved`; a failed or cancelled save sends nothing. A tab with no local edits takes it
   in place ("Updated with Alex's saved changes.", which fades). A tab with edits shows a
@@ -72,6 +72,8 @@ browser tab ── GET  /api/live  (one event stream per tab) ──▶ internal
   but saving one adds an entry, so it never sends `saved` or asks.
 - **Reconnects.** The client reconnects with backoff (1 s doubling to 30 s, with jitter), when
   the tab becomes visible, and after 70 s with no data; it then rejoins and resends open drafts.
+  A lost join response also triggers a reconnect. Save notifications still queued when the
+  stream drops can be missed by peers. Reopening the record loads the persisted text.
   A 404 on the stream means live typing is off, and the client stays quiet.
 - **Limits.** Nothing is persisted. 400 streams, 12 per person, 64 records per tab, 20,000
   characters per draft, 40 ops per 5 s per tab; a tab that falls 64 events behind is dropped.

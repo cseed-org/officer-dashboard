@@ -271,7 +271,9 @@ test.describe('Live client', () => {
     const realFetch = globalThis.fetch;
     globalThis.fetch = (async (_url: string, init?: RequestInit) => {
       if (init?.method === 'POST') {
-        posts.push(JSON.parse(String(init.body)));
+        const op = JSON.parse(String(init.body));
+        posts.push(op);
+        if (op.conn === 'c2' && op.op === 'join') throw new TypeError('Connection lost');
         return new Response(null, { status: 204 });
       }
       const n = ++streams;
@@ -279,6 +281,7 @@ test.describe('Live client', () => {
         start(c) {
           c.enqueue(enc.encode(`retry: 3000\nevent: hello\ndata: {"conn":"c${n}","user":{"id":"me","name":"Me","avatarUrl":null}}\n\n`));
           ends.push(() => c.close());
+          init?.signal?.addEventListener('abort', () => c.error(init.signal?.reason));
         },
       });
       return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
@@ -301,8 +304,9 @@ test.describe('Live client', () => {
       await expect.poll(() => client.peers('event:1', 'description').length).toBe(0);
       // A save seen before the drop may be stale by the time the stream is back.
       expect(client.lastSaved('event:1', 'description')).toBeNull();
-      await expect.poll(() => streams, { timeout: 5000 }).toBe(2);
-      await expect.poll(() => posts.filter((p) => p.conn === 'c2').map((p) => p.op)).toEqual(['join', 'typing']);
+      // The first rejoin loses its response while its event stream is healthy.
+      await expect.poll(() => posts.filter((p) => p.conn === 'c3').map((p) => p.op), { timeout: 5000 }).toEqual(['join', 'typing']);
+      expect(posts.filter((p) => p.conn === 'c2').map((p) => p.op)).toEqual(['join']);
       expect(posts.at(-1)).toMatchObject({ op: 'typing', field: 'description', editing: true, text: '## Draft' });
       off();
       await expect.poll(() => posts.at(-1)).toMatchObject({ op: 'leave', record: 'event:1' });
@@ -364,6 +368,47 @@ test.describe('Live client', () => {
       await expect.poll(() => posts.at(-1)?.op).toBe('leave');
     } finally {
       globalThis.fetch = realFetch;
+    }
+  });
+
+  test('a stalled draft times out and queued saves, refocus and leave still run', async () => {
+    const posts: Record<string, unknown>[] = [];
+    let aborted = false;
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async (_url, init) => {
+      if (init?.method !== 'POST') return new Response(new ReadableStream(), { headers: { 'Content-Type': 'text/event-stream' } });
+      const op = JSON.parse(String(init.body));
+      posts.push(op);
+      if (op.text === 'stalled') {
+        return new Promise((_resolve, reject) => init.signal?.addEventListener('abort', () => {
+          aborted = true;
+          reject(init.signal?.reason);
+        }));
+      }
+      return new Response(null, { status: 204 });
+    };
+    const client = new __test.LiveClient('/test/live');
+    const field = __test.presenceOn(client, 'event:1', 'description', {});
+    const off = field.subscribe(() => {});
+    try {
+      client.handle('hello', { conn: 'c1' });
+      field.editing(true, 'stalled');
+      field.editing(false, 'finished');
+      field.saved('finished');
+      field.editing(true, 'new draft');
+      await expect.poll(() => posts.at(-1)?.text, { timeout: 8_000 }).toBe('new draft');
+      expect(aborted).toBe(true);
+      expect(posts.slice(1).map((p) => [p.text, p.editing, p.saved])).toEqual([
+        ['stalled', true, false], ['finished', false, false], ['finished', false, true], ['new draft', true, false],
+      ]);
+    } finally {
+      off();
+      try {
+        await expect.poll(() => posts.at(-1)?.op).toBe('leave');
+      } finally {
+        client.close();
+        globalThis.fetch = realFetch;
+      }
     }
   });
 
