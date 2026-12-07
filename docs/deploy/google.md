@@ -195,6 +195,12 @@ token. The backup container stages encrypted snapshots in `drive-outbox`; it doe
 the Google OAuth secret. The uploader puts copies under the chosen root's `Backups/weekly` or
 `Backups/monthly`, retaining the newest 12 copies per folder. See [Drive backup details](../deployment.md#a-second-independent-copy-in-google-drive).
 
+Each pass tries the upload before sending `drive-backup-stuck`. That alert applies only
+to snapshots older than 36 hours that remain queued because Drive is disconnected or
+the upload failed. Successful uploads do not trigger it, including when retention
+fails and leaves the pair queued for retry; the retention alert covers that failure.
+Permanent upload failures are alerted and set aside instead of reported as stuck.
+
 Connecting fixes the missing Drive destination, but does not generate a backup by itself:
 
 - Configure the backup container's `BACKUP_AGE_RECIPIENT` and sink credentials in `backup.env`,
