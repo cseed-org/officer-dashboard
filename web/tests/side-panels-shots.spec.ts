@@ -4,7 +4,8 @@ import { devLogin, openDialog, settle, THEMES, useTheme, type Theme } from './he
 /**
  * PR screenshots for resizable side panels and full-page records (SHOTS=1), at 1440 and 390,
  * light and dark, written to docs/evidence/side-panels/: a panel at its default width, the
- * hover handle, dragged wide, and the full page.
+ * hover handle and its focus ring, the narrowest and a wide panel, the snap preview, and the
+ * event, request and person full pages (with Link copied), plus the person and request panels.
  */
 test.beforeEach(({}, info) => test.skip(!process.env.SHOTS || !['desktop', 'phone'].includes(info.project.name), 'SHOTS=1, desktop and phone'));
 
@@ -28,8 +29,14 @@ for (const theme of THEMES) {
       const handle = openDialog(page).locator('.drawer-resize');
       await handle.hover();
       await shot(page, 'panel-handle-hover', theme);
+      await page.mouse.move(700, 450);
       await handle.focus();
-      for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowLeft');
+      await page.keyboard.press('Home');
+      await page.keyboard.press('Shift+ArrowLeft');
+      await page.keyboard.press('Shift+ArrowRight');
+      await shot(page, 'panel-narrow-focus', theme);
+      await page.keyboard.press('End');
+      for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowRight');
       await page.mouse.move(700, 450);
       await shot(page, 'panel-wide', theme);
       // Mid-drag past 85%: the snap preview.
@@ -48,8 +55,20 @@ for (const theme of THEMES) {
     await page.goto('/events/event-hack-night');
     await settle(page);
     await shot(page, 'page-event', theme);
+    await page.goto('/requests/req-0005');
+    await settle(page);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.locator('[data-drawer-copy-link]').click();
+    await shot(page, 'page-request-copied', theme);
     await page.goto('/officers/user-priya');
     await settle(page);
     await shot(page, 'page-person', theme);
+    // The panels for the same records.
+    await page.goto('/finance?id=req-0005');
+    await settle(page);
+    await shot(page, 'panel-request', theme);
+    await page.goto('/officers?person=user-priya');
+    await settle(page);
+    await shot(page, 'panel-person', theme);
   });
 }

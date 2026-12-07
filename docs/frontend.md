@@ -109,8 +109,12 @@ A drawer given `record` (the query parameter naming its record: `id`, `person`, 
 Ctrl/Cmd+Enter, or a drag past 85%. `src/lib/records.ts` maps each link to its list page and
 parameter; `lib/nav.ts` reads the id back into the query, so the page sees `/events/<id>` as
 `/events?id=<id>` and moves between the two with `pushState` (Back returns to the panel). On
-the link the same dialog shows in the page, non-modal and 880px wide, the rest of `#main` is
-hidden, and the header has Copy link and Open in side panel. The page uses the panel's API
+the link the same dialog shows in the page, non-modal and 880px wide, and the rest of `#main`
+is hidden (never an open dialog or what holds one, so a confirm step opened from the page
+shows). Every record page has one bar above its title: "Back to <list>" (the route's `label`)
+in place of the close button, and Copy link and Open in side panel, labelled from 640px. The
+title is 28px. Charts draw at their measured width and a fixed height, so they reflow when a
+panel is resized instead of zooming. The page uses the panel's API
 calls, so permissions and live typing are the same. The Go server (`internal/web`) and the dev
 server (`integrations/records.mjs`) serve the list page for these paths; sign-in keeps them as
 `?next=`.
