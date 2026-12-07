@@ -38,6 +38,25 @@ const (
 
 var recipientShape = regexp.MustCompile(`^age1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}$`)
 
+// Backups use classic X25519 keys only. age-keygen gained -pq in age 1.3 (off by default)
+// and turned it on by default in age 1.4, so a key made with plain age-keygen on 1.4 or
+// later is post-quantum (age1pq1…, AGE-SECRET-KEY-PQ-1…) and does not work here.
+const (
+	// KeygenFix says how to make a key backups can use, on any age version.
+	KeygenFix = "make the key with `age-keygen -pq=false -o dashboard.agekey` (on age 1.3 or older, plain `age-keygen -o dashboard.agekey` makes the same kind)"
+
+	postQuantumRecipientPrefix = "age1pq1"
+	postQuantumSecretPrefix    = "AGE-SECRET-KEY-PQ-1"
+)
+
+// ErrPostQuantumRecipient refuses an age1pq1… recipient and names the fix.
+var ErrPostQuantumRecipient = errors.New("that is a post-quantum age recipient (age1pq1…), which dashboard backups do not use: they take only a classic age1… recipient. age 1.4 and later make post-quantum keys unless told not to: " + KeygenFix + ", then pass the age1… recipient it prints")
+
+// IsPostQuantumRecipient reports whether s is shaped like an age post-quantum recipient.
+func IsPostQuantumRecipient(s string) bool {
+	return strings.HasPrefix(strings.ToLower(s), postQuantumRecipientPrefix)
+}
+
 // Key is an age X25519 identity made in this process. It is never written anywhere by
 // this package; the caller shows Private() once and then lets the Key go.
 type Key struct {
@@ -93,6 +112,8 @@ func CheckTyped(typed []byte, recipient string) (*age.X25519Identity, error) {
 		return nil, errors.New("the line ends with spaces or tabs. age refuses a key with anything after it: remove them from your saved file, then save it again")
 	case strings.ContainsAny(s, " \t\r\n"):
 		return nil, errors.New("the key has a space or a line break inside it. It must be one unbroken line")
+	case strings.HasPrefix(upper, postQuantumSecretPrefix):
+		return nil, errors.New("that is a post-quantum age key (AGE-SECRET-KEY-PQ-1…), not the one shown, and dashboard backups use only classic keys. Paste the key shown above. For a key made on another computer, " + KeygenFix)
 	case s != upper && strings.HasPrefix(upper, "AGE-SECRET-KEY-1"):
 		return nil, errors.New("the key is not all in capital letters. age reads only the capital-letter form: save it exactly as it was shown")
 	case !strings.HasPrefix(s, "AGE-SECRET-KEY-1") && len(s) == KeyLength-len(SecretKeyPrefix):
@@ -119,6 +140,9 @@ func CheckTyped(typed []byte, recipient string) (*age.X25519Identity, error) {
 func CheckRecipient(s string) error {
 	if LooksPrivate(s) {
 		return errors.New("that is an age private key, not a recipient: never pass a private key to setup")
+	}
+	if IsPostQuantumRecipient(s) {
+		return ErrPostQuantumRecipient
 	}
 	if !recipientShape.MatchString(s) {
 		return errors.New("an age recipient is age1 followed by 58 lower-case characters (the public key age-keygen prints)")

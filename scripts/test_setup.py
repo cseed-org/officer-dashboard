@@ -1395,6 +1395,15 @@ class KitTests(LauncherCase):
             self.assertNotIn('extra-value-xyz', self.err)
             self.assertNotIn('age1short', self.err)
 
+    def test_a_post_quantum_recipient_is_refused_with_the_fix(self):
+        # Review F-1 of #234: age-keygen on age 1.4 and later makes age1pq1... keys by default.
+        recipient = 'age1pq1' + 'q' * 1950
+        self.assertEqual(self.kit('--age-recipient', recipient), 1)
+        self.assertEqual(self.docker.containers, [])
+        for want in ['post-quantum', 'age-keygen -pq=false', 'age 1.3 or older']:
+            self.assertIn(want, self.err)
+        self.assertNotIn(recipient[7:30], self.err)
+
     def test_tells_the_kit_only_whether_it_runs_inside_tmux_or_screen(self):
         # Review F-3 of #133: the container cannot see TMUX or STY, so it gets a yes or no.
         for env, want in [({}, 'false'), ({'TMUX': '/tmp/tmux-0/default,42,0'}, 'true'), ({'STY': '4242.pts-0.host'}, 'true')]:

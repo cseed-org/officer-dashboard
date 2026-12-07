@@ -35,6 +35,7 @@ import (
 	"officerdashboard/internal/backupstatus"
 	"officerdashboard/internal/drivebackup"
 	discord "officerdashboard/internal/notify"
+	"officerdashboard/internal/setup/kit"
 	"officerdashboard/internal/store"
 )
 
@@ -411,6 +412,10 @@ func recipientSet() bool {
 
 func encrypt(source, target string) error {
 	recipient, err := age.ParseX25519Recipient(setting("BACKUP_AGE_RECIPIENT"))
+	if err != nil && kit.IsPostQuantumRecipient(setting("BACKUP_AGE_RECIPIENT")) {
+		return diagnostic("BACKUP_AGE_RECIPIENT is a post-quantum age1pq1… recipient, which backups do not use (age 1.4 and later make these by default): " +
+			kit.KeygenFix + " on the recovery workstation, then put its age1… recipient in backup.env")
+	}
 	if err != nil {
 		return diagnostic("invalid public age recipient")
 	}

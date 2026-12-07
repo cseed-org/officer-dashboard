@@ -129,3 +129,34 @@ func TestNewBackupDecryptsWithTheAgeCLI(t *testing.T) {
 		t.Fatalf("age -d restore = %q", got)
 	}
 }
+
+// Review F-1 of #234: age-keygen on age 1.4 and later makes a post-quantum key by default.
+// A backup refuses its age1pq1… recipient with the cause and the fix, and writes nothing.
+func TestPostQuantumRecipientIsRefusedWithTheFix(t *testing.T) {
+	pq, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BACKUP_AGE_RECIPIENT", pq.Recipient().String())
+	dir := t.TempDir()
+	source, target := filepath.Join(dir, "db"), filepath.Join(dir, "db.gz.age")
+	if err := os.WriteFile(source, []byte("a backup"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err = encrypt(source, target)
+	if err == nil {
+		t.Fatal("encrypted to a post-quantum recipient")
+	}
+	shown := sanitize(err, io.Discard)
+	for _, want := range []string{"post-quantum", "age-keygen -pq=false", "age 1.3 or older"} {
+		if !strings.Contains(shown, want) {
+			t.Errorf("%q does not say %q", shown, want)
+		}
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Errorf("a file was written: %v", err)
+	}
+	if recipientSet() {
+		t.Error("a post-quantum recipient counts as set")
+	}
+}

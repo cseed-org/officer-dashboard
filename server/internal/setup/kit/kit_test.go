@@ -143,6 +143,46 @@ func TestCheckRecipient(t *testing.T) {
 	}
 }
 
+// Review F-1 of #234: age-keygen on age 1.4 and later makes a post-quantum key by default.
+// Setup refuses it naming the cause and `age-keygen -pq=false`, not with the generic error.
+func TestPostQuantumKeysAreRefusedWithTheFix(t *testing.T) {
+	pq, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := newKey(t)
+	rcpt, priv := pq.Recipient().String(), pq.String()
+	if !strings.HasPrefix(rcpt, "age1pq1") || !strings.HasPrefix(priv, "AGE-SECRET-KEY-PQ-1") {
+		t.Fatalf("not a post-quantum key pair: %.12s…", rcpt)
+	}
+	for name, err := range map[string]error{
+		"recipient":            CheckRecipient(rcpt),
+		"recipient, upper":     CheckRecipient(strings.ToUpper(rcpt)),
+		"saved identity":       second(CheckTyped([]byte(priv+"\n"), k.Recipient())),
+		"saved identity, CRLF": second(CheckTyped([]byte(priv+"\r\n"), k.Recipient())),
+	} {
+		if err == nil {
+			t.Errorf("%s: accepted", name)
+			continue
+		}
+		for _, want := range []string{"post-quantum", "age-keygen -pq=false", "age 1.3 or older"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: %q does not say %q", name, err, want)
+			}
+		}
+		kittest.AssertNoKeyPart(t, err.Error(), strings.TrimPrefix(priv, "AGE-SECRET-KEY-PQ-1"))
+		if strings.Contains(err.Error(), rcpt[7:20]) {
+			t.Errorf("%s: the error quotes the recipient", name)
+		}
+	}
+	// A post-quantum private key passed where a recipient belongs is still named as a private key.
+	if err := CheckRecipient(priv); err == nil || !strings.Contains(err.Error(), "private key") {
+		t.Errorf("a post-quantum private key is not named as one: %v", err)
+	}
+}
+
+func second[T any](_ T, err error) error { return err }
+
 // OpenChallenge decrypts a challenge's armored block with id, as `age -d` does.
 func OpenChallenge(armored string, id age.Identity) (string, error) {
 	r, err := age.Decrypt(armor.NewReader(strings.NewReader(armored+"\n")), id)
