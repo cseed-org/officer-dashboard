@@ -16,7 +16,10 @@ const PHASE: Record<string, string> = { upcoming: 'Upcoming', live: 'Happening n
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
 
-/** The event page's Luma status: counts, capacity, state, approval, phase and last checked. */
+/**
+ * The event page's Luma status: registered (guests holding a spot) of capacity, state,
+ * approval, phase and last checked. The Plus breakdown by status is in the guest panel.
+ */
 export function LumaStatusCard({ eventId, view }: { eventId: string; view: LumaView }) {
   const [v, setV] = useState(view);
   const [busy, setBusy] = useState(false);
@@ -88,11 +91,6 @@ export function LumaStatusCard({ eventId, view }: { eventId: string; view: LumaV
               <span style={{ width: `${share}%` }} />
             </div>
           )}
-          {v.guests && (
-            <p class="small" data-luma-guest-counts>
-              {v.guests.approved} approved · {v.guests.pending} awaiting approval · {v.guests.waitlist} on the waitlist · {v.guests.checkedIn} checked in
-            </p>
-          )}
         </>
       )}
       {v.syncError && (
@@ -100,10 +98,10 @@ export function LumaStatusCard({ eventId, view }: { eventId: string; view: LumaV
           Luma did not take the last change: {v.syncError}
         </p>
       )}
+      <p class="small muted" data-luma-checked>
+        {checked ? `Last checked ${relative(checked)}` : 'Not checked yet'}
+      </p>
       <div class="action-row">
-        <span class="small muted" data-luma-checked>
-          {checked ? `Last checked ${relative(checked)}` : 'Not checked yet'}
-        </span>
         {!waiting && (
           <button type="button" class="btn btn--small" onClick={() => void refresh()} disabled={busy} data-luma-refresh>
             {busy ? 'Refreshing…' : 'Refresh'}

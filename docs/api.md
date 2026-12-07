@@ -874,12 +874,15 @@ no permission adds event powers except changing a host and marking design not ne
 - **Hosts and lead.** `hostTeamIds` (≤ 20) and `hostOfficerIds` (≤ 50) replace the event's
   host teams and host officers; lists return `hostTeams` and `hostOfficers` (lead first), the
   detail `hostProfiles`. `hostUserId` is the lead: it defaults to the caller on create, is
-  always a host, and cannot be cleared (400). `hostSubteamId` still works and is the first
-  host team.
+  always a host, and cannot be cleared (400). An event saved before leads existed may have
+  none ("Lead needed"); `PATCH` on it answers 400 on `hostUserId` unless the body picks one.
+  `hostSubteamId` still works and is the first host team.
 - **Luma plan.** `noLuma: true` gives any event No Luma whatever the plan. On Luma Free a new
   event needs `lumaUrl` otherwise (400 on `lumaUrl`). The detail's `luma` block is the plan,
   the link and the last status read; `unavailable` means the latest read failed and the
-  figures are the last good ones. The Luma routes answer 409 when the plan does not include
+  figures are the last good ones. `registered` is the guests holding a spot (approved,
+  checked in or not), here and in the Plus guest counts. `guestsError` is set when the Plus
+  guest list could not be read; the status figures are still current. The Luma routes answer 409 when the plan does not include
   them and 429 for a second refresh within a minute. See [Luma](integrations.md#luma).
 - **Luma handoff (Free).** Luma Free has no API. The UI shows each field with a copy button,
   the cover to download, and a link to `https://lu.ma/create`. The officer pastes the

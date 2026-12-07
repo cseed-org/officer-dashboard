@@ -12,17 +12,27 @@ export function LumaFields({ plan, value, onChange, error }: { plan: LumaPlan; v
   if (plan === 'none') return null;
   return (
     <fieldset class="fieldset luma-fields" data-luma-template={plan}>
-      <legend>Luma · {plan === 'free' ? 'Luma Free' : 'Luma Plus'}</legend>
-      <label class="check">
-        <input type="checkbox" id="ev-no-luma" checked={value.noLuma} aria-describedby="ev-no-luma-hint" onChange={(e) => onChange({ ...value, noLuma: e.currentTarget.checked })} />
-        <span>No Luma for this event</span>
-      </label>
-      <p class="field-hint check-sub" id="ev-no-luma-hint">
-        {value.noLuma ? 'No Luma page, no status and no guest list for this event.' : 'For events without registration, such as a closed meeting.'}
-      </p>
+      <legend>Luma · {plan === 'free' ? 'Free' : 'Plus'}</legend>
+      {/* Same markup as "Needs design", so the hint sits the same distance from its box. */}
+      <div class="field">
+        <label class="check">
+          <input type="checkbox" id="ev-no-luma" checked={value.noLuma} aria-describedby="ev-no-luma-hint" onChange={(e) => onChange({ ...value, noLuma: e.currentTarget.checked })} />
+          <span>No Luma for this event</span>
+        </label>
+        <p class="field-hint check-sub" id="ev-no-luma-hint">
+          {value.noLuma ? 'No Luma page, no status and no guest list for this event.' : 'For events without registration, such as a closed meeting.'}
+        </p>
+      </div>
       {!value.noLuma &&
         (plan === 'free' ? (
-          <Field id="ev-luma-url" label="Luma link" error={error} hint="Make the event on Luma, then paste its link. The dashboard reads registrations from the public page.">
+          <Field
+            id="ev-luma-url"
+            label={
+              <>
+                Luma link <span class="field-req">(required)</span>
+              </>
+            }
+            error={error} hint="Make the event on Luma, then paste its link. The dashboard reads registrations from the public page.">
             <input
               class="input"
               type="url"

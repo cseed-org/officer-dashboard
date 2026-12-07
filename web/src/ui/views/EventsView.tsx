@@ -418,6 +418,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
   const { event: e, requests, spentCents } = detail.data;
   const m = e.metrics;
   const upcoming = isUpcoming(e);
+  const lumaCount = e.luma.plan !== 'none' && !e.luma.noLuma ? e.luma.registered : null;
   const luma = safeUrl(e.lumaUrl) ?? safeUrl(e.url) ?? lumaManageUrl(e.lumaId);
   const sub = e.location ?? '';
 
@@ -473,7 +474,14 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
 
       <section aria-label="Turnout figures">
         <div class="kpis kpis--4">
-          <Kpi label="registered" icon="user" hue="blue" value={m.registered} sub={e.lumaId ? <span class="mono">{e.lumaId}</span> : 'no Luma id'} />
+          {/* With a Luma plan the tile shows the status card's figure (guests holding a spot). */}
+          <Kpi
+            label="registered"
+            icon="user"
+            hue="blue"
+            value={lumaCount ?? m.registered}
+            sub={lumaCount !== null ? 'on Luma' : e.lumaId ? <span class="mono">{e.lumaId}</span> : e.luma.url || e.lumaUrl ? 'imported from Luma' : 'no Luma link'}
+          />
           <Kpi label="checked in" icon="check" hue="teal" value={upcoming && m.checkedIn === 0 ? '—' : m.checkedIn} sub={upcoming && m.checkedIn === 0 ? 'after the event' : `${pct(m.checkInRate)} of registered`} />
           <Kpi label="reflections" icon="message" hue="violet" value={m.matchedReflections} sub={m.checkedIn ? `${pct(m.reflectionRate)} of checked in` : 'none yet'} />
           <Kpi label="spent" icon="wallet" hue="green" value={dollars(spentCents)} sub={plural(requests.length, 'request')} />

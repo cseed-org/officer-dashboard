@@ -364,6 +364,7 @@ export type LumaPlan = z.infer<typeof LumaPlan>;
 export const LumaRegistration = z.enum(['open', 'waitlist', 'sold_out', 'closed']);
 
 /** Plus guests by status. registered counts approved, pending and waitlisted guests. */
+/** registered is the guests holding a spot (approved, checked in or not), as on the status card. */
 export const LumaGuestCounts = z.object({
   registered: z.number().int(), approved: z.number().int(), pending: z.number().int(),
   waitlist: z.number().int(), declined: z.number().int(), checkedIn: z.number().int(),
@@ -390,6 +391,8 @@ export const LumaView = z.object({
   unavailable: z.boolean(),
   /** Plus: why the last send to Luma failed. */
   syncError: z.string().nullable(),
+  /** Plus: why the last guest-list read failed (the status figures are still current). */
+  guestsError: z.string().nullable(),
   guests: LumaGuestCounts.nullable(),
 });
 export type LumaView = z.infer<typeof LumaView>;

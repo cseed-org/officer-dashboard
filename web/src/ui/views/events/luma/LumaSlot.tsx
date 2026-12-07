@@ -20,7 +20,7 @@ export function LumaSlot(props: Props) {
   return (
     <div class="stack" data-luma-slot={e.luma.plan}>
       <LumaStatusCard eventId={e.id} view={e.luma} />
-      {e.luma.plan === 'plus' && !e.luma.noLuma && e.luma.lumaEventId && <LumaGuestPanel eventId={e.id} />}
+      {e.luma.plan === 'plus' && !e.luma.noLuma && e.luma.lumaEventId && <LumaGuestPanel eventId={e.id} guestsError={e.luma.guestsError} />}
     </div>
   );
 }

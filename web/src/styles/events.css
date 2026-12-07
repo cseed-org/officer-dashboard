@@ -12,7 +12,7 @@
 .host-faces {display:inline-flex;align-items:center;gap:0;padding:4px 8px 4px 4px;border:1px solid transparent;border-radius:var(--radius-control);background:none;color:var(--text);font:inherit;cursor:pointer;}
 .host-faces:hover, .host-row.is-open .host-faces {background:var(--hover);}
 .host-face {flex:none;display:inline-grid;place-items:center;border-radius:50%;box-shadow:0 0 0 2px var(--surface);}
-.host-faces .host-face .avatar {width:32px;height:32px;font-size:12px;}
+.host-faces .host-face .avatar, .host-item .host-face .avatar {width:32px;height:32px;font-size:12px;}
 .host-faces .host-face + .host-face {margin-left:-6px;}
 /* The lead's ring is 4px wide: leave the next face its full overlap. */
 .host-faces .host-face--lead + .host-face {margin-left:-2px;}
@@ -23,7 +23,8 @@
 .host-row.is-open .host-list-wrap {grid-template-rows:1fr;}
 .host-list {overflow:hidden;margin:0;padding:0;list-style:none;min-height:0;}
 .host-row.is-open .host-list {padding-top:8px;}
-.host-item {display:flex;align-items:center;gap:12px;padding:6px 4px;}
+/* Left inset = the faces button's border + padding, so list avatars line up with the row's. */
+.host-item {display:flex;align-items:center;gap:12px;padding:6px 4px 6px 5px;}
 .host-item-text {display:grid;min-width:0;}
 .host-item-name {font-weight:500;}
 .host-lead {font-weight:400;color:var(--muted);}
@@ -44,6 +45,14 @@
 .luma-meter {height:6px;border-radius:3px;background:var(--sunken);overflow:hidden;}
 .luma-meter span {display:block;height:100%;background:var(--accent);}
 .luma-guest-list {margin:0;padding:0;list-style:none;}
-.luma-guest-list li {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:10px 0;border-bottom:1px solid var(--line);}
+.luma-guest-list li {display:grid;grid-template-columns:minmax(0,1fr) 13rem 11rem;align-items:center;gap:8px 16px;padding:10px 0;border-bottom:1px solid var(--line);}
+.luma-guest-actions {justify-content:flex-end;}
+/* Phone: name and status share a row; the actions always get their own row below. */
+@media (max-width:640px) {
+  .luma-guest-list li {grid-template-columns:minmax(0,1fr) auto;}
+  .luma-guest-status {justify-content:flex-end;}
+  .luma-guest-actions {grid-column:1 / -1;justify-content:flex-start;}
+  span.luma-guest-actions {display:none;}
+}
 .luma-guest-who {display:grid;min-width:0;overflow-wrap:anywhere;}
 .luma-guest-name {font-weight:500;}

@@ -15,7 +15,7 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
 };
 
 /** Luma Plus: the live guest list, with approve and decline. */
-export function LumaGuestPanel({ eventId }: { eventId: string }) {
+export function LumaGuestPanel({ eventId, guestsError }: { eventId: string; guestsError?: string | null }) {
   const res = useApi('eventLumaGuests', { params: { id: eventId } });
   const [data, setData] = useState<LumaGuestsResponse | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -42,9 +42,15 @@ export function LumaGuestPanel({ eventId }: { eventId: string }) {
       <h2 id={`luma-guests-${eventId}`} class="subhead">
         Luma guests
       </h2>
+      {/* Registered is the same figure as the status card: guests holding a spot. */}
       <p class="small" data-luma-guest-summary>
-        {counts.registered} registered · {counts.approved} approved · {counts.pending} awaiting approval · {counts.waitlist} waitlist · {counts.declined} declined · {counts.checkedIn} checked in
+        {counts.registered} registered ({counts.checkedIn} checked in) · {counts.pending} awaiting approval · {counts.waitlist} on the waitlist · {counts.declined} declined
       </p>
+      {guestsError && (
+        <p class="notice notice--attention" role="status" data-luma-guests-error>
+          Luma did not send the latest guest list ({guestsError}). Showing the last one read.
+        </p>
+      )}
       {guests.length === 0 ? (
         <Empty title="No guests yet">Registrations on Luma show up here.</Empty>
       ) : (
@@ -58,13 +64,13 @@ export function LumaGuestPanel({ eventId }: { eventId: string }) {
                   <span class="luma-guest-name">{g.name ?? g.email}</span>
                   <span class="small muted">{g.email}</span>
                 </div>
-                <div class="luma-badges">
+                <div class="luma-badges luma-guest-status">
                   <Badge tone={st.tone}>{st.label}</Badge>
                   {g.checkedInAt && <Badge tone="positive">Checked in</Badge>}
                   {g.memberId ? <Badge tone="info">Member</Badge> : <span class="small muted">Guest</span>}
                 </div>
-                {decide && (
-                  <div class="action-row">
+                {decide ? (
+                  <div class="action-row luma-guest-actions">
                     <button type="button" class="btn btn--small" disabled={busy !== null} onClick={() => void set(g, 'approved')}>
                       Approve<span class="visually-hidden"> {g.name ?? g.email}</span>
                     </button>
@@ -72,6 +78,8 @@ export function LumaGuestPanel({ eventId }: { eventId: string }) {
                       Decline<span class="visually-hidden"> {g.name ?? g.email}</span>
                     </button>
                   </div>
+                ) : (
+                  <span class="luma-guest-actions" aria-hidden="true" />
                 )}
               </li>
             );
