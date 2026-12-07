@@ -1693,6 +1693,7 @@ export const MembersResponse = z.object({officers:z.array(MemberOfficer),officer
 export const MemberResponse = z.object({member:Member});
 export const MemberUpdateRequest = z.object({first_name:z.string().trim().min(1).max(254).optional(),last_name:z.string().trim().min(1).max(254).optional(),preferred_name:z.string().max(254).nullable().optional(),uw_email:z.email().max(254).nullable().optional(),cs_email:z.email().max(254).nullable().optional(),personal_email:z.email().max(254).nullable().optional(),major:z.string().max(254).nullable().optional(),grad_year:z.string().max(254).nullable().optional(),campus:z.string().max(254).nullable().optional(),pronouns:z.string().max(254).nullable().optional(),auditNote:z.string().trim().min(1).max(2000)}).strict();
 export const CloudflareSyncResponse = z.object({ok:z.literal(true),connected:z.boolean()});
+/** Traffic snapshot data.securityEvents is 'available' or 'unavailable'; older snapshots may omit it. */
 export const CloudflareWidget = z.object({id:z.string(),connected:z.boolean(),lastSync:z.number().nullable(),error:z.string(),data:z.unknown().nullable()});
 export const CloudflareWidgetsResponse = z.object({widgets:z.array(CloudflareWidget)});
 

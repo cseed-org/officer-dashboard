@@ -23,6 +23,7 @@
 .cf-details {font-size: 12px; color: var(--muted); text-align: center;}
 .cf-details summary {cursor: pointer; display: inline-block;}
 .cf-details p {margin: 6px auto 0; max-width: 36ch; text-align: left;}
+.cf-plan-summary {line-height: 1.15; flex-shrink: 0;}
 @container blocks (max-width: 599px) {
   .breakdowns {grid-template-columns: 1fr 1fr;}
   .breakdowns section:nth-child(3) {display: none;}

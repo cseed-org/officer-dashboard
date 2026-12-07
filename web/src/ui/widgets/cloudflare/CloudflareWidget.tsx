@@ -57,13 +57,15 @@ export default function CloudflareWidget({
       ? state.data.widgets.find((w) => w.id === id)
       : undefined;
   const metrics = widget ? extractMetrics(widget) : [];
+  const securityUnavailable = id === "traffic-security" &&
+    (widget?.data as { securityEvents?: string } | null)?.securityEvents === "unavailable";
   const stale = !!(
     widget?.lastSync &&
     (Date.now() - widget.lastSync > 36 * 60 * 60 * 1000 || widget.error)
   );
   const synced = widget?.lastSync ? fmtTime(new Date(widget.lastSync).toISOString()) : null;
   const ready = !!widget?.connected && !!widget.data && metrics.length > 0;
-  const foot = ready && synced ? (size === "S" ? synced : `Synced daily, last ${synced}`) : null;
+  const foot = ready && synced && !(size === "S" && securityUnavailable) ? (size === "S" ? synced : `Synced daily, last ${synced}`) : null;
   const aside = stale ? <span class="cf-stale">Stale</span> : ready && size !== "S" ? ASIDE[id] : null;
   const empty = (line: ComponentChildren, detail?: ComponentChildren) => (
     <>
@@ -95,7 +97,7 @@ export default function CloudflareWidget({
         id === "member-signups"
           ? `members · +${metrics[1]?.[1] ?? 0} in 7 days`
           : id === "traffic-security"
-            ? `requests${metrics.find(([l]) => l === "Security events") ? ` · ${metrics.find(([l]) => l === "Security events")![1]} security events` : ""}`
+            ? securityUnavailable ? "requests · security events need a paid plan" : `requests${metrics.find(([l]) => l === "Security events") ? ` · ${metrics.find(([l]) => l === "Security events")![1]} security events` : ""}`
             : id === "web-analytics"
               ? `${first![0].toLowerCase()} · last 7 days`
               : id === "workers-d1"
@@ -104,7 +106,7 @@ export default function CloudflareWidget({
       body = (
         <div class="stat">
           <span class="kpi-value stat-value">{value(first![1])}</span>
-          <span class="stat-sub">{sub}</span>
+          <span class={`stat-sub${securityUnavailable ? " cf-plan-summary" : ""}`}>{sub}</span>
         </div>
       );
     } else if (id === "performance") {
@@ -147,6 +149,7 @@ export default function CloudflareWidget({
   return (
     <WidgetCard id={id} me={me} aside={aside} foot={foot} class={`cf-widget widget--${size.toLowerCase()}`}>
       {body}
+      {ready && securityUnavailable && size !== "S" && <p class="stat-sub">Security events need a paid Cloudflare plan</p>}
     </WidgetCard>
   );
 }

@@ -186,6 +186,13 @@ Discord OAuth uses PKCE and `${APP_URL}/auth/callback`. Ordinary login only perm
 
 ## Cloudflare Analytics and membership D1
 
+The Traffic & security widget needs **Zone → Analytics → Read** on the configured
+zone. Requests, cache and bandwidth remain available when security analytics are
+unavailable. Security events appear only on plans whose zone settings enable a
+supported dataset (`firewallEventsAdaptiveGroups` or
+`firewallEventsAdaptiveByTimeGroups`); the widget explains when neither is
+available. Security query `authz` errors also save traffic without security counts.
+
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` connect GraphQL analytics; `CLOUDFLARE_ZONE_ID` scopes zone analytics. Adding `D1_DATABASE_ID` enables the membership integration. Members are mirrored into local SQLite for reads; edits and synchronization use the D1 integration. The UI displays disconnected, loading, partial/error and connected widget states. Configure the token for the intended account, D1 database and analytics resources; credentials stay on the server. See `server/internal/cloudflare/`, `server/internal/cfsync/`, and [API](api.md).
 
 ## Luma handoff kit and Notion
