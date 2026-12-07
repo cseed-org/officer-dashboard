@@ -16,16 +16,22 @@ import (
 
 func TestTrafficSecurityOptional(t *testing.T) {
 	for _, tc := range []struct {
-		name, dataset, failure string
-		unavailable, wantError bool
+		name, dataset, failure, status string
+		wantError                      bool
 	}{
-		{name: "disabled", unavailable: true},
-		{name: "settings authz", failure: "settings-authz", unavailable: true},
-		{name: "authz", dataset: "firewallEventsAdaptiveGroups", failure: "authz", unavailable: true},
-		{name: "enabled", dataset: "firewallEventsAdaptiveGroups"},
-		{name: "by-time fallback", dataset: "firewallEventsAdaptiveByTimeGroups"},
+		{name: "disabled", status: "unavailable"},
+		{name: "settings authz", failure: "settings-authz", status: "error"},
+		{name: "settings server failure", failure: "settings-500", status: "error"},
+		{name: "settings rate limit", failure: "settings-429", status: "error"},
+		{name: "settings network failure", failure: "settings-network", status: "error"},
+		{name: "authz", dataset: "firewallEventsAdaptiveGroups", failure: "authz", status: "error"},
+		{name: "enabled", dataset: "firewallEventsAdaptiveGroups", status: "available"},
+		{name: "by-time only with several groups", dataset: "firewallEventsAdaptiveByTimeGroups", status: "unavailable"},
 		{name: "request failure", failure: "request", wantError: true},
-		{name: "security real failure", dataset: "firewallEventsAdaptiveGroups", failure: "internal", wantError: true},
+		{name: "security real failure", dataset: "firewallEventsAdaptiveGroups", failure: "internal", status: "error"},
+		{name: "security server failure", dataset: "firewallEventsAdaptiveGroups", failure: "security-500", status: "error"},
+		{name: "security rate limit", dataset: "firewallEventsAdaptiveGroups", failure: "security-429", status: "error"},
+		{name: "security network failure", dataset: "firewallEventsAdaptiveGroups", failure: "security-network", status: "error"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -54,6 +60,9 @@ func TestTrafficSecurityOptional(t *testing.T) {
 						fmt.Fprint(w, `{"data":{"viewer":{"zones":[{"httpRequestsAdaptiveGroups":[{"count":100,"sum":{"edgeResponseBytes":2048}}],"cached":[{"count":75}]}]}}}`)
 					}
 				case strings.Contains(query, "settings"):
+					if optionalHTTPFailure(w, r, tc.failure, "settings") {
+						return
+					}
 					if tc.failure == "settings-authz" {
 						fmt.Fprint(w, `{"errors":[{"message":"settings denied","path":["viewer","zones",0,"settings"],"extensions":{"code":"authz"}}]}`)
 						return
@@ -61,13 +70,21 @@ func TestTrafficSecurityOptional(t *testing.T) {
 					fmt.Fprintf(w, `{"data":{"viewer":{"zones":[{"settings":[{"firewallEventsAdaptiveGroups":{"enabled":%t},"firewallEventsAdaptiveByTimeGroups":{"enabled":%t}}]}]}}}`, tc.dataset == "firewallEventsAdaptiveGroups", tc.dataset == "firewallEventsAdaptiveByTimeGroups")
 				case strings.Contains(query, "firewallEvents"):
 					securityCalls++
+					if optionalHTTPFailure(w, r, tc.failure, "security") {
+						return
+					}
 					if tc.dataset == "" || !strings.Contains(query, tc.dataset+"(") {
 						t.Error("queried a disabled security dataset")
 					}
 					if tc.failure != "" {
 						fmt.Fprintf(w, `{"errors":[{"message":"security dataset denied","path":["viewer","zones",0,"firewallEventsAdaptiveGroups"],"extensions":{"code":%q}}]}`, tc.failure)
 					} else {
-						fmt.Fprintf(w, `{"data":{"viewer":{"zones":[{"%s":[{"count":7}]}]}}}`, tc.dataset)
+						// Multiple time slices must never be mistaken for a whole-period count.
+						groups := `[{"count":7}]`
+						if tc.dataset == "firewallEventsAdaptiveByTimeGroups" {
+							groups = `[{"count":7},{"count":11},{"count":32}]`
+						}
+						fmt.Fprintf(w, `{"data":{"viewer":{"zones":[{"%s":%s}]}}}`, tc.dataset, groups)
 					}
 				default:
 					fmt.Fprint(w, `{"data":{"viewer":{"accounts":[{}]}}}`)
@@ -120,22 +137,48 @@ func TestTrafficSecurityOptional(t *testing.T) {
 			if err = json.Unmarshal(raw, &snapshot); err != nil {
 				t.Fatal(err)
 			}
-			if (snapshot.SecurityEvents == "unavailable") != tc.unavailable {
+			if snapshot.SecurityEvents != tc.status {
 				t.Fatalf("snapshot = %s", raw)
 			}
 			zone := snapshot.Viewer.Zones[0]
 			if !strings.Contains(string(zone["httpRequestsAdaptiveGroups"]), `"count":100`) || !strings.Contains(string(zone["cached"]), `"count":75`) {
 				t.Fatalf("missing traffic: %s", raw)
 			}
-			if !tc.unavailable && !strings.Contains(string(zone["firewallEventsAdaptiveGroups"]), `"count":7`) {
+			if tc.status == "available" && !strings.Contains(string(zone["firewallEventsAdaptiveGroups"]), `"count":7`) {
 				t.Fatalf("missing security: %s", raw)
 			}
-			if tc.dataset == "" && securityCalls != 0 {
+			if (tc.dataset == "" || tc.dataset == "firewallEventsAdaptiveByTimeGroups") && securityCalls != 0 {
 				t.Fatal("disabled dataset was queried")
+			}
+			if tc.status == "error" {
+				if !strings.Contains(logs.String(), "Cloudflare security events unavailable") {
+					t.Error("optional failure not logged")
+				}
+				if _, ok := zone["firewallEventsAdaptiveGroups"]; ok {
+					t.Error("failed security counts retained")
+				}
 			}
 			if strings.Contains(logs.String(), "secret") {
 				t.Fatal("credential logged")
 			}
 		})
 	}
+}
+
+// Simulate transport and HTTP failures on either optional query, after traffic succeeds.
+func optionalHTTPFailure(w http.ResponseWriter, r *http.Request, failure, stage string) bool {
+	switch failure {
+	case stage + "-500":
+		http.Error(w, "upstream unavailable", 500)
+	case stage + "-429":
+		http.Error(w, "rate limited", 429)
+	case stage + "-network":
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			_ = conn.Close()
+		}
+	default:
+		return false
+	}
+	return true
 }

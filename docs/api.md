@@ -938,12 +938,17 @@ configured zone. Web Analytics reports seven days; other analytics report the pr
 Last sync timestamps are epoch milliseconds, nullable before the first success.
 
 Traffic requests, cache and bandwidth sync independently of security events. Security
-counts appear only when the zone's settings enable a supported security dataset
-(`firewallEventsAdaptiveGroups` or `firewallEventsAdaptiveByTimeGroups`). If neither
-is enabled, or security queries return `authz`, the saved traffic snapshot has
-`data.securityEvents: "unavailable"`; available counts use `"available"`. Older
-snapshots may omit this flag. Other sync failures retain the previous snapshot and
-record a generic error. GraphQL error messages, paths and codes are logged on the server.
+counts appear only when the zone's settings enable `firewallEventsAdaptiveGroups`.
+The by-time dataset is not used because a bounded page of time slices can undercount
+the period. If settings confirm the supported dataset is disabled, the snapshot has
+`data.securityEvents: "unavailable"` and the widget explains the plan requirement.
+Any settings or security-query failure (including `authz`, 429, 5xx or network errors)
+instead saves `"error"` and shows a neutral availability/token-permission message.
+In both cases requests, cache and bandwidth are saved with a successful traffic sync;
+the security-side error is logged, not recorded as a traffic sync error. Available
+counts use `"available"`; older snapshots may omit the flag. Only a traffic-query
+failure retains the previous traffic snapshot and records a generic sync error.
+GraphQL error messages, paths and codes are logged on the server.
 
 Cloudflare references: [D1 query API](https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/query/),
 [GraphQL datasets](https://developers.cloudflare.com/analytics/graphql-api/features/data-sets/),
