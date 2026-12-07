@@ -54,7 +54,42 @@ export interface RichTextProps {
   size?: 'short' | 'normal' | 'page';
 }
 
-type Menu = { s: SlashState; top: number; left: number };
+/** Where the slash menu sits, relative to the field: below the caret, or above it (`bottom`). */
+type Menu = { s: SlashState; left: number; top?: number; bottom?: number; max: number };
+
+// When the pointer last went down: focus that follows it is a click, anything else came from
+// the keyboard (Tab, a skip link, a label shortcut). Text fields always match :focus-visible,
+// so the editor tells the two apart itself.
+let pointerAt = 0;
+if (typeof document !== 'undefined') document.addEventListener('pointerdown', () => (pointerAt = Date.now()), true);
+const byKeyboard = () => Date.now() - pointerAt > 600;
+
+const MENU_MAX = 300;
+const MENU_GAP = 4;
+
+/** The part of the viewport `el` can show: the window, cut by every scrolling or clipping ancestor. */
+function visibleBand(el: HTMLElement): { top: number; bottom: number } {
+  let top = 0;
+  let bottom = window.visualViewport?.height ?? window.innerHeight;
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    if (!/auto|scroll|hidden|clip/.test(getComputedStyle(p).overflowY)) continue;
+    const r = p.getBoundingClientRect();
+    top = Math.max(top, r.top);
+    bottom = Math.min(bottom, r.bottom);
+  }
+  return { top, bottom };
+}
+
+/** Below the caret when the menu fits there; otherwise on whichever side has more room, capped to it. */
+function placeMenu(s: SlashState, caret: { top: number; bottom: number; left: number }, root: HTMLElement): Menu {
+  const box = root.getBoundingClientRect();
+  const band = visibleBand(root);
+  const below = band.bottom - caret.bottom - MENU_GAP * 2;
+  const above = caret.top - band.top - MENU_GAP * 2;
+  const left = Math.max(0, Math.min(caret.left - box.left, box.width - 260));
+  if (below >= MENU_MAX || below >= above) return { s, left, top: caret.bottom - box.top + MENU_GAP, max: Math.max(96, Math.min(MENU_MAX, below)) };
+  return { s, left, bottom: box.bottom - caret.top + MENU_GAP, max: Math.min(MENU_MAX, above) };
+}
 
 export function RichText(props: RichTextProps) {
   const { presence, maxLength } = props;
@@ -79,6 +114,7 @@ export function RichText(props: RichTextProps) {
   const keepBtn = useRef<HTMLButtonElement>(null);
   const [ready, setReady] = useState(false);
   const [focused, setFocused] = useState(false);
+  const [keyFocus, setKeyFocus] = useState(false);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [conflict, setConflict] = useState<{ name: string; text: string } | null>(null);
   const [asking, setAsking] = useState(false);
@@ -87,6 +123,15 @@ export function RichText(props: RichTextProps) {
   const [len, setLen] = useState(value.length);
   const peers = usePeers(presence);
   const menuId = useId();
+  const menuEl = useRef<HTMLDivElement>(null);
+  // Keep the picked item in view as the arrows move through a menu taller than its room.
+  useLayoutEffect(() => {
+    const list = menuEl.current;
+    const item = list?.children[menu?.s.index ?? -1] as HTMLElement | undefined;
+    if (!list || !item) return;
+    if (item.offsetTop < list.scrollTop) list.scrollTop = item.offsetTop - 4;
+    else if (item.offsetTop + item.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = item.offsetTop + item.offsetHeight - list.clientHeight + 4;
+  }, [menu?.s.index, !!menu]);
   const submitter = useRef<HTMLElement | null>(null);
 
   // Values this editor sent up that the parent has not echoed back yet. A render can carry an
@@ -148,12 +193,11 @@ export function RichText(props: RichTextProps) {
         onState: (view) => {
           const s = m.slashKey.getState(view.state);
           if (!s?.active || !root.current) return setMenu(null);
-          const at = view.coordsAtPos(s.from);
-          const box = root.current.getBoundingClientRect();
-          setMenu({ s, top: at.bottom - box.top + 4, left: Math.max(0, Math.min(at.left - box.left, box.width - 260)) });
+          setMenu(placeMenu(s, view.coordsAtPos(s.from), root.current));
         },
         onFocus: (on) => {
           setFocused(on);
+          setKeyFocus(on && byKeyboard());
           focusedRef.current = on;
           live.current?.editing(on, latest.current);
           if (!on) setMenu(null);
@@ -308,7 +352,7 @@ export function RichText(props: RichTextProps) {
   return (
     <div
       ref={root}
-      class={`rt rt-field rt-field--${size}${focused ? ' is-focused' : ''}${props.disabled ? ' is-disabled' : ''}`}
+      class={`rt rt-field rt-field--${size}${focused ? ' is-focused' : ''}${keyFocus ? ' is-key-focus' : ''}${props.disabled ? ' is-disabled' : ''}`}
       data-rich-text={props.name ?? props.id ?? ''}
       data-state={ready ? 'ready' : 'loading'}
     >
@@ -318,7 +362,14 @@ export function RichText(props: RichTextProps) {
       </div>
       {props.name && <input type="hidden" name={props.name} value={value} />}
       {menu && (
-        <div class="rt-slash" id={menuId} role="listbox" aria-label="Turn into" style={{ top: `${menu.top}px`, left: `${menu.left}px` }} onMouseDown={(e) => e.preventDefault()}>
+        <div
+          ref={menuEl}
+          class={`rt-slash${menu.bottom !== undefined ? ' is-above' : ''}`}
+          id={menuId}
+          role="listbox"
+          aria-label="Turn into"
+          style={{ left: `${menu.left}px`, maxHeight: `${menu.max}px`, ...(menu.bottom !== undefined ? { bottom: `${menu.bottom}px` } : { top: `${menu.top}px` }) }}
+          onMouseDown={(e) => e.preventDefault()}>
           {menu.s.items.length ? (
             menu.s.items.map((it, i) => (
               <div

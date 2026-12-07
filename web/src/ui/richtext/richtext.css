@@ -18,7 +18,14 @@
 .rt-doc li.rt-task {list-style:none;display:flex;align-items:flex-start;gap:8px;margin-left:-22px;}
 .rt-doc li.rt-task > div {flex:1;min-width:0;}
 .rt-doc li.rt-task[data-checked="true"] > div {color:var(--muted);text-decoration:line-through;text-decoration-color:var(--control);}
-.rt-check {width:14px;height:14px;margin:4px 0 0;flex:none;accent-color:var(--text);cursor:pointer;}
+/* Checklist boxes are drawn rather than native, so a read-only or disabled box (still
+   disabled, so it cannot be focused or toggled) looks as solid as the editor's. */
+.rt {--rt-tick:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2 4.1 7.3 8 3' fill='none' stroke='%23ffffff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");}
+:root[data-theme="dark"] .rt {--rt-tick:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2 4.1 7.3 8 3' fill='none' stroke='%231c1f1c' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");}
+@media (prefers-color-scheme: dark) {:root[data-theme="system"] .rt {--rt-tick:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2 4.1 7.3 8 3' fill='none' stroke='%231c1f1c' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");}}
+.rt-check {appearance:none;-webkit-appearance:none;display:inline-block;box-sizing:border-box;width:14px;height:14px;margin:4px 0 0;flex:none;border:1.5px solid var(--text);border-radius:3px;background:var(--surface) center / 10px 10px no-repeat;cursor:pointer;}
+.rt-check:checked {background-color:var(--text);background-image:var(--rt-tick);}
+.rt-check:focus-visible {outline:2px solid var(--brand);outline-offset:2px;}
 .rt-view .rt-check, .rt-check:disabled {cursor:default;opacity:1;}
 .rt-doc blockquote {margin:8px 0;padding:0 0 0 14px;border-left:3px solid var(--text);}
 .rt-doc hr {border:0;border-top:1px solid var(--line);margin:16px 0;}
@@ -38,7 +45,8 @@
 .rt-field .rt-doc {min-height:inherit;padding:2px 0;}
 /* No box: keyboard focus shows as a thin rule in the margin instead. */
 .rt-field .rt-doc:focus-visible {outline:none;box-shadow:none;}
-.rt-field.is-focused .rt-editor::before {content:"";position:absolute;left:-4px;top:2px;bottom:2px;width:2px;border-radius:1px;background:var(--brand);}
+/* A margin rule marks keyboard focus only; a click shows just the caret, as in Notion. */
+.rt-field.is-key-focus .rt-editor::before {content:"";position:absolute;left:-4px;top:2px;bottom:2px;width:2px;border-radius:1px;background:var(--brand);}
 .rt-field.is-disabled .rt-editor {cursor:default;opacity:.7;}
 .rt-doc .rt-placeholder::before, .rt-placeholder-static {color:var(--muted);pointer-events:none;}
 .rt-doc .rt-placeholder::before {content:attr(data-placeholder);float:left;height:0;}
@@ -56,7 +64,7 @@
 @media (hover:none) {.rt-handle {display:none;}}
 
 /* The / menu. */
-.rt-slash {position:absolute;z-index:30;width:260px;max-height:300px;overflow-y:auto;padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-overlay, 8px);box-shadow:0 6px 24px rgb(0 0 0 / 8%);}
+.rt-slash {position:absolute;z-index:30;width:260px;max-height:300px;overscroll-behavior:contain;overflow-y:auto;padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-overlay, 8px);box-shadow:0 6px 24px rgb(0 0 0 / 8%);}
 .rt-slash-item {display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:var(--radius);cursor:pointer;}
 .rt-slash-item[aria-selected="true"] {background:var(--hover);}
 .rt-slash-glyph {display:inline-grid;place-items:center;width:32px;height:32px;flex:none;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);font-size:13px;font-weight:600;color:var(--text);}

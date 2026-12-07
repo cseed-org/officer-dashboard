@@ -72,6 +72,8 @@ for (const theme of THEMES) {
       await expect(openDialog(a.page).locator('[data-rt-peers]')).toBeVisible();
       await notes.scrollIntoViewIfNeeded();
       await shot(b.page, 'contact-notes-editing', theme);
+      // The read-only notes sit below the fold at 390: bring them and who is typing into view.
+      await openDialog(a.page).locator('[data-rich-text-view]').filter({ hasText: 'Send the date' }).scrollIntoViewIfNeeded();
       await shot(a.page, 'contact-notes-read-only', theme);
     } finally {
       await a.page.request.delete(`/api/events/${ev.id}`);
