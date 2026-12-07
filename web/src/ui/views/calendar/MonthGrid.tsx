@@ -62,10 +62,12 @@ export function MonthGrid({
         {Array.from({ length: grid.length / 7 }, (_, w) => {
           const week = grid.slice(w * 7, w * 7 + 7);
           const bars = weekBars(entries, week[0]!.date);
-          const lanes = bars.reduce((n, b) => Math.max(n, b.lane + 1), 0);
+          // Each day keeps room only for the bars that cross it, so a day after a bar ends has no gap.
+          const lanesOn = (col: number) => bars.reduce((n, b) => (col >= b.start && col < b.start + b.len ? Math.max(n, b.lane + 1) : n), 0);
           return [
             ...week.map(({ date, outside }, col) => {
               const list = (days.get(date) ?? []).filter((e) => !isBar(e));
+              const lanes = lanesOn(col);
               const room = Math.max(1, PER_DAY - lanes);
               return (
                 <div

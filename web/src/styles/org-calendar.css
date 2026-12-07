@@ -76,9 +76,8 @@
 .oc-mine-t {display:inline-flex;align-items:center;gap:8px;}
 .oc-mine-t .icon {color:var(--muted);}
 /* Off reads as off: a pale track and a white knob; on is ink. */
-.oc-switch {appearance:none;position:relative;flex:none;width:30px;height:18px;margin:0;border-radius:999px;background:color-mix(in srgb, var(--control) 30%, var(--surface));box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--control) 45%, transparent);cursor:pointer;}
+.oc-switch {appearance:none;position:relative;flex:none;width:30px;height:18px;margin:0;border-radius:999px;background:color-mix(in srgb, var(--control) 34%, var(--surface));cursor:pointer;}
 .oc-switch::after {content:'';position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--surface);box-shadow:0 1px 2px rgb(0 0 0 / .25);transition:transform var(--dur-1) var(--ease-out);}
-.oc-switch:checked {box-shadow:none;}
 .oc-switch:checked {background:var(--accent);}
 .oc-switch:checked::after {transform:translateX(12px);background:var(--accent-ink);}
 .oc-tgs {display:grid;min-width:0;margin:0;padding:0;border:0;}
@@ -222,14 +221,17 @@
 .oc-gl {display:grid;gap:2px;margin:0 0 12px 34px;padding:0;list-style:none;}
 .oc-g {display:flex;align-items:center;gap:8px;min-height:26px;font-size:13px;}
 .oc-av {position:relative;flex:none;display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--sunken);font-size:9px;font-weight:600;}
-.oc-gs {position:absolute;right:-3px;bottom:-3px;display:grid;place-items:center;width:12px;height:12px;border-radius:50%;background:var(--surface);box-shadow:0 0 0 1px var(--line);font-size:9px;line-height:1;}
-.oc-g--accepted .oc-gs {color:var(--positive);}
-.oc-g--tentative .oc-gs {color:var(--attention);}
-.oc-g--declined .oc-gs {color:var(--negative);}
-.oc-g--needsAction .oc-gs, .oc-g--declined .oc-g-n {color:var(--muted);}
+.oc-gs {position:absolute;right:-3px;bottom:-3px;display:grid;place-items:center;width:12px;height:12px;border-radius:50%;background:var(--muted);color:var(--surface);box-shadow:0 0 0 1.5px var(--surface);font-size:8px;font-weight:700;line-height:1;}
+/* Answers as A draws them: a filled badge and the status in the same colour, so they scan. */
+.oc-g--accepted {--ans:var(--positive);}
+.oc-g--tentative {--ans:var(--attention);}
+.oc-g--declined {--ans:var(--negative);}
+.oc-g--needsAction {--ans:var(--muted);}
+.oc-gs {background:var(--ans);}
+.oc-g--declined .oc-g-n {color:var(--muted);}
 .oc-g-n {flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
 .oc-g-n small {font-size:12px;color:var(--muted);}
-.oc-g-st {font-size:12px;color:var(--muted);}
+.oc-g-st {font-size:12px;font-weight:500;color:var(--ans, var(--muted));}
 .orgcal-answer-list {margin:-6px 0 12px 34px;}
 .orgcal-answer-list summary {font-size:13px;color:var(--muted);cursor:pointer;}
 .orgcal-answer-list .oc-gl {margin:6px 0 0;max-height:200px;overflow:auto;}
@@ -287,9 +289,9 @@
 .oc-ed-guests {display:grid;gap:10px;}
 .oc-ed-guests .field-label {font-size:12px;color:var(--muted);}
 .oc-ed-switch {display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:32px;font-size:13px;cursor:pointer;}
-/* The description (#213's rich text field): aligned with the rows, its label quiet. */
-.oc-ed > .field {padding-left:30px;}
-.oc-ed > .field > .field-label {font-size:12px;font-weight:400;color:var(--muted);}
+/* Notes: #213's rich text field in a quiet row, like the place. */
+.oc-ed-rb > .rt {justify-self:stretch;padding-top:6px;font-size:13px;}
+.oc-ed-rb > .rt .rt-editor {min-height:1.5em;}
 .oc-ed-more {display:grid;gap:14px;margin:4px 0 0 30px;padding:12px 0 2px;border-top:1px solid var(--line);}
 .oc-ed-more .fieldset {margin:0;padding:0;border:0;}
 .oc-ed-more .fieldset > legend {margin-bottom:6px;font-size:12px;font-weight:500;color:var(--muted);}

@@ -291,6 +291,10 @@ test('calendar: a tentative range spans days in the all-day band', async ({ page
       await expect(bar).toHaveCount(1);
       expect(await bar.evaluate((el) => (el as HTMLElement).style.gridColumn)).toMatch(/^2 \/ span 4$/);
       await expect(page.locator('.oc-md .oc-mi', { hasText: m.title })).toHaveCount(0);
+      // Only the days the bar crosses make room for it: the Saturday after it has no gap.
+      const lanes = (d: string) => page.locator(`.oc-md[data-date="${d}"]`).evaluate((el) => (el as HTMLElement).style.getPropertyValue('--lanes'));
+      expect(await lanes('2027-03-10')).toBe('1');
+      expect(await lanes('2027-03-13')).toBe('0');
     }
     // The card says it has no set date yet.
     await page.goto(`/calendar?view=week&w=${WEEK}&id=${m.id}`);

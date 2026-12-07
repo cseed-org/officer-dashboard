@@ -208,7 +208,7 @@ items as a soft tint of their calendar's hue with a coloured dot and dark text.
   steps), click a month day, or press **New**. Each opens the same small draft card beside the
   draft block: a large title, then rows of chips for date and time, repeat and all day, the
   calendar, guests (**Add guests or a subteam**: subteams, officers from `/api/lookups` and typed
-  emails), the place, the description and **Email invitations** (on by default). **More options**
+  emails), the place, notes (the rich text description) and **Email invitations** (on by default). **More options**
   holds **No set date yet** and reminders. The editor closes only from Close, Cancel or Save, so
   Esc or a stray click never loses what was typed. Slot
   clicks and drags are pointer only; keyboard users press **New** or a month day's number (a

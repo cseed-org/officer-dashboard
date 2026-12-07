@@ -7,7 +7,7 @@ import { InviteesField, useInviteeNames, withPendingEmail } from './InviteesFiel
 import { check, draftOf, isDate, meetingBody, type Draft, type Key, type Reminder } from './meeting';
 import { MANUAL_KEYS, REMINDER_MINUTES, REPEAT_LABEL, reminderText, zoneName, type Repeat } from '../../../lib/orgcal';
 import { effectiveTimezone } from '../../../lib/timezone';
-import { describe, Field } from '../../components/kit';
+import { describe } from '../../components/kit';
 import { hueStyle } from '../../components/calendar/layout';
 import { Icon, type IconName } from '../../components/Icon';
 import { errorMessage, Notice } from '../../components/states';
@@ -256,9 +256,12 @@ export function MeetingForm({
       <Row icon="pin">
         <input class="oc-ed-line" type="text" maxLength={500} value={d.location} onInput={set('location')} id="mt-location" aria-label="Location" placeholder="Add a place or a call link" />
       </Row>
-      <Field id="mt-description" label="Description" optional>
-        <RichText maxLength={10000} value={d.description} onChange={(description) => setD((x) => ({ ...x, description }))} id="mt-description" presence={descLive} />
-      </Field>
+      <Row icon="textLines">
+        <label class="visually-hidden" for="mt-description">
+          Description
+        </label>
+        <RichText maxLength={10000} value={d.description} onChange={(description) => setD((x) => ({ ...x, description }))} id="mt-description" presence={descLive} placeholder="Add notes" />
+      </Row>
 
       <Row icon="mail">
         <label class="oc-ed-switch">
