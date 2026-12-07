@@ -34,6 +34,15 @@ test.describe('Markdown storage', () => {
     expect(toMarkdown(parseMarkdown(md))).toBe(md);
   });
 
+  test('a link title with quotes or a trailing backslash survives a round-trip', () => {
+    const link = schema.marks.link!.create({ href: 'https://cseed.org/a(b)', title: 'say "hi" \\' });
+    const doc = schema.nodes.doc!.create(null, schema.nodes.paragraph!.create(null, schema.text('site', [link])));
+    const back = parseMarkdown(toMarkdown(doc));
+    const mark = back.firstChild!.firstChild!.marks[0]!;
+    expect(mark.attrs).toEqual({ href: 'https://cseed.org/a(b)', title: 'say "hi" \\' });
+    expect(back.firstChild!.textContent).toBe('site');
+  });
+
   test('a list right after another of its kind stays a separate list', () => {
     const { nodes } = schema;
     const item = (text: string, checked: boolean | null = null) => nodes.list_item!.create({ checked }, nodes.paragraph!.create(null, schema.text(text)));

@@ -282,8 +282,9 @@ export const serializer = new MarkdownSerializer(
         const bare = (state as S).bare;
         (state as S).bare = undefined;
         if (bare) return '';
-        const href = (mark.attrs.href as string).replace(/[()"\s]/g, (c) => (c === ' ' ? '%20' : '\\' + c));
-        return '](' + href + (mark.attrs.title ? ` "${(mark.attrs.title as string).replace(/"/g, '\\"')}"` : '') + ')';
+        // Backslashes too, so a trailing one cannot swallow the closing quote or paren.
+        const href = (mark.attrs.href as string).replace(/[()"\s\\]/g, (c) => (c === ' ' ? '%20' : '\\' + c));
+        return '](' + href + (mark.attrs.title ? ` "${(mark.attrs.title as string).replace(/["\\]/g, (c) => '\\' + c)}"` : '') + ')';
       },
       mixable: true,
     },
