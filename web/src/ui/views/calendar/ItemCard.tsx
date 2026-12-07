@@ -3,22 +3,27 @@ import { useEffect, useState } from 'preact/hooks';
 import { api } from '../../../lib/api/client';
 import { addDays, longDay, pacificParts, timeRange } from '../../../lib/calendar';
 import type { CalendarFeedItem, CalendarFeedSource, OrgCalendar, OrgCalendarEvent, OrgInvitee } from '../../../lib/contracts';
-import { canRSVP, occurrenceKey, rangeText, reminderText, repeatText } from '../../../lib/orgcal';
+import { canRSVP, hueColor, overlayTitle, rangeText, repeatText, zoneName } from '../../../lib/orgcal';
 import { internalPath } from '../../../lib/url';
 import { effectiveTimezone } from '../../../lib/timezone';
+import { Icon, type IconName } from '../../components/Icon';
 import { errorMessage, Notice } from '../../components/states';
 import { InviteesField, SendInvitesCheck, useInviteeNames, usePendingEmail, withPendingEmail } from './InviteesField';
-import { usePresence } from '../../../lib/live';
+import { usePeers, usePresence, type Presence } from '../../../lib/live';
 import { RichTextView } from '../../richtext/RichTextView';
 
-type Item = { kind: 'org'; event: OrgCalendarEvent; calendar: OrgCalendar } | { kind: 'feed'; items: CalendarFeedItem[]; source: CalendarFeedSource | undefined };
+type Item = { kind: 'org'; event: OrgCalendarEvent; calendar: OrgCalendar } | { kind: 'feed'; items: CalendarFeedItem[]; source: CalendarFeedSource | undefined; hue?: string };
 
 const isDate = (s: string | null | undefined) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
-function Fact({ label, children }: { label: string; children: ComponentChildren }) {
+/** One property row: an icon (named for screen readers) and its value. */
+function Prop({ icon, label, children }: { icon: IconName; label: string; children: ComponentChildren }) {
   return (
     <div>
-      <dt>{label}</dt>
+      <dt>
+        <Icon name={icon} size={15} />
+        <span class="visually-hidden">{label}</span>
+      </dt>
       <dd>{children}</dd>
     </div>
   );
@@ -34,175 +39,375 @@ export function whenText(e: Pick<OrgCalendarEvent, 'startsAt' | 'endsAt' | 'allD
   return `${longDay(pacificParts(e.startsAt).date)} · ${timeRange(e.startsAt, e.endsAt)} · ${effectiveTimezone()}`;
 }
 
+/** The event in Google Calendar: `eid` is base64url of "<event id> <calendar id>". */
+export function googleLink(eventId: string | null, calendarId: string | null): string | null {
+  if (!eventId || !calendarId) return null;
+  try {
+    const eid = btoa(`${eventId} ${calendarId}`).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    return `https://calendar.google.com/calendar/event?eid=${eid}`;
+  } catch {
+    return null;
+  }
+}
+
+/** The card's icon actions. Edit and Delete only come for meetings people write here. */
+function Actions({ onEdit, onDelete, google, onClose }: { onEdit?: () => void; onDelete?: () => void; google?: string | null; onClose: () => void }) {
+  const [copied, setCopied] = useState<string | null>(null);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(null), 2500);
+    return () => clearTimeout(t);
+  }, [copied]);
+  return (
+    <div class="oc-pa" role="toolbar" aria-label="Item actions">
+      {onEdit && (
+        <button type="button" class="oc-ibtn" aria-label="Edit" title="Edit" onClick={onEdit} data-card-edit>
+          <Icon name="pen" size={16} />
+        </button>
+      )}
+      {onDelete && (
+        <button type="button" class="oc-ibtn" aria-label="Delete" title="Delete" onClick={onDelete} data-card-delete>
+          <Icon name="trash" size={16} />
+        </button>
+      )}
+      <button
+        type="button"
+        class="oc-ibtn"
+        aria-label="Copy link"
+        title="Copy link"
+        data-copy-link
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(location.href);
+            setCopied('Link copied');
+          } catch {
+            setCopied('Copy the address bar to share it');
+          }
+        }}
+      >
+        <Icon name="link" size={16} />
+      </button>
+      {google && (
+        <a class="oc-ibtn" href={google} target="_blank" rel="noopener noreferrer" aria-label="Open in Google Calendar" title="Open in Google Calendar" data-google-link>
+          <Icon name="external" size={16} />
+        </a>
+      )}
+      <span class="oc-pa-status" role="status">
+        {copied}
+      </span>
+      <span class="oc-pa-sep" aria-hidden="true" />
+      <button type="button" class="oc-ibtn" aria-label="Close" title="Close (Esc)" onClick={onClose} data-card-close>
+        <Icon name="close" size={16} />
+      </button>
+    </div>
+  );
+}
+
+function Title({ hue, children }: { hue: string; children: ComponentChildren }) {
+  return (
+    <div class="oc-det-title" style={{ '--hue': hue }}>
+      <i class="oc-sq" aria-hidden="true" />
+      <h2 id="orgcal-item-title" tabIndex={-1} data-pop-title>
+        {children}
+      </h2>
+    </div>
+  );
+}
+
 /**
- * The card a calendar item opens. Meetings offer Edit and Delete; Weekly Programs and Events are
- * locked (the dashboard writes them) and link to their source; overlays link to their record.
+ * The card a calendar item opens: a compact popover (a bottom sheet on phones). Meetings offer
+ * Edit and Delete; Weekly Programs and Events are locked (the dashboard writes them) and link to
+ * their source; overlays link to their record. Invited people answer Going, Maybe or Not going.
  */
 export function ItemCard({
   item,
+  meId,
   onEdit,
   onDelete,
   onChanged,
+  onAnswered,
+  onClose,
 }: {
   item: Item;
+  meId?: string;
   onEdit: (e: OrgCalendarEvent) => void;
   onDelete: (e: OrgCalendarEvent) => void;
   /** An Event's or program's invitees were saved from the card. */
   onChanged?: (e: OrgCalendarEvent) => void;
+  /** The viewer answered: reload so the guest list catches up. */
+  onAnswered?: () => void;
+  onClose: () => void;
 }) {
   const [audience, setAudience] = useState(false);
   const descLive = usePresence(item.kind !== 'feed' && item.event.origin !== 'inbound' ? `meeting:${item.event.id}` : null, 'description');
   if (item.kind === 'feed') {
     const first = item.items[0]!;
     const when = first.startsAt ? `${longDay(pacificParts(first.startsAt).date)} · ${timeRange(first.startsAt, first.endsAt)}` : longDay(first.date);
-    if (item.items.length > 1) {
-      return (
-        <div class="stack orgcal-card" data-item-kind="overlay">
-          <p class="muted small">
-            {when} · {item.source?.label ?? 'Dashboard'}. A dashboard overlay, shown on this page only.
-          </p>
-          <ul class="orgcal-overlay-list">
-            {item.items.map((it) => {
-              const link = internalPath(it.href);
-              return <li key={it.id}>{link ? <a href={link}>{it.title}</a> : it.title}</li>;
-            })}
-          </ul>
-        </div>
-      );
-    }
     const link = internalPath(first.href);
     return (
-      <div class="stack orgcal-card" data-item-kind="overlay">
-        <dl class="facts">
-          <Fact label="When">{when}</Fact>
-          {first.detail && <Fact label="Details">{first.detail}</Fact>}
-          {first.location && <Fact label="Location">{first.location}</Fact>}
+      <div class="oc-det" data-item-kind="overlay">
+        <Actions onClose={onClose} />
+        <Title hue={hueColor(item.hue ?? 'ink')}>{overlayTitle(item.items)}</Title>
+        <dl class="oc-props">
+          <Prop icon="clock" label="When">
+            {when}
+          </Prop>
+          <Prop icon="calendar" label="From">
+            {item.source?.label ?? 'Dashboard'} · shown on this page only
+          </Prop>
+          {item.items.length === 1 && first.detail && (
+            <Prop icon="textLines" label="Details">
+              {first.detail}
+            </Prop>
+          )}
+          {item.items.length === 1 && first.location && (
+            <Prop icon="pin" label="Location">
+              {first.location}
+            </Prop>
+          )}
         </dl>
-        <p class="muted small">A dashboard overlay from {item.source?.label ?? 'the dashboard'}, shown on this page only.</p>
-        {link && (
-          <div class="action-row">
-            <a class="btn" href={link}>
-              Open →
-            </a>
-          </div>
+        {item.items.length > 1 ? (
+          <ul class="orgcal-overlay-list">
+            {item.items.map((it) => {
+              const l = internalPath(it.href);
+              return <li key={it.id}>{l ? <a href={l}>{it.title}</a> : it.title}</li>;
+            })}
+          </ul>
+        ) : (
+          link && (
+            <div class="oc-det-foot">
+              <a class="btn btn--small" href={link}>
+                Open →
+              </a>
+            </div>
+          )
         )}
       </div>
     );
   }
   const e = item.event;
-  if (e.origin === 'inbound') return <InboundCard event={e} audience={audience} setAudience={setAudience} onChanged={onChanged} />;
+  const hue = hueColor(item.calendar.hue);
+  const google = googleLink(e.googleEventId, item.calendar.googleCalendarId);
+  if (e.origin === 'inbound') return <InboundCard event={e} hue={hue} calendar={item.calendar} google={google} audience={audience} setAudience={setAudience} onChanged={onChanged} onClose={onClose} meId={meId} />;
   const locked = e.sourceKind !== 'manual' || item.calendar.locked;
   const source = e.sourceHref ? internalPath(e.sourceHref) : null;
-  const repeat = repeatText(e.rrule, e.startsAt);
   return (
-    <div class="stack orgcal-card" data-item-kind={locked ? 'locked' : 'meeting'}>
+    <div class="oc-det" data-item-kind={locked ? 'locked' : 'meeting'}>
+      <Actions onEdit={locked ? undefined : () => onEdit(e)} onDelete={locked ? undefined : () => onDelete(e)} google={google} onClose={onClose} />
+      <Title hue={hue}>{e.title}</Title>
       {e.startsAt === null && <span class="orgcal-tentative-tag">Tentative · no set date yet</span>}
-      <dl class="facts">
-        <Fact label="When">{whenText(e)}</Fact>
-        {repeat && <Fact label="Repeats">{repeat}</Fact>}
-        {e.location && <Fact label="Location">{e.location}</Fact>}
-        <Fact label="Invites">{e.invitees.length === 0 ? 'Nobody invited' : <Invitees list={e.invitees} />}</Fact>
-        <Answers event={e} />
-        {!locked && e.reminders.length > 0 && <Fact label="Reminders">{e.reminders.map((r) => `${reminderText(r.minutes)} (${r.method === 'email' ? 'email' : 'notification'})`).join(', ')}</Fact>}
-        <Fact label="Email invitations">{e.sendInvites ? 'On: Google emails guests' : 'Off: guests are added silently'}</Fact>
-      </dl>
-      <RichTextView class="orgcal-desc" value={e.description} presence={descLive} />
-      {canRSVP(e) && <RSVPButtons key={occurrenceKey(e)} event={e} onChanged={onChanged} />}
+      <Facts event={e} calendar={item.calendar} meId={meId} descLive={descLive} />
       {locked ? (
         <>
-          <Notice tone="info">
+          <p class="oc-det-note">
+            <Icon name="lock" size={13} />{' '}
             {e.calendarKey === 'programs'
               ? 'Weekly Programs is locked. Change sessions from the Buildspace Programs tab; who is invited is set here.'
               : 'The Events calendar is locked. Change this from the Events page; who is invited is set here. Drafts and tentative Events invite nobody until they are published with a date.'}
-          </Notice>
+          </p>
           {audience ? (
             <AudienceForm event={e} onCancel={() => setAudience(false)} onSaved={(saved) => (setAudience(false), onChanged?.(saved))} />
           ) : (
-            <div class="action-row">
-              <button type="button" class="btn" onClick={() => setAudience(true)} data-edit-audience>
+            <div class="oc-det-foot">
+              <button type="button" class="btn btn--small" onClick={() => setAudience(true)} data-edit-audience>
                 Change who's invited
               </button>
               {source && (
-                <a class="btn" href={source} data-source-link>
+                <a class="btn btn--small" href={source} data-source-link>
                   {e.calendarKey === 'programs' ? 'Open program →' : 'Open event →'}
                 </a>
               )}
             </div>
           )}
         </>
-      ) : (
-        <div class="action-row">
-          <button type="button" class="btn btn--primary" onClick={() => onEdit(e)}>
-            Edit
-          </button>
-          <button type="button" class="btn btn--danger" onClick={() => onDelete(e)}>
-            Delete
-          </button>
-        </div>
-      )}
+      ) : null}
+      <Rsvp event={e} onAnswered={onAnswered} />
     </div>
   );
 }
 
-const ANSWER: Record<OrgCalendarEvent['attendees'][number]['status'], { label: string; tone: string }> = {
-  accepted: { label: 'Going', tone: 'positive' },
-  tentative: { label: 'Maybe', tone: 'attention' },
-  declined: { label: 'Not going', tone: 'negative' },
-  needsAction: { label: 'No reply', tone: 'info' },
-};
-const ANSWER_ORDER = ['accepted', 'tentative', 'declined', 'needsAction'] as const;
-
-/** Guests' answers from Google, and the viewer's own (they answer in Google Calendar). */
-function Answers({ event: e }: { event: OrgCalendarEvent }) {
-  if (e.attendees.length === 0) return null;
-  const count = (k: (typeof ANSWER_ORDER)[number]) => e.attendees.filter((a) => a.status === k).length;
+/** When, calendar, place, the start of the notes, and who's coming. */
+function Facts({ event: e, calendar, meId, organizer, descLive }: { event: OrgCalendarEvent; calendar: OrgCalendar; meId?: string; organizer?: string; descLive?: Presence | null }) {
+  // The description row also shows while someone types one in (#213's live presence).
+  const typing = usePeers(descLive).length > 0 || !!descLive?.lastSaved();
+  const repeat = repeatText(e.rrule, e.startsAt);
+  const tz = effectiveTimezone();
+  const [day, ...rest] = whenText(e)
+    .split(' · ')
+    .map((part) => (part === tz ? zoneName(tz) : part));
   return (
     <>
-      {e.myStatus && (
-        <Fact label="You">
-          <span class={`badge badge--${ANSWER[e.myStatus].tone}`} data-my-status={e.myStatus}>
-            {ANSWER[e.myStatus].label}
-          </span>{' '}
-          {e.origin === 'inbound' && <span class="muted small">Answer from the invitation in your calendar.</span>}
-        </Fact>
-      )}
-      <Fact label="Answers">
-        <span class="orgcal-answers" data-answers>
-          {ANSWER_ORDER.filter((k) => count(k) > 0).map((k) => (
-            <span class={`badge badge--${ANSWER[k].tone}`} key={k} data-rsvp={k}>
-              {ANSWER[k].label} {count(k)}
-            </span>
-          ))}
-        </span>
-        <details class="orgcal-answer-list">
-          <summary>Everyone invited ({e.attendees.length})</summary>
-          <ul>
-            {e.attendees.map((a) => (
-              <li key={a.email}>
-                {a.name ?? a.email} <span class={`badge badge--${ANSWER[a.status].tone}`}>{ANSWER[a.status].label}</span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      </Fact>
+      <dl class="oc-props">
+        <Prop icon="clock" label="When">
+          {day}
+          {(rest.length > 0 || repeat) && (
+            <>
+              <br />
+              <span class="muted">{[...rest, repeat].filter(Boolean).join(' · ')}</span>
+            </>
+          )}
+        </Prop>
+        <Prop icon="calendar" label="Calendar">
+          <i class="oc-dot" style={{ '--hue': hueColor(calendar.hue) }} aria-hidden="true" />
+          {calendar.name}
+        </Prop>
+        {e.location && (
+          <Prop icon="pin" label="Location">
+            {e.location}
+          </Prop>
+        )}
+        {organizer && (
+          <Prop icon="mail" label="Organizer">
+            {organizer}
+          </Prop>
+        )}
+        {(e.description || typing) && (
+          <Prop icon="textLines" label="Description">
+            <RichTextView class="orgcal-desc oc-desc" value={e.description} presence={descLive} />
+          </Prop>
+        )}
+        <Prop icon="users" label="Guests">
+          <Guests event={e} />
+        </Prop>
+      </dl>
+      <GuestList event={e} meId={meId} />
     </>
   );
 }
 
-function RSVPButtons({event:e,onChanged}:{event:OrgCalendarEvent;onChanged?: (e:OrgCalendarEvent)=>void}) {
-  const [busy,setBusy]=useState(false);
-  const [status,setStatus]=useState(e.myStatus);
-  useEffect(()=>setStatus(e.myStatus),[e.myStatus]); // a pull can change the answer while the card is open
-  const [error,setError]=useState<string|null>(null);
-  const answer=async(status:'accepted'|'declined'|'tentative')=>{
-    setBusy(true);setError(null);
-    try{await api('orgRSVP',{params:{id:e.id},body:{status}});setStatus(status);onChanged?.({...e,myStatus:status});}
-    catch(err){setError(errorMessage(err));}finally{setBusy(false);}
+const ANSWER: Record<OrgCalendarEvent['attendees'][number]['status'], { label: string; tone: string; mark: string }> = {
+  accepted: { label: 'Going', tone: 'positive', mark: '✓' },
+  tentative: { label: 'Maybe', tone: 'attention', mark: '?' },
+  declined: { label: 'Not going', tone: 'negative', mark: '×' },
+  needsAction: { label: 'No reply', tone: 'info', mark: '–' },
+};
+const ANSWER_ORDER = ['accepted', 'tentative', 'declined', 'needsAction'] as const;
+const GUESTS_SHOWN = 6;
+
+/** "6 invited" over the answer counts; invitee names when Google hasn't expanded them yet. */
+function Guests({ event: e }: { event: OrgCalendarEvent }) {
+  if (e.attendees.length === 0) return <>{e.invitees.length === 0 ? (e.origin === 'inbound' ? 'Only the club' : 'Nobody invited') : <Invitees list={e.invitees} />}</>;
+  const count = (k: (typeof ANSWER_ORDER)[number]) => e.attendees.filter((a) => a.status === k).length;
+  return (
+    <>
+      {e.attendees.length} invited
+      <br />
+      <span class="oc-answers muted" data-answers>
+        {ANSWER_ORDER.filter((k) => count(k) > 0).map((k, i) => (
+          <span key={k} data-rsvp={k}>
+            {i > 0 ? ' · ' : ''}
+            {count(k)} {ANSWER[k].label.toLowerCase()}
+          </span>
+        ))}
+      </span>
+    </>
+  );
+}
+
+/** Who's coming: the first few guests by answer, then the rest behind a disclosure. */
+function GuestList({ event: e, meId }: { event: OrgCalendarEvent; meId?: string }) {
+  if (e.attendees.length === 0) return null;
+  const sorted = [...e.attendees].sort((a, b) => ANSWER_ORDER.indexOf(a.status) - ANSWER_ORDER.indexOf(b.status));
+  const row = (a: (typeof sorted)[number]) => {
+    const name = a.name ?? a.email;
+    return (
+      <li class={`oc-g oc-g--${a.status}`} key={a.email}>
+        <span class="oc-av" aria-hidden="true">
+          {initials(name)}
+          <span class="oc-gs">{ANSWER[a.status].mark}</span>
+        </span>
+        <span class="oc-g-n">
+          {name}
+          {meId && a.userId === meId && <small> · You</small>}
+        </span>
+        <span class="oc-g-st">{ANSWER[a.status].label}</span>
+      </li>
+    );
   };
-  return <div class="stack stack--tight" data-rsvp-buttons>
-    <p class="field-label">Your answer</p><div class="action-row">{([['accepted','Going'],['declined','Not going'],['tentative','Maybe']] as const).map(([value,label])=><button type="button" class="btn" aria-pressed={status===value} disabled={busy} onClick={()=>void answer(value)}>{label}</button>)}</div>
-    {error&&<Notice tone="negative">{error}</Notice>}
-  </div>;
+  return (
+    <>
+      <ul class="oc-gl">{sorted.slice(0, GUESTS_SHOWN).map(row)}</ul>
+      {sorted.length > GUESTS_SHOWN && (
+        <details class="orgcal-answer-list">
+          <summary>Everyone invited ({sorted.length})</summary>
+          <ul class="oc-gl">{sorted.slice(GUESTS_SHOWN).map(row)}</ul>
+        </details>
+      )}
+    </>
+  );
+}
+
+const initials = (name: string) =>
+  name
+    .replace(/@.*/, '')
+    .split(/[\s._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join('');
+
+type RsvpStatus = 'accepted' | 'tentative' | 'declined';
+const RSVP: { status: RsvpStatus; label: string }[] = [
+  { status: 'accepted', label: 'Going' },
+  { status: 'tentative', label: 'Maybe' },
+  { status: 'declined', label: 'Not going' },
+];
+
+/**
+ * Going / Maybe / Not going for an invited viewer (`POST /api/orgcal/events/{id}/rsvp`, when
+ * canRSVP allows it). Desktop shows three buttons; the phone sheet draws them as one segmented
+ * pill. Invitations from outside the club are answered in Google.
+ */
+function Rsvp({ event: e, onAnswered }: { event: OrgCalendarEvent; onAnswered?: () => void }) {
+  const [mine, setMine] = useState(e.myStatus);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => setMine(e.myStatus), [e.id, e.myStatus]);
+  if (e.myStatus === null) return null;
+  if (e.origin === 'inbound')
+    return (
+      <p class="oc-det-note" data-my-status={e.myStatus}>
+        You: {ANSWER[e.myStatus].label}. Answer from the invitation in your calendar.
+      </p>
+    );
+  // Draft and tentative Events invite nobody yet, so there is nothing to answer.
+  if (!canRSVP(e)) return null;
+  const answer = async (status: RsvpStatus) => {
+    if (busy || status === mine) return;
+    const before = mine;
+    setMine(status);
+    setBusy(true);
+    setError(null);
+    try {
+      await api('orgRSVP', { params: { id: e.id }, body: { status } });
+      onAnswered?.();
+    } catch (err) {
+      setMine(before);
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div class="oc-rsvp-wrap" data-rsvp-buttons>
+      <div class="oc-rsvp" role="group" aria-label="Your answer" data-my-status={mine}>
+        <span class="oc-rsvp-q">Going?</span>
+        <span class="oc-rsvp-seg">
+          {RSVP.map((r) => (
+            <button type="button" key={r.status} class={`oc-rb-${r.status}`} aria-pressed={mine === r.status} disabled={busy} onClick={() => answer(r.status)} data-answer={r.status}>
+              {r.status === 'accepted' && mine === 'accepted' && <Icon name="check" size={14} />}
+              {r.label}
+            </button>
+          ))}
+        </span>
+      </div>
+      {error && (
+        <p class="oc-rsvp-error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
 }
 
 function Invitees({ list }: { list: OrgInvitee[] }) {
@@ -216,18 +421,27 @@ function Invitees({ list }: { list: OrgInvitee[] }) {
  */
 function InboundCard({
   event: e,
+  hue,
+  calendar,
+  google,
   audience,
   setAudience,
   onChanged,
+  onClose,
+  meId,
 }: {
   event: OrgCalendarEvent;
+  hue: string;
+  calendar: OrgCalendar;
+  google: string | null;
   audience: boolean;
   setAudience: (v: boolean) => void;
   onChanged?: (e: OrgCalendarEvent) => void;
+  onClose: () => void;
+  meId?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const repeat = repeatText(e.rrule, e.startsAt);
   const other = e.calendarKey === 'internal' ? 'external' : 'internal';
   const refile = async () => {
     setBusy(true);
@@ -242,29 +456,24 @@ function InboundCard({
     }
   };
   return (
-    <div class="stack orgcal-card" data-item-kind="inbound">
-      <dl class="facts">
-        <Fact label="When">{whenText(e)}</Fact>
-        {repeat && <Fact label="Repeats">{repeat}</Fact>}
-        {e.location && <Fact label="Location">{e.location}</Fact>}
-        <Fact label="Organizer">{e.organizerEmail ?? 'Someone outside the club'}</Fact>
-        <Fact label="Guests">{e.invitees.length === 0 ? 'Only the club' : <Invitees list={e.invitees} />}</Fact>
-        <Answers event={e} />
-      </dl>
-      {e.description && <p class="orgcal-desc">{e.description}</p>}
-      <Notice tone="info">
+    <div class="oc-det" data-item-kind="inbound">
+      <Actions google={google} onClose={onClose} />
+      <Title hue={hue}>{e.title}</Title>
+      <Facts event={e} calendar={calendar} meId={meId} organizer={e.organizerEmail ?? 'Someone outside the club'} />
+      <p class="oc-det-note">
         An invitation to the club’s Google account. Its time, place and guests belong to the organizer: change them in Google, or ask them.
         {!e.guestsCanInvite && ' The organizer doesn’t let guests add people.'}
-      </Notice>
+      </p>
+      <Rsvp event={e} />
       {message && <Notice tone="negative">{message}</Notice>}
       {audience ? (
         <AudienceForm event={e} addOnly onCancel={() => setAudience(false)} onSaved={(saved) => (setAudience(false), onChanged?.(saved))} />
       ) : (
-        <div class="action-row">
-          <button type="button" class="btn" onClick={() => setAudience(true)} disabled={!e.guestsCanInvite} data-edit-audience>
+        <div class="oc-det-foot">
+          <button type="button" class="btn btn--small" onClick={() => setAudience(true)} disabled={!e.guestsCanInvite} data-edit-audience>
             Add officers
           </button>
-          <button type="button" class="btn" onClick={refile} disabled={busy} data-refile>
+          <button type="button" class="btn btn--small" onClick={refile} disabled={busy} data-refile>
             {other === 'internal' ? 'File under Internal' : 'File under External'}
           </button>
         </div>

@@ -19,6 +19,7 @@ export function MeetingForm({
   onSaved,
   onCancel,
   onDelete,
+  compact = false,
 }: {
   event: OrgCalendarEvent | null;
   /** `?new=` value: a date or date+time from the grid, or `1`. */
@@ -28,6 +29,8 @@ export function MeetingForm({
   onSaved: (e: OrgCalendarEvent, created: boolean) => void;
   onCancel: () => void;
   onDelete: (e: OrgCalendarEvent) => void;
+  /** A new meeting's draft card: guests and reminders start folded under "Add guests and reminders". */
+  compact?: boolean;
 }) {
   const base = useMemo(() => draftOf(event, newParam, defaultKey), [event?.id, newParam]);
   const [d, setD] = useState<Draft>(base);
@@ -110,6 +113,9 @@ export function MeetingForm({
         </Notice>
       )}
       <div class="grid-fields">
+        <Field id="mt-title" label="Title" error={errors.title}>
+          <input class="input orgcal-title-input" type="text" maxLength={200} placeholder="Add a title" value={d.title} onInput={set('title')} {...describe('mt-title', errors.title)} />
+        </Field>
         <Field id="mt-cal" label="Calendar" hint={event && d.calendarKey !== event.calendarKey ? 'Moves the meeting to the other calendar in Google too. Guests keep their invitation.' : undefined}>
           <select
             class="select"
@@ -126,9 +132,6 @@ export function MeetingForm({
               </option>
             ))}
           </select>
-        </Field>
-        <Field id="mt-title" label="Title" error={errors.title}>
-          <input class="input" type="text" maxLength={200} value={d.title} onInput={set('title')} {...describe('mt-title', errors.title)} />
         </Field>
       </div>
 
@@ -207,6 +210,8 @@ export function MeetingForm({
         )}
       </fieldset>
 
+      <details class="orgcal-more" open={!compact || d.invitees.length > 0 || !!email}>
+      <summary>Add guests and reminders</summary>
       <fieldset class="fieldset">
         <legend class="field-label">Invitees</legend>
         <InviteesField
@@ -264,6 +269,8 @@ export function MeetingForm({
           </button>
         )}
       </fieldset>
+
+      </details>
 
       <Field id="mt-location" label="Location" optional>
         <input class="input" type="text" maxLength={500} value={d.location} onInput={set('location')} id="mt-location" />

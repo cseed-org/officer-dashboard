@@ -10,45 +10,61 @@ import {
   FALLBACK_CALENDARS,
   OVERLAYS,
   OVERLAY_SOURCES,
+  VIEWS,
+  loadRailFolded,
   loadToggles,
+  loadView,
   occurrenceKey,
   orgEntry,
   overlayEntry,
   overlayGroups,
-  overlayTitle,
-  hueColor,
   periodFromParams,
   periodParams,
+  pickView,
+  prefill,
+  saveRailFolded,
   saveToggles,
+  saveView,
   stepView,
   viewRange,
-  type OverlayKey,
+  zoneName,
   type Toggles,
+  type View,
 } from '../../../lib/orgcal';
 import { effectiveTimezone } from '../../../lib/timezone';
+import { AnchoredCard, useNarrow } from '../../components/calendar/AnchoredCard';
 import { entryDays, type CalEntry } from '../../components/calendar/layout';
-import { MonthView } from '../../components/calendar/MonthView';
-import { WeekView } from '../../components/calendar/WeekView';
 import { Drawer } from '../../components/Drawer';
 import { Icon } from '../../components/Icon';
-import { Empty, ErrorState, errorMessage, Loading, Notice } from '../../components/states';
+import { ErrorState, errorMessage, Loading, Notice } from '../../components/states';
+import { AgendaView, stripDay } from './AgendaView';
+import { CalendarPanel } from './CalendarPanel';
 import { ItemCard } from './ItemCard';
 import { MeetingForm } from './MeetingForm';
-import { MiniMonth } from './MiniMonth';
+import { MonthGrid } from './MonthGrid';
+import { clockParam, WeekGrid, type DraftSlot } from './WeekGrid';
 
-type View = 'month' | 'week';
-/** Every panel parameter; opening one closes the others. */
+/** Every card parameter; opening one closes the others. */
 const PANELS = { id: null, at: null, edit: null, new: null, delete: null } as const;
+const VIEW_LABEL: Record<View, string> = { week: 'Week', month: 'Month', agenda: 'Agenda' };
+/** Below this width the panel starts folded to its rail. */
+const NARROW_PANEL = '(max-width: 1099px)';
 
-type Item = { kind: 'org'; event: OrgCalendarEvent; calendar: OrgCalendar } | { kind: 'feed'; items: CalendarFeedItem[]; source: CalendarFeedSource | undefined };
+type Item = { kind: 'org'; event: OrgCalendarEvent; calendar: OrgCalendar } | { kind: 'feed'; items: CalendarFeedItem[]; source: CalendarFeedSource | undefined; hue?: string };
+
+const toMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+const byAttr = (name: string, value: string | null | undefined) => (value ? document.querySelector<HTMLElement>(`[${name}="${CSS.escape(value)}"]`) : null);
 
 export default function CalendarView({ me }: { me: CurrentUser }) {
   const search = useSearch();
-  const view: View = search.get('view') === 'week' ? 'week' : 'month';
+  const narrow = useNarrow();
+  const [savedView, setSavedView] = useState(() => loadView());
+  const view = pickView(search.get('view'), savedView);
+  // Phones always get the agenda with its day strip; the period is a week.
+  const shown: View = narrow ? 'agenda' : view;
+  const period: 'month' | 'week' = shown === 'month' ? 'month' : 'week';
   const today = pacificToday();
-  const wParam = search.get('w');
-  const mParam = search.get('m');
-  const { month, monday } = periodFromParams(mParam, wParam, today);
+  const { month, monday } = periodFromParams(search.get('m'), search.get('w'), today);
   const openId = search.get('id');
   const openAt = search.get('at');
   const editId = search.get('edit');
@@ -63,9 +79,25 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
       return next;
     });
 
-  // Phones start with the calendar list folded so the agenda comes first.
-  const [railOpen] = useState(() => typeof matchMedia === 'undefined' || !matchMedia('(max-width: 767px)').matches);
-  const range = viewRange(view, month, monday);
+  // The panel: open or folded to its rail, remembered per person on this device; narrow
+  // screens start folded.
+  const [folded, setFolded] = useState(() => (typeof matchMedia !== 'undefined' && matchMedia(NARROW_PANEL).matches) || loadRailFolded() === true);
+  useEffect(() => {
+    const mq = matchMedia(NARROW_PANEL);
+    const on = () => setFolded(mq.matches || loadRailFolded() === true);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  const fold = (f: boolean) => {
+    setFolded(f);
+    saveRailFolded(f);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`#orgcal-panel ${f ? '.oc-rail' : '.oc-panel-body'} [data-panel-toggle]`)?.focus());
+  };
+  const [sheet, setSheet] = useState(false);
+  const [day, setDay] = useState(() => stripDay(monday, today));
+  useEffect(() => setDay(stripDay(monday, today)), [monday]);
+
+  const range = viewRange(period, month, monday);
   const cals = useApi('orgCalendars');
   const events = useApi('orgEvents', { query: { from: range.from, to: range.to, ...(toggles.mine ? { mine: '1' as const } : {}) } }, range);
   const feed = useApi('calendarFeed', { query: { start: range.from, end: range.to, sources: OVERLAY_SOURCES.join(',') } }, range);
@@ -99,12 +131,12 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
     }
     if (feed.status === 'ready') {
       const sources = new Map(feed.data.sources.map((s) => [s.id, s]));
-      const shown = feed.data.items.filter((it) => OVERLAYS.some((o) => toggles[o.key] && (o.sources as readonly string[]).includes(it.source)));
-      for (const group of overlayGroups(shown)) {
+      const shownItems = feed.data.items.filter((it) => OVERLAYS.some((o) => toggles[o.key] && (o.sources as readonly string[]).includes(it.source)));
+      for (const group of overlayGroups(shownItems)) {
         const source = sources.get(group[0]!.source);
         const entry = overlayEntry(group, source);
         if (items.has(entry.id)) continue;
-        items.set(entry.id, { kind: 'feed', items: group, source });
+        items.set(entry.id, { kind: 'feed', items: group, source, hue: entry.hue });
         entries.push(entry);
       }
     }
@@ -124,6 +156,15 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   const editTarget = byOccurrence(editId, openAt);
   const editing = manual(editTarget);
   const deleting = manual(byOccurrence(deleteId, null));
+  const creating = newParam !== null && !editing;
+  const selectedId = openId ? (openId.startsWith('feed~') ? openId : (openAt ?? null)) : editing ? openAt : null;
+
+  // The draft block a new meeting shows in the week.
+  const draft: DraftSlot | null = useMemo(() => {
+    if (!creating) return null;
+    const p = prefill(newParam!);
+    return { date: p.date, start: toMinutes(p.start), end: toMinutes(p.end) };
+  }, [creating, newParam]);
 
   const open = (en: CalEntry) => {
     const it = items.get(en.id);
@@ -133,96 +174,30 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   };
   const go = (p: { m: string; w: string }) => setParams(periodParams(p, today), { replace: true });
   const reload = () => events.reload();
+  const pickViewTab = (v: View) => {
+    saveView(v);
+    setSavedView(v);
+    setParams({ view: v }, { replace: true });
+  };
 
-  const label = view === 'month' ? monthLabel(month) : weekLabel(monday);
-  const inView = (d: string) => view === 'week' && d >= monday && d < addDays(monday, 7);
+  const tz = effectiveTimezone();
+  const label = period === 'month' ? monthLabel(month) : weekLabel(monday);
+  // The heading names the month (a week's month holds its Thursday), like a paper diary.
+  const headMonth = period === 'month' ? month : monthOf(addDays(monday, 3));
+  const [headName, headYear] = monthLabel(headMonth).split(' ');
+  const inView = (d: string) => period === 'week' && d >= monday && d < addDays(monday, 7);
   // The days the grid draws: the month's own days, or the week. The read has a day of margin.
-  const inPeriod = (d: string) => (view === 'week' ? d >= monday && d < addDays(monday, 7) : monthOf(d) === month);
+  const inPeriod = (d: string) => (period === 'week' ? d >= monday && d < addDays(monday, 7) : monthOf(d) === month);
   const defaultKey = toggles.internal || !toggles.external ? 'internal' : 'external';
+  const newMeeting = () => setParams({ ...PANELS, new: 1 });
 
-  return (
-    <div class="orgcal" data-view={view}>
-      <div class="orgcal-bar" role="toolbar" aria-label="Calendar">
-        <button type="button" class="btn" onClick={() => go({ m: monthOf(today), w: mondayOf(today) })}>
-          Today
-        </button>
-        <span class="orgcal-step">
-          <button type="button" class="icon-btn" aria-label={`Previous ${view}`} onClick={() => go(stepView(view, month, monday, -1))}>
-            ‹
-          </button>
-          <button type="button" class="icon-btn" aria-label={`Next ${view}`} onClick={() => go(stepView(view, month, monday, 1))}>
-            ›
-          </button>
-        </span>
-        <h2 class="orgcal-period" id="orgcal-period" tabIndex={-1} aria-live="polite">
-          {label}
-          <span class="orgcal-tz"> · {effectiveTimezone()}</span>
-        </h2>
-        <span class="orgcal-bar-end">
-          <span class="segmented" role="group" aria-label="Calendar view">
-            {(['month', 'week'] as View[]).map((v) => (
-              <button type="button" class="segment" key={v} aria-pressed={view === v} onClick={() => setParams({ view: v === 'month' ? null : v }, { replace: true })}>
-                {v === 'month' ? 'Month' : 'Week'}
-              </button>
-            ))}
-          </span>
-          <button type="button" class="btn btn--primary orgcal-create" onClick={() => setParams({ ...PANELS, new: 1 })}>
-            <Icon name="plus" size={16} /> Create
-          </button>
-        </span>
-      </div>
-
-      <div class="orgcal-layout">
-        <aside class="orgcal-rail" aria-label="Calendars">
-          <MiniMonth
-            month={month}
-            inView={inView}
-            onPick={(d) => go({ m: monthOf(d), w: mondayOf(d) })}
-          />
-          <details class="orgcal-filters" open={railOpen}>
-            <summary class="orgcal-filters-summary">Calendars and overlays</summary>
-            <fieldset class="orgcal-toggles">
-              <legend class="orgcal-legend">Show</legend>
-              <label class="orgcal-toggle" data-mine>
-                <input type="checkbox" checked={toggles.mine} onChange={() => flip('mine')} />
-                <span class="orgcal-toggle-name">My meetings only</span>
-              </label>
-            </fieldset>
-            <fieldset class="orgcal-toggles">
-              <legend class="orgcal-legend">Calendars</legend>
-              {CAL_KEYS.map((k) => {
-                const c = calOf(k);
-                return (
-                  <label class="orgcal-toggle" key={k} style={{ '--hue': `var(--c-${c.hue})` }} data-cal={k}>
-                    <input type="checkbox" checked={toggles[k]} onChange={() => flip(k)} />
-                    <span class="orgcal-swatch" aria-hidden="true" />
-                    <span class="orgcal-toggle-name">{c.name}</span>
-                    {c.locked && (
-                      <span class="orgcal-lock" title="Changes come from the Events page and Buildspace programs">
-                        locked
-                      </span>
-                    )}
-                  </label>
-                );
-              })}
-            </fieldset>
-            <fieldset class="orgcal-toggles">
-              <legend class="orgcal-legend">Dashboard overlays</legend>
-              {OVERLAYS.map((o) => (
-                <label class="orgcal-toggle" key={o.key} style={{ '--hue': hueColor(o.hue) }} data-overlay={o.key}>
-                  <input type="checkbox" checked={toggles[o.key as OverlayKey]} onChange={() => flip(o.key as OverlayKey)} />
-                  <span class="orgcal-swatch orgcal-swatch--overlay" aria-hidden="true" />
-                  <span class="orgcal-toggle-name">{o.label}</span>
-                </label>
-              ))}
-              <p class="orgcal-rail-note">Overlays show on this page only; they are not added to Google Calendar.</p>
-            </fieldset>
-          </details>
-        </aside>
-
-        <div class="orgcal-main">
-          {sync && (!sync.connected || sync.problem) && (
-            <div class="notice notice--attention orgcal-google" role="status" data-google={!sync.connected ? (sync.problem ? 'revoked' : 'not-connected') : 'sync-problem'}>
+  const syncLine = sync && (!sync.connected || sync.problem)
+    ? {
+        text: !sync.connected ? (sync.problem ? 'Google Calendar sync stopped' : 'Google Calendar isn’t connected') : 'The last Google Calendar sync failed',
+        node: (
+          <p class="orgcal-google" role="status" data-google={!sync.connected ? (sync.problem ? 'revoked' : 'not-connected') : 'sync-problem'}>
+            <i class="oc-sdot" aria-hidden="true" />
+            <span>
               {!sync.connected
                 ? sync.problem
                   ? 'Google Calendar sync stopped: reconnect the org account. Meetings are saved, but no invites go out until then.'
@@ -237,66 +212,173 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
               ) : (
                 'Ask someone with Manage connections to connect Google Calendar.'
               )}
-            </div>
-          )}
-          {flash && <Notice tone="positive">{flash}</Notice>}
+            </span>
+          </p>
+        ),
+      }
+    : null;
+
+  const nothing = events.status === 'ready' && !entries.some((en) => entryDays(en).some(inPeriod));
+
+  return (
+    <div class="orgcal" data-view={shown} data-folded={folded ? 'true' : undefined}>
+      <h1 class="visually-hidden">Calendar</h1>
+      <header class="oc-tb">
+        <div class="oc-tb-title">
+          <h2 class="orgcal-period" id="orgcal-period" tabIndex={-1} aria-live="polite">
+            {headName} <span class="oc-tb-y">{headYear}</span>
+            {period === 'week' && <span class="visually-hidden">, week of {label}</span>}
+          </h2>
+          <span class="oc-tb-sub">
+            {period === 'week' ? `${label} · ` : ''}
+            {zoneName(tz)}
+          </span>
+        </div>
+        <div class="oc-tb-nav">
+          <button type="button" class="oc-tbtn" onClick={() => go({ m: monthOf(today), w: mondayOf(today) })}>
+            Today
+          </button>
+          <button type="button" class="oc-ibtn oc-tb-step" aria-label={`Previous ${period}`} onClick={() => go(stepView(period, month, monday, -1))}>
+            <Icon name="chevronLeft" size={16} />
+          </button>
+          <button type="button" class="oc-ibtn oc-tb-step" aria-label={`Next ${period}`} onClick={() => go(stepView(period, month, monday, 1))}>
+            <Icon name="chevronRight" size={16} />
+          </button>
+        </div>
+        <div class="oc-tb-end">
+          <div class="oc-tabs" role="group" aria-label="Calendar view">
+            {VIEWS.map((v) => (
+              <button type="button" class="oc-tab" key={v} aria-pressed={view === v} onClick={() => pickViewTab(v)}>
+                {VIEW_LABEL[v]}
+              </button>
+            ))}
+          </div>
+          <button type="button" class="oc-ibtn oc-sheet-btn" aria-label="Calendars" aria-expanded={sheet} aria-controls="orgcal-panel-body" onClick={() => setSheet(true)}>
+            <Icon name="sliders" size={18} />
+          </button>
+          <button type="button" class="btn btn--primary oc-new" id="orgcal-new" onClick={newMeeting}>
+            <Icon name="plus" size={16} /> New
+          </button>
+        </div>
+      </header>
+
+      <div class="oc-body">
+        <CalendarPanel
+          month={month}
+          inView={inView}
+          onPick={(d) => {
+            go({ m: monthOf(d), w: mondayOf(d) });
+            setDay(d);
+            setSheet(false);
+          }}
+          toggles={toggles}
+          flip={flip}
+          calOf={calOf}
+          folded={folded}
+          onFold={fold}
+          sheet={sheet && narrow}
+          onSheet={setSheet}
+          sync={syncLine}
+        />
+
+        <div class="oc-main">
           {editId && events.status === 'ready' && !editing && (
-            <Notice tone="attention">{editTarget ? 'Weekly Programs and Events items are read-only here. Change them from their source.' : `That meeting isn't in this ${view}. Open it from its date to edit it.`}</Notice>
+            <Notice tone="attention">{editTarget ? 'Weekly Programs and Events items are read-only here. Change them from their source.' : `That meeting isn't in this ${period}. Open it from its date to edit it.`}</Notice>
           )}
           {feed.status === 'error' && <Notice tone="attention">Dashboard overlays couldn't load: {errorMessage(feed.error)}</Notice>}
+          {nothing && (
+            <p class="oc-empty" data-state="empty">
+              Nothing on the calendar for {label}.{' '}
+              {CAL_KEYS.some((k) => !toggles[k]) ? 'Some calendars are hidden; turn them on in the panel to see more. ' : ''}
+              <button type="button" class="linkish" onClick={newMeeting}>
+                Create a meeting
+              </button>
+            </p>
+          )}
           {events.status === 'error' ? (
             <ErrorState error={events.error} onRetry={reload} />
           ) : events.status === 'loading' ? (
             <Loading label="Loading the calendar" rows={6} />
+          ) : shown === 'month' ? (
+            <MonthGrid
+              month={month}
+              entries={entries}
+              onOpen={open}
+              onWeek={(w) => {
+                saveView('week');
+                setSavedView('week');
+                setParams({ view: 'week', w, m: month }, { replace: true });
+              }}
+              onCreate={(d) => setParams({ ...PANELS, new: d })}
+              draftDate={creating ? (draft?.date ?? null) : null}
+              selected={selectedId}
+            />
+          ) : shown === 'week' ? (
+            <WeekGrid monday={monday} entries={entries} onOpen={open} onCreate={(d, s, e) => setParams({ ...PANELS, new: `${d}T${clockParam(s)}-${clockParam(e)}` })} draft={draft} selected={selectedId} />
           ) : (
-            <>
-              {view === 'month' ? (
-                <MonthView month={month} entries={entries} onOpen={open} onWeek={(w) => setParams({ view: 'week', w, m: month }, { replace: true })} onDayClick={(d) => setParams({ ...PANELS, new: d })} />
-              ) : (
-                <WeekView monday={monday} entries={entries} onOpen={open} onSlotClick={(d, min) => setParams({ ...PANELS, new: `${d}T${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}` })} nowLine />
-              )}
-              {!entries.some((en) => entryDays(en).some(inPeriod)) && (
-                <Empty title={`Nothing on the calendar for ${label}`} action={<button type="button" class="btn" onClick={() => setParams({ ...PANELS, new: 1 })}>Create a meeting</button>}>
-                  {CAL_KEYS.some((k) => !toggles[k]) ? 'Some calendars are hidden. Turn them on in the list of calendars to see more.' : 'Create a meeting, or pick another period.'}
-                </Empty>
-              )}
-            </>
+            <AgendaView
+              monday={monday}
+              entries={entries}
+              onOpen={open}
+              onStep={(n) => go(stepView('week', month, monday, n))}
+              day={day}
+              onDay={setDay}
+              selected={selectedId}
+            />
           )}
         </div>
       </div>
 
-      <Drawer
-        id="orgcal-item"
-        kind="dialog"
-        open={!!openId && !!opened}
-        onClose={() => openId && setParams({ id: null, at: null })}
-        title={opened ? (opened.kind === 'org' ? opened.event.title : overlayTitle(opened.items)) : 'Calendar item'}
-        eyebrow={opened ? (opened.kind === 'org' ? opened.calendar.name : (opened.source?.label ?? 'Dashboard')) : undefined}
-      >
-        {opened && (
+      {flash && (
+        <div class="oc-toast" role="status">
+          {flash}
+        </div>
+      )}
+
+      {openId && opened && (
+        <AnchoredCard
+          id="orgcal-item"
+          className="oc-pop--detail"
+          anchor={() => byAttr('data-cal-event', opened.kind === 'feed' ? openId : (openAt ?? occurrenceKey(opened.event))) ?? document.querySelector<HTMLElement>(`[data-cal-event^="${CSS.escape(openId)}"]`)}
+          onClose={() => setParams({ id: null, at: null })}
+          watch={`${openId}~${openAt}~${events.status}`}
+        >
           <ItemCard
             item={opened}
+            meId={me.id}
             onEdit={(e) => setParams({ ...PANELS, edit: e.id, at: occurrenceKey(e) })}
             onDelete={(e) => setParams({ ...PANELS, delete: e.id })}
             onChanged={(e) => {
               setFlash(`“${e.title}” saved. Google sends any new invitations shortly.`);
               reload();
             }}
+            onAnswered={reload}
+            onClose={() => setParams({ id: null, at: null })}
           />
-        )}
-      </Drawer>
+        </AnchoredCard>
+      )}
 
-      <Drawer
-        id="orgcal-editor"
-        open={newParam !== null || !!editing}
-        onClose={() => (newParam !== null || editId) && setParams({ new: null, edit: null, at: null })}
-        title={editing ? 'Edit meeting' : 'New meeting'}
-        eyebrow="Organization calendar"
-        size="lg"
-      >
-        {(newParam !== null || editing) && (
+      {(creating || editing) && (
+        <AnchoredCard
+          id="orgcal-editor"
+          className="oc-pop--editor"
+          outsideClose={false}
+          anchor={() => (editing ? byAttr('data-cal-event', openAt) : (document.querySelector<HTMLElement>('[data-draft]') ?? byAttr('data-date', draft?.date)?.closest<HTMLElement>('.oc-md') ?? null)) ?? document.getElementById('orgcal-new')}
+          onClose={() => setParams({ new: null, edit: null, at: null })}
+          watch={`${newParam}~${editId}~${events.status}`}
+        >
+          <div class="oc-ed-head">
+            <h2 id="orgcal-editor-title" tabIndex={-1} data-pop-title>
+              {editing ? 'Edit meeting' : 'New meeting'}
+            </h2>
+            <button type="button" class="oc-ibtn" aria-label="Close" title="Close (Esc)" onClick={() => setParams({ new: null, edit: null, at: null })}>
+              <Icon name="close" size={16} />
+            </button>
+          </div>
           <MeetingForm
+            key={editing ? `edit~${editing.id}` : `new~${newParam}`}
             event={editing}
+            compact={!editing}
             newParam={newParam ?? '1'}
             calendars={calendars}
             defaultKey={defaultKey}
@@ -308,8 +390,8 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
               reload();
             }}
           />
-        )}
-      </Drawer>
+        </AnchoredCard>
+      )}
 
       <Drawer id="orgcal-delete" kind="dialog" open={!!deleting} onClose={() => deleteId && setParams({ delete: null })} title="Delete meeting?">
         {deleting && (
@@ -344,6 +426,7 @@ function ConfirmDelete({ event, onCancel, onDone }: { event: OrgCalendarEvent; o
           type="button"
           class="btn btn--danger"
           disabled={busy}
+          data-confirm-delete
           onClick={async () => {
             setBusy(true);
             setError(null);

@@ -1,0 +1,171 @@
+import { Fragment } from 'preact';
+import { useEffect, useRef } from 'preact/hooks';
+import { addDays, dayNumber, longDay, pacificToday, timeRange, weekDays, weekdayShort, weekLabel } from '../../../lib/calendar';
+import { rangeText } from '../../../lib/orgcal';
+import { byDay, hueStyle, isSpan, type CalEntry } from '../../components/calendar/layout';
+import { Icon } from '../../components/Icon';
+import { entryMods } from './WeekGrid';
+
+/**
+ * Agenda: a day strip for the week (dots mark busy days; swipe or use ‹ › for another week) over
+ * the week's items, day by day. Picking a day scrolls the list to it. It is the Agenda view on
+ * a desktop and the phone's calendar.
+ */
+export function AgendaView({
+  monday,
+  entries,
+  onOpen,
+  onStep,
+  day,
+  onDay,
+  selected,
+}: {
+  monday: string;
+  entries: CalEntry[];
+  onOpen: (e: CalEntry) => void;
+  /** Another week: -1 or 1. */
+  onStep: (n: number) => void;
+  /** The day picked in the strip. */
+  day: string;
+  onDay: (d: string) => void;
+  selected: string | null;
+}) {
+  const today = pacificToday();
+  const days = weekDays(monday);
+  const sunday = addDays(monday, 6);
+  const map = byDay(entries);
+  // A multi-day item is listed once, on its first day in this week.
+  const seen = new Set<string>();
+  const listFor = (d: string) =>
+    (map.get(d) ?? []).filter((e) => {
+      if (!isSpan(e)) return true;
+      if (seen.has(e.id)) return false;
+      seen.add(e.id);
+      return true;
+    });
+  const perDay = days.map((d) => ({ d, list: listFor(d) }));
+  const list = useRef<HTMLDivElement>(null);
+  const first = useRef(true);
+  useEffect(() => {
+    // Opening the page doesn't scroll; picking a day does.
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    list.current?.querySelector(`[data-agenda-day="${day}"]`)?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }, [day]);
+
+  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const now = Date.now();
+  return (
+    <section class="oc-ag" aria-label={`Agenda for ${weekLabel(monday)}`}>
+      <div
+        class="oc-strip-wrap"
+        onPointerDown={(e) => {
+          swipe.current = { x: e.clientX, y: e.clientY };
+        }}
+        onPointerUp={(e) => {
+          const s = swipe.current;
+          swipe.current = null;
+          if (!s) return;
+          const dx = e.clientX - s.x;
+          if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(e.clientY - s.y) * 1.5) onStep(dx < 0 ? 1 : -1);
+        }}
+        onPointerCancel={() => (swipe.current = null)}
+      >
+        <div class="oc-strip-head">
+          <button type="button" class="oc-ibtn" aria-label="Previous week" onClick={() => onStep(-1)}>
+            <Icon name="chevronLeft" size={16} />
+          </button>
+          <span class="oc-strip-label">{weekLabel(monday)}</span>
+          <button type="button" class="oc-ibtn" aria-label="Next week" onClick={() => onStep(1)}>
+            <Icon name="chevronRight" size={16} />
+          </button>
+        </div>
+        <div class="oc-strip" role="group" aria-label="Pick a day">
+          {perDay.map(({ d }) => {
+            const busy = (map.get(d) ?? []).slice(0, 3);
+            return (
+              <button
+                type="button"
+                class={`oc-sd${d === day ? ' is-on' : ''}${d === today ? ' is-today' : ''}`}
+                key={d}
+                data-date={d}
+                aria-pressed={d === day}
+                aria-label={`${longDay(d)}${busy.length ? `, ${(map.get(d) ?? []).length} on the calendar` : ''}`}
+                onClick={() => onDay(d)}
+              >
+                <span class="oc-sd-dow">{weekdayShort(d).slice(0, 1)}</span>
+                <span class="oc-sd-n">{dayNumber(d)}</span>
+                <span class="oc-sd-dots" aria-hidden="true">
+                  {busy.map((e) => (
+                    <i key={e.id} style={hueStyle(e.hue)} />
+                  ))}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div class="oc-ag-list" ref={list} data-agenda>
+        {perDay.map(({ d, list }) => {
+          let nowShown = d !== today;
+          return (
+            <section class="oc-ag-day" key={d} data-agenda-day={d} aria-label={longDay(d)}>
+              <h3 class={`oc-ag-h${d === today ? ' is-today' : ''}`}>
+                <b>{weekdayShort(d)}</b> {longDay(d).replace(/^\w+, /, '')}
+                {d === today && <span class="oc-ag-todaytag"> · Today</span>}
+              </h3>
+              {list.length === 0 && <p class="oc-ag-free">Nothing scheduled</p>}
+              {list.map((e) => {
+                const past = !!e.startsAt && Date.parse(e.endsAt ?? e.startsAt) < now;
+                const showNow = !nowShown && !!e.startsAt && Date.parse(e.startsAt) > now;
+                if (showNow) nowShown = true;
+                const range = isSpan(e) ? rangeText(e.from! < monday ? monday : e.from!, (e.to ?? e.from!) > sunday ? sunday : (e.to ?? e.from!)) : '';
+                const key = e.startsAt ? `${e.id}@${d}` : e.id;
+                return (
+                  <Fragment key={key}>
+                    {showNow && (
+                      <div class="oc-ag-now" aria-hidden="true">
+                        <span>Now</span>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      class={`oc-ag-i${entryMods(e)}${past ? ' is-past' : ''}${selected === e.id ? ' is-selected' : ''}`}
+                      style={hueStyle(e.hue)}
+                      data-cal-event={e.id}
+                      data-tentative-range={e.tentative || undefined}
+                      data-locked={e.locked || undefined}
+                      onClick={() => onOpen(e)}
+                    >
+                      <span class="oc-ag-t">{e.startsAt ? timeRange(e.startsAt) : e.tentative ? 'Tentative' : 'All day'}</span>
+                      <span class="oc-ag-c">
+                        <span class="oc-ag-n">
+                          <i class="oc-dot" aria-hidden="true" />
+                          {e.title}
+                          {e.note && !e.tentative ? e.note : ''}
+                          {e.locked && <span class="visually-hidden"> (read-only)</span>}
+                        </span>
+                        <span class="oc-ag-l">
+                          {e.startsAt ? timeRange(e.startsAt, e.endsAt) : range}
+                          {e.location ? ` · ${e.location}` : ''}
+                          {e.agendaSuffix ?? ''}
+                        </span>
+                      </span>
+                    </button>
+                  </Fragment>
+                );
+              })}
+            </section>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/** The strip's day for a week: today when it is in the week, else the Monday. */
+export function stripDay(monday: string, today = pacificToday()): string {
+  return today >= monday && today <= addDays(monday, 6) ? today : monday;
+}
