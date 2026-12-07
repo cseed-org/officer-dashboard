@@ -943,7 +943,7 @@ The by-time dataset is not used because a bounded page of time slices can underc
 the period. If settings confirm the supported dataset is disabled, the snapshot has
 `data.securityEvents: "unavailable"` and the widget explains the plan requirement.
 Any settings or security-query failure (including `authz`, 429, 5xx or network errors)
-instead saves `"error"` and shows a neutral availability/token-permission message.
+instead saves `"error"` and shows a neutral "Security events unavailable right now" message.
 In both cases requests, cache and bandwidth are saved with a successful traffic sync;
 the security-side error is logged, not recorded as a traffic sync error. Available
 counts use `"available"`; older snapshots may omit the flag. Only a traffic-query

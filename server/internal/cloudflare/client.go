@@ -218,19 +218,6 @@ func (e GraphQLErrors) Error() string {
 	return "Cloudflare analytics query failed (check token permissions and dataset access)"
 }
 
-// AuthorizationDenied reports only pure authorization failures; mixed errors stay failures.
-func (e GraphQLErrors) AuthorizationDenied() bool {
-	if len(e) == 0 {
-		return false
-	}
-	for _, detail := range e {
-		if detail.Extensions.Code != "authz" {
-			return false
-		}
-	}
-	return true
-}
-
 // GraphQL returns the scoped dataset without exposing credentials or raw API errors.
 func (c *Client) GraphQL(ctx context.Context, query string, variables map[string]any) (json.RawMessage, error) {
 	if !c.AnalyticsConnected() {

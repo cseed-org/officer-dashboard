@@ -97,7 +97,7 @@ export default function CloudflareWidget({
         id === "member-signups"
           ? `members · +${metrics[1]?.[1] ?? 0} in 7 days`
           : id === "traffic-security"
-            ? securityUnavailable ? securityStatus === "error" ? "requests · security unavailable" : "requests · security events need a paid plan" : `requests${metrics.find(([l]) => l === "Security events") ? ` · ${metrics.find(([l]) => l === "Security events")![1]} security events` : ""}`
+            ? securityUnavailable ? securityStatus === "error" ? "requests · security events unavailable" : "requests · security events need a paid plan" : `requests${metrics.find(([l]) => l === "Security events") ? ` · ${metrics.find(([l]) => l === "Security events")![1]} security events` : ""}`
             : id === "web-analytics"
               ? `${first![0].toLowerCase()} · last 7 days`
               : id === "workers-d1"
@@ -150,7 +150,7 @@ export default function CloudflareWidget({
     <WidgetCard id={id} me={me} aside={aside} foot={foot} class={`cf-widget widget--${size.toLowerCase()}`}>
       {body}
       {ready && securityUnavailable && size !== "S" && <p class="stat-sub">{securityStatus === "error"
-        ? "Security events unavailable (check the token's Analytics permission)"
+        ? "Security events unavailable right now"
         : "Security events need a paid Cloudflare plan"}</p>}
     </WidgetCard>
   );

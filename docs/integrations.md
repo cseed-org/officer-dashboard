@@ -193,7 +193,7 @@ supported whole-period dataset (`firewallEventsAdaptiveGroups`); by-time groups
 are not used because limited slices can undercount. Confirmed dataset unavailability
 shows the plan explanation. Settings/security errors (including `authz`, rate limits,
 server errors and network failures) save fresh traffic without security counts and
-show a neutral availability/token-permission message. They are logged separately
+show a neutral "Security events unavailable right now" message. They are logged separately
 and do not fail the traffic sync.
 
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` connect GraphQL analytics; `CLOUDFLARE_ZONE_ID` scopes zone analytics. Adding `D1_DATABASE_ID` enables the membership integration. Members are mirrored into local SQLite for reads; edits and synchronization use the D1 integration. The UI displays disconnected, loading, partial/error and connected widget states. Configure the token for the intended account, D1 database and analytics resources; credentials stay on the server. See `server/internal/cloudflare/`, `server/internal/cfsync/`, and [API](api.md).

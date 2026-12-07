@@ -39,7 +39,7 @@ for (const theme of ['light', 'dark']) {
       const path = '/tests/cloudflare.fixture.tsx';
       (await import(/* @vite-ignore */ path)).mount('2x2', 'error');
     });
-    await expect(widget.getByText("Security events unavailable (check the token's Analytics permission)")).toBeVisible();
+    await expect(widget.getByText('Security events unavailable right now')).toBeVisible();
     await expect(widget).not.toContainText('paid');
     if (process.env.CF_SCREENSHOTS) {
       await page.screenshot({ path: join(process.env.CF_SCREENSHOTS, `security-error-${page.viewportSize()!.width}-${theme}.png`), animations: 'disabled' });
@@ -61,14 +61,14 @@ test('security counts, compact unavailable state, and real failures stay distinc
   await expect(widget.getByText('requests · security events need a paid plan')).toBeVisible();
   expect(await widget.locator('.stat-sub').evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
   await mount('2x2', 'error');
-  await expect(widget.getByText("Security events unavailable (check the token's Analytics permission)")).toBeVisible();
+  await expect(widget.getByText('Security events unavailable right now')).toBeVisible();
   await expect(widget).not.toContainText('paid');
   await expect(widget).not.toContainText('Latest sync failed');
   await expect(widget).toContainText('1,200');
   await expect(widget).toContainText('75%');
   await expect(widget).toContainText('2.5 MB');
   await mount('1x1', 'error');
-  await expect(widget.getByText('requests · security unavailable')).toBeVisible();
+  await expect(widget.getByText('requests · security events unavailable')).toBeVisible();
   expect(await widget.locator('.stat-sub').evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
   await mount('2x2', 'unavailable', 'Temporary failure', true);
   await expect(widget).toContainText('Sync unavailable');
