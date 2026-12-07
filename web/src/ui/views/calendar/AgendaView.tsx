@@ -74,13 +74,18 @@ export function AgendaView({
         onPointerCancel={() => (swipe.current = null)}
       >
         <div class="oc-strip-head">
-          <button type="button" class="oc-ibtn" aria-label="Previous week" onClick={() => onStep(-1)}>
-            <Icon name="chevronLeft" size={16} />
-          </button>
-          <span class="oc-strip-label">{weekLabel(monday)}</span>
-          <button type="button" class="oc-ibtn" aria-label="Next week" onClick={() => onStep(1)}>
-            <Icon name="chevronRight" size={16} />
-          </button>
+          {/* "Dec 7 – 13": the week in a short row; swipe the strip or use the chevrons. */}
+          <span class="oc-strip-label" aria-label={weekLabel(monday)}>
+            {monday.slice(0, 7) === sunday.slice(0, 7) ? rangeText(monday, sunday).replace(/ – \S+ /, ' – ') : rangeText(monday, sunday)}
+          </span>
+          <span class="oc-strip-nav">
+            <button type="button" class="oc-ibtn" aria-label="Previous week" onClick={() => onStep(-1)}>
+              <Icon name="chevronLeft" size={14} />
+            </button>
+            <button type="button" class="oc-ibtn" aria-label="Next week" onClick={() => onStep(1)}>
+              <Icon name="chevronRight" size={14} />
+            </button>
+          </span>
         </div>
         <div class="oc-strip" role="group" aria-label="Pick a day">
           {perDay.map(({ d }) => {
@@ -121,7 +126,10 @@ export function AgendaView({
                 const past = !!e.startsAt && Date.parse(e.endsAt ?? e.startsAt) < now;
                 const showNow = !nowShown && !!e.startsAt && Date.parse(e.startsAt) > now;
                 if (showNow) nowShown = true;
-                const range = isSpan(e) ? rangeText(e.from! < monday ? monday : e.from!, (e.to ?? e.from!) > sunday ? sunday : (e.to ?? e.from!)) : '';
+                // Under the title only the place (the dot already names the calendar); a range of
+                // days without one shows its dates, and an overlay its source.
+                const range = isSpan(e) && e.from !== (e.to ?? e.from) ? rangeText(e.from! < monday ? monday : e.from!, (e.to ?? e.from!) > sunday ? sunday : (e.to ?? e.from!)) : '';
+                const sub = e.location || (e.overlay ? (e.agendaSuffix ?? '').replace(/^ · /, '') : range);
                 const key = e.startsAt ? `${e.id}@${d}` : e.id;
                 return (
                   <Fragment key={key}>
@@ -139,7 +147,18 @@ export function AgendaView({
                       data-locked={e.locked || undefined}
                       onClick={() => onOpen(e)}
                     >
-                      <span class="oc-ag-t">{e.startsAt ? timeRange(e.startsAt) : e.tentative ? 'Tentative' : 'All day'}</span>
+                      <span class="oc-ag-t">
+                        {e.startsAt ? (
+                          <>
+                            {timeRange(e.startsAt)}
+                            {e.endsAt && <span class="oc-ag-end">{timeRange(e.endsAt)}</span>}
+                          </>
+                        ) : e.tentative ? (
+                          'Tentative'
+                        ) : (
+                          'All day'
+                        )}
+                      </span>
                       <span class="oc-ag-c">
                         <span class="oc-ag-n">
                           <i class="oc-dot" aria-hidden="true" />
@@ -147,11 +166,7 @@ export function AgendaView({
                           {e.note && !e.tentative ? e.note : ''}
                           {e.locked && <span class="visually-hidden"> (read-only)</span>}
                         </span>
-                        <span class="oc-ag-l">
-                          {e.startsAt ? timeRange(e.startsAt, e.endsAt) : range}
-                          {e.location ? ` · ${e.location}` : ''}
-                          {e.agendaSuffix ?? ''}
-                        </span>
+                        {sub && <span class="oc-ag-l">{sub}</span>}
                       </span>
                     </button>
                   </Fragment>

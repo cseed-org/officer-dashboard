@@ -145,10 +145,12 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
 
   const allEvents = events.status === 'ready' ? events.data.events : [];
   const byOccurrence = (id: string | null, at: string | null) => (id ? (allEvents.find((e) => e.id === id && (!at || occurrenceKey(e) === at)) ?? allEvents.find((e) => e.id === id) ?? null) : null);
+  const [found, setFound] = useState<OrgCalendarEvent | null>(null);
   const opened: Item | null = openId?.startsWith('feed~')
     ? (items.get(openId) ?? null)
     : (() => {
-        const e = byOccurrence(openId, openAt);
+        // "My meetings only" may hide a linked item from the list; the lookup below still finds it.
+        const e = byOccurrence(openId, openAt) ?? (found?.id === openId ? found : null);
         return e ? { kind: 'org' as const, event: e, calendar: calOf(e.calendarKey) } : null;
       })();
   // A link to one item (Google event descriptions carry `/calendar?id=`) may point outside the
@@ -158,11 +160,12 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
     if (!openId || openId.startsWith('feed~') || events.status !== 'ready' || opened || sought.current === openId) return;
     sought.current = openId;
     void api('orgEvents', { query: { from: addDays(range.from, -182), to: addDays(range.from, 183) } })
-      .then(({ events: found }) => {
-        const all = found.filter((e) => e.id === openId);
+      .then(({ events: list }) => {
+        const all = list.filter((e) => e.id === openId);
         const day = (e: OrgCalendarEvent) => (e.startsAt ? pacificParts(e.startsAt).date : (e.tentativeFrom ?? today));
         const e = all.find((x) => occurrenceKey(x) === openAt) ?? all.find((x) => day(x) >= today) ?? all[all.length - 1];
         if (!e) return;
+        setFound(e);
         const d = day(e);
         setParams({ ...periodParams({ m: monthOf(d), w: mondayOf(d) }, today), at: occurrenceKey(e) }, { replace: true });
       })
@@ -274,7 +277,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
             <Icon name="sliders" size={18} />
           </button>
           <button type="button" class="btn btn--primary oc-new" id="orgcal-new" onClick={newMeeting}>
-            <Icon name="plus" size={16} /> New
+            <Icon name="plus" size={16} /> <span class="oc-new-l">New</span>
           </button>
         </div>
       </header>
@@ -321,11 +324,8 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
               month={month}
               entries={entries}
               onOpen={open}
-              onWeek={(w) => {
-                saveView('week');
-                setSavedView('week');
-                setParams({ view: 'week', w, m: month }, { replace: true });
-              }}
+              // "n more" looks at that week; it isn't a view choice, so the remembered view stays.
+              onWeek={(w) => setParams({ view: 'week', w, m: monthOf(addDays(w, 3)) }, { replace: true })}
               onCreate={(d) => setParams({ ...PANELS, new: d })}
               draftDate={creating ? (draft?.date ?? null) : null}
               selected={selectedId}
@@ -388,14 +388,13 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
             <h2 id="orgcal-editor-title" tabIndex={-1} data-pop-title>
               {editing ? 'Edit meeting' : 'New meeting'}
             </h2>
-            <button type="button" class="oc-ibtn" aria-label="Close" title="Close (Esc)" onClick={() => setParams({ new: null, edit: null, at: null })}>
+            <button type="button" class="oc-ibtn" aria-label="Close" title="Close" onClick={() => setParams({ new: null, edit: null, at: null })}>
               <Icon name="close" size={16} />
             </button>
           </div>
           <MeetingForm
             key={editing ? `edit~${editing.id}` : `new~${newParam}`}
             event={editing}
-            compact={!editing}
             newParam={newParam ?? '1'}
             calendars={calendars}
             defaultKey={defaultKey}

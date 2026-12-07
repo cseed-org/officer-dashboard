@@ -92,15 +92,17 @@ export function overlapLanes(slots: { start: number; len: number }[]): { lane: n
  * `depth` to the right of the deepest one still running when it starts, and later starts sit on
  * top (`z`), so every title stays readable instead of splitting the day into thin lanes.
  */
-export function cascade(slots: { start: number; len: number }[]): { depth: number; z: number }[] {
+export function cascade(slots: { start: number; len: number }[]): { depth: number; z: number; room: number }[] {
   const order = slots.map((s, i) => ({ s, i })).sort((a, b) => a.s.start - b.s.start || b.s.len - a.s.len);
-  const out = slots.map(() => ({ depth: 0, z: 1 }));
-  let active: { end: number; depth: number }[] = [];
+  const out = slots.map((s) => ({ depth: 0, z: 1, room: s.len }));
+  let active: { end: number; depth: number; i: number }[] = [];
   order.forEach(({ s, i }, k) => {
     active = active.filter((a) => a.end > s.start);
     const depth = active.length ? Math.max(...active.map((a) => a.depth)) + 1 : 0;
-    active.push({ end: s.start + s.len, depth });
-    out[i] = { depth, z: k + 1 };
+    // Each block still running is covered from here down: it keeps only the rows above.
+    for (const a of active) out[a.i]!.room = Math.min(out[a.i]!.room, s.start - slots[a.i]!.start);
+    active.push({ end: s.start + s.len, depth, i });
+    out[i] = { depth, z: k + 1, room: s.len };
   });
   return out;
 }

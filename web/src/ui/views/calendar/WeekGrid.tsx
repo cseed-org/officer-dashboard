@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { dayNumber, pacificParts, pacificToday, timeRange, weekDays, weekdayShort, weekLabel, weekSlot } from '../../../lib/calendar';
+import { dayNumber, minuteRange, pacificParts, pacificToday, timeRange, weekDays, weekdayShort, weekLabel, weekSlot } from '../../../lib/calendar';
 import { cascade, clipSpan, hourRange, hueStyle, isSpan, overlapLanes, type CalEntry, type TimedSlot } from '../../components/calendar/layout';
 
 /** 13 → "1 PM". */
@@ -186,11 +186,14 @@ export function WeekGrid({
               >
                 {slots.map((s, i) => {
                   const layer = layers[i]!;
-                  const short = s.len <= 1;
+                  // Short, or covered by the next layer within half an hour: one line. Covered
+                  // within an hour: the title keeps one line so the time still shows.
+                  const short = s.len <= 1 || layer.room <= 1;
+                  const covered = !short && layer.room <= 2 && layer.room < s.len;
                   return (
                     <button
                       type="button"
-                      class={`oc-ev${entryMods(s.entry)}${short ? ' is-short' : ''}${selected === s.entry.id ? ' is-selected' : ''}`}
+                      class={`oc-ev${entryMods(s.entry)}${short ? ' is-short' : ''}${covered ? ' is-covered' : ''}${selected === s.entry.id ? ' is-selected' : ''}`}
                       style={{ ...hueStyle(s.entry.hue), '--start': s.start, '--len': s.len, '--layer': Math.min(layer.depth, 4), '--z': layer.z } as Record<string, string | number>}
                       key={s.entry.id}
                       data-cal-event={s.entry.id}
@@ -220,7 +223,7 @@ export function WeekGrid({
                   >
                     <span class="oc-ev-t">New meeting</span>
                     <span class="oc-ev-m">
-                      {clockLabel(live.start)} – {clockLabel(live.end)}
+                      {minuteRange(live.start, live.end)}
                     </span>
                   </div>
                 )}
@@ -232,11 +235,4 @@ export function WeekGrid({
       </div>
     </section>
   );
-}
-
-/** 870 → "2:30 PM". */
-export function clockLabel(min: number): string {
-  const h = Math.floor(min / 60) % 24;
-  const m = min % 60;
-  return `${h % 12 === 0 ? 12 : h % 12}${m ? `:${pad(m)}` : ''} ${h < 12 ? 'AM' : 'PM'}`;
 }

@@ -53,6 +53,7 @@ const PATHS: Record<string, string> = {
   pin: 'M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
   chevronLeft: 'M15 5l-7 7 7 7',
   chevronRight: 'M9 5l7 7-7 7',
+  chevronDown: 'M5 9l7 7 7-7',
   panelLeft: 'M4 5h16v14H4zM9 5v14',
   textLines: 'M4 6h16M4 12h16M4 18h10',
   sliders: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 5v4M6 15v4',

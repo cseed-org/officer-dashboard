@@ -89,7 +89,8 @@ export function AnchoredCard({
     const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     const raf = requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('[data-pop-title]')?.focus({ preventScroll: true }));
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open]:modal')) {
+      // A card that guards typed input (the editor) closes only from its own Close or Cancel.
+      if (e.key === 'Escape' && outsideClose && !e.defaultPrevented && !document.querySelector('dialog[open]:modal')) {
         e.preventDefault();
         closeRef.current();
       }
@@ -113,7 +114,7 @@ export function AnchoredCard({
 
   return (
     <>
-      <div class="oc-scrim" onClick={() => closeRef.current()} aria-hidden="true" />
+      <div class="oc-scrim" onClick={() => outsideClose && closeRef.current()} aria-hidden="true" />
       <dialog
         ref={ref}
         open

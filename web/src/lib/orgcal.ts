@@ -363,6 +363,8 @@ export function prefill(param: string, now = new Date()): { date: string; start:
   }
   if (m) return { date: m[1]!, start: '10:00', end: '11:00' };
   const p = pacificParts(now);
-  const next = Math.min(Math.ceil((p.minutes + 1) / 60) * 60, 23 * 60);
+  const next = Math.ceil((p.minutes + 1) / 60) * 60;
+  // After 11 PM there is no next hour today: the draft moves to tomorrow morning.
+  if (next > 23 * 60) return { date: addDays(p.date, 1), start: '10:00', end: '11:00' };
   return { date: p.date, start: clock(next), end: clock(Math.min(next + 60, 23 * 60 + 59)) };
 }

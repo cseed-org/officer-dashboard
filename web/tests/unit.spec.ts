@@ -501,6 +501,9 @@ test('org calendar: toggles, ranges and create prefill', () => {
   expect(prefill('2027-03-10T13:00-13:00')).toEqual({ date: '2027-03-10', start: '13:00', end: '13:30' });
   expect(prefill('2027-03-10')).toEqual({ date: '2027-03-10', start: '10:00', end: '11:00' });
   expect(prefill('1', new Date('2027-03-10T17:20:00Z'))).toEqual({ date: '2027-03-10', start: '10:00', end: '11:00' });
+  // 11:24 PM: no next hour today, so tomorrow morning rather than an hour already half gone.
+  expect(prefill('1', new Date('2027-03-11T07:24:00Z'))).toEqual({ date: '2027-03-11', start: '10:00', end: '11:00' });
+  expect(prefill('1', new Date('2027-03-11T06:24:00Z'))).toEqual({ date: '2027-03-10', start: '23:00', end: '23:59' });
 });
 
 test('org calendar: same-day overlay items group per source', () => {
@@ -602,8 +605,16 @@ test('org calendar: the remembered view and the overlap cascade', () => {
   expect(pickView('bogus', 'nonsense')).toBe('week');
   // 6–7, 6:30–8 and 7–8 PM: each later one steps right of the deepest one still running and
   // sits on top; the 7 PM one starts after the first ends, so it steps from the 6:30 one.
-  expect(cascade([{ start: 18, len: 2 }, { start: 19, len: 3 }, { start: 20, len: 2 }])).toEqual([{ depth: 0, z: 1 }, { depth: 1, z: 2 }, { depth: 2, z: 3 }]);
+  expect(cascade([{ start: 18, len: 2 }, { start: 19, len: 3 }, { start: 20, len: 2 }])).toEqual([
+    { depth: 0, z: 1, room: 1 },
+    { depth: 1, z: 2, room: 1 },
+    { depth: 2, z: 3, room: 2 },
+  ]);
   // Order in the input doesn't matter; separate clusters start again at depth 0.
-  expect(cascade([{ start: 8, len: 2 }, { start: 0, len: 4 }, { start: 1, len: 1 }])).toEqual([{ depth: 0, z: 3 }, { depth: 0, z: 1 }, { depth: 1, z: 2 }]);
+  expect(cascade([{ start: 8, len: 2 }, { start: 0, len: 4 }, { start: 1, len: 1 }])).toEqual([
+    { depth: 0, z: 3, room: 2 },
+    { depth: 0, z: 1, room: 1 },
+    { depth: 1, z: 2, room: 1 },
+  ]);
   expect(cascade([])).toEqual([]);
 });

@@ -81,7 +81,7 @@ export function CalendarPanel({
       </div>
 
       <div class="oc-sheet-scrim" onClick={() => onSheet(false)} aria-hidden="true" />
-      <div class="oc-panel-body" id="orgcal-panel-body" ref={body} role={sheet ? 'dialog' : undefined} aria-modal={sheet ? 'true' : undefined} aria-labelledby={sheet ? 'orgcal-panel-title' : undefined}>
+      <div class="oc-panel-body" id="orgcal-panel-body" ref={body} role={sheet ? 'dialog' : undefined} aria-labelledby={sheet ? 'orgcal-panel-title' : undefined}>
         <div class="oc-panel-top">
           <h2 class="oc-panel-title" id="orgcal-panel-title" tabIndex={-1} data-panel-title>
             Calendars

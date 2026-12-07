@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { addMonths, dayNumber, longDay, monthGrid, monthLabel, monthOf, pacificToday } from '../../../lib/calendar';
+import { Icon } from '../../components/Icon';
 
 const DOW = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
@@ -17,10 +18,10 @@ export function MiniMonth({ month, inView, onPick }: { month: string; inView: (d
         <span class="orgcal-mini-title">{monthLabel(shown)}</span>
         <span class="orgcal-mini-nav">
           <button type="button" class="icon-btn icon-btn--small" aria-label="Previous month (date picker)" onClick={() => setShown(addMonths(shown, -1))}>
-            ‹
+            <Icon name="chevronLeft" size={14} />
           </button>
           <button type="button" class="icon-btn icon-btn--small" aria-label="Next month (date picker)" onClick={() => setShown(addMonths(shown, 1))}>
-            ›
+            <Icon name="chevronRight" size={14} />
           </button>
         </span>
       </div>
@@ -43,7 +44,7 @@ export function MiniMonth({ month, inView, onPick }: { month: string; inView: (d
               onPick(date);
             }}
           >
-            {dayNumber(date)}
+            <span class="orgcal-mini-n">{dayNumber(date)}</span>
           </button>
         ))}
       </div>

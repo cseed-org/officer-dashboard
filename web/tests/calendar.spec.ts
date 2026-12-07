@@ -145,11 +145,16 @@ test('calendar: create, edit and delete an internal meeting with invitees', asyn
   // Invitations go out by default on both calendars (#188).
   await expect(editor.getByLabel(/^Email invitations/)).toBeChecked();
   // Required title.
-  await editor.getByRole('button', { name: 'Create meeting' }).click();
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(editor.getByText('Give the meeting a title.')).toBeVisible();
   await editor.getByLabel('Title').fill(title);
-  // Invitees: a subteam, an officer and a typed email. A new meeting's card folds them away.
-  await editor.getByText('Add guests and reminders').click();
+  // The draft card keeps the uncommon controls under More options.
+  await expect(editor.getByRole('button', { name: 'No set date yet' })).toHaveCount(0);
+  await editor.getByRole('button', { name: 'More options' }).click();
+  await expect(editor.getByRole('button', { name: 'No set date yet' })).toBeVisible();
+  await expect(editor.getByRole('button', { name: '+ Add reminder' })).toBeVisible();
+  // Invitees: a subteam, an officer and a typed email, behind "Add guests or a subteam".
+  await editor.getByRole('button', { name: 'Add guests or a subteam' }).click();
   await editor.getByLabel('Add a subteam').selectOption({ index: 1 });
   await editor.getByLabel('Add an officer').selectOption({ index: 1 });
   await editor.getByLabel('Add an email address').fill('not-an-email');
@@ -162,7 +167,7 @@ test('calendar: create, edit and delete an internal meeting with invitees', asyn
   // Every two weeks until the end of April.
   await editor.getByLabel('Repeat').selectOption({ label: 'Every 2 weeks' });
   await editor.getByLabel(/^Until/).fill('2027-04-30');
-  await editor.getByRole('button', { name: 'Create meeting' }).click();
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(editor).toBeHidden();
   await expect(page.getByText(`“${title}” added to Internal Meetings.`)).toBeVisible();
 
@@ -191,7 +196,7 @@ test('calendar: create, edit and delete an internal meeting with invitees', asyn
     await expect(editor.getByLabel('Date', { exact: true })).toHaveValue('2027-03-10');
     await expect(editor.getByLabel('Repeat')).toHaveValue('biweekly');
     await editor.getByLabel('Title').fill(`${title} v2`);
-    await editor.getByRole('button', { name: 'Save changes' }).click();
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(editor).toBeHidden();
     await expect(page.getByText(`“${title} v2” saved.`)).toBeVisible();
     expect((await eventsIn(page, '2027-03-22', '2027-03-29')).find((e) => e.id === saved.id)?.title).toBe(`${title} v2`);
@@ -203,7 +208,7 @@ test('calendar: create, edit and delete an internal meeting with invitees', asyn
     await card.getByRole('button', { name: 'Edit' }).click();
     await editor.getByLabel(/^Starts/).fill('15:00');
     await editor.getByLabel('Ends').fill('16:00');
-    await editor.getByRole('button', { name: 'Save changes' }).click();
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(editor).toBeHidden();
     expect((await eventsIn(page, '2027-03-08', '2027-03-15')).find((e) => e.id === saved.id)?.startsAt).toMatch(/^2027-03-10T15:00/);
     expect((await eventsIn(page, '2027-03-22', '2027-03-29')).find((e) => e.id === saved.id)?.startsAt).toMatch(/^2027-03-24T15:00/);
@@ -215,7 +220,7 @@ test('calendar: create, edit and delete an internal meeting with invitees', asyn
     await editor.getByRole('button', { name: 'Move series start' }).click();
     await expect(editor).toContainText('occurrences before it are removed');
     await editor.getByLabel('Date', { exact: true }).fill('2027-03-17');
-    await editor.getByRole('button', { name: 'Save changes' }).click();
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(editor).toBeHidden();
     expect((await eventsIn(page, '2027-03-08', '2027-03-15')).some((e) => e.id === saved.id)).toBe(false);
     expect((await eventsIn(page, '2027-03-15', '2027-03-22')).find((e) => e.id === saved.id)?.startsAt).toMatch(/^2027-03-17T15:00/);
@@ -279,10 +284,13 @@ test('calendar: a tentative range spans days in the all-day band', async ({ page
       await expect(span).toContainText('Tentative');
       // Tuesday to Friday: four columns from the second.
       expect(await span.evaluate((el) => (el as HTMLElement).style.gridColumn)).toMatch(/^2 \/ span 4$/);
-      // Month view: dashed chips on each day of the range.
+      // Month view: one dashed bar across the four days, not a chip a day.
       await page.goto('/calendar?view=month&m=2027-03');
       await settle(page);
-      for (const d of ['2027-03-09', '2027-03-12']) await expect(page.locator(`.oc-md[data-date="${d}"] .oc-mi.is-tentative`, { hasText: m.title })).toBeVisible();
+      const bar = page.locator('.oc-mo .oc-mbar.is-tentative', { hasText: m.title });
+      await expect(bar).toHaveCount(1);
+      expect(await bar.evaluate((el) => (el as HTMLElement).style.gridColumn)).toMatch(/^2 \/ span 4$/);
+      await expect(page.locator('.oc-md .oc-mi', { hasText: m.title })).toHaveCount(0);
     }
     // The card says it has no set date yet.
     await page.goto(`/calendar?view=week&w=${WEEK}&id=${m.id}`);
@@ -523,7 +531,13 @@ test('calendar: the event popover opens beside its item and closes on Close, Esc
     const editor = page.locator('dialog#orgcal-editor');
     await expect(editor.getByLabel('Title')).toHaveValue(m.title);
     await expect(page.locator('dialog.drawer')).toHaveCount(0);
+    // Esc and outside clicks never discard typed input: only Close or Cancel leave the editor.
     await page.keyboard.press('Escape');
+    // A tap on the page title (on a phone, the scrim over it).
+    const head = (await page.locator('#orgcal-period').boundingBox())!;
+    await page.mouse.click(head.x + 10, head.y + head.height / 2);
+    await expect(editor).toBeVisible();
+    await editor.getByRole('button', { name: 'Close' }).click();
     await expect(editor).toHaveCount(0);
   } finally {
     await removeMeeting(page, m.id);
@@ -540,8 +554,33 @@ test('calendar: a link to one item opens its card on the item’s own week', asy
     const card = page.locator('dialog#orgcal-item');
     await expect(card.getByRole('heading', { name: m.title })).toBeVisible();
     await expect(page).toHaveURL(/[?&]w=2027-03-08/);
+    // "My meetings only" hides a meeting the viewer isn't invited to; its link still opens it.
+    await page.evaluate(() => localStorage.setItem('cseed-orgcal-toggles', JSON.stringify({ mine: true })));
+    await page.goto(`/calendar?id=${m.id}`);
+    await settle(page);
+    await expect(card.getByRole('heading', { name: m.title })).toBeVisible();
   } finally {
+    await page.evaluate(() => localStorage.removeItem('cseed-orgcal-toggles'));
     await removeMeeting(page, m.id);
+  }
+});
+
+test('calendar: "n more" opens that week without changing the remembered view', async ({ page }, info) => {
+  test.skip(phone(info.project.name), 'phones always show the agenda');
+  const made: Created[] = [];
+  for (const h of [10, 11, 12, 13]) made.push(await meeting(page, { title: `E2E busy ${h} ${stamp()}`, startsAt: `2027-07-14T${h}:00:00-07:00`, endsAt: `2027-07-14T${h}:30:00-07:00` }));
+  try {
+    await page.goto('/calendar?view=month&m=2027-07');
+    await settle(page);
+    await page.getByRole('group', { name: 'Calendar view' }).getByRole('button', { name: 'Month' }).click();
+    await page.locator('.oc-md[data-date="2027-07-14"] .oc-more').click();
+    await expect(page.locator('.oc-wk')).toBeVisible();
+    await expect(page).toHaveURL(/w=2027-07-12/);
+    await page.goto('/calendar');
+    await settle(page);
+    await expect(page.locator('.oc-mo')).toBeVisible();
+  } finally {
+    for (const m of made) await removeMeeting(page, m.id);
   }
 });
 
@@ -560,7 +599,7 @@ test('calendar: drag down a day to draft a meeting of that length', async ({ pag
   await page.mouse.down();
   await page.mouse.move(x, y(14), { steps: 5 });
   // The draft grows with the pointer before release.
-  await expect(page.locator('[data-draft]')).toContainText('1 PM – 2:30 PM');
+  await expect(page.locator('[data-draft]')).toContainText('1–2:30 PM');
   await page.mouse.move(x, y(14.5) - 6, { steps: 3 });
   await page.mouse.up();
   await expect(page).toHaveURL(/new=2027-04-08T13(%3A|:)00-14(%3A|:)30/);
