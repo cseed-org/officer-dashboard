@@ -126,16 +126,20 @@ func TestLumaDefaultsToFree(t *testing.T) {
 		t.Fatalf("lookups plan %q", l.str("lumaPlan"))
 	}
 	starts := testNow.Add(72 * time.Hour).UTC().Format(time.RFC3339)
-	if r := e.post("/api/events", map[string]any{"name": "No link", "startsAt": starts}, owner); r.Status != 400 || !strings.Contains(string(r.Raw), "lumaUrl") {
+	// Every event needs a host team, and a bare install has none yet.
+	made := e.post("/api/subteams", map[string]any{"name": "Events"}, owner)
+	expectStatus(t, "create a team", made, 201)
+	team := made.str("subteam", "id")
+	if r := e.post("/api/events", map[string]any{"hostTeamIds": []string{team}, "name": "No link", "startsAt": starts}, owner); r.Status != 400 || !strings.Contains(string(r.Raw), "lumaUrl") {
 		t.Fatalf("no link: %d %s", r.Status, r.Raw)
 	}
-	e.mustOK(e.post("/api/events", map[string]any{"name": "Offline", "startsAt": starts, "noLuma": true}, owner))
+	e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{team}, "name": "Offline", "startsAt": starts, "noLuma": true}, owner))
 	// An explicit No Luma is kept.
 	got = e.mustOK(e.do("PUT", lumaSettingsPath, map[string]any{"plan": "none"}, owner))
 	if got.str("settings", "effectivePlan") != "none" || got.str("settings", "planReason") != "chosen" {
 		t.Fatalf("explicit none %s", got.Raw)
 	}
-	e.mustOK(e.post("/api/events", map[string]any{"name": "No link", "startsAt": starts}, owner))
+	e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{team}, "name": "No link", "startsAt": starts}, owner))
 }
 
 // Every template can choose No Luma; on Free a new event otherwise needs its link; the
