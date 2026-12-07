@@ -24,7 +24,7 @@ export function OfficerCalendarsPanel() {
         <td data-label="Officer">{o.name}<span class="cell-sub">{o.email ?? 'No email'}{!o.active && ' · Offboarded'}</span></td>
         <td data-label="Delivery">{o.mode==='calendar'?'CSEED calendar':'Invites'}</td>
         <td data-label="Calendar state">{o.mode==='invites'&&!o.googleCalendarId?'—':o.state==='ready'?'Ready':o.state==='creating'?'Creating':o.state==='offboarded'?'Unshared':o.state==='deleted'?'Deleted':'Problem'}</td>
-        <td data-label="Action">{o.active&&o.mode==='calendar'&&<button type="button" class="btn btn--small" disabled={busy!==null} onClick={()=>void repair(o.userId)} aria-label={`Repair calendar for ${o.name}`}>{busy===o.userId?'Repairing…':'Repair'}</button>}</td>
+        <td data-label="Action">{((o.active&&o.mode==='calendar')||o.googleCalendarId!==null)&&<button type="button" class="btn btn--small" disabled={busy!==null} onClick={()=>void repair(o.userId)} aria-label={`Repair calendar for ${o.name}`}>{busy===o.userId?'Repairing…':'Repair'}</button>}</td>
       </tr>)}</tbody>
     </table></div>
     <button type="button" class="btn btn--small" onClick={state.reload}>Refresh calendars</button>
