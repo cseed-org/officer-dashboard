@@ -72,7 +72,7 @@ async function scrollWeek(page: Page, top: number) {
  */
 async function hourY(page: Page, date: string, hour: number) {
   const col = page.locator(`.oc-col[data-date="${date}"]`);
-  await scrollWeek(page, await col.evaluate((el, h) => (el.offsetHeight / 24) * Math.max(0, h - 1), hour));
+  await scrollWeek(page, await col.evaluate((el, h) => ((el as HTMLElement).offsetHeight / 24) * Math.max(0, h - 1), hour));
   const box = (await col.boundingBox())!;
   return box.y + (box.height / 24) * hour;
 }
