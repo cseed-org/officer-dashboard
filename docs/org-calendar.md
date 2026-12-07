@@ -213,10 +213,9 @@ items as a soft tint of their calendar's hue with a coloured dot and dark text.
   description, the guests with their answers, and icon buttons: Edit and Delete (Internal and
   External meetings), Copy link, Open in Google Calendar (when synced) and Close. Esc, Close or a
   click outside closes it and focus returns to the item. Edit turns it into the editor in place.
-  Invited officers answer **Going / Maybe / Not going** from the card; on a phone the three are
-  one segmented pill. The answer goes to `POST /api/orgcal/events/{id}/rsvp`
-  (`ui/views/calendar/rsvp.ts`); until that endpoint is deployed the card says to answer from the
-  invitation instead. Invitations from outside the club are answered in Google.
+  Invited officers answer **Going / Maybe / Not going** from the card ([officer delivery modes](#officer-delivery-modes)
+  has the rules); on a phone the three are one segmented pill. Invitations from outside the club
+  are answered in Google.
 - **Editing:** a repeating meeting is edited as a series from any occurrence: the editor shows the
   series' own date and times (`seriesStartsAt`/`seriesEndsAt`) and says when it starts. Only
   changed fields are sent; a new time applies to every occurrence on the series' original date.
@@ -256,7 +255,7 @@ no org account) and checks the real status loads. Screenshots:
 
 Code: `web/src/pages/calendar.astro` → `ui/pages/CalendarPage.tsx` → `ui/views/calendar/*`
 (`CalendarView`, `CalendarPanel`, `WeekGrid`, `MonthGrid`, `AgendaView`, `ItemCard`, `MeetingForm`,
-`MiniMonth`, `rsvp.ts`), the card shell `ui/components/calendar/AnchoredCard.tsx`, styles in
+`MiniMonth`), the card shell `ui/components/calendar/AnchoredCard.tsx`, styles in
 `styles/org-calendar.css`, and pure helpers in `lib/orgcal.ts` and `ui/components/calendar/layout.ts`
 (`cascade`, span clipping, bucketing). The Events page keeps its own `MonthView`/`WeekView` and
 `styles/calendar.css`. Tests: `web/tests/calendar.spec.ts` (phone, tablet, desktop) and the "org

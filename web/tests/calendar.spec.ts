@@ -607,12 +607,6 @@ test('calendar: the phone agenda has a swipeable day strip and bottom sheets wit
   const errors = watchErrors(page);
   const me = (await (await page.request.get('/api/me')).json()).user as { id: string };
   const m = await meeting(page, { title: `E2E sheet ${stamp()}`, startsAt: '2027-04-21T15:00:00-07:00', endsAt: '2027-04-21T16:00:00-07:00', invitees: [{ kind: 'user', ref: me.id }] });
-  // The answer endpoint ships with the Calendar mode change; stand it in here.
-  const answers: string[] = [];
-  await page.route('**/api/orgcal/events/*/rsvp', async (route) => {
-    answers.push(route.request().postDataJSON().status);
-    await route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
-  });
   try {
     await page.goto('/calendar?view=week&w=2027-04-19');
     await settle(page);
@@ -636,7 +630,7 @@ test('calendar: the phone agenda has a swipeable day strip and bottom sheets wit
     expect(new Set(boxes.map((b) => Math.round(b!.y))).size).toBe(1);
     await answer.getByRole('button', { name: 'Going', exact: true }).click();
     await expect(answer.getByRole('button', { name: 'Going', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    expect(answers).toEqual(['accepted']);
+    await expect.poll(async () => (await eventsIn(page, '2027-04-21', '2027-04-22')).find((e) => e.id === m.id) as unknown as { myStatus: string } | undefined).toMatchObject({ myStatus: 'accepted' });
     await card.getByRole('button', { name: 'Close', exact: true }).click();
     // The calendar panel is a sheet too.
     await page.getByRole('button', { name: 'Calendars', exact: true }).click();
