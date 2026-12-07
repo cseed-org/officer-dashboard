@@ -695,9 +695,18 @@ test('calendar: polish evidence screenshots (EVIDENCE=1)', async ({ page }, info
       await shot('overlap', { x: tue.x - 70, y: six - 40, width: tue.width + 140, height: 200 });
       await scrollWeek(page, 0);
       await shot('week-early');
+      await scrollWeek(page, 99999);
+      await shot('week-late');
+      // A calendar and an overlay turned off: empty rings in the panel, their items gone.
+      for (const sel of ['[data-cal="external"] input', '[data-overlay="purchase"] input']) await page.locator(sel).uncheck();
+      await page.mouse.move(800, 60);
+      await shot('toggled-off');
+      for (const sel of ['[data-cal="external"] input', '[data-overlay="purchase"] input']) await page.locator(sel).check();
       await page.getByRole('button', { name: 'Collapse the calendar panel' }).click();
       await expect(page.locator('.orgcal[data-folded]')).toHaveCount(1);
       await page.getByRole('button', { name: 'Today', exact: true }).click();
+      // No hover fill on Today in the shot.
+      await page.mouse.move(800, 60);
       await shot('week-rail');
       await page.getByRole('button', { name: 'Show the calendar panel' }).click();
       await page.goto('/calendar?view=month&m=2027-03');
