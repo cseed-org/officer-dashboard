@@ -485,7 +485,7 @@ function Upload({ r, kinds, onUpdate, mutation }: { mutation: Mutation; r: Detai
 
 function Comments({ r, me, onUpdate, mutation }: { mutation: Mutation; r: Detail; me: CurrentUser; onUpdate: (d: DesignRequestResponse) => void }) {
   const [body, setBody] = useState('');
-  const commentLive = usePresence(`design:${r.id}`, 'comment');
+  const commentLive = usePresence(`design:${r.id}`, 'comment', { overwrites: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   return (

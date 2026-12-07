@@ -73,7 +73,7 @@ export function BuildspaceDetail({
           : activities.filter((a) => a.kind === "absence");
   const [kind, setKind] = useState<BuildspaceActivity["kind"]>("weekly");
   const descLive = usePresence(`project:${project.id}`, "description");
-  const bodyLive = usePresence(`project:${project.id}`, "activity");
+  const bodyLive = usePresence(`project:${project.id}`, "activity", { overwrites: false });
   const [builderId, setBuilderId] = useState(person?.id || "");
   const [entryStatus, setEntryStatus] =
     useState<BuildspaceActivity["status"]>("on-track");

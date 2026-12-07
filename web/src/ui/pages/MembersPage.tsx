@@ -529,7 +529,7 @@ function MemberEditor({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [issues, setIssues] = useState<Record<string, string>>({});
-  const noteLive = usePresence(`member:${member.person_id}`, "auditNote");
+  const noteLive = usePresence(`member:${member.person_id}`, "auditNote", { overwrites: false });
   const changed = fields.filter(
     ([key]) => (draft[key] || null) !== (member[key] || null),
   );

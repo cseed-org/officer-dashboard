@@ -358,7 +358,7 @@ function Actions({
 }) {
   const [comment, setComment] = useState('');
   const [commentError, setCommentError] = useState<string | undefined>();
-  const commentLive = usePresence(`request:${r.id}`, 'comment');
+  const commentLive = usePresence(`request:${r.id}`, 'comment', { overwrites: false });
   const [busy, setBusy] = useState<string | null>(null);
   const [actual, setActual] = useState(() => (r.totalCents / 100).toFixed(2));
   const [orderRef, setOrderRef] = useState('');

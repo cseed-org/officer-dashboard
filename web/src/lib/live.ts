@@ -34,14 +34,28 @@ export interface Presence {
   peers(): Peer[];
   /** The last text someone else saved in this field while it was open here. */
   lastSaved(): Saved | null;
+  /** The last text this tab saved in this field (its form called `saved`). */
+  ownSave(): { text: string; at: number } | null;
   /** Follow the record (joins it); returns the unsubscribe. */
   subscribe(cb: () => void): () => void;
   /** The cursor entered or left the field. */
   editing(on: boolean, text?: string): void;
   /** The draft changed; sent at most every ~300 ms. */
   typing(text: string): void;
-  /** This text was just saved. */
+  /**
+   * The form's write of this text succeeded. Call it after the save, never on submit: peers
+   * adopt it or ask before overwriting it. A no-op for create-only fields.
+   */
   saved(text: string): void;
+}
+
+export interface PresenceOptions {
+  /**
+   * False for create-only fields (comments, check-ins, audit notes, outreach entries): saving
+   * one adds a new entry and never replaces someone else's text, so there is nothing to adopt
+   * or ask about. Peers and "typing…" still show.
+   */
+  overwrites?: boolean;
 }
 
 export interface Saved {
@@ -77,6 +91,7 @@ class LiveClient {
   private records = new Map<string, { refs: number; joined: boolean; peers: Map<string, Peer & { field: string }>; subs: Set<() => void> }>();
   private mine = new Map<string, Mine>();
   private saves = new Map<string, Saved>();
+  private ownSaves = new Map<string, { text: string; at: number }>();
   private sendTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(private readonly base = '/api/live') {
@@ -103,7 +118,7 @@ class LiveClient {
       cur.subs.delete(cb);
       if (--cur.refs > 0) return;
       this.records.delete(record);
-      for (const m of [this.mine, this.saves]) for (const k of [...m.keys()]) if (k.startsWith(record + '\n')) m.delete(k);
+      for (const m of [this.mine, this.saves, this.ownSaves]) for (const k of [...m.keys()]) if (k.startsWith(record + '\n')) m.delete(k);
       if (this.conn && cur.joined) void this.post({ op: 'leave', record });
       if (!this.records.size) this.idleTimer = setTimeout(() => this.close(), IDLE_CLOSE);
     };
@@ -126,6 +141,17 @@ class LiveClient {
     return this.saves.get(record + '\n' + field) ?? null;
   }
 
+  ownSave(record: string, field: string) {
+    return this.ownSaves.get(record + '\n' + field) ?? null;
+  }
+
+  /** This tab saved `text`: tell peers, and let this tab's editors move their baseline. */
+  markSaved(record: string, field: string, text: string) {
+    this.ownSaves.set(record + '\n' + field, { text, at: Date.now() });
+    this.notify(record);
+    this.setMine(record, field, { text, saved: true }, 0);
+  }
+
   setMine(record: string, field: string, patch: Partial<Mine>, delay: number) {
     const key = record + '\n' + field;
     const cur = this.mine.get(key) ?? { record, field, editing: false, text: null, saved: false };
@@ -138,7 +164,9 @@ class LiveClient {
       this.sendTimers.delete(key);
       const m = this.mine.get(key);
       if (!m || !this.conn || !this.records.get(record)?.joined) return;
-      void this.post({ op: 'typing', record, field, editing: m.editing, text: m.text, saved: m.saved });
+      const sent = this.post({ op: 'typing', record, field, editing: m.editing, text: m.text, saved: m.saved });
+      // Saved after leaving the field: once peers have the save, the draft is done with.
+      if (m.saved && !m.editing) void sent.then(() => this.mine.has(key) || this.post({ op: 'typing', record, field, editing: false, saved: false }));
       if (m.saved) m.saved = false;
       if (!m.editing && !m.saved) this.mine.delete(key);
     };
@@ -186,9 +214,13 @@ class LiveClient {
     this.connect(true);
   }
 
-  /** Forget the stream's state: peers are gone until the next hello. */
+  /**
+   * Forget the stream's state: peers are gone until the next hello, and saves seen before the
+   * drop may be stale (the rejoin replays open drafts, not saves).
+   */
   private drop() {
     this.conn = null;
+    this.saves.clear();
     for (const [rec, r] of this.records) {
       r.joined = false;
       if (r.peers.size) {
@@ -313,23 +345,31 @@ function live(): LiveClient {
 }
 
 /** A handle for one field of one record ("event:123", "description"). */
-export function presence(record: string, field: string): Presence {
-  const c = live();
+export function presence(record: string, field: string, opts: PresenceOptions = {}): Presence {
+  return presenceOn(live(), record, field, opts);
+}
+
+function presenceOn(c: LiveClient, record: string, field: string, opts: PresenceOptions): Presence {
+  const overwrites = opts.overwrites !== false;
   return {
     record,
     field,
     peers: () => c.peers(record, field),
-    lastSaved: () => c.lastSaved(record, field),
+    lastSaved: () => (overwrites ? c.lastSaved(record, field) : null),
+    ownSave: () => (overwrites ? c.ownSave(record, field) : null),
     subscribe: (cb) => c.subscribe(record, cb),
     editing: (on, text) => c.setMine(record, field, { editing: on, ...(text !== undefined ? { text } : {}), saved: false }, 0),
     typing: (text) => c.setMine(record, field, { editing: true, text, saved: false }, TYPING_MS),
-    saved: (text) => c.setMine(record, field, { editing: true, text, saved: true }, 0),
+    saved: (text) => {
+      if (overwrites) c.markSaved(record, field, text);
+    },
   };
 }
 
 /** Presence for a field, or null while the record has no id yet (a new draft). */
-export function usePresence(record: string | null | undefined, field: string): Presence | null {
-  return useMemo(() => (record ? presence(record, field) : null), [record, field]);
+export function usePresence(record: string | null | undefined, field: string, opts: PresenceOptions = {}): Presence | null {
+  const overwrites = opts.overwrites !== false;
+  return useMemo(() => (record ? presence(record, field, { overwrites }) : null), [record, field, overwrites]);
 }
 
 /** The peers in a field, kept current; re-renders on every change and as "typing…" fades. */
@@ -352,4 +392,4 @@ export function usePeers(p: Presence | null | undefined): Peer[] {
 export const isTyping = (p: Peer, now = Date.now()) => p.editing && p.typedAt > 0 && now - p.typedAt < 3000;
 
 /** Tests: a client against another endpoint, and its event handler. */
-export const __test = { LiveClient };
+export const __test = { LiveClient, presenceOn };

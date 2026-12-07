@@ -222,6 +222,7 @@ function EditorForm({
     try {
       const saved = event ? await api('eventUpdate', { params: { id: event.id }, body }) : await api('eventCreate', { body });
       sid = saved.event.id;
+      descLive?.saved(body.description ?? '');
     } catch (err) {
       setErrors(fieldErrors(err));
       setMessage({ tone: 'negative', text: errorMessage(err) });

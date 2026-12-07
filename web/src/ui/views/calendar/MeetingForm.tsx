@@ -92,6 +92,7 @@ export function MeetingForm({
         return;
       }
       const saved = event ? await api('orgEventUpdate', { params: { id: event.id }, body }) : await api('orgEventCreate', { body: body as OrgEventWriteRequest });
+      descLive?.saved(saved.event.description ?? '');
       onSaved(saved.event, !event);
     } catch (err) {
       setMessage(errorMessage(err));

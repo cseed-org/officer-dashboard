@@ -233,6 +233,7 @@ function ProgramForm({ tracks, program, saved, cancel }: { tracks: ProgramTrack[
           };
           if (program) await api("programUpdate", { params: { id: program.id }, body });
           else await api("programCreate", { body });
+          descLive?.saved(body.description);
           saved();
         } catch (err) {
           setFields(fieldErrors(err));

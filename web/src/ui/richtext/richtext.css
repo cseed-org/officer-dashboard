@@ -19,7 +19,7 @@
 .rt-doc li.rt-task > div {flex:1;min-width:0;}
 .rt-doc li.rt-task[data-checked="true"] > div {color:var(--muted);text-decoration:line-through;text-decoration-color:var(--control);}
 .rt-check {width:14px;height:14px;margin:4px 0 0;flex:none;accent-color:var(--text);cursor:pointer;}
-.rt-view .rt-check {cursor:default;opacity:1;}
+.rt-view .rt-check, .rt-check:disabled {cursor:default;opacity:1;}
 .rt-doc blockquote {margin:8px 0;padding:0 0 0 14px;border-left:3px solid var(--text);}
 .rt-doc hr {border:0;border-top:1px solid var(--line);margin:16px 0;}
 .rt-doc pre {margin:8px 0;padding:12px 14px;background:var(--sunken);border-radius:var(--radius);font:13px/1.5 var(--mono);white-space:pre-wrap;overflow-x:auto;}

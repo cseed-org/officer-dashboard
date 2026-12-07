@@ -14,7 +14,12 @@ import { Rendered } from './RichTextView';
 import './richtext.css';
 
 let loading: Promise<typeof import('./editor')> | null = null;
-const loadEditor = () => (loading ??= import('./editor'));
+// A failed chunk load is forgotten, so the next field to mount tries again.
+const loadEditor = () =>
+  (loading ??= import('./editor').catch((e) => {
+    loading = null;
+    throw e;
+  }));
 
 export const PLACEHOLDER = 'Write something, or type / for commands';
 
@@ -125,7 +130,7 @@ export function RichText(props: RichTextProps) {
   // Create the editor once its code has loaded.
   useEffect(() => {
     let gone = false;
-    void loadEditor().then((m) => {
+    loadEditor().then((m) => {
       if (gone || !mount.current) return;
       mod.current = m;
       ed.current = m.createEditor(mount.current, {
@@ -133,9 +138,11 @@ export function RichText(props: RichTextProps) {
         placeholder: props.placeholder ?? PLACEHOLDER,
         attributes: attrs(),
         editable: !props.disabled,
+        maxLength,
         onChange: (md) => {
           emit(md);
           setProblem(null);
+          setAdopted(null);
           live.current?.typing(md);
         },
         onState: (view) => {
@@ -153,7 +160,8 @@ export function RichText(props: RichTextProps) {
         },
       });
       setReady(true);
-    });
+      // If the editor code cannot load, the field keeps showing its text; a remount retries.
+    }, () => {});
     return () => {
       gone = true;
       if (focusedRef.current) live.current?.editing(false);
@@ -218,6 +226,19 @@ export function RichText(props: RichTextProps) {
     } else setConflictBoth({ name: saved.user.name, text: saved.text });
   }, [saved?.at]);
 
+  // This tab's form saved the field (it calls presence.saved after the write succeeds).
+  const mySave = presence?.ownSave();
+  useEffect(() => {
+    if (mySave) baseline.current = mySave.text;
+  }, [mySave?.at]);
+
+  // "Updated with …" fades after a while (a local edit clears it at once).
+  useEffect(() => {
+    if (!adopted) return;
+    const t = setTimeout(() => setAdopted(null), 8000);
+    return () => clearTimeout(t);
+  }, [adopted]);
+
   // Before the form saves: required, length, and the overwrite question.
   useEffect(() => {
     const form = root.current?.closest('form');
@@ -248,8 +269,6 @@ export function RichText(props: RichTextProps) {
         setAsking(true);
         return;
       }
-      baseline.current = md;
-      live.current?.saved(md);
     };
     const onReset = (e: Event) => {
       if (e.target !== form || controlled) return;

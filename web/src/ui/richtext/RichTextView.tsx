@@ -11,13 +11,22 @@ import './richtext.css';
 type Render = (md: string) => ComponentChildren;
 let renderer: Render | null = null;
 let loading: Promise<Render> | null = null;
-const loadRender = () => (loading ??= import('./render').then((m) => (renderer = m.renderMarkdown)));
+// A failed chunk load is forgotten, so the next view to mount tries again.
+const loadRender = () =>
+  (loading ??= import('./render').then(
+    (m) => (renderer = m.renderMarkdown),
+    (e) => {
+      loading = null;
+      throw e;
+    },
+  ));
 
 /** Markdown rendered as blocks; plain text with line breaks until the renderer has loaded. */
 export function Rendered({ value }: { value: string }) {
   const [render, setRender] = useState<Render | null>(() => renderer);
   useEffect(() => {
-    if (!render) void loadRender().then((r) => setRender(() => r));
+    // Until it loads (or if it cannot), the text stays readable as plain text.
+    if (!render) loadRender().then((r) => setRender(() => r), () => {});
   }, []);
   return render ? <>{render(value)}</> : <p class="rt-pending">{value}</p>;
 }

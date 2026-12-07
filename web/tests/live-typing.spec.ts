@@ -156,3 +156,86 @@ test('two officers see each other type in an event description and in contact no
     await b.ctx.close();
   }
 });
+
+test('a failed save tells no one; a peer takes the text only once the write succeeds', async ({ browser }) => {
+  const a = await officer(browser, 'coordinator');
+  const b = await officer(browser, 'officer');
+  const c = await newContact(a.page);
+  try {
+    for (const p of [a.page, b.page]) {
+      await p.goto(`/contacts?person=${c.id}`);
+      await openDialog(p).getByRole('tab', { name: 'Manage', exact: true }).click();
+    }
+    const bNotes = editorIn(openDialog(b.page), 'General notes');
+    await expect(bNotes).toHaveAttribute('contenteditable', 'true');
+    const saves: unknown[] = [];
+    a.page.on('request', (r) => {
+      if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/live' && r.postDataJSON()?.saved) saves.push(r.postDataJSON());
+    });
+    const aNotes = editorIn(openDialog(a.page), 'General notes');
+    await expect(aNotes).toHaveAttribute('contenteditable', 'true');
+    await aNotes.click();
+    await a.page.keyboard.type('Vegetarian');
+    await expect(openDialog(b.page).locator('[data-rt-peers]')).toContainText(/is (typing…|editing)/);
+
+    // The write fails: nothing is announced, and B's untouched field keeps the stored text.
+    const contactUrl = `**/api/contacts/${c.id}`;
+    await a.page.route(contactUrl, (r) => (r.request().method() === 'PATCH' ? r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable"}' }) : r.continue()));
+    await openDialog(a.page).getByRole('button', { name: 'Save contact' }).click();
+    await expect(openDialog(a.page).locator('p.field-error[role=alert]')).toBeVisible();
+    await a.page.waitForTimeout(1000);
+    expect(saves).toEqual([]);
+    await expect(bNotes).toHaveText('');
+    await expect(openDialog(b.page).getByText(/saved changes/)).toHaveCount(0);
+
+    // The write succeeds: now B's field takes the saved text.
+    await a.page.unroute(contactUrl);
+    await openDialog(a.page).getByRole('button', { name: 'Save contact' }).click();
+    await expect(a.page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
+    await expect.poll(() => saves.length).toBe(1);
+    await expect(bNotes).toHaveText('Vegetarian');
+    await expect(openDialog(b.page).getByText(/Updated with .+ saved changes\./)).toBeVisible();
+  } finally {
+    await a.page.request.delete(`/api/contacts/${c.id}`);
+    await a.ctx.close();
+    await b.ctx.close();
+  }
+});
+
+test('create-only fields show who is typing, but saving one never asks or replaces the other', async ({ browser }) => {
+  const a = await officer(browser, 'coordinator');
+  const b = await officer(browser, 'officer');
+  const c = await newContact(a.page);
+  try {
+    const open = async (p: Page) => {
+      await p.goto(`/contacts?person=${c.id}`);
+      await openDialog(p).getByRole('button', { name: 'Log outreach' }).click();
+      const note = editorIn(openDialog(p), /^Notes$/);
+      await expect(note).toHaveAttribute('contenteditable', 'true');
+      return note;
+    };
+    const aNote = await open(a.page);
+    const bNote = await open(b.page);
+    await aNote.click();
+    await a.page.keyboard.type('Emailed about the spring panel');
+    await bNote.click();
+    await b.page.keyboard.type('Called; she prefers mornings');
+    await expect(openDialog(b.page).locator('[data-rt-peers]')).toContainText('You are both editing');
+
+    await openDialog(a.page).getByRole('button', { name: 'Save outreach' }).click();
+    await expect(a.page.getByRole('status').filter({ hasText: 'Outreach logged.' })).toBeAttached();
+    await b.page.waitForTimeout(1000);
+    await expect(openDialog(b.page)).not.toContainText('saved a newer version');
+    await expect(bNote).toHaveText('Called; she prefers mornings');
+    await openDialog(b.page).getByRole('button', { name: 'Save outreach' }).click();
+    await expect(b.page.getByRole('alertdialog')).toHaveCount(0);
+    await expect(b.page.getByRole('status').filter({ hasText: 'Outreach logged.' })).toBeAttached();
+
+    const outreach = (await (await a.page.request.get(`/api/contacts/${c.id}`)).json()).contact.outreach as { note: string }[];
+    expect(outreach.map((o) => o.note).sort()).toEqual(['Called; she prefers mornings', 'Emailed about the spring panel']);
+  } finally {
+    await a.page.request.delete(`/api/contacts/${c.id}`);
+    await a.ctx.close();
+    await b.ctx.close();
+  }
+});

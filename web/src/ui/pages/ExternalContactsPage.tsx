@@ -116,7 +116,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const returnToLog = useRef(false);
   const notesLive = usePresence(!adding && contact ? `contact:${contact.id}` : null, "notes");
-  const outreachLive = usePresence(contact ? `contact:${contact.id}` : null, "outreach");
+  const outreachLive = usePresence(contact ? `contact:${contact.id}` : null, "outreach", { overwrites: false });
   // An empty Notes section still appears while someone writes the first notes.
   const notesBeingWritten = usePeers(notesLive).some((p) => p.editing);
   useEffect(() => {
@@ -185,6 +185,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
         : await api("contactUpdate", { params: { id: openId! }, body });
       setContact(d.contact);
       setDraft(draftOf(d.contact));
+      notesLive?.saved(d.contact.notes ?? "");
       list.reload();
       setNotice(adding ? "Contact added." : "Contact saved.");
       if (adding) {

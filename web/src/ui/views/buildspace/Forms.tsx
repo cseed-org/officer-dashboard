@@ -53,6 +53,7 @@ export function ProjectForm({
               ...(project ? {} : { cohortId: b.cohortId ?? undefined }),
             },
           });
+          descLive?.saved(String(f.get("description")));
           saved();
         } catch (err) {
           setError(errorMessage(err));

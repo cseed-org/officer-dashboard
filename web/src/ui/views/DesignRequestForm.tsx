@@ -200,6 +200,8 @@ function Form({ userId = '', lookups, editing, initial, persist = false, onDone,
     setBusy(editing ? 'Saving…' : 'Submitting…');
     try {
       let { request } = editing ? await api('designRequestUpdate', { params: { id: editing.id }, body: parsed.data }) : await api('designRequestCreate', { body: parsed.data });
+      briefLive?.saved(request.brief);
+      refsLive?.saved(request.references ?? '');
       if (persist) writeDraft(userId, null);
       let failed = 0;
       let storageOff = false;

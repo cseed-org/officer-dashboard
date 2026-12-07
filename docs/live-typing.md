@@ -8,7 +8,7 @@ who is typing and the text as it changes.
 
 `<RichText value onChange>` in `web/src/ui/richtext/` replaces a `<textarea>`. It also takes
 `name`/`defaultValue` for uncontrolled forms (a hidden input carries the Markdown), `required`,
-`maxLength`, `placeholder`, `size` (`short`, `normal`, `page`) and an optional `presence`
+`maxLength` (input past it is refused, as in a textarea), `placeholder`, `size` (`short`, `normal`, `page`) and an optional `presence`
 (below). `<RichTextView value>` renders the same Markdown read-only with the same styles
 (`richtext.css`, the type scale and tokens from `web/design/spec.md`).
 
@@ -53,8 +53,8 @@ browser tab ── GET  /api/live  (one event stream per tab) ──▶ internal
 - **Who.** Officers' browser sessions only; agents and API tokens are refused. A join asks one
   permission function (`liveAllow`), which applies the read rule of the record's detail endpoint
   (a draft purchase request: its requester and `approve_purchases` only). Records are
-  `event`, `contact`, `member`, `program`, `meeting`, `design`, `request`, `project` and
-  `person`. Events only go to tabs that joined the same record.
+  `event`, `contact`, `member`, `program`, `meeting`, `design`, `request` and `project`, and
+  each must exist. Events only go to tabs that joined the same record.
 - **Stream.** `GET /api/live` sends `hello` (the tab's `conn` id and user), then `state`
   events (`record`, `conn`, `user`, `field`, `editing`, `text`, `saved`, `at`) and `gone` when a
   peer's tab closes. A `: ping` comment every 25 s keeps proxies from closing it; `retry: 3000`.
@@ -62,10 +62,13 @@ browser tab ── GET  /api/live  (one event stream per tab) ──▶ internal
   answers with the drafts already open on the record; `typing` needs a join first (409).
   Drafts are sent at most every ~300 ms. Unknown `conn` is 404 (the client reconnects), too
   large 413, too fast 429.
-- **Saves.** Submitting a form sends the field's text as `saved`. A tab with no local edits
-  takes it in place ("Updated with Alex's saved changes."). A tab with edits shows a warning,
-  and its save first asks "Alex changed this while you were editing", with **Keep yours** or
-  **Take theirs**.
+- **Saves.** Once a form's write succeeds, it calls `presence.saved(text)`, which sends the
+  text as `saved`; a failed or cancelled save sends nothing. A tab with no local edits takes it
+  in place ("Updated with Alex's saved changes.", which fades). A tab with edits shows a
+  warning, and its save first asks "Alex changed this while you were editing", with **Keep
+  yours** or **Take theirs**. Create-only fields (comments, check-ins, audit notes, outreach
+  entries) use `usePresence(record, field, { overwrites: false })`: peers and "typing…" show,
+  but saving one adds an entry, so it never sends `saved` or asks.
 - **Reconnects.** The client reconnects with backoff (1 s doubling to 30 s, with jitter), when
   the tab becomes visible, and after 70 s with no data; it then rejoins and resends open drafts.
   A 404 on the stream means live typing is off, and the client stays quiet.

@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { VNode } from 'preact';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import { __test } from '../src/lib/live';
+import { lengthCap } from '../src/ui/richtext/editor';
 import { parseMarkdown, safeHref, schema, toMarkdown } from '../src/ui/richtext/markdown';
 import { renderMarkdown } from '../src/ui/richtext/render';
 import { typeInto } from '../src/ui/richtext/shortcuts';
@@ -198,6 +199,30 @@ test.describe('Slash menu', () => {
   });
 });
 
+test.describe('Length limit', () => {
+  test('input past maxLength is refused, as in a textarea; shortening and loading are not', () => {
+    const start = (md: string) => {
+      const s = EditorState.create({ doc: parseMarkdown(md), plugins: [lengthCap(12)] });
+      return s.apply(s.tr.setSelection(TextSelection.atEnd(s.doc)));
+    };
+    const type = (s: EditorState, text: string) => s.applyTransaction(s.tr.insertText(text)).state;
+    let s = type(start('Hello'), ' world');
+    expect(toMarkdown(s.doc)).toBe('Hello world');
+    s = type(s, '!!');
+    expect(toMarkdown(s.doc)).toBe('Hello world');
+    s = type(s, '!');
+    expect(toMarkdown(s.doc)).toBe('Hello world!');
+    // Formatting that would add Markdown past the limit is refused too.
+    const bold = s.applyTransaction(s.tr.addMark(1, 6, schema.marks.strong!.create())).state;
+    expect(toMarkdown(bold.doc)).toBe('Hello world!');
+    // A value already over the limit (saved before it, or by someone else) loads and can be cut.
+    const over = start('This is far too long');
+    expect(toMarkdown(over.doc)).toBe('This is far too long');
+    const cut = over.applyTransaction(over.tr.delete(over.doc.content.size - 6, over.doc.content.size - 1)).state;
+    expect(toMarkdown(cut.doc)).toBe('This is far too');
+  });
+});
+
 test.describe('Sanitizing', () => {
   test('only http, https and mailto links survive', () => {
     for (const ok of ['https://cseed.org', 'http://a.b/c?d=e', 'mailto:ada@uw.edu']) expect(safeHref(ok), ok).toBe(ok);
@@ -274,12 +299,64 @@ test.describe('Live client', () => {
       // The stream ends (tunnel restart): peers are cleared, then it reconnects and catches up.
       ends[0]!();
       await expect.poll(() => client.peers('event:1', 'description').length).toBe(0);
+      // A save seen before the drop may be stale by the time the stream is back.
+      expect(client.lastSaved('event:1', 'description')).toBeNull();
       await expect.poll(() => streams, { timeout: 5000 }).toBe(2);
       await expect.poll(() => posts.filter((p) => p.conn === 'c2').map((p) => p.op)).toEqual(['join', 'typing']);
       expect(posts.at(-1)).toMatchObject({ op: 'typing', field: 'description', editing: true, text: '## Draft' });
       off();
       await expect.poll(() => posts.at(-1)).toMatchObject({ op: 'leave', record: 'event:1' });
       expect(seen.length).toBeGreaterThan(0);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  test('a field tells peers it saved only when its form says so, and create-only fields never do', async () => {
+    const posts: Record<string, unknown>[] = [];
+    const enc = new TextEncoder();
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        posts.push(JSON.parse(String(init.body)));
+        return new Response(null, { status: 204 });
+      }
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(enc.encode(`event: hello\ndata: {"conn":"c1","user":{"id":"me","name":"Me","avatarUrl":null}}\n\n`));
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }) as typeof fetch;
+    try {
+      const client = new __test.LiveClient('/test/live');
+      const notes = __test.presenceOn(client, 'contact:1', 'notes', {});
+      const log = __test.presenceOn(client, 'contact:1', 'outreach', { overwrites: false });
+      const off = notes.subscribe(() => {});
+      await expect.poll(() => posts.some((p) => p.op === 'join')).toBe(true);
+      const ada = { id: 'ada', name: 'Ada', avatarUrl: null };
+      // Typing alone is never a save.
+      log.typing('Called her');
+      notes.editing(true, 'Prefers mornings');
+      await expect.poll(() => posts.filter((p) => p.op === 'typing').length).toBe(2);
+      expect(posts.some((p) => p.saved)).toBe(false);
+      // A create-only field: a peer's entry is never offered as "their version", and saving
+      // this one sends nothing.
+      client.handle('state', { record: 'contact:1', conn: 'p1', user: ada, field: 'outreach', editing: true, saved: true, text: 'Emailed' });
+      expect(log.lastSaved()).toBeNull();
+      log.saved('Called her');
+      expect(log.ownSave()).toBeNull();
+      // An overwriting field, saved after the cursor left it: peers get the save, then the
+      // draft is cleared.
+      notes.editing(false);
+      notes.saved('Prefers mornings');
+      expect(notes.ownSave()?.text).toBe('Prefers mornings');
+      await expect.poll(() => posts.filter((p) => p.field === 'notes').slice(-2)).toEqual([
+        expect.objectContaining({ op: 'typing', editing: false, saved: true, text: 'Prefers mornings' }),
+        expect.objectContaining({ op: 'typing', editing: false, saved: false }),
+      ]);
+      expect(posts.filter((p) => p.field === 'outreach' && p.saved)).toEqual([]);
+      off();
     } finally {
       globalThis.fetch = realFetch;
     }

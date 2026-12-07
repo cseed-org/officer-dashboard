@@ -25,6 +25,8 @@ export interface EditorOptions {
   placeholder: string;
   attributes: Record<string, string>;
   editable: boolean;
+  /** The stored Markdown's limit: input that would pass it is refused, as a textarea's maxLength. */
+  maxLength?: number | undefined;
   onChange: (markdown: string) => void;
   /** Every state change (the slash menu follows it). */
   onState: (view: EditorView) => void;
@@ -40,6 +42,21 @@ export interface RichEditor {
   slash(): SlashState | undefined;
   focus(): void;
   destroy(): void;
+}
+
+/**
+ * Refuses an edit that would take the stored Markdown past `max` characters, as a textarea's
+ * maxLength refuses input. An edit that shortens it, or keeps it as long, always goes through,
+ * and loading a longer value (setValue) is not an edit.
+ */
+export function lengthCap(max: number) {
+  return new Plugin({
+    filterTransaction: (tr, state) => {
+      if (!tr.docChanged) return true;
+      const len = toMarkdown(tr.doc).length;
+      return len <= max || len <= toMarkdown(state.doc).length;
+    },
+  });
 }
 
 /** Inside a list item: Enter continues the list (a checklist item continues unchecked). */
@@ -139,6 +156,8 @@ class ItemView implements NodeView {
     box.type = 'checkbox';
     box.className = 'rt-check';
     box.contentEditable = 'false';
+    // Read-only or disabled: the box shows its state but cannot be focused or toggled.
+    box.disabled = !view.editable;
     box.addEventListener('mousedown', (e) => e.preventDefault());
     box.addEventListener('click', (e) => {
       e.preventDefault();
@@ -299,6 +318,7 @@ export function createEditor(mount: HTMLElement, o: EditorOptions): RichEditor {
   let last = o.value;
   let editable = o.editable;
   const plugins = [
+    ...(o.maxLength ? [lengthCap(o.maxLength)] : []),
     slashPlugin(),
     inputRules({ rules: SHORTCUTS.map((r) => new InputRule(r.match, r.handler, { inCodeMark: !r.inline })) }),
     keys(),
@@ -339,6 +359,7 @@ export function createEditor(mount: HTMLElement, o: EditorOptions): RichEditor {
     setEditable(on) {
       editable = on;
       view.setProps({});
+      view.dom.querySelectorAll<HTMLInputElement>('input.rt-check').forEach((b) => (b.disabled = !on));
     },
     setAttributes(attrs) {
       o.attributes = attrs;
