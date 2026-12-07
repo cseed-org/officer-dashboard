@@ -86,7 +86,7 @@ func TestOrgInvitesTitlePrefixAndGuestBlock(t *testing.T) {
 	if g.Summary != "[Internal] Weekly sync" {
 		t.Fatal(g.Summary)
 	}
-	want := "Agenda in the doc." + orgBlockMark + "No reply (2): Priya Shah, guest@example.org\n" + orgBlockLink + "http://localhost:8090/calendar?id=" + in
+	want := "Agenda in the doc." + orgBlockMark + "No reply (2): Priya Shah, guest@example.org\n" + orgBlockLink + "http://localhost:8090/calendar?id=" + in + "&m=2026-11"
 	if g.Description != want {
 		t.Fatalf("description:\n%q\nwant\n%q", g.Description, want)
 	}
@@ -95,7 +95,7 @@ func TestOrgInvitesTitlePrefixAndGuestBlock(t *testing.T) {
 	}
 	// External: the neutral club prefix and no guest list, since partners see both (Q-3).
 	x, _ := f.event("external", e.orgGoogleID(ex))
-	if x.Summary != "[CSEED] Meeting with Acme" || x.Description != "Bring the deck." {
+	if x.Summary != "[CSEED] Meeting with Acme" || stripOrgBlock(x.Description) != "Bring the deck." || !strings.Contains(x.Description, orgBlockLink) {
 		t.Fatalf("external: %q %q", x.Summary, x.Description)
 	}
 	// A pull strips both, so they never reach the dashboard.

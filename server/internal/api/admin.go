@@ -255,6 +255,7 @@ func (c *Ctx) adminUserUpdate() error {
 		return err
 	}
 	c.S.kickAccessSync()
+	c.S.kickOrgCalendar()
 	writeJSON(c.W, 200, map[string]any{"user": out})
 	return nil
 }

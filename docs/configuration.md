@@ -191,7 +191,12 @@ backup of each month (or ISO week) the sidecar publishes `dashboard-<YYYY-MM>.db
 (or `dashboard-<YYYY>-W<ww>.db.gz.age`) plus a sha256 manifest to `drive-outbox/` beside
 the database, and the dashboard uploads it to `Backups/monthly` (or `Backups/weekly`)
 using the app's Drive connection, keeping the newest 12 copies in that folder and alerting
-on stuck or failed uploads. Retention looks only at the folder of the current schedule:
+on failed uploads. `drive-backup-stuck` fires only for snapshots older than 36 hours
+that remain queued because Drive is disconnected or the current pass's upload failed.
+An old snapshot that uploads successfully does not trigger it, even if retention fails
+and the pair stays in the outbox for retry; retention failures have their own alert.
+Permanent upload failures are alerted and set aside, rather than reported as stuck.
+Retention looks only at the folder of the current schedule:
 copies in `Backups/daily` (written before 0.19.0) and in the folder of a schedule no
 longer chosen are never deleted; remove them by hand in Drive when you no longer want
 them. `dashboard drive-backup list` and `dashboard drive-backup restore` (both take

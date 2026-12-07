@@ -28,6 +28,9 @@ func (q *Queries) DisconnectOrgGoogle(ctx context.Context) error {
 	return err
 }
 func (q *Queries) ResetOrgGoogle(ctx context.Context) error {
+	if err := q.Exec(ctx, `UPDATE officer_calendars SET next_attempt_at=0`); err != nil {
+		return err
+	}
 	_, err := q.q.ExecContext(ctx, `UPDATE org_calendars SET google_calendar_id=NULL; DELETE FROM org_cal_sync_state; DELETE FROM org_cal_overrides; UPDATE org_cal_events SET google_event_id=NULL,google_etag=NULL,google_calendar_key=NULL,pushed_hash=NULL,invite_hash=NULL WHERE origin='dashboard'; UPDATE org_cal_events SET deleted_at=coalesce(deleted_at,CAST(unixepoch('subsec')*1000 AS INTEGER)) WHERE origin='inbound'; DELETE FROM org_cal_channels; DELETE FROM org_cal_old_channels; UPDATE org_cal_inbox_state SET sync_token=NULL; INSERT INTO org_cal_outbox(event_id,revision) SELECT id,revision FROM org_cal_events WHERE deleted_at IS NULL AND origin='dashboard' ON CONFLICT(event_id) DO UPDATE SET revision=excluded.revision,attempts=0,next_attempt_at=0;`)
 	return err
 }
@@ -101,6 +104,9 @@ type OrgPushResult struct {
 }
 
 func (q *Queries) FinishOrgJob(ctx context.Context, j OrgCalendarJob, r OrgPushResult) error {
+	if err := q.Exec(ctx, `DELETE FROM org_cal_guest_changes WHERE event_id=? AND revision<=?`, j.EventID, j.Revision); err != nil {
+		return err
+	}
 	// Metadata may be recorded after a concurrent edit; acknowledge only the sent revision.
 	if r.ID != "" {
 		if _, err := q.q.ExecContext(ctx, `UPDATE org_cal_events SET google_event_id=?,google_etag=?,google_calendar_key=coalesce(nullif(?,''),google_calendar_key,calendar_key),pushed_hash=nullif(?,''),invite_hash=coalesce(?,invite_hash) WHERE id=?`, r.ID, r.ETag, r.CalendarKey, r.PushedHash, r.InviteHash, j.EventID); err != nil {
@@ -159,7 +165,7 @@ func (q *Queries) OrgACLGeneration(ctx context.Context) (int64, error) {
 const orgInviteeJoin = `(i.kind='user' AND i.ref=u.id) OR (i.kind='subteam' AND EXISTS(SELECT 1 FROM officer_subteams p WHERE p.user_id=u.id AND p.subteam_id=i.ref)) OR i.kind='all'`
 
 // orgInviteAddress is where an officer's invites go: their calendar email, else their account email.
-const orgInviteAddress = `coalesce(u.calendar_email, lower(trim(u.email)))`
+const orgInviteAddress = `CASE WHEN u.calendar_mode='calendar' THEN coalesce((SELECT google_calendar_id FROM officer_calendars WHERE user_id=u.id),'') ELSE coalesce(u.calendar_email, lower(trim(u.email))) END`
 
 // OrgInviteeEmails expands invitees against the live roster when a job is sent: each
 // officer's invite address plus the plain email rows, sorted and unique.

@@ -17,6 +17,7 @@ import { useApi } from '../../lib/api/useApi';
 import { ErrorState, Loading } from '../components/states';
 import { ProfileForm } from './ProfileForm';
 import { CalendarInvitesPanel } from './CalendarInvitesPanel';
+import { OfficerCalendarsPanel } from './OfficerCalendarsPanel';
 import { AgentsPanel } from './AgentsPanel';
 import { safeImageUrl } from '../../lib/url';
 import { startTour } from '../tour/startTour';
@@ -168,9 +169,10 @@ export default function SettingsView({ me, helloMedia }: { me: CurrentUser; hell
       </Section>
       <ClubLinksPanel me={me} />
 
-      <Section title="Calendar" id="calendar" attention={!calendar && calendarState.status === "error" ? "Calendar settings unavailable" : undefined} summary={calendar?.effectiveEmail ? `Invitations to ${calendar.effectiveEmail}` : "Calendar invitations"}>
+      <Section title="Calendar" id="calendar" attention={!calendar && calendarState.status === "error" ? "Calendar settings unavailable" : undefined} summary={calendar?.mode === "calendar" ? `CSEED calendar - ${calendar.calendarState}` : calendar?.effectiveEmail ? `Invitations to ${calendar.effectiveEmail}` : "Calendar invitations"}>
         <CalendarInvitesPanel onState={setCalendar} />
       </Section>
+      {can(me,'manage_connections') && <Section title="Officer calendars" id="officer-calendars" summary="Delivery modes, calendar health and repair"><OfficerCalendarsPanel /></Section>}
       {discordManager && (
         <Section title="Discord" id="discord" attention={!discord && discordState.status === "error" ? "Discord settings unavailable" : undefined} summary={discord ? discordSummary(discord) : "Channel posts, direct messages and host alerts"}>
           <DiscordPanel onChange={setDiscord} />

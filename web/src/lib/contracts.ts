@@ -1471,13 +1471,19 @@ export const OnboardingCompleteResponse = z.object({ user: CurrentUser, onboardi
  * address for calendar invites; effectiveEmail: the one invitations go to. retiredGoogle: set for people whose personal
  * Google Calendar sync the 0.21 upgrade disconnected (a one-time notice); null otherwise.
  */
+export const CalendarMode = z.enum(['invites', 'calendar']);
+export const PersonalCalendarState = z.enum(['creating', 'ready', 'problem', 'offboarded', 'deleted']);
+export const OfficerCalendar = z.object({ userId: Id, name: z.string(), mode: CalendarMode, active: z.boolean(), email: z.string().nullable(), googleCalendarId: z.string().nullable(), sharedTo: z.string().nullable(), state: PersonalCalendarState, offboardedAt: z.number().nullable(), deleteAfter: z.number().nullable() });
+export const OfficerCalendarsResponse = z.object({ officers: z.array(OfficerCalendar) });
+export const OrgRSVPRequest = z.object({status: z.enum(['accepted','declined','tentative'])});
 export const CalendarSettings = z.object({
+  mode: CalendarMode, calendarState: PersonalCalendarState,
   accountEmail: z.string().nullable(), calendarEmail: z.string().nullable(), effectiveEmail: z.string().nullable(),
   retiredGoogle: z.object({ accountEmail: z.string().nullable(), retiredAt: IsoDateTime }).nullable(),
 });
 export type CalendarSettings = z.infer<typeof CalendarSettings>;
 /** calendarEmail: null (or the account email) means "use my account email". */
-export const CalendarEmailRequest = z.object({ calendarEmail: z.string().trim().email().max(254).nullable() });
+export const CalendarEmailRequest = z.object({ calendarEmail: z.string().trim().email().max(254).nullable().optional(), mode: CalendarMode.optional() }).refine((v) => v.calendarEmail !== undefined || v.mode !== undefined, {message: 'Choose a mode or calendar email'});
 
 // ───────────────────────────── Design requests ─────────────────────────────
 // One board everyone sees. Members of a team that handles design requests (and director+) assign and move work;
@@ -1999,6 +2005,9 @@ export const DriveRootRequest = z.object({ folderId: z.string().trim().min(1).ma
 export type DriveRootRequest = z.infer<typeof DriveRootRequest>;
 
 export const ENDPOINTS = {
+  orgRSVP: {method:'POST', path:'/api/orgcal/events/:id/rsvp', auth:'officer', body:OrgRSVPRequest, response:OkResponse},
+  officerCalendars: {method:'GET', path:'/api/settings/officer-calendars', auth:'manage_connections', response:OfficerCalendarsResponse},
+  repairOfficerCalendar: {method:'POST', path:'/api/settings/officer-calendars/:id/repair', auth:'manage_connections', response:OkResponse},
   orgCalendars: {method:'GET', path:'/api/orgcal/calendars', auth:'officer', response:OrgCalendarsResponse},
   orgEvents: {method:'GET', path:'/api/orgcal/events', auth:'officer', query:OrgEventsQuery, response:OrgEventsResponse},
   orgEventCreate: {method:'POST', path:'/api/orgcal/events', auth:'officer', body:OrgEventWriteRequest, response:OrgEventResponse},

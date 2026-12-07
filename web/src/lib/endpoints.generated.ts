@@ -2,6 +2,9 @@
 import type { EndpointName } from './contracts';
 
 const ENDPOINTS: Record<EndpointName, { method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string }> = {
+  orgRSVP: { method: 'POST', path: '/api/orgcal/events/:id/rsvp' },
+  officerCalendars: { method: 'GET', path: '/api/settings/officer-calendars' },
+  repairOfficerCalendar: { method: 'POST', path: '/api/settings/officer-calendars/:id/repair' },
   orgCalendars: { method: 'GET', path: '/api/orgcal/calendars' },
   orgEvents: { method: 'GET', path: '/api/orgcal/events' },
   orgEventCreate: { method: 'POST', path: '/api/orgcal/events' },

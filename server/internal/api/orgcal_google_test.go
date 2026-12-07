@@ -23,6 +23,8 @@ type orgRequest struct {
 	IfMatch             string
 }
 type orgFake struct {
+	personal                 map[string]map[string]any
+	personalACL              map[string]orgcal.ACL
 	mu                       sync.Mutex
 	requests                 []orgRequest
 	events                   map[string][]orgcal.Event
@@ -139,8 +141,71 @@ func (f *orgFake) serve(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/calendars" {
 		name, _ := b["summary"].(string)
 		id := map[string]string{"Internal Meetings": "internal", "External Meetings": "external", "Weekly Programs": "programs", "Events": "events"}[name]
+		if strings.HasPrefix(name, "CSEED – ") {
+			if f.personal == nil {
+				f.personal = map[string]map[string]any{}
+				f.personalACL = map[string]orgcal.ACL{}
+			}
+			id = fmt.Sprintf("personal-%d@group.calendar.google.com", len(f.personal)+1)
+			f.personal[id] = b
+		}
 		_, _ = fmt.Fprintf(w, `{"id":%q}`, id)
 		return
+	}
+	if r.URL.Path == "/users/me/calendarList" {
+		items := []map[string]any{}
+		for id, v := range f.personal {
+			items = append(items, map[string]any{"id": id, "description": v["description"]})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
+		return
+	}
+	pp := strings.Split(r.URL.Path, "/")
+	if len(pp) >= 3 && strings.HasPrefix(pp[2], "personal-") {
+		id := pp[2]
+		if len(pp) == 3 {
+			v, ok := f.personal[id]
+			if !ok {
+				w.WriteHeader(404)
+				return
+			}
+			if r.Method == "DELETE" {
+				delete(f.personal, id)
+				w.WriteHeader(204)
+				return
+			}
+			if r.Method == "PATCH" {
+				v["summary"] = b["summary"]
+			}
+			_ = json.NewEncoder(w).Encode(v)
+			return
+		}
+		if pp[3] == "acl" {
+			if f.failACLInsert {
+				w.WriteHeader(400)
+				return
+			}
+			if r.Method == "GET" {
+				items := []orgcal.ACL{}
+				if a, ok := f.personalACL[id]; ok {
+					items = append(items, a)
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
+				return
+			}
+			if r.Method == "DELETE" {
+				delete(f.personalACL, id)
+				w.WriteHeader(204)
+				return
+			}
+			var a orgcal.ACL
+			raw, _ := json.Marshal(b)
+			_ = json.Unmarshal(raw, &a)
+			a.ID = "reader-rule"
+			f.personalACL[id] = a
+			_ = json.NewEncoder(w).Encode(a)
+			return
+		}
 	}
 	if strings.HasSuffix(r.URL.Path, "/acl") && r.Method == "GET" {
 		acl := f.acl
@@ -375,7 +440,7 @@ func TestOrgCalendarGoogleBootstrapDeliveryACLAndDelete(t *testing.T) {
 		if r.Path == "/calendars/external/events" && r.Method == "POST" {
 			pushed = true
 			// External carries the neutral club prefix and no guest list (Q-3).
-			if r.Query != "sendUpdates=all" || r.Body["summary"] != "[CSEED] [Tentative] Meeting" || r.Body["description"] != "" {
+			if r.Query != "sendUpdates=all" || r.Body["summary"] != "[CSEED] [Tentative] Meeting" || !strings.Contains(r.Body["description"].(string), orgBlockLink) || strings.Contains(r.Body["description"].(string), "No reply (") {
 				t.Error(r)
 			}
 			start := r.Body["start"].(map[string]any)

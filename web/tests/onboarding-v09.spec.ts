@@ -48,7 +48,7 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   await expect(page.locator('#step-title')).toBeFocused();
   // An ordered stepper of six named steps: the five saved stages and the review.
   await expect(page.locator('ol.onb-progress > li')).toHaveCount(5);
-  await expect(page.locator('ol.onb-progress > li')).toHaveText([/Details\s*Current/, /About you\s*Not started/, /Your role\s*Not started/, /Widgets\s*Not started/, /Review\s*Not started/]);
+  await expect(page.locator('ol.onb-progress > li')).toHaveText([/Details\s*Current/, /About you\s*Not started/, /Your role\s*Not started/, /Calendar & widgets\s*Not started/, /Review\s*Not started/]);
   await expect(page.locator('#step-title')).toHaveText('Your details');
   await expect(page.locator('[data-step-required]')).toContainText('a phone number and your birthday');
   await expect(page.locator('[data-onb-user]')).toHaveText('Signed in as Quinn Intake');
@@ -88,7 +88,12 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   await stage(page, 3);
   await expect(page.locator('#pf-title')).toHaveValue('Outreach lead');
   await next(page);
-  await stage(page, 4); // Home widgets: there is no calendar step, invitations need no setup
+  await stage(page, 4); // Calendar delivery is a field alongside Home widgets.
+  const calendar = page.locator('[data-calendar-invites]');
+  await expect(calendar.getByRole('radio', {name: /^Invites /})).toBeChecked();
+  await calendar.getByRole('radio', {name: /^CSEED calendar/}).check();
+  await expect(calendar).toContainText('Calendar choice saved.');
+  expect((await (await page.request.get('/api/me/calendar')).json()).mode).toBe('calendar');
   await expect(page.locator('[data-onb-next]')).toHaveText('Continue');
   await next(page);
 
@@ -102,6 +107,7 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   await expect(page.locator('[data-onb-summary="about"]')).toContainText('they/them');
   await expect(page.locator('[data-onb-summary="role"]')).toContainText('Outreach lead');
   await expect(page.locator('[data-onb-summary="calendar"]')).toHaveCount(0);
+  await expect(page.locator('[data-onb-summary="widgets"]')).toContainText('Calendar: CSEED calendar');
   await page.locator('[data-onb-edit="2"]').click();
   await stage(page, 2);
   await expect(page.locator('[data-onb-next]')).toHaveText('Save and return to review');

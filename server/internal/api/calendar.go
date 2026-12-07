@@ -19,6 +19,8 @@ import (
 // personal Google sync and .ics delivery were retired in 0.21: meetings, programs and
 // Events come as Google Calendar invitations from the org account instead.
 type CalendarSettings struct {
+	Mode          string `json:"mode"`
+	CalendarState string `json:"calendarState"`
 	// AccountEmail is the person's account email; CalendarEmail the optional address for
 	// calendar invites; EffectiveEmail the one the org calendar invites.
 	AccountEmail   *string `json:"accountEmail"`
@@ -37,6 +39,11 @@ type RetiredGoogle struct {
 
 func (c *Ctx) calendarSettings(ctx context.Context, q *store.Queries, userID string) (*CalendarSettings, error) {
 	out := &CalendarSettings{}
+	pc, err := q.OfficerCalendar(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out.Mode, out.CalendarState = pc.Mode, pc.State
 	u, err := q.UserByID(ctx, userID)
 	if err != nil {
 		return nil, err
@@ -81,13 +88,17 @@ func (c *Ctx) calendarPut() error {
 	if err != nil {
 		return err
 	}
-	var email validate.Field[string]
+	var email, mode validate.Field[string]
 	if err := c.jsonBody(func(r *validate.Reader) {
-		email = r.Str("calendarEmail", validate.S{Req: true, Null: true, Trim: true, Format: "email", Max: 254})
+		email = r.Str("calendarEmail", validate.S{Null: true, Trim: true, Format: "email", Max: 254})
+		mode = r.Str("mode", validate.S{Enum: []string{"invites", "calendar"}})
 	}); err != nil {
 		return err
 	}
 	ctx := c.Context()
+	if !email.Set && !mode.Set {
+		return badRequest("Choose a mode or calendar email")
+	}
 	var next *string
 	if !email.Null && email.V != "" {
 		v := strings.ToLower(email.V)
@@ -95,12 +106,29 @@ func (c *Ctx) calendarPut() error {
 	}
 	var out *CalendarSettings
 	err = c.S.db.Write(ctx, func(q *store.Queries) error {
+		old, err := q.OfficerCalendar(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		if mode.Set && mode.V != old.Mode {
+			if err = q.SetCalendarMode(ctx, u.ID, mode.V); err != nil {
+				return err
+			}
+			if err = c.S.queueOfficerSwaps(ctx, q, *old); err != nil {
+				return err
+			}
+			if err = c.audit(ctx, q, "calendar.mode_changed", "user", u.ID, map[string]any{"mode": old.Mode}, map[string]any{"mode": mode.V}); err != nil {
+				return err
+			}
+		}
 		before, err := q.UserCalendarEmail(ctx, u.ID)
 		if err != nil {
 			return err
 		}
-		if err = q.SetCalendarEmail(ctx, u.ID, next); err != nil {
-			return err
+		if email.Set {
+			if err = q.SetCalendarEmail(ctx, u.ID, next); err != nil {
+				return err
+			}
 		}
 		after, err := q.UserCalendarEmail(ctx, u.ID)
 		if err != nil {

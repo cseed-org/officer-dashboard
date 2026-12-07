@@ -1,7 +1,7 @@
 import { markGreetingSignedOut } from '../views/home/browserGreeting';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError } from '../../lib/api/client';
-import type { OnboardingState, ProfileResponse, WidgetPlacement, CurrentUser } from '../../lib/contracts';
+import type { CalendarSettings, OnboardingState, ProfileResponse, WidgetPlacement, CurrentUser } from '../../lib/contracts';
 import { clearCachedSession } from '../../lib/session';
 import { applyChoices, choiceOf, layoutForChoices, onboardingChoices } from '../widgets/catalog';
 import { ProfileForm, type ProfileFormHandle, type ProfileSection } from '../views/ProfileForm';
@@ -11,13 +11,13 @@ import { signInUsesText } from '../../lib/accessEmail';
 import { WelcomeIntro, type HelloMedia } from '../onboarding/WelcomeIntro';
 import { LogoImages, ShellLogo } from '../onboarding/LogoMark';
 import { OFF_CLASS, rememberIntro, seenIntro } from '../onboarding/introEarly';
+import { CalendarInvitesPanel } from '../views/CalendarInvitesPanel';
 
 /**
  * First sign-in (and, once, for accounts from before V0.9): the welcome intro, then the intake
  * in four saved stages and a review. Stages 1 to 3 are the profile (your details, about
  * you, your role), 4 is the optional Home widgets, and Review lists everything with an Edit
- * action per section before finishing. Calendar invitations need no setup: the org calendar
- * invites the account email (Settings can change it). Each stage saves when you leave it
+ * action per section before finishing. Calendar delivery is chosen alongside widgets (and can change later in Settings). Each stage saves when you leave it
  * and the place is saved too (stages 1 to 4; Review resumes at stage 4), so the flow
  * resumes where it stopped, from any browser, however long ago the invitation was. The intro
  * ends on the header logo, which stays put while the stages appear.
@@ -26,7 +26,7 @@ const STEPS: StepItem[] = [
   { key: 'required', name: 'Details' },
   { key: 'about', name: 'About you' },
   { key: 'role', name: 'Your role' },
-  { key: 'widgets', name: 'Widgets' },
+  { key: 'widgets', name: 'Calendar & widgets' },
   { key: 'review', name: 'Review' },
 ];
 /** The stages the server saves a place for. */
@@ -129,6 +129,8 @@ function Unavailable() {
 }
 
 function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hideLogo: boolean; onIntroStart: (on: boolean, userId?: string) => void }) {
+  const [calendarChoice,setCalendarChoice] = useState<CalendarSettings|null>(null);
+  useEffect(() => { void api('calendarGet').then(setCalendarChoice,()=>{}); }, []);
   const [unavailable, setUnavailable] = useState(false);
   const [data, setData] = useState<Loaded | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -411,6 +413,10 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
   let body: preact.ComponentChildren = null;
   if (step === 4)
     body = (
+      <>
+      <StepSection title="Calendar delivery">
+        <CalendarInvitesPanel onState={setCalendarChoice} />
+      </StepSection>
       <StepSection title="Widgets on your Home page">
         <div class="onb-form">
           <fieldset class="fieldset">
@@ -439,6 +445,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
           </p>
         </div>
       </StepSection>
+      </>
     );
   if (step === REVIEW)
     body = (
@@ -482,6 +489,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
           </dl>
         </StepSection>
         <StepSection title={<>Home widgets <span class="onb-count">({picked.size})</span></>} action={editAction(4, 'home widgets')} data-onb-summary="widgets">
+          <p class="onb-sec-note">Calendar: {calendarChoice?.mode === 'calendar' ? 'CSEED calendar' : 'Invites'}. Change this with your widgets or later in Settings.</p>
           <p class="onb-sec-note" style={{ color: 'var(--text)' }}>
             {picked.size ? onboardingChoices.filter((w) => picked.has(w.id)).map((w) => w.title).join(', ') : <span class="review-empty">None selected</span>}
           </p>

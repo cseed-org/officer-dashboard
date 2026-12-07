@@ -1,9 +1,9 @@
 import type { ComponentChildren } from 'preact';
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { api } from '../../../lib/api/client';
 import { addDays, longDay, pacificParts, timeRange } from '../../../lib/calendar';
 import type { CalendarFeedItem, CalendarFeedSource, OrgCalendar, OrgCalendarEvent, OrgInvitee } from '../../../lib/contracts';
-import { rangeText, reminderText, repeatText } from '../../../lib/orgcal';
+import { canRSVP, occurrenceKey, rangeText, reminderText, repeatText } from '../../../lib/orgcal';
 import { internalPath } from '../../../lib/url';
 import { effectiveTimezone } from '../../../lib/timezone';
 import { errorMessage, Notice } from '../../components/states';
@@ -104,6 +104,7 @@ export function ItemCard({
         <Fact label="Email invitations">{e.sendInvites ? 'On: Google emails guests' : 'Off: guests are added silently'}</Fact>
       </dl>
       {e.description && <p class="orgcal-desc">{e.description}</p>}
+      {canRSVP(e) && <RSVPButtons key={occurrenceKey(e)} event={e} onChanged={onChanged} />}
       {locked ? (
         <>
           <Notice tone="info">
@@ -159,7 +160,7 @@ function Answers({ event: e }: { event: OrgCalendarEvent }) {
           <span class={`badge badge--${ANSWER[e.myStatus].tone}`} data-my-status={e.myStatus}>
             {ANSWER[e.myStatus].label}
           </span>{' '}
-          <span class="muted small">Answer from the invitation in your calendar.</span>
+          {e.origin === 'inbound' && <span class="muted small">Answer from the invitation in your calendar.</span>}
         </Fact>
       )}
       <Fact label="Answers">
@@ -183,6 +184,22 @@ function Answers({ event: e }: { event: OrgCalendarEvent }) {
       </Fact>
     </>
   );
+}
+
+function RSVPButtons({event:e,onChanged}:{event:OrgCalendarEvent;onChanged?: (e:OrgCalendarEvent)=>void}) {
+  const [busy,setBusy]=useState(false);
+  const [status,setStatus]=useState(e.myStatus);
+  useEffect(()=>setStatus(e.myStatus),[e.myStatus]); // a pull can change the answer while the card is open
+  const [error,setError]=useState<string|null>(null);
+  const answer=async(status:'accepted'|'declined'|'tentative')=>{
+    setBusy(true);setError(null);
+    try{await api('orgRSVP',{params:{id:e.id},body:{status}});setStatus(status);onChanged?.({...e,myStatus:status});}
+    catch(err){setError(errorMessage(err));}finally{setBusy(false);}
+  };
+  return <div class="stack stack--tight" data-rsvp-buttons>
+    <p class="field-label">Your answer</p><div class="action-row">{([['accepted','Going'],['declined','Not going'],['tentative','Maybe']] as const).map(([value,label])=><button type="button" class="btn" aria-pressed={status===value} disabled={busy} onClick={()=>void answer(value)}>{label}</button>)}</div>
+    {error&&<Notice tone="negative">{error}</Notice>}
+  </div>;
 }
 
 function Invitees({ list }: { list: OrgInvitee[] }) {

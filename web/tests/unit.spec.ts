@@ -11,7 +11,7 @@ import { migrateLayout, moveTo, nearestSize } from '../src/ui/widgets/layout';
 import { defaultWidgetLayout, layoutForChoices } from '../src/ui/widgets/catalog';
 import { mergeActivity } from '../src/ui/components/LoadHistory';
 import { byDay, clipSpan, entryDays, hourRange, overlapLanes, type CalEntry } from '../src/ui/components/calendar/layout';
-import { buildRepeat, occurrenceKey, orgEntry, overlayEntry, overlayGroups, overlayTitle, parseRepeat, periodFromParams, periodParams, prefill, readToggles, stepView, viewRange } from '../src/lib/orgcal';
+import { buildRepeat, canRSVP, occurrenceKey, orgEntry, overlayEntry, overlayGroups, overlayTitle, parseRepeat, periodFromParams, periodParams, prefill, readToggles, stepView, viewRange } from '../src/lib/orgcal';
 import type { OrgCalendarEvent } from '../src/lib/contracts';
 import { orgDateOf } from '../src/lib/orgcal';
 import { draftOf, meetingBody } from '../src/ui/views/calendar/meeting';
@@ -407,6 +407,17 @@ const orgEvent = (over: Partial<OrgCalendarEvent>): OrgCalendarEvent => ({
   allDay: false, tentativeFrom: null, tentativeTo: null, rrule: null, seriesStartsAt: null, seriesEndsAt: null, reminders: [], sendInvites: false, invitees: [], sourceKind: 'manual', sourceId: null, sourceHref: null,
   googleEventId: null, googleEtag: null, createdBy: null, updatedBy: null, createdAt: 0, updatedAt: 0,
   origin: 'dashboard', organizerEmail: null, guestsCanInvite: false, attendees: [], myStatus: null, ...over,
+});
+
+test('org calendar: RSVP buttons only where the server accepts an answer', () => {
+  expect(canRSVP(orgEvent({ myStatus: 'needsAction' }))).toBe(true);
+  expect(canRSVP(orgEvent({ myStatus: null }))).toBe(false);
+  expect(canRSVP(orgEvent({ myStatus: 'accepted', origin: 'inbound' }))).toBe(false);
+  // Draft and tentative Events hold their invites (orgInvitesHeld), so orgRSVP refuses them.
+  expect(canRSVP(orgEvent({ myStatus: 'needsAction', sourceKind: 'event', startsAt: null, endsAt: null, tentativeFrom: '2027-03-01', tentativeTo: '2027-03-05' }))).toBe(false);
+  expect(canRSVP(orgEvent({ myStatus: 'needsAction', sourceKind: 'event', title: '[Draft] Gala' }))).toBe(false);
+  expect(canRSVP(orgEvent({ myStatus: 'needsAction', sourceKind: 'event', title: 'Gala' }))).toBe(true);
+  expect(canRSVP(orgEvent({ myStatus: 'needsAction', title: '[Draft] Sync' }))).toBe(true);
 });
 
 test('calendar layout: overlapping blocks share columns; separate clusters stay full width', () => {
