@@ -18,6 +18,18 @@ const loadEditor = () => (loading ??= import('./editor'));
 
 export const PLACEHOLDER = 'Write something, or type / for commands';
 
+/** A wrapping label's own words (its .field-label, or its direct text), not the editor's. */
+function labelText(label: HTMLLabelElement): string {
+  const own = label.querySelector(':scope > .field-label')?.textContent;
+  if (own) return own.trim();
+  return [...label.childNodes]
+    .filter((n) => n.nodeType === 3)
+    .map((n) => n.textContent)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export interface RichTextProps {
   value?: string;
   defaultValue?: string | null;
@@ -72,8 +84,12 @@ export function RichText(props: RichTextProps) {
   const menuId = useId();
   const submitter = useRef<HTMLElement | null>(null);
 
+  // Values this editor sent up that the parent has not echoed back yet. A render can carry an
+  // older one while typing runs ahead of it; that is an echo, not a new value to load.
+  const echoes = useRef<string[]>([]);
   const emit = (md: string) => {
     latest.current = md;
+    if (controlled) echoes.current.push(md);
     setLen(md.length);
     if (!controlled) setOwn(md);
     cb.current?.(md);
@@ -95,12 +111,13 @@ export function RichText(props: RichTextProps) {
     if (props['aria-invalid'] === true || props['aria-invalid'] === 'true' || problem) a['aria-invalid'] = 'true';
     if (props['aria-label']) a['aria-label'] = props['aria-label'];
     if (props.required) a['aria-required'] = 'true';
-    // A <label for> or a wrapping <label> names the editor, and clicking it focuses the editor.
-    const label = (props.id && document.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(props.id)}"]`)) || root.current?.closest('label');
-    if (label && !props['aria-label']) {
-      label.id ||= `${props.id ?? menuId}-label`;
-      a['aria-labelledby'] = label.id;
-    }
+    // A <label for> names the editor; a wrapping <label> lends its own text.
+    const forLabel = props.id ? document.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(props.id)}"]`) : null;
+    const wrap = root.current?.closest('label');
+    if (!props['aria-label'] && forLabel) {
+      forLabel.id ||= `${props.id}-label`;
+      a['aria-labelledby'] = forLabel.id;
+    } else if (!props['aria-label'] && wrap) a['aria-label'] = labelText(wrap);
     a['aria-placeholder'] = props.placeholder ?? PLACEHOLDER;
     return a;
   };
@@ -145,17 +162,18 @@ export function RichText(props: RichTextProps) {
     };
   }, []);
 
-  // A label outside the editor focuses it, as it would a textarea.
+  // Clicking the field's label focuses the editor, as it would a textarea. A wrapping <label>
+  // must not pass clicks on to a checkbox or button inside the editor either.
   useEffect(() => {
     if (!ready) return;
-    const label = (props.id && document.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(props.id)}"]`)) || null;
-    if (!label) return;
+    const forLabel = props.id ? document.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(props.id)}"]`) : null;
+    const labels = [forLabel, root.current?.closest('label') ?? null].filter((l): l is HTMLLabelElement => !!l);
     const go = (e: MouseEvent) => {
       e.preventDefault();
-      ed.current?.focus();
+      if (!root.current?.contains(e.target as Node)) ed.current?.focus();
     };
-    label.addEventListener('click', go);
-    return () => label.removeEventListener('click', go);
+    labels.forEach((l) => l.addEventListener('click', go));
+    return () => labels.forEach((l) => l.removeEventListener('click', go));
   }, [ready, props.id]);
 
   useLayoutEffect(() => {
@@ -171,8 +189,14 @@ export function RichText(props: RichTextProps) {
   }, [ready, props.id, props['aria-describedby'], props['aria-invalid'], props.disabled, problem, menu?.s.index, !!menu]);
 
   // The parent replaced the value (loaded a record, or cleared the field after a save).
-  useEffect(() => {
-    if (!controlled || props.value === latest.current) return;
+  useLayoutEffect(() => {
+    if (!controlled) return;
+    if (props.value === latest.current) {
+      echoes.current = [];
+      return;
+    }
+    if (echoes.current.includes(props.value!)) return;
+    echoes.current = [];
     latest.current = props.value!;
     baseline.current = props.value!;
     setLen(props.value!.length);

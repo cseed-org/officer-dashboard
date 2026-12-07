@@ -199,6 +199,18 @@ function isBareLink(mark: Mark, parent: Node, index: number) {
 
 type S = MarkdownSerializerState & { bare?: boolean };
 
+/**
+ * Two lists of the same kind in a row (a bullet list, then a checklist) would read back as
+ * one list. Every other such list uses the other marker (`*`, or `)` for numbers), which
+ * CommonMark treats as a new list, with one blank line between instead of the default two.
+ */
+function nextToSameList(state: MarkdownSerializerState, node: Node, parent: Node, index: number): boolean {
+  let run = 0;
+  while (index - run > 0 && parent.child(index - run - 1).type === node.type) run++;
+  if (run) (state as unknown as { flushClose(size: number): void }).flushClose(2);
+  return run % 2 === 1;
+}
+
 export const serializer = new MarkdownSerializer(
   {
     blockquote: (state, node) => state.wrapBlock('> ', null, node, () => state.renderContent(node)),
@@ -220,13 +232,17 @@ export const serializer = new MarkdownSerializer(
       state.write('---');
       state.closeBlock(node);
     },
-    bullet_list: (state, node) => state.renderList(node, '  ', () => '- '),
-    ordered_list: (state, node) => {
+    bullet_list: (state, node, parent, index) => {
+      const mark = nextToSameList(state, node, parent, index) ? '* ' : '- ';
+      state.renderList(node, '  ', () => mark);
+    },
+    ordered_list: (state, node, parent, index) => {
+      const delim = nextToSameList(state, node, parent, index) ? ') ' : '. ';
       const start = node.attrs.order ?? 1;
       const w = String(start + node.childCount - 1).length;
       state.renderList(node, ' '.repeat(w + 2), (i) => {
         const n = String(start + i);
-        return ' '.repeat(w - n.length) + n + '. ';
+        return ' '.repeat(w - n.length) + n + delim;
       });
     },
     list_item: (state, node) => {

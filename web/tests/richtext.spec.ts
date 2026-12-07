@@ -14,7 +14,6 @@ const fresh = (md = '') => {
   const state = EditorState.create({ doc: parseMarkdown(md), plugins: [slashPlugin()] });
   return state.apply(state.tr.setSelection(TextSelection.atEnd(state.doc)));
 };
-const shape = (s: EditorState) => s.doc.toJSON();
 
 test.describe('Markdown storage', () => {
   test('every essential block and mark round-trips without loss', () => {
@@ -33,6 +32,23 @@ test.describe('Markdown storage', () => {
       '```js\nconst a = 1;\n```',
     ].join('\n\n');
     expect(toMarkdown(parseMarkdown(md))).toBe(md);
+  });
+
+  test('a list right after another of its kind stays a separate list', () => {
+    const { nodes } = schema;
+    const item = (text: string, checked: boolean | null = null) => nodes.list_item!.create({ checked }, nodes.paragraph!.create(null, schema.text(text)));
+    const doc = nodes.doc!.create(null, [
+      nodes.bullet_list!.create({ tight: true }, [item('AI tools'), item('Hiring')]),
+      nodes.bullet_list!.create({ tight: true }, [item('Send the date', false)]),
+      nodes.bullet_list!.create({ tight: true }, [item('Third')]),
+      nodes.ordered_list!.create({ tight: true }, [item('one')]),
+      nodes.ordered_list!.create({ tight: true, order: 2 }, [item('two')]),
+    ]);
+    const md = toMarkdown(doc);
+    expect(md).toBe(['- AI tools\n- Hiring', '* [ ] Send the date', '- Third', '1. one', '2) two'].join('\n\n'));
+    const back = parseMarkdown(md);
+    expect(back.childCount).toBe(5);
+    expect(toMarkdown(back)).toBe(md);
   });
 
   test('real old plain-text values stay as they were: line breaks, bare URLs and emails', () => {
