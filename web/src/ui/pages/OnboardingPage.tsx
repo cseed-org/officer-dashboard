@@ -16,7 +16,7 @@ import { CalendarInvitesPanel } from '../views/CalendarInvitesPanel';
 /**
  * First sign-in (and, once, for accounts from before V0.9): the welcome intro, then the intake
  * in four saved stages and a review. Stages 1 to 3 are the profile (your details, about
- * you, your role), 4 is the optional Home widgets, and Review lists everything with an Edit
+ * you, your role), 4 is the optional Calendar and widgets, and Review lists everything with an Edit
  * action per section before finishing. Calendar delivery is chosen alongside widgets (and can change later in Settings). Each stage saves when you leave it
  * and the place is saved too (stages 1 to 4; Review resumes at stage 4), so the flow
  * resumes where it stopped, from any browser, however long ago the invitation was. The intro
@@ -488,7 +488,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
             <dd>{p?.startTerm ?? ob.startTerm}</dd>
           </dl>
         </StepSection>
-        <StepSection title={<>Home widgets <span class="onb-count">({picked.size})</span></>} action={editAction(4, 'home widgets')} data-onb-summary="widgets">
+        <StepSection title={<>Calendar and widgets <span class="onb-count">({picked.size})</span></>} action={editAction(4, 'calendar and widgets')} data-onb-summary="widgets">
           {calendarChoice?.calendarModeAvailable && <p class="onb-sec-note">Calendar: {calendarChoice?.mode === 'calendar' ? 'Your own CSEED calendar' : 'Email invites'}. Change this with your widgets or later in Settings.</p>}
           <p class="onb-sec-note" style={{ color: 'var(--text)' }}>
             {picked.size ? onboardingChoices.filter((w) => picked.has(w.id)).map((w) => w.title).join(', ') : <span class="review-empty">None selected</span>}
