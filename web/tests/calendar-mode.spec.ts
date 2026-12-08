@@ -111,6 +111,24 @@ for(const theme of ['light','dark'] as const) {
     } finally {await page.request.delete(`/api/orgcal/events/${event.id}`);}
   });
 
+  test(`an answer survives a reload right after the click (${theme})`,async({page})=>{
+    await useTheme(page,theme);await devLogin(page,'officer');
+    const r=await page.request.post('/api/orgcal/events',{data:{calendarKey:'internal',title:'CSEED retro',startsAt:'2027-03-12T18:00:00Z',endsAt:'2027-03-12T19:00:00Z',invitees:[{kind:'user',ref:'user-priya'}]}});
+    expect(r.ok()).toBe(true);const {event}=await r.json();
+    const myStatus=async()=>{
+      const {events}=await (await page.request.get('/api/orgcal/events?from=2027-03-01&to=2027-04-01')).json();
+      return events.find((e:{id:string})=>e.id===event.id)?.myStatus;
+    };
+    try {
+      await page.goto(`/calendar?m=2027-03&id=${event.id}`);await settle(page);
+      // Slow the save (not held) so the reload starts while it is on its way; keepalive lets it finish.
+      await page.route(`**/api/orgcal/events/${event.id}/rsvp`,async(route)=>{await new Promise((done)=>setTimeout(done,800));await route.continue().catch(()=>{});});
+      await page.locator('[data-rsvp-buttons]').getByRole('button',{name:'Going',exact:true}).click();
+      await page.reload();
+      await expect.poll(myStatus,{timeout:10_000}).toBe('accepted');
+    } finally {await page.unroute(`**/api/orgcal/events/${event.id}/rsvp`);await page.request.delete(`/api/orgcal/events/${event.id}`);}
+  });
+
   test(`calendar delivery onboarding (${theme})`,async({page},info)=>{
     await useTheme(page,theme);await devLogin(page,'officer');
     test.skip(!await modeAvailable(page),'Needs ORG_CALENDAR_PERSONAL_MODE=1.');
