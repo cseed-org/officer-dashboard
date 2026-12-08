@@ -59,12 +59,12 @@ for(const theme of ['light','dark'] as const) {
       const panel=page.locator('[data-calendar-invites]');
       await expect(panel).toBeVisible();
       await expect(panel.getByRole('radio')).toHaveCount(2);
-      await pickMode(page,/^CSEED calendar/,'calendar');
+      await pickMode(page,/^Your own CSEED calendar /,'calendar');
       await expect(panel).toContainText('Creating');
       await panel.scrollIntoViewIfNeeded();
       await shot(page,'settings',info.project.use.viewport!.width,theme);
       // Return to email delivery: this local server has no Google connection.
-      await pickMode(page,/^Invites /,'invites');
+      await pickMode(page,/^Email invites /,'invites');
     }
     const r=await page.request.post('/api/orgcal/events',{data:{calendarKey:'internal',title:'CSEED planning',startsAt:'2027-03-10T18:00:00Z',endsAt:'2027-03-10T19:00:00Z',invitees:[{kind:'user',ref:'user-priya'}]}});
     expect(r.ok()).toBe(true);const {event}=await r.json();
@@ -99,12 +99,15 @@ for(const theme of ['light','dark'] as const) {
       await page.route(`**/api/orgcal/events/${event.id}/rsvp`,async(route)=>{await held;await route.continue();});
       const going=page.locator('[data-rsvp-buttons]').getByRole('button',{name:'Going',exact:true});
       await going.click();
-      // While the save is on its way, Going is busy and not yet pressed.
+      // While the save is on its way, Going is busy and not yet pressed, and the label says so.
+      const status=page.locator('[data-rsvp-buttons] [role="status"]');
       await expect(going).toHaveAttribute('aria-busy','true');
       await expect(going).toHaveAttribute('aria-pressed','false');
+      await expect(status).toHaveText('Saving…');
       release();
       await expect(going).toHaveAttribute('aria-pressed','true');
       await expect(going).not.toHaveAttribute('aria-busy','true');
+      await expect(status).toHaveText('Going?');
       await page.unroute(`**/api/orgcal/events/${event.id}/rsvp`);
       await page.reload();await settle(page);
       await expect(page.locator('[data-rsvp-buttons]').getByRole('button',{name:'Going',exact:true})).toHaveAttribute('aria-pressed','true');
@@ -139,14 +142,14 @@ for(const theme of ['light','dark'] as const) {
     await expect(page.locator('.onb[data-step="4"]')).toBeVisible();
     const panel=page.locator('[data-calendar-invites]');await expect(panel).toBeVisible();
     await expect(panel.getByRole('radio')).toHaveCount(2);
-    await panel.getByRole('radio',{name:/^CSEED calendar/}).check();await expect(panel).toContainText('Creating');
+    await panel.getByRole('radio',{name:/^Your own CSEED calendar /}).check();await expect(panel).toContainText('Creating');
     await expect(panel).toContainText('Calendar choice saved');expect(await savedMode(page)).toBe('calendar');
     await page.locator('#step-title').scrollIntoViewIfNeeded();
     await expect(page.locator('#step-title')).toBeInViewport();
     await shot(page,'onboarding',info.project.use.viewport!.width,theme);
-    await panel.getByRole('radio',{name:/^Invites /}).check();
+    await panel.getByRole('radio',{name:/^Email invites /}).check();
     await expect.poll(()=>savedMode(page)).toBe('invites');
-    await expect(panel.getByRole('radio',{name:/^Invites /})).toBeChecked();
+    await expect(panel.getByRole('radio',{name:/^Email invites /})).toBeChecked();
     await page.request.post('/api/me/onboarding/complete');
   });
 

@@ -206,6 +206,10 @@ a.cell-title:hover {text-decoration:underline;}
 .choice {display:grid;grid-template-columns:auto 1fr;column-gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:4px;background:var(--surface);cursor:pointer;}
 .choice:has(input:checked) {border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);}
 .choice input {grid-row:span 2;margin-top:4px;}
+/* Drawn radios: the native dark radio is a grey disc with a faint edge; --control keeps the boundary at 3:1 or more. */
+.choice input[type="radio"] {appearance:none;width:16px;height:16px;margin:4px 0 0;border:1.5px solid var(--control);border-radius:50%;background:var(--surface);cursor:pointer;}
+.choice input[type="radio"]:checked {border-color:var(--text);background:radial-gradient(circle, var(--text) 0 3.5px, var(--surface) 4px);}
+.choice input[type="radio"]:disabled {opacity:.55;cursor:not-allowed;}
 .choice-title {font-weight:600;}
 .choice-sub {font-size:12px;color:var(--muted);}
 .check {display:flex;gap:8px;align-items:flex-start;}

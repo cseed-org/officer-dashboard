@@ -90,8 +90,8 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   await next(page);
   await stage(page, 4); // Calendar delivery is a field alongside Home widgets.
   const calendar = page.locator('[data-calendar-invites]');
-  await expect(calendar.getByRole('radio', {name: /^Invites /})).toBeChecked();
-  await calendar.getByRole('radio', {name: /^CSEED calendar/}).check();
+  await expect(calendar.getByRole('radio', {name: /^Email invites /})).toBeChecked();
+  await calendar.getByRole('radio', {name: /^Your own CSEED calendar /}).check();
   await expect(calendar).toContainText('Calendar choice saved.');
   expect((await (await page.request.get('/api/me/calendar')).json()).mode).toBe('calendar');
   await expect(page.locator('[data-onb-next]')).toHaveText('Continue');
@@ -107,7 +107,7 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   await expect(page.locator('[data-onb-summary="about"]')).toContainText('they/them');
   await expect(page.locator('[data-onb-summary="role"]')).toContainText('Outreach lead');
   await expect(page.locator('[data-onb-summary="calendar"]')).toHaveCount(0);
-  await expect(page.locator('[data-onb-summary="widgets"]')).toContainText('Calendar: CSEED calendar');
+  await expect(page.locator('[data-onb-summary="widgets"]')).toContainText('Calendar: Your own CSEED calendar');
   await page.locator('[data-onb-edit="2"]').click();
   await stage(page, 2);
   await expect(page.locator('[data-onb-next]')).toHaveText('Save and return to review');

@@ -357,7 +357,8 @@ const RSVP: { status: RsvpStatus; label: string }[] = [
  * Going / Maybe / Not going for an invited viewer (`POST /api/orgcal/events/{id}/rsvp`, when
  * canRSVP allows it). Desktop shows three buttons; the phone sheet draws them as one segmented
  * pill. Invitations from outside the club are answered in Google. An answer shows as pressed
- * once it is saved (aria-busy until then), and the save outlives a reload (keepalive).
+ * once it is saved; until then the label reads Saving… (role=status) and the button is
+ * aria-busy with a spinner. The save outlives a reload (keepalive).
  */
 function Rsvp({ event: e, onAnswered }: { event: OrgCalendarEvent; onAnswered?: () => void }) {
   const [mine, setMine] = useState(e.myStatus);
@@ -390,10 +391,13 @@ function Rsvp({ event: e, onAnswered }: { event: OrgCalendarEvent; onAnswered?: 
   return (
     <div class="oc-rsvp-wrap" data-rsvp-buttons>
       <div class="oc-rsvp" role="group" aria-label="Your answer" data-my-status={mine}>
-        <span class="oc-rsvp-q">Going?</span>
+        <span class="oc-rsvp-q" role="status">
+          {pending ? 'Saving…' : 'Going?'}
+        </span>
         <span class="oc-rsvp-seg">
           {RSVP.map((r) => (
             <button type="button" key={r.status} class={`oc-rb-${r.status}`} aria-pressed={mine === r.status} aria-busy={pending === r.status || undefined} disabled={pending !== null} onClick={() => answer(r.status)} data-answer={r.status}>
+              {pending === r.status && <span class="spinner" aria-hidden="true" />}
               {r.status === 'accepted' && mine === 'accepted' && <Icon name="check" size={14} />}
               {r.label}
             </button>

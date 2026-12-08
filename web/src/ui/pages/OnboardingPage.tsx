@@ -398,7 +398,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
           : 'nothing on this step. The email that decides your sign-in is shown read-only: only an admin can change it.',
     },
     { title: 'Your role', lede: 'Your title in the organization, when you expect to graduate and your LinkedIn. Your teams come from your invitation; an administrator can correct these later.', required: 'nothing on this step. Every field is optional.' },
-    { title: 'Home widgets', lede: 'Choose what your Home page shows first. Widgets can be added, removed and resized on Home at any time.', required: 'nothing on this step.' },
+    { title: 'Calendar and widgets', lede: 'Choose how you get CSEED meetings and what your Home page shows first. Both can be changed later in Settings.', required: 'nothing on this step.' },
     { title: 'Review', lede: 'Check your details before finishing. Select Edit to change a section; you return here afterwards. Finishing opens the dashboard.', required: 'the required details in the first section. Everything else can be left as it is.' },
   ];
 
@@ -489,7 +489,7 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
           </dl>
         </StepSection>
         <StepSection title={<>Home widgets <span class="onb-count">({picked.size})</span></>} action={editAction(4, 'home widgets')} data-onb-summary="widgets">
-          {calendarChoice?.calendarModeAvailable && <p class="onb-sec-note">Calendar: {calendarChoice?.mode === 'calendar' ? 'CSEED calendar' : 'Invites'}. Change this with your widgets or later in Settings.</p>}
+          {calendarChoice?.calendarModeAvailable && <p class="onb-sec-note">Calendar: {calendarChoice?.mode === 'calendar' ? 'Your own CSEED calendar' : 'Email invites'}. Change this with your widgets or later in Settings.</p>}
           <p class="onb-sec-note" style={{ color: 'var(--text)' }}>
             {picked.size ? onboardingChoices.filter((w) => picked.has(w.id)).map((w) => w.title).join(', ') : <span class="review-empty">None selected</span>}
           </p>

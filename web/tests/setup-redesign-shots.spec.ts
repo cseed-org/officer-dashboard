@@ -162,7 +162,7 @@ for (const theme of THEMES) {
       await page.fill('#pf-title', 'Outreach lead');
       await shot('onboarding-3-role');
       await next.click();
-      await expect(page.locator('#step-title')).toHaveText('Home widgets');
+      await expect(page.locator('#step-title')).toHaveText('Calendar and widgets');
       await shot('onboarding-4-widgets');
       await next.click();
       await expect(page.locator('#step-title')).toHaveText('Review');
