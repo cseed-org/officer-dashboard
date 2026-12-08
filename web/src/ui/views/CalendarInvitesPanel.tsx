@@ -90,8 +90,8 @@ export function CalendarInvitesPanel({ onState }: { onState?: (s: CalendarSettin
         <legend>How you get CSEED meetings</legend>
         <div class="choice-row">
           {([
-            ['invites', 'Invites', 'Get email invitations and RSVP in Gmail or your calendar.'],
-            ['calendar', 'CSEED calendar', 'See meetings under Other calendars, without invite emails. RSVP in the dashboard.'],
+            ['invites', 'Email invites', 'Get email invitations and RSVP in Gmail or your calendar.'],
+            ['calendar', 'Your own CSEED calendar', 'A calendar CSEED keeps for you, shared with your address. It shows in Google Calendar under Other calendars. No invite emails; answer in the dashboard.'],
           ] as const).map(([mode,title,sub]) => <label class="choice" key={mode}>
             <input type="radio" name="calendar-mode" value={mode} checked={st.mode === mode} onChange={() => void setMode(mode)} />
             <span class="choice-title">{title}</span><span class="choice-sub">{sub}</span>
@@ -116,7 +116,7 @@ export function CalendarInvitesPanel({ onState }: { onState?: (s: CalendarSettin
         </div>
       )}
       <p data-calendar-effective>
-        {st.mode === 'calendar' ? 'Your calendar is managed by CSEED. Choose Going, Not going or Maybe on a meeting in the dashboard.' : st.effectiveEmail ? (
+        {st.mode === 'calendar' ? 'Your calendar is managed by CSEED. Choose Going, Maybe or Not going on a meeting in the dashboard.' : st.effectiveEmail ? (
           <>
             Meetings and events come as Google Calendar invitations to <strong>{st.effectiveEmail}</strong>. Answer them in your calendar; the dashboard
             shows who’s going.

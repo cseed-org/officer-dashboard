@@ -293,8 +293,8 @@ invites, the Officer calendars section is hidden, `PUT /api/me/calendar` refuses
 `mode: calendar` with 409 (switching back to invites still works) and the sync loop
 skips officer calendars and copies. `GET /api/me/calendar` reports it as `calendarModeAvailable`.
 
-When it is on, during onboarding (the Home widgets stage) and in Settings >
-Calendar, officers choose Invites or CSEED calendar. Invites uses their calendar email
+When it is on, during onboarding (the Calendar and widgets stage) and in Settings >
+Calendar, officers choose **Email invites** (Invites) or **Your own CSEED calendar** (CSEED calendar). Invites uses their calendar email
 (or account email) as a guest. CSEED calendar uses an org-owned secondary calendar named
 `CSEED – First Last`, shared to that address with **See all event details** (`reader`).
 It appears under Other calendars; no invitation or sharing emails go to the officer.
@@ -336,6 +336,8 @@ latest answer is carried over. These changes use `sendUpdates=none`, including o
 invitation policy remains unchanged. Past meetings are left alone.
 
 Invited officers can choose Going, Not going or Maybe on an org-owned meeting's detail card.
+The chosen button shows as pressed once the server has saved it ("Saving…" until then), and the
+request is sent with `keepalive`, so leaving or reloading the page right away keeps the answer.
 `POST /api/orgcal/events/{id}/rsvp` accepts `accepted`, `declined` or `tentative`; the
 current officer alone can answer, and only if invited. Answers travel through the durable
 org outbox, preserve other guests and use conditional writes. A calendar-mode officer's

@@ -356,11 +356,13 @@ const RSVP: { status: RsvpStatus; label: string }[] = [
 /**
  * Going / Maybe / Not going for an invited viewer (`POST /api/orgcal/events/{id}/rsvp`, when
  * canRSVP allows it). Desktop shows three buttons; the phone sheet draws them as one segmented
- * pill. Invitations from outside the club are answered in Google.
+ * pill. Invitations from outside the club are answered in Google. An answer shows as pressed
+ * once it is saved; until then the label reads Saving… (role=status) and the button is
+ * aria-busy with a spinner. The save outlives a reload (keepalive).
  */
 function Rsvp({ event: e, onAnswered }: { event: OrgCalendarEvent; onAnswered?: () => void }) {
   const [mine, setMine] = useState(e.myStatus);
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<RsvpStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => setMine(e.myStatus), [e.id, e.myStatus]);
   if (e.myStatus === null) return null;
@@ -373,28 +375,29 @@ function Rsvp({ event: e, onAnswered }: { event: OrgCalendarEvent; onAnswered?: 
   // Draft and tentative Events invite nobody yet, so there is nothing to answer.
   if (!canRSVP(e)) return null;
   const answer = async (status: RsvpStatus) => {
-    if (busy || status === mine) return;
-    const before = mine;
-    setMine(status);
-    setBusy(true);
+    if (pending || status === mine) return;
+    setPending(status);
     setError(null);
     try {
-      await api('orgRSVP', { params: { id: e.id }, body: { status } });
+      await api('orgRSVP', { params: { id: e.id }, body: { status }, keepalive: true });
+      setMine(status);
       onAnswered?.();
     } catch (err) {
-      setMine(before);
       setError(errorMessage(err));
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   };
   return (
     <div class="oc-rsvp-wrap" data-rsvp-buttons>
       <div class="oc-rsvp" role="group" aria-label="Your answer" data-my-status={mine}>
-        <span class="oc-rsvp-q">Going?</span>
+        <span class="oc-rsvp-q" role="status">
+          {pending ? 'Saving…' : 'Going?'}
+        </span>
         <span class="oc-rsvp-seg">
           {RSVP.map((r) => (
-            <button type="button" key={r.status} class={`oc-rb-${r.status}`} aria-pressed={mine === r.status} disabled={busy} onClick={() => answer(r.status)} data-answer={r.status}>
+            <button type="button" key={r.status} class={`oc-rb-${r.status}`} aria-pressed={mine === r.status} aria-busy={pending === r.status || undefined} disabled={pending !== null} onClick={() => answer(r.status)} data-answer={r.status}>
+              {pending === r.status && <span class="spinner" aria-hidden="true" />}
               {r.status === 'accepted' && mine === 'accepted' && <Icon name="check" size={14} />}
               {r.label}
             </button>

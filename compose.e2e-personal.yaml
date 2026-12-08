@@ -1,0 +1,17 @@
+# Flag-on e2e stack: `docker compose -f compose.dev.yaml -f compose.e2e-personal.yaml up -d --no-deps --wait app`,
+# then `... run --rm --no-deps e2e npx playwright test tests/calendar-mode.spec.ts`.
+# ORG_CALENDAR_PERSONAL_MODE=1 offers officers the CSEED calendar. Dev sign-in is unkeyed, so
+# the server listens on loopback only and the e2e runner shares its network; that lets the
+# officer calendars test sign in as the owner (the seeded coordinator lacks Manage connections).
+services:
+  app:
+    environment:
+      ORG_CALENDAR_PERSONAL_MODE: "1"
+      ADDR: 127.0.0.1:8090
+      DEV_AUTH_KEY: ""
+    ports: !reset []
+  e2e:
+    network_mode: service:app
+    environment:
+      WEB_ORIGIN: http://localhost:8090
+      E2E_DEV_AUTH_KEY: ""
