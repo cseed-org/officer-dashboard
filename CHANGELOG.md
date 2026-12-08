@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.24.1](https://github.com/cseed-org/officer-dashboard/compare/v0.24.0...v0.24.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **calendar:** RSVP shows the saved answer; clearer Email invites / own CSEED calendar choice ([#240](https://github.com/cseed-org/officer-dashboard/issues/240)) ([e5f2158](https://github.com/cseed-org/officer-dashboard/commit/e5f21588050eecc881d4801b648e8ffb889a1ba6)), refs [#238](https://github.com/cseed-org/officer-dashboard/issues/238)
+* **live:** order live typing updates around record membership ([#237](https://github.com/cseed-org/officer-dashboard/issues/237)) ([0cfe3b5](https://github.com/cseed-org/officer-dashboard/commit/0cfe3b5aab327bd9aa266f9b241b90bebaa7fbf1)), refs [#236](https://github.com/cseed-org/officer-dashboard/issues/236)
+
 ## [0.24.0](https://github.com/cseed-org/officer-dashboard/compare/v0.23.0...v0.24.0) (2026-12-07)
 
 
