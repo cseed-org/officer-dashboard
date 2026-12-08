@@ -79,6 +79,15 @@ The browser tests use Astro by default. To check the Content Security Policy
 docker compose -f compose.dev.yaml run --rm --no-deps -e WEB_ORIGIN=http://dashboard:8090 e2e npx playwright test tests/csp.spec.ts --project=desktop --output=test-results/csp
 ```
 
+The officer calendar delivery tests need `ORG_CALENDAR_PERSONAL_MODE=1`.
+`compose.e2e-personal.yaml` sets it, with unkeyed dev sign-in on loopback so the
+admin test can sign in as the owner. CI runs it the same way:
+
+```sh
+docker compose -f compose.dev.yaml -f compose.e2e-personal.yaml up -d --no-deps --wait app
+docker compose -f compose.dev.yaml -f compose.e2e-personal.yaml run --rm --no-deps e2e npx playwright test tests/calendar-mode.spec.ts --project=desktop
+```
+
 Browser artifacts appear under `test-results/docker/`. Each run clears its output
 directory; use separate `--output=test-results/<name>` paths for concurrent runs.
 Tests create records, so run them only against disposable data.
