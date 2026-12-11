@@ -311,7 +311,8 @@ func validateOrgEvent(e *store.OrgEvent, checkRecurrence bool) error {
 }
 
 // validateOrgKind: a meeting (the default), or a deadline: a task due on one all-day date,
-// startsAt YYYY-MM-DD with endsAt the next day. A deadline is never a tentative range.
+// startsAt YYYY-MM-DD with endsAt the next day. A deadline is never a tentative range and never
+// repeats.
 func validateOrgKind(e *store.OrgEvent) error {
 	if e.Kind == "" {
 		e.Kind = "meeting"
@@ -320,6 +321,9 @@ func validateOrgKind(e *store.OrgEvent) error {
 		return badRequest("kind is meeting or deadline")
 	}
 	if e.Kind == "deadline" {
+		if e.RRule != nil {
+			return badRequest("A deadline cannot repeat; send rrule:null, or kind:meeting")
+		}
 		if e.StartsAt == nil || e.EndsAt == nil || !e.AllDay {
 			return badRequest("A deadline is due on one date: set startsAt (YYYY-MM-DD) and endsAt the next day")
 		}

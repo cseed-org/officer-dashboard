@@ -2,7 +2,9 @@ package api
 
 import (
 	"testing"
+	"time"
 
+	"officerdashboard/internal/orgcal"
 	"officerdashboard/internal/store"
 )
 
@@ -43,11 +45,20 @@ func TestOrgCalendarDeadlines(t *testing.T) {
 		"timed":     {"calendarKey": "internal", "kind": "deadline", "title": "x", "startsAt": "2026-11-25T18:00:00Z", "endsAt": "2026-11-25T19:00:00Z"},
 		"two days":  {"calendarKey": "internal", "kind": "deadline", "title": "x", "startsAt": "2026-11-25", "endsAt": "2026-11-27", "allDay": true},
 		"tentative": {"calendarKey": "internal", "kind": "deadline", "title": "x", "tentativeFrom": "2026-11-25", "tentativeTo": "2026-11-28"},
+		"repeating": {"calendarKey": "internal", "kind": "deadline", "title": "x", "startsAt": "2026-11-25", "endsAt": "2026-11-26", "allDay": true, "rrule": "RRULE:FREQ=WEEKLY;COUNT=4"},
 		"unknown":   {"calendarKey": "internal", "kind": "reminder", "title": "x", "startsAt": "2026-11-25", "endsAt": "2026-11-26", "allDay": true},
 	} {
 		if got := e.post("/api/orgcal/events", body, who); got.Status != 400 {
 			t.Fatalf("%s: %d %s", name, got.Status, got.Raw)
 		}
+	}
+	// It can't be made to repeat later, nor a repeating meeting turned into a deadline.
+	if got := e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"rrule": "RRULE:FREQ=WEEKLY;COUNT=4"}, who); got.Status != 400 {
+		t.Fatalf("repeat added to a deadline: %d %s", got.Status, got.Raw)
+	}
+	series := e.mustOK(e.post("/api/orgcal/events", map[string]any{"calendarKey": "internal", "title": "Dues day", "startsAt": "2026-11-25", "endsAt": "2026-11-26", "allDay": true, "rrule": "RRULE:FREQ=WEEKLY;COUNT=4"}, who)).str("event", "id")
+	if got := e.do("PATCH", "/api/orgcal/events/"+series, map[string]any{"kind": "deadline"}, who); got.Status != 400 {
+		t.Fatalf("repeating meeting made a deadline: %d %s", got.Status, got.Raw)
 	}
 	// A deadline can't become a timed item without becoming a meeting.
 	if got := e.do("PATCH", "/api/orgcal/events/"+id, map[string]any{"startsAt": "2026-11-27T18:00:00Z", "endsAt": "2026-11-27T19:00:00Z"}, who); got.Status != 400 {
@@ -72,5 +83,56 @@ func TestOrgKindValidation(t *testing.T) {
 	blank := store.OrgEvent{}
 	if err := validateOrgKind(&blank); err != nil || blank.Kind != "meeting" {
 		t.Fatal(blank.Kind, err)
+	}
+}
+
+// The Google round trip: a deadline moved to another day stays one; given a time, several days or
+// a repeat in Google, it comes back as a meeting.
+func TestOrgDeadlineGoogleRoundTrip(t *testing.T) {
+	day := func(d string) orgcal.Time { return orgcal.Time{Date: d} }
+	for name, c := range map[string]struct {
+		change func(*orgcal.Event)
+		kind   string
+		starts string
+	}{
+		"another day": {func(g *orgcal.Event) { g.Start, g.End = day("2026-11-27"), day("2026-11-28") }, "deadline", "2026-11-27"},
+		"a time": {func(g *orgcal.Event) {
+			g.Start, g.End = orgcal.Time{DateTime: "2026-11-25T18:00:00Z"}, orgcal.Time{DateTime: "2026-11-25T19:00:00Z"}
+		}, "meeting", "2026-11-25T18:00:00Z"},
+		"several days": {func(g *orgcal.Event) { g.Start, g.End = day("2026-11-25"), day("2026-11-28") }, "meeting", "2026-11-25"},
+		"a repeat":     {func(g *orgcal.Event) { g.Recurrence = []string{"RRULE:FREQ=WEEKLY;COUNT=2"} }, "meeting", "2026-11-25"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, f := orgGoogleEnv(t)
+			id := e.meeting(map[string]any{"calendarKey": "internal", "kind": "deadline", "title": "Grant report", "startsAt": "2026-11-25", "endsAt": "2026-11-26", "allDay": true, "sendInvites": false})
+			f.mu.Lock()
+			if len(f.events["internal"]) != 1 {
+				f.mu.Unlock()
+				t.Fatal("the deadline did not reach Google")
+			}
+			g := &f.events["internal"][0]
+			if g.Start.Date != "2026-11-25" || g.End.Date != "2026-11-26" {
+				f.mu.Unlock()
+				t.Fatalf("pushed as %+v to %+v", g.Start, g.End)
+			}
+			c.change(g)
+			g.ETag = f.nextETag()
+			f.mu.Unlock()
+			e.syncOrg(6 * time.Minute)
+
+			r := e.mustOK(e.get("/api/orgcal/events?from=2026-11-01&to=2026-12-01&cal=internal", e.officer()))
+			for _, v := range r.list("events") {
+				item := v.(map[string]any)
+				if item["id"] != id {
+					t.Fatal("unexpected item:", string(r.Raw))
+				}
+				if item["kind"] != c.kind {
+					t.Fatalf("kind %v, want %s: %s", item["kind"], c.kind, r.Raw)
+				}
+			}
+			if len(r.list("events")) == 0 || r.str("events", 0, "startsAt") != c.starts {
+				t.Fatal(string(r.Raw))
+			}
+		})
 	}
 }

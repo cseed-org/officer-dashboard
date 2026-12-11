@@ -1055,6 +1055,9 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
   Internal/External only; locked Programs/Events return 403. Responses are {event} or {ok:true}.
   `rrule` accepts `RRULE:FREQ=DAILY|WEEKLY|MONTHLY` with optional INTERVAL=1..52, BYDAY
   (weekly only) and one of UNTIL/COUNT=1..500; anything else is 400 (see org-calendar.md).
+  `kind` is `meeting` (default) or `deadline`: a task due on one all-day date (`startsAt`
+  YYYY-MM-DD, `endsAt` the next day, `allDay: true`). A deadline with a time, several days, a
+  tentative range or an `rrule` is 400. OrgCalendarEvent always has `kind`.
   OrgCalendarEvent has nullable `seriesStartsAt`/`seriesEndsAt` (master DTSTART/DTEND). PATCH
   keeps a recurring series on its original date unless `moveSeriesStart: true`.
 - Officer: GET/POST /api/programs; PATCH/DELETE /api/programs/:id;
