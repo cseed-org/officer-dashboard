@@ -93,6 +93,8 @@ func (q *Queries) SaveMember(ctx context.Context, p cloudflare.Person) error {
 }
 
 // ReplaceMembers runs inside one write transaction, so failed pulls never erase the mirror.
+// A removed member is left out while their removal stands, even if D1 lists them again. A
+// removal that was never confirmed (interrupted) is dropped when D1 still has the member.
 func (q *Queries) ReplaceMembers(ctx context.Context, people []cloudflare.Person, submissions []cloudflare.Submission, now int64) error {
 	if err := q.Exec(ctx, "DELETE FROM members_submissions_mirror"); err != nil {
 		return err
@@ -100,12 +102,31 @@ func (q *Queries) ReplaceMembers(ctx context.Context, people []cloudflare.Person
 	if err := q.Exec(ctx, "DELETE FROM members_mirror"); err != nil {
 		return err
 	}
+	statuses, err := q.RemovedMembers(ctx)
+	if err != nil {
+		return err
+	}
+	state := map[string]string{}
+	for _, s := range statuses {
+		state[s.PersonID] = s.State
+	}
 	for _, p := range people {
+		switch state[p.ID] {
+		case MemberRemoved:
+			continue
+		case MemberRemoving:
+			if err := q.DeleteMemberStatus(ctx, p.ID); err != nil {
+				return err
+			}
+		}
 		if err := q.SaveMember(ctx, p); err != nil {
 			return err
 		}
 	}
 	for _, s := range submissions {
+		if state[s.PersonID] == MemberRemoved {
+			continue
+		}
 		if err := q.Exec(ctx, "INSERT INTO members_submissions_mirror VALUES(?,?,?,?)", s.ID, s.PersonID, s.Payload, s.ReceivedAt); err != nil {
 			return err
 		}
