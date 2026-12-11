@@ -37,7 +37,7 @@ RUN ./node_modules/.bin/esbuild src/index.ts --bundle --format=esm --platform=no
  && mkdir -p /out/src /out/migrations \
  && cp -r src/. /out/src/ && cp migrations/*.sql /out/migrations/ && cp wrangler.toml /out/
 
-FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS toolchain
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS toolchain
 RUN apt-get update \
  && apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu gcc-x86-64-linux-gnu libc6-dev-arm64-cross libc6-dev-amd64-cross \
  && rm -rf /var/lib/apt/lists/*

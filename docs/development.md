@@ -98,7 +98,7 @@ Install:
 
 - Node 24 and npm, matching the root and web package manifests.
 - Go matching [server/go.mod](../server/go.mod): minimum 1.26, with toolchain
-  `go1.27.4` selected by the module. Go may download that toolchain automatically.
+  `go1.27.5` selected by the module. Go may download that toolchain automatically.
 - A C compiler for SQLite's cgo bindings, GNU Make, and a POSIX shell.
 
 On Windows, use WSL for the native commands below. They use Bash-style
