@@ -42,7 +42,42 @@
   color: var(--muted);
   opacity: 1;
 }
+.people-table td[data-cell="menu"] {
+  padding-inline: 0 12px;
+  text-align: right;
+}
+.members-removed {
+  align-self: end;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.members-outcome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.members-consequences {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+}
 @media (max-width: 600px) {
+  .people-table td[data-cell="menu"] {
+    padding: 0;
+  }
+  .members-page .row-menu-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .members-removed {
+    min-height: 44px;
+    flex-basis: 100%;
+  }
   .members-filters .field {
     flex-basis: calc(50% - 12px);
     min-width: 0;

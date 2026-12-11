@@ -17,7 +17,7 @@ import type { PersonActivityItem } from '../../lib/contracts';
 import { Drawer, DrawerPageButtons } from './Drawer';
 import { Icon, type IconName } from './Icon';
 import { Tabs } from './kit';
-import { Avatar } from './people';
+import { Avatar, RowMenu, type MenuItem } from './people';
 import { TimezonePendingNotice } from './TimezonePendingNotice';
 import '../../styles/people.css';
 
@@ -230,6 +230,7 @@ export function PersonDrawer<K extends string>({
   subtitle,
   chips,
   actions = [],
+  more = [],
   stats = [],
   tabs,
   status,
@@ -248,6 +249,8 @@ export function PersonDrawer<K extends string>({
   subtitle?: ComponentChildren;
   chips?: ComponentChildren;
   actions?: PersonAction[];
+  /** Less common or destructive actions, in a "More" menu after the buttons. */
+  more?: MenuItem[];
   stats?: PersonStat[];
   tabs: PersonTab<K>[];
   /** Replaces the tabs while the person loads or fails to (Loading / ErrorState). */
@@ -286,7 +289,7 @@ export function PersonDrawer<K extends string>({
             {subtitle && <p class="muted person-sub">{subtitle}</p>}
           </div>
           {chips && <div class="person-chips">{chips}</div>}
-          {actions.length > 0 && (
+          {(actions.length > 0 || more.length > 0) && (
             <div class="person-actions">
               {actions.map((a) =>
                 a.href ? (
@@ -307,6 +310,7 @@ export function PersonDrawer<K extends string>({
                   </button>
                 ),
               )}
+              {more.length > 0 && <RowMenu label={`More actions for ${name}`} trigger="More" floating items={more} />}
             </div>
           )}
         </header>

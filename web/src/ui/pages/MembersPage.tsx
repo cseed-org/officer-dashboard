@@ -1,13 +1,15 @@
 import { can } from '../../lib/session';
-import { fmtDateTime } from '../../lib/format';
-import { useEffect, useRef, useState } from "preact/hooks";
+import { fmtDate, fmtDateTime } from '../../lib/format';
+import { useEffect, useState } from "preact/hooks";
 import { Gate } from "../shell/Gate";
 import { ActivityList, PersonDrawer, PersonFacts, PersonSection, usePersonParam } from "../components/PersonDrawer";
 import { PeopleCard, PeopleChip, PeopleGroup, PeopleSearch, PersonCell, PersonRow, type Column } from "../components/PeopleTable";
 import { api, endpointUrl, fieldErrors } from "../../lib/api/client";
 import type { BodyOf, ResponseOf } from "../../lib/api/client";
-import type { CurrentUser, Member, OfficerActivityResponse } from "../../lib/contracts";
+import type { CurrentUser, OfficerActivityResponse, Member } from "../../lib/contracts";
 import { ErrorState, Loading } from "../components/states";
+import { RowMenu } from "../components/people";
+import { ConfirmDialog, removalLine, RemovalFacts, useMemberAdmin } from "../views/MemberAdmin";
 import "../../styles/members.css";
 import { usePresence } from "../../lib/live";
 import { RichText } from "../richtext/RichText";
@@ -18,8 +20,10 @@ type Filters = {
   campus: string;
   gradYear: string;
   officer: "" | "yes" | "no";
+  /** Members removed in the last 30 days, instead of the directory. */
+  removed: "" | "yes";
 };
-const EMPTY: Filters = { q: "", campus: "", gradYear: "", officer: "" };
+const EMPTY: Filters = { q: "", campus: "", gradYear: "", officer: "", removed: "" };
 const fields = [
   ["first_name", "First name"],
   ["last_name", "Last name"],
@@ -47,6 +51,8 @@ const MEMBER_COLUMNS: Column[] = [
   { label: "Joined", width: "9%" },
   { label: "Officer", width: "6%" },
 ];
+/** With the row menu, for people who can use it. */
+const ADMIN_COLUMNS: Column[] = [{ label: "Name", width: "26%" }, ...MEMBER_COLUMNS.slice(1), { label: "", width: "52px" }];
 function Members({ me }: { me: CurrentUser }) {
   const canEditMembers = can(me, 'edit_officers');
   const [filters, setFilters] = useState<Filters>(EMPTY),
@@ -60,8 +66,15 @@ function Members({ me }: { me: CurrentUser }) {
     [syncing, setSyncing] = useState(false);
   const person = usePersonParam("id");
   const detailId = person.personId;
-  const [member, setMember] = useState<Member | null>(null),
+  const [detail, setDetail] = useState<ResponseOf<"memberDetail"> | null>(null),
     [detailError, setDetailError] = useState<unknown>(null);
+  const member = detail?.member ?? null;
+  const admin = useMemberAdmin(me, {
+    onChanged: () => setTick((t) => t + 1),
+    onMarked: (id, potentialAlum) => setDetail((d) => (d?.member.person_id === id ? { ...d, potentialAlum } : d)),
+    // Everything but a saved mark is reported on the page, so the drawer gets out of its way.
+    onOutcome: person.close,
+  });
   const limit = 25;
   // An officer with no membership record opens here too, as a read-only officer summary.
   const openOfficer = detailId
@@ -84,6 +97,7 @@ function Members({ me }: { me: CurrentUser }) {
       query: {
         ...filters,
         officer: filters.officer || undefined,
+        removed: filters.removed || undefined,
         limit,
         offset,
       },
@@ -103,7 +117,7 @@ function Members({ me }: { me: CurrentUser }) {
     return () => controller.abort();
   }, [filters, offset, tick]);
   useEffect(() => {
-    setMember(null);
+    setDetail(null);
     setDetailError(null);
     // Wait for the list so an officer id is not looked up as a member.
     if (!detailId || !data || openOfficer) return;
@@ -112,7 +126,7 @@ function Members({ me }: { me: CurrentUser }) {
       params: { id: detailId },
       signal: controller.signal,
     }).then(
-      (d) => setMember(d.member),
+      setDetail,
       (e) => {
         if (e.name !== "AbortError") setDetailError(e);
       },
@@ -125,6 +139,9 @@ function Members({ me }: { me: CurrentUser }) {
   const officerOf = new Map(officers.flatMap((o) => (o.memberId ? [[o.memberId, o] as const] : [])));
   // Officer-only rows are part of the paged directory: the server counts and pages them with the members.
   const extras = data?.officerRows ?? [];
+  const showingRemoved = filters.removed === "yes";
+  const removals = new Map((data?.removals ?? []).map((r) => [r.personId, r]));
+  const alums = new Set(data?.potentialAlums ?? []);
   const change = (key: keyof Filters, value: string) => {
     setFilters({ ...filters, [key]: value });
     setOffset(0);
@@ -156,14 +173,16 @@ function Members({ me }: { me: CurrentUser }) {
         <div class="action-row">
           {canEditMembers && (
             <>
-              <a
-                class="btn"
-                href={endpointUrl("membersExport", {
-                  query: { ...filters, officer: filters.officer || undefined },
-                })}
-              >
-                Export CSV
-              </a>
+              {!showingRemoved && (
+                <a
+                  class="btn"
+                  href={endpointUrl("membersExport", {
+                    query: { ...filters, officer: filters.officer || undefined, removed: undefined },
+                  })}
+                >
+                  Export CSV
+                </a>
+              )}
               <button class="btn" disabled={syncing} onClick={sync}>
                 {syncing ? "Syncing…" : "Sync now"}
               </button>
@@ -176,6 +195,7 @@ function Members({ me }: { me: CurrentUser }) {
           {status}
         </p>
       )}
+      {admin.notice}
       <PeopleCard label="Member directory" busy={loading} data="members">
         <div class="people-status members-sync">
           <strong>
@@ -233,6 +253,16 @@ function Members({ me }: { me: CurrentUser }) {
               <option value="no">No</option>
             </select>
           </label>
+          {admin.enabled && (
+            <label class="members-removed">
+              <input
+                type="checkbox"
+                checked={showingRemoved}
+                onChange={(e) => change("removed", e.currentTarget.checked ? "yes" : "")}
+              />
+              Show removed
+            </label>
+          )}
           <button
             class="btn"
             type="button"
@@ -260,20 +290,24 @@ function Members({ me }: { me: CurrentUser }) {
             <>
               <PeopleGroup
                 section="members"
-                title={`${data.total.toLocaleString()} members`}
+                title={`${data.total.toLocaleString()} ${showingRemoved ? "removed " : ""}members`}
                 caption="CSEED membership directory"
                 collapsible={false}
-                columns={MEMBER_COLUMNS}
+                columns={admin.enabled ? ADMIN_COLUMNS : MEMBER_COLUMNS}
                 empty={
                   data.items.length === 0 && extras.length === 0 ? (
                     <div class="people-empty">
                       <p class="state-title">
-                        {data.connected
+                        {showingRemoved
+                          ? "No removed members"
+                          : data.connected
                           ? "No members found"
                           : "Waiting for Cloudflare"}
                       </p>
                       <p class="muted">
-                        {data.connected
+                        {showingRemoved
+                          ? "Members removed in the last 30 days are listed here, so you can undo it."
+                          : data.connected
                           ? "Try a different search or clear your filters."
                           : "Your directory will appear after the first sync."}
                       </p>
@@ -294,6 +328,7 @@ function Members({ me }: { me: CurrentUser }) {
                     <td data-cell="chip">
                       <PeopleChip hue="blue" data={{ "data-officer-badge": "" }}>Officer</PeopleChip>
                     </td>
+                    {admin.enabled && <td data-cell="menu"></td>}
                   </PersonRow>
                 ))}
                 {data.items.map((p) => (
@@ -302,7 +337,13 @@ function Members({ me }: { me: CurrentUser }) {
                       <PersonCell
                         id={p.person_id}
                         name={fullName(p)}
-                        sub={p.preferred_name && p.preferred_name !== p.first_name ? `Goes by ${p.preferred_name}` : p.pronouns || undefined}
+                        sub={
+                          [
+                            removalLine(removals.get(p.person_id)) ??
+                              (p.preferred_name && p.preferred_name !== p.first_name ? `Goes by ${p.preferred_name}` : p.pronouns),
+                            alums.has(p.person_id) && "Potential alum",
+                          ].filter(Boolean).join(" · ") || undefined
+                        }
                         onOpen={() => person.open(p.person_id)}
                       />
                     </td>
@@ -320,6 +361,15 @@ function Members({ me }: { me: CurrentUser }) {
                         <span class="muted">—</span>
                       )}
                     </td>
+                    {admin.enabled && (
+                      <td data-cell="menu">
+                        <RowMenu
+                          label={`Actions for ${fullName(p)}`}
+                          floating
+                          items={admin.items({ member: p, removal: removals.get(p.person_id) ?? null, alum: alums.has(p.person_id) })}
+                        />
+                      </td>
+                    )}
                   </PersonRow>
                 ))}
               </PeopleGroup>
@@ -368,14 +418,22 @@ function Members({ me }: { me: CurrentUser }) {
         eyebrow="member"
         subtitle={member ? [member.preferred_name && member.preferred_name !== member.first_name ? `Goes by ${member.preferred_name}` : null, member.pronouns, member.major].filter(Boolean).join(" · ") || undefined : undefined}
         chips={
-          member && (officerOfOpen ? (
-            <PeopleChip hue="blue">Officer</PeopleChip>
-          ) : member.has_been_cseed_officer ? (
-            <PeopleChip>Former officer</PeopleChip>
-          ) : (
-            <PeopleChip hue="green">Member</PeopleChip>
-          ))
+          member && (
+            <>
+              {detail?.removal ? (
+                <PeopleChip hue="coral">{detail.removal.state === "removed" ? "Removed" : "Removal not confirmed"}</PeopleChip>
+              ) : officerOfOpen ? (
+                <PeopleChip hue="blue">Officer</PeopleChip>
+              ) : member.has_been_cseed_officer ? (
+                <PeopleChip>Former officer</PeopleChip>
+              ) : (
+                <PeopleChip hue="green">Member</PeopleChip>
+              )}
+              {detail?.potentialAlum && <PeopleChip hue="violet">Potential alum</PeopleChip>}
+            </>
+          )
         }
+        more={member ? admin.items({ member, removal: detail?.removal ?? null, alum: !!detail?.potentialAlum }) : []}
         actions={
           member
             ? [
@@ -404,6 +462,18 @@ function Members({ me }: { me: CurrentUser }) {
                   label: "Overview",
                   render: () => (
                     <>
+                      {detail?.removal && <RemovalFacts removal={detail.removal} />}
+                      {detail?.potentialAlum && (
+                        <PersonSection title="Potential alum">
+                          <PersonFacts
+                            facts={[
+                              ["Marked", fmtDate(detail.potentialAlum.markedAt)],
+                              ["Marked by", detail.potentialAlum.markedBy || "Unknown"],
+                              ...(detail.potentialAlum.note ? [["Note", detail.potentialAlum.note] as [string, string]] : []),
+                            ]}
+                          />
+                        </PersonSection>
+                      )}
                       <PersonSection title="Membership record">
                         <PersonFacts
                           facts={[
@@ -420,7 +490,7 @@ function Members({ me }: { me: CurrentUser }) {
                     </>
                   ),
                 },
-                ...(canEditMembers
+                ...(canEditMembers && !detail?.removal
                   ? [
                       {
                         key: "manage",
@@ -432,7 +502,7 @@ function Members({ me }: { me: CurrentUser }) {
                             actorName={me.name}
                             connected={data?.connected ?? false}
                             onSaved={(p) => {
-                              setMember(p);
+                              setDetail((d) => d && { ...d, member: p });
                               setTick((t) => t + 1);
                               setStatus("Member saved to Cloudflare D1.");
                             }}
@@ -446,6 +516,7 @@ function Members({ me }: { me: CurrentUser }) {
         }
       />
       )}
+      {admin.dialog}
     </div>
   );
 }
@@ -632,7 +703,7 @@ function MemberEditor({
             </p>
           )}
           {review ? (
-            <ConfirmDialog busy={busy} onClose={() => setReview(false)}>
+            <ConfirmDialog label="Confirm D1 update" busy={busy} onClose={() => setReview(false)}>
               <div class="stack">
                 <h3 tabIndex={-1}>Confirm D1 update</h3>
                 <p>
@@ -705,45 +776,5 @@ function MemberEditor({
           )}
         </form>
     </div>
-  );
-}
-
-// This modal stacks above the detail drawer; the drawer continues to own scroll lock.
-function ConfirmDialog({
-  children,
-  onClose,
-  busy,
-}: {
-  busy: boolean;
-  children: import("preact").ComponentChildren;
-  onClose: () => void;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = ref.current;
-    if (!d) return;
-    const opener = document.activeElement as HTMLElement | null;
-    d.showModal();
-    d.querySelector<HTMLElement>("h3")?.focus();
-    return () => {
-      d.close();
-      if (opener?.isConnected) opener.focus();
-    };
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      class="dialog"
-      aria-label="Confirm D1 update"
-      onCancel={(event) => {
-        if (busy) event.preventDefault();
-        else onClose();
-      }}
-      onClose={onClose}
-    >
-      <div class="dialog-inner">
-        <div class="dialog-body">{children}</div>
-      </div>
-    </dialog>
   );
 }

@@ -1803,11 +1803,27 @@ export const Member = z.object({
   join_date: z.string(), agreed_to_membership_agreement: z.number().int().min(0).max(1), has_been_cseed_officer: z.number().int().min(0).max(1),
 });
 export type Member = z.infer<typeof Member>;
-export const MembersQuery = z.object({q:z.string().max(200).optional(),campus:z.string().max(100).optional(),gradYear:z.string().max(20).optional(),officer:z.enum(['yes','no']).optional(),limit:QueryInt.min(1).max(200).default(50),offset:QueryInt.min(0).max(1000000).default(0)});
+export const MembersQuery = z.object({q:z.string().max(200).optional(),campus:z.string().max(100).optional(),gradYear:z.string().max(20).optional(),officer:z.enum(['yes','no']).optional(),/** 'yes': the members removed in the last 30 days instead of the directory (Edit officers or Admin). */removed:z.enum(['yes']).optional(),limit:QueryInt.min(1).max(200).default(50),offset:QueryInt.min(0).max(1000000).default(0)});
 /** An active officer listed with the members. memberId is the existing member row sharing one of their emails, if any. */
 export const MemberOfficer = z.object({id:Id,name:z.string(),title:z.string().nullable(),subteams:z.array(z.string()),email:z.string(),memberId:z.string().nullable()});
-export const MembersResponse = z.object({officers:z.array(MemberOfficer),officerRows:z.array(MemberOfficer),items:z.array(Member),total:z.number().int(),limit:z.number().int(),offset:z.number().int(),connected:z.boolean(),lastSync:z.number().nullable(),syncError:z.string(),facets:z.object({campus:z.array(z.string()),grad_year:z.array(z.string())})});
+/** Where revoking a removed member's Cloudflare Access stands; `message` is the sentence to show. by_hand: the dashboard can't do it (no Access sync, a pending invite, or an email it didn't add). */
+export const MemberAccess = z.object({state:z.enum(['none','removed','queued','held','by_hand']),message:z.string()});
+/** A removed member. `removing`: Cloudflare never confirmed it; remove them again to finish. After `undoUntil` the kept record is erased. */
+export const MemberRemoval = z.object({personId:z.string(),state:z.enum(['removing','removed']),removedAt:IsoDateTime,removedBy:z.string().nullable(),undoUntil:IsoDateTime,access:MemberAccess});
+export type MemberRemoval = z.infer<typeof MemberRemoval>;
+/** A potential alum mark: someone to keep in touch with after they leave. Only Admin sees it. */
+export const MemberAlum = z.object({markedAt:IsoDateTime,markedBy:z.string().nullable(),note:z.string().nullable()});
+export type MemberAlum = z.infer<typeof MemberAlum>;
+/** `removals` describes `items` when `removed=yes` was asked for, else it is empty. `potentialAlums` are person ids, empty without Admin. */
+export const MembersResponse = z.object({removals:z.array(MemberRemoval).default([]),potentialAlums:z.array(z.string()).default([]),officers:z.array(MemberOfficer),officerRows:z.array(MemberOfficer),items:z.array(Member),total:z.number().int(),limit:z.number().int(),offset:z.number().int(),connected:z.boolean(),lastSync:z.number().nullable(),syncError:z.string(),facets:z.object({campus:z.array(z.string()),grad_year:z.array(z.string())})});
 export const MemberResponse = z.object({member:Member});
+export const MemberDetailResponse = z.object({member:Member,removal:MemberRemoval.nullable().default(null),potentialAlum:MemberAlum.nullable().default(null)});
+export const MemberRemovedResponse = z.object({removal:MemberRemoval});
+/** POST /api/members/:id/delete. `confirmName` is their first and last name, as shown. */
+export const MemberDeleteRequest = z.object({confirmName:z.string().trim().min(1).max(600)});
+export const MemberDeletedResponse = z.object({ok:z.literal(true),access:MemberAccess});
+export const MemberAlumRequest = z.object({note:z.string().trim().max(500).nullable().optional()});
+export const MemberAlumResponse = z.object({potentialAlum:MemberAlum.nullable()});
 export const MemberUpdateRequest = z.object({first_name:z.string().trim().min(1).max(254).optional(),last_name:z.string().trim().min(1).max(254).optional(),preferred_name:z.string().max(254).nullable().optional(),uw_email:z.email().max(254).nullable().optional(),cs_email:z.email().max(254).nullable().optional(),personal_email:z.email().max(254).nullable().optional(),major:z.string().max(254).nullable().optional(),grad_year:z.string().max(254).nullable().optional(),campus:z.string().max(254).nullable().optional(),pronouns:z.string().max(254).nullable().optional(),auditNote:z.string().trim().min(1).max(2000)}).strict();
 export const CloudflareSyncResponse = z.object({ok:z.literal(true),connected:z.boolean()});
 /** Traffic security: available counts, confirmed dataset unavailable, or optional-query error. Older snapshots omit the flag. */
@@ -2198,8 +2214,13 @@ export const ENDPOINTS = {
  portalMentorActivity: {method: 'POST', path: '/api/portal/mentor/activity', auth: 'portal:mentor', body: PortalMentorActivityBody, response: BuildspaceEntryResponse},
   membersList: {method:'GET',path:'/api/members',auth:'officer',query:MembersQuery,response:MembersResponse},
   membersExport: {method:'GET',path:'/api/members/export',auth: 'edit_officers',query:MembersQuery,response:'csv'},
-  memberDetail: {method:'GET',path:'/api/members/:id',auth:'officer',response:MemberResponse},
+  memberDetail: {method:'GET',path:'/api/members/:id',auth:'officer',response:MemberDetailResponse},
   memberUpdate: {method:'PATCH',path:'/api/members/:id',auth: 'edit_officers',body:MemberUpdateRequest,response:MemberResponse},
+  memberRemove: {method:'POST',path:'/api/members/:id/remove',auth: 'edit_officers',response:MemberRemovedResponse},
+  memberRestore: {method:'POST',path:'/api/members/:id/restore',auth: 'edit_officers',response:MemberResponse},
+  memberDelete: {method:'POST',path:'/api/members/:id/delete',auth: 'edit_officers',body:MemberDeleteRequest,response:MemberDeletedResponse},
+  memberAlumMark: {method:'PUT',path:'/api/members/:id/potential-alum',auth: 'admin',body:MemberAlumRequest,response:MemberAlumResponse},
+  memberAlumClear: {method:'DELETE',path:'/api/members/:id/potential-alum',auth: 'admin',response:MemberAlumResponse},
   cloudflareSync: {method:'POST',path:'/api/cloudflare/sync',auth: 'edit_officers',response:CloudflareSyncResponse},
   cloudflareWidgets: {method:'GET',path:'/api/cloudflare/widgets',auth:'officer',response:CloudflareWidgetsResponse},
 
