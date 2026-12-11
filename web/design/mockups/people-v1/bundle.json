@@ -1,0 +1,9 @@
+{
+  "slug": "people-v1",
+  "title": "People V1.0.0: analytics, attendees and profiles",
+  "status": "ready for options",
+  "documents": ["index.html"],
+  "destination": "web/design/mockups/people-v1",
+  "published": { "kind": null, "id": null, "url": null },
+  "updated": "2026-12-11T19:00:00Z"
+}

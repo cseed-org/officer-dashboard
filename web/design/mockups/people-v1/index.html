@@ -1,0 +1,1000 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>People V1.0.0 proposal</title>
+<style>
+/* Colours follow web/src/styles/tokens.css (the dashboard), light by default, dark by system setting. */
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff; --surface: #ffffff; --sunken: #f7f7f5; --ink: #202320; --muted: #646963;
+  --line: #e3e5e1; --control: #858b82; --hover: #eeefec;
+  --accent: #202320; --accent-ink: #ffffff;
+  --positive: #326247; --negative: #a33732; --attention: #805b20; --info: #485f73;
+  --c-blue: #2f6fc4; --c-amber: #b47c0c; --c-teal: #0a948a; --c-coral: #d9634a; --c-violet: #7a5bd0; --c-green: #3d8f3f;
+  --brand: #f5d140; --leaf: #82c61b; --stem: #358b20;
+  --tint: 11%;
+  --code: #f0f1eb;
+  --font: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #181a18; --surface: #1c1f1c; --sunken: #212421; --ink: #eeefeb; --muted: #a8aea5;
+    --line: #373d36; --control: #778271; --hover: #2b302a;
+    --accent: #eeefeb; --accent-ink: #181a18;
+    --positive: #94c6a5; --negative: #f0a09a; --attention: #dbc38e; --info: #a8bfd2;
+    --c-blue: #4f8ad8; --c-amber: #b98428; --c-teal: #1f9d92; --c-coral: #d96d52; --c-violet: #8f78e0; --c-green: #4fa156;
+    --leaf: #8ccf24; --stem: #5fae3c;
+    --tint: 18%;
+    --code: #232a25;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 var(--font); }
+a { color: inherit; text-underline-offset: 2px; }
+code { font-family: var(--mono); font-size: .86em; background: var(--code); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+pre { font-family: var(--mono); font-size: 13px; line-height: 1.5; background: var(--code); padding: 12px 14px; border-radius: 8px; overflow-x: auto; }
+pre code { background: none; padding: 0; }
+.col { max-width: 760px; margin: 0 auto; padding: 0 16px; }
+.wide { max-width: 1160px; margin: 0 auto; padding: 0 16px; }
+header.top { padding: 40px 0 8px; }
+h1 { font-size: 32px; line-height: 1.2; margin: 0 0 8px; letter-spacing: -.01em; }
+h2 { font-size: 24px; line-height: 1.25; margin: 56px 0 8px; padding-top: 16px; border-top: 1px solid var(--line); }
+h3 { font-size: 18px; margin: 28px 0 6px; }
+h4 { font-size: 15px; margin: 18px 0 4px; }
+p { margin: 8px 0; }
+.lede { font-size: 18px; color: var(--muted); margin: 0 0 12px; }
+.muted { color: var(--muted); }
+.small { font-size: 14px; }
+.tiny { font-size: 12px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; line-height: 1; padding: 5px 9px; border-radius: 999px; background: color-mix(in srgb, var(--c-blue) var(--tint), transparent); color: var(--ink); white-space: nowrap; }
+.chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--c-blue); }
+.chip.warn { background: color-mix(in srgb, var(--c-amber) var(--tint), transparent); }
+.chip.warn::before { background: var(--c-amber); }
+.chip.ok { background: color-mix(in srgb, var(--c-green) var(--tint), transparent); }
+.chip.ok::before { background: var(--c-green); }
+.chip.bad { background: color-mix(in srgb, var(--c-coral) var(--tint), transparent); }
+.chip.bad::before { background: var(--c-coral); }
+.chip.grey { background: var(--sunken); }
+.chip.grey::before { background: var(--control); }
+nav.toc { margin: 16px 0 8px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--sunken); font-size: 14px; }
+nav.toc ol { margin: 4px 0 0; padding-left: 20px; columns: 2 220px; }
+nav.toc li { margin: 2px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; margin: 12px 0; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+th { font-weight: 600; color: var(--muted); background: var(--sunken); font-size: 13px; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.tablewrap { overflow-x: auto; }
+.callout { border-left: 4px solid var(--c-teal); background: var(--sunken); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 14px 0; }
+.callout.warn { border-left-color: var(--c-amber); }
+.callout.bad { border-left-color: var(--c-coral); }
+.callout p:first-child { margin-top: 0; }
+.callout p:last-child { margin-bottom: 0; }
+.panel { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 16px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 14px; margin: 14px 0; }
+.card { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 14px 16px; }
+.card h4 { margin: 0 0 4px; font-size: 16px; }
+.card dl { margin: 8px 0 0; display: grid; grid-template-columns: 82px 1fr; gap: 4px 10px; font-size: 14px; }
+.card dt { color: var(--muted); }
+.card dd { margin: 0; }
+.card svg { display: block; width: 100%; height: auto; max-height: 76px; margin: 6px 0 2px; }
+.badge-v1 { float: right; }
+figure { margin: 18px 0; }
+.scrollfig { overflow-x: auto; }
+.scrollfig svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.scrollfig.hero svg { min-width: 640px; }
+.scrollhint { display: none; }
+@media (max-width: 760px) { .scrollhint { display: block; } }
+figcaption { font-size: 13px; color: var(--muted); margin-top: 6px; }
+svg text { font-family: var(--font); }
+details { border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px; margin: 12px 0; background: var(--surface); }
+details > summary { cursor: pointer; font-weight: 600; font-size: 15px; }
+ol.steps { padding-left: 22px; }
+ol.steps li { margin: 6px 0; }
+.label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 22px 0 6px; }
+
+/* SVG strokes and fills from tokens */
+.s-line { stroke: var(--line); }
+.s-ink { stroke: var(--ink); }
+.s-muted { stroke: var(--muted); }
+.s-blue { stroke: var(--c-blue); }
+.s-teal { stroke: var(--c-teal); }
+.s-violet { stroke: var(--c-violet); }
+.s-amber { stroke: var(--c-amber); }
+.f-surface { fill: var(--surface); }
+.f-sunken { fill: var(--sunken); }
+.f-ink { fill: var(--ink); }
+.f-muted { fill: var(--muted); }
+.f-blue { fill: var(--c-blue); }
+.f-teal { fill: var(--c-teal); }
+.f-violet { fill: var(--c-violet); }
+.f-amber { fill: var(--c-amber); }
+.f-coral { fill: var(--c-coral); }
+.f-green { fill: var(--c-green); }
+.f-grey { fill: var(--control); }
+.f-blue-t { fill: color-mix(in srgb, var(--c-blue) var(--tint), var(--surface)); }
+.f-teal-t { fill: color-mix(in srgb, var(--c-teal) var(--tint), var(--surface)); }
+.f-amber-t { fill: color-mix(in srgb, var(--c-amber) var(--tint), var(--surface)); }
+.f-violet-t { fill: color-mix(in srgb, var(--c-violet) var(--tint), var(--surface)); }
+.none { fill: none; }
+.dash { stroke-dasharray: 5 4; }
+
+/* ---- Mock-ups: the dashboard's look (tokens.css, Home and Calendar) ---- */
+.mockrow { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; margin: 14px 0 6px; }
+@media (max-width: 940px) { .mockrow { grid-template-columns: minmax(0, 1fr); } .mockrow .phone { justify-self: center; } }
+.app { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--bg); display: grid; grid-template-columns: 176px minmax(0, 1fr); font-size: 13px; line-height: 1.45; }
+.app .side { background: var(--sunken); border-right: 1px solid var(--line); padding: 14px 10px; }
+.app .main { padding: 18px 20px 20px; min-width: 0; }
+@media (max-width: 720px) { .app { grid-template-columns: minmax(0, 1fr); } .app .side { display: none; } .app .main { padding: 14px; } }
+.logo { font-weight: 800; font-size: 17px; letter-spacing: -.02em; margin: 0 6px 12px; }
+.logo span { display: block; font-weight: 400; font-size: 10px; color: var(--muted); letter-spacing: 0; margin-top: -4px; }
+.logo i { color: var(--leaf); font-style: normal; }
+.nav div { padding: 6px 8px; border-radius: 8px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav .sub { padding-left: 22px; }
+.nav .on { background: color-mix(in srgb, var(--c-blue) var(--tint), var(--surface)); font-weight: 600; box-shadow: inset 3px 0 0 var(--brand); }
+.pagehead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: space-between; margin-bottom: 12px; }
+.pagehead h5 { font-size: 22px; font-weight: 700; margin: 0; letter-spacing: -.01em; }
+.btn { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 12.5px; padding: 6px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); white-space: nowrap; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn.danger { color: var(--negative); }
+.btn.sm { padding: 3px 8px; font-size: 12px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg span { padding: 5px 10px; font-size: 12px; border-right: 1px solid var(--line); white-space: nowrap; }
+.seg span:last-child { border-right: 0; }
+.seg .on { background: var(--sunken); font-weight: 600; }
+.tabs { display: flex; gap: 16px; border-bottom: 1px solid var(--line); margin: 6px 0 12px; font-size: 13px; overflow: hidden; }
+.tabs span { padding: 6px 0; color: var(--muted); white-space: nowrap; }
+.tabs .on { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--ink); }
+.w { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); padding: 12px 14px; box-shadow: 0 1px 2px rgb(20 20 20 / .04); min-width: 0; }
+.w .t { color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; gap: 8px; }
+.w .big { font-size: 26px; line-height: 1.1; margin: 8px 0 2px; font-variant-numeric: tabular-nums; }
+.w .sub { color: var(--muted); font-size: 11.5px; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+.tiles.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 560px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+@media (max-width: 720px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
+.w svg { display: block; width: 100%; height: auto; }
+.mt { width: 100%; border-collapse: collapse; font-size: 12px; margin: 6px 0 0; }
+.mt th { background: var(--sunken); color: var(--muted); font-weight: 600; font-size: 11.5px; padding: 5px 6px; border-bottom: 1px solid var(--line); }
+.mt td { padding: 6px 6px; border-bottom: 1px solid var(--line); }
+.mt td.num, .mt th.num { text-align: right; }
+.bar { display: inline-block; height: 5px; border-radius: 3px; background: var(--sunken); width: 44px; vertical-align: middle; margin-left: 6px; position: relative; overflow: hidden; }
+.bar b { position: absolute; inset: 0 auto 0 0; background: var(--c-teal); border-radius: 3px; }
+.av { width: 30px; height: 30px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--c-green); background: color-mix(in srgb, var(--c-green) var(--tint), var(--surface)); flex: none; }
+.av.lg { width: 56px; height: 56px; font-size: 18px; }
+.av.xl { width: 72px; height: 72px; font-size: 22px; border: 3px solid var(--surface); }
+.who { display: flex; gap: 12px; align-items: center; }
+.who .n { font-size: 20px; font-weight: 700; line-height: 1.2; }
+.who .m { color: var(--muted); font-size: 12.5px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+.chips .chip { font-size: 11.5px; padding: 4px 8px; }
+.tag { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; padding: 2px 7px; border-radius: 999px; white-space: nowrap; }
+.tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; }
+.tag.r { background: color-mix(in srgb, var(--c-blue) var(--tint), transparent); }
+.tag.r::before { background: var(--c-blue); }
+.tag.a { background: color-mix(in srgb, var(--c-teal) var(--tint), transparent); }
+.tag.a::before { background: var(--c-teal); }
+.tag.h { background: color-mix(in srgb, var(--c-violet) var(--tint), transparent); }
+.tag.h::before { background: var(--c-violet); }
+.tag.x { background: var(--sunken); color: var(--muted); }
+.tag.x::before { background: var(--control); }
+.tl { margin: 0; padding: 0; list-style: none; }
+.tl .term { font-size: 11.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 12px 0 4px; }
+.tl .ev { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.tl .d { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.tl .e { min-width: 0; }
+.tl .e b { font-weight: 600; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl .e span { color: var(--muted); font-size: 11.5px; }
+.tl .g { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.phone .tl .ev { grid-template-columns: minmax(0, 1fr) auto; }
+.phone .tl .d { grid-column: 1 / -1; margin-bottom: -6px; }
+.facts { display: grid; grid-template-columns: 1fr; gap: 8px; font-size: 12.5px; }
+.facts dt { color: var(--muted); font-size: 11.5px; }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.phone { width: 100%; max-width: 320px; border: 1px solid var(--line); border-radius: 30px; padding: 12px; background: var(--bg); font-size: 13px; line-height: 1.45; }
+.phone .scr { border-radius: 20px; overflow: hidden; background: var(--bg); }
+.phone .bar-top { display: flex; justify-content: space-between; align-items: center; padding: 4px 6px 10px; color: var(--muted); font-size: 11.5px; }
+.phone .w .big { font-size: 22px; }
+.split { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 12px; }
+@media (max-width: 720px) { .split { grid-template-columns: minmax(0, 1fr); } }
+.drawer-wrap { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 0; }
+.drawer-wrap .list { opacity: .45; padding-right: 12px; min-width: 0; }
+.drawer-wrap .drw { border-left: 1px solid var(--line); padding: 0 0 0 14px; background: var(--bg); }
+@media (max-width: 720px) { .drawer-wrap { grid-template-columns: minmax(0, 1fr); } .drawer-wrap .list { display: none; } .drawer-wrap .drw { border: 0; padding: 0; } }
+.rowx { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.rowx .grow { flex: 1; min-width: 0; }
+.rowx .grow b { display: block; font-weight: 600; }
+.rowx .grow span { color: var(--muted); font-size: 11.5px; overflow-wrap: anywhere; }
+.bucket { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--surface); }
+.bucket .k { font-size: 11.5px; color: var(--muted); }
+.bucket .v { font-size: 22px; font-variant-numeric: tabular-nums; line-height: 1.2; margin-top: 2px; }
+.bucket.held { border-color: var(--c-amber); }
+.note { border: 1px solid color-mix(in srgb, var(--c-amber) 45%, var(--line)); background: color-mix(in srgb, var(--c-amber) var(--tint), var(--surface)); border-radius: 10px; padding: 10px 12px; margin: 10px 0; font-size: 12.5px; }
+.note b { display: block; margin-bottom: 2px; }
+.btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); padding: 16px 18px; max-width: 760px; margin: 0 auto; box-shadow: 0 10px 30px rgb(0 0 0 / .08); }
+.dialog h6 { font-size: 17px; margin: 0; }
+.optlabel { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin: 30px 0 4px; }
+.optlabel h3 { margin: 0; }
+footer { margin: 64px 0 40px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<div class="col">
+<header class="top">
+  <p class="small muted" style="margin:0 0 6px">cseed Dashboard V1.0.0 · item 6 · People · 11 December 2026</p>
+  <h1>People: analytics, attendees and profiles</h1>
+  <p class="lede">A proposal to approve before anything is built: an Analytics tab, a Luma import that knows who each guest is, attendee history that follows people into membership, and a profile page for every person.</p>
+  <span class="chip warn">Proposal · waiting for your approval</span>
+  <nav class="toc" aria-label="Contents">
+    <strong>Contents</strong>
+    <ol>
+      <li><a href="#decide">What you're approving</a></li>
+      <li><a href="#analytics">Analytics tab</a></li>
+      <li><a href="#features">Five more features</a></li>
+      <li><a href="#model">Data model</a></li>
+      <li><a href="#import">Import flow</a></li>
+      <li><a href="#profile">Profile layouts</a></li>
+      <li><a href="#open">Open questions for the build</a></li>
+      <li><a href="#sources">Sources</a></li>
+    </ol>
+    <p class="tiny muted" style="margin:8px 0 0">Related files: this page only (<code>web/design/mockups/people-v1/index.html</code>) and its <code>bundle.json</code>. Mock-ups are drawn in HTML on this page; there are no separate images.</p>
+  </nav>
+</header>
+
+<figure>
+<div class="scrollfig hero"><svg viewBox="0 0 1000 380" role="img" aria-labelledby="hero-t">
+  <title id="hero-t">Where guest data goes. A Luma CSV today, or the Luma API later, goes through one matcher. Email matches go to members. Name matches wait for an officer. Everyone else becomes an attendee. When an attendee becomes a member, their history moves to the member. Profiles and Analytics read one per-person event history.</title>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="f-muted"/></marker>
+    <marker id="ahb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="f-blue"/></marker>
+  </defs>
+  <!-- sources -->
+  <rect x="10" y="40" width="170" height="64" rx="10" class="f-surface s-ink" stroke-width="1.5"/>
+  <text x="95" y="68" text-anchor="middle" font-size="15" font-weight="600" class="f-ink">Luma CSV upload</text>
+  <text x="95" y="88" text-anchor="middle" font-size="12" class="f-muted">now: one file per event</text>
+  <rect x="10" y="130" width="170" height="64" rx="10" class="f-surface s-muted dash" stroke-width="1.5"/>
+  <text x="95" y="158" text-anchor="middle" font-size="15" font-weight="600" class="f-ink">Luma API sync</text>
+  <text x="95" y="178" text-anchor="middle" font-size="12" class="f-muted">Plus: exists; joins later</text>
+  <rect x="10" y="220" width="170" height="64" rx="10" class="f-surface s-line" stroke-width="1.5"/>
+  <text x="95" y="248" text-anchor="middle" font-size="15" font-weight="600" class="f-ink">Dashboard hosts</text>
+  <text x="95" y="268" text-anchor="middle" font-size="12" class="f-muted">host officers and teams</text>
+  <!-- matcher -->
+  <rect x="250" y="70" width="190" height="150" rx="12" class="f-blue-t s-blue" stroke-width="2"/>
+  <text x="345" y="100" text-anchor="middle" font-size="16" font-weight="700" class="f-ink">One matcher</text>
+  <text x="345" y="124" text-anchor="middle" font-size="12.5" class="f-ink">1. same event? (Luma ID)</text>
+  <text x="345" y="144" text-anchor="middle" font-size="12.5" class="f-ink">2. same guest row? merge</text>
+  <text x="345" y="164" text-anchor="middle" font-size="12.5" class="f-ink">3. email → person</text>
+  <text x="345" y="184" text-anchor="middle" font-size="12.5" class="f-ink">4. else name → review</text>
+  <text x="345" y="204" text-anchor="middle" font-size="12.5" class="f-ink">5. else new attendee</text>
+  <path d="M180 72 C215 72 215 110 248 110" class="none s-blue" stroke-width="2" marker-end="url(#ahb)"/>
+  <path d="M180 162 C215 162 215 170 248 170" class="none s-muted dash" stroke-width="1.5" marker-end="url(#ah)"/>
+  <!-- outcomes -->
+  <rect x="510" y="20" width="200" height="56" rx="10" class="f-surface s-blue" stroke-width="2"/>
+  <text x="610" y="45" text-anchor="middle" font-size="14" font-weight="600" class="f-ink">Member (email match)</text>
+  <text x="610" y="64" text-anchor="middle" font-size="12" class="f-muted">D1 emails or a confirmed alias</text>
+  <rect x="510" y="110" width="200" height="56" rx="10" class="f-amber-t s-amber" stroke-width="1.5"/>
+  <text x="610" y="135" text-anchor="middle" font-size="14" font-weight="600" class="f-ink">Name match: review</text>
+  <text x="610" y="154" text-anchor="middle" font-size="12" class="f-muted">counts as attendee until confirmed</text>
+  <rect x="510" y="200" width="200" height="56" rx="10" class="f-surface s-ink" stroke-width="1.5"/>
+  <text x="610" y="225" text-anchor="middle" font-size="14" font-weight="600" class="f-ink">Attendee (non-member)</text>
+  <text x="610" y="244" text-anchor="middle" font-size="12" class="f-muted">own history, local only</text>
+  <path d="M440 110 C475 110 475 48 508 48" class="none s-blue" stroke-width="2" marker-end="url(#ahb)"/>
+  <path d="M440 145 L508 138" class="none s-amber" stroke-width="1.5" marker-end="url(#ah)"/>
+  <path d="M440 185 C475 185 475 228 508 228" class="none s-muted" stroke-width="1.5" marker-end="url(#ah)"/>
+  <path d="M610 166 L610 198" class="none s-amber dash" stroke-width="1.5" marker-end="url(#ah)"/>
+  <path d="M610 110 L610 78" class="none s-amber dash" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="618" y="98" font-size="11.5" class="f-muted">"it's them"</text>
+  <!-- migration -->
+  <path d="M712 228 C760 228 760 60 714 56" class="none s-blue" stroke-width="2" marker-end="url(#ahb)"/>
+  <text x="772" y="150" font-size="12" font-weight="600" class="f-ink">joins, or an email is</text>
+  <text x="772" y="166" font-size="12" font-weight="600" class="f-ink">added to a member:</text>
+  <text x="772" y="182" font-size="12" class="f-muted">history moves to the</text>
+  <text x="772" y="198" font-size="12" class="f-muted">member and the attendee</text>
+  <text x="772" y="214" font-size="12" class="f-muted">row is deleted (one</text>
+  <text x="772" y="230" font-size="12" class="f-muted">transaction)</text>
+  <!-- outputs -->
+  <rect x="250" y="300" width="460" height="64" rx="12" class="f-sunken s-line" stroke-width="1.5"/>
+  <text x="480" y="328" text-anchor="middle" font-size="15" font-weight="700" class="f-ink">Per-person event history: RSVP · attended · hosted</text>
+  <text x="480" y="348" text-anchor="middle" font-size="12.5" class="f-muted">→ Profile page (counts + timeline) and the Analytics tab</text>
+  <path d="M180 252 C220 252 220 320 248 325" class="none s-muted" stroke-width="1.5" marker-end="url(#ah)"/>
+  <path d="M610 256 L610 298" class="none s-muted" stroke-width="1.5" marker-end="url(#ah)"/>
+  <path d="M712 40 H975 V332 H714" class="none s-blue" stroke-width="2" marker-end="url(#ahb)"/>
+</svg></div>
+<p class="scrollhint tiny muted" style="margin:4px 0 0">Scroll sideways to see the whole drawing.</p>
+<figcaption>The blue path is the common case: a guest's email finds a member and the row lands in that member's history. Dashed boxes are later work: Luma Plus guest sync already exists, but it moves onto this matcher, and starts reading hosts, later.</figcaption>
+</figure>
+</div>
+
+<div class="col">
+<h2 id="decide">What you're approving</h2>
+<p>These choices sit within the decisions you already made. Approving this page approves the recommendations below, and you can approve or change each row separately. The five extra features are separate: pick any of them to plan. Next comes a build plan for what you approve. Nothing is built before then.</p>
+<div class="tablewrap"><table>
+  <thead><tr><th>Decision</th><th>Recommendation</th><th>Section</th></tr></thead>
+  <tbody>
+    <tr><td>Analytics in V1.0.0</td><td><strong>9 views</strong>: active people per term, term-to-term retention, visit frequency, lapsed regulars, member growth, attendee → member conversion, members who never came (a tile), event scorecard, show-up trend. 3 more wait until after V1.</td><td><a href="#analytics">1</a></td></tr>
+    <tr><td>Which extra features to plan</td><td>Your pick of 5: engagement tiers, saved lists with export, notes and interests, duplicate-person merge, door check-in. The two worth the most for their size are engagement tiers and duplicate merge.</td><td><a href="#features">2</a></td></tr>
+    <tr><td>Where history lives</td><td>Build on <code>event_guests</code> (one row per event and email) and add who the row belongs to. Add 8 new tables and 1 view. Nothing duplicates <code>luma_guests</code>.</td><td><a href="#model">3</a></td></tr>
+    <tr><td>Import screen</td><td>Preview first, then import, with results in 4 groups (members, name matches to review, attendees, already imported). A possible duplicate event holds the whole file until an officer chooses.</td><td><a href="#import">4</a></td></tr>
+    <tr><td>Profile layout</td><td><strong>Option A</strong>: a full page with counts at the top and one timeline grouped by term. It looks the same on desktop and phone.</td><td><a href="#profile">5</a></td></tr>
+  </tbody>
+</table></div>
+<div class="callout warn">
+  <p><strong>Two findings change how Remove and Delete work. The build must settle them (see <a href="#open">open questions</a>).</strong> These are the Members admin actions you already decided on. Remove hides a member and can be undone for 30 days. Delete erases them for good. Both also revoke Cloudflare Access and update the members database. They are part of V1 and covered in <a href="#model">section 3</a>.</p>
+  <p>(1) The members database lives in Cloudflare D1, and the dashboard doesn't own its schema. <code>People</code> has no active or removed column (<code>server/internal/cloudflare/client.go:108</code>). So "deactivate and hide in the live database" needs either a new D1 column or a delete with a local snapshot.</p>
+  <p>(2) Cloudflare Access only lets in officers and invited people (<code>server/internal/accesssync/config.go:117</code>). A member with no officer account has no Access to revoke. For a member who is also an officer, Remove deactivates the officer account, and the existing Access sync removes them from the group.</p>
+</div>
+</div>
+
+<!-- ============ 1 ANALYTICS ============ -->
+<div class="col">
+<h2 id="analytics">1 · Analytics tab</h2>
+<p><strong>Answer:</strong> a new <em>People → Analytics</em> tab, readable by every officer. It has three sections that match your themes, and every number opens the list of people behind it. Ship 9 views in V1.0.0. Each one is built from data the dashboard already has (check-ins, RSVPs, join dates, hosts) once guests are linked to people.</p>
+
+<h3>What other dashboards track</h3>
+<div class="tablewrap"><table>
+  <thead><tr><th>Source</th><th>What it tracks</th><th>What we take from it</th></tr></thead>
+  <tbody>
+    <tr><td>CampusGroups Data Intelligence (Ready Education)</td><td>Built-in charts for events, groups and users, filtered by class year and program, plus a "New members per group" report.</td><td>Growth by term, with filters for grad year and campus. Those filters already exist on Members.</td></tr>
+    <tr><td>Anthology Engage reports</td><td>Organization, event and involvement reports, including attendance by event, split by student type.</td><td>An event-level attendance table and a list of the people behind each number.</td></tr>
+    <tr><td>University of Utah student-affairs dashboard</td><td>Puts first-year retention across later terms next to whether students came to events.</td><td>Retention measured term over term.</td></tr>
+    <tr><td>Common Room community metrics glossary</td><td>An "active member" did something meaningful in a period. Retention is the share who stay active.</td><td>For us, "active" means checked in at least once in the term.</td></tr>
+    <tr><td>PheedLoop Event Data Lab #5 (1,070+ events)</td><td>No-show rate is 1 − check-ins ÷ expected. The median for free events is about 28%; small free events are about 37%.</td><td>Show-up rate per event, with ~72% (1 − 28%) as a reference line.</td></tr>
+    <tr><td>Metabase guide for Luma data</td><td>First-time vs returning guests per event, and repeat attendance across a series.</td><td>New vs returning guests on each event.</td></tr>
+  </tbody>
+</table></div>
+<p class="small muted">Read through search summaries on 11 Dec 2026. Most are vendor pages, so their figures are their own claims and I didn't check them independently. Links are in <a href="#sources">Sources</a>.</p>
+
+<h3>Shared definitions</h3>
+<div class="tablewrap"><table>
+  <tbody>
+    <tr><th style="width:150px">Person</th><td>A member (<code>members_mirror.person_id</code>) or an attendee (new <code>attendees.id</code>). A pending name match counts as the attendee until someone confirms it.</td></tr>
+    <tr><th>RSVP'd</th><td>A registration that counts under the existing rule: pending, invited, waitlisted, declined and cancelled guests don't count unless they checked in (<code>docs/integrations.md</code>, CSV import rules). Home's "avg check-in rate" uses the same rule.</td></tr>
+    <tr><th>Attended</th><td><code>event_guests.checked_in_at</code> is set.</td></tr>
+    <tr><th>Hosted</th><td>A host officer of the event (<code>event_host_officers</code>, linked to a member by email) or a Luma host (new <code>event_luma_hosts</code>). Counted once per event.</td></tr>
+    <tr><th>Term</th><td>The existing <code>currentTerm</code> rule on the event's start date in the club's time zone: Spring is Jan–May, Summer is Jun–Aug, Fall is Sep–Dec (<code>server/internal/api/officers.go:785</code>).</td></tr>
+    <tr><th>Officers</th><td>Counted by default. A "Leave out officers" switch removes people linked to an active officer account.</td></tr>
+  </tbody>
+</table></div>
+</div>
+
+<div class="wide">
+<h3 class="col" style="padding:0">Attendance and retention</h3>
+<div class="cards">
+  <div class="card"><span class="chip ok badge-v1">V1</span><h4>Active people per term</h4>
+    <svg viewBox="0 0 160 64" aria-hidden="true"><rect x="8" y="30" width="18" height="30" class="f-blue"/><rect x="8" y="20" width="18" height="10" class="f-grey"/><rect x="38" y="24" width="18" height="36" class="f-blue"/><rect x="38" y="12" width="18" height="12" class="f-grey"/><rect x="68" y="34" width="18" height="26" class="f-blue"/><rect x="68" y="26" width="18" height="8" class="f-grey"/><rect x="98" y="18" width="18" height="42" class="f-blue"/><rect x="98" y="6" width="18" height="12" class="f-grey"/><rect x="128" y="22" width="18" height="38" class="f-blue"/><rect x="128" y="10" width="18" height="12" class="f-grey"/></svg>
+    <dl><dt>Question</dt><dd>How many people actually show up each term?</dd><dt>Definition</dt><dd>Distinct people with at least one check-in at an event in the term, stacked as members and attendees.</dd><dt>Data</dt><dd><code>event_guests</code> with its new person link, and <code>events.starts_at</code>.</dd></dl></div>
+  <div class="card"><span class="chip ok badge-v1">V1</span><h4>Term-to-term retention</h4>
+    <svg viewBox="0 0 160 64" aria-hidden="true"><path d="M8 40 L44 30 L80 36 L116 22 L152 26" class="none s-teal" stroke-width="2.5"/><circle cx="152" cy="26" r="3" class="f-teal"/><line x1="8" y1="60" x2="152" y2="60" class="s-line"/></svg>
+    <dl><dt>Question</dt><dd>Of the people who came last term, how many came back?</dd><dt>Definition</dt><dd>|active(T−1) ∩ active(T)| ÷ |active(T−1)|, for members and for everyone.</dd><dt>Data</dt><dd>The same per-person check-ins.</dd></dl></div>
+  <div class="card"><span class="chip ok badge-v1">V1</span><h4>Visit frequency</h4>
+    <svg viewBox="0 0 160 64" aria-hidden="true"><rect x="10" y="8" width="30" height="52" class="f-blue"/><rect x="46" y="30" width="30" height="30" class="f-blue"/><rect x="82" y="42" width="30" height="18" class="f-blue"/><rect x="118" y="50" width="30" height="10" class="f-teal"/></svg>
+    <dl><dt>Question</dt><dd>Are we building regulars or mostly one-time visitors?</dd><dt>Definition</dt><dd>People bucketed by check-ins in the chosen range: 1, 2, 3–5, 6 or more.</dd><dt>Data</dt><dd>Per-person check-ins.</dd></dl></div>
+  <div class="card"><span class="chip ok badge-v1">V1</span><h4>Lapsed regulars (a list)</h4>
+    <svg viewBox="0 0 160 64" aria-hidden="true"><circle cx="14" cy="12" r="6" class="f-teal-t"/><rect x="26" y="9" width="80" height="6" rx="3" class="f-grey"/><circle cx="14" cy="32" r="6" class="f-teal-t"/><rect x="26" y="29" width="64" height="6" rx="3" class="f-grey"/><circle cx="14" cy="52" r="6" class="f-teal-t"/><rect x="26" y="49" width="72" height="6" rx="3" class="f-grey"/><text x="152" y="15" text-anchor="end" font-size="10" class="f-muted">74 d</text><text x="152" y="35" text-anchor="end" font-size="10" class="f-muted">61 d</text><text x="152" y="55" text-anchor="end" font-size="10" class="f-muted">60 d</text></svg>
+    <dl><dt>Question</dt><dd>Who used to come often and has stopped?</dd><dt>Definition</dt><dd>3 or more check-ins ever, and none in the last 60 days, sorted by last visit. Each row links to the profile.</dd><dt>Data</dt><dd>Per-person check-ins.</dd></dl></div>
+  <div class="card"><span class="chip grey badge-v1">After V1</span><h4>First-timer return rate</h4>
+    <svg viewBox="0 0 160 64" aria-hidden="true"><rect x="8" y="10" width="140" height="10" class="f-sunken"/><rect x="8" y="10" width="62" height="10" class="f-teal"/><rect x="8" y="28" width="140" height="10" class="f-sunken"/><rect x="8" y="28" width="48" height="10" class="f-teal"/><rect x="8" y="46" width="140" height="10" class="f-sunken"/><rect x="8" y="46" width="80" height="10" class="f-teal"/></svg>
+    <dl><dt>Question</dt><dd>Do first-time guests come back?</dd><dt>Definition</dt><dd>Of the people whose first check-in fell in a term, the share who check in again within 90 days.</dd><dt>Why later</dt><dd>It needs a few terms of linked history before the numbers mean anything.</dd></dl></div>
+</div>
+
+<h3>Membership growth</h3>
+<div class="cards">
+  <div class="card"><span class="chip ok badge-v1">V1</span><h4>Members over time</h4>
+    <svg viewBox="0 0 160 64" aria-hidden="true"><rect x="10" y="48" width="14" height="12" class="f-blue-t"/><rect x="40" y="42" width="14" height="18" class="f-blue-t"/><rect x="70" y="52" width="14" height="8" class="f-blue-t"/><rect x="100" y="36" width="14" height="24" class="f-blue-t"/><rect x="130" y="44" width="14" height="16" class="f-blue-t"/><path d="M10 50 L47 40 L77 37 L107 22 L144 12" class="none s-blue" stroke-width="2.5"/></svg>
+    <dl><dt>Question</dt><dd>Are we growing, and in which terms?</dd><dt>Definition</dt><dd>Cumulative members by <code>join_date</code> (line) and new members per term (bars). Removed members are left out.</dd><dt>Data</dt><dd><code>members_mirror.join_date</code> and the new <code>member_status</code>.</dd></dl></div>
+  <div class="card"><span class="chip ok badge-v1">V1</span><h4>Attendee → member conversion</h4>
+    <svg viewBox="0 0 160 64" aria-hidden="true"><rect x="8" y="8" width="144" height="14" class="f-grey"/><rect x="8" y="26" width="70" height="14" class="f-teal"/><rect x="8" y="44" width="38" height="14" class="f-blue"/></svg>
+    <dl><dt>Question</dt><dd>Do our events turn guests into members?</dd><dt>Definition</dt><dd>Take everyone whose first check-in was in term T. The share of them who joined (a <code>join_date</code> after that first check-in) by the end of term T+1. Old history works too, because it only compares dates.</dd><dt>Data</dt><dd>Per-person check-ins and <code>join_date</code>.</dd></dl></div>
+  <div class="card"><span class="chip ok badge-v1">V1 (a tile)</span><h4>Members who never came</h4>
+    <svg viewBox="0 0 160 64" aria-hidden="true"><text x="8" y="40" font-size="30" class="f-ink">23%</text><text x="8" y="58" font-size="10" class="f-muted">of members, 0 check-ins</text></svg>
+    <dl><dt>Question</dt><dd>How many members never attend anything?</dd><dt>Definition</dt><dd>Current (not removed) members with no check-in, grouped by the term they joined. It opens the list.</dd><dt>Data</dt><dd>Per-person check-ins.</dd></dl></div>
+  <div class="card"><span class="chip grey badge-v1">After V1</span><h4>Growth by campus and grad year</h4>
+    <svg viewBox="0 0 160 64" aria-hidden="true"><rect x="8" y="10" width="110" height="10" class="f-blue"/><rect x="8" y="28" width="70" height="10" class="f-teal"/><rect x="8" y="46" width="34" height="10" class="f-amber"/></svg>
+    <dl><dt>Question</dt><dd>Where do new members come from?</dd><dt>Definition</dt><dd>New members per term, broken down by <code>campus</code> or <code>grad_year</code>.</dd><dt>Why later</dt><dd>The Members filters already answer this roughly.</dd></dl></div>
+</div>
+
+<h3>Event performance</h3>
+<div class="cards">
+  <div class="card"><span class="chip ok badge-v1">V1</span><h4>Event scorecard (a table)</h4>
+    <svg viewBox="0 0 160 64" aria-hidden="true"><rect x="0" y="2" width="160" height="10" class="f-sunken"/><g class="f-grey"><rect x="4" y="18" width="60" height="5" rx="2"/><rect x="4" y="32" width="52" height="5" rx="2"/><rect x="4" y="46" width="66" height="5" rx="2"/></g><g class="f-teal"><rect x="96" y="18" width="30" height="5" rx="2"/><rect x="96" y="32" width="22" height="5" rx="2"/><rect x="96" y="46" width="34" height="5" rx="2"/></g></svg>
+    <dl><dt>Question</dt><dd>Which events worked?</dd><dt>Definition</dt><dd>One row per event, with RSVP'd, attended, show-up %, first-timers, member share of check-ins, reflection % (the share of checked-in guests who filled in the post-event survey, as on Home), and hosts. Sortable.</dd><dt>Data</dt><dd><code>event_guests</code>, <code>reflections</code>, and the hosted view.</dd></dl></div>
+  <div class="card"><span class="chip ok badge-v1">V1</span><h4>Show-up trend</h4>
+    <svg viewBox="0 0 160 64" aria-hidden="true"><line x1="4" y1="22" x2="156" y2="22" class="s-amber dash" stroke-width="1.5"/><g class="f-teal"><circle cx="14" cy="30" r="3.5"/><circle cx="34" cy="18" r="3.5"/><circle cx="54" cy="40" r="3.5"/><circle cx="74" cy="26" r="3.5"/><circle cx="94" cy="14" r="3.5"/><circle cx="114" cy="34" r="3.5"/><circle cx="134" cy="20" r="3.5"/><circle cx="152" cy="24" r="3.5"/></g></svg>
+    <dl><dt>Question</dt><dd>Do people who RSVP actually come?</dd><dt>Definition</dt><dd>Attended ÷ RSVP'd for each past event, with a reference line at 72%: 1 minus the 28% median no-show for free events in PheedLoop's data. Their all-event median is 20%.</dd><dt>Data</dt><dd><code>event_guests</code>.</dd></dl></div>
+  <div class="card"><span class="chip grey badge-v1">After V1</span><h4>By host team</h4>
+    <svg viewBox="0 0 160 64" aria-hidden="true"><rect x="8" y="10" width="120" height="10" class="f-violet"/><rect x="8" y="28" width="90" height="10" class="f-violet"/><rect x="8" y="46" width="56" height="10" class="f-violet"/></svg>
+    <dl><dt>Question</dt><dd>Which teams' events draw people and bring them back?</dd><dt>Definition</dt><dd>Average attended and show-up rate per host team (<code>event_host_teams</code>).</dd><dt>Why later</dt><dd>It's easy to read as a ranking of teams, so agree on the framing first.</dd></dl></div>
+</div>
+</div>
+
+<div class="col">
+<h3>What the tab looks like</h3>
+<p>The tab uses the same tiles and cards as Home. A term picker and the "Leave out officers" switch sit at the top. On a phone, the tiles go two by two and the charts stack.</p>
+</div>
+<div class="wide">
+<div class="mockrow">
+  <div class="app" aria-label="Mock-up: Analytics tab on desktop">
+    <div class="side">
+      <div class="logo">cseed<i>✦</i><span>officers</span></div>
+      <div class="nav"><div>Home</div><div>Events</div><div>Calendar</div><div>Requests &amp; Finance</div><div>People</div><div class="sub">Board/Officers</div><div class="sub">Members</div><div class="sub on">Analytics</div><div class="sub">External Contacts</div><div>Settings</div></div>
+    </div>
+    <div class="main">
+      <div class="pagehead"><h5>Analytics</h5><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="seg"><span>Spring 2026</span><span>Summer 2026</span><span class="on">Fall 2026</span></span><span class="btn sm">Leave out officers</span></div></div>
+      <div class="tabs"><span class="on">Attendance &amp; retention</span><span>Growth</span><span>Events</span></div>
+      <div class="tiles">
+        <div class="w"><div class="t">active people</div><div class="big">142</div><div class="sub">96 members · 46 attendees</div></div>
+        <div class="w"><div class="t">came back from Summer</div><div class="big">46%</div><div class="sub">members 58%</div></div>
+        <div class="w"><div class="t">show-up rate</div><div class="big">68%</div><div class="sub">attended ÷ RSVP'd, 9 events</div></div>
+        <div class="w"><div class="t">new members</div><div class="big">37</div><div class="sub">14 came to an event first</div></div>
+      </div>
+      <div class="grid2">
+        <div class="w"><div class="t"><span>active people per term</span><span>members · attendees</span></div>
+          <svg viewBox="0 0 300 110" aria-hidden="true"><g class="f-blue"><rect x="20" y="50" width="36" height="50"/><rect x="80" y="70" width="36" height="30"/><rect x="140" y="40" width="36" height="60"/><rect x="200" y="58" width="36" height="42"/><rect x="260" y="30" width="36" height="70"/></g><g class="f-grey"><rect x="20" y="34" width="36" height="16"/><rect x="80" y="60" width="36" height="10"/><rect x="140" y="22" width="36" height="18"/><rect x="200" y="46" width="36" height="12"/><rect x="260" y="8" width="36" height="22"/></g><line x1="10" y1="100" x2="300" y2="100" class="s-line"/><g font-size="9" class="f-muted" text-anchor="middle"><text x="38" y="109">Su25</text><text x="98" y="109">F25</text><text x="158" y="109">Sp26</text><text x="218" y="109">Su26</text><text x="278" y="109">F26</text></g></svg></div>
+        <div class="w"><div class="t"><span>lapsed regulars</span><span>12 people</span></div>
+          <div class="rowx"><span class="av">TN</span><div class="grow"><b>Theo Nguyen</b><span>7 visits · last Sep 18</span></div><span class="btn sm" title="Admins only">⋯</span></div>
+          <div class="rowx"><span class="av">DK</span><div class="grow"><b>Dev Kapoor</b><span>5 visits · last Oct 2</span></div><span class="btn sm">⋯</span></div>
+          <div class="rowx" style="border:0"><span class="av">LT</span><div class="grow"><b>Lena Torres</b> <span class="tag x">attendee</span><span>4 visits · last Oct 9</span></div><span class="btn sm">⋯</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="phone" aria-label="Mock-up: Analytics tab on a phone">
+    <div class="scr">
+      <div class="bar-top"><span>☰ People</span><span>Analytics</span></div>
+      <div class="pagehead"><h5>Analytics</h5><span class="btn sm">Fall 2026 ▾</span></div>
+      <div class="tabs"><span class="on">Attendance</span><span>Growth</span><span>Events</span></div>
+      <div class="tiles two">
+        <div class="w"><div class="t">active</div><div class="big">142</div><div class="sub">96 members</div></div>
+        <div class="w"><div class="t">came back</div><div class="big">46%</div><div class="sub">from Summer</div></div>
+        <div class="w"><div class="t">show-up</div><div class="big">68%</div><div class="sub">9 events</div></div>
+        <div class="w"><div class="t">new members</div><div class="big">37</div><div class="sub">14 via events</div></div>
+      </div>
+      <div class="w"><div class="t"><span>lapsed regulars</span><span>12</span></div>
+        <div class="rowx"><span class="av">TN</span><div class="grow"><b>Theo Nguyen</b><span>7 visits · last Sep 18</span></div></div>
+        <div class="rowx" style="border:0"><span class="av">DK</span><div class="grow"><b>Dev Kapoor</b><span>5 visits · last Oct 2</span></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+<p class="col tiny muted" style="padding:0">Mock-up in HTML with the dashboard's tokens. Names and numbers are made up. The nav shows Analytics under People, next to the existing Board/Officers, Members and External Contacts entries.</p>
+</div>
+
+<div class="col">
+<h3>Reaching "potential alum"</h3>
+<p>"Potential alum" is a flag on a member, meaning "someone to keep in touch with after they leave". Only admins see the action. It's a direct mark with no queue, and it works on any member, including removed ones from the past.</p>
+<div class="tablewrap"><table>
+  <thead><tr><th>From</th><th>How</th></tr></thead>
+  <tbody>
+    <tr><td>Analytics</td><td>Every person list behind a number (lapsed regulars, members who never came, the people in a chart bar) has a row menu <strong>⋯ → Mark as potential alum</strong>. It also opens the profile.</td></tr>
+    <tr><td>Profile</td><td>In the header's <strong>⋯</strong> menu: <em>Mark as potential alum</em>, or <em>Clear potential alum</em>. Once marked, a "Potential alum" chip shows next to the name.</td></tr>
+    <tr><td>Past members</td><td>Members has a "Show removed" filter. Removed people keep their profile, so they can still be marked. The flag is stored by <code>person_id</code>, so it survives the nightly member sync.</td></tr>
+  </tbody>
+</table></div>
+<p class="small muted">"Admin" here means the existing <strong>Admin</strong> permission, or an owner. If you meant something else by admins, see <a href="#open">open question Q3</a>.</p>
+</div>
+
+<!-- ============ 2 FEATURES ============ -->
+<div class="col">
+<h2 id="features">2 · Five more features for People</h2>
+<p>These go beyond the brief. They're not planned; choose any to plan. Size: S is about a day, M is a few days, L is a week or more.</p>
+<div class="tablewrap"><table>
+  <thead><tr><th>Feature</th><th>Value</th><th>Size</th><th>Risk</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Engagement tiers</strong><br><span class="muted small">Each person is shown as New, Occasional, Regular or Lapsed, based on check-ins.</span></td><td>High. Officers see who's who at a glance on the list, the profile and the filters. Reuses the Analytics numbers.</td><td>S–M</td><td>Labels can feel judgmental. Keep them visible to officers only, with thresholds in Settings.</td></tr>
+    <tr><td><strong>Saved lists and export</strong><br><span class="muted small">Save a filter (e.g. "came to 2+ Build events this term") and export its emails or a CSV.</span></td><td>High for outreach: follow-ups, invitations, thank-yous.</td><td>M</td><td>Makes bulk-copying people easy. Audit every export, as <code>members.paged</code> already does (<code>server/internal/api/members.go:86</code>).</td></tr>
+    <tr><td><strong>Notes and interests</strong><br><span class="muted small">Short officer notes and tags (e.g. "wants to mentor", "design") on a profile, with who wrote them.</span></td><td>Medium. Keeps context across officer handovers each year.</td><td>S–M</td><td>Personal data about students. Needs a clear rule on what not to write, and deletion with the person.</td></tr>
+    <tr><td><strong>Duplicate-person merge</strong><br><span class="muted small">Find two members, or a member and an attendee, who look like the same person, and merge them with an undo.</span></td><td>High for data quality. People who use a personal email and a school email split their history today.</td><td>M</td><td>A wrong merge mixes two people. Needs a review screen and a 30-day undo, like Remove.</td></tr>
+    <tr><td><strong>Door check-in</strong><br><span class="muted small">A QR code or kiosk page at the event writes check-ins straight into attendance, with name lookup for walk-ins.</span></td><td>High. Check-ins land live instead of after a CSV, and walk-ins get counted.</td><td>L</td><td>A public-facing page needs its own Access bypass and abuse limits. It overlaps with Luma's own check-in.</td></tr>
+  </tbody>
+</table></div>
+</div>
+
+<!-- ============ 3 DATA MODEL ============ -->
+<div class="col">
+<h2 id="model">3 · Data model</h2>
+<p><strong>Answer:</strong> keep <code>event_guests</code> as the one attendance table and say whose each row is (a member, an attendee, or nobody yet). Add tables for attendees, aliases, import batches, reviews, duplicate holds, Luma hosts and member state, and one view that turns all of it into a per-person history. The member mirror is wiped and refilled on every sync (<code>ReplaceMembers</code>, <code>server/internal/store/members.go:96</code>). So nothing points at it with a foreign key: member links are plain <code>person_id</code> text, and they survive the refill.</p>
+</div>
+<div class="wide">
+<figure>
+<div class="scrollfig"><svg viewBox="0 0 1120 700" role="img" aria-labelledby="erd-t">
+  <title id="erd-t">Data model. New tables are outlined in blue, existing tables in grey, and outside systems are dashed. event_guests is in the centre, linked to events, attendees, import_batches and match_reviews. Member links go by person_id to members_mirror, which is filled from D1. member_status and member_flags are keyed by person_id. Removing a member deactivates a linked officer account in users, and the Access sync worker updates the Cloudflare Access group.</title>
+  <defs><marker id="m2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="f-muted"/></marker>
+  <marker id="m3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="f-blue"/></marker></defs>
+  <g font-size="12">
+  <!-- external -->
+  <rect x="20" y="20" width="200" height="74" rx="10" class="f-surface s-muted dash" stroke-width="1.5"/>
+  <text x="34" y="44" font-weight="700" class="f-ink">Cloudflare D1 · People</text>
+  <text x="34" y="62" class="f-muted">live members database</text>
+  <text x="34" y="80" class="f-muted">+ removed_at (proposed, Q1)</text>
+  <rect x="900" y="20" width="200" height="74" rx="10" class="f-surface s-muted dash" stroke-width="1.5"/>
+  <text x="914" y="44" font-weight="700" class="f-ink">Cloudflare Access</text>
+  <text x="914" y="62" class="f-muted">Officers group</text>
+  <text x="914" y="80" class="f-muted">+ session revoke</text>
+  <rect x="460" y="20" width="200" height="74" rx="10" class="f-surface s-muted dash" stroke-width="1.5"/>
+  <text x="474" y="44" font-weight="700" class="f-ink">Luma</text>
+  <text x="474" y="62" class="f-muted">CSV export now</text>
+  <text x="474" y="80" class="f-muted">API: guests + hosts later</text>
+  <!-- existing -->
+  <rect x="20" y="140" width="200" height="104" rx="10" class="f-sunken s-line" stroke-width="1.5"/>
+  <text x="34" y="164" font-weight="700" class="f-ink">members_mirror</text>
+  <text x="34" y="184" class="f-muted">person_id PK</text>
+  <text x="34" y="200" class="f-muted">uw / cs / personal email</text>
+  <text x="34" y="216" class="f-muted">join_date</text>
+  <text x="34" y="232" class="f-muted">wiped + refilled each sync</text>
+  <rect x="20" y="290" width="200" height="100" rx="10" class="f-surface s-blue" stroke-width="2"/>
+  <text x="34" y="314" font-weight="700" class="f-ink">member_status <tspan class="f-blue">new</tspan></text>
+  <text x="34" y="334" class="f-muted">person_id PK (no FK)</text>
+  <text x="34" y="350" class="f-muted">removed_at, removed_by</text>
+  <text x="34" y="366" class="f-muted">undo_until, undo_json</text>
+  <text x="34" y="382" class="f-muted">removed / restored</text>
+  <rect x="20" y="420" width="200" height="84" rx="10" class="f-surface s-blue" stroke-width="2"/>
+  <text x="34" y="444" font-weight="700" class="f-ink">member_flags <tspan class="f-blue">new</tspan></text>
+  <text x="34" y="464" class="f-muted">person_id PK (no FK)</text>
+  <text x="34" y="480" class="f-muted">potential_alum_at, _by</text>
+  <text x="34" y="496" class="f-muted">note</text>
+  <rect x="20" y="534" width="200" height="84" rx="10" class="f-surface s-blue" stroke-width="2"/>
+  <text x="34" y="558" font-weight="700" class="f-ink">member_emails <tspan class="f-blue">new</tspan></text>
+  <text x="34" y="578" class="f-muted">email PK → person_id</text>
+  <text x="34" y="594" class="f-muted">aliases from confirmed</text>
+  <text x="34" y="610" class="f-muted">name matches</text>
+  <!-- centre -->
+  <rect x="380" y="250" width="270" height="190" rx="12" class="f-blue-t s-blue" stroke-width="2.5"/>
+  <text x="396" y="276" font-weight="700" font-size="14" class="f-ink">event_guests (existing, extended)</text>
+  <text x="396" y="298" class="f-muted">event_id, email · UNIQUE(event_id, email)</text>
+  <text x="396" y="316" class="f-muted">luma_guest_id · approval_status</text>
+  <text x="396" y="334" class="f-muted">registered_at · checked_in_at</text>
+  <text x="396" y="356" class="f-ink">+ member_id (person_id text)</text>
+  <text x="396" y="374" class="f-ink">+ attendee_id → attendees</text>
+  <text x="396" y="392" class="f-ink">+ match: email|alias|name_pending|none</text>
+  <text x="396" y="410" class="f-ink">+ batch_id → import_batches · source</text>
+  <text x="396" y="428" class="f-ink">+ UNIQUE(event_id, luma_guest_id)</text>
+  <rect x="380" y="130" width="270" height="84" rx="10" class="f-sunken s-line" stroke-width="1.5"/>
+  <text x="396" y="154" font-weight="700" class="f-ink">events</text>
+  <text x="396" y="174" class="f-muted">luma_id UNIQUE (events_luma_id_unique)</text>
+  <text x="396" y="190" class="f-muted">name, starts_at</text>
+  <text x="396" y="206" class="f-muted">luma_links.luma_event_id UNIQUE</text>
+  <rect x="700" y="130" width="190" height="84" rx="10" class="f-sunken s-line" stroke-width="1.5"/>
+  <text x="714" y="154" font-weight="700" class="f-ink">event_host_officers</text>
+  <text x="714" y="174" class="f-muted">event_host_teams (0054)</text>
+  <text x="714" y="190" class="f-muted">user_id → users</text>
+  <text x="714" y="206" class="f-muted">dashboard hosts</text>
+  <rect x="700" y="236" width="190" height="84" rx="10" class="f-surface s-blue" stroke-width="2"/>
+  <text x="714" y="260" font-weight="700" class="f-ink">event_luma_hosts <tspan class="f-blue">new</tspan></text>
+  <text x="714" y="280" class="f-muted">PK(event_id, host_id)</text>
+  <text x="714" y="296" class="f-muted">email, name</text>
+  <text x="714" y="312" class="f-muted">from Luma API only</text>
+  <rect x="240" y="140" width="120" height="74" rx="10" class="f-sunken s-line" stroke-width="1.5"/>
+  <text x="252" y="164" font-weight="700" class="f-ink">luma_guests</text>
+  <text x="252" y="184" class="f-muted">Plus raw copy</text>
+  <text x="252" y="200" class="f-muted">member_id</text>
+  <rect x="240" y="480" width="190" height="104" rx="10" class="f-surface s-blue" stroke-width="2"/>
+  <text x="254" y="504" font-weight="700" class="f-ink">attendees <tspan class="f-blue">new</tspan></text>
+  <text x="254" y="524" class="f-muted">id PK · email UNIQUE</text>
+  <text x="254" y="540" class="f-muted">name, first_seen_at</text>
+  <text x="254" y="556" class="f-muted">deleted when merged</text>
+  <text x="254" y="572" class="f-muted">into a member</text>
+  <rect x="450" y="480" width="200" height="104" rx="10" class="f-surface s-blue" stroke-width="2"/>
+  <text x="464" y="504" font-weight="700" class="f-ink">match_reviews <tspan class="f-blue">new</tspan></text>
+  <text x="464" y="524" class="f-muted">attendee_id, email, guest name</text>
+  <text x="464" y="540" class="f-muted">candidate person_id, reason</text>
+  <text x="464" y="556" class="f-muted">pending|confirmed|rejected</text>
+  <text x="464" y="572" class="f-muted">UNIQUE(email, candidate)</text>
+  <rect x="670" y="360" width="220" height="104" rx="10" class="f-surface s-blue" stroke-width="2"/>
+  <text x="684" y="384" font-weight="700" class="f-ink">import_batches <tspan class="f-blue">new</tspan></text>
+  <text x="684" y="404" class="f-muted">id, event_id, file_sha256</text>
+  <text x="684" y="420" class="f-muted">source csv|api|ingest, by, at</text>
+  <text x="684" y="436" class="f-muted">status previewed|held|applied</text>
+  <text x="684" y="452" class="f-muted">counts_json, duplicate_of</text>
+  <rect x="670" y="490" width="220" height="94" rx="10" class="f-surface s-blue" stroke-width="2"/>
+  <text x="684" y="514" font-weight="700" class="f-ink">event_holds <tspan class="f-blue">new</tspan></text>
+  <text x="684" y="534" class="f-muted">batch_id, candidate event_id</text>
+  <text x="684" y="550" class="f-muted">same title + same day</text>
+  <text x="684" y="566" class="f-muted">pending|merged|separate</text>
+  <rect x="380" y="610" width="270" height="70" rx="12" class="f-teal-t s-teal" stroke-width="2"/>
+  <text x="396" y="634" font-weight="700" class="f-ink">person_events (view) <tspan class="f-teal">new</tspan></text>
+  <text x="396" y="654" class="f-muted">one row per person and event:</text>
+  <text x="396" y="670" class="f-muted">rsvp, attended, hosted</text>
+  <rect x="920" y="236" width="180" height="104" rx="10" class="f-sunken s-line" stroke-width="1.5"/>
+  <text x="934" y="260" font-weight="700" class="f-ink">users</text>
+  <text x="934" y="280" class="f-muted">active, access_email</text>
+  <text x="934" y="296" class="f-muted">trigger bumps</text>
+  <text x="934" y="312" class="f-muted">access_sync_state</text>
+  <text x="934" y="328" class="f-muted">.generation (0040)</text>
+  <rect x="920" y="130" width="180" height="74" rx="10" class="f-sunken s-line" stroke-width="1.5"/>
+  <text x="934" y="154" font-weight="700" class="f-ink">Access sync worker</text>
+  <text x="934" y="174" class="f-muted">plans, holds &gt;3 removals</text>
+  <text x="934" y="190" class="f-muted">access_sync_revocations</text>
+  </g>
+  <!-- edges -->
+  <path d="M120 94 L120 138" class="none s-muted" stroke-width="1.5" marker-end="url(#m2)"/>
+  <path d="M220 236 C300 236 300 352 378 352" class="none s-muted" stroke-width="1.2" marker-end="url(#m2)"/>
+  <text x="228" y="292" font-size="11" class="f-muted">member_id</text>
+  <path d="M300 214 L378 292" class="none s-muted dash" stroke-width="1.2" marker-end="url(#m2)"/>
+  <text x="336" y="234" font-size="11" class="f-muted">copied</text>
+  <path d="M515 214 L515 248" class="none s-muted" stroke-width="1.5" marker-end="url(#m2)"/>
+  <path d="M560 94 L560 128" class="none s-muted" stroke-width="1.5" marker-end="url(#m2)"/>
+  <path d="M660 70 H680 V256 H698" class="none s-blue dash" stroke-width="1.2" marker-end="url(#m3)"/>
+  <path d="M335 480 L400 442" class="none s-muted" stroke-width="1.5" marker-end="url(#m2)"/>
+  <path d="M550 480 L550 442" class="none s-muted" stroke-width="1.5" marker-end="url(#m2)"/>
+  <path d="M670 400 L652 400" class="none s-muted" stroke-width="1.5" marker-end="url(#m2)"/>
+  <path d="M780 490 L780 466" class="none s-muted" stroke-width="1.5" marker-end="url(#m2)"/>
+  <path d="M440 440 V608" class="none s-teal" stroke-width="2" marker-end="url(#m3)"/>
+  <path d="M890 172 H905 V645 H654" class="none s-teal" stroke-width="1.5" marker-end="url(#m3)"/>
+  <path d="M890 278 H905" class="none s-teal" stroke-width="1.5"/>
+  <path d="M1010 236 L1010 206" class="none s-muted" stroke-width="1.5" marker-end="url(#m2)"/>
+  <path d="M1010 130 L1010 96" class="none s-muted" stroke-width="1.5" marker-end="url(#m2)"/>
+  <text x="920" y="364" font-size="11.5" class="f-blue">Remove / Delete deactivate</text>
+  <text x="920" y="380" font-size="11.5" class="f-blue">a linked officer account;</text>
+  <text x="920" y="396" font-size="11.5" class="f-blue">the worker updates Access.</text>
+  <text x="20" y="640" font-size="11.5" class="f-blue">Remove: D1 removed_at + member_status</text>
+  <text x="20" y="656" font-size="11.5" class="f-blue">+ officer account, in one action.</text>
+</svg></div>
+<p class="scrollhint tiny muted" style="margin:4px 0 0">Scroll sideways to see the whole drawing.</p>
+<figcaption>Blue outline = new table; grey = existing; dashed box = outside system. Teal lines feed the <code>person_events</code> view, which Profile and Analytics read. Hosted comes from dashboard hosts and Luma hosts, once per event.</figcaption>
+</figure>
+</div>
+
+<div class="col">
+<h3>New and changed tables</h3>
+<div class="tablewrap"><table>
+  <thead><tr><th>Table</th><th>Columns</th><th>Keys and rules</th></tr></thead>
+  <tbody>
+    <tr><td><code>event_guests</code><br><span class="tiny muted">existing, 0000_init.sql:131</span></td><td>adds <code>member_id</code> (text, no FK), <code>attendee_id</code> → attendees, <code>match</code> (email, alias, name_pending, none), <code>batch_id</code> → import_batches, <code>source</code> (csv, api, ingest)</td><td>Keeps <code>UNIQUE(event_id, email)</code>. Adds <code>UNIQUE(event_id, luma_guest_id) WHERE luma_guest_id IS NOT NULL</code>. CHECK: <code>member_id</code> and <code>attendee_id</code> are never both set.</td></tr>
+    <tr><td><code>attendees</code></td><td><code>id</code>, <code>email</code> (lower-case), <code>name</code>, <code>first_seen_at</code>, <code>created_at</code></td><td><code>UNIQUE(email)</code>. One row per non-member email. Deleted when merged into a member.</td></tr>
+    <tr><td><code>member_emails</code></td><td><code>email</code>, <code>person_id</code>, <code>confirmed_by</code>, <code>confirmed_at</code></td><td><code>PRIMARY KEY(email)</code>. An email confirmed to belong to a member but not stored in D1, e.g. a personal Gmail. The matcher checks D1 emails first (<code>MemberIDsByEmail</code>, <code>store/members.go:182</code>), then this table.</td></tr>
+    <tr><td><code>match_reviews</code></td><td><code>id</code>, <code>attendee_id</code>, <code>email</code>, <code>guest_name</code>, <code>candidate_person_id</code>, <code>reason</code>, <code>status</code>, <code>decided_by</code>, <code>decided_at</code>, <code>batch_id</code></td><td><code>UNIQUE(email, candidate_person_id)</code>, so a pair someone said "not them" to is never asked again.</td></tr>
+    <tr><td><code>import_batches</code></td><td><code>id</code>, <code>event_id</code>, <code>source</code>, <code>file_sha256</code>, <code>file_name</code>, <code>rows_total</code>, <code>status</code>, <code>counts_json</code>, <code>duplicate_of</code>, <code>created_by</code>, <code>created_at</code></td><td><code>UNIQUE(event_id, file_sha256) WHERE status='applied'</code>. Uploading the same file again records a batch that points at the first one (<code>duplicate_of</code>) and changes nothing.</td></tr>
+    <tr><td><code>event_holds</code></td><td><code>id</code>, <code>batch_id</code>, <code>candidate_event_id</code>, <code>incoming_name</code>, <code>incoming_starts_at</code>, <code>status</code>, <code>decided_by</code>, <code>decided_at</code></td><td>A pending hold keeps its batch in <code>held</code>. "Same event" imports into the candidate event; "different" creates a new one.</td></tr>
+    <tr><td><code>event_luma_hosts</code></td><td><code>event_id</code>, <code>host_id</code>, <code>email</code>, <code>name</code></td><td><code>PRIMARY KEY(event_id, host_id)</code>. Filled by the Luma API (its <code>Host</code> object has <code>id</code>, <code>email</code> and <code>name</code>: <code>lumamock/testdata/openapi.json</code>). Luma's CSV export has no hosts.</td></tr>
+    <tr><td><code>member_status</code></td><td><code>person_id</code>, <code>state</code> (removed), <code>removed_at</code>, <code>removed_by</code>, <code>undo_until</code>, <code>undo_json</code> (officer accounts deactivated, invites revoked), <code>snapshot_json</code> (the member record, used only by the Q1 fallback so the profile survives the refill)</td><td><code>PRIMARY KEY(person_id)</code>, no FK, so it survives the mirror refill. Undo deletes the row.</td></tr>
+    <tr><td><code>member_flags</code></td><td><code>person_id</code>, <code>potential_alum_at</code>, <code>potential_alum_by</code>, <code>note</code></td><td><code>PRIMARY KEY(person_id)</code>. Admin only. Works on removed members.</td></tr>
+    <tr><td><code>person_events</code> (view)</td><td><code>person_kind</code>, <code>person_id</code>, <code>event_id</code>, <code>rsvp</code>, <code>attended</code>, <code>hosted</code></td><td>One row per person and event. It joins guests, host officers (linked to a member by email, as Members already does: <code>withCurrentOfficers</code>, <code>api/members.go:134</code>) and Luma hosts.</td></tr>
+  </tbody>
+</table></div>
+
+<h3>What stops duplicates</h3>
+<div class="tablewrap"><table>
+  <thead><tr><th>Duplicate</th><th>Stopped by</th><th>Behaviour</th></tr></thead>
+  <tbody>
+    <tr><td>The same Luma event twice</td><td><code>events.luma_id</code> UNIQUE (exists) and <code>luma_links.luma_event_id</code> UNIQUE (exists, 0055)</td><td>Merges silently into the existing event.</td></tr>
+    <tr><td>The same guest twice in one event</td><td><code>UNIQUE(event_id, email)</code> (exists) and the new <code>UNIQUE(event_id, luma_guest_id)</code></td><td>Upsert. Blank cells keep existing values, as imports already do.</td></tr>
+    <tr><td>The same file uploaded twice</td><td><code>import_batches(event_id, file_sha256)</code></td><td>"Already imported on 3 Dec by Priya. Nothing changed." Not an error.</td></tr>
+    <tr><td>Probably the same event, without a shared ID</td><td>The title (trimmed, case and punctuation ignored) matches and the date in the club time zone matches</td><td>Held in <code>event_holds</code> for an officer. It's not a unique index, because two real events can share a name and a day.</td></tr>
+    <tr><td>One person, two emails</td><td><code>member_emails</code> after a confirmed name match</td><td>Later imports match by email straight away.</td></tr>
+  </tbody>
+</table></div>
+
+<h3>Moving an attendee's history to a member: one transaction</h3>
+<p>This runs inside the same write transaction as whatever made the match, using the dashboard's single writer, <code>BEGIN IMMEDIATE</code> (<code>docs/architecture.md</code>, Database). If any step fails, all of it rolls back and the attendee stays as it was.</p>
+<div class="tablewrap"><table>
+  <thead><tr><th>Trigger</th><th>Where it runs</th></tr></thead>
+  <tbody>
+    <tr><td>Someone becomes a member</td><td>The member sync, right after <code>ReplaceMembers</code>, in the same transaction (<code>server/internal/cfsync/service.go:46</code>)</td></tr>
+    <tr><td>An email is added to a member</td><td>The member edit, after <code>SaveMember</code> in its closing write (<code>server/internal/api/members.go:235</code>)</td></tr>
+    <tr><td>An officer confirms a name match</td><td>The review endpoint. It also adds the guest's email to <code>member_emails</code>.</td></tr>
+  </tbody>
+</table></div>
+<ol class="steps">
+  <li>Find attendees whose email is now a member's email, from D1's three emails or <code>member_emails</code>.</li>
+  <li>For each event where both the attendee and the member have a row (two emails at one event), keep one row with the earliest registration and any check-in, and delete the other.</li>
+  <li><code>UPDATE event_guests SET member_id=?, attendee_id=NULL, match='email'</code> for the rest. Set the same <code>member_id</code> on <code>luma_guests</code> rows with that email.</li>
+  <li>Close any pending <code>match_reviews</code> for that attendee as superseded.</li>
+  <li><code>DELETE FROM attendees WHERE id=?</code>.</li>
+  <li>Write an <code>attendee.merged</code> audit entry with the attendee's email, the member and the rows moved. Undo merge reads it (Q8).</li>
+</ol>
+<details><summary>Sketch of the per-person view</summary>
+<pre><code>CREATE VIEW person_events AS
+SELECT kind, pid, event_id, max(rsvp) rsvp, max(attended) attended, max(hosted) hosted FROM (
+  SELECT CASE WHEN member_id IS NOT NULL THEN 'member' ELSE 'attendee' END kind,
+         coalesce(member_id, attendee_id) pid, event_id,
+         (approval_status NOT IN ('pending_approval','invited','waitlist','declined','cancelled')
+          OR checked_in_at IS NOT NULL) rsvp,
+         checked_in_at IS NOT NULL attended, 0 hosted
+  FROM event_guests WHERE coalesce(member_id, attendee_id) IS NOT NULL
+  UNION ALL
+  SELECT 'member', officer_member.person_id, h.event_id, 0, 0, 1
+  FROM event_host_officers h JOIN officer_member USING (user_id)  -- officer ↔ member by email
+  UNION ALL
+  SELECT CASE WHEN m.person_id IS NOT NULL THEN 'member' ELSE 'attendee' END,
+         coalesce(m.person_id, a.id), l.event_id, 0, 0, 1
+  FROM event_luma_hosts l LEFT JOIN member_email m ON m.email = l.email
+                          LEFT JOIN attendees a ON a.email = l.email
+) GROUP BY kind, pid, event_id;   -- one row per event: hosted by both sources still counts once</code></pre>
+<p class="small muted">The status values above are illustrative. The real list is the one the import already uses for counting registrations. <code>officer_member</code> and <code>member_email</code> stand for lookups the build writes.</p>
+</details>
+
+<h3>Remove, Undo and Delete, with Cloudflare Access</h3>
+<div class="tablewrap"><table>
+  <thead><tr><th></th><th>Remove</th><th>Undo (within 30 days)</th><th>Delete</th></tr></thead>
+  <tbody>
+    <tr><th>Live database (D1)</th><td>Sets <code>removed_at</code> on the <code>People</code> row (Q1 default; the fallback deletes the row and keeps a snapshot)</td><td>Clears <code>removed_at</code></td><td><code>DELETE</code> from <code>People</code> and <code>Membership_submissions</code></td></tr>
+    <tr><th>Dashboard</th><td>Adds a <code>member_status</code> row, so the person is hidden from lists and Analytics</td><td>Deletes the row</td><td>Deletes the mirror row, status, flags and aliases. Anonymises their <code>event_guests</code> rows so past event totals stay right (Q4)</td></tr>
+    <tr><th>Officer account linked by email</th><td>Deactivated through the existing path (<code>api/admin.go:181</code>): sessions end and service tokens are revoked</td><td>Reactivated, if the removal deactivated it (from <code>undo_json</code>)</td><td>Deactivated, as for Remove</td></tr>
+    <tr><th>Cloudflare Access</th><td colspan="3">No new Cloudflare code. Deactivating the account bumps <code>access_sync_state.generation</code> through the 0040 trigger, and <code>kickAccessSync</code> (<code>api/access_sync.go:21</code>) wakes the worker. The worker removes the email from the group and queues the session revoke. More than 3 removals in one pass are held for approval (<code>HoldRemovals</code>, <code>accesssync/plan.go</code>), as they are today.</td></tr>
+    <tr><th>Order</th><td colspan="3">The same order the member edit already uses: record the intent in the audit log, write D1, then one local transaction. If D1 refuses, nothing changes locally and the officer sees why. The result says "Cloudflare: removed", "queued" or "held for approval".</td></tr>
+  </tbody>
+</table></div>
+
+<h3>How a future Luma API sync writes into the same tables</h3>
+<p>Plus sync already replaces <code>luma_guests</code> and copies the guests into <code>event_guests</code> (<code>saveGuests</code>, <code>server/internal/lumasync/sync.go:367</code>). The CSV import does the same through <code>eventsImport</code> (<code>server/internal/api/events.go:854</code>). The plan gives both one function, <code>AttachGuests(event, guests, source)</code>, which owns steps 1–5 of the matcher. The CSV path wraps its call in an <code>import_batch</code>. The API path writes <code>source='api'</code> without a batch, so a webhook doesn't create a batch every time. Rows are keyed by <code>(event_id, luma_guest_id)</code> and <code>(event_id, email)</code>, so the API updates rows that a CSV created rather than duplicating them. Hosts arrive only through the API, into <code>event_luma_hosts</code>.</p>
+</div>
+
+<!-- ============ 4 IMPORT ============ -->
+<div class="col">
+<h2 id="import">4 · Import flow</h2>
+<p><strong>Answer:</strong> import starts in one of two places, as it does today: <em>Import guests</em> on an event, or an import from the Events list that creates the event from the file's Luma event ID, name and date. Either way, it first shows a preview, using the import's existing <code>dryRun</code>. It sorts every row into one of 4 groups. Nothing is written until <strong>Import</strong>. Name matches can be decided right there or later from <em>Members → Needs review</em>. Until then they count as attendees.</p>
+<div class="tablewrap"><table>
+  <thead><tr><th>Group</th><th>Rule</th><th>What the officer does</th></tr></thead>
+  <tbody>
+    <tr><td><span class="tag a">Matched to members</span></td><td>The email is one of a member's D1 emails or a confirmed alias</td><td>Nothing</td></tr>
+    <tr><td><span class="tag r" style="background:color-mix(in srgb,var(--c-amber) var(--tint),transparent)">Name match: review</span></td><td>No email match, but the full name matches exactly one member (case and accents ignored)</td><td><strong>It's them</strong> or <strong>Not them</strong>, now or later</td></tr>
+    <tr><td><span class="tag x">Attendees</span></td><td>No match. Split into new attendees and attendees already in the dashboard.</td><td>Nothing</td></tr>
+    <tr><td><span class="tag x">Already imported</span></td><td>Same guest row, or the same file again</td><td>Nothing: rows are merged silently</td></tr>
+    <tr><td><span class="chip warn" style="font-size:11px">Held: possible duplicate event</span></td><td>Only for an import from the Events list: a new event would be created, but one with the same title already exists on the same day and no Luma ID links them</td><td><strong>Same event: import into it</strong> or <strong>Different event</strong></td></tr>
+  </tbody>
+</table></div>
+</div>
+<div class="wide">
+<div class="mockrow">
+  <div class="dialog" aria-label="Mock-up: import preview on desktop">
+    <div class="pagehead" style="margin-bottom:4px"><h6>Import Luma guests: Hack Night</h6><span class="btn sm">✕</span></div>
+    <p class="small muted" style="margin:0 0 10px">hack-night-guests.csv · 52 rows · Fri Nov 13, 2026</p>
+    <div class="note"><b>A "Hack night" on Fri Nov 13 already exists</b>Priya Shah created it on Nov 2, and it has no Luma ID. Is it the same event? The import waits until you choose.<div class="btns"><span class="btn sm primary">Same event: import into it</span><span class="btn sm">Different event</span></div></div>
+    <div class="tiles" style="margin-top:10px">
+      <div class="bucket"><div class="k">matched to members</div><div class="v">31</div></div>
+      <div class="bucket held"><div class="k">name matches to review</div><div class="v">3</div></div>
+      <div class="bucket"><div class="k">attendees</div><div class="v">16 <span class="tiny muted">9 new · 7 known</span></div></div>
+      <div class="bucket"><div class="k">already imported</div><div class="v">0</div></div>
+    </div>
+    <div class="label" style="margin-top:12px">Name matches: is this the member?</div>
+    <div class="rowx"><span class="av">JL</span><div class="grow"><b>Jordan Lee · jlee.dev@example.com</b><span>→ Jordan Lee, member since Fall 2025 · jordan@example.org</span></div><span class="btn sm">It's them</span><span class="btn sm">Not them</span></div>
+    <div class="rowx"><span class="av">AR</span><div class="grow"><b>Ava Romero · ava.r@example.com</b><span>→ Ava Romero, member since Spring 2026 · ava@example.org</span></div><span class="btn sm">It's them</span><span class="btn sm">Not them</span></div>
+    <div class="rowx"><span class="av">SK</span><div class="grow"><b>Sam Kim · samk@example.com</b><span>→ Sam Kim, member since Fall 2024 · skim@example.org</span></div><span class="btn sm">It's them</span><span class="btn sm">Not them</span></div>
+    <p class="tiny muted">2 rows skipped: row 14 has no email, row 40 has a check-in time that doesn't exist (a daylight-saving gap).</p>
+    <div class="btns" style="justify-content:flex-end"><span class="btn">Cancel</span><span class="btn primary">Import 50 guests</span></div>
+  </div>
+  <div class="phone" aria-label="Mock-up: import preview on a phone">
+    <div class="scr">
+      <div class="bar-top"><span>‹ Hack Night</span><span>Import</span></div>
+      <p style="margin:0 0 2px;font-weight:700;font-size:16px">Import Luma guests</p>
+      <p class="tiny muted" style="margin:0 0 8px">hack-night-guests.csv · 52 rows</p>
+      <div class="note"><b>Possible duplicate event</b>"Hack night" already exists on Fri Nov 13.<div class="btns"><span class="btn sm primary">Same event</span><span class="btn sm">Different</span></div></div>
+      <div class="tiles two">
+        <div class="bucket"><div class="k">members</div><div class="v">31</div></div>
+        <div class="bucket held"><div class="k">to review</div><div class="v">3</div></div>
+        <div class="bucket"><div class="k">attendees</div><div class="v">16</div></div>
+        <div class="bucket"><div class="k">already in</div><div class="v">0</div></div>
+      </div>
+      <div class="rowx"><div class="grow"><b>Jordan Lee: the member?</b><span>jlee.dev@example.com → jordan@example.org</span></div></div>
+      <div class="btns" style="margin:0 0 8px"><span class="btn sm">It's them</span><span class="btn sm">Not them</span></div>
+      <div class="btns"><span class="btn primary" style="flex:1;justify-content:center">Import 50 guests</span></div>
+    </div>
+  </div>
+</div>
+<p class="col tiny muted" style="padding:0">Mock-up. The copy is a proposal, and the names and counts are made up.</p>
+</div>
+
+<!-- ============ 5 PROFILE ============ -->
+<div class="col">
+<h2 id="profile">5 · Profile layouts</h2>
+<p><strong>Answer: Option A.</strong> It's exactly what you asked for (counts at the top, then one timeline), it's the same on desktop and phone, and it reuses the officer drawer's tiles and chips. Attendees get the same page with a "Not a member" chip and no member facts.</p>
+<div class="tablewrap"><table>
+  <thead><tr><th></th><th>A · Page, single column</th><th>B · Page, facts rail</th><th>C · Drawer over the list</th></tr></thead>
+  <tbody>
+    <tr><th>Counts then one timeline</th><td>Yes</td><td>Yes, on the right</td><td>Counts on Overview, timeline on a second tab</td></tr>
+    <tr><th>Phone</th><td>Same page, nothing hidden</td><td>The rail folds into "Details"</td><td>A full-screen sheet with tabs</td></tr>
+    <tr><th>Link to a person</th><td>Yes, its own URL</td><td>Yes</td><td>Only as a list URL with the drawer open</td></tr>
+    <tr><th>Contact facts</th><td>One line under the name, full list in "About"</td><td>Always visible</td><td>On Overview</td></tr>
+    <tr><th>Fit with "slightly minimal"</th><td>Best</td><td>Busier on desktop</td><td>Splits the timeline away from the counts</td></tr>
+  </tbody>
+</table></div>
+</div>
+
+<div class="wide">
+<div class="optlabel"><h3>Option A · Page, single column</h3><span class="chip ok">Recommended</span></div>
+<div class="mockrow">
+  <div class="app" aria-label="Mock-up: profile option A on desktop">
+    <div class="side">
+      <div class="logo">cseed<i>✦</i><span>officers</span></div>
+      <div class="nav"><div>Home</div><div>Events</div><div>Calendar</div><div>People</div><div class="sub">Board/Officers</div><div class="sub on">Members</div><div class="sub">Analytics</div><div class="sub">External Contacts</div></div>
+    </div>
+    <div class="main" style="max-width:760px">
+      <p class="tiny muted" style="margin:0 0 10px">‹ Members</p>
+      <div class="pagehead" style="align-items:flex-start">
+        <div class="who"><span class="av lg">MO</span><div><div class="n">Maya Okafor</div><div class="m">Computer Science · 2027 · Seattle · joined Spring 2026</div><div class="chips"><span class="chip ok">Member</span><span class="chip">Regular</span><span class="chip warn">Potential alum</span></div></div></div>
+        <div style="display:flex;gap:6px"><span class="btn sm">Email</span><span class="btn sm">⋯</span></div>
+      </div>
+      <div class="tiles">
+        <div class="w"><div class="t">RSVP'd</div><div class="big">14</div></div>
+        <div class="w"><div class="t">attended</div><div class="big">11</div></div>
+        <div class="w"><div class="t">hosted</div><div class="big">2</div></div>
+        <div class="w"><div class="t">attendance rate</div><div class="big">79%</div><div class="sub">11 of 14</div></div>
+      </div>
+      <div class="pagehead" style="margin:14px 0 0"><strong>Timeline</strong><span class="seg"><span class="on">All</span><span>RSVP</span><span>Attended</span><span>Hosted</span></span></div>
+      <ul class="tl">
+        <li class="term">Fall 2026</li>
+        <li class="ev"><span class="d">Nov 13</span><span class="e"><b>Hack Night</b><span>Engineering Atrium</span></span><span class="g"><span class="tag r">RSVP</span><span class="tag a">Attended</span></span></li>
+        <li class="ev"><span class="d">Oct 23</span><span class="e"><b>Founder Fireside</b><span>Business Hall 300</span></span><span class="g"><span class="tag h">Hosted</span><span class="tag a">Attended</span></span></li>
+        <li class="ev"><span class="d">Oct 16</span><span class="e"><b>BuildHer: Intro to Web Apps</b><span>Engineering 120</span></span><span class="g"><span class="tag r">RSVP</span><span class="tag x">No show</span></span></li>
+        <li class="term">Spring 2026</li>
+        <li class="ev"><span class="d">May 8</span><span class="e"><b>Demo Night</b><span>Kane Hall</span></span><span class="g"><span class="tag r">RSVP</span><span class="tag a">Attended</span></span></li>
+        <li class="ev"><span class="d">Apr 2</span><span class="e"><b>Pitch Practice</b><span>as an attendee, before joining</span></span><span class="g"><span class="tag a">Attended</span></span></li>
+      </ul>
+      <details style="margin-top:12px"><summary style="font-size:13px">About: emails, officer account, aliases</summary><p class="small muted">uw: maya@example.org · personal: maya.o@example.com (alias, confirmed by Priya) · no officer account</p></details>
+    </div>
+  </div>
+  <div class="phone" aria-label="Mock-up: profile option A on a phone">
+    <div class="scr">
+      <div class="bar-top"><span>‹ Members</span><span>⋯</span></div>
+      <div class="who"><span class="av lg">MO</span><div><div class="n">Maya Okafor</div><div class="m">CS · 2027 · joined Spring 2026</div></div></div>
+      <div class="chips"><span class="chip ok">Member</span><span class="chip">Regular</span><span class="chip warn">Potential alum</span></div>
+      <div class="tiles two">
+        <div class="w"><div class="t">RSVP'd</div><div class="big">14</div></div>
+        <div class="w"><div class="t">attended</div><div class="big">11</div></div>
+        <div class="w"><div class="t">hosted</div><div class="big">2</div></div>
+        <div class="w"><div class="t">attendance</div><div class="big">79%</div></div>
+      </div>
+      <div class="seg" style="margin:8px 0 0"><span class="on">All</span><span>RSVP</span><span>Attended</span><span>Hosted</span></div>
+      <ul class="tl">
+        <li class="term">Fall 2026</li>
+        <li class="ev"><span class="d">Nov 13</span><span class="e"><b>Hack Night</b></span><span class="g"><span class="tag r">RSVP</span><span class="tag a">Attended</span></span></li>
+        <li class="ev"><span class="d">Oct 23</span><span class="e"><b>Founder Fireside</b></span><span class="g"><span class="tag h">Hosted</span><span class="tag a">Attended</span></span></li>
+        <li class="ev"><span class="d">Oct 16</span><span class="e"><b>BuildHer: Intro to Web</b></span><span class="g"><span class="tag r">RSVP</span><span class="tag x">No show</span></span></li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div class="optlabel"><h3>Option B · Page, facts rail</h3><span class="chip grey">Alternative</span></div>
+<div class="mockrow">
+  <div class="app" aria-label="Mock-up: profile option B on desktop">
+    <div class="side">
+      <div class="logo">cseed<i>✦</i><span>officers</span></div>
+      <div class="nav"><div>Home</div><div>Events</div><div>People</div><div class="sub on">Members</div><div class="sub">Analytics</div></div>
+    </div>
+    <div class="main">
+      <p class="tiny muted" style="margin:0 0 10px">‹ Members</p>
+      <div class="split">
+        <div class="w">
+          <div style="text-align:center"><span class="av xl">MO</span><div class="n" style="font-weight:700;font-size:17px;margin-top:6px">Maya Okafor</div><div class="chips" style="justify-content:center"><span class="chip ok">Member</span><span class="chip warn">Potential alum</span></div></div>
+          <dl class="facts"><div><dt>Major · grad year</dt><dd>Computer Science · 2027</dd></div><div><dt>Campus</dt><dd>Seattle</dd></div><div><dt>Joined</dt><dd>Apr 20, 2026</dd></div><div><dt>Emails</dt><dd>maya@example.org<br>maya.o@example.com (alias)</dd></div><div><dt>Officer account</dt><dd>None</dd></div></dl>
+          <div class="btns"><span class="btn sm">Email</span><span class="btn sm">Edit</span><span class="btn sm">⋯</span></div>
+        </div>
+        <div>
+          <div class="tiles">
+            <div class="w"><div class="t">RSVP'd</div><div class="big">14</div></div>
+            <div class="w"><div class="t">attended</div><div class="big">11</div></div>
+            <div class="w"><div class="t">hosted</div><div class="big">2</div></div>
+            <div class="w"><div class="t">rate</div><div class="big">79%</div></div>
+          </div>
+          <ul class="tl">
+            <li class="term">Fall 2026</li>
+            <li class="ev"><span class="d">Nov 13</span><span class="e"><b>Hack Night</b><span>Engineering Atrium</span></span><span class="g"><span class="tag r">RSVP</span><span class="tag a">Attended</span></span></li>
+            <li class="ev"><span class="d">Oct 23</span><span class="e"><b>Founder Fireside</b><span>Business Hall 300</span></span><span class="g"><span class="tag h">Hosted</span><span class="tag a">Attended</span></span></li>
+            <li class="ev"><span class="d">Oct 16</span><span class="e"><b>BuildHer: Intro to Web Apps</b><span>Engineering 120</span></span><span class="g"><span class="tag r">RSVP</span><span class="tag x">No show</span></span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="phone" aria-label="Mock-up: profile option B on a phone">
+    <div class="scr">
+      <div class="bar-top"><span>‹ Members</span><span>⋯</span></div>
+      <div class="who"><span class="av lg">MO</span><div><div class="n">Maya Okafor</div><div class="chips"><span class="chip ok">Member</span><span class="chip warn">Potential alum</span></div></div></div>
+      <details style="padding:6px 10px;margin:6px 0"><summary style="font-size:13px">Details</summary><p class="tiny muted">CS · 2027 · Seattle · maya@example.org</p></details>
+      <div class="tiles two">
+        <div class="w"><div class="t">RSVP'd</div><div class="big">14</div></div>
+        <div class="w"><div class="t">attended</div><div class="big">11</div></div>
+        <div class="w"><div class="t">hosted</div><div class="big">2</div></div>
+        <div class="w"><div class="t">rate</div><div class="big">79%</div></div>
+      </div>
+      <ul class="tl"><li class="term">Fall 2026</li>
+        <li class="ev"><span class="d">Nov 13</span><span class="e"><b>Hack Night</b></span><span class="g"><span class="tag a">Attended</span></span></li>
+        <li class="ev"><span class="d">Oct 23</span><span class="e"><b>Founder Fireside</b></span><span class="g"><span class="tag h">Hosted</span></span></li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div class="optlabel"><h3>Option C · Drawer over the Members list</h3><span class="chip grey">Alternative</span></div>
+<div class="mockrow">
+  <div class="app" aria-label="Mock-up: profile option C on desktop">
+    <div class="side">
+      <div class="logo">cseed<i>✦</i><span>officers</span></div>
+      <div class="nav"><div>Home</div><div>Events</div><div>People</div><div class="sub on">Members</div><div class="sub">Analytics</div></div>
+    </div>
+    <div class="main">
+      <div class="drawer-wrap">
+        <div class="list">
+          <div class="pagehead"><h5>Members</h5></div>
+          <div class="rowx"><span class="av">SR</span><div class="grow"><b>Sam Rivera</b><span>sam@example.org</span></div></div>
+          <div class="rowx"><span class="av">MO</span><div class="grow"><b>Maya Okafor</b><span>maya@example.org</span></div></div>
+          <div class="rowx"><span class="av">DK</span><div class="grow"><b>Dev Kapoor</b><span>dev@example.org</span></div></div>
+          <div class="rowx"><span class="av">IP</span><div class="grow"><b>Ines Park</b><span>ines@example.org</span></div></div>
+        </div>
+        <div class="drw">
+          <div class="pagehead"><span class="tiny muted">Member</span><span class="btn sm">✕</span></div>
+          <div class="who"><span class="av lg">MO</span><div><div class="n">Maya Okafor</div><div class="m">CS · 2027</div></div></div>
+          <div class="chips"><span class="chip ok">Member</span><span class="chip warn">Potential alum</span></div>
+          <div class="tabs"><span class="on">Overview</span><span>Timeline</span><span>Manage</span></div>
+          <div class="tiles two">
+            <div class="w"><div class="t">RSVP'd</div><div class="big">14</div></div>
+            <div class="w"><div class="t">attended</div><div class="big">11</div></div>
+            <div class="w"><div class="t">hosted</div><div class="big">2</div></div>
+            <div class="w"><div class="t">rate</div><div class="big">79%</div></div>
+          </div>
+          <p class="tiny muted">Last 3 events · see Timeline</p>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="phone" aria-label="Mock-up: profile option C on a phone">
+    <div class="scr">
+      <div class="bar-top"><span>Members</span><span>✕</span></div>
+      <div class="who"><span class="av lg">MO</span><div><div class="n">Maya Okafor</div><div class="m">CS · 2027</div></div></div>
+      <div class="tabs"><span>Overview</span><span class="on">Timeline</span><span>Manage</span></div>
+      <ul class="tl"><li class="term">Fall 2026</li>
+        <li class="ev"><span class="d">Nov 13</span><span class="e"><b>Hack Night</b></span><span class="g"><span class="tag a">Attended</span></span></li>
+        <li class="ev"><span class="d">Oct 23</span><span class="e"><b>Founder Fireside</b></span><span class="g"><span class="tag h">Hosted</span></span></li>
+        <li class="ev"><span class="d">Oct 16</span><span class="e"><b>BuildHer</b></span><span class="g"><span class="tag x">No show</span></span></li>
+      </ul>
+    </div>
+  </div>
+</div>
+<p class="col tiny muted" style="padding:0">Mock-ups in HTML with the dashboard's tokens. These are illustrations, not requirements: the "Regular" chip (feature 1), the timeline filter, the "Email" button and the sample data. These match your brief: counts at the top, the RSVP / Attended / Hosted tags, and visibility to all officers. "No show" means RSVP'd with no check-in.</p>
+</div>
+
+<div class="col">
+<h3>Profile details (all options)</h3>
+<div class="tablewrap"><table>
+  <tbody>
+    <tr><th style="width:170px">Attendance rate</th><td>Attended ÷ RSVP'd, using the same counting rule as Home. A walk-in counts as an RSVP, so the rate never goes over 100%.</td></tr>
+    <tr><th>Timeline</th><td>Newest first, grouped by term. One row per event, with up to three tags. RSVP shows only when they registered; a walk-in shows Attended alone. History from before they joined (as an attendee) appears with a note.</td></tr>
+    <tr><th>Actions (⋯)</th><td>Edit (Edit officers), Mark as potential alum (Admin), Remove and Delete (see Q3).</td></tr>
+    <tr><th>Who can see it</th><td>Every officer, everything, as you decided. Member demographics stay hidden, as they are today (<code>api/members.go:206</code>).</td></tr>
+  </tbody>
+</table></div>
+</div>
+
+<!-- ============ OPEN ============ -->
+<div class="col">
+<h2 id="open">Open questions for the build</h2>
+<p>None of these block approving this page. Each has a default the plan will use unless you say otherwise.</p>
+<div class="tablewrap"><table>
+  <thead><tr><th>#</th><th>Question</th><th>Default</th></tr></thead>
+  <tbody>
+    <tr><td>Q1</td><td>How does Remove hide someone in D1? <code>People</code> has no status column, and the dashboard doesn't create that database (<code>docs/configuration.md</code>, <code>D1_DATABASE_ID</code>).</td><td>Add a nullable <code>removed_at</code> column to <code>People</code>, if the membership site that also uses D1 tolerates it. Otherwise, delete the D1 row and keep the member record in <code>member_status.snapshot_json</code>. The profile and "Show removed" read from it, and Undo writes it back to D1.</td></tr>
+    <tr><td>Q2</td><td>Should members who aren't officers have Cloudflare Access anywhere, for example a members-only site this repo doesn't know about?</td><td>No. Remove revokes Access only through a linked officer account and says "no Cloudflare access to revoke" otherwise.</td></tr>
+    <tr><td>Q3</td><td>Who can Remove, Undo, Delete and mark alums?</td><td>Remove and Undo: Edit officers, plus Deactivate accounts when there's a linked officer account (an owner's account needs an owner). Delete: the same, plus typing the person's name. Potential alum: Admin.</td></tr>
+    <tr><td>Q4</td><td>"Permanent purge" versus the append-only audit log, which keeps earlier member snapshots from edits (<code>member.update_requested</code>).</td><td>Delete anonymises attendance and removes every current table row, but past audit entries stay as they are. Redacting the audit log would be a separate change to its integrity rule.</td></tr>
+    <tr><td>Q5</td><td>What happens after the 30 days?</td><td>The person stays removed and hidden, and the Undo button goes away. Delete is still available.</td></tr>
+    <tr><td>Q7</td><td>How long are non-member attendees' names and emails kept, and how is one deleted?</td><td>They're kept while the dashboard holds the events. An attendee profile has the same Delete (anonymise their rows) without the D1 step. A retention limit needs a club policy decision.</td></tr>
+    <tr><td>Q8</td><td>How is a wrong merge undone?</td><td>The <code>attendee.merged</code> audit entry lists the rows moved. V1 offers <em>Undo merge</em> on the profile for 30 days (Edit officers). It moves those rows back to a recreated attendee and drops the alias.</td></tr>
+    <tr><td>Q6</td><td>Backfill: existing <code>event_guests</code> rows from past imports.</td><td>The migration runs the matcher over them by email only. Name matches go to the review queue. Old files' hashes are unknown, so re-uploading an old file merges silently through the row keys.</td></tr>
+  </tbody>
+</table></div>
+</div>
+
+<div class="col">
+<h2 id="sources">Sources</h2>
+<ul class="small">
+  <li>Ready Education, CampusGroups Data Intelligence: <a href="https://www.readyeducation.com/campusgroups/data-intelligence/">readyeducation.com/campusgroups/data-intelligence</a></li>
+  <li>Anthology Engage, Reports overview: <a href="https://help.anthology.com/engage/en/reports-overview.html">help.anthology.com/engage/en/reports-overview.html</a></li>
+  <li>University of Utah, "Data-driven success: new dashboards to enhance the student experience": <a href="https://attheu.utah.edu/facultystaff/data-driven-success-new-dashboards-to-enhance-the-student-experience/">attheu.utah.edu</a></li>
+  <li>Common Room, Community metrics glossary: <a href="https://commonroom.io/resources/community-metrics-glossary">commonroom.io/resources/community-metrics-glossary</a></li>
+  <li>PheedLoop, Event Data Lab Report #05, "One in five registered attendees won't show up": <a href="https://pheedloop.com/blog/event-data-lab-report-5">pheedloop.com/blog/event-data-lab-report-5</a></li>
+  <li>Metabase, Luma integration guide: <a href="https://www.metabase.com/integrations/luma">metabase.com/integrations/luma</a></li>
+  <li>Luma API Host schema, as vendored in the repo: <code>server/internal/lumasync/lumamock/testdata/openapi.json</code></li>
+</ul>
+<p class="small muted">Code references are to <code>origin/main</code> at 0.24.1 (<code>e26d3660</code>).</p>
+</div>
+
+<div class="col"><footer>Proposal only: no product code was changed. Mock-ups are HTML with the dashboard's tokens (<code>web/src/styles/tokens.css</code>). They follow your system's light or dark setting.</footer></div>
+</body>
+</html>
