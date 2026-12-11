@@ -76,6 +76,11 @@ deleted source events are removed. See [programs](programs.md) for recurring sou
 Changing a fixed source event back to tentative keeps it on the Events calendar as an all-day
 `[Tentative]` entry without guests; setting a fixed date again invites them again.
 
+Each manual item has a `kind`: `meeting` (the default) or `deadline`, a task due on one day.
+A deadline is a single all-day date (`startsAt` YYYY-MM-DD, `endsAt` the next day, never a
+tentative range); anything else is a 400. Google receives it as an ordinary all-day event. If
+someone moves its Google copy to a time or across several days, the next pull makes it a meeting.
+
 Writes save their projection and outbox in one SQLite transaction. Failures retain jobs with
 exponential backoff from one minute to one hour. Startup/hourly retry resumes jobs;
 deterministic Google IDs prevent duplicate inserts. ID/etag metadata identifies later
@@ -209,14 +214,18 @@ items as a soft tint of their calendar's hue with a coloured dot and dark text.
 - **Phone:** always the agenda, under one header row (filter, Today, **+**). Swipe the day strip
   (or use ‹ ›) for another week. The panel opens as a bottom sheet from the filter button.
 - **Create:** click an empty week slot for an hour, drag down a day for any length (30-minute
-  steps), click a month day, or press **New**. Each opens the same small draft card beside the
+  steps), click a month day, or press **Create** and pick **Event**. Each opens the same small draft card beside the
   draft block: a large title, then rows of chips for date and time, repeat and all day, the
   calendar, guests (**Add guests or a subteam**: subteams, officers from `/api/lookups` and typed
   emails), the place, notes (the rich text description) and **Email invitations** (on by default). **More options**
   holds **No set date yet** and reminders. The editor closes only from Close, Cancel or Save, so
   Esc or a stray click never loses what was typed. Slot
-  clicks and drags are pointer only; keyboard users press **New** or a month day's number (a
+  clicks and drags are pointer only; keyboard users press **Create** or a month day's number (a
   button named "New meeting on <date>"). `?new=` carries the draft (`2027-03-10T14:00-15:30`).
+- **Deadline / task:** **Create** → **Deadline / task** (`?new=1&kind=deadline`) opens a smaller
+  card: what is due, one **Due** date, the calendar, who it's for, notes and **Email
+  invitations** (off by default). It shows on its day with a flag in place of the dot, reads
+  "Due" in the agenda and its card, and has no answer buttons.
 - **Open an item:** a compact card beside it (Google Calendar style), or a bottom sheet on a
   phone. No side drawer. It shows the title, time and repeat, calendar, location, the start of the
   description, the guests with their answers, and icon buttons: Edit and Delete (Internal and

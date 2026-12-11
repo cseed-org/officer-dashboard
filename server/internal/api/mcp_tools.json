@@ -220,6 +220,13 @@
                     }
                   ]
                 }
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "meeting",
+                  "deadline"
+                ]
               }
             },
             "required": [
@@ -408,6 +415,13 @@
                     }
                   ]
                 }
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "meeting",
+                  "deadline"
+                ]
               },
               "moveSeriesStart": {
                 "type": "boolean"

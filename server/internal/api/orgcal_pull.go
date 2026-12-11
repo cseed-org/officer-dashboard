@@ -121,6 +121,10 @@ func (s *Server) orgPull(ctx context.Context, client orgcal.Client, token string
 				e.StartsAt = nil
 				e.EndsAt = nil
 			}
+			// A deadline Google moved to a time or across several days is a meeting from now on.
+			if e.Kind == "deadline" && validateOrgKind(e) != nil {
+				e.Kind = "meeting"
+			}
 			e.RRule = nil
 			e.Recurrence = g.Recurrence
 			e.TimeZone = g.Start.TimeZone

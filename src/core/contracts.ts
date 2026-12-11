@@ -2042,11 +2042,15 @@ export const OrgResponseStatus = z.enum(['needsAction','accepted','tentative','d
 export const OrgAttendee = z.object({ email: z.string(), userId: Id.nullable(), name: z.string().nullable(), status: OrgResponseStatus });
 export type OrgAttendee = z.infer<typeof OrgAttendee>;
 export const OrgReminder = z.object({ method: z.enum(['email','popup']), minutes: z.number().int().min(0).max(40320) });
+/** A manual org calendar item: a meeting, or a deadline (a task due on one all-day date). */
+export const OrgItemKind = z.enum(['meeting','deadline']);
 export const OrgEventWriteRequest = z.object({
  calendarKey: OrgCalendarKey, title: z.string().trim().min(1).max(200), description: z.string().max(10000).optional(), location: z.string().max(500).optional(),
  startsAt: z.string().nullable().optional(), endsAt: z.string().nullable().optional(), allDay: z.boolean().optional(),
  tentativeFrom: IsoDate.nullable().optional(), tentativeTo: IsoDate.nullable().optional(), rrule: z.string().max(500).nullable().optional(),
  reminders: z.array(OrgReminder).max(5).optional(), sendInvites: z.boolean().optional(), invitees: z.array(OrgInvitee).max(200).optional(),
+ /** Defaults to meeting. A deadline is one all-day date (endsAt the next day) and never tentative. */
+ kind: OrgItemKind.optional(),
 });
 export type OrgEventWriteRequest = z.infer<typeof OrgEventWriteRequest>;
 /** PATCH keeps a recurring series on its original date (new times of day apply there) unless moveSeriesStart is true. */
@@ -2064,6 +2068,7 @@ export const OrgCalendarEvent = z.object({
  origin: z.enum(['dashboard','inbound']), organizerEmail: z.string().nullable(), guestsCanInvite: z.boolean(),
  /** Who the invitees expand to, with their Google answers; myStatus is the caller's own answer when invited. */
  attendees: z.array(OrgAttendee), myStatus: OrgResponseStatus.nullable(),
+ kind: OrgItemKind,
 });
 export type OrgCalendarEvent = z.infer<typeof OrgCalendarEvent>;
 export const OrgCalendarsResponse = z.object({calendars: z.array(OrgCalendar), timezone: z.literal('America/Los_Angeles'), googleConnected: z.boolean(), syncProblem: z.boolean()});
