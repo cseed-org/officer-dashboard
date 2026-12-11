@@ -8,6 +8,7 @@ import (
 
 	"officerdashboard/internal/lumasync/free"
 	"officerdashboard/internal/lumasync/plus"
+	"officerdashboard/internal/store"
 )
 
 // noneProvider is No Luma: nothing to publish or read.
@@ -137,6 +138,12 @@ func plusSnapshot(ev *plus.Event) *Snapshot {
 	if ev.MaxCapacity != nil {
 		c := int(*ev.MaxCapacity)
 		s.Capacity = &c
+	}
+	if ev.Hosts != nil {
+		s.Hosts = []store.LumaHost{}
+		for _, h := range ev.Hosts {
+			s.Hosts = append(s.Hosts, store.LumaHost{ID: h.ID, Email: h.Email, Name: deref(h.Name)})
+		}
 	}
 	full := ev.SpotsRemaining != nil && *ev.SpotsRemaining <= 0
 	switch {

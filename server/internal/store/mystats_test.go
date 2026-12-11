@@ -43,15 +43,15 @@ func TestMyHostingStats(t *testing.T) {
 			}
 			return x
 		}
-		if err := q.UpsertGuests(ctx, "old", []GuestIn{g("a@x.com", true), g("b@x.com", true), g("c@x.com", false)}, 1); err != nil {
+		if _, err := q.AttachGuests(ctx, "old", []GuestIn{g("a@x.com", true), g("b@x.com", true), g("c@x.com", false)}, GuestSource{Kind: SourceCSV}, 1); err != nil {
 			return err
 		}
-		if err := q.UpsertGuests(ctx, "recent", []GuestIn{g("a@x.com", true)}, 1); err != nil {
+		if _, err := q.AttachGuests(ctx, "recent", []GuestIn{g("a@x.com", true)}, GuestSource{Kind: SourceCSV}, 1); err != nil {
 			return err
 		}
 		// Not counted: other host, future, draft, cancelled.
 		for _, id := range []string{"theirs", "future", "draft", "cancelled"} {
-			if err := q.UpsertGuests(ctx, id, []GuestIn{g("z@x.com", true)}, 1); err != nil {
+			if _, err := q.AttachGuests(ctx, id, []GuestIn{g("z@x.com", true)}, GuestSource{Kind: SourceCSV}, 1); err != nil {
 				return err
 			}
 		}

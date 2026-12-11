@@ -350,6 +350,9 @@ func (c *Ctx) memberUpdate() error {
 			if e := q.SaveMember(ctx, after); e != nil {
 				return e
 			}
+			if e := c.mergeAttendees(ctx, q); e != nil {
+				return e
+			}
 		}
 		return c.audit(ctx, q, action, "member", id, before, map[string]any{"operation": operation, "auditNote": note, "changes": changes, "member": auditMember})
 	})

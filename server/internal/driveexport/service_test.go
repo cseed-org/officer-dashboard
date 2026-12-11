@@ -113,7 +113,7 @@ func TestExportIncludesOnlyAllowedEventData(t *testing.T) {
 			return err
 		}
 		checked := int64(1)
-		if err := q.UpsertGuests(ctx, "ev1", []store.GuestIn{{ID: "guest", Email: email, Name: ptr("Private Guest"), CheckedInAt: &checked}}, 0); err != nil {
+		if _, err := q.AttachGuests(ctx, "ev1", []store.GuestIn{{ID: "guest", Email: email, Name: ptr("Private Guest"), CheckedInAt: &checked}}, store.GuestSource{Kind: store.SourceCSV}, 0); err != nil {
 			return err
 		}
 		return q.UpsertReflections(ctx, "ev1", []store.ReflectionIn{{ID: "reflection", Email: email, SubmittedAt: 1}}, 0)
@@ -276,7 +276,8 @@ func TestEventEditAndRenamePreservesFolderAndCover(t *testing.T) {
 	// Guest imports leave the event timestamp alone, but must change both records.
 	before := fake.Count("PATCH", "/upload/")
 	if err := db.Write(ctx, func(q *store.Queries) error {
-		return q.UpsertGuests(ctx, "ev1", []store.GuestIn{{ID: "g", Email: "synthetic@example.invalid"}}, 0)
+		_, err := q.AttachGuests(ctx, "ev1", []store.GuestIn{{ID: "g", Email: "synthetic@example.invalid"}}, store.GuestSource{Kind: store.SourceCSV}, 0)
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}

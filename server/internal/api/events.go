@@ -779,10 +779,9 @@ func sortedKeys(m map[string]int) []string {
 // errRollback aborts a write transaction on purpose (dry runs) after the result is captured.
 var errRollback = errors.New("rollback")
 
+// importResult is the ingest API's answer; a CSV import says more (csvImportResult).
 type importResult struct {
 	EventID string      `json:"eventId"`
-	Kind    *string     `json:"kind,omitempty"`
-	DryRun  *bool       `json:"dryRun,omitempty"`
 	Rows    int         `json:"rows"`
 	Created int         `json:"created"`
 	Updated int         `json:"updated"`
@@ -808,47 +807,26 @@ func msOf(s *string) *int64 {
 	return &v
 }
 
-// applyImport upserts guests and reflections inside the caller's transaction and returns
-// the created/updated counts (guests and reflections together, as v1 reported them).
-func (c *Ctx) applyImport(ctx context.Context, w *store.Queries, eventID string, guests []store.GuestIn, reflections []store.ReflectionIn) (created, updated int, err error) {
-	now := c.S.nowMs()
-	if len(guests) > 0 {
-		old, err := w.ExistingGuests(ctx, eventID)
-		if err != nil {
-			return 0, 0, err
-		}
-		for i := range guests {
-			if id, ok := old[guests[i].Email]; ok {
-				guests[i].ID = id
-				updated++
-			} else {
-				guests[i].ID = auth.UUID()
-				created++
-			}
-		}
-		if err := w.UpsertGuests(ctx, eventID, guests, now); err != nil {
-			return 0, 0, err
+// applyReflections upserts survey responses inside the caller's transaction and returns the
+// created/updated counts.
+func (c *Ctx) applyReflections(ctx context.Context, w *store.Queries, eventID string, reflections []store.ReflectionIn) (created, updated int, err error) {
+	if len(reflections) == 0 {
+		return 0, 0, nil
+	}
+	old, err := w.ExistingReflections(ctx, eventID)
+	if err != nil {
+		return 0, 0, err
+	}
+	for i := range reflections {
+		if id, ok := old[reflections[i].Email]; ok {
+			reflections[i].ID = id
+			updated++
+		} else {
+			reflections[i].ID = auth.UUID()
+			created++
 		}
 	}
-	if len(reflections) > 0 {
-		old, err := w.ExistingReflections(ctx, eventID)
-		if err != nil {
-			return 0, 0, err
-		}
-		for i := range reflections {
-			if id, ok := old[reflections[i].Email]; ok {
-				reflections[i].ID = id
-				updated++
-			} else {
-				reflections[i].ID = auth.UUID()
-				created++
-			}
-		}
-		if err := w.UpsertReflections(ctx, eventID, reflections, now); err != nil {
-			return 0, 0, err
-		}
-	}
-	return created, updated, nil
+	return created, updated, w.UpsertReflections(ctx, eventID, reflections, c.S.nowMs())
 }
 
 func (c *Ctx) eventsImport() error {
@@ -929,8 +907,11 @@ func (c *Ctx) eventsImport() error {
 	if errs == nil {
 		errs = []rowError{}
 	}
+	guests, refls := csvGuests(guestRows), csvReflections(reflRows)
+	now := c.S.nowMs()
+	file := newCSVBatch(text, fhs[0].Filename, total, c.User, now)
 	ctx := c.Context()
-	var result importResult
+	var result csvImportResult
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
 		var existing *store.Event
 		var qerr error
@@ -946,7 +927,7 @@ func (c *Ctx) eventsImport() error {
 		if eventID.V == "" && existing != nil && existing.LumaID == nil {
 			// Matched through its lu.ma/event/<id> link: store the id, so the event is still
 			// found if the link later changes to a vanity URL.
-			if err := w.UpdateEvent(ctx, existing.ID, store.EventPatch{LumaID: store.Opt[string]{Set: true, V: lumaEventID.V}}, c.S.nowMs()); err != nil {
+			if err := w.UpdateEvent(ctx, existing.ID, store.EventPatch{LumaID: store.Opt[string]{Set: true, V: lumaEventID.V}}, now); err != nil {
 				return err
 			}
 		}
@@ -956,67 +937,48 @@ func (c *Ctx) eventsImport() error {
 		if existing == nil && (lumaEventID.V == "" || eventName.V == "" || startsAt.V == "") {
 			return badRequest("Supply eventId or lumaEventId, eventName and eventStartsAt")
 		}
+		var held *eventHoldDTO
+		if existing == nil && kind.V == "luma_guests" {
+			// A new event that looks like one the dashboard has waits for an officer.
+			twin, err := w.LikelyDuplicate(ctx, eventName.V, startsAt.V, location)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+			if err == nil && !dryRun {
+				file.Held = guests
+				result, err = c.holdImport(ctx, w, file, twin, lumaEventID.V, eventName.V, startsAt.V, errs)
+				return err
+			}
+			if err == nil {
+				held = previewHold(file, twin, eventName.V, startsAt.V)
+			}
+		}
 		id := ""
 		if existing != nil {
 			id = existing.ID
-		} else {
-			id = auth.UUID()
-			lid, name := lumaEventID.V, eventName.V
-			now := store.Ms(c.S.nowMs())
-			if err := w.InsertEvent(ctx, store.Event{ID: id, LumaID: &lid, Name: name, StartsAt: startsAt.V, CreatedAt: now, UpdatedAt: now}); err != nil {
-				return err
-			}
-		}
-		// Duplicate emails collapse to the last row, keeping first-seen order.
-		gm := map[string]store.GuestIn{}
-		var gorder []string
-		for _, g := range guestRows {
-			if _, ok := gm[g.Email]; !ok {
-				gorder = append(gorder, g.Email)
-			}
-			gm[g.Email] = store.GuestIn{Email: g.Email, Name: g.Name, LumaGuestID: g.LumaGuestID, ApprovalStatus: g.ApprovalStatus, RegisteredAt: msOf(g.RegisteredAt), CheckedInAt: msOf(g.CheckedInAt)}
-		}
-		guests := make([]store.GuestIn, 0, len(gorder))
-		for _, e := range gorder {
-			guests = append(guests, gm[e])
-		}
-		rm := map[string]store.ReflectionIn{}
-		var rorder []string
-		for _, r := range reflRows {
-			if _, ok := rm[r.Email]; !ok {
-				rorder = append(rorder, r.Email)
-			}
-			t, _ := luma.ParseInstant(r.SubmittedAt)
-			rm[r.Email] = store.ReflectionIn{Email: r.Email, SubmittedAt: t.UnixMilli()}
-		}
-		refls := make([]store.ReflectionIn, 0, len(rorder))
-		for _, e := range rorder {
-			refls = append(refls, rm[e])
-		}
-		created, updated, err := c.applyImport(ctx, w, id, guests, refls)
-		if err != nil {
+		} else if id, err = insertLumaEvent(ctx, w, lumaEventID.V, eventName.V, startsAt.V, now); err != nil {
 			return err
 		}
-		if len(guests) > 0 {
-			if err := c.publishOnLumaImport(ctx, w, id); err != nil {
+		if kind.V == "luma_guests" {
+			if result, err = c.importGuests(ctx, w, id, file, guests, errs); err != nil {
 				return err
 			}
-		}
-		if !dryRun {
+		} else {
+			created, updated, err := c.applyReflections(ctx, w, id, refls)
+			if err != nil {
+				return err
+			}
 			if err := c.audit(ctx, w, "event.imported", "event", id, nil, map[string]any{"kind": kind.V, "created": created, "updated": updated, "errors": errs}); err != nil {
 				return err
 			}
+			result = csvImportResult{EventID: &id, Status: importImported, Created: created, Updated: updated, Skipped: total - created - updated, NameMatches: []matchReviewDTO{}}
+			if err := c.finishImport(ctx, w, &result, errs, total); err != nil {
+				return err
+			}
 		}
-		counts, err := w.EventCounts(ctx, id)
-		if err != nil {
-			return err
-		}
-		k, d := kind.V, dryRun
-		result = importResult{EventID: id, Kind: &k, DryRun: &d, Rows: total, Created: created, Updated: updated, Skipped: total - created - updated, Errors: errs, Metrics: eventCounts(counts[id])}
-		if err := c.S.projectOrgEvent(ctx, w, id); err != nil { // a new event from the CSV reaches the Events calendar too
-			return err
-		}
+		result.Kind, result.Hold = kind.V, held
 		if dryRun {
+			result.preview(existing == nil)
 			return errRollback
 		}
 		return nil
@@ -1024,7 +986,7 @@ func (c *Ctx) eventsImport() error {
 	if err != nil && !errors.Is(err, errRollback) {
 		return err
 	}
-	if err == nil && result.EventID != "" {
+	if err == nil && result.Status == importImported {
 		c.S.kickOrgCalendar()
 	}
 	writeJSON(c.W, 200, result)
@@ -1157,10 +1119,11 @@ func (c *Ctx) ingestLuma() error {
 		for _, e := range order {
 			list = append(list, gm[e])
 		}
-		created, updated, err := c.applyImport(ctx, w, id, list, nil)
+		attached, err := w.AttachGuests(ctx, id, list, store.GuestSource{Kind: store.SourceIngest}, now)
 		if err != nil {
 			return err
 		}
+		created, updated := attached.Created, attached.Updated
 		if len(list) > 0 {
 			if err := c.publishOnLumaImport(ctx, w, id); err != nil {
 				return err
@@ -1192,7 +1155,8 @@ func (c *Ctx) ingestLuma() error {
 }
 
 // eventForLuma finds the event for a Luma event id: by its stored id, or else the event whose
-// linked page is that event's lu.ma/event/<id> URL (an officer pasted it before any import).
+// linked page is that event's lu.ma/event/<id> URL (an officer pasted it before any import),
+// or else the event an officer said it is the same as when an import was held.
 func eventForLuma(ctx context.Context, w *store.Queries, lumaID string) (*store.Event, error) {
 	e, err := w.EventByLumaID(ctx, lumaID)
 	if !errors.Is(err, store.ErrNotFound) {
@@ -1200,6 +1164,9 @@ func eventForLuma(ctx context.Context, w *store.Queries, lumaID string) (*store.
 	}
 	if linked, lerr := w.EventByLumaURL(ctx, "https://lu.ma/event/"+lumaID); lerr == nil {
 		return linked, nil
+	}
+	if merged, merr := w.EventMergedFrom(ctx, lumaID); merr == nil {
+		return merged, nil
 	}
 	return nil, err
 }

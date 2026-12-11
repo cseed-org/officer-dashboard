@@ -409,24 +409,6 @@ func (q *Queries) ReflectionTimes(ctx context.Context, eventID string) ([]int64,
 	return out, rows.Err()
 }
 
-// GuestIn is one guest to upsert. Nil fields keep the stored value; names in Clear are set
-// to NULL (an explicit JSON null from the ingest API).
-type GuestIn struct {
-	ID             string
-	Email          string
-	Name           *string
-	LumaGuestID    *string
-	ApprovalStatus *string
-	RegisteredAt   *int64
-	CheckedInAt    *int64
-	Clear          []string // name | lumaGuestId | approvalStatus | registeredAt | checkedInAt
-}
-
-// ExistingGuests maps email → id for an event's guests.
-func (q *Queries) ExistingGuests(ctx context.Context, eventID string) (map[string]string, error) {
-	return q.emailIDs(ctx, `SELECT email, id FROM event_guests WHERE event_id = ?`, eventID)
-}
-
 // ExistingReflections maps email → id for an event's reflections.
 func (q *Queries) ExistingReflections(ctx context.Context, eventID string) (map[string]string, error) {
 	return q.emailIDs(ctx, `SELECT email, id FROM reflections WHERE event_id = ?`, eventID)
@@ -447,40 +429,6 @@ func (q *Queries) emailIDs(ctx context.Context, query, eventID string) (map[stri
 		out[email] = id
 	}
 	return out, rows.Err()
-}
-
-var clearCols = map[string]string{"name": "name", "lumaGuestId": "luma_guest_id", "approvalStatus": "approval_status", "registeredAt": "registered_at", "checkedInAt": "checked_in_at"}
-
-// UpsertGuests inserts or merges guests by (event, email): new non-null values win, absent
-// ones keep what is stored, explicit clears null the field.
-func (q *Queries) UpsertGuests(ctx context.Context, eventID string, guests []GuestIn, now int64) error {
-	st, err := q.q.PrepareContext(ctx, `INSERT INTO event_guests (id, event_id, email, name, luma_guest_id, approval_status, registered_at, checked_in_at, created_at)
-		VALUES (?,?,?,?,?,?,?,?,?)
-		ON CONFLICT (event_id, email) DO UPDATE SET
-		  name = coalesce(excluded.name, name),
-		  luma_guest_id = coalesce(excluded.luma_guest_id, luma_guest_id),
-		  approval_status = coalesce(excluded.approval_status, approval_status),
-		  registered_at = coalesce(excluded.registered_at, registered_at),
-		  checked_in_at = coalesce(excluded.checked_in_at, checked_in_at)`)
-	if err != nil {
-		return err
-	}
-	defer st.Close()
-	for _, g := range guests {
-		if _, err := st.ExecContext(ctx, g.ID, eventID, g.Email, g.Name, g.LumaGuestID, g.ApprovalStatus, g.RegisteredAt, g.CheckedInAt, now); err != nil {
-			return err
-		}
-		for _, field := range g.Clear {
-			col, ok := clearCols[field]
-			if !ok {
-				continue
-			}
-			if _, err := q.q.ExecContext(ctx, `UPDATE event_guests SET `+col+` = NULL WHERE event_id = ? AND email = ?`, eventID, g.Email); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }
 
 // ReflectionIn is one survey response to upsert.

@@ -84,10 +84,18 @@ func (c *catalog) user(id string) (*store.User, error) {
 
 // audit appends an audit row attributing the change to the signed-in user or service token.
 func (c *Ctx) audit(ctx context.Context, q *store.Queries, action, entityType, entityID string, before, after any) error {
-	a := store.AuditEntry{ID: auth.UUID(), Action: action, EntityType: entityType, BeforeJSON: snapshot(before), AfterJSON: snapshot(after), CreatedAt: store.Ms(c.S.nowMs())}
+	a := c.auditActor()
+	a.ID, a.Action, a.EntityType, a.BeforeJSON, a.AfterJSON = auth.UUID(), action, entityType, snapshot(before), snapshot(after)
 	if entityID != "" {
 		a.EntityID = &entityID
 	}
+	return q.InsertAudit(ctx, a)
+}
+
+// auditActor is an audit entry with only who is acting and when, for store methods that
+// write their own entries.
+func (c *Ctx) auditActor() store.AuditEntry {
+	a := store.AuditEntry{CreatedAt: store.Ms(c.S.nowMs())}
 	if c.User != nil {
 		a.ActorUserID = &c.User.ID
 	}
@@ -97,7 +105,7 @@ func (c *Ctx) audit(ctx context.Context, q *store.Queries, action, entityType, e
 	if c.Agent != "" {
 		a.ActorAgent = &c.Agent
 	}
-	return q.InsertAudit(ctx, a)
+	return a
 }
 
 // paginate sorts descending by key, applies the cursor and the limit. The cursor is the
