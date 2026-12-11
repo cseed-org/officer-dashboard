@@ -3,6 +3,7 @@ import { dayNumber, minuteRange, pacificParts, pacificToday, timeRange, weekDays
 import { effectiveTimezone } from '../../../lib/timezone';
 import { zoneAbbr, zoneName } from '../../../lib/orgcal';
 import { cascade, clipSpan, hueStyle, isSpan, overlapLanes, weekOpensAt, type CalEntry, type TimedSlot } from '../../components/calendar/layout';
+import { Icon } from '../../components/Icon';
 
 /** 13 → "1 PM". */
 export const hourLabel = (h: number) => `${h % 12 === 0 ? 12 : h % 12} ${h < 12 || h === 24 ? 'AM' : 'PM'}`;
@@ -12,7 +13,18 @@ export const clockParam = (min: number) => `${pad(Math.floor(min / 60))}:${pad(m
 /** The draft block a new meeting shows while its card is open: a day and [start, end) minutes. */
 export type DraftSlot = { date: string; start: number; end: number };
 
-export const entryMods = (e: CalEntry) => `${e.draft ? ' is-draft' : ''}${e.tentative ? ' is-tentative' : ''}${e.overlay ? ' is-overlay' : ''}${e.locked ? ' is-locked' : ''}`;
+export const entryMods = (e: CalEntry) => `${e.draft ? ' is-draft' : ''}${e.tentative ? ' is-tentative' : ''}${e.overlay ? ' is-overlay' : ''}${e.locked ? ' is-locked' : ''}${e.deadline ? ' is-deadline' : ''}`;
+
+/** The item's mark before its title: the calendar's dot, or a flag for a deadline. */
+export function Mark({ entry }: { entry: CalEntry }) {
+  return entry.deadline ? (
+    <span class="oc-flag" aria-hidden="true">
+      <Icon name="flag" size={11} stroke={2.25} />
+    </span>
+  ) : (
+    <i class="oc-dot" aria-hidden="true" />
+  );
+}
 
 /**
  * Week (Ink and Paper): hairline hours, centred day headers, an all-day band, and timed blocks.
@@ -154,9 +166,10 @@ export function WeekGrid({
                     data-locked={e.locked || undefined}
                     onClick={() => onOpen(e)}
                   >
-                    <i class="oc-dot" aria-hidden="true" />
+                    <Mark entry={e} />
                     {e.tentative && <span class="oc-tag">Tentative · </span>}
                     {e.title}
+                    {e.deadline && <span class="visually-hidden"> · Due</span>}
                     {e.locked && <span class="visually-hidden"> (read-only)</span>}
                   </button>
                 ))}
@@ -235,7 +248,7 @@ export function WeekGrid({
                       onClick={() => onOpen(s.entry)}
                     >
                       <span class="oc-ev-t">
-                        <i class="oc-dot" aria-hidden="true" />
+                        <Mark entry={s.entry} />
                         {s.entry.title}
                         {s.entry.note ?? ''}
                         {s.entry.locked && <span class="visually-hidden"> (read-only)</span>}

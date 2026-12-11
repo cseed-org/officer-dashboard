@@ -199,7 +199,12 @@ export function orgEntry(e: OrgCalendarEvent, hue: string, calendarName: string)
     hue,
     locked: e.sourceKind !== 'manual',
     draft: /^\[draft\]/i.test(e.title),
+    ...(e.kind === 'deadline' ? { deadline: true } : {}),
   };
+  if (e.kind === 'deadline' && e.startsAt) {
+    const day = e.startsAt.slice(0, 10);
+    return { ...base, from: day, to: day, note: ' · Due', agendaWhen: `Due · ${rangeText(day, day)}`, agendaSuffix: ` · ${calendarName}` };
+  }
   if (e.startsAt === null) {
     const from = e.tentativeFrom ?? '';
     const to = e.tentativeTo ?? from;

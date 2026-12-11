@@ -39,16 +39,21 @@ import { Icon } from '../../components/Icon';
 import { ErrorState, errorMessage, Loading, Notice } from '../../components/states';
 import { AgendaView, stripDay } from './AgendaView';
 import { CalendarPanel } from './CalendarPanel';
+import { CreateMenu } from './CreateMenu';
 import { ItemCard } from './ItemCard';
 import { MeetingForm } from './MeetingForm';
+import type { ItemKind } from './meeting';
 import { MonthGrid } from './MonthGrid';
+import { ViewSwitch } from './ViewSwitch';
 import { clockParam, WeekGrid, type DraftSlot } from './WeekGrid';
 
 /** Every card parameter; opening one closes the others. */
-const PANELS = { id: null, at: null, edit: null, new: null, delete: null } as const;
+const PANELS = { id: null, at: null, edit: null, new: null, kind: null, delete: null } as const;
 const VIEW_LABEL: Record<View, string> = { week: 'Week', month: 'Month', agenda: 'Agenda' };
 /** Below this width the panel starts folded to its rail. */
 const NARROW_PANEL = '(max-width: 1099px)';
+/** The calendar's scrolling panes: thin scrollbars that show on hover or while scrolling. */
+const SCROLLERS = '.oc-wk-scroll, .oc-wk-ad, .oc-mo-grid, .oc-ag-list, .oc-panel-body';
 
 type Item = { kind: 'org'; event: OrgCalendarEvent; calendar: OrgCalendar } | { kind: 'feed'; items: CalendarFeedItem[]; source: CalendarFeedSource | undefined; hue?: string };
 
@@ -69,6 +74,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   const openAt = search.get('at');
   const editId = search.get('edit');
   const newParam = search.get('new');
+  const newKind: ItemKind = search.get('kind') === 'deadline' ? 'deadline' : 'meeting';
   const deleteId = search.get('delete');
 
   const [toggles, setToggles] = useState<Toggles>(() => loadToggles());
@@ -94,6 +100,19 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`#orgcal-panel ${f ? '.oc-rail' : '.oc-panel-body'} [data-panel-toggle]`)?.focus());
   };
   const [sheet, setSheet] = useState(false);
+  // A pane's scrollbar shows while it scrolls, then fades (org-calendar.css keeps it while hovered).
+  useEffect(() => {
+    const timers = new WeakMap<HTMLElement, number>();
+    const onScroll = (ev: Event) => {
+      const el = ev.target;
+      if (!(el instanceof HTMLElement) || !el.matches(SCROLLERS) || !el.closest('.orgcal')) return;
+      el.dataset.scrolling = 'true';
+      clearTimeout(timers.get(el));
+      timers.set(el, window.setTimeout(() => delete el.dataset.scrolling, 900));
+    };
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    return () => document.removeEventListener('scroll', onScroll, { capture: true });
+  }, []);
   // Today also brings the week back to the now line.
   const [home, setHome] = useState(0);
   const [day, setDay] = useState(() => stripDay(monday, today));
@@ -183,10 +202,10 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
 
   // The draft block a new meeting shows in the week.
   const draft: DraftSlot | null = useMemo(() => {
-    if (!creating) return null;
+    if (!creating || newKind === 'deadline') return null;
     const p = prefill(newParam!);
     return { date: p.date, start: toMinutes(p.start), end: toMinutes(p.end) };
-  }, [creating, newParam]);
+  }, [creating, newParam, newKind]);
 
   const open = (en: CalEntry) => {
     const it = items.get(en.id);
@@ -212,6 +231,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   const inPeriod = (d: string) => (period === 'week' ? d >= monday && d < addDays(monday, 7) : monthOf(d) === month);
   const defaultKey = toggles.internal || !toggles.external ? 'internal' : 'external';
   const newMeeting = () => setParams({ ...PANELS, new: 1 });
+  const create = (kind: ItemKind) => setParams({ ...PANELS, new: 1, kind: kind === 'deadline' ? kind : null });
 
   const syncLine = sync && (!sync.connected || sync.problem)
     ? {
@@ -273,19 +293,11 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
           </button>
         </div>
         <div class="oc-tb-end">
-          <div class="oc-tabs" role="group" aria-label="Calendar view">
-            {VIEWS.map((v) => (
-              <button type="button" class="oc-tab" key={v} aria-pressed={view === v} onClick={() => pickViewTab(v)}>
-                {VIEW_LABEL[v]}
-              </button>
-            ))}
-          </div>
+          <ViewSwitch views={VIEWS} value={view} labels={VIEW_LABEL} onPick={pickViewTab} />
           <button type="button" class="oc-ibtn oc-sheet-btn" aria-label="Calendars" aria-expanded={sheet} aria-controls="orgcal-panel-body" onClick={() => setSheet(true)}>
             <Icon name="sliders" size={18} />
           </button>
-          <button type="button" class="btn btn--primary oc-new" id="orgcal-new" onClick={newMeeting}>
-            <Icon name="plus" size={16} /> <span class="oc-new-l">New</span>
-          </button>
+          <CreateMenu onPick={create} />
         </div>
       </header>
 
@@ -388,24 +400,25 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
           className="oc-pop--editor"
           outsideClose={false}
           anchor={() => (editing ? byAttr('data-cal-event', openAt) : (document.querySelector<HTMLElement>('[data-draft]') ?? byAttr('data-date', draft?.date)?.closest<HTMLElement>('.oc-md') ?? null)) ?? document.getElementById('orgcal-new')}
-          onClose={() => setParams({ new: null, edit: null, at: null })}
-          watch={`${newParam}~${editId}~${events.status}`}
+          onClose={() => setParams({ new: null, kind: null, edit: null, at: null })}
+          watch={`${newParam}~${newKind}~${editId}~${events.status}`}
         >
           <div class="oc-ed-head">
             <h2 id="orgcal-editor-title" tabIndex={-1} data-pop-title>
-              {editing ? 'Edit meeting' : 'New meeting'}
+              {editing ? (editing.kind === 'deadline' ? 'Edit deadline' : 'Edit meeting') : newKind === 'deadline' ? 'New deadline' : 'New meeting'}
             </h2>
-            <button type="button" class="oc-ibtn" aria-label="Close" title="Close" onClick={() => setParams({ new: null, edit: null, at: null })}>
+            <button type="button" class="oc-ibtn" aria-label="Close" title="Close" onClick={() => setParams({ new: null, kind: null, edit: null, at: null })}>
               <Icon name="close" size={16} />
             </button>
           </div>
           <MeetingForm
-            key={editing ? `edit~${editing.id}` : `new~${newParam}`}
+            key={editing ? `edit~${editing.id}` : `new~${newParam}~${newKind}`}
             event={editing}
             newParam={newParam ?? '1'}
+            kind={newKind}
             calendars={calendars}
             defaultKey={defaultKey}
-            onCancel={() => setParams({ new: null, edit: null, at: null })}
+            onCancel={() => setParams({ new: null, kind: null, edit: null, at: null })}
             onDelete={(e) => setParams({ ...PANELS, delete: e.id })}
             onSaved={(e, created) => {
               setParams({ ...PANELS }, { replace: true });
@@ -416,7 +429,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
         </AnchoredCard>
       )}
 
-      <Drawer id="orgcal-delete" kind="dialog" open={!!deleting} onClose={() => deleteId && setParams({ delete: null })} title="Delete meeting?">
+      <Drawer id="orgcal-delete" kind="dialog" open={!!deleting} onClose={() => deleteId && setParams({ delete: null })} title={deleting?.kind === 'deadline' ? 'Delete deadline?' : 'Delete meeting?'}>
         {deleting && (
           <ConfirmDelete
             event={deleting}
@@ -462,7 +475,7 @@ function ConfirmDelete({ event, onCancel, onDone }: { event: OrgCalendarEvent; o
             }
           }}
         >
-          {busy ? 'Deleting…' : 'Delete meeting'}
+          {busy ? 'Deleting…' : event.kind === 'deadline' ? 'Delete deadline' : 'Delete meeting'}
         </button>
         <button type="button" class="btn" onClick={onCancel} disabled={busy}>
           Keep it

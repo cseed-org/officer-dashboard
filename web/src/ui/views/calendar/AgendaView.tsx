@@ -4,7 +4,7 @@ import { addDays, dayNumber, longDay, pacificToday, timeRange, weekDays, weekday
 import { rangeText } from '../../../lib/orgcal';
 import { byDay, hueStyle, isSpan, type CalEntry } from '../../components/calendar/layout';
 import { Icon } from '../../components/Icon';
-import { entryMods } from './WeekGrid';
+import { entryMods, Mark } from './WeekGrid';
 
 /**
  * Agenda: a day strip for the week (dots mark busy days; swipe or use ‹ › for another week) over
@@ -155,15 +155,17 @@ export function AgendaView({
                           </>
                         ) : e.tentative ? (
                           'Tentative'
+                        ) : e.deadline ? (
+                          'Due'
                         ) : (
                           'All day'
                         )}
                       </span>
                       <span class="oc-ag-c">
                         <span class="oc-ag-n">
-                          <i class="oc-dot" aria-hidden="true" />
+                          <Mark entry={e} />
                           {e.title}
-                          {e.note && !e.tentative ? e.note : ''}
+                          {e.note && !e.tentative && !e.deadline ? e.note : ''}
                           {e.locked && <span class="visually-hidden"> (read-only)</span>}
                         </span>
                         {sub && <span class="oc-ag-l">{sub}</span>}

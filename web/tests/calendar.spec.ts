@@ -149,7 +149,8 @@ test('calendar: create, edit and delete an internal meeting with invitees', asyn
   await settle(page);
   const editor = page.locator('dialog#orgcal-editor');
   if (phone(info.project.name)) {
-    await page.getByRole('button', { name: 'New', exact: true }).click();
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Event/ }).click();
     await expect(editor).toBeVisible();
     await editor.getByLabel('Date', { exact: true }).fill('2027-03-10');
     await editor.getByLabel(/^Starts/).fill('14:00');
@@ -638,12 +639,80 @@ test('calendar: drag down a day to draft a meeting of that length', async ({ pag
   // The small draft card: guests and reminders wait behind a disclosure.
   await expect(editor.getByLabel('Add a subteam')).toBeHidden();
   await expect(page.locator('[data-draft]')).toBeVisible();
-  // The New button opens the same card.
+  // Create → Event opens the same card.
   await editor.getByRole('button', { name: 'Cancel' }).click();
   await expect(editor).toHaveCount(0);
-  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Event/ }).click();
   await expect(editor.getByRole('heading', { name: 'New meeting' })).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('calendar: Create offers an event or a deadline; a deadline is a flagged day item', async ({ page }, info) => {
+  const errors = watchErrors(page);
+  const title = `E2E deadline ${info.project.name} ${stamp()}`;
+  await page.goto(`/calendar?view=${phone(info.project.name) ? 'agenda' : 'month'}&w=${WEEK}&m=2027-03`);
+  await settle(page);
+  const create = page.getByRole('button', { name: 'Create', exact: true });
+  await expect(create).toHaveAttribute('aria-haspopup', 'menu');
+  await create.click();
+  const menu = page.getByRole('menu', { name: 'Create' });
+  await expect(menu.getByRole('menuitem')).toHaveText([/^Event/, /^Deadline \/ task/]);
+  // Escape closes the menu and returns to the button.
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(create).toBeFocused();
+  await create.click();
+  await menu.getByRole('menuitem', { name: /^Deadline/ }).click();
+  await expect(page).toHaveURL(/kind=deadline/);
+  const editor = page.locator('dialog#orgcal-editor');
+  await expect(editor.getByRole('heading', { name: 'New deadline' })).toBeVisible();
+  // One due date: no times, no place, no repeat.
+  await expect(editor.getByLabel(/^Starts/)).toHaveCount(0);
+  await expect(editor.getByLabel('Location')).toHaveCount(0);
+  await expect(editor.getByLabel('Repeat')).toHaveCount(0);
+  await editor.getByPlaceholder('What is due?').fill(title);
+  await editor.getByLabel('Due', { exact: true }).fill('2027-03-11');
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await expect(editor).toHaveCount(0);
+  const saved = (await eventsIn(page, '2027-03-08', '2027-03-15')).find((e) => e.title === title) as { id: string; kind?: string; startsAt: string | null } | undefined;
+  expect(saved?.kind).toBe('deadline');
+  expect(saved?.startsAt).toBe('2027-03-11');
+  try {
+    const item = page.locator(`[data-cal-event^="${saved!.id}"]`).first();
+    await expect(item).toBeVisible();
+    await expect(item.locator('.oc-flag')).toBeVisible();
+    await item.click();
+    const card = page.locator('#orgcal-item');
+    await expect(card.locator('[data-item-kind="deadline"]')).toBeVisible();
+    await expect(card).toContainText('Due March 11, 2027');
+  } finally {
+    await removeMeeting(page, saved!.id);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('calendar: the grid shows an arrow over empty time and a pointer over items; the view pill slides', async ({ page }, info) => {
+  test.skip(phone(info.project.name), 'the week grid and the view switch are desktop and tablet only');
+  const made = await meeting(page, { title: `E2E cursor ${stamp()}`, startsAt: '2027-03-09T10:00:00-08:00', endsAt: '2027-03-09T11:00:00-08:00', sendInvites: false });
+  try {
+    await page.goto(`/calendar?view=week&w=${WEEK}`);
+    await settle(page);
+    const cursor = (sel: string) => page.locator(sel).first().evaluate((el) => getComputedStyle(el).cursor);
+    expect(await cursor('.oc-col')).toBe('auto');
+    expect(await cursor(`[data-cal-event^="${made.id}"]`)).toBe('pointer');
+    const tabs = page.getByRole('group', { name: 'Calendar view' });
+    const ind = tabs.locator('.oc-tabs-ind');
+    const left = async () => (await ind.boundingBox())!.x;
+    const week = await left();
+    await tabs.getByRole('button', { name: 'Month' }).click();
+    expect(await cursor('.oc-md')).toBe('auto');
+    await expect.poll(left).toBeGreaterThan(week + 20);
+    const month = (await tabs.getByRole('button', { name: 'Month' }).boundingBox())!;
+    await expect.poll(async () => Math.abs((await left()) - month.x)).toBeLessThan(2);
+  } finally {
+    await removeMeeting(page, made.id);
+  }
 });
 
 test('calendar: polish evidence screenshots (EVIDENCE=1)', async ({ page }, info) => {

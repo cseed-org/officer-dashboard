@@ -103,10 +103,16 @@ function Actions({ onEdit, onDelete, google, onClose }: { onEdit?: () => void; o
   );
 }
 
-function Title({ hue, children }: { hue: string; children: ComponentChildren }) {
+function Title({ hue, flag, children }: { hue: string; flag?: boolean; children: ComponentChildren }) {
   return (
     <div class="oc-det-title" style={{ '--hue': hue }}>
-      <i class="oc-sq" aria-hidden="true" />
+      {flag ? (
+        <span class="oc-flag oc-flag--lg" aria-hidden="true">
+          <Icon name="flag" size={15} stroke={2.25} />
+        </span>
+      ) : (
+        <i class="oc-sq" aria-hidden="true" />
+      )}
       <h2 id="orgcal-item-title" tabIndex={-1} data-pop-title>
         {children}
       </h2>
@@ -192,9 +198,11 @@ export function ItemCard({
   const locked = e.sourceKind !== 'manual' || item.calendar.locked;
   const source = e.sourceHref ? internalPath(e.sourceHref) : null;
   return (
-    <div class="oc-det" data-item-kind={locked ? 'locked' : 'meeting'}>
+    <div class="oc-det" data-item-kind={locked ? 'locked' : e.kind === 'deadline' ? 'deadline' : 'meeting'}>
       <Actions onEdit={locked ? undefined : () => onEdit(e)} onDelete={locked ? undefined : () => onDelete(e)} google={google} onClose={onClose} />
-      <Title hue={hue}>{e.title}</Title>
+      <Title hue={hue} flag={e.kind === 'deadline'}>
+        {e.title}
+      </Title>
       {e.startsAt === null && <span class="orgcal-tentative-tag">Tentative · no set date yet</span>}
       <Facts event={e} calendar={item.calendar} meId={meId} descLive={descLive} />
       {locked ? (
@@ -221,7 +229,7 @@ export function ItemCard({
           )}
         </>
       ) : null}
-      <Rsvp event={e} onAnswered={onAnswered} />
+      {e.kind !== 'deadline' && <Rsvp event={e} onAnswered={onAnswered} />}
     </div>
   );
 }
@@ -232,13 +240,14 @@ function Facts({ event: e, calendar, meId, organizer, descLive }: { event: OrgCa
   const typing = usePeers(descLive).length > 0 || !!descLive?.lastSaved();
   const repeat = repeatText(e.rrule, e.startsAt);
   const tz = effectiveTimezone();
-  const [day, ...rest] = whenText(e)
+  const deadline = e.kind === 'deadline' && !!e.startsAt;
+  const [day, ...rest] = (deadline ? `Due ${longDay(e.startsAt!.slice(0, 10))}` : whenText(e))
     .split(' · ')
     .map((part) => (part === tz ? zoneName(tz) : part));
   return (
     <>
       <dl class="oc-props">
-        <Prop icon="clock" label="When">
+        <Prop icon={deadline ? 'flag' : 'clock'} label={deadline ? 'Due' : 'When'}>
           {day}
           {(rest.length > 0 || repeat) && (
             <>
@@ -266,7 +275,7 @@ function Facts({ event: e, calendar, meId, organizer, descLive }: { event: OrgCa
             <RichTextView class="orgcal-desc oc-desc" value={e.description} presence={descLive} />
           </Prop>
         )}
-        <Prop icon="users" label="Guests">
+        <Prop icon="users" label={deadline ? 'For' : 'Guests'}>
           <Guests event={e} />
         </Prop>
       </dl>
@@ -286,7 +295,7 @@ const GUESTS_SHOWN = 6;
 
 /** "6 invited" over the answer counts; invitee names when Google hasn't expanded them yet. */
 function Guests({ event: e }: { event: OrgCalendarEvent }) {
-  if (e.attendees.length === 0) return <>{e.invitees.length === 0 ? (e.origin === 'inbound' ? 'Only the club' : 'Nobody invited') : <Invitees list={e.invitees} />}</>;
+  if (e.attendees.length === 0) return <>{e.invitees.length === 0 ? (e.origin === 'inbound' ? 'Only the club' : e.kind === 'deadline' ? 'Nobody in particular' : 'Nobody invited') : <Invitees list={e.invitees} />}</>;
   const count = (k: (typeof ANSWER_ORDER)[number]) => e.attendees.filter((a) => a.status === k).length;
   return (
     <>
