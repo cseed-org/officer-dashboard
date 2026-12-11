@@ -13,6 +13,8 @@ type MemberFilter struct {
 	// CurrentOfficerIDs are member rows matched to active officers; display-time only, so they
 	// count as officers for the yes/no filter even when the mirror flag is stale.
 	CurrentOfficerIDs []string
+	// Removed asks for the members removed in the last 30 days instead (RemovedMembers).
+	Removed bool
 }
 
 func memberWhere(f MemberFilter) (string, []any) {

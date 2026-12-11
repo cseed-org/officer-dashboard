@@ -26,6 +26,7 @@ func (c *Ctx) memberFilter() (store.MemberFilter, error) {
 		f.Campus = r.Str("campus", validate.S{Max: 100}).V
 		f.GradYear = r.Str("gradYear", validate.S{Max: 20}).V
 		f.Officer = r.Str("officer", validate.S{Enum: []string{"yes", "no"}}).V
+		f.Removed = r.Str("removed", validate.S{Enum: []string{"yes"}}).V == "yes"
 		f.Limit = int(r.Int("limit", validate.I{Min: validate.Lo(1), Max: validate.Lo(200), HasDef: true, Def: 50}).V)
 		f.Offset = int(r.Int("offset", validate.I{Min: validate.Lo(0), Max: validate.Lo(1000000), HasDef: true, Def: 0}).V)
 	})
@@ -38,6 +39,11 @@ func (c *Ctx) membersList() error {
 	f, err := c.memberFilter()
 	if err != nil {
 		return err
+	}
+	if f.Removed {
+		if err := c.canSeeRemoved(); err != nil {
+			return err
+		}
 	}
 	tx, err := c.S.db.R.BeginTx(c.Context(), nil)
 	if err != nil {
@@ -52,6 +58,9 @@ func (c *Ctx) membersList() error {
 	// The directory is the officer-only rows (no member row shares their email) followed by the
 	// mirror rows, paged together: offset and total count both. Display only.
 	extras := officerOnlyRows(officers, f)
+	if f.Removed {
+		extras = []MemberOfficerDTO{}
+	}
 	e := len(extras)
 	page := []MemberOfficerDTO{}
 	if f.Offset < e {
@@ -62,7 +71,12 @@ func (c *Ctx) membersList() error {
 	mf.Limit = f.Limit - len(page)
 	items := []cloudflare.Person{}
 	var total int
-	if mf.Limit > 0 {
+	removals := []MemberRemovalDTO{}
+	if f.Removed {
+		if items, removals, total, err = c.removedMembersPage(c.Context(), q, f); err != nil {
+			return err
+		}
+	} else if mf.Limit > 0 {
 		if items, total, err = q.Members(c.Context(), mf); err != nil {
 			return err
 		}
@@ -76,6 +90,10 @@ func (c *Ctx) membersList() error {
 	if err != nil {
 		return err
 	}
+	alums, err := c.potentialAlums(c.Context(), q)
+	if err != nil {
+		return err
+	}
 	last, msg, err := q.SyncStatus(c.Context(), "members")
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
@@ -85,7 +103,7 @@ func (c *Ctx) membersList() error {
 	}
 	// Paging past the first page is how a bulk copy of the member list happens; leave a trace.
 	if f.Offset > 0 {
-		filters := map[string]any{"q": f.Search, "campus": f.Campus, "gradYear": f.GradYear, "officer": f.Officer}
+		filters := map[string]any{"q": f.Search, "campus": f.Campus, "gradYear": f.GradYear, "officer": f.Officer, "removed": f.Removed}
 		if err := c.S.db.Write(c.Context(), func(w *store.Queries) error {
 			return c.audit(c.Context(), w, "members.paged", "members", "", nil, map[string]any{"offset": f.Offset, "limit": f.Limit, "returned": len(items), "filters": filters})
 		}); err != nil {
@@ -93,7 +111,7 @@ func (c *Ctx) membersList() error {
 		}
 	}
 	c.W.Header().Set("Cache-Control", "no-store")
-	writeJSON(c.W, 200, map[string]any{"items": items, "total": total + e, "limit": f.Limit, "offset": f.Offset, "connected": c.S.cfg.Cloudflare.Client.D1Connected(), "lastSync": last, "syncError": msg, "facets": facets, "officers": officers, "officerRows": page})
+	writeJSON(c.W, 200, map[string]any{"items": items, "total": total + e, "limit": f.Limit, "offset": f.Offset, "connected": c.S.cfg.Cloudflare.Client.D1Connected(), "lastSync": last, "syncError": msg, "facets": facets, "officers": officers, "officerRows": page, "removals": removals, "potentialAlums": alums})
 	return nil
 }
 
@@ -198,13 +216,25 @@ func (c *Ctx) memberDetail() error {
 	if _, err := c.officer(); err != nil {
 		return err
 	}
-	p, err := c.S.db.Read().Member(c.Context(), c.R.PathValue("id"))
+	q := c.S.db.Read()
+	t, err := c.S.loadMemberTarget(c.Context(), q, c.R.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	if t.status != nil && c.canSeeRemoved() != nil {
+		// Everyone else sees only the directory: nothing once a removal is confirmed.
+		t.status = nil
+		if t.person, err = q.Member(c.Context(), t.person.ID); err != nil {
+			return err
+		}
+	}
+	removal, alum, err := c.memberAdminDetail(c.Context(), q, t)
 	if err != nil {
 		return err
 	}
 	c.W.Header().Set("Cache-Control", "no-store")
-	p.Demographics = nil
-	writeJSON(c.W, 200, map[string]any{"member": p})
+	t.person.Demographics = nil
+	writeJSON(c.W, 200, map[string]any{"member": t.person, "removal": removal, "potentialAlum": alum})
 	return nil
 }
 func (c *Ctx) cloudflareSync() error {
@@ -377,6 +407,9 @@ func (c *Ctx) membersExport() error {
 	f, err := c.memberFilter()
 	if err != nil {
 		return err
+	}
+	if f.Removed {
+		return badRequest("Removed members are not exported")
 	}
 	// One read transaction gives a consistent export while daily sync replaces the mirror.
 	tx, err := c.S.db.R.BeginTx(c.Context(), nil)

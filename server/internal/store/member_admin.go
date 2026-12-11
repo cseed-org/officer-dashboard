@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"strings"
+
+	"officerdashboard/internal/cloudflare"
 )
 
 // Member admin (migration 0059): removed members and the potential alum mark. The rules live
@@ -188,4 +190,50 @@ func (q *Queries) AnonymizeMemberEventGuests(ctx context.Context, emails []strin
 func (q *Queries) ScrubMemberAudit(ctx context.Context, personID string) (int, error) {
 	return q.execCount(ctx, `UPDATE audit_log SET before_json=NULL,after_json=NULL
  WHERE entity_type='member' AND entity_id=? AND action<>'member.deleted' AND (before_json IS NOT NULL OR after_json IS NOT NULL)`, personID)
+}
+
+// SaveMemberSubmission puts a submission back in the local mirror.
+func (q *Queries) SaveMemberSubmission(ctx context.Context, s cloudflare.Submission) error {
+	return q.Exec(ctx, `INSERT INTO members_submissions_mirror(submission_id,person_id,payload_json,received_at) VALUES(?,?,?,?) ON CONFLICT(submission_id) DO NOTHING`, s.ID, s.PersonID, s.Payload, s.ReceivedAt)
+}
+
+// MemberSubmissions lists a member's submissions in the local mirror.
+func (q *Queries) MemberSubmissions(ctx context.Context, personID string) ([]cloudflare.Submission, error) {
+	rows, err := q.q.QueryContext(ctx, `SELECT submission_id,person_id,payload_json,received_at FROM members_submissions_mirror WHERE person_id=? ORDER BY submission_id`, personID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []cloudflare.Submission{}
+	for rows.Next() {
+		var s cloudflare.Submission
+		if err := rows.Scan(&s.ID, &s.PersonID, &s.Payload, &s.ReceivedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// OtherMemberEmails is the set of folded emails on every mirrored member but one, so removing a
+// duplicate record never touches what still belongs to the person's other record.
+func (q *Queries) OtherMemberEmails(ctx context.Context, personID string) (map[string]bool, error) {
+	rows, err := q.q.QueryContext(ctx, `SELECT coalesce(uw_email,''),coalesce(json_extract(record_json,'$.cs_email'),''),coalesce(json_extract(record_json,'$.personal_email'),'') FROM members_mirror WHERE person_id<>?`, personID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var emails [3]string
+		if err := rows.Scan(&emails[0], &emails[1], &emails[2]); err != nil {
+			return nil, err
+		}
+		for _, e := range emails {
+			if e = Fold(strings.TrimSpace(e)); e != "" {
+				out[e] = true
+			}
+		}
+	}
+	return out, rows.Err()
 }

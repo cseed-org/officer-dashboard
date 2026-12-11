@@ -58,6 +58,12 @@ func (s *Server) routes(mux *http.ServeMux) {
 	h("GET /api/members/export", (*Ctx).membersExport)
 	h("GET /api/members/{id}", (*Ctx).memberDetail)
 	h("PATCH /api/members/{id}", (*Ctx).memberUpdate)
+	// Member admin (member_admin.go). Not MCP tools: a person decides these in the browser.
+	h("POST /api/members/{id}/remove", (*Ctx).memberRemove)
+	h("POST /api/members/{id}/restore", (*Ctx).memberRestore)
+	h("POST /api/members/{id}/delete", (*Ctx).memberDelete)
+	h("PUT /api/members/{id}/potential-alum", (*Ctx).memberAlumMark)
+	h("DELETE /api/members/{id}/potential-alum", (*Ctx).memberAlumClear)
 	h("POST /api/cloudflare/sync", (*Ctx).cloudflareSync)
 	h("GET /api/cloudflare/widgets", (*Ctx).cloudflareWidgets)
 	h("GET /api/health", (*Ctx).health)

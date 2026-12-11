@@ -20,6 +20,30 @@ var ErrNotConnected = errors.New("Cloudflare is not connected")
 // ErrRejected means Cloudflare definitively refused an operation (not a transport ambiguity).
 var ErrRejected = errors.New("Cloudflare rejected the operation")
 
+// RejectedError is an ErrRejected with what Cloudflare said, for the officer who asked. Error()
+// leaves the detail out, so stored sync errors and logs read as before.
+type RejectedError struct {
+	what string
+	// Detail is Cloudflare's own message ("" when it gave none).
+	Detail string
+}
+
+func (e *RejectedError) Error() string { return ErrRejected.Error() + ": " + e.what }
+func (e *RejectedError) Unwrap() error { return ErrRejected }
+
+// apiErrors is the errors list of a Cloudflare API answer.
+type apiErrors []struct {
+	Message string `json:"message"`
+}
+
+func (a apiErrors) detail() string {
+	if len(a) == 0 {
+		return ""
+	}
+	runes := []rune(strings.TrimSpace(a[0].Message))
+	return string(runes[:min(len(runes), 300)])
+}
+
 type Config struct{ Token, AccountID, ZoneID, DatabaseID string }
 
 func FromEnv(get func(string) string) Config {
@@ -60,7 +84,11 @@ func (c *Client) post(ctx context.Context, path string, body, out any) error {
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		if res.StatusCode >= 400 && res.StatusCode < 500 {
-			return fmt.Errorf("%w: HTTP %d", ErrRejected, res.StatusCode)
+			var body struct {
+				Errors apiErrors `json:"errors"`
+			}
+			_ = json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&body)
+			return &RejectedError{what: fmt.Sprintf("HTTP %d", res.StatusCode), Detail: body.Errors.detail()}
 		}
 		return fmt.Errorf("Cloudflare returned HTTP %d", res.StatusCode)
 	}
@@ -79,26 +107,44 @@ type Result struct {
 }
 
 func (c *Client) Query(ctx context.Context, sql string, params ...any) ([]Result, error) {
-	if !c.D1Connected() {
-		return nil, ErrNotConnected
-	}
 	if params == nil {
 		params = []any{}
 	}
-	var out struct {
-		Success bool     `json:"success"`
-		Result  []Result `json:"result"`
+	return c.d1(ctx, Statement{SQL: sql, Params: params})
+}
+
+// Statement is one statement of a Batch.
+type Statement struct {
+	SQL    string `json:"sql"`
+	Params []any  `json:"params"`
+}
+
+// Batch runs statements in order in one request. Cloudflare documents a batch as one
+// transaction for Workers but not for this API, so a caller must not assume a failed batch
+// changed nothing: it reads the rows back (see DeleteMember).
+func (c *Client) Batch(ctx context.Context, statements []Statement) ([]Result, error) {
+	return c.d1(ctx, map[string]any{"batch": statements})
+}
+
+func (c *Client) d1(ctx context.Context, body any) ([]Result, error) {
+	if !c.D1Connected() {
+		return nil, ErrNotConnected
 	}
-	err := c.post(ctx, "/accounts/"+url.PathEscape(c.Config.AccountID)+"/d1/database/"+url.PathEscape(c.Config.DatabaseID)+"/query", map[string]any{"sql": sql, "params": params}, &out)
+	var out struct {
+		Success bool      `json:"success"`
+		Result  []Result  `json:"result"`
+		Errors  apiErrors `json:"errors"`
+	}
+	err := c.post(ctx, "/accounts/"+url.PathEscape(c.Config.AccountID)+"/d1/database/"+url.PathEscape(c.Config.DatabaseID)+"/query", body, &out)
 	if err != nil {
 		return nil, err
 	}
 	if !out.Success || len(out.Result) == 0 {
-		return nil, fmt.Errorf("%w: D1 query failed", ErrRejected)
+		return nil, &RejectedError{what: "D1 query failed", Detail: out.Errors.detail()}
 	}
 	for _, r := range out.Result {
 		if !r.Success {
-			return nil, fmt.Errorf("%w: D1 statement failed", ErrRejected)
+			return nil, &RejectedError{what: "D1 statement failed", Detail: out.Errors.detail()}
 		}
 	}
 	return out.Result, nil
