@@ -37,6 +37,9 @@ export function MeetingForm({
 }) {
   const base = useMemo(() => draftOf(event, newParam, defaultKey, kind), [event?.id, newParam, kind]);
   const deadline = base.kind === 'deadline';
+  // A deadline is a date for everyone, not an invitation: its people only show when it already
+  // has some (added through the API or in Google), so they can be changed or removed.
+  const people = !deadline || base.invitees.length > 0;
   const [d, setD] = useState<Draft>(base);
   const descLive = usePresence(event ? `meeting:${event.id}` : null, 'description');
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -226,44 +229,46 @@ export function MeetingForm({
         </span>
         {event && d.calendarKey !== event.calendarKey && (
           <p class="oc-ed-hint" id="mt-cal-hint">
-            Moves the meeting to the other calendar in Google too. Guests keep their invitation.
+            {deadline ? 'Moves the deadline to the other calendar.' : 'Moves the meeting to the other calendar in Google too. Guests keep their invitation.'}
           </p>
         )}
       </Row>
 
-      <Row icon="users">
-        {guests ? (
-          <div class="oc-ed-guests">
-            <InviteesField
-              id="mt"
-              invitees={d.invitees}
-              onChange={(invitees) => setD((x) => ({ ...x, invitees }))}
-              pendingEmail={email}
-              onPendingEmail={setEmail}
-              emailError={emailError}
-              onEmailError={setEmailError}
-            />
-          </div>
-        ) : (
-          <>
-            {d.invitees.length > 0 && (
-              <ul class="orgcal-invitees" aria-label="Invited">
-                {d.invitees.map((i) => (
-                  <li class="orgcal-invitee" key={`${i.kind}:${i.ref}`} data-invitee-kind={i.kind}>
-                    <span class="orgcal-invitee-name">{nameOf(i)}</span>
-                    <button type="button" class="icon-btn icon-btn--small" aria-label={`Remove ${nameOf(i)}`} onClick={() => setD((x) => ({ ...x, invitees: x.invitees.filter((y) => !(y.kind === i.kind && y.ref === i.ref)) }))}>
-                      <Icon name="close" size={12} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <button type="button" class="oc-ed-add" onClick={() => setGuests(true)}>
-              {deadline ? 'Add who it’s for' : 'Add guests or a subteam'}
-            </button>
-          </>
-        )}
-      </Row>
+      {people && (
+        <Row icon="users">
+          {guests ? (
+            <div class="oc-ed-guests">
+              <InviteesField
+                id="mt"
+                invitees={d.invitees}
+                onChange={(invitees) => setD((x) => ({ ...x, invitees }))}
+                pendingEmail={email}
+                onPendingEmail={setEmail}
+                emailError={emailError}
+                onEmailError={setEmailError}
+              />
+            </div>
+          ) : (
+            <>
+              {d.invitees.length > 0 && (
+                <ul class="orgcal-invitees" aria-label={deadline ? 'For' : 'Invited'}>
+                  {d.invitees.map((i) => (
+                    <li class="orgcal-invitee" key={`${i.kind}:${i.ref}`} data-invitee-kind={i.kind}>
+                      <span class="orgcal-invitee-name">{nameOf(i)}</span>
+                      <button type="button" class="icon-btn icon-btn--small" aria-label={`Remove ${nameOf(i)}`} onClick={() => setD((x) => ({ ...x, invitees: x.invitees.filter((y) => !(y.kind === i.kind && y.ref === i.ref)) }))}>
+                        <Icon name="close" size={12} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <button type="button" class="oc-ed-add" onClick={() => setGuests(true)}>
+                {deadline ? 'Add someone this is for' : 'Add guests or a subteam'}
+              </button>
+            </>
+          )}
+        </Row>
+      )}
 
       {!deadline && (
         <Row icon="pin">
@@ -277,15 +282,17 @@ export function MeetingForm({
         <RichText maxLength={10000} value={d.description} onChange={(description) => setD((x) => ({ ...x, description }))} id="mt-description" presence={descLive} placeholder="Add notes" />
       </Row>
 
-      <Row icon="mail">
-        <label class="oc-ed-switch">
-          <span>
-            Email invitations
-            <span class="visually-hidden">: Google emails guests the invitation and real changes. Off: they are still added as guests, silently.</span>
-          </span>
-          <input class="oc-switch" type="checkbox" role="switch" checked={d.sendInvites} onChange={(e) => setD((x) => ({ ...x, sendInvites: (e.currentTarget as HTMLInputElement).checked }))} data-send-invites />
-        </label>
-      </Row>
+      {people && (
+        <Row icon="mail">
+          <label class="oc-ed-switch">
+            <span>
+              {deadline ? 'Email them about changes' : 'Email invitations'}
+              {!deadline && <span class="visually-hidden">: Google emails guests the invitation and real changes. Off: they are still added as guests, silently.</span>}
+            </span>
+            <input class="oc-switch" type="checkbox" role="switch" checked={d.sendInvites} onChange={(e) => setD((x) => ({ ...x, sendInvites: (e.currentTarget as HTMLInputElement).checked }))} data-send-invites />
+          </label>
+        </Row>
+      )}
 
       {more && (
         <div class="oc-ed-more" id="mt-more">

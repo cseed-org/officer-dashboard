@@ -275,9 +275,11 @@ function Facts({ event: e, calendar, meId, organizer, descLive }: { event: OrgCa
             <RichTextView class="orgcal-desc oc-desc" value={e.description} presence={descLive} />
           </Prop>
         )}
-        <Prop icon="users" label={deadline ? 'For' : 'Guests'}>
-          <Guests event={e} />
-        </Prop>
+        {(!deadline || e.invitees.length > 0 || e.attendees.length > 0) && (
+          <Prop icon="users" label={deadline ? 'For' : 'Guests'}>
+            <Guests event={e} />
+          </Prop>
+        )}
       </dl>
       <GuestList event={e} meId={meId} />
     </>
@@ -295,7 +297,7 @@ const GUESTS_SHOWN = 6;
 
 /** "6 invited" over the answer counts; invitee names when Google hasn't expanded them yet. */
 function Guests({ event: e }: { event: OrgCalendarEvent }) {
-  if (e.attendees.length === 0) return <>{e.invitees.length === 0 ? (e.origin === 'inbound' ? 'Only the club' : e.kind === 'deadline' ? 'Nobody in particular' : 'Nobody invited') : <Invitees list={e.invitees} />}</>;
+  if (e.attendees.length === 0) return <>{e.invitees.length === 0 ? (e.origin === 'inbound' ? 'Only the club' : 'Nobody invited') : <Invitees list={e.invitees} />}</>;
   const count = (k: (typeof ANSWER_ORDER)[number]) => e.attendees.filter((a) => a.status === k).length;
   return (
     <>

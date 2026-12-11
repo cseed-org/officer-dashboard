@@ -32,7 +32,7 @@ export function Mark({ entry }: { entry: CalEntry }) {
  * the now line, or the week's earliest start (8 AM at the latest). Overlapping blocks cascade:
  * each later one sits a step to the right and on top, with a page-coloured edge, so every title
  * stays readable. Click a slot for an hour-long draft, or drag down a column for any length
- * (30-minute steps).
+ * (30-minute steps). Phones show three days at a time and scroll sideways beside the hours.
  */
 export function WeekGrid({
   monday,
@@ -41,6 +41,7 @@ export function WeekGrid({
   onCreate,
   draft,
   selected,
+  day,
   home = 0,
 }: {
   monday: string;
@@ -50,6 +51,8 @@ export function WeekGrid({
   draft: DraftSlot | null;
   /** The entry whose card is open (outlined). */
   selected: string | null;
+  /** The day to open on where the pane is narrower than the week (phones show three days). */
+  day: string;
   /** Bumped by Today: scroll back to the now line even when the week stays the same. */
   home?: number;
 }) {
@@ -135,6 +138,13 @@ export function WeekGrid({
     return () => ro.disconnect();
   }, [spans.length]);
   useLayoutEffect(place, [slot, spans.length]);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    const col = el?.querySelector<HTMLElement>(`.oc-col[data-date="${day}"]`);
+    const gutter = el?.querySelector<HTMLElement>('.oc-wk-gut');
+    if (!el || !col || !gutter || el.scrollWidth <= el.clientWidth) return;
+    el.scrollLeft += col.getBoundingClientRect().left - gutter.getBoundingClientRect().right;
+  }, [monday, day, home]);
 
   const live = drag ? { date: drag.date, start: first * 60 + Math.min(drag.a, drag.b) * 30, end: first * 60 + (Math.max(drag.a, drag.b) + 1) * 30 } : draft;
 
@@ -239,7 +249,7 @@ export function WeekGrid({
                   return (
                     <button
                       type="button"
-                      class={`oc-ev${entryMods(s.entry)}${short ? ' is-short' : ''}${covered ? ' is-covered' : ''}${selected === s.entry.id ? ' is-selected' : ''}`}
+                      class={`oc-ev${entryMods(s.entry)}${short ? ' is-short' : s.len <= 2 ? ' is-hour' : ''}${covered ? ' is-covered' : ''}${selected === s.entry.id ? ' is-selected' : ''}`}
                       style={{ ...hueStyle(s.entry.hue), '--start': s.start, '--len': s.len, '--layer': Math.min(layer.depth, 4), '--z': layer.z } as Record<string, string | number>}
                       key={s.entry.id}
                       data-cal-event={s.entry.id}

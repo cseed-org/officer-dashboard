@@ -100,9 +100,9 @@ const VIEW_KEY = 'cseed-orgcal-view';
 const RAIL_KEY = 'cseed-orgcal-rail';
 const isView = (v: unknown): v is View => v === 'week' || v === 'month' || v === 'agenda';
 
-/** The view in the URL, else the person's last choice on this device, else Week. */
-export function pickView(param: string | null | undefined, saved: string | null | undefined): View {
-  return isView(param) ? param : isView(saved) ? saved : 'week';
+/** The view in the URL, else the person's last choice on this device, else Week (phones: Agenda). */
+export function pickView(param: string | null | undefined, saved: string | null | undefined, fallback: View = 'week'): View {
+  return isView(param) ? param : isView(saved) ? saved : fallback;
 }
 export function loadView(): string | null {
   try {

@@ -6,12 +6,12 @@
  */
 /* The page sits a little closer to the navigation than other pages, so the panel hugs the
  * edge (:root outweighs the sidebar's own .main padding rules). */
-:root .main:has(.orgcal) {max-width:none;padding:20px 28px 16px 14px;}
+:root .main:has(.orgcal) {--page-t:20px;--page-b:16px;max-width:none;padding:var(--page-t) 28px var(--page-b) 14px;}
 .orgcal {
   --grid:color-mix(in srgb, var(--line) 75%, transparent);
   --grid-soft:color-mix(in srgb, var(--line) 45%, transparent);
   --slot:24px; --gut:56px; --panel-w:236px; --rail-w:48px;
-  display:flex;flex-direction:column;height:calc(100dvh - 36px);min-height:520px;min-width:0;
+  display:flex;flex-direction:column;height:calc(100dvh - var(--page-t) - var(--page-b));min-height:520px;min-width:0;
 }
 .oc-dot {display:inline-block;flex:none;width:6px;height:6px;margin-right:6px;border-radius:50%;background:var(--hue, var(--c-blue));vertical-align:1px;}
 /* A deadline's mark: a small flag in its calendar's colour where a meeting has its dot. */
@@ -86,8 +86,9 @@
 @media (min-width: 768px) {
   .oc-rail, .oc-panel-body {border-radius:16px;background:color-mix(in srgb, var(--sunken) 82%, var(--bg));box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--line) 80%, transparent), 0 1px 2px rgb(0 0 0 / .04), 0 8px 24px -12px rgb(0 0 0 / .18);}
   .oc-panel-body {margin-bottom:2px;}
-  /* Folded, the rail runs the page's full height, like the navigation beside it. */
-  .oc-rail {width:44px;justify-self:center;margin-bottom:2px;}
+  /* Folded, the rail runs through the page's bottom padding to the window's edge, like the
+   * navigation beside it, so its lower corners are square. */
+  .oc-rail {width:44px;justify-self:center;margin-bottom:calc(-1 * var(--page-b));border-radius:16px 16px 0 0;}
   .orgcal-mini-day.is-in-view {background:var(--surface);}
 }
 .oc-panel-top {display:flex;align-items:center;margin:0 0 -12px -4px;}
@@ -213,8 +214,6 @@
 /* Agenda: a day strip over the week's items */
 .oc-ag {flex:1;min-height:0;display:flex;flex-direction:column;}
 .oc-strip-wrap {padding:8px 12px 0;touch-action:pan-y;}
-.oc-strip-head {display:flex;align-items:center;justify-content:space-between;padding:0 0 4px;font-size:13px;color:var(--muted);}
-.oc-strip-nav {display:inline-flex;color:var(--muted);}
 .oc-strip {display:grid;grid-template-columns:repeat(7, minmax(0, 1fr));gap:4px;padding-bottom:6px;border-bottom:1px solid var(--line);}
 .oc-sd {display:grid;justify-items:center;gap:2px;min-height:64px;padding:6px 0;border:0;border-radius:8px;background:none;color:var(--text);font:inherit;cursor:pointer;}
 .oc-sd:hover {background:var(--hover);}
@@ -223,6 +222,7 @@
 .oc-sd.is-today .oc-sd-n {font-weight:600;box-shadow:inset 0 0 0 1px var(--control);}
 .oc-sd.is-on .oc-sd-n {background:var(--accent);color:var(--accent-ink);font-weight:600;box-shadow:none;}
 .oc-sd-dots {display:flex;gap:2px;height:5px;}
+.oc-sd.is-outside .oc-sd-n {color:var(--muted);}
 .oc-sd-dots i {width:4px;height:4px;border-radius:50%;background:var(--hue);}
 .oc-ag-list {flex:1;min-height:0;overflow:auto;padding:0 12px 24px 16px;}
 .oc-ag-h {margin:0;padding:14px 0 6px;border-bottom:1px solid var(--line);font-size:13px;font-weight:400;color:var(--muted);}
@@ -240,9 +240,6 @@
 .oc-ag-now {position:relative;height:18px;margin:4px 0 0 74px;}
 .oc-ag-now::before {content:'';position:absolute;left:0;right:0;top:9px;border-top:1.5px solid var(--negative);}
 .oc-ag-now span {position:absolute;left:-74px;top:1px;font-size:11px;font-weight:600;color:var(--negative);}
-@media (min-width: 768px) {
-  .oc-strip-head {display:none;}
-}
 
 /* Cards: the event detail and the meeting editor, anchored beside their item */
 .oc-scrim {display:none;}
@@ -369,17 +366,23 @@
 
 .oc-toast {position:fixed;left:50%;bottom:24px;z-index:70;max-width:min(560px, calc(100vw - 32px));padding:10px 16px;border-radius:8px;background:var(--accent);color:var(--accent-ink);font-size:13px;box-shadow:var(--overlay-shadow);transform:translateX(-50%);}
 
-/* Phone: agenda with the day strip; the panel and the cards are bottom sheets. */
+/* Phone: the agenda with its day strip, a three-day week that scrolls sideways, or a month of
+ * dots over the picked day's list; the panel and the cards are bottom sheets. */
 @media (max-width: 767px) {
-  :root .main:has(.orgcal) {padding:12px 16px 48px;}
+  :root .main:has(.orgcal) {--page-t:12px;--page-b:48px;padding:var(--page-t) 16px var(--page-b);}
   .orgcal {height:auto;min-height:0;}
-  /* One header row: the month, then filter, Today and an icon-only New. */
-  .oc-tb {flex-wrap:nowrap;align-items:center;gap:6px;padding:4px 0 8px;}
-  .orgcal-period {font-size:32px;line-height:1.05;letter-spacing:-.04em;white-space:nowrap;}
-  .oc-tb-step, .oc-tabs {display:none;}
+  /* Two header rows: the month, Today and an icon-only Create, then the view pill, ‹ › and the
+   * calendars filter. The title scales so "September 2026" fits its row at 360px. */
+  .oc-tb {align-items:center;gap:8px 6px;padding:4px 0 10px;}
+  .oc-tb::after {content:'';order:4;flex-basis:100%;height:0;margin-top:-8px;}
+  .orgcal-period {font-size:min(32px, 8vw);line-height:1.05;letter-spacing:-.04em;white-space:nowrap;}
+  .oc-tabs {order:5;flex:1 1 0;min-width:0;}
+  .oc-tab {flex:1 1 auto;height:34px;padding:0 6px;}
+  .oc-tb-step {order:6;width:36px;height:40px;}
+  .oc-tb-step + .oc-tb-step {margin-left:-6px;}
   .oc-tb-nav, .oc-tb-end {display:contents;}
   .oc-tb-title {flex:1 1 auto;}
-  .oc-sheet-btn {order:1;display:inline-grid;width:40px;height:40px;}
+  .oc-sheet-btn {order:7;display:inline-grid;width:40px;height:40px;}
   .oc-tbtn {order:2;height:40px;margin:0;}
   .oc-create {order:3;}
   .oc-new {width:40px;min-height:40px;padding:0;justify-content:center;}
@@ -400,7 +403,27 @@
   .orgcal-mini-head {margin-right:0;}
   .oc-tg, .oc-mine {min-height:44px;}
   .oc-strip-wrap {padding:0;}
-  .oc-strip-head .oc-ibtn {width:36px;height:32px;}
+  .oc-empty {margin:0 0 12px;}
+  /* Week: the hours stay put while three days at a time scroll sideways. */
+  :root .main:has(.orgcal[data-view="week"]) {--page-b:12px;}
+  .orgcal[data-view="week"] {--gut:44px;--day-w:calc((100vw - 32px - var(--gut)) / 3);height:calc(100dvh - 52px - var(--page-t) - var(--page-b));min-height:440px;}
+  .orgcal[data-view="week"] .oc-body {display:flex;flex-direction:column;}
+  .orgcal[data-view="week"] .oc-main {flex:1;}
+  .oc-wk-scroll {scroll-snap-type:x proximity;scroll-padding-left:var(--gut);}
+  .oc-wk-head, .oc-wk-body {width:calc(var(--gut) + 7 * var(--day-w));}
+  .oc-dh {scroll-snap-align:start;}
+  .oc-wk-corner, .oc-wk-adl, .oc-wk-gut {position:sticky;left:0;z-index:28;background:var(--bg);}
+  .oc-wk-corner, .oc-wk-adl, .oc-hr {padding-right:6px;}
+  .oc-wk-adl {font-size:10px;white-space:nowrap;}
+  .oc-hr {right:0;font-size:10px;}
+  .oc-col {touch-action:pan-x pan-y;}
+  /* An hour is two lines here: the title takes both, and the hours beside it give the time. */
+  .oc-ev.is-hour .oc-ev-m {display:none;}
+  /* Month: numbers over dots, then the picked day. */
+  .oc-mp-dows, .oc-mp-grid {display:grid;grid-template-columns:repeat(7, minmax(0, 1fr));}
+  .oc-mp-dows span {padding:4px 0;font-size:11px;color:var(--muted);text-align:center;}
+  .oc-mp-grid {padding-bottom:6px;border-bottom:1px solid var(--line);touch-action:pan-y;}
+  .oc-mp-grid .oc-sd {min-height:48px;padding:3px 0;}
   .oc-ag-list {overflow:visible;padding:0 0 24px;}
   .oc-scrim {display:block;position:fixed;inset:0;z-index:59;background:rgb(20 22 20 / .32);}
   .oc-pop, .oc-pop--editor {top:auto !important;left:0 !important;right:0;bottom:0;width:auto;max-height:86dvh;border:0;border-top:1px solid var(--line);border-radius:14px 14px 0 0;visibility:visible;}
@@ -414,6 +437,6 @@
   .oc-toast {bottom:16px;}
 }
 @media (max-width: 1099px) and (min-width: 768px) {
-  :root .main:has(.orgcal) {padding:16px 20px 12px 10px;}
+  :root .main:has(.orgcal) {--page-t:16px;--page-b:12px;padding:var(--page-t) 20px var(--page-b) 10px;}
   .orgcal-period {font-size:38px;}
 }

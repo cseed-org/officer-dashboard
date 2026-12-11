@@ -630,6 +630,7 @@ test('org calendar: a deadline is one all-day date with no reminder and no invit
 test('org calendar: the remembered view and the overlap cascade', () => {
   // The URL wins, then the person's last choice, then Week.
   expect(pickView(null, null)).toBe('week');
+  expect(pickView(null, null, 'agenda')).toBe('agenda'); // phones
   expect(pickView(null, 'month')).toBe('month');
   expect(pickView('agenda', 'month')).toBe('agenda');
   expect(pickView('bogus', 'nonsense')).toBe('week');
