@@ -106,7 +106,7 @@ dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
 @keyframes popup-side-in {from {opacity:0;transform:translateX(24px);} to {opacity:1;transform:none;}}
 .drawer.is-popup:not(.drawer--page)[open] {animation:popup-side-in var(--dur-2) var(--ease-out);}
 .drawer.is-popup:not(.drawer--page):not([open]) {transform:translateX(24px);}
-.drawer.drawer--center[open] {animation-name:popup-in;}
+.drawer.is-popup.drawer--center:not(.drawer--page)[open] {animation-name:popup-in;}
 .drawer.is-popup.drawer--center:not([open]) {transform:translateY(6px);}
 
 /* Headings and figures of a record shown in the pop-up. */
