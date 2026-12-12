@@ -122,9 +122,13 @@ const Failed = (props: { error: unknown; onRetry: () => void }) => (
 
 function WithEvent({ id, render }: { id: string; render: (detail: EventDetailResponse, reload: () => void) => JSX.Element }) {
   const detail = useApi('eventDetail', { params: { id } });
-  if (detail.status === 'loading') return <Waiting />;
+  // After a save the event is read again. If that fails, the form stays as it is: it may hold
+  // something typed since.
+  const last = useRef<{ id: string; data: EventDetailResponse } | null>(null);
+  if (detail.status === 'ready') last.current = { id, data: detail.data };
+  if (last.current?.id === id) return render(last.current.data, detail.reload);
   if (detail.status === 'error') return <Failed error={detail.error} onRetry={detail.reload} />;
-  return render(detail.data, detail.reload);
+  return <Waiting />;
 }
 
 /** What the form says about the event's state, at the left of its buttons. */
