@@ -253,7 +253,7 @@ async function hold(page: Page, url: string, method: string) {
   return release;
 }
 const refuse = (page: Page, url: string, method: string) =>
-  page.route(url, (route) => (route.request().method() === method ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The server said no' } } }) : route.continue()));
+  page.route(url, (route) => (route.request().method() === method ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The server said no' } } }) : route.fallback()));
 const keptDraft = (page: Page) => page.evaluate(() => sessionStorage.getItem('cseed-design-draft:user-priya') ?? '');
 const PNG = { mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64') };
 

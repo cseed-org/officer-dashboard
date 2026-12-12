@@ -223,7 +223,7 @@ test('a typed decision comment is not lost by closing the panel', async ({ page 
 });
 
 const refuse = (page: Page, url: string, method: string) =>
-  page.route(url, (route) => (route.request().method() === method ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The server said no' } } }) : route.continue()));
+  page.route(url, (route) => (route.request().method() === method ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The server said no' } } }) : route.fallback()));
 
 test('a decision that fails says so by its button, and keeps the comment', async ({ page }) => {
   await devLogin(page, 'officer');

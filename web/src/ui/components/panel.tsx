@@ -15,13 +15,25 @@ export function useTell(on: boolean, tell: (on: boolean) => void) {
   }, [on]);
 }
 
+/** Scroll a message into view, clear of the top bar when the record is a full page. */
+function see(el: HTMLElement | null) {
+  if (!el) return;
+  el.style.scrollMargin = '72px 0 24px';
+  el.scrollIntoView({ block: 'nearest' });
+}
+/** Scroll a field's error into view when it appears: it can be under the fold. */
+export function useSeen(id: string, error: string | undefined) {
+  useEffect(() => {
+    if (error) see(document.getElementById(id));
+  }, [error]);
+}
+
 /** Why a save failed. Put it by the button that was pressed; it scrolls itself into view. */
 export function Failed({ children }: { children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => ref.current?.scrollIntoView({ block: 'nearest' }), [children]);
+  useEffect(() => see(ref.current), [children]);
   return (
-    // Clear of the top bar when the record is a full page.
-    <div ref={ref} data-failed style={{ scrollMargin: '72px 0 24px' }}>
+    <div ref={ref} data-failed>
       <Notice tone="negative">{children}</Notice>
     </div>
   );

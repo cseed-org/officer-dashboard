@@ -8,7 +8,7 @@ import { useApi } from '../../lib/api/useApi';
 import { useDrawerForm } from '../components/Drawer';
 import { Icon } from '../components/Icon';
 import { describe, Field } from '../components/kit';
-import { Failed, useTell } from '../components/panel';
+import { Failed, useSeen, useTell } from '../components/panel';
 import { ErrorState, errorMessage, Loading, Notice } from '../components/states';
 import { bytes, safeUrl, dollarsToCents, fmtDate, fmtDateTime, formatCents, FUNCTIONAL_LABEL, TYPE_LABEL } from '../../lib/format';
 import { cap, Status } from './finance/pieces';
@@ -214,6 +214,7 @@ function NeededBy({ r, onSaved, onTyped, onSaving }: { r: PurchaseRequestDetail;
   const input = useRef<HTMLInputElement>(null);
   useTell(editing && value !== (r.neededBy ?? ''), onTyped);
   useTell(busy, onSaving);
+  useSeen('rq-needed-edit-error', error);
   useEffect(() => {
     if (editing) input.current?.focus();
   }, [editing]);
@@ -241,6 +242,7 @@ function NeededBy({ r, onSaved, onTyped, onSaving }: { r: PurchaseRequestDetail;
     // An unchanged past deadline may stay; a new one must be today or later (the server agrees).
     if (value && value !== r.neededBy && value < today) return setError('Pick a date that is today or later, or leave it blank.');
     setBusy(true);
+    setError('');
     try {
       const { request } = await api('requestUpdate', { params: { id: r.id }, body: { neededBy: value || null } });
       setEditing(false);

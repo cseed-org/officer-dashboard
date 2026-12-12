@@ -23,7 +23,7 @@ import { DesignLinks } from '../components/DesignLinks';
 import { useDrawerForm } from '../components/Drawer';
 import { Icon } from '../components/Icon';
 import { describe, Field } from '../components/kit';
-import { Failed, useTell } from '../components/panel';
+import { Failed, useSeen, useTell } from '../components/panel';
 import { errorMessage, ErrorState, Loading, Notice } from '../components/states';
 import { Due, eventDay, High, trouble } from './design/parts';
 import { usePresence } from '../../lib/live';
@@ -553,6 +553,7 @@ function Comments({ r, me, body, setBody, onUpdate, mutation }: { mutation: Muta
   const commentLive = usePresence(`design:${r.id}`, 'comment', { overwrites: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
+  useSeen('dr-comment-error', error);
   return (
     <section aria-labelledby="dr-comments-h">
       <h3 class="tidy-h" id="dr-comments-h">
