@@ -326,11 +326,17 @@ func (c *Ctx) holdImport(ctx context.Context, w *store.Queries, b store.ImportBa
 	return res, c.audit(ctx, w, "event.import_held", "event", like[0].ID, nil, map[string]any{"hold": h.ID, "kind": b.Kind, "name": name, "startsAt": startsAt, "lumaId": lumaID, "rows": b.Rows})
 }
 
+// memberChange says what an edit of a member did to attendance.
+type memberChange struct {
+	moved, kept int                 // kept: events recorded under an address the edit took out
+	shared      []store.SharedEmail // addresses the edit added that another member has too
+}
+
 // memberChanged moves attendance along with a member's addresses, in the same transaction as
-// the edit. kept counts the events recorded under an address the edit took out, which stay.
-func (c *Ctx) memberChanged(ctx context.Context, q *store.Queries, before, after cloudflare.Person) (moved, kept int, err error) {
-	if moved, err = q.MergeAttendees(ctx, c.auditActor()); err != nil {
-		return 0, 0, err
+// the edit.
+func (c *Ctx) memberChanged(ctx context.Context, q *store.Queries, before, after cloudflare.Person) (ch memberChange, err error) {
+	if ch.moved, err = q.MergeAttendees(ctx, c.auditActor()); err != nil {
+		return ch, err
 	}
 	emails := func(p cloudflare.Person) (out []string) {
 		for _, e := range []*string{p.UWEmail, p.CSEmail, p.PersonalEmail} {
@@ -340,9 +346,14 @@ func (c *Ctx) memberChanged(ctx context.Context, q *store.Queries, before, after
 		}
 		return out
 	}
-	now := emails(after)
-	kept, err = q.EventsLeftUnder(ctx, after.ID, slices.DeleteFunc(emails(before), func(e string) bool { return slices.Contains(now, e) }))
-	return moved, kept, err
+	without := func(a, b []string) []string {
+		return slices.DeleteFunc(a, func(e string) bool { return slices.Contains(b, e) })
+	}
+	if ch.kept, err = q.EventsLeftUnder(ctx, after.ID, without(emails(before), emails(after))); err != nil {
+		return ch, err
+	}
+	ch.shared, err = q.EmailsAlsoOn(ctx, after.ID, without(emails(after), emails(before)))
+	return ch, err
 }
 
 // peopleReviews lists what waits for an officer: name matches and possible duplicate events.
@@ -487,7 +498,10 @@ func (c *Ctx) eventHoldResolve() error {
 				result = res
 			}
 		}
-		return nil
+		if decision == "same" {
+			result.Chosen, err = savedChoice(ctx, w, h.LumaID)
+		}
+		return err
 	})
 	if err != nil {
 		return err

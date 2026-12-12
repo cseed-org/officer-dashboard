@@ -436,7 +436,8 @@ func (x *guestIndex) drop(g *guestRow) {
 
 // takenLast puts a guest who gives up an address on Luma before the one who takes it over, so
 // neither is mistaken for the other. Guests who trade addresses with each other in one pass
-// have no such order: their visits end up right, but the audit log has only the first move.
+// have no such order: no check-in is lost, but one can show on both, and the audit log has
+// only the first move.
 func (x *guestIndex) takenLast(guests []GuestIn) []GuestIn {
 	at := map[string]int{}
 	for i, g := range guests {
@@ -488,12 +489,15 @@ func (q *Queries) AttachGuests(ctx context.Context, eventID string, guests []Gue
 	for _, g := range stored {
 		index.put(g)
 	}
-	guests = slices.Clone(guests)
+	guests, listed := slices.Clone(guests), map[string]bool{} // the Luma guest ids in this list
 	for i := range guests {
 		in := &guests[i]
 		in.Email = strings.ToLower(strings.TrimSpace(in.Email))
 		if in.LumaGuestID != nil && strings.TrimSpace(*in.LumaGuestID) == "" {
 			in.LumaGuestID = nil
+		}
+		if in.LumaGuestID != nil {
+			listed[*in.LumaGuestID] = true
 		}
 	}
 	var left []string // attendees who lost this visit
@@ -510,7 +514,14 @@ func (q *Queries) AttachGuests(ctx context.Context, eventID string, guests []Gue
 		switch {
 		case row != nil:
 			index.drop(row)
-			row.byEmail(in.Email).merge(in)
+			r := row.byEmail(in.Email)
+			if in.LumaGuestID != nil && r.GuestID != nil && *r.GuestID != *in.LumaGuestID && !listed[*r.GuestID] &&
+				luma.IsRegistered(r.Status, false) && !luma.IsRegistered(in.ApprovalStatus, false) {
+				// Another Luma listing of the event does not have them as registered. The one that
+				// does is still right, and its guest id stays so that it can take that back.
+				in.LumaGuestID, in.ApprovalStatus = nil, nil
+			}
+			r.merge(in)
 			row.combine()
 		default:
 			g := f.split
@@ -652,14 +663,9 @@ func (q *Queries) followGuest(ctx context.Context, index *guestIndex, in GuestIn
 	} else if stays && row != nil && row != had && row.MemberID != nil {
 		f.from, f.was, f.kept = *row.MemberID, row.snapshot(), had.snapshot()
 	}
-	if row != nil && row != had {
-		// Another guest had this address, or it was registered again. Who came under the old
-		// registration says nothing about this one.
-		if r := row.byEmail(in.Email); r.GuestID != nil && *r.GuestID != *in.LumaGuestID {
-			r.CheckedIn = nil
-			row.combine()
-		}
-	}
+	// Another guest id may be stored for this address. It stays the same person, with their
+	// check-in: a second Luma listing of the event gives everyone a new id, and nothing stored
+	// tells that from an address passed to someone else. takenLast settles the certain case.
 	if had == nil {
 		return f, nil
 	}
@@ -1007,6 +1013,32 @@ func (q *Queries) EventsLeftUnder(ctx context.Context, person string, emails []s
 		UNION SELECT a.event_id, a.email FROM event_guests g JOIN event_guest_addresses a ON a.guest_row_id = g.id AND a.former = 0 WHERE g.member_id = ?1)
 		WHERE email IN (SELECT value FROM json_each(?2)) AND email NOT IN (SELECT email FROM member_email)`, person, string(raw)).Scan(&n)
 	return n, err
+}
+
+// SharedEmail is an address that another member's record has too.
+type SharedEmail struct {
+	Email  string `json:"email"`
+	Member string `json:"member"` // their name
+}
+
+// EmailsAlsoOn finds these addresses on the records of members other than person.
+func (q *Queries) EmailsAlsoOn(ctx context.Context, person string, emails []string) ([]SharedEmail, error) {
+	out := []SharedEmail{}
+	if len(emails) == 0 {
+		return out, nil
+	}
+	raw, err := json.Marshal(emails)
+	if err != nil {
+		return nil, err
+	}
+	return out, iter(q.q.QueryContext(ctx, `SELECT e.value, m.first_name || ' ' || m.last_name FROM json_each(?1) e JOIN members_mirror m ON m.person_id <> ?2
+		AND e.value IN (lower(trim(m.uw_email, char(9,10,13,32))), lower(trim(json_extract(m.record_json, '$.cs_email'), char(9,10,13,32))), lower(trim(json_extract(m.record_json, '$.personal_email'), char(9,10,13,32))))
+		ORDER BY e.key, m.person_id`, string(raw), person)).each(func(rows *sql.Rows) error {
+		var s SharedEmail
+		err := rows.Scan(&s.Email, &s.Member)
+		out = append(out, s)
+		return err
+	})
 }
 
 // movedRow is what undoing one event of a move needs: where the visit is now (GuestRow), the

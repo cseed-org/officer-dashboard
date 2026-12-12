@@ -208,3 +208,118 @@ func TestRemovingAWrongEmailSaysWhatStays(t *testing.T) {
 		t.Errorf("an unrelated edit: %s", r.Raw)
 	}
 }
+
+// A second Luma listing of Hack Night has Maya under another guest id and not checked in, Sam
+// on its waitlist, and one more guest who came. Maya's check-in and Sam's registration stay,
+// however the file gets there.
+func TestASecondListingKeepsTheCheckIns(t *testing.T) {
+	const late = "api_id,name,email,approval_status,checked_in_at\n" +
+		"gst-late-01,Maya Osei,maya.osei@uw.example,approved,\ngst-late-02,Nia Cole,nia.cole@mail.example,approved,2026-10-24T02:00:00Z\n" +
+		"gst-late-03,Sam Kim,sam.kim@mail.example,waitlist,\n"
+	first := lumaCSV(t, "hack-night.csv") + "gst-hn-90,Sam Kim,Sam,Kim,sam.kim@mail.example,2026-10-21T17:00:00Z,approved,\n"
+	alone := newEnv(t)
+	was := alone.mustOK(alone.importCSV(first, hackNight...))
+	registered, checkedIn := was.num("metrics", "registered"), was.num("metrics", "checkedIn")
+	check := func(t *testing.T, e *testEnv, event string) {
+		t.Helper()
+		survey := e.mustOK(e.importCSV("Email,Timestamp\nmaya.osei@uw.example,2026-10-24T09:00:00Z\n", "kind", "reflections", "eventId", event))
+		got := [4]int64{survey.num("metrics", "registered"), survey.num("metrics", "checkedIn"), survey.num("metrics", "matchedReflections"), survey.num("metrics", "unmatchedReflections")}
+		if want := [4]int64{registered + 1, checkedIn + 1, 1, 0}; got != want {
+			t.Errorf("registered, checked in, answers matched and not: %v, want %v", got, want)
+		}
+	}
+	for order, files := range map[string][2]string{"the late list second": {first, late}, "the late list first": {late, first}} {
+		t.Run("same event/"+order, func(t *testing.T) {
+			e := newEnv(t)
+			event := e.mustOK(e.importCSV(files[0], hackNight...)).str("eventId")
+			hold := e.importCSV(files[1], "lumaEventId", "evt-second", "eventName", "hack night!", "eventStartsAt", "2026-10-23T18:00:00-07:00").str("hold", "id")
+			e.mustOK(e.post("/api/people/holds/"+hold, map[string]any{"decision": "same", "eventId": event}, e.officer()))
+			check(t, e, event)
+		})
+		t.Run("import into that event/"+order, func(t *testing.T) {
+			e := newEnv(t)
+			event := e.mustOK(e.importCSV(files[0], hackNight...)).str("eventId")
+			e.mustOK(e.importCSV(files[1], and(robotNight, "eventId", event)...))
+			check(t, e, event)
+		})
+	}
+	// The ingest API says "not checked in" as null. For a listing an officer sent into the event
+	// that only means "not on this list". The event's own listing can still clear a check-in.
+	t.Run("ingest", func(t *testing.T) {
+		e := newEnv(t)
+		event := e.mustOK(e.importCSV(first, hackNight...)).str("eventId")
+		tok := e.mustOK(e.post("/api/admin/tokens", map[string]any{"name": "t", "scopes": []string{"ingest:luma"}}, e.owner())).str("plaintext")
+		ingest := func(luma, guest string) {
+			t.Helper()
+			body := map[string]any{"event": map[string]any{"lumaId": luma, "name": "Hack Night", "startsAt": "2026-10-23T18:00:00-07:00"},
+				"guests": []any{map[string]any{"email": "maya.osei@uw.example", "lumaGuestId": guest, "checkedInAt": nil}}}
+			if got := e.mustOK(e.post("/api/ingest/luma", body, bearer(tok))).str("eventId"); got != event {
+				t.Fatalf("%s went into %s", luma, got)
+			}
+		}
+		e.mustOK(e.importCSV(late, and(robotNight, "eventId", event)...))
+		ingest("evt-robot", "gst-late-01")
+		check(t, e, event)
+		ingest("evt-hack", "gst-hn-01")
+		if got := e.scalar(`SELECT count(checked_in_at) FROM event_guests WHERE event_id = ?`, event); got != checkedIn {
+			t.Errorf("after the event's own listing took Maya's check-in back: %v checked in, want %v", got, checkedIn)
+		}
+	})
+}
+
+// "Nothing changed" for a file the event has must not hide that the choice was saved.
+func TestAFileThatIsThereAlreadyStillSaysTheChoiceWasSaved(t *testing.T) {
+	e := newEnv(t)
+	hack := e.mustOK(e.importCSV(robotCSV, hackNight...)).str("eventId")
+	into := e.mustOK(e.importCSV(robotCSV, and(robotNight, "eventId", hack)...))
+	if into.str("status") != "already_imported" || into.str("chosen", "id") == "" || into.str("chosen", "by") == "" {
+		t.Errorf("import into that event: %s", into.Raw)
+	}
+	hold := e.importCSV(robotCSV, "lumaEventId", "evt-copy", "eventName", "Hack Night", "eventStartsAt", "2026-10-23T18:00:00-07:00").str("hold", "id")
+	same := e.mustOK(e.post("/api/people/holds/"+hold, map[string]any{"decision": "same", "eventId": hack}, e.officer()))
+	if same.str("status") != "already_imported" || same.str("chosen", "id") == "" {
+		t.Errorf("same event: %s", same.Raw)
+	}
+	if again := e.mustOK(e.importCSV(robotCSV, hackNight...)); again.str("status") != "already_imported" || again.at("chosen") != nil {
+		t.Errorf("its own list, no choice: %s", again.Raw)
+	}
+}
+
+// An officer corrects Ann's email to one that Bob's record still has.
+func TestACorrectedEmailOnAnotherRecordIsNamed(t *testing.T) {
+	uw, wrong := "ann@uw.example", "old@mail.example"
+	p := cloudflare.Person{ID: "m-ann", FirstName: "Ann", LastName: "Lee", UWEmail: &uw, PersonalEmail: &wrong, JoinDate: "2026-01-01"}
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			Params []any `json:"params"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		if email := b.Params[0].(string); strings.Contains(email, "@") {
+			p.PersonalEmail = &email
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": []any{map[string]any{"success": true, "results": []any{p}}}})
+	}))
+	defer fake.Close()
+	e := newEnv(t, func(cfg *Config) {
+		client := cloudflare.New(cloudflare.Config{Token: "secret", AccountID: "a", DatabaseID: "d"})
+		client.BaseURL = fake.URL
+		cfg.Cloudflare = &cfsync.Service{Client: client, DB: cfg.DB}
+	})
+	e.member("m-ann", "Ann", "Lee", uw)
+	e.member("m-bob", "Bob", "Ray", "Bob@Mail.example")
+	edit := func(body map[string]any) reply {
+		t.Helper()
+		body["auditNote"] = "fix"
+		return e.mustOK(e.do("PATCH", "/api/members/m-ann", body, e.director()))
+	}
+	r := edit(map[string]any{"personal_email": "bob@mail.example"})
+	if l := r.list("emailsShared"); len(l) != 1 || r.str("emailsShared", 0, "email") != "bob@mail.example" || r.str("emailsShared", 0, "member") != "Bob Ray" {
+		t.Errorf("shared: %s", r.Raw)
+	}
+	if r := edit(map[string]any{"major": "Design"}); len(r.list("emailsShared")) != 0 {
+		t.Errorf("an edit that leaves the emails alone: %s", r.Raw)
+	}
+	if r := edit(map[string]any{"personal_email": "free@mail.example"}); r.at("emailsShared") == nil || len(r.list("emailsShared")) != 0 {
+		t.Errorf("nobody else's: %s", r.Raw)
+	}
+}

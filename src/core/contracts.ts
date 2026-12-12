@@ -559,7 +559,7 @@ export const CsvImportResponse = z.object({
   eventId: Id.nullable(),
   /** The event the file went into, or would. */
   event: z.object({ id: Id, name: z.string(), startsAt: z.string() }).nullable(),
-  /** Set when the file goes there because an officer said this Luma event is that one. `id` is the hold that "forget" takes back. */
+  /** Set when the file goes there because an officer said this Luma event is that one, also when this request said it. `id` is the hold that "forget" takes back. */
   chosen: z.object({ id: Id, at: IsoDateTime, by: z.string().nullable() }).nullable(),
   kind: z.enum(CSV_IMPORT_KINDS),
   dryRun: z.boolean(),
@@ -1884,8 +1884,8 @@ export const MembersQuery = z.object({q:z.string().max(200).optional(),campus:z.
 export const MemberOfficer = z.object({id:Id,name:z.string(),title:z.string().nullable(),subteams:z.array(z.string()),email:z.string(),memberId:z.string().nullable()});
 export const MembersResponse = z.object({officers:z.array(MemberOfficer),officerRows:z.array(MemberOfficer),items:z.array(Member),total:z.number().int(),limit:z.number().int(),offset:z.number().int(),connected:z.boolean(),lastSync:z.number().nullable(),syncError:z.string(),facets:z.object({campus:z.array(z.string()),grad_year:z.array(z.string())})});
 export const MemberResponse = z.object({member:Member});
-/** eventsMoved: events whose attendance went to or from this member because an email changed. eventsKept: events recorded under an email this edit took out, which stay with them. */
-export const MemberUpdateResponse = z.object({member:Member,eventsMoved:z.number().int().nonnegative(),eventsKept:z.number().int().nonnegative()});
+/** eventsMoved: events whose attendance went to or from this member because an email changed. eventsKept: events recorded under an email this edit took out, which stay with them. emailsShared: emails this edit added that another member's record has too, with that member's name. */
+export const MemberUpdateResponse = z.object({member:Member,eventsMoved:z.number().int().nonnegative(),eventsKept:z.number().int().nonnegative(),emailsShared:z.array(z.object({email:z.string(),member:z.string()}))});
 export const MemberUpdateRequest = z.object({first_name:z.string().trim().min(1).max(254).optional(),last_name:z.string().trim().min(1).max(254).optional(),preferred_name:z.string().max(254).nullable().optional(),uw_email:z.email().max(254).nullable().optional(),cs_email:z.email().max(254).nullable().optional(),personal_email:z.email().max(254).nullable().optional(),major:z.string().max(254).nullable().optional(),grad_year:z.string().max(254).nullable().optional(),campus:z.string().max(254).nullable().optional(),pronouns:z.string().max(254).nullable().optional(),auditNote:z.string().trim().min(1).max(2000)}).strict();
 export const CloudflareSyncResponse = z.object({ok:z.literal(true),connected:z.boolean()});
 /** Traffic security: available counts, confirmed dataset unavailable, or optional-query error. Older snapshots omit the flag. */

@@ -998,6 +998,11 @@ func (c *Ctx) eventsImport() error {
 		if err != nil {
 			return err
 		}
+		if unknown && !dryRun {
+			if result.Chosen, err = savedChoice(ctx, w, lumaEventID.V); err != nil {
+				return err
+			}
+		}
 		if answer != nil {
 			result.Chosen = &chosenDTO{answer.HoldID, isoMs(answer.At), answer.By}
 		}
@@ -1140,6 +1145,9 @@ func (c *Ctx) ingestLuma() error {
 		gm := map[string]store.GuestIn{}
 		var order []string
 		for _, g := range guests {
+			if chosen { // "not checked in" on this list does not undo a check-in from the event's own
+				g.CheckedInAt.Null = false
+			}
 			var clear []string
 			for name, f := range map[string]validate.Field[string]{"name": g.Name, "lumaGuestId": g.LumaGuestID, "approvalStatus": g.ApprovalStatus, "registeredAt": g.RegisteredAt, "checkedInAt": g.CheckedInAt} {
 				if f.Null {
@@ -1237,6 +1245,18 @@ func eventForLuma(ctx context.Context, w *store.Queries, lumaID string) (e *stor
 	}
 	e, err = w.EventByID(ctx, answer.EventID)
 	return e, answer, err
+}
+
+// savedChoice is the "same event" answer that was just saved about a Luma event, if one was.
+func savedChoice(ctx context.Context, w *store.Queries, lumaID string) (*chosenDTO, error) {
+	a, err := w.SameAnswerFor(ctx, lumaID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &chosenDTO{a.HoldID, isoMs(a.At), a.By}, nil
 }
 
 // importInto applies a file to the event an officer chose for a Luma event nobody knew yet, and

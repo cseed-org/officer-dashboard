@@ -75,18 +75,20 @@ func TestAChainOfEmailChangesKeepsEveryVisit(t *testing.T) {
 	}
 }
 
-// Random edits, imports, address changes on Luma and answers. What each Luma guest
-// registered is the truth: nothing is lost, and an address with an owner is the owner's.
+// Random edits, answers, address changes on Luma, and imports from two Luma listings of each
+// event, which give one person two guest ids. What was registered is the truth: nothing is
+// lost, who came has come, and an address with an owner is the owner's.
 func TestRandomChangesLoseNoVisit(t *testing.T) {
 	const events, addresses = 2, 6
 	for seed := range int64(60) {
 		r := rand.New(rand.NewSource(seed))
 		e := newPeopleEnv(t)
 		type reg struct {
-			email   string
+			guest   string
 			checked int64
 		}
-		truth := map[string]reg{} // event and Luma guest
+		truth := map[string]reg{} // "event|address"
+		came := map[string]bool{} // "event|person"
 		var log []string
 		address := func() string {
 			if r.Intn(4) == 0 {
@@ -104,16 +106,28 @@ func TestRandomChangesLoseNoVisit(t *testing.T) {
 				}
 			case 2, 3, 4:
 				ev, n := fmt.Sprintf("ev-%d", 1+r.Intn(events)), r.Intn(addresses)
-				key, email, checked := fmt.Sprintf("%s g%d", ev, n), fmt.Sprintf("e%d@mail.example", n), int64(r.Intn(2)*(100+step))
+				gid := fmt.Sprintf("%s%d", []string{"first", "second"}[r.Intn(2)], n) // the listing's own id
+				email, checked := fmt.Sprintf("e%d@mail.example", n), int64(r.Intn(2)*(100+step))
 				if r.Intn(4) == 0 { // the guest changed their address to one nobody has
 					email = fmt.Sprintf("new%d@mail.example", n)
 				}
-				e.attach(ev, guest(email, fmt.Sprintf("N%d Last", r.Intn(5)), fmt.Sprintf("g%d", n), checked))
-				if checked == 0 {
-					checked = truth[key].checked
+				e.attach(ev, guest(email, fmt.Sprintf("N%d Last", r.Intn(5)), gid, checked))
+				log = append(log, fmt.Sprintf("%s %s %s %d", ev, gid, email, checked))
+				if checked > 0 {
+					came[fmt.Sprintf("%s|%d", ev, n)] = true
+				} else if checked = truth[ev+"|"+email].checked; true {
+					for key, was := range truth { // the same guest under the address they had
+						if key != ev+"|"+email && strings.HasPrefix(key, ev+"|") && was.guest == gid && was.checked > 0 && (checked == 0 || was.checked < checked) {
+							checked = was.checked
+						}
+					}
 				}
-				truth[key] = reg{email, checked}
-				log = append(log, fmt.Sprintf("%s %s %d", key, email, checked))
+				for key, was := range truth {
+					if strings.HasPrefix(key, ev+"|") && was.guest == gid {
+						delete(truth, key)
+					}
+				}
+				truth[ev+"|"+email] = reg{gid, checked}
 			case 5:
 				if open := e.pending(); len(open) > 0 {
 					_ = e.decide(open[0].ID, r.Intn(2) == 0)
@@ -135,13 +149,22 @@ func TestRandomChangesLoseNoVisit(t *testing.T) {
 			if len(got) != len(truth) {
 				fail("%d registrations stored, %d made", len(got), len(truth))
 			}
+			for who := range came {
+				ev, n, _ := strings.Cut(who, "|")
+				if !slices.ContainsFunc(got, func(line string) bool {
+					f := strings.Split(line, "|")
+					return f[0] == ev && (f[1] == "e"+n+"@mail.example" || f[1] == "new"+n+"@mail.example") && f[3] != "-"
+				}) {
+					fail("person %s no longer came to %s", n, ev)
+				}
+			}
 			for key, want := range truth {
-				ev, _, _ := strings.Cut(key, " ")
+				_, email, _ := strings.Cut(key, "|")
 				checked := "-"
 				if want.checked > 0 {
 					checked = fmt.Sprint(want.checked)
 				}
-				i := slices.IndexFunc(got, func(line string) bool { return strings.HasPrefix(line, ev+"|"+want.email+"|") })
+				i := slices.IndexFunc(got, func(line string) bool { return strings.HasPrefix(line, key+"|") })
 				if i < 0 {
 					fail("%s is gone", key)
 				}
@@ -149,7 +172,7 @@ func TestRandomChangesLoseNoVisit(t *testing.T) {
 				if f[3] != checked {
 					fail("%s: check-in %s, want %s", key, f[3], checked)
 				}
-				if owner := owners[want.email]; owner != "" && f[2] != owner {
+				if owner := owners[email]; owner != "" && f[2] != owner {
 					fail("%s is with %s, its address is %s's", key, f[2], owner)
 				}
 			}
@@ -274,7 +297,8 @@ func TestAnAddressChangeOnLumaToAnotherMemberIsAudited(t *testing.T) {
 	}
 }
 
-// Quin gives up an address on Luma and Pat takes it. Only Quin came.
+// Quin gives up an address on Luma and Pat takes it. Only Quin came. One guest list that shows
+// both is certain about that, in any order.
 func TestAReusedAddressBringsNoCheckIn(t *testing.T) {
 	quin, pat := guest("q@mail.example", "Quin", "g2", 11), guest("p@mail.example", "Pat", "g1", 0)
 	quinNow, patNow := guest("r@mail.example", "Quin", "g2", 0), guest("q@mail.example", "Pat", "g1", 0)
@@ -285,11 +309,21 @@ func TestAReusedAddressBringsNoCheckIn(t *testing.T) {
 		e.attach("ev-1", pass...)
 		e.want("only Quin came", want, visits)
 	}
-	// A webhook brings Pat alone: the check-in is another guest's.
+	// They trade addresses in one list. That has no first and second, so Quin's check-in may
+	// show on both, but it is not lost.
 	e := newPeopleEnv(t)
 	e.attach("ev-1", quin, pat)
-	e.attach("ev-1", patNow)
-	e.want("Pat did not come", []string{"ev-1|q@mail.example|-|-"}, visits)
+	e.attach("ev-1", guest("p@mail.example", "Quin", "g2", 11), patNow)
+	e.want("Quin still came", []string{"ev-1|p@mail.example|-|11"}, visits+` LIMIT 1`)
+
+	// Nobody is dropped when the one who takes the address is on the waitlist.
+	trade := []GuestIn{guest("p@mail.example", "Quin", "g2", 11), rsvp(patNow, "waitlist")}
+	for _, pass := range [][]GuestIn{trade, {trade[1], trade[0]}} {
+		e = newPeopleEnv(t)
+		e.attach("ev-1", quin, rsvp(pat, "waitlist"))
+		e.attach("ev-1", pass...)
+		e.want("both are still there", []string{"p@mail.example|g2", "q@mail.example|g1"}, `SELECT email, luma_guest_id FROM event_guests ORDER BY email`)
+	}
 
 	// The same when Quin is a member whose visit it is.
 	e = newPeopleEnv(t)
@@ -299,4 +333,126 @@ func TestAReusedAddressBringsNoCheckIn(t *testing.T) {
 	e.merge()
 	e.attach("ev-1", patNow, quinNow)
 	e.want("Quin keeps the visit", []string{"ev-1|q@mail.example|-|-", "ev-1|r@mail.example|m-quin|11"}, visits)
+}
+
+// A second Luma listing of the same event gives the same person another guest id. What it says
+// about who came adds to what is stored, and never takes a check-in away.
+func TestASecondListingKeepsTheCheckIn(t *testing.T) {
+	first, second := guest("maya@uw.example", "Maya Osei", "first-1", 11), guest("maya@uw.example", "Maya Osei", "second-1", 0)
+	for name, imports := range map[string][]GuestIn{
+		"first listing, then second": {first, second}, "second, then first": {second, first}, "first again": {first, second, guest("maya@uw.example", "Maya Osei", "first-1", 0)},
+	} {
+		for _, member := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, member %v", name, member), func(t *testing.T) {
+				e, owner := newPeopleEnv(t), "-"
+				if member {
+					e.memberCS("m-maya", "Maya", "Osei", "maya@uw.example", "", "", "2025-01-01")
+					owner = "m-maya"
+				}
+				for _, in := range imports {
+					e.attach("ev-1", in)
+				}
+				e.want("Maya came", []string{"ev-1|maya@uw.example|" + owner + "|11"}, visits)
+				e.survey("ev-1", "maya@uw.example")
+				e.counts("ev-1", 1, 1, 1, 1)
+			})
+		}
+	}
+}
+
+func rsvp(g GuestIn, status string) GuestIn {
+	g.ApprovalStatus = &status
+	return g
+}
+
+// Sam is approved on one listing and only waitlisted on the other: the registration stands
+// until the listing that approved Sam takes it back.
+func TestAnotherListingsWaitlistKeepsTheRegistration(t *testing.T) {
+	first, second := guest("sam@uw.example", "Sam Kim", "first-1", 0), rsvp(guest("sam@uw.example", "Sam Kim", "second-1", 0), "waitlist")
+	for name, imports := range map[string][]GuestIn{"approved, then waitlisted": {first, second}, "waitlisted, then approved": {second, first}, "twice": {first, second, second}} {
+		e := newPeopleEnv(t)
+		for _, in := range imports {
+			e.attach("ev-1", in)
+		}
+		e.counts("ev-1", 1, 0, 0, 0)
+		if e.attach("ev-1", rsvp(first, "declined")); t.Failed() {
+			t.Fatal(name)
+		}
+		e.counts("ev-1", 0, 0, 0, 0)
+	}
+}
+
+// Whole guest lists from two listings of one event, in any order. An event has everyone who is
+// registered or came by either list. Left out: a guest both listings approved and one declines,
+// because only one listing's guest id is stored.
+func TestTwoListingsNeverLowerEachOther(t *testing.T) {
+	type said struct {
+		status  string
+		checked int64
+	}
+	for seed := range int64(60) {
+		r := rand.New(rand.NewSource(seed))
+		e := newPeopleEnv(t)
+		for i := range 2 { // members, who may use another address on the second listing
+			e.memberCS(fmt.Sprintf("m%d", i), fmt.Sprintf("N%d", i), "Last", fmt.Sprintf("e%d@mail.example", i), "", fmt.Sprintf("home%d@mail.example", i), "2025-01-01")
+		}
+		lists := [2]map[int]*said{{}, {}}
+		var log []string
+		for step := range 12 {
+			l := r.Intn(2)
+			mine, other := lists[l], lists[1-l]
+			var guests []GuestIn
+			line := fmt.Sprintf("list %d:", l)
+			for p := range 5 {
+				s := mine[p]
+				switch {
+				case s == nil && r.Intn(2) == 0:
+					continue
+				case s == nil:
+					s = &said{status: []string{"approved", "approved", "waitlist"}[r.Intn(3)]}
+					mine[p] = s
+				case r.Intn(5) > 0:
+				case s.status != "approved":
+					s.status = "approved"
+				case other[p] == nil || other[p].status != "approved":
+					s.status = "declined"
+				}
+				if s.status == "approved" && s.checked == 0 && r.Intn(4) == 0 {
+					s.checked = int64(100 + step)
+				}
+				email := fmt.Sprintf("e%d@mail.example", p)
+				if l == 1 && p < 2 && seed%2 == 0 {
+					email = fmt.Sprintf("home%d@mail.example", p)
+				}
+				guests = append(guests, rsvp(guest(email, fmt.Sprintf("P%d", p), fmt.Sprintf("list%d-%d", l, p), s.checked), s.status))
+				line += fmt.Sprintf(" %d=%s/%d", p, s.status, s.checked)
+			}
+			if len(guests) == 0 {
+				continue
+			}
+			log = append(log, line)
+			r.Shuffle(len(guests), func(i, j int) { guests[i], guests[j] = guests[j], guests[i] })
+			e.attach("ev-1", guests...)
+			e.merge()
+			registered, came := 0, 0
+			for p := range 5 {
+				in, checked := false, false
+				for _, list := range lists {
+					if s := list[p]; s != nil {
+						in, checked = in || s.status == "approved", checked || s.checked > 0
+					}
+				}
+				if checked {
+					came++
+				}
+				if in || checked {
+					registered++
+				}
+			}
+			if e.counts("ev-1", registered, came, 0, 0); t.Failed() {
+				t.Fatalf("seed %d\n%s", seed, strings.Join(log, "\n"))
+			}
+		}
+		e.db.Close()
+	}
 }

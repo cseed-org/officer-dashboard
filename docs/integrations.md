@@ -51,14 +51,17 @@ corrected record, or a person who registered again under a new id), its visits m
 (`member_email.removed`). Both run after every member sync and edit. An address that becomes
 nobody's leaves its visits where they are: a member who drops an old address keeps their
 history. So taking a mistyped address out of a record does not give its events back, and the
-edit's answer says how many stay (`eventsKept`).
+edit's answer says how many stay (`eventsKept`), and which new address another member's record
+has too (`emailsShared`).
 
 When a guest changes their address on Luma (the same guest ID under another email), a member's
 visit stays with them, also when no member has the new address. Only when it is another
-member's does the visit move, with an `attendance.moved` entry. A check-in stored under another
-Luma guest ID is not kept when a new guest takes over the address. Guests stored before 1.0.0
-were sorted once, by the newest address only: one who had already changed from a member's address
-to nobody's became an attendee, and an officer is asked when the name is that member's.
+member's does the visit move, with an `attendance.moved` entry. When one guest list
+shows that an address went from one guest to another, each keeps their own check-in. In any other
+case an address that comes with another guest ID is treated as the same person, and the check-in
+stays: a second Luma event for the same evening gives everyone a new ID. Guests stored before
+1.0.0 were sorted once, by the newest address only: one who had already changed from a member's
+address to nobody's became an attendee, and an officer is asked when the name is that member's.
 
 Two registrations of one person at one event become one row with the earliest registration, any
 check-in, and a status that counts as registered if either does. Each registration, and any
@@ -84,9 +87,18 @@ event*: later imports of that Luma event go there too, and files waiting for an 
 are imported with it. The preview then says where the file goes and since when (`event`,
 `chosen`) and offers *Different event* (`POST /api/people/holds/:id` with `forget` and
 `chosen.id`), which takes the choice back; what was imported stays. The ingest API only adds
-guests to an event found this way: it does not change its name, time or place. An event keeps
-one Luma ID, its own or the one Luma Plus links. A guest whose name two members have is listed
-in `sharedNames`: nobody is asked, and they stay an attendee.
+guests to an event found this way: it does not change its name, time or place. A `checkedInAt`
+of null from such a Luma event does not clear a check-in. From the event's own it does, also one
+that only the other Luma event had: leave the field out unless the check-in was taken back.
+
+Two Luma events imported into one add up. A guest whom one of them has checked in has come, and a
+guest whom one approved stays registered when the other has them on the waitlist or declined,
+until the one that approved them says otherwise. One guest ID is stored per address, which leaves
+a limit: if both approved someone and the one imported last declines, they stop counting until the
+other is imported again.
+
+An event keeps one Luma ID, its own or the one Luma Plus links. A guest whose name two members
+have is listed in `sharedNames`: nobody is asked, and they stay an attendee.
 
 #### What an Undo merge needs
 
