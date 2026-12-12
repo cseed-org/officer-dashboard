@@ -13,7 +13,7 @@
 .tour-dots li.is-done {background: var(--text);}
 .tour-dots li[aria-current="step"] {width: 20px; background: var(--c-blue);}
 .tour-actions {display: flex; align-items: center; gap: 8px;}
-.tour-skip {margin-right: auto;}
+.tour-back {margin-left: auto;}
 @media (max-width: 640px) {
   .tour-card {padding: 16px 18px 14px;}
   .tour-card h2 {font-size: 20px;}

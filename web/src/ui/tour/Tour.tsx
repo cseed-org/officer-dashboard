@@ -80,7 +80,8 @@ export default function Tour({ at, viewer, hasBack, hasNext, moving, patience, o
         if (el) {
           setFound(true);
           const r = el.getBoundingClientRect();
-          if (r.top < 72 || r.bottom > innerHeight - 24) el.scrollIntoView({ block: 'center', behavior: 'instant' });
+          // The menu and the phone's top bar stay put: scrolling wouldn't move them.
+          if (!el.closest('.sidebar, .topbar') && (r.top < 72 || r.bottom > innerHeight - 24)) el.scrollIntoView({ block: 'center', behavior: 'instant' });
         }
       }
       const cw = card.current?.offsetWidth ?? 380;
@@ -196,10 +197,12 @@ export default function Tour({ at, viewer, hasBack, hasNext, moving, patience, o
           ))}
         </ol>
         <div class="tour-actions">
-          <button class="btn btn--text tour-skip" type="button" onClick={onEnd}>
-            Skip tour
-          </button>
-          <button class="btn" type="button" disabled={moving || !hasBack} onClick={() => onMove(-1)}>
+          {(hasNext || !found) && (
+            <button class="btn btn--text tour-skip" type="button" onClick={onEnd}>
+              Skip tour
+            </button>
+          )}
+          <button class="btn tour-back" type="button" disabled={moving || !hasBack} onClick={() => onMove(-1)}>
             Back
           </button>
           <button class="btn btn--primary" type="button" disabled={moving} onClick={() => (hasNext ? onMove(1) : onEnd())}>

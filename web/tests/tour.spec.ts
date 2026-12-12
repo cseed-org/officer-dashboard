@@ -65,6 +65,9 @@ for (const theme of THEMES) {
       await page.screenshot({ path: info.outputPath(`tour-${n}-${theme}.png`) });
       if (n < 6) await button(page, 'Next').click();
     }
+    // Finish is the only way out now, and Home is as it opened: at its top.
+    await expect(button(page, 'Skip tour')).toHaveCount(0);
+    expect(await page.evaluate(() => scrollY)).toBe(0);
     await button(page, 'Finish').click();
     await expect(tour(page)).toHaveCount(0);
     await expect(page.locator('.is-tour-target')).toHaveCount(0);
@@ -90,7 +93,7 @@ test('the words fit what the viewer may do', async ({ page }) => {
     if (as === 'coordinator') await expect(text).toContainText('Club links, their icons and the welcome pictures');
     else await expect(text).not.toContainText('Club links');
     if (phone(page)) await expect(text).toContainText('Open the menu');
-    await button(page, 'Skip tour').click();
+    await button(page, 'Finish').click();
     await expect.poll(() => seen(page)).toBe(true);
   }
 });

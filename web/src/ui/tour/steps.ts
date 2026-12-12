@@ -32,14 +32,14 @@ export const TOUR_STOPS: readonly TourStop[] = [
     id: 'calendar',
     path: '/calendar',
     title: 'Calendar',
-    text: () => 'Club events, meetings and deadlines together. Press Create to add a meeting or a deadline.',
+    text: (v) => `Club events, meetings and deadlines together. Press ${v.phone ? 'the plus' : 'Create'} to add a meeting or a deadline.`,
     targets: ['#orgcal-new'],
   },
   {
     id: 'events',
     path: '/events',
     title: 'Events',
-    text: () => 'Every event, from first idea to attendance. Press New event to plan one; ask for its posters under Design.',
+    text: () => 'Press New event to plan one, and follow it here from draft to attendance. Posters and other artwork are asked for under Design.',
     targets: ['[data-new-event]'],
   },
   {
