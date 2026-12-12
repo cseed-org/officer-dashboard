@@ -146,9 +146,20 @@ for (const theme of THEMES) {
     const errors = watchErrors(page);
     const m = `qa${Date.now().toString(36)}${theme[0]}`;
     const name = `Priya ${m}`;
+    await page.clock.setFixedTime(new Date('2026-12-09T18:00:00Z'));
     await useTheme(page, theme);
     await devLogin(page, 'officer');
     const { user } = await (await page.request.get('/api/me')).json();
+    const [firstName, ...surname] = (user.name as string).split(' ');
+    if (theme === 'light') {
+      await page.route('**/api/officers', async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        const original = data.officers.find((officer: { name: string }) => officer.name === user.name);
+        data.officers.push({ ...original, id: 'duplicate-first-name', name: `${firstName} Example` });
+        await route.fulfill({ response, json: data });
+      });
+    }
     await page.goto('/contacts');
     await settle(page);
     expect(await overflow(page)).toEqual([]);
@@ -253,7 +264,9 @@ for (const theme of THEMES) {
     await expect(openDialog(page)).toHaveCount(0);
     await expect(page).toHaveURL(/\/contacts$/);
     const row = entry(page, name);
-    await expect(row).toContainText(`${user.name} · Oct 30, 2026`);
+    const expectedName = theme === 'light' ? `${firstName} ${surname.at(-1)![0]}.` : firstName!;
+    if (theme === 'light') await expect(row).toContainText(`${expectedName}, Oct 30 · Interested`);
+    else await expect(row).toContainText(new RegExp(`${expectedName}(?: \\p{L}\\.)?, Oct 30 · Interested`, 'u'));
     await expect(row.locator('td[title*="LinkedIn · Interested"]')).toBeAttached();
     await expect(row).toContainText('North Shore Ventures');
 

@@ -1,4 +1,4 @@
-import type { ComponentChildren } from 'preact';
+import type { ComponentChildren, JSX } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 import { Icon } from './Icon';
 
@@ -26,6 +26,16 @@ export function Toolbar({ children, note, filters }: { children: ComponentChildr
         </div>
       </>}
       {note && <span class="tools-note">{note}</span>}
+    </div>
+  );
+}
+
+/** A native select with the toolbar's chevron and the browser's keyboard behavior. */
+export function ToolbarSelect({ children, ...props }: JSX.IntrinsicElements['select']) {
+  return (
+    <div class="tools-select">
+      <select {...props} class="select">{children}</select>
+      <Icon name="chevron-down" size={12} />
     </div>
   );
 }

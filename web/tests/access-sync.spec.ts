@@ -277,10 +277,10 @@ test('the officers table says in words where each sign-in email stands; approval
   await expect(overview.locator('[data-sign-in-status]')).toHaveText('Not on the list: no sign-in email');
   await page.keyboard.press('Escape');
   const list = page.locator('[data-sign-in-attention]');
-  await expect(list).toContainText('3 officers need a sign-in email check.');
-  await expect(list.locator('[data-sign-in-attention-item="missing"]')).toContainText('Riley Park has no sign-in email.');
-  await expect(list.locator('[data-sign-in-attention-item="conflict"]')).toContainText('signed in to Cloudflare as shared@example.org, already the sign-in email of Priya Shah');
-  await expect(list.locator('[data-sign-in-attention-item="removed"]')).toContainText('Ava Romero was removed in Cloudflare.');
+  await expect(list).toContainText("3 officers can't get a sign-in code.");
+  await expect(list.locator('[data-sign-in-attention-item="missing"]')).toContainText('No sign-in email: Riley Park');
+  await expect(list.getByRole('button', { name: 'Jordan Lee' })).toHaveAttribute('title', /signed in to Cloudflare as shared@example.org, already the sign-in email of Priya Shah/);
+  await expect(list.locator('[data-sign-in-attention-item="removed"]')).toContainText('Removed in Cloudflare: Ava Romero');
   expect(await overflow(page)).toEqual([]);
   await list.getByRole('button', { name: 'Riley Park' }).click();
   await expect(openDialog(page).getByRole('heading', { level: 2, name: 'Riley Park' })).toBeVisible();

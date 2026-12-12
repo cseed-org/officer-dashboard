@@ -8,10 +8,10 @@ import { usePersonParam, PersonDrawer, PersonFacts, PersonSection, type PersonTa
 import { ContactLinks, PeopleChip, PersonCell, nextSort, sortBy, type Sort } from "../components/PeopleTable";
 import { DataTable, Tabs, type Column } from "../components/kit";
 import { Icon } from "../components/Icon";
-import { Toolbar, ToolbarSearch } from "../components/Toolbar";
+import { Toolbar, ToolbarSearch, ToolbarSelect } from "../components/Toolbar";
 import { setParams, useSearch } from "../../lib/nav";
 import type { Hue } from "../../lib/colors";
-import { safeUrl, fmtDate, fmtDateTime, fmtEventDate, eventIsPast } from "../../lib/format";
+import { safeUrl, fmtDate, fmtShort, fmtDateTime, fmtEventDate, eventIsPast, todayPacific } from "../../lib/format";
 import { Fold, Folds } from "../components/Fold";
 import { Drawer, DrawerBody, DrawerFoot, useDrawerForm } from "../components/Drawer";
 import { Async, ErrorState, errorMessage } from "../components/states";
@@ -108,6 +108,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   const openId = person.personId;
   const [sort, setSort] = useState<Sort<"name" | "last"> | null>({ key: "name", dir: "asc" });
   const list = useApi("contactsList");
+  const officers = useApi("officersList");
   const [q, setQ] = useState("");
   const [spoken, setSpoken] = useState("");
   const search = useSearch();
@@ -486,14 +487,34 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   });
   const pastEvents = (c: Contact) => c.events.filter(eventIsPast).map((event) => event.name).join(", ");
   const organization = (c: Contact) => [c.org, c.role].filter(Boolean).join(" · ");
-  const lastReached = (c: Contact) => c.lastOutreach ? [c.lastOutreach.officerName, fmtDate(c.lastOutreach.date), label(c.lastOutreach.channel), label(c.lastOutreach.outcome)].join(" · ") : "No outreach yet";
+  const namesByFirst = new Map<string, Set<string>>();
+  for (const name of [
+    ...(officers.status === "ready" ? officers.data.officers.map((o) => o.name) : []),
+    ...items.flatMap((c) => c.lastOutreach ? [c.lastOutreach.officerName] : []),
+  ]) {
+    const first = name.trim().split(/\s+/)[0]!.toLowerCase();
+    const names = namesByFirst.get(first) ?? new Set<string>();
+    names.add(name.trim().toLowerCase());
+    namesByFirst.set(first, names);
+  }
+  const year = todayPacific().slice(0, 4);
+  const outreachSummary = (c: Contact) => {
+    const outreach = c.lastOutreach;
+    if (!outreach) return <span class="muted">Not yet</span>;
+    const [first, ...rest] = outreach.officerName.trim().split(/\s+/);
+    const initial = rest.at(-1)?.[0];
+    const name = initial && (namesByFirst.get(first!.toLowerCase())?.size ?? 0) > 1 ? first + " " + initial + "." : first;
+    const date = todayPacific(new Date(outreach.date)).slice(0, 4) === year ? fmtShort(outreach.date) : fmtDate(outreach.date);
+    return <span class="contact-last-outreach"><span>{name}, {date}</span>{' '}<span class="muted">· {label(outreach.outcome)}</span></span>;
+  };
+  const lastReached = (c: Contact) => c.lastOutreach ? [c.lastOutreach.officerName, fmtDate(c.lastOutreach.date), label(c.lastOutreach.channel), label(c.lastOutreach.outcome)].join(" · ") : undefined;
   const columns: Column<Contact>[] = [
     { key: "name", ...sortHeader("name", "Name"), primary: true, width: active === "speakers" ? "16%" : "15%", title: (c) => c.name, render: (c) => <PersonCell id={c.id} name={c.name} sub={c.org || c.role} onOpen={() => person.open(c.id)} /> },
     { key: "organization", label: "Organization", width: active === "speakers" ? "19%" : "18%", title: organization, render: (c) => <>{c.org} {c.role && <span class="muted">{c.role}</span>}</> },
     { key: "type", label: "Type", width: "12%", hideUnder: 1000, render: (c) => <PeopleChip hue={TYPE_HUE[c.type]}>{label(c.type)}</PeopleChip> },
     { key: "topics", label: "Topics", width: active === "speakers" ? "20%" : "17%", hideUnder: 620, title: (c) => c.topics.join(", "), render: (c) => c.topics.join(", ") },
     { key: "events", label: active === "speakers" ? "Spoke at" : "Events with us", width: active === "speakers" ? "18%" : "13%", hideUnder: 760, title: pastEvents, render: (c) => pastEvents(c) || <span class="muted">None yet</span> },
-    { key: "last", ...sortHeader("last", "Last reached out"), width: active === "speakers" ? "19%" : "17%", phone: "status", title: lastReached, render: (c) => c.lastOutreach ? <>{c.lastOutreach.officerName} · {fmtDate(c.lastOutreach.date)} <span class="muted">· {label(c.lastOutreach.outcome)}</span></> : <span class="muted">No outreach yet</span> },
+    { key: "last", ...sortHeader("last", "Last reached out"), width: active === "speakers" ? "19%" : "17%", phone: "status", title: lastReached, render: outreachSummary },
     { key: "contact", label: "Contact", width: "8%", render: (c) => <ContactLinks email={c.email} linkedin={safeUrl(c.linkedin)} /> },
   ];
   return (
@@ -513,15 +534,15 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
         <section class="tidy-people-card" data-people-card="contacts" id="contacts-panel" role="tabpanel" aria-labelledby={`contacts-tab-${active}`}>
           <div class="tidy-people-tools">
             <Toolbar filters={{ id: "contact-filters", controls: <>
-              <select class="select" aria-label="Speaking history" data-filter-set={spoken || undefined} value={spoken} onChange={(e) => setSpoken(e.currentTarget.value)}>
+              <ToolbarSelect aria-label="Speaking history" data-filter-set={spoken || undefined} value={spoken} onChange={(e) => setSpoken(e.currentTarget.value)}>
                 <option value="">Spoken or not</option>
                 <option value="true">Has spoken for us</option>
                 <option value="false">Has not spoken yet</option>
-              </select>
-              <select class="select" aria-label="Topic" data-filter-set={topic || undefined} value={topic} onChange={(e) => setTopic(e.currentTarget.value)}>
+              </ToolbarSelect>
+              <ToolbarSelect aria-label="Topic" data-filter-set={topic || undefined} value={topic} onChange={(e) => setTopic(e.currentTarget.value)}>
                 <option value="">All topics</option>
                 {topics.map((t) => <option key={t} value={t}>{t}</option>)}
-              </select>
+              </ToolbarSelect>
               {hasFilters && <button type="button" class="linkish" onClick={clearFilters}>Clear filters</button>}
             </> }}>
               <ToolbarSearch id="contact-search" label="Find a contact" value={q} placeholder="Name, organization or topic" onInput={setQ} />

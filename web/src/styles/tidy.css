@@ -41,6 +41,9 @@
 .tools-search {position:relative;display:flex;flex:0 1 240px;min-width:0;}
 .tools-search .input {width:100%;padding-left:30px;}
 .tools-search > .icon {position:absolute;z-index:1;left:10px;top:calc(50% - 7px);color:var(--muted);pointer-events:none;}
+.tools-select {position:relative;min-width:0;max-width:100%;}
+.tools-select > .select {appearance:none;padding-inline-end:30px;}
+.tools-select > .icon {position:absolute;inset-inline-end:10px;top:calc(50% - 6px);color:var(--muted);pointer-events:none;}
 .tools .segmented {height:var(--ctl-tool);}
 .tools .segment {min-height:0;padding:0 12px;font-size:13px;white-space:nowrap;}
 .tools-note {margin-left:auto;font-size:12px;color:var(--muted);white-space:nowrap;}
