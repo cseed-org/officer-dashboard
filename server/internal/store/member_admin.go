@@ -17,12 +17,20 @@ import (
 // in internal/api/member_admin.go; these are only the reads and writes.
 
 // Member states. Removing is written before D1 is called and becomes Removed once D1 confirms.
-// Expired is a removal past its 30 days: the private copy is erased, and what is left only keeps
-// Delete possible.
+// Restored is undone while a delete D1 never answered may still run: the copy stays until a sync
+// finds every row in D1. Expired is a removal past its 30 days: the private copy is erased, and
+// what is left only keeps Delete possible.
 const (
 	MemberRemoving = "removing"
 	MemberRemoved  = "removed"
+	MemberRestored = "restored"
 	MemberExpired  = "expired"
+)
+
+// What the last sync found when D1 and a removal disagree.
+const (
+	MismatchBack = "back" // D1 has a removed member again, as they were
+	MismatchGone = "gone" // D1 lacks rows of a restored member
 )
 
 // MemberStatus is a member_status row: a removed member.
@@ -38,21 +46,45 @@ type MemberStatus struct {
 	Undo *string
 	// RegisteredAgain is the join date of a different record D1 has under this ID since.
 	RegisteredAgain *string
+	// UnansweredAt is when a delete was sent to D1 that it never answered, nil when there is none.
+	UnansweredAt *int64
+	// Mismatch is MismatchBack, MismatchGone or nil.
+	Mismatch *string
 }
 
-const memberStatusCols = `person_id,state,removed_at,removed_by,undo_until,snapshot_json,undo_json,registered_again`
+// Settled means no delete sent for this removal can still run in D1.
+func (m MemberStatus) Settled(now int64) bool {
+	sent := m.UnansweredAt
+	if sent == nil && m.State == MemberRemoving {
+		sent = &m.RemovedAt
+	}
+	return sent == nil || *sent+RemovalSettles.Milliseconds() <= now
+}
+
+const memberStatusCols = `person_id,state,removed_at,removed_by,undo_until,snapshot_json,undo_json,registered_again,unanswered_at,mismatch`
 
 func scanMemberStatus(s interface{ Scan(...any) error }) (MemberStatus, error) {
 	var m MemberStatus
-	err := s.Scan(&m.PersonID, &m.State, &m.RemovedAt, &m.RemovedBy, &m.UndoUntil, &m.Snapshot, &m.Undo, &m.RegisteredAgain)
+	err := s.Scan(&m.PersonID, &m.State, &m.RemovedAt, &m.RemovedBy, &m.UndoUntil, &m.Snapshot, &m.Undo, &m.RegisteredAgain, &m.UnansweredAt, &m.Mismatch)
 	return m, err
 }
 
 // SaveMemberStatus adds or replaces a member's removal.
 func (q *Queries) SaveMemberStatus(ctx context.Context, m MemberStatus) error {
-	return q.Exec(ctx, `INSERT INTO member_status(`+memberStatusCols+`) VALUES(?,?,?,?,?,?,?,?)
- ON CONFLICT(person_id) DO UPDATE SET state=excluded.state,removed_at=excluded.removed_at,removed_by=excluded.removed_by,undo_until=excluded.undo_until,snapshot_json=excluded.snapshot_json,undo_json=excluded.undo_json,registered_again=excluded.registered_again`,
-		m.PersonID, m.State, m.RemovedAt, m.RemovedBy, m.UndoUntil, m.Snapshot, m.Undo, m.RegisteredAgain)
+	return q.Exec(ctx, `INSERT INTO member_status(`+memberStatusCols+`) VALUES(?,?,?,?,?,?,?,?,?,?)
+ ON CONFLICT(person_id) DO UPDATE SET state=excluded.state,removed_at=excluded.removed_at,removed_by=excluded.removed_by,undo_until=excluded.undo_until,snapshot_json=excluded.snapshot_json,undo_json=excluded.undo_json,registered_again=excluded.registered_again,unanswered_at=excluded.unanswered_at,mismatch=excluded.mismatch`,
+		m.PersonID, m.State, m.RemovedAt, m.RemovedBy, m.UndoUntil, m.Snapshot, m.Undo, m.RegisteredAgain, m.UnansweredAt, m.Mismatch)
+}
+
+// SetMemberMismatch records what a sync found, or clears it with nil.
+func (q *Queries) SetMemberMismatch(ctx context.Context, personID string, mismatch *string) error {
+	return q.Exec(ctx, `UPDATE member_status SET mismatch=? WHERE person_id=? AND mismatch IS NOT ?`, mismatch, personID, mismatch)
+}
+
+// UpdateKeptMember puts an edited People row in the saved copy of a member who is in the
+// directory, so the copy stays what D1 has. Nothing happens for a member without one.
+func (q *Queries) UpdateKeptMember(ctx context.Context, personID string, row json.RawMessage) error {
+	return q.Exec(ctx, `UPDATE member_status SET snapshot_json=json_set(snapshot_json,'$.person',json(?)) WHERE person_id=? AND state IN (?,?)`, string(row), personID, MemberRemoving, MemberRestored)
 }
 
 // SetMemberRegisteredAgain records (or, with nil, clears) that D1 has a different record under a
@@ -132,7 +164,7 @@ func (q *Queries) ExpireRemovedMembers(ctx context.Context, now int64) (int, err
 		if err := q.Exec(ctx, `UPDATE member_flags SET name=? WHERE person_id=?`, strings.TrimSpace(p.FirstName+" "+p.LastName), m.PersonID); err != nil {
 			return n, err
 		}
-		if err := q.Exec(ctx, `UPDATE member_status SET state=?,snapshot_json='{}',undo_json=json_set(coalesce(undo_json,'{}'),'$.attendance',json(?)),registered_again=NULL WHERE person_id=?`, MemberExpired, string(raw), m.PersonID); err != nil {
+		if err := q.Exec(ctx, `UPDATE member_status SET state=?,snapshot_json='{}',undo_json=json_set(coalesce(undo_json,'{}'),'$.attendance',json(?)),registered_again=NULL,unanswered_at=NULL,mismatch=NULL WHERE person_id=?`, MemberExpired, string(raw), m.PersonID); err != nil {
 			return n, err
 		}
 		n++
@@ -140,16 +172,45 @@ func (q *Queries) ExpireRemovedMembers(ctx context.Context, now int64) (int, err
 	return n, nil
 }
 
-// RemovalSettles is how long a removal D1 hasn't confirmed may still be running there. Only after
+// RemovalSettles is how long a delete D1 hasn't answered may still be running there. Only after
 // it does "D1 still has them" mean the delete never ran, and is an unfinished removal worth a
 // reminder.
 const RemovalSettles = 15 * time.Minute
 
-// UnfinishedRemovals counts the removals D1 hasn't confirmed and won't by itself.
+// UnfinishedRemovals counts the removals and undos that won't finish by themselves.
 func (q *Queries) UnfinishedRemovals(ctx context.Context, now int64) (int, error) {
-	var n int
-	err := q.q.QueryRowContext(ctx, `SELECT count(*) FROM member_status WHERE state=? AND removed_at<=?`, MemberRemoving, now-RemovalSettles.Milliseconds()).Scan(&n)
-	return n, err
+	all, err := q.RemovedMembers(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, m := range all {
+		unfinished := m.Mismatch != nil || m.State == MemberRemoving && m.Settled(now)
+		if m.State == MemberRestored && !unfinished {
+			back, err := q.RestoredIsBack(ctx, m)
+			if err != nil {
+				return 0, err
+			}
+			unfinished = !back
+		}
+		if unfinished {
+			n++
+		}
+	}
+	return n, nil
+}
+
+// RestoredIsBack means a restored member is an ordinary one to everybody: in the directory, with
+// nothing for an officer to settle.
+func (q *Queries) RestoredIsBack(ctx context.Context, m MemberStatus) (bool, error) {
+	if m.State != MemberRestored || m.Mismatch != nil || m.RegisteredAgain != nil {
+		return false, nil
+	}
+	_, err := q.Member(ctx, m.PersonID)
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // AttendanceRow points at a row that holds an attendee's email.
@@ -204,22 +265,36 @@ func (q *Queries) AttendanceEmails(ctx context.Context, refs []AttendanceRow) ([
 	return out, nil
 }
 
+// MemberAuditNames are the full names a member's own audit entries say they had, with the first
+// and with the preferred name. Read them before ScrubMemberAudit.
+func (q *Queries) MemberAuditNames(ctx context.Context, personID string) ([]string, error) {
+	return q.texts(ctx, `WITH record AS (SELECT t.value AS v FROM audit_log a, json_each(json_array(a.before_json,a.after_json)) j, json_tree(j.value) t
+ WHERE a.entity_type='member' AND a.entity_id=? AND j.value IS NOT NULL AND t.type='object' AND json_extract(t.value,'$.last_name') IS NOT NULL)
+ SELECT json_extract(v,'$.first_name')||' '||json_extract(v,'$.last_name') AS name FROM record WHERE name IS NOT NULL
+ UNION SELECT json_extract(v,'$.preferred_name')||' '||json_extract(v,'$.last_name') AS name FROM record WHERE name IS NOT NULL`, personID)
+}
+
 // MemberAuditEmails are the emails a member's own audit entries say they had, so Delete also finds
 // what is kept under an email that was changed since. Read them before ScrubMemberAudit.
 func (q *Queries) MemberAuditEmails(ctx context.Context, personID string) ([]string, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT DISTINCT t.value FROM audit_log a, json_each(json_array(a.before_json,a.after_json)) j, json_tree(j.value) t
+	return q.texts(ctx, `SELECT DISTINCT t.value FROM audit_log a, json_each(json_array(a.before_json,a.after_json)) j, json_tree(j.value) t
  WHERE a.entity_type='member' AND a.entity_id=? AND j.value IS NOT NULL AND t.key IN ('uw_email','cs_email','personal_email') AND t.type='text' AND t.value<>''`, personID)
+}
+
+// texts runs a query for one text column.
+func (q *Queries) texts(ctx context.Context, query string, args ...any) ([]string, error) {
+	rows, err := q.q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []string{}
 	for rows.Next() {
-		var email string
-		if err := rows.Scan(&email); err != nil {
+		var s string
+		if err := rows.Scan(&s); err != nil {
 			return nil, err
 		}
-		out = append(out, email)
+		out = append(out, s)
 	}
 	return out, rows.Err()
 }
@@ -278,56 +353,62 @@ func (q *Queries) DeleteMemberFlag(ctx context.Context, personID string) error {
 	return q.Exec(ctx, `DELETE FROM member_flags WHERE person_id=?`, personID)
 }
 
-// AnonymizeMemberEventGuests replaces a deleted member's name and emails at every event with a
-// random address, and returns how many event_guests rows it changed. The rows, their status and
+// EventAttendance is what one email has at one event.
+type EventAttendance struct {
+	EventID string
+	// Rows counts the attendance, survey and Luma guest rows.
+	Rows int
+	// Names are the names on them, without blanks.
+	Names []string
+}
+
+// AttendanceByEvent lists where an email turns up.
+func (q *Queries) AttendanceByEvent(ctx context.Context, email string) ([]EventAttendance, error) {
+	rows, err := q.q.QueryContext(ctx, `SELECT event_id,coalesce(trim(name),'') FROM event_guests WHERE email=?1
+ UNION ALL SELECT event_id,'' FROM reflections WHERE email=?1
+ UNION ALL SELECT event_id,coalesce(trim(name),'') FROM luma_guests WHERE lower(email)=?1 ORDER BY 1`, strings.ToLower(strings.TrimSpace(email)))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []EventAttendance{}
+	for rows.Next() {
+		var event, name string
+		if err := rows.Scan(&event, &name); err != nil {
+			return nil, err
+		}
+		if len(out) == 0 || out[len(out)-1].EventID != event {
+			out = append(out, EventAttendance{EventID: event})
+		}
+		e := &out[len(out)-1]
+		e.Rows++
+		if name != "" {
+			e.Names = append(e.Names, name)
+		}
+	}
+	return out, rows.Err()
+}
+
+// AnonymizeAttendance replaces a deleted member's name and email at one event with a random
+// address, and returns how many event_guests rows it changed. The rows, their status and
 // check-in stay, so event totals don't move. One address is used per person per event, in the
 // attendance, survey and Luma guest rows alike, so "survey answers from people who came" still
 // matches; it differs between events, so the rows can't be joined back into one person.
-func (q *Queries) AnonymizeMemberEventGuests(ctx context.Context, emails []string) (int, error) {
-	total := 0
-	for _, email := range emails {
-		email = strings.ToLower(strings.TrimSpace(email))
-		if email == "" {
-			continue
-		}
-		rows, err := q.q.QueryContext(ctx, `SELECT event_id FROM event_guests WHERE email=?1
- UNION SELECT event_id FROM reflections WHERE email=?1 UNION SELECT event_id FROM luma_guests WHERE lower(email)=?1`, email)
-		if err != nil {
-			return 0, err
-		}
-		events := []string{}
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
-				return 0, err
-			}
-			events = append(events, id)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return 0, err
-		}
-		for _, event := range events {
-			raw := make([]byte, 12)
-			if _, err := rand.Read(raw); err != nil {
-				return 0, err
-			}
-			anonymous := "removed-" + hex.EncodeToString(raw) + "@removed.invalid"
-			n, err := q.execCount(ctx, `UPDATE event_guests SET email=?,name=NULL,luma_guest_id=NULL WHERE event_id=? AND email=?`, anonymous, event, email)
-			if err != nil {
-				return 0, err
-			}
-			total += n
-			if err := q.Exec(ctx, `UPDATE reflections SET email=? WHERE event_id=? AND email=?`, anonymous, event, email); err != nil {
-				return 0, err
-			}
-			if err := q.Exec(ctx, `UPDATE luma_guests SET email=?,name=NULL,member_id=NULL WHERE event_id=? AND lower(email)=?`, anonymous, event, email); err != nil {
-				return 0, err
-			}
-		}
+func (q *Queries) AnonymizeAttendance(ctx context.Context, email, event string) (int, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	raw := make([]byte, 12)
+	if _, err := rand.Read(raw); err != nil {
+		return 0, err
 	}
-	return total, nil
+	anonymous := "removed-" + hex.EncodeToString(raw) + "@removed.invalid"
+	n, err := q.execCount(ctx, `UPDATE event_guests SET email=?,name=NULL,luma_guest_id=NULL WHERE event_id=? AND email=?`, anonymous, event, email)
+	if err != nil {
+		return 0, err
+	}
+	if err := q.Exec(ctx, `UPDATE reflections SET email=? WHERE event_id=? AND email=?`, anonymous, event, email); err != nil {
+		return 0, err
+	}
+	return n, q.Exec(ctx, `UPDATE luma_guests SET email=?,name=NULL,member_id=NULL WHERE event_id=? AND lower(email)=?`, anonymous, event, email)
 }
 
 // ScrubMemberAudit blanks the record snapshots in a deleted member's audit entries, leaving who
@@ -359,6 +440,48 @@ func (q *Queries) MemberSubmissions(ctx context.Context, personID string) ([]clo
 		out = append(out, s)
 	}
 	return out, rows.Err()
+}
+
+// OtherRemovedEmails are the emails of every other removed member: from the saved copy, or once
+// that is erased from the attendance rows known to be theirs. They aren't in the directory, but
+// their history is still theirs.
+func (q *Queries) OtherRemovedEmails(ctx context.Context, personID string) ([]string, error) {
+	all, err := q.RemovedMembers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, m := range all {
+		if m.PersonID == personID {
+			continue
+		}
+		if m.State != MemberExpired {
+			var rec cloudflare.MemberRecord
+			if err := json.Unmarshal([]byte(m.Snapshot), &rec); err != nil {
+				return nil, err
+			}
+			p, err := rec.Member()
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, p.Emails()...)
+			continue
+		}
+		var undo struct {
+			Attendance []AttendanceRow `json:"attendance"`
+		}
+		if m.Undo != nil {
+			if err := json.Unmarshal([]byte(*m.Undo), &undo); err != nil {
+				return nil, err
+			}
+		}
+		emails, err := q.AttendanceEmails(ctx, undo.Attendance)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, emails...)
+	}
+	return out, nil
 }
 
 // OtherMemberEmails is the set of folded emails on every mirrored member but one, so removing a

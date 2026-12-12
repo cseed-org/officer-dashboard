@@ -60,7 +60,7 @@ var discordMessages = []discordMessage{
 	{"access-token-expiring", "Sign-in sync token expiring", "The Cloudflare sync credential expires within 30 days.", "channel", true, true, "Without the credential, the dashboard cannot detect sign-in tampering. " + tamper},
 	{"access-sync-taken-over", "Sign-in sync took over a group", "The dashboard took over the configured Cloudflare Access group.", "channel", true, true, "Taking over a group changes who can sign in. " + tamper},
 	{"access-sync-restored", "Sign-in access restored", "An authorized officer requested restoration of manually removed sign-in access.", "channel", true, true, "Restoring access reverses a manual removal. " + tamper},
-	{"member-removal-unfinished", "Member removal not finished", "Cloudflare never confirmed a member removal. Sent once a day until it is finished.", "channel", true, true, "Until the removal is finished, the member's officer account may still be on."},
+	{"member-removal-unfinished", "Member removal not finished", "A member removal, or its undo, isn't finished: Cloudflare and the dashboard disagree. Sent once a day until it is.", "channel", true, true, "Until it is finished, the member's officer account may be on or off when it shouldn't be."},
 	{"luma.half-full", "Luma event half full", "A Luma event reaches half of its capacity. Sent once per event.", "channel", true, false, ""},
 	{"luma.sold-out", "Luma event sold out", "A Luma event fills up. Sent once per event.", "channel", true, false, ""},
 	{"luma.waitlist", "Luma waitlist opened", "A full Luma event starts a waitlist. Sent once per event.", "channel", true, false, ""},

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"officerdashboard/internal/cloudflare"
@@ -20,6 +21,7 @@ const (
 	// With the read-back, the D1 calls of one action stay under the server's 60-second limit.
 	memberD1Timeout       = 30 * time.Second
 	memberReadBackTimeout = 10 * time.Second
+	memberEmailsTimeout   = 5 * time.Second
 )
 
 var (
@@ -63,44 +65,51 @@ func finishContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return freshContext(ctx, 10*time.Second)
 }
 
-// deleteFromD1 deletes a member's rows. With no error D1 no longer has them, and the record
-// returned is the saved one with anything newer that was deleted. An ErrRejected error means D1
-// refused and still holds every saved row; errD1Unconfirmed is everything else.
-func deleteFromD1(ctx context.Context, d1 *cloudflare.Client, id string, saved cloudflare.MemberRecord) (cloudflare.MemberRecord, error) {
+// deleteFromD1 deletes a member's rows; live is what D1 held just before (nil: nothing). With no
+// error D1 no longer has them, and the record returned is the saved one with anything newer that
+// was deleted. An ErrRejected error means D1 refused and holds every live row as before;
+// errD1Unconfirmed is everything else. answered is false when the delete may still run later,
+// even though they are gone now: another one may have done that.
+func deleteFromD1(ctx context.Context, d1 *cloudflare.Client, id string, saved cloudflare.MemberRecord, live *cloudflare.MemberRecord) (gone cloudflare.MemberRecord, answered bool, err error) {
 	deleted, err := d1.DeleteMember(ctx, id)
-	if err == nil {
+	answered = err == nil || errors.Is(err, cloudflare.ErrRejected)
+	if err == nil && (live == nil || len(deleted.Person) > 0) {
 		// A row that arrived or changed since it was read was deleted too: keep that version.
 		if merged, err := saved.With(deleted); err == nil {
 			saved = merged
 		}
-		return saved, nil
+		return saved, answered, nil
 	}
 	ctx, cancel := freshContext(ctx, memberReadBackTimeout)
 	defer cancel()
 	now, readErr := d1.ReadMember(ctx, id)
 	switch {
 	case readErr != nil:
-		return saved, errD1Unconfirmed
+		return saved, answered, errD1Unconfirmed
 	case now == nil:
-		return saved, nil
+		return saved, answered, nil
 	case !errors.Is(err, cloudflare.ErrRejected):
-		return saved, errD1Unconfirmed // no answer: the delete may run after this read
+		// No answer: the delete may run after this read. Or D1 said yes and deleted nobody.
+		return saved, answered, errD1Unconfirmed
+	case live == nil:
+		return saved, answered, err
 	}
-	// Refused, but the statements before the refused one may have run.
-	lacks, cmpErr := saved.Compare(now)
+	// Refused, but the statements before the refused one may have run. Only what D1 held goes
+	// back: the saved copy can have older rows that were removed on purpose.
+	lacks, cmpErr := live.Compare(now)
 	if cmpErr == nil && len(lacks.Missing) > 0 {
-		if d1.InsertMember(ctx, saved, lacks) != nil {
-			return saved, errD1Unconfirmed
+		if d1.InsertMember(ctx, *live, lacks) != nil {
+			return saved, answered, errD1Unconfirmed
 		}
 		if now, readErr = d1.ReadMember(ctx, id); readErr != nil {
-			return saved, errD1Unconfirmed
+			return saved, answered, errD1Unconfirmed
 		}
-		lacks, cmpErr = saved.Compare(now)
+		lacks, cmpErr = live.Compare(now)
 	}
 	if cmpErr != nil || !lacks.Complete() {
-		return saved, errD1Unconfirmed
+		return saved, answered, errD1Unconfirmed
 	}
-	return saved, err
+	return saved, answered, err
 }
 
 // restoreToD1 writes back what D1 lacks of a saved record and returns what D1 then holds. With
@@ -179,18 +188,18 @@ func (c *Ctx) registeredAgain(id string, now *cloudflare.MemberRecord) error {
 
 func firstN(s string, n int) string { return s[:min(len(s), n)] }
 
-// undoPossible refuses a removal that would take more than the saved copy holds, or that Undo
+// undoPossible refuses a removal that could do more than the saved copy can undo, or that Undo
 // couldn't put back. It only reads.
 func undoPossible(ctx context.Context, d1 *cloudflare.Client, rec cloudflare.MemberRecord, undo bool) error {
 	unread := func(err error) error {
 		return fail(502, "internal", "The membership database's tables could not be checked, so nothing was changed."+d1Reason(err))
 	}
-	table, err := d1.CascadeBlocker(ctx)
+	effect, err := d1.SideEffects(ctx)
 	if err != nil {
 		return unread(err)
 	}
-	if table != "" {
-		return conflict("Nothing was changed. The membership database would also change rows in “" + table + "”, which the dashboard keeps no copy of. Whoever runs the membership site has to look at that table first.")
+	if effect != "" {
+		return conflict("Nothing was changed. Deleting them could do more than the dashboard can undo, because the membership database has " + effect + ". Whoever runs the membership site has to look at that first.")
 	}
 	if !undo {
 		return nil
@@ -211,11 +220,22 @@ type taken struct {
 	status store.MemberStatus
 	// people are every version of the person seen: as listed, as saved, and as D1 had them.
 	people []cloudflare.Person
+	// answered is false when D1 was only seen to have nothing left: a row that arrived just before
+	// the delete could then be missing from the copy.
+	answered bool
+}
+
+// logged adds to an audit entry that D1's answer was lost, so someone can look.
+func (t taken) logged(entry map[string]any) map[string]any {
+	if !t.answered {
+		entry["d1"] = "answer lost"
+	}
+	return entry
 }
 
 // takeFromD1 is the part Remove and Delete share: save the member's full record, record the
 // intent, and delete their D1 rows. On success the caller finishes in one transaction; on an
-// error, that error is the answer to send. both says the officer chose to delete a new
+// error, that error is the answer to send. both says the officer chose to take a new
 // registration too.
 func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation string, both bool) (taken, error) {
 	ctx := c.Context()
@@ -235,7 +255,7 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 		if live != nil {
 			return out, conflict("Nothing was changed: they registered again since, so they are a current member. Run a sync to see them in the directory.")
 		}
-		out.status = *t.past
+		out.status, out.answered = *t.past, true
 		return out, c.S.db.Write(ctx, func(w *store.Queries) error {
 			if err := c.canAdminMember(w, 0, 0); err != nil {
 				return err
@@ -243,11 +263,16 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 			return requested(w)
 		})
 	}
+	// before is the removal as it is now, with its copy: confirmed, unconfirmed or undone.
+	before := t.status
+	if before == nil {
+		before = t.restored
+	}
 	// saved is the copy that must never be lost; rec is every row the delete can reach.
 	var saved cloudflare.MemberRecord
 	switch {
-	case t.status != nil:
-		saved, _, err = snapshotOf(*t.status)
+	case before != nil:
+		saved, _, err = snapshotOf(*before)
 	case live != nil:
 		saved = *live
 	default:
@@ -256,14 +281,17 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 	if err != nil {
 		return out, err
 	}
-	rec, removed := saved, t.state() == store.MemberRemoved
+	// keepPerson: the saved details are the ones Undo promises, so those of a different record
+	// that is taken along don't replace them. Its submissions are added either way.
+	rec, removed, keepPerson := saved, t.state() == store.MemberRemoved, before != nil && live == nil
 	if live != nil {
-		if removed {
+		if before != nil {
 			lacks, err := saved.Compare(live)
 			if err != nil {
 				return out, err
 			}
-			if (lacks.PersonDiffers || lacks.Changed > 0) && !both {
+			keepPerson = lacks.PersonDiffers || lacks.Changed > 0
+			if keepPerson && !both {
 				return out, c.registeredAgain(id, live)
 			}
 		}
@@ -274,9 +302,8 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 			return out, err
 		}
 	}
-	// Deleting someone already removed keeps their removal, and the person in it, as they are.
 	keep := func(rec cloudflare.MemberRecord) (string, error) {
-		if removed {
+		if keepPerson {
 			var err error
 			if rec, err = saved.With(cloudflare.MemberRecord{Submissions: rec.Submissions}); err != nil {
 				return "", err
@@ -287,21 +314,25 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 	}
 	now := c.S.nowMs()
 	st := store.MemberStatus{PersonID: id, State: store.MemberRemoving, RemovedAt: now, RemovedBy: &c.User.ID, UndoUntil: now + memberUndoWindow.Milliseconds()}
+	var unanswered *int64 // an earlier delete that may still run: this one doesn't change that
 	switch {
 	case removed:
-		st = *t.status
-	case t.status != nil:
-		st.Undo = t.status.Undo
+		st = *before // deleting someone already removed keeps their removal
+		unanswered = before.UnansweredAt
+	case before != nil:
+		st.Undo, unanswered = before.Undo, before.UnansweredAt
 	case t.past != nil:
 		// They came back after an earlier removal expired: what it knew of their attendance stays.
-		before, err := undoOf(*t.past)
+		past, err := undoOf(*t.past)
 		if err != nil {
 			return out, err
 		}
-		if st.Undo, err = undoText(memberUndo{Accounts: []memberUndoAccount{}, Attendance: before.Attendance}); err != nil {
+		if st.Undo, err = undoText(memberUndo{Accounts: []memberUndoAccount{}, Attendance: past.Attendance}); err != nil {
 			return out, err
 		}
 	}
+	// Written before the call, so it is there if the answer, or this server, is lost.
+	st.UnansweredAt = &now
 	if st.Snapshot, err = keep(rec); err != nil {
 		return out, err
 	}
@@ -323,19 +354,22 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 	if err != nil {
 		return out, err
 	}
-	gone, remoteErr := deleteFromD1(d1ctx, d1, id, rec)
+	gone, answered, remoteErr := deleteFromD1(d1ctx, d1, id, rec, live)
 	done, cancelDone := finishContext(ctx)
 	defer cancelDone()
 	if remoteErr == nil {
 		if person, err = gone.Member(); err == nil {
 			out.people = append(out.people, person)
 		}
-		before := st.Snapshot
+		onDisk := st.Snapshot
 		if st.Snapshot, err = keep(gone); err != nil {
 			return out, c.unfinished(verb, err)
 		}
-		out.status = st
-		if st.Snapshot != before {
+		if answered {
+			st.UnansweredAt = unanswered
+		}
+		out.status, out.answered = st, answered
+		if st.Snapshot != onDisk {
 			// D1 no longer has these rows, so they go to disk before anything else can fail.
 			if err := c.S.db.WriteDurable(done, func(w *store.Queries) error { return w.SaveMemberStatus(done, st) }); err != nil {
 				return out, c.unfinished(verb, err)
@@ -344,29 +378,29 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 		return out, nil
 	}
 	refused := errors.Is(remoteErr, cloudflare.ErrRejected)
-	// A refused try says nothing about an earlier one that D1 never answered and may still run.
-	earlier := t.state() == store.MemberRemoving
 	err = c.S.db.Write(done, func(w *store.Queries) error {
 		action := "member." + verb + "_unconfirmed"
 		if refused {
 			action = "member." + verb + "_failed"
-		}
-		// D1 holds every saved row, so an intent this action started can go.
-		if refused && !removed && !earlier {
+			// D1 holds what it held before, so the removal is what it was before too.
 			err := w.DeleteMemberStatus(done, id)
-			if t.past != nil {
+			if before != nil {
+				err = w.SaveMemberStatus(done, *before)
+			} else if t.past != nil {
 				err = w.SaveMemberStatus(done, *t.past)
 			}
 			if err != nil {
 				return err
 			}
 		}
-		return c.audit(done, w, action, "member", id, nil, map[string]any{"operation": operation, "error": remoteErr.Error()})
+		out.answered = answered
+		return c.audit(done, w, action, "member", id, nil, out.logged(map[string]any{"operation": operation, "error": remoteErr.Error()}))
 	})
 	if err != nil {
 		return out, err
 	}
-	if refused && earlier {
+	// A refused try says nothing about an earlier one that D1 never answered and may still run.
+	if refused && t.state() == store.MemberRemoving {
 		return out, fail(502, "internal", "Cloudflare D1 refused this time, but never confirmed the try before it. Their record stays under Show removed: try again, or run a sync in 15 minutes."+d1Reason(remoteErr))
 	}
 	if refused {
@@ -378,5 +412,30 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 // unfinished answers when D1 made the change and the local half then failed.
 func (c *Ctx) unfinished(action string, err error) error {
 	c.S.cfg.Log.Error("member "+action+" not finished after D1", "error", err)
-	return fail(502, "internal", "Cloudflare D1 made the change, but the dashboard could not finish its part, so an officer account may still be on. Find them under Show removed and try again.")
+	account := "on"
+	if action == "restore" {
+		account = "off"
+	}
+	return fail(502, "internal", "Cloudflare D1 made the change, but the dashboard could not finish its part, so an officer account may still be "+account+". Find them under Show removed and try again.")
+}
+
+// inTheWay explains an Undo D1 refused because another record has taken their email since, nil
+// when that isn't why.
+func inTheWay(ctx context.Context, d1 *cloudflare.Client, id string, saved cloudflare.MemberRecord, refusal error) error {
+	var re *cloudflare.RejectedError
+	if !errors.As(refusal, &re) || !strings.Contains(re.Detail, "UNIQUE") {
+		return nil
+	}
+	p, err := saved.Member()
+	if err != nil {
+		return nil
+	}
+	ctx, cancel := freshContext(ctx, memberEmailsTimeout)
+	defer cancel()
+	others, err := d1.PeopleWithEmails(ctx, id, p.Emails())
+	if err != nil || len(others) == 0 {
+		return nil
+	}
+	o := others[0]
+	return conflict("Undo can't put them back: " + memberName(o) + "’s member record (ID " + o.ID + ", joined " + firstN(o.JoinDate, 10) + ") has the same email now. They may have registered again. If so, keep that record; if not, change its email first.")
 }

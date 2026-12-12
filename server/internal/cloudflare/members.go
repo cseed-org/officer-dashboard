@@ -304,10 +304,38 @@ func (c *Client) UndoBlocker(ctx context.Context, rec MemberRecord) (string, err
 	return "", nil
 }
 
-// CascadeBlocker names a table of other software whose rows D1 would delete or unlink by itself
-// along with a member, "" when there is none. Those rows are in no saved copy.
-func (c *Client) CascadeBlocker(ctx context.Context) (string, error) {
-	res, err := c.Query(ctx, "SELECT name, sql FROM sqlite_master WHERE type='table'")
+// PeopleWithEmails lists the people, other than one, who have any of these emails in D1 now.
+func (c *Client) PeopleWithEmails(ctx context.Context, exceptID string, emails []string) ([]Person, error) {
+	out := []Person{}
+	const most = 50 // D1 takes 100 parameters
+	for len(emails) > 0 {
+		some := emails[:min(len(emails), most)]
+		emails = emails[len(some):]
+		params, marks := []any{exceptID}, []string{}
+		for i, e := range some {
+			params, marks = append(params, strings.ToLower(strings.TrimSpace(e))), append(marks, fmt.Sprintf("?%d", i+2))
+		}
+		in := " IN (" + strings.Join(marks, ",") + ")"
+		res, err := c.Query(ctx, "SELECT * FROM People WHERE person_id<>?1 AND (lower(trim(uw_email))"+in+" OR lower(trim(cs_email))"+in+" OR lower(trim(personal_email))"+in+")", params...)
+		if err != nil {
+			return nil, err
+		}
+		for _, raw := range res[0].Results {
+			var p Person
+			if err := json.Unmarshal(raw, &p); err != nil {
+				return nil, err
+			}
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// SideEffects names what else D1 would do by itself when a member's rows are deleted, "" when
+// nothing: a table of other software whose rows would be deleted or unlinked (they are in no
+// saved copy), or any trigger on the two tables, which could also stop the delete silently.
+func (c *Client) SideEffects(ctx context.Context) (string, error) {
+	res, err := c.Query(ctx, "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE type IN ('table','trigger')")
 	if err != nil {
 		return "", err
 	}
@@ -316,11 +344,19 @@ func (c *Client) CascadeBlocker(ctx context.Context) (string, error) {
 	}
 	for _, raw := range res[0].Results {
 		var table struct {
+			Type string  `json:"type"`
 			Name string  `json:"name"`
+			On   string  `json:"tbl_name"`
 			SQL  *string `json:"sql"`
 		}
 		if err := json.Unmarshal(raw, &table); err != nil {
 			return "", err
+		}
+		if table.Type == "trigger" {
+			if strings.EqualFold(table.On, "People") || strings.EqualFold(table.On, "Membership_submissions") {
+				return "the trigger “" + table.Name + "” on " + table.On, nil
+			}
+			continue
 		}
 		if table.SQL == nil || strings.EqualFold(table.Name, "Membership_submissions") || !strings.Contains(strings.ToLower(*table.SQL), "references") {
 			continue
@@ -341,7 +377,7 @@ func (c *Client) CascadeBlocker(ctx context.Context) (string, error) {
 			switch strings.ToUpper(key.OnDelete) {
 			case "CASCADE", "SET NULL", "SET DEFAULT":
 				if ours {
-					return table.Name, nil
+					return "the table “" + table.Name + "”, whose rows would change too", nil
 				}
 			}
 		}

@@ -190,7 +190,23 @@ func TestAnonymizeMemberEventGuests(t *testing.T) {
 	n := -1
 	err := db.Write(ctx, func(q *Queries) error {
 		var e error
-		n, e = q.AnonymizeMemberEventGuests(ctx, []string{"ada@uw.example", "ada@example.org"})
+		n = 0
+		for _, email := range []string{"ada@uw.example", "ADA@example.org "} {
+			events, err := q.AttendanceByEvent(ctx, email)
+			if err != nil {
+				return err
+			}
+			for _, at := range events {
+				if len(at.Names) != at.Rows || at.Names[0] != "Ada Lovelace" {
+					t.Errorf("%s: %+v", email, at)
+				}
+				changed, err := q.AnonymizeAttendance(ctx, email, at.EventID)
+				if err != nil {
+					return err
+				}
+				n += changed
+			}
+		}
 		return e
 	})
 	if err != nil || n != 3 {

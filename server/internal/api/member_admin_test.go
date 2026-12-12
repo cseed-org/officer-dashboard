@@ -439,7 +439,7 @@ func TestMemberRemoveWhenD1Fails(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := e.post("/api/members/m-priya/restore", map[string]any{}, owner)
-	if r.Status != 502 || !strings.Contains(r.str("error", "message"), "still removed") || !strings.Contains(r.str("error", "message"), "UNIQUE") {
+	if r.Status != 409 || !strings.Contains(r.str("error", "message"), "New Person") {
 		t.Fatalf("undo refused: %d %s", r.Status, r.Raw)
 	}
 	if e.scalar(`SELECT state FROM member_status WHERE person_id='m-priya'`) != "removed" || e.scalar(`SELECT active FROM users WHERE id='user-priya'`) != int64(0) {
@@ -452,10 +452,17 @@ func TestMemberRemoveWhenD1Fails(t *testing.T) {
 	d1.lose = "INSERT INTO People"
 	e.mustOK(e.post("/api/members/m-priya/restore", map[string]any{}, owner))
 	d1.lose = ""
+	// The removal's answer was lost too, so the copy stays until nothing can run late.
+	if e.scalar(`SELECT state FROM member_status WHERE person_id='m-priya'`) != "restored" {
+		t.Fatal("the copy was dropped")
+	}
+	e.clock = e.clock.Add(16 * time.Minute)
+	syncMembers(t, e)
 	unchanged("restored")
 }
 
-// With no answer and no read-back, the record is kept as unconfirmed, and removing again settles it.
+// With no answer and no read-back, the record is kept as unconfirmed, and removing again or
+// undoing it settles it.
 func TestMemberRemoveUnconfirmedCanBeFinished(t *testing.T) {
 	e := newEnv(t)
 	d1 := withD1(t, e)
@@ -475,7 +482,10 @@ func TestMemberRemoveUnconfirmedCanBeFinished(t *testing.T) {
 	if listed(r) != "m-priya" || r.str("removals", 0, "state") != "removing" {
 		t.Fatalf("unconfirmed removal: %s", r.Raw)
 	}
-	expectStatus(t, "undo before it is confirmed", e.post("/api/members/m-priya/restore", map[string]any{}, owner), 409)
+	e.mustOK(e.post("/api/members/m-priya/restore", map[string]any{}, owner))
+	if d1.person("m-priya") != 1 || d1.submissions("m-priya") != 2 {
+		t.Fatal("undone, but the record didn't come back")
+	}
 	e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
 	e.mustOK(e.post("/api/members/m-priya/restore", map[string]any{}, owner))
 	if d1.person("m-priya") != 1 || d1.submissions("m-priya") != 2 {

@@ -36,6 +36,9 @@ type MemberRemovalDTO struct {
 	Accounts []MemberAccountDTO `json:"accounts"`
 	// RegisteredAgainOn is the join date of a different record D1 has under this ID since.
 	RegisteredAgainOn *string `json:"registeredAgainOn"`
+	// Mismatch: "back", D1 has a removed member again as they were; "gone", D1 lacks rows of one
+	// whose removal was undone.
+	Mismatch *string `json:"mismatch"`
 }
 
 // PastRemovalDTO is a removal past its 30 days: only Delete is left.
@@ -58,10 +61,11 @@ type MemberAlumDTO struct {
 // memberTarget is a member the admin actions can act on: current, removed and still kept, or
 // removed so long ago that only their ID is left.
 type memberTarget struct {
-	person cloudflare.Person
-	status *store.MemberStatus // a removal that can still be undone or finished
-	past   *store.MemberStatus // a removal whose 30 days are over
-	listed bool                // in the local directory
+	person   cloudflare.Person
+	status   *store.MemberStatus // a removal that can still be undone or finished
+	restored *store.MemberStatus // undone: an ordinary member, whose copy is kept a little longer
+	past     *store.MemberStatus // a removal whose 30 days are over
+	listed   bool                // in the local directory
 }
 
 func (t memberTarget) state() string {
@@ -106,10 +110,10 @@ func snapshotOf(st store.MemberStatus) (cloudflare.MemberRecord, cloudflare.Pers
 	return rec, p, err
 }
 
-// stillKept: a removal that can be undone, or that D1 never confirmed. The second doesn't run
-// out: its copy may be the only one there is.
+// stillKept: a removal that can be undone, or that D1 never confirmed, or whose Undo isn't sure to
+// last. The last two don't run out: their copy may be the only one there is.
 func stillKept(st store.MemberStatus, now int64) bool {
-	return st.State == store.MemberRemoving || st.State == store.MemberRemoved && st.UndoUntil > now
+	return st.State == store.MemberRemoving || st.State == store.MemberRestored || st.State == store.MemberRemoved && st.UndoUntil > now
 }
 
 // loadMemberTarget finds a current or removed member; ErrNotFound once a removal's 30 days are
@@ -121,11 +125,17 @@ func (s *Server) loadMemberTarget(ctx context.Context, q *store.Queries, id stri
 		return t, err
 	}
 	if err == nil && stillKept(st, s.nowMs()) {
-		t.status = &st
-		_, t.person, err = snapshotOf(st)
-		return t, err
-	}
-	if err == nil {
+		back, err := q.RestoredIsBack(ctx, st)
+		if err != nil {
+			return t, err
+		}
+		if !back {
+			t.status = &st
+			_, t.person, err = snapshotOf(st)
+			return t, err
+		}
+		t.restored = &st
+	} else if err == nil {
 		t.past = &st
 	}
 	t.person, err = q.Member(ctx, id)
@@ -134,7 +144,7 @@ func (s *Server) loadMemberTarget(ctx context.Context, q *store.Queries, id stri
 }
 
 func (c *Ctx) memberRemovalDTO(ctx context.Context, q *store.Queries, p cloudflare.Person, st store.MemberStatus, fresh bool) (MemberRemovalDTO, error) {
-	d := MemberRemovalDTO{PersonID: st.PersonID, State: st.State, RemovedAt: isoMs(st.RemovedAt), UndoUntil: isoMs(st.UndoUntil), RegisteredAgainOn: st.RegisteredAgain}
+	d := MemberRemovalDTO{PersonID: st.PersonID, State: st.State, RemovedAt: isoMs(st.RemovedAt), UndoUntil: isoMs(st.UndoUntil), RegisteredAgainOn: st.RegisteredAgain, Mismatch: st.Mismatch}
 	var err error
 	if d.RemovedBy, err = userName(ctx, q, st.RemovedBy); err != nil {
 		return d, err
@@ -170,6 +180,11 @@ func (c *Ctx) memberRemove() error {
 	if _, err := c.can(auth.EditOfficers); err != nil {
 		return err
 	}
+	// The officer knows an unconfirmed removal's member registered again, and removes that too.
+	var both bool
+	if err := c.jsonBody(func(r *validate.Reader) { both = r.Bool("registeredAgain", false) }); err != nil {
+		return err
+	}
 	d1, unlock, err := c.lockMembers()
 	if err != nil {
 		return err
@@ -183,7 +198,7 @@ func (c *Ctx) memberRemove() error {
 		return conflict("That member is already removed")
 	}
 	operation := auth.UUID()
-	got, err := c.takeFromD1(d1, t, "remove", operation, false)
+	got, err := c.takeFromD1(d1, t, "remove", operation, both)
 	if err != nil {
 		return err
 	}
@@ -210,7 +225,7 @@ func (c *Ctx) memberRemove() error {
 		if err := w.DeleteMember(ctx, st.PersonID); err != nil {
 			return err
 		}
-		return c.audit(ctx, w, "member.removed", "member", st.PersonID, nil, map[string]any{"operation": operation, "undoUntil": isoMs(st.UndoUntil), "accounts": undo.Accounts})
+		return c.audit(ctx, w, "member.removed", "member", st.PersonID, nil, got.logged(map[string]any{"operation": operation, "undoUntil": isoMs(st.UndoUntil), "accounts": undo.Accounts}))
 	})
 	if err != nil {
 		return c.unfinished("removal", err)
@@ -248,11 +263,8 @@ func (c *Ctx) memberRestore() error {
 	if err != nil {
 		return err
 	}
-	switch t.state() {
-	case "":
+	if t.status == nil {
 		return conflict("That member isn't removed")
-	case store.MemberRemoving:
-		return conflict("Cloudflare never confirmed that removal. Remove them again to finish it, then undo it. If Cloudflare still has them, a sync also clears it after 15 minutes.")
 	}
 	undo, err := undoOf(*t.status)
 	if err != nil {
@@ -290,7 +302,12 @@ func (c *Ctx) memberRestore() error {
 		switch {
 		case again:
 			return c.registeredAgain(id, live)
+		case refused && live != nil:
+			return fail(502, "internal", "Cloudflare D1 refused, and already has part of their record. They are still removed here: try Undo again."+d1Reason(remoteErr))
 		case refused:
+			if err := inTheWay(ctx, d1, id, saved, remoteErr); err != nil {
+				return err
+			}
 			return fail(502, "internal", "Cloudflare D1 refused, so they are still removed."+d1Reason(remoteErr))
 		}
 		return fail(502, "internal", "Cloudflare D1 did not confirm the change. They are still removed here; try Undo again.")
@@ -314,7 +331,7 @@ func (c *Ctx) memberRestore() error {
 			if err := c.restoreMemberAccess(ctx, w, undo); err != nil {
 				return err
 			}
-			if err := w.DeleteMemberStatus(ctx, id); err != nil {
+			if err := c.endRemoval(ctx, w, *t.status, undo, *live); err != nil {
 				return err
 			}
 			return c.audit(ctx, w, "member.restored", "member", id, nil, map[string]any{"operation": operation, "accounts": undo.Accounts, "keptNewer": keepNewer})
@@ -327,6 +344,27 @@ func (c *Ctx) memberRestore() error {
 	person.Demographics = nil
 	writeJSON(c.W, 200, map[string]any{"member": person})
 	return nil
+}
+
+// endRemoval forgets a removal that was undone. While a delete D1 never answered can still run,
+// the copy stays instead, as what D1 holds now, until a sync finds it all there (cfsync).
+func (c *Ctx) endRemoval(ctx context.Context, w *store.Queries, st store.MemberStatus, undo memberUndo, live cloudflare.MemberRecord) error {
+	if st.Settled(c.S.nowMs()) {
+		return w.DeleteMemberStatus(ctx, st.PersonID)
+	}
+	raw, err := json.Marshal(live)
+	if err != nil {
+		return err
+	}
+	if st.UnansweredAt == nil {
+		st.UnansweredAt = &st.RemovedAt
+	}
+	st.State, st.Snapshot, st.RegisteredAgain, st.Mismatch = store.MemberRestored, string(raw), nil, nil
+	// Their accounts are back on, so a second Undo has none to turn on.
+	if st.Undo, err = undoText(memberUndo{Accounts: []memberUndoAccount{}, Attendance: undo.Attendance}); err != nil {
+		return err
+	}
+	return w.SaveMemberStatus(ctx, st)
 }
 
 func (c *Ctx) memberDelete() error {
@@ -370,7 +408,7 @@ func (c *Ctx) memberDelete() error {
 	}
 	// Accounts an earlier Remove turned off still count, here and in the log.
 	var undo memberUndo
-	for _, st := range []*store.MemberStatus{t.status, t.past} {
+	for _, st := range []*store.MemberStatus{t.status, t.restored, t.past} {
 		if st != nil {
 			if undo, err = undoOf(*st); err != nil {
 				return err
@@ -382,8 +420,13 @@ func (c *Ctx) memberDelete() error {
 	if err != nil {
 		return err
 	}
+	history, err := c.attendanceOf(d1, id, got.people, undo)
+	if err != nil {
+		return c.unfinished("deletion", err)
+	}
 	ctx, cancel := finishContext(c.Context())
 	defer cancel()
+	left := []AttendanceKeptDTO{}
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
 		revoked, err := c.revokeMemberAccess(ctx, w, id, got.people)
 		if err != nil {
@@ -394,13 +437,13 @@ func (c *Ctx) memberDelete() error {
 				undo.Accounts = append(undo.Accounts, a)
 			}
 		}
-		emails, err := eraseEmails(ctx, w, id, got.people, undo)
-		if err != nil {
+		var guests int
+		if guests, left, err = history.erase(ctx, w, id, undo); err != nil {
 			return err
 		}
-		guests, err := w.AnonymizeMemberEventGuests(ctx, emails)
-		if err != nil {
-			return err
+		rowsLeft := 0
+		for _, l := range left {
+			rowsLeft += l.Rows
 		}
 		if err := w.DeleteMember(ctx, id); err != nil {
 			return err
@@ -413,7 +456,7 @@ func (c *Ctx) memberDelete() error {
 		}
 		// This entry first: the schema lets the older ones be blanked only once it is there. It is
 		// never blanked itself, so it carries the accounts of an earlier Remove too.
-		if err := c.audit(ctx, w, "member.deleted", "member", id, nil, map[string]any{"operation": operation, "eventGuestsAnonymized": guests, "accounts": append([]memberUndoAccount{}, undo.Accounts...)}); err != nil {
+		if err := c.audit(ctx, w, "member.deleted", "member", id, nil, got.logged(map[string]any{"operation": operation, "eventGuestsAnonymized": guests, "attendanceRowsKept": rowsLeft, "accounts": append([]memberUndoAccount{}, undo.Accounts...)})); err != nil {
 			return err
 		}
 		_, err = w.ScrubMemberAudit(ctx, id)
@@ -431,43 +474,129 @@ func (c *Ctx) memberDelete() error {
 	if err != nil {
 		return err
 	}
-	writeJSON(c.W, 200, map[string]any{"ok": true, "access": access, "accounts": accounts})
+	writeJSON(c.W, 200, map[string]any{"ok": true, "access": access, "accounts": accounts, "attendanceKept": left})
 	return nil
 }
 
-// eraseEmails are the emails whose attendance Delete anonymises: the member's own, and the ones
-// their record had before (from the audit log). An email another member's record still uses is
-// that record's. A former email that is now only on someone else's officer account is theirs: a
-// record can have listed it by mistake.
-func eraseEmails(ctx context.Context, q *store.Queries, id string, people []cloudflare.Person, undo memberUndo) ([]string, error) {
+// AttendanceKeptDTO is an email of a deleted member whose rows on past events were left alone.
+// Reason: "in_use", another person has that email; "other_name", the record had it once and the
+// rows carry someone else's name.
+type AttendanceKeptDTO struct {
+	Email  string `json:"email"`
+	Rows   int    `json:"rows"`
+	Reason string `json:"reason"`
+}
+
+// attendance is what Delete looks for on past events. Erasing a name there is for good, so only
+// rows that are surely the member's go.
+type attendance struct {
+	own    []string        // the emails on their record, and on the rows known to be theirs
+	former []string        // the emails their record had before, from the audit log
+	names  []string        // every full name their record had
+	others map[string]bool // the emails of other people in D1 now
+}
+
+// attendanceOf collects that before anything is erased. It asks D1 who else has these emails:
+// the directory can be a day old.
+func (c *Ctx) attendanceOf(d1 *cloudflare.Client, id string, people []cloudflare.Person, undo memberUndo) (attendance, error) {
+	var a attendance
+	ctx, q := c.Context(), c.S.db.Read()
 	attended, err := q.AttendanceEmails(ctx, undo.Attendance)
 	if err != nil {
-		return nil, err
+		return a, err
 	}
-	own := foldEmails(append(personEmails(people...), attended...)...)
+	a.own = foldEmails(append(personEmails(people...), attended...)...)
 	former, err := q.MemberAuditEmails(ctx, id)
 	if err != nil {
-		return nil, err
+		return a, err
 	}
-	others, err := q.OtherMemberEmails(ctx, id)
+	a.former = slices.DeleteFunc(foldEmails(former...), func(e string) bool { return slices.Contains(a.own, e) })
+	names, err := q.MemberAuditNames(ctx, id)
 	if err != nil {
-		return nil, err
+		return a, err
 	}
-	users, err := q.Users(ctx)
+	for _, p := range people {
+		names = append(names, memberName(p), deref(p.PreferredName)+" "+p.LastName)
+	}
+	for _, n := range names {
+		a.names = append(a.names, foldName(n))
+	}
+	d1ctx, cancel := freshContext(ctx, memberEmailsTimeout)
+	defer cancel()
+	others, err := d1.PeopleWithEmails(d1ctx, id, slices.Concat(a.own, a.former))
 	if err != nil {
-		return nil, err
+		return a, err
+	}
+	a.others = map[string]bool{}
+	for _, e := range personEmails(others...) {
+		a.others[e] = true
+	}
+	return a, nil
+}
+
+// foldName folds a name for comparing: case, accents and runs of spaces don't count.
+func foldName(s string) string { return store.Fold(strings.Join(strings.Fields(s), " ")) }
+
+// erase anonymises the member's rows on past events and returns how many guest rows changed, and
+// what it left. An email that another person uses is that person's: in the directory, removed, in
+// D1, or on an officer account that isn't this member's. Under a former email, which the record
+// can have had by mistake, only rows with the member's name go; rows without any name go too,
+// unless somebody else's name turns up under that email.
+func (a attendance) erase(ctx context.Context, w *store.Queries, id string, undo memberUndo) (int, []AttendanceKeptDTO, error) {
+	total, left := 0, []AttendanceKeptDTO{}
+	others, err := w.OtherMemberEmails(ctx, id)
+	if err != nil {
+		return 0, nil, err
+	}
+	removed, err := w.OtherRemovedEmails(ctx, id)
+	if err != nil {
+		return 0, nil, err
+	}
+	for _, e := range foldEmails(removed...) {
+		others[e] = true
+	}
+	users, err := w.Users(ctx)
+	if err != nil {
+		return 0, nil, err
 	}
 	for _, u := range users {
 		emails := accountEmails(u)
-		theirs := slices.ContainsFunc(undo.Accounts, func(a memberUndoAccount) bool { return a.UserID == u.ID }) ||
-			slices.ContainsFunc(emails, func(e string) bool { return slices.Contains(own, e) })
+		theirs := slices.ContainsFunc(undo.Accounts, func(b memberUndoAccount) bool { return b.UserID == u.ID }) ||
+			slices.ContainsFunc(emails, func(e string) bool { return slices.Contains(a.own, e) })
 		if !theirs {
 			for _, e := range emails {
 				others[e] = true
 			}
 		}
 	}
-	return slices.DeleteFunc(foldEmails(append(own, former...)...), func(e string) bool { return others[e] }), nil
+	foreign := func(name string) bool { return !slices.Contains(a.names, foldName(name)) }
+	for i, email := range slices.Concat(a.own, a.former) {
+		events, err := w.AttendanceByEvent(ctx, email)
+		if err != nil {
+			return 0, nil, err
+		}
+		former := i >= len(a.own)
+		stranger := former && slices.ContainsFunc(events, func(e store.EventAttendance) bool { return slices.ContainsFunc(e.Names, foreign) })
+		kept := AttendanceKeptDTO{Email: email, Reason: "other_name"}
+		if others[email] || a.others[email] {
+			kept.Reason = "in_use"
+		}
+		for _, e := range events {
+			if kept.Reason == "in_use" || stranger && (len(e.Names) == 0 || slices.ContainsFunc(e.Names, foreign)) {
+				kept.Rows += e.Rows
+				continue
+			}
+			n, err := w.AnonymizeAttendance(ctx, email, e.EventID)
+			if err != nil {
+				return 0, nil, err
+			}
+			total += n
+		}
+		if kept.Rows > 0 {
+			left = append(left, kept)
+		}
+	}
+	return total, left, nil
 }
 
 // ─── potential alum ───
@@ -569,6 +698,11 @@ func (c *Ctx) removedMembersPage(ctx context.Context, q *store.Queries, f store.
 		if !stillKept(st, c.S.nowMs()) {
 			continue
 		}
+		if back, err := q.RestoredIsBack(ctx, st); err != nil {
+			return nil, nil, 0, err
+		} else if back {
+			continue
+		}
 		_, p, err := snapshotOf(st)
 		if err != nil {
 			return nil, nil, 0, err
@@ -628,7 +762,8 @@ func (c *Ctx) pastRemovals(ctx context.Context, q *store.Queries, f store.Member
 	return out, nil
 }
 
-// unfinishedRemovals counts the removals D1 never confirmed, for the people who can finish them.
+// unfinishedRemovals counts the removals and undos that won't finish by themselves, for the
+// people who can finish them.
 func (c *Ctx) unfinishedRemovals(ctx context.Context, q *store.Queries) (int, error) {
 	if c.canSeeRemoved() != nil {
 		return 0, nil
@@ -713,7 +848,7 @@ func (s *Server) StartMemberUpkeep(ctx context.Context) {
 }
 
 // MemberUpkeep erases the saved copies whose 30 days are over, and reminds the admins once a day
-// while a removal is unfinished: until it is, an officer account may still be on.
+// while a removal or an undo is unfinished.
 func (s *Server) MemberUpkeep(ctx context.Context) {
 	if err := s.expireRemovedMembers(ctx); err != nil {
 		s.log.Error("removed member upkeep failed", "error", err)
@@ -728,5 +863,5 @@ func (s *Server) MemberUpkeep(ctx context.Context) {
 		return
 	}
 	s.removalReminder = now
-	s.cfg.Alerts.Alert(ctx, "member-removal-unfinished", "A member removal was never confirmed by Cloudflare, so an officer account may still be on. Open Members, turn on Show removed, and remove them again to finish it.")
+	s.cfg.Alerts.Alert(ctx, "member-removal-unfinished", "A member removal or its undo isn't finished: Cloudflare and the dashboard disagree, and an officer account may be on or off when it shouldn't be. Open Members, turn on Show removed, and finish it there.")
 }

@@ -96,8 +96,9 @@ func (s *Service) Run(ctx context.Context, actor *string) error {
 	return errors.Join(failures...)
 }
 
-// settleRemovals drops the saved copy of a removal D1 never confirmed, once D1 is shown to hold
-// every row in it. Any other unconfirmed removal keeps its copy and waits for an officer.
+// settleRemovals drops the saved copy of a removal D1 never confirmed, or of one that was undone,
+// once D1 is shown to hold every row in it and no unanswered delete can still run. Any other copy
+// stays and waits for an officer; an undone removal whose rows D1 lacks is flagged at once.
 func (s *Service) settleRemovals(ctx context.Context, actor *string) error {
 	clock := s.Now
 	if clock == nil {
@@ -108,7 +109,8 @@ func (s *Service) settleRemovals(ctx context.Context, actor *string) error {
 		return err
 	}
 	for _, st := range statuses {
-		if st.State != store.MemberRemoving || clock().Sub(time.UnixMilli(st.RemovedAt)) < store.RemovalSettles {
+		restored, settled := st.State == store.MemberRestored, st.Settled(clock().UnixMilli())
+		if !restored && (st.State != store.MemberRemoving || !settled) {
 			continue
 		}
 		var saved cloudflare.MemberRecord
@@ -123,14 +125,28 @@ func (s *Service) settleRemovals(ctx context.Context, actor *string) error {
 		if err != nil {
 			return err
 		}
-		if !lacks.Complete() {
+		if !lacks.Complete() || !settled {
+			if !restored {
+				continue
+			}
+			var mismatch *string
+			if gone := store.MismatchGone; lacks.PersonGone || len(lacks.Missing) > 0 || lacks.Changed > 0 {
+				mismatch = &gone
+			}
+			if err := s.DB.Write(ctx, func(q *store.Queries) error { return q.SetMemberMismatch(ctx, st.PersonID, mismatch) }); err != nil {
+				return err
+			}
 			continue
+		}
+		action := "member.remove_settled"
+		if restored {
+			action = "member.restore_settled"
 		}
 		if err := s.DB.Write(ctx, func(q *store.Queries) error {
 			if err := q.DeleteMemberStatus(ctx, st.PersonID); err != nil {
 				return err
 			}
-			return q.InsertAudit(ctx, store.AuditEntry{ID: auth.UUID(), ActorUserID: actor, Action: "member.remove_settled", EntityType: "member", EntityID: &st.PersonID, CreatedAt: store.Ms(clock().UnixMilli())})
+			return q.InsertAudit(ctx, store.AuditEntry{ID: auth.UUID(), ActorUserID: actor, Action: action, EntityType: "member", EntityID: &st.PersonID, CreatedAt: store.Ms(clock().UnixMilli())})
 		}); err != nil {
 			return err
 		}

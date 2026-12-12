@@ -392,6 +392,9 @@ func (c *Ctx) memberUpdate() error {
 			if e := q.SaveMember(ctx, after); e != nil {
 				return e
 			}
+			if e := q.UpdateKeptMember(ctx, id, result[0].Results[0]); e != nil {
+				return e
+			}
 		}
 		return c.audit(ctx, q, action, "member", id, before, map[string]any{"operation": operation, "auditNote": note, "changes": changes, "member": auditMember})
 	})
