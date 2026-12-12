@@ -1888,8 +1888,8 @@ export const MembersQuery = MembersExportQuery.extend({removed:z.enum(['yes']).o
 export const MemberOfficer = z.object({id:Id,name:z.string(),title:z.string().nullable(),subteams:z.array(z.string()),email:z.string(),memberId:z.string().nullable()});
 /** Where revoking a removed member's Cloudflare Access stands; `message` is the sentence to show. by_hand: the dashboard can't do it (no Access sync, a pending invite, or an email it didn't add). kept: their officer account stays on, so nothing is revoked. */
 export const MemberAccess = z.object({state:z.enum(['none','removed','queued','held','by_hand','kept']),message:z.string()});
-/** An officer account with one of a member's emails. on: Remove and Delete turn it off. shared: it stays on, because another member record uses the same email. off: this removal turned it off. */
-export const MemberAccount = z.object({id:Id,name:z.string(),email:z.string(),state:z.enum(['on','shared','off'])});
+/** An officer account with one of a member's emails. on: Remove and Delete turn it off. shared: it stays on, because another member record uses the same email. off: this removal turned it off. `access`: it has Cloudflare access that the dashboard ends with it. */
+export const MemberAccount = z.object({id:Id,name:z.string(),email:z.string(),state:z.enum(['on','shared','off']),access:z.boolean().default(false)});
 export type MemberAccount = z.infer<typeof MemberAccount>;
 /** A removed member. `removing`: Cloudflare never confirmed it; remove them again or undo it to finish. `restored`: undone, but Cloudflare doesn't hold all of it. `mismatch`: `back`, Cloudflare has a removed member again as they were; `gone`, it lacks rows of a restored one. After `undoUntil` the kept record is erased. `registeredAgainOn`: the join date of a different record Cloudflare has under the same ID since, so Undo, Remove and Delete need `registeredAgain`. */
 export const MemberRemoval = z.object({personId:z.string(),mismatch:z.enum(['back','gone']).nullable().default(null),state:z.enum(['removing','removed','restored']),removedAt:IsoDateTime,removedBy:z.string().nullable(),undoUntil:IsoDateTime,access:MemberAccess,accounts:z.array(MemberAccount).default([]),registeredAgainOn:z.string().nullable().default(null)});
@@ -1910,16 +1910,16 @@ export const MemberRemoveRequest = z.object({registeredAgain:z.boolean().optiona
 export const MemberRemovedResponse = z.object({removal:MemberRemoval});
 /** POST /api/members/:id/restore. `registeredAgain`: keep the newer registration's details and put the rest back. Without it, a newer registration answers 409. */
 export const MemberRestoreRequest = z.object({registeredAgain:z.boolean().optional()});
-/** POST /api/members/:id/delete. `confirmName` is their first and last name, as shown (or their ID, once the name is erased). `registeredAgain`: delete the newer registration too. Without it, one answers 409. */
-export const MemberDeleteRequest = z.object({confirmName:z.string().trim().min(1).max(600),registeredAgain:z.boolean().optional()});
-/** Past event rows Delete leaves alone. `in_use`: another person has that email. `earlier_removal`: another removed member has it, who may be this same person under an older ID. `other_name`: the rows carry someone else's name. `unanswered`: a guest with the member's name (`name`), and nobody said in Needs review whether it is them. */
-export const AttendanceKept = z.object({email:z.string(),name:z.string().default(''),rows:z.number().int(),reason:z.enum(['in_use','earlier_removal','other_name','unanswered'])});
+/** POST /api/members/:id/delete. `confirmName` is their first and last name, as shown (or their ID, once the name is erased). `fingerprint` is the one the delete-preview gave, for the list the officer approved; when Delete would erase something else by now, it answers 409 and erases nothing. `registeredAgain`: delete the newer registration too. Without it, one answers 409. */
+export const MemberDeleteRequest = z.object({fingerprint:z.string().trim().min(1).max(64),confirmName:z.string().trim().min(1).max(600),registeredAgain:z.boolean().optional()});
+/** Past event rows Delete leaves alone. `in_use`: another person has that email. `earlier_removal`: another removed member has it, who may be this same person under an older ID. `other_name`: the rows carry someone else's name. `unanswered`: a guest with the member's name (`name`), and nobody said in Needs review whether it is them. `same_name`: their name, under an email that isn't known to be theirs. `audit_log`: their name in audit log entries about someone else. */
+export const AttendanceKept = z.object({email:z.string(),name:z.string().default(''),rows:z.number().int(),reason:z.enum(['in_use','earlier_removal','other_name','unanswered','same_name','audit_log'])});
 export type AttendanceKept = z.infer<typeof AttendanceKept>;
 /** One line of what Delete erases: what an event, or a file that waits for an answer (`eventId` null), has of the member. `survey`: an answer without a guest row. `otherName`: a name on it was never on their record. */
 export const ErasedVisit = z.object({eventId:z.string().nullable(),eventName:z.string(),startsAt:z.string(),kind:z.enum(['guest','survey','host','file']),names:z.array(z.string()),emails:z.array(z.string()),otherName:z.boolean()});
 export type ErasedVisit = z.infer<typeof ErasedVisit>;
-/** GET /api/members/:id/delete-preview: what Delete would erase on past events now, newest first, and what it would leave. */
-export const MemberDeletePreviewResponse = z.object({erased:z.array(ErasedVisit),kept:z.array(AttendanceKept)});
+/** GET /api/members/:id/delete-preview: what Delete would erase on past events now, newest first, and what it would leave. `fingerprint` stands for this list; Delete needs it. */
+export const MemberDeletePreviewResponse = z.object({erased:z.array(ErasedVisit),kept:z.array(AttendanceKept),fingerprint:z.string()});
 export const MemberDeletedResponse = z.object({ok:z.literal(true),access:MemberAccess,accounts:z.array(MemberAccount).default([]),attendanceKept:z.array(AttendanceKept).default([])});
 export const MemberAlumRequest = z.object({note:z.string().trim().max(500).nullable().optional()});
 export const MemberAlumResponse = z.object({potentialAlum:MemberAlum.nullable()});

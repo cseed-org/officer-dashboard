@@ -236,8 +236,6 @@ type taken struct {
 	// answered is false when D1 was only seen to have nothing left: a row that arrived just before
 	// the delete could then be missing from the copy.
 	answered bool
-	// history is what Delete erases from past events, worked out before anything was deleted.
-	history attendance
 }
 
 // logged adds to an audit entry that D1's answer was lost, so someone can look.
@@ -271,13 +269,6 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 			return out, conflict("Nothing was changed: they registered again since, so they are a current member. Run a sync to see them in the directory.")
 		}
 		out.status, out.answered = *t.past, true
-		undo, err := undoOf(*t.past)
-		if err != nil {
-			return out, err
-		}
-		if out.history, err = c.attendanceOf(d1, id, out.people, undo, true); err != nil {
-			return out, err
-		}
 		return out, c.S.db.Write(ctx, func(w *store.Queries) error {
 			if err := c.canAdminMember(w, 0, 0); err != nil {
 				return err
@@ -370,11 +361,6 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 	out.people = append(append(out.people, person), undo.Versions...)
 	if err := keepVersions(&st, out.people); err != nil {
 		return out, err
-	}
-	if verb == "delete" {
-		if out.history, err = c.attendanceOf(d1, id, out.people, undo, false); err != nil {
-			return out, err
-		}
 	}
 	// On disk before D1 is called: after that, this row may be the only copy of the record.
 	err = c.S.db.WriteDurable(ctx, func(w *store.Queries) error {

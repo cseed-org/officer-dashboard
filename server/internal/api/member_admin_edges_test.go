@@ -85,10 +85,10 @@ func TestMemberRetryRemembersTheNewRegistration(t *testing.T) {
 			} else {
 				fail(e, "member.deleted")
 			}
-			expectStatus(t, "first", e.post("/api/members/m-priya/delete", both, owner), 502)
+			expectStatus(t, "first", e.deleteMember("m-priya", both, owner), 502)
 			p.on(nil)
 			e.exec(`DROP TRIGGER IF EXISTS boom`)
-			r := e.post("/api/members/m-priya/delete", again, owner)
+			r := e.deleteMember("m-priya", again, owner)
 			off(t, e, r)
 			erased(t, e)
 			if len(r.list("accounts")) != 1 {
@@ -111,7 +111,7 @@ func TestMemberRetryRemembersTheNewRegistration(t *testing.T) {
 		if got := fmt.Sprint(e.scalar(`SELECT undo_json FROM member_status`)); strings.Contains(got, "pri.new") || strings.Contains(got, "Newname") {
 			t.Errorf("kept after 30 days: %s", got)
 		}
-		e.mustOK(e.post("/api/members/m-priya/delete", map[string]any{"confirmName": "m-priya"}, owner))
+		e.mustOK(e.deleteMember("m-priya", map[string]any{"confirmName": "m-priya"}, owner))
 		erased(t, e)
 	})
 
@@ -131,12 +131,12 @@ func TestMemberRetryRemembersTheNewRegistration(t *testing.T) {
 			}
 			return false
 		})
-		r := e.post("/api/members/m-priya/delete", both, owner)
+		r := e.deleteMember("m-priya", both, owner)
 		p.on(nil)
 		if r.Status != 502 || !strings.Contains(r.str("error", "message"), "nothing was changed") || d1.person("m-priya") != 1 || savedCopies(e) != before {
 			t.Fatalf("%d %s", r.Status, r.Raw)
 		}
-		off(t, e, e.post("/api/members/m-priya/delete", both, owner))
+		off(t, e, e.deleteMember("m-priya", both, owner))
 		erased(t, e)
 	})
 }
@@ -257,11 +257,11 @@ func TestMemberDeleteNamesAnEarlierRemoval(t *testing.T) {
 	owner = e.owner()
 	d1.exec(priyaNewID)
 	syncMembers(t, e)
-	r := e.mustOK(e.post("/api/members/m-new/delete", map[string]any{"confirmName": "Priya Member"}, owner))
+	r := e.mustOK(e.deleteMember("m-new", map[string]any{"confirmName": "Priya Member"}, owner))
 	if len(r.list("attendanceKept")) != 1 || r.str("attendanceKept", 0, "reason") != "earlier_removal" {
 		t.Errorf("the reason: %s", r.Raw)
 	}
-	r = e.mustOK(e.post("/api/members/m-priya/delete", map[string]any{"confirmName": "Priya Member"}, owner))
+	r = e.mustOK(e.deleteMember("m-priya", map[string]any{"confirmName": "Priya Member"}, owner))
 	if got := fmt.Sprint(e.scalar(`SELECT email FROM event_guests WHERE id='g-1'`)); len(r.list("attendanceKept")) != 0 || !strings.HasSuffix(got, "@removed.invalid") {
 		t.Errorf("deleting both left it: %s %s", got, r.Raw)
 	}
@@ -339,14 +339,14 @@ func TestMemberDeleteWaitsForALostUndo(t *testing.T) {
 	expectStatus(t, "lost undo", e.post("/api/members/m-priya/restore", map[string]any{}, owner), 502)
 	p.on(nil)
 	body := map[string]any{"confirmName": "Priya Member"}
-	r = e.post("/api/members/m-priya/delete", body, owner)
+	r = e.deleteMember("m-priya", body, owner)
 	// The clock starts at 11:00 in Seattle; the Undo was a minute later.
 	if r.Status != 409 || !strings.Contains(r.str("error", "message"), "11:16 AM") || savedCopies(e) == "none" {
 		t.Fatalf("%d %s", r.Status, r.Raw)
 	}
 	d1.later(late)
 	e.clock = e.clock.Add(15 * time.Minute)
-	e.mustOK(e.post("/api/members/m-priya/delete", body, owner))
+	e.mustOK(e.deleteMember("m-priya", body, owner))
 	if d1.person("m-priya") != 0 {
 		t.Error("still in D1")
 	}
@@ -357,5 +357,5 @@ func TestMemberDeleteWaitsForALostUndo(t *testing.T) {
 	owner = e.owner()
 	e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
 	e.mustOK(e.post("/api/members/m-priya/restore", map[string]any{}, owner))
-	e.mustOK(e.post("/api/members/m-priya/delete", body, owner))
+	e.mustOK(e.deleteMember("m-priya", body, owner))
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
@@ -26,7 +27,9 @@ type MemberTrace struct {
 	Names    []string // every full name their record had
 	// Others are the people who also have one of those emails.
 	Others []EmailHolder
-	// Settled: their removal ran out, and SettleAttendance left them only rows that are theirs.
+	// Settled: their removal ran out. Their names are erased, and SettleAttendance filed under them
+	// only rows with their name or none, so the names on those are theirs. No address is theirs
+	// alone any more: it is only known from a row, and somebody else can use it too.
 	Settled bool
 }
 
@@ -42,6 +45,8 @@ const (
 	KeptRemoval    = "earlier_removal" // another removed member has it
 	KeptOtherName  = "other_name"      // the row carries someone else's name
 	KeptUnanswered = "unanswered"      // a guest with their name, and nobody said whether it's them
+	KeptSameName   = "same_name"       // their name, under an email that isn't known to be theirs
+	KeptAuditLog   = "audit_log"       // their name, in an entry about somebody else
 )
 
 // ErasedVisit is one line of what Delete erases: what one event, or one waiting file, has of them.
@@ -53,7 +58,7 @@ type ErasedVisit struct {
 	Kind   string
 	Names  []string
 	Emails []string
-	// OtherName: a name on it isn't one their record had.
+	// OtherName: a name on it isn't one their record had. Never set once their name isn't known.
 	OtherName bool
 }
 
@@ -73,11 +78,14 @@ type ErasePlan struct {
 	Emails []string
 
 	t                   MemberTrace
-	names               map[string]bool
+	names               map[string]bool     // their names
+	members             map[string][]string // every other current member's, with their ids
 	own, strange        map[string]bool
+	claimed             map[string]bool // emails with another current member's name under them
+	known               map[string]bool // every email that is or was theirs: the ones looked under
 	holders             map[string][]EmailHolder
 	rows                []*plannedRow
-	shared              []*guestRow // other people's rows that have one of their old addresses
+	shared              []*guestRow // other people's rows that keep one of their old addresses
 	surveys             []eventEmail
 	luma                []plannedLuma
 	hosts               []plannedHost
@@ -89,6 +97,7 @@ type plannedRow struct {
 	g           *guestRow
 	erase, stay []*registration
 	why         []string // for stay
+	others      bool     // it is another member's, who keeps what stays
 }
 
 type eventEmail struct{ event, email string }
@@ -108,13 +117,13 @@ type plannedFile struct {
 func emailKey(e string) string { return Fold(strings.TrimSpace(e)) }
 
 // theirs says whether something under this email and name is the member's: "" when it is, or why
-// it stays. owned means the row is filed under them.
+// it stays. owned means the row is filed under them. When in doubt it stays.
 func (p *ErasePlan) theirs(email, name string, owned bool) string {
 	key := MatchKey(name)
 	if others := p.holders[email]; len(others) > 0 {
-		// The address alone says nothing. A row filed under them, with their name and not the
-		// other person's, is still theirs.
-		if owned && p.names[key] && !slices.ContainsFunc(others, func(h EmailHolder) bool { return h.Name == "" || MatchKey(h.Name) == key }) {
+		// The address alone says nothing. A row with their name and not the other person's is theirs,
+		// if it is filed under them or the address is one they are known to have.
+		if (owned || p.known[email]) && p.names[key] && !slices.ContainsFunc(others, func(h EmailHolder) bool { return h.Name == "" || MatchKey(h.Name) == key }) {
 			return ""
 		}
 		if slices.ContainsFunc(others, func(h EmailHolder) bool { return !h.Removed }) {
@@ -122,10 +131,22 @@ func (p *ErasePlan) theirs(email, name string, owned bool) string {
 		}
 		return KeptRemoval
 	}
-	if p.own[email] || owned && p.t.Settled || key != "" && p.names[key] || key == "" && !p.strange[email] {
+	own := p.own[email]
+	if key == "" {
+		own = own && !p.claimed[email] || !p.strange[email]
+	} else {
+		own = own && p.members[key] == nil || p.names[key]
+	}
+	if own {
 		return ""
 	}
 	return KeptOtherName
+}
+
+// foreign: the name is there and isn't theirs.
+func (p *ErasePlan) foreign(name string) bool {
+	key := MatchKey(name)
+	return key != "" && !p.names[key]
 }
 
 // erasable: whatever has only this email, and no name, is theirs.
@@ -144,6 +165,9 @@ func (p *ErasePlan) planRow(g *guestRow) *plannedRow {
 	out := &plannedRow{g: g}
 	for _, r := range g.all() {
 		why := p.theirs(r.Email, deref(r.Name), g.MemberID != nil)
+		if why == KeptOtherName && p.t.Settled && g.MemberID != nil && !p.foreign(deref(r.Name)) {
+			why = "" // SettleAttendance knew it was theirs
+		}
 		if why == "" {
 			out.erase = append(out.erase, r)
 		} else {
@@ -249,10 +273,22 @@ func (q *Queries) removedTrace(ctx context.Context, m MemberStatus) (names, emai
 // PlanErase looks up everything past events, waiting files, Needs review and shared audit entries
 // have about a member, and decides what is theirs. It only reads.
 func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, error) {
-	p := &ErasePlan{t: t, names: map[string]bool{}, own: map[string]bool{}, strange: map[string]bool{}, holders: map[string][]EmailHolder{}}
-	for _, n := range t.Names {
-		if k := MatchKey(n); k != "" {
+	p := &ErasePlan{t: t, names: map[string]bool{}, own: map[string]bool{}, strange: map[string]bool{}, claimed: map[string]bool{}, holders: map[string][]EmailHolder{}}
+	named := func(name string) {
+		if k := MatchKey(name); k != "" {
 			p.names[k] = true
+		}
+	}
+	for _, n := range t.Names {
+		named(n)
+	}
+	var err error
+	if p.members, err = q.calledNames(ctx); err != nil {
+		return nil, err
+	}
+	for k, ids := range p.members {
+		if ids = slices.DeleteFunc(ids, func(id string) bool { return id == t.PersonID }); len(ids) == 0 {
+			delete(p.members, k)
 		}
 	}
 	for _, h := range t.Others {
@@ -269,23 +305,37 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 			}
 		}
 	}
-	add(true, t.Own...)
+	add(!t.Settled, t.Own...)
 	add(false, t.Former...)
 	confirmed, err := q.texts(ctx, `SELECT email FROM member_emails WHERE person_id = ?`, t.PersonID)
 	if err != nil {
 		return nil, err
 	}
-	add(true, confirmed...)
+	add(!t.Settled, confirmed...)
 	mine, err := q.guestRows(ctx, `member_id = ?`, t.PersonID)
 	if err != nil {
 		return nil, err
 	}
 	for _, g := range mine {
 		for _, r := range g.all() {
-			add(t.Settled, r.Email)
+			add(false, r.Email)
+			if t.Settled {
+				named(deref(r.Name))
+			}
 		}
-		add(t.Settled, g.former...)
+		add(false, g.former...)
 	}
+	// Visits of theirs went to another member because the address is that member's now. It says
+	// nothing about a guest without a name.
+	moved, err := q.texts(ctx, `SELECT e.value FROM audit_log a, json_each(a.after_json, '$.emails') e WHERE a.action = 'attendance.moved' AND a.entity_type = 'member' AND a.entity_id = ? AND a.after_json IS NOT NULL`, t.PersonID)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range moved {
+		p.strange[emailKey(e)] = true
+	}
+	add(false, moved...)
+	p.known = maps.Clone(look)
 	for e := range look {
 		p.Emails = append(p.Emails, e)
 	}
@@ -301,7 +351,8 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 	if err != nil {
 		return nil, err
 	}
-	if p.shared, err = q.guestRows(ctx, `member_id IS NOT NULL AND member_id <> ?2 AND `+has, emails, t.PersonID); err != nil {
+	others, err := q.guestRows(ctx, `member_id IS NOT NULL AND member_id <> ?2 AND `+has, emails, t.PersonID)
+	if err != nil {
 		return nil, err
 	}
 	type lumaRow struct {
@@ -354,11 +405,12 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 	// An address their record no longer has, or never had, can be someone else's: it is once
 	// another name turns up under it.
 	seen := func(email, name string) {
-		if k := MatchKey(name); k != "" && !p.names[k] {
-			p.strange[emailKey(email)] = true
+		if p.foreign(name) {
+			e := emailKey(email)
+			p.strange[e], p.claimed[e] = true, p.claimed[e] || p.members[MatchKey(name)] != nil
 		}
 	}
-	for _, g := range slices.Concat(mine, nobodys, p.shared) {
+	for _, g := range slices.Concat(mine, nobodys, others) {
 		for _, r := range g.all() {
 			seen(r.Email, deref(r.Name))
 		}
@@ -407,8 +459,8 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 
 	erased, stays := map[eventEmail]bool{}, map[eventEmail]string{}
 	guestIDs := map[[2]string]bool{}
-	for _, g := range slices.Concat(mine, nobodys) {
-		r := p.planRow(g)
+	plan := func(r *plannedRow) {
+		g := r.g
 		p.rows = append(p.rows, r)
 		var names, addresses []string
 		for _, reg := range r.erase {
@@ -434,17 +486,36 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 			show(g.EventID, "guest", true, names, addresses)
 		}
 	}
-	for _, g := range p.shared {
-		for _, r := range g.all() {
-			if _, ok := look[r.Email]; ok {
-				why := p.theirs(r.Email, deref(r.Name), false)
+	for _, g := range slices.Concat(mine, nobodys) {
+		plan(p.planRow(g))
+	}
+	for _, g := range others {
+		r := &plannedRow{g: g, others: true}
+		for _, reg := range g.all() {
+			key := MatchKey(deref(reg.Name))
+			why := p.theirs(reg.Email, deref(reg.Name), false)
+			switch {
+			case !look[reg.Email]:
+				r.stay = append(r.stay, reg)
+			case why == "" && p.names[key] && p.members[key] == nil && !slices.ContainsFunc(t.Others, func(h EmailHolder) bool { return MatchKey(h.Name) == key }):
+				r.erase = append(r.erase, reg) // put there by the address: the name says it is theirs
+			default:
 				if why == "" {
 					why = KeptInUse // somebody's row all the same
 				}
-				stays[eventEmail{g.EventID, r.Email}] = why
-				p.keep(r.Email, "", why)
+				r.stay = append(r.stay, reg)
+				stays[eventEmail{g.EventID, reg.Email}] = why
+				p.keep(reg.Email, "", why)
 			}
 		}
+		if len(r.erase) == 0 {
+			p.shared = append(p.shared, g)
+			continue
+		}
+		staying := r.stay
+		r.stay = nil
+		plan(r)
+		r.stay = staying
 	}
 
 	// Luma can have had them under one more address, on a row that has one of these.
@@ -472,7 +543,11 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 			return nil
 		}
 		p.surveys = append(p.surveys, s)
-		show(s.event, "survey", false, nil, []string{s.email})
+		e := events[s.event]
+		p.Visits = append(p.Visits, ErasedVisit{EventID: &e.ID, EventName: e.Name, StartsAt: e.StartsAt, Kind: "survey", Emails: []string{s.email}})
+		if _, known := line[s]; !known {
+			line[s] = len(p.Visits) - 1
+		}
 		return nil
 	}); err != nil {
 		return nil, err
@@ -480,7 +555,7 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 	for _, l := range luma {
 		at := eventEmail{l.event, l.email}
 		why := p.theirs(l.email, l.name, l.owned)
-		if erased[at] || guestIDs[[2]string{l.event, l.guest}] {
+		if erased[at] && !p.foreign(l.name) || guestIDs[[2]string{l.event, l.guest}] {
 			why = ""
 		}
 		l.erase = why == ""
@@ -500,13 +575,20 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 		p.hosts = append(p.hosts, h.plannedHost)
 		show(h.event, "host", false, []string{h.name}, []string{h.email})
 	}
+	var waiting []namedRow
 	for _, f := range files {
 		v := ErasedVisit{EventName: f.name, StartsAt: f.startAt, Kind: "file"}
 		changed := false
 		stay := f.held
 		stay.Guests = slices.DeleteFunc(slices.Clone(f.held.Guests), func(g GuestIn) bool {
 			e := emailKey(g.Email)
-			if (!look[e] || p.theirs(e, deref(g.Name), false) != "") && (g.LumaGuestID == nil || !slices.Contains(p.ids, *g.LumaGuestID)) {
+			why := p.theirs(e, deref(g.Name), false)
+			if (!look[e] || why != "") && (g.LumaGuestID == nil || !slices.Contains(p.ids, *g.LumaGuestID)) {
+				if look[e] {
+					p.keep(e, "", why)
+				} else {
+					waiting = append(waiting, namedRow{email: e, name: deref(g.Name), rows: 1})
+				}
 				return false
 			}
 			if g.LumaGuestID != nil && strings.TrimSpace(*g.LumaGuestID) != "" {
@@ -518,7 +600,11 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 		})
 		stay.Survey = slices.DeleteFunc(slices.Clone(f.held.Survey), func(r ReflectionIn) bool {
 			e := emailKey(r.Email)
-			if !look[e] || !p.erasable(e) {
+			if !look[e] {
+				return false
+			}
+			if why := p.theirs(e, "", false); why != "" {
+				p.keep(e, "", why)
 				return false
 			}
 			v.add(p, nil, []string{e})
@@ -532,10 +618,13 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 		}
 	}
 	slices.SortStableFunc(p.Visits, func(a, b ErasedVisit) int { return strings.Compare(b.StartsAt, a.StartsAt) })
-	if err := q.planReviews(ctx, p, emails); err != nil {
+	asked, err := q.planReviews(ctx, p, emails)
+	if err != nil {
 		return nil, err
 	}
-	slices.SortStableFunc(p.Kept, func(a, b KeptVisits) int { return strings.Compare(a.Email, b.Email) })
+	if err := q.planNames(ctx, p, waiting, asked); err != nil {
+		return nil, err
+	}
 	slices.Sort(p.ids)
 	p.ids = slices.Compact(p.ids)
 
@@ -549,7 +638,14 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 	 AND NOT (a.entity_type = 'member' AND a.entity_id IS ?1) AND (a.before_json IS NOT NULL OR a.after_json IS NOT NULL)
 	 AND (json_extract(a.before_json,'$.memberId') IS ?1 OR json_extract(a.after_json,'$.memberId') IS ?1
 	  OR EXISTS (SELECT 1 FROM json_tree(json_array(json(a.before_json), json(a.after_json))) t WHERE t.type = 'text' AND lower(trim(t.value)) IN (SELECT value FROM json_each(?2)))) ORDER BY a.created_at, a.id`, t.PersonID, string(raw))
-	return p, err
+	if err != nil {
+		return nil, err
+	}
+	if err := q.planAuditNames(ctx, p, asked); err != nil {
+		return nil, err
+	}
+	slices.SortStableFunc(p.Kept, func(a, b KeptVisits) int { return strings.Compare(a.Email, b.Email) })
+	return p, nil
 }
 
 // add puts names and emails on a line, without blanks and repeats.
@@ -558,7 +654,7 @@ func (v *ErasedVisit) add(p *ErasePlan, names, emails []string) {
 		n = strings.TrimSpace(n)
 		if n != "" && !slices.Contains(v.Names, n) {
 			v.Names = append(v.Names, n)
-			v.OtherName = v.OtherName || !p.names[MatchKey(n)]
+			v.OtherName = v.OtherName || len(p.names) > 0 && !p.names[MatchKey(n)]
 		}
 	}
 	for _, e := range emails {
@@ -568,12 +664,14 @@ func (v *ErasedVisit) add(p *ErasePlan, names, emails []string) {
 	}
 }
 
+// answers are what officers were asked and said about a member, by the guest's email.
+type answers struct{ open, rejected map[string]bool }
+
 // planReviews lists the "is this guest that member?" questions to delete: those about the member,
-// and those with one of their addresses. A guest with their name whom nobody has said is them, or
-// isn't, stays and is named.
-func (q *Queries) planReviews(ctx context.Context, p *ErasePlan, emails string) error {
-	asked, rejected := map[string]bool{}, map[string]bool{}
-	if err := iter(q.q.QueryContext(ctx, `SELECT r.id, r.email, r.guest_name, r.candidate_person_id = ?2, r.status
+// and those with one of their addresses.
+func (q *Queries) planReviews(ctx context.Context, p *ErasePlan, emails string) (answers, error) {
+	said := answers{map[string]bool{}, map[string]bool{}}
+	return said, iter(q.q.QueryContext(ctx, `SELECT r.id, r.email, r.guest_name, r.candidate_person_id = ?2, r.status
 		FROM match_reviews r WHERE r.candidate_person_id = ?2 OR r.email IN (SELECT value FROM json_each(?1)) ORDER BY r.email, r.id`, emails, p.t.PersonID)).each(func(rows *sql.Rows) error {
 		var id, email, name, status string
 		var about bool
@@ -581,46 +679,108 @@ func (q *Queries) planReviews(ctx context.Context, p *ErasePlan, emails string) 
 			return err
 		}
 		if about {
-			asked[email], rejected[email] = true, rejected[email] || status == "rejected"
+			said.open[email] = said.open[email] || status == "pending"
+			said.rejected[email] = said.rejected[email] || status == "rejected"
 		}
 		if about || p.theirs(email, name, false) == "" {
 			p.reviews = append(p.reviews, id)
 		}
 		return nil
-	}); err != nil {
-		return err
-	}
-	already := slices.Clone(p.Kept)
-	said := func(email string) bool {
-		return slices.ContainsFunc(already, func(k KeptVisits) bool { return k.Email == email })
-	}
-	if err := iter(q.q.QueryContext(ctx, `SELECT a.email, coalesce(a.name,''), count(*) FROM attendees a JOIN event_guests g ON g.attendee_id = a.id
-		GROUP BY a.id ORDER BY a.email`)).each(func(rows *sql.Rows) error {
-		k := KeptVisits{Reason: KeptUnanswered}
-		if err := rows.Scan(&k.Email, &k.Name, &k.Rows); err != nil {
-			return err
-		}
-		if (asked[k.Email] || p.names[MatchKey(k.Name)]) && !rejected[k.Email] && !slices.Contains(p.Emails, k.Email) && !said(k.Email) {
-			p.Kept = append(p.Kept, k)
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	// Their name on a visit of another member, under an address that was never theirs.
-	return iter(q.q.QueryContext(ctx, `SELECT email, name FROM event_guests WHERE member_id <> ?1 AND name IS NOT NULL
-		UNION ALL SELECT a.email, a.name FROM event_guest_addresses a JOIN event_guests g ON g.id = a.guest_row_id WHERE g.member_id <> ?1 AND a.former = 0 AND a.name IS NOT NULL`, p.t.PersonID)).each(func(rows *sql.Rows) error {
-		var email, name string
-		if err := rows.Scan(&email, &name); err != nil {
-			return err
-		}
-		key := MatchKey(name)
-		namesake := slices.ContainsFunc(p.holders[email], func(h EmailHolder) bool { return MatchKey(h.Name) == key })
-		if p.names[key] && !namesake && !slices.Contains(p.Emails, email) && !said(email) {
-			p.keep(email, name, KeptInUse)
-		}
-		return nil
 	})
+}
+
+// namedRow is an email and a name somewhere Delete has no reason to erase.
+type namedRow struct {
+	email, name string
+	member      bool // on another member's visit
+	rows        int  // 0 for what only repeats a row
+}
+
+// mayStay says whether their name stays on a row and nothing on the list says so yet. A guest
+// somebody said isn't them, or who has the same name and their own email, is another person.
+func (p *ErasePlan) mayStay(email, name string, asked answers) bool {
+	key := MatchKey(name)
+	return (p.names[key] || asked.open[email]) && !asked.rejected[email] &&
+		!slices.ContainsFunc(p.holders[email], func(h EmailHolder) bool { return MatchKey(h.Name) == key }) &&
+		!slices.ContainsFunc(p.Kept, func(k KeptVisits) bool { return k.Email == email })
+}
+
+// planNames looks for their name everywhere else past events have one, and lists it as staying.
+func (q *Queries) planNames(ctx context.Context, p *ErasePlan, all []namedRow, asked answers) error {
+	if err := iter(q.q.QueryContext(ctx, `SELECT g.email, g.name, g.member_id IS NOT NULL, 1 FROM event_guests g WHERE g.member_id IS NOT ?1 AND g.name IS NOT NULL
+		  AND NOT EXISTS (SELECT 1 FROM event_guest_addresses a WHERE a.guest_row_id = g.id AND a.former = 0)
+		UNION ALL SELECT a.email, a.name, g.member_id IS NOT NULL, 1 FROM event_guest_addresses a JOIN event_guests g ON g.id = a.guest_row_id WHERE g.member_id IS NOT ?1 AND a.former = 0 AND a.name IS NOT NULL
+		UNION ALL SELECT email, name, 0, 1 FROM luma_guests WHERE name IS NOT NULL
+		UNION ALL SELECT email, name, 0, 1 FROM event_luma_hosts WHERE name IS NOT NULL
+		UNION ALL SELECT email, name, 0, 0 FROM attendees WHERE name IS NOT NULL
+		UNION ALL SELECT email, guest_name, 0, 0 FROM match_reviews WHERE candidate_person_id <> ?1`, p.t.PersonID)).each(func(rows *sql.Rows) error {
+		var r namedRow
+		err := rows.Scan(&r.email, &r.name, &r.member, &r.rows)
+		r.email = emailKey(r.email)
+		all = append(all, r)
+		return err
+	}); err != nil {
+		return err
+	}
+	var found []KeptVisits
+	for _, r := range all {
+		why := KeptSameName
+		switch {
+		case !p.mayStay(r.email, r.name, asked):
+			continue
+		case p.known[r.email]:
+			if why = p.theirs(r.email, r.name, false); why == "" {
+				continue // it goes
+			}
+		case r.member:
+			why = KeptInUse
+		case asked.open[r.email]:
+			why = KeptUnanswered
+		}
+		i := slices.IndexFunc(found, func(k KeptVisits) bool { return k.Email == r.email && k.Reason == why })
+		if i < 0 {
+			i, found = len(found), append(found, KeptVisits{Email: r.email, Name: r.name, Reason: why})
+		}
+		found[i].Rows += r.rows
+	}
+	for _, k := range found {
+		k.Rows = max(k.Rows, 1)
+		p.Kept = append(p.Kept, k)
+	}
+	return nil
+}
+
+// planAuditNames does the same for the entries about visits that changed hands, and about
+// attendees: what is theirs by name and address is blanked, and the rest is about somebody else.
+func (q *Queries) planAuditNames(ctx context.Context, p *ErasePlan, asked answers) error {
+	var found []KeptVisits
+	if err := iter(q.q.QueryContext(ctx, `SELECT DISTINCT a.id, json_extract(t.value,'$.email'), json_extract(t.value,'$.name') FROM audit_log a, json_tree(json_array(json(a.before_json), json(a.after_json))) t
+		WHERE a.action IN ('attendee.merged','attendance.moved') AND (a.before_json IS NOT NULL OR a.after_json IS NOT NULL) AND NOT (a.entity_type = 'member' AND a.entity_id IS ?1)
+		 AND t.type = 'object' AND json_extract(t.value,'$.email') IS NOT NULL AND json_extract(t.value,'$.name') IS NOT NULL ORDER BY 2, 1`, p.t.PersonID)).each(func(rows *sql.Rows) error {
+		var id, email, name string
+		if err := rows.Scan(&id, &email, &name); err != nil {
+			return err
+		}
+		switch {
+		case !p.names[MatchKey(name)] || slices.Contains(p.audit, id):
+			return nil
+		case p.known[email] && p.theirs(email, name, false) == "":
+			p.audit = append(p.audit, id)
+			return nil
+		case !p.mayStay(email, name, asked):
+			return nil
+		}
+		i := slices.IndexFunc(found, func(k KeptVisits) bool { return k.Email == email })
+		if i < 0 {
+			i, found = len(found), append(found, KeptVisits{Email: email, Name: name, Reason: KeptAuditLog})
+		}
+		found[i].Rows++
+		return nil
+	}); err != nil {
+		return err
+	}
+	p.Kept = append(p.Kept, found...)
+	return nil
 }
 
 // AuditIDs are the entries filed under somebody else that Erase's caller names in the deletion's
@@ -651,6 +811,22 @@ func (q *Queries) Erase(ctx context.Context, p *ErasePlan, now int64) (int, erro
 	var lost []string // attendees who lost a row
 	for _, r := range p.rows {
 		g := r.g
+		if r.others && len(r.stay) > 0 {
+			// The other member keeps their row; what isn't theirs goes to one of its own first.
+			one := &guestRow{ID: auth.UUID(), EventID: g.EventID, BatchID: g.BatchID, Source: g.Source, CreatedAt: g.CreatedAt, fresh: true}
+			one.registration = *r.erase[0]
+			if len(r.erase) > 1 {
+				one.add(r.erase[1:]...)
+			}
+			for _, reg := range r.erase {
+				g.take(reg.Email)
+			}
+			if err := q.saveGuestRow(ctx, g); err != nil {
+				return 0, err
+			}
+			p.shared = append(p.shared, g)
+			g, r.stay = one, nil
+		}
 		if len(r.erase) == 0 {
 			if g.MemberID != nil {
 				if err := q.releaseRows(ctx, g, r.stay, now); err != nil {
@@ -691,7 +867,11 @@ func (q *Queries) Erase(ctx context.Context, p *ErasePlan, now int64) (int, erro
 			answered = true
 		}
 		g.MemberID, g.AttendeeID, g.Match = nil, nil, "none"
-		if err := q.saveGuestRow(ctx, g); err != nil {
+		save := q.saveGuestRow
+		if g.fresh {
+			save = q.insertGuestRow
+		}
+		if err := save(ctx, g); err != nil {
 			return 0, err
 		}
 		for _, reg := range r.stay {
@@ -793,7 +973,34 @@ func (q *Queries) Erase(ctx context.Context, p *ErasePlan, now int64) (int, erro
 	if err := q.eraseAttendees(ctx, p); err != nil {
 		return 0, err
 	}
+	if err := q.keepApart(ctx, p); err != nil {
+		return 0, err
+	}
 	return n, q.dropUnseenAttendees(ctx, lost)
+}
+
+// keepApart marks the guests who stay under an address another member has too, with a name that
+// isn't that member's: once the address is the other member's alone, it would put them in that
+// member's history.
+func (q *Queries) keepApart(ctx context.Context, p *ErasePlan) error {
+	raw, err := json.Marshal(p.Emails)
+	if err != nil {
+		return err
+	}
+	left, err := q.guestRows(ctx, `member_id IS NULL AND email IN (SELECT value FROM json_each(?))`, string(raw))
+	if err != nil {
+		return err
+	}
+	for _, g := range left {
+		key, holders := MatchKey(deref(g.Name)), p.holders[g.Email]
+		if key == "" || len(holders) == 0 || slices.ContainsFunc(holders, func(h EmailHolder) bool { return MatchKey(h.Name) == key }) {
+			continue
+		}
+		if err := q.Exec(ctx, `INSERT INTO guests_apart(guest_row_id) VALUES(?) ON CONFLICT DO NOTHING`, g.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // eraseAttendees deletes the attendees who were the member. One who keeps rows is somebody else,
@@ -822,7 +1029,7 @@ func (q *Queries) eraseAttendees(ctx context.Context, p *ErasePlan) error {
 			if err := q.Exec(ctx, `DELETE FROM attendees WHERE id = ?`, a.ID); err != nil {
 				return err
 			}
-		} else if len(p.holders[a.Email]) == 0 && p.names[MatchKey(deref(a.Name))] {
+		} else if p.names[MatchKey(deref(a.Name))] && p.theirs(a.Email, deref(a.Name), false) == "" {
 			if err := q.Exec(ctx, `UPDATE attendees SET name = ? WHERE id = ?`, name, a.ID); err != nil {
 				return err
 			}
@@ -870,8 +1077,9 @@ func (q *Queries) fileUnderAttendee(ctx context.Context, g *guestRow, now int64)
 
 // SettleAttendance sorts a member's past events once, when the 30 days of their removal are over
 // and their names and emails are about to be erased: afterwards the rows filed under them are
-// theirs, and no others are known to be. Whatever another person may own is left as it is, for
-// Delete to look at again.
+// theirs, and the names on those are all that says who they were. So only rows with their name, or
+// none, are filed under them. Whatever else another person may own goes to an attendee, where Delete
+// looks at it again.
 func (q *Queries) SettleAttendance(ctx context.Context, t MemberTrace, now int64) error {
 	p, err := q.PlanErase(ctx, t)
 	if err != nil {
@@ -880,9 +1088,12 @@ func (q *Queries) SettleAttendance(ctx context.Context, t MemberTrace, now int64
 	var lost []string
 	for _, r := range p.rows {
 		g := r.g
+		if r.others {
+			continue
+		}
 		if g.MemberID == nil {
 			// From while they were away, or from before anyone knew whose it was.
-			if len(r.stay) > 0 || !p.own[g.Email] {
+			if len(r.stay) > 0 || !p.own[g.Email] || p.foreign(deref(g.Name)) {
 				continue
 			}
 			if g.AttendeeID != nil {
@@ -894,8 +1105,8 @@ func (q *Queries) SettleAttendance(ctx context.Context, t MemberTrace, now int64
 			continue
 		}
 		var others []*registration
-		for i, reg := range r.stay {
-			if r.why[i] == KeptOtherName {
+		for _, reg := range g.all() {
+			if p.foreign(deref(reg.Name)) || p.theirs(reg.Email, deref(reg.Name), true) != "" {
 				c := *reg
 				others = append(others, &c)
 			}
@@ -903,6 +1114,11 @@ func (q *Queries) SettleAttendance(ctx context.Context, t MemberTrace, now int64
 		switch {
 		case len(others) == 0:
 		case len(others) == len(g.all()):
+			// Their own old address goes too, unless it says whose a survey answer is: Delete finds it
+			// by that answer.
+			g.former = slices.DeleteFunc(g.former, func(e string) bool {
+				return p.erasable(e) && !slices.Contains(p.surveys, eventEmail{g.EventID, e})
+			})
 			if err := q.releaseRows(ctx, g, others, now); err != nil {
 				return err
 			}
@@ -919,6 +1135,9 @@ func (q *Queries) SettleAttendance(ctx context.Context, t MemberTrace, now int64
 				}
 			}
 		}
+	}
+	if err := q.keepApart(ctx, p); err != nil {
+		return err
 	}
 	return q.dropUnseenAttendees(ctx, lost)
 }

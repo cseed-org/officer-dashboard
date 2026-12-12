@@ -115,7 +115,7 @@ func TestMemberUndoKeepsTheCopyWhileADeleteCanRunLate(t *testing.T) {
 		undoTwice(t, func(e *testEnv, p *d1Proxy, owner actor) string {
 			e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
 			late := p.dropDeletes(true)
-			expectStatus(e.t.(*testing.T), "unanswered", e.post("/api/members/m-priya/delete", map[string]any{"confirmName": "Priya Member"}, owner), 502)
+			expectStatus(e.t.(*testing.T), "unanswered", e.deleteMember("m-priya", map[string]any{"confirmName": "Priya Member"}, owner), 502)
 			p.on(nil)
 			return *late
 		})
@@ -148,12 +148,12 @@ func TestMemberActionsWhileTheCopyIsKept(t *testing.T) {
 		e.mustOK(e.get("/api/members/m-priya", e.officer()))
 		// Refused: they go back to what they were.
 		d1.refuse, d1.reason = deletePeople, "D1 is busy"
-		expectStatus(t, "refused", e.post("/api/members/m-priya/"+action, map[string]any{"confirmName": "Priya Member"}, owner), 502)
+		expectStatus(t, "refused", e.act("m-priya", action, map[string]any{"confirmName": "Priya Member"}, owner), 502)
 		d1.refuse = ""
 		if got := e.mustOK(e.get("/api/members/m-priya", owner)); got.at("removal") != nil || savedCopies(e) == "none" || d1.submissions("m-priya") != 2 {
 			t.Fatalf("after a refusal: %s", got.Raw)
 		}
-		e.mustOK(e.post("/api/members/m-priya/"+action, map[string]any{"confirmName": "Priya Member"}, owner))
+		e.mustOK(e.act("m-priya", action, map[string]any{"confirmName": "Priya Member"}, owner))
 		if d1.person("m-priya") != 0 || (savedCopies(e) == "none") != (action == "delete") {
 			t.Fatalf("%s: %s", action, savedCopies(e))
 		}
@@ -176,7 +176,7 @@ func TestMemberDeleteLeavesOtherPeoplesAttendance(t *testing.T) {
 		d1.exec(`UPDATE People SET personal_email='plain@uw.example' WHERE person_id='m-priya'`)
 		syncMembers(t, e)
 		e.mustOK(e.post("/api/members/m-plain/remove", map[string]any{}, owner))
-		r := e.mustOK(e.post("/api/members/m-priya/delete", map[string]any{"confirmName": "Priya Member"}, owner))
+		r := e.mustOK(e.deleteMember("m-priya", map[string]any{"confirmName": "Priya Member"}, owner))
 		if is(e, "g-plain") != "plain@uw.example" {
 			t.Error("erased the attendance of a removed member who can still be undone")
 		}
@@ -191,7 +191,7 @@ func TestMemberDeleteLeavesOtherPeoplesAttendance(t *testing.T) {
 		guest(e, "g-p", "priya@uw.example", "Priya Member")
 		e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
 		d1.exec(priyaNewID)
-		e.mustOK(e.post("/api/members/m-priya/delete", map[string]any{"confirmName": "Priya Member"}, owner))
+		e.mustOK(e.deleteMember("m-priya", map[string]any{"confirmName": "Priya Member"}, owner))
 		if is(e, "g-p") != "priya@uw.example" {
 			t.Error("erased the attendance of the new record")
 		}
@@ -208,12 +208,12 @@ func TestMemberDeleteLeavesOtherPeoplesAttendance(t *testing.T) {
 			}
 			return false
 		})
-		expectStatus(t, "delete", e.post("/api/members/m-priya/delete", map[string]any{"confirmName": "Priya Member"}, owner), 502)
+		expectStatus(t, "delete", e.deleteMember("m-priya", map[string]any{"confirmName": "Priya Member"}, owner), 502)
 		if is(e, "g-p") != "priya@uw.example" {
 			t.Error("erased without knowing")
 		}
 		p.on(nil)
-		e.mustOK(e.post("/api/members/m-priya/delete", map[string]any{"confirmName": "Priya Member"}, owner))
+		e.mustOK(e.deleteMember("m-priya", map[string]any{"confirmName": "Priya Member"}, owner))
 		if !strings.HasSuffix(is(e, "g-p"), "@removed.invalid") {
 			t.Error("the second try left it")
 		}
@@ -231,7 +231,7 @@ func TestMemberDeleteLeavesOtherPeoplesAttendance(t *testing.T) {
 		for _, email := range []string{"p.member@home.example", "old.priya@home.example", "blank@home.example", "priya.m@home.example"} {
 			e.mustOK(e.do("PATCH", "/api/members/m-priya", map[string]any{"personal_email": email, "auditNote": "typo"}, owner))
 		}
-		r := e.mustOK(e.post("/api/members/m-priya/delete", map[string]any{"confirmName": "Priya Member"}, owner))
+		r := e.mustOK(e.deleteMember("m-priya", map[string]any{"confirmName": "Priya Member"}, owner))
 		if is(e, "g-pat") != "p.member@home.example" || is(e, "g-pat2") != "p.member@home.example" {
 			t.Error("erased a stranger's attendance")
 		}
@@ -266,11 +266,11 @@ func TestMemberRegisteredAgainWhileUnconfirmed(t *testing.T) {
 	for _, action := range []string{"remove", "delete"} {
 		t.Run(action, func(t *testing.T) {
 			e, d1, owner := start(t)
-			r := e.post("/api/members/m-priya/"+action, map[string]any{"confirmName": "Priya Member"}, owner)
+			r := e.act("m-priya", action, map[string]any{"confirmName": "Priya Member"}, owner)
 			if r.Status != 409 || !strings.Contains(r.str("error", "message"), "registered again") || d1.person("m-priya") != 1 {
 				t.Fatalf("not asked: %d %s", r.Status, r.Raw)
 			}
-			r = e.mustOK(e.post("/api/members/m-priya/"+action, map[string]any{"confirmName": "Priya Member", "registeredAgain": true}, owner))
+			r = e.mustOK(e.act("m-priya", action, map[string]any{"confirmName": "Priya Member", "registeredAgain": true}, owner))
 			if d1.person("m-priya") != 0 {
 				t.Fatal("not removed")
 			}
@@ -317,7 +317,7 @@ func TestMemberRefusedDeleteWritesNothingOldBack(t *testing.T) {
 		d1.exec(`INSERT INTO Membership_submissions VALUES('n1','m-priya','{"new":1}','2026-11-01')`)
 		before := savedCopies(e)
 		d1.refuse, d1.reason = refuse, "D1 is busy"
-		r := e.post("/api/members/m-priya/delete", map[string]any{"confirmName": "Priya Member", "registeredAgain": true}, owner)
+		r := e.deleteMember("m-priya", map[string]any{"confirmName": "Priya Member", "registeredAgain": true}, owner)
 		d1.refuse = ""
 		if r.Status != 502 || !strings.Contains(r.str("error", "message"), "nothing was changed") {
 			t.Fatalf("%d %s", r.Status, r.Raw)
@@ -401,7 +401,7 @@ func TestMemberRemoveRefusesTriggers(t *testing.T) {
 			d1.exec(`CREATE TABLE Site_rsvps(id TEXT PRIMARY KEY, person_id TEXT)`)
 			d1.exec(`INSERT INTO Site_rsvps VALUES('x','m-priya')`)
 			d1.exec(ddl)
-			r := e.post("/api/members/m-priya/"+action, map[string]any{"confirmName": "Priya Member"}, e.owner())
+			r := e.act("m-priya", action, map[string]any{"confirmName": "Priya Member"}, e.owner())
 			if r.Status != 409 || !strings.Contains(r.str("error", "message"), "“"+name+"”") || d1.person("m-priya") != 1 || d1.count(`SELECT count(*) FROM Site_rsvps`) != 1 || savedCopies(e) != "none" {
 				t.Errorf("%s with %s: %d %s", action, name, r.Status, r.Raw)
 			}

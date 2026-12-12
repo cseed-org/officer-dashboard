@@ -12,9 +12,9 @@
 -- unanswered_at is when that delete was sent. mismatch is what the last sync found: 'back', D1
 -- has a removed member again; 'gone', D1 lacks rows of a restored one.
 -- snapshot_json is the member's D1 row and submissions; undo_json is what else Remove changed,
--- and once expired which survey, Luma guest and host rows are theirs (event_guests rows say so
--- themselves, in member_id). registered_again is the join date of a different record D1 has under
--- the same ID since the removal.
+-- and once expired which survey, Luma guest, host and attendee rows have an email of theirs
+-- (event_guests rows say so themselves, in member_id). registered_again is the join date of a
+-- different record D1 has under the same ID since the removal.
 CREATE TABLE member_status (
  person_id TEXT PRIMARY KEY,
  state TEXT NOT NULL CHECK(state IN ('removing','removed','restored','expired')),
@@ -48,6 +48,11 @@ CREATE TABLE erased_hosts (
  host_id TEXT NOT NULL,
  PRIMARY KEY(event_id, host_id)
 ) WITHOUT ROWID;
+--> statement-breakpoint
+-- Guests Delete left under an address that another member has too, with a third person's name on
+-- them. The address alone would put them in that member's history, so it doesn't, unless the name
+-- becomes theirs.
+CREATE TABLE guests_apart (guest_row_id TEXT PRIMARY KEY REFERENCES event_guests(id) ON DELETE CASCADE) WITHOUT ROWID;
 --> statement-breakpoint
 -- Delete erases a member for good, and earlier edits left copies of their record in the audit
 -- log. The log stays append-only with one exception: once a member's deletion is itself in the

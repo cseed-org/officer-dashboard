@@ -283,6 +283,10 @@ func TestEraseRandomHistories(t *testing.T) {
 		}
 		e.want(fmt.Sprint("seed ", seed, ": rows of nobody"), []string{"0"}, `SELECT count(*) FROM event_guests g WHERE member_id='m-ada' OR member_id IS NULL AND attendee_id IS NULL AND email NOT LIKE 'removed-%'
 			OR attendee_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM attendees a WHERE a.id=g.attendee_id)`)
+		// Unless it stays because another member's name is on it, and the list says so.
+		if slices.ContainsFunc(p.Kept, func(k KeptVisits) bool { return k.Email == "m-ada@uw.example" && k.Reason == KeptOtherName }) {
+			continue
+		}
 		e.want(fmt.Sprint("seed ", seed, ": own address"), []string{"0"}, `SELECT (SELECT count(*) FROM event_guests WHERE email='m-ada@uw.example') + (SELECT count(*) FROM event_guest_addresses WHERE email='m-ada@uw.example')
 			+ (SELECT count(*) FROM attendees WHERE email='m-ada@uw.example') + (SELECT count(*) FROM reflections WHERE email='m-ada@uw.example')`)
 		if t.Failed() {

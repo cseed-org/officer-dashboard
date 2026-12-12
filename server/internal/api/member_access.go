@@ -92,12 +92,13 @@ type MemberAccessDTO struct {
 // MemberAccountDTO is an officer account with one of a member's emails, named so the officer can
 // see whose it is before and after. State: "on" is turned off by Remove and Delete; "shared"
 // stays on, because another member record has the same email; "off" was turned off by this
-// removal.
+// removal. Access: it has Cloudflare access, which the Access sync ends once the account is off.
 type MemberAccountDTO struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Email string `json:"email"`
-	State string `json:"state"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Email  string `json:"email"`
+	State  string `json:"state"`
+	Access bool   `json:"access"`
 }
 
 const (
@@ -140,7 +141,7 @@ func linkedAccounts(ctx context.Context, q *store.Queries, id string, emails []s
 }
 
 // memberAccounts lists the officer accounts an action on a member touches, or left alone.
-func memberAccounts(ctx context.Context, q *store.Queries, id string, emails []string, undo memberUndo) ([]MemberAccountDTO, error) {
+func (c *Ctx) memberAccounts(ctx context.Context, q *store.Queries, id string, emails []string, undo memberUndo) ([]MemberAccountDTO, error) {
 	out := []MemberAccountDTO{}
 	add := func(u store.User, state string) {
 		email := deref(u.SchoolEmail)
@@ -149,7 +150,7 @@ func memberAccounts(ctx context.Context, q *store.Queries, id string, emails []s
 				email = deref(e)
 			}
 		}
-		out = append(out, MemberAccountDTO{ID: u.ID, Name: u.Name, Email: email, State: state})
+		out = append(out, MemberAccountDTO{ID: u.ID, Name: u.Name, Email: email, State: state, Access: u.AccessEmail != nil && c.S.cfg.AccessSync != nil})
 	}
 	linked, err := linkedAccounts(ctx, q, id, emails)
 	if err != nil {

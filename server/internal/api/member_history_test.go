@@ -80,7 +80,7 @@ func (e *testEnv) history(id string) string {
 }
 
 func deleteZelda(e *testEnv) reply {
-	return e.post("/api/members/m-zelda/delete", map[string]any{"confirmName": "Zelda Quillfeather"}, e.owner())
+	return e.deleteMember("m-zelda", map[string]any{"confirmName": "Zelda Quillfeather"}, e.owner())
 }
 
 func TestMemberDeleteErasesEveryTable(t *testing.T) {
@@ -169,7 +169,7 @@ func TestMemberDeleteErasesEveryTable(t *testing.T) {
 			if how == "after 30 days" {
 				confirm = "m-zelda"
 			}
-			r := e.mustOK(e.post("/api/members/m-zelda/delete", map[string]any{"confirmName": confirm}, owner))
+			r := e.mustOK(e.deleteMember("m-zelda", map[string]any{"confirmName": confirm}, owner))
 			if len(r.list("attendanceKept")) != 0 {
 				t.Errorf("left: %s", r.Raw)
 			}
@@ -396,7 +396,7 @@ func TestMemberDeleteAsksAboutEveryAddress(t *testing.T) {
 	if n := e.scalar(`SELECT count(*) FROM event_guests WHERE email='cleo@uw.example'`); n != int64(1) {
 		t.Errorf("a new member's visit was erased: %s", r.Raw)
 	}
-	if len(r.list("attendanceKept")) != 2 || r.str("attendanceKept", 0, "reason") != "in_use" || r.str("attendanceKept", 1, "email") != "unknown@mail.example" || r.str("attendanceKept", 1, "reason") != "unanswered" {
+	if len(r.list("attendanceKept")) != 2 || r.str("attendanceKept", 0, "reason") != "in_use" || r.str("attendanceKept", 1, "email") != "unknown@mail.example" || r.str("attendanceKept", 1, "reason") != "same_name" {
 		t.Errorf("left: %s", r.Raw)
 	}
 	if got := e.found("zelda@"); len(got) != 0 {
@@ -420,7 +420,7 @@ func TestMemberDeleteStopsAtAnAddressItDidNotAskAbout(t *testing.T) {
 		return false
 	})
 	r := deleteZelda(e)
-	if !changed || r.Status != 502 {
+	if !changed || r.Status != 409 {
 		t.Fatalf("changed %v: %d %s", changed, r.Status, r.Raw)
 	}
 	if n := e.scalar(`SELECT count(*) FROM event_guests WHERE name='Cleo Marsh' AND email='cleo@uw.example'`); n != int64(1) {
@@ -463,7 +463,7 @@ func TestMemberDeleteAfterThirtyDaysFindsWhatMoved(t *testing.T) {
 	if len(r.list("erased")) != 3 {
 		t.Errorf("the list: %s", r.Raw)
 	}
-	e.mustOK(e.post("/api/members/m-zelda/delete", map[string]any{"confirmName": "m-zelda"}, owner))
+	e.mustOK(e.deleteMember("m-zelda", map[string]any{"confirmName": "m-zelda"}, owner))
 	if got := e.found("zelda@", "quillfeather"); len(got) != 0 {
 		t.Errorf("left: %v", got)
 	}

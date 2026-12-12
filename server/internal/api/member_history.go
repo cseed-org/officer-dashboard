@@ -2,6 +2,9 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"slices"
 
@@ -16,7 +19,9 @@ import (
 // AttendanceKeptDTO is an email whose rows on past events Delete leaves alone. Reason: "in_use",
 // another person has that email; "earlier_removal", another removed member has it, who can be this
 // same person under an older ID; "other_name", the rows carry someone else's name; "unanswered", a
-// guest with the member's name (Name) and nobody said whether it is them.
+// guest with the member's name (Name) and nobody said whether it is them; "same_name", their name
+// under an email that isn't known to be theirs; "audit_log", their name in entries about somebody
+// else.
 type AttendanceKeptDTO struct {
 	Email  string `json:"email"`
 	Name   string `json:"name"`
@@ -138,9 +143,92 @@ func (a attendance) plan(ctx context.Context, q *store.Queries, undo memberUndo)
 	return q.PlanErase(ctx, t)
 }
 
+// deleteList is a plan as the officer sees it. The fingerprint stands for the list they approved:
+// Delete erases that and nothing else. It is never stored.
+type deleteList struct {
+	Erased      []erasedVisitDTO    `json:"erased"`
+	Kept        []AttendanceKeptDTO `json:"kept"`
+	Fingerprint string              `json:"fingerprint"`
+}
+
+func listOf(plan *store.ErasePlan) (deleteList, error) {
+	l := deleteList{Erased: []erasedVisitDTO{}, Kept: []AttendanceKeptDTO{}}
+	for _, v := range plan.Visits {
+		l.Erased = append(l.Erased, erasedVisitDTO{v.EventID, v.EventName, v.StartsAt, v.Kind, append([]string{}, v.Names...), append([]string{}, v.Emails...), v.OtherName})
+	}
+	for _, k := range plan.Kept {
+		l.Kept = append(l.Kept, AttendanceKeptDTO(k))
+	}
+	raw, err := json.Marshal(l)
+	if err != nil {
+		return l, err
+	}
+	sum := sha256.Sum256(raw)
+	l.Fingerprint = hex.EncodeToString(sum[:16])
+	return l, nil
+}
+
+// errListChanged: Delete would erase something else than the officer approved.
+var errListChanged = errors.New("the list of what Delete erases has changed")
+
+// approved is the plan, once it is shown to be the list with this fingerprint.
+func (a attendance) approved(ctx context.Context, q *store.Queries, undo memberUndo, fingerprint string) (*store.ErasePlan, error) {
+	plan, err := a.plan(ctx, q, undo)
+	if err != nil {
+		return nil, err
+	}
+	l, err := listOf(plan)
+	if err == nil && l.Fingerprint != fingerprint {
+		err = errListChanged
+	}
+	return plan, err
+}
+
+// removalUndo is what the member's removals changed and know, the accounts an earlier one turned
+// off included.
+func (t memberTarget) removalUndo() (undo memberUndo, err error) {
+	for _, st := range []*store.MemberStatus{t.status, t.restored, t.past} {
+		if st != nil {
+			if undo, err = undoOf(*st); err != nil {
+				return undo, err
+			}
+		}
+	}
+	return undo, nil
+}
+
+// historyOf collects what Delete goes by, for the list and for Delete alike. unread starts the
+// message for when D1 can't be read.
+func (c *Ctx) historyOf(d1 *cloudflare.Client, t memberTarget, undo memberUndo, unread string) (attendance, error) {
+	people := append([]cloudflare.Person{t.person}, undo.Versions...)
+	if !t.gone() {
+		// Delete goes by what D1 has now, which can be newer than the directory.
+		d1ctx, cancel := freshContext(c.Context(), memberEmailsTimeout)
+		defer cancel()
+		live, err := d1.ReadMember(d1ctx, t.person.ID)
+		if err != nil {
+			return attendance{}, fail(502, "internal", unread+d1Reason(err))
+		}
+		if live != nil {
+			p, err := live.Member()
+			if err != nil {
+				return attendance{}, err
+			}
+			people = append(people, p)
+		}
+	}
+	return c.attendanceOf(d1, t.person.ID, people, undo, t.gone())
+}
+
+// knows says that a version of the person has nothing this wasn't worked out with.
+func (a attendance) knows(p cloudflare.Person) bool {
+	return !slices.ContainsFunc(personEmails(p), func(e string) bool { return !slices.Contains(a.asked, e) }) &&
+		!slices.ContainsFunc(personNames(p), func(n string) bool { return !slices.Contains(a.trace.Names, n) })
+}
+
 // memberDeletePreview lists what Delete would erase on past events, with the names and emails on
 // each, and what it would leave. A row can be filed under the wrong member, and Delete can't be
-// undone, so an officer sees them first.
+// undone, so an officer sees them first, and Delete takes only the list they saw.
 func (c *Ctx) memberDeletePreview() error {
 	if _, err := c.can(auth.EditOfficers); err != nil {
 		return err
@@ -160,51 +248,25 @@ func (c *Ctx) memberDeletePreview() error {
 	if err != nil {
 		return err
 	}
-	people := []cloudflare.Person{t.person}
-	var undo memberUndo
-	for _, st := range []*store.MemberStatus{t.status, t.restored, t.past} {
-		if st != nil {
-			if undo, err = undoOf(*st); err != nil {
-				return err
-			}
-		}
-	}
-	people = append(people, undo.Versions...)
-	if !t.gone() {
-		// Delete goes by what D1 has now, which can be newer than the directory.
-		d1ctx, cancel := freshContext(ctx, memberReadBackTimeout)
-		defer cancel()
-		live, err := svc.Client.ReadMember(d1ctx, id)
-		if err != nil {
-			return fail(502, "internal", "Cloudflare D1 could not be read, so the list of past events can't be made."+d1Reason(err))
-		}
-		if live != nil {
-			p, err := live.Member()
-			if err != nil {
-				return err
-			}
-			people = append(people, p)
-		}
-	}
-	history, err := c.attendanceOf(svc.Client, id, people, undo, t.gone())
+	undo, err := t.removalUndo()
 	if err != nil {
 		return err
 	}
-	var plan *store.ErasePlan
-	if err := c.S.db.ReadTx(ctx, func(q *store.Queries) (err error) {
-		plan, err = history.plan(ctx, q, undo)
+	history, err := c.historyOf(svc.Client, t, undo, "Cloudflare D1 could not be read, so the list of past events can't be made.")
+	if err != nil {
+		return err
+	}
+	var list deleteList
+	if err := c.S.db.ReadTx(ctx, func(q *store.Queries) error {
+		plan, err := history.plan(ctx, q, undo)
+		if err == nil {
+			list, err = listOf(plan)
+		}
 		return err
 	}); err != nil {
 		return err
 	}
-	erased, kept := []erasedVisitDTO{}, []AttendanceKeptDTO{}
-	for _, v := range plan.Visits {
-		erased = append(erased, erasedVisitDTO{v.EventID, v.EventName, v.StartsAt, v.Kind, append([]string{}, v.Names...), append([]string{}, v.Emails...), v.OtherName})
-	}
-	for _, k := range plan.Kept {
-		kept = append(kept, AttendanceKeptDTO(k))
-	}
 	c.W.Header().Set("Cache-Control", "no-store")
-	writeJSON(c.W, 200, map[string]any{"erased": erased, "kept": kept})
+	writeJSON(c.W, 200, list)
 	return nil
 }

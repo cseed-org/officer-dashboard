@@ -155,7 +155,7 @@ func (c *Ctx) memberRemovalDTO(ctx context.Context, q *store.Queries, p cloudfla
 		return d, err
 	}
 	emails := personEmails(append([]cloudflare.Person{p}, undo.Versions...)...)
-	if d.Accounts, err = memberAccounts(ctx, q, p.ID, emails, undo); err != nil {
+	if d.Accounts, err = c.memberAccounts(ctx, q, p.ID, emails, undo); err != nil {
 		return d, err
 	}
 	d.Access, err = c.memberAccess(ctx, q, emails, d.Accounts, undo, fresh)
@@ -380,9 +380,10 @@ func (c *Ctx) memberDelete() error {
 	if _, err := c.can(auth.EditOfficers); err != nil {
 		return err
 	}
-	var confirm string
+	var confirm, seen string
 	var both bool
 	if err := c.jsonBody(func(r *validate.Reader) {
+		seen = r.Str("fingerprint", validate.S{Req: true, Trim: true, Min: 1, Max: 64}).V
 		confirm = r.Str("confirmName", validate.S{Req: true, Trim: true, Min: 1, Max: 600}).V
 		both = r.Bool("registeredAgain", false)
 	}); err != nil {
@@ -428,22 +429,32 @@ func (c *Ctx) memberDelete() error {
 		return conflict("Nothing was changed. Cloudflare never answered a recent Undo and could still make it, which would put them back after you delete them. Try again at " + at.Format("3:04 PM MST") + ".")
 	}
 	// Accounts an earlier Remove turned off still count, here and in the log.
-	var undo memberUndo
-	for _, st := range []*store.MemberStatus{t.status, t.restored, t.past} {
-		if st != nil {
-			if undo, err = undoOf(*st); err != nil {
-				return err
-			}
-		}
+	undo, err := t.removalUndo()
+	if err != nil {
+		return err
 	}
+	// The officer approved one list. Anything else is refused while nothing has changed yet, and
+	// looked at again in the transaction that erases.
+	history, err := c.historyOf(d1, t, undo, "Cloudflare D1 could not be read, so nothing was changed.")
+	if err != nil {
+		return err
+	}
+	if err := c.S.db.ReadTx(c.Context(), func(q *store.Queries) error {
+		_, err := history.approved(c.Context(), q, undo, seen)
+		return err
+	}); errors.Is(err, errListChanged) {
+		return conflict("Nothing was deleted: what Delete erases on past events has changed since the list was made. Check the new list, then confirm again.")
+	} else if err != nil {
+		return err
+	}
+	known := undo
 	operation := auth.UUID()
 	got, err := c.takeFromD1(d1, t, "delete", operation, both)
 	if err != nil {
 		return err
 	}
-	history := got.history
-	if slices.ContainsFunc(personEmails(got.people...), func(e string) bool { return !slices.Contains(history.asked, e) }) {
-		// Their email changed between the question and the delete: ask about the new one too.
+	if slices.ContainsFunc(got.people, func(p cloudflare.Person) bool { return !history.knows(p) }) {
+		// Their record changed between the list and the delete: look under the new details too.
 		if history, err = c.attendanceOf(d1, id, got.people, undo, t.gone()); err != nil {
 			return c.unfinished("deletion", err)
 		}
@@ -461,12 +472,9 @@ func (c *Ctx) memberDelete() error {
 				undo.Accounts = append(undo.Accounts, a)
 			}
 		}
-		plan, err := history.plan(ctx, w, undo)
+		plan, err := history.approved(ctx, w, known, seen)
 		if err != nil {
 			return err
-		}
-		if len(history.unasked(plan)) > 0 {
-			return errors.New("an import gave them another email meanwhile")
 		}
 		guests, err := w.Erase(ctx, plan, c.S.nowMs())
 		if err != nil {
@@ -498,11 +506,14 @@ func (c *Ctx) memberDelete() error {
 		_, err = w.MergeAttendees(ctx, c.auditActor())
 		return err
 	})
+	if errors.Is(err, errListChanged) {
+		return conflict("Cloudflare D1 no longer has their record. Nothing here is erased yet, because what Delete erases on past events changed at the same moment, and an officer account may still be on. Check the new list, then confirm again.")
+	}
 	if err != nil {
 		return c.unfinished("deletion", err)
 	}
 	c.kickMemberAccess()
-	accounts, err := memberAccounts(ctx, c.S.db.Read(), id, personEmails(got.people...), undo)
+	accounts, err := c.memberAccounts(ctx, c.S.db.Read(), id, personEmails(got.people...), undo)
 	if err != nil {
 		return err
 	}
@@ -720,7 +731,7 @@ func (c *Ctx) memberAdminDetail(ctx context.Context, q *store.Queries, t memberT
 			return nil, nil, nil, err
 		}
 		removal, accounts = &d, d.Accounts
-	} else if accounts, err = memberAccounts(ctx, q, t.person.ID, personEmails(t.person), memberUndo{}); err != nil {
+	} else if accounts, err = c.memberAccounts(ctx, q, t.person.ID, personEmails(t.person), memberUndo{}); err != nil {
 		return nil, nil, nil, err
 	}
 	if !c.has(auth.Admin) {

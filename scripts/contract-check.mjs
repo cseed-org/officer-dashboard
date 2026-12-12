@@ -838,7 +838,7 @@ await call('memberUpdate',{who:directorA,params:{id:member.person_id},body:{majo
 await call('memberUpdate',{who:officer,params:{id:member.person_id},body:{major:'Math',auditNote:'Correction'},expect:403});
 await call('membersExport',{who:directorA,csv:true});
 // Member admin: D1 isn't connected here, so Remove, Undo and Delete stop before changing anything.
-for (const [name, body] of [['memberRemove', {}], ['memberRestore', {}], ['memberDeletePreview'], ['memberDelete', {confirmName:'Ada Member'}]]) {
+for (const [name, body] of [['memberRemove', {}], ['memberRestore', {}], ['memberDeletePreview'], ['memberDelete', {confirmName:'Ada Member',fingerprint:'none'}]]) {
   await call(name,{who:syncOwner,params:{id:member.person_id},body,expect:503});
   await call(name,{who:officer,params:{id:member.person_id},body,expect:403});
 }

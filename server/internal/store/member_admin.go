@@ -282,12 +282,14 @@ type AttendanceRow struct {
 }
 
 // attendanceRows is every such row, with an ID that outlives the email. Guest rows aren't here:
-// they say whose they are, and are joined and split, so their IDs don't last.
+// they say whose they are, and are joined and split, so their IDs don't last. An attendee stands
+// for those that aren't filed under the member.
 const attendanceRows = `SELECT 'reflections' AS tbl,id,lower(email) AS email FROM reflections
  UNION ALL SELECT 'luma_guests',event_id||'/'||guest_id,lower(email) FROM luma_guests
- UNION ALL SELECT 'event_luma_hosts',event_id||'/'||host_id,email FROM event_luma_hosts`
+ UNION ALL SELECT 'event_luma_hosts',event_id||'/'||host_id,email FROM event_luma_hosts
+ UNION ALL SELECT 'attendees',id,lower(email) FROM attendees`
 
-// AttendanceRows lists the survey, Luma guest and host rows with any of these emails.
+// AttendanceRows lists the survey, Luma guest, host and attendee rows with any of these emails.
 func (q *Queries) AttendanceRows(ctx context.Context, emails []string) ([]AttendanceRow, error) {
 	out := []AttendanceRow{}
 	for _, email := range emails {

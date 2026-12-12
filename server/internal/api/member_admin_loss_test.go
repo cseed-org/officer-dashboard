@@ -160,7 +160,7 @@ func TestMemberRemoveKeepsTheCopyWhenTheReadBackIsRefused(t *testing.T) {
 				}
 				return deleted
 			})
-			r := e.post("/api/members/m-priya/"+action, map[string]any{"confirmName": "Priya Member"}, owner)
+			r := e.act("m-priya", action, map[string]any{"confirmName": "Priya Member"}, owner)
 			if r.Status != 502 || !strings.Contains(r.str("error", "message"), "did not confirm") {
 				t.Fatalf("%d %s", r.Status, r.Raw)
 			}
@@ -277,9 +277,9 @@ func TestMemberRegisteredAgainNeedsAChoice(t *testing.T) {
 	t.Run("delete", func(t *testing.T) {
 		e, d1, owner := setup(t)
 		body := map[string]any{"confirmName": "Priya Member"}
-		blocked(t, e, d1, e.post("/api/members/m-priya/delete", body, owner))
+		blocked(t, e, d1, e.deleteMember("m-priya", body, owner))
 		body["registeredAgain"] = true
-		e.mustOK(e.post("/api/members/m-priya/delete", body, owner))
+		e.mustOK(e.deleteMember("m-priya", body, owner))
 		if d1.person("m-priya") != 0 || d1.submissions("m-priya") != 0 || e.scalar(`SELECT count(*) FROM member_status`) != int64(0) {
 			t.Fatal("not deleted")
 		}
@@ -409,7 +409,7 @@ func TestMemberRemoveNamesTheAccounts(t *testing.T) {
 		if account(r, "removal", "accounts") != "user-ava off" || r.str("removal", "accounts", 0, "name") != name {
 			t.Fatalf("after: %s", r.Raw)
 		}
-		d := e.mustOK(e.post("/api/members/m-spam/delete", map[string]any{"confirmName": "Spam Signup"}, owner))
+		d := e.mustOK(e.deleteMember("m-spam", map[string]any{"confirmName": "Spam Signup"}, owner))
 		if account(d, "accounts") != "user-ava off" {
 			t.Fatalf("delete: %s", d.Raw)
 		}
@@ -428,7 +428,7 @@ func TestMemberDeleteErasesFormerEmails(t *testing.T) {
 	for _, email := range []string{"ava@uw.example", "priya@new.example"} {
 		e.mustOK(e.do("PATCH", "/api/members/m-priya", map[string]any{"personal_email": email, "auditNote": "asked"}, owner))
 	}
-	e.mustOK(e.post("/api/members/m-priya/delete", map[string]any{"confirmName": "Priya Member"}, owner))
+	e.mustOK(e.deleteMember("m-priya", map[string]any{"confirmName": "Priya Member"}, owner))
 	if got := e.scalar(`SELECT email||coalesce(name,'') FROM event_guests WHERE id='g-old'`).(string); !strings.HasSuffix(got, "@removed.invalid") {
 		t.Errorf("attendance under a former email: %s", got)
 	}
@@ -447,7 +447,7 @@ func TestMemberDeleteAfterRemoveKeepsTheAccounts(t *testing.T) {
 	owner := e.owner()
 	e.exec(`UPDATE users SET school_email='priya@uw.example' WHERE id='user-priya'`)
 	e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
-	e.mustOK(e.post("/api/members/m-priya/delete", map[string]any{"confirmName": "Priya Member"}, owner))
+	e.mustOK(e.deleteMember("m-priya", map[string]any{"confirmName": "Priya Member"}, owner))
 	if got := e.scalar(`SELECT json_extract(after_json,'$.accounts[0].userId')||json_array_length(after_json,'$.accounts') FROM audit_log WHERE entity_id='m-priya' AND action='member.deleted'`); got != "user-priya1" {
 		t.Fatalf("accounts in member.deleted: %v", got)
 	}
@@ -472,7 +472,7 @@ func TestMemberRemoveYourselfIsRefused(t *testing.T) {
 	me := grant(t, e, auth.EditOfficers, auth.DeactivateAccounts)
 	e.exec(`UPDATE users SET school_email='plain@uw.example' WHERE id='user-marcus'`)
 	for _, action := range []string{"remove", "delete"} {
-		r := e.post("/api/members/m-plain/"+action, map[string]any{"confirmName": "Plain O'Member"}, me)
+		r := e.act("m-plain", action, map[string]any{"confirmName": "Plain O'Member"}, me)
 		if r.Status != 409 || !strings.Contains(r.str("error", "message"), "your own") {
 			t.Fatalf("%s: %d %s", action, r.Status, r.Raw)
 		}
@@ -593,10 +593,10 @@ func TestMemberDeleteAfterThirtyDays(t *testing.T) {
 	}
 	expectStatus(t, "undo", e.post("/api/members/m-priya/restore", map[string]any{}, owner), 404)
 	expectStatus(t, "open", e.get("/api/members/m-priya", owner), 404)
-	expectStatus(t, "wrong name", e.post("/api/members/m-priya/delete", map[string]any{"confirmName": "Plain"}, owner), 400)
-	expectStatus(t, "never a member", e.post("/api/members/nobody/delete", map[string]any{"confirmName": "nobody"}, owner), 404)
-	e.mustOK(e.post("/api/members/m-priya/delete", map[string]any{"confirmName": "Priya Member"}, owner))
-	e.mustOK(e.post("/api/members/m-plain/delete", map[string]any{"confirmName": "m-plain"}, editor))
+	expectStatus(t, "wrong name", e.deleteMember("m-priya", map[string]any{"confirmName": "Plain"}, owner), 400)
+	expectStatus(t, "never a member", e.deleteMember("nobody", map[string]any{"confirmName": "nobody"}, owner), 404)
+	e.mustOK(e.deleteMember("m-priya", map[string]any{"confirmName": "Priya Member"}, owner))
+	e.mustOK(e.deleteMember("m-plain", map[string]any{"confirmName": "m-plain"}, editor))
 	if got := e.scalar(`SELECT email||coalesce(name,'') FROM event_guests WHERE id='g-p'`).(string); !strings.HasSuffix(got, "@removed.invalid") {
 		t.Errorf("attendance: %s", got)
 	}
@@ -621,7 +621,7 @@ func TestMemberBackAfterThirtyDays(t *testing.T) {
 	owner = e.owner()
 	e.srv.MemberUpkeep(context.Background())
 	d1.exec(priyaAgain)
-	r := e.post("/api/members/m-priya/delete", map[string]any{"confirmName": "m-priya"}, owner)
+	r := e.deleteMember("m-priya", map[string]any{"confirmName": "m-priya"}, owner)
 	if r.Status != 409 || !strings.Contains(r.str("error", "message"), "Run a sync") || d1.person("m-priya") != 1 {
 		t.Fatalf("deleted a registration nobody has seen: %d %s", r.Status, r.Raw)
 	}

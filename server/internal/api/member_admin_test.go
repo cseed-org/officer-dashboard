@@ -334,7 +334,7 @@ func TestMemberRemovePermissionsAndLinkedAccounts(t *testing.T) {
 	editor := grant(t, e, auth.EditOfficers)
 	// A linked officer account needs Deactivate accounts too, checked before D1 is written.
 	refused(t, "linked account", e.post("/api/members/m-priya/remove", map[string]any{}, editor), "deactivate_accounts")
-	refused(t, "linked account, delete", e.post("/api/members/m-priya/delete", map[string]any{"confirmName": "Priya Member"}, editor), "deactivate_accounts")
+	refused(t, "linked account, delete", e.deleteMember("m-priya", map[string]any{"confirmName": "Priya Member"}, editor), "deactivate_accounts")
 	if d1.person("m-priya") != 1 || e.scalar(`SELECT count(*) FROM member_status`) != int64(0) {
 		t.Fatal("a refused removal changed something")
 	}
@@ -384,7 +384,7 @@ func TestMemberRemoveDuplicateKeepsTheAccount(t *testing.T) {
 	}
 	syncMembers(t, e)
 	e.exec(`INSERT INTO event_guests(id,event_id,email,name) SELECT 'g-dup',id,'priya@uw.example','Priya' FROM events LIMIT 1`)
-	e.mustOK(e.post("/api/members/m-priya-2/delete", map[string]any{"confirmName": "Priya Again"}, e.owner()))
+	e.mustOK(e.deleteMember("m-priya-2", map[string]any{"confirmName": "Priya Again"}, e.owner()))
 	if e.scalar(`SELECT active FROM users WHERE id='user-priya'`) != int64(1) {
 		t.Fatal("removing a duplicate record turned the account off")
 	}
@@ -412,7 +412,7 @@ func TestMemberRemoveWhenD1Fails(t *testing.T) {
 	// Refused after the submissions were already deleted: they are put back.
 	d1.refuse, d1.reason = "DELETE FROM People", "D1 is read-only"
 	for _, action := range []string{"remove", "delete"} {
-		r := e.post("/api/members/m-priya/"+action, map[string]any{"confirmName": "Priya Member"}, owner)
+		r := e.act("m-priya", action, map[string]any{"confirmName": "Priya Member"}, owner)
 		if r.Status != 502 || !strings.Contains(r.str("error", "message"), "nothing was changed") || !strings.Contains(r.str("error", "message"), "D1 is read-only") {
 			t.Fatalf("%s refused: %d %s", action, r.Status, r.Raw)
 		}
@@ -544,9 +544,9 @@ func TestMemberDeleteErases(t *testing.T) {
 		}
 
 		for _, name := range []string{"", "priya member", "Priya"} {
-			expectStatus(t, "wrong name "+name, e.post("/api/members/m-priya/delete", map[string]any{"confirmName": name}, owner), 400)
+			expectStatus(t, "wrong name "+name, e.deleteMember("m-priya", map[string]any{"confirmName": name}, owner), 400)
 		}
-		r := e.mustOK(e.post("/api/members/m-priya/delete", map[string]any{"confirmName": " Priya  Member "}, owner))
+		r := e.mustOK(e.deleteMember("m-priya", map[string]any{"confirmName": " Priya  Member "}, owner))
 		if r.str("access", "state") != "by_hand" { // an officer account, and no Access sync here
 			t.Errorf("access: %s", r.Raw)
 		}
@@ -585,7 +585,7 @@ func TestMemberDeleteErases(t *testing.T) {
 			}
 		}
 		expectStatus(t, "gone", e.get("/api/members/m-priya", owner), 404)
-		expectStatus(t, "deleted twice", e.post("/api/members/m-priya/delete", map[string]any{"confirmName": "Priya Member"}, owner), 404)
+		expectStatus(t, "deleted twice", e.deleteMember("m-priya", map[string]any{"confirmName": "Priya Member"}, owner), 404)
 		syncMembers(t, e)
 		if got := listed(e.mustOK(e.get("/api/members", owner))); got != "m-plain" {
 			t.Errorf("directory after a sync: %q", got)
