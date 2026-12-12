@@ -19,13 +19,14 @@ test('an officer with no permissions sees their own panels only', () => {
 test('each permission adds the panels it can use, and no others', () => {
   const added = (permission: Permission, calendars = true) => ids(person([permission]), calendars).filter((id) => !OWN.includes(id));
   expect(added('organization_settings')).toEqual(['organization', 'club-links']);
-  expect(added('manage_teams')).toEqual(['teams']);
+  // Admin decides what a team may do, so it opens Teams too (the server lets it change the permissions, not the teams).
+  for (const p of ['manage_teams', 'admin'] as const) expect(added(p), p).toEqual(['teams']);
   expect(added('manage_connections')).toEqual(['discord', 'luma', 'officer-calendars', 'connections', 'google-accounts', 'backups', 'install-steps']);
   expect(added('manage_connections', false)).not.toContain('officer-calendars');
   for (const p of ['edit_officers', 'deactivate_accounts', 'invite_officers'] as const) expect(added(p), p).toEqual(['accounts']);
   expect(added('approve_sign_in_changes')).toEqual(['sign-in-list']);
   expect(added('audit_log_and_tokens')).toEqual(['service-tokens', 'audit-log']);
-  for (const p of ['approve_purchases', 'manage_launchpad', 'handles_design', 'admin'] as const) expect(added(p), p).toEqual([]);
+  for (const p of ['approve_purchases', 'manage_launchpad', 'handles_design'] as const) expect(added(p), p).toEqual([]);
 });
 
 test('an owner sees every panel; while organization setup is unfinished, only the connections and install ones', () => {
@@ -39,12 +40,34 @@ test('the search finds panel names and the settings inside them, only among the 
   expect(found('birthday')).toContainEqual(['profile', 'Birthday']);
   expect(found('SMTP')).toEqual([['connections', 'SMTP email']]);
   expect(found('teams')).toContainEqual(['teams', 'Teams']);
+  // The setting called Theme, not the panel whose name starts with it.
+  expect(searchSettings(owner, 'theme')[0]).toMatchObject({ panel: { id: 'appearance' }, label: 'Theme' });
   expect(found('   ')).toEqual([]);
   expect(found('zzz')).toEqual([]);
   const own = visiblePanels(person(), { officerCalendars: true });
   expect(found('SMTP', own)).toEqual([]);
+  // With Admin alone nobody adds, renames or removes a team, so those words aren't offered.
+  const admin = visiblePanels(person(['admin']), { officerCalendars: true });
+  for (const q of ['add team', 'rename team', 'remove team']) {
+    expect(found(q, admin), q).toEqual([]);
+    expect(found(q).map(([id]) => id), q).toContain('teams');
+  }
+  expect(found('approve purchases', admin)).toEqual([['teams', 'Approve purchases']]);
   // What the server lists (the Discord messages) is searched too.
   expect(searchSettings(owner, 'waitlist', { discord: ['Luma waitlist opened'] }).map((h) => [h.panel.id, h.word])).toEqual([['discord', 'Luma waitlist opened']]);
+});
+
+test('the search knows everyday words, and puts what starts with them first', () => {
+  const owner = visiblePanels(person([], { isOwner: true }), { officerCalendars: true });
+  const own = visiblePanels(person(), { officerCalendars: true });
+  const first = (q: string, panels = own) => searchSettings(panels, q)[0]?.panel.id;
+  expect(first('notifications')).toBe('calendar');
+  expect(searchSettings(owner, 'notifications').map((h) => h.panel.id)).toContain('calendar');
+  expect(first('dark mode')).toBe('appearance');
+  expect(first('timezone')).toBe('time-zone');
+  expect(first('club name', owner)).toBe('organization');
+  expect(searchSettings(owner, 'club name')[0]?.label).toBe('Organization name');
+  expect(first('add officer', owner)).toBe('accounts');
 });
 
 test('every address Settings has ever had opens the panel that holds it now', () => {
@@ -67,9 +90,11 @@ test('every address Settings has ever had opens the panel that holds it now', ()
     drive: ['google-accounts', 'drive'], 'org-calendar': ['google-accounts', 'org-calendar'], 'org-google': ['google-accounts', 'org-calendar'],
     backups: ['backups', null], 'sign-in-list': ['sign-in-list', null], 'install-steps': ['install-steps', null], 'step-owner': ['install-steps', 'step-owner'],
     accounts: ['accounts', null], 'service-tokens': ['service-tokens', null], 'audit-log': ['audit-log', null],
-    nonsense: ['profile', null],
+    nonsense: ['profile', null], 
   };
   for (const [target, want] of Object.entries(cases)) expect(at(target), target || '(none)').toEqual(want);
+  // Words every object answers to are no address.
+  for (const target of ['constructor', 'toString', '__proto__']) expect(at(target), target).toEqual(['profile', null]);
 });
 
 test('an address whose panel the person does not have opens Profile and says which one was asked for', () => {

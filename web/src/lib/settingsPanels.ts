@@ -17,8 +17,13 @@ export type PanelId =
   | 'accounts' | 'sign-in-list' | 'service-tokens' | 'audit-log' | 'connections' | 'google-accounts' | 'backups' | 'install-steps';
 export type GroupId = 'me' | 'look' | 'bell' | 'org' | 'admin';
 
-/** A setting the search finds: its label in the panel, or other words for it and then its label. */
-type Word = string | readonly [says: string, label: string];
+/**
+ * What the search finds in a panel: a label there (a setting, a button, a permission in a team's
+ * closed section), or other words for one and then that label, or `#id` for a place without one.
+ * `null` in its place: the words name something done in a menu, a list or a form, so the panel
+ * opens and nothing in it is marked. `needs`: offered only to someone who may do that as well.
+ */
+type Word = string | readonly [says: string, label: string | null, needs?: Permission | 'owner'];
 export interface SettingsPanel {
   id: PanelId;
   group: GroupId;
@@ -41,23 +46,23 @@ export const GROUPS: readonly (readonly [GroupId, string])[] = [
 
 export const PANELS: readonly SettingsPanel[] = [
   { id: 'profile', group: 'me', name: 'Profile', icon: 'user',
-    words: ['Phone', 'Birthday', 'Preferred name', 'Pronouns', 'School email', 'Personal email', 'Title', 'Graduation date', 'LinkedIn', 'Teams', 'Role', 'Start term', 'Discord ID', 'Events hosted', 'Last hosted', ['Sign-in email', 'School email']] },
+    words: ['Phone', 'Birthday', 'Preferred name', 'Pronouns', 'School email', 'Personal email', 'Title', 'Graduation date', 'LinkedIn', 'Teams', ['Role', '#profile-teams'], 'Start term', 'Discord ID', ['Events hosted', '#hosting-stats'], ['Last hosted', '#hosting-stats'], ['Sign-in email', 'School email']] },
   { id: 'time-zone', group: 'me', name: 'Time zone', icon: 'clock', about: 'Times across the dashboard use this.',
-    words: ['Automatic', 'Club default', ['Choose one', 'Choose one'], ['Manual time zone', 'Choose one'], ['Show times in', 'Automatic']] },
+    words: ['Automatic', ['Timezone', 'Automatic'], 'Club default', ['Choose one', 'Choose one'], ['Manual time zone', 'Choose one'], ['Show times in', 'Automatic']] },
   { id: 'agents', group: 'me', name: 'Connected agents', icon: 'sparkle',
     about: 'Your own AI agent can work here for you. It can do what you can do and nothing more, and the audit log shows what it changed.',
     words: ['MCP server URL', 'Claude Code', 'Your agents', ['Cursor', 'MCP server URL'], ['ChatGPT', 'MCP server URL'], ['Disconnect agent', 'Your agents']] },
   { id: 'tour', group: 'me', name: 'Tour and intro', icon: 'play', about: 'These only play again. Your account and setup stay as they are.',
     words: ['Dashboard tour', 'Welcome intro', ['Replay dashboard tour', 'Dashboard tour'], ['Replay welcome intro', 'Welcome intro']] },
   { id: 'appearance', group: 'look', name: 'Theme and spacing', icon: 'sun', about: 'Saved in this browser.',
-    words: ['Theme', 'Light', 'Dark', ['System', 'Same as this device'], 'Spacing', ['Density', 'Spacing'], 'Comfortable', 'Compact', ['Appearance', 'Theme']] },
+    words: ['Theme', 'Light', 'Dark', ['System', 'Same as this device'], ['Dark mode', 'Dark'], 'Spacing', ['Density', 'Spacing'], 'Comfortable', 'Compact', ['Appearance', 'Theme']] },
   { id: 'calendar', group: 'bell', name: 'Calendar invitations', icon: 'calendar', about: 'How club meetings and events reach your calendar.',
-    words: ['Send invitations to', ['Email invitations', 'Email invites'], 'Your own CSEED calendar', ['Meetings', 'How you get CSEED meetings'], ['RSVP', 'Email invites']] },
+    words: [['Send invitations to', '#invitation-address'], ['Email invitations', '#invitation-address'], ['Notifications', '#invitation-address'], 'Your own CSEED calendar', ['Meetings', '#invitation-address'], ['RSVP', '#invitation-address']] },
 
   { id: 'organization', group: 'org', name: 'Club details', icon: 'home', needs: ['organization_settings'],
-    words: ['Organization name', 'Club location', 'Club time zone', ['Club default time zone', 'Club time zone']] },
-  { id: 'teams', group: 'org', name: 'Teams', icon: 'users', about: 'What each team is called and what its members may do.', needs: ['manage_teams'],
-    words: ['Add team', ['Rename team', 'Add team'], ['Remove team', 'Add team'], ...Object.values(TEAM_PERMISSIONS).map(([label]) => label)] },
+    words: ['Organization name', ['Club name', 'Organization name'], 'Club location', 'Club time zone', ['Club default time zone', 'Club time zone']] },
+  { id: 'teams', group: 'org', name: 'Teams', icon: 'users', about: 'What each team is called and what its members may do.', needs: ['manage_teams', 'admin'],
+    words: [['Add team', 'Team name', 'manage_teams'], ['Rename team', null, 'manage_teams'], ['Remove team', null, 'manage_teams'], ...Object.values(TEAM_PERMISSIONS).map(([label]) => label)] },
   { id: 'club-links', group: 'org', name: 'Club links', icon: 'link', about: 'Shown to everyone in the Links card on Home. An empty link isn’t shown.', needs: ['organization_settings'],
     words: ['Club website', 'Notion', 'Google Drive'] },
   { id: 'discord', group: 'org', name: 'Discord messages', icon: 'message', about: 'What the club bot sends, and where. Changes save right away.', needs: ['manage_connections'],
@@ -66,21 +71,21 @@ export const PANELS: readonly SettingsPanel[] = [
     words: ['Plan', 'No Luma', 'Luma Free', 'Luma Plus', ['API key', 'Luma Plus'], ['Webhook', 'Luma Plus']] },
   { id: 'officer-calendars', group: 'org', name: 'Officer calendars', icon: 'calendarDays', needs: ['manage_connections'],
     about: 'Calendars the club keeps for officers who chose one. After someone leaves, theirs is deleted in 30 days.',
-    words: ['Repair calendar', 'Delivery', 'Calendar state'] },
+    words: [['Repair calendar', 'Repair'], ['Delivery', null], ['Calendar state', null]] },
 
   { id: 'accounts', group: 'admin', name: 'Accounts', icon: 'badge', about: 'Who has an account, and when they last signed in.', needs: ['edit_officers', 'deactivate_accounts', 'invite_officers'],
-    words: ['Add officer', 'Officer access', 'Deactivate', 'Reactivate', 'Make co-owner', 'Transfer ownership', 'Last sign-in'] },
+    words: [['Add officer', 'Add officer', 'invite_officers'], ['Officer access', null], ['Deactivate', null, 'deactivate_accounts'], ['Reactivate', null, 'deactivate_accounts'], ['Make co-owner', null, 'owner'], ['Transfer ownership', null, 'owner'], ['Last sign-in', null], ['Copy Discord ID', null]] },
   { id: 'sign-in-list', group: 'admin', name: 'Sign-in list', icon: 'lock', about: 'The dashboard keeps the Cloudflare sign-in list in step with officers.', needs: ['approve_sign_in_changes'],
-    words: ['Cloudflare access', ['Cloudflare Access sync', 'Cloudflare access'], 'Pause sync', ['Resume sync', 'Cloudflare access'], ['Held for review', 'Held for review'], ['Approve changes', 'Held for review'], 'Restore access', 'Take over'] },
+    words: ['Cloudflare access', ['Cloudflare Access sync', 'Cloudflare access'], ['Pause sync', 'Cloudflare access'], ['Resume sync', 'Cloudflare access'], ['Held for review', 'Held for review'], ['Approve changes', 'Held for review'], ['Restore access', null], ['Take over', 'In the group, not managed here', 'owner']] },
   { id: 'service-tokens', group: 'admin', name: 'Service tokens', icon: 'key', about: 'Let a script or bot use the dashboard.', needs: ['audit_log_and_tokens'],
-    words: ['Create token', 'Revoke token', 'Token permissions', 'Token expiry'] },
+    words: ['Create token', ['Revoke token', null], ['Token permissions', null], ['Token expiry', null]] },
   { id: 'audit-log', group: 'admin', name: 'Audit log', icon: 'textLines', about: 'Every change, who made it and when.', needs: ['audit_log_and_tokens'],
-    words: ['History', 'Who', 'Action', 'Since'] },
+    words: [['History', null], 'Who', 'Action', 'Since'] },
   { id: 'connections', group: 'admin', name: 'Connections', icon: 'blocks', about: 'What the dashboard is connected to, and where each one is changed.', needs: ['manage_connections'],
     words: ['Refresh status', 'Discord bot', 'Discord notifications', 'Discord login', 'Bootstrap owner', 'Google OAuth client', 'Google service account', 'Token sealing key',
       'Cloudflare API token', 'D1 backups', 'Access sign-in sync', 'Access verification', 'Cloudflare service tokens', 'SMTP email', 'Agents officers connected', ['All agent connections', 'Agents officers connected'], ['Revoke agent', 'Agents officers connected']] },
   { id: 'google-accounts', group: 'admin', name: 'Google accounts', icon: 'folder', about: 'Where files are stored, and the calendar that sends invitations.', needs: ['manage_connections'],
-    words: ['Google Drive', 'Shared drive folder', 'Club calendar', ['Org Google Calendar', 'Club calendar'], ['Storage', 'Google Drive'], ['Redirect URI', 'Google Drive'], ['Live updates', 'Club calendar']] },
+    words: ['Google Drive', 'Shared drive folder', 'Club calendar', ['Org Google Calendar', 'Club calendar'], ['Storage', 'Google Drive'], ['Setup details', 'Setup details'], ['Redirect addresses', 'Redirect addresses to add to the client'], ['Redirect URI', 'Redirect addresses to add to the client'], ['Live updates', 'Club calendar']] },
   { id: 'backups', group: 'admin', name: 'Backups', icon: 'database', about: 'Encrypted copies of the dashboard’s database.', needs: ['manage_connections'],
     words: ['Last backup', 'Cloudflare D1 backups', 'Google Drive copies', ['Backup schedule', 'Cloudflare D1 backups'], ['Hourly', 'Cloudflare D1 backups'], ['Daily', 'Cloudflare D1 backups'], ['Weekly', 'Google Drive copies'], ['Monthly', 'Google Drive copies']] },
   { id: 'install-steps', group: 'admin', name: 'Install steps', icon: 'server', about: 'What the dashboard can check by itself. Commands run on the server.', needs: ['manage_connections'],
@@ -99,25 +104,29 @@ export function visiblePanels(me: CurrentUser, { officerCalendars }: { officerCa
       (!p.needs || p.needs.some((need) => can(me, need))) &&
       (p.id !== 'officer-calendars' || officerCalendars) &&
       (!(me.isOwner && me.orgSetupRequired) || DURING_SETUP.has(p.id)),
-  );
+  ).map((p) => ({ ...p, words: p.words.filter((w) => typeof w === 'string' || !w[2] || (w[2] === 'owner' ? me.isOwner : can(me, w[2]))) }));
 }
 
-/** `word`: what matched, shown under the panel's name. `label`: the text in the panel to go to; none when the name itself matched. */
+/** `word`: what matched, shown under the panel's name. `label`: the text in the panel to go to; none when the name itself matched, or the words name an action. */
 export interface SettingsHit { panel: SettingsPanel; word: string; label?: string }
 
-/** Panels whose name, or a setting inside them, contains `q`. `extra`: settings the server lists (the Discord messages). */
+/** Panels whose name, or a setting inside them, contains `q`; those where something starts with it come first. `extra`: settings the server lists (the Discord messages). */
 export function searchSettings(panels: readonly SettingsPanel[], q: string, extra: Partial<Record<PanelId, readonly string[]>> = {}): SettingsHit[] {
   const term = q.trim().toLowerCase();
   if (!term) return [];
-  const has = (s: string) => s.toLowerCase().includes(term);
-  return panels.flatMap((panel): SettingsHit[] => {
-    if (has(panel.name)) return [{ panel, word: panel.name }];
-    for (const w of [...panel.words, ...(extra[panel.id] ?? [])]) {
-      const [says, label] = typeof w === 'string' ? [w, w] : w;
-      if (has(says)) return [{ panel, word: says, label }];
-    }
-    return [];
+  const found = panels.flatMap((panel) => {
+    const words: Word[] = [[panel.name, null], ...panel.words, ...(extra[panel.id] ?? [])];
+    const says = words.map((w) => (typeof w === 'string' ? w : w[0]).toLowerCase());
+    // A setting called just that comes before a panel whose name only starts with it ("Theme").
+    const exact = says.indexOf(term);
+    const starts = exact >= 0 ? exact : says.findIndex((s) => s.startsWith(term));
+    const at = starts >= 0 ? starts : says.findIndex((s) => s.includes(term));
+    if (at < 0) return [];
+    const w = words[at]!;
+    const [word, label] = typeof w === 'string' ? [w, w] : w;
+    return [{ starts: starts >= 0, hit: { panel, word, ...(label && { label }) } as SettingsHit }];
   });
+  return [...found.filter((f) => f.starts), ...found.filter((f) => !f.starts)].map((f) => f.hit);
 }
 
 /** Addresses from before the pop-up whose panel has another name now; the rest are in `inConnections` or are panel ids. */
@@ -141,7 +150,7 @@ const ADVANCED: readonly PanelId[] = ['connections', 'sign-in-list', 'tour'];
 const ALSO_SIGN_IN = new Set(['cloudflare-connectors', 'cloudflare-access-sync']);
 
 function locate(target: string): readonly [PanelId, anchor?: string] | null {
-  if (RENAMED[target]) return RENAMED[target];
+  if (Object.hasOwn(RENAMED, target)) return RENAMED[target]!;
   if (IN_CONNECTIONS.has(target) || target.startsWith('connection-')) return ['connections', target];
   if (target.startsWith('step-')) return ['install-steps', target];
   return PANELS.some((p) => p.id === target) ? [target as PanelId] : null;
