@@ -96,18 +96,6 @@ test('an address opens its panel, old addresses included, and a missing permissi
   expect(asked).toEqual([]);
 });
 
-test('closing at /settings leaves the list of panels, which opens them again', async ({ page }) => {
-  await devLoginSkipTour(page, 'officer');
-  await page.goto('/settings#time-zone');
-  await expect(settingsPanel(page, 'time-zone')).toBeVisible();
-  await settingsDialog(page).getByRole('button', { name: 'Close settings' }).last().click();
-  await expect(page).toHaveURL(/\/settings$/);
-  const index = page.getByRole('navigation', { name: 'All settings' });
-  await index.getByRole('link', { name: 'Theme and spacing' }).click();
-  await expect(settingsPanel(page, 'appearance')).toBeVisible();
-  await expect(page).toHaveURL(/\/settings#appearance$/);
-});
-
 test.describe('who has what', () => {
   const MINE = ['profile', 'time-zone', 'agents', 'tour', 'appearance', 'calendar'];
   const people: [who: string, sign: { as?: string; user?: string }, more: string[]][] = [

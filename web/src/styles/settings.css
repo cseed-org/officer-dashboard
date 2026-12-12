@@ -1,5 +1,5 @@
 /*
- * The Settings pop-up (ui/settings) and the index at /settings behind it.
+ * The Settings pop-up (ui/settings).
  *   .st           the dialog: .st-n the list at the left, .st-p one panel at the right
  *   .sr .sl .sadd rows, lists and the line above a list, inside a panel
  * Loaded with the pop-up, so no other page carries it. Closed sections are Fold's (tidy.css).
@@ -26,7 +26,7 @@
 /* Positioned, so labels hidden for screen readers scroll with them and never stretch the pop-up. */
 .st-list, .st-b { position: relative; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent; }
 .st-list { flex: 1; min-height: 0; overflow: auto; padding: 0 12px 12px; }
-.st .st-list h3 { margin: 14px 0 4px; padding: 0 8px; font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--muted); }
+.st .st-list h3 { margin: 10px 0 2px; padding: 0 8px; font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--muted); }
 .st-list ul { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
 .st-list > ul { margin-top: 8px; }
 .st-list button, .st-out {
@@ -39,6 +39,7 @@
 .st-list button:hover, .st-out:hover, .st-list [aria-current] { background: var(--hover); }
 .st-list [aria-current] { font-weight: 600; }
 .st-list [aria-current] .icon { color: var(--text); }
+.st-list button { scroll-margin-block: 44px; }
 .st :is(.st-list button, .st-out):focus-visible { outline-offset: -2px; box-shadow: none; }
 .st-list .count-badge { min-width: 18px; height: 18px; padding: 0 5px; font-size: 11px; }
 .st-none { margin: 16px 8px; color: var(--muted); overflow-wrap: anywhere; }
@@ -114,6 +115,8 @@
 
 /* ---------- A setting in a row, and lists ---------- */
 .sr { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 48px; padding: 8px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+/* The closed section after the two accounts has its own line. */
+.st-google .sr:last-child { border-bottom: 0; }
 .sr-t { display: grid; gap: 1px; min-width: 0; }
 .st :is(.sr, .sl) b { font-weight: 500; }
 .sr-t > span { font-size: 12px; line-height: 17px; color: var(--muted); overflow-wrap: anywhere; }
@@ -131,12 +134,13 @@
 .sl-m > .is-error { color: var(--negative); }
 .sl em { margin-left: 6px; font-size: 12px; font-style: normal; font-weight: 400; color: var(--muted); }
 .sl code, .sl .mono { font-size: 12px; }
-.sl .people-title + .copy-text::before { margin-left: 4px; }
 .sl-t { flex: none; max-width: 45%; font-size: 12px; line-height: 16px; color: var(--muted); text-align: right; }
 .sl-x { flex: none; width: 32px; }
 .sl > li > :is(.btn, .badge) { flex: none; }
 .st .sl .linkish { flex: none; min-height: 28px; padding: 0 4px; font-size: 12px; }
-.sl .audit-entity { margin-left: 4px; font-size: 12px; }
+.sl .audit-entity { margin: 0; color: inherit; text-decoration: none; }
+.sl .audit-entity:hover { text-decoration: underline; }
+.audit-row .sl-t { font-variant-numeric: tabular-nums; }
 /* Over a list: what finds in it, and what adds to it. */
 .sadd { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
 .sadd > :is(.input, .st-search) { flex: 1; min-width: 0; }
@@ -214,14 +218,11 @@
 .st [data-access-sync] :is(h4, h5) { margin: 0; font-size: 13px; }
 .st .fold-content > .stack { gap: 8px; }
 .st .st-google .notice { line-height: 19px; }
-
-/* ---------- The page behind it ---------- */
-.st-index { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 24px; max-width: 960px; }
-.st-index h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; letter-spacing: 0; }
-.st-index ul { display: grid; gap: 1px; margin: 0 -8px; padding: 0; list-style: none; }
-.st-index a { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px 8px; border-radius: var(--radius-control); color: var(--text); text-decoration: none; }
-.st-index a:hover { background: var(--hover); }
-.st-index .icon { color: var(--muted); }
+.st .st-google .snote { margin-top: 6px; }
+.smeter { height: 6px; border-radius: 3px; background: var(--line); overflow: clip; }
+.smeter i { display: block; height: 100%; border-radius: inherit; background: var(--brand); }
+/* More of the list under the edge: it fades out there until the end is reached. */
+.st-list[data-more] { mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent); }
 
 /* ---------- Tablet ---------- */
 @media (max-width: 860px) and (min-width: 768px) {
@@ -238,9 +239,6 @@
   .st[data-at='panel'] .st-n, .st[data-at='list'] .st-p { display: none; }
   .st-n { padding: 0; border: 0; background: var(--surface); }
   .st .st-unfinished { display: block; flex: none; margin: 8px 16px 4px; }
-  /* No room for both on one line: the ID goes under the title, without the dot between them. */
-  .sl .people-title { display: block; }
-  .sl .people-title + .copy-text::before { content: none; }
   .st-n > header { display: flex; align-items: center; justify-content: space-between; padding: 8px 6px 4px 16px; }
   .st .st-n > header h2 { margin: 0; font-size: 1.375rem; }
   .st :is(.st-n > header, .st-h) .icon-btn { width: 44px; height: 44px; }

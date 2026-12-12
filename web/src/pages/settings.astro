@@ -1,9 +1,7 @@
 ---
 import '../styles/settings.css';
 import AppLayout from '../layouts/AppLayout.astro';
-import SettingsPage from '../ui/pages/SettingsPage';
 ---
 
-<AppLayout title="Settings" page="settings">
-  <SettingsPage client:load />
-</AppLayout>
+<!-- Nothing here: SettingsHost opens the pop-up at once, at the part the address names, and closing it goes to Home. -->
+<AppLayout title="Settings" page="settings" />

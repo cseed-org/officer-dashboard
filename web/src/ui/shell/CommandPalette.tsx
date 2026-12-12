@@ -5,7 +5,7 @@ import { fmtEventDate, formatCents, STATUS_LABEL } from '../../lib/format';
 import { navigate } from '../../lib/nav';
 import { href, type AdminTab } from '../../lib/routes';
 import { sanitizeResults } from '../../lib/search';
-import { openSettings, settingsRequest } from '../../lib/settingsOpen';
+import { leaveSettings, openSettings, settingsRequest } from '../../lib/settingsOpen';
 import { can, useMe, type CurrentUser } from '../../lib/session';
 import { Icon } from '../components/Icon';
 
@@ -148,7 +148,7 @@ export default function CommandPalette() {
     ref.current?.close();
     const settings = settingsRequest(item.href);
     if (settings) openSettings(settings);
-    else navigate(item.href);
+    else leaveSettings(() => navigate(item.href)); // the result is on the page, so Settings closes over it
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.isComposing || e.keyCode === 229) return; // IME candidate selection, not a command

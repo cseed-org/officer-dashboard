@@ -29,6 +29,18 @@ export function takeSettingsRequest(): SettingsRequest | null {
   return r;
 }
 
+type Leave = (go: () => void) => void;
+let leave: Leave | null = null;
+/** The open pop-up's own way out, which holds at the bar while something isn't saved. Returns the release. */
+export function onLeaveSettings(f: Leave): () => void {
+  leave = f;
+  return () => {
+    if (leave === f) leave = null;
+  };
+}
+/** Go somewhere on the page behind: the pop-up closes first when it is open. */
+export const leaveSettings: Leave = (go) => (leave ? leave(go) : go());
+
 /** What a link asks for when it leads to Settings (`/settings#teams`, an old `/officers?tab=audit`), or null. */
 export function settingsRequest(link: string | URL): SettingsRequest | null {
   const from = new URL(link, location.href);
