@@ -46,11 +46,14 @@ for (const theme of ['light', 'dark'] as const) {
 
     await page.goto('/officers');
     await settle(page);
-    await page.getByRole('button', { name: 'My profile', exact: true }).click();
+    const { user } = await (await page.request.get('/api/me')).json();
+    await page.locator(`[data-officer="${user.id}"] .person-name`).click();
+    await page.getByRole('button', { name: 'Edit my profile', exact: true }).click();
     const own = page.locator('#own-profile');
     if (!(await own.locator('details').evaluate((el) => (el as HTMLDetailsElement).open))) await own.locator('summary').click();
     await check(page, own.locator('[data-profile-form]'), 'my-profile', theme);
     await own.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.locator('#profile').getByRole('button', { name: 'Close', exact: true }).click();
 
     await page.locator('[data-officer="user-director"]').getByRole('button').first().click();
     await page.getByRole('tab', { name: 'Manage', exact: true }).click();
@@ -72,8 +75,9 @@ for (const theme of ['light', 'dark'] as const) {
     await invite.locator('#inv-team input:not(:disabled)').first().check();
     await invite.locator('[data-send-invite]').click();
     await page.locator('dialog[open]').getByRole('button', { name: 'Done', exact: true }).click();
-    await page.getByRole('tab', { name: 'Invites', exact: true }).click();
-    await page.locator(`[data-invite="${id}"] [data-invite-edit]`).click();
+    await page.getByRole('tab', { name: /^Invites/ }).click();
+    await page.locator(`[data-invite="${id}"]`).getByRole('button', { name: /^More for/ }).click();
+    await page.getByRole('menuitem', { name: 'Edit details' }).click();
     await check(page, page.locator('[data-invite-edit-form]'), 'invite-edit', theme);
   });
 }

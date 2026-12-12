@@ -3,8 +3,13 @@ import AppLayout from '../layouts/AppLayout.astro';
 import OfficersPage from '../ui/pages/OfficersPage';
 import '../styles/officers.css';
 import '../styles/access-sync.css';
+import '../styles/tidy-people.css';
 ---
 
-<AppLayout title="Officers" page="officers">
+<AppLayout title="Officers" page="officers" customHeader>
+  <header class="page-header page-header--tidy">
+    <h1>Officers</h1>
+    <div class="page-actions" id="officers-page-actions"></div>
+  </header>
   <OfficersPage client:load />
 </AppLayout>

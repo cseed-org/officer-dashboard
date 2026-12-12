@@ -34,7 +34,7 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   const id = inviteeId();
   await devLogin(page, 'coordinator');
   await invite(page, 'Robin Park', id);
-  await page.getByRole('tab', { name: 'Invites', exact: true }).click();
+  await page.getByRole('tab', { name: /^Invites/ }).click();
   await expect(page.locator(`[data-invite="${id}"]`)).toContainText('Awaiting sign-in');
 
   // Inviting an existing account is refused with a clear reason.
@@ -47,6 +47,7 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   await d.locator('[data-send-invite]').click();
   await expect(d.getByRole('alert')).toContainText('already belongs to');
   await d.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Discard changes' }).click();
 
   // Sign in as the invitee: their account is created and onboarding starts.
   await page.context().clearCookies();
@@ -112,7 +113,7 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   await page.keyboard.press('Escape');
   // Only owners can manage another owner. The coordinator also gets the sign-in attention
   // list, which names Sam too, so open him from the directory.
-  await page.getByRole('region', { name: 'Board Members directory' }).getByRole('button', { name: 'Sam Rivera' }).click();
+  await page.getByRole('table', { name: 'Board Members directory' }).getByRole('button', { name: 'Sam Rivera' }).click();
   await expect(openDialog(page)).toContainText('Sam Rivera');
   await expect(openDialog(page).getByRole('tab', { name: 'Manage', exact: true })).toHaveCount(0);
   await expect(openDialog(page).getByRole('button', { name: 'Deactivate officer' })).toHaveCount(0);
@@ -133,12 +134,12 @@ test('the team filter matches any of a person’s teams', async ({ page }) => {
   await devLogin(page, 'officer');
   await page.goto('/officers');
   await settle(page);
-  const pills = page.getByRole('group', { name: 'Team', exact: true });
+  const team = page.getByLabel('Team', { exact: true });
   const section = page.locator('[data-section="officers"]');
-  await pills.getByRole('button', { name: 'Events', exact: true }).click();
+  await team.selectOption({ label: 'Events' });
   await expect(section.getByRole('button', { name: 'Ava Romero' }).first()).toBeVisible();
   await expect(section.getByRole('button', { name: 'Priya Shah' }).first()).toBeVisible();
-  await pills.getByRole('button', { name: 'Build', exact: true }).click();
+  await team.selectOption({ label: 'Build' });
   await expect(section.getByRole('button', { name: 'Ava Romero' }).first()).toBeVisible();
   await expect(section.getByRole('button', { name: 'Priya Shah' })).toHaveCount(0);
 });
@@ -172,15 +173,15 @@ test('Board Members shows Officers, Club Support Contacts and Ex-Officers', asyn
     const officers = page.locator('[data-section="officers"]');
     const support = page.locator('[data-section="club-support"]');
     const ex = page.locator('[data-section="ex-officers"]');
-    await expect(officers.getByRole('heading', { name: 'Officers', exact: true })).toBeVisible();
+    await expect(officers.getByRole('button', { name: /^Officers/ })).toBeVisible();
     await expect(officers).toContainText('Sam Rivera');
     await expect(officers).not.toContainText('Priya Shah');
-    await expect(support.getByRole('heading', { name: 'Club Support Contacts' })).toBeVisible();
+    await expect(support.getByRole('button', { name: /^Club support contacts/ })).toBeVisible();
     await expect(support).toContainText(name);
     await expect(support).not.toContainText('Plain ');
     // The contact links sit in a column that phones fold into the drawer, so check presence.
     await expect(support.locator('a[aria-label="adviser@example.org"]')).toHaveAttribute('href', 'mailto:adviser@example.org');
-    await expect(ex.getByRole('heading', { name: 'Ex-Officers' })).toBeVisible();
+    await expect(ex.getByRole('button', { name: /^Former officers/ })).toBeVisible();
     await expect(ex).toContainText('Priya Shah');
     // One search box narrows every section.
     await page.locator('[data-officer-search]').fill('Dept. of Things');
@@ -206,7 +207,7 @@ test('a single officer account still shows its Club Support Contacts', async ({ 
     });
     await page.goto('/officers');
     await settle(page);
-    await expect(page.locator('[data-section="officers"] tbody tr')).toHaveCount(1);
+    await expect(page.locator('[data-section="officers"] [data-officer]')).toHaveCount(1);
     await expect(page.locator('[data-section="club-support"]')).toContainText(name);
   } finally {
     await page.request.delete(`/api/contacts/${id}`);

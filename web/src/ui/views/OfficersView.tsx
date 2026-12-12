@@ -1,3 +1,5 @@
+import type { ComponentChildren } from 'preact';
+import { createPortal } from 'preact/compat';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
@@ -22,9 +24,14 @@ import { can, type CurrentUser } from '../../lib/session';
 import { TEAM_PERMISSIONS, TEAM_PERMISSION_KEYS, teamAssignmentReason } from '../../lib/teamPermissions';
 import { setParams } from '../../lib/nav';
 import { ActivityList, PersonDrawer, PersonFacts, PersonSection, useCopied, usePersonParam, type PersonTab } from '../components/PersonDrawer';
-import { ContactLinks, PeopleCard, PeopleChip, PeopleGroup, PeoplePills, PeopleSearch, PersonCell, PersonRow, sortBy, type Column, type Sort } from '../components/PeopleTable';
+import { ContactLinks, PeopleChip, PersonCell, nextSort, sortBy, type Sort } from '../components/PeopleTable';
 import { fmtDate, fmtDateTime, fmtShort, safeUrl } from '../../lib/format';
-import { Drawer } from '../components/Drawer';
+import { Fold, Folds } from '../components/Fold';
+import { RowMenu } from '../components/people';
+import { Icon } from '../components/Icon';
+import { DataTable, type Column } from '../components/kit';
+import { Toolbar, ToolbarSearch } from '../components/Toolbar';
+import { Drawer, DrawerBody, DrawerFoot, useDrawerForm } from '../components/Drawer';
 import { ErrorState, Loading } from '../components/states';
 import { CalendarInvitesPanel } from './CalendarInvitesPanel';
 import { ProfileForm } from './ProfileForm';
@@ -44,20 +51,6 @@ const statusOf = (o: Officer): [string, Hue | null] =>
 
 const displayName = (o: Officer) => (o.preferredName && o.preferredName !== o.name.split(' ')[0] ? `${o.name} (${o.preferredName})` : o.name);
 
-const OFFICER_COLUMNS: Column<OfficerSort>[] = [
-  { label: 'Name', sort: 'name', width: '42%' },
-  { label: 'Teams', width: '22%' },
-  { label: 'Since', sort: 'since', width: '14%' },
-  { label: 'Contact', width: '16%' },
-];
-/** Viewers with Edit officers also see each person's emails, which one they sign in with, and where it stands. */
-const OFFICER_COLUMNS_MANAGE: Column<OfficerSort>[] = [
-  { label: 'Name', sort: 'name', width: '33%' },
-  { label: 'Teams', width: '20%' },
-  { label: 'Emails and sign-in', width: '26%' },
-  { label: 'Since', sort: 'since', width: '9%' },
-  { label: 'Contact', width: '12%' },
-];
 type OfficerSort = 'name' | 'since';
 /** "Fall 2026" → 2026.75 so terms sort in calendar order; anything else sorts as text. */
 const termValue = (t: string | null) => {
@@ -68,88 +61,58 @@ const termValue = (t: string | null) => {
 const sortOfficers = (rows: Officer[], sort: Sort<OfficerSort> | null) =>
   sortBy(rows, sort, (o, k) => (k === 'name' ? o.name : termValue(o.startTerm)));
 
-/** One directory row: avatar and name (opens the drawer), teams, start term, contact. */
-function OfficerRow({ o, onOpen, manage }: { o: Officer; onOpen: () => void; manage: boolean }) {
-  const [status] = statusOf(o);
-  const signIn = signInStatus(o.access, !!o.accessEmail);
-  const sub = [o.title, o.active && status !== 'Active' ? status : null].filter(Boolean).join(' · ');
+type DirectoryPerson = { officer: Officer; contact?: never } | { officer?: never; contact: Contact };
+const directoryId = (row: DirectoryPerson) => (row.officer ?? row.contact).id;
+const directoryName = (row: DirectoryPerson) => row.officer ? displayName(row.officer) : row.contact.name;
+const directoryTitle = (row: DirectoryPerson) => row.officer ? row.officer.title : row.contact.role;
+const directoryTeam = (row: DirectoryPerson) => row.officer ? teamNames(row.officer.subteams) : row.contact.org;
+const directorySummary = (row: DirectoryPerson) => [
+  directoryTitle(row),
+  directoryTeam(row),
+  row.officer && row.officer.active && !row.officer.profileComplete ? statusOf(row.officer)[0] : null,
+].filter(Boolean).join(' · ');
+const directoryEmail = (row: DirectoryPerson) => row.officer ? row.officer.schoolEmail || row.officer.personalEmail : row.contact.email;
+const needsAccessChip = (o: Officer) => o.access && !['has_access', 'sync_off', 'no_email'].includes(o.access.state);
+
+function DirectorySignIn({ row }: { row: DirectoryPerson }) {
+  const o = row.officer;
+  if (!o) return <span class="muted">Not an officer</span>;
+  const status = signInStatus(o.access, !!o.accessEmail);
   return (
-    <PersonRow onOpen={onOpen} data={{ 'data-officer': o.id, 'data-person-row': o.id }}>
-      <td>
-        <PersonCell id={o.id} name={displayName(o)} avatarUrl={o.avatarUrl} sub={sub || '—'} onOpen={onOpen} />
-        {o.isOwner && <PeopleChip ghost>Owner</PeopleChip>}
-        {/* Kept from the removed Role column: where a sign-in email stands in Cloudflare, when it needs a look. */}
-        {o.access && !['has_access', 'none', 'sync_off', 'no_email'].includes(o.access.state) && (
-          <>
-            {' '}
-            <AccessChip access={o.access} />
-          </>
-        )}
-      </td>
-      <td class="team-cell" data-cell="teams">{teamNames(o.subteams) || <span class="muted">—</span>}</td>
-      {manage && (
-        <td data-cell="sign-in" data-sign-in={signIn.kind}>
-          <span class="people-cell">
-            <span data-school-email>
-              {SCHOOL_EMAIL_LABEL}: {o.schoolEmail ?? <span class="muted">none</span>}
-            </span>
-            {o.personalEmail && <span class="cell-sub" data-personal-email>{PERSONAL_EMAIL_LABEL}: {o.personalEmail}</span>}
-            <span class="cell-sub" data-sign-in-uses={o.signInUses ?? ''}>
-              {signInUsesText(o.signInUses)}
-            </span>
-            <span class="cell-sub" data-sign-in-status>
-              {signIn.text}
-            </span>
-          </span>
-        </td>
-      )}
-      <td class="muted">{o.startTerm ?? '—'}</td>
-      <td>
-        <ContactLinks email={o.schoolEmail || o.personalEmail} discordId={o.discordId} linkedin={safeUrl(o.linkedin)} />
-      </td>
-    </PersonRow>
+    <span data-cell="sign-in" data-sign-in={status.kind} title={status.text}>
+      {needsAccessChip(o) ? <AccessChip access={o.access} /> :
+        !o.active ? <span class="muted">Access ended</span> :
+        !o.accessEmail ? <PeopleChip hue="amber">No email</PeopleChip> :
+        <span class="muted">{status.kind === 'on' ? 'Can sign in' : 'Managed by hand'}</span>}
+    </span>
   );
 }
 
 /**
  * The short list of active people who cannot be sent a sign-in code: no sign-in
- * email, or one that clashed when they signed in. Each name opens the person to fix it.
+ * email, a conflicting address, or a manual removal. Each name opens the person to fix it.
  */
-function SignInAttentionList({ items, onOpen }: { items: SignInAttention[]; onOpen: (id: string) => void }) {
+type SignInIssue = SignInAttention | { kind: 'removed'; userId: string; name: string };
+function SignInAttentionList({ items, onOpen }: { items: SignInIssue[]; onOpen: (id: string) => void }) {
   if (!items.length) return null;
   return (
-    <div class="notice notice--attention stack" role="status" data-sign-in-attention>
-      <p>
-        <strong>
-          {items.length === 1 ? '1 active person’s sign-in email needs' : `${items.length} active people’s sign-in emails need`} a look.
-        </strong>{' '}
-        Without one they get no one-time code. Fix each under Manage.
-      </p>
-      <ul class="access-sync-list">
-        {items.map((a) => (
-          <li key={a.userId} data-sign-in-attention-item={a.kind}>
-            <button type="button" class="btn btn--text" onClick={() => onOpen(a.userId)}>
-              {a.name}
-            </button>
-            {a.kind === 'conflict' ? (
-              <span class="small">
-                {' '}
-                {a.source === 'migration' ? 'has the school email' : 'signed in to Cloudflare as'} <span class="mono">{a.email}</span>
-                {a.heldBy
-                  ? `, already the sign-in email ${a.heldBy === 'invite' ? `on the open invite for ${a.heldByName}` : `of ${a.heldByName}`}. Give one of them a different address.`
-                  : ', not their sign-in email. If it’s right, set it under Manage.'}
-              </span>
-            ) : a.kind === 'unconfirmed' ? (
-              <span class="small">
-                {' '}typed <span class="mono">{a.email}</span> themself and has no sign-in email yet. Confirm it under Manage, or it’s confirmed when they sign in with it.
-              </span>
-            ) : (
-              <span class="small"> has no sign-in email.</span>
-            )}
-          </li>
+    <p class="notice notice--attention officer-sign-in-notice" role="status" data-sign-in-attention>
+      <Icon name="flag" size={16} />
+      <span>
+        <strong>{items.length} {items.length === 1 ? 'officer needs' : 'officers need'} a sign-in email check.</strong>{' '}
+        {items.map((a, index) => (
+          <span key={a.userId} data-sign-in-attention-item={a.kind}>
+            <button type="button" class="linkish" onClick={() => onOpen(a.userId)}>{a.name}</button>
+            {a.kind === 'conflict' ? <>
+              {' '}{a.source === 'migration' ? 'has the school email' : 'signed in to Cloudflare as'} <span class="mono">{a.email}</span>
+              {a.heldBy ? ', already the sign-in email ' + (a.heldBy === 'invite' ? 'on the open invite for ' : 'of ') + a.heldByName : ', which needs confirmation'}
+            </> : a.kind === 'unconfirmed' ? <> entered <span class="mono">{a.email}</span>, which needs confirmation</>
+              : a.kind === 'removed' ? ' was removed in Cloudflare' : ' has no sign-in email'}
+            {index < items.length - 1 ? '. ' : '.'}
+          </span>
         ))}
-      </ul>
-    </div>
+      </span>
+    </p>
   );
 }
 
@@ -293,10 +256,18 @@ export function InviteDialog({
     setResult(null);
   }, [open]);
 
+  const defaults = prefill?.subteamIds ?? (subteams.length === 1 ? [subteams[0]!.id] : []);
+  const initialTeams = defaults.filter((id) => subteams.some((team) => team.id === id && !teamAssignmentReason(me, team)));
+  const dirty = open && !result && (
+    name !== (prefill?.name ?? '') || discordId !== (prefill?.discordId ?? '') ||
+    !sameTeamIds(subteamIds, initialTeams) || schoolEmail !== (prefill?.schoolEmail ?? '') ||
+    personalEmail !== (prefill?.personalEmail ?? '') || dm !== !!dmConfigured || !link
+  );
   const method = dm && link ? 'both' : dm ? 'dm' : 'link';
 
   const send = async (e: Event) => {
     e.preventDefault();
+    if (busy || result) return;
     const errs: Record<string, string> = {};
     if (!name.trim()) errs.name = 'Enter their full name';
     if (!/^\d{17,20}$/.test(discordId.trim())) errs.discordId = 'Enter the Discord user ID: a number of 17 to 20 digits';
@@ -348,163 +319,166 @@ export function InviteDialog({
     ) : null;
 
   return (
-    <Drawer open={open} onClose={onClose} id="invite" kind="dialog" title={prefill ? 'Resend invitation' : 'Invite an officer'}>
-      <form class="invite-form" onSubmit={send} noValidate data-invite-form>
-        <p class="invite-intro">The officer receives a link to join the dashboard. Fields marked required must be completed.</p>
-        <div class="grid-fields">
-          <div class="field">
-            <label class="field-label" for="inv-name">
-              Full name <span class="field-req">(required)</span>
-            </label>
-            <input class="input" id="inv-name" value={name} autocomplete="off" required aria-required="true" disabled={!!result} onInput={(e) => setName((e.target as HTMLInputElement).value)} {...d('name')} />
-            {fe('name')}
-          </div>
-          <div class="field">
-            <label class="field-label" for="inv-discord">
-              Discord user ID <span class="field-req">(required)</span>
-            </label>
-            <input
-              class="input mono"
-              id="inv-discord"
-              inputMode="numeric"
-              autocomplete="off"
-              required
-              aria-required="true"
-              value={discordId}
+    <Drawer open={open} onClose={onClose} id="invite" popup flush dismissible={!busy} title={prefill ? 'Resend invitation' : 'Invite an officer'}>
+      <form class="drawer-form" onSubmit={send} noValidate data-invite-form>
+        <DrawerBody>
+          <div class="fields">
+            <div class="fields-2">
+              <div class="field">
+                <label class="field-label" for="inv-name">
+                  Full name
+                </label>
+                <input class="input" id="inv-name" value={name} autocomplete="off" required aria-required="true" disabled={!!result} onInput={(e) => setName((e.target as HTMLInputElement).value)} {...d('name')} />
+                {fe('name')}
+              </div>
+              <div class="field">
+                <label class="field-label" for="inv-discord">
+                  Discord user ID
+                </label>
+                <input
+                  class="input mono"
+                  id="inv-discord"
+                  inputMode="numeric"
+                  autocomplete="off"
+                  required
+                  aria-required="true"
+                  value={discordId}
+                  disabled={!!result}
+                  onInput={(e) => setDiscordId((e.target as HTMLInputElement).value)}
+                  aria-invalid={errors.discordId ? true : undefined}
+                  aria-describedby={`inv-discord-hint${errors.discordId ? ' inv-discordId-error' : ''}`}
+                />
+                <p class="field-hint" id="inv-discord-hint">
+                  17 to 20 digits.
+                </p>
+                {fe('discordId')}
+              </div>
+              <div class="field">
+                <label class="field-label" for="inv-school">
+                  {SCHOOL_EMAIL_LABEL}
+                </label>
+                <input
+                  class="input"
+                  id="inv-school"
+                  type="email"
+                  required
+                  aria-required="true"
+                  autocomplete="off"
+                  value={schoolEmail}
+                  disabled={!!result}
+                  onInput={(e) => setSchoolEmail((e.target as HTMLInputElement).value)}
+                  aria-invalid={errors.schoolEmail ? true : undefined}
+                  aria-describedby={`inv-school-hint${errors.schoolEmail ? ' inv-schoolEmail-error' : ''}`}
+                  data-invite-school-email
+                />
+                <p class="field-hint" id="inv-school-hint">
+                  {SCHOOL_EMAIL_HELP}
+                </p>
+                {fe('schoolEmail')}
+              </div>
+              <div class="field">
+                <label class="field-label" for="inv-personal">
+                  {PERSONAL_EMAIL_LABEL}
+                </label>
+                <input
+                  class="input"
+                  id="inv-personal"
+                  type="email"
+                  autocomplete="off"
+                  value={personalEmail}
+                  disabled={!!result}
+                  onInput={(e) => setPersonalEmail((e.target as HTMLInputElement).value)}
+                  aria-invalid={errors.personalEmail ? true : undefined}
+                  aria-describedby={`inv-personal-hint${errors.personalEmail ? ' inv-personalEmail-error' : ''}`}
+                  data-invite-personal-email
+                />
+                <p class="field-hint" id="inv-personal-hint">
+                  {PERSONAL_EMAIL_HELP}
+                </p>
+                {fe('personalEmail')}
+              </div>
+            </div>
+            <TeamPicker
+              chips
+              id="inv-team"
+              label="Teams"
+              teams={subteams}
+              value={subteamIds}
               disabled={!!result}
-              onInput={(e) => setDiscordId((e.target as HTMLInputElement).value)}
-              aria-invalid={errors.discordId ? true : undefined}
-              aria-describedby={`inv-discord-hint${errors.discordId ? ' inv-discordId-error' : ''}`}
+              blockedReason={(team) => teamAssignmentReason(me, team)}
+              error={errors.subteamIds ?? errors.subteamId}
+              hint="Select every team this officer belongs to. At least one team is required."
+              onChange={setSubteamIds}
             />
-            <p class="field-hint" id="inv-discord-hint">
-              A number of 17 to 20 digits, not a username. In Discord, open Settings, then Advanced, and turn on Developer Mode. Right-click the person and choose Copy User ID.
-            </p>
-            {fe('discordId')}
-          </div>
-          <div class="field">
-            <label class="field-label" for="inv-school">
-              {SCHOOL_EMAIL_LABEL} <span class="field-req">(required)</span>
-            </label>
-            <input
-              class="input"
-              id="inv-school"
-              type="email"
-              required
-              aria-required="true"
-              autocomplete="off"
-              value={schoolEmail}
-              disabled={!!result}
-              onInput={(e) => setSchoolEmail((e.target as HTMLInputElement).value)}
-              aria-invalid={errors.schoolEmail ? true : undefined}
-              aria-describedby={`inv-school-hint${errors.schoolEmail ? ' inv-schoolEmail-error' : ''}`}
-              data-invite-school-email
-            />
-            <p class="field-hint" id="inv-school-hint">
-              {SCHOOL_EMAIL_HELP}
-            </p>
-            {fe('schoolEmail')}
-          </div>
-          <div class="field">
-            <label class="field-label" for="inv-personal">
-              {PERSONAL_EMAIL_LABEL} <span class="field-req">(optional)</span>
-            </label>
-            <input
-              class="input"
-              id="inv-personal"
-              type="email"
-              autocomplete="off"
-              value={personalEmail}
-              disabled={!!result}
-              onInput={(e) => setPersonalEmail((e.target as HTMLInputElement).value)}
-              aria-invalid={errors.personalEmail ? true : undefined}
-              aria-describedby={`inv-personal-hint${errors.personalEmail ? ' inv-personalEmail-error' : ''}`}
-              data-invite-personal-email
-            />
-            <p class="field-hint" id="inv-personal-hint">
-              {PERSONAL_EMAIL_HELP}
-            </p>
-            {fe('personalEmail')}
-          </div>
-          <TeamPicker
-            id="inv-team"
-            label={<>Teams <span class="field-req">(required)</span></>}
-            teams={subteams}
-            value={subteamIds}
-            disabled={!!result}
-            blockedReason={(team) => teamAssignmentReason(me, team)}
-            error={errors.subteamIds ?? errors.subteamId}
-            hint="Select every team this officer belongs to. At least one team is required."
-            onChange={setSubteamIds}
-          />
-        </div>
-        <fieldset class="fieldset" disabled={!!result} aria-describedby="inv-method-hint">
-          <legend class="field-label">How to send</legend>
-          <div class="invite-delivery">
-            <label class="choice">
-              <input type="checkbox" checked={dm} disabled={!dmConfigured} onChange={(e) => setDm((e.target as HTMLInputElement).checked)} data-invite-dm />
-              <span class="choice-title">Discord message</span>
-              <span class="choice-sub">{dmConfigured === null ? 'Couldn’t check the Discord bot.' : dmConfigured ? 'The Discord bot sends the invitation link as a direct message.' : 'Not available: no Discord bot token is saved.'}</span>
-            </label>
-            <label class="choice">
-              <input type="checkbox" checked={link} onChange={(e) => setLink((e.target as HTMLInputElement).checked)} data-invite-copy />
-              <span class="choice-title">Copy link</span>
-              <span class="choice-sub">You receive the invitation link and send it yourself.</span>
-            </label>
-          </div>
-          <p class="field-hint" id="inv-method-hint">
-            {dmConfigured === null
-              ? 'Couldn’t check the Discord bot, so invitations are copy-link only. Reload to check again.'
-              : dmConfigured
-                ? 'Select one or both. The invitation is valid for 7 days and can be used by this Discord account only.'
-                : 'Discord messages aren’t set up, so invitations are copy-link only. The invitation is valid for 7 days and can be used by this Discord account only.'}
-          </p>
-          {fe('method')}
-        </fieldset>
-        {error && (
-          <div class="invite-status invite-status--failed" role="alert">
-            <span class="invite-status-text">{error}</span>
-          </div>
-        )}
-        {result && (
-          <>
-            {result.reinvited && <p class="notice">They already had a pending invite. It now has these details and a new link; the old link stopped working.</p>}
-            {result.reinvited && !schoolEmail.trim() && result.invite.schoolEmail && (
-              <p class="small muted" data-invite-access-kept>
-                Their school email stays {result.invite.schoolEmail}. To change it, use Edit details on the invite.
+            <fieldset class="fieldset" disabled={!!result} aria-describedby="inv-method-hint">
+              <legend class="field-label">How to send</legend>
+              <div class="invite-delivery">
+                <label class="choice">
+                  <input type="checkbox" checked={dm} disabled={!dmConfigured} onChange={(e) => setDm((e.target as HTMLInputElement).checked)} data-invite-dm />
+                  <span class="choice-title">Discord message</span>
+                  <span class="choice-sub">{dmConfigured === null ? 'Couldn’t check the Discord bot.' : dmConfigured ? 'The Discord bot sends the invitation link as a direct message.' : 'Not available: no Discord bot token is saved.'}</span>
+                </label>
+                <label class="choice">
+                  <input type="checkbox" checked={link} onChange={(e) => setLink((e.target as HTMLInputElement).checked)} data-invite-copy />
+                  <span class="choice-title">Copy link</span>
+                  <span class="choice-sub">You receive the invitation link and send it yourself.</span>
+                </label>
+              </div>
+              <p class="field-hint" id="inv-method-hint">
+                {dmConfigured === null
+                  ? 'Couldn’t check the Discord bot, so invitations are copy-link only. Reload to check again.'
+                  : dmConfigured
+                    ? 'Select one or both. The invitation is valid for 7 days and can be used by this Discord account only.'
+                    : 'Discord messages aren’t set up, so invitations are copy-link only. The invitation is valid for 7 days and can be used by this Discord account only.'}
               </p>
+              {fe('method')}
+            </fieldset>
+            <Folds>
+              <Fold id="invite-discord-help" title="Where to find a Discord user ID" summary="">
+                <p class="small muted">In Discord, open Settings, then Advanced, and turn on Developer Mode. Right-click the person and choose Copy User ID.</p>
+              </Fold>
+            </Folds>
+            {error && (
+              <div class="invite-status invite-status--failed" role="alert">
+                <span class="invite-status-text">{error}</span>
+              </div>
             )}
-            {inviteCodeNotice(result.invite.access) && (
-              <p class="notice notice--attention" role="status" data-invite-no-code={result.invite.access?.state ?? 'sync_off'}>
-                {inviteCodeNotice(result.invite.access)}
-              </p>
+            {result && (
+              <>
+                {result.reinvited && <p class="notice">They already had a pending invite. It now has these details and a new link; the old link stopped working.</p>}
+                {result.reinvited && !schoolEmail.trim() && result.invite.schoolEmail && (
+                  <p class="small muted" data-invite-access-kept>
+                    Their school email stays {result.invite.schoolEmail}. To change it, use Edit details on the invite.
+                  </p>
+                )}
+                {inviteCodeNotice(result.invite.access) && (
+                  <p class="notice notice--attention" role="status" data-invite-no-code={result.invite.access?.state ?? 'sync_off'}>
+                    {inviteCodeNotice(result.invite.access)}
+                  </p>
+                )}
+                <DMStatus dm={result.dm} />
+                {showLink && <InviteLink link={result.link} />}
+                <p class="small muted">The link expires {fmtDate(result.invite.expiresAt)}. Only the Discord account {result.invite.discordId} can accept it.</p>
+              </>
             )}
-            <DMStatus dm={result.dm} />
-            {showLink && <InviteLink link={result.link} />}
-            <p class="small muted">The link expires {fmtDate(result.invite.expiresAt)}. Only the Discord account {result.invite.discordId} can accept it.</p>
-          </>
-        )}
-        <div class="invite-foot">
-          {!result ? (
-            <>
-              <button class="btn btn--text" type="button" onClick={onClose}>
-                Cancel
-              </button>
-              <button class="btn btn--primary" type="submit" disabled={busy} data-send-invite>
-                {busy ? 'Sending…' : 'Send invitation'}
-              </button>
-            </>
-          ) : (
-            <button class="btn" type="button" onClick={onClose}>
-              Done
-            </button>
-          )}
-        </div>
+          </div>
+        </DrawerBody>
+        <InviteFooter dirty={dirty} busy={busy} submitted={!!result}>
+          {!result && <button class="btn btn--primary" type="submit" disabled={busy} data-send-invite>{busy ? 'Sending…' : 'Send invitation'}</button>}
+        </InviteFooter>
       </form>
     </Drawer>
   );
 }
 
-// ─────────────────────────── edit invite details ───────────────────────────
+function InviteFooter({ dirty, busy, submitted, children }: { dirty: boolean; busy: boolean; submitted: boolean; children: ComponentChildren }) {
+  const { close } = useDrawerForm(dirty);
+  return <DrawerFoot>
+    <p class="drawer-foot-note">The link works for 7 days.</p>
+    <button class="btn" type="button" disabled={busy} onClick={close}>{submitted ? 'Done' : 'Cancel'}</button>
+    {children}
+  </DrawerFoot>;
+}
 
 /** Fix the name or teams of an invite before setup is finished (an invitee's correction). */
 function InviteEditDialog({ me, invite, subteams, onClose, onSaved }: { me: CurrentUser; invite: Invite | null; subteams: Team[]; onClose: () => void; onSaved: (i: Invite) => void }) {
@@ -699,6 +673,8 @@ function delivery(i: Invite) {
   return <>Link</>;
 }
 
+const recentInvites = (invites: Invite[]) => invites.filter((i) => i.status !== 'onboarded' || Date.now() - Date.parse(i.onboardedAt ?? i.createdAt) < 14 * 864e5);
+
 function InvitesSection({
   invites,
   dmConfigured,
@@ -718,10 +694,11 @@ function InvitesSection({
 }) {
   const [note, setNote] = useState<string | null>(null);
   const [editing, setEditing] = useState<Invite | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
   const pendingInvites = useRef(new Set<string>());
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
   const [freshLink, setFreshLink] = useState<{ id: string; link: string } | null>(null);
-  const recent = invites.filter((i) => i.status !== 'onboarded' || Date.now() - Date.parse(i.onboardedAt ?? i.createdAt) < 14 * 864e5);
+  const recent = recentInvites(invites);
   const counts = { pending: 0, expired: 0, accepted: 0 };
   for (const i of recent) counts[i.status === 'pending' ? 'pending' : i.status === 'expired' ? 'expired' : 'accepted']++;
 
@@ -752,144 +729,82 @@ function InvitesSection({
     }
   };
 
+  const invite = recent.find((i) => i.id === viewing);
+  const revoke = (i: Invite) => confirm({
+    title: i.status === 'expired' ? 'Remove invite' : 'Revoke invite',
+    body: i.name + '’s invite link will stop working, and their Discord account won’t be able to sign up.',
+    go: i.status === 'expired' ? 'Remove' : 'Revoke',
+    danger: true,
+    run: async () => {
+      await api('inviteRevoke', { params: { id: i.id } });
+      onChanged();
+    },
+  });
+  const columns: Column<Invite>[] = [
+    { key: 'person', label: 'Person', primary: true, width: '24%', title: (i) => i.name, render: (i) => (
+      <PersonCell id={i.id} name={i.name} sub={[teamNames(i.subteams), 'sent ' + fmtShort(i.createdAt)].filter(Boolean).join(' · ')} onOpen={() => setViewing(i.id)} />
+    ) },
+    { key: 'teams', label: 'Teams', width: '17%', hideUnder: 620, title: (i) => teamNames(i.subteams), render: (i) => teamNames(i.subteams, '—') },
+    { key: 'sent', label: 'Sent', width: '12%', title: (i) => fmtDateTime(i.createdAt), render: (i) => fmtDate(i.createdAt) },
+    { key: 'how', label: 'How', width: '14%', hideUnder: 1000, title: (i) => i.dmError || undefined, render: (i) => (
+      i.dmSentAt ? 'Discord message' : i.dmError ? <span class="badge badge--negative">DM failed</span> : 'Link'
+    ) },
+    { key: 'status', label: 'Status', width: '17%', phone: 'status', render: (i) => <>{inviteStatus(i)} {i.expiresAt && !i.acceptedAt && <span class="muted small invite-expires">{fmtShort(i.expiresAt)}</span>}</> },
+    {
+      key: 'actions', label: 'Actions', width: '16%', phone: 'figure', render: (i) => {
+        const pending = i.status === 'pending';
+        const expired = i.status === 'expired';
+        const disabled = pendingIds.has(i.id);
+        return <div class="tidy-invite-actions">
+          {pending && <button type="button" class="btn btn--small" disabled={disabled} title="Creates a fresh link" onClick={() => reissue(i, 'link')}>Copy link</button>}
+          {expired && <button type="button" class="btn btn--small" disabled={disabled} onClick={() => onResend(i)}>Resend</button>}
+          {i.status !== 'onboarded' && <RowMenu floating label={'More for ' + i.name} items={[
+            { label: 'View details', onSelect: () => setViewing(i.id) },
+            { label: 'Edit details', disabled, onSelect: () => setEditing(i) },
+            ...(pending && dmConfigured ? [{ label: i.dmError ? 'Retry DM' : 'Resend DM', disabled, onSelect: () => reissue(i, 'dm') }] : []),
+            ...(pending || expired ? [{ label: expired ? 'Remove' : 'Revoke', disabled, danger: true, onSelect: () => revoke(i) }] : []),
+          ]} />}
+        </div>;
+      },
+    },
+  ];
   return (
-    <section class="stack" data-invites>
-      <div class="section-head">
-        <h2>Invites</h2>
-        <span class="small muted">
-          {counts.pending} pending · {counts.expired} expired · {counts.accepted} accepted
-        </span>
-      </div>
-      {note && (
-        <p class="notice" role="status" data-invite-note>
-          {note}
-        </p>
-      )}
+    <section class="tidy-people-card" data-invites aria-label="Invites">
+      {note && <p class="notice" role="status" data-invite-note>{note}</p>}
       {freshLink && <InviteLink link={freshLink.link} />}
-      {recent.length === 0 ? (
-        <p class="muted small">No invites yet.</p>
-      ) : (
-        <div class="table-wrap">
-          <table class="dt">
-            <caption class="visually-hidden">Officer invites</caption>
-            <thead>
-              <tr>
-                <th scope="col">Invitee</th>
-                <th scope="col">Sent</th>
-                <th scope="col">Delivery</th>
-                <th scope="col">Status</th>
-                <th scope="col">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {recent.map((i) => (
-                <tr key={i.id} data-invite={i.discordId}>
-                  <td data-label="Invitee" class="dt-primary">
-                    <span class="people-cell">
-                      <span class="cell-title">{i.name}</span>
-                      <span class="cell-sub">
-                        {teamNames(i.subteams, '—')} · <span class="mono">{i.discordId}</span>
-                      </span>
-                      {i.schoolEmail && (
-                        <span class="cell-sub" data-invite-school-email>
-                          {SCHOOL_EMAIL_LABEL}: {i.schoolEmail}
-                        </span>
-                      )}
-                      {i.personalEmail && (
-                        <span class="cell-sub" data-invite-personal-email>
-                          {PERSONAL_EMAIL_LABEL}: {i.personalEmail}
-                        </span>
-                      )}
-                      {i.accessEmail && (
-                        <span class="cell-sub" data-invite-sign-in-uses={i.usePersonalEmail ? 'personal' : 'school'}>
-                          {signInUsesText(i.usePersonalEmail ? 'personal' : 'school')}
-                        </span>
-                      )}
-                      {i.access && i.access.state !== 'sync_off' && (
-                        <span class="cell-sub" data-invite-access-state={i.access.state}>
-                          <AccessChip access={i.access} />
-                          {i.access.state === 'has_access' || i.access.state === 'adding' ? <span class="muted small"> Granted by this invite, before anyone has signed in</span> : null}
-                        </span>
-                      )}
-                    </span>
-                  </td>
-                  <td data-label="Sent">
-                    <span class="people-cell">
-                      {fmtDateTime(i.createdAt)}
-                      <span class="cell-sub">
-                        {i.acceptedAt
-                          ? `Accepted ${fmtShort(i.acceptedAt)}`
-                          : i.expiresAt
-                            ? `${i.status === 'expired' ? 'Expired' : 'Expires'} ${fmtShort(i.expiresAt)}`
-                            : ''}
-                      </span>
-                    </span>
-                  </td>
-                  <td data-label="Delivery">
-                    <span class="people-cell">{delivery(i)}</span>
-                  </td>
-                  <td data-label="Status">
-                    <span class="people-cell">{inviteStatus(i)}</span>
-                  </td>
-                  <td data-label="Actions">
-                    <span class="people-cell">
-                      {i.status === 'accepted' ? (
-                        <span class="action-row">
-                          <button class="btn btn--small" disabled={pendingIds.has(i.id)} onClick={() => setEditing(i)} data-invite-edit>
-                            Edit details
-                          </button>
-                        </span>
-                      ) : i.status === 'pending' || i.status === 'expired' ? (
-                        <span class="action-row">
-                          <button class="btn btn--small" disabled={pendingIds.has(i.id)} onClick={() => setEditing(i)} data-invite-edit>
-                            Edit details
-                          </button>
-                          {i.status === 'expired' && (
-                            <button class="btn btn--small" disabled={pendingIds.has(i.id)} onClick={() => onResend(i)}>
-                              Resend
-                            </button>
-                          )}
-                          {i.status === 'pending' && dmConfigured && (
-                            <button class="btn btn--small" disabled={pendingIds.has(i.id)} onClick={() => reissue(i, 'dm')}>
-                              {i.dmError ? 'Retry DM' : 'Resend DM'}
-                            </button>
-                          )}
-                          {i.status === 'pending' && (
-                            <button class="btn btn--small" disabled={pendingIds.has(i.id)} title="Creates a fresh link; earlier links stop working" onClick={() => reissue(i, 'link')}>
-                              Copy link
-                            </button>
-                          )}
-                          <button
-                            class="btn btn--small"
-                            disabled={pendingIds.has(i.id)}
-                            onClick={() =>
-                              confirm({
-                                title: i.status === 'expired' ? 'Remove invite' : 'Revoke invite',
-                                body: `${i.name}'s invite link will stop working, and their Discord account won't be able to sign up.`,
-                                go: i.status === 'expired' ? 'Remove' : 'Revoke',
-                                danger: true,
-                                run: async () => {
-                                  await api('inviteRevoke', { params: { id: i.id } });
-                                  onChanged();
-                                },
-                              })
-                            }
-                          >
-                            {i.status === 'expired' ? 'Remove' : 'Revoke'}
-                          </button>
-                        </span>
-                      ) : (
-                        '—'
-                      )}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <p class="small muted">Invites expire after 7 days. Only the matching Discord account can accept, then completes onboarding after sign-in.</p>
+      {recent.length ? (
+        <DataTable compact="people" rows={recent} columns={columns} caption="Officer invites"
+          rowKey={(i) => i.id} rowData={(i) => ({ 'data-invite': i.discordId })} onOpen={(i) => setViewing(i.id)}
+        />
+      ) : <p class="list-foot">No invites yet.</p>}
+      <div class="list-foot">
+        <span>A link works once, for 7 days, and only for that Discord account.</span>
+        <span>{counts.pending} pending · {counts.expired} expired · {counts.accepted} accepted</span>
+      </div>
+      <Drawer open={!!invite} onClose={() => setViewing(null)} id="invite-details" title={invite?.name ?? 'Invite details'}>
+        {invite && <div class="stack tidy-invite-info">
+          <PersonFacts facts={[
+            ['Teams', teamNames(invite.subteams)],
+            ['Discord user ID', <span class="mono">{invite.discordId}</span>],
+            [SCHOOL_EMAIL_LABEL, invite.schoolEmail && <span data-invite-school-email>{invite.schoolEmail}</span>],
+            [PERSONAL_EMAIL_LABEL, invite.personalEmail && <span data-invite-personal-email>{invite.personalEmail}</span>],
+            ['Sign-in', invite.accessEmail && <span data-invite-sign-in-uses>{signInUsesText(invite.usePersonalEmail ? 'personal' : 'school')}</span>],
+            ['Cloudflare', invite.access?.state !== 'sync_off' && invite.access && <span data-invite-access-state={invite.access.state}>
+              <AccessChip access={invite.access} />
+              {(invite.access.state === 'has_access' || invite.access.state === 'adding') && ' Granted by this invite, before anyone has signed in'}
+            </span>],
+            ['Sent', fmtDateTime(invite.createdAt)],
+            ['Accepted', invite.acceptedAt && fmtDateTime(invite.acceptedAt)],
+            ['Expires', invite.expiresAt && fmtDateTime(invite.expiresAt)],
+            ['How', delivery(invite)],
+            ['Status', inviteStatus(invite)],
+          ]} />
+          {invite.status !== 'onboarded' && <button type="button" class="btn" data-invite-edit onClick={() => {
+            setViewing(null);
+            setEditing(invite);
+          }}>Edit details</button>}
+        </div>}
+      </Drawer>
       <InviteEditDialog
         me={me}
         invite={editing}
@@ -1096,8 +1011,8 @@ function OfficerDrawer({
           <PersonSection title="Contact">
             <PersonFacts
               facts={[
-                ['School email', o.schoolEmail && <a href={`mailto:${o.schoolEmail}`}>{o.schoolEmail}</a>],
-                ['Personal email', o.personalEmail && <a href={`mailto:${o.personalEmail}`}>{o.personalEmail}</a>],
+                ['School email', <span data-school-email>{o.schoolEmail ? <a href={`mailto:${o.schoolEmail}`}>{o.schoolEmail}</a> : 'none'}</span>],
+                ['Personal email', o.personalEmail && <a data-personal-email href={`mailto:${o.personalEmail}`}>{o.personalEmail}</a>],
                 ['Phone', o.phone !== undefined ? <span data-phone>{o.phone}</span> : <span class="muted">Visible to people with Edit officers</span>],
                 ['Discord', <span class="mono">{o.discordId}</span>],
                 ['LinkedIn', linkedin && (
@@ -1109,6 +1024,12 @@ function OfficerDrawer({
               ]}
             />
           </PersonSection>
+          {o.access !== undefined && <PersonSection title="Sign-in">
+            <PersonFacts facts={[
+              ['Sign-in email', <span data-sign-in-uses={o.signInUses ?? ''}>{signInUsesText(o.signInUses)}</span>],
+              ['Status', <span data-sign-in-status>{signInStatus(o.access, !!o.accessEmail).text}</span>],
+            ]} />
+          </PersonSection>}
           <PersonSection title="Teams and profile">
             <PersonFacts
               facts={[
@@ -1381,6 +1302,7 @@ function OfficerDrawer({
   return (
     <PersonDrawer
       open
+      compact
       onClose={onClose}
       id="profile"
       personKey={o.id}
@@ -1418,6 +1340,7 @@ function SupportDrawer({ contact, onClose }: { contact: Contact | null; onClose:
   return (
     <PersonDrawer
       open
+      compact
       onClose={onClose}
       personKey={c.id}
       name={c.name}
@@ -1491,7 +1414,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
   const loadInvites = invitesState.reload;
   const [q, setQ] = useState('');
   const [team, setTeam] = useState('');
-  const [sort, setSort] = useState<Sort<OfficerSort> | null>(null);
+  const [sort, setSort] = useState<Sort<OfficerSort> | null>({ key: 'name', dir: 'asc' });
   const person = usePersonParam();
   const [inviteOpen, setInviteOpen] = useState(false);
   const [prefill, setPrefill] = useState<{ name: string; discordId: string; subteamIds: string[]; schoolEmail: string | null; personalEmail: string | null } | null>(null);
@@ -1512,7 +1435,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
   );
   const supportAll = supportList.status === 'ready' ? supportList.data.items : [];
   const support = sortBy(
-    supportAll.filter((c) => !needle || [c.name, c.org, c.role, c.email].some((v) => v.toLowerCase().includes(needle))),
+    supportAll.filter((c) => !team && (!needle || [c.name, c.org, c.role, c.email].some((v) => v.toLowerCase().includes(needle)))),
     sort?.key === 'name' ? sort : null,
     (c) => c.name,
   );
@@ -1523,6 +1446,14 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
   if (teams.status === 'error') return <ErrorState error={teams.error} onRetry={teams.reload} />;
   const { subteams } = teams.data;
   const { canManage, signInAttention = [] } = list.data;
+  const signInIssues: SignInIssue[] = [...signInAttention];
+  if (canSync) {
+    for (const officer of officers) {
+      if (officer.active && officer.access?.state === 'removed_by_hand' && !signInAttention.some((issue) => issue.userId === officer.id)) {
+        signInIssues.push({ kind: 'removed', userId: officer.id, name: officer.name });
+      }
+    }
+  }
   const activeRows = sortOfficers(filtered.filter((o) => o.active), sort);
   const ex = sortOfficers(filtered.filter((o) => !o.active), sort);
   const active = officers.filter((o) => o.active).length;
@@ -1542,108 +1473,87 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
     if (canSync) syncState.reload();
   };
   const openMine = () => setMine(true);
+  const openInvite = () => {
+    setPrefill(null);
+    setInviteOpen(true);
+  };
+  const clearFilters = () => {
+    setQ('');
+    setTeam('');
+  };
+  const sortHeader = (key: OfficerSort, title: string) => ({
+    sortDirection: sort?.key === key ? (sort.dir === 'asc' ? 'ascending' as const : 'descending' as const) : 'none' as const,
+    label: <button type="button" class="people-sort" data-dir={sort?.key === key ? sort.dir : undefined} onClick={() => setSort(nextSort(sort, key))}>
+      {title}<Icon name={sort?.key === key ? 'chevron-down' : 'chevrons-up-down'} size={12} />
+    </button>,
+  });
+  const columns: Column<DirectoryPerson>[] = [
+    { key: 'name', ...sortHeader('name', 'Name'), width: '18%', primary: true, title: directoryName, render: (row) => (
+      <span class="tidy-person-name">
+        <PersonCell id={directoryId(row)} name={directoryName(row)} avatarUrl={row.officer?.avatarUrl} sub={directorySummary(row)} onOpen={() => person.open(directoryId(row))} />
+        {row.officer?.isOwner ? <PeopleChip ghost>Owner</PeopleChip> : row.officer?.id === me.id && <span class="muted small">You</span>}
+        {!canManage && row.officer && needsAccessChip(row.officer) && <AccessChip access={row.officer.access} />}
+      </span>
+    ) },
+    { key: 'title', label: 'Title', width: '14%', title: (row) => directoryTitle(row) ?? undefined, render: (row) => directoryTitle(row) || '—' },
+    { key: 'teams', label: 'Teams', width: '15%', hideUnder: 760, title: directoryTeam, render: (row) => <span data-cell="teams">{directoryTeam(row) || '—'}</span> },
+    ...(canManage ? [
+      { key: 'email', label: 'Email', width: '21%', hideUnder: 620 as const, title: (row: DirectoryPerson) => directoryEmail(row) || undefined, render: (row: DirectoryPerson) => {
+        const email = directoryEmail(row);
+        return email ? <a href={'mailto:' + email}>{email}</a> : <span class="muted">{row.officer ? 'No school email' : '—'}</span>;
+      } },
+      { key: 'sign-in', label: 'Sign-in', width: '11%', phone: 'status' as const, render: (row: DirectoryPerson) => <DirectorySignIn row={row} /> },
+    ] : []),
+    { key: 'since', ...sortHeader('since', 'Since'), width: '9%', hideUnder: 1000, render: (row) => row.officer?.startTerm ?? '—' },
+    { key: 'contact', label: 'Contact', width: '12%', render: (row) => <ContactLinks email={directoryEmail(row)} discordId={row.officer?.discordId} linkedin={safeUrl((row.officer ?? row.contact).linkedin)} /> },
+  ];
+  const groups = [
+    { id: 'officers', label: 'Officers', rows: activeRows.map((officer) => ({ officer })), empty: filtering ? 'No officers match.' : 'No officers yet.' },
+    {
+      id: 'club-support', label: 'Club support contacts', rows: support.map((contact) => ({ contact })),
+      empty: supportList.status === 'loading' ? <Loading label="Loading support contacts" />
+        : supportList.status === 'error' ? <ErrorState error={supportList.error} onRetry={supportList.reload} />
+        : supportLoaded && !filtering ? <>Mark a club support contact in <a href="/contacts?tab=support">External Contacts</a>.</>
+        : 'No club support contacts match.',
+    },
+    ...(canManage || ex.length ? [{ id: 'ex-officers', label: 'Former officers', rows: ex.map((officer) => ({ officer })), empty: filtering ? 'No former officers match.' : 'No former officers.' }] : []),
+  ];
+  const actionSlot = typeof document === 'undefined' ? null : document.getElementById('officers-page-actions');
+  const inviteTab = typeof document === 'undefined' ? null : document.getElementById('people-tab-invites');
+  const inviteButton = canInvite && (
+    <button type="button" class="btn btn--primary" data-open-invite onClick={openInvite}>
+      <Icon name="plus" size={16} /><span>Invite officer</span>
+    </button>
+  );
 
   return (
-    <div class="stack" data-officers>
-      <div class="toolbar">
-        <span class="small muted" data-officer-count>
-          {active} active{canManage && officers.length > active ? ` · ${officers.length - active} ex-officers` : ''} · {subteams.length} {subteams.length === 1 ? 'team' : 'teams'}
-        </span>
-        <div class="toolbar-actions">
-          <button class="btn" onClick={openMine} data-open-own>
-            My profile
-          </button>
-          {canInvite && (
-            <button
-              class="btn btn--primary"
-              data-open-invite
-              onClick={() => {
-                setPrefill(null);
-                setInviteOpen(true);
-              }}
-            >
-              Invite officer
-            </button>
-          )}
-        </div>
-      </div>
-      {section === 'directory' && <SignInAttentionList items={signInAttention} onOpen={person.open} />}
-      {/* The Cloudflare access panel lives in Settings › Advanced › Cloudflare connectors (D-9/D-11):
-          here, one line when the sync needs someone. Each officer's chip and Restore stay below. */}
+    <div class="tidy tidy-people" data-officers>
+      {actionSlot ? createPortal(inviteButton, actionSlot) : inviteButton}
+      {inviteTab && invites && createPortal(<span class="tab-count">{' '}{recentInvites(invites.invites).length}</span>, inviteTab)}
+      {section === 'directory' && <SignInAttentionList items={signInIssues} onOpen={person.open} />}
       {canSync && section === 'directory' && <AccessSyncAttentionLine s={sync} />}
       {section === 'directory' && (
-        <PeopleCard label="Board Members directory" data="officers">
-          <div class="people-tools">
-            <PeopleSearch label="Find a person" value={q} placeholder="Name, title or email" onInput={setQ} data={{ 'data-officer-search': '' }} />
-            <PeoplePills label="Team" value={team} options={[{ key: '', label: 'All' }, ...subteams.map((t) => ({ key: t.id, label: t.name }))]} onChange={setTeam} />
+        <section class="tidy-people-card" data-people-card="officers" data-directory aria-label="Directory">
+          <div class="tidy-people-tools">
+            <Toolbar>
+              <ToolbarSearch id="officer-search" label="Find a person" value={q} placeholder="Name, title or email" onInput={setQ} data={{ 'data-officer-search': '' }} />
+              <select class="select" aria-label="Team" data-filter-set={team || undefined} value={team} onChange={(e) => setTeam(e.currentTarget.value)}>
+                <option value="">All teams</option>
+                {subteams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+              {filtering && <button type="button" class="linkish" onClick={clearFilters}>Clear filters</button>}
+            </Toolbar>
           </div>
-          <div data-directory>
-            <PeopleGroup
-              section="officers"
-              title="Officers"
-              count={activeRows.length}
-              columns={canManage ? OFFICER_COLUMNS_MANAGE : OFFICER_COLUMNS}
-              sort={sort}
-              onSort={setSort}
-              empty={
-                activeRows.length === 0 ? (
-                  <p class="muted small people-group-empty" role="status">
-                    {filtering ? 'No officers match.' : canManage ? 'No officers yet. Invite the first officers: they get a Discord DM or a link, then set up their profile.' : 'Officers appear here once they’re invited.'}
-                  </p>
-                ) : undefined
-              }
-            >
-              {activeRows.map((o) => (
-                <OfficerRow key={o.id} o={o} onOpen={() => person.open(o.id)} manage={canManage} />
-              ))}
-            </PeopleGroup>
-
-            <PeopleGroup
-              section="club-support"
-              title="Club Support Contacts"
-              count={support.length}
-              extra={<a href="/contacts">Manage in Contacts</a>}
-              columns={[
-                { label: 'Name', sort: 'name', width: '34%' },
-                { label: 'Organization', width: '30%' },
-                { label: 'Type', width: '20%' },
-                { label: 'Contact', width: '16%' },
-              ]}
-              sort={sort?.key === 'name' ? sort : null}
-              onSort={setSort}
-              empty={
-                support.length === 0 ? (
-                  <div class="muted small people-group-empty" role="status">
-                    {supportList.status === 'loading' ? <Loading label="Loading support contacts" /> : supportList.status === 'error' ? <ErrorState error={supportList.error} onRetry={supportList.reload} /> : supportLoaded && !needle ? 'None yet. Mark an external contact as club support on the Contacts page.' : 'No club support contacts match.'}
-                  </div>
-                ) : undefined
-              }
-            >
-              {support.map((c) => (
-                <PersonRow key={c.id} onOpen={() => person.open(c.id)} data={{ 'data-support': c.id, 'data-person-row': c.id }}>
-                  <td>
-                    <PersonCell id={c.id} name={c.name} sub={c.role || '—'} onOpen={() => person.open(c.id)} />
-                  </td>
-                  <td>{c.org || <span class="muted">—</span>}</td>
-                  <td data-cell="chip">
-                    <PeopleChip hue="teal">{c.type === 'both' ? 'Speaker & mentor' : c.type === 'mentor' ? 'Mentor' : 'Speaker'}</PeopleChip>
-                  </td>
-                  <td>
-                    <ContactLinks email={c.email} linkedin={safeUrl(c.linkedin)} />
-                  </td>
-                </PersonRow>
-              ))}
-            </PeopleGroup>
-
-            {ex.length > 0 && (
-              <PeopleGroup section="ex-officers" title="Ex-Officers" caption="Ex-officers (access ended)" count={ex.length} columns={OFFICER_COLUMNS} sort={sort} onSort={setSort}>
-                {ex.map((o) => (
-                  <OfficerRow key={o.id} o={o} onOpen={() => person.open(o.id)} manage={false} />
-                ))}
-              </PeopleGroup>
-            )}
-          </div>
-        </PeopleCard>
+          <DataTable<DirectoryPerson> compact="people" caption="Board Members directory" rows={[]} groups={groups}
+            columns={columns} rowKey={directoryId}
+            rowData={(row) => ({ 'data-person-row': directoryId(row), ...(row.officer ? { 'data-officer': row.officer.id } : { 'data-support': row.contact.id }) })}
+            onOpen={(row) => person.open(directoryId(row))}
+          />
+          <p class="list-foot" data-officer-count>
+            <span>{active} active {active === 1 ? 'officer' : 'officers'} · {subteams.length} {subteams.length === 1 ? 'team' : 'teams'}</span>
+            <a href="/contacts?tab=support">Manage in Contacts</a>
+          </p>
+        </section>
       )}
 
       {section === 'invites' && canInvite && invitesState.status === 'loading' && <Loading label="Loading invites" />}

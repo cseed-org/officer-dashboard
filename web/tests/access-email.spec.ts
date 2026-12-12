@@ -42,8 +42,8 @@ test('the invite dialog refuses an empty school email; the personal email is opt
   await d.locator('#inv-team input[type=checkbox]').first().check();
   const field = d.locator('[data-invite-school-email]');
   await expect(field).toHaveValue('');
-  await expect(d.locator('label[for="inv-school"]')).toHaveText('School email (required)');
-  await expect(d.locator('label[for="inv-personal"]')).toHaveText('Personal email (optional)');
+  await expect(d.locator('label[for="inv-school"]')).toHaveText('School email');
+  await expect(d.locator('label[for="inv-personal"]')).toHaveText('Personal email');
   await expect(field).toHaveAttribute('aria-required', 'true');
   await expect(d.locator('#inv-school-hint')).toHaveText(HELP);
   await expect(d.getByText('Sign-in email', { exact: false })).toHaveCount(0);
@@ -67,20 +67,23 @@ test('the invite dialog refuses an empty school email; the personal email is opt
   await expect(d.locator('[data-invite-no-code="sync_off"]')).toContainText('or they get no sign-in code');
   await d.getByRole('button', { name: 'Done' }).click();
 
-  await page.getByRole('tab', { name: 'Invites', exact: true }).click();
+  await page.getByRole('tab', { name: /^Invites/ }).click();
   const row = page.locator(`[data-invite="${id}"]`);
-  await expect(row.locator('[data-invite-school-email]')).toHaveText(`School email: ${school}`);
-  await expect(row.locator('[data-invite-personal-email]')).toHaveText(`Personal email: ${personal}`);
-  await expect(row.locator('[data-invite-sign-in-uses]')).toHaveText('Signs in with their school email');
+  await row.locator('.person-name').click();
+  const details = page.locator('#invite-details');
+  await expect(details.locator('[data-invite-school-email]')).toHaveText(school);
+  await expect(details.locator('[data-invite-personal-email]')).toHaveText(personal);
+  await expect(details.locator('[data-invite-sign-in-uses]')).toHaveText('Signs in with their school email');
   // Edit details: tick to use the personal email.
-  await row.locator('[data-invite-edit]').click();
+  await details.locator('[data-invite-edit]').click();
   const edit = openDialog(page);
   await expect(edit.locator('[data-invite-edit-school-email]')).toHaveValue(school);
   await expect(edit.locator('#inv-edit-use-personal-hint')).toHaveText(TICK_HELP);
   await edit.getByLabel('Use personal email for sign-in').check();
   await edit.locator('[data-invite-edit-save]').click();
   await expect(openDialog(page)).toHaveCount(0);
-  await expect(row.locator('[data-invite-sign-in-uses]')).toHaveText('Signs in with their personal email');
+  await row.locator('.person-name').click();
+  await expect(details.locator('[data-invite-sign-in-uses]')).toHaveText('Signs in with their personal email');
   expect(errors).toEqual([]);
 });
 
@@ -102,15 +105,12 @@ test('the officer drawer shows both emails and which one is used, and the tick b
   await section.getByLabel('Use personal email for sign-in').check();
   await section.locator('[data-access-email-save]').click();
   await expect(section.locator('[data-drawer-sign-in-uses="personal"]')).toContainText(`Signs in with their personal email (${personal})`);
-  await page.goto('/officers');
-  await settle(page);
-  const cell = page.locator('[data-officer="user-ava"] [data-cell="sign-in"]');
-  await expect(cell.locator('[data-school-email]')).toHaveText(`School email: ${school}`);
-  await expect(cell.locator('[data-personal-email]')).toHaveText(`Personal email: ${personal}`);
-  await expect(cell.locator('[data-sign-in-uses="personal"]')).toHaveText('Signs in with their personal email');
-
-  // The personal email can't be emptied while it is used; untick first.
-  section = await openManage(page, 'user-ava');
+  await openDialog(page).getByRole('tab', { name: 'Overview', exact: true }).click();
+  const overview = openDialog(page).getByRole('tabpanel');
+  await expect(overview.locator('[data-school-email]')).toHaveText(school);
+  await expect(overview.locator('[data-personal-email]')).toHaveText(personal);
+  await expect(overview.locator('[data-sign-in-uses="personal"]')).toHaveText('Signs in with their personal email');
+  await openDialog(page).getByRole('tab', { name: 'Manage', exact: true }).click();
   await section.getByLabel('Personal email', { exact: true }).fill('');
   await section.locator('[data-access-email-save]').click();
   await expect(section.getByRole('alert')).toContainText('Add a personal email before using it for sign-in');
@@ -241,15 +241,16 @@ test('a fresh link keeps the invite’s emails; Edit invite details refuses to r
   await d.locator('[data-send-invite]').click();
   await expect(d.locator('[data-invite-link] code')).toContainText('/login?invite=');
   await d.getByRole('button', { name: 'Done' }).click();
-  await page.getByRole('tab', { name: 'Invites', exact: true }).click();
+  await page.getByRole('tab', { name: /^Invites/ }).click();
   const row = page.locator(`[data-invite="${id}"]`);
   const again = page.waitForRequest((r) => r.url().endsWith('/api/invites') && r.method() === 'POST');
   await row.getByRole('button', { name: 'Copy link' }).click();
   const body = (await again).postDataJSON() as Record<string, unknown>;
   expect('schoolEmail' in body || 'accessEmail' in body).toBe(false);
   await expect(page.locator('[data-invite-note]')).toContainText('New link for Kept Email');
-  await expect(row.locator('[data-invite-school-email]')).toContainText(email);
-  await row.locator('[data-invite-edit]').click();
+  await row.locator('.person-name').click();
+  await expect(page.locator('#invite-details [data-invite-school-email]')).toContainText(email);
+  await page.locator('#invite-details [data-invite-edit]').click();
   const edit = openDialog(page);
   await expect(edit.locator('#inv-edit-school-hint')).toContainText('It can be changed, not removed');
   await edit.locator('[data-invite-edit-school-email]').fill('');
@@ -261,7 +262,8 @@ test('a fresh link keeps the invite’s emails; Edit invite details refuses to r
   await expect(edit.locator('#inv-edit-schoolEmail-error')).toContainText('Enter their school email');
   expect(patched).toBe(0);
   await edit.getByRole('button', { name: 'Cancel' }).click();
-  await expect(row.locator('[data-invite-school-email]')).toContainText(email);
+  await row.locator('.person-name').click();
+  await expect(page.locator('#invite-details [data-invite-school-email]')).toContainText(email);
 });
 
 test('add account over an expired invite says where the carried-over email came from', async ({ page }) => {
@@ -337,7 +339,7 @@ test('an unconfirmed school email is listed and an admin confirms it in the draw
   await settle(page);
   const item = page.locator('[data-sign-in-attention-item="unconfirmed"]');
   await expect(item).toContainText('riley@school.example');
-  await expect(item).toContainText('themself and has no sign-in email yet');
+  await expect(item).toContainText('needs confirmation');
   await item.getByRole('button', { name: 'Riley Park' }).click();
   await openDialog(page).getByRole('tab', { name: 'Manage', exact: true }).click();
   const confirm = openDialog(page).locator('[data-access-email-confirm]');

@@ -256,21 +256,31 @@ test('the officers table says in words where each sign-in email stands; approval
   await devLogin(page, 'coordinator');
   await page.goto('/officers');
   await settle(page);
-  const cell = (id: string) => page.locator(`[data-officer="${id}"] [data-cell="sign-in"]`);
-  if ((page.viewportSize()?.width ?? 0) > 640) {
-    await expect(cell('user-priya').locator('[data-school-email]')).toHaveText('School email: priya.access@example.org');
-    await expect(cell('user-priya').locator('[data-sign-in-uses="school"]')).toHaveText('Signs in with their school email');
-    await expect(cell('user-priya').locator('[data-sign-in-status]')).toHaveText('On the sign-in list');
-    await expect(cell('user-marcus').locator('[data-sign-in-status]')).toHaveText('Waiting for sync: the first sync has not been approved yet (someone with Approve sign-in changes approves it)');
-    await expect(cell('user-ava').locator('[data-sign-in-status]')).toHaveText('Not on the list: removed in Cloudflare by hand');
-    await expect(cell('user-riley').locator('[data-school-email]')).toContainText('none');
-    await expect(cell('user-riley').locator('[data-sign-in-uses=""]')).toHaveText('No sign-in email yet');
-    await expect(cell('user-riley').locator('[data-sign-in-status]')).toHaveText('Not on the list: no sign-in email');
-  }
+  const view = async (id: string) => {
+    await page.locator('[data-officer="user-' + id + '"] .person-name').click();
+    return openDialog(page).getByRole('tabpanel');
+  };
+  let overview = await view('priya');
+  await expect(overview.locator('[data-school-email]')).toHaveText('priya.access@example.org');
+  await expect(overview.locator('[data-sign-in-uses="school"]')).toHaveText('Signs in with their school email');
+  await expect(overview.locator('[data-sign-in-status]')).toHaveText('On the sign-in list');
+  await page.keyboard.press('Escape');
+  overview = await view('marcus');
+  await expect(overview.locator('[data-sign-in-status]')).toHaveText('Waiting for sync: the first sync has not been approved yet (someone with Approve sign-in changes approves it)');
+  await page.keyboard.press('Escape');
+  overview = await view('ava');
+  await expect(overview.locator('[data-sign-in-status]')).toHaveText('Not on the list: removed in Cloudflare by hand');
+  await page.keyboard.press('Escape');
+  overview = await view('riley');
+  await expect(overview.locator('[data-school-email]')).toContainText('none');
+  await expect(overview.locator('[data-sign-in-uses=""]')).toHaveText('No sign-in email yet');
+  await expect(overview.locator('[data-sign-in-status]')).toHaveText('Not on the list: no sign-in email');
+  await page.keyboard.press('Escape');
   const list = page.locator('[data-sign-in-attention]');
-  await expect(list).toContainText('2 active people’s sign-in emails need a look');
+  await expect(list).toContainText('3 officers need a sign-in email check.');
   await expect(list.locator('[data-sign-in-attention-item="missing"]')).toContainText('Riley Park has no sign-in email.');
   await expect(list.locator('[data-sign-in-attention-item="conflict"]')).toContainText('signed in to Cloudflare as shared@example.org, already the sign-in email of Priya Shah');
+  await expect(list.locator('[data-sign-in-attention-item="removed"]')).toContainText('Ava Romero was removed in Cloudflare.');
   expect(await overflow(page)).toEqual([]);
   await list.getByRole('button', { name: 'Riley Park' }).click();
   await expect(openDialog(page).getByRole('heading', { level: 2, name: 'Riley Park' })).toBeVisible();
@@ -352,7 +362,7 @@ test('while the sync is on: state chips, Restore access, and an invite needs the
   await settle(page);
   await page.locator('[data-open-invite]').click();
   const inv = openDialog(page);
-  await expect(inv.locator('label[for="inv-school"]')).toContainText('(required)');
+  await expect(inv.locator('#inv-school')).toHaveAttribute('required', '');
   await expect(inv.locator('#inv-school-hint')).toHaveText('They will receive a one-time code at this address each time they sign in.');
   await inv.getByLabel('Name').fill('Needs Email');
   await inv.getByLabel('Discord user ID').fill('900000000000000123');
