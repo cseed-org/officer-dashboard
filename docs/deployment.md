@@ -246,7 +246,7 @@ repository can do them:
    that outlives one officer's term is best) and give it **Content manager** on the
    Shared Drive. Officers need no Drive access; they open files through the dashboard.
 6. **Connect it.** Signed in to the dashboard as an owner (or with **Manage connections**),
-   open **Settings** → **Advanced** → **Google Drive** (`/settings#drive`), choose **Connect Google Drive**, sign in as
+   open **Settings** → **Google accounts** → **Google Drive** (`/settings#drive`), choose **Connect Google Drive**, sign in as
    that account and allow Drive access. Then paste the root folder's link under **Shared drive
    folder** and choose **Check and use folder**. The status shows the
    account, the folder, and the storage used.

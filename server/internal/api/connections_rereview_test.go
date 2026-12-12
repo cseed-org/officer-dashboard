@@ -145,7 +145,7 @@ func TestAnotherSealingKeyIsDetectedAndNothingIsRewritten(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("the Setup page does not show the mismatch: %s", status.Raw)
+		t.Fatalf("the setup status does not show the mismatch: %s", status.Raw)
 	}
 
 	// The right key back: everything works and nothing was lost.

@@ -317,9 +317,9 @@ These exist only in binaries built with the `dev` tag (`devauth_on.go`); the rel
 ## Owner integration setup
 
 `GET /api/setup/status` requires `manage_connections`, read from the database, and a
-browser session: agents and service tokens are refused. Settings → Advanced (the old `/setup`
-address redirects there) shows other officers only the tour and intro and makes no status or
-backup-settings request; its Connections section shows only to owners.
+browser session: agents and service tokens are refused. Settings (where the old `/setup`
+address redirects) does not list Connections, Google accounts, Backups or Install steps for other
+officers and makes no status or backup-settings request; only owners can paste or remove keys.
 The endpoint returns an allowlist of integration labels, states, setup hints
 and non-secret metadata; never credential values or raw provider errors.
 
