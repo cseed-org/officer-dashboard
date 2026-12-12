@@ -543,6 +543,8 @@ test.describe('Back with a pop-up open inside Settings', () => {
       for (const out of ['Close', 'Cancel']) {
         await inner(page).getByRole('button', { name: out, exact: true }).click();
         await question(page).getByRole('button', { name: 'Keep editing' }).click();
+        await expect(question(page)).toHaveCount(0);
+        await expect(field, out).toBeFocused();
       }
       await page.goBack();
       await question(page).getByRole('button', { name: 'Discard changes' }).click();

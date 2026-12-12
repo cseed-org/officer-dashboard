@@ -236,6 +236,33 @@ for (const how of ['click', 'tap', 'outside'] as const) {
   });
 }
 
+test('after Close or Cancel, Keep editing goes back to the field too', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await openNew(page);
+  const name = popup(page).getByLabel('Event name');
+  const notes = popup(page).locator('[contenteditable="true"]').first();
+  for (const out of ['Close', 'Cancel']) {
+    for (const stay of ['click', 'Escape'] as const) {
+      for (const field of [name, notes]) {
+        await field.click();
+        await page.keyboard.press('Control+a');
+        await page.keyboard.type('One three');
+        for (let i = 0; i < 'three'.length; i++) await page.keyboard.press('ArrowLeft');
+        await editorCaughtUp(page);
+        await popup(page).getByRole('button', { name: out, exact: true }).click();
+        await expect(ask(page)).toBeVisible();
+        if (stay === 'click') await ask(page).getByRole('button', { name: 'Keep editing' }).click();
+        else await page.keyboard.press('Escape');
+        await expect(ask(page)).toHaveCount(0);
+        await expect(field, `${out}, ${stay}`).toBeFocused();
+        await page.keyboard.type('two ');
+        if (field === name) await expect(field, `${out}, ${stay}`).toHaveValue('One two three');
+        else await expect(field, `${out}, ${stay}`).toHaveText('One two three');
+      }
+    }
+  }
+});
+
 test('cancelling the file picker does not ask about leaving', async ({ page }) => {
   await devLogin(page, 'coordinator');
   await openNew(page);
