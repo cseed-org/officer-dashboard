@@ -868,6 +868,9 @@ func (c *Ctx) eventsImport() error {
 		return badRequest("CSV file required (maximum 5 MB)")
 	}
 	text = csv.String()
+	if err := csvText(text); err != nil {
+		return err
+	}
 	settings, err := c.S.db.Read().ClubSettings(c.Context())
 	if err != nil {
 		return err
@@ -907,9 +910,19 @@ func (c *Ctx) eventsImport() error {
 	if errs == nil {
 		errs = []rowError{}
 	}
-	guests, refls := csvGuests(guestRows), csvReflections(reflRows)
+	if total > csvMaxRows {
+		return fail(422, "import_failed", fmt.Sprintf("This file has %d rows. The limit is %d per file, so split it and import the parts one after the other.", total, csvMaxRows))
+	}
+	// Nothing to import must not leave an empty event behind. A check still lists the bad rows.
+	if total == 0 {
+		return fail(422, "import_failed", "This file has a header row and nothing under it, so nothing was saved.")
+	}
+	if len(guestRows)+len(reflRows) == 0 && !dryRun {
+		return fail(422, "import_failed", fmt.Sprintf("No row in this file could be read, so nothing was saved. Row %d: %s.", errs[0].Row, errs[0].Message))
+	}
 	now := c.S.nowMs()
-	file := newCSVBatch(text, fhs[0].Filename, total, c.User, now)
+	file := newCSVBatch(kind.V, location.String(), text, fhs[0].Filename, total, c.User, now)
+	file.Guests, file.Survey = csvGuests(guestRows), csvReflections(reflRows)
 	ctx := c.Context()
 	var result csvImportResult
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
@@ -924,9 +937,17 @@ func (c *Ctx) eventsImport() error {
 		if qerr != nil && !errors.Is(qerr, store.ErrNotFound) {
 			return qerr
 		}
-		if eventID.V == "" && existing != nil && existing.LumaID == nil {
-			// Matched through its lu.ma/event/<id> link: store the id, so the event is still
-			// found if the link later changes to a vanity URL.
+		unknown := false // an officer put a Luma event nobody knew yet into this event
+		if eventID.V != "" && existing != nil && lumaEventID.V != "" {
+			_, err := eventForLuma(ctx, w, lumaEventID.V)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+			unknown = err != nil
+		}
+		if (eventID.V == "" || unknown) && existing != nil && existing.LumaID == nil {
+			// Matched through its lu.ma/event/<id> link, or by the officer: store the id, so the
+			// event is still found if the link later changes to a vanity URL.
 			if err := w.UpdateEvent(ctx, existing.ID, store.EventPatch{LumaID: store.Opt[string]{Set: true, V: lumaEventID.V}}, now); err != nil {
 				return err
 			}
@@ -938,19 +959,28 @@ func (c *Ctx) eventsImport() error {
 			return badRequest("Supply eventId or lumaEventId, eventName and eventStartsAt")
 		}
 		var held *eventHoldDTO
-		if existing == nil && kind.V == "luma_guests" {
+		var similar *similarEventDTO
+		if existing == nil {
 			// A new event that looks like one the dashboard has waits for an officer.
-			twin, err := w.LikelyDuplicate(ctx, eventName.V, startsAt.V, location)
-			if err != nil && !errors.Is(err, store.ErrNotFound) {
+			like, err := w.LikelyDuplicates(ctx, eventName.V, startsAt.V, location)
+			if err != nil {
 				return err
 			}
-			if err == nil && !dryRun {
-				file.Held = guests
-				result, err = c.holdImport(ctx, w, file, twin, lumaEventID.V, eventName.V, startsAt.V, errs)
+			if len(like) > 0 && !dryRun {
+				result, err = c.holdImport(ctx, w, file, like, lumaEventID.V, eventName.V, startsAt.V, errs)
 				return err
 			}
-			if err == nil {
-				held = previewHold(file, twin, eventName.V, startsAt.V)
+			if len(like) > 0 {
+				held = previewHold(file, like, eventName.V, startsAt.V)
+			} else if dryRun {
+				people := file.Emails()
+				e, shared, err := w.SharedGuests(ctx, people, startsAt.V, location)
+				if err != nil {
+					return err
+				}
+				if e != nil {
+					similar = &similarEventDTO{holdEventDTO(*e), shared, len(people)}
+				}
 			}
 		}
 		id := ""
@@ -959,24 +989,15 @@ func (c *Ctx) eventsImport() error {
 		} else if id, err = insertLumaEvent(ctx, w, lumaEventID.V, eventName.V, startsAt.V, now); err != nil {
 			return err
 		}
-		if kind.V == "luma_guests" {
-			if result, err = c.importGuests(ctx, w, id, file, guests, errs); err != nil {
-				return err
-			}
-		} else {
-			created, updated, err := c.applyReflections(ctx, w, id, refls)
-			if err != nil {
-				return err
-			}
-			if err := c.audit(ctx, w, "event.imported", "event", id, nil, map[string]any{"kind": kind.V, "created": created, "updated": updated, "errors": errs}); err != nil {
-				return err
-			}
-			result = csvImportResult{EventID: &id, Status: importImported, Created: created, Updated: updated, Skipped: total - created - updated, NameMatches: []matchReviewDTO{}}
-			if err := c.finishImport(ctx, w, &result, errs, total); err != nil {
+		if result, err = c.importFile(ctx, w, id, file, errs); err != nil {
+			return err
+		}
+		if unknown && existing.LumaID != nil {
+			if err := w.RememberSame(ctx, file, lumaEventID.V, existing); err != nil {
 				return err
 			}
 		}
-		result.Kind, result.Hold = kind.V, held
+		result.Hold, result.SimilarEvent = held, similar
 		if dryRun {
 			result.preview(existing == nil)
 			return errRollback
@@ -1094,8 +1115,16 @@ func (c *Ctx) ingestLuma() error {
 		} else {
 			id = auth.UUID()
 			lid := ev.LumaID.V
+			like, err := likelyDuplicates(ctx, w, ev.Name.V, ev.StartsAt.V)
+			if err != nil {
+				return err
+			}
 			e := store.Event{ID: id, LumaID: &lid, Name: ev.Name.V, StartsAt: ev.StartsAt.V, EndsAt: ptrIf(ev.EndsAt), Location: ptrIf(ev.Location), URL: ptrIf(ev.URL), CreatedAt: store.Ms(now), UpdatedAt: store.Ms(now)}
 			if err := w.InsertEvent(ctx, e); err != nil {
+				return err
+			}
+			// An automatic import never waits; an officer is asked to look.
+			if err := w.FlagDuplicate(ctx, store.EventRef{ID: id, Name: e.Name, StartsAt: e.StartsAt}, lid, like, now); err != nil {
 				return err
 			}
 		}
@@ -1154,19 +1183,37 @@ func (c *Ctx) ingestLuma() error {
 	return nil
 }
 
-// eventForLuma finds the event for a Luma event id: by its stored id, or else the event whose
-// linked page is that event's lu.ma/event/<id> URL (an officer pasted it before any import),
-// or else the event an officer said it is the same as when an import was held.
+// likelyDuplicates compares with the events on the same day in the club's time zone.
+func likelyDuplicates(ctx context.Context, w *store.Queries, name, startsAt string) ([]store.EventRef, error) {
+	settings, err := w.ClubSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	zone := settings.ClubTimezone
+	if zone == "" {
+		zone = store.DefaultTimezone
+	}
+	location, err := time.LoadLocation(zone)
+	if err != nil {
+		return nil, err
+	}
+	return w.LikelyDuplicates(ctx, name, startsAt, location)
+}
+
+// eventForLuma finds the event for a Luma event id: by its stored id, by the link Luma Plus
+// keeps, by a linked page that is that event's lu.ma/event/<id> URL (an officer pasted it
+// before any import), or else the event an officer said it is the same as when an import was
+// held.
 func eventForLuma(ctx context.Context, w *store.Queries, lumaID string) (*store.Event, error) {
-	e, err := w.EventByLumaID(ctx, lumaID)
-	if !errors.Is(err, store.ErrNotFound) {
-		return e, err
+	for _, find := range []func() (*store.Event, error){
+		func() (*store.Event, error) { return w.EventByLumaID(ctx, lumaID) },
+		func() (*store.Event, error) { return w.EventByLumaLink(ctx, lumaID) },
+		func() (*store.Event, error) { return w.EventByLumaURL(ctx, "https://lu.ma/event/"+lumaID) },
+		func() (*store.Event, error) { return w.EventMergedFrom(ctx, lumaID) },
+	} {
+		if e, err := find(); !errors.Is(err, store.ErrNotFound) {
+			return e, err
+		}
 	}
-	if linked, lerr := w.EventByLumaURL(ctx, "https://lu.ma/event/"+lumaID); lerr == nil {
-		return linked, nil
-	}
-	if merged, merr := w.EventMergedFrom(ctx, lumaID); merr == nil {
-		return merged, nil
-	}
-	return nil, err
+	return nil, store.ErrNotFound
 }

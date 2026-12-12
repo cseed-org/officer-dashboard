@@ -5,6 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"unicode/utf8"
 
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/luma"
@@ -22,7 +26,12 @@ const (
 	importImported        = "imported"
 	importHeld            = "held"
 	importAlreadyImported = "already_imported"
+	importDiscarded       = "discarded" // a held file an officer threw away
+	importSeparate        = "separate"  // two events an officer said are different; nothing to import
 )
+
+// csvMaxRows is the ingest API's limit. Everyone else's changes wait while a file is imported.
+const csvMaxRows = 5000
 
 type csvImportResult struct {
 	// EventID is nil while no event exists: a preview of a new event, or a held import.
@@ -38,6 +47,8 @@ type csvImportResult struct {
 	Metrics        EventCounts      `json:"metrics"`
 	People         *importPeople    `json:"people"`
 	NameMatches    []matchReviewDTO `json:"nameMatches"`
+	SharedNames    []sharedNameDTO  `json:"sharedNames"`
+	SimilarEvent   *similarEventDTO `json:"similarEvent"` // previews of a new event only
 	Hold           *eventHoldDTO    `json:"hold"`
 	PreviousImport *previousImport  `json:"previousImport"`
 }
@@ -71,15 +82,32 @@ type matchMemberDTO struct {
 	JoinDate string  `json:"joinDate"`
 }
 
+// sharedNameDTO is a guest kept as an attendee because several members have their name.
+type sharedNameDTO struct {
+	GuestName string `json:"guestName"`
+	Email     string `json:"email"`
+	Members   int    `json:"members"`
+}
+
+// similarEventDTO is an event that day with at least half of a file's people.
+type similarEventDTO struct {
+	holdEventDTO
+	Shared int `json:"shared"`
+	People int `json:"people"`
+}
+
 type eventHoldDTO struct {
-	ID        *string       `json:"id"` // nil in a preview
-	FileName  string        `json:"fileName"`
-	Rows      int           `json:"rows"`
-	Name      string        `json:"name"`
-	StartsAt  string        `json:"startsAt"`
-	Candidate *holdEventDTO `json:"candidate"` // nil when that event was deleted since
-	CreatedBy *string       `json:"createdBy"`
-	CreatedAt string        `json:"createdAt"`
+	ID       *string `json:"id"` // nil in a preview
+	Kind     string  `json:"kind"`
+	FileName string  `json:"fileName"`
+	Rows     int     `json:"rows"`
+	Name     string  `json:"name"`
+	StartsAt string  `json:"startsAt"`
+	// EventID is the event the ingest API made without waiting. Nil when a file waits.
+	EventID    *string        `json:"eventId"`
+	Candidates []holdEventDTO `json:"candidates"` // without events deleted or cancelled since
+	CreatedBy  *string        `json:"createdBy"`
+	CreatedAt  string         `json:"createdAt"`
 }
 
 type holdEventDTO struct {
@@ -96,25 +124,43 @@ func matchReviews(rs []store.MatchReview) []matchReviewDTO {
 	return out
 }
 
-func eventHold(h store.EventHold) eventHoldDTO {
-	d := eventHoldDTO{ID: &h.ID, FileName: h.FileName, Rows: h.Rows, Name: h.Name, StartsAt: h.StartsAt, CreatedBy: h.CreatedByName, CreatedAt: isoMs(h.CreatedAt)}
-	if h.CandidateID != nil {
-		d.Candidate = &holdEventDTO{*h.CandidateID, deref(h.CandidateName), deref(h.CandidateStarts)}
+func holdEvents(es []store.EventRef) []holdEventDTO {
+	out := make([]holdEventDTO, 0, len(es))
+	for _, e := range es {
+		out = append(out, holdEventDTO(e))
 	}
-	return d
+	return out
 }
 
-func previewHold(b store.ImportBatch, twin *store.Event, name, startsAt string) *eventHoldDTO {
-	return &eventHoldDTO{FileName: b.FileName, Rows: b.Rows, Name: name, StartsAt: startsAt, Candidate: &holdEventDTO{twin.ID, twin.Name, twin.StartsAt}, CreatedBy: b.CreatedByName, CreatedAt: isoMs(b.CreatedAt)}
+func eventHold(h store.EventHold) eventHoldDTO {
+	return eventHoldDTO{&h.ID, h.Kind, h.FileName, h.Rows, h.Name, h.StartsAt, h.Made, holdEvents(h.Candidates), h.CreatedByName, isoMs(h.CreatedAt)}
 }
 
-// newCSVBatch identifies an uploaded file by its bytes, so a second upload is recognised.
-func newCSVBatch(text, name string, rows int, by *store.User, now int64) store.ImportBatch {
-	sum := sha256.Sum256([]byte(text))
+func previewHold(b store.ImportBatch, like []store.EventRef, name, startsAt string) *eventHoldDTO {
+	return &eventHoldDTO{Kind: b.Kind, FileName: b.FileName, Rows: b.Rows, Name: name, StartsAt: startsAt, Candidates: holdEvents(like), CreatedBy: b.CreatedByName, CreatedAt: isoMs(b.CreatedAt)}
+}
+
+// csvText refuses a file whose names would be stored garbled: Excel's plain "CSV" is in the
+// computer's own encoding, and "Unicode Text" is UTF-16.
+func csvText(text string) error {
+	if !strings.HasPrefix(http.DetectContentType([]byte(text[:min(len(text), 512)])), "text/") {
+		return fail(422, "import_failed", "This isn't a readable CSV file. Download the guest list from Luma as CSV, or save a spreadsheet as “CSV UTF-8 (Comma delimited)”.")
+	}
+	if utf8.ValidString(text) && !strings.ContainsRune(text, 0) {
+		return nil
+	}
+	return fail(422, "import_failed", "This file isn't saved as UTF-8, so names with accents would be stored wrong. Upload the CSV as Luma gave it. From Excel, use Save As and pick “CSV UTF-8 (Comma delimited)”.")
+}
+
+// newCSVBatch identifies an uploaded file by its bytes, what it is imported as and the time
+// zone its times are read in, so a second upload is recognised and one after a time zone fix
+// is not mistaken for it.
+func newCSVBatch(kind, zone, text, name string, rows int, by *store.User, now int64) store.ImportBatch {
+	sum := sha256.Sum256([]byte(kind + "\x00" + zone + "\x00" + text))
 	if r := []rune(name); len(r) > 200 {
 		name = string(r[:200])
 	}
-	b := store.ImportBatch{ID: auth.UUID(), SHA256: hex.EncodeToString(sum[:]), FileName: name, Rows: rows, CreatedAt: now}
+	b := store.ImportBatch{ID: auth.UUID(), Kind: kind, SHA256: hex.EncodeToString(sum[:]), FileName: name, Rows: rows, CreatedAt: now}
 	if by != nil {
 		b.CreatedBy, b.CreatedByName = &by.ID, &by.Name
 	}
@@ -159,10 +205,11 @@ func insertLumaEvent(ctx context.Context, w *store.Queries, lumaID, name, starts
 	return id, w.InsertEvent(ctx, store.Event{ID: id, LumaID: &lumaID, Name: name, StartsAt: startsAt, CreatedAt: store.Ms(now), UpdatedAt: store.Ms(now)})
 }
 
-// importGuests applies a guest file to an event, or nothing when the event has that file.
+// importFile applies an uploaded file to an event, or nothing when the event has that file.
 // b is a new upload, or a held one an officer just decided.
-func (c *Ctx) importGuests(ctx context.Context, w *store.Queries, eventID string, b store.ImportBatch, guests []store.GuestIn, errs []rowError) (csvImportResult, error) {
-	res := csvImportResult{EventID: &eventID, Kind: "luma_guests", Status: importImported, NameMatches: []matchReviewDTO{}}
+func (c *Ctx) importFile(ctx context.Context, w *store.Queries, eventID string, b store.ImportBatch, errs []rowError) (csvImportResult, error) {
+	res := csvImportResult{EventID: &eventID, Kind: b.Kind, Status: importImported, NameMatches: []matchReviewDTO{}, SharedNames: []sharedNameDTO{}}
+	read := len(b.Guests) + len(b.Survey)
 	prev, err := w.AppliedBatch(ctx, eventID, b.SHA256)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return res, err
@@ -176,7 +223,7 @@ func (c *Ctx) importGuests(ctx context.Context, w *store.Queries, eventID string
 	switch {
 	case wasHeld:
 		err = w.FinishImportBatch(ctx, b.ID, eventID, duplicateOf)
-	case len(guests) > 0: // a file with no readable row is not an import to remember
+	case read > 0: // a file with no readable row is not an import to remember
 		err = w.InsertImportBatch(ctx, b)
 	default:
 		err = nil
@@ -187,26 +234,39 @@ func (c *Ctx) importGuests(ctx context.Context, w *store.Queries, eventID string
 	if duplicateOf != nil {
 		res.Status = importAlreadyImported
 		res.PreviousImport = &previousImport{At: isoMs(prev.CreatedAt), By: prev.CreatedByName}
-		res.People = &importPeople{AlreadyImported: len(guests)}
-		res.Skipped = b.Rows - len(guests)
+		if b.Kind == store.KindGuests {
+			res.People = &importPeople{AlreadyImported: read}
+		}
+		res.Skipped = b.Rows - read
 		return res, c.importMetrics(ctx, w, &res, errs, b.Rows)
 	}
-	got, err := w.AttachGuests(ctx, eventID, guests, store.GuestSource{Kind: store.SourceCSV, BatchID: &b.ID}, c.S.nowMs())
-	if err != nil {
+	audit := map[string]any{"kind": res.Kind, "errors": errs}
+	if b.Kind == store.KindGuests {
+		got, err := w.AttachGuests(ctx, eventID, b.Guests, store.GuestSource{Kind: store.SourceCSV, BatchID: &b.ID}, c.S.nowMs())
+		if err != nil {
+			return res, err
+		}
+		res.Created, res.Updated = got.Created, got.Updated
+		res.People = &importPeople{got.Members, got.Reviews, got.AttendeesNew, got.AttendeesKnown, got.AlreadyImported}
+		res.NameMatches = matchReviews(got.Matches)
+		for _, s := range got.Shared {
+			res.SharedNames = append(res.SharedNames, sharedNameDTO(s))
+		}
+		audit["people"] = res.People
+		if read > 0 {
+			if err := w.SetBatchCounts(ctx, b.ID, res.People); err != nil {
+				return res, err
+			}
+			if err := c.publishOnLumaImport(ctx, w, eventID); err != nil {
+				return res, err
+			}
+		}
+	} else if res.Created, res.Updated, err = c.applyReflections(ctx, w, eventID, b.Survey); err != nil {
 		return res, err
 	}
-	res.Created, res.Updated, res.Skipped = got.Created, got.Updated, b.Rows-got.Created-got.Updated
-	res.People = &importPeople{got.Members, got.Reviews, got.AttendeesNew, got.AttendeesKnown, got.AlreadyImported}
-	res.NameMatches = matchReviews(got.Matches)
-	if len(guests) > 0 {
-		if err := w.SetBatchCounts(ctx, b.ID, res.People); err != nil {
-			return res, err
-		}
-		if err := c.publishOnLumaImport(ctx, w, eventID); err != nil {
-			return res, err
-		}
-	}
-	if err := c.audit(ctx, w, "event.imported", "event", eventID, nil, map[string]any{"kind": res.Kind, "created": res.Created, "updated": res.Updated, "errors": errs, "people": res.People}); err != nil {
+	res.Skipped = b.Rows - res.Created - res.Updated
+	audit["created"], audit["updated"] = res.Created, res.Updated
+	if err := c.audit(ctx, w, "event.imported", "event", eventID, nil, audit); err != nil {
 		return res, err
 	}
 	return res, c.finishImport(ctx, w, &res, errs, b.Rows)
@@ -238,21 +298,20 @@ func (r *csvImportResult) preview(newEvent bool) {
 }
 
 // holdImport keeps a file whose event may already exist; nothing else is written.
-func (c *Ctx) holdImport(ctx context.Context, w *store.Queries, b store.ImportBatch, twin *store.Event, lumaID, name, startsAt string, errs []rowError) (csvImportResult, error) {
-	h, err := w.HoldImport(ctx, b, twin.ID, lumaID, name, startsAt)
+func (c *Ctx) holdImport(ctx context.Context, w *store.Queries, b store.ImportBatch, like []store.EventRef, lumaID, name, startsAt string, errs []rowError) (csvImportResult, error) {
+	h, err := w.HoldImport(ctx, b, lumaID, name, startsAt, like)
 	if err != nil {
 		return csvImportResult{}, err
 	}
 	dto := eventHold(*h)
-	res := csvImportResult{Kind: "luma_guests", Status: importHeld, Rows: b.Rows, Skipped: b.Rows - len(b.Held), Errors: errs, Metrics: eventCounts(nil), NameMatches: []matchReviewDTO{}, Hold: &dto}
-	return res, c.audit(ctx, w, "event.import_held", "event", twin.ID, nil, map[string]any{"hold": h.ID, "name": name, "startsAt": startsAt, "lumaId": lumaID, "rows": b.Rows})
+	res := csvImportResult{Kind: b.Kind, Status: importHeld, Rows: b.Rows, Skipped: b.Rows - len(b.Guests) - len(b.Survey), Errors: errs, Metrics: eventCounts(nil), NameMatches: []matchReviewDTO{}, SharedNames: []sharedNameDTO{}, Hold: &dto}
+	return res, c.audit(ctx, w, "event.import_held", "event", like[0].ID, nil, map[string]any{"hold": h.ID, "kind": b.Kind, "name": name, "startsAt": startsAt, "lumaId": lumaID, "rows": b.Rows})
 }
 
 // mergeAttendees moves guests who are members now into their member history. It runs in the
 // same transaction as the member change.
-func (c *Ctx) mergeAttendees(ctx context.Context, q *store.Queries) error {
-	_, err := q.MergeAttendees(ctx, c.auditActor())
-	return err
+func (c *Ctx) mergeAttendees(ctx context.Context, q *store.Queries) (events int, err error) {
+	return q.MergeAttendees(ctx, c.auditActor())
 }
 
 // peopleReviews lists what waits for an officer: name matches and possible duplicate events.
@@ -282,45 +341,59 @@ func (c *Ctx) peopleReviews() error {
 	return nil
 }
 
-func (c *Ctx) decision(yes, no string) (bool, error) {
-	var d validate.Field[string]
-	err := c.jsonBody(func(r *validate.Reader) {
-		d = r.Str("decision", validate.S{Req: true, Enum: []string{yes, no}})
+func (c *Ctx) decision(allowed ...string) (decision, eventID string, err error) {
+	var d, e validate.Field[string]
+	err = c.jsonBody(func(r *validate.Reader) {
+		d = r.Str("decision", validate.S{Req: true, Enum: allowed})
+		e = r.Str("eventId", validate.S{Min: 1, Max: 64})
 	})
-	return d.V == yes, err
+	return d.V, e.V, err
 }
 
-// matchReviewDecide answers "is this guest that member?".
+// matchReviewDecide answers "is this guest that member?". A yes gives the member another
+// address, which takes the permission that editing a member does.
 func (c *Ctx) matchReviewDecide() error {
 	if _, err := c.officer(); err != nil {
 		return err
 	}
-	confirm, err := c.decision("confirm", "reject")
+	decision, _, err := c.decision("confirm", "reject")
 	if err != nil {
 		return err
 	}
+	confirm := decision == "confirm"
 	ctx := c.Context()
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
+		if confirm {
+			if _, err := c.canIn(w, auth.EditOfficers); err != nil {
+				return err
+			}
+		}
 		return w.DecideReview(ctx, c.R.PathValue("id"), confirm, c.auditActor())
 	})
-	if errors.Is(err, store.ErrDecided) {
+	switch {
+	case errors.Is(err, store.ErrDecided):
 		return conflict("This match was already decided")
-	}
-	if err != nil {
+	case errors.Is(err, store.ErrOutdated):
+		return conflict("This question is out of date: the guest's name is no longer exactly one member's. Reload to see what still needs an answer.")
+	case err != nil:
 		return err
 	}
 	writeJSON(c.W, 200, map[string]any{"ok": true})
 	return nil
 }
 
-// eventHoldResolve answers "is this the same event?" and runs the import that waited.
+// eventHoldResolve answers "is this the same event?" and runs the import that waited, or
+// throws the file away.
 func (c *Ctx) eventHoldResolve() error {
 	if _, err := c.officer(); err != nil {
 		return err
 	}
-	same, err := c.decision("same", "different")
+	decision, eventID, err := c.decision("same", "different", "discard")
 	if err != nil {
 		return err
+	}
+	if decision == "same" && eventID == "" {
+		return badRequest("Say which event it is the same as (eventId)")
 	}
 	ctx := c.Context()
 	var result csvImportResult
@@ -332,48 +405,54 @@ func (c *Ctx) eventHoldResolve() error {
 		if h.Status != "pending" {
 			return conflict("This import was already decided")
 		}
-		b, err := w.HeldImport(ctx, h.BatchID)
-		if err != nil {
-			return err
-		}
-		// The Luma event may have arrived another way while the file waited.
-		known, err := eventForLuma(ctx, w, h.LumaID)
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			return err
-		}
-		now := c.S.nowMs()
-		id := ""
-		switch {
-		case same && h.CandidateID == nil:
-			return conflict("That event was deleted. Choose Different event to import into a new one.")
-		case same && known != nil && known.ID != *h.CandidateID:
-			return conflict("This Luma event is in the dashboard as its own event now. Choose Different event to import into it.")
-		case same:
-			id = *h.CandidateID
-			e, err := w.EventByID(ctx, id)
+		nothing := csvImportResult{EventID: h.Made, Kind: h.Kind, Rows: h.Rows, Skipped: h.Rows, Errors: []rowError{}, Metrics: eventCounts(nil), NameMatches: []matchReviewDTO{}, SharedNames: []sharedNameDTO{}}
+		if h.Made != nil { // the ingest API imported it already
+			if decision != "different" {
+				return conflict("This event was imported automatically, so nothing waits. If it is the same event, delete or cancel one of the two.")
+			}
+			if err := w.CloseHold(ctx, h.ID, nil, c.auditActor().ActorUserID, c.S.nowMs()); err != nil {
+				return err
+			}
+			result = nothing
+			result.Status = importSeparate
+			counts, err := w.EventCounts(ctx, *h.Made)
 			if err != nil {
 				return err
 			}
-			if e.LumaID == nil {
-				if err := w.UpdateEvent(ctx, id, store.EventPatch{LumaID: store.Opt[string]{Set: true, V: h.LumaID}}, now); err != nil {
-					return err
-				}
-			}
-		case known != nil:
-			id = known.ID
-		default:
-			if id, err = insertLumaEvent(ctx, w, h.LumaID, h.Name, h.StartsAt, now); err != nil {
+			result.Metrics = eventCounts(counts[*h.Made])
+			return c.audit(ctx, w, "event.import_resolved", "event", *h.Made, nil, map[string]any{"hold": h.ID, "sameEvent": false})
+		}
+		if decision == "discard" {
+			if err := w.DiscardHeld(ctx, *h.BatchID); err != nil {
 				return err
 			}
+			result = nothing
+			result.Status = importDiscarded
+			about := ""
+			if len(h.Candidates) > 0 {
+				about = h.Candidates[0].ID
+			}
+			return c.audit(ctx, w, "event.import_discarded", "event", about, map[string]any{"hold": h.ID, "kind": h.Kind, "name": h.Name, "startsAt": h.StartsAt, "lumaId": h.LumaID, "fileName": h.FileName, "rows": h.Rows}, nil)
 		}
-		if err := w.CloseHold(ctx, h.ID, same, c.auditActor().ActorUserID, now); err != nil {
+		id, err := c.heldEvent(ctx, w, h, decision == "same", eventID)
+		if err != nil {
 			return err
 		}
-		if err := c.audit(ctx, w, "event.import_resolved", "event", id, nil, map[string]any{"hold": h.ID, "sameEvent": same, "candidate": h.CandidateID}); err != nil {
+		// The answer is about the event, so it settles every file that waits for it.
+		all, err := w.HoldsFor(ctx, h.LumaID)
+		if err != nil {
 			return err
 		}
-		result, err = c.importGuests(ctx, w, id, *b, b.Held, []rowError{})
-		return err
+		for _, other := range all {
+			res, err := c.importHeld(ctx, w, &other, id, decision == "same")
+			if err != nil {
+				return err
+			}
+			if other.ID == h.ID {
+				result = res
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return err
@@ -381,4 +460,47 @@ func (c *Ctx) eventHoldResolve() error {
 	c.S.kickOrgCalendar()
 	writeJSON(c.W, 200, result)
 	return nil
+}
+
+// heldEvent is the event a held file goes into: the one the officer named, or a new one.
+func (c *Ctx) heldEvent(ctx context.Context, w *store.Queries, h *store.EventHold, same bool, eventID string) (string, error) {
+	// The Luma event may have arrived another way while the file waited.
+	known, err := eventForLuma(ctx, w, h.LumaID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return "", err
+	}
+	now := c.S.nowMs()
+	switch {
+	case same && !slices.ContainsFunc(h.Candidates, func(e store.EventRef) bool { return e.ID == eventID }):
+		return "", conflict("That event was deleted, cancelled or is not one of the choices. Reload and choose again.")
+	case same && known != nil && known.ID != eventID:
+		return "", conflict("This Luma event is in the dashboard as its own event now. Choose Different event to import into it.")
+	case same:
+		e, err := w.EventByID(ctx, eventID)
+		if err != nil || e.LumaID != nil {
+			return eventID, err
+		}
+		return eventID, w.UpdateEvent(ctx, eventID, store.EventPatch{LumaID: store.Opt[string]{Set: true, V: h.LumaID}}, now)
+	case known != nil:
+		return known.ID, nil
+	}
+	return insertLumaEvent(ctx, w, h.LumaID, h.Name, h.StartsAt, now)
+}
+
+func (c *Ctx) importHeld(ctx context.Context, w *store.Queries, h *store.EventHold, id string, same bool) (csvImportResult, error) {
+	b, err := w.HeldImport(ctx, *h.BatchID)
+	if err != nil {
+		return csvImportResult{}, err
+	}
+	var sameAs *string
+	if same {
+		sameAs = &id
+	}
+	if err := w.CloseHold(ctx, h.ID, sameAs, c.auditActor().ActorUserID, c.S.nowMs()); err != nil {
+		return csvImportResult{}, err
+	}
+	if err := c.audit(ctx, w, "event.import_resolved", "event", id, nil, map[string]any{"hold": h.ID, "sameEvent": same}); err != nil {
+		return csvImportResult{}, err
+	}
+	return c.importFile(ctx, w, id, *b, []rowError{})
 }

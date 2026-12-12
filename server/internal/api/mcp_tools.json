@@ -1373,7 +1373,7 @@
     {
       "name": "list_people_reviews",
       "title": "List people reviews",
-      "description": "What waits for an officer after guest imports: guests who may be a member (same full name, other email) and imports whose event may already exist. An officer answers them in Members → Needs review.",
+      "description": "What waits for an officer after guest imports: guests who may be a member (same full name, other email) imports held because their event may already exist, and events the Luma ingest made that look like another. An officer answers them in Members → Needs review.",
       "endpoint": "peopleReviews",
       "method": "GET",
       "path": "/api/people/reviews",

@@ -535,16 +535,20 @@ export const MatchReview = z.object({
 });
 export type MatchReview = z.infer<typeof MatchReview>;
 
-/** An import whose new event has the title and day of an event already here, waiting for an officer. */
+/** A new event with the title and day of events already here. A file waits for an officer; the ingest API does not, and its event is listed. */
 export const EventHold = z.object({
   /** Null in a preview. */
   id: Id.nullable(),
+  kind: z.enum(CSV_IMPORT_KINDS),
+  /** Empty, with 0 rows, when the event was imported automatically. */
   fileName: z.string(),
   rows: z.number().int().nonnegative(),
   name: z.string(),
   startsAt: z.string(),
-  /** Null when that event was deleted since. */
-  candidate: z.object({ id: Id, name: z.string(), startsAt: z.string() }).nullable(),
+  /** The event the ingest API made, which only "different" answers. Null when a file waits. */
+  eventId: Id.nullable(),
+  /** The events it may be, oldest first, without those deleted or cancelled since. */
+  candidates: z.array(z.object({ id: Id, name: z.string(), startsAt: z.string() })),
   createdBy: z.string().nullable(),
   createdAt: IsoDateTime,
 });
@@ -555,8 +559,12 @@ export const CsvImportResponse = z.object({
   eventId: Id.nullable(),
   kind: z.enum(CSV_IMPORT_KINDS),
   dryRun: z.boolean(),
-  /** already_imported: the event has this very file, so nothing changed (see previousImport). */
-  status: z.enum(['previewed', 'imported', 'held', 'already_imported']),
+  /**
+   * already_imported: the event has this very file, so nothing changed (see previousImport).
+   * discarded: an officer threw the held file away. separate: an automatically imported event
+   * is confirmed as its own; there was nothing to import.
+   */
+  status: z.enum(['previewed', 'imported', 'held', 'already_imported', 'discarded', 'separate']),
   rows: z.number().int().nonnegative(),
   created: z.number().int().nonnegative(),
   updated: z.number().int().nonnegative(),
@@ -574,6 +582,10 @@ export const CsvImportResponse = z.object({
     })
     .nullable(),
   nameMatches: z.array(MatchReview),
+  /** New attendees whose name several members have, so there is no one member to ask about. */
+  sharedNames: z.array(z.object({ guestName: z.string(), email: z.string(), members: z.number().int().min(2) })),
+  /** Preview of a new event: another event that day with at least half of the file's people. Only a notice; importing with its eventId and the lumaEventId remembers they are the same. */
+  similarEvent: z.object({ id: Id, name: z.string(), startsAt: z.string(), shared: z.number().int().positive(), people: z.number().int().positive() }).nullable(),
   hold: EventHold.nullable(),
   previousImport: z.object({ at: IsoDateTime, by: z.string().nullable() }).nullable(),
 });
@@ -603,19 +615,23 @@ export const LumaIngestRequest = z.object({
     .max(5000),
 });
 export type LumaIngestRequest = z.infer<typeof LumaIngestRequest>;
-export const LumaIngestResponse = CsvImportResponse.omit({ kind: true, dryRun: true, status: true, people: true, nameMatches: true, hold: true, previousImport: true }).extend({ eventId: Id });
+export const LumaIngestResponse = CsvImportResponse.omit({ kind: true, dryRun: true, status: true, people: true, nameMatches: true, sharedNames: true, similarEvent: true, hold: true, previousImport: true }).extend({ eventId: Id });
 export type LumaIngestResponse = z.infer<typeof LumaIngestResponse>;
 
 /** GET /api/people/reviews — name matches and possible duplicate events waiting for an officer. */
 export const PeopleReviewsResponse = z.object({ matches: z.array(MatchReview), holds: z.array(EventHold) });
 export type PeopleReviewsResponse = z.infer<typeof PeopleReviewsResponse>;
 
-/** POST /api/people/reviews/:id — confirm: it's them, and their history moves to the member. reject: not them, never asked again. */
+/** POST /api/people/reviews/:id — confirm (needs edit_officers): it's them, and their history moves to the member. reject: not them, never asked again. */
 export const MatchReviewDecision = z.object({ decision: z.enum(['confirm', 'reject']) });
 export type MatchReviewDecision = z.infer<typeof MatchReviewDecision>;
 
-/** POST /api/people/holds/:id — same: import into the event already here. different: import into a new one. */
-export const EventHoldDecision = z.object({ decision: z.enum(['same', 'different']) });
+/**
+ * POST /api/people/holds/:id — same: import into `eventId`, one of the candidates. different:
+ * import into a new event. discard: delete the held file. The first two settle every file
+ * waiting for the same Luma event.
+ */
+export const EventHoldDecision = z.object({ decision: z.enum(['same', 'different', 'discard']), eventId: Id.optional() });
 export type EventHoldDecision = z.infer<typeof EventHoldDecision>;
 
 // ───────────────────────────── Purchase requests ─────────────────────────────
@@ -1863,6 +1879,8 @@ export const MembersQuery = z.object({q:z.string().max(200).optional(),campus:z.
 export const MemberOfficer = z.object({id:Id,name:z.string(),title:z.string().nullable(),subteams:z.array(z.string()),email:z.string(),memberId:z.string().nullable()});
 export const MembersResponse = z.object({officers:z.array(MemberOfficer),officerRows:z.array(MemberOfficer),items:z.array(Member),total:z.number().int(),limit:z.number().int(),offset:z.number().int(),connected:z.boolean(),lastSync:z.number().nullable(),syncError:z.string(),facets:z.object({campus:z.array(z.string()),grad_year:z.array(z.string())})});
 export const MemberResponse = z.object({member:Member});
+/** eventsMoved: events whose attendance went to or from this member because an email changed. */
+export const MemberUpdateResponse = z.object({member:Member,eventsMoved:z.number().int().nonnegative()});
 export const MemberUpdateRequest = z.object({first_name:z.string().trim().min(1).max(254).optional(),last_name:z.string().trim().min(1).max(254).optional(),preferred_name:z.string().max(254).nullable().optional(),uw_email:z.email().max(254).nullable().optional(),cs_email:z.email().max(254).nullable().optional(),personal_email:z.email().max(254).nullable().optional(),major:z.string().max(254).nullable().optional(),grad_year:z.string().max(254).nullable().optional(),campus:z.string().max(254).nullable().optional(),pronouns:z.string().max(254).nullable().optional(),auditNote:z.string().trim().min(1).max(2000)}).strict();
 export const CloudflareSyncResponse = z.object({ok:z.literal(true),connected:z.boolean()});
 /** Traffic security: available counts, confirmed dataset unavailable, or optional-query error. Older snapshots omit the flag. */
@@ -2254,7 +2272,7 @@ export const ENDPOINTS = {
   membersList: {method:'GET',path:'/api/members',auth:'officer',query:MembersQuery,response:MembersResponse},
   membersExport: {method:'GET',path:'/api/members/export',auth: 'edit_officers',query:MembersQuery,response:'csv'},
   memberDetail: {method:'GET',path:'/api/members/:id',auth:'officer',response:MemberResponse},
-  memberUpdate: {method:'PATCH',path:'/api/members/:id',auth: 'edit_officers',body:MemberUpdateRequest,response:MemberResponse},
+  memberUpdate: {method:'PATCH',path:'/api/members/:id',auth: 'edit_officers',body:MemberUpdateRequest,response:MemberUpdateResponse},
   cloudflareSync: {method:'POST',path:'/api/cloudflare/sync',auth: 'edit_officers',response:CloudflareSyncResponse},
   cloudflareWidgets: {method:'GET',path:'/api/cloudflare/widgets',auth:'officer',response:CloudflareWidgetsResponse},
 

@@ -218,7 +218,7 @@ func TestAttachGuestsFollowsAGuestWhoChangesAddress(t *testing.T) {
 	e.attach("ev-1", guest("ada@uw.example", "Ada Osei", "g1", 0))
 	e.want("the same row, now the member's", []string{"ada@uw.example|m-ada|0|email"}, guestOwners, "ev-1")
 	e.want("no attendee without a visit", []string{"0"}, `SELECT count(*) FROM attendees`)
-	e.want("question closed", []string{"superseded"}, `SELECT status FROM match_reviews`)
+	e.want("no question without an attendee", []string{"0"}, `SELECT count(*) FROM match_reviews`)
 
 	// The new address already has its own row: one is kept.
 	e.attach("ev-2", guest("a@mail.example", "", "x1", 5), guest("b@mail.example", "", "x2", 0))
@@ -252,17 +252,17 @@ func TestMergeMovesAttendeeHistoryToTheMember(t *testing.T) {
 	// She joins with both addresses: two attendees become one member.
 	e.member("m-lena", "Lena", "Torres", "lena@uw.example", "lena@mail.example")
 	if n := e.merge(); n != 2 {
-		t.Fatalf("merged %d", n)
+		t.Fatalf("%d events moved, want 2: both registrations for ev-2 are one", n)
 	}
 	e.want("attendees", []string{"other@mail.example"}, `SELECT email FROM attendees`)
 	e.want("first event", []string{"lena@mail.example|m-lena|0|email"}, guestOwners, "ev-1")
 	e.want("two rows became one, with the earliest registration and the check-in", []string{"m-lena|10|60", "-|-|-"},
 		`SELECT member_id, registered_at, checked_in_at FROM event_guests WHERE event_id = 'ev-2' ORDER BY member_id IS NULL`)
-	e.want("the survey answer follows", []string{"1"}, `SELECT count(*) FROM reflections r JOIN event_guests g ON g.event_id = r.event_id AND g.email = r.email AND g.checked_in_at IS NOT NULL`)
+	e.counts("ev-2", 2, 1, 1, 1) // the survey answer still matches
 	e.want("Luma's copy", []string{"m-lena"}, `SELECT member_id FROM luma_guests`)
 	e.want("history", []string{"ev-1|1|1", "ev-2|1|1"}, `SELECT event_id, rsvp, attended FROM person_events WHERE person_id = 'm-lena' ORDER BY event_id`)
 	e.want("audited", []string{"2"}, `SELECT count(*) FROM audit_log WHERE action = 'attendee.merged' AND after_json LIKE '%m-lena%'`)
-	e.want("the dropped row is in the audit entry", []string{"1"}, `SELECT count(*) FROM audit_log WHERE after_json LIKE '%"collapsed":{%'`)
+	e.want("the dropped row is in the audit entry", []string{"1"}, `SELECT count(*) FROM audit_log WHERE after_json LIKE '%"kept":{%'`)
 	if n := e.merge(); n != 0 {
 		t.Fatalf("merged again %d", n)
 	}
@@ -408,10 +408,27 @@ func TestLikelyDuplicateComparesTitleAndClubDay(t *testing.T) {
 		{"Hack Night 2", "2026-11-13T18:00:00-08:00", false},
 		{"🎉", "2026-11-13T18:00:00-08:00", false},
 	} {
-		got, err := e.db.Read().LikelyDuplicate(e.ctx, c.name, c.starts, la)
-		if c.want != (err == nil && got.ID == "hack") || (!c.want && err != ErrNotFound) {
+		got, err := e.db.Read().LikelyDuplicates(e.ctx, c.name, c.starts, la)
+		if err != nil || c.want != (len(got) == 1 && got[0].ID == "hack") || !c.want && len(got) != 0 {
 			t.Errorf("%q on %s: %v %v", c.name, c.starts, got, err)
 		}
+	}
+}
+
+func TestEveryLikelyDuplicateIsListedButNotCancelledOnes(t *testing.T) {
+	e := newPeopleEnv(t)
+	la, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, status := range []string{"cancelled", "published", "draft"} {
+		e.write(func(q *Queries) error {
+			return q.InsertEvent(e.ctx, Event{ID: "w-" + status, Name: "Workshop", StartsAt: fmt.Sprintf("2026-11-13T1%d:00:00-08:00", i), Status: status, CreatedAt: Ms(i)})
+		})
+	}
+	got, err := e.db.Read().LikelyDuplicates(e.ctx, "Workshop", "2026-11-13T12:00:00-08:00", la)
+	if err != nil || len(got) != 2 || got[0].ID != "w-published" || got[1].ID != "w-draft" {
+		t.Fatalf("%+v %v", got, err)
 	}
 }
 
@@ -433,38 +450,7 @@ func TestEventGuestsRefusesTwoOwnersAndRepeatedLumaGuests(t *testing.T) {
 
 // Migration 0058 sorts the guests a dashboard already has.
 func TestPeopleMigrationSortsStoredGuests(t *testing.T) {
-	db, err := sql.Open(driverName, "file:"+t.TempDir()+"/upgrade.db")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	db.SetMaxOpenConns(1)
-	must := func(query string, args ...any) {
-		t.Helper()
-		if _, err := db.Exec(query, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	must(`CREATE TABLE schema_migrations(name TEXT PRIMARY KEY,applied_at INTEGER NOT NULL)`)
-	entries, err := migrationFS.ReadDir("migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		if entry.Name() >= "0058" {
-			continue
-		}
-		raw, err := migrationFS.ReadFile("migrations/" + entry.Name())
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, statement := range strings.Split(string(raw), "--> statement-breakpoint") {
-			if strings.TrimSpace(statement) != "" {
-				must(statement)
-			}
-		}
-		must(`INSERT INTO schema_migrations VALUES(?,0)`, entry.Name())
-	}
+	db, must := before0058(t)
 	must(`INSERT INTO events(id,name,starts_at) VALUES('ev-1','One','2026-12-01T19:00:00Z'),('ev-2','Two','2026-12-02T19:00:00Z')`)
 	must(`INSERT INTO members_mirror(person_id,first_name,last_name,uw_email,join_date,has_been_officer,record_json) VALUES
 		('m-1','Ada','Osei','ADA@uw.example ','2026-01-01',0,'{"personal_email":"ada@home.example"}'), ('m-2','No','Email',NULL,'2026-01-01',0,'{}')`)
@@ -479,13 +465,13 @@ func TestPeopleMigrationSortsStoredGuests(t *testing.T) {
 	if err := db.QueryRow(`SELECT group_concat(line, ' ') FROM (SELECT g.id || ':' || coalesce(g.member_id, a.email) || ':' || g.match || ':' || coalesce(g.luma_guest_id, '-') AS line FROM event_guests g LEFT JOIN attendees a ON a.id = g.attendee_id ORDER BY g.id)`).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
-	if want := "a:m-1:email:g1 b:m-1:email:- c:lena@mail.example:none:- d:lena@mail.example:none:g2 e:new@mail.example:none:dup"; got != want {
+	if want := "a:m-1:email:g1 b:m-1:email:- d:lena@mail.example:none:g2 e:new@mail.example:none:dup"; got != want {
 		t.Errorf("guests\n got %s\nwant %s", got, want)
 	}
 	if err := db.QueryRow(`SELECT group_concat(line, ' ') FROM (SELECT email || ':' || name || ':' || first_seen_at AS line FROM attendees ORDER BY email)`).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
-	if want := "lena@mail.example:Lena Torres:20 new@mail.example:New:200"; got != want {
+	if want := "lena@mail.example:Lena Torres:20 new@mail.example:New:30"; got != want {
 		t.Errorf("attendees\n got %s\nwant %s", got, want)
 	}
 }
