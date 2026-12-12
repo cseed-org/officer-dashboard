@@ -111,13 +111,28 @@ test('team permission controls require Admin and the permission being changed', 
   await expect(design).toHaveAccessibleDescription(/You must hold this permission/);
 });
 
-test('without Manage teams there is no Teams panel, so nothing to rename, add or remove', async ({ page }) => {
+test('Admin without Manage teams: Teams has only the switches they may change', async ({ page }) => {
   await fixture(page, { held: ['admin', 'invite_officers'] });
+  await page.goto('/settings#teams');
+  await expect(settingsDialog(page).locator('[data-settings-panel="teams"] [data-teams]')).toBeVisible();
+  await openSection(page, 'Events');
+  const team = page.locator('[data-team="Events"]');
+  // The one they hold themselves can be given; the server refuses the others.
+  await expect(team.getByRole('switch', { name: 'Events: Invite and add officers', exact: true })).toBeEnabled();
+  const other = team.getByRole('switch', { name: 'Events: Approve purchases', exact: true });
+  await expect(other).toBeDisabled();
+  await expect(other).toHaveAccessibleDescription(/You must hold this permission/);
+  // Adding, renaming and removing teams stay with Manage teams.
+  await expect(page.locator('[data-team-add]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^(Rename|Remove) / })).toHaveCount(0);
+});
+
+test('with neither Manage teams nor Admin there is no Teams panel', async ({ page }) => {
+  await fixture(page, { held: ['invite_officers', 'edit_officers'] });
   await page.goto('/settings#teams');
   await expect(settingsDialog(page)).toBeVisible();
   await expect(settingsDialog(page).locator('.st-list [data-panel="teams"]')).toHaveCount(0);
   await expect(page.locator('[data-teams], [data-team-add]')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Rename Events' })).toHaveCount(0);
 });
 
 test('officer permission sources and disabled team assignments', async ({ page }) => {

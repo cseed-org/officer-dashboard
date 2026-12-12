@@ -58,7 +58,7 @@ function HostingStats() {
   const st = stats.status === 'ready' ? stats.data : null;
   const last = st?.lastEvent;
   return (
-    <p class="sstat" data-hosting-stats aria-busy={!st}>
+    <p class="sstat" id="hosting-stats" data-hosting-stats aria-busy={!st}>
       <span><b>{st ? st.eventsHosted : '–'}</b> {st?.eventsHosted === 1 ? 'event hosted' : 'events hosted'}</span>
       <span title="Checked in at your events"><b>{st ? st.attendees : '–'}</b> {st?.attendees === 1 ? 'check-in' : 'check-ins'}</span>
       {last ? (

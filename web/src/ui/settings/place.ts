@@ -3,7 +3,7 @@ import { useContext } from 'preact/hooks';
 
 /** What a link or the search asked for inside the open panel. */
 export interface PanelPlace {
-  /** The setting's label, as the search found it. */
+  /** The setting's label, as the search found it, or `#id` for a place without one. */
   word?: string;
   /** The id of the element an old address names. */
   anchor?: string;
@@ -13,16 +13,17 @@ export const PlaceContext = createContext<PanelPlace>({});
 /** For a panel with parts that aren't drawn until chosen (tabs, a form): which one to start on. */
 export const usePlace = () => useContext(PlaceContext);
 
-const LABELS = '.field-label, .choice-title, .sr b, .sl-m > b, .sl-l, .fold-title, .sh > span, legend, .segment, .sth-l, h3, h4, label';
-const BOX = '.field, .sr, .choice, .sl li, .fold, .sh, .sseg, .sth-row, fieldset';
+const LABELS = '.field-label, .choice-title, .sr b, .sl-m > b, .sl-l, .fold-title, .sh > span, legend, .segment, .sth-l, .team-permission .cell-title, h3, h4, label, .btn';
+const BOX = '.field, .team-permission, .sr, .choice, .sl li, .fold, .sh, .sseg, .sth-row, fieldset';
 
 function find(root: HTMLElement, { word, anchor }: PanelPlace): HTMLElement | null {
-  if (anchor) {
-    const el = document.getElementById(anchor);
+  const id = anchor ?? (word!.startsWith('#') ? word!.slice(1) : null);
+  if (id) {
+    const el = document.getElementById(id);
     return el && root.contains(el) ? el : null;
   }
   const want = word!.toLowerCase();
-  const labels = Array.from(root.querySelectorAll<HTMLElement>(LABELS)).map((el) => [el, (el.textContent ?? '').trim().toLowerCase()] as const);
+  const labels = Array.from(root.querySelectorAll<HTMLElement>(LABELS)).map((el) => [el, (el.textContent ?? '').trim().replace(/^\d+\. /, '').toLowerCase()] as const);
   const hit = labels.find(([, t]) => t === want) ?? labels.find(([, t]) => t.startsWith(want));
   return hit ? hit[0].closest<HTMLElement>(BOX) ?? hit[0] : null;
 }
