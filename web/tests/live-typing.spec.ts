@@ -282,7 +282,8 @@ test('near the bottom of the screen the slash menu opens above the caret, fits, 
     const desc = editorIn(openDialog(a.page), /^Description/);
     await expect(desc).toHaveAttribute('contenteditable', 'true');
     await desc.click();
-    for (const line of ['Doors at six', 'Talks at seven', 'Pizza after']) {
+    // Enough lines for the pop-up to reach its full height and scroll.
+    for (const line of ['Doors at six', 'Talks at seven', 'Pizza after', ...Array.from({ length: 12 }, (_, i) => `Table ${i + 1}`)]) {
       await a.page.keyboard.type(line);
       await a.page.keyboard.press('Enter');
     }

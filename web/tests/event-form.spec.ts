@@ -1,0 +1,311 @@
+import { expect, test, type Page } from '@playwright/test';
+import { devLogin, fillWhen, openDialog, openFold, overflow, settle, watchErrors } from './helpers';
+
+/** The event form (Tidy): the essentials first, the rest folded away, and the line handle. */
+const editor = (page: Page) => page.locator('dialog#editor');
+const phone = () => test.info().project.name === 'phone';
+
+async function make(page: Page, data: Record<string, unknown> = {}) {
+  const r = await page.request.post('/api/events', {
+    data: { name: `E2E form ${Date.now().toString(36)}`, hostTeamIds: ['team-events'], startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00', ...data },
+  });
+  expect(r.ok(), `POST /api/events → ${r.status()}`).toBe(true);
+  return (await r.json()).event as { id: string; name: string };
+}
+const read = async (page: Page, id: string) => (await (await page.request.get(`/api/events/${id}`)).json()).event;
+const remove = (page: Page, id: string) => page.request.delete(`/api/events/${id}`);
+async function edit(page: Page, id: string) {
+  await page.goto(`/events?edit=${id}`);
+  await settle(page);
+  await expect(editor(page).getByLabel('Event name')).toBeVisible();
+  // The text editor loads after the form.
+  await expect(editor(page).locator('.rt-doc')).toHaveAttribute('contenteditable', 'true');
+}
+
+test('the essentials come first and the sections start folded, saying what is inside', async ({ page }) => {
+  const errors = watchErrors(page);
+  await devLogin(page, 'coordinator');
+  await page.goto('/events?new=1');
+  await settle(page);
+  const form = editor(page);
+  await expect(form.getByLabel('Event name')).toBeVisible();
+  const order = await form.locator('.drawer-body').evaluate((body) =>
+    ['#ev-name', '#ev-date', '#ev-starts', '#ev-ends', '#ev-tentative', '#ev-location', '#ev-host', '#ev-teams', '#fold-details', '#fold-budget', '#fold-design', '#ev-description'].map((s) => {
+      const el = body.querySelector(s);
+      if (!el) return `${s} missing`;
+      const all = [...body.querySelectorAll('*')];
+      return all.indexOf(el);
+    }),
+  );
+  expect(order.filter((x) => typeof x === 'string')).toEqual([]);
+  expect(order).toEqual([...order].sort((a, b) => Number(a) - Number(b)));
+
+  for (const name of [/^Details/, /^Budget/, /^Design request/]) await expect(form.getByRole('button', { name })).toHaveAttribute('aria-expanded', 'false');
+  await expect(form.getByLabel('Capacity')).toBeHidden();
+  // A closed section is out of the tab order.
+  await form.getByRole('button', { name: /^Details/ }).focus();
+  await page.keyboard.press('Tab');
+  await expect(form.getByRole('button', { name: /^Budget/ })).toBeFocused();
+
+  await openFold(form, /^Details/);
+  await form.getByLabel('Capacity').fill('80');
+  await form.getByRole('button', { name: /^Details/ }).click();
+  await expect(form.getByRole('button', { name: /^Details/ })).toHaveAccessibleName(/80 people/);
+  await expect(form.getByLabel('Capacity')).toBeHidden();
+  await openFold(form, /^Design request/);
+  await form.getByLabel('Needs design').uncheck();
+  await expect(form.getByRole('button', { name: /^Design request/ })).toHaveAccessibleName(/Not needed/);
+  expect(await overflow(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('a section with a mistake opens itself and the first mistake takes focus', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await page.goto('/events?new=1');
+  await settle(page);
+  const form = editor(page);
+  await openFold(form, /^Details/);
+  await form.getByLabel('Capacity').fill('0');
+  await form.getByRole('button', { name: /^Details/ }).click();
+  await form.getByRole('button', { name: 'Save draft' }).click();
+  await expect(form.getByText('Give the event a name.')).toBeVisible();
+  await expect(form.getByLabel('Event name')).toBeFocused();
+  await expect(form.getByText('Capacity is between 1 and 100,000.')).toBeVisible();
+
+  await form.getByLabel('Event name').fill('Only the capacity is wrong');
+  await fillWhen(form, '2027-03-11', '18:00');
+  await form.locator('#ev-teams').getByLabel('Events').check();
+  await form.getByRole('button', { name: /^Details/ }).click();
+  await form.getByRole('button', { name: 'Save draft' }).click();
+  await expect(form.getByLabel('Capacity')).toBeFocused();
+});
+
+test('an end before the start is the next day; another day has its own date', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await page.goto('/events?new=1');
+  await settle(page);
+  const form = editor(page);
+  let id = '';
+  try {
+    await form.getByLabel('Event name').fill(`E2E late ${Date.now().toString(36)}`);
+    await fillWhen(form, '2027-03-12', '21:00', '00:30');
+    await expect(form.getByText('Ends the next day, Mar 13')).toBeVisible();
+    await form.locator('#ev-teams').getByLabel('Events').check();
+    await form.getByRole('button', { name: 'Save draft' }).click();
+    await expect(form.locator('#ev-saved')).toContainText('Draft saved');
+    id = new URL(page.url()).searchParams.get('edit')!;
+    expect(new Date((await read(page, id)).endsAt).toISOString()).toBe('2027-03-13T08:30:00.000Z');
+    // It reads back as a next-day end, with no extra field.
+    await expect(form.getByLabel('Ends', { exact: true })).toHaveValue('00:30');
+    await expect(form.getByLabel('End date')).toHaveCount(0);
+
+    await form.getByLabel('Ends on another day').check();
+    await form.getByLabel('End date').fill('2027-03-10');
+    await form.getByRole('button', { name: 'Save changes' }).click();
+    await expect(form.getByText('The event ends before it starts.')).toBeVisible();
+    await form.getByLabel('End date').fill('2027-03-14');
+    await form.getByLabel('Ends', { exact: true }).fill('12:00');
+    await form.getByRole('button', { name: 'Save changes' }).click();
+    await expect(form.locator('#ev-saved')).toContainText('Changes saved');
+    expect(new Date((await read(page, id)).endsAt).toISOString()).toBe('2027-03-14T19:00:00.000Z');
+    await edit(page, id);
+    await expect(form.getByLabel('End date')).toHaveValue('2027-03-14');
+  } finally {
+    if (id) await remove(page, id);
+  }
+});
+
+test('Budget shows the event’s requests and their total, and starts a new one for it', async ({ page }) => {
+  const errors = watchErrors(page);
+  await devLogin(page, 'coordinator');
+  await page.goto('/events?new=1');
+  await settle(page);
+  await openFold(editor(page), /^Budget/);
+  await expect(editor(page).locator('#fold-budget').getByText('Save the event first')).toBeVisible();
+  await expect(editor(page).getByRole('link', { name: 'New request' })).toHaveCount(0);
+
+  // A seeded event with purchase requests.
+  const all = (await (await page.request.get('/api/requests?scope=all&limit=100')).json()).items as { eventId: string | null }[];
+  const eventId = all.find((r) => r.eventId)!.eventId!;
+  const detail = await (await page.request.get(`/api/events/${eventId}`)).json();
+  const counted = (detail.requests as { totalCents: number; status: string }[]).filter((r) => r.status !== 'denied');
+  const total = `$${(counted.reduce((n, r) => n + r.totalCents, 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
+  await edit(page, eventId);
+  const section = editor(page).getByRole('button', { name: /^Budget/ });
+  await expect(section).toHaveAccessibleName(new RegExp(total.replace(/[$.]/g, '\\$&')));
+  await section.click();
+  await expect(editor(page).locator('[data-event-request]')).toHaveCount(detail.requests.length);
+  await expect(editor(page).locator('[data-budget-total]')).toContainText(total);
+
+  // Leaving with changes asks; discarding carries on to the request form with this event chosen.
+  await editor(page).getByLabel('Location').fill('Somewhere new');
+  await editor(page).getByRole('link', { name: 'New request' }).click();
+  const ask = page.getByRole('alertdialog', { name: 'Leave without saving?' });
+  await ask.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(editor(page).getByLabel('Location')).toHaveValue('Somewhere new');
+  await editor(page).getByRole('link', { name: 'New request' }).click();
+  await ask.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(page).toHaveURL(new RegExp(`/finance\\?new=1&eventId=${eventId}$`));
+  await settle(page);
+  await expect(openDialog(page).getByLabel(/event/i).first()).toHaveValue(eventId);
+  expect(errors).toEqual([]);
+});
+
+test('Design request links to the event’s request, or to the form that makes one', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const ev = await make(page);
+  let requestId = '';
+  try {
+    await edit(page, ev.id);
+    await openFold(editor(page), /^Design request/);
+    await expect(editor(page).locator('#fold-design').getByRole('link', { name: 'Request design' })).toHaveAttribute('href', `/design?new=1&eventId=${ev.id}`);
+    const made = await page.request.post('/api/design-requests', { data: { title: 'Poster for the form test', type: 'poster', brief: 'A poster.', eventId: ev.id } });
+    expect(made.ok(), `POST /api/design-requests → ${made.status()}`).toBe(true);
+    requestId = (await made.json()).request.id;
+    await edit(page, ev.id);
+    await openFold(editor(page), /^Design request/);
+    await expect(editor(page).locator('#fold-design').getByRole('link', { name: /Poster for the form test/ })).toHaveAttribute('href', `/design?id=${requestId}`);
+  } finally {
+    if (requestId) await page.request.delete(`/api/design-requests/${requestId}`);
+    await remove(page, ev.id);
+  }
+});
+
+test('a saved event keeps its other actions in the More menu', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const ev = await make(page);
+  try {
+    await edit(page, ev.id);
+    const more = editor(page).getByRole('button', { name: 'More actions' });
+    await more.click();
+    await expect(page.getByRole('menuitem')).toHaveText(['Open event', 'Open handoff kit', 'Request design', 'Delete event']);
+    await page.keyboard.press('Escape');
+    await expect(more).toBeFocused();
+    await expect(editor(page)).toBeVisible();
+    await more.click();
+    await page.getByRole('menuitem', { name: 'Delete event' }).click();
+    await page.locator('[data-confirm-delete]').click();
+    await expect(page.locator('#delete-note')).toBeVisible();
+    expect((await page.request.get(`/api/events/${ev.id}`)).status()).toBe(404);
+  } finally {
+    await remove(page, ev.id);
+  }
+});
+
+const THREE = 'First line\n\nSecond line\n\nThird line';
+const lines = (page: Page) => editor(page).locator('.rt-doc').evaluate((d) => [...d.children].map((c) => `${c.tagName.toLowerCase()}:${c.textContent}`));
+const grip = (page: Page) => editor(page).getByRole('button', { name: 'Line options' });
+
+test('the line handle: a menu to move, copy, change or delete a line, and Alt+arrows', async ({ page }) => {
+  const errors = watchErrors(page);
+  await devLogin(page, 'coordinator');
+  const ev = await make(page, { description: THREE });
+  try {
+    await edit(page, ev.id);
+    const second = editor(page).locator('.rt-doc p', { hasText: 'Second line' });
+    await second.click();
+    await page.keyboard.press('Alt+ArrowUp');
+    expect(await lines(page)).toEqual(['p:Second line', 'p:First line', 'p:Third line']);
+    await page.keyboard.press('Alt+ArrowDown');
+    expect(await lines(page)).toEqual(['p:First line', 'p:Second line', 'p:Third line']);
+
+    // Tab goes from the text to the handle of the line the cursor is on.
+    await page.keyboard.press('Tab');
+    await expect(grip(page)).toBeFocused();
+    await page.keyboard.press('Enter');
+    const menu = page.getByRole('menu', { name: 'Line options' });
+    await expect(menu.getByRole('menuitem').first()).toBeFocused();
+    await menu.getByRole('menuitem', { name: 'Duplicate' }).click();
+    expect(await lines(page)).toEqual(['p:First line', 'p:Second line', 'p:Second line', 'p:Third line']);
+
+    const pick = async (line: string, item: string) => {
+      await editor(page).locator('.rt-doc > *', { hasText: line }).last().click();
+      await grip(page).click();
+      await menu.getByRole('menuitem', { name: item, exact: true }).click();
+    };
+    await pick('Second line', 'Delete');
+    expect(await lines(page)).toEqual(['p:First line', 'p:Second line', 'p:Third line']);
+    await pick('First line', 'Heading 2');
+    await pick('Third line', 'Bulleted list');
+    expect(await lines(page)).toEqual(['h2:First line', 'p:Second line', 'ul:Third line']);
+    await pick('Third line', 'Text');
+    expect(await lines(page)).toEqual(['h2:First line', 'p:Second line', 'p:Third line']);
+
+    // Escape closes the menu, not the form.
+    await second.click();
+    await grip(page).click();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(editor(page)).toBeVisible();
+
+    await editor(page).getByRole('button', { name: 'Save changes' }).click();
+    await expect(editor(page).locator('#ev-saved')).toContainText('Changes saved');
+    expect((await read(page, ev.id)).description).toBe('## First line\n\nSecond line\n\nThird line');
+    expect(errors).toEqual([]);
+  } finally {
+    await remove(page, ev.id);
+  }
+});
+
+test('the line menu follows its handle when the form scrolls or the window changes, and closes once the handle is out of view', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const ev = await make(page, { description: Array.from({ length: 70 }, (_, i) => `Line number ${i + 1}`).join('\n\n') });
+  try {
+    await edit(page, ev.id);
+    const body = editor(page).locator('.drawer-body');
+    const line = editor(page).locator('.rt-doc p', { hasText: 'Line number 8' });
+    await line.evaluate((p) => p.scrollIntoView({ block: 'center' }));
+    await line.click();
+    await grip(page).click();
+    const menu = page.getByRole('menu', { name: 'Line options' });
+    await expect(menu).toBeVisible();
+    // A phone scrolls a little after a tap, and its keyboard going away resizes the window.
+    const before = (await grip(page).boundingBox())!;
+    await body.evaluate((b) => b.scrollBy(0, 12));
+    await expect.poll(async () => Math.round((await grip(page).boundingBox())!.y)).toBe(Math.round(before.y) - 12);
+    await page.evaluate(() => dispatchEvent(new Event('resize')));
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await expect(menu).toBeVisible();
+    const box = (await menu.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+    await body.evaluate((b) => b.scrollTo(0, b.scrollHeight));
+    await expect(menu).toHaveCount(0);
+  } finally {
+    await remove(page, ev.id);
+  }
+});
+
+test('dragging the handle moves a line, and a list item keeps its list', async ({ page }) => {
+  test.skip(phone(), 'Dragging is checked with a mouse.');
+  await devLogin(page, 'coordinator');
+  const ev = await make(page, { description: 'Intro\n\n- one\n- two\n- three\n\nOutro' });
+  try {
+    await edit(page, ev.id);
+    const doc = editor(page).locator('.rt-doc');
+    await doc.locator('li', { hasText: 'three' }).hover();
+    const from = (await grip(page).boundingBox())!;
+    const to = (await doc.locator('li', { hasText: 'one' }).boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 40, to.y + 2, { steps: 8 });
+    await expect(editor(page).locator('.rt-drop')).toBeVisible();
+    await expect(page.locator('.rt-ghost')).toContainText('three');
+    await page.mouse.up();
+    await expect(page.locator('.rt-ghost')).toHaveCount(0);
+    await expect(doc.locator('li')).toHaveText(['three', 'one', 'two']);
+
+    // Escape while dragging puts it back.
+    await doc.locator('p', { hasText: 'Outro' }).hover();
+    const outro = (await grip(page).boundingBox())!;
+    await page.mouse.move(outro.x + 4, outro.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(outro.x + 60, outro.y - 120, { steps: 6 });
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    expect(await lines(page)).toEqual(['p:Intro', 'ul:threeonetwo', 'p:Outro']);
+    await expect(editor(page)).toBeVisible();
+  } finally {
+    await remove(page, ev.id);
+  }
+});

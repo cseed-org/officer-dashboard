@@ -43,8 +43,8 @@ test('events: a Luma guest CSV creates a new event with the right guest counts',
   const detail = openDialog(page);
   await expect(detail.getByRole('heading', { level: 2, name })).toBeVisible();
   // Exact tile label; the figure settles after the one-off count-up.
-  const figure = (label: string) => detail.locator('.kpi').filter({ has: page.locator('.kpi-label', { hasText: new RegExp(`^${label}$`) }) }).locator('.kpi-value');
-  await expect(figure('registered')).toHaveText('3');
-  await expect(figure('checked in')).toHaveText('2');
+  const figure = (label: string) => detail.locator('.stat-tile').filter({ has: page.locator('.stat-tile-label', { hasText: new RegExp(`^${label}$`) }) }).locator('.stat-tile-value');
+  await expect(figure('Registered')).toHaveText('3');
+  await expect(figure('Checked in')).toHaveText('2');
   expect(errors).toEqual([]);
 });
