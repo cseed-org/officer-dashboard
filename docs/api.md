@@ -120,6 +120,10 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | GET | `/api/events/:id/luma/guests` | officer | — | — | `LumaGuestsResponse` (Plus) |
 | POST | `/api/events/:id/luma/guests/:guestId` | officer | — | `LumaGuestSetRequest` | `LumaGuestsResponse` (Plus) |
 | POST | `/api/events/import` | officer | — | multipart: `CsvImportFields` + `file` | `CsvImportResponse` |
+| GET | `/api/analytics/attendance` | officer | `AnalyticsQuery` | — | `AnalyticsAttendanceResponse` |
+| GET | `/api/analytics/growth` | officer | `AnalyticsQuery` | — | `AnalyticsGrowthResponse` |
+| GET | `/api/analytics/events` | officer | `AnalyticsQuery` | — | `AnalyticsEventsResponse` |
+| GET | `/api/analytics/people` | officer | `AnalyticsPeopleQuery` | — | `AnalyticsPeopleResponse` |
 | GET | `/api/people/reviews` | officer | — | — | `PeopleReviewsResponse` |
 | POST | `/api/people/reviews/:id` | officer; `confirm` needs `edit_officers` | — | `MatchReviewDecision` | `OkResponse` |
 | POST | `/api/people/holds/:id` | officer | — | `EventHoldDecision` | `CsvImportResponse` |
@@ -358,6 +362,7 @@ answer 404. Long text fields are Markdown under their existing names and limits.
 | `/events`, `/events?id=<id>` | officer | List, month and week views; editor, Luma handoff kit, request design; CSV import on `/events?import=1` |
 | `/finance`, `/finance?id=<id>`, `/finance?new=1` | officer | Purchase requests; approve / deny buttons with `approve_purchases`; officers may also read `budget-vs-actual` and `fund-balances` |
 | `/members` | officer | Member directory and person drawer |
+| `/analytics` | officer | People analytics: attendance and retention, growth, events; `?tab`, `?term`, `?officers=out` and the open list are in the address |
 | `/officers` | officer | Officer directory; Invites need `invite_officers`, Access `edit_officers` or `deactivate_accounts`, Tokens and Audit `audit_log_and_tokens` |
 | `/contacts` | officer | External Contacts, speaking history and outreach |
 | `/design`, `/design?id=<id>`, `/design?new=1&eventId=<id>` | officer | Design needs and request board; query parameters select views, filters and the prefilled form |

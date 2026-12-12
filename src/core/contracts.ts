@@ -624,6 +624,150 @@ export type LumaIngestRequest = z.infer<typeof LumaIngestRequest>;
 export const LumaIngestResponse = CsvImportResponse.omit({ event: true, chosen: true, kind: true, dryRun: true, status: true, people: true, nameMatches: true, sharedNames: true, similarEvent: true, hold: true, previousImport: true }).extend({ eventId: Id });
 export type LumaIngestResponse = z.infer<typeof LumaIngestResponse>;
 
+// ───────────────────────────── People > Analytics ─────────────────────────────
+// Read-only, for every officer. The definitions are in docs/api.md, People analytics.
+
+const AnalyticsTermKey = z.string().regex(/^(spring|summer|fall)-20\d\d$/);
+/** term: "fall-2026" (default: the current one). officers=out leaves out people with an active officer account. */
+export const AnalyticsQuery = z.object({ term: AnalyticsTermKey.optional(), officers: z.enum(['out']).optional() });
+export type AnalyticsQuery = z.infer<typeof AnalyticsQuery>;
+
+const Count = z.number().int().nonnegative();
+/** n of a whole. rate is null with fewer than 5 people to count: never a 0% of nothing. */
+export const AnalyticsShare = z.object({ n: Count, of: Count, rate: z.number().nullable() });
+export type AnalyticsShare = z.infer<typeof AnalyticsShare>;
+/** What a part covers, and what the dashboard can't know. */
+export const AnalyticsScope = z.object({
+  term: AnalyticsTermKey,
+  currentTerm: AnalyticsTermKey,
+  /** Oldest first. lastDay is a date. */
+  terms: z.array(z.object({ key: AnalyticsTermKey, label: z.string(), short: z.string(), lastDay: z.string() })),
+  /** How many people officers=out left out; null without it. */
+  officersLeftOut: Count.nullable(),
+  /** The term's past events, and those of them with a check-in. */
+  termEvents: Count,
+  termCheckedIn: Count,
+  /** The date of the earliest visit on record; null before the first check-in. */
+  firstCheckInOn: z.string().nullable(),
+  /** Attendees who may be a member until an officer decides. */
+  pendingMatches: Count,
+  /** Check-ins of deleted people: in event totals, in no figure about people. */
+  erasedCheckIns: Count,
+  /** Check-ins at events without a date, so in no term. */
+  undatedCheckIns: Count,
+});
+export type AnalyticsScope = z.infer<typeof AnalyticsScope>;
+
+export const AnalyticsPersonKind = z.enum(['member', 'attendee']);
+export const AnalyticsPerson = z.object({
+  kind: AnalyticsPersonKind,
+  id: Id,
+  name: z.string(),
+  /** All their check-ins, and those in the term. */
+  visits: Count,
+  termVisits: Count,
+  lastVisit: z.string().nullable(),
+  joinedOn: z.string().nullable(),
+  mayBeMember: z.boolean(),
+  /** Null for people without Admin, and for attendees. */
+  potentialAlum: z.boolean().nullable(),
+});
+export type AnalyticsPerson = z.infer<typeof AnalyticsPerson>;
+
+const AnalyticsVisits = z.enum(['1', '2', '3-5', '6+']);
+/** GET /api/analytics/attendance — active people and retention per term, visit frequency in the term, lapsed regulars. */
+export const AnalyticsAttendanceResponse = z.object({
+  scope: AnalyticsScope,
+  /** One per scope.terms. returned: of the people active in `from` (the term before), those active in this one too. */
+  terms: z.array(z.object({ term: AnalyticsTermKey, from: AnalyticsTermKey, members: Count, attendees: Count, returned: z.object({ members: AnalyticsShare, everyone: AnalyticsShare }) })),
+  frequency: z.array(z.object({ visits: AnalyticsVisits, members: Count, attendees: Count })),
+  /** The total, and the first few people. */
+  lapsed: z.object({ total: Count, people: z.array(AnalyticsPerson) }),
+});
+export type AnalyticsAttendanceResponse = z.infer<typeof AnalyticsAttendanceResponse>;
+
+/** GET /api/analytics/growth — members over time, attendee to member, members who never came. Removed members are in none of it. */
+export const AnalyticsGrowthResponse = z.object({
+  scope: AnalyticsScope,
+  terms: z.array(
+    z.object({
+      term: AnalyticsTermKey,
+      newMembers: Count,
+      /** All who had joined by the end of the term. */
+      members: Count,
+      /** Of the new members, those with an earlier check-in. */
+      cameFirst: Count,
+      /** Members who joined in the term and have no check-in. */
+      neverCame: Count,
+      /** Of everyone whose first check-in was in the term, those who then joined by the end of the next one. */
+      converted: AnalyticsShare,
+      /** Of the same people, those who were members before their first check-in. */
+      alreadyMembers: Count,
+      /** The last day somebody can still join and count; null once it has passed. */
+      openUntil: z.string().nullable(),
+    }),
+  ),
+  members: Count,
+  /** Members whose join date can't be read: in `members`, in no term. */
+  noJoinDate: Count,
+  neverCame: AnalyticsShare,
+  neverCameNoDate: Count,
+  /** The last member sync failed, so the directory may be out of date. */
+  syncFailed: z.boolean(),
+});
+export type AnalyticsGrowthResponse = z.infer<typeof AnalyticsGrowthResponse>;
+
+/** showUpRate is null without a recorded check-in: not known, not 0%. */
+export const AnalyticsEvent = z.object({ id: Id, name: z.string(), startsAt: z.string(), term: AnalyticsTermKey, registered: Count, attended: Count, showUpRate: z.number().nullable() });
+export type AnalyticsEvent = z.infer<typeof AnalyticsEvent>;
+export const AnalyticsScore = AnalyticsEvent.extend({
+  firstTimers: Count,
+  memberShare: z.number().nullable(),
+  reflected: Count,
+  /** Null without a survey answer. */
+  reflectionRate: z.number().nullable(),
+  hosts: z.array(z.object({ name: z.string(), kind: AnalyticsPersonKind.nullable(), id: Id.nullable() })),
+});
+export type AnalyticsScore = z.infer<typeof AnalyticsScore>;
+/** GET /api/analytics/events — the term's scorecard (newest first) and the show-up rate of every past event up to its end (oldest first). */
+export const AnalyticsEventsResponse = z.object({
+  scope: AnalyticsScope,
+  events: z.array(AnalyticsScore),
+  trend: z.array(AnalyticsEvent),
+  showUpLine: z.number(),
+  /** The term's events with a check-in, added up. */
+  showUp: z.object({ events: Count, attended: Count, registered: Count, rate: z.number().nullable() }),
+});
+export type AnalyticsEventsResponse = z.infer<typeof AnalyticsEventsResponse>;
+
+export const AnalyticsList = z.enum(['active', 'returned', 'not-returned', 'visits', 'lapsed', 'joined', 'came-first', 'members', 'first-visit', 'never-came', 'event-registered', 'event-attended', 'event-no-show', 'event-first-timers', 'event-reflected']);
+export type AnalyticsList = z.infer<typeof AnalyticsList>;
+/** GET /api/analytics/people — who is behind a number. `visits` goes with list=visits, `event` with the event lists, `outcome` with first-visit, `joined` (a term or "unknown") with never-came. */
+export const AnalyticsPeopleQuery = AnalyticsQuery.extend({
+  list: AnalyticsList,
+  kind: AnalyticsPersonKind.optional(),
+  visits: AnalyticsVisits.optional(),
+  outcome: z.enum(['joined', 'already', 'not']).optional(),
+  joined: z.union([AnalyticsTermKey, z.literal('unknown')]).optional(),
+  event: Id.optional(),
+  limit: QueryInt.min(1).max(200).default(50),
+  offset: QueryInt.min(0).max(1_000_000).default(0),
+});
+export type AnalyticsPeopleQuery = z.infer<typeof AnalyticsPeopleQuery>;
+/** total = named + removed + erased. Removed members and deleted people are counted, never named. */
+export const AnalyticsPeopleResponse = z.object({
+  term: AnalyticsTermKey,
+  event: z.object({ id: Id, name: z.string() }).nullable(),
+  total: Count,
+  named: Count,
+  removed: Count,
+  erased: Count,
+  limit: z.number().int(),
+  offset: z.number().int(),
+  items: z.array(AnalyticsPerson),
+});
+export type AnalyticsPeopleResponse = z.infer<typeof AnalyticsPeopleResponse>;
+
 /** GET /api/people/reviews — name matches and possible duplicate events waiting for an officer. */
 export const PeopleReviewsResponse = z.object({ matches: z.array(MatchReview), holds: z.array(EventHold) });
 export type PeopleReviewsResponse = z.infer<typeof PeopleReviewsResponse>;
@@ -2407,6 +2551,10 @@ export const ENDPOINTS = {
   eventLumaGuests: { method: 'GET', path: '/api/events/:id/luma/guests', auth: 'officer', response: LumaGuestsResponse },
   eventLumaGuestSet: { method: 'POST', path: '/api/events/:id/luma/guests/:guestId', auth: 'officer', body: LumaGuestSetRequest, response: LumaGuestsResponse },
   eventsImport: { method: 'POST', path: '/api/events/import', auth: 'officer', body: 'multipart', response: CsvImportResponse },
+  analyticsAttendance: { method: 'GET', path: '/api/analytics/attendance', auth: 'officer', query: AnalyticsQuery, response: AnalyticsAttendanceResponse },
+  analyticsGrowth: { method: 'GET', path: '/api/analytics/growth', auth: 'officer', query: AnalyticsQuery, response: AnalyticsGrowthResponse },
+  analyticsEvents: { method: 'GET', path: '/api/analytics/events', auth: 'officer', query: AnalyticsQuery, response: AnalyticsEventsResponse },
+  analyticsPeople: { method: 'GET', path: '/api/analytics/people', auth: 'officer', query: AnalyticsPeopleQuery, response: AnalyticsPeopleResponse },
   peopleReviews: { method: 'GET', path: '/api/people/reviews', auth: 'officer', response: PeopleReviewsResponse },
   matchReviewDecide: { method: 'POST', path: '/api/people/reviews/:id', auth: 'officer', body: MatchReviewDecision, response: OkResponse },
   eventHoldResolve: { method: 'POST', path: '/api/people/holds/:id', auth: 'officer', body: EventHoldDecision, response: CsvImportResponse },

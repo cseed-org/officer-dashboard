@@ -330,6 +330,12 @@ const me = await call('me', { who: officer });
 must(me.json?.user?.id === 'user-priya', 'me returns the signed-in user');
 const lookups = await call('lookups', { who: officer });
 await call('overview', { who: officer });
+for (const name of ['analyticsAttendance', 'analyticsGrowth', 'analyticsEvents']) {
+  await call(name, { who: officer });
+  await call(name, { who: officer, query: { term: 'fall-2026', officers: 'out' } });
+}
+must((await call('analyticsPeople', { who: officer, query: { list: 'active', term: 'fall-2026', limit: '10', offset: '0' } })).json.total > 0, 'the people behind an analytics number');
+await call('analyticsPeople', { who: officer, query: { list: 'event-attended' }, expect: 400 });
 await call('search', { who: officer, query: { q: 'demo', limit: '10' } });
 must((await call('search', { who: officer, query: { q: 'priya' } })).json.results.length === 0, 'officers get no user results');
 must((await call('search', { who: directorA, query: { q: 'priya' } })).json.results.some((r) => r.kind === 'user'), 'directors find users');
