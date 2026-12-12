@@ -103,6 +103,8 @@ test('Keep draft keeps the typed contact while others are opened, and after a re
     // Closing without changing anything more still has text to lose, so it asks.
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Discard changes' }).click();
+    await expect(openDialog(page)).toHaveCount(0);
+    await expect(page).toHaveURL(/\/contacts$/);
     await page.reload();
     await settle(page);
     await addButton(page).click();
