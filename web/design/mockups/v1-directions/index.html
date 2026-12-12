@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSEED V1 design directions</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="shell.css">
+</head>
+<body>
+<header class="top">
+  <h1>V1 directions</h1>
+  <div class="ctl">
+    <div class="seg" role="group" aria-label="Direction" data-set="mode">
+      <button data-v="a"><b>A</b> Margin</button><button data-v="b"><b>B</b> Workbench</button><button data-v="c"><b>C</b> Stone</button><button data-v="compare">Compare</button><button data-v="mix">My mix</button>
+    </div>
+    <div class="seg" role="group" aria-label="Screen" data-set="screen">
+      <button data-v="members">Members</button><button data-v="event">New event</button><button data-v="calendar">Calendar</button><button data-v="home">Home</button>
+    </div>
+    <div class="seg" role="group" aria-label="Device" data-set="device">
+      <button data-v="desktop">Desktop</button><button data-v="phone">Phone</button>
+    </div>
+    <div class="seg" role="group" aria-label="Theme" data-set="theme">
+      <button data-v="light">Light</button><button data-v="dark">Dark</button>
+    </div>
+  </div>
+  <button class="fbt" id="zoom">Zoom in</button>
+  <button class="fbt" id="fbt" aria-expanded="true" aria-controls="fb">Feedback</button>
+</header>
+<div class="body">
+  <main class="stage" id="stage" aria-label="Preview"></main>
+  <aside class="fb" id="fb" aria-label="Your feedback">
+    <div class="fb-s">
+      <section>
+        <h2>What works, what doesn't</h2>
+        <table class="mx"><caption class="vh">Like or don't like each part of each direction</caption><thead><tr><th scope="col"><span class="vh">Part</span></th><th scope="col">A</th><th scope="col">B</th><th scope="col">C</th></tr></thead><tbody id="votes"></tbody></table>
+      </section>
+      <section>
+        <h2>Notes</h2>
+        <label class="nt"><span>A</span><textarea rows="2" data-note="a" aria-label="Note on A, Margin" placeholder="Margin"></textarea></label>
+        <label class="nt"><span>B</span><textarea rows="2" data-note="b" aria-label="Note on B, Workbench" placeholder="Workbench"></textarea></label>
+        <label class="nt"><span>C</span><textarea rows="2" data-note="c" aria-label="Note on C, Stone" placeholder="Stone"></textarea></label>
+      </section>
+      <section>
+        <h2>Mix your own</h2>
+        <p class="hint">Pick a source for each part. The preview follows.</p>
+        <div id="mix"></div>
+      </section>
+    </div>
+    <div class="fb-x"><button class="pri" id="copy">Copy my feedback</button><button class="sec" id="reset">Clear</button><p id="said" role="status"></p><textarea id="out" readonly hidden aria-label="Your feedback as text"></textarea></div>
+  </aside>
+</div>
+<noscript>This page needs JavaScript to switch between directions.</noscript>
+<script src="shell.js"></script>
+</body>
+</html>

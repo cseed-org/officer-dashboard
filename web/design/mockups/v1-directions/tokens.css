@@ -1,0 +1,108 @@
+/* Three directions, split into parts so they can be mixed: font, color, density and feel.
+   (table and form are in table.css and form.css.) Each part is an attribute on <html>. */
+
+/* ---------- Font ---------- */
+[data-font="a"] {
+  --sans: "Instrument Sans V", sans-serif;
+  --display: "Newsreader V", serif;
+  --display-w: 300; --display-ls: -0.035em; --display-size: 38px; --display-size-phone: 32px;
+  --title-size: 34px; --head-w: 500; --strong: 550;
+  --fs: 13.5px; --fs-s: 12.5px; --fs-xs: 11.5px; --ls: -0.006em;
+  --figure-size: 34px; --figure-w: 300;
+  --note-h: 22px; --note-fs: 15px;
+}
+[data-font="b"] {
+  --sans: "Geist V", sans-serif;
+  --display: "Geist V", sans-serif;
+  --display-w: 600; --display-ls: -0.028em; --display-size: 22px; --display-size-phone: 22px;
+  --title-size: 24px; --head-w: 600; --strong: 550;
+  --fs: 13px; --fs-s: 12px; --fs-xs: 11px; --ls: -0.003em;
+  --figure-size: 26px; --figure-w: 500;
+  --note-h: 17px; --note-fs: 14px;
+}
+[data-font="c"] {
+  --sans: "Figtree V", sans-serif;
+  --display: "Figtree V", sans-serif;
+  --display-w: 500; --display-ls: -0.03em; --display-size: 32px; --display-size-phone: 28px;
+  --title-size: 28px; --head-w: 600; --strong: 600;
+  --fs: 14px; --fs-s: 13px; --fs-xs: 12px; --ls: 0;
+  --figure-size: 32px; --figure-w: 400;
+  --note-h: 19px; --note-fs: 15px;
+}
+
+/* ---------- Colour ---------- */
+:root { --sapling-leaf: #82c61b; color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+/* A: paper white, ink and grey, one deep green */
+[data-color="a"] {
+  --ground: #ffffff; --surface: #ffffff; --raised: #ffffff; --sunken: #f6f6f5; --hover: #f3f3f1;
+  --text: #191a18; --muted: #6a6c67; --line: #e9e9e6; --control: #8a8c86;
+  --accent: #2a6446; --primary: #234d39; --primary-h: #1b3f2e; --primary-ink: #ffffff;
+  --signal: #2a6446; --signal-ink: #ffffff; --sel: #edf3ef; --today: #fafaf9; --bad: #a8352c;
+  --h1: #3069b3; --h2: #12807a; --h3: #7456c2; --h4: #c2543c; --h5: #94660c; --h6: #3a7f3e; --tint: 9%;
+}
+[data-color="a"][data-theme="dark"] {
+  --ground: #131413; --surface: #131413; --raised: #1c1e1c; --sunken: #1c1e1c; --hover: #202320;
+  --text: #ecede9; --muted: #9ca099; --line: #292c29; --control: #747a72;
+  --accent: #93cba8; --primary: #a6d4b7; --primary-h: #b8dfc6; --primary-ink: #10231a;
+  --signal: #93cba8; --signal-ink: #10231a; --sel: #1d2a22; --today: #181a18; --bad: #f09a90;
+  --h1: #7fb0ee; --h2: #55c0b4; --h3: #b09cf0; --h4: #ee937c; --h5: #dcae55; --h6: #82c786; --tint: 16%;
+}
+/* B: cool tool greys, one working blue */
+[data-color="b"] {
+  --ground: #f6f7f9; --surface: #ffffff; --raised: #ffffff; --sunken: #f1f3f6; --hover: #eef0f4;
+  --text: #16191f; --muted: #5c6472; --line: #e1e4e9; --control: #858d9b;
+  --accent: #1b5cd0; --primary: #1b5cd0; --primary-h: #164eb3; --primary-ink: #ffffff;
+  --signal: #1b5cd0; --signal-ink: #ffffff; --sel: #e8f0fd; --today: #f8fafe; --bad: #b3312c;
+  --h1: #1b5cd0; --h2: #0c7d86; --h3: #7248cf; --h4: #c74a2f; --h5: #8f6200; --h6: #27803f; --tint: 10%;
+}
+[data-color="b"][data-theme="dark"] {
+  --ground: #17181b; --surface: #1e2023; --raised: #282b2f; --sunken: #292c31; --hover: #2c2f35;
+  --text: #eceef2; --muted: #a3aab6; --line: #33373e; --control: #7a828f;
+  --accent: #8bb4fb; --primary: #336fdd; --primary-h: #2a62cb; --primary-ink: #ffffff;
+  --signal: #336fdd; --signal-ink: #ffffff; --sel: #243247; --today: #212429; --bad: #f59a92;
+  --h1: #8bb4fb; --h2: #5cc3cc; --h3: #bba2f7; --h4: #f29a82; --h5: #e0b254; --h6: #7fcb92; --tint: 18%;
+}
+/* C: soft stone and graphite, CSEED yellow as the only signal */
+[data-color="c"] {
+  --ground: #f0f0ee; --surface: #ffffff; --raised: #ffffff; --sunken: #f4f4f2; --hover: #f5f5f3;
+  --text: #1c1c1e; --muted: #656569; --line: #e7e7e4; --control: #8a8a8d;
+  --accent: #1c1c1e; --primary: #1c1c1e; --primary-h: #38383b; --primary-ink: #ffffff;
+  --signal: #f5d140; --signal-ink: #1c1c1e; --sel: #fdf6da; --today: #fbfbfa; --bad: #ad332c;
+  --h1: #2d6bbb; --h2: #137f78; --h3: #7553c4; --h4: #c4513a; --h5: #8f6409; --h6: #37803d; --tint: 9%;
+}
+[data-color="c"][data-theme="dark"] {
+  --ground: #0e0e0f; --surface: #1a1a1c; --raised: #262629; --sunken: #252528; --hover: #262629;
+  --text: #f3f3f1; --muted: #a3a3a8; --line: #2e2e31; --control: #7c7c82;
+  --accent: #f3f3f1; --primary: #f3f3f1; --primary-h: #dcdcd9; --primary-ink: #1c1c1e;
+  --signal: #f5d140; --signal-ink: #1c1c1e; --sel: #35301a; --today: #1f1f21; --bad: #f59b91;
+  --h1: #82b4f2; --h2: #58c3b9; --h3: #b6a1f3; --h4: #f2967f; --h5: #e2b34f; --h6: #84ca89; --tint: 17%;
+}
+
+/* ---------- Density ---------- */
+[data-density="a"] { --row: 38px; --nav: 32px; --ctl: 32px; --gut: 44px; --top: 34px; --gap: 20px; --slot: 48px; }
+[data-density="b"] { --row: 36px; --nav: 28px; --ctl: 28px; --gut: 20px; --top: 14px; --gap: 12px; --slot: 44px; }
+[data-density="c"] { --row: 40px; --nav: 34px; --ctl: 34px; --gut: 28px; --top: 26px; --gap: 16px; --slot: 50px; }
+
+/* ---------- Overall feel: corners, borders, shadow, motion ---------- */
+[data-feel="a"] {
+  --r-s: 6px; --r: 8px; --r-l: 12px; --r-pill: 8px;
+  --pop: 0 0 0 1px var(--line), 0 8px 28px rgb(0 0 0 / .09);
+  --lift: none; --ctl-line: transparent;
+  --dur: 180ms; --ease: cubic-bezier(.4, 0, .2, 1); --from: translateY(6px);
+}
+[data-feel="b"] {
+  --r-s: 4px; --r: 6px; --r-l: 8px; --r-pill: 6px;
+  --pop: 0 0 0 1px var(--line), 0 1px 3px rgb(0 0 0 / .08), 0 12px 24px -6px rgb(0 0 0 / .16);
+  --lift: none; --ctl-line: var(--line);
+  --dur: 110ms; --ease: cubic-bezier(.2, 0, 0, 1); --from: translateY(2px);
+}
+[data-feel="c"] {
+  --r-s: 8px; --r: 10px; --r-l: 16px; --r-pill: 99px;
+  --pop: 0 0 0 .5px rgb(0 0 0 / .08), 0 2px 6px rgb(0 0 0 / .05), 0 18px 48px -8px rgb(0 0 0 / .2);
+  --lift: 0 0 0 .5px rgb(0 0 0 / .05), 0 1px 2px rgb(0 0 0 / .05); --ctl-line: transparent;
+  --dur: 260ms; --ease: cubic-bezier(.22, 1, .36, 1); --from: scale(.975);
+}
+[data-theme="dark"][data-feel] { --pop: 0 0 0 1px var(--line), 0 16px 40px rgb(0 0 0 / .5); }
+[data-theme="dark"][data-feel="c"] { --lift: 0 0 0 .5px rgb(255 255 255 / .07); }
