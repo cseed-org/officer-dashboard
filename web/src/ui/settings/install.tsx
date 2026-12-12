@@ -334,7 +334,7 @@ export function InstallStepsSettings({ status, sync }: { status: Setup; sync: Sy
         <div class="folds" data-install-steps>
           {status.data!.steps.map((step, i) => (
             <SettingFold
-              key={step.key} id={`step-${step.key}`} data-install-step={step.key} title={`${i + 1}. ${step.label}`}
+              key={step.key} level={3} id={`step-${step.key}`} data-install-step={step.key} title={`${i + 1}. ${step.label}`}
               aside={<StatusBadge status={step.key === 'access-sync' ? syncStatus(step, sync.data) : stepStatus(step)} />}
             >
               <p>{step.detail}</p>

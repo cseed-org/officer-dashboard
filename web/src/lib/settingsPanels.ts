@@ -52,7 +52,7 @@ export const PANELS: readonly SettingsPanel[] = [
   { id: 'appearance', group: 'look', name: 'Theme and spacing', icon: 'sun', about: 'Saved in this browser.',
     words: ['Theme', 'Light', 'Dark', ['System', 'Same as this device'], 'Spacing', ['Density', 'Spacing'], 'Comfortable', 'Compact', ['Appearance', 'Theme']] },
   { id: 'calendar', group: 'bell', name: 'Calendar invitations', icon: 'calendar', about: 'How club meetings and events reach your calendar.',
-    words: ['Send invitations to', ['Email invitations', 'Email invitations'], 'Your own CSEED calendar', ['Meetings', 'How you get CSEED meetings'], ['RSVP', 'Email invitations']] },
+    words: ['Send invitations to', ['Email invitations', 'Email invites'], 'Your own CSEED calendar', ['Meetings', 'How you get CSEED meetings'], ['RSVP', 'Email invites']] },
 
   { id: 'organization', group: 'org', name: 'Club details', icon: 'home', needs: ['organization_settings'],
     words: ['Organization name', 'Club location', 'Club time zone', ['Club default time zone', 'Club time zone']] },

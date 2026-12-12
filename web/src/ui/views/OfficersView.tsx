@@ -1568,7 +1568,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
         </div>
       </div>
       {section === 'directory' && <SignInAttentionList items={signInAttention} onOpen={person.open} />}
-      {/* The Cloudflare access panel lives in Settings › Advanced › Cloudflare connectors (D-9/D-11):
+      {/* The Cloudflare access panel lives in Settings › Sign-in list (D-9/D-11):
           here, one line when the sync needs someone. Each officer's chip and Restore stay below. */}
       {canSync && section === 'directory' && <AccessSyncAttentionLine s={sync} />}
       {section === 'directory' && (

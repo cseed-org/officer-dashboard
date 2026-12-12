@@ -179,7 +179,7 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
   const takeOverHint = isOwner ? 'Remove them by hand, or take them over below.' : 'Remove them by hand; only an owner can take them over.';
   const status = s.paused ? `Paused. ${PAUSED_REASON[s.pausedReason ?? ''] ?? ''}` : !s.started ? 'Not started: someone with Approve sign-in changes starts it after a preview.' : s.failing ? 'Failing' : 'Running';
   // A level under the closed section it is in, in Settings.
-  const inner = plain ? 5 : level;
+  const inner = plain ? 4 : level;
   const facts = (
     <dl class="facts small">
       <Fact label="Group">
@@ -249,7 +249,7 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
   const takeOver = s.started && isOwner && <AccessTakeOverSection s={s} onChanged={onChanged} level={inner} />;
   const grants = s.inviteGrants.length > 0 && (
     <div class="stack" data-access-invite-grants>
-      <Hn level={plain ? 5 : level + 1} class="small">Granted through invites, before anyone signed in ({s.inviteGrants.length})</Hn>
+      <Hn level={level + 1} class="small">Granted through invites, before anyone signed in ({s.inviteGrants.length})</Hn>
       <ul class="access-sync-list">
         {s.inviteGrants.map((g) => (
           <li key={g.inviteId} data-access-grant={g.email}>
@@ -319,14 +319,14 @@ function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { 
           {missing}
           {revocations}
           <div class="folds">
-            {grants && <SettingFold title="Invited, not signed in yet" aside={plural(s.inviteGrants.length)}>{grants}</SettingFold>}
+            {grants && <SettingFold level={3} title="Invited, not signed in yet" aside={plural(s.inviteGrants.length)}>{grants}</SettingFold>}
             {(others > 0 || (takeOver && taken > 0)) && (
-              <SettingFold title="In the group, not managed here" aside={plural(Math.max(others, s.takeOver?.candidates.length ?? 0))} data-access-others>
+              <SettingFold level={3} title="In the group, not managed here" aside={plural(Math.max(others, s.takeOver?.candidates.length ?? 0))} data-access-others>
                 {unmanaged}
                 {takeOver}
               </SettingFold>
             )}
-            <SettingFold title="Group and token" aside={s.groupName ?? 'Not read yet'} data-access-group>{facts}</SettingFold>
+            <SettingFold level={3} title="Group and token" aside={s.groupName ?? 'Not read yet'} data-access-group>{facts}</SettingFold>
           </div>
         </div>
       </SubLevel.Provider>
