@@ -45,6 +45,12 @@
 .wi-backdrop[data-still] .wi-standin {animation-play-state:paused;}
 .wi-poster, .wi-video {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 50%;display:block;}
 .wi-video {opacity:0;}
+/* The club's own pictures, each fading in over the one before (WelcomePictures.tsx). They can be any
+   brightness, so they are darkened evenly to keep the glass words readable. */
+.wi-pictures, .wi-pictures::after {position:absolute;inset:0;}
+.wi-pictures::after {content:'';background:rgb(6 18 14 / .42);animation:wi-picture-in 900ms ease-in-out both;}
+.wi-picture {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;animation:wi-picture-in 900ms ease-in-out both;will-change:opacity;}
+@keyframes wi-picture-in {from {opacity:0;}}
 .wi-scrim {position:absolute;inset:0;background:radial-gradient(ellipse 78% 46% at 50% 50%, rgb(0 0 0 / .36), rgb(0 0 0 / .14) 72%, rgb(0 0 0 / .2));}
 
 /* ── The greeting: a fixed-height band (room for three lines) in the middle, so its box never changes

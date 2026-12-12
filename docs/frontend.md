@@ -174,8 +174,11 @@ Specs:
 - `tests/onboarding-intro-frames.spec.ts`: frame times, also under a 4× CPU throttle. It runs without tracing.
 - `tests/csp.spec.ts`: an invitee plays the intro under the page policy.
 - `tests/settings-replay-intro.spec.ts`: the Settings replay (below).
+- `tests/welcome-pictures.spec.ts`: the club's own pictures (below), and the panel that manages them.
 
-**Replay from Settings.** Settings › Tour and intro › *Replay welcome intro* (every signed-in role) plays the full intro over Settings (`ReplayIntro.tsx`, loaded only when pressed): the same `WelcomeIntro`, landing on the real shell logo (the top bar's or sidebar's wordmark, or the rail's mark; hidden meanwhile by `html.wi-replay`), then you are back on Settings. It only plays: it reads and saves nothing, so no account or onboarding data changes and the intake steps never run. Escape and reduced motion behave as in onboarding. `helloMedia.ts` finds the video and poster for both pages at build time.
+**Replay from Settings.** Settings › Tour and intro › *Replay welcome intro* (every signed-in role) plays the full intro over Settings (`ReplayIntro.tsx`, loaded only when pressed): the same `WelcomeIntro`, landing on the real shell logo (the top bar's or sidebar's wordmark, or the rail's mark; hidden meanwhile by `html.wi-replay`), then you are back on Settings. It only plays: it reads the welcome pictures and saves nothing, so no account or onboarding data changes and the intake steps never run. Escape and reduced motion behave as in onboarding. `helloMedia.ts` finds the video and poster for both pages at build time.
+
+**The club's own pictures.** Settings › Welcome pictures (`WelcomePicturesPanel.tsx`) holds up to 12. `WelcomePictures.tsx` lays them over the stand-in or video and under the scrim and the words: the first fades in once it has loaded, and the next one every three languages, by opacity only, so reduced motion keeps it. A picture is shown only when it is decoded, and the next is fetched ahead. They are darkened evenly, because a club's photo can be any brightness. With none, with Save-Data, or when they can't be read, the screen is as described above. The picture on top has its alt text; everything else in the backdrop is hidden from screen readers.
 
 ### Hello screen video (drop-in file)
 
@@ -183,7 +186,7 @@ Put `hello-loop.mp4` (one short, silent, landscape loop: H.264, under about 8 s 
 
 ## Brand marks
 
-The full logo is the `cseed-wordmark` images (ink on light, white on dark). The single-item mark is the sapling from `public/favicon.svg`, as an inline SVG: `Sapling` in `src/ui/brand/Sapling.tsx` (it renders statically from Astro too) and `saplingSvg()` in `src/ui/brand/saplingMarkup.ts` (a different name from `Sapling.tsx`, not just a different case, so case-insensitive file systems never mix them up) for markup built as a string. Its colours are `--sapling-leaf` / `--sapling-stem` in tokens.css, with lighter greens in dark. It is used inside `.wordmark-mark` on the sidebar rail, the sign-in and 404 cards, the onboarding logo ghost, and as the club-website chip in the Links widget. There is no "C" monogram any more.
+The full logo is the `cseed-wordmark` images (ink on light, white on dark). The single-item mark is the sapling from `public/favicon.svg`, as an inline SVG: `Sapling` in `src/ui/brand/Sapling.tsx` (it renders statically from Astro too) and `saplingSvg()` in `src/ui/brand/saplingMarkup.ts` (a different name from `Sapling.tsx`, not just a different case, so case-insensitive file systems never mix them up) for markup built as a string. Its colours are `--sapling-leaf` / `--sapling-stem` in tokens.css, with lighter greens in dark. It is used inside `.wordmark-mark` on the sidebar rail, the sign-in and 404 cards, the onboarding logo ghost, and as the club-website chip in the Links widget, unless the club gave that link an icon (`LinkIcon.tsx`, with the built-in ones in `public/link-icons/`). There is no "C" monogram any more.
 
 ## Rich text
 

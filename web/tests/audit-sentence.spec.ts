@@ -19,6 +19,7 @@ test('plain sentences, with the name the entry recorded', () => {
   expect(says('user.updated', { entityId: 'u1', before: { name: 'Priya Shah' }, after: { name: 'Priya Shah' } })).toBe('changed their own account');
   expect(says('token.revoked', { before: { name: 'Luma scraper' }, after: { revoked: true } })).toBe('revoked the service token “Luma scraper”');
   expect(says('access.added', { entityId: 'a@example.org' })).toBe('added a@example.org to the sign-in list');
+  expect(says('club_settings.link_icon_uploaded', { after: { link: 'drive', icon: 'upload:1' } })).toBe('gave Google Drive a new icon');
   // Nothing recorded to name it by.
   expect(says('event.deleted')).toBe('deleted an event');
 });

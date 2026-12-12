@@ -1,0 +1,164 @@
+import { expect, test, type Page } from '@playwright/test';
+import { devLoginSkipTour } from './helpers';
+import { front, openIntro, overlay, pressAnywhere } from './intro-helpers';
+import { picture } from './picture-files';
+import { openSettings, settingsDialog, settingsPanel } from './settings-helpers';
+
+/** The club's pictures behind the words on the hello screen: Settings > Welcome pictures, and WelcomePictures.tsx. */
+const PATH = '/api/club/welcome-pictures';
+const BLUE = [30, 70, 180] as const;
+const GOLD = [240, 200, 60] as const;
+const WHITE = [255, 255, 255] as const;
+const stored = async (page: Page) => (await (await page.request.get(PATH)).json()).pictures as { id: string; alt: string }[];
+const clear = async (page: Page) => {
+  const removed = (await stored(page)).map((p) => p.id);
+  if (removed.length) expect((await page.request.put(PATH, { data: { pictures: [], removed } })).ok()).toBe(true);
+};
+const add = async (page: Page, alt: string, colour: readonly [number, number, number]) =>
+  expect((await page.request.post(PATH, { multipart: { alt, file: picture(`${alt}.png`, colour, 1600, 1000) } })).ok()).toBe(true);
+const bar = (page: Page) => settingsDialog(page).locator('[data-settings-bar]');
+const rows = (page: Page) => page.locator('[data-picture]');
+const alts = (page: Page) => rows(page).locator('.input').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+const top = (page: Page) => overlay(page).locator('.wi-picture').last();
+
+/** Each spec leaves the set empty, so every other one sees the screen as it always was. */
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await devLoginSkipTour(page, 'coordinator');
+  await clear(page);
+});
+
+test.describe('Settings', () => {
+  test.beforeEach(async ({ page }) => {
+    await devLoginSkipTour(page, 'coordinator');
+    await clear(page);
+    await page.goto('/');
+    await openSettings(page, 'welcome-pictures');
+  });
+  const choose = (page: Page, ...files: Parameters<ReturnType<Page['locator']>['setInputFiles']>[0][]) => settingsPanel(page, 'welcome-pictures').locator('input[type=file]').setInputFiles(files.flat() as ReturnType<typeof picture>[]);
+
+  test('add, describe, reorder and remove, all in one save', async ({ page }) => {
+    const panel = settingsPanel(page, 'welcome-pictures');
+    await expect(panel).toContainText('The hello screen shows its usual background.');
+    await choose(page, picture('a.png', BLUE), picture('b.png', GOLD), picture('c.png', WHITE));
+    await expect(rows(page)).toHaveCount(3);
+    await expect(rows(page).nth(0).locator('.input')).toBeFocused();
+    // Nothing is sent without saying what each one shows.
+    await bar(page).getByRole('button', { name: 'Save' }).click();
+    expect(await stored(page)).toEqual([]);
+    for (const [i, alt] of ['One', 'Two', 'Three'].entries()) await rows(page).nth(i).locator('.input').fill(alt);
+    // The button keeps the focus as its row moves; at the end of the list the other one has it.
+    await panel.getByRole('button', { name: 'Move picture 3 up' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(panel.getByRole('button', { name: 'Move picture 2 up' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(panel.getByRole('button', { name: 'Move picture 1 down' })).toBeFocused();
+    expect(await alts(page)).toEqual(['Three', 'One', 'Two']);
+    await bar(page).getByRole('button', { name: 'Save' }).click();
+    await expect(bar(page)).toHaveCount(0);
+    expect((await stored(page)).map((p) => p.alt)).toEqual(['Three', 'One', 'Two']);
+
+    await panel.getByRole('button', { name: 'Remove picture 2' }).click();
+    await expect(panel.getByRole('button', { name: 'Remove picture 2' })).toBeFocused();
+    await rows(page).nth(0).locator('.input').fill('First');
+    // Discard puts them back; then the same again, saved.
+    await bar(page).getByRole('button', { name: 'Discard' }).click();
+    await expect(rows(page)).toHaveCount(3);
+    expect(await alts(page)).toEqual(['Three', 'One', 'Two']);
+    await panel.getByRole('button', { name: 'Remove picture 2' }).click();
+    await rows(page).nth(0).locator('.input').fill('First');
+    await bar(page).getByRole('button', { name: 'Save' }).click();
+    await expect(bar(page)).toHaveCount(0);
+    expect((await stored(page)).map((p) => p.alt)).toEqual(['First', 'Two']);
+  });
+
+  test('a save that fails half way says so, keeps every word, and goes on from there', async ({ page }) => {
+    const panel = settingsPanel(page, 'welcome-pictures');
+    await choose(page, picture('a.png', BLUE), picture('b.png', GOLD));
+    await rows(page).nth(0).locator('.input').fill('One');
+    await rows(page).nth(1).locator('.input').fill('Two');
+    let sent = 0;
+    await page.route(`**${PATH}`, (r) => (r.request().method() === 'POST' && ++sent === 2 ? r.abort() : r.continue()));
+    await bar(page).getByRole('button', { name: 'Save' }).click();
+    await expect(panel.getByRole('alert')).toContainText('b.png wasn’t saved.');
+    await expect(panel.getByRole('alert')).toBeInViewport();
+    expect(await alts(page)).toEqual(['One', 'Two']);
+    await bar(page).getByRole('button', { name: 'Save' }).click();
+    await expect(bar(page)).toHaveCount(0);
+    expect((await stored(page)).map((p) => p.alt)).toEqual(['One', 'Two']);
+  });
+
+  test('a file that can’t be used is named, and the good ones are still added', async ({ page }) => {
+    await choose(page, { name: 'logo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') } as ReturnType<typeof picture>, picture('a.png', BLUE));
+    await expect(settingsPanel(page, 'welcome-pictures').getByRole('alert')).toContainText('logo.svg can’t be used. Choose a PNG, JPG or WebP file.');
+    await expect(rows(page)).toHaveCount(1);
+  });
+});
+
+test.describe('the hello screen', () => {
+  const withPictures = async (page: Page, ...pictures: [string, readonly [number, number, number]][]) => {
+    await devLoginSkipTour(page, 'coordinator');
+    await clear(page);
+    for (const [alt, colour] of pictures) await add(page, alt, colour);
+  };
+
+  for (const reduced of [false, true]) {
+    test(`a picture shows behind the words and the next comes after three languages${reduced ? ' (reduced motion)' : ''}`, async ({ page }) => {
+      await withPictures(page, ['Demo night', BLUE], ['Build day', GOLD]);
+      await openIntro(page, { reduced });
+      await expect(top(page)).toHaveAttribute('alt', 'Demo night');
+      await expect(overlay(page).getByRole('img', { name: 'Demo night' })).toBeVisible();
+      // It fills the screen and moves nothing: the words are where they always are.
+      const { width, height } = page.viewportSize()!;
+      expect(await top(page).boundingBox()).toEqual({ x: 0, y: 0, width, height });
+      const words = await front(page).evaluate((e) => { const b = e.parentElement!.getBoundingClientRect(); return b.top + b.height / 2; });
+      expect(Math.abs(words - height / 2)).toBeLessThan(1);
+      const langs: string[] = [];
+      while ((await top(page).getAttribute('alt')) === 'Demo night' && langs.length < 5) {
+        const lang = (await front(page).getAttribute('data-lang'))!;
+        langs.push(lang);
+        await expect(front(page)).not.toHaveAttribute('data-lang', lang, { timeout: 6000 });
+        await page.waitForTimeout(300);
+      }
+      expect(langs).toHaveLength(3);
+      await expect(top(page)).toHaveAttribute('alt', 'Build day');
+      // Only the one on top is described, and only opacity changes.
+      await expect(overlay(page).getByRole('img')).toHaveCount(1);
+      await expect(top(page)).toHaveCSS('transform', 'none');
+      await page.keyboard.press('Enter');
+      await expect(overlay(page)).toHaveCount(0, { timeout: 15_000 });
+    });
+  }
+
+  test('a press fades the picture away with the rest', async ({ page }, info) => {
+    await withPictures(page, ['Demo night', WHITE]);
+    await openIntro(page);
+    await expect(top(page)).toBeVisible();
+    await pressAnywhere(page, info);
+    // The lowest opacity the picture's layer reaches before the screen goes.
+    const least = await page.evaluate(() => new Promise<number>((done) => {
+      let low = 1;
+      const tick = () => {
+        const layer = document.querySelector('.wi-pictures')?.closest('[data-wi-backdrop]');
+        if (!layer) return done(low);
+        low = Math.min(low, +getComputedStyle(layer).opacity);
+        requestAnimationFrame(tick);
+      };
+      tick();
+    }));
+    expect(least).toBe(0);
+    await expect(overlay(page)).toHaveCount(0);
+  });
+
+  test('with none, or when they can’t be read, the screen is as it always was', async ({ page }) => {
+    await withPictures(page);
+    await openIntro(page);
+    await page.waitForLoadState('networkidle');
+    await expect(overlay(page).locator('.wi-pictures')).toHaveCount(0);
+    await withPictures(page, ['Demo night', BLUE]);
+    await openIntro(page, { before: (p) => p.route(`**${PATH}/*`, (r) => r.abort()) });
+    await page.waitForTimeout(1500);
+    await expect(overlay(page).locator('.wi-pictures')).toHaveCount(0);
+    await expect(front(page)).toBeVisible();
+  });
+});
