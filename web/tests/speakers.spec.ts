@@ -266,7 +266,8 @@ for (const theme of THEMES) {
     const expectedName = theme === 'light' ? `${firstName} ${surname.at(-1)![0]}.` : firstName!;
     if (theme === 'light') await expect(row).toContainText(`${expectedName}, Oct 30 · Interested`);
     else await expect(row).toContainText(new RegExp(`${expectedName}(?: \\p{L}\\.)?, Oct 30 · Interested`, 'u'));
-    await expect(row.locator('td[title*="LinkedIn · Interested"]')).toBeAttached();
+    // The cell is short; the full name and the year are in its title.
+    await expect(row.locator(`td[title="${user.name} · Oct 30, 2026 · LinkedIn · Interested"]`)).toBeAttached();
     await expect(row).toContainText('North Shore Ventures');
     await expect(row).toContainText('Has spoken'); // ticked, with no past event linked
 
@@ -284,6 +285,7 @@ for (const theme of THEMES) {
     await page.getByLabel('Speaking history').selectOption('false');
     await expect(entry(page, name)).toHaveCount(0);
     await expect(entry(page, mentor)).toHaveCount(1);
+    await expect(entry(page, mentor)).toContainText('None yet');
     await page.getByLabel('Speaking history').selectOption('');
     await page.getByRole('tab', { name: /^Speakers/ }).click();
     await expect(entry(page, name)).toHaveCount(1); // "both" counts as a speaker
@@ -307,6 +309,9 @@ for (const theme of THEMES) {
       await entry(page, n).getByRole('button', { name: n, exact: true }).click();
       d = openDialog(page);
       await expect(d.getByRole('heading', { level: 2, name: n })).toBeVisible();
+      const fact = (label: string) => d.locator('.person-facts > div').filter({ has: page.getByText(label, { exact: true }) }).locator('dd');
+      await expect(fact('Has spoken for us')).toHaveText(n === mentor ? 'Not yet' : 'Yes');
+      if (n === name) await expect(fact('Last reached out by')).toHaveText(`${user.name} · Oct 30, 2026`);
       await tab(page, 'Edit');
       await d.getByRole('button', { name: 'Delete contact' }).click();
       await d.getByRole('button', { name: 'Confirm delete contact and outreach history' }).click();

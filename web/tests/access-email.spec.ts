@@ -45,6 +45,9 @@ test('the invite dialog refuses an empty school email; the personal email is opt
   await expect(d.locator('label[for="inv-school"]')).toHaveText('School email');
   await expect(d.locator('label[for="inv-personal"]')).toHaveText('Personal email');
   await expect(field).toHaveAttribute('aria-required', 'true');
+  await expect(d.locator('#inv-personal')).toBeVisible();
+  await expect(d.locator('#inv-personal')).not.toHaveAttribute('required');
+  await expect(d.locator('#inv-personal')).not.toHaveAttribute('aria-required', 'true');
   await expect(d.locator('#inv-school-hint')).toHaveText(HELP);
   await expect(d.getByText('Sign-in email', { exact: false })).toHaveCount(0);
   // Empty is refused in the dialog: nothing is sent, the field says why and takes focus.
