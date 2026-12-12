@@ -27,6 +27,8 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
   const [busy, setBusy] = useState<'check' | 'import' | null>(null);
   const [result, setResult] = useState<CsvImportResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The event a Luma event no longer goes into, until the next check or import.
+  const [removed, setRemoved] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const idp = eventId ? `imp-${eventId}` : 'imp';
   const creating = !eventId && target === '__new';
@@ -48,6 +50,7 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
     const e = validate();
     setErrors(e);
     setError(null);
+    setRemoved(null);
     if (Object.keys(e).length) return;
     const form = new FormData();
     form.set('kind', kind);
@@ -138,6 +141,7 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
             onChange={(e) => {
               setFile(e.currentTarget.files?.[0] ?? null);
               setResult(null);
+              setRemoved(null);
             }}
           />
           {file && (
@@ -148,6 +152,7 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
         </div>
       </Field>
 
+      {removed && <Notice>Choice removed. Later imports for this Luma event no longer go into “{removed}”.</Notice>}
       {error && <Notice tone="negative">{error}</Notice>}
       {result && (
         <ImportResult
@@ -156,7 +161,10 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
           onImportInto={(e) => {
             if (confirm(importIntoMessage(e.name, newName.trim()))) void run(false, e.id);
           }}
-          onForgotten={() => void run(true)}
+          onForgotten={(event) => {
+            void run(true);
+            setRemoved(event);
+          }}
           onResolved={(r) => {
             setResult(r);
             if (r.status === 'imported') onImported?.(r);
@@ -194,7 +202,7 @@ function ImportResult({
   busy: boolean;
   onResolved: (r: CsvImportResponse) => void;
   onImportInto: (event: { id: string; name: string }) => void;
-  onForgotten: () => void;
+  onForgotten: (event: string) => void;
 }) {
   const m = r.metrics;
   if (r.status === 'held' && r.hold)
@@ -218,6 +226,7 @@ function ImportResult({
         Already imported{r.event && ` into “${r.event.name}”`} on {fmtDate(r.previousImport.at)}
         {r.previousImport.by && ` by ${r.previousImport.by}`}: {plural(rows, 'row')} {rows === 1 ? 'was' : 'were'} in that import
         {r.skipped > 0 && `, and ${plural(r.skipped, 'row')} can't be read`}.{' '}
+        {r.chosen && r.event && `The choice is saved: later imports for this Luma event go into “${r.event.name}” too. `}
         {r.eventId && <a href={href.event(r.eventId)}>open the event →</a>}
         <RowErrors r={r} />
       </div>
@@ -291,7 +300,7 @@ function ImportResult({
 }
 
 /** The file goes into an event because an officer said so, once. That answer can be taken back. */
-function ChosenEvent({ event, chosen, busy, onForgotten }: { event: { name: string }; chosen: NonNullable<CsvImportResponse['chosen']>; busy: boolean; onForgotten: () => void }) {
+function ChosenEvent({ event, chosen, busy, onForgotten }: { event: { name: string }; chosen: NonNullable<CsvImportResponse['chosen']>; busy: boolean; onForgotten: (event: string) => void }) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const forget = async () => {
@@ -300,7 +309,7 @@ function ChosenEvent({ event, chosen, busy, onForgotten }: { event: { name: stri
     setError(null);
     try {
       await api('eventHoldResolve', { params: { id: chosen.id }, body: { decision: 'forget' } });
-      onForgotten();
+      onForgotten(event.name);
     } catch (err) {
       setError(errorMessage(err));
     } finally {

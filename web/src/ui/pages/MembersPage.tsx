@@ -533,6 +533,11 @@ function MemberEditor({
     // Shown here too: the drawer covers the page's own status line.
     [saved, setSaved] = useState(""),
     [issues, setIssues] = useState<Record<string, string>>({});
+  // The message lands under the form, where it would start below the edge of the drawer.
+  const savedRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (saved) savedRef.current?.scrollIntoView({ block: "center" });
+  }, [saved]);
   const noteLive = usePresence(`member:${member.person_id}`, "auditNote", { overwrites: false });
   const changed = fields.filter(
     ([key]) => (draft[key] || null) !== (member[key] || null),
@@ -557,6 +562,7 @@ function MemberEditor({
         d.eventsMoved && `${plural(d.eventsMoved, "event")} moved with the email address.`,
         d.eventsKept &&
           `${plural(d.eventsKept, "event")} under the removed email ${d.eventsKept === 1 ? "stays" : "stay"} with ${name}, and will move only if that email is added to another member.`,
+        ...d.emailsShared.map((s) => `${s.email} is also on ${s.member}'s record. Until only one of them has it, its events may show under the wrong member.`),
       ]
         .filter(Boolean)
         .join(" ");
@@ -642,7 +648,7 @@ function MemberEditor({
             </p>
           )}
           {saved && (
-            <p role="status" class="notice">
+            <p role="status" class="notice" ref={savedRef}>
               {saved}
             </p>
           )}

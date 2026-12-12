@@ -107,6 +107,7 @@ test('events: an import says who each guest is, a repeat changes nothing and a c
   answer(true);
   await similar.getByRole('button', { name: 'Import into that event' }).click();
   await expect(renamed.result).toContainText('Nothing changed.');
+  await expect(renamed.result).toContainText(`The choice is saved: later imports for this Luma event go into “${name}” too.`);
 
   // The next file says where it goes and why, and the choice can be taken back there.
   const later = await upload(`evt-peoplerenamed${stamp}`, `agent-e2e renamed ${stamp}`);
@@ -119,6 +120,10 @@ test('events: an import says who each guest is, a repeat changes nothing and a c
   expect(asked).toContain(`will no longer go into “${name}”`);
   await expect(chosen).toHaveCount(0);
   await expect(later.result).toContainText('2 new, 0 updated');
+  const removed = later.dialog.getByText(`Choice removed. Later imports for this Luma event no longer go into “${name}”.`);
+  await expect(removed).toBeVisible();
+  await press(later.dialog, 'check file');
+  await expect(removed).toHaveCount(0);
 
   await page.goto('/members');
   const hold = page.locator('[data-needs-review] [data-event-hold]').filter({ hasText: name.toUpperCase() });
