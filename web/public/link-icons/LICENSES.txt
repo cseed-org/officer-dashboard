@@ -1,7 +1,8 @@
 The built-in icons for club links (LINK_ICONS in src/core/constants.ts).
 
 The shapes of the brand icons are copied unchanged from these sets. The names and logos are trademarks
-of their owners; an icon here only says what a link leads to, and means no endorsement.
+of their owners; an icon here only says what a link leads to, and means no endorsement. The files have
+no colour: the brand colours, and where each is published, are in web/src/lib/linkIcons.ts.
 
 Simple Icons 16.40.0, CC0 1.0 Universal, https://simpleicons.org
   google-drive, google-docs, google-sheets, google-slides, google-forms, notion, dropbox, figma,
