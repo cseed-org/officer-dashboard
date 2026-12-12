@@ -153,7 +153,10 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
         <ImportResult
           r={result}
           busy={!!busy}
-          onImportInto={(id) => void run(false, id)}
+          onImportInto={(e) => {
+            if (confirm(importIntoMessage(e.name, newName.trim()))) void run(false, e.id);
+          }}
+          onForgotten={() => void run(true)}
           onResolved={(r) => {
             setResult(r);
             if (r.status === 'imported') onImported?.(r);
@@ -173,7 +176,26 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
   );
 }
 
-function ImportResult({ r, busy, onResolved, onImportInto }: { r: CsvImportResponse; busy: boolean; onResolved: (r: CsvImportResponse) => void; onImportInto: (eventId: string) => void }) {
+function importIntoMessage(into: string, name: string) {
+  return [
+    `Import this file into “${into}”?`,
+    `Every later import for this Luma event (“${name}”) will go into “${into}” too. To change that, check one of its files again and choose Different event.`,
+  ].join('\n\n');
+}
+
+function ImportResult({
+  r,
+  busy,
+  onResolved,
+  onImportInto,
+  onForgotten,
+}: {
+  r: CsvImportResponse;
+  busy: boolean;
+  onResolved: (r: CsvImportResponse) => void;
+  onImportInto: (event: { id: string; name: string }) => void;
+  onForgotten: () => void;
+}) {
   const m = r.metrics;
   if (r.status === 'held' && r.hold)
     return (
@@ -193,7 +215,7 @@ function ImportResult({ r, busy, onResolved, onImportInto }: { r: CsvImportRespo
     return (
       <div class="notice notice--info" role="status" data-import-result>
         <strong>Nothing changed. </strong>
-        Already imported on {fmtDate(r.previousImport.at)}
+        Already imported{r.event && ` into “${r.event.name}”`} on {fmtDate(r.previousImport.at)}
         {r.previousImport.by && ` by ${r.previousImport.by}`}: {plural(rows, 'row')} {rows === 1 ? 'was' : 'were'} in that import
         {r.skipped > 0 && `, and ${plural(r.skipped, 'row')} can't be read`}.{' '}
         {r.eventId && <a href={href.event(r.eventId)}>open the event →</a>}
@@ -204,7 +226,8 @@ function ImportResult({ r, busy, onResolved, onImportInto }: { r: CsvImportRespo
   // Skipped rows are worth a look, not a failure: red stays for imports that did not happen.
   return (
     <div class={`notice ${r.errors.length ? 'notice--info' : 'notice--positive'}`} role="status" data-import-result>
-      <strong>{r.dryRun ? 'Checked — nothing saved yet. ' : 'Imported. '}</strong>
+      <strong>{r.dryRun ? 'Checked — nothing saved yet. ' : `Imported${r.event ? ` into “${r.event.name}”` : ''}. `}</strong>
+      {r.dryRun && r.event && !r.chosen && `Goes into “${r.event.name}”. `}
       {r.previousImport && `Already imported on ${fmtDate(r.previousImport.at)}${r.previousImport.by ? ` by ${r.previousImport.by}` : ''}. `}
       {plural(r.rows, 'row')}: {r.created} new, {r.updated} updated, {r.skipped} skipped.{' '}
       {r.kind === 'luma_guests'
@@ -230,6 +253,7 @@ function ImportResult({ r, busy, onResolved, onImportInto }: { r: CsvImportRespo
           <div><dt>already imported</dt><dd>{r.people.alreadyImported}</dd></div>
         </dl>
       )}
+      {r.dryRun && r.event && r.chosen && <ChosenEvent event={r.event} chosen={r.chosen} busy={busy} onForgotten={onForgotten} />}
       {r.hold && <HoldQuestion hold={r.hold} />}
       {r.similarEvent && (
         <div class="guest-review-row" data-similar-event>
@@ -237,9 +261,9 @@ function ImportResult({ r, busy, onResolved, onImportInto }: { r: CsvImportRespo
             <strong>
               {r.similarEvent.shared} of {r.similarEvent.people} people in this file are already at “{r.similarEvent.name}” on {fmtDate(r.similarEvent.startsAt)}.
             </strong>
-            <span class="muted small">If it is the same event under another name, import into that one. Otherwise, import as usual.</span>
+            <span class="muted small">If it is the same event under another name, import into that one, and its later imports go there too. Otherwise, import as usual.</span>
           </div>
-          <button type="button" class="btn btn--small" disabled={busy} onClick={() => onImportInto(r.similarEvent!.id)}>
+          <button type="button" class="btn btn--small" disabled={busy} onClick={() => onImportInto(r.similarEvent!)}>
             Import into that event
           </button>
         </div>
@@ -262,6 +286,40 @@ function ImportResult({ r, busy, onResolved, onImportInto }: { r: CsvImportRespo
         </ul>
       )}
       <RowErrors r={r} />
+    </div>
+  );
+}
+
+/** The file goes into an event because an officer said so, once. That answer can be taken back. */
+function ChosenEvent({ event, chosen, busy, onForgotten }: { event: { name: string }; chosen: NonNullable<CsvImportResponse['chosen']>; busy: boolean; onForgotten: () => void }) {
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const forget = async () => {
+    if (!confirm(`Is this a different event?\n\nLater imports for this Luma event will no longer go into “${event.name}”. Guests and answers imported before stay there.`)) return;
+    setSending(true);
+    setError(null);
+    try {
+      await api('eventHoldResolve', { params: { id: chosen.id }, body: { decision: 'forget' } });
+      onForgotten();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSending(false);
+    }
+  };
+  return (
+    <div class="guest-review-row" data-chosen-event>
+      <div class="guest-review-text">
+        <strong>
+          Goes into “{event.name}”, as chosen on {fmtDate(chosen.at)}
+          {chosen.by && ` by ${chosen.by}`}.
+        </strong>
+        <span class="muted small">An officer said this Luma event is that one.</span>
+      </div>
+      <button type="button" class="btn btn--small" disabled={busy || sending} onClick={() => void forget()}>
+        Different event
+      </button>
+      {error && <Notice tone="negative">{error}</Notice>}
     </div>
   );
 }

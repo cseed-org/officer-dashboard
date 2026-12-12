@@ -32,7 +32,7 @@ test('events: a Luma guest CSV creates a new event with the right guest counts',
   await expect(result).toContainText('3 registered, 2 checked in (67%)');
 
   await dialog.getByRole('button', { name: 'import', exact: true }).click();
-  await expect(result).toContainText('Imported.');
+  await expect(result).toContainText(`Imported into “${name}”.`);
   await expect(result).toContainText('3 rows: 3 new, 0 updated, 0 skipped.');
   await expect(result).toContainText('3 registered, 2 checked in (67%)');
 
@@ -72,11 +72,11 @@ test('events: an import says who each guest is, a repeat changes nothing and a c
   await press(first.dialog, 'check file');
   await expect(first.result.locator('[data-import-groups]')).toContainText('2 new · 0 known');
   await press(first.dialog, 'import');
-  await expect(first.result).toContainText('Imported.');
+  await expect(first.result).toContainText(`Imported into “${name}”.`);
 
   const again = await upload(`evt-people${stamp}`, name);
   await press(again.dialog, 'import');
-  await expect(again.result).toContainText(/Nothing changed\. Already imported on .+ by .+: 2 rows were in that import\./);
+  await expect(again.result).toContainText(/Nothing changed\. Already imported into “agent-e2e people .+” on .+ by .+: 2 rows were in that import\./);
   await expect(again.result.locator('[data-import-groups]')).toHaveCount(0);
 
   // The same title and day under another Luma id: the preview warns, the import waits.
@@ -87,12 +87,38 @@ test('events: an import says who each guest is, a repeat changes nothing and a c
   await press(copy.dialog, 'import');
   await expect(copy.result).toContainText('The import waits until you choose.');
 
-  // Another title, the same day and people: only a notice.
+  // Another title, the same day and people: only a notice. The choice is asked twice, because
+  // it holds for later imports.
   const renamed = await upload(`evt-peoplerenamed${stamp}`, `agent-e2e renamed ${stamp}`);
   await press(renamed.dialog, 'check file');
-  await expect(renamed.result.locator('[data-similar-event]')).toContainText(`2 of 2 people in this file are already at “${name}” on Oct 21, 2026.`);
-  await renamed.result.getByRole('button', { name: 'Import into that event' }).click();
+  const similar = renamed.result.locator('[data-similar-event]');
+  await expect(similar).toContainText(`2 of 2 people in this file are already at “${name}” on Oct 21, 2026.`);
+  let asked = '';
+  const answer = (yes: boolean) =>
+    page.once('dialog', (d) => {
+      asked = d.message();
+      void (yes ? d.accept() : d.dismiss());
+    });
+  answer(false);
+  await similar.getByRole('button', { name: 'Import into that event' }).click();
+  expect(asked).toContain(`Import this file into “${name}”?`);
+  expect(asked).toContain(`Every later import for this Luma event (“agent-e2e renamed ${stamp}”) will go into “${name}” too.`);
+  await expect(similar).toBeVisible();
+  answer(true);
+  await similar.getByRole('button', { name: 'Import into that event' }).click();
   await expect(renamed.result).toContainText('Nothing changed.');
+
+  // The next file says where it goes and why, and the choice can be taken back there.
+  const later = await upload(`evt-peoplerenamed${stamp}`, `agent-e2e renamed ${stamp}`);
+  await press(later.dialog, 'check file');
+  const chosen = later.result.locator('[data-chosen-event]');
+  await expect(chosen).toContainText(new RegExp(`Goes into “${name}”, as chosen on .+ by .+\\.`));
+  answer(true);
+  await chosen.getByRole('button', { name: 'Different event' }).click();
+  await expect(similar).toBeVisible();
+  expect(asked).toContain(`will no longer go into “${name}”`);
+  await expect(chosen).toHaveCount(0);
+  await expect(later.result).toContainText('2 new, 0 updated');
 
   await page.goto('/members');
   const hold = page.locator('[data-needs-review] [data-event-hold]').filter({ hasText: name.toUpperCase() });

@@ -248,3 +248,26 @@ for (const theme of THEMES) {
     }
   });
 }
+
+test("Members: removing an email says which events stay with the member", async ({ page }) => {
+  const member = { ...makeMember(1), first_name: "Ann", personal_email: "wrong@mail.example" as string | null };
+  await devLogin(page, "coordinator");
+  await page.route("**/api/members?*", (route) =>
+    route.fulfill({ json: { officers: [], officerRows: [], items: [member], total: 1, limit: 25, offset: 0, connected: true, lastSync: Date.now(), syncError: "", facets: { campus: [], grad_year: [] } } }),
+  );
+  await page.route("**/api/members/person-1", (route) => {
+    if (route.request().method() !== "PATCH") return route.fulfill({ json: { member } });
+    expect(route.request().postDataJSON().personal_email).toBeNull();
+    member.personal_email = null;
+    return route.fulfill({ json: { member, eventsMoved: 0, eventsKept: 2 } });
+  });
+  await page.goto("/members");
+  await page.getByRole("button", { name: "Ann Seed" }).click();
+  const drawer = page.locator("#member-detail[open]");
+  await drawer.getByRole("tab", { name: "Manage", exact: true }).click();
+  await drawer.getByLabel("Personal email", { exact: true }).fill("");
+  await drawer.getByLabel("Audit note").fill("Not theirs");
+  await drawer.getByRole("button", { name: "Review changes" }).click();
+  await drawer.getByRole("button", { name: "Confirm and write to D1" }).click();
+  await expect(page.getByText("2 events under the removed email stay with Ann, and will move only if that email is added to another member.")).toBeVisible();
+});

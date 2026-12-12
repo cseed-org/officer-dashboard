@@ -433,10 +433,14 @@ function Members({ me }: { me: CurrentUser }) {
                             member={member}
                             actorName={me.name}
                             connected={data?.connected ?? false}
-                            onSaved={(p, eventsMoved) => {
+                            onSaved={(p, eventsMoved, eventsKept) => {
                               setMember(p);
                               setTick((t) => t + 1);
-                              setStatus(`Member saved to Cloudflare D1.${eventsMoved ? ` ${plural(eventsMoved, "event")} moved with the email address.` : ""}`);
+                              setStatus(
+                                `Member saved to Cloudflare D1.${eventsMoved ? ` ${plural(eventsMoved, "event")} moved with the email address.` : ""}${
+                                  eventsKept ? ` ${plural(eventsKept, "event")} under the removed email ${eventsKept === 1 ? "stays" : "stay"} with ${p.first_name}, and will move only if that email is added to another member.` : ""
+                                }`,
+                              );
                             }}
                           />
                         ),
@@ -523,7 +527,7 @@ function MemberEditor({
   member: Member;
   connected: boolean;
   actorName: string;
-  onSaved: (p: Member, eventsMoved: number) => void;
+  onSaved: (p: Member, eventsMoved: number, eventsKept: number) => void;
 }) {
   const [draft, setDraft] = useState(member),
     [note, setNote] = useState(""),
@@ -549,7 +553,7 @@ function MemberEditor({
         params: { id: member.person_id },
         body,
       });
-      onSaved(d.member, d.eventsMoved);
+      onSaved(d.member, d.eventsMoved, d.eventsKept);
       setDraft(d.member);
       setNote("");
       setReview(false);
