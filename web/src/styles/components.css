@@ -86,6 +86,19 @@
 /* Attention notices report a problem: they share the red rule of negative ones (D-29). */
 .notice--attention {border-left:3px solid var(--negative);}
 .notice--info {border-left:3px solid var(--info);}
+/* Import groups and the questions a guest import leaves for an officer (PeopleReviews.tsx). */
+/* Needs review: each kind of question sits with its own heading and intro. */
+.guest-review-section + .guest-review-section {margin-top:16px;padding-top:12px;border-top:1px solid var(--line);}
+.guest-review-section h3 {margin:0;font-size:13px;}
+.import-groups {display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:10px 0 0;}
+.import-groups dt {font-size:12px;color:var(--muted);}
+.import-groups dd {margin:0;}
+.guest-review-title {margin:0 0 8px;font-size:14px;}
+.guest-review-list {list-style:none;margin:8px 0 0;padding:0;}
+.guest-review-row {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:8px 0;}
+.guest-review-list > .guest-review-row {border-top:1px solid var(--line);}
+.guest-review-text {flex:1 1 240px;min-width:0;overflow-wrap:anywhere;}
+.guest-review-text > .small {display:block;}
 .permissions-notice {display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:12px;}
 .permissions-notice > span {flex:1 1 240px;}
 .check-ok {color:var(--positive);}

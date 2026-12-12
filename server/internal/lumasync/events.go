@@ -363,7 +363,7 @@ func (s *Service) SetGuest(ctx context.Context, eventID, guestID, status string)
 			return err
 		}
 		g.Name, g.RegisteredAt, g.CheckedInAt = name.String, registered.String, checkedIn.String
-		return mirrorGuests(ctx, w, eventID, []Guest{g}, now)
+		return attachGuests(ctx, w, eventID, []Guest{g}, now)
 	})
 }
 

@@ -267,6 +267,11 @@ func (s *Service) check(ctx context.Context, eventID string) error {
 			eventID, snap.Registered, snap.Capacity, reg, approval, stamp(snap.StartsAt), stamp(snap.EndsAt), now.UnixMilli(), now.UnixMilli(), guestsErr, next); err != nil {
 			return err
 		}
+		if snap.Hosts != nil {
+			if err := w.SetLumaHosts(ctx, eventID, snap.Hosts); err != nil {
+				return err
+			}
+		}
 		if plan == PlanPlus && gerr == nil {
 			if err := s.saveGuests(ctx, w, eventID, guests); err != nil {
 				return err
@@ -364,10 +369,10 @@ func (s *Service) alert(ctx context.Context, e *store.Event, m string, snap *Sna
 }
 
 // saveGuests replaces the event's Plus guests, matches them to members by email, and
-// copies them into the event's attendance (event_guests) like an import.
+// attaches them to the event's attendance (event_guests) like an import.
 func (s *Service) saveGuests(ctx context.Context, w *store.Queries, eventID string, guests []Guest) error {
 	db := w.Conn()
-	members, err := w.MemberIDsByEmail(ctx)
+	members, err := w.MemberMatches(ctx)
 	if err != nil {
 		return err
 	}
@@ -381,26 +386,23 @@ func (s *Service) saveGuests(ctx context.Context, w *store.Queries, eventID stri
 			continue
 		}
 		seen[g.ID] = true
-		var member any
-		if id, ok := members[store.Fold(g.Email)]; ok {
-			member = id
-		}
 		if _, err := db.ExecContext(ctx, `INSERT INTO luma_guests(event_id, guest_id, email, name, status, registered_at, checked_in_at, member_id, updated_at) VALUES(?,?,?,?,?,?,?,?,?)`,
-			eventID, g.ID, g.Email, nullStr(g.Name), g.Status, nullStr(g.RegisteredAt), nullStr(g.CheckedInAt), member, now); err != nil {
+			eventID, g.ID, g.Email, nullStr(g.Name), g.Status, nullStr(g.RegisteredAt), nullStr(g.CheckedInAt), memberOf(members, g.Email), now); err != nil {
 			return err
 		}
 	}
-	return mirrorGuests(ctx, w, eventID, guests, now)
+	return attachGuests(ctx, w, eventID, guests, now)
 }
 
-func mirrorGuests(ctx context.Context, w *store.Queries, eventID string, guests []Guest, now int64) error {
-	if len(guests) == 0 {
-		return nil
+func memberOf(members map[string]store.MemberMatch, email string) any {
+	if m, ok := members[store.Fold(email)]; ok {
+		return m.PersonID
 	}
-	old, err := w.ExistingGuests(ctx, eventID)
-	if err != nil {
-		return err
-	}
+	return nil
+}
+
+// attachGuests sends Plus guests through the matcher the CSV import uses.
+func attachGuests(ctx context.Context, w *store.Queries, eventID string, guests []Guest, now int64) error {
 	in := make([]store.GuestIn, 0, len(guests))
 	done := map[string]bool{}
 	for _, g := range guests {
@@ -408,19 +410,16 @@ func mirrorGuests(ctx context.Context, w *store.Queries, eventID string, guests 
 			continue
 		}
 		done[g.Email] = true
-		id, ok := old[g.Email]
-		if !ok {
-			id = newID()
-		}
 		gid, status := g.ID, g.Status
-		row := store.GuestIn{ID: id, Email: g.Email, LumaGuestID: &gid, ApprovalStatus: &status, RegisteredAt: msOf(g.RegisteredAt), CheckedInAt: msOf(g.CheckedInAt)}
+		row := store.GuestIn{Email: g.Email, LumaGuestID: &gid, ApprovalStatus: &status, RegisteredAt: msOf(g.RegisteredAt), CheckedInAt: msOf(g.CheckedInAt)}
 		if g.Name != "" {
 			name := g.Name
 			row.Name = &name
 		}
 		in = append(in, row)
 	}
-	return w.UpsertGuests(ctx, eventID, in, now)
+	_, err := w.AttachGuests(ctx, eventID, in, store.GuestSource{Kind: store.SourceAPI}, now)
+	return err
 }
 
 func msOf(s string) *int64 {

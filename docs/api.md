@@ -15,7 +15,8 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 - **Event metrics** (`EventCounts`, computed by `eventCounts` in `server/internal/api/dto.go`):
   - `checkInRate` = checkedIn ÷ registered.
   - `reflectionRate` = `matchedReflections` ÷ checkedIn, where a reflection is matched when
-    its email, trimmed and lower-cased, belongs to a checked-in guest.
+    its email, trimmed and lower-cased, belongs to a checked-in guest, or is another address
+    that guest registered with. One guest's answers from two addresses count once.
   - Reflections without a matching check-in are counted in `unmatchedReflections` and left
     out of the rate. The UI should flag a non-zero value as a data problem, such as a missed
     door scan or a typo'd email.
@@ -118,6 +119,9 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | GET | `/api/events/:id/luma/guests` | officer | — | — | `LumaGuestsResponse` (Plus) |
 | POST | `/api/events/:id/luma/guests/:guestId` | officer | — | `LumaGuestSetRequest` | `LumaGuestsResponse` (Plus) |
 | POST | `/api/events/import` | officer | — | multipart: `CsvImportFields` + `file` | `CsvImportResponse` |
+| GET | `/api/people/reviews` | officer | — | — | `PeopleReviewsResponse` |
+| POST | `/api/people/reviews/:id` | officer; `confirm` needs `edit_officers` | — | `MatchReviewDecision` | `OkResponse` |
+| POST | `/api/people/holds/:id` | officer | — | `EventHoldDecision` | `CsvImportResponse` |
 | POST | `/api/ingest/luma` | token:ingest:luma | — | `LumaIngestRequest` | `LumaIngestResponse` |
 | GET | `/api/requests` | officer | `PurchaseRequestsListQuery` | — | `PurchaseRequestsListResponse` |
 | POST | `/api/requests` | officer | — | `PurchaseRequestCreateRequest` | `PurchaseRequestResponse` |

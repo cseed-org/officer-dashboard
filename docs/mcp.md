@@ -91,7 +91,7 @@ agent ── POST /mcp  Authorization: Bearer … ─▶ tools
 
 ## Tools
 
-90 tools, one per API endpoint: context (`whoami`, `search`, `lookups`,
+91 tools, one per API endpoint: context (`whoami`, `search`, `lookups`,
 `calendar_feed`…), events, purchase requests (including `attach_receipt` with base64
 files, 10 MB max), finance reports and budgets, the design board, external contacts, members,
 officers, Buildspace Launchpad (cohorts, builder and mentor invites, mentor roster and

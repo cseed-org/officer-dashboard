@@ -1,0 +1,3 @@
+api_id,name,first_name,last_name,email,created_at,approval_status,checked_in_at
+gst-hc-01,Maya Osei,Maya,Osei,maya.osei@uw.example,2026-10-19T17:00:00Z,approved,
+gst-hc-02,Priyanka Rao,Priyanka,Rao,prao@mail.example,2026-10-21T20:00:00Z,approved,2026-10-24T01:20:00Z

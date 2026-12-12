@@ -716,3 +716,48 @@ func TestClipKeepsWholeCharacters(t *testing.T) {
 		t.Fatal("clip changed a short string")
 	}
 }
+
+// Plus writes through the matcher the CSV import uses, so an API read updates the rows a CSV
+// made, and it fills the event's Luma hosts.
+func TestPlusSharesTheGuestMatcherAndReadsHosts(t *testing.T) {
+	e, mock := plusEnv(t)
+	e.plan(PlanPlus)
+	e.event("ev-p", "published", "", e.now.Add(96*time.Hour))
+	e.saved("ev-p", nil)
+	e.s.Pass(e.ctx)
+	lumaID := *e.view("ev-p").LumaEventID
+	e.write(func(w *store.Queries) error {
+		if err := w.Exec(e.ctx, `INSERT INTO members_mirror(person_id,first_name,last_name,uw_email,join_date,has_been_officer,record_json) VALUES('m-1','Ada','Lovell','ada@uw.example','2026-01-01',0,'{}')`); err != nil {
+			return err
+		}
+		if err := w.Exec(e.ctx, `INSERT INTO member_emails(email,person_id,confirmed_at) VALUES('ada@home.example','m-1',1)`); err != nil {
+			return err
+		}
+		gid := "gst-1"
+		_, err := w.AttachGuests(e.ctx, "ev-p", []store.GuestIn{{Email: "lena@mail.example", LumaGuestID: &gid}}, store.GuestSource{Kind: store.SourceCSV}, 1)
+		return err
+	})
+	mock.AddGuest(lumaID, lumamock.Guest{ID: "gst-1", Email: "lena@mail.example", Name: "Lena", Status: "approved", RegisteredAt: "2026-11-20T10:00:00Z"})
+	mock.AddGuest(lumaID, lumamock.Guest{ID: "gst-2", Email: "Ada@home.example", Name: "Ada", Status: "approved", RegisteredAt: "2026-11-20T10:00:00Z"})
+	mock.AddGuest(lumaID, lumamock.Guest{ID: "gst-3", Email: "al@mail.example", Name: "Ada Lovell", Status: "approved", RegisteredAt: "2026-11-20T10:00:00Z"})
+	mock.Events[lumaID].Hosts = []lumamock.Host{{ID: "usr-1", Email: "ADA@uw.example", Name: "Ada"}, {ID: "usr-2", Email: "lena@mail.example", Name: "Lena"}}
+	for range 2 {
+		e.now = e.now.Add(time.Hour)
+		e.s.Pass(e.ctx)
+		if got := e.scalar(`SELECT group_concat(line, ' ') FROM (SELECT luma_guest_id || ':' || coalesce(member_id, 'attendee') || ':' || match || ':' || source AS line FROM event_guests ORDER BY luma_guest_id)`); got != "gst-1:attendee:none:csv gst-2:m-1:alias:api gst-3:attendee:name_pending:api" {
+			t.Fatalf("guests %v", got)
+		}
+		if got := e.scalar(`SELECT group_concat(line, ' ') FROM (SELECT person_kind || ':' || rsvp || ':' || hosted AS line FROM person_events WHERE hosted ORDER BY person_kind)`); got != "attendee:1:1 member:1:1" {
+			t.Fatalf("hosts %v", got)
+		}
+	}
+	if got := e.scalar(`SELECT member_id FROM luma_guests WHERE guest_id = 'gst-2'`); got != "m-1" {
+		t.Fatalf("Plus guest list member %v", got)
+	}
+	mock.Events[lumaID].Hosts = mock.Events[lumaID].Hosts[:1]
+	e.now = e.now.Add(time.Hour)
+	e.s.Pass(e.ctx)
+	if got := e.scalar(`SELECT count(*) FROM event_luma_hosts`); got != int64(1) {
+		t.Fatalf("a removed host stayed: %v", got)
+	}
+}

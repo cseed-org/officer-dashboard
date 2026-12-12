@@ -94,6 +94,10 @@ func (s *Service) syncMembers(ctx context.Context, actor *string, now time.Time)
 			if e := q.ReplaceMembers(ctx, people, submissions, now.UnixMilli()); e != nil {
 				return e
 			}
+			// Guests who joined since the last sync take their event history with them.
+			if _, e := q.MergeAttendees(ctx, store.AuditEntry{ActorUserID: actor, CreatedAt: store.Ms(now.UnixMilli())}); e != nil {
+				return e
+			}
 			return q.InsertAudit(ctx, store.AuditEntry{ID: auth.UUID(), ActorUserID: actor, Action: "members.synced", EntityType: "members", AfterJSON: jsonText(map[string]int{"people": len(people), "submissions": len(submissions)}), CreatedAt: store.Ms(now.UnixMilli())})
 		})
 	}

@@ -1,6 +1,6 @@
 import { can } from '../../lib/session';
-import { fmtDate, fmtDateTime } from '../../lib/format';
-import { useEffect, useState } from "preact/hooks";
+import { fmtDate, fmtDateTime, plural } from '../../lib/format';
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Gate } from "../shell/Gate";
 import { ActivityList, PersonDrawer, PersonFacts, PersonSection, usePersonParam } from "../components/PersonDrawer";
 import { PeopleCard, PeopleChip, PeopleGroup, PeopleSearch, PersonCell, PersonRow, type Column } from "../components/PeopleTable";
@@ -10,6 +10,7 @@ import type { CurrentUser, OfficerActivityResponse, Member } from "../../lib/con
 import { ErrorState, Loading } from "../components/states";
 import { RowMenu } from "../components/people";
 import { ConfirmDialog, PastRemovals, removalLine, RemovalFacts, useMemberAdmin } from "../views/MemberAdmin";
+import { NeedsReview } from "../components/PeopleReviews";
 import "../../styles/members.css";
 import { usePresence } from "../../lib/live";
 import { RichText } from "../richtext/RichText";
@@ -210,6 +211,7 @@ function Members({ me }: { me: CurrentUser }) {
           )}
         </div>
       )}
+      <NeedsReview />
       <PeopleCard label="Member directory" busy={loading} data="members">
         <div class="people-status members-sync">
           <strong>
@@ -516,10 +518,10 @@ function Members({ me }: { me: CurrentUser }) {
                             member={member}
                             actorName={me.name}
                             connected={data?.connected ?? false}
-                            onSaved={(p) => {
+                            onSaved={(p, message) => {
                               setDetail((d) => d && { ...d, member: p });
                               setTick((t) => t + 1);
-                              setStatus("Member saved to Cloudflare D1.");
+                              setStatus(message);
                             }}
                           />
                         ),
@@ -607,14 +609,21 @@ function MemberEditor({
   member: Member;
   connected: boolean;
   actorName: string;
-  onSaved: (p: Member) => void;
+  onSaved: (p: Member, message: string) => void;
 }) {
   const [draft, setDraft] = useState(member),
     [note, setNote] = useState(""),
     [review, setReview] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
+    // Shown here too: the drawer covers the page's own status line.
+    [saved, setSaved] = useState(""),
     [issues, setIssues] = useState<Record<string, string>>({});
+  // The message lands under the form, where it would start below the edge of the drawer.
+  const savedRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (saved) savedRef.current?.scrollIntoView({ block: "center" });
+  }, [saved]);
   const noteLive = usePresence(`member:${member.person_id}`, "auditNote", { overwrites: false });
   const changed = fields.filter(
     ([key]) => (draft[key] || null) !== (member[key] || null),
@@ -633,7 +642,18 @@ function MemberEditor({
         params: { id: member.person_id },
         body,
       });
-      onSaved(d.member);
+      const { first_name: name } = d.member;
+      const message = [
+        "Member saved to Cloudflare D1.",
+        d.eventsMoved && `${plural(d.eventsMoved, "event")} moved with the email address.`,
+        d.eventsKept &&
+          `${plural(d.eventsKept, "event")} under the removed email ${d.eventsKept === 1 ? "stays" : "stay"} with ${name}, and will move only if that email is added to another member.`,
+        ...d.emailsShared.map((s) => `${s.email} is also on ${s.member}'s record. Until only one of them has it, its events may show under the wrong member.`),
+      ]
+        .filter(Boolean)
+        .join(" ");
+      setSaved(message);
+      onSaved(d.member, message);
       setDraft(d.member);
       setNote("");
       setReview(false);
@@ -652,6 +672,7 @@ function MemberEditor({
           class="stack"
           onSubmit={(e) => {
             e.preventDefault();
+            setSaved("");
             setReview(true);
           }}
         >
@@ -710,6 +731,11 @@ function MemberEditor({
             <p class="notice">
               Not connected. Editing is available after Cloudflare is
               configured.
+            </p>
+          )}
+          {saved && (
+            <p role="status" class="notice" ref={savedRef}>
+              {saved}
             </p>
           )}
           {error && !review && (

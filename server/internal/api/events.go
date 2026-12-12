@@ -779,10 +779,9 @@ func sortedKeys(m map[string]int) []string {
 // errRollback aborts a write transaction on purpose (dry runs) after the result is captured.
 var errRollback = errors.New("rollback")
 
+// importResult is the ingest API's answer; a CSV import says more (csvImportResult).
 type importResult struct {
 	EventID string      `json:"eventId"`
-	Kind    *string     `json:"kind,omitempty"`
-	DryRun  *bool       `json:"dryRun,omitempty"`
 	Rows    int         `json:"rows"`
 	Created int         `json:"created"`
 	Updated int         `json:"updated"`
@@ -808,47 +807,26 @@ func msOf(s *string) *int64 {
 	return &v
 }
 
-// applyImport upserts guests and reflections inside the caller's transaction and returns
-// the created/updated counts (guests and reflections together, as v1 reported them).
-func (c *Ctx) applyImport(ctx context.Context, w *store.Queries, eventID string, guests []store.GuestIn, reflections []store.ReflectionIn) (created, updated int, err error) {
-	now := c.S.nowMs()
-	if len(guests) > 0 {
-		old, err := w.ExistingGuests(ctx, eventID)
-		if err != nil {
-			return 0, 0, err
-		}
-		for i := range guests {
-			if id, ok := old[guests[i].Email]; ok {
-				guests[i].ID = id
-				updated++
-			} else {
-				guests[i].ID = auth.UUID()
-				created++
-			}
-		}
-		if err := w.UpsertGuests(ctx, eventID, guests, now); err != nil {
-			return 0, 0, err
+// applyReflections upserts survey responses inside the caller's transaction and returns the
+// created/updated counts.
+func (c *Ctx) applyReflections(ctx context.Context, w *store.Queries, eventID string, reflections []store.ReflectionIn) (created, updated int, err error) {
+	if len(reflections) == 0 {
+		return 0, 0, nil
+	}
+	old, err := w.ExistingReflections(ctx, eventID)
+	if err != nil {
+		return 0, 0, err
+	}
+	for i := range reflections {
+		if id, ok := old[reflections[i].Email]; ok {
+			reflections[i].ID = id
+			updated++
+		} else {
+			reflections[i].ID = auth.UUID()
+			created++
 		}
 	}
-	if len(reflections) > 0 {
-		old, err := w.ExistingReflections(ctx, eventID)
-		if err != nil {
-			return 0, 0, err
-		}
-		for i := range reflections {
-			if id, ok := old[reflections[i].Email]; ok {
-				reflections[i].ID = id
-				updated++
-			} else {
-				reflections[i].ID = auth.UUID()
-				created++
-			}
-		}
-		if err := w.UpsertReflections(ctx, eventID, reflections, now); err != nil {
-			return 0, 0, err
-		}
-	}
-	return created, updated, nil
+	return created, updated, w.UpsertReflections(ctx, eventID, reflections, c.S.nowMs())
 }
 
 func (c *Ctx) eventsImport() error {
@@ -890,6 +868,9 @@ func (c *Ctx) eventsImport() error {
 		return badRequest("CSV file required (maximum 5 MB)")
 	}
 	text = csv.String()
+	if err := csvText(text); err != nil {
+		return err
+	}
 	settings, err := c.S.db.Read().ClubSettings(c.Context())
 	if err != nil {
 		return err
@@ -929,24 +910,46 @@ func (c *Ctx) eventsImport() error {
 	if errs == nil {
 		errs = []rowError{}
 	}
+	if total > csvMaxRows {
+		return fail(422, "import_failed", fmt.Sprintf("This file has %d rows. The limit is %d per file, so split it and import the parts one after the other.", total, csvMaxRows))
+	}
+	// Nothing to import must not leave an empty event behind. A check still lists the bad rows.
+	if total == 0 {
+		return fail(422, "import_failed", "This file has a header row and nothing under it, so nothing was saved.")
+	}
+	if len(guestRows)+len(reflRows) == 0 && !dryRun {
+		return fail(422, "import_failed", fmt.Sprintf("No row in this file could be read, so nothing was saved. Row %d: %s.", errs[0].Row, errs[0].Message))
+	}
+	now := c.S.nowMs()
+	file := newCSVBatch(kind.V, location.String(), text, fhs[0].Filename, total, c.User, now)
+	file.Guests, file.Survey = csvGuests(guestRows), csvReflections(reflRows)
 	ctx := c.Context()
-	var result importResult
+	var result csvImportResult
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
 		var existing *store.Event
+		var answer *store.SameAnswer
 		var qerr error
 		switch {
 		case eventID.V != "":
 			existing, qerr = w.EventByID(ctx, eventID.V)
 		case lumaEventID.V != "":
-			existing, qerr = eventForLuma(ctx, w, lumaEventID.V)
+			existing, answer, qerr = eventForLuma(ctx, w, lumaEventID.V)
 		}
 		if qerr != nil && !errors.Is(qerr, store.ErrNotFound) {
 			return qerr
 		}
-		if eventID.V == "" && existing != nil && existing.LumaID == nil {
-			// Matched through its lu.ma/event/<id> link: store the id, so the event is still
-			// found if the link later changes to a vanity URL.
-			if err := w.UpdateEvent(ctx, existing.ID, store.EventPatch{LumaID: store.Opt[string]{Set: true, V: lumaEventID.V}}, c.S.nowMs()); err != nil {
+		unknown := false // an officer put a Luma event nobody knew yet into this event
+		if eventID.V != "" && existing != nil && lumaEventID.V != "" {
+			_, _, err := eventForLuma(ctx, w, lumaEventID.V)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+			unknown = err != nil
+		}
+		if eventID.V == "" && existing != nil && answer == nil {
+			// Matched through its lu.ma/event/<id> link: store the id, so the event is still found
+			// if the link later changes to a vanity URL.
+			if err := w.KeepLumaID(ctx, existing, lumaEventID.V, now); err != nil {
 				return err
 			}
 		}
@@ -956,67 +959,56 @@ func (c *Ctx) eventsImport() error {
 		if existing == nil && (lumaEventID.V == "" || eventName.V == "" || startsAt.V == "") {
 			return badRequest("Supply eventId or lumaEventId, eventName and eventStartsAt")
 		}
+		var held *eventHoldDTO
+		var similar *similarEventDTO
+		if existing == nil {
+			// A new event that looks like one the dashboard has waits for an officer.
+			like, err := w.LikelyDuplicates(ctx, eventName.V, startsAt.V, location)
+			if err != nil {
+				return err
+			}
+			if len(like) > 0 && !dryRun {
+				result, err = c.holdImport(ctx, w, file, like, lumaEventID.V, eventName.V, startsAt.V, errs)
+				return err
+			}
+			if len(like) > 0 {
+				held = previewHold(file, like, eventName.V, startsAt.V)
+			} else if dryRun {
+				people := file.Emails()
+				e, shared, err := w.SharedGuests(ctx, people, startsAt.V, location)
+				if err != nil {
+					return err
+				}
+				if e != nil {
+					similar = &similarEventDTO{holdEventDTO(*e), shared, len(people)}
+				}
+			}
+		}
 		id := ""
 		if existing != nil {
 			id = existing.ID
+		} else if id, err = insertLumaEvent(ctx, w, lumaEventID.V, eventName.V, startsAt.V, now); err != nil {
+			return err
+		}
+		if unknown {
+			result, err = c.importInto(ctx, w, existing, lumaEventID.V, file, errs)
 		} else {
-			id = auth.UUID()
-			lid, name := lumaEventID.V, eventName.V
-			now := store.Ms(c.S.nowMs())
-			if err := w.InsertEvent(ctx, store.Event{ID: id, LumaID: &lid, Name: name, StartsAt: startsAt.V, CreatedAt: now, UpdatedAt: now}); err != nil {
-				return err
-			}
+			result, err = c.importFile(ctx, w, id, file, errs)
 		}
-		// Duplicate emails collapse to the last row, keeping first-seen order.
-		gm := map[string]store.GuestIn{}
-		var gorder []string
-		for _, g := range guestRows {
-			if _, ok := gm[g.Email]; !ok {
-				gorder = append(gorder, g.Email)
-			}
-			gm[g.Email] = store.GuestIn{Email: g.Email, Name: g.Name, LumaGuestID: g.LumaGuestID, ApprovalStatus: g.ApprovalStatus, RegisteredAt: msOf(g.RegisteredAt), CheckedInAt: msOf(g.CheckedInAt)}
-		}
-		guests := make([]store.GuestIn, 0, len(gorder))
-		for _, e := range gorder {
-			guests = append(guests, gm[e])
-		}
-		rm := map[string]store.ReflectionIn{}
-		var rorder []string
-		for _, r := range reflRows {
-			if _, ok := rm[r.Email]; !ok {
-				rorder = append(rorder, r.Email)
-			}
-			t, _ := luma.ParseInstant(r.SubmittedAt)
-			rm[r.Email] = store.ReflectionIn{Email: r.Email, SubmittedAt: t.UnixMilli()}
-		}
-		refls := make([]store.ReflectionIn, 0, len(rorder))
-		for _, e := range rorder {
-			refls = append(refls, rm[e])
-		}
-		created, updated, err := c.applyImport(ctx, w, id, guests, refls)
 		if err != nil {
 			return err
 		}
-		if len(guests) > 0 {
-			if err := c.publishOnLumaImport(ctx, w, id); err != nil {
+		if unknown && !dryRun {
+			if result.Chosen, err = savedChoice(ctx, w, lumaEventID.V); err != nil {
 				return err
 			}
 		}
-		if !dryRun {
-			if err := c.audit(ctx, w, "event.imported", "event", id, nil, map[string]any{"kind": kind.V, "created": created, "updated": updated, "errors": errs}); err != nil {
-				return err
-			}
+		if answer != nil {
+			result.Chosen = &chosenDTO{answer.HoldID, isoMs(answer.At), answer.By}
 		}
-		counts, err := w.EventCounts(ctx, id)
-		if err != nil {
-			return err
-		}
-		k, d := kind.V, dryRun
-		result = importResult{EventID: id, Kind: &k, DryRun: &d, Rows: total, Created: created, Updated: updated, Skipped: total - created - updated, Errors: errs, Metrics: eventCounts(counts[id])}
-		if err := c.S.projectOrgEvent(ctx, w, id); err != nil { // a new event from the CSV reaches the Events calendar too
-			return err
-		}
+		result.Hold, result.SimilarEvent = held, similar
 		if dryRun {
+			result.preview(existing == nil)
 			return errRollback
 		}
 		return nil
@@ -1024,7 +1016,7 @@ func (c *Ctx) eventsImport() error {
 	if err != nil && !errors.Is(err, errRollback) {
 		return err
 	}
-	if err == nil && result.EventID != "" {
+	if err == nil && result.Status == importImported {
 		c.S.kickOrgCalendar()
 	}
 	writeJSON(c.W, 200, result)
@@ -1107,39 +1099,55 @@ func (c *Ctx) ingestLuma() error {
 		if err != nil {
 			return err
 		}
-		existing, qerr := eventForLuma(ctx, w, ev.LumaID.V)
+		existing, answer, qerr := eventForLuma(ctx, w, ev.LumaID.V)
 		if qerr != nil && !errors.Is(qerr, store.ErrNotFound) {
 			return qerr
 		}
 		now := c.S.nowMs()
+		// An officer said this Luma event is one the dashboard has under another id: its guests
+		// go there, and the event keeps its own name, time and place.
+		chosen := existing != nil && answer != nil && (existing.LumaID == nil || *existing.LumaID != ev.LumaID.V)
 		ends := ptrIf(ev.EndsAt)
-		if !ev.EndsAt.Set && existing != nil {
+		if !ev.EndsAt.Set && existing != nil && !chosen {
 			ends = existing.EndsAt
 		}
 		if ends != nil && endsBeforeStarts(ev.StartsAt.V, *ends) {
 			return badRequest("Event ends before it starts")
 		}
 		var id string
-		if existing != nil {
+		if chosen {
+			id = existing.ID
+		} else if existing != nil {
 			id = existing.ID
 			patch := store.EventPatch{Name: optOf(ev.Name), StartsAt: optOf(ev.StartsAt), EndsAt: optOf(ev.EndsAt), Location: optOf(ev.Location), URL: optOf(ev.URL)}
-			if existing.LumaID == nil {
-				patch.LumaID = store.Opt[string]{Set: true, V: ev.LumaID.V} // matched through its lu.ma/event link
-			}
 			if err := w.UpdateEvent(ctx, id, patch, now); err != nil {
+				return err
+			}
+			if err := w.KeepLumaID(ctx, existing, ev.LumaID.V, now); err != nil { // matched through its lu.ma/event link
 				return err
 			}
 		} else {
 			id = auth.UUID()
 			lid := ev.LumaID.V
+			like, err := likelyDuplicates(ctx, w, ev.Name.V, ev.StartsAt.V)
+			if err != nil {
+				return err
+			}
 			e := store.Event{ID: id, LumaID: &lid, Name: ev.Name.V, StartsAt: ev.StartsAt.V, EndsAt: ptrIf(ev.EndsAt), Location: ptrIf(ev.Location), URL: ptrIf(ev.URL), CreatedAt: store.Ms(now), UpdatedAt: store.Ms(now)}
 			if err := w.InsertEvent(ctx, e); err != nil {
+				return err
+			}
+			// An automatic import never waits; an officer is asked to look.
+			if err := w.FlagDuplicate(ctx, store.EventRef{ID: id, Name: e.Name, StartsAt: e.StartsAt}, lid, like, now); err != nil {
 				return err
 			}
 		}
 		gm := map[string]store.GuestIn{}
 		var order []string
 		for _, g := range guests {
+			if chosen { // "not checked in" on this list does not undo a check-in from the event's own
+				g.CheckedInAt.Null = false
+			}
 			var clear []string
 			for name, f := range map[string]validate.Field[string]{"name": g.Name, "lumaGuestId": g.LumaGuestID, "approvalStatus": g.ApprovalStatus, "registeredAt": g.RegisteredAt, "checkedInAt": g.CheckedInAt} {
 				if f.Null {
@@ -1157,10 +1165,11 @@ func (c *Ctx) ingestLuma() error {
 		for _, e := range order {
 			list = append(list, gm[e])
 		}
-		created, updated, err := c.applyImport(ctx, w, id, list, nil)
+		attached, err := w.AttachGuests(ctx, id, list, store.GuestSource{Kind: store.SourceIngest, Who: c.auditActor()}, now)
 		if err != nil {
 			return err
 		}
+		created, updated := attached.Created, attached.Updated
 		if len(list) > 0 {
 			if err := c.publishOnLumaImport(ctx, w, id); err != nil {
 				return err
@@ -1191,15 +1200,89 @@ func (c *Ctx) ingestLuma() error {
 	return nil
 }
 
-// eventForLuma finds the event for a Luma event id: by its stored id, or else the event whose
-// linked page is that event's lu.ma/event/<id> URL (an officer pasted it before any import).
-func eventForLuma(ctx context.Context, w *store.Queries, lumaID string) (*store.Event, error) {
-	e, err := w.EventByLumaID(ctx, lumaID)
-	if !errors.Is(err, store.ErrNotFound) {
-		return e, err
+// likelyDuplicates compares with the events on the same day in the club's time zone.
+func likelyDuplicates(ctx context.Context, w *store.Queries, name, startsAt string) ([]store.EventRef, error) {
+	settings, err := w.ClubSettings(ctx)
+	if err != nil {
+		return nil, err
 	}
-	if linked, lerr := w.EventByLumaURL(ctx, "https://lu.ma/event/"+lumaID); lerr == nil {
-		return linked, nil
+	zone := settings.ClubTimezone
+	if zone == "" {
+		zone = store.DefaultTimezone
 	}
-	return nil, err
+	location, err := time.LoadLocation(zone)
+	if err != nil {
+		return nil, err
+	}
+	return w.LikelyDuplicates(ctx, name, startsAt, location)
+}
+
+// eventForLuma finds the event for a Luma event id: by its stored id, by the link Luma Plus
+// keeps, by a linked page that is that event's lu.ma/event/<id> URL (an officer pasted it
+// before any import), or else the event an officer said it is the same as. answer is what the
+// officer said, when it names the event found.
+func eventForLuma(ctx context.Context, w *store.Queries, lumaID string) (e *store.Event, answer *store.SameAnswer, err error) {
+	if answer, err = w.SameAnswerFor(ctx, lumaID); errors.Is(err, store.ErrNotFound) {
+		answer = nil
+	} else if err != nil {
+		return nil, nil, err
+	}
+	for _, find := range []func() (*store.Event, error){
+		func() (*store.Event, error) { return w.EventByLumaID(ctx, lumaID) },
+		func() (*store.Event, error) { return w.EventByLumaLink(ctx, lumaID) },
+		func() (*store.Event, error) { return w.EventByLumaURL(ctx, "https://lu.ma/event/"+lumaID) },
+	} {
+		if e, err = find(); errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err == nil && answer != nil && answer.EventID != e.ID {
+			answer = nil
+		}
+		return e, answer, err
+	}
+	if answer == nil {
+		return nil, nil, store.ErrNotFound
+	}
+	e, err = w.EventByID(ctx, answer.EventID)
+	return e, answer, err
+}
+
+// savedChoice is the "same event" answer that was just saved about a Luma event, if one was.
+func savedChoice(ctx context.Context, w *store.Queries, lumaID string) (*chosenDTO, error) {
+	a, err := w.SameAnswerFor(ctx, lumaID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &chosenDTO{a.HoldID, isoMs(a.At), a.By}, nil
+}
+
+// importInto applies a file to the event an officer chose for a Luma event nobody knew yet, and
+// remembers the choice. It answers a question that waits about that Luma event, so the files
+// waiting for it are imported too: before this one, which is newer.
+func (c *Ctx) importInto(ctx context.Context, w *store.Queries, e *store.Event, lumaID string, file store.ImportBatch, errs []rowError) (csvImportResult, error) {
+	waiting, err := w.HoldsFor(ctx, lumaID)
+	if err != nil {
+		return csvImportResult{}, err
+	}
+	var same *store.EventHold // this very file waits
+	for i := range waiting {
+		if waiting[i].SHA256 == file.SHA256 {
+			same = &waiting[i]
+		} else if _, err := c.importHeld(ctx, w, &waiting[i], e.ID, true); err != nil {
+			return csvImportResult{}, err
+		}
+	}
+	if same != nil {
+		res, err := c.importHeld(ctx, w, same, e.ID, true)
+		res.Errors = errs
+		return res, err
+	}
+	res, err := c.importFile(ctx, w, e.ID, file, errs)
+	if err != nil || len(waiting) > 0 || len(file.Guests)+len(file.Survey) == 0 {
+		return res, err
+	}
+	return res, w.RememberSame(ctx, file, lumaID, e)
 }

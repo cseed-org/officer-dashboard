@@ -40,7 +40,11 @@ type Event struct {
 	ID, Name, StartAt, EndAt, Timezone, DescriptionMD, CoverURL, Address string
 	MaxCapacity                                                          *int64
 	RequireApproval, Closed, Waitlist                                    bool
+	Hosts                                                                []Host
 }
+
+// Host is a mock event host.
+type Host struct{ ID, Email, Name string }
 
 // Guest is a mock guest.
 type Guest struct {
@@ -405,6 +409,10 @@ func (s *Server) detail(e *Event) map[string]any {
 	if e.Address != "" {
 		geo = map[string]any{"type": "manual", "address": e.Address}
 	}
+	hosts := []any{}
+	for _, h := range e.Hosts {
+		hosts = append(hosts, map[string]any{"id": h.ID, "email": h.Email, "name": h.Name, "first_name": nil, "last_name": nil, "avatar_url": "https://images.example/avatar.png"})
+	}
 	out := map[string]any{"platform": "luma", "id": e.ID, "user_id": nil, "created_by_api_key_id": "key-mock", "calendar_id": "cal-mock",
 		"start_at": e.StartAt, "duration_interval": "PT2H", "end_at": e.EndAt, "created_at": "2026-01-01T00:00:00Z", "timezone": e.Timezone, "name": e.Name,
 		"geo_address_json": geo, "coordinate": nil, "meeting_url": nil, "location_type": "offline", "location_visibility": "public", "cover_url": e.CoverURL,
@@ -412,7 +420,7 @@ func (s *Server) detail(e *Event) map[string]any {
 		"require_approval": e.RequireApproval, "max_capacity": e.MaxCapacity, "can_register_for_multiple_tickets": false, "spots_remaining": spots,
 		"display_price": nil, "feedback_email": nil, "name_requirement": "full-name", "phone_number_requirement": nil, "reminders_disabled": false,
 		"show_guest_list": false, "access": "public", "description": e.DescriptionMD, "description_md": e.DescriptionMD, "confirmation_email_md": nil,
-		"pending_approval_email_md": nil, "declined_email_md": nil, "hosts": []any{}, "guest_counts": counts, "tax_config": nil}
+		"pending_approval_email_md": nil, "declined_email_md": nil, "hosts": hosts, "guest_counts": counts, "tax_config": nil}
 	return out
 }
 
