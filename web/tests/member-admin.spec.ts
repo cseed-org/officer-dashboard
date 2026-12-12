@@ -253,7 +253,8 @@ for (const theme of THEMES) {
     const open = async (removal: object, again = false) => {
       await page.unrouteAll();
       const api = await standIn(page, { removal, again, unfinished: 1 });
-      await page.goto('/members?removed=yes');
+      await page.goto('/members');
+      await page.getByLabel('Show removed').check();
       await expect(row(page, 'm-bo')).toBeVisible();
       return api;
     };
