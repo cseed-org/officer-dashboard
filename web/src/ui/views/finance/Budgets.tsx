@@ -104,7 +104,7 @@ export function Budgets({ query, canApprove, lookups, tick }: { query: Q; canApp
                   name={{ label: 'Fund', title: (f) => f.name, render: (f) => <span class="cell-title">{f.name}</span> }}
                   columns={[
                     { key: 'k', label: 'Kind', text: true, width: '22%', render: (f) => `${cap(FUND_KIND_LABEL[f.kind])}, ${RESTRICTION_LABEL[f.restriction]}` },
-                    { key: 'e', label: 'Ends', text: true, width: '14%', render: (f) => (f.endDate ? fmtDate(f.endDate) : <span class="muted">—</span>) },
+                    { key: 'e', label: 'Ends', text: true, width: '16%', render: (f) => (f.endDate ? fmtDate(f.endDate) : <span class="muted">—</span>) },
                     { key: 'aw', label: 'Awarded', width: '12%', render: (f) => (f.awardedCents === null ? <span class="muted">—</span> : formatCents(f.awardedCents)) },
                     { key: 'b', label: 'Balance', width: '12%', render: (f) => money(f.balanceCents) },
                   ]}
@@ -143,7 +143,7 @@ export function Budgets({ query, canApprove, lookups, tick }: { query: Q; canApp
                 columns={[
                   { key: 'f', label: 'Fund', text: true, width: '26%', render: (l) => l.fund?.name ?? 'All funds' },
                   { key: 'n', label: 'Notes', text: true, width: '30%', render: (l) => (l.notes ? <span title={l.notes}>{l.notes}</span> : <span class="muted">—</span>) },
-                  { key: 'm', label: 'Amount', width: '12%', render: (l) => formatCents(l.amountCents) },
+                  { key: 'm', label: 'Amount', width: '15%', render: (l) => formatCents(l.amountCents) },
                 ]}
                 totals={[{ key: 't', label: 'Total', strong: true, cells: [null, null, formatCents(d.lines.reduce((s, l) => s + l.amountCents, 0))] }]}
               />

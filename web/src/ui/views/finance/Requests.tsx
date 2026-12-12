@@ -112,7 +112,7 @@ const columns = (showRequester: boolean): Column<PurchaseRequestListItem>[] => [
     ),
   },
   { key: 'vendor', label: 'Vendor', width: '11%', hideUnder: 1000, title: (r) => r.vendor, render: (r) => r.vendor },
-  ...(showRequester ? [{ key: 'who', label: 'Requester', width: '10%', hideUnder: 620 as const, title: (r: PurchaseRequestListItem) => r.requester.name, render: (r: PurchaseRequestListItem) => r.requester.name }] : []),
+  ...(showRequester ? [{ key: 'who', label: 'Requester', width: '112px', hideUnder: 620 as const, title: (r: PurchaseRequestListItem) => r.requester.name, render: (r: PurchaseRequestListItem) => r.requester.name }] : []),
   {
     key: 'cat',
     label: 'Category · fund',

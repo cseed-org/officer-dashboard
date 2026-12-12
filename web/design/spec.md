@@ -276,7 +276,7 @@ failed sync with an empty directory.
 
 ## Design page
 
-A compact board in the Tidy style (below), drawn in tidy-spec.md § 14. Rules live in `src/styles/design-requests.css`; the parts are `src/ui/views/design/` (`Board`, `Tables`, `parts`). The V0.4 mockup (`mockups/design-v04.html`) is history: it no longer matches the page. Screenshots: `docs/evidence/v1-tidy-design-finance/`.
+A compact board in the Tidy style (below), drawn in tidy-spec.md § 14. Rules live in `src/styles/design-requests.css`; the parts are `src/ui/views/design/` (`Board`, `Tables`, `parts`). The V0.4 mockup (`mockups/design-v04.html`, shown in `shots/design-v04-{1440,390}-{light,dark}.png`) is history: it no longer matches the page. Screenshots: `docs/evidence/v1-tidy-design-finance/`.
 
 Order: figures row, "Due this week", toolbar, then the board, list or My work, then "Upcoming events".
 
