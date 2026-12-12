@@ -32,12 +32,17 @@ async function newContact(page: Page) {
   return (await r.json()).contact as { id: string };
 }
 
+async function openContactEditor(page: Page) {
+  await openDialog(page).getByRole('tab', { name: 'Edit', exact: true }).click();
+  await openDialog(page).getByRole('button', { name: 'Edit contact', exact: true }).click();
+}
+
 test('the editor turns Markdown shortcuts, the slash menu and pasted Markdown into blocks, and saves Markdown', async ({ browser }) => {
   const a = await officer(browser, 'officer');
   const c = await newContact(a.page);
   try {
     await a.page.goto(`/contacts?person=${c.id}`);
-    await openDialog(a.page).getByRole('tab', { name: 'Manage', exact: true }).click();
+    await openContactEditor(a.page);
     const notes = editorIn(openDialog(a.page), 'General notes');
     await expect(notes).toHaveAttribute('contenteditable', 'true');
     await expect(notes.locator('p.rt-placeholder')).toHaveAttribute('data-placeholder', 'Write something, or type / for commands');
@@ -83,6 +88,7 @@ test('the editor turns Markdown shortcuts, the slash menu and pasted Markdown in
     );
 
     // Read-only: the same Markdown, rendered as elements, with safe links.
+    await a.page.locator('#contact-edit').getByRole('button', { name: 'Close', exact: true }).click();
     await openDialog(a.page).getByRole('tab', { name: 'Overview', exact: true }).click();
     const view = openDialog(a.page).locator('[data-rich-text-view]');
     await expect(view.locator('h2')).toHaveText('Talk ideas');
@@ -156,7 +162,7 @@ test('two officers see each other type in an event description and in contact no
     // 2. Contact notes: B writes the first notes; A sees them arrive on the read-only page.
     await a.page.goto(`/contacts?person=${c.id}`);
     await b.page.goto(`/contacts?person=${c.id}`);
-    await openDialog(b.page).getByRole('tab', { name: 'Manage', exact: true }).click();
+    await openContactEditor(b.page);
     const bNotes = editorIn(openDialog(b.page), 'General notes');
     await expect(bNotes).toHaveAttribute('contenteditable', 'true');
     await bNotes.click();
@@ -166,7 +172,7 @@ test('two officers see each other type in an event description and in contact no
     await expect(openDialog(a.page).locator('[data-rt-peers]')).toContainText(/is (typing…|editing)/);
 
     // 3. Both edit the same field: a gentle warning, then the later save asks before it overwrites.
-    await openDialog(a.page).getByRole('tab', { name: 'Manage', exact: true }).click();
+    await openContactEditor(a.page);
     const aNotes = editorIn(openDialog(a.page), 'General notes');
     await expect(aNotes).toHaveAttribute('contenteditable', 'true');
     await aNotes.click();
@@ -198,7 +204,7 @@ test('a failed save tells no one; a peer takes the text only once the write succ
   try {
     for (const p of [a.page, b.page]) {
       await p.goto(`/contacts?person=${c.id}`);
-      await openDialog(p).getByRole('tab', { name: 'Manage', exact: true }).click();
+      await openContactEditor(p);
     }
     const bNotes = editorIn(openDialog(b.page), 'General notes');
     await expect(bNotes).toHaveAttribute('contenteditable', 'true');

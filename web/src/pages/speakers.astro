@@ -1,5 +1,9 @@
 ---
 ---
-<script is:inline>location.replace('/contacts' + location.search + location.hash);</script>
-<meta http-equiv="refresh" content="0;url=/contacts" />
-<a href="/contacts">External Contacts</a>
+<script is:inline>
+  const query = new URLSearchParams(location.search);
+  query.set('tab', 'speakers');
+  location.replace('/contacts?' + query + location.hash);
+</script>
+<meta http-equiv="refresh" content="0;url=/contacts?tab=speakers" />
+<a href="/contacts?tab=speakers">Speakers</a>

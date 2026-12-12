@@ -5,10 +5,15 @@ import type { Contact, CurrentUser, EventListItem } from "../../lib/contracts";
 import { api, fieldErrors, type BodyOf } from "../../lib/api/client";
 import { useApi } from "../../lib/api/useApi";
 import { usePersonParam, PersonDrawer, PersonFacts, PersonSection, type PersonTab } from "../components/PersonDrawer";
-import { ContactLinks, PeopleCard, PeopleChip, PeopleGroup, PeopleSearch, PersonCell, PersonRow, sortBy, type Sort } from "../components/PeopleTable";
+import { ContactLinks, PeopleChip, PersonCell, nextSort, sortBy, type Sort } from "../components/PeopleTable";
+import { DataTable, Tabs, type Column } from "../components/kit";
+import { Icon } from "../components/Icon";
+import { Toolbar, ToolbarSearch } from "../components/Toolbar";
+import { setParams, useSearch } from "../../lib/nav";
 import type { Hue } from "../../lib/colors";
 import { safeUrl, fmtDate, fmtDateTime, fmtEventDate, eventIsPast } from "../../lib/format";
-import { Drawer } from "../components/Drawer";
+import { Fold, Folds } from "../components/Fold";
+import { Drawer, DrawerBody, DrawerFoot, useDrawerForm } from "../components/Drawer";
 import { Async, ErrorState, errorMessage } from "../components/states";
 import { Gate } from "../shell/Gate";
 import { usePeers, usePresence } from "../../lib/live";
@@ -55,8 +60,18 @@ const draftOf = (c: Contact): Draft => ({
 export default function ExternalContactsPage() {
   return <Gate label="external contacts">{(me) => <ExternalContacts me={me} />}</Gate>;
 }
-function Support({ c }: { c: Contact }) {
-  return c.clubSupport ? <span class="badge badge--positive" data-club-support>Club support</span> : null;
+const CONTACT_TABS = [
+  { key: "all", label: "Everyone" },
+  { key: "speakers", label: "Speakers" },
+  { key: "mentors", label: "Mentors" },
+  { key: "support", label: "Club support" },
+] as const;
+type ContactTab = typeof CONTACT_TABS[number]["key"];
+
+function belongsTo(c: Contact, tab: ContactTab) {
+  if (tab === "all") return true;
+  if (tab === "support") return c.clubSupport;
+  return c.type === "both" || c.type === (tab === "speakers" ? "speaker" : "mentor");
 }
 
 /** The editor-only event picker; reading a contact never fetches the 100-event directory. */
@@ -91,14 +106,16 @@ function LinkedEvents({ draft, contact, onChange }: { draft: Draft; contact: Con
 function ExternalContacts({ me }: { me: CurrentUser }) {
   const person = usePersonParam("id");
   const openId = person.personId;
-  const [sort, setSort] = useState<Sort<"name" | "last"> | null>(null);
+  const [sort, setSort] = useState<Sort<"name" | "last"> | null>({ key: "name", dir: "asc" });
   const list = useApi("contactsList");
   const [q, setQ] = useState("");
   const [spoken, setSpoken] = useState("");
-  const [type, setType] = useState("");
+  const search = useSearch();
+  const active = CONTACT_TABS.find(({ key }) => key === search.get("tab"))?.key ?? "all";
   const [topic, setTopic] = useState("");
-  const [support, setSupport] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [validation, setValidation] = useState<Record<string, string>>({});
   const [draft, setDraft] = useState<Draft>({ ...blank });
   const addDraft = useRef<Draft | null>(null);
   const [contact, setContact] = useState<Contact | null>(null);
@@ -122,6 +139,8 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   useEffect(() => {
     setError("");
     setConfirmDelete(false);
+    setEditing(false);
+    setOutreach(false);
     setContact(null);
     setDetailError(null);
     if (!openId) return;
@@ -141,18 +160,32 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   useEffect(() => {
     if (!outreach && returnToLog.current) {
       returnToLog.current = false;
-      requestAnimationFrame(() => document.querySelector<HTMLElement>('#contact [data-person-action="log-outreach"]')?.focus());
+      const panel = editing ? '#contact-edit' : '#contact';
+      // Drawer focuses its heading as it reopens. Restore the action after that.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        document.querySelector<HTMLElement>(panel + '[open] [data-person-action="log-outreach"]')?.focus();
+      }));
     }
-  }, [outreach]);
+  }, [outreach, editing]);
   useEffect(() => {
-    if (!adding && openId && contact?.id) requestAnimationFrame(() => document.getElementById('contact-title')?.focus());
-  }, [adding, contact?.id]);
+    if (!adding && !editing && openId && contact?.id && !outreach) {
+      requestAnimationFrame(() => {
+        if (document.activeElement?.closest('#contact') && document.activeElement?.getAttribute('data-person-action') === 'log-outreach') return;
+        document.getElementById('contact-title')?.focus();
+      });
+    }
+  }, [adding, editing, contact?.id]);
   // The Add drawer's close event also fires after a successful create (adding is already
   // false and ?person= points at the new contact), so it acts only while still adding.
   const addingNow = useRef(adding);
   addingNow.current = adding;
   function closeAdd() {
     if (busy || !addingNow.current) return;
+    addDraft.current = null;
+    setAdding(false);
+    setError("");
+  }
+  function keepAddDraft() {
     addDraft.current = draft;
     setAdding(false);
     setError("");
@@ -165,13 +198,32 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   function add() {
     setDraft(addDraft.current ?? { ...blank, eventIds: [] });
     setError("");
+    setValidation({});
     setAdding(true);
+  }
+  function edit() {
+    setError("");
+    setValidation({});
+    setEditing(true);
   }
   async function save(e: SubmitEvent) {
     e.preventDefault();
     if (busy) return;
-    setBusy(true);
+    const form = e.currentTarget as HTMLFormElement;
+    const errors: Record<string, string> = {};
+    if (!draft.name.trim()) errors.name = "Enter a name.";
+    for (const key of ["email", "linkedin"]) {
+      const input = form.elements.namedItem(key) as HTMLInputElement;
+      if (!input.validity.valid) errors[key] = key === "email" ? "Enter a valid email address." : "Enter a valid URL.";
+    }
+    const invalid = Object.keys(errors)[0];
+    setValidation(errors);
     setError("");
+    if (invalid) {
+      requestAnimationFrame(() => (form.elements.namedItem(invalid) as HTMLElement)?.focus());
+      return;
+    }
+    setBusy(true);
     const body = {
       ...draft,
       topics: draft.topics
@@ -194,7 +246,12 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
         person.open(d.contact.id);
       }
     } catch (e) {
-      setError(formError(e));
+      const fields = fieldErrors(e);
+      const first = Object.keys(fields).find((key) => form.elements.namedItem(key));
+      if (first) {
+        setValidation(fields);
+        requestAnimationFrame(() => (form.elements.namedItem(first) as HTMLElement)?.focus());
+      } else setError(formError(e));
     } finally {
       setBusy(false);
     }
@@ -239,19 +296,28 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
       setBusy(false);
     }
   }
-  const field = (
-    key: Exclude<keyof Draft, "type" | "eventIds" | "hasSpokenForUs" | "clubSupport">,
-    title: string,
-    inputType: "text" | "email" | "url" = "text",
-  ) => {
+  const editorId = adding ? "contact-new" : "contact-edit";
+  const field = (key: "name" | "org" | "role" | "topics" | "email" | "linkedin", title: string, type: "text" | "email" | "url" = "text") => {
+    const id = editorId + "-" + key;
+    const problem = validation[key];
     const props = {
-      class: "input",
-      value: draft[key],
-      required: key === "name",
+      id, name: key, class: "input", value: draft[key], required: key === "name",
+      "aria-invalid": problem ? true : undefined,
+      "aria-describedby": problem ? id + "-err" : key === "topics" ? id + "-hint" : undefined,
       maxLength: key === "email" ? 254 : key === "linkedin" ? 2000 : key === "topics" ? undefined : 200,
-      onInput: (e: { currentTarget: HTMLInputElement }) => setDraft({ ...draft, [key]: e.currentTarget.value }),
+      onInput: (e: { currentTarget: HTMLInputElement }) => {
+        setDraft({ ...draft, [key]: e.currentTarget.value });
+        if (problem) setValidation({ ...validation, [key]: "" });
+      },
     };
-    return <label class="field"><span class="field-label">{title}</span>{inputType === "email" ? <input type="email" {...props} /> : inputType === "url" ? <input type="url" {...props} /> : <input type="text" {...props} />}</label>;
+    return (
+      <div class={problem ? "field field--error" : "field"}>
+        <label class="field-label" for={id}>{title}</label>
+        {type === "email" ? <input type="email" {...props} /> : type === "url" ? <input type="url" {...props} /> : <input type="text" {...props} />}
+        {key === "topics" && <p class="field-hint" id={id + "-hint"}>Separate topics with commas.</p>}
+        {problem && <p class="field-error" id={id + "-err"} role="alert">{title}: {problem}</p>}
+      </div>
+    );
   };
   const items = list.status === "ready" ? list.data.items : [];
   const topics = [
@@ -262,8 +328,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   const filtered = items.filter(
     (c) =>
       (!spoken || c.hasSpokenForUs === (spoken === "true")) &&
-      (!support || c.clubSupport) &&
-      (!type || c.type === type || c.type === "both") &&
+      belongsTo(c, active) &&
       (!topic ||
         c.topics.some(
           (t) => t.toLocaleLowerCase() === topic.toLocaleLowerCase(),
@@ -272,71 +337,42 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
         .toLocaleLowerCase()
         .includes(q.trim().toLocaleLowerCase()),
   );
-  const reached = (c: Contact) =>
-    c.lastOutreach ? (
-      <>
-        <strong>
-          {c.lastOutreach.officerName} · {fmtDate(c.lastOutreach.date)}
-        </strong>
-        <span class="cell-sub">
-          {label(c.lastOutreach.channel)} · {label(c.lastOutreach.outcome)}
-        </span>
-      </>
-    ) : (
-      <span class="muted">No outreach yet</span>
-    );
-  const editForm = (
-            <form class="stack" onSubmit={save}>
-              <fieldset disabled={busy} class="speakers-fieldset stack">
-                {field("name", "Name")}
-                {field("org", "Organization")}
-                {field("role", "Role")}
-                <label class="field">
-                  <span class="field-label">Type</span>
-                  <select
-                    class="select"
-                    aria-label="Type"
- value={draft.type}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        type: e.currentTarget.value as Contact["type"],
-                      })
-                    }
-                  >
-                    {["speaker", "mentor", "both"].map((t) => (
-                      <option value={t}>{label(t)}</option>
-                    ))}
-                  </select>
-                </label>
-                <label class="choice">
-                  <input type="checkbox" checked={draft.clubSupport} onChange={(e) => setDraft({ ...draft, clubSupport: e.currentTarget.checked })} data-club-support-input />
-                  <span>Club support contact (shown under Board Members)</span>
-                </label>
-                <label class="choice">
-                  <input type="checkbox" checked={draft.hasSpokenForUs} onChange={(e) => setDraft({ ...draft, hasSpokenForUs: e.currentTarget.checked })} />
-                  <span>Has spoken for CSEED before</span>
-                </label>
-                {field("topics", "Topics")}
-                <p class="field-hint">Separate topics with commas.</p>
-                {field("email", "Email", "email")}
-                {field("linkedin", "LinkedIn", "url")}
-                <label class="field">
-                  <span class="field-label">General notes</span>
-                  <RichText
-                    maxLength={10000}
-                    value={draft.notes}
-                    onChange={(notes) => setDraft((d) => ({ ...d, notes }))}
-                    presence={notesLive}
-                  />
-                </label>
-                <LinkedEvents draft={draft} contact={contact} onChange={setDraft} />
-                {error && <p class="field-error" role="alert">{error}</p>}
-                <button class="btn btn--primary" type="submit">
-                  {busy ? "Saving…" : adding ? "Add contact" : "Save contact"}
-                </button>
-              </fieldset>
-            </form>
+  const fields = (
+    <fieldset disabled={busy} class="speakers-fieldset fields">
+      {field("name", "Name")}
+      <div class="fields-2">{field("org", "Organization")}{field("role", "Role")}</div>
+      <div class="fields-2">
+        <div class="field">
+          <label class="field-label" for={editorId + "-type"}>Type</label>
+          <select id={editorId + "-type"} class="select" name="type" value={draft.type} onChange={(e) => setDraft({ ...draft, type: e.currentTarget.value as Contact["type"] })}>
+            <option value="speaker">Speaker</option><option value="mentor">Mentor</option><option value="both">Speaker and mentor</option>
+          </select>
+        </div>
+        {field("topics", "Topics")}
+      </div>
+      <div class="fields-2">{field("email", "Email", "email")}{field("linkedin", "LinkedIn", "url")}</div>
+      <Folds>
+        <Fold id={editorId + "-history"} title="History with us"
+          summary={draft.eventIds.length ? draft.eventIds.length + (draft.eventIds.length === 1 ? " event" : " events") : "None yet"}>
+          <div class="fields">
+            <label class="choice">
+              <input type="checkbox" checked={draft.clubSupport} onChange={(e) => setDraft({ ...draft, clubSupport: e.currentTarget.checked })} data-club-support-input />
+              <span>Club support contact (shown under Officers)</span>
+            </label>
+            <label class="choice">
+              <input type="checkbox" checked={draft.hasSpokenForUs} onChange={(e) => setDraft({ ...draft, hasSpokenForUs: e.currentTarget.checked })} />
+              <span>Has spoken for CSEED before</span>
+            </label>
+            <LinkedEvents draft={draft} contact={adding ? null : contact} onChange={setDraft} />
+          </div>
+        </Fold>
+      </Folds>
+      <label class="field">
+        <span class="field-label">General notes</span>
+        <RichText handle="menu" maxLength={10000} value={draft.notes} onChange={(notes) => setDraft((d) => ({ ...d, notes }))} presence={notesLive} />
+      </label>
+      {error && <p class="field-error" role="alert">{error}</p>}
+    </fieldset>
   );
   const openLog = () => {
     setError("");
@@ -368,6 +404,8 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
                     ["LinkedIn", linkedin && <a href={linkedin} target="_blank" rel="noopener noreferrer">{linkedin.replace(/^https:\/\/(www\.)?/, "")}</a>],
                     ["Organization", contact.org],
                     ["Role", contact.role],
+                    ["Type", <><PeopleChip hue={TYPE_HUE[contact.type]}>{label(contact.type)}</PeopleChip>{contact.clubSupport && <> <PeopleChip hue="green">Club support</PeopleChip></>}</>],
+                    ["Has spoken for us", contact.hasSpokenForUs ? "Yes" : "Not yet"],
                     ["Topics", contact.topics.join(" · ")],
                     ["Last reached out by", contact.lastOutreach && `${contact.lastOutreach.officerName} · ${fmtDate(contact.lastOutreach.date)}`],
                   ]}
@@ -378,7 +416,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
                   <RichTextView value={contact.notes} presence={notesLive} />
                 </PersonSection>
               )}
-              <PersonSection title="Past events">
+              <PersonSection title={contact.type === "mentor" ? "Events with us" : "Spoke at"}>
                 <span class="stack-tight"><Past c={contact} /></span>
               </PersonSection>
             </>
@@ -386,7 +424,8 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
         },
         {
           key: "activity",
-          label: "Activity",
+          label: "Outreach",
+          count: contact.outreach.length,
           render: () => (
             <PersonSection title="Outreach log" data="outreach">
               {contact.outreach.length ? (
@@ -411,10 +450,11 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
         },
         {
           key: "manage",
-          label: "Manage",
+          label: "Edit",
           render: () => (
             <div class="stack" data-contact-manage>
-              {editForm}
+              <button type="button" class="btn btn--primary" onClick={edit}>Edit contact</button>
+              {error && <p class="field-error" role="alert">{error}</p>}
               <div class="danger-zone action-row">
                 <button class="btn" disabled={busy} onClick={remove}>
                   {confirmDelete
@@ -432,174 +472,115 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
         },
       ]
     : [];
+  const clearFilters = () => {
+    setQ("");
+    setSpoken("");
+    setTopic("");
+  };
+  const hasFilters = !!(q || spoken || topic);
+  const sortHeader = (key: "name" | "last", title: string) => ({
+    sortDirection: sort?.key === key ? (sort.dir === "asc" ? "ascending" as const : "descending" as const) : "none" as const,
+    label: <button type="button" class="people-sort" data-dir={sort?.key === key ? sort.dir : undefined} onClick={() => setSort(nextSort(sort, key))}>
+      {title}<Icon name={sort?.key === key ? "chevron-down" : "chevrons-up-down"} size={12} />
+    </button>,
+  });
+  const pastEvents = (c: Contact) => c.events.filter(eventIsPast).map((event) => event.name).join(", ");
+  const organization = (c: Contact) => [c.org, c.role].filter(Boolean).join(" · ");
+  const lastReached = (c: Contact) => c.lastOutreach ? [c.lastOutreach.officerName, fmtDate(c.lastOutreach.date), label(c.lastOutreach.channel), label(c.lastOutreach.outcome)].join(" · ") : "No outreach yet";
+  const columns: Column<Contact>[] = [
+    { key: "name", ...sortHeader("name", "Name"), primary: true, width: active === "speakers" ? "16%" : "15%", title: (c) => c.name, render: (c) => <PersonCell id={c.id} name={c.name} sub={c.org || c.role} onOpen={() => person.open(c.id)} /> },
+    { key: "organization", label: "Organization", width: active === "speakers" ? "19%" : "18%", title: organization, render: (c) => <>{c.org} {c.role && <span class="muted">{c.role}</span>}</> },
+    { key: "type", label: "Type", width: "12%", hideUnder: 1000, render: (c) => <PeopleChip hue={TYPE_HUE[c.type]}>{label(c.type)}</PeopleChip> },
+    { key: "topics", label: "Topics", width: active === "speakers" ? "20%" : "17%", hideUnder: 620, title: (c) => c.topics.join(", "), render: (c) => c.topics.join(", ") },
+    { key: "events", label: active === "speakers" ? "Spoke at" : "Events with us", width: active === "speakers" ? "18%" : "13%", hideUnder: 760, title: pastEvents, render: (c) => pastEvents(c) || <span class="muted">None yet</span> },
+    { key: "last", ...sortHeader("last", "Last reached out"), width: active === "speakers" ? "19%" : "17%", phone: "status", title: lastReached, render: (c) => c.lastOutreach ? <>{c.lastOutreach.officerName} · {fmtDate(c.lastOutreach.date)} <span class="muted">· {label(c.lastOutreach.outcome)}</span></> : <span class="muted">No outreach yet</span> },
+    { key: "contact", label: "Contact", width: "8%", render: (c) => <ContactLinks email={c.email} linkedin={safeUrl(c.linkedin)} /> },
+  ];
   return (
-    <div class="stack speakers-page">
-      <p role="status" class="visually-hidden">
-        {notice}
-      </p>
-      <PeopleCard label="External Contacts directory" busy={list.status === "loading"} data="contacts">
-        <div class="people-tools speakers-filters">
-          <PeopleSearch label="Find a contact" value={q} placeholder="Name, organization or topic" onInput={setQ} />
-          <label class="field">
-            <span class="field-label">Type</span>
-            <select class="select" aria-label="Type" value={type} onChange={(e) => setType(e.currentTarget.value)}>
-              <option value="">All types</option>
-              {["speaker", "mentor", "both"].map((t) => (
-                <option value={t}>{label(t)}</option>
-              ))}
-            </select>
-          </label>
-          <label class="field">
-            <span class="field-label">Speaking history</span>
-            <select class="select" value={spoken} onChange={(e) => setSpoken(e.currentTarget.value)}>
-              <option value="">All</option>
-              <option value="true">Has spoken</option>
-              <option value="false">Not yet</option>
-            </select>
-          </label>
-          <label class="field">
-            <span class="field-label">Topic</span>
-            <select class="select" aria-label="Topic" value={topic} onChange={(e) => setTopic(e.currentTarget.value)}>
-              <option value="">All topics</option>
-              {topics.map((t) => (
-                <option value={t}>{t}</option>
-              ))}
-            </select>
-          </label>
-          <label class="choice speakers-support">
-            <input type="checkbox" checked={support} onChange={(e) => setSupport(e.currentTarget.checked)} data-filter-support />
-            <span>Club support only</span>
-          </label>
-          <div class="people-tools-end">
-            <button class="btn btn--primary" onClick={add}>
-              Add contact
-            </button>
-          </div>
+    <>
+      <header class="page-header page-header--tidy">
+        <h1>External Contacts</h1>
+        <div class="page-actions">
+          <button type="button" class="btn btn--primary" onClick={add}><Icon name="plus" size={16} /><span>Add contact</span></button>
         </div>
-        <Async state={list}>
-          {() =>
-            filtered.length ? (
-              <PeopleGroup
-                section="contacts"
-                title="Contacts"
-                count={filtered.length}
-                caption="External Contacts directory"
-                collapsible={false}
-                columns={[
-                  { label: "Name", sort: "name", width: "30%" },
-                  { label: "Type & topics", width: "24%" },
-                  { label: "Reach", width: "12%" },
-                  { label: "Past events", width: "14%" },
-                  { label: "Last reached out by", sort: "last", width: "20%" },
-                ]}
-                sort={sort}
-                onSort={setSort}
-              >
-                {sorted.map((c) => (
-                  <PersonRow key={c.id} onOpen={() => person.open(c.id)} data={{ "data-contact-row": c.id, "data-person-row": c.id }}>
-                    <td>
-                      <PersonCell id={c.id} name={c.name} sub={[c.org, c.role].filter(Boolean).join(" · ") || undefined} onOpen={() => person.open(c.id)} />
-                    </td>
-                    <td data-cell="chip">
-                      <span class="people-chips">
-                        <PeopleChip hue={TYPE_HUE[c.type]}>{label(c.type)}</PeopleChip>
-                        {c.clubSupport && <PeopleChip hue="green" data={{ "data-club-support": "" }}>Club support</PeopleChip>}
-                      </span>
-                      <span class="person-sub">{[c.hasSpokenForUs ? "Has spoken" : "Not yet", ...c.topics].join(" · ")}</span>
-                    </td>
-                    <td>
-                      <ContactLinks email={c.email} linkedin={safeUrl(c.linkedin)} />
-                    </td>
-                    <td>
-                      <PastCount c={c} />
-                    </td>
-                    <td>
-                      {c.lastOutreach ? (
-                        <span class="person-cell-text">
-                          <span>
-                            {c.lastOutreach.officerName} · {fmtDate(c.lastOutreach.date)}
-                          </span>
-                          <span class="person-sub">
-                            {label(c.lastOutreach.channel)} · {label(c.lastOutreach.outcome)}
-                          </span>
-                        </span>
-                      ) : (
-                        <span class="muted">No outreach yet</span>
-                      )}
-                    </td>
-                  </PersonRow>
-                ))}
-              </PeopleGroup>
+      </header>
+      <div class="tidy speakers-page tidy-people">
+        <p role="status" class="visually-hidden">{notice}</p>
+        <Tabs label="Contacts" idPrefix="contacts" active={active}
+          tabs={CONTACT_TABS.map((tab) => ({ ...tab, count: list.status === "ready" ? items.filter((c) => belongsTo(c, tab.key)).length : undefined }))}
+          onChange={(tab) => setParams({ tab: tab === "all" ? null : tab }, { replace: true })}
+        />
+        <section class="tidy-people-card" data-people-card="contacts" id="contacts-panel" role="tabpanel" aria-labelledby={`contacts-tab-${active}`}>
+          <div class="tidy-people-tools">
+            <Toolbar filters={{ id: "contact-filters", controls: <>
+              <select class="select" aria-label="Speaking history" data-filter-set={spoken || undefined} value={spoken} onChange={(e) => setSpoken(e.currentTarget.value)}>
+                <option value="">Spoken or not</option>
+                <option value="true">Has spoken for us</option>
+                <option value="false">Has not spoken yet</option>
+              </select>
+              <select class="select" aria-label="Topic" data-filter-set={topic || undefined} value={topic} onChange={(e) => setTopic(e.currentTarget.value)}>
+                <option value="">All topics</option>
+                {topics.map((t) => <option key={t} value={t}>{t}</option>)}
+              </select>
+              {hasFilters && <button type="button" class="linkish" onClick={clearFilters}>Clear filters</button>}
+            </> }}>
+              <ToolbarSearch id="contact-search" label="Find a contact" value={q} placeholder="Name, organization or topic" onInput={setQ} />
+            </Toolbar>
+          </div>
+          <Async state={list}>
+            {() => sorted.length ? (
+              <DataTable compact="people" caption="External Contacts directory" rows={sorted}
+                columns={active === "speakers" ? columns.filter((column) => column.key !== "type") : columns}
+                rowKey={(c) => c.id} rowData={(c) => ({ "data-contact-row": c.id, "data-person-row": c.id })}
+                onOpen={(c) => person.open(c.id)}
+              />
             ) : (
-              <div class={`state people-empty ${items.length ? "" : "state--brand"}`}>
-                <p class="state-title">
-                  {items.length
-                    ? "No matching contacts"
-                    : "Build your External Contacts directory."}
-                </p>
-                <p class="state-body">
-                  {items.length
-                    ? "Try another name, type or topic."
-                    : "Start a shared directory so the next officer has the context."}
-                </p>
-                <button
-                  class={items.length ? "btn" : "btn btn--primary"}
-                  onClick={
-                    items.length
-                      ? () => {
-                          setQ("");
-                          setType("");
-                          setSpoken("");
-                          setTopic("");
-                          setSupport(false);
-                        }
-                      : add
-                  }
-                >
-                  {items.length ? "Clear filters" : "Add your first contact"}
-                </button>
+              <div class="state people-empty">
+                <p class="state-title">{items.length ? "No matching contacts" : "No contacts yet"}</p>
+                {hasFilters && <button type="button" class="btn" onClick={clearFilters}>Clear filters</button>}
+                {!items.length && <button type="button" class="btn btn--primary" onClick={add}>Add your first contact</button>}
               </div>
-            )
-          }
-        </Async>
-      </PeopleCard>
-      <Drawer
-        dismissible={!busy}
-        id="contact-new"
-        open={adding && !outreach}
-        title="Add contact"
+            )}
+          </Async>
+        </section>
+      {(adding || editing) && <Drawer
+        popup flush dismissible={!busy}
+        id={editorId}
+        open={!outreach}
+        title={adding ? "Add contact" : "Edit contact"}
         onClose={() => {
-          if (!outreach) closeAdd();
+          if (outreach || busy) return;
+          if (adding) closeAdd();
+          else {
+            if (contact) setDraft(draftOf(contact));
+            setEditing(false);
+            setError("");
+          }
         }}
       >
-        {editForm}
-      </Drawer>
+        {!outreach && <ContactEditor
+          dirty={JSON.stringify(draft) !== JSON.stringify(adding ? blank : contact && draftOf(contact))}
+          busy={busy} adding={adding} onSubmit={save} onLog={adding ? undefined : openLog} onKeepDraft={adding ? keepAddDraft : undefined}
+        >{fields}</ContactEditor>}
+      </Drawer>}
       <PersonDrawer
         dismissible={!busy}
         id="contact"
-        open={!adding && !!openId && !outreach}
+        compact
+        open={!adding && !editing && !!openId && !outreach}
         onClose={() => {
-          if (!outreach) closeContact();
+          if (!outreach && !editing) closeContact();
         }}
         personKey={openId ?? ""}
         name={contact?.name ?? "Contact"}
         eyebrow="external contact"
         subtitle={contact ? [contact.role, contact.org].filter(Boolean).join(" · ") || undefined : undefined}
-        chips={
-          contact && (
-            <>
-              <PeopleChip hue={TYPE_HUE[contact.type]}>{label(contact.type)}</PeopleChip>
-              <PeopleChip hue={contact.hasSpokenForUs ? "blue" : null}>{contact.hasSpokenForUs ? "Has spoken" : "Not yet"}</PeopleChip>
-              {contact.clubSupport && <PeopleChip hue="green">Club support</PeopleChip>}
-            </>
-          )
-        }
         actions={
           contact
             ? [
-                ...(contact.email ? [{ label: "Email", icon: "mail" as const, href: `mailto:${contact.email}`, primary: true }] : []),
+                { label: "Log outreach", icon: "plus" as const, onClick: openLog, primary: true, data: "log-outreach" },
+                ...(contact.email ? [{ label: "Email", icon: "mail" as const, href: `mailto:${contact.email}` }] : []),
                 ...(linkedin ? [{ label: "LinkedIn", icon: "link" as const, href: linkedin, external: true }] : []),
-                { label: "Log outreach", icon: "message" as const, onClick: openLog, data: "log-outreach" },
               ]
             : []
         }
@@ -618,6 +599,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
       <Drawer
         dismissible={!busy}
         id="outreach"
+        popup flush
         open={outreach}
         title="Log outreach"
         onClose={() => {
@@ -627,110 +609,120 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
           }
         }}
       >
-        <form class="stack" onSubmit={log}>
-          <fieldset class="speakers-fieldset stack" disabled={busy}>
-            <p>
-              <strong>{contact?.name}</strong>
-            </p>
-            <p>Reached out by {me.name} (you)</p>
-            <label class="field">
-              <span class="field-label">When · {effectiveTimezone()}</span>
-              <input
-                class="input"
-                type="datetime-local"
-                required
-                value={outDraft.date}
-                onInput={(e) =>
-                  setOutDraft({ ...outDraft, date: e.currentTarget.value })
-                }
-              />
-            </label>
-            <label class="field">
-              <span class="field-label">Channel</span>
-              <select
-                class="select"
-                aria-label="Channel"
- value={outDraft.channel}
-                onChange={(e) =>
-                  setOutDraft({
-                    ...outDraft,
-                    channel: e.currentTarget.value as typeof outDraft.channel,
-                  })
-                }
-              >
-                {["email", "linkedin", "discord", "phone", "in_person"].map(
-                  (x) => (
+        <form class="drawer-form" onSubmit={log}>
+          <DrawerBody>
+            <fieldset class="speakers-fieldset fields" disabled={busy}>
+              <p>
+                <strong>{contact?.name}</strong>
+              </p>
+              <label class="field">
+                <span class="field-label">When · {effectiveTimezone()}</span>
+                <input
+                  class="input"
+                  type="datetime-local"
+                  required
+                  value={outDraft.date}
+                  onInput={(e) =>
+                    setOutDraft({ ...outDraft, date: e.currentTarget.value })
+                  }
+                />
+              </label>
+              <label class="field">
+                <span class="field-label">Channel</span>
+                <select
+                  class="select"
+                  aria-label="Channel"
+                  value={outDraft.channel}
+                  onChange={(e) =>
+                    setOutDraft({
+                      ...outDraft,
+                      channel: e.currentTarget.value as typeof outDraft.channel,
+                    })
+                  }
+                >
+                  {["email", "linkedin", "discord", "phone", "in_person"].map(
+                    (x) => (
+                      <option value={x}>{label(x)}</option>
+                    ),
+                  )}
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">Outcome</span>
+                <select
+                  class="select"
+                  aria-label="Outcome"
+                  value={outDraft.outcome}
+                  onChange={(e) =>
+                    setOutDraft({
+                      ...outDraft,
+                      outcome: e.currentTarget.value as typeof outDraft.outcome,
+                    })
+                  }
+                >
+                  {[
+                    "awaiting_reply",
+                    "interested",
+                    "confirmed",
+                    "declined",
+                    "follow_up",
+                  ].map((x) => (
                     <option value={x}>{label(x)}</option>
-                  ),
-                )}
-              </select>
-            </label>
-            <label class="field">
-              <span class="field-label">Outcome</span>
-              <select
-                class="select"
-                aria-label="Outcome"
- value={outDraft.outcome}
-                onChange={(e) =>
-                  setOutDraft({
-                    ...outDraft,
-                    outcome: e.currentTarget.value as typeof outDraft.outcome,
-                  })
-                }
-              >
-                {[
-                  "awaiting_reply",
-                  "interested",
-                  "confirmed",
-                  "declined",
-                  "follow_up",
-                ].map((x) => (
-                  <option value={x}>{label(x)}</option>
-                ))}
-              </select>
-            </label>
-            <label class="field">
-              <span class="field-label">Notes</span>
-              <RichText
-                maxLength={10000}
-                value={outDraft.note}
-                onChange={(note) => setOutDraft((d) => ({ ...d, note }))}
-                presence={outreachLive}
-              />
-            </label>
-            <p class="small muted">
-              Latest dated entry updates “Last reached out by”. Contact notes
-              stay separate.
-            </p>
-            {error && <p class="field-error" role="alert">{error}</p>}
-            <button class="btn btn--primary" type="submit">
-              {busy ? "Saving…" : "Save outreach"}
-            </button>
-          </fieldset>
+                  ))}
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">Notes</span>
+                <RichText
+                  maxLength={10000}
+                  value={outDraft.note}
+                  onChange={(note) => setOutDraft((d) => ({ ...d, note }))}
+                  presence={outreachLive}
+                />
+              </label>
+              <p class="small muted">
+                Latest dated entry updates “Last reached out by”. Contact notes
+                stay separate.
+              </p>
+              {error && <p class="field-error" role="alert">{error}</p>}
+            </fieldset>
+          </DrawerBody>
+          <DrawerFoot>
+            <p class="drawer-foot-note">Reached out by {me.name} (you)</p>
+            <button type="button" class="btn" disabled={busy} onClick={() => { setOutreach(false); setError(""); }}>Cancel</button>
+            <button class="btn btn--primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Save outreach"}</button>
+          </DrawerFoot>
         </form>
       </Drawer>
-    </div>
-  );
-}
-function Reach({ c }: { c: Contact }) {
-  return (
-    <>
-      {c.email && <a href={`mailto:${c.email}`}>{c.email}</a>}
-      {safeUrl(c.linkedin) && (
-        <span class="cell-sub">
-          <a
-            href={safeUrl(c.linkedin)!}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            LinkedIn ↗
-          </a>
-        </span>
-      )}
-      {!c.email && !c.linkedin && <span class="muted">No contact details</span>}
+      </div>
     </>
   );
 }
+function ContactEditor({ dirty, busy, adding, onSubmit, onLog, onKeepDraft, children }: {
+  dirty: boolean;
+  busy: boolean;
+  adding: boolean;
+  onSubmit: (event: SubmitEvent) => void;
+  onLog?: () => void;
+  onKeepDraft?: () => void;
+  children: import("preact").ComponentChildren;
+}) {
+  const { close } = useDrawerForm(dirty);
+  return (
+    <form class="drawer-form" onSubmit={onSubmit} noValidate>
+      <DrawerBody>{children}</DrawerBody>
+      <DrawerFoot>
+        {onLog ? <button type="button" class="btn" data-person-action="log-outreach" disabled={busy} onClick={onLog}>Log outreach</button>
+          : <p class="drawer-foot-note">Everyone on the board can see contacts.</p>}
+        {onLog && <span class="drawer-foot-note" />}
+        {onKeepDraft && dirty && <button type="button" class="btn" disabled={busy} onClick={onKeepDraft}>Keep draft</button>}
+        <button type="button" class="btn" disabled={busy} onClick={close}>Cancel</button>
+        <button type="submit" class="btn btn--primary" disabled={busy}>{busy ? "Saving…" : adding ? "Add contact" : "Save contact"}</button>
+      </DrawerFoot>
+    </form>
+  );
+}
+
 function Past({ c }: { c: Contact }) {
   const past = c.events.filter((e) => eventIsPast(e));
   return past.length ? (
@@ -748,12 +740,4 @@ function Past({ c }: { c: Contact }) {
   );
 }
 
-function Spoken({ c }: { c: Contact }) {
- return <span class={`badge ${c.hasSpokenForUs ? "badge--info" : ""}`}>{c.hasSpokenForUs ? "Has spoken" : "Not yet"}</span>;
-}
-
 const TYPE_HUE: Record<Contact["type"], Hue> = { speaker: "blue", mentor: "teal", both: "violet" };
-function PastCount({ c }: { c: Contact }) {
-  const n = c.events.filter((e) => eventIsPast(e)).length;
-  return n ? <span>{n} {n === 1 ? "event" : "events"}</span> : <span class="muted">None yet</span>;
-}

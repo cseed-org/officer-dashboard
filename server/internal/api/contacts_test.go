@@ -133,7 +133,7 @@ func TestLegacySpeakersRedirect(t *testing.T) {
 	for _, path := range []string{"/speakers?id=contact-1", "/speakers/?id=contact-1"} {
 		r := e.get(path, e.officer())
 		expectStatus(t, "redirect", r, 308)
-		if r.Header.Get("Location") != "/contacts?id=contact-1" {
+		if r.Header.Get("Location") != "/contacts?id=contact-1&tab=speakers" {
 			t.Fatalf("lost deep link: %s", r.Header.Get("Location"))
 		}
 	}
