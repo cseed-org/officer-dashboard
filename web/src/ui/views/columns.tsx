@@ -2,7 +2,7 @@ import type { EventListItem, PurchaseRequestListItem } from '../../lib/contracts
 import { fmtDate, fmtWeekday, formatCents, pct, TYPE_LABEL } from '../../lib/format';
 import { href } from '../../lib/routes';
 import type { Hue } from '../../lib/colors';
-import { CategoryDot, type Column, Meter, StatusBadge } from '../components/kit';
+import { type Column, Meter, StatusBadge } from '../components/kit';
 import { DueDate } from '../components/DueDate';
 
 const upcoming = (e: EventListItem, now: number) => new Date(e.startsAt).getTime() > now;
@@ -62,7 +62,7 @@ export function eventColumns(now = Date.now(), opts: { compact?: boolean } = {})
   ];
 }
 
-export const requestColumns = (opts: { showRequester?: boolean; compact?: boolean } = {}): Column<PurchaseRequestListItem>[] => [
+export const requestColumns: Column<PurchaseRequestListItem>[] = [
   {
     key: 'title',
     label: 'request',
@@ -78,13 +78,7 @@ export const requestColumns = (opts: { showRequester?: boolean; compact?: boolea
       </>
     ),
   },
-  ...(opts.showRequester === false ? [] : [{ key: 'who', label: 'requester', render: (r: PurchaseRequestListItem) => r.requester.name }]),
-  ...(opts.compact
-    ? []
-    : [{ key: 'cat', label: 'category · fund', hideOnPhone: true, hideOnTablet: true, render: (r: PurchaseRequestListItem) => <span class="small cat-name">
-            <CategoryDot code={r.expenseAccount.code} />
-            {r.expenseAccount.name} · {r.fund.code}
-          </span> }]),
+  { key: 'who', label: 'requester', render: (r) => r.requester.name },
   { key: 'status', label: 'status', render: (r) => <StatusBadge status={r.status} /> },
   { key: 'due', label: 'needed by', render: (r) => <DueDate date={r.neededBy} status={r.status} short /> },
   { key: 'total', label: 'total', num: true, render: (r) => formatCents(r.totalCents) },
