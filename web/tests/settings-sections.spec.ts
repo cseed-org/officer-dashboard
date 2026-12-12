@@ -170,9 +170,11 @@ test('the pop-up, its groups and its panel are named, and sign-out is always in 
   if ((await settingsDialog(page).getAttribute('data-at')) === 'panel' && page.viewportSize()!.width < 768) await settingsDialog(page).getByRole('button', { name: 'All settings' }).click();
   for (const name of ['My account', 'Appearance', 'Notifications']) await expect(list.getByRole('list', { name, exact: true })).toBeVisible();
   for (const name of ['Organization', 'Admin']) await expect(list.getByRole('list', { name, exact: true })).toHaveCount(0);
-  for (const name of ['Profile', 'Time zone', 'Connected agents', 'Tour and intro', 'Theme and spacing', 'Calendar invitations']) {
+  const named: [string, string][] = [['Profile', 'profile'], ['Time zone', 'time-zone'], ['Connected agents', 'agents'], ['Tour and intro', 'tour'], ['Theme and spacing', 'appearance'], ['Calendar invitations', 'calendar']];
+  for (const [name] of named) await expect(list.getByRole('button', { name, exact: true })).toBeVisible();
+  for (const [name, id] of named) {
     // Named by the title alone: any count stays out of the region's name.
-    const panel = await openSettings(page, (await list.getByRole('button', { name, exact: true }).getAttribute('data-panel'))!);
+    const panel = await openSettings(page, id);
     await expect(page.getByRole('region', { name, exact: true })).toBeVisible();
     await expect(panel.getByRole('heading', { name, exact: true, level: 2 })).toBeVisible();
   }
