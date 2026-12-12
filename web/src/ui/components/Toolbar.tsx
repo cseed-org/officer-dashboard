@@ -1,28 +1,44 @@
 import type { ComponentChildren } from 'preact';
+import { useRef, useState } from 'preact/hooks';
 import { Icon } from './Icon';
 
 /**
  * The one row of controls above a list (spec.md § Tidy): search, then filters and view
  * switches, then a note at the right. Every control in it is 32px high (40px on phones).
  */
-export function Toolbar({ children, note }: { children: ComponentChildren; note?: ComponentChildren }) {
+export function Toolbar({ children, note, filters }: { children: ComponentChildren; note?: ComponentChildren; filters?: { id: string; controls: ComponentChildren } }) {
+  const [expanded, setExpanded] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
   return (
-    <div class="tools">
+    <div class="tools" onKeyDown={filters && ((e) => {
+      if (e.defaultPrevented || e.key !== 'Escape' || !expanded || !toggle.current?.getClientRects().length) return;
+      e.preventDefault();
+      setExpanded(false);
+      toggle.current.focus();
+    })}>
       {children}
+      {filters && <>
+        <button ref={toggle} type="button" class="btn tools-filter-toggle" aria-controls={filters.id} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          <Icon name="sliders" size={16} /> Filters
+        </button>
+        <div id={filters.id} class="tools-filters" data-expanded={expanded}>
+          {filters.controls}
+        </div>
+      </>}
       {note && <span class="tools-note">{note}</span>}
     </div>
   );
 }
 
 /** A toolbar's search box. The label is for screen readers; the placeholder says what it looks through. */
-export function ToolbarSearch({ id, label, placeholder, value, onInput }: { id: string; label: string; placeholder: string; value: string; onInput: (q: string) => void }) {
+export function ToolbarSearch({ id, label, placeholder, value, onInput, data }: { id: string; label: string; placeholder: string; value: string; onInput: (q: string) => void; data?: Record<string, string> }) {
   return (
     <div class="tools-search">
       <label class="visually-hidden" for={id}>
         {label}
       </label>
       <Icon name="search" size={14} />
-      <input id={id} class="input" type="search" placeholder={placeholder} value={value} onInput={(e) => onInput(e.currentTarget.value)} />
+      <input {...data} id={id} class="input" type="search" placeholder={placeholder} value={value} onInput={(e) => onInput(e.currentTarget.value)} />
     </div>
   );
 }

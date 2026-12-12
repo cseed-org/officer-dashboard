@@ -44,6 +44,9 @@
 .tools .segmented {height:var(--ctl-tool);}
 .tools .segment {min-height:0;padding:0 12px;font-size:13px;white-space:nowrap;}
 .tools-note {margin-left:auto;font-size:12px;color:var(--muted);white-space:nowrap;}
+.tools-filters {display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;}
+.tools .tools-filter-toggle {display:none;}
+.tools .select[data-filter-set] {font-weight:500;border-color:var(--text);}
 /* The heading for what a month or week shows; the list's own count sits under the table. */
 .tools-title {margin:0 0 0 8px;font-size:16px;font-weight:500;outline:none;}
 .tools-zone {font-size:12px;color:var(--muted);}
@@ -63,6 +66,12 @@
 .tt tbody tr {transition:background-color var(--dur-1) ease;}
 .tt tbody tr:hover {background:var(--sunken);}
 .tt--opens tbody tr {cursor:pointer;}
+.tt .tt-group, .tt .tt-group-empty {cursor:auto;}
+.tt .tt-group > * {height:36px;background:var(--sunken);}
+.tt .tt-group > th {position:static;}
+.tt-group button {display:inline-flex;align-items:center;gap:6px;height:36px;padding:0;border:0;background:transparent;color:var(--text);font:inherit;font-weight:600;cursor:pointer;white-space:nowrap;}
+.tt-group button[aria-expanded="false"] .icon {transform:rotate(-90deg);}
+.tt .tt-group-empty td {white-space:normal;color:var(--muted);}
 .tt :is(th,td).num {padding-right:16px;text-align:right;font-variant-numeric:tabular-nums;}
 .tt .cell-title {display:inline-block;max-width:100%;padding:4px 0;overflow:hidden;font-weight:500;color:var(--text);text-decoration:none;text-overflow:ellipsis;vertical-align:middle;}
 .tt .cell-title:hover {text-decoration:underline;text-underline-offset:3px;}
@@ -213,6 +222,11 @@ dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
   .tools-title {order:1;flex:0 0 100%;margin-left:0;line-height:var(--ctl-tool);}
   .tools-zone {margin-left:auto;}
   .tools-note {display:none;}
+  .tools .tools-filter-toggle {display:inline-flex;min-height:var(--ctl-tool);}
+  .tools-filters {display:none;flex:0 0 100%;}
+  .tools-filters[data-expanded="true"] {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));}
+  .tools-filters .select {width:100%;min-width:0;}
+  .tools-filters .linkish {justify-self:start;}
 
   /* A row becomes two lines: its name over the rest, with the figure and status at the right. */
   .tt, .tt tbody {display:block;}
@@ -226,6 +240,11 @@ dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
   .tt td.tt-phone-figure {grid-row:1;align-self:center;}
   .tt td.tt-phone-status {grid-row:2;font-size:12px;}
   .tt .cell-title {padding:0;font-size:14px;}
+  .tt .tt-group {min-height:40px;padding-block:0;background:var(--sunken);}
+  .tt .tt-group > * {height:auto;}
+  .tt .tt-group button {height:40px;}
+  .tt .tt-group td {display:none;}
+  .tt .tt-group-empty {grid-template-columns:minmax(0,1fr);}
   .tt-line {display:block;overflow:hidden;font-size:12px;color:var(--muted);text-overflow:ellipsis;}
   .list-foot {min-height:48px;padding:0;}
 

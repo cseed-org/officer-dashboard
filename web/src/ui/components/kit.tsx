@@ -1,5 +1,5 @@
 import type { ComponentChildren, TargetedKeyboardEvent } from 'preact';
-import { useLayoutEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { categoryHue, STATUS_HUE, type Hue } from '../../lib/colors';
 import type { PurchaseStatus } from '../../lib/domain';
 import { pct, STATUS_LABEL, STATUS_TONE, type Tone } from '../../lib/format';
@@ -178,6 +178,7 @@ export interface Column<T> {
   hideUnder?: 620 | 760 | 1000;
   /** Compact tables on phones: under the row's name, or at its right (a figure above a status). */
   phone?: 'figure' | 'status';
+  sortDirection?: 'ascending' | 'descending' | 'none';
 }
 
 /**
@@ -202,6 +203,8 @@ export function DataTable<T>({
   compact,
   phoneLine,
   onOpen,
+  groups,
+  rowData,
 }: {
   rows: T[];
   columns: Column<T>[];
@@ -220,10 +223,31 @@ export function DataTable<T>({
   phoneLine?: (row: T) => ComponentChildren;
   /** Compact tables: a click anywhere on a row (its links and buttons keep their own). */
   onOpen?: (row: T) => void;
+  /** Compact tables can share one set of columns across collapsible groups. */
+  groups?: { id: string; label: string; rows: T[]; empty?: ComponentChildren }[];
+  rowData?: (row: T) => Record<string, string>;
 }) {
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   if (compact) {
     const cell = (c: Column<T>) =>
       [c.num ? 'num' : '', c.hideUnder ? `tt-under-${c.hideUnder}` : '', c.primary ? 'tt-name' : c.phone ? `tt-phone-${c.phone}` : 'tt-wide'].filter(Boolean).join(' ') || undefined;
+    const renderRows = (items: T[]) => items.map((row) => (
+      <tr
+        key={rowKey(row)}
+        {...rowData?.(row)}
+        onClick={onOpen && ((e) => {
+          if ((e.target as Element).closest('a, button, input, select, label, summary') || e.defaultPrevented || getSelection()?.toString()) return;
+          onOpen(row);
+        })}
+      >
+        {columns.map((c) => (
+          <td key={c.key} class={cell(c)} title={c.title?.(row)}>
+            {c.render(row)}
+            {c.primary && phoneLine && <span class="tt-line">{phoneLine(row)}</span>}
+          </td>
+        ))}
+      </tr>
+    ));
     return (
       <div class="tt-wrap">
         <table class={`tt${compact === 'people' ? ' tt--people' : ''}${onOpen ? ' tt--opens' : ''}`}>
@@ -231,33 +255,29 @@ export function DataTable<T>({
           <thead>
             <tr>
               {columns.map((c) => (
-                <th key={c.key} scope="col" class={cell(c)} style={c.width ? { width: c.width } : undefined}>
+                <th key={c.key} scope="col" aria-sort={c.sortDirection} class={cell(c)} style={c.width ? { width: c.width } : undefined}>
                   {c.label}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody class="motion-list">
-            {rows.map((row) => (
-              <tr
-                key={rowKey(row)}
-                onClick={
-                  onOpen &&
-                  ((e) => {
-                    if ((e.target as Element).closest('a, button, input, label') || e.defaultPrevented || getSelection()?.toString()) return;
-                    onOpen(row);
-                  })
-                }
-              >
-                {columns.map((c) => (
-                  <td key={c.key} class={cell(c)} title={c.title?.(row)}>
-                    {c.render(row)}
-                    {c.primary && phoneLine && <span class="tt-line">{phoneLine(row)}</span>}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
+          {groups ? groups.map((group) => {
+            const open = !collapsed[group.id];
+            return (
+              <tbody key={group.id} data-section={group.id}>
+                <tr class="tt-group">
+                  <th scope="rowgroup">
+                    <button type="button" aria-expanded={open} onClick={() => setCollapsed((previous) => ({ ...previous, [group.id]: open }))}>
+                      <Icon name="chevron-down" size={14} />
+                      {group.label} <span class="tab-count">{group.rows.length}</span>
+                    </button>
+                  </th>
+                  {columns.slice(1).map((c) => <td key={c.key} class={cell(c)} />)}
+                </tr>
+                {open && (group.rows.length ? renderRows(group.rows) : group.empty && <tr class="tt-group-empty"><td colSpan={columns.length}>{group.empty}</td></tr>)}
+              </tbody>
+            );
+          }) : <tbody class="motion-list">{renderRows(rows)}</tbody>}
         </table>
       </div>
     );
