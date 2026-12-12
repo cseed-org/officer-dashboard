@@ -2,7 +2,7 @@
    this file only changes spacing, alignment, row height and how sections are grouped. */
 
 /* ---------- Shared by all three ---------- */
-.vx { --ctl: 32px; --row-h: 38px; --pad-x: 10px; min-width: 0; }
+.vx { --ctl: 32px; --row-h: 38px; --row-h-people: 42px; --pad-x: 10px; min-width: 0; }
 .vx .page-header { margin-bottom: 16px; }
 .vx .page-header .action-row { display: flex; gap: 8px; margin: 0; }
 .vmuted { color: var(--muted); }

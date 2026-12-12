@@ -22,7 +22,9 @@
 .vsort:hover { background: var(--hover); color: var(--text); }
 th[aria-sort="ascending"] .vsort, th[aria-sort="descending"] .vsort { color: var(--text); }
 /* Groups inside one list. */
-.vt .vgroup td { background: var(--sunken); }
+.vt .vgroup td { height: 36px; background: var(--sunken); }
+/* Lists of people get a little more room than the others. */
+.vt--people { --row-h: var(--row-h-people); }
 .vt .vgroup th, .vt .vnone td { overflow: visible; white-space: nowrap; }
 .vt .vgroup th { position: static; height: 36px; padding-left: calc(var(--edge, var(--pad-x)) - 4px); background: var(--sunken); color: var(--text); }
 .vt tbody + tbody .vgroup th { border-top: 0; }
@@ -155,7 +157,9 @@ button.wc { width: 100%; border: 1px solid var(--line); color: inherit; font: in
   .vt .vgroup { display: block; min-height: 0; padding: 0; }
   .vt .vgroup th { display: flex; align-items: center; height: 40px; padding-left: calc(var(--edge) - 2px); }
   .vgroup button { height: 36px; }
+  .vx { --row-h-people: 60px; }
   .vt--people tr, .vt--design tr { padding-block: 7px; }
+  .vt--people tr:not(.vgroup) { min-height: var(--row-h-people); }
   .vt--people .c-main:has(.avatar) .vtag { display: none; }
   .vt--people .c-end .vok { display: none; }
   .vexp { display: none; }

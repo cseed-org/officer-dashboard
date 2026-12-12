@@ -15,7 +15,8 @@ Add to `:root` in `web/src/styles/tokens.css`:
 |---|---|---|---|
 | `--ctl-tool` | `32px` | `40px` | search, selects, segmented controls in a toolbar |
 | `--ctl-form` | `36px` | `44px` | fields inside forms (today's height) |
-| `--row-h` | `38px` | two-line row, min `56px` | compact table rows |
+| `--row-h` | `38px` | two-line row, min `56px` | compact table rows, except lists of people |
+| `--row-h-people` | `42px` | two-line row, min `60px` | Members, Board/Officers (Directory and Invites), External Contacts |
 | `--row-head-h` | `32px` | header hidden | compact table header |
 
 Phone rules below use `max-width: 767px` (today's table and people breakpoints are 600 and 640).
@@ -89,7 +90,7 @@ stylesheets in place, or move `DataTable bs` and `PeopleGroup` onto one class.
 
 | | `.bs-table` today | `.people-table` today | Tidy |
 |---|---|---|---|
-| Row height | 80px | 53-63px | **38px** |
+| Row height | 80px | 53-63px | **38px** (`--row-h`); **42px** for people (`--row-h-people`) |
 | Header | 12px 14px, 11px text | sortable, 13px | **32px, 12px text, weight 500, `--muted`** |
 | Cell padding | 16px 14px | 10px 12px | **0 10px** (0 8px when the list is under 1000px wide) |
 | Text | 12px | 14px | **13px** |
@@ -97,6 +98,8 @@ stylesheets in place, or move `DataTable bs` and `PeopleGroup` onto one class.
 | Layout | auto | fixed | **fixed, with column widths** |
 
 - **One line per row**: `white-space: nowrap`, ellipsis, full text in `title`. Row line is `--line` at 70%.
+- **People rows** are 42px (60px on phones). The Members drawing in `mockups/v1-round2/` still shows 38px and 56px;
+  follow this spec.
 - **First and last cell** line up with the toolbar: 16px in a card, 10px when not in a card.
 - **First column** is the record's name as a button or link: weight 500, underline on hover.
 - **Numbers** right aligned, tabular figures, never shortened.
@@ -127,7 +130,7 @@ stylesheets in place, or move `DataTable bs` and `PeopleGroup` onto one class.
 Reimbursement word; Requests hides Vendor between 800 and 920px, then Category instead under 800px; under 760px hide Campus, Place and Vendor; under
 620px hide UW email.
 
-**Phone**: no header or column labels. Each row is two lines, at least 56px, 7px padding. Left: name (14px)
+**Phone**: no header or column labels. Each row is two lines, at least 56px (60px for people), 7px padding. Left: name (14px)
 over a 12px muted line. Right: the figure or chip, with status below it.
 
 - Members: 32px avatar; "Informatics, 2026" below the name; Officer chip centred at the right.
@@ -294,6 +297,7 @@ by topic with "5 of 6 on". Today it is one long list.
 
 - Header: Invite officer. Tabs: Directory, Invites with its count. "My profile" goes: the profile name opens it.
 - The sign-in box becomes one line that names each person and opens them.
+- Rows: `--row-h-people`, 42px, and at least 60px on phones. Group heads stay 36px (40px on phones).
 - Columns: Name 22, Title 16, Teams 18, Email 25, Sign-in 13, Since 11, Contact 12.5 (shares, not pixels). Since goes
   at narrow laptop widths, then Teams, then Email. A chip shows only when something is wrong; otherwise "Can sign in" in muted text.
 - Three groups in one table, 36px `--sunken` heads that close: Officers, Club support contacts, Former officers. Give
@@ -304,6 +308,7 @@ by topic with "5 of 6 on". Today it is one long list.
 
 - Tabs: Everyone, Speakers, Mentors, Club support, with counts. Someone who is both is in both. They replace the Type
   menu and the Club support tick box.
+- Rows: `--row-h-people`, as on Officers.
 - Columns: Name 18, Organization with role 22, Type 15, Topics 21, Events with us 16, Last reached out 21, Contact 9.5.
   Speakers drops Type and calls the events column "Spoke at".
 - Panel: Log outreach first; Overview, Outreach, Edit.
@@ -320,12 +325,12 @@ by topic with "5 of 6 on". Today it is one long list.
 - Phone: one column at a time, with a four-way switch. 768 to 1000px: the board scrolls sideways inside itself.
 - Request panel: next step first (Accept, Start designing, Send to review, Approve or Request changes).
 
-## 15. Decisions needed for these pages
+## 15. Decisions for these pages (settled)
 
-1. **Discord messages per person.** The six direct messages are switched for the whole club today. Letting each officer
-   choose needs new saved settings, and would go under Notifications.
-2. **Stage bar and designer headings** on the Design board are gone. Say if either is used.
-3. **Teams for officers without the permission.** Today they can read the list in Settings. Here it is hidden; the
-   same teams show on Officers.
-4. **Club name and location** can only be set during first-time setup today. Tidy shows them in Club details; the API
-   (`clubSettingsPut`) already allows it.
+The person approved sections 11 to 14 as drawn on Dec 11, 2026, with one change: 42px rows for lists of people.
+
+1. **Accounts, Service tokens and Audit log** move from Officers to Settings. Old links redirect.
+2. **Stage bar and designer headings** on the Design board go.
+3. **Discord messages** stay one club-wide choice, as drawn. Letting each officer choose is not part of this build.
+4. **Teams** in Settings show only to people with `manage_teams`, as drawn. The same teams show on Officers.
+5. **Club name and location** can be edited in Club details, as drawn. The API (`clubSettingsPut`) already allows it.
