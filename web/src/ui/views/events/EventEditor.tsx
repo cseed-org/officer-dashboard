@@ -15,6 +15,7 @@ import { RowMenu } from '../../components/people';
 import { errorMessage, ErrorState, Loading } from '../../components/states';
 import { TeamPicker } from '../../components/TeamPicker';
 import { BudgetSection, budgetSummary } from './BudgetSection';
+import { statusLabel } from './shared';
 import { DesignSection, designSummary } from './DesignSection';
 import { OfficerPicker } from './HostPickers';
 import { WhenFields } from './WhenFields';
@@ -23,7 +24,9 @@ import { usePresence } from '../../../lib/live';
 import { RichText } from '../../richtext/RichText';
 
 type Detail = EventDetailResponse['event'];
-type Flash = { tone: 'positive' | 'negative'; text: string };
+/** What the footer says. `publish` is the part about publishing: it leads to the status, under Details. */
+type Note = { text: string; publish?: string };
+type Flash = Note & { tone: 'positive' | 'negative' };
 
 const COVER_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const COVER_MAX = 5 * 1024 * 1024;
@@ -125,12 +128,15 @@ function WithEvent({ id, render }: { id: string; render: (detail: EventDetailRes
 }
 
 /** What the form says about the event's state, at the left of its buttons. */
-function stateNote(status: EventStatus, plan: LookupsResponse['lumaPlan'], noLuma: boolean): string {
+function stateNote(status: EventStatus, plan: LookupsResponse['lumaPlan'], noLuma: boolean, saved: boolean): Note {
   const plus = plan === 'plus';
-  if (status === 'draft') return noLuma ? 'Draft. Only saved here.' : plus ? 'Draft. Publishing it creates the Luma event.' : 'Draft. Only saved here until you publish in Luma.';
-  if (status === 'cancelled') return noLuma ? 'Cancelled.' : 'Cancelled. If it was published in Luma, cancel it there too.';
+  if (status === 'draft') {
+    if (noLuma) return { text: 'Draft. Only saved here.', publish: saved ? 'Set its status to publish it.' : undefined };
+    return { text: 'Draft.', publish: plus ? 'Publishing it creates the Luma event.' : 'Only saved here until you publish in Luma.' };
+  }
+  if (status === 'cancelled') return { text: noLuma ? 'Cancelled.' : 'Cancelled. If it was published in Luma, cancel it there too.' };
   const shown = status === 'completed' ? 'Completed.' : 'Published.';
-  return noLuma ? shown : `${shown} Changes here ${plus ? 'update the Luma event' : 'do not update the Luma page'}.`;
+  return { text: noLuma ? shown : `${shown} Changes here ${plus ? 'update the Luma event' : 'do not update the Luma page'}.` };
 }
 
 function EditorForm({
@@ -287,14 +293,14 @@ function EditorForm({
     setClean(d);
     // The event is saved from here on: a cover failure is reported on its own, and the next
     // Save edits this event instead of creating another draft.
-    const done = event
-      ? 'Changes saved.'
+    const done: Note = event
+      ? { text: 'Changes saved.' }
       : d.noLuma
-        ? 'Draft saved.'
+        ? { text: 'Draft saved.', publish: 'Set its status to publish it.' }
         : plan === 'plus'
-          ? 'Draft saved. Publishing it creates the Luma event.'
-          : 'Draft saved. To publish, open its handoff kit from the ⋯ menu.';
-    let result: Flash = { tone: 'positive', text: done };
+          ? { text: 'Draft saved.', publish: 'Publishing it creates the Luma event.' }
+          : { text: 'Draft saved. To publish, open its handoff kit from the ⋯ menu.' };
+    let result: Flash = { tone: 'positive', ...done };
     try {
       if (cover) {
         const f = new FormData();
@@ -308,7 +314,7 @@ function EditorForm({
       setRemoveCover(false);
     } catch (err) {
       const retry = event ? 'Choose Save again to retry, or pick another image.' : 'Choose the image again to retry.';
-      result = { tone: 'negative', text: `${done.replace(/\.$/, '')}, but the cover couldn't be uploaded: ${errorMessage(err)} ${retry}` };
+      result = { tone: 'negative', text: `${event ? 'Changes' : 'Draft'} saved, but the cover couldn't be uploaded: ${errorMessage(err)} ${retry}` };
       setErrors({ cover: errorMessage(err) });
     }
     setMessage(result);
@@ -339,7 +345,13 @@ function EditorForm({
   const said = message && (message.tone === 'negative' || !dirty) ? message : null;
   const inDetails = !!(errors.hostOfficerIds || errors.capacity || errors.cover);
   const coHosts = d.hostOfficerIds.filter((h) => h !== d.hostUserId).length;
-  const details = [coHosts > 0 && plural(coHosts, 'co-host'), d.capacity.trim() && `${Number(d.capacity).toLocaleString('en-US')} people`, shownCover && 'cover added'].filter(Boolean).join(', ');
+  const details = [event && statusLabel(d.status), coHosts > 0 && plural(coHosts, 'co-host'), d.capacity.trim() && `${Number(d.capacity).toLocaleString('en-US')} people`, shownCover && 'cover added'].filter(Boolean).join(', ');
+  const note = said ?? stateNote(status, plan, d.noLuma, !!event);
+  /** Opens Details at the status. */
+  const showStatus = () => {
+    form.current?.querySelector<HTMLElement>('#fold-details .fold-btn[aria-expanded="false"]')?.click();
+    requestAnimationFrame(() => requestAnimationFrame(() => form.current?.querySelector<HTMLElement>('#ev-status')?.focus()));
+  };
   const luma = <LumaSlot where="editor" plan={plan} value={{ lumaUrl: d.lumaUrl, noLuma: d.noLuma }} onChange={(v) => setD({ ...d, ...v })} error={errors.lumaUrl} />;
   return (
     <form class="drawer-form" ref={form} onSubmit={save} noValidate data-event-editor={id ?? 'new'}>
@@ -492,7 +504,19 @@ function EditorForm({
       </DrawerBody>
       <DrawerFoot>
         <p role="status" id="ev-saved" class={said ? `drawer-foot-note notice notice--${said.tone}` : `drawer-foot-note${status === 'draft' ? ' is-draft' : ''}`}>
-          {said?.text ?? stateNote(status, plan, d.noLuma)}
+          {note.text}
+          {note.publish && (
+            <>
+              {' '}
+              {event ? (
+                <button type="button" class="linkish" title="Show the status, under Details" onClick={showStatus}>
+                  {note.publish}
+                </button>
+              ) : (
+                note.publish
+              )}
+            </>
+          )}
         </p>
         <button class="btn" type="button" onClick={close}>
           {event && !dirty ? 'Done' : 'Cancel'}
