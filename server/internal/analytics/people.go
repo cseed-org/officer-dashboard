@@ -189,11 +189,17 @@ func (b *Book) ago(months int) time.Time {
 // Period is the last so many months, up to and with today.
 func (b *Book) Period(months int) Span { return Span{b.ago(months), b.end} }
 
-// Steps are the months of a period, oldest first. They start on its day of the month, not on the 1st.
+// Steps are the calendar months a period touches, oldest first. The first starts with the period
+// and the last ends with it, so either can be part of a month.
 func (b *Book) Steps(months int) []Span {
-	out := []Span{}
-	for n := months; n > 0; n-- {
-		out = append(out, Span{b.ago(n), b.ago(n - 1)})
+	out, s := []Span{}, b.Period(months)
+	for from := s.From; from.Before(s.To); {
+		to := time.Date(from.Year(), from.Month()+1, 1, 0, 0, 0, 0, b.Loc)
+		if to.After(s.To) {
+			to = s.To
+		}
+		out = append(out, Span{from, to})
+		from = to
 	}
 	return out
 }

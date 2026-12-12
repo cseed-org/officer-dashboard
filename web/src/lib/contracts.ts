@@ -665,7 +665,7 @@ export type AnalyticsAttendanceResponse = z.infer<typeof AnalyticsAttendanceResp
 /** GET /api/analytics/growth — members over time, members who never came. Removed members are in none of it. */
 export const AnalyticsGrowthResponse = z.object({
   scope: AnalyticsScope,
-  /** The months of the period, oldest first. Their dates start on the period's day, not on the 1st. */
+  /** The calendar months the period touches, oldest first. The first and the last can be part of a month. */
   months: z.array(
     z.object({
       from: z.string(),

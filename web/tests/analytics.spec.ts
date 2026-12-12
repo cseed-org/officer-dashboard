@@ -27,7 +27,7 @@ function answers(months: number, officers: boolean) {
     },
     growth: {
       scope,
-      months: [month('2026-09-13', '2026-10-12', 25, 75, 8), month('2026-10-13', '2026-11-12', 12, 87, 5), month('2026-11-13', '2026-12-12', 0, 87, 0)],
+      months: [month('2026-09-13', '2026-09-30', 25, 75, 8), month('2026-10-01', '2026-10-31', 12, 87, 5), month('2026-11-01', '2026-11-30', 0, 87, 0), month('2026-12-01', '2026-12-12', 0, 87, 0)],
       members: 88, noJoinDate: 1, syncFailed: false, neverCame: share(21, 88), neverCameNoDate: 1,
     },
     events: {
@@ -59,6 +59,13 @@ async function mock(page: Page, o: { people?: (q: URLSearchParams) => unknown; c
   });
   return asked;
 }
+/** The calendar months of the so many months that end on December 12, 2026, with 1, 2, 3… new members. */
+const calendar = (months: number) =>
+  Array.from({ length: months + 1 }, (_, i) => {
+    const day = (month: number, d: number) => new Date(Date.UTC(2026, month, d)).toISOString().slice(0, 10);
+    const at = 11 - months + i;
+    return { from: day(at, i ? 1 : 13), to: i === months ? '2026-12-12' : day(at + 1, 0), newMembers: i + 1, members: 10 * (i + 1), neverCame: 1 };
+  });
 const tile = (page: Page, name: string) => page.locator(`[data-stat="${name}"]`);
 const card = (page: Page, title: string) => page.getByRole('region', { name: title, exact: true });
 const popup = (page: Page) => page.getByRole('dialog');
@@ -115,16 +122,35 @@ test('columns keep their proportions: the tallest fills the plot, half as many i
 });
 
 test('24 months: every column has the same width, and all stay inside their card', async ({ page }) => {
-  await mock(page, { change: (a) => { a.growth.months = Array.from({ length: 24 }, (_, i) => ({ from: `20${24 + Math.floor((i + 11) / 12)}-${String(((i + 11) % 12) + 1).padStart(2, '0')}-13`, to: `20${25 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}-12`, newMembers: i + 1, members: 10 * (i + 1), neverCame: 1 })); } });
+  await mock(page, { change: (a) => { a.growth.months = calendar(24); } });
   await devLoginSkipTour(page, 'officer');
   await page.goto('/analytics?tab=growth&months=24');
-  await expect(card(page, 'Members over time').locator('.ana-col')).toHaveCount(24);
+  await expect(card(page, 'Members over time').locator('.ana-col')).toHaveCount(25);
   const seen = await card(page, 'Members over time').evaluate((el) => ({
     widths: [...el.querySelectorAll('.ana-col-bar')].map((b) => Math.round(b.getBoundingClientRect().width)),
     over: Math.max(...[...el.querySelectorAll('.ana-col-label > span')].map((l) => l.getBoundingClientRect().right)) - el.getBoundingClientRect().right,
   }));
   expect(Math.max(...seen.widths) - Math.min(...seen.widths)).toBeLessThanOrEqual(1);
   expect(seen.over).toBeLessThan(0);
+});
+
+test('a column is named by the month people joined in, and a part of a month says so', async ({ page }) => {
+  let n = 3;
+  await mock(page, { change: (a) => { if (n > 3) a.growth.months = calendar(n); } });
+  await devLoginSkipTour(page, 'officer');
+  await page.goto('/analytics?tab=growth');
+  const over = card(page, 'Members over time');
+  const never = card(page, 'Members who never came');
+  await expect(over.locator('.ana-col-label')).toHaveText(['Sep', 'Oct', 'Nov', 'Dec']);
+  for (const c of [over, never]) await expect(c).toContainText('Sep counts from Sep 13, Dec counts up to Dec 12.');
+  // Twelve months: September 1 is under September, not under the window that started on August 13.
+  n = 12;
+  await page.goto('/analytics?tab=growth&months=12');
+  await expect(over.locator('.ana-col')).toHaveCount(13);
+  await expect(over).toContainText('Dec ’25 counts from Dec 13, Dec ’26 counts up to Dec 12.');
+  const september = over.locator('.ana-col').nth(9);
+  await expect(september).toHaveAttribute('aria-label', /^Sep 1 to (Sep )?30, 2026: 10 new members/);
+  expect((await over.locator('.ana-col-label').allTextContents()).filter(Boolean)).toEqual(['Dec ’25', 'Mar ’26', 'Jun ’26', 'Sep ’26', 'Dec ’26']);
 });
 
 test('a chart is one Tab stop: arrows move, the words show, Enter opens, Back closes', async ({ page }) => {
@@ -196,6 +222,9 @@ test('a single term shows its figure and asks for a longer period', async ({ pag
     await expect(card(page, title).getByRole('link', { name: figure, exact: true }).first()).toBeVisible();
     await expect(card(page, title).locator('[data-mark]')).toHaveCount(0);
   }
+  // The whole term and the period at the top are different figures, and each says which it is.
+  await expect(card(page, 'Active people per term')).toContainText('in all of Fall 2026 so far: 96 members, 46 attendees');
+  await expect(card(page, 'Active people per term')).toContainText('The figure at the top of the page is only for check-ins in the last 3 months.');
   await card(page, 'Active people per term').getByRole('link', { name: '142' }).first().click();
   await expect(popup(page).getByRole('heading', { name: 'Came in Fall 2026' })).toBeVisible();
 });
@@ -204,11 +233,11 @@ test('growth: members over time and members who never came, and no word on why p
   await mock(page);
   await devLoginSkipTour(page, 'officer');
   await page.goto('/analytics?tab=growth');
-  await expect(page.getByRole('link', { name: 'By Nov 12, 2026: 87 members. Show the people.' })).toBeAttached();
-  const joined = page.getByRole('link', { name: 'Sep 13 to Oct 12, 2026: 25 new members. Show the people.' });
+  await expect(page.getByRole('link', { name: 'By Oct 31, 2026: 87 members. Show the people.' })).toBeAttached();
+  const joined = page.getByRole('link', { name: /^Sep 13 to (Sep )?30, 2026: 25 new members. Show the people.$/ });
   await joined.click();
-  await expect(page).toHaveURL(/list=joined&from=2026-09-13&to=2026-10-12/);
-  await expect(popup(page).getByRole('heading', { name: 'New members, Sep 13 to Oct 12, 2026' })).toBeVisible();
+  await expect(page).toHaveURL(/list=joined&from=2026-09-13&to=2026-09-30/);
+  await expect(popup(page).getByRole('heading', { name: /^New members, Sep 13 to (Sep )?30, 2026$/ })).toBeVisible();
   await page.keyboard.press('Escape');
   const never = card(page, 'Members who never came');
   await expect(never).toContainText('21 of 88 members');

@@ -1173,15 +1173,15 @@ nothing runs per person.
 | --- | --- |
 | Person | A member or an attendee. A guest whose name match waits for an officer is an attendee until then (`scope.pendingMatches`). |
 | RSVP'd, attended | The rule for [guest counts](integrations.md): pending, invited, waitlisted, declined and cancelled guests don't count unless they checked in. Attended is a check-in. |
-| Period | Active people, visit frequency, the scorecard, the show-up trend and new members are about exactly the period. Its months start on its own day, so 3 months on December 12 are September 13, October 13 and November 13. |
+| Period | Active people, visit frequency, the scorecard, the show-up trend and new members are about exactly the period. `months` in `/growth` are the calendar months it touches, so 3 months on December 12 are September from the 13th, October, November and December up to the 12th. |
 | Member, attendee | Somebody is a member from their `join_date` on, that day included, and an attendee before it. An event asks on its own day, a term at its end, the period today. A member without a readable join date always counts as one. `kind` on a person is what their record is today. |
 | Term | The event's start date in the club's time zone: Spring is January to May, Summer June to August, Fall September to December. An event without a date is in no term and no period. `terms` are those the period touches, each counted whole. |
 | Active | One or more check-ins in the period, or in the term. |
 | Retention | Of the people active in the term before, the share active in this one too, for everyone and for those who were members at the end of the term before. |
 | Visit frequency | People by check-ins in the period: 1, 2, 3 to 5, 6 or more. |
 | Lapsed regular | 3 or more check-ins ever and none in the last 60 days, whatever the period, the longest away first. |
-| Members over time | Current members by `join_date`, for each month of the period. A date that can't be read is in no month (`noJoinDate`). Nothing here says why somebody joined. |
-| Never came | Current members without a check-in: the share of all of them, and those who joined in each month of the period. |
+| Members over time | Current members by `join_date`, for each calendar month of the period. A date that can't be read is in no month (`noJoinDate`). Nothing here says why somebody joined. |
+| Never came | Current members without a check-in: the share of all of them, and those who joined in each calendar month of the period. |
 | Show-up rate | Attended ÷ RSVP'd. The period's own figure adds up its events; Home's card averages the rates of single events, so the two can differ. |
 
 What can't be known is `null`, never 0%: the rate of fewer than 10 people

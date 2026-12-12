@@ -34,7 +34,11 @@ export function Attendance({ d, me, search, marks }: { d: AnalyticsAttendanceRes
     <div class="ana-grid">
       <Card
         title="Active people per term"
-        note="People with at least one check-in, in each term the period touches. Every term counts in full."
+        note={
+          terms.length === 1
+            ? `The whole term. The figure at the top of the page is only for check-ins ${lastMonths(scope.months)}.`
+            : 'People with at least one check-in, in each term the period touches. Every term counts in full.'
+        }
         legend={terms.length > 1 && <Legend items={[...KINDS]} />}
         table={
           terms.length > 0 && <Figures
@@ -58,7 +62,7 @@ export function Attendance({ d, me, search, marks }: { d: AnalyticsAttendanceRes
         ) : terms.length === 1 ? (
           <OneTerm
             longer={longer}
-            items={terms.map((t) => ({ href: to({ list: 'active', in: t.term }), text: String(t.members + t.attendees), label: `in ${label(t.term)}: ${people(t.members, t.attendees)}` }))}
+            items={terms.map((t) => ({ href: to({ list: 'active', in: t.term }), text: String(t.members + t.attendees), label: `in all of ${label(t.term)}${t.term === scope.currentTerm ? ' so far' : ''}: ${people(t.members, t.attendees)}` }))}
           />
         ) : (
           <Columns

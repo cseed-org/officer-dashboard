@@ -69,7 +69,7 @@ export function Columns({ marks, label, max: top, low }: { marks: ColumnMark[]; 
   const keys = useMarks(marks.length, chosen < 0 ? marks.length - 1 : chosen);
   const every = Math.ceil(marks.length / 6);
   return (
-    <div class={`ana-cols${low ? ' ana-cols--low' : ''}${marks.length > 12 ? ' is-dense' : ''}`} role="group" aria-label={`${label}. Arrow keys move between the columns.`} onKeyDown={keys.onKeyDown}>
+    <div class={`ana-cols${low ? ' ana-cols--low' : ''}${marks.length > 13 ? ' is-dense' : ''}`} role="group" aria-label={`${label}. Arrow keys move between the columns.`} onKeyDown={keys.onKeyDown}>
       {marks.map((m, i) => (
         <Mark key={m.key} class={`ana-col${m.on ? ' is-on' : ''}`} href={m.href} label={`${m.title}: ${m.detail}`} {...keys.mark(i)}>
           <span class="ana-col-plot" aria-hidden="true">

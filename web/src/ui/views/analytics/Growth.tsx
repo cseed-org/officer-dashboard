@@ -10,13 +10,25 @@ function roundTop(max: number): number {
   return Math.max(2, [1, 2, 3, 4, 6, 8, 10].map((k) => k * ten).find((v) => v >= max && v % 2 === 0) ?? 10 * ten);
 }
 
+/** Says which columns are not a whole month: the period starts and ends on its own day. */
+function partMonths(months: AnalyticsGrowthResponse['months'], name: (day: string) => string): string {
+  const [first, last] = [months[0]!, months.at(-1)!];
+  const ends = new Date(Date.parse(last.to) + 864e5).toISOString().endsWith('-01T00:00:00.000Z');
+  const parts = [
+    !first.from.endsWith('-01') && `${name(first.from)} counts from ${fmtShort(first.from)}`,
+    !ends && `${name(last.to)} counts up to ${fmtShort(last.to)}`,
+  ].filter(Boolean);
+  return parts.length ? `${parts.join(', ')}.` : '';
+}
+
 export function Growth({ d, search }: { d: AnalyticsGrowthResponse; search: URLSearchParams }) {
   const { scope, months, neverCame: never } = d;
   if (!d.members) return <Empty title="No members yet">Members come from the member sync in Settings.</Empty>;
   const to = (params: Parameters<typeof listHref>[1]) => listHref(search, params);
   const span = (m: { from: string; to: string }) => dates(m.from, m.to);
-  // Over a year a month needs its year: Nov 25 alone could be a day.
-  const tick = (v: string) => (months.length > 11 ? `${fmtShort(v).split(' ')[0]} ’${v.slice(2, 4)}` : fmtShort(v));
+  // Columns are calendar months. Over a year a month needs its year.
+  const tick = (v: string) => `${fmtShort(v).split(' ')[0]}${months.length > 11 ? ` ’${v.slice(2, 4)}` : ''}`;
+  const partial = partMonths(months, tick);
   // Everybody who joined before the period is one row in the table.
   const start = months[0]!;
   const inPeriod = months.reduce((s, m) => s + m.neverCame, 0);
@@ -48,7 +60,7 @@ export function Growth({ d, search }: { d: AnalyticsGrowthResponse; search: URLS
           series={[{ hue: 'blue' }]}
           points={months.map((m) => ({ key: m.from, label: tick(m.to), title: `By ${fmtDate(m.to)}`, detail: plural(m.members, 'member'), values: [m.members], href: m.members ? to({ list: 'members', to: m.to }) : null }))}
         />
-        <p class="ana-sub">{months.length > 11 ? 'New members per month' : 'New members, by the month that starts on the date'}</p>
+        <p class="ana-sub">New members per month{partial && `. ${partial}`}</p>
         <Columns
           low
           label="New members per month"
@@ -66,7 +78,7 @@ export function Growth({ d, search }: { d: AnalyticsGrowthResponse; search: URLS
 
       <Card
         title="Members who never came"
-        note={scope.firstCheckInOn ? 'Of all current members. The columns are those who joined in the period.' : undefined}
+        note={scope.firstCheckInOn ? `Of all current members. The columns are those who joined in the period, by month.${partial && ` ${partial}`}` : undefined}
         table={
           scope.firstCheckInOn &&
           never.n > 0 && (

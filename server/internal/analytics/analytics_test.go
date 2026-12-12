@@ -119,11 +119,11 @@ func TestPeriods(t *testing.T) {
 		first, last string
 		steps       string
 	}{
-		{"2026-12-12T23:30:00-08:00", 3, "2026-09-13", "2026-12-12", "2026-09-13 2026-10-13 2026-11-13"}, // December 13 in UTC
+		{"2026-12-12T23:30:00-08:00", 3, "2026-09-13", "2026-12-12", "2026-09-13 2026-10-01 2026-11-01 2026-12-01"}, // December 13 in UTC
 		{"2026-10-31T11:00:00-07:00", 3, "2026-08-01", "2026-10-31", "2026-08-01 2026-09-01 2026-10-01"},
-		{"2026-03-30T11:00:00-07:00", 2, "2026-01-31", "2026-03-30", "2026-01-31 2026-02-28"}, // February has no 31st
+		{"2026-03-30T11:00:00-07:00", 2, "2026-01-31", "2026-03-30", "2026-01-31 2026-02-01 2026-03-01"}, // February has no 31st
 		{"2028-02-28T11:00:00-08:00", 24, "2026-02-28", "2028-02-28", ""},
-		{"2026-01-01T11:00:00-08:00", 1, "2025-12-02", "2026-01-01", "2025-12-02"},
+		{"2026-01-01T11:00:00-08:00", 1, "2025-12-02", "2026-01-01", "2025-12-02 2026-01-01"},
 	} {
 		now, err := time.Parse(time.RFC3339, c.now)
 		if err != nil {
@@ -144,6 +144,31 @@ func TestPeriods(t *testing.T) {
 		if !at.Equal(b.Period(c.months).To) || c.steps != "" && strings.Join(steps, " ") != c.steps {
 			t.Errorf("%s: steps %v", c.now, steps)
 		}
+	}
+}
+
+// A month's column holds those who joined in that calendar month: September 1 is in September,
+// though a period that ends on the 12th starts on the 13th.
+func TestNewMembersSitInTheMonthTheyJoined(t *testing.T) {
+	in := Input{Now: time.Date(2026, 12, 12, 12, 0, 0, 0, pacific), Loc: pacific}
+	for _, d := range []string{"2025-12-12", "2025-12-13", "2025-12-31", "2026-08-31", "2026-09-01", "2026-09-30", "2026-12-12"} {
+		in.Members = append(in.Members, Member{ID: d, JoinDate: d})
+	}
+	b, got := Open(in), []string{}
+	for _, s := range b.Steps(12) {
+		if from, to := s.Dates(); from[:7] != to[:7] {
+			t.Errorf("%s to %s is more than one month", from, to)
+		}
+		for _, p := range b.Joined(s) {
+			from, to := s.Dates()
+			if p.ID.ID[:7] != from[:7] {
+				t.Errorf("joined %s, in the column of %s to %s", p.ID.ID, from, to)
+			}
+			got = append(got, p.ID.ID)
+		}
+	}
+	if len(b.Steps(12)) != 13 || len(got) != 6 { // December twice, in part; not who joined before it
+		t.Errorf("%d columns hold %v", len(b.Steps(12)), got)
 	}
 }
 
