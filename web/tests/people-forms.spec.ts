@@ -419,9 +419,12 @@ test('Manage says beside each button how its save went, and keeps the other half
     await title.fill(before);
     await save.click();
     await expect(role.getByRole('status')).toHaveText('Saved ✓');
-    await page.keyboard.press('Escape'); // saved: nothing to ask about
+    // Saved: nothing to ask about. The panel ignores Escape until the save has settled.
+    await expect(async () => {
+      await page.keyboard.press('Escape');
+      await expect(openDialog(page)).toHaveCount(0, { timeout: 500 });
+    }).toPass();
     await expect(ask(page)).toHaveCount(0);
-    await expect(openDialog(page)).toHaveCount(0);
   }
 });
 
