@@ -22,7 +22,7 @@ test.describe('without a browser', () => {
   test('every built-in icon has a file, and no file is left over', () => {
     const dir = existsSync('public/link-icons') ? 'public/link-icons' : 'web/public/link-icons';
     expect(readdirSync(dir).filter((f) => f.endsWith('.svg')).sort()).toEqual(LINK_ICONS.map((n) => `${n}.svg`).sort());
-    for (const n of LINK_ICONS) expect(readFileSync(`${dir}/${n}.svg`, 'utf8'), n).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 \d+ \d+"[^>]*>(<path [^>]*\/>)+<\/svg>\n$/);
+    for (const n of LINK_ICONS) expect(readFileSync(`${dir}/${n}.svg`, 'utf8'), n).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 \d+ \d+"[^>]*>(<path [^>]*\/>)+<\/svg>\r?\n$/);
   });
   test('the search finds an icon by its name or another word for it', () => {
     expect(findLinkIcons('')).toEqual([...LINK_ICONS]);
