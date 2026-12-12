@@ -46,6 +46,8 @@ test('a person’s title is not their name', () => {
 
 test('no more is said than the server knows', () => {
   expect(says('member.restore_failed', { entityType: 'member' })).toBe('could not bring back a removed member');
+  // A removal that settles by itself is one that Cloudflare never did.
+  expect(says('member.remove_settled', { entityType: 'member' })).toBe('kept a member whose removal was never confirmed, because Cloudflare still has them');
   expect(says('event.luma_guest', { after: { guestId: 'g1', status: 'declined' } })).toBe('approved or declined a guest on Luma');
 });
 

@@ -70,12 +70,15 @@ export function RowMenu({
   label,
   items,
   trigger,
+  triggerClass = 'card-actions',
   floating = false,
 }: {
   label: string;
   items: MenuItem[];
   /** Visible trigger text (a labelled button) instead of the bare "⋯". */
   trigger?: string;
+  /** The labelled trigger's style, e.g. `btn` beside other buttons. */
+  triggerClass?: string;
   /** Place the list with position: fixed so a scrolling parent (the Kanban) cannot clip it. */
   floating?: boolean;
 }) {
@@ -111,7 +114,8 @@ export function RowMenu({
     if (!floating || !btn.current) return;
     const r = btn.current.getBoundingClientRect();
     const below = window.innerHeight - r.bottom > 40 + 36 * items.length;
-    const right = `${Math.max(8, window.innerWidth - r.right)}px`;
+    // Right-aligned to the button, but never past the left edge of a narrow screen.
+    const right = `${Math.max(8, Math.min(window.innerWidth - r.right, window.innerWidth - 228))}px`;
     setPlace(below ? { top: `${r.bottom + 4}px`, right } : { bottom: `${window.innerHeight - r.top + 4}px`, right });
   }
   const toggle = () => {
@@ -141,6 +145,7 @@ export function RowMenu({
 
   // Floating lists render on <body>: a transformed ancestor (page motion) would otherwise
   // become the containing block of position: fixed and shift the list away from its button.
+  // Inside a modal dialog they render on the dialog: the rest of the page is inert there.
   const list = (
     <div class={`row-menu-list${floating ? ' is-floating' : ''}`} style={floating ? place : undefined} role="menu" id={id} aria-label={label} ref={menu} onKeyDown={onKey}>
       {items.map((it) => (
@@ -168,7 +173,7 @@ export function RowMenu({
       <button
         ref={btn}
         type="button"
-        class={trigger ? 'card-actions' : 'icon-btn row-menu-btn'}
+        class={trigger ? triggerClass : 'icon-btn row-menu-btn'}
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -192,7 +197,7 @@ export function RowMenu({
           <span aria-hidden="true">⋯</span>
         )}
       </button>
-      {open && (floating && typeof document !== 'undefined' ? createPortal(list, document.body) : list)}
+      {open && (floating && typeof document !== 'undefined' ? createPortal(list, btn.current?.closest('dialog') ?? document.body) : list)}
     </span>
   );
 }

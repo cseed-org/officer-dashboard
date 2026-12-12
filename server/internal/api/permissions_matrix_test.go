@@ -34,6 +34,9 @@ GET /api/admin/users
 PATCH /api/admin/users/missing
 PATCH /api/officers/missing
 PATCH /api/members/missing
+POST /api/members/missing/remove
+POST /api/members/missing/restore
+POST /api/members/missing/delete
 GET /api/members/export
 POST /api/cloudflare/sync
 `},
@@ -113,6 +116,8 @@ POST /api/admin/access-sync/resume
 POST /api/admin/access-sync/restore
 `},
 		{auth.Admin, `
+PUT /api/members/missing/potential-alum
+DELETE /api/members/missing/potential-alum
 PUT /api/subteams/missing/permissions/admin
 DELETE /api/subteams/missing/permissions/admin
 `},

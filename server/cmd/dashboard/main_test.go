@@ -207,6 +207,22 @@ func TestDevAuthKeyWiring(t *testing.T) {
 	}
 }
 
+// CLOUDFLARE_API_URL decides where the Cloudflare token goes, so only a dev build follows it.
+func TestCloudflareAPIURLOnlyInADevBuild(t *testing.T) {
+	const elsewhere = "http://127.0.0.1:1/elsewhere"
+	s, err := loadSettings(flag.NewFlagSet("t", flag.ContinueOnError), nil, env(map[string]string{"CLOUDFLARE_API_URL": elsewhere, "CLOUDFLARE_API_TOKEN": "made-up-token"}))
+	if err != nil || s.CloudflareURL != elsewhere {
+		t.Fatalf("CLOUDFLARE_API_URL not read: %q %v", s.CloudflareURL, err)
+	}
+	want := "https://api.cloudflare.com/client/v4"
+	if api.DevBuild {
+		want = elsewhere
+	}
+	if got := cloudflareClient(s, slog.New(slog.NewTextHandler(io.Discard, nil))).BaseURL; got != want {
+		t.Errorf("DevBuild=%v: the token goes to %s, want %s", api.DevBuild, got, want)
+	}
+}
+
 // A server reachable beyond this machine must know its public origin, and a dev build that
 // serves the keyless-or-weak dev login there refuses to start.
 func TestExposureChecks(t *testing.T) {

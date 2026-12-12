@@ -1,0 +1,22 @@
+# Member Delete against the real server, with a stand-in for Cloudflare D1:
+# `docker compose -f compose.dev.yaml -f compose.e2e-d1.yaml up -d --no-deps --wait app`,
+# then `... run --rm --no-deps e2e npx playwright test tests/member-delete-d1.spec.ts`.
+# The test serves the stand-in itself (web/tests/fake-d1.ts) on the loopback that the app and the
+# e2e runner share. CLOUDFLARE_API_URL works only in a dev build, so nothing here reaches
+# Cloudflare. Dev sign-in is unkeyed, as in compose.e2e-personal.yaml.
+services:
+  app:
+    environment:
+      ADDR: 127.0.0.1:8090
+      DEV_AUTH_KEY: ""
+      CLOUDFLARE_API_URL: http://127.0.0.1:8791
+      CLOUDFLARE_API_TOKEN: stand-in
+      CLOUDFLARE_ACCOUNT_ID: stand-in
+      D1_DATABASE_ID: stand-in
+    ports: !reset []
+  e2e:
+    network_mode: service:app
+    environment:
+      WEB_ORIGIN: http://localhost:8090
+      E2E_DEV_AUTH_KEY: ""
+      E2E_FAKE_D1: "8791"

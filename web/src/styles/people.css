@@ -114,6 +114,10 @@
   [data-section="members"] .people-table col:nth-child(3) {width: 16% !important;}
   [data-section="members"] .people-table col:nth-child(4) {width: 12% !important;}
   [data-section="members"] .people-table col:nth-child(7) {width: 15% !important;}
+  /* With the row menu (an eighth column) Major goes too, so emails still fit whole. */
+  [data-section="members"] .people-table:has(col:nth-child(8)) :is(col, th, td):nth-child(3) {display: none;}
+  [data-section="members"] .people-table:has(col:nth-child(8)) col:nth-child(1) {width: 29% !important;}
+  [data-section="members"] .people-table:has(col:nth-child(8)) col:nth-child(2) {width: 35% !important;}
 }
 
 @media (max-width: 640px) {
@@ -129,7 +133,8 @@
   .people-table tbody tr + tr td {border-top: 0;}
   .people-table td {display: none; padding: 0;}
   .people-table td:first-child {display: block; flex: 1; min-width: 0; padding: 0;}
-  .people-table td[data-cell="chip"] {display: block; flex: none;}
+  .people-table td:is([data-cell="chip"], [data-cell="menu"]) {display: block; flex: none;}
+  .people-table td[data-cell="menu"]:empty {display: none;}
   .people-table tbody tr:hover td {background: none;}
   .people-table tbody tr:hover {background: var(--hover);}
   .person-cell .avatar {width: 40px; height: 40px; font-size: 14px;}
