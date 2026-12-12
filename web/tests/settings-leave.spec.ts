@@ -441,6 +441,26 @@ test('the calendar address has one set of save buttons', async ({ page }) => {
   expect(puts).toEqual([{ calendarEmail: 'sample@example.org' }]);
 });
 
+test('an item that joins the list late doesn’t push the open panel’s into the fade', async ({ page }) => {
+  test.skip(phone(page) || !ownerLoginAvailable, 'The list is its own screen on a phone; requires local owner sign-in');
+  await members(page, 'owner');
+  let answer = () => {};
+  const asked = new Promise<void>((r) => { answer = r; });
+  await page.route('**/api/me/calendar', async (route) => {
+    const real = await (await route.fetch()).json();
+    await asked;
+    await route.fulfill({ json: { ...real, calendarModeAvailable: true } });
+  });
+  await page.goto('/settings#audit-log');
+  await expect(item(page, 'audit-log')).toBeVisible();
+  await expect(item(page, 'officer-calendars')).toHaveCount(0);
+  answer();
+  await expect(item(page, 'officer-calendars')).toHaveCount(1);
+  // The fade is the last 40px.
+  const clear = await item(page, 'audit-log').evaluate((el) => el.closest('.st-list')!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom);
+  expect(clear).toBeGreaterThanOrEqual(40);
+});
+
 test('the list shows there is more below, until its end', async ({ page }) => {
   test.skip(!ownerLoginAvailable, 'Requires local owner sign-in');
   await members(page, 'owner');
