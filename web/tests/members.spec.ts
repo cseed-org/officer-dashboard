@@ -269,5 +269,8 @@ test("Members: removing an email says which events stay with the member", async 
   await drawer.getByLabel("Audit note").fill("Not theirs");
   await drawer.getByRole("button", { name: "Review changes" }).click();
   await drawer.getByRole("button", { name: "Confirm and write to D1" }).click();
-  await expect(page.getByText("2 events under the removed email stay with Ann, and will move only if that email is added to another member.")).toBeVisible();
+  // In the drawer, which covers the page's own status line.
+  const saved = drawer.getByText("2 events under the removed email stay with Ann, and will move only if that email is added to another member.");
+  await expect(saved).toBeVisible();
+  await expect(saved).toBeInViewport({ ratio: 1 });
 });

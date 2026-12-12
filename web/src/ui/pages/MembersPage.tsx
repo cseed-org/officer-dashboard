@@ -433,14 +433,10 @@ function Members({ me }: { me: CurrentUser }) {
                             member={member}
                             actorName={me.name}
                             connected={data?.connected ?? false}
-                            onSaved={(p, eventsMoved, eventsKept) => {
+                            onSaved={(p, message) => {
                               setMember(p);
                               setTick((t) => t + 1);
-                              setStatus(
-                                `Member saved to Cloudflare D1.${eventsMoved ? ` ${plural(eventsMoved, "event")} moved with the email address.` : ""}${
-                                  eventsKept ? ` ${plural(eventsKept, "event")} under the removed email ${eventsKept === 1 ? "stays" : "stay"} with ${p.first_name}, and will move only if that email is added to another member.` : ""
-                                }`,
-                              );
+                              setStatus(message);
                             }}
                           />
                         ),
@@ -527,13 +523,15 @@ function MemberEditor({
   member: Member;
   connected: boolean;
   actorName: string;
-  onSaved: (p: Member, eventsMoved: number, eventsKept: number) => void;
+  onSaved: (p: Member, message: string) => void;
 }) {
   const [draft, setDraft] = useState(member),
     [note, setNote] = useState(""),
     [review, setReview] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
+    // Shown here too: the drawer covers the page's own status line.
+    [saved, setSaved] = useState(""),
     [issues, setIssues] = useState<Record<string, string>>({});
   const noteLive = usePresence(`member:${member.person_id}`, "auditNote", { overwrites: false });
   const changed = fields.filter(
@@ -553,7 +551,17 @@ function MemberEditor({
         params: { id: member.person_id },
         body,
       });
-      onSaved(d.member, d.eventsMoved, d.eventsKept);
+      const { first_name: name } = d.member;
+      const message = [
+        "Member saved to Cloudflare D1.",
+        d.eventsMoved && `${plural(d.eventsMoved, "event")} moved with the email address.`,
+        d.eventsKept &&
+          `${plural(d.eventsKept, "event")} under the removed email ${d.eventsKept === 1 ? "stays" : "stay"} with ${name}, and will move only if that email is added to another member.`,
+      ]
+        .filter(Boolean)
+        .join(" ");
+      setSaved(message);
+      onSaved(d.member, message);
       setDraft(d.member);
       setNote("");
       setReview(false);
@@ -572,6 +580,7 @@ function MemberEditor({
           class="stack"
           onSubmit={(e) => {
             e.preventDefault();
+            setSaved("");
             setReview(true);
           }}
         >
@@ -630,6 +639,11 @@ function MemberEditor({
             <p class="notice">
               Not connected. Editing is available after Cloudflare is
               configured.
+            </p>
+          )}
+          {saved && (
+            <p role="status" class="notice">
+              {saved}
             </p>
           )}
           {error && !review && (
