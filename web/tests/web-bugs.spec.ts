@@ -381,7 +381,14 @@ test('M-068 M-112: account writes disable other rows and Add officer retries fai
   await rows.first().locator('[aria-haspopup=menu]').click();
   await page.getByRole('menuitem', { name: 'Deactivate', exact: true }).click();
   await expect.poll(() => writes).toBe(1);
-  await expect(rows).toHaveCount(0);
+  // While it runs no row offers a write; copying an ID isn't one.
+  const menus = rows.locator('[aria-haspopup=menu]');
+  expect(await menus.count()).toBeGreaterThan(1);
+  for (let i = 0; i < await menus.count(); i++) {
+    await menus.nth(i).click();
+    await expect(page.locator('[role=menuitem]:not([aria-disabled=true])')).toHaveText(['Copy Discord ID']);
+    await page.keyboard.press('Escape');
+  }
   hold.resolve();
   let fail = true; await page.route('**/api/subteams', (r) => json(r, fail ? error : data['/api/subteams'], fail ? 500 : 200)); await mount(page, 'Admin', { me }); await page.getByRole('button', { name: 'Add officer', exact: true }).click();
   await expect(page.locator('dialog[open]')).toContainText('Temporary failure'); fail = false; await page.getByRole('button', { name: /try again/i }).click(); await expect(page.locator('dialog[open] [data-team-picker]')).toBeVisible();
