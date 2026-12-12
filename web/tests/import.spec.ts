@@ -76,7 +76,8 @@ test('events: an import says who each guest is, a repeat changes nothing and a c
 
   const again = await upload(`evt-people${stamp}`, name);
   await press(again.dialog, 'import');
-  await expect(again.result).toContainText(/Nothing changed\. Already imported on .+ by /);
+  await expect(again.result).toContainText(/Nothing changed\. Already imported on .+ by .+: 2 rows were in that import\./);
+  await expect(again.result.locator('[data-import-groups]')).toHaveCount(0);
 
   // The same title and day under another Luma id: the preview warns, the import waits.
   const copy = await upload(`evt-peoplecopy${stamp}`, `${name.toUpperCase()}!`);
@@ -86,10 +87,18 @@ test('events: an import says who each guest is, a repeat changes nothing and a c
   await press(copy.dialog, 'import');
   await expect(copy.result).toContainText('The import waits until you choose.');
 
+  // Another title, the same day and people: only a notice.
+  const renamed = await upload(`evt-peoplerenamed${stamp}`, `agent-e2e renamed ${stamp}`);
+  await press(renamed.dialog, 'check file');
+  await expect(renamed.result.locator('[data-similar-event]')).toContainText(`2 of 2 people in this file are already at “${name}” on Oct 21, 2026.`);
+  await renamed.result.getByRole('button', { name: 'Import into that event' }).click();
+  await expect(renamed.result).toContainText('Nothing changed.');
+
   await page.goto('/members');
   const hold = page.locator('[data-needs-review] [data-event-hold]').filter({ hasText: name.toUpperCase() });
   await hold.getByRole('button', { name: 'Same event: import into it' }).click();
   await expect(hold).toHaveCount(0);
+  await expect(page.locator('.toast')).toHaveText(`Imported into “${name}”: 0 new, 0 updated.`);
   // An event with no host team shows on every events page: leave none for the other specs.
   const left = await page.request.get(`/api/events?q=${encodeURIComponent(name)}`).then((r) => r.json());
   expect(left.items).toHaveLength(1);
@@ -97,31 +106,101 @@ test('events: an import says who each guest is, a repeat changes nothing and a c
   expect(errors).toEqual([]);
 });
 
-test('members: a name match waits under Needs review until an officer answers', async ({ page }) => {
+test('events: files with nothing to import are refused, and a held one can be discarded', async ({ page }) => {
+  const stamp = Date.now().toString(36);
+  const name = `agent-e2e refuse ${stamp}`;
+  await devLogin(page, 'coordinator');
+  await page.goto('/events?import=1');
+  await settle(page);
+  const dialog = openDialog(page);
+  await dialog.getByLabel('event', { exact: true }).selectOption('__new');
+  await dialog.getByLabel('event name').fill(name);
+  await dialog.getByLabel('Luma event id').fill(`evt-refuse${stamp}`);
+  await dialog.getByLabel('date').fill('2026-10-22');
+  const send = async (body: Buffer) => {
+    await dialog.getByLabel('CSV file').setInputFiles({ name: 'people.csv', mimeType: 'text/csv', buffer: body });
+    await dialog.getByRole('button', { name: 'import', exact: true }).click();
+  };
+  const events = () => page.request.get(`/api/events?q=${encodeURIComponent(name)}`).then(async (r) => (await r.json()).items as { id: string }[]);
+  await send(Buffer.from('name,email\n'));
+  await expect(dialog).toContainText('nothing under it, so nothing was saved');
+  await send(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x22]));
+  await expect(dialog).toContainText("This isn't a readable CSV file.");
+  await send(Buffer.from('name,email\nZo\xeb,zoe@example.org\n', 'latin1'));
+  await expect(dialog).toContainText("This file isn't saved as UTF-8");
+  expect(await events()).toHaveLength(0);
+
+  // A row that can't be read is no failure: the result has no red edge.
+  await send(Buffer.from(`name,email\nZoë,zoe-${stamp}@example.org\nBad,not-an-email\n`));
+  const result = dialog.locator('[data-import-result]');
+  await expect(result).toContainText('2 rows: 1 new, 0 updated, 1 skipped.');
+  await expect(result).toHaveClass(/notice--info/);
+
+  await dialog.getByLabel('Luma event id').fill(`evt-refusecopy${stamp}`);
+  await send(Buffer.from(`name,email\nAda,ada-${stamp}@example.org\n`));
+  await expect(result).toContainText('The import waits until you choose.');
+  page.once('dialog', (d) => {
+    expect(d.message()).toBe("Discard people.csv? Its 1 row won't be imported.");
+    void d.accept();
+  });
+  await result.getByRole('button', { name: 'Discard file' }).click();
+  await expect(result).toContainText('Discarded. Nothing was imported');
+  const left = await events();
+  expect(left).toHaveLength(1);
+  expect((await page.request.delete(`/api/events/${left[0]!.id}`)).ok()).toBe(true);
+});
+
+test('members: a name match and duplicate events wait under Needs review until an officer answers', async ({ page }) => {
   // The seed has no members (no D1), so the list is answered here.
+  const match = { id: 'review-1', email: 'jlee.dev@mail.example', guestName: 'Jordan Lee', events: 2, member: { id: 'm-1', name: 'Jordan Lee', email: 'jordan@uw.example', joinDate: '2025-10-01' } };
+  const hold = {
+    id: 'hold-1', kind: 'luma_guests', fileName: '', rows: 0, name: 'Workshop', startsAt: '2026-10-20T18:00:00-07:00', eventId: 'ev-made',
+    candidates: [{ id: 'ev-1', name: 'Workshop', startsAt: '2026-10-20T10:00:00-07:00' }, { id: 'ev-2', name: 'Workshop!', startsAt: '2026-10-20T14:00:00-07:00' }],
+    createdBy: null, createdAt: '2026-10-21T00:00:00.000Z',
+  };
+  const file = { ...hold, id: 'hold-2', kind: 'reflections', fileName: 'survey.csv', rows: 3, eventId: null };
   let waiting = true;
   const sent: unknown[] = [];
-  await page.route('**/api/people/reviews', (route) =>
-    route.fulfill({
-      json: {
-        matches: waiting
-          ? [{ id: 'review-1', email: 'jlee.dev@mail.example', guestName: 'Jordan Lee', events: 2, member: { id: 'm-1', name: 'Jordan Lee', email: 'jordan@uw.example', joinDate: '2025-10-01' } }]
-          : [],
-        holds: [],
-      },
-    }),
-  );
+  await page.route('**/api/people/reviews', (route) => route.fulfill({ json: { matches: waiting ? [match] : [], holds: waiting ? [hold, file] : [] } }));
   await page.route('**/api/people/reviews/review-1', (route) => {
     sent.push(route.request().postDataJSON());
     waiting = false;
     return route.fulfill({ json: { ok: true } });
   });
+  const review = page.locator('[data-needs-review]');
+
+  // An officer without Edit officers can say no, not yes.
+  await devLogin(page, 'officer');
+  await page.goto('/members');
+  await expect(review.getByRole('button', { name: 'Not them' })).toBeVisible();
+  await expect(review).toContainText('Linking a guest to a member needs the Edit officers permission.');
+  await expect(review.getByRole('button', { name: "It's them" })).toHaveCount(0);
+
   await devLogin(page, 'coordinator');
   await page.goto('/members');
-  const review = page.locator('[data-needs-review]');
-  await expect(review).toContainText('Needs review (1)');
+  await expect(review).toContainText('Needs review (3)');
+  const events = review.locator('.guest-review-section').filter({ hasText: 'Is it the same event?' });
+  await expect(events.locator('[data-event-hold]')).toHaveCount(2);
+  await expect(events).not.toContainText("a member's name");
+  // Imported automatically: nothing waits, so only "different" is offered.
+  await expect(events.locator('[data-event-hold]').first().getByRole('button')).toHaveText(['Different event']);
+  await expect(events.locator('[data-event-hold]').nth(1).getByRole('button')).toHaveCount(4);
+
   await expect(review).toContainText('Is this Jordan Lee, member since Oct 1, 2025 · jordan@uw.example?');
+  let asked = '';
+  const answer = (yes: boolean) =>
+    page.once('dialog', (d) => {
+      asked = d.message();
+      void (yes ? d.accept() : d.dismiss());
+    });
+  answer(false);
+  await review.getByRole('button', { name: "It's them" }).click();
+  expect(asked).toContain('Guest: Jordan Lee, jlee.dev@mail.example\nMember: Jordan Lee, jordan@uw.example');
+  expect(asked).toContain('2 events will move to Jordan Lee');
+  expect(sent).toEqual([]);
+  answer(true);
   await review.getByRole('button', { name: "It's them" }).click();
   await expect(review).toHaveCount(0);
+  await expect(page.locator('.toast')).toHaveText('Linked to Jordan Lee. 2 events moved.');
   expect(sent).toEqual([{ decision: 'confirm' }]);
 });

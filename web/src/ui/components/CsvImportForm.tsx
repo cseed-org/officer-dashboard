@@ -43,7 +43,8 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
     return e;
   };
 
-  const run = async (dryRun: boolean) => {
+  /** into: the event a preview found that looks like the same one. */
+  const run = async (dryRun: boolean, into?: string) => {
     const e = validate();
     setErrors(e);
     setError(null);
@@ -56,6 +57,7 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
       form.set('lumaEventId', newLuma.trim());
       // The date is a selected wall time (6 pm), not the browser's zone.
       form.set('eventStartsAt', pacificIso(newDate, '18:00'));
+      if (into) form.set('eventId', into);
     } else form.set('eventId', eventId ?? target);
     form.set('file', file!);
     setBusy(dryRun ? 'check' : 'import');
@@ -127,7 +129,7 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
         </div>
       )}
 
-      <Field id={`${idp}-file`} label="CSV file" error={errors.file} hint={`.csv up to ${bytes(CSV_MAX_BYTES)}`}>
+      <Field id={`${idp}-file`} label="CSV file" error={errors.file} hint={`.csv in UTF-8, up to ${bytes(CSV_MAX_BYTES)} and 5,000 rows`}>
         <div class="dropzone">
           <input
             type="file"
@@ -150,6 +152,8 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
       {result && (
         <ImportResult
           r={result}
+          busy={!!busy}
+          onImportInto={(id) => void run(false, id)}
           onResolved={(r) => {
             setResult(r);
             if (r.status === 'imported') onImported?.(r);
@@ -169,18 +173,38 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
   );
 }
 
-function ImportResult({ r, onResolved }: { r: CsvImportResponse; onResolved: (r: CsvImportResponse) => void }) {
+function ImportResult({ r, busy, onResolved, onImportInto }: { r: CsvImportResponse; busy: boolean; onResolved: (r: CsvImportResponse) => void; onImportInto: (eventId: string) => void }) {
   const m = r.metrics;
   if (r.status === 'held' && r.hold)
     return (
-      <div class="notice notice--attention" role="status" data-import-result>
+      <div class="notice notice--info" role="status" data-import-result>
         <HoldQuestion hold={r.hold} onResolved={onResolved} />
         <RowErrors r={r} />
       </div>
     );
+  if (r.status === 'discarded')
+    return (
+      <div class="notice notice--info" role="status" data-import-result>
+        <strong>Discarded.</strong> Nothing was imported and the file is gone.
+      </div>
+    );
+  if (r.status === 'already_imported' && r.previousImport) {
+    const rows = r.rows - r.skipped;
+    return (
+      <div class="notice notice--info" role="status" data-import-result>
+        <strong>Nothing changed. </strong>
+        Already imported on {fmtDate(r.previousImport.at)}
+        {r.previousImport.by && ` by ${r.previousImport.by}`}: {plural(rows, 'row')} {rows === 1 ? 'was' : 'were'} in that import
+        {r.skipped > 0 && `, and ${plural(r.skipped, 'row')} can't be read`}.{' '}
+        {r.eventId && <a href={href.event(r.eventId)}>open the event →</a>}
+        <RowErrors r={r} />
+      </div>
+    );
+  }
+  // Skipped rows are worth a look, not a failure: red stays for imports that did not happen.
   return (
-    <div class={`notice ${r.errors.length ? 'notice--attention' : 'notice--positive'}`} role="status" data-import-result>
-      <strong>{r.dryRun ? 'Checked — nothing saved yet. ' : r.status === 'already_imported' ? 'Nothing changed. ' : 'Imported. '}</strong>
+    <div class={`notice ${r.errors.length ? 'notice--info' : 'notice--positive'}`} role="status" data-import-result>
+      <strong>{r.dryRun ? 'Checked — nothing saved yet. ' : 'Imported. '}</strong>
       {r.previousImport && `Already imported on ${fmtDate(r.previousImport.at)}${r.previousImport.by ? ` by ${r.previousImport.by}` : ''}. `}
       {plural(r.rows, 'row')}: {r.created} new, {r.updated} updated, {r.skipped} skipped.{' '}
       {r.kind === 'luma_guests'
@@ -207,6 +231,19 @@ function ImportResult({ r, onResolved }: { r: CsvImportResponse; onResolved: (r:
         </dl>
       )}
       {r.hold && <HoldQuestion hold={r.hold} />}
+      {r.similarEvent && (
+        <div class="guest-review-row" data-similar-event>
+          <div class="guest-review-text">
+            <strong>
+              {r.similarEvent.shared} of {r.similarEvent.people} people in this file are already at “{r.similarEvent.name}” on {fmtDate(r.similarEvent.startsAt)}.
+            </strong>
+            <span class="muted small">If it is the same event under another name, import into that one. Otherwise, import as usual.</span>
+          </div>
+          <button type="button" class="btn btn--small" disabled={busy} onClick={() => onImportInto(r.similarEvent!.id)}>
+            Import into that event
+          </button>
+        </div>
+      )}
       {r.nameMatches.length > 0 && (
         <>
           <p class="muted small">
@@ -214,6 +251,15 @@ function ImportResult({ r, onResolved }: { r: CsvImportResponse; onResolved: (r:
           </p>
           <NameMatches matches={r.nameMatches} />
         </>
+      )}
+      {r.sharedNames.length > 0 && (
+        <ul class="small" data-shared-names>
+          {r.sharedNames.map((s) => (
+            <li key={s.email}>
+              {s.guestName} · {s.email}: kept as an attendee, because {s.members === 2 ? 'two' : s.members} members have this name.
+            </li>
+          ))}
+        </ul>
       )}
       <RowErrors r={r} />
     </div>

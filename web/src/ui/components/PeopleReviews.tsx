@@ -1,8 +1,10 @@
-import { useState } from 'preact/hooks';
-import type { CsvImportResponse, EventHold, MatchReview } from '../../lib/contracts';
+import { useEffect, useState } from 'preact/hooks';
+import type { CsvImportResponse, EventHold, EventHoldDecision, MatchReview } from '../../lib/contracts';
 import { api } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
-import { fmtDate, plural } from '../../lib/format';
+import { can, useMe } from '../../lib/session';
+import { href } from '../../lib/routes';
+import { fmtDate, fmtDateTime, plural } from '../../lib/format';
 import { errorMessage, ErrorState, Notice } from './states';
 
 /**
@@ -10,17 +12,22 @@ import { errorMessage, ErrorState, Notice } from './states';
  * same event? Asked in the import result and in Members → Needs review. A preview (no id yet)
  * shows them without buttons.
  */
-export function NameMatches({ matches, onDecided }: { matches: MatchReview[]; onDecided?: () => void }) {
+export function NameMatches({ matches, onDecided }: { matches: MatchReview[]; onDecided?: (message: string) => void }) {
   const [answers, setAnswers] = useState<Record<string, 'confirm' | 'reject'>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const decide = async (id: string, decision: 'confirm' | 'reject') => {
+  const me = useMe();
+  // A yes adds an address to the member, which takes the permission editing one does.
+  const mayLink = me.status === 'ready' && can(me.user, 'edit_officers');
+  const decide = async (m: MatchReview, decision: 'confirm' | 'reject') => {
+    const id = m.id!;
+    if (decision === 'confirm' && !confirm(linkMessage(m))) return;
     setBusy(id);
     setError(null);
     try {
       await api('matchReviewDecide', { params: { id }, body: { decision } });
       setAnswers((a) => ({ ...a, [id]: decision }));
-      onDecided?.();
+      onDecided?.(decision === 'confirm' ? `Linked to ${m.member.name}. ${plural(m.events, 'event')} moved.` : `${m.guestName} stays an attendee. You won't be asked about this pair again.`);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -46,10 +53,12 @@ export function NameMatches({ matches, onDecided }: { matches: MatchReview[]; on
               ) : (
                 m.id && (
                   <div class="action-row">
-                    <button type="button" class="btn btn--small" disabled={busy === m.id} onClick={() => void decide(m.id!, 'confirm')} aria-label={`It's them: ${m.guestName} is ${m.member.name}`}>
-                      It's them
-                    </button>
-                    <button type="button" class="btn btn--small" disabled={busy === m.id} onClick={() => void decide(m.id!, 'reject')} aria-label={`Not them: ${m.guestName} is someone else`}>
+                    {mayLink && (
+                      <button type="button" class="btn btn--small" disabled={busy === m.id} onClick={() => void decide(m, 'confirm')} aria-label={`It's them: ${m.guestName} is ${m.member.name}`}>
+                        It's them
+                      </button>
+                    )}
+                    <button type="button" class="btn btn--small" disabled={busy === m.id} onClick={() => void decide(m, 'reject')} aria-label={`Not them: ${m.guestName} is someone else`}>
                       Not them
                     </button>
                   </div>
@@ -59,47 +68,80 @@ export function NameMatches({ matches, onDecided }: { matches: MatchReview[]; on
           );
         })}
       </ul>
+      {!mayLink && me.status === 'ready' && matches.some((m) => m.id && !answers[m.id]) && (
+        <p class="muted small flush">Linking a guest to a member needs the Edit officers permission.</p>
+      )}
       {error && <Notice tone="negative">{error}</Notice>}
     </>
   );
 }
 
+function linkMessage(m: MatchReview) {
+  return [
+    `Link this guest to ${m.member.name}?`,
+    `Guest: ${m.guestName}, ${m.email}\nMember: ${m.member.name}, ${m.member.email ?? 'no email on file'}`,
+    `${plural(m.events, 'event')} will move to ${m.member.name}, and later guests with ${m.email} will count as them. There is no undo button yet.`,
+  ].join('\n\n');
+}
+
 export function HoldQuestion({ hold, onResolved }: { hold: EventHold; onResolved?: (r: CsvImportResponse) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const resolve = async (decision: 'same' | 'different') => {
+  const resolve = async (body: EventHoldDecision) => {
+    if (body.decision === 'discard' && !confirm(`Discard ${hold.fileName}? Its ${plural(hold.rows, 'row')} won't be imported.`)) return;
     setBusy(true);
     setError(null);
     try {
-      onResolved?.(await api('eventHoldResolve', { params: { id: hold.id! }, body: { decision } }));
+      onResolved?.(await api('eventHoldResolve', { params: { id: hold.id! }, body }));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
   };
+  const { candidates } = hold;
+  const one = candidates.length === 1 ? candidates[0] : null;
   return (
     <div class="guest-review-row" data-event-hold>
       <div class="guest-review-text">
         <strong>
-          {hold.candidate
-            ? `“${hold.candidate.name}” on ${fmtDate(hold.candidate.startsAt)} already exists. Is it the same event?`
-            : `The event that looked like “${hold.name}” was deleted.`}
+          {one
+            ? `“${one.name}” on ${fmtDate(one.startsAt)} already exists. Is it the same event?`
+            : candidates.length
+              ? `${candidates.length} events like “${hold.name}” already exist that day. Is it one of them?`
+              : `The event that looked like “${hold.name}” is gone or cancelled.`}
         </strong>
-        <span class="muted small">
-          {hold.fileName} · {plural(hold.rows, 'row')} for “{hold.name}”. {hold.id ? 'The import waits until you choose.' : 'Importing will wait until you choose.'}
-        </span>
+        {hold.eventId ? (
+          <span class="muted small">
+            “{hold.name}” was imported automatically. If it is the same event, delete or cancel one of them:{' '}
+            <a href={href.event(hold.eventId)}>the imported one</a>
+            {candidates.map((c) => (
+              <span key={c.id}>, <a href={href.event(c.id)}>{`${c.name}, ${fmtDateTime(c.startsAt)}`}</a></span>
+            ))}
+          </span>
+        ) : (
+          <span class="muted small">
+            {hold.fileName} · {plural(hold.rows, 'row')} of {hold.kind === 'reflections' ? 'survey answers' : 'guests'} for “{hold.name}”.{' '}
+            {hold.id ? 'The import waits until you choose.' : 'Importing will wait until you choose.'}
+          </span>
+        )}
       </div>
       {hold.id && (
         <div class="action-row">
-          {hold.candidate && (
-            <button type="button" class="btn btn--small" disabled={busy} onClick={() => void resolve('same')}>
-              Same event: import into it
-            </button>
-          )}
-          <button type="button" class="btn btn--small" disabled={busy} onClick={() => void resolve('different')}>
+          {!hold.eventId &&
+            candidates.map((c) => (
+              <button type="button" class="btn btn--small" key={c.id} disabled={busy} onClick={() => void resolve({ decision: 'same', eventId: c.id })}>
+                {one ? 'Same event: import into it' : `Import into “${c.name}”, ${fmtDateTime(c.startsAt)}`}
+              </button>
+            ))}
+          <button type="button" class="btn btn--small" disabled={busy} onClick={() => void resolve({ decision: 'different' })}>
             Different event
           </button>
+          {!hold.eventId && (
+            <button type="button" class="btn btn--small" disabled={busy} onClick={() => void resolve({ decision: 'discard' })}>
+              Discard file
+            </button>
+          )}
         </div>
       )}
       {error && <Notice tone="negative">{error}</Notice>}
@@ -107,31 +149,56 @@ export function HoldQuestion({ hold, onResolved }: { hold: EventHold; onResolved
   );
 }
 
+function holdMessage(h: EventHold, r: CsvImportResponse) {
+  if (r.status === 'discarded') return `Discarded ${h.fileName}. Nothing was imported.`;
+  if (r.status === 'separate') return `“${h.name}” stays its own event.`;
+  const into = h.candidates.find((c) => c.id === r.eventId)?.name;
+  return `Imported into ${into ? `“${into}”` : `a new event, “${h.name}”`}: ${r.created} new, ${r.updated} updated.`;
+}
+
 /** Members → Needs review. Nothing shows while nothing waits. */
 export function NeedsReview({ onChanged }: { onChanged?: () => void }) {
   const state = useApi('peopleReviews');
+  const [toast, setToast] = useState<string | null>(null);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 6000);
+    return () => clearTimeout(t);
+  }, [toast]);
   if (state.status === 'error') return <ErrorState error={state.error} onRetry={state.reload} title="Couldn't load Needs review" />;
-  if (state.status !== 'ready') return null;
+  // The last answer empties the list; what it did still shows.
+  const said = toast && <p class="toast" role="status">{toast}</p>;
+  if (state.status !== 'ready' || !(state.data.matches.length + state.data.holds.length)) return <>{said}</>;
   const { matches, holds } = state.data;
-  if (!matches.length && !holds.length) return null;
-  const changed = () => {
+  const changed = (message: string) => {
+    setToast(message);
     state.reload();
     onChanged?.();
   };
   return (
-    <section class="notice notice--info needs-review" aria-labelledby="needs-review-h" data-needs-review>
-      <h2 id="needs-review-h" class="guest-review-title">
-        Needs review ({matches.length + holds.length})
-      </h2>
-      {holds.map((h) => (
-        <HoldQuestion key={h.id} hold={h} onResolved={changed} />
-      ))}
-      {matches.length > 0 && (
-        <>
-          <p class="muted small flush">These guests have a member's name but another email. Until you answer, they count as attendees.</p>
-          <NameMatches matches={matches} onDecided={changed} />
-        </>
-      )}
-    </section>
+    <>
+      <section class="notice notice--info needs-review" aria-labelledby="needs-review-h" data-needs-review>
+        <h2 id="needs-review-h" class="guest-review-title">
+          Needs review ({matches.length + holds.length})
+        </h2>
+        {holds.length > 0 && (
+          <div class="guest-review-section">
+            <h3>Is it the same event?</h3>
+            <p class="muted small flush">These imports look like an event that is already here.</p>
+            {holds.map((h) => (
+              <HoldQuestion key={h.id} hold={h} onResolved={(r) => changed(holdMessage(h, r))} />
+            ))}
+          </div>
+        )}
+        {matches.length > 0 && (
+          <div class="guest-review-section">
+            <h3>Is it the same person?</h3>
+            <p class="muted small flush">These guests have a member's name but another email. Until you answer, they count as attendees.</p>
+            <NameMatches matches={matches} onDecided={changed} />
+          </div>
+        )}
+      </section>
+      {said}
+    </>
   );
 }

@@ -1,5 +1,5 @@
 import { can } from '../../lib/session';
-import { fmtDateTime } from '../../lib/format';
+import { fmtDateTime, plural } from '../../lib/format';
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Gate } from "../shell/Gate";
 import { ActivityList, PersonDrawer, PersonFacts, PersonSection, usePersonParam } from "../components/PersonDrawer";
@@ -433,10 +433,10 @@ function Members({ me }: { me: CurrentUser }) {
                             member={member}
                             actorName={me.name}
                             connected={data?.connected ?? false}
-                            onSaved={(p) => {
+                            onSaved={(p, eventsMoved) => {
                               setMember(p);
                               setTick((t) => t + 1);
-                              setStatus("Member saved to Cloudflare D1.");
+                              setStatus(`Member saved to Cloudflare D1.${eventsMoved ? ` ${plural(eventsMoved, "event")} moved with the email address.` : ""}`);
                             }}
                           />
                         ),
@@ -523,7 +523,7 @@ function MemberEditor({
   member: Member;
   connected: boolean;
   actorName: string;
-  onSaved: (p: Member) => void;
+  onSaved: (p: Member, eventsMoved: number) => void;
 }) {
   const [draft, setDraft] = useState(member),
     [note, setNote] = useState(""),
@@ -549,7 +549,7 @@ function MemberEditor({
         params: { id: member.person_id },
         body,
       });
-      onSaved(d.member);
+      onSaved(d.member, d.eventsMoved);
       setDraft(d.member);
       setNote("");
       setReview(false);

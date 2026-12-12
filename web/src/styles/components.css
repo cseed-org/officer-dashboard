@@ -87,6 +87,9 @@
 .notice--attention {border-left:3px solid var(--negative);}
 .notice--info {border-left:3px solid var(--info);}
 /* Import groups and the questions a guest import leaves for an officer (PeopleReviews.tsx). */
+/* Needs review: each kind of question sits with its own heading and intro. */
+.guest-review-section + .guest-review-section {margin-top:16px;padding-top:12px;border-top:1px solid var(--line);}
+.guest-review-section h3 {margin:0;font-size:13px;}
 .import-groups {display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:10px 0 0;}
 .import-groups dt {font-size:12px;color:var(--muted);}
 .import-groups dd {margin:0;}
