@@ -185,7 +185,7 @@ Specs:
 
 Six stops, each on its own page: Home, Calendar, Events, People (`/members`), Requests & Finance and Settings (the gear, back on Home). The words and the controls pointed at are in `src/ui/tour/steps.ts`.
 
-- **When.** Once for each officer, the next time they open Home. The server keeps the newest tour each officer finished or skipped (`user_prefs.tour_version`); bump `store.TourVersion` to show everyone a new one. Skip, Escape and Finish all end it for good, on every device. Leaving halfway for another page doesn't: Home offers it again. Settings › Tour and intro plays it again (`startTour()`, or `/?tutorial=1`).
+- **When.** Once for each officer, the next time they open Home. The server keeps the newest tour each officer finished or skipped (`user_prefs.tour_version`); bump `store.TourVersion` to show everyone a new one. Skip, Escape and Finish all end it for good, on every device. Leaving halfway for another page doesn't: Home offers it again. Settings › Tour and intro plays it again (`startTour()`, or `/?tutorial=1`). Finished on another device or in another tab, it neither goes on nor starts here.
 - **How.** `TourHost.tsx` is on every page with the side menu. It keeps the running tour in `sessionStorage` between pages, so the browser's Back works too, and loads `Tour.tsx` only when there is a stop to show.
 - **It waits** (`calm.ts`) while a pop-up, a menu, the hello screen or Home's editing is open, a text field has the focus or text in it, or the tab is in the background.
 - **What fails is passed over.** A page is asked for before the tour leaves for it, and a control gets 8 seconds to appear. Until it does, the page isn't dimmed and Skip works.
