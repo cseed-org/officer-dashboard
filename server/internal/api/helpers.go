@@ -36,36 +36,25 @@ type catalog struct {
 	former    map[string]bool // see loadFormer
 }
 
-const formerOfficer = "A former officer"
-
-// loadFormer finds the officers an event must not name as a host. Removing or deleting a member
-// turns their account off and keeps its name, so a host whose account is off is named only while
-// they are a current member (Analytics has the same rule). Call it before eventItem or hostProfiles.
+// loadFormer finds the hosts an event must not name (store.FormerOfficers). Call it before
+// eventItem or hostProfiles.
 func (c *catalog) loadFormer(ctx context.Context, q *store.Queries) error {
-	off := []*store.User{}
-	for _, u := range c.users {
-		if !u.Active {
-			off = append(off, u)
-		}
-	}
-	if c.former != nil || len(off) == 0 {
+	if c.former != nil {
 		return nil
 	}
-	members, err := q.MemberMatches(ctx)
-	if err != nil {
-		return err
+	users := make([]store.User, 0, len(c.users))
+	for _, u := range c.users {
+		users = append(users, *u)
 	}
-	c.former = map[string]bool{}
-	for _, u := range off {
-		c.former[u.ID] = !slices.ContainsFunc(officerEmails(u), func(e string) bool { return members[e].PersonID != "" })
-	}
-	return nil
+	var err error
+	c.former, err = q.FormerOfficers(ctx, users)
+	return err
 }
 
 // host is an event's host as the event shows them. The id stays, so that saving the event keeps them.
 func (c *catalog) host(u *store.User) UserSummary {
 	if c.former[u.ID] {
-		return UserSummary{ID: u.ID, Name: formerOfficer}
+		return UserSummary{ID: u.ID, Name: store.FormerOfficer}
 	}
 	return userSummary(u)
 }

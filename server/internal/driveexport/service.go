@@ -124,9 +124,16 @@ func (s *Service) Run(ctx context.Context) (err error) {
 		if err != nil {
 			return err
 		}
+		former, err := q.FormerOfficers(ctx, users)
+		if err != nil {
+			return err
+		}
 		names := map[string]string{}
 		for _, u := range users {
 			names[u.ID] = u.Name
+			if former[u.ID] {
+				names[u.ID] = store.FormerOfficer
+			}
 		}
 		subteams := map[string]string{}
 		for _, t := range teams {

@@ -172,6 +172,45 @@ func TestExportIncludesOnlyAllowedEventData(t *testing.T) {
 	}
 }
 
+// Removing a member turns their account off and keeps its name. The next pass takes the name out.
+func TestExportLeavesAFormerLeadUnnamed(t *testing.T) {
+	db, d, fake := fixture(t)
+	ctx := context.Background()
+	s := &driveexport.Service{DB: db, Drive: fixedDrive(d)}
+	export := func(when, want, not string, change ...string) {
+		t.Helper()
+		if err := db.Write(ctx, func(q *store.Queries) error {
+			for _, sql := range change {
+				if err := q.Exec(ctx, sql); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Run(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range []string{"event.json", "summary.md"} {
+			f := fake.Path("Events", "2026-12-01 Winter Mixer [ev1]", n)
+			if f == nil {
+				t.Fatalf("%s: no %s", when, n)
+			}
+			if body := string(f.Body); !strings.Contains(body, want) || strings.Contains(body, not) {
+				t.Errorf("%s: %s should say %q and not %q: %s", when, n, want, not, body)
+			}
+		}
+	}
+	const named, unnamed = "Host Name", "A former officer"
+	export("an active officer", named, unnamed,
+		`INSERT INTO users(id,discord_id,name,school_email,role,active) VALUES('host','synthetic-discord-id','Host Name','host@example.invalid','officer',1)`,
+		`UPDATE events SET host_user_id='host' WHERE id='ev1'`)
+	export("off, a member", named, unnamed, `UPDATE users SET active=0 WHERE id='host'`,
+		`INSERT INTO members_mirror(person_id,first_name,last_name,uw_email,join_date,has_been_officer,record_json) VALUES('m-host','Host','Name','Host@example.invalid','2025-10-01',0,'{}')`)
+	export("off, no member", unnamed, named, `DELETE FROM members_mirror WHERE person_id='m-host'`)
+}
+
 func TestUnknownEventDateReadsToBeDecided(t *testing.T) {
 	db, d, fake := fixture(t)
 	ctx := context.Background()

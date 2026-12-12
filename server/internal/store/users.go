@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 )
 
@@ -277,4 +278,27 @@ func (q *Queries) SetCalendarEmail(ctx context.Context, id string, email *string
 		email = &v
 	}
 	return q.Exec(ctx, `UPDATE users SET calendar_email=CASE WHEN ? IS NULL OR ?=lower(trim(coalesce(email,''))) THEN NULL ELSE ? END WHERE id=?`, email, email, email, id)
+}
+
+// FormerOfficer is what an event calls a host FormerOfficers names.
+const FormerOfficer = "A former officer"
+
+// FormerOfficers finds which of these accounts an event must not name as a host. Removing or
+// deleting a member turns their account off and keeps its name, so a host whose account is off is
+// named only while one of its addresses is a current member's (Analytics has the same rule).
+func (q *Queries) FormerOfficers(ctx context.Context, users []User) (map[string]bool, error) {
+	out := map[string]bool{}
+	if !slices.ContainsFunc(users, func(u User) bool { return !u.Active }) {
+		return out, nil
+	}
+	members, err := q.MemberMatches(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, u := range users {
+		out[u.ID] = !u.Active && !slices.ContainsFunc([]*string{u.SchoolEmail, u.PersonalEmail, u.Email}, func(e *string) bool {
+			return e != nil && members[Fold(strings.TrimSpace(*e))].PersonID != ""
+		})
+	}
+	return out, nil
 }
