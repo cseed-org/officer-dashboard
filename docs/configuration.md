@@ -905,7 +905,7 @@ dashboard makes that Discord account the owner while it has no owner
 
 Settings → **Discord messages** (for people with **Manage connections**) lists every
 message the dashboard and the host services send to Discord, in three groups.
-Each change is audited as `discord_message.updated`. Every row can be turned off
+Each change is audited as `discord_message.updated`, with the message's name. Every row can be turned off
 and back on. Switch tracks are red when off and green when on, with a written state.
 Turning off a sensitive security, tamper or operator-action alert asks for confirmation
 and explains the risk; turning it on takes effect immediately.

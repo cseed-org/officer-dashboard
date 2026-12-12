@@ -1156,7 +1156,7 @@ removes teams; each change is audited (`subteam.created`, `subteam.renamed`,
   must hold every permission of the target team (403). An unknown or identical `reassignTo` is a 400.
 - **Team permissions.** `PUT /api/subteams/:id/permissions/:permission` grants one permission
   and returns `{permissions}`; `DELETE` removes it (204). Both need `admin` and the permission
-  itself, are idempotent and audited as `subteam.permissions_updated`. An unknown key is a 400.
+  itself, are idempotent and audited as `subteam.permissions_updated`, with the team's name. An unknown key is a 400.
 - Nobody puts anyone, themselves included, on a team that carries a permission they do not
   hold; owners hold them all. This holds on every route that writes a person's teams: their
   own profile, `POST /api/invites`, `POST /api/admin/users`, `PATCH /api/officers/:id`
