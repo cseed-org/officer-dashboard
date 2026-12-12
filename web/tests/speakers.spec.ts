@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devLogin, openDialog, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { devLogin, escapeSaved, openDialog, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
 
 /**
  * External Contacts against the real API: an officer adds a contact, edits it, logs outreach
@@ -253,7 +253,7 @@ for (const theme of THEMES) {
     d = openDialog(page);
     await d.getByRole('button', { name: 'Save contact' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
-    await page.keyboard.press('Escape');
+    await escapeSaved(page, '#contact-edit');
     await expect(d.getByRole('heading', { level: 2, name })).toBeVisible();
     await tab(page, 'Outreach');
     await expect(d.locator('.timeline li')).toHaveCount(2);
@@ -365,7 +365,8 @@ test('contacts: marking a contact as club support tags it, filters it and lists 
   await expect(page).toHaveURL(/\/contacts\?person=/);
   const id = new URL(page.url()).searchParams.get('person')!;
   try {
-    await page.keyboard.press('Escape');
+    await expect(page.locator('#contact').getByRole('heading', { level: 2, name })).toBeVisible();
+    await escapeSaved(page, '#contact');
     await entry(page, name).getByRole('button', { name, exact: true }).click();
     await expect(openDialog(page).getByText('Club support', { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');

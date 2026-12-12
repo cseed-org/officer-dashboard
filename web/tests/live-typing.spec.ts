@@ -221,7 +221,7 @@ test('a failed save tells no one; a peer takes the text only once the write succ
     const contactUrl = `**/api/contacts/${c.id}`;
     await a.page.route(contactUrl, (r) => (r.request().method() === 'PATCH' ? r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable"}' }) : r.continue()));
     await openDialog(a.page).getByRole('button', { name: 'Save contact' }).click();
-    await expect(openDialog(a.page).locator('p.field-error[role=alert]')).toBeVisible();
+    await expect(openDialog(a.page).locator('.drawer-foot [role=alert]')).toBeVisible();
     await a.page.waitForTimeout(1000);
     expect(saves).toEqual([]);
     await expect(bNotes).toHaveText('');

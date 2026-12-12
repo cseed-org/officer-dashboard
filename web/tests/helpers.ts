@@ -105,6 +105,14 @@ export async function overflow(page: Page) {
 /** The panel/drawer open on top of the page, if any. */
 export const openDialog = (page: Page) => page.locator('dialog[open]');
 
+/** Escape out of a form that has just saved. The form ignores Escape until its save has settled. */
+export async function escapeSaved(page: Page, form: string) {
+  await expect(async () => {
+    await page.keyboard.press('Escape');
+    await expect(page.locator(`${form}[open]`)).toHaveCount(0, { timeout: 500 });
+  }).toPass({ timeout: 15_000 });
+}
+
 /** Open a fold-away section (Fold.tsx) of a form, if it is closed. */
 export async function openFold(scope: Locator, name: string | RegExp) {
   const button = scope.getByRole('button', { name, expanded: false });

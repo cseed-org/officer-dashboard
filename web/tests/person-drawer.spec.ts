@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { DesignRequestsListResponse } from '../src/lib/contracts';
-import { devLogin, openDialog, overflow, settle, watchErrors } from './helpers';
+import { devLogin, escapeSaved, openDialog, overflow, settle, watchErrors } from './helpers';
 
 /**
  * V0.10 PersonDrawer, the one side drawer every people page opens: from a row on Board
@@ -177,7 +177,7 @@ test('External Contacts: open, stats, edit in a record pop-up, Back closes', asy
     await d.getByLabel('Role').fill('Mentor lead');
     await d.getByRole('button', { name: 'Save contact' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
-    await page.keyboard.press('Escape');
+    await escapeSaved(page, '#contact-edit');
     await expect(d).toContainText('Mentor lead · Drawer Labs');
     await page.goBack();
     await expect(openDialog(page)).toHaveCount(0);
