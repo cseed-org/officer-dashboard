@@ -29,12 +29,12 @@ export function NameMatches({ matches, onDecided }: { matches: MatchReview[]; on
   };
   return (
     <>
-      <ul class="review-list" data-name-matches>
+      <ul class="guest-review-list" data-name-matches>
         {matches.map((m) => {
           const answer = m.id ? answers[m.id] : undefined;
           return (
-            <li class="review-row" key={m.email + m.member.id}>
-              <div class="review-text">
+            <li class="guest-review-row" key={m.email + m.member.id}>
+              <div class="guest-review-text">
                 <strong>{m.guestName}</strong> · {m.email}
                 <span class="muted small">
                   Is this {m.member.name}, member since {fmtDate(m.member.joinDate.slice(0, 10))}
@@ -79,8 +79,8 @@ export function HoldQuestion({ hold, onResolved }: { hold: EventHold; onResolved
     }
   };
   return (
-    <div class="review-row" data-event-hold>
-      <div class="review-text">
+    <div class="guest-review-row" data-event-hold>
+      <div class="guest-review-text">
         <strong>
           {hold.candidate
             ? `“${hold.candidate.name}” on ${fmtDate(hold.candidate.startsAt)} already exists. Is it the same event?`
@@ -119,8 +119,8 @@ export function NeedsReview({ onChanged }: { onChanged?: () => void }) {
     onChanged?.();
   };
   return (
-    <section class="notice notice--info members-notice" aria-labelledby="needs-review-h" data-needs-review>
-      <h2 id="needs-review-h" class="review-title">
+    <section class="notice notice--info needs-review" aria-labelledby="needs-review-h" data-needs-review>
+      <h2 id="needs-review-h" class="guest-review-title">
         Needs review ({matches.length + holds.length})
       </h2>
       {holds.map((h) => (

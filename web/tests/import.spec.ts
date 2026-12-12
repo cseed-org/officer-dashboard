@@ -90,6 +90,10 @@ test('events: an import says who each guest is, a repeat changes nothing and a c
   const hold = page.locator('[data-needs-review] [data-event-hold]').filter({ hasText: name.toUpperCase() });
   await hold.getByRole('button', { name: 'Same event: import into it' }).click();
   await expect(hold).toHaveCount(0);
+  // An event with no host team shows on every events page: leave none for the other specs.
+  const left = await page.request.get(`/api/events?q=${encodeURIComponent(name)}`).then((r) => r.json());
+  expect(left.items).toHaveLength(1);
+  expect((await page.request.delete(`/api/events/${left.items[0].id}`)).ok()).toBe(true);
   expect(errors).toEqual([]);
 });
 
