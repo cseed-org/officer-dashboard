@@ -33,6 +33,41 @@ type catalog struct {
 	eventByID map[string]*store.Event
 	subteams  []store.Subteam
 	teamByID  map[string]*store.Subteam
+	former    map[string]bool // see loadFormer
+}
+
+const formerOfficer = "A former officer"
+
+// loadFormer finds the officers an event must not name as a host. Removing or deleting a member
+// turns their account off and keeps its name, so a host whose account is off is named only while
+// they are a current member (Analytics has the same rule). Call it before eventItem or hostProfiles.
+func (c *catalog) loadFormer(ctx context.Context, q *store.Queries) error {
+	off := []*store.User{}
+	for _, u := range c.users {
+		if !u.Active {
+			off = append(off, u)
+		}
+	}
+	if c.former != nil || len(off) == 0 {
+		return nil
+	}
+	members, err := q.MemberMatches(ctx)
+	if err != nil {
+		return err
+	}
+	c.former = map[string]bool{}
+	for _, u := range off {
+		c.former[u.ID] = !slices.ContainsFunc(officerEmails(u), func(e string) bool { return members[e].PersonID != "" })
+	}
+	return nil
+}
+
+// host is an event's host as the event shows them. The id stays, so that saving the event keeps them.
+func (c *catalog) host(u *store.User) UserSummary {
+	if c.former[u.ID] {
+		return UserSummary{ID: u.ID, Name: formerOfficer}
+	}
+	return userSummary(u)
 }
 
 func loadCatalog(ctx context.Context, q *store.Queries, withEvents bool) (*catalog, error) {
@@ -212,6 +247,9 @@ func (s *Server) eventItems(ctx context.Context, q *store.Queries, cat *catalog,
 	if err != nil {
 		return nil, err
 	}
+	if err := cat.loadFormer(ctx, q); err != nil {
+		return nil, err
+	}
 	out := make([]EventListItem, 0, len(events))
 	for _, e := range events {
 		out = append(out, eventItem(cat, e, counts[e.ID], hosts[e.ID]))
@@ -239,13 +277,13 @@ func eventItem(cat *catalog, e store.Event, counts *store.Counts, hosts *store.E
 		}
 		for _, id := range leadFirst(hosts.Officers, e.HostUserID) {
 			if u := cat.users[id]; u != nil {
-				item.HostOfficers = append(item.HostOfficers, userSummary(u))
+				item.HostOfficers = append(item.HostOfficers, cat.host(u))
 			}
 		}
 	}
 	if e.HostUserID != nil {
 		if u := cat.users[*e.HostUserID]; u != nil {
-			s := userSummary(u)
+			s := cat.host(u)
 			item.Host = &s
 		}
 	}

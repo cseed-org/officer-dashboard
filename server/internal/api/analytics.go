@@ -474,7 +474,7 @@ func (v *analyticsView) hosts(ctx context.Context, ids []string) (map[string][]A
 		}
 	}
 	for event, who := range unnamed {
-		name := "A former officer"
+		name := formerOfficer
 		if len(who) > 1 {
 			name = fmt.Sprintf("%d former officers", len(who))
 		}

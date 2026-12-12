@@ -205,3 +205,58 @@ func ids(r reply, key string) string {
 	}
 	return strings.Join(out, ",")
 }
+
+// Removing a member turns their account off and keeps its name. An event they host says "A former
+// officer" in the list, on its page and on the Design board, and saving it keeps them as its host.
+func TestAnEventLeavesAFormerHostUnnamed(t *testing.T) {
+	e := newEnv(t)
+	id := e.mustOK(e.post("/api/events", map[string]any{"name": "Team night", "startsAt": "2026-11-12T02:00:00Z", "status": "published", "designNeed": "needed",
+		"hostTeamIds": []string{"team-events"}, "hostUserId": "user-ava", "hostOfficerIds": []string{"user-marcus"}}, e.officer())).str("event", "id")
+	e.exec(`UPDATE users SET title = 'Robot lead', avatar_url = 'https://cdn.example/ava.png', school_email = 'ava@uw.example' WHERE id = 'user-ava'`)
+	name := e.scalar(`SELECT name FROM users WHERE id = 'user-ava'`).(string)
+	check := func(when, want string) {
+		t.Helper()
+		events, board, page := e.mustOK(e.get("/api/events?when=all&limit=100", e.officer())), e.mustOK(e.get("/api/design-requests", e.officer())), e.mustOK(e.get("/api/events/"+id, e.officer()))
+		find := func(r reply, list string) int {
+			for i := range r.list(list) {
+				if r.str(list, i, "id") == id {
+					return i
+				}
+			}
+			t.Fatalf("%s: the event is not in %s: %s", when, list, r.Raw)
+			return 0
+		}
+		i, j := find(events, "items"), find(board, "upcomingEvents")
+		for where, got := range map[string]any{
+			"list, lead": events.at("items", i, "host"), "list, officer": events.at("items", i, "hostOfficers", 0), "design": board.at("upcomingEvents", j, "host"),
+			"page, lead": page.at("event", "host"), "page, host": page.at("event", "hostProfiles", 0),
+		} {
+			h := got.(map[string]any)
+			if h["id"] != "user-ava" || h["name"] != want {
+				t.Errorf("%s, %s: %v, want %s", when, where, h, want)
+			}
+			if (h["avatarUrl"] == nil) != (want == "A former officer") {
+				t.Errorf("%s, %s: the picture %v", when, where, h["avatarUrl"])
+			}
+		}
+		if title := page.at("event", "hostProfiles", 0, "title"); (title == nil) != (want == "A former officer") {
+			t.Errorf("%s: the title %v", when, title)
+		}
+		if page.str("event", "hostProfiles", 1, "name") == "A former officer" {
+			t.Errorf("%s: the other host is unnamed too", when)
+		}
+	}
+	check("active", name)
+	// The account is off and they are still a member: named.
+	e.exec(`UPDATE users SET active = 0 WHERE id = 'user-ava'`)
+	e.exec(`INSERT INTO members_mirror(person_id,first_name,last_name,uw_email,join_date,has_been_officer,record_json) VALUES('m-ava','Ava','Seed','AVA@uw.example','2025-10-01',0,'{}')`)
+	check("off, a member", name)
+	e.exec(`DELETE FROM members_mirror WHERE person_id = 'm-ava'`)
+	check("off, no member", "A former officer")
+	// The editor sends the hosts back with every save.
+	saved := e.mustOK(e.do("PATCH", "/api/events/"+id, map[string]any{"name": "Team evening", "hostUserId": "user-ava", "hostOfficerIds": []string{"user-ava", "user-marcus"}}, e.officer()))
+	if ids(saved, "hostOfficers") != "user-ava,user-marcus" || saved.str("event", "host", "name") != "A former officer" {
+		t.Errorf("saved %s", saved.Raw)
+	}
+	check("after a save", "A former officer")
+}

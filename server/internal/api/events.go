@@ -110,6 +110,9 @@ func (c *Ctx) eventsList() error {
 	if err != nil {
 		return err
 	}
+	if err := cat.loadFormer(ctx, q); err != nil {
+		return err
+	}
 	for _, e := range rows {
 		p.Items = append(p.Items, eventItem(cat, e, counts[e.ID], hosts[e.ID]))
 	}
@@ -1217,6 +1220,9 @@ func likelyDuplicates(ctx context.Context, w *store.Queries, name, startsAt stri
 	return w.LikelyDuplicates(ctx, name, startsAt, location)
 }
 
+// lumaPage is a Luma event's page by its id, as a pasted link is stored.
+func lumaPage(lumaID string) string { return "https://lu.ma/event/" + lumaID }
+
 // eventForLuma finds the event for a Luma event id: by its stored id, by the link Luma Plus
 // keeps, by a linked page that is that event's lu.ma/event/<id> URL (an officer pasted it
 // before any import), or else the event an officer said it is the same as. answer is what the
@@ -1230,7 +1236,7 @@ func eventForLuma(ctx context.Context, w *store.Queries, lumaID string) (e *stor
 	for _, find := range []func() (*store.Event, error){
 		func() (*store.Event, error) { return w.EventByLumaID(ctx, lumaID) },
 		func() (*store.Event, error) { return w.EventByLumaLink(ctx, lumaID) },
-		func() (*store.Event, error) { return w.EventByLumaURL(ctx, "https://lu.ma/event/"+lumaID) },
+		func() (*store.Event, error) { return w.EventByLumaURL(ctx, lumaPage(lumaID)) },
 	} {
 		if e, err = find(); errors.Is(err, store.ErrNotFound) {
 			continue

@@ -136,6 +136,9 @@ func loadDesignCtx(ctx context.Context, q *store.Queries, viewer *store.User) (*
 	if err != nil {
 		return nil, err
 	}
+	if err := cat.loadFormer(ctx, q); err != nil { // the rail names each event's host
+		return nil, err
+	}
 	ids, err := q.DesignTeamIDs(ctx)
 	if err != nil {
 		return nil, err
