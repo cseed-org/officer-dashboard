@@ -32,7 +32,7 @@ test.describe('sidebar People folder', () => {
   });
   test.afterEach(async ({ page }) => { await resetWidth(page).catch(() => {}); });
 
-  test('order: Design sits directly above People, which holds the three pages', async ({ page }, info) => {
+  test('order: Design sits directly above People, which holds the four pages', async ({ page }, info) => {
     const errors = watchErrors(page);
     await reset(page);
     if (info.project.name === 'phone') await openMenu(page);
@@ -40,7 +40,7 @@ test.describe('sidebar People folder', () => {
     const top = await page.locator('#sidebar .nav-list > li > .nav-link').evaluateAll((els) => els.map((e) => e.getAttribute('data-nav')));
     expect(top).toEqual(['home', 'buildspace', 'events', 'calendar', 'finance', 'design', 'people']);
     const subs = await panel(page).locator('a').evaluateAll((els) => els.map((e) => [e.getAttribute('data-nav'), e.getAttribute('href')]));
-    expect(subs).toEqual([['officers', '/officers'], ['members', '/members'], ['contacts', '/contacts']]);
+    expect(subs).toEqual([['officers', '/officers'], ['members', '/members'], ['analytics', '/analytics'], ['contacts', '/contacts']]);
     await expect(panel(page).locator('a').first()).toContainText('Board/Officers');
     expect(errors.filter((e) => !/\b(40[134])\b/.test(e))).toEqual([]);
   });

@@ -1,0 +1,139 @@
+/* People > Analytics, in the Tidy design (web/design/spec.md § Tidy). The figures, tabs, toolbar,
+   tables and pop-up are the shared ones; here are the cards and the charts. Blue is members and
+   amber attendees everywhere on the page: the pair was checked for colour-blind readers on both
+   surfaces (spec.md, chart colours). Imported by that page alone. */
+
+.ana .tab {min-height:36px;font-size:13px;}
+.ana .tab-panel {gap:16px;}
+.ana-narrow {display:none;}
+
+/* The period and the officers switch, in the page header. */
+.ana-header {flex-wrap:wrap;}
+.ana-header .page-actions {min-height:var(--ctl-tool);}
+.ana-controls .select, .ana-sort {width:auto;appearance:none;padding:0 28px 0 10px;background-image:linear-gradient(45deg, transparent 43%, var(--muted) 43% 60%, transparent 60%), linear-gradient(-45deg, transparent 43%, var(--muted) 43% 60%, transparent 60%);background-position:right 14px center, right 9px center;background-size:5px 5px;background-repeat:no-repeat;}
+.ana-dates {font-size:12px;color:var(--muted);white-space:nowrap;}
+.ana-period {display:flex;}
+.ana-period .icon-btn {width:var(--ctl-tool);height:var(--ctl-tool);min-height:0;border:1px solid var(--line);background:var(--surface);}
+.ana-period .icon-btn:first-child {border-right:0;border-radius:var(--radius-control) 0 0 var(--radius-control);}
+.ana-period .icon-btn:last-child {border-left:0;border-radius:0 var(--radius-control) var(--radius-control) 0;}
+.ana-period .select {min-width:144px;border-radius:0;}
+.ana-controls .ana-switch {min-height:var(--ctl-tool);height:var(--ctl-tool);gap:8px;padding:0 12px;border-color:var(--line);font-size:13px;font-weight:400;white-space:nowrap;}
+.ana-controls .ana-switch[aria-checked="true"] {border-color:var(--text);font-weight:500;}
+.ana-switch-dot {display:grid;place-items:center;width:14px;height:14px;border:1px solid var(--control);border-radius:4px;}
+[aria-checked="true"] > .ana-switch-dot {border-color:var(--accent);background:var(--accent);color:var(--accent-ink);}
+
+/* ---------- Cards ---------- */
+.ana-grid {display:grid;grid-template-columns:repeat(2, minmax(0,1fr));align-items:start;gap:16px;}
+.ana-stack {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0;}
+.ana-card {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0;padding:14px 16px 10px;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--surface);}
+.ana-card-head {display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;}
+.ana-aside {margin-left:auto;font-size:13px;}
+.ana-none {margin:0;padding:32px 0;color:var(--muted);font-size:13px;text-align:center;}
+.ana-sub {margin:4px 0 -4px;font-size:12px;color:var(--muted);}
+.ana-figure {display:flex;align-items:baseline;gap:10px;margin:0;font-size:13px;color:var(--muted);}
+.ana-figure > :first-child {font-size:28px;font-weight:600;line-height:1.1;letter-spacing:-.03em;color:var(--text);}
+
+.ana-one {display:grid;gap:10px;padding:16px 0 12px;}
+
+.ana-legend {display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 0 0 auto;padding:0;list-style:none;font-size:12px;color:var(--muted);}
+.ana-legend li {display:inline-flex;align-items:center;gap:6px;}
+[data-hue="ink"] {--hue:var(--muted);}
+.ana-key {width:9px;height:9px;border-radius:2px;background:var(--hue);}
+.ana-key--line {width:16px;height:2px;border-radius:0;}
+:is(.ana-key--dashed,.ana-key--ref) {width:16px;height:0;border-top:2px dashed var(--hue);border-radius:0;background:none;}
+
+/* ---------- Columns ---------- */
+.ana-cols {display:flex;margin-top:4px;}
+.ana-col {position:relative;flex:1 1 0;min-width:0;display:grid;grid-template:168px auto / minmax(0,1fr);border-radius:var(--radius-control);color:var(--text);text-align:center;text-decoration:none;}
+.ana-cols--low .ana-col {grid-template-rows:104px auto;}
+a.ana-col:hover {background:var(--sunken);}
+.ana-col:focus-visible {outline:2px solid var(--text);outline-offset:1px;}
+/* The number sits on its column, so the plot leaves a line free at the top. */
+.ana-col-plot {display:flex;flex-direction:column;justify-content:flex-end;align-items:center;min-height:0;padding-top:4px;border-bottom:1px solid var(--line);}
+.ana-col-text {flex:none;font-size:12px;line-height:18px;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.ana-col-bar {flex:none;display:flex;flex-direction:column;gap:2px;width:min(24px, 70%);min-height:3px;overflow:hidden;border-radius:4px 4px 0 0;}
+.ana-col-bar > span {flex-basis:0;min-height:1px;background:var(--hue);}
+.ana-col-label {display:flex;justify-content:center;height:26px;padding:6px 0 4px;font-size:12px;line-height:16px;color:var(--muted);white-space:nowrap;}
+.ana-col.is-on .ana-col-label, .chart-axis.is-on {font-weight:600;color:var(--text);fill:var(--text);}
+
+/* The last label of many ends with its column, inside the card. */
+.is-dense .ana-col:last-child .ana-col-label {justify-content:flex-end;}
+
+/* ---------- Lines and dots ---------- */
+.ana-points {position:relative;min-width:0;}
+.ana-points svg {display:block;width:100%;}
+.ana-line {fill:none;stroke:var(--hue);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+.ana-line.is-dashed {stroke-dasharray:5 5;}
+.ana-dot {fill:var(--hue);stroke:var(--surface);stroke-width:2;}
+.ana-ref {stroke:var(--muted);stroke-width:1.5;stroke-dasharray:6 4;}
+.ana-hit {position:absolute;top:8px;border-radius:var(--radius-control);}
+.ana-hit:is(:hover,:focus-visible) {background:color-mix(in srgb, var(--text) 6%, transparent);}
+.ana-hit:focus-visible {outline:2px solid var(--text);outline-offset:-1px;}
+
+/* The words of a mark, on hover and on keyboard focus. */
+.ana-tip {position:absolute;z-index:5;bottom:calc(100% - 12px);left:50%;display:none;gap:2px;width:max-content;max-width:220px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface);box-shadow:0 6px 20px rgb(0 0 0 / .12);color:var(--muted);font-size:12px;line-height:16px;text-align:left;white-space:normal;transform:translateX(-50%);pointer-events:none;}
+.ana-tip b {font-weight:600;color:var(--text);}
+.ana-tip[data-side="start"] {left:0;transform:none;}
+.ana-tip[data-side="end"] {left:auto;right:0;transform:none;}
+:is(.ana-col,.ana-hit):is(:hover,:focus-visible) > .ana-tip {display:grid;}
+
+/* ---------- The table behind a chart ---------- */
+.ana-behind {border-top:1px solid color-mix(in srgb, var(--line) 70%, transparent);font-size:13px;}
+.ana-behind > summary {width:fit-content;padding:8px 4px 4px 0;font-size:12px;color:var(--muted);cursor:pointer;}
+.ana-behind > summary:hover {color:var(--text);}
+.ana-scroll {max-height:320px;overflow:auto;}
+.ana-table {width:100%;border-collapse:separate;border-spacing:0;font-size:13px;font-variant-numeric:tabular-nums;}
+.ana-table :is(th,td) {height:32px;padding:0 10px;border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);font-weight:400;text-align:right;white-space:nowrap;}
+.ana-table :is(th,td):first-child {padding-left:0;text-align:left;}
+.ana-table tbody th {max-width:220px;overflow:hidden;text-overflow:ellipsis;}
+.ana-table thead th {position:sticky;top:0;background:var(--surface);font-size:12px;font-weight:500;color:var(--muted);}
+.ana-table .is-on th {font-weight:600;}
+.ana-num {color:inherit;text-decoration:underline;text-decoration-color:var(--control);text-underline-offset:3px;}
+.ana-num:hover {text-decoration-color:currentColor;}
+
+/* ---------- People ---------- */
+.ana-people {margin:0;padding:0;list-style:none;}
+.ana-people li {display:flex;align-items:center;gap:10px;min-height:42px;border-top:1px solid color-mix(in srgb, var(--line) 70%, transparent);font-size:13px;}
+.ana-people li:first-child {border-top:0;}
+.ana-seen {margin-left:auto;font-size:12px;color:var(--muted);white-space:nowrap;}
+.ana-people li:not(:has(.row-menu)) .ana-seen {margin-right:42px;}
+.ana-person {display:flex;align-items:center;gap:8px;min-width:0;}
+.ana-person > :is(.avatar,.people-chip) {flex:none;}
+.ana-person .cell-title {min-width:0;overflow:hidden;color:var(--text);font-weight:500;text-decoration:none;text-overflow:ellipsis;white-space:nowrap;}
+.ana-person a.cell-title:hover {text-decoration:underline;text-underline-offset:3px;}
+.ana-person span.cell-title:hover {text-decoration:none;}
+.ana-outcome {position:sticky;z-index:2;top:0;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0;font-size:13px;}
+.ana-list {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;}
+.ana-list .tt td:has(> .row-menu) {overflow:visible;padding-inline:8px;text-align:right;}
+.ana-list .list-foot {padding:0;}
+.ana-switches .segment {padding:0 10px;}
+
+.ana-notes {display:grid;gap:10px;}
+.ana-notes .notice {margin:0;font-size:13px;}
+.ana-notes ul {padding:0;list-style:none;line-height:18px;}
+
+@media (max-width:1099px) {.ana-grid {grid-template-columns:minmax(0,1fr);}}
+
+@media (max-width:767px) {
+  .ana-wide {display:none;}
+  .ana-narrow {display:block;}
+  .ana-header {align-items:stretch;}
+  .ana-header .page-actions {flex:1 0 100%;min-height:var(--ctl-tool);}
+  .ana-controls {flex:1;}
+  .ana-period {flex:1 0 100%;}
+  .ana-period .select {flex:1;min-width:0;font-size:16px;}
+  .ana-dates {order:1;margin-left:auto;}
+  .is-dense .ana-col-text {visibility:hidden;}
+  .ana-sort {margin-left:auto;font-size:16px;}
+  .ana .tab-panel, .ana-grid, .ana-stack {gap:12px;}
+  .ana-card {padding:12px 12px 8px;}
+  .ana-legend {margin-left:0;}
+  .ana-behind > summary {padding-block:12px;}
+  .ana-table :is(th,td) {height:40px;}
+  .ana-people li {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 8px;min-height:60px;padding:8px 0;}
+  .ana-people .row-menu {grid-column:2;grid-row:1 / 3;align-self:center;}
+  .ana-people li .ana-seen {grid-row:2;margin-inline:32px 0;}
+  .ana-switches .segment {padding:0 7px;}
+  .ana-switches .segmented {max-width:100%;overflow-x:auto;scrollbar-width:none;}
+  .ana-list .row-menu-btn, .ana-people .row-menu-btn {width:40px;height:40px;}
+}

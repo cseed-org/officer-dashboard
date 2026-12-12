@@ -38,7 +38,7 @@ export function FunnelChart({ steps, label }: { steps: { label: string; value: n
  * The figure's rendered width, so a chart draws at its real size: it reflows when its panel
  * is resized or opened as a page, at a fixed height and spec text size, instead of zooming.
  */
-function useWidth(fallback: number) {
+export function useWidth(fallback: number) {
   const ref = useRef<HTMLElement>(null);
   const [w, setW] = useState(fallback);
   useEffect(() => {
