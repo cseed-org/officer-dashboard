@@ -262,7 +262,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
                 : 'The last Google Calendar sync failed, so recent changes may not have reached invitees.'}{' '}
               {can(me, 'manage_connections') ? (
                 <a href="/settings#org-calendar" data-google-settings>
-                  {sync.connected ? 'Check it in Advanced settings →' : 'Connect it in Advanced settings →'}
+                  {sync.connected ? 'Check it in Google accounts →' : 'Connect it in Google accounts →'}
                 </a>
               ) : sync.connected ? (
                 'If it keeps happening, tell someone with Manage connections.'
