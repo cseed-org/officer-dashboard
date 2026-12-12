@@ -9,7 +9,8 @@ import { api, ApiCallError, fieldErrors, type ResponseOf } from '../../lib/api/c
 import type { AttendanceKept, CurrentUser, ErasedVisit, Member, MemberAccount, MemberAlum, MemberRemoval, PastRemoval } from '../../lib/contracts';
 import { fmtDate, fmtDateTime } from '../../lib/format';
 import { can } from '../../lib/session';
-import { useHeldOpen } from '../components/Drawer';
+import { DrawerBody, DrawerFoot, useHeldOpen } from '../components/Drawer';
+import { Fold, Folds } from '../components/Fold';
 import { describe, Field } from '../components/kit';
 import { RowMenu, type MenuItem } from '../components/people';
 import { PersonFacts, PersonSection } from '../components/PersonDrawer';
@@ -289,7 +290,7 @@ export function useMemberAdmin(
         onUnsure={on.onChanged}
         onDone={(r) =>
           finish({
-            text: `${asking.who.name} is permanently deleted. ${r === LOST ? 'The connection dropped before the details came back: check Officers for an account that stays on.' : `${wentOff(r.accounts)}${r.access.message}${left(r.attendanceKept ?? [])}`}`,
+            text: `${asking.who.name} is permanently deleted. ${r === LOST ? 'The connection dropped before the details came back: check Officers for an account that is still on.' : `${wentOff(r.accounts)}${r.access.message}${left(r.attendanceKept ?? [])}`}`,
           })
         }
       />
@@ -354,18 +355,13 @@ function ReadFailures({ reads, busy }: { reads: Read<unknown>[]; busy: boolean }
 }
 
 /** The list an officer checks first: a row can be filed under the wrong person, and Delete is for good. */
-function ErasedVisits({ list: { state, error }, changed }: { list: ReturnType<typeof useErased>; changed: boolean }) {
+function ErasedVisits({ list: { state, error }, past }: { list: ReturnType<typeof useErased>; past: boolean }) {
   if (error) return null;
   if (!state) return <p role="status">Looking up their past events…</p>;
   const { erased, kept } = state;
   return (
     <section class="members-erased" aria-labelledby="member-erased-head" data-erased-visits>
-      {changed && (
-        <p class="notice notice--attention" data-list-changed>
-          This list has changed. Check it, then confirm again.
-        </p>
-      )}
-      <h4 id="member-erased-head">Erased from past events ({erased.length})</h4>
+      <h3 id="member-erased-head">Erased from past events ({erased.length})</h3>
       {erased.length ? (
         <>
           <p class="muted small">Check the names. If a row is someone else’s, cancel, take that email off this member’s record, then come back.</p>
@@ -389,17 +385,18 @@ function ErasedVisits({ list: { state, error }, changed }: { list: ReturnType<ty
       )}
       {kept.length > 0 && (
         <>
-          <h4>Left as they are</h4>
+          <h3>Left as they are</h3>
           <ul class="members-kept">
             {kept.map((k) => (
               <li key={`${k.email} ${k.reason}`} class="small">
-                {k.email || 'No email'} ({counted(k)}): {KEPT_WHY[k.reason]}
+                {k.names.join(', ') || 'No name'} · {k.email || 'No email'} ({counted(k)}): {KEPT_WHY[k.reason]}
                 {KEPT_DO[k.reason]}
               </li>
             ))}
           </ul>
         </>
       )}
+      {past && <p class="muted small members-unknown">Their name and emails are already erased here, so a guest, survey answer, host, waiting file or audit log entry that isn’t filed under them can’t be found or listed.</p>}
     </section>
   );
 }
@@ -416,17 +413,8 @@ const useFresh = (who: Subject) =>
 function Who({ who }: { who: Subject }) {
   const m = who.member;
   return (
-    <p class="members-who" data-member-who>
-      {m ? (
-        <>
-          <span>{m.uw_email || m.personal_email || m.cs_email || 'No email'}</span>
-          <span class="muted small">
-            Joined {day(m.join_date)} · ID {who.id}
-          </span>
-        </>
-      ) : (
-        <span class="muted small">ID {who.id}</span>
-      )}
+    <p class="members-who small" data-member-who>
+      {m && `${m.uw_email || m.personal_email || m.cs_email || 'No email'} · Joined ${day(m.join_date)} · `}ID {who.id}
     </p>
   );
 }
@@ -446,17 +434,22 @@ function AccountLines({ fresh: { state, error } }: { fresh: ReturnType<typeof us
   );
 }
 
-/** Kept in view, also when what is above it grows: a long dialog would hide it. */
-function Failure({ children }: { children: string }) {
-  const ref = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
-    if (children) ref.current?.scrollIntoView({ block: 'nearest' });
-  });
-  return children ? (
-    <p ref={ref} class="notice notice--negative" role="alert">
+/** A dialog's buttons, always in view under the part that scrolls, with what went wrong above them. */
+function Foot({ error, busy, onClose, children, action }: { error: string; busy: boolean; onClose: () => void; children?: ComponentChildren; action: ComponentChildren }) {
+  return (
+    <DrawerFoot>
       {children}
-    </p>
-  ) : null;
+      {error && (
+        <p class="notice notice--negative" role="alert">
+          {error}
+        </p>
+      )}
+      <button type="button" class="btn" disabled={busy} onClick={onClose}>
+        Cancel
+      </button>
+      {action}
+    </DrawerFoot>
+  );
 }
 
 /** A dialog for one change to a member. onUnsure: the answer was lost and nobody can tell what happened. */
@@ -491,33 +484,33 @@ function RemoveDialog({ who, onClose, onUnsure, onDone }: ActionProps<MemberRemo
     }
   }
   return (
-    <ConfirmDialog label={`Remove ${who.name}`} busy={busy} onClose={onClose}>
-      <div class="stack">
-        <h3 tabIndex={-1}>Remove {who.name}?</h3>
-        <Who who={who} />
+    <ConfirmDialog label={`Remove ${who.name}`} title={`Remove ${who.name}?`} who={who} busy={busy} onClose={onClose}>
+      <DrawerBody>
         <ul class="members-consequences">
           <li>Their membership record is deleted from Cloudflare D1 now.</li>
           <AccountLines fresh={fresh} />
           <li>Their past events and history are kept, and you find them under Show removed.</li>
           <li>You can undo this for 30 days. After that the saved copy is erased.</li>
         </ul>
+        <ReadFailures reads={[fresh]} busy={busy} />
+      </DrawerBody>
+      <Foot
+        error={error}
+        busy={busy}
+        onClose={onClose}
+        action={
+          <button type="button" class="btn btn--primary" disabled={busy || !fresh.state || (!!again && !both)} onClick={go}>
+            {busy ? 'Removing…' : 'Remove'}
+          </button>
+        }
+      >
         {again && (
           <label class="members-again">
             <input type="checkbox" checked={both} disabled={busy} onChange={(e) => setBoth(e.currentTarget.checked)} />
             <span>They registered again on {day(again)}. Remove that new registration too. Undo brings back the earlier details, not the new ones.</span>
           </label>
         )}
-        <ReadFailures reads={[fresh]} busy={busy} />
-        <Failure>{error}</Failure>
-        <div class="action-row">
-          <button type="button" class="btn btn--primary" disabled={busy || !fresh.state || (!!again && !both)} onClick={go}>
-            {busy ? 'Removing…' : 'Remove'}
-          </button>
-          <button type="button" class="btn" disabled={busy} onClick={onClose}>
-            Cancel
-          </button>
-        </div>
-      </div>
+      </Foot>
     </ConfirmDialog>
   );
 }
@@ -539,26 +532,25 @@ function UndoDialog({ who, again, onClose, onUnsure, onDone }: ActionProps<void>
     }
   }
   return (
-    <ConfirmDialog label={`Undo removing ${who.name}`} busy={busy} onClose={onClose}>
-      <div class="stack">
-        <h3 tabIndex={-1}>Undo removing {who.name}?</h3>
-        <Who who={who} />
+    <ConfirmDialog label={`Undo removing ${who.name}`} title={`Undo removing ${who.name}?`} who={who} busy={busy} onClose={onClose}>
+      <DrawerBody>
         <p>They registered again on {day(again)}, so Cloudflare already has a newer record for them.</p>
         <ul class="members-consequences">
           <li>The details from their new registration are kept.</li>
           <li>Their earlier form answers are put back, and so is an officer account this removal turned off.</li>
           <li>The earlier details saved here, such as the email above, are erased. Copy anything you need first.</li>
         </ul>
-        <Failure>{error}</Failure>
-        <div class="action-row">
+      </DrawerBody>
+      <Foot
+        error={error}
+        busy={busy}
+        onClose={onClose}
+        action={
           <button type="button" class="btn btn--primary" disabled={busy} onClick={go}>
             {busy ? 'Undoing…' : 'Undo and keep the new details'}
           </button>
-          <button type="button" class="btn" disabled={busy} onClick={onClose}>
-            Cancel
-          </button>
-        </div>
-      </div>
+        }
+      />
     </ConfirmDialog>
   );
 }
@@ -583,24 +575,27 @@ function AlumDialog({ who, onClose, onDone }: Omit<ActionProps<void>, 'onUnsure'
     }
   }
   return (
-    <ConfirmDialog label={`Clear potential alum for ${who.name}`} busy={busy} onClose={onClose}>
-      <div class="stack">
-        <h3 tabIndex={-1}>Clear potential alum for {who.name}?</h3>
-        <Who who={who} />
+    <ConfirmDialog label={`Clear potential alum for ${who.name}`} title={`Clear potential alum for ${who.name}?`} who={who} busy={busy} onClose={onClose}>
+      <DrawerBody>
         <p>Their name is kept only for this mark, so clearing it erases the name for good. Their ID stays on this list.</p>
-        <Failure>{error}</Failure>
-        <div class="action-row">
+      </DrawerBody>
+      <Foot
+        error={error}
+        busy={busy}
+        onClose={onClose}
+        action={
           <button type="button" class="btn btn--danger" disabled={busy} onClick={go}>
             {busy ? 'Clearing…' : 'Clear the mark and erase the name'}
           </button>
-          <button type="button" class="btn" disabled={busy} onClick={onClose}>
-            Cancel
-          </button>
-        </div>
-      </div>
+        }
+      />
     </ConfirmDialog>
   );
 }
+
+/** The list on screen is another one now. A refusal because of that says so itself. */
+const LIST_CHANGED = 'The list has changed. Check it, then confirm again.';
+const saysChanged = (error: string) => error.includes('Check the new list');
 
 const squash = (s: string) => s.trim().replace(/\s+/g, ' ');
 
@@ -614,9 +609,11 @@ function DeleteDialog({ who, onClose, onUnsure, onDone }: ActionProps<ResponseOf
   const [seen, setSeen] = useState('');
   const [changed, setChanged] = useState(false);
   const list = visits.state?.fingerprint;
+  const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
     if (!list) return;
     if (seen && seen !== list) {
+      form.current?.querySelector('[data-erased-visits]')?.scrollIntoView({ block: 'start' });
       setChanged(true);
       setTyped('');
       setBoth(false);
@@ -634,6 +631,7 @@ function DeleteDialog({ who, onClose, onUnsure, onDone }: ActionProps<ResponseOf
   async function go() {
     if (!ready || !list || busy) return;
     setBusy(true);
+    setChanged(false);
     setError('');
     setIssue('');
     try {
@@ -657,52 +655,65 @@ function DeleteDialog({ who, onClose, onUnsure, onDone }: ActionProps<ResponseOf
     }
   }
   return (
-    <ConfirmDialog label={`Permanently delete ${name}`} busy={busy} onClose={onClose}>
+    <ConfirmDialog label={`Permanently delete ${name}`} title={`Permanently delete ${name}?`} who={who} busy={busy} onClose={onClose}>
       <form
-        class="stack"
+        ref={form}
+        class="drawer-form"
         onSubmit={(e) => {
           e.preventDefault();
           void go();
         }}
       >
-        <h3 tabIndex={-1}>Permanently delete {name}?</h3>
-        <Who who={who} />
-        <ul class="members-consequences">
-          {who.member && <li>Their membership record and form answers are erased from Cloudflare D1 and from this dashboard.</li>}
-          <li>Past event attendance stays in the totals, without their name or email.</li>
-          {who.member && <AccountLines fresh={fresh} />}
-          <li>What stays: an officer account and its history, calendar invitations already sent, backups until they expire, and any external contact, donor or Launchpad account with the same email. A guest with their name under an email the dashboard doesn’t know is theirs also stays.</li>
-          {!who.member && <li>Their name and emails are already erased here, so a guest, host or audit log entry that isn’t filed under them can’t be found or listed.</li>}
-          <li>Reading the same event from Luma again doesn’t bring them back. Importing an old guest list, a second Luma listing of an event or a survey can add them again.</li>
-        </ul>
-        <ReadFailures reads={[visits, fresh]} busy={busy} />
-        <ErasedVisits list={visits} changed={changed} />
-        <p class="notice notice--attention">This can’t be undone.{who.member && ' To keep 30 days to change your mind, use Remove instead.'}</p>
-        {again && (
-          <label class="members-again">
-            <input type="checkbox" checked={both} disabled={busy} onChange={(e) => setBoth(e.currentTarget.checked)} />
-            <span>They registered again on {day(again)}. Delete that new registration too.</span>
-          </label>
-        )}
-        <Field id="member-delete-name" label={<>Type “{name}” to confirm</>} error={issue}>
-          <input class="input" {...describe('member-delete-name', issue)} value={typed} autocomplete="off" spellcheck={false} disabled={busy} onInput={(e) => setTyped(e.currentTarget.value)} />
-        </Field>
-        <Failure>{error}</Failure>
-        <div class="action-row">
-          <button type="submit" class="btn btn--danger" disabled={busy || !ready}>
-            {busy ? 'Deleting…' : 'Delete permanently'}
-          </button>
-          <button type="button" class="btn" disabled={busy} onClick={onClose}>
-            Cancel
-          </button>
-        </div>
+        <DrawerBody>
+          <ul class="members-consequences">
+            <li>Erased: {who.member ? 'their membership record, their form answers and everything listed below' : 'everything listed below'}.</li>
+            <li>Past attendance stays in the totals, without their name.</li>
+            {fresh.state?.accounts.map((a) => (
+              <li key={a.id} data-account={a.state}>
+                {accountLine(a)}
+              </li>
+            ))}
+          </ul>
+          <ReadFailures reads={[visits, fresh]} busy={busy} />
+          <ErasedVisits list={visits} past={!who.member} />
+          <Folds>
+            <Fold id="member-delete-more" title="What stays, and what can add them again" summary="">
+              <p>What stays: an officer account and its history, calendar invitations already sent, backups until they expire, and any external contact, donor or Launchpad account with the same email. A guest with their name under an email the dashboard doesn’t know is theirs also stays.</p>
+              <p>Reading the same event from Luma again doesn’t bring them back. Importing an old guest list, a second Luma listing of an event or a survey can add them again.</p>
+            </Fold>
+          </Folds>
+        </DrawerBody>
+        <Foot
+          error={[error, changed && !saysChanged(error) && LIST_CHANGED].filter(Boolean).join(' ')}
+          busy={busy}
+          onClose={onClose}
+          action={
+            <button type="submit" class="btn btn--danger" disabled={busy || !ready}>
+              {busy ? 'Deleting…' : 'Delete permanently'}
+            </button>
+          }
+        >
+          <p class="notice notice--attention">This can’t be undone.{who.member && ' To keep 30 days to change your mind, use Remove instead.'}</p>
+          {again && (
+            <label class="members-again">
+              <input type="checkbox" checked={both} disabled={busy} onChange={(e) => setBoth(e.currentTarget.checked)} />
+              <span>They registered again on {day(again)}. Delete that new registration too.</span>
+            </label>
+          )}
+          <Field id="member-delete-name" label={<>Type “{name}” to confirm</>} error={issue}>
+            <input class="input" {...describe('member-delete-name', issue)} value={typed} autocomplete="off" spellcheck={false} disabled={busy} onInput={(e) => setTyped(e.currentTarget.value)} />
+          </Field>
+        </Foot>
       </form>
     </ConfirmDialog>
   );
 }
 
-// This modal stacks above the detail drawer; the drawer continues to own scroll lock.
-export function ConfirmDialog({ label, children, onClose, busy }: { label: string; busy: boolean; children: ComponentChildren; onClose: () => void }) {
+/**
+ * This modal stacks above the detail drawer; the drawer continues to own scroll lock. With
+ * `title` it has the record pop-up's header, and the children draw DrawerBody and DrawerFoot.
+ */
+export function ConfirmDialog({ label, title, who, children, onClose, busy }: { label: string; title?: string; who?: Subject; busy: boolean; children: ComponentChildren; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const held = useHeldOpen(ref, busy);
   useEffect(() => {
@@ -710,7 +721,7 @@ export function ConfirmDialog({ label, children, onClose, busy }: { label: strin
     if (!d) return;
     const opener = document.activeElement as HTMLElement | null;
     d.showModal();
-    d.querySelector<HTMLElement>('h3')?.focus();
+    d.querySelector<HTMLElement>('h2, h3')?.focus();
     return () => {
       d.close();
       if (opener?.isConnected) opener.focus();
@@ -719,7 +730,7 @@ export function ConfirmDialog({ label, children, onClose, busy }: { label: strin
   return (
     <dialog
       ref={ref}
-      class="dialog"
+      class={title ? 'dialog is-popup member-dialog' : 'dialog'}
       aria-label={label}
       onCancel={(event) => {
         if (busy) event.preventDefault();
@@ -730,7 +741,19 @@ export function ConfirmDialog({ label, children, onClose, busy }: { label: strin
       }}
     >
       <div class="dialog-inner">
-        <div class="dialog-body">{children}</div>
+        {title ? (
+          <>
+            <header class="drawer-head">
+              <div class="drawer-heading">
+                <h2 tabIndex={-1}>{title}</h2>
+                {who && <Who who={who} />}
+              </div>
+            </header>
+            {children}
+          </>
+        ) : (
+          <div class="dialog-body">{children}</div>
+        )}
       </div>
     </dialog>
   );

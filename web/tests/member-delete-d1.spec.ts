@@ -64,7 +64,7 @@ test('Delete erases the list the officer approved, and asks again when it change
   const list = dialog.locator('[data-erased-visits]');
   await expect(list.getByRole('heading', { name: 'Erased from past events (1)' })).toBeVisible();
   await expect(list.getByRole('listitem').first()).toContainText(`Zelda ${last} · ${mail}`);
-  await expect(list.locator('.members-kept')).toContainText(`other-${stamp}@mail.example (1 row): a guest with the same name, and nobody has said if it is them.`);
+  await expect(list.locator('.members-kept')).toContainText(`Zelda ${last} · other-${stamp}@mail.example (1 row): a guest with the same name, and nobody has said if it is them.`);
 
   // Another event comes in while the officer reads the list.
   await call(page, 'POST', '/api/events/import', { event: `evt-b${stamp}`, name: two, day: day(12), rows: `${head}g4-${stamp},Zelda ${last},${mail},approved\n` });
@@ -75,7 +75,7 @@ test('Delete erases the list the officer approved, and asks again when it change
   await expect(dialog.getByRole('alert')).toContainText('Nothing was deleted: what Delete erases on past events has changed');
   await expect(list.getByRole('heading', { name: 'Erased from past events (2)' })).toBeVisible();
   await expect(list).toContainText(two);
-  await expect(dialog.locator('[data-list-changed]')).toBeVisible();
+  await expect(dialog.getByText(/changed/)).toHaveCount(1);
   await expect(dialog.getByRole('alert')).toBeInViewport({ ratio: 0.9 });
   await expect(typed).toHaveValue('');
   await expect(go).toBeDisabled();

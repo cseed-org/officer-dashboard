@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { devLogin, devLoginOwner, overflow, ownerLoginAvailable, THEMES, useTheme } from './helpers';
 
 /**
@@ -30,6 +30,8 @@ interface StandInOptions {
   noDetail?: string;
   /** Their officer accounts have no sign-in email, so no Cloudflare access. */
   noAccess?: boolean;
+  /** No officer account has one of their emails. */
+  noAccount?: boolean;
 }
 
 /** What happens to the next action: the connection drops before or after the server did it. */
@@ -50,7 +52,7 @@ async function standIn(page: Page, opts: StandInOptions = {}) {
   const fingerprint = () => `list of ${state.erased.length}`;
   // Ada is an officer; Bo's account stays on, because another member record has the same email.
   const accounts = (id: string) =>
-    id === 'm-ada'
+    opts.noAccount ? [] : id === 'm-ada'
       ? [{ id: 'u-ada', name: 'Ada Officer', email: 'ada.seed@uw.example', state: removed.has(id) ? 'off' : 'on', access: !opts.noAccess }]
       : [{ id: 'u-bo', name: 'Bo Officer', email: 'bo.seed@uw.example', state: 'shared', access: true }];
   const access = { state: 'queued', message: 'Cloudflare: queued. The Access sync removes them on its next run.' };
@@ -148,12 +150,12 @@ for (const theme of THEMES) {
         ...[24, 23, 22, 21].map((n) => visit(n)),
       ],
       kept: [
-        { email: 'typo@home.example', name: '', rows: 2, reason: 'other_name' },
-        { email: 'shared@home.example', name: '', rows: 1, reason: 'in_use' },
-        { email: 'older@home.example', name: '', rows: 3, reason: 'earlier_removal' },
-        { email: 'maybe@home.example', name: 'Ada Seed', rows: 1, reason: 'unanswered' },
-        { email: 'other@home.example', name: 'Ada Seed', rows: 2, reason: 'same_name' },
-        { email: 'log@home.example', name: 'Ada Seed', rows: 1, reason: 'audit_log' },
+        { email: 'typo@home.example', names: ['Grace Typo'], rows: 2, reason: 'other_name' },
+        { email: 'shared@home.example', names: ['Kiki Kid', 'Tess Twin'], rows: 2, reason: 'in_use' },
+        { email: 'older@home.example', names: [], rows: 3, reason: 'earlier_removal' },
+        { email: 'maybe@home.example', names: ['Ada Seed'], rows: 1, reason: 'unanswered' },
+        { email: 'other@home.example', names: ['Ada Seed'], rows: 2, reason: 'same_name' },
+        { email: 'log@home.example', names: ['Ada Seed'], rows: 1, reason: 'audit_log' },
       ],
     });
     const shot = (name: string) => page.screenshot({ path: info.outputPath(`${name}-${theme}.png`), animations: 'disabled' });
@@ -224,6 +226,14 @@ for (const theme of THEMES) {
     await dialog.getByLabel('Type “Ada Seed” to confirm').fill('ada seed');
     await expect(go).toBeDisabled();
     await dialog.getByLabel('Type “Ada Seed” to confirm').fill('Ada Seed');
+    // Two short lines and the account, which needs an action. The full text is folded away.
+    await expect(dialog.locator('.members-consequences').getByRole('listitem')).toHaveText([
+      'Erased: their membership record, their form answers and everything listed below.',
+      'Past attendance stays in the totals, without their name.',
+      'Ada Officer’s officer account (ada.seed@uw.example) is turned off and its Cloudflare access is revoked.',
+    ]);
+    const more = dialog.getByRole('button', { name: 'What stays, and what can add them again' });
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
     await expect(dialog).toContainText('What stays: an officer account and its history, calendar invitations already sent, backups until they expire');
     await expect(dialog).toContainText('A guest with their name under an email the dashboard doesn’t know is theirs also stays.');
     await expect(dialog).toContainText('Importing an old guest list, a second Luma listing of an event or a survey can add them again.');
@@ -234,6 +244,9 @@ for (const theme of THEMES) {
     await expect(erased.getByRole('listitem').nth(1)).toContainText('Ada Seed, A. Seed · ada.seed@uw.example, ada@home.example');
     await expect(erased.getByRole('listitem').nth(2)).toContainText('Grace Seedling · ada.seed@uw.exampleDifferent name');
     await expect(erased.getByRole('listitem').nth(3)).toContainText('Oct 25, 2026 · Survey answer');
+    // Whoever stays is named, with the address and the number of rows.
+    await expect(erased.locator('.members-kept')).toContainText('Kiki Kid, Tess Twin · shared@home.example (2 rows): someone else has that email now.');
+    await expect(erased.locator('.members-kept')).toContainText('No name · older@home.example (3 rows)');
     await expect(erased.locator('.members-kept')).toContainText('maybe@home.example (1 row): a guest with the same name, and nobody has said if it is them. If it is, cancel and answer “It\'s them” under Needs review first.');
     await expect(erased.locator('.members-kept')).toContainText('other@home.example (2 rows): their name, under an email the dashboard doesn’t know is theirs. If it is, cancel and put that email on their record first.');
     await expect(erased.locator('.members-kept')).toContainText('log@home.example (1 audit log entry): their name, in an entry about someone else.');
@@ -241,12 +254,15 @@ for (const theme of THEMES) {
     await shot('delete');
     await erased.evaluate((el) => el.scrollIntoView());
     await shot('delete-events');
+    await more.click();
+    await expect(dialog.getByText('What stays: an officer account and its history')).toBeInViewport();
+    await shot('delete-more');
     expect(await overflow(page)).toEqual([]);
     await go.click();
     await expect(result).toContainText('Ada Seed is permanently deleted. Ada Officer’s officer account is off. No Cloudflare access to revoke.');
     // What Delete left alone is said, with the email and the count.
     await expect(result).toContainText('2 past event rows under typo@home.example were left: another person’s name is on that email.');
-    await expect(result).toContainText('1 past event row under shared@home.example was left: someone else has that email now.');
+    await expect(result).toContainText('2 past event rows under shared@home.example were left: someone else has that email now.');
     await expect(result).toContainText('3 past event rows under older@home.example were left: another removed member has that email. If that is the same person, delete that one too.');
     await expect(result).toContainText('1 audit log entry under log@home.example was left');
     await shot('deleted-notice');
@@ -292,6 +308,84 @@ test('Delete waits for the list of past events', async ({ page }) => {
   await expect(dialog).toContainText('No past events are listed under their name or email.');
   await expect(dialog.getByRole('button', { name: 'Delete permanently' })).toBeEnabled();
   expect(api.calls).toEqual([]);
+});
+
+/** Scrolls everything in a dialog that can scroll to its start or end, and says how many parts that is. */
+const scrollAll = (dialog: Locator, to: 'start' | 'end') =>
+  dialog.evaluate((d, to) => {
+    const parts = [d, ...d.querySelectorAll('*')].filter((el) => el.scrollHeight > el.clientHeight + 1 && ['auto', 'scroll'].includes(getComputedStyle(el).overflowY));
+    for (const el of parts) el.scrollTop = to === 'end' ? el.scrollHeight : 0;
+    return parts.length;
+  }, to);
+
+/** The title and the buttons are on screen, wherever the dialog is scrolled to. */
+async function expectPinned(dialog: Locator, texts: string[], go: string) {
+  const cancel = dialog.getByRole('button', { name: 'Cancel' });
+  const action = dialog.getByRole('button', { name: go, exact: true });
+  const check = async () => {
+    for (const part of [dialog.getByRole('heading').first(), ...texts.map((t) => dialog.getByText(t)), cancel, action]) await expect(part).toBeInViewport({ ratio: 1 });
+  };
+  await check();
+  const parts = await scrollAll(dialog, 'end');
+  await check();
+  await scrollAll(dialog, 'start');
+  // Cancel first, the action at the right edge.
+  const [box, left, right] = [await dialog.boundingBox(), await cancel.boundingBox(), await action.boundingBox()];
+  expect(left!.x).toBeLessThan(right!.x);
+  expect(box!.x + box!.width - right!.x - right!.width).toBeLessThan(24);
+  return parts;
+}
+
+for (const theme of THEMES) {
+  test(`The buttons stay on screen however long the list is · ${theme}`, async ({ page }, info) => {
+    test.skip(!ownerLoginAvailable, 'needs the owner sign-in');
+    await useTheme(page, theme);
+    await devLoginOwner(page);
+    const full = page.viewportSize()!;
+    const visit = (n: number) => ({ eventId: `ev-${n}`, eventName: `Evening ${n}`, startsAt: '2026-10-24T18:00:00-07:00', kind: 'guest', names: ['Ada Seed'], emails: ['ada.seed@uw.example'], otherName: false });
+    for (const rows of [0, 4, 24]) {
+      await page.unrouteAll();
+      await standIn(page, { erased: Array.from({ length: rows }, (_, n) => visit(n)) });
+      // The short one leaves what a phone has above its keyboard.
+      for (const height of [full.height, 430]) {
+        await page.setViewportSize({ width: full.width, height });
+        await page.goto('/members');
+        await menu(page, 'Ada Seed', 'Delete permanently…');
+        const dialog = page.getByRole('dialog', { name: 'Permanently delete Ada Seed' });
+        await expect(dialog).toContainText(`Erased from past events (${rows})`);
+        await expect(dialog.locator('[data-account="on"]')).toBeVisible();
+        await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+        const parts = await expectPinned(dialog, ['This can’t be undone.', 'Type “Ada Seed” to confirm'], 'Delete permanently');
+        expect(parts).toBeLessThanOrEqual(1);
+        if (rows === 24) expect(parts).toBe(1);
+        await page.screenshot({ path: info.outputPath(`rows-${rows}-${height === 430 ? 'short' : 'full'}-${theme}.png`), animations: 'disabled' });
+        expect(await overflow(page)).toEqual([]);
+      }
+    }
+    await page.unrouteAll();
+    await standIn(page, { again: true });
+    await page.goto('/members');
+    await menu(page, 'Ada Seed', 'Remove…');
+    await expectPinned(page.getByRole('dialog', { name: 'Remove Ada Seed' }), [], 'Remove');
+    await page.screenshot({ path: info.outputPath(`remove-short-${theme}.png`), animations: 'disabled' });
+    await page.keyboard.press('Escape');
+    await page.getByLabel('Show removed').check();
+    await menu(page, 'Bo Seed', 'Undo removal…');
+    await expectPinned(page.getByRole('dialog', { name: 'Undo removing Bo Seed' }), [], 'Undo and keep the new details');
+    await page.screenshot({ path: info.outputPath(`undo-short-${theme}.png`), animations: 'disabled' });
+  });
+}
+
+test('Delete has no line about an officer account when there is none', async ({ page }) => {
+  test.skip(!ownerLoginAvailable, 'needs the owner sign-in');
+  await devLoginOwner(page);
+  await standIn(page, { noAccount: true });
+  await page.goto('/members');
+  await menu(page, 'Ada Seed', 'Delete permanently…');
+  const dialog = page.getByRole('dialog', { name: 'Permanently delete Ada Seed' });
+  await dialog.getByLabel('Type “Ada Seed” to confirm').fill('Ada Seed');
+  await expect(dialog.getByRole('button', { name: 'Delete permanently' })).toBeEnabled();
+  await expect(dialog.locator('.members-consequences').getByRole('listitem')).toHaveCount(2);
 });
 
 /** An action that waits for `release`, and then fails. */
@@ -390,7 +484,7 @@ test('When the answer is lost, the dialog says what happened', async ({ page }) 
   await expect(dialog.getByRole('alert')).toContainText(unsure);
   api.state.lose = 'after';
   await dialog.getByRole('button', { name: 'Delete permanently' }).click();
-  await expect(result).toContainText('Ada Seed is permanently deleted.');
+  await expect(result).toContainText('Ada Seed is permanently deleted. The connection dropped before the details came back: check Officers for an account that is still on.');
   await expect(row(page, 'm-ada')).toHaveCount(0);
 });
 
@@ -403,7 +497,7 @@ test('A lost answer about a past removal goes by the list', async ({ page }) => 
   await page.getByLabel('Show removed').check();
   await menu(page, 'm-old', 'Delete permanently…');
   const dialog = page.getByRole('dialog', { name: 'Permanently delete m-old' });
-  await expect(dialog).toContainText('Their name and emails are already erased here');
+  await expect(dialog).toContainText('Their name and emails are already erased here, so a guest, survey answer, host, waiting file or audit log entry that isn’t filed under them can’t be found or listed.');
   api.state.lose = 'before';
   await dialog.getByLabel('Type “m-old” to confirm').fill('m-old');
   await dialog.getByRole('button', { name: 'Delete permanently' }).click();
@@ -417,7 +511,8 @@ test('A changed list needs a new confirmation', async ({ page }) => {
   test.skip(!ownerLoginAvailable, 'needs the owner sign-in');
   await devLoginOwner(page);
   const visit = (name: string) => ({ eventId: name, eventName: name, startsAt: '2026-10-24T18:00:00-07:00', kind: 'guest', names: ['Ada Seed'], emails: ['ada.seed@uw.example'], otherName: false });
-  const api = await standIn(page, { erased: [visit('Evening one')] });
+  const many = Array.from({ length: 20 }, (_, n) => visit(`Evening number ${n}`));
+  const api = await standIn(page, { erased: [visit('Evening one'), ...many] });
   await page.goto('/members');
   await menu(page, 'Ada Seed', 'Delete permanently…');
   const dialog = page.getByRole('dialog', { name: 'Permanently delete Ada Seed' });
@@ -425,11 +520,17 @@ test('A changed list needs a new confirmation', async ({ page }) => {
   const typed = dialog.getByLabel('Type “Ada Seed” to confirm');
   await typed.fill('Ada Seed');
   await expect(dialog).toContainText('Evening one');
-  api.state.erased = [visit('Evening one'), visit('Evening two')];
+  await scrollAll(dialog, 'end');
+  api.state.erased = [visit('Evening two'), visit('Evening one'), ...many];
   await go.click();
   await expect(dialog.getByRole('alert')).toContainText(CHANGED);
   await expect(dialog.locator('[data-erased-visits]')).toContainText('Evening two');
-  await expect(dialog.locator('[data-list-changed]')).toContainText('This list has changed. Check it, then confirm again.');
+  // It is said once, and the list starts at the top.
+  await expect(dialog.getByRole('alert')).toHaveCount(1);
+  await expect(dialog.getByText(/changed/)).toHaveCount(1);
+  const start = () => dialog.evaluate((d) => Math.round(d.querySelector('#member-erased-head')!.getBoundingClientRect().top - d.querySelector('.drawer-body')!.getBoundingClientRect().top));
+  await expect.poll(start).toBeLessThan(24);
+  expect(await start()).toBeGreaterThanOrEqual(0);
   await expect(dialog.getByRole('alert')).toBeInViewport({ ratio: 0.9 });
   await expect(typed).toHaveValue('');
   await expect(go).toBeDisabled();
@@ -439,6 +540,7 @@ test('A changed list needs a new confirmation', async ({ page }) => {
   api.state.erased = [visit('Evening three')];
   await go.click();
   await expect(dialog.locator('[data-erased-visits]')).toContainText('Evening three');
+  await expect(dialog.getByRole('alert')).toHaveText('Cloudflare D1 did not answer. The list has changed. Check it, then confirm again.');
   await expect(typed).toHaveValue('');
   api.state.refuse = '';
   await typed.fill('Ada Seed');
