@@ -17,7 +17,7 @@ import { ErrorState } from '../components/states';
 import { TimezonePendingNotice } from '../components/TimezonePendingNotice';
 import { markGreetingSignedOut } from '../views/home/browserGreeting';
 import { BarContext, type SettingsForm, type Step } from './form';
-import { onSettingsPage, phone, type SettingsHistory } from './history';
+import { onSettingsPage, phone, type BackHold, type SettingsHistory } from './history';
 import { lastPanel, saveLastPanel } from './last';
 import { SettingsPanelBody } from './panels';
 import { PlaceContext, reveal, type PanelPlace } from './place';
@@ -30,8 +30,8 @@ export interface SettingsDialogProps {
   epoch: number;
   request: SettingsRequest;
   moves: SettingsHistory;
-  /** Filled in here: what Back asks before it is let go (history.ts). */
-  hold: { current: (() => string | null) | null };
+  /** Filled in here: what Back asks before it is let go. */
+  hold: { current: BackHold | null };
   /** `then`: where to go once it is closed. */
   onClose: (then?: () => void) => void;
   onReplayIntro: () => Promise<void>;
@@ -118,7 +118,16 @@ export function SettingsDialog({ me, epoch, request, moves, hold: backHold, onCl
   const dirty = () => !!stepRef.current || forms.current.size > 0 || drafts().length > 0;
   const showBar = bar.open || held > 0;
   const point = () => setHeld((n) => n + 1);
+  /** The panel's own pop-up (Add officer, Create token, a question before removing something). */
+  const popup = () => ref.current?.querySelector<HTMLDialogElement>('dialog:modal') ?? null;
+  /** The way Escape does: with something typed in it, it asks (Drawer). True when it is gone. */
+  const closePopup = (d: HTMLDialogElement) => {
+    if (!d.querySelector('dialog:modal') && d.dispatchEvent(new Event('cancel', { cancelable: true }))) d.close();
+    return !d.open;
+  };
   const hold = () => {
+    const over = popup();
+    if (over && !closePopup(over)) return;
     moves.toPanel();
     point();
   };
@@ -128,10 +137,19 @@ export function SettingsDialog({ me, epoch, request, moves, hold: backHold, onCl
   leaveRef.current = leave;
   /** The address of the page underneath, or of the open panel on the Settings page. */
   const under = useRef(location.href);
-  backHold.current = () => {
-    if (!dirty()) return null;
-    point();
-    return onSettingsPage() ? `/settings#${shown.panel}` : under.current;
+  const here = () => (onSettingsPage() ? `/settings#${shown.panel}` : under.current);
+  backHold.current = {
+    popup: () => {
+      const over = popup();
+      if (!over) return null;
+      closePopup(over);
+      return here();
+    },
+    unsaved: () => {
+      if (!dirty()) return null;
+      point();
+      return here();
+    },
   };
   useEffect(() => {
     const release = onLeaveSettings((go) => leaveRef.current(() => onClose(go)));

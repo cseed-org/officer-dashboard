@@ -6,7 +6,7 @@ import { api } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import { SCOPE_HUE } from '../../lib/colors';
 import { fmtDate, fmtDateTime, relative } from '../../lib/format';
-import { Drawer } from '../components/Drawer';
+import { Drawer, useDrawerForm } from '../components/Drawer';
 import { Badge, describe, Field } from '../components/kit';
 import { Icon } from '../components/Icon';
 import { DotLabel } from '../components/people';
@@ -119,7 +119,6 @@ export default function AdminTokensView() {
         }}
       >
         <CreateToken
-          onCancel={onCloseCreate}
           onCreated={(t, plaintext) => {
             if (state.status === 'ready') state.set({ tokens: [t, ...state.data.tokens] });
             setCreated({ id: t.id, name: t.name, plaintext });
@@ -167,13 +166,14 @@ function NewSecret({ name, plaintext, onDone }: { name: string; plaintext: strin
   );
 }
 
-function CreateToken({ onCreated, onCancel }: { onCreated: (t: ServiceToken, plaintext: string) => void; onCancel: () => void }) {
+function CreateToken({ onCreated }: { onCreated: (t: ServiceToken, plaintext: string) => void }) {
   const [name, setName] = useState('');
   const [scopes, setScopes] = useState<ServiceTokenScope[]>([]);
   const [expires, setExpires] = useState('90');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const { close } = useDrawerForm(name !== '' || scopes.length > 0 || expires !== '90');
   return (
     <form
       class="form form--stack"
@@ -240,7 +240,7 @@ function CreateToken({ onCreated, onCancel }: { onCreated: (t: ServiceToken, pla
         <button type="submit" class="btn btn--primary" disabled={busy}>
           {busy ? 'Creating…' : 'Create token'}
         </button>
-        <button type="button" class="btn btn--text" onClick={onCancel}>
+        <button type="button" class="btn btn--text" onClick={close}>
           Cancel
         </button>
       </div>

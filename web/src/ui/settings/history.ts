@@ -1,9 +1,10 @@
 /**
  * The browser's history while the Settings pop-up is open. Opening it adds one entry for the same
  * address, so Back closes it; on a phone the panel is a second entry over the list, so Back goes
- * from panel to list to closed. Closing it any other way steps back over those entries, so none is
- * left. An entry says what it is in its state: Forward, a reload or coming back from another page
- * finds Settings open again.
+ * from panel to list to closed. A pop-up open inside it comes first: Back closes that one, or asks
+ * in it, and Settings stays where it is. Closing Settings any other way steps back over its
+ * entries, so none is left. An entry says what it is in its state: Forward, a reload or coming
+ * back from another page finds Settings open again.
  *
  * On `/settings` itself opening adds nothing: there Back goes to where the person came from.
  */
@@ -33,10 +34,18 @@ export interface SettingsHistory {
   ledTo: (url: string) => boolean;
 }
 
+/** What the open Settings does with Back before it is let go. Each returns the address to stay at, or null. */
+export interface BackHold {
+  /** A pop-up is open inside Settings: close it, or let it ask. */
+  popup: () => string | null;
+  /** Something isn't saved: say so. */
+  unsaved: () => string | null;
+}
+
 interface Asks {
   isOpen: () => boolean;
-  /** Something isn't saved: say so, and return the address to stay at. */
-  hold: () => string | null;
+  popup: BackHold['popup'];
+  hold: BackHold['unsaved'];
   /** The history moved to an entry where Settings is open, or to one where it isn't. */
   onMove: (open: boolean) => void;
 }
@@ -61,7 +70,31 @@ export function useSettingsHistory(asks: Asks): SettingsHistory {
   /** An address Back led to whose `hashchange` is not a request for another panel. */
   const led = useRef<string | null>(null);
 
+  /** A new address typed on the Settings page, not Back: SettingsHost opens the panel it names. */
+  const typed = () => !read() && (!entry.current || (onSettingsPage() && location.href !== entry.current.under));
+  /** Back has left: put Settings' entry back over the one it led to. */
+  const stay = (here: string) => {
+    const now = read();
+    const screen = now || onSettingsPage() ? 'panel' : 'list';
+    // Gone back past the page underneath too: that gets its own entry again first.
+    if (!now && !onSettingsPage() && location.href !== here) navigate(here);
+    const under = location.href;
+    navigate(here);
+    entry.current = { screen, up: (now?.up ?? 0) + 1, under };
+    history.replaceState(mark(entry.current), '', location.href);
+  };
+
   useEffect(() => {
+    // Caught on its way down, ahead of the pop-up's own hold on the history (lib/nav.ts), which
+    // knows its form's address but not Settings' entries.
+    const onPopFirst = (e: PopStateEvent) => {
+      if (waiting.current || !ask.current.isOpen() || typed()) return;
+      const here = ask.current.popup();
+      if (!here) return;
+      e.stopImmediatePropagation();
+      stay(here);
+      led.current = location.href;
+    };
     const onPop = () => {
       const was = entry.current;
       const now = read();
@@ -80,19 +113,12 @@ export function useSettingsHistory(asks: Asks): SettingsHistory {
         if (now || was) ask.current.onMove(!!now);
         return;
       }
-      // A new address typed on the Settings page: SettingsHost opens the panel it names.
-      if (!now && (!was || (onSettingsPage() && location.href !== was.under))) {
+      if (typed()) {
         entry.current = null;
         return;
       }
       const here = ask.current.hold();
-      if (here) {
-        const under = location.href;
-        navigate(here);
-        entry.current = { screen: now || onSettingsPage() ? 'panel' : 'list', up: (now?.up ?? 0) + 1, under };
-        history.replaceState(mark(entry.current), '', location.href);
-        return;
-      }
+      if (here) return stay(here);
       entry.current = now;
       // Back to a panel opened by its address shows that panel; back to the list must not open one.
       led.current = now?.screen === 'panel' ? null : location.href;
@@ -106,8 +132,12 @@ export function useSettingsHistory(asks: Asks): SettingsHistory {
       setAt(entry.current.screen);
       ask.current.onMove(true);
     }
+    addEventListener('popstate', onPopFirst, true);
     addEventListener('popstate', onPop);
-    return () => removeEventListener('popstate', onPop);
+    return () => {
+      removeEventListener('popstate', onPopFirst, true);
+      removeEventListener('popstate', onPop);
+    };
   }, []);
 
   return {

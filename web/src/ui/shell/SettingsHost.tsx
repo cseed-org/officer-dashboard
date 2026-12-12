@@ -2,7 +2,7 @@ import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useMe } from '../../lib/session';
 import { OPEN_SETTINGS, openSettings, settingsRequest, takeSettingsRequest, type SettingsRequest } from '../../lib/settingsOpen';
-import { onSettingsPage, phone, useSettingsHistory } from '../settings/history';
+import { onSettingsPage, phone, useSettingsHistory, type BackHold } from '../settings/history';
 import type { HelloMedia } from '../onboarding/WelcomeIntro';
 
 type Dialog = typeof import('../settings/SettingsDialog').SettingsDialog;
@@ -25,8 +25,8 @@ export default function SettingsHost({ helloMedia }: { helloMedia?: HelloMedia }
   const [intro, setIntro] = useState<{ view: Replay } | null>(null);
   const opened = useRef(false);
   opened.current = !!request;
-  /** Set by the open pop-up: holds Back at the bar while something isn't saved. */
-  const hold = useRef<(() => string | null) | null>(null);
+  /** Set by the open pop-up: what keeps Back in it (a pop-up of its own, something not saved). */
+  const hold = useRef<BackHold | null>(null);
 
   const show = (r: SettingsRequest) => {
     opened.current = true;
@@ -36,7 +36,8 @@ export default function SettingsHost({ helloMedia }: { helloMedia?: HelloMedia }
   };
   const moves = useSettingsHistory({
     isOpen: () => opened.current,
-    hold: () => hold.current?.() ?? null,
+    popup: () => hold.current?.popup() ?? null,
+    hold: () => hold.current?.unsaved() ?? null,
     onMove: (open) => {
       setIntro(null);
       if (open) show({});

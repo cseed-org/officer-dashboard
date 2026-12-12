@@ -472,3 +472,107 @@ test('the list shows there is more below, until its end', async ({ page }) => {
   await settingsDialog(page).getByLabel('Search settings').fill('smtp');
   await expect(box).not.toHaveAttribute('data-more');
 });
+
+test.describe('Back with a pop-up open inside Settings', () => {
+  const inner = (page: Page) => settingsDialog(page).locator('dialog[open]:not(.leave-question)');
+  const question = (page: Page) => settingsDialog(page).getByRole('alertdialog', { name: 'Leave without saving?' });
+  /** Where it was: the panel in front and usable, and both entries still under it. */
+  const stillThere = async (page: Page, panel: string) => {
+    await expect(inner(page)).toHaveCount(0);
+    await expect(settingsPanel(page, panel)).toBeVisible();
+    await expect(page).toHaveURL(/\/members$/);
+  };
+  const backToHome = async (page: Page, panel: string) => {
+    await page.goBack();
+    if (phone(page)) {
+      await expect(item(page, panel)).toBeFocused();
+      await page.goBack();
+    }
+    await expect(settingsDialog(page)).toHaveCount(0);
+    await expect(page).toHaveURL(/\/members$/);
+    await page.goBack();
+    await expect(page).toHaveURL((u) => u.pathname === '/');
+  };
+  const popups = [
+    { name: 'Add officer', panel: 'accounts', open: 'Add officer', field: 'Name' },
+    { name: 'Create token', panel: 'service-tokens', open: 'Create token', field: 'Name' },
+  ];
+  for (const p of popups) {
+    test(`${p.name}: Back closes it and leaves Settings where it is`, async ({ page }) => {
+      await members(page, 'coordinator');
+      await openSettings(page, p.panel);
+      const opener = settingsPanel(page, p.panel).getByRole('button', { name: p.open });
+      for (let i = 0; i < 2; i++) {
+        await opener.click();
+        await expect(inner(page).getByLabel(p.field, { exact: true })).toBeVisible();
+        await page.goBack();
+        await stillThere(page, p.panel);
+        await expect(opener).toBeFocused();
+      }
+      await backToHome(page, p.panel);
+    });
+
+    test(`${p.name}: with something typed the question is in it`, async ({ page }) => {
+      await members(page, 'coordinator');
+      await openSettings(page, p.panel);
+      await settingsPanel(page, p.panel).getByRole('button', { name: p.open }).click();
+      const field = inner(page).getByLabel(p.field, { exact: true });
+      await field.fill('Sample name');
+      for (let i = 0; i < 2; i++) {
+        await page.goBack();
+        await expect(question(page)).toBeVisible();
+        await expect(bar(page)).toHaveCount(0);
+        // Once more while it asks: it goes on asking.
+        await page.goBack();
+        await expect(question(page)).toBeVisible();
+        await question(page).getByRole('button', { name: 'Keep editing' }).click();
+        await expect(question(page)).toHaveCount(0);
+        await expect(field).toHaveValue('Sample name');
+      }
+      // Its other ways out ask too.
+      for (const out of ['Close', 'Cancel']) {
+        await inner(page).getByRole('button', { name: out, exact: true }).click();
+        await question(page).getByRole('button', { name: 'Keep editing' }).click();
+      }
+      await page.goBack();
+      await question(page).getByRole('button', { name: 'Discard changes' }).click();
+      await stillThere(page, p.panel);
+      await expect(bar(page)).toHaveCount(0);
+      await backToHome(page, p.panel);
+    });
+  }
+
+  test('on the Settings page itself, where each panel has its own address', async ({ page }) => {
+    await devLoginSkipTour(page, 'coordinator');
+    await page.goto('/settings#profile');
+    await settle(page);
+    await openSettings(page, 'service-tokens');
+    await settingsPanel(page, 'service-tokens').getByRole('button', { name: 'Create token' }).click();
+    const field = inner(page).getByLabel('Name', { exact: true });
+    await field.fill('Sample name');
+    test.skip(!phone(page), 'On a wider screen Back leaves the page, and the browser asks');
+    await page.goBack();
+    await question(page).getByRole('button', { name: 'Discard changes' }).click();
+    await expect(inner(page)).toHaveCount(0);
+    await expect(settingsPanel(page, 'service-tokens')).toBeVisible();
+    await expect(page).toHaveURL(/#service-tokens$/);
+    await page.goBack();
+    await expect(item(page, 'service-tokens')).toBeFocused();
+    await expect(settingsPanel(page, 'service-tokens')).toBeHidden();
+  });
+});
+
+test('going back two entries at once, the page keeps its own address after Discard', async ({ page }) => {
+  await devLoginSkipTour(page, 'coordinator');
+  await page.goto('/finance');
+  await settle(page);
+  await page.evaluate(() => history.pushState(null, '', '/finance?tab=reports'));
+  await openSettings(page, 'organization');
+  await settingsDialog(page).getByLabel('Club location').fill('Somewhere else');
+  await page.evaluate((n) => history.go(n), phone(page) ? -3 : -2);
+  await expect(bar(page)).toContainText('Save or discard these first');
+  await bar(page).getByRole('button', { name: 'Discard' }).click();
+  await close(page);
+  await expect(settingsDialog(page)).toHaveCount(0);
+  await expect(page).toHaveURL(/\/finance\?tab=reports$/);
+});

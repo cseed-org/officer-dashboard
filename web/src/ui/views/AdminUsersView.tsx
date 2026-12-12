@@ -8,7 +8,7 @@ import { teamAssignmentReason } from '../../lib/teamPermissions';
 import { useApi } from '../../lib/api/useApi';
 import { PERSONAL_EMAIL_LABEL, SCHOOL_EMAIL_HELP, SCHOOL_EMAIL_LABEL, normalizeAccessEmail } from '../../lib/accessEmail';
 import { fmtDateTime, relative } from '../../lib/format';
-import { Drawer } from '../components/Drawer';
+import { Drawer, useDrawerForm } from '../components/Drawer';
 import { Icon } from '../components/Icon';
 import { describe, Field } from '../components/kit';
 import { focusTeamPicker, TeamPicker } from '../components/TeamPicker';
@@ -109,7 +109,6 @@ export default function AdminUsersView({ me }: { me: CurrentUser }) {
       <Drawer id="add-officer" open={adding && canInvite} onClose={onCloseAdd} title="Add an officer">
         <AddUser
           me={me}
-          onCancel={onCloseAdd}
           onAdded={(u, typedAccess) => {
             if (state.status === 'ready') state.set({ users: [...state.data.users, u] });
             // The server keeps an expired invite's email when the form left the field empty.
@@ -258,7 +257,7 @@ function UserList({
   );
 }
 
-function AddUser({ me, onAdded, onCancel }: { me: CurrentUser; onAdded: (u: AdminUser, typedAccess: boolean) => void; onCancel: () => void }) {
+function AddUser({ me, onAdded }: { me: CurrentUser; onAdded: (u: AdminUser, typedAccess: boolean) => void }) {
   const empty = { discordId: '', name: '', subteamIds: [] as string[], title: '', email: '', schoolEmail: '', personalEmail: '' };
   const lookups = useApi('subteamsList');
   const subteams = lookups.status === 'ready' ? lookups.data.subteams : [];
@@ -267,6 +266,7 @@ function AddUser({ me, onAdded, onCancel }: { me: CurrentUser; onAdded: (u: Admi
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: Exclude<keyof typeof f, 'subteamIds'>, v: string) => setF((s) => ({ ...s, [k]: v }));
+  const { close } = useDrawerForm(Object.values(f).some((v) => v.length > 0));
   if (lookups.status === 'error') return <ErrorState error={lookups.error} onRetry={lookups.reload} />;
   if (lookups.status === 'loading') return <Loading label="Loading teams" />;
 
@@ -353,7 +353,7 @@ function AddUser({ me, onAdded, onCancel }: { me: CurrentUser; onAdded: (u: Admi
         <button type="submit" class="btn btn--primary" disabled={busy}>
           {busy ? 'Adding…' : 'Add officer'}
         </button>
-        <button type="button" class="btn btn--text" onClick={onCancel}>
+        <button type="button" class="btn btn--text" onClick={close}>
           Cancel
         </button>
       </div>
