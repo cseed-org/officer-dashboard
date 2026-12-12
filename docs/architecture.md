@@ -11,6 +11,7 @@ server/
   cmd/dashboard        main: serve | seed | migrate | accept-sealing-key | provision-leadership | healthcheck | mcp-check | luma-check | drive-backup | access-sync | setup | verify-discord | version
   internal/api         HTTP handlers, middleware, sessions, routes
   internal/store       every SQL statement; embedded migrations 0000 onward
+  internal/analytics   People analytics: terms, retention, growth and event figures, worked out from sets the store reads
   internal/accounting  posting engine, journal validation, financial reports, CSV export
   internal/purchases   request lifecycle, agent settlement tolerance
   internal/luma        Luma/survey CSV parsing, Pacific-time handling
