@@ -145,10 +145,10 @@ test('admin: the same change several times in a row is one line that opens', asy
   const each = rows.first().getByRole('list').getByRole('listitem');
   await expect(each).toHaveCount(3);
   for (const [i, e] of (await each.all()).entries()) await expect(e.locator('time')).toHaveAttribute('datetime', at(i + 1));
-  // Under the line, not beside it.
-  const line = (await more.boundingBox())!;
+  // Under the sentence, not beside it. The count's own box has room to tap around it.
+  const line = (await rows.first().locator('.sl-m').boundingBox())!;
   const first = (await each.first().boundingBox())!;
-  expect(first.y).toBeGreaterThanOrEqual(line.y + line.height - 1);
+  expect(first.y).toBeGreaterThanOrEqual(line.y + line.height);
   expect(first.width).toBeGreaterThan((await rows.first().boundingBox())!.width * 0.8);
   await page.keyboard.press('Enter');
   await expect(each).toHaveCount(0);
