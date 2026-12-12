@@ -341,6 +341,12 @@ export function SettingsDialog({ me, epoch, request, onClose, onReplayIntro }: S
         <p class="visually-hidden" role="status">
           {searching ? `${hits.length} found` : ''}
         </p>
+        {me.isOwner && me.orgSetupRequired && (
+          // A phone shows the list alone, so the way back to setup is here too.
+          <p class="notice notice--info st-unfinished">
+            Organization setup is unfinished. <a href="/org-setup">Return to organization setup</a>
+          </p>
+        )}
         <div class="st-list">
           {searching ? (
             hits.length ? <ul>{hits.map(item)}</ul> : <p class="st-none">No setting called “{q.trim()}”.</p>
