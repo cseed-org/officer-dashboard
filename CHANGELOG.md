@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.25.0](https://github.com/cseed-org/officer-dashboard/compare/v0.24.1...v0.25.0) (2026-12-12)
+
+
+### Features
+
+* **calendar:** headline month, pill view switch, thin scrollbars and Create → Event / Deadline ([#241](https://github.com/cseed-org/officer-dashboard/issues/241)) ([5728710](https://github.com/cseed-org/officer-dashboard/commit/572871030fa60142d6f7d6bb64e956f2bbc90823))
+* **people:** match event guests to members and attendees ([#244](https://github.com/cseed-org/officer-dashboard/issues/244)) ([d0140ff](https://github.com/cseed-org/officer-dashboard/commit/d0140ff40e41d6c9be18e85e9a55be002aeaee0a))
+
+
+### Bug Fixes
+
+* **deps:** clear the Go, css-what and age 1.4 CI failures ([#242](https://github.com/cseed-org/officer-dashboard/issues/242)) ([efddd3e](https://github.com/cseed-org/officer-dashboard/commit/efddd3e537dd2a251032db81a1ab5c1f91129c88))
+
 ## [0.24.1](https://github.com/cseed-org/officer-dashboard/compare/v0.24.0...v0.24.1) (2026-12-08)
 
 
