@@ -13,6 +13,7 @@
 .members-notice {
   margin: 0 0 16px;
 }
+.members-page > .members-notice,
 .members-page .needs-review {
   margin-bottom: 16px;
 }
@@ -45,7 +46,148 @@
   color: var(--muted);
   opacity: 1;
 }
+.people-table td[data-cell="menu"] {
+  padding-inline: 0 12px;
+  text-align: right;
+}
+/* The undo date and the alum mark matter more than one-line rows. */
+.members-page .people-table .person-sub {
+  white-space: normal;
+}
+.members-removed {
+  align-self: end;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.members-outcome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.members-consequences {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+}
+.members-who {
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+/* Remove, Undo and Delete: the title and the buttons stay, and only what is between them scrolls. */
+.member-dialog {
+  overflow: hidden;
+}
+.dialog.member-dialog.is-popup .drawer-head {
+  padding-top: 20px;
+}
+.member-dialog .drawer-foot {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.member-dialog .drawer-foot > :is(.notice, .field, .members-again) {
+  flex: 1 0 100%;
+}
+.member-dialog .drawer-foot .notice--attention {
+  --tone: var(--attention);
+}
+.member-dialog :is(.members-consequences, .members-erased) {
+  margin-bottom: 16px;
+}
+.members-consequences li {
+  overflow-wrap: anywhere;
+}
+.members-erased h3 {
+  margin: 0 0 4px;
+  font-size: 0.875rem;
+}
+.members-erased p {
+  margin: 0 0 8px;
+}
+.members-erased ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-block: 1px solid var(--line);
+}
+.members-erased li {
+  display: grid;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+.members-erased li + li {
+  border-top: 1px solid var(--line);
+}
+.members-erased .badge {
+  margin-left: 8px;
+}
+.members-erased ul + h3 {
+  margin-top: 12px;
+}
+.members-erased .members-unknown {
+  margin: 8px 0 0;
+}
+.members-erased-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.members-again {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.members-again input {
+  margin-top: 4px;
+}
+.members-past {
+  padding: 16px;
+  border-top: 1px solid var(--line);
+}
+.members-past h2 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+.members-past p {
+  margin: 0 0 8px;
+  max-width: 70ch;
+}
+.members-past ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.members-past li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+}
+.members-past li > span {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 @media (max-width: 600px) {
+  .people-table td[data-cell="menu"] {
+    padding: 0;
+  }
+  .members-page .row-menu-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .members-removed {
+    min-height: 44px;
+    flex-basis: 100%;
+  }
   .members-filters .field {
     flex-basis: calc(50% - 12px);
     min-width: 0;

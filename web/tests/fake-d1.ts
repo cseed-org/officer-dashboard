@@ -1,0 +1,52 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { DatabaseSync } from 'node:sqlite';
+
+/**
+ * A stand-in for Cloudflare D1's query API, with the two membership tables, for a dev build started
+ * with CLOUDFLARE_API_URL. The Go tests use the same idea (newFakeD1 in member_admin_test.go).
+ */
+export async function fakeD1(port: number) {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`
+    CREATE TABLE People(person_id TEXT PRIMARY KEY, uw_email TEXT UNIQUE, first_name TEXT NOT NULL, last_name TEXT NOT NULL, preferred_name TEXT, major TEXT, grad_year TEXT, pronouns TEXT, demographics TEXT, cs_email TEXT, join_date TEXT NOT NULL, campus TEXT, personal_email TEXT, agreed_to_membership_agreement INTEGER NOT NULL, has_been_cseed_officer INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE Membership_submissions(submission_id TEXT PRIMARY KEY, person_id TEXT NOT NULL REFERENCES People(person_id), payload_json TEXT NOT NULL, received_at TEXT NOT NULL);`);
+  /** Statements containing this text are refused, as D1 does. */
+  const state = { refuse: '', deletes: 0 };
+  const server = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (part) => (raw += part));
+    req.on('end', () => {
+      const answer = (status: number, body: object) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+      if (!req.url?.includes('/d1/database/')) return answer(404, { success: false, result: null, errors: [{ code: 7003, message: 'No route' }] });
+      try {
+        const body = JSON.parse(raw) as { sql: string; params?: string[]; batch?: { sql: string; params?: string[] }[] };
+        const result = (body.batch ?? [body]).map(({ sql, params = [] }) => {
+          if (state.refuse && sql.includes(state.refuse)) throw new Error('D1 is read-only');
+          if (/^\s*DELETE/i.test(sql)) state.deletes++;
+          return { success: true, results: db.prepare(sql).all(...params) };
+        });
+        answer(200, { success: true, result, errors: [] });
+      } catch (e) {
+        answer(400, { success: false, result: null, errors: [{ code: 7500, message: (e as Error).message }] });
+      }
+    });
+  });
+  await new Promise<void>((ready, failed) => server.once('error', failed).listen(port, '127.0.0.1', ready));
+  return {
+    state,
+    port: (server.address() as AddressInfo).port,
+    add(id: string, first: string, last: string, email: string) {
+      db.prepare(`INSERT INTO People(person_id, uw_email, first_name, last_name, join_date, agreed_to_membership_agreement) VALUES(?,?,?,?,'2026-01-02',1)`).run(id, email, first, last);
+      db.prepare(`INSERT INTO Membership_submissions VALUES(?,?,'{}','2026-01-02')`).run(`s-${id}`, id);
+    },
+    /** How many rows D1 has of a person. */
+    rows: (id: string) =>
+      Number(db.prepare(`SELECT (SELECT count(*) FROM People WHERE person_id = ?1) + (SELECT count(*) FROM Membership_submissions WHERE person_id = ?1) AS n`).get(id)!.n),
+    async close() {
+      server.closeAllConnections();
+      await new Promise((done) => server.close(done));
+      db.close();
+    },
+  };
+}

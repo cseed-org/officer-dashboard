@@ -88,6 +88,17 @@ docker compose -f compose.dev.yaml -f compose.e2e-personal.yaml up -d --no-deps 
 docker compose -f compose.dev.yaml -f compose.e2e-personal.yaml run --rm --no-deps e2e npx playwright test tests/calendar-mode.spec.ts --project=desktop
 ```
 
+Deleting a member is also tested against the real server with a stand-in for
+Cloudflare D1, which the test serves itself. `compose.e2e-d1.yaml` points a dev
+build at it with `CLOUDFLARE_API_URL`; release builds ignore that setting.
+Stop the `web` service first, because it shares the app's network:
+
+```sh
+docker compose -f compose.dev.yaml stop web
+docker compose -f compose.dev.yaml -f compose.e2e-d1.yaml up -d --no-deps --wait app
+docker compose -f compose.dev.yaml -f compose.e2e-d1.yaml run --rm --no-deps e2e npx playwright test tests/member-delete-d1.spec.ts --workers=1
+```
+
 Browser artifacts appear under `test-results/docker/`. Each run clears its output
 directory; use separate `--output=test-results/<name>` paths for concurrent runs.
 Tests create records, so run them only against disposable data.

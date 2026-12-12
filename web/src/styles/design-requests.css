@@ -107,9 +107,6 @@
 .card-actions {display:inline-flex;align-items:center;gap:4px;min-height:30px;padding:3px 8px 3px 10px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface);font:inherit;font-size:12px;font-weight:500;color:var(--text);cursor:pointer;white-space:nowrap;}
 .card-actions:hover, .card-actions[aria-expanded='true'] {border-color:var(--control);background:var(--hover);}
 .card-actions-chev {font-size:10px;color:var(--muted);}
-/* Floating menus escape the board's horizontal scroller (fixed, placed by RowMenu). */
-.row-menu-list.is-floating {position:fixed;right:auto;top:auto;z-index:60;max-width:calc(100vw - 16px);}
-
 /* My work: one column of sections, nearest due first. */
 .mywork {display:grid;gap:20px;}
 .mywork-section {display:grid;gap:8px;}

@@ -113,6 +113,21 @@ func (q *Queries) memberNames(ctx context.Context) (map[string][]string, error) 
 	return out, err
 }
 
+// calledNames is the same with their preferred names too.
+func (q *Queries) calledNames(ctx context.Context) (map[string][]string, error) {
+	out := map[string][]string{}
+	return out, iter(q.q.QueryContext(ctx, `SELECT person_id, first_name, last_name, coalesce(json_extract(record_json,'$.preferred_name'),'') FROM members_mirror`)).each(func(rows *sql.Rows) error {
+		var id, first, last, preferred string
+		err := rows.Scan(&id, &first, &last, &preferred)
+		for _, f := range []string{first, preferred} {
+			if key := MatchKey(f + " " + last); MatchKey(f) != "" && MatchKey(last) != "" && !slices.Contains(out[key], id) {
+				out[key] = append(out[key], id)
+			}
+		}
+		return err
+	})
+}
+
 // registration is one sign-up for an event: one address, as it arrived.
 type registration struct {
 	Email                 string
@@ -361,8 +376,22 @@ type AttachResult struct {
 	Members, Reviews             int
 	AttendeesNew, AttendeesKnown int
 	AlreadyImported              int
+	Erased                       int // left out: a member with this Luma guest id was deleted for good
 	Matches                      []MatchReview
 	Shared                       []SharedName
+}
+
+// withoutErased is a copy of the list without the people Delete erased, and how many that were.
+func (q *Queries) withoutErased(ctx context.Context, guests []GuestIn) ([]GuestIn, int, error) {
+	var ids []string
+	for _, g := range guests {
+		if g.LumaGuestID != nil {
+			ids = append(ids, strings.TrimSpace(*g.LumaGuestID))
+		}
+	}
+	erased, err := q.ErasedGuests(ctx, ids)
+	out := slices.DeleteFunc(slices.Clone(guests), func(g GuestIn) bool { return g.LumaGuestID != nil && erased[strings.TrimSpace(*g.LumaGuestID)] })
+	return out, len(guests) - len(out), err
 }
 
 // SharedName is a new attendee with a name several members have, so nobody is asked about them.
@@ -376,17 +405,54 @@ type matcher struct {
 	members map[string]MemberMatch
 	names   map[string][]string
 	asked   map[string]string // who each attendee with an open question may be
+	expired map[string]bool   // members removed more than 30 days ago
+	apart   map[string]bool   // guest rows that aren't a member's because of their address (guests_apart)
+	away    map[string]bool   // emails of members who are removed and can still come back
+	called  map[string][]string
 	batch   *string
 	now     int64
 }
 
 func (q *Queries) newMatcher(ctx context.Context, batch *string, now int64) (*matcher, error) {
-	m := &matcher{asked: map[string]string{}, batch: batch, now: now}
+	m := &matcher{asked: map[string]string{}, expired: map[string]bool{}, apart: map[string]bool{}, away: map[string]bool{}, batch: batch, now: now}
 	var err error
 	if m.members, err = q.MemberMatches(ctx); err != nil {
 		return nil, err
 	}
 	if m.names, err = q.memberNames(ctx); err != nil {
+		return nil, err
+	}
+	gone, err := q.RemovedMembers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	listed, err := q.texts(ctx, `SELECT s.person_id FROM member_status s JOIN members_mirror m ON m.person_id = s.person_id`)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range gone {
+		if slices.Contains(listed, s.PersonID) {
+			continue
+		}
+		m.expired[s.PersonID] = s.State == MemberExpired
+		people, _, err := s.people()
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range people {
+			for _, e := range p.Emails() {
+				m.away[emailKey(e)] = true
+			}
+		}
+	}
+	apart, err := q.texts(ctx, `SELECT guest_row_id FROM guests_apart`)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range apart {
+		m.apart[id] = true
+	}
+	if m.called, err = q.calledNames(ctx); err != nil {
 		return nil, err
 	}
 	return m, iter(q.q.QueryContext(ctx, `SELECT attendee_id, candidate_person_id FROM match_reviews WHERE status = 'pending' AND attendee_id IS NOT NULL`)).each(func(rows *sql.Rows) error {
@@ -395,6 +461,17 @@ func (q *Queries) newMatcher(ctx context.Context, batch *string, now int64) (*ma
 		m.asked[id] = person
 		return err
 	})
+}
+
+// setApart says that a guest isn't this member's, whatever the address says: an address they share
+// with someone who was removed or deleted, and a name that isn't theirs.
+func (m *matcher) setApart(row, email string, name *string, person string) bool {
+	return (m.apart[row] || m.away[emailKey(email)]) && m.somebodyElse(name, person)
+}
+
+// somebodyElse says that a name is there and isn't this member's.
+func (m *matcher) somebodyElse(name *string, person string) bool {
+	return name != nil && MatchKey(*name) != "" && !slices.Contains(m.called[MatchKey(*name)], person)
 }
 
 // named is the one member with this full name, or "" when nobody or more than one has it.
@@ -489,7 +566,11 @@ func (q *Queries) AttachGuests(ctx context.Context, eventID string, guests []Gue
 	for _, g := range stored {
 		index.put(g)
 	}
-	guests, listed := slices.Clone(guests), map[string]bool{} // the Luma guest ids in this list
+	guests, res.Erased, err = q.withoutErased(ctx, guests)
+	if err != nil {
+		return res, err
+	}
+	listed := map[string]bool{} // the Luma guest ids in this list
 	for i := range guests {
 		in := &guests[i]
 		in.Email = strings.ToLower(strings.TrimSpace(in.Email))
@@ -504,7 +585,10 @@ func (q *Queries) AttachGuests(ctx context.Context, eventID string, guests []Gue
 	var moves moveLog
 	for _, in := range index.takenLast(guests) {
 		owner, owned := m.members[Fold(in.Email)]
-		f, err := q.followGuest(ctx, index, in, owner.PersonID)
+		if owned && m.setApart("", in.Email, in.Name, owner.PersonID) {
+			owner, owned = MemberMatch{}, false
+		}
+		f, err := q.followGuest(ctx, index, in, owner.PersonID, m.expired)
 		if err != nil {
 			return res, err
 		}
@@ -520,6 +604,10 @@ func (q *Queries) AttachGuests(ctx context.Context, eventID string, guests []Gue
 				// Another Luma listing of the event does not have them as registered. The one that
 				// does is still right, and its guest id stays so that it can take that back.
 				in.LumaGuestID, in.ApprovalStatus = nil, nil
+			}
+			if row.MemberID != nil && m.expired[*row.MemberID] {
+				// The names on their rows are all that still says who they were: see PlanErase.
+				in.Name, in.Clear = nil, slices.DeleteFunc(slices.Clone(in.Clear), func(f string) bool { return f == "name" })
 			}
 			r.merge(in)
 			row.combine()
@@ -555,6 +643,9 @@ func (q *Queries) AttachGuests(ctx context.Context, eventID string, guests []Gue
 			res.Updated++
 		}
 
+		if owned && row.MemberID == nil && m.setApart(row.ID, in.Email, row.Name, owner.PersonID) {
+			owned = false
+		}
 		was := row.AttendeeID
 		var review *MatchReview
 		known := false
@@ -641,8 +732,9 @@ type followed struct {
 
 // followGuest finds the row an incoming guest has, after following an address change on Luma
 // (the same guest id under another email). A member's visit stays with them when the new
-// address is theirs or nobody's: Luma says it is the same guest.
-func (q *Queries) followGuest(ctx context.Context, index *guestIndex, in GuestIn, owner string) (followed, error) {
+// address is theirs or nobody's: Luma says it is the same guest. Not when their removal has
+// expired and the name is new too: then the registration was passed on.
+func (q *Queries) followGuest(ctx context.Context, index *guestIndex, in GuestIn, owner string, expired map[string]bool) (followed, error) {
 	f := followed{row: index.email[in.Email]}
 	if in.LumaGuestID == nil {
 		return f, nil
@@ -654,7 +746,8 @@ func (q *Queries) followGuest(ctx context.Context, index *guestIndex, in GuestIn
 			return f, nil
 		}
 	}
-	stays := had != nil && had.MemberID != nil && (owner == "" || owner == *had.MemberID)
+	passed := had != nil && had.MemberID != nil && expired[*had.MemberID] && in.Name != nil && MatchKey(*in.Name) != "" && MatchKey(*in.Name) != MatchKey(deref(reg.Name))
+	stays := had != nil && had.MemberID != nil && (owner == "" || owner == *had.MemberID) && !passed
 	if had != nil && had.MemberID != nil && !stays {
 		f.from, f.was = *had.MemberID, had.snapshot()
 		if kept := index.member[owner]; kept != nil {
@@ -670,13 +763,19 @@ func (q *Queries) followGuest(ctx context.Context, index *guestIndex, in GuestIn
 		return f, nil
 	}
 
-	old := *reg
+	old, left := *reg, []string{reg.Email}
 	index.drop(had)
+	if passed {
+		left = nil // it says nothing about the new guest
+		if len(had.parts) == 0 {
+			had.MemberID, had.former = nil, nil
+		}
+	}
 	switch {
 	case row == nil && (len(had.parts) == 0 || stays):
 		reg.Email = in.Email
 		had.combine()
-		had.remember(old.Email)
+		had.remember(left...)
 		f.row, f.renamed = had, true
 		return f, nil
 	case row == had:
@@ -716,7 +815,7 @@ func (q *Queries) followGuest(ctx context.Context, index *guestIndex, in GuestIn
 		}
 		row.byEmail(in.Email).absorb(&old)
 		row.combine()
-		row.remember(append(had.former, old.Email)...)
+		row.remember(append(had.former, left...)...)
 		return f, q.deleteGuestRow(ctx, had)
 	}
 	had.take(old.Email)
@@ -725,12 +824,12 @@ func (q *Queries) followGuest(ctx context.Context, index *guestIndex, in GuestIn
 	}
 	index.put(had)
 	if row == nil {
-		f.split = &guestRow{registration: old, former: []string{old.Email}}
+		f.split = &guestRow{registration: old, former: left}
 		return f, nil
 	}
 	row.byEmail(in.Email).absorb(&old)
 	row.combine()
-	row.remember(old.Email)
+	row.remember(left...)
 	return f, nil
 }
 
@@ -859,7 +958,7 @@ func (q *Queries) MergeAttendees(ctx context.Context, who AuditEntry) (int, erro
 	visits := map[visit]bool{} // a person who registered twice for an event still moves one
 	for _, a := range all {
 		if member, ok := m.members[Fold(a.Email)]; ok {
-			rows, err := q.mergeAttendee(ctx, a, member, "", who)
+			rows, err := q.mergeAttendee(ctx, m, a, member, "", who)
 			if err != nil {
 				return 0, err
 			}
@@ -912,9 +1011,10 @@ func (q *Queries) dropContradictedAliases(ctx context.Context, who AuditEntry) e
 }
 
 // moveMisplaced moves every registration kept under one member whose address is another's.
-// An address that is nobody's now stays where it is. It returns what each member was given.
+// An address that is nobody's now stays where it is, and so does a removed member's history while
+// their removal can still be undone. It returns what each member was given.
 func (q *Queries) moveMisplaced(ctx context.Context, m *matcher, who AuditEntry) (map[string][]movedRow, error) {
-	rows, err := q.guestRows(ctx, `id IN (
+	rows, err := q.guestRows(ctx, `member_id NOT IN (SELECT s.person_id FROM member_status s WHERE s.state <> 'expired' AND NOT EXISTS (SELECT 1 FROM members_mirror m WHERE m.person_id = s.person_id)) AND id IN (
 		SELECT g.id FROM event_guests g JOIN member_email o ON o.email = g.email WHERE o.person_id <> g.member_id
 		UNION SELECT a.guest_row_id FROM event_guest_addresses a JOIN event_guests g ON g.id = a.guest_row_id JOIN member_email o ON o.email = a.email WHERE a.former = 0 AND o.person_id <> g.member_id)`)
 	if err != nil {
@@ -935,7 +1035,8 @@ func (q *Queries) moveMisplaced(ctx context.Context, m *matcher, who AuditEntry)
 		from, emails := *g.MemberID, map[MemberMatch][]string{}
 		var owners []MemberMatch
 		for _, r := range g.all() {
-			if o, ok := m.members[Fold(r.Email)]; ok && o.PersonID != from {
+			// After 30 days the name on a removed member's row is all that says whose it is.
+			if o, ok := m.members[Fold(r.Email)]; ok && o.PersonID != from && !(m.expired[from] && m.somebodyElse(r.Name, o.PersonID)) {
 				if emails[o] == nil {
 					owners = append(owners, o)
 				}
@@ -1120,11 +1221,18 @@ func (q *Queries) giveToMember(ctx context.Context, g *guestRow, emails []string
 
 // mergeAttendee moves one attendee's history to a member and deletes the attendee, inside the
 // caller's transaction. The audit entry holds all that Undo merge needs; review is the answer
-// that caused it, if one did. It returns what moved.
-func (q *Queries) mergeAttendee(ctx context.Context, a attendee, member MemberMatch, review string, who AuditEntry) ([]movedRow, error) {
+// that caused it, if one did. Guests who were set apart (guests_apart) stay, and the attendee with
+// them. It returns what moved.
+func (q *Queries) mergeAttendee(ctx context.Context, m *matcher, a attendee, member MemberMatch, review string, who AuditEntry) ([]movedRow, error) {
 	rows, err := q.guestRows(ctx, `attendee_id = ?`, a.ID)
 	if err != nil {
 		return nil, err
+	}
+	all := len(rows)
+	rows = slices.DeleteFunc(rows, func(g *guestRow) bool { return m.setApart(g.ID, g.Email, g.Name, member.PersonID) })
+	stays := len(rows) < all
+	if stays && len(rows) == 0 {
+		return nil, nil
 	}
 	list := []movedRow{}
 	for _, g := range rows {
@@ -1134,14 +1242,17 @@ func (q *Queries) mergeAttendee(ctx context.Context, a attendee, member MemberMa
 		}
 		list = append(list, moved)
 	}
-	if err := q.Exec(ctx, `UPDATE luma_guests SET member_id = ? WHERE email = ?`, member.PersonID, a.Email); err != nil {
+	if err := q.Exec(ctx, `UPDATE luma_guests SET member_id = ?1 WHERE email = ?2 AND NOT EXISTS (SELECT 1 FROM event_guests g
+		WHERE g.member_id IS NULL AND g.event_id = luma_guests.event_id AND g.email = ?2)`, member.PersonID, a.Email); err != nil {
 		return nil, err
 	}
-	if err := q.Exec(ctx, `UPDATE match_reviews SET status = 'superseded', decided_at = ? WHERE attendee_id = ? AND status = 'pending'`, int64(who.CreatedAt), a.ID); err != nil {
-		return nil, err
-	}
-	if err := q.Exec(ctx, `DELETE FROM attendees WHERE id = ?`, a.ID); err != nil {
-		return nil, err
+	if !stays {
+		if err := q.Exec(ctx, `UPDATE match_reviews SET status = 'superseded', decided_at = ? WHERE attendee_id = ? AND status = 'pending'`, int64(who.CreatedAt), a.ID); err != nil {
+			return nil, err
+		}
+		if err := q.Exec(ctx, `DELETE FROM attendees WHERE id = ?`, a.ID); err != nil {
+			return nil, err
+		}
 	}
 	after := map[string]any{"memberId": member.PersonID, "via": member.Via, "rows": list}
 	if review != "" {
@@ -1236,11 +1347,11 @@ func (q *Queries) DecideReview(ctx context.Context, id string, confirm bool, who
 		return q.Exec(ctx, `UPDATE event_guests SET match = 'none' WHERE match = 'name_pending' AND attendee_id = ?
 			AND NOT EXISTS (SELECT 1 FROM match_reviews r WHERE r.attendee_id = event_guests.attendee_id AND r.status = 'pending')`, a.ID)
 	}
-	names, err := q.memberNames(ctx)
+	m, err := q.newMatcher(ctx, nil, int64(who.CreatedAt))
 	if err != nil {
 		return err
 	}
-	if (&matcher{names: names}).named(a.Name) != person {
+	if m.named(a.Name) != person {
 		return ErrOutdated
 	}
 	if err := decided("confirmed"); err != nil {
@@ -1264,7 +1375,7 @@ func (q *Queries) DecideReview(ctx context.Context, id string, confirm bool, who
 		ON CONFLICT(email) DO UPDATE SET person_id = excluded.person_id, confirmed_by = excluded.confirmed_by, confirmed_at = excluded.confirmed_at`, email, person, who.ActorUserID, int64(who.CreatedAt)); err != nil {
 		return err
 	}
-	_, err = q.mergeAttendee(ctx, a, MemberMatch{person, "alias"}, id, who)
+	_, err = q.mergeAttendee(ctx, m, a, MemberMatch{person, "alias"}, id, who)
 	return err
 }
 
@@ -1625,8 +1736,8 @@ func (q *Queries) eventWhere(ctx context.Context, query string, args ...any) (*E
 // LumaHost is a host the Luma API lists for an event.
 type LumaHost struct{ ID, Email, Name string }
 
-// SetLumaHosts replaces an event's Luma hosts. An attendee with no other event than the one
-// they no longer host goes too.
+// SetLumaHosts replaces an event's Luma hosts, without those Delete erased there. An attendee
+// with no other event than the one they no longer host goes too.
 func (q *Queries) SetLumaHosts(ctx context.Context, eventID string, hosts []LumaHost) error {
 	before, err := q.attendeesAt(ctx, eventID)
 	if err != nil {
@@ -1640,7 +1751,8 @@ func (q *Queries) SetLumaHosts(ctx context.Context, eventID string, hosts []Luma
 		if h.ID == "" || email == "" {
 			continue
 		}
-		if err := q.Exec(ctx, `INSERT INTO event_luma_hosts(event_id, host_id, email, name) VALUES(?,?,?,nullif(?,'')) ON CONFLICT DO NOTHING`, eventID, h.ID, email, h.Name); err != nil {
+		if err := q.Exec(ctx, `INSERT INTO event_luma_hosts(event_id, host_id, email, name) SELECT ?1,?2,?3,nullif(?4,'')
+			WHERE NOT EXISTS (SELECT 1 FROM erased_hosts WHERE event_id = ?1 AND host_id = ?2) ON CONFLICT DO NOTHING`, eventID, h.ID, email, h.Name); err != nil {
 			return err
 		}
 	}

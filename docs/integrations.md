@@ -159,8 +159,24 @@ reason as above. In one transaction:
 3. Set `luma_guests.member_id` to `before.memberId` for the addresses.
 4. Audit it.
 
-The same entries are what a member's removal has to anonymise, along with the `match_review.*`
-entries and `event_guest_addresses`. An `attendance.moved` entry is about two members.
+Permanently deleting a member blanks every one of these entries that names them, their address or
+their ID, with the `match_review.*` ones. An `attendance.moved` entry is about two members, so the
+other one loses that Undo too.
+
+#### Members deleted for good
+
+What Delete erases and leaves is in [api.md](api.md#removing-and-deleting-members). What can
+arrive about them afterwards:
+
+- The dashboard keeps the Luma guest IDs of their visits (`erased_guests`, the ID and nothing
+  else), and for each event they hosted the host's ID (`erased_hosts`). A CSV import, an ingest, a
+  webhook or a Plus check that has such a guest doesn't save their name and email. An import
+  counts them in `people.erased`; on the Plus guest list they keep a row with a random address, so
+  Luma's counts still add up. Their attendance row keeps the status and check-in it had when they
+  were deleted, so a check-in at an event after that isn't counted.
+- **No email and no hash of one is kept**, so anything without a known guest ID adds them again
+  as an attendee: an old guest list without Luma's `guest id` column, a second Luma listing of the
+  same event (it gives everyone new IDs), a survey with their email, and a new registration.
 
 The club zone applies to both Luma guests and reflection CSV timestamps. Explicit
 offsets and Z retain their instant. `/api/ingest/luma` accepts JSON with explicit

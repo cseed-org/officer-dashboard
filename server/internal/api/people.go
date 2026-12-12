@@ -63,6 +63,8 @@ type importPeople struct {
 	AttendeesNew    int `json:"attendeesNew"`
 	AttendeesKnown  int `json:"attendeesKnown"`
 	AlreadyImported int `json:"alreadyImported"`
+	// Erased were left out: members deleted for good, known by their Luma guest id.
+	Erased int `json:"erased,omitempty"`
 }
 
 type previousImport struct {
@@ -257,7 +259,7 @@ func (c *Ctx) importFile(ctx context.Context, w *store.Queries, eventID string, 
 			return res, err
 		}
 		res.Created, res.Updated = got.Created, got.Updated
-		res.People = &importPeople{got.Members, got.Reviews, got.AttendeesNew, got.AttendeesKnown, got.AlreadyImported}
+		res.People = &importPeople{got.Members, got.Reviews, got.AttendeesNew, got.AttendeesKnown, got.AlreadyImported, got.Erased}
 		res.NameMatches = matchReviews(got.Matches)
 		for _, s := range got.Shared {
 			res.SharedNames = append(res.SharedNames, sharedNameDTO(s))

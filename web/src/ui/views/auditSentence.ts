@@ -138,7 +138,7 @@ const SENTENCES: Record<string, Sentence> = {
   'member.remove_requested': 'asked to remove a member',
   'member.remove_failed': 'could not remove a member, because Cloudflare refused',
   'member.remove_unconfirmed': 'asked to remove a member, and Cloudflare has not confirmed it',
-  'member.remove_settled': 'saw that the removal of a member is complete',
+  'member.remove_settled': 'kept a member whose removal was never confirmed, because Cloudflare still has them',
   'member.restored': 'brought back a removed member',
   'member.restore_requested': 'asked to bring back a removed member',
   'member.restore_failed': 'could not bring back a removed member',

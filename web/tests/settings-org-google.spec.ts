@@ -134,6 +134,30 @@ test('org Google card: every state, as the owner', async ({ page }, info) => {
   expect(errors).toEqual([]);
 });
 
+test('org Google card: Escape can’t close the dialog while it disconnects', async ({ page }) => {
+  test.skip(!ownerLoginAvailable, 'Requires local owner sign-in');
+  await devLogin(page, 'owner');
+  await mockStatus(page, STATES.connected!);
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route('**/api/settings/org-google', async (route) => {
+    await held;
+    return route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'Google did not answer.' } }) });
+  });
+  await page.goto('/settings#org-google');
+  await settle(page);
+  await card(page).locator('[data-org-google-disconnect]').click();
+  const confirm = page.locator('dialog#org-google-disconnect');
+  await confirm.locator('[data-confirm-org-disconnect]').click();
+  await expect(confirm.locator('[data-confirm-org-disconnect]')).toBeDisabled();
+  for (let n = 0; n < 4; n++) await page.keyboard.press('Escape');
+  await page.waitForTimeout(500); // a closing dialog still shows while it fades
+  expect(await confirm.evaluate((d: HTMLDialogElement) => d.open)).toBe(true);
+  await expect(settingsDialog(page)).toBeVisible();
+  release();
+  await expect(card(page).locator('[data-org-google-note]')).toContainText('Google did not answer.');
+});
+
 test('org Google card: the real status loads without errors', async ({ page }) => {
   const errors = watchErrors(page);
   test.skip(!ownerLoginAvailable, 'Requires local owner sign-in');

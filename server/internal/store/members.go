@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"officerdashboard/internal/cloudflare"
+	"reflect"
 	"strings"
 )
 
@@ -13,6 +14,8 @@ type MemberFilter struct {
 	// CurrentOfficerIDs are member rows matched to active officers; display-time only, so they
 	// count as officers for the yes/no filter even when the mirror flag is stale.
 	CurrentOfficerIDs []string
+	// Removed asks for the members removed in the last 30 days instead (RemovedMembers).
+	Removed bool
 }
 
 func memberWhere(f MemberFilter) (string, []any) {
@@ -93,6 +96,10 @@ func (q *Queries) SaveMember(ctx context.Context, p cloudflare.Person) error {
 }
 
 // ReplaceMembers runs inside one write transaction, so failed pulls never erase the mirror.
+// A removed member is left out while their removal stands, even if D1 lists them again: the
+// removal then says they are back, or registered again when D1's record isn't the one that was
+// removed. A removal that was never confirmed, or was undone, hides nobody; its saved copy is
+// kept (cfsync settles those), and a different record is flagged there too.
 func (q *Queries) ReplaceMembers(ctx context.Context, people []cloudflare.Person, submissions []cloudflare.Submission, now int64) error {
 	if err := q.Exec(ctx, "DELETE FROM members_submissions_mirror"); err != nil {
 		return err
@@ -100,12 +107,52 @@ func (q *Queries) ReplaceMembers(ctx context.Context, people []cloudflare.Person
 	if err := q.Exec(ctx, "DELETE FROM members_mirror"); err != nil {
 		return err
 	}
+	statuses, err := q.RemovedMembers(ctx)
+	if err != nil {
+		return err
+	}
+	kept, again, back := map[string]MemberStatus{}, map[string]*string{}, map[string]*string{}
+	for _, s := range statuses {
+		if s.State != MemberExpired {
+			kept[s.PersonID] = s
+		}
+	}
 	for _, p := range people {
+		if s, ok := kept[p.ID]; ok {
+			var rec cloudflare.MemberRecord
+			if err := json.Unmarshal([]byte(s.Snapshot), &rec); err != nil {
+				return err
+			}
+			saved, err := rec.Member()
+			// Once undone, they can edit their own details again: only another join date counts.
+			same := err == nil && (reflect.DeepEqual(saved, p) || s.State == MemberRestored && saved.JoinDate == p.JoinDate)
+			if !same {
+				again[p.ID] = &p.JoinDate
+			} else if mismatch := MismatchBack; s.State == MemberRemoved {
+				back[p.ID] = &mismatch
+			}
+			if s.State == MemberRemoved {
+				continue
+			}
+		}
 		if err := q.SaveMember(ctx, p); err != nil {
 			return err
 		}
 	}
+	for id, s := range kept {
+		if err := q.SetMemberRegisteredAgain(ctx, id, again[id]); err != nil {
+			return err
+		}
+		if s.State == MemberRemoved {
+			if err := q.SetMemberMismatch(ctx, id, back[id]); err != nil {
+				return err
+			}
+		}
+	}
 	for _, s := range submissions {
+		if kept[s.PersonID].State == MemberRemoved {
+			continue
+		}
 		if err := q.Exec(ctx, "INSERT INTO members_submissions_mirror VALUES(?,?,?,?)", s.ID, s.PersonID, s.Payload, s.ReceivedAt); err != nil {
 			return err
 		}
