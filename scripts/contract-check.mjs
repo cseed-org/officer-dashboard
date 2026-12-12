@@ -796,7 +796,7 @@ await call('memberUpdate',{who:directorA,params:{id:member.person_id},body:{majo
 await call('memberUpdate',{who:officer,params:{id:member.person_id},body:{major:'Math',auditNote:'Correction'},expect:403});
 await call('membersExport',{who:directorA,csv:true});
 // Member admin: D1 isn't connected here, so Remove, Undo and Delete stop before changing anything.
-for (const [name, body] of [['memberRemove'], ['memberRestore'], ['memberDelete', {confirmName:'Ada Member'}]]) {
+for (const [name, body] of [['memberRemove'], ['memberRestore', {}], ['memberDelete', {confirmName:'Ada Member'}]]) {
   await call(name,{who:syncOwner,params:{id:member.person_id},body,expect:503});
   await call(name,{who:officer,params:{id:member.person_id},body,expect:403});
 }
@@ -810,6 +810,14 @@ must(removedList.json.items.length === 1 && removedList.json.removals[0]?.person
 const removedDetail = await call('memberDetail',{who:syncOwner,params:{id:'contract-removed'}});
 must(removedDetail.json.removal?.access.state === 'none', 'a member with no officer account has no access to revoke', removedDetail.json);
 await call('memberDetail',{who:officer,params:{id:'contract-removed'},expect:404});
+must(Array.isArray(removedDetail.json.removal.accounts) && removedDetail.json.removal.registeredAgainOn === null, 'a removal names its accounts and any newer registration', removedDetail.json);
+// Past the 30 days only the ID is left, and one that Cloudflare never confirmed is pointed out.
+db.prepare('INSERT INTO member_status(person_id,state,removed_at,removed_by,undo_until,snapshot_json) VALUES(?,?,?,?,?,?)').run('contract-expired','expired',Date.now()-31*864e5,null,Date.now()-864e5,'{}');
+db.prepare('INSERT INTO member_status(person_id,state,removed_at,removed_by,undo_until,snapshot_json) VALUES(?,?,?,?,?,?)').run('contract-unfinished','removing',Date.now()-36e5,null,Date.now()+29*864e5,JSON.stringify({person:{...member,person_id:'contract-unfinished'},submissions:[]}));
+const pastList = await call('membersList',{who:syncOwner,query:{removed:'yes'}});
+must(pastList.json.pastRemovals.length === 1 && pastList.json.pastRemovals[0].personId === 'contract-expired' && pastList.json.pastRemovals[0].name === null && pastList.json.unfinishedRemovals === 1, 'expired and unfinished removals are listed', pastList.json);
+await call('memberRestore',{who:syncOwner,params:{id:'contract-expired'},body:{},expect:503});
+db.prepare('DELETE FROM member_status WHERE person_id IN (?,?)').run('contract-expired','contract-unfinished');
 await call('membersList',{who:officer,query:{removed:'yes'},expect:403});
 await call('memberAlumClear',{who:syncOwner,params:{id:member.person_id}});
 await call('cloudflareWidgets',{who:officer});

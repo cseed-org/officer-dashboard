@@ -22,7 +22,7 @@ const out = join(root, 'server/internal/api/mcp_tools.json');
 /**
  * The tools. Key = ENDPOINTS name. `hint`: 'read' (read-only), 'destructive' (deletes or
  * cannot be undone; clients confirm first) or 'idempotent' (safe to repeat). Writes default
- * to plain (not read-only, not destructive).
+ * to plain (not read-only, not destructive). `omit`: query parameters agents may not use.
  *
  * Not exposed: sign-in, onboarding and Google Calendar connection (browser flows), file
  * downloads (binary), /api/admin/* (owners, roles, accounts, service tokens: an agent must
@@ -103,7 +103,7 @@ const TOOLS = {
   contactDelete: { name: 'delete_contact', title: 'Delete contact', hint: 'destructive', description: 'Delete an external contact. Ask the officer to confirm first.' },
 
   // ── members ──
-  membersList: { name: 'list_members', title: 'List members', hint: 'read', description: 'Search club members (the D1 mirror).' },
+  membersList: { name: 'list_members', title: 'List members', hint: 'read', omit: ['removed'], description: 'Search club members (the D1 mirror).' },
   memberDetail: { name: 'get_member', title: 'Get member', hint: 'read', description: 'One member record.' },
   memberUpdate: { name: 'update_member', title: 'Update member', description: 'Edit a member record.' },
   membersExport: { name: 'export_members_csv', title: 'Export members CSV', hint: 'read', description: 'Members as CSV text, with the same filters as list_members.' },
@@ -185,7 +185,7 @@ function generate(contracts, z) {
     let queryKeys = [];
     if (ep.query) {
       const qs = toSchema(ep.query);
-      queryKeys = Object.keys(qs.properties ?? {});
+      queryKeys = Object.keys(qs.properties ?? {}).filter((k) => !t.omit?.includes(k));
       for (const k of queryKeys) properties[k] = qs.properties[k];
       for (const k of qs.required ?? []) if (!required.includes(k)) required.push(k);
     }

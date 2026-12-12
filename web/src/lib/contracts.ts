@@ -1792,24 +1792,35 @@ export const Member = z.object({
   join_date: z.string(), agreed_to_membership_agreement: z.number().int().min(0).max(1), has_been_cseed_officer: z.number().int().min(0).max(1),
 });
 export type Member = z.infer<typeof Member>;
-export const MembersQuery = z.object({q:z.string().max(200).optional(),campus:z.string().max(100).optional(),gradYear:z.string().max(20).optional(),officer:z.enum(['yes','no']).optional(),/** 'yes': the members removed in the last 30 days instead of the directory (Edit officers or Admin). */removed:z.enum(['yes']).optional(),limit:QueryInt.min(1).max(200).default(50),offset:QueryInt.min(0).max(1000000).default(0)});
+export const MembersExportQuery = z.object({q:z.string().max(200).optional(),campus:z.string().max(100).optional(),gradYear:z.string().max(20).optional(),officer:z.enum(['yes','no']).optional(),limit:QueryInt.min(1).max(200).default(50),offset:QueryInt.min(0).max(1000000).default(0)});
+/** `removed=yes`: the members removed in the last 30 days instead of the directory (Edit officers or Admin; never an agent). */
+export const MembersQuery = MembersExportQuery.extend({removed:z.enum(['yes']).optional()});
 export const MemberOfficer = z.object({id:Id,name:z.string(),title:z.string().nullable(),subteams:z.array(z.string()),email:z.string(),memberId:z.string().nullable()});
-/** Where revoking a removed member's Cloudflare Access stands; `message` is the sentence to show. by_hand: the dashboard can't do it (no Access sync, a pending invite, or an email it didn't add). */
-export const MemberAccess = z.object({state:z.enum(['none','removed','queued','held','by_hand']),message:z.string()});
-/** A removed member. `removing`: Cloudflare never confirmed it; remove them again to finish. After `undoUntil` the kept record is erased. */
-export const MemberRemoval = z.object({personId:z.string(),state:z.enum(['removing','removed']),removedAt:IsoDateTime,removedBy:z.string().nullable(),undoUntil:IsoDateTime,access:MemberAccess});
+/** Where revoking a removed member's Cloudflare Access stands; `message` is the sentence to show. by_hand: the dashboard can't do it (no Access sync, a pending invite, or an email it didn't add). kept: their officer account stays on, so nothing is revoked. */
+export const MemberAccess = z.object({state:z.enum(['none','removed','queued','held','by_hand','kept']),message:z.string()});
+/** An officer account with one of a member's emails. on: Remove and Delete turn it off. shared: it stays on, because another member record uses the same email. off: this removal turned it off. */
+export const MemberAccount = z.object({id:Id,name:z.string(),email:z.string(),state:z.enum(['on','shared','off'])});
+export type MemberAccount = z.infer<typeof MemberAccount>;
+/** A removed member. `removing`: Cloudflare never confirmed it; remove them again to finish. After `undoUntil` the kept record is erased. `registeredAgainOn`: the join date of a different record Cloudflare has under the same ID since, so Undo and Delete need `registeredAgain`. */
+export const MemberRemoval = z.object({personId:z.string(),state:z.enum(['removing','removed']),removedAt:IsoDateTime,removedBy:z.string().nullable(),undoUntil:IsoDateTime,access:MemberAccess,accounts:z.array(MemberAccount).default([]),registeredAgainOn:z.string().nullable().default(null)});
+/** A removal whose 30 days are over: the saved copy is erased and only Delete is left. `name` is known only for a potential alum, and only to Admin. */
+export const PastRemoval = z.object({personId:z.string(),name:z.string().nullable(),removedAt:IsoDateTime,undoEndedAt:IsoDateTime,potentialAlum:z.boolean()});
+export type PastRemoval = z.infer<typeof PastRemoval>;
 export type MemberRemoval = z.infer<typeof MemberRemoval>;
 /** A potential alum mark: someone to keep in touch with after they leave. Only Admin sees it. */
 export const MemberAlum = z.object({markedAt:IsoDateTime,markedBy:z.string().nullable(),note:z.string().nullable()});
 export type MemberAlum = z.infer<typeof MemberAlum>;
-/** `removals` describes `items` when `removed=yes` was asked for, else it is empty. `potentialAlums` are person ids, empty without Admin. */
-export const MembersResponse = z.object({removals:z.array(MemberRemoval).default([]),potentialAlums:z.array(z.string()).default([]),officers:z.array(MemberOfficer),officerRows:z.array(MemberOfficer),items:z.array(Member),total:z.number().int(),limit:z.number().int(),offset:z.number().int(),connected:z.boolean(),lastSync:z.number().nullable(),syncError:z.string(),facets:z.object({campus:z.array(z.string()),grad_year:z.array(z.string())})});
+/** `removals` describes `items` when `removed=yes` was asked for, else it is empty; so is `pastRemovals`. `unfinishedRemovals` counts the ones Cloudflare never confirmed, for the people who can finish them. `potentialAlums` are person ids, empty without Admin. */
+export const MembersResponse = z.object({removals:z.array(MemberRemoval).default([]),pastRemovals:z.array(PastRemoval).default([]),unfinishedRemovals:z.number().int().default(0),potentialAlums:z.array(z.string()).default([]),officers:z.array(MemberOfficer),officerRows:z.array(MemberOfficer),items:z.array(Member),total:z.number().int(),limit:z.number().int(),offset:z.number().int(),connected:z.boolean(),lastSync:z.number().nullable(),syncError:z.string(),facets:z.object({campus:z.array(z.string()),grad_year:z.array(z.string())})});
 export const MemberResponse = z.object({member:Member});
-export const MemberDetailResponse = z.object({member:Member,removal:MemberRemoval.nullable().default(null),potentialAlum:MemberAlum.nullable().default(null)});
+/** `accounts`: the officer accounts Remove or Delete would touch, empty for people who can do neither. */
+export const MemberDetailResponse = z.object({member:Member,removal:MemberRemoval.nullable().default(null),potentialAlum:MemberAlum.nullable().default(null),accounts:z.array(MemberAccount).default([])});
 export const MemberRemovedResponse = z.object({removal:MemberRemoval});
-/** POST /api/members/:id/delete. `confirmName` is their first and last name, as shown. */
-export const MemberDeleteRequest = z.object({confirmName:z.string().trim().min(1).max(600)});
-export const MemberDeletedResponse = z.object({ok:z.literal(true),access:MemberAccess});
+/** POST /api/members/:id/restore. `registeredAgain`: keep the newer registration's details and put the rest back. Without it, a newer registration answers 409. */
+export const MemberRestoreRequest = z.object({registeredAgain:z.boolean().optional()});
+/** POST /api/members/:id/delete. `confirmName` is their first and last name, as shown (or their ID, once the name is erased). `registeredAgain`: delete the newer registration too. Without it, one answers 409. */
+export const MemberDeleteRequest = z.object({confirmName:z.string().trim().min(1).max(600),registeredAgain:z.boolean().optional()});
+export const MemberDeletedResponse = z.object({ok:z.literal(true),access:MemberAccess,accounts:z.array(MemberAccount).default([])});
 export const MemberAlumRequest = z.object({note:z.string().trim().max(500).nullable().optional()});
 export const MemberAlumResponse = z.object({potentialAlum:MemberAlum.nullable()});
 export const MemberUpdateRequest = z.object({first_name:z.string().trim().min(1).max(254).optional(),last_name:z.string().trim().min(1).max(254).optional(),preferred_name:z.string().max(254).nullable().optional(),uw_email:z.email().max(254).nullable().optional(),cs_email:z.email().max(254).nullable().optional(),personal_email:z.email().max(254).nullable().optional(),major:z.string().max(254).nullable().optional(),grad_year:z.string().max(254).nullable().optional(),campus:z.string().max(254).nullable().optional(),pronouns:z.string().max(254).nullable().optional(),auditNote:z.string().trim().min(1).max(2000)}).strict();
@@ -2201,11 +2212,11 @@ export const ENDPOINTS = {
  portalMentor: {method: 'GET', path: '/api/portal/mentor', auth: 'portal:mentor', query: ActivityHistoryQuery, response: PortalMentorResponse},
  portalMentorActivity: {method: 'POST', path: '/api/portal/mentor/activity', auth: 'portal:mentor', body: PortalMentorActivityBody, response: BuildspaceEntryResponse},
   membersList: {method:'GET',path:'/api/members',auth:'officer',query:MembersQuery,response:MembersResponse},
-  membersExport: {method:'GET',path:'/api/members/export',auth: 'edit_officers',query:MembersQuery,response:'csv'},
+  membersExport: {method:'GET',path:'/api/members/export',auth: 'edit_officers',query:MembersExportQuery,response:'csv'},
   memberDetail: {method:'GET',path:'/api/members/:id',auth:'officer',response:MemberDetailResponse},
   memberUpdate: {method:'PATCH',path:'/api/members/:id',auth: 'edit_officers',body:MemberUpdateRequest,response:MemberResponse},
   memberRemove: {method:'POST',path:'/api/members/:id/remove',auth: 'edit_officers',response:MemberRemovedResponse},
-  memberRestore: {method:'POST',path:'/api/members/:id/restore',auth: 'edit_officers',response:MemberResponse},
+  memberRestore: {method:'POST',path:'/api/members/:id/restore',auth: 'edit_officers',body:MemberRestoreRequest,response:MemberResponse},
   memberDelete: {method:'POST',path:'/api/members/:id/delete',auth: 'edit_officers',body:MemberDeleteRequest,response:MemberDeletedResponse},
   memberAlumMark: {method:'PUT',path:'/api/members/:id/potential-alum',auth: 'admin',body:MemberAlumRequest,response:MemberAlumResponse},
   memberAlumClear: {method:'DELETE',path:'/api/members/:id/potential-alum',auth: 'admin',response:MemberAlumResponse},
