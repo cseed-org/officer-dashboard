@@ -39,6 +39,9 @@ func TestMemberStatusRoundTripAndExpiry(t *testing.T) {
 		if err := q.Exec(ctx, `INSERT INTO events(id,name,starts_at) VALUES('e1','Event','2026-01-01T00:00:00Z')`); err != nil {
 			return err
 		}
+		if err := q.Exec(ctx, `INSERT INTO reflections(id,event_id,email,submitted_at) VALUES('s1','e1','old@uw.example',1),('s2','e1','new@uw.example',1)`); err != nil {
+			return err
+		}
 		return q.Exec(ctx, `INSERT INTO event_guests(id,event_id,email,name) VALUES('g1','e1','old@uw.example','Old Person'),('g2','e1','new@uw.example','New')`)
 	})
 	if err != nil {
@@ -71,10 +74,15 @@ func TestMemberStatusRoundTripAndExpiry(t *testing.T) {
 	}
 	// The private copy is gone; who, when, which accounts and which rows stay. No email does.
 	old, err := db.Read().MemberStatus(ctx, "p-old")
-	if err != nil || old.State != MemberExpired || old.Snapshot != "{}" || old.RemovedAt != 100 || old.Undo == nil || *old.Undo != `{"accounts":[{"userId":"user-priya","wasOwner":false}],"attendance":[{"table":"event_guests","id":"g1"}]}` {
+	if err != nil || old.State != MemberExpired || old.Snapshot != "{}" || old.RemovedAt != 100 || old.Undo == nil || *old.Undo != `{"accounts":[{"userId":"user-priya","wasOwner":false}],"attendance":[{"table":"reflections","id":"s1"}]}` {
 		t.Fatalf("expired: %+v %v", old, err)
 	}
-	emails, err := db.Read().AttendanceEmails(ctx, []AttendanceRow{{"event_guests", "g1"}, {"event_guests", "no-longer-there"}})
+	// A guest row says whose it is itself.
+	var filed string
+	if err := db.R.QueryRow(`SELECT group_concat(id||coalesce(member_id,'')) FROM event_guests`).Scan(&filed); err != nil || filed != "g1p-old,g2" {
+		t.Fatalf("guest rows: %s %v", filed, err)
+	}
+	emails, err := db.Read().AttendanceEmails(ctx, []AttendanceRow{{"reflections", "s1"}, {"reflections", "no-longer-there"}})
 	if err != nil || len(emails) != 1 || emails[0] != "old@uw.example" {
 		t.Fatalf("attendance emails: %v %v", emails, err)
 	}
@@ -174,7 +182,7 @@ func TestReplaceMembersSkipsRemovedAndKeepsStatus(t *testing.T) {
 	}
 }
 
-func TestAnonymizeMemberEventGuests(t *testing.T) {
+func TestEraseAnonymizesOneMembersGuestRows(t *testing.T) {
 	db := openMemberAdminDB(t)
 	ctx := context.Background()
 	if _, err := db.W.Exec(`INSERT INTO events(id,name,starts_at) VALUES('e1','Event','2026-01-01T00:00:00Z'),('e2','Other','2026-01-02T00:00:00Z')`); err != nil {
@@ -189,25 +197,15 @@ func TestAnonymizeMemberEventGuests(t *testing.T) {
 	}
 	n := -1
 	err := db.Write(ctx, func(q *Queries) error {
-		var e error
-		n = 0
-		for _, email := range []string{"ada@uw.example", "ADA@example.org "} {
-			events, err := q.AttendanceByEvent(ctx, email)
-			if err != nil {
-				return err
-			}
-			for _, at := range events {
-				if len(at.Names) != at.Rows || at.Names[0] != "Ada Lovelace" {
-					t.Errorf("%s: %+v", email, at)
-				}
-				changed, err := q.AnonymizeAttendance(ctx, email, at.EventID)
-				if err != nil {
-					return err
-				}
-				n += changed
-			}
+		p, err := q.PlanErase(ctx, MemberTrace{PersonID: "p-ada", Own: []string{"ada@uw.example", "ADA@example.org "}, Names: []string{"Ada Lovelace"}})
+		if err != nil {
+			return err
 		}
-		return e
+		if len(p.Visits) != 3 || len(p.Kept) != 0 {
+			t.Errorf("plan: %+v %+v", p.Visits, p.Kept)
+		}
+		n, err = q.Erase(ctx, p, 1)
+		return err
 	})
 	if err != nil || n != 3 {
 		t.Fatalf("anonymized %d %v", n, err)

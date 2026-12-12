@@ -247,7 +247,8 @@ func deref(s *string) string {
 	return *s
 }
 
-// applyGuest saves one guest's registration or change.
+// applyGuest saves one guest's registration or change. Of a guest Delete erased it saves only the
+// status and times.
 func (s *Service) applyGuest(ctx context.Context, w *store.Queries, g plus.Guest, now int64) (string, string, error) {
 	if g.Event == nil || g.ID == "" || g.Email == "" {
 		return "", "ignored", nil
@@ -257,6 +258,14 @@ func (s *Service) applyGuest(ctx context.Context, w *store.Queries, g plus.Guest
 		return "", "unknown event", err
 	}
 	guest := guestOf(g)
+	anonymous, err := erasedGuests(ctx, w, id, []Guest{guest})
+	if err != nil {
+		return id, "", err
+	}
+	email, erased := anonymous[guest.ID]
+	if erased {
+		guest.Email, guest.Name = email, ""
+	}
 	members, err := w.MemberMatches(ctx)
 	if err != nil {
 		return id, "", err
@@ -269,6 +278,9 @@ func (s *Service) applyGuest(ctx context.Context, w *store.Queries, g plus.Guest
 	}
 	if err := attachGuests(ctx, w, id, []Guest{guest}, now); err != nil {
 		return id, "", err
+	}
+	if erased {
+		return id, "erased guest", checkSoon(ctx, w, id, now)
 	}
 	return id, "guest saved", checkSoon(ctx, w, id, now)
 }

@@ -2,9 +2,7 @@ package store
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -150,8 +148,9 @@ func (q *Queries) DeleteMemberStatus(ctx context.Context, personID string) error
 
 // ExpireRemovedMembers ends Undo for the removals whose 30 days are over and erases their private
 // copies. What stays is the ID, who removed them and when, which accounts went off, and which
-// attendance rows are theirs (by row, not by email), so Delete can still erase those. A potential
-// alum mark keeps the name. A removal D1 never confirmed is left alone: its copy may be the only one.
+// attendance rows are theirs (filed under their ID, or by row), so Delete can still erase those. A
+// potential alum mark keeps the name. A removal D1 never confirmed is left alone: its copy may be
+// the only one.
 func (q *Queries) ExpireRemovedMembers(ctx context.Context, now int64) (int, error) {
 	all, err := q.RemovedMembers(ctx)
 	if err != nil {
@@ -162,24 +161,35 @@ func (q *Queries) ExpireRemovedMembers(ctx context.Context, now int64) (int, err
 		if m.State != MemberRemoved || m.UndoUntil > now {
 			continue
 		}
-		var rec cloudflare.MemberRecord
-		if err := json.Unmarshal([]byte(m.Snapshot), &rec); err != nil {
+		people, undo, err := m.people()
+		if err != nil {
 			return n, err
 		}
-		p, err := rec.Member()
+		p := people[0]
+		trace := MemberTrace{PersonID: m.PersonID}
+		for _, v := range people {
+			trace.Own = append(trace.Own, v.Emails()...)
+			trace.Names = append(trace.Names, v.FirstName+" "+v.LastName)
+			if v.PreferredName != nil {
+				trace.Names = append(trace.Names, *v.PreferredName+" "+v.LastName)
+			}
+		}
+		names, err := q.MemberAuditNames(ctx, m.PersonID)
 		if err != nil {
+			return n, err
+		}
+		trace.Names = append(trace.Names, names...)
+		if trace.Former, err = q.MemberAuditEmails(ctx, m.PersonID); err != nil {
+			return n, err
+		}
+		if trace.Others, err = q.OtherEmailHolders(ctx, m.PersonID); err != nil {
+			return n, err
+		}
+		if err := q.SettleAttendance(ctx, trace, now); err != nil {
 			return n, err
 		}
 		// An earlier removal of the same ID may have left some too.
-		undo, err := m.undone()
-		if err != nil {
-			return n, err
-		}
-		emails := p.Emails()
-		for _, v := range undo.Versions {
-			emails = append(emails, v.Emails()...)
-		}
-		rows, err := q.AttendanceRows(ctx, emails)
+		rows, err := q.AttendanceRows(ctx, trace.Own)
 		if err != nil {
 			return n, err
 		}
@@ -205,13 +215,23 @@ type undone struct {
 	Versions   []cloudflare.Person `json:"versions"`
 }
 
-func (m MemberStatus) undone() (undone, error) {
+// people is every version of the person a removal keeps, the saved copy first; none once expired.
+func (m MemberStatus) people() ([]cloudflare.Person, undone, error) {
 	var u undone
-	if m.Undo == nil {
-		return u, nil
+	if m.Undo != nil {
+		if err := json.Unmarshal([]byte(*m.Undo), &u); err != nil {
+			return nil, u, err
+		}
 	}
-	err := json.Unmarshal([]byte(*m.Undo), &u)
-	return u, err
+	if m.State == MemberExpired {
+		return nil, u, nil
+	}
+	var rec cloudflare.MemberRecord
+	if err := json.Unmarshal([]byte(m.Snapshot), &rec); err != nil {
+		return nil, u, err
+	}
+	p, err := rec.Member()
+	return append([]cloudflare.Person{p}, u.Versions...), u, err
 }
 
 // RemovalSettles is how long a delete D1 hasn't answered may still be running there. Only after
@@ -255,18 +275,19 @@ func (q *Queries) RestoredIsBack(ctx context.Context, m MemberStatus) (bool, err
 	return err == nil, err
 }
 
-// AttendanceRow points at a row that holds an attendee's email.
+// AttendanceRow points at a row that holds somebody's email and has no member_id to say whose.
 type AttendanceRow struct {
 	Table string `json:"table"`
 	ID    string `json:"id"`
 }
 
-// attendanceRows is every row that holds an attendee's email, with an ID that outlives the email.
-const attendanceRows = `SELECT 'event_guests' AS tbl,id,lower(email) AS email FROM event_guests
- UNION ALL SELECT 'reflections',id,lower(email) FROM reflections
- UNION ALL SELECT 'luma_guests',event_id||'/'||guest_id,lower(email) FROM luma_guests`
+// attendanceRows is every such row, with an ID that outlives the email. Guest rows aren't here:
+// they say whose they are, and are joined and split, so their IDs don't last.
+const attendanceRows = `SELECT 'reflections' AS tbl,id,lower(email) AS email FROM reflections
+ UNION ALL SELECT 'luma_guests',event_id||'/'||guest_id,lower(email) FROM luma_guests
+ UNION ALL SELECT 'event_luma_hosts',event_id||'/'||host_id,email FROM event_luma_hosts`
 
-// AttendanceRows lists the attendance, survey and Luma guest rows with any of these emails.
+// AttendanceRows lists the survey, Luma guest and host rows with any of these emails.
 func (q *Queries) AttendanceRows(ctx context.Context, emails []string) ([]AttendanceRow, error) {
 	out := []AttendanceRow{}
 	for _, email := range emails {
@@ -316,11 +337,16 @@ func (q *Queries) MemberAuditNames(ctx context.Context, personID string) ([]stri
  UNION SELECT json_extract(v,'$.preferred_name')||' '||json_extract(v,'$.last_name') AS name FROM record WHERE name IS NOT NULL`, personID)
 }
 
-// MemberAuditEmails are the emails a member's own audit entries say they had, so Delete also finds
-// what is kept under an email that was changed since. Read them before ScrubMemberAudit.
+// MemberAuditEmails are the emails the audit log says a member had, so Delete also finds what is
+// kept under an email that was changed since: on their record in an edit, or, for one changed in D1
+// directly, when an attendee or another member's visits became theirs. Read them before
+// ScrubMemberAudit.
 func (q *Queries) MemberAuditEmails(ctx context.Context, personID string) ([]string, error) {
-	return q.texts(ctx, `SELECT DISTINCT t.value FROM audit_log a, json_each(json_array(a.before_json,a.after_json)) j, json_tree(j.value) t
- WHERE a.entity_type='member' AND a.entity_id=? AND j.value IS NOT NULL AND t.key IN ('uw_email','cs_email','personal_email') AND t.type='text' AND t.value<>''`, personID)
+	return q.texts(ctx, `SELECT t.value FROM audit_log a, json_each(json_array(a.before_json,a.after_json)) j, json_tree(j.value) t
+ WHERE a.entity_type='member' AND a.entity_id=?1 AND j.value IS NOT NULL AND t.key IN ('uw_email','cs_email','personal_email') AND t.type='text' AND t.value<>''
+ UNION SELECT json_extract(before_json,'$.email') FROM audit_log WHERE before_json IS NOT NULL
+  AND (action='attendee.merged' AND json_extract(after_json,'$.memberId')=?1 OR action='member_email.removed' AND entity_id=?1)
+ UNION SELECT e.value FROM audit_log a, json_each(a.after_json,'$.emails') e WHERE a.action='attendance.moved' AND json_extract(a.after_json,'$.memberId')=?1`, personID)
 }
 
 // texts runs a query for one text column.
@@ -395,70 +421,14 @@ func (q *Queries) DeleteMemberFlag(ctx context.Context, personID string) error {
 	return q.Exec(ctx, `DELETE FROM member_flags WHERE person_id=?`, personID)
 }
 
-// EventAttendance is what one email has at one event.
-type EventAttendance struct {
-	EventID string
-	// Rows counts the attendance, survey and Luma guest rows.
-	Rows int
-	// Names are the names on them, without blanks.
-	Names []string
-}
-
-// AttendanceByEvent lists where an email turns up.
-func (q *Queries) AttendanceByEvent(ctx context.Context, email string) ([]EventAttendance, error) {
-	rows, err := q.q.QueryContext(ctx, `SELECT event_id,coalesce(trim(name),'') FROM event_guests WHERE email=?1
- UNION ALL SELECT event_id,'' FROM reflections WHERE email=?1
- UNION ALL SELECT event_id,coalesce(trim(name),'') FROM luma_guests WHERE lower(email)=?1 ORDER BY 1`, strings.ToLower(strings.TrimSpace(email)))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []EventAttendance{}
-	for rows.Next() {
-		var event, name string
-		if err := rows.Scan(&event, &name); err != nil {
-			return nil, err
-		}
-		if len(out) == 0 || out[len(out)-1].EventID != event {
-			out = append(out, EventAttendance{EventID: event})
-		}
-		e := &out[len(out)-1]
-		e.Rows++
-		if name != "" {
-			e.Names = append(e.Names, name)
-		}
-	}
-	return out, rows.Err()
-}
-
-// AnonymizeAttendance replaces a deleted member's name and email at one event with a random
-// address, and returns how many event_guests rows it changed. The rows, their status and
-// check-in stay, so event totals don't move. One address is used per person per event, in the
-// attendance, survey and Luma guest rows alike, so "survey answers from people who came" still
-// matches; it differs between events, so the rows can't be joined back into one person.
-func (q *Queries) AnonymizeAttendance(ctx context.Context, email, event string) (int, error) {
-	email = strings.ToLower(strings.TrimSpace(email))
-	raw := make([]byte, 12)
-	if _, err := rand.Read(raw); err != nil {
-		return 0, err
-	}
-	anonymous := "removed-" + hex.EncodeToString(raw) + "@removed.invalid"
-	n, err := q.execCount(ctx, `UPDATE event_guests SET email=?,name=NULL,luma_guest_id=NULL WHERE event_id=? AND email=?`, anonymous, event, email)
-	if err != nil {
-		return 0, err
-	}
-	if err := q.Exec(ctx, `UPDATE reflections SET email=? WHERE event_id=? AND email=?`, anonymous, event, email); err != nil {
-		return 0, err
-	}
-	return n, q.Exec(ctx, `UPDATE luma_guests SET email=?,name=NULL,member_id=NULL WHERE event_id=? AND lower(email)=?`, anonymous, event, email)
-}
-
-// ScrubMemberAudit blanks the record snapshots in a deleted member's audit entries, leaving who
-// did what to which id and when. The schema allows it only once a 'member.deleted' entry for
-// that member is in the log (migration 0059); every other audit update still fails.
+// ScrubMemberAudit blanks the record snapshots in a deleted member's audit entries, and in those
+// of other people that the deletion's own entry names (alsoBlanked), leaving who did what to which
+// id and when. The schema allows it only once a 'member.deleted' entry for that member is in the
+// log (migration 0059); every other audit update still fails.
 func (q *Queries) ScrubMemberAudit(ctx context.Context, personID string) (int, error) {
 	return q.execCount(ctx, `UPDATE audit_log SET before_json=NULL,after_json=NULL
- WHERE entity_type='member' AND entity_id=? AND action<>'member.deleted' AND (before_json IS NOT NULL OR after_json IS NOT NULL)`, personID)
+ WHERE action<>'member.deleted' AND (before_json IS NOT NULL OR after_json IS NOT NULL) AND (entity_type='member' AND entity_id=?1
+  OR id IN (SELECT j.value FROM audit_log d, json_each(d.after_json,'$.alsoBlanked') j WHERE d.entity_type='member' AND d.entity_id=?1 AND d.action='member.deleted'))`, personID)
 }
 
 // SaveMemberSubmission puts a submission back in the local mirror.
@@ -482,47 +452,6 @@ func (q *Queries) MemberSubmissions(ctx context.Context, personID string) ([]clo
 		out = append(out, s)
 	}
 	return out, rows.Err()
-}
-
-// OtherRemovedEmails are the emails of every other removed member: from the saved copy, or once
-// that is erased from the attendance rows known to be theirs. They aren't in the directory, but
-// their history is still theirs.
-func (q *Queries) OtherRemovedEmails(ctx context.Context, personID string) ([]string, error) {
-	all, err := q.RemovedMembers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := []string{}
-	for _, m := range all {
-		if m.PersonID == personID {
-			continue
-		}
-		undo, err := m.undone()
-		if err != nil {
-			return nil, err
-		}
-		if m.State != MemberExpired {
-			var rec cloudflare.MemberRecord
-			if err := json.Unmarshal([]byte(m.Snapshot), &rec); err != nil {
-				return nil, err
-			}
-			p, err := rec.Member()
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, p.Emails()...)
-			for _, v := range undo.Versions {
-				out = append(out, v.Emails()...)
-			}
-			continue
-		}
-		emails, err := q.AttendanceEmails(ctx, undo.Attendance)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, emails...)
-	}
-	return out, nil
 }
 
 // OtherMemberEmails is the set of folded emails on every mirrored member but one, so removing a

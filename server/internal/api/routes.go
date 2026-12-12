@@ -61,6 +61,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	// Member admin (member_admin.go). Not MCP tools: a person decides these in the browser.
 	h("POST /api/members/{id}/remove", (*Ctx).memberRemove)
 	h("POST /api/members/{id}/restore", (*Ctx).memberRestore)
+	h("GET /api/members/{id}/delete-preview", (*Ctx).memberDeletePreview)
 	h("POST /api/members/{id}/delete", (*Ctx).memberDelete)
 	h("PUT /api/members/{id}/potential-alum", (*Ctx).memberAlumMark)
 	h("DELETE /api/members/{id}/potential-alum", (*Ctx).memberAlumClear)

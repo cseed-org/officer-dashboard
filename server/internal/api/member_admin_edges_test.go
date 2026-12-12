@@ -253,16 +253,15 @@ func TestMemberDeleteNamesAnEarlierRemoval(t *testing.T) {
 	owner := e.owner()
 	e.exec(`INSERT INTO event_guests(id,event_id,email,name) SELECT 'g-1',id,'priya@uw.example','Priya Member' FROM events LIMIT 1`)
 	e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
-	e.clock = e.clock.Add(31 * 24 * time.Hour)
+	e.clock = e.clock.Add(24 * time.Hour)
 	owner = e.owner()
 	d1.exec(priyaNewID)
-	e.srv.MemberUpkeep(context.Background())
 	syncMembers(t, e)
 	r := e.mustOK(e.post("/api/members/m-new/delete", map[string]any{"confirmName": "Priya Member"}, owner))
 	if len(r.list("attendanceKept")) != 1 || r.str("attendanceKept", 0, "reason") != "earlier_removal" {
 		t.Errorf("the reason: %s", r.Raw)
 	}
-	r = e.mustOK(e.post("/api/members/m-priya/delete", map[string]any{"confirmName": "m-priya"}, owner))
+	r = e.mustOK(e.post("/api/members/m-priya/delete", map[string]any{"confirmName": "Priya Member"}, owner))
 	if got := fmt.Sprint(e.scalar(`SELECT email FROM event_guests WHERE id='g-1'`)); len(r.list("attendanceKept")) != 0 || !strings.HasSuffix(got, "@removed.invalid") {
 		t.Errorf("deleting both left it: %s %s", got, r.Raw)
 	}

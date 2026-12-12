@@ -323,6 +323,11 @@ func (c *Ctx) memberRestore() error {
 			if err := w.SaveMember(ctx, person); err != nil {
 				return err
 			}
+			// What they went to while they were away joins the history that stayed theirs.
+			visits, err := w.RejoinEvents(ctx, id, c.auditActor())
+			if err != nil {
+				return err
+			}
 			for _, raw := range live.Submissions {
 				var s cloudflare.Submission
 				if err := json.Unmarshal(raw, &s); err != nil {
@@ -338,7 +343,7 @@ func (c *Ctx) memberRestore() error {
 			if err := c.endRemoval(ctx, w, *t.status, undo, *live); err != nil {
 				return err
 			}
-			return c.audit(ctx, w, "member.restored", "member", id, nil, map[string]any{"operation": operation, "accounts": undo.Accounts, "keptNewer": keepNewer})
+			return c.audit(ctx, w, "member.restored", "member", id, nil, map[string]any{"operation": operation, "accounts": undo.Accounts, "keptNewer": keepNewer, "eventsMoved": visits})
 		})
 	}
 	if err != nil {
@@ -437,9 +442,9 @@ func (c *Ctx) memberDelete() error {
 		return err
 	}
 	history := got.history
-	if slices.ContainsFunc(personEmails(got.people...), func(e string) bool { return !slices.Contains(history.own, e) }) {
+	if slices.ContainsFunc(personEmails(got.people...), func(e string) bool { return !slices.Contains(history.asked, e) }) {
 		// Their email changed between the question and the delete: ask about the new one too.
-		if history, err = c.attendanceOf(d1, id, got.people, undo); err != nil {
+		if history, err = c.attendanceOf(d1, id, got.people, undo, t.gone()); err != nil {
 			return c.unfinished("deletion", err)
 		}
 	}
@@ -456,13 +461,21 @@ func (c *Ctx) memberDelete() error {
 				undo.Accounts = append(undo.Accounts, a)
 			}
 		}
-		var guests int
-		if guests, left, err = history.erase(ctx, w, id, undo); err != nil {
+		plan, err := history.plan(ctx, w, undo)
+		if err != nil {
+			return err
+		}
+		if len(history.unasked(plan)) > 0 {
+			return errors.New("an import gave them another email meanwhile")
+		}
+		guests, err := w.Erase(ctx, plan, c.S.nowMs())
+		if err != nil {
 			return err
 		}
 		rowsLeft := 0
-		for _, l := range left {
-			rowsLeft += l.Rows
+		for _, k := range plan.Kept {
+			left = append(left, AttendanceKeptDTO(k))
+			rowsLeft += k.Rows
 		}
 		if err := w.DeleteMember(ctx, id); err != nil {
 			return err
@@ -475,10 +488,14 @@ func (c *Ctx) memberDelete() error {
 		}
 		// This entry first: the schema lets the older ones be blanked only once it is there. It is
 		// never blanked itself, so it carries the accounts of an earlier Remove too.
-		if err := c.audit(ctx, w, "member.deleted", "member", id, nil, got.logged(map[string]any{"operation": operation, "eventGuestsAnonymized": guests, "attendanceRowsKept": rowsLeft, "accounts": append([]memberUndoAccount{}, undo.Accounts...)})); err != nil {
+		if err := c.audit(ctx, w, "member.deleted", "member", id, nil, got.logged(map[string]any{"operation": operation, "eventGuestsAnonymized": guests, "attendanceRowsKept": rowsLeft, "alsoBlanked": plan.AuditIDs(), "accounts": append([]memberUndoAccount{}, undo.Accounts...)})); err != nil {
 			return err
 		}
-		_, err = w.ScrubMemberAudit(ctx, id)
+		if _, err := w.ScrubMemberAudit(ctx, id); err != nil {
+			return err
+		}
+		// Rows that were filed under them by mistake go to the member whose email it is.
+		_, err = w.MergeAttendees(ctx, c.auditActor())
 		return err
 	})
 	if err != nil {
@@ -495,129 +512,6 @@ func (c *Ctx) memberDelete() error {
 	}
 	writeJSON(c.W, 200, map[string]any{"ok": true, "access": access, "accounts": accounts, "attendanceKept": left})
 	return nil
-}
-
-// AttendanceKeptDTO is an email of a deleted member whose rows on past events were left alone.
-// Reason: "in_use", another person has that email; "earlier_removal", another removed member has
-// it, who can be this same person under an older ID; "other_name", the record had it once and the
-// rows carry someone else's name.
-type AttendanceKeptDTO struct {
-	Email  string `json:"email"`
-	Rows   int    `json:"rows"`
-	Reason string `json:"reason"`
-}
-
-// attendance is what Delete looks for on past events. Erasing a name there is for good, so only
-// rows that are surely the member's go.
-type attendance struct {
-	own    []string        // the emails on their record, and on the rows known to be theirs
-	former []string        // the emails their record had before, from the audit log
-	names  []string        // every full name their record had
-	others map[string]bool // the emails of other people in D1 now
-}
-
-// attendanceOf collects that before anything is deleted. It asks D1 who else has these emails:
-// the directory can be a day old. Without an answer there is no Delete.
-func (c *Ctx) attendanceOf(d1 *cloudflare.Client, id string, people []cloudflare.Person, undo memberUndo) (attendance, error) {
-	var a attendance
-	ctx, q := c.Context(), c.S.db.Read()
-	attended, err := q.AttendanceEmails(ctx, undo.Attendance)
-	if err != nil {
-		return a, err
-	}
-	a.own = foldEmails(append(personEmails(people...), attended...)...)
-	former, err := q.MemberAuditEmails(ctx, id)
-	if err != nil {
-		return a, err
-	}
-	a.former = slices.DeleteFunc(foldEmails(former...), func(e string) bool { return slices.Contains(a.own, e) })
-	names, err := q.MemberAuditNames(ctx, id)
-	if err != nil {
-		return a, err
-	}
-	for _, p := range people {
-		names = append(names, memberName(p), deref(p.PreferredName)+" "+p.LastName)
-	}
-	for _, n := range names {
-		a.names = append(a.names, foldName(n))
-	}
-	d1ctx, cancel := freshContext(ctx, memberEmailsTimeout)
-	defer cancel()
-	others, err := d1.PeopleWithEmails(d1ctx, id, slices.Concat(a.own, a.former))
-	if err != nil {
-		return a, fail(502, "internal", "Cloudflare D1 could not say who else has their emails, so nothing was changed."+d1Reason(err))
-	}
-	a.others = map[string]bool{}
-	for _, e := range personEmails(others...) {
-		a.others[e] = true
-	}
-	return a, nil
-}
-
-// foldName folds a name for comparing: case, accents and runs of spaces don't count.
-func foldName(s string) string { return store.Fold(strings.Join(strings.Fields(s), " ")) }
-
-// erase anonymises the member's rows on past events and returns how many guest rows changed, and
-// what it left. An email that another person uses is that person's: in the directory, removed, in
-// D1, or on an officer account that isn't this member's. Under a former email, which the record
-// can have had by mistake, only rows with the member's name go; rows without any name go too,
-// unless somebody else's name turns up under that email.
-func (a attendance) erase(ctx context.Context, w *store.Queries, id string, undo memberUndo) (int, []AttendanceKeptDTO, error) {
-	total, left := 0, []AttendanceKeptDTO{}
-	others, err := w.OtherMemberEmails(ctx, id)
-	if err != nil {
-		return 0, nil, err
-	}
-	removed, err := w.OtherRemovedEmails(ctx, id)
-	if err != nil {
-		return 0, nil, err
-	}
-	earlier := foldEmails(removed...)
-	users, err := w.Users(ctx)
-	if err != nil {
-		return 0, nil, err
-	}
-	for _, u := range users {
-		emails := accountEmails(u)
-		theirs := slices.ContainsFunc(undo.Accounts, func(b memberUndoAccount) bool { return b.UserID == u.ID }) ||
-			slices.ContainsFunc(emails, func(e string) bool { return slices.Contains(a.own, e) })
-		if !theirs {
-			for _, e := range emails {
-				others[e] = true
-			}
-		}
-	}
-	foreign := func(name string) bool { return !slices.Contains(a.names, foldName(name)) }
-	for i, email := range slices.Concat(a.own, a.former) {
-		events, err := w.AttendanceByEvent(ctx, email)
-		if err != nil {
-			return 0, nil, err
-		}
-		former := i >= len(a.own)
-		stranger := former && slices.ContainsFunc(events, func(e store.EventAttendance) bool { return slices.ContainsFunc(e.Names, foreign) })
-		kept := AttendanceKeptDTO{Email: email, Reason: "other_name"}
-		switch {
-		case others[email] || a.others[email]:
-			kept.Reason = "in_use"
-		case slices.Contains(earlier, email):
-			kept.Reason = "earlier_removal"
-		}
-		for _, e := range events {
-			if kept.Reason != "other_name" || stranger && (len(e.Names) == 0 || slices.ContainsFunc(e.Names, foreign)) {
-				kept.Rows += e.Rows
-				continue
-			}
-			n, err := w.AnonymizeAttendance(ctx, email, e.EventID)
-			if err != nil {
-				return 0, nil, err
-			}
-			total += n
-		}
-		if kept.Rows > 0 {
-			left = append(left, kept)
-		}
-	}
-	return total, left, nil
 }
 
 // ─── potential alum ───

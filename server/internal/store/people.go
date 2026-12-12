@@ -361,8 +361,22 @@ type AttachResult struct {
 	Members, Reviews             int
 	AttendeesNew, AttendeesKnown int
 	AlreadyImported              int
+	Erased                       int // left out: a member with this Luma guest id was deleted for good
 	Matches                      []MatchReview
 	Shared                       []SharedName
+}
+
+// withoutErased is a copy of the list without the people Delete erased, and how many that were.
+func (q *Queries) withoutErased(ctx context.Context, guests []GuestIn) ([]GuestIn, int, error) {
+	var ids []string
+	for _, g := range guests {
+		if g.LumaGuestID != nil {
+			ids = append(ids, strings.TrimSpace(*g.LumaGuestID))
+		}
+	}
+	erased, err := q.ErasedGuests(ctx, ids)
+	out := slices.DeleteFunc(slices.Clone(guests), func(g GuestIn) bool { return g.LumaGuestID != nil && erased[strings.TrimSpace(*g.LumaGuestID)] })
+	return out, len(guests) - len(out), err
 }
 
 // SharedName is a new attendee with a name several members have, so nobody is asked about them.
@@ -489,7 +503,11 @@ func (q *Queries) AttachGuests(ctx context.Context, eventID string, guests []Gue
 	for _, g := range stored {
 		index.put(g)
 	}
-	guests, listed := slices.Clone(guests), map[string]bool{} // the Luma guest ids in this list
+	guests, res.Erased, err = q.withoutErased(ctx, guests)
+	if err != nil {
+		return res, err
+	}
+	listed := map[string]bool{} // the Luma guest ids in this list
 	for i := range guests {
 		in := &guests[i]
 		in.Email = strings.ToLower(strings.TrimSpace(in.Email))
@@ -912,9 +930,10 @@ func (q *Queries) dropContradictedAliases(ctx context.Context, who AuditEntry) e
 }
 
 // moveMisplaced moves every registration kept under one member whose address is another's.
-// An address that is nobody's now stays where it is. It returns what each member was given.
+// An address that is nobody's now stays where it is, and so does a removed member's history while
+// their removal can still be undone. It returns what each member was given.
 func (q *Queries) moveMisplaced(ctx context.Context, m *matcher, who AuditEntry) (map[string][]movedRow, error) {
-	rows, err := q.guestRows(ctx, `id IN (
+	rows, err := q.guestRows(ctx, `member_id NOT IN (SELECT s.person_id FROM member_status s WHERE s.state <> 'expired' AND NOT EXISTS (SELECT 1 FROM members_mirror m WHERE m.person_id = s.person_id)) AND id IN (
 		SELECT g.id FROM event_guests g JOIN member_email o ON o.email = g.email WHERE o.person_id <> g.member_id
 		UNION SELECT a.guest_row_id FROM event_guest_addresses a JOIN event_guests g ON g.id = a.guest_row_id JOIN member_email o ON o.email = a.email WHERE a.former = 0 AND o.person_id <> g.member_id)`)
 	if err != nil {
@@ -1625,8 +1644,8 @@ func (q *Queries) eventWhere(ctx context.Context, query string, args ...any) (*E
 // LumaHost is a host the Luma API lists for an event.
 type LumaHost struct{ ID, Email, Name string }
 
-// SetLumaHosts replaces an event's Luma hosts. An attendee with no other event than the one
-// they no longer host goes too.
+// SetLumaHosts replaces an event's Luma hosts, without those Delete erased there. An attendee
+// with no other event than the one they no longer host goes too.
 func (q *Queries) SetLumaHosts(ctx context.Context, eventID string, hosts []LumaHost) error {
 	before, err := q.attendeesAt(ctx, eventID)
 	if err != nil {
@@ -1640,7 +1659,8 @@ func (q *Queries) SetLumaHosts(ctx context.Context, eventID string, hosts []Luma
 		if h.ID == "" || email == "" {
 			continue
 		}
-		if err := q.Exec(ctx, `INSERT INTO event_luma_hosts(event_id, host_id, email, name) VALUES(?,?,?,nullif(?,'')) ON CONFLICT DO NOTHING`, eventID, h.ID, email, h.Name); err != nil {
+		if err := q.Exec(ctx, `INSERT INTO event_luma_hosts(event_id, host_id, email, name) SELECT ?1,?2,?3,nullif(?4,'')
+			WHERE NOT EXISTS (SELECT 1 FROM erased_hosts WHERE event_id = ?1 AND host_id = ?2) ON CONFLICT DO NOTHING`, eventID, h.ID, email, h.Name); err != nil {
 			return err
 		}
 	}

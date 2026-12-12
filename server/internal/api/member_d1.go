@@ -275,7 +275,7 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 		if err != nil {
 			return out, err
 		}
-		if out.history, err = c.attendanceOf(d1, id, out.people, undo); err != nil {
+		if out.history, err = c.attendanceOf(d1, id, out.people, undo, true); err != nil {
 			return out, err
 		}
 		return out, c.S.db.Write(ctx, func(w *store.Queries) error {
@@ -372,7 +372,7 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 		return out, err
 	}
 	if verb == "delete" {
-		if out.history, err = c.attendanceOf(d1, id, out.people, undo); err != nil {
+		if out.history, err = c.attendanceOf(d1, id, out.people, undo, false); err != nil {
 			return out, err
 		}
 	}
