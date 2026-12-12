@@ -63,7 +63,7 @@ export const PANELS: readonly SettingsPanel[] = [
   { id: 'discord', group: 'org', name: 'Discord messages', icon: 'message', about: 'What the club bot sends, and where. Changes save right away.', needs: ['manage_connections'],
     words: ['Channel', 'Direct messages', 'Server alerts', ['Send test', 'Channel']] },
   { id: 'luma', group: 'org', name: 'Luma', icon: 'ticket', about: 'The club has one Luma calendar. An event can still skip Luma.', needs: ['manage_connections'],
-    words: ['Plan', 'No Luma', 'Luma Free', 'Luma Plus', 'API key', 'Webhook'] },
+    words: ['Plan', 'No Luma', 'Luma Free', 'Luma Plus', ['API key', 'Luma Plus'], ['Webhook', 'Luma Plus']] },
   { id: 'officer-calendars', group: 'org', name: 'Officer calendars', icon: 'calendarDays', needs: ['manage_connections'],
     about: 'Calendars the club keeps for officers who chose one. After someone leaves, theirs is deleted in 30 days.',
     words: ['Repair calendar', 'Delivery', 'Calendar state'] },

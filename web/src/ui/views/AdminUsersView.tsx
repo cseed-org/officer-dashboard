@@ -1,4 +1,5 @@
 import { flattenError } from 'zod';
+import type { ComponentChildren } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import { AdminUserCreateRequest, type AdminUser } from '../../lib/contracts';
 import { api, fieldErrors } from '../../lib/api/client';
@@ -8,13 +9,24 @@ import { useApi } from '../../lib/api/useApi';
 import { PERSONAL_EMAIL_LABEL, SCHOOL_EMAIL_HELP, SCHOOL_EMAIL_LABEL, normalizeAccessEmail } from '../../lib/accessEmail';
 import { fmtDateTime, relative } from '../../lib/format';
 import { Drawer } from '../components/Drawer';
+import { Icon } from '../components/Icon';
 import { describe, Field } from '../components/kit';
 import { focusTeamPicker, TeamPicker } from '../components/TeamPicker';
 import { Avatar, CopyText, RowMenu } from '../components/people';
 import { Async, Empty, ErrorState, errorMessage, Loading, Notice } from '../components/states';
+import { usePlace } from '../settings/place';
 
-/** Officer account access and the add-officer form. */
-export default function AdminUsersView({ me, adding, onCloseAdd }: { me: CurrentUser; adding: boolean; onCloseAdd: () => void }) {
+/** Settings > Accounts: who has an account, what an owner or someone with Deactivate accounts may do to it, and the add-officer form. */
+export default function AdminUsersView({ me }: { me: CurrentUser }) {
+  const canInvite = can(me, 'invite_officers');
+  const { create } = usePlace();
+  const [adding, setAdding] = useState(!!create);
+  const onCloseAdd = () => setAdding(false);
+  const addButton = canInvite && (
+    <button type="button" class="btn btn--primary" data-admin-create onClick={() => setAdding(true)}>
+      <Icon name="plus" size={16} /> Add officer
+    </button>
+  );
   const canDeactivate = can(me, 'deactivate_accounts');
   const canList = canDeactivate || can(me, 'edit_officers');
   const state = useApi('adminUsers', {}, null, canList);
@@ -54,7 +66,8 @@ export default function AdminUsersView({ me, adding, onCloseAdd }: { me: Current
   };
 
   return (
-    <div class="stack stack--tight">
+    <div data-accounts>
+      {!canList && <div class="sadd sadd--end">{addButton}</div>}
       {notice && (
         <Notice tone={notice.tone} key={notice.n}>
           {notice.text}
@@ -67,8 +80,8 @@ export default function AdminUsersView({ me, adding, onCloseAdd }: { me: Current
       )}
       {canList && <Async state={state} loading={<Loading rows={5} label="Loading officers" />}>
         {(d) => (
-          <div class="list-block">
           <UserList
+            addButton={addButton}
             users={d.users}
             meId={me.id}
             canDeactivate={canDeactivate}
@@ -81,11 +94,10 @@ export default function AdminUsersView({ me, adding, onCloseAdd }: { me: Current
             showInactive={showInactive}
             setShowInactive={setShowInactive}
           />
-          </div>
         )}
       </Async>}
 
-      <Drawer id="add-officer" open={adding && can(me, 'invite_officers')} onClose={onCloseAdd} title="add an officer">
+      <Drawer id="add-officer" open={adding && canInvite} onClose={onCloseAdd} title="Add an officer">
         <AddUser
           me={me}
           onCancel={onCloseAdd}
@@ -112,6 +124,7 @@ export default function AdminUsersView({ me, adding, onCloseAdd }: { me: Current
 }
 
 function UserList({
+  addButton,
   users,
   meId,
   canDeactivate,
@@ -124,6 +137,7 @@ function UserList({
   showInactive,
   setShowInactive,
 }: {
+  addButton: ComponentChildren;
   users: AdminUser[];
   meId: string;
   canDeactivate: boolean;
@@ -152,105 +166,83 @@ function UserList({
 
   return (
     <>
-      <div class="toolbar list-toolbar">
-        <span class="toolbar-count" data-officer-count>
-          {active} active officer{active === 1 ? '' : 's'}
-          {inactive > 0 && <span class="muted"> · {inactive} deactivated</span>}
-        </span>
-        <div class="toolbar-actions">
-          {inactive > 0 && (
-            <label class="toggle">
-              <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.currentTarget.checked)} />
-              show deactivated
-            </label>
-          )}
-          <div class="toolbar-search">
-            <label class="visually-hidden" for="officer-search">
-              Search officers
-            </label>
-            <input id="officer-search" class="input" type="search" placeholder="search name, title or id" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
-          </div>
-        </div>
+      <div class="sadd">
+        <label class="st-search">
+          <span class="visually-hidden">Search accounts</span>
+          <Icon name="search" size={14} />
+          <input id="officer-search" class="input" type="search" placeholder="Name, title or ID" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
+        </label>
+        {inactive > 0 && (
+          <label class="check">
+            <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.currentTarget.checked)} />
+            <span>Show deactivated</span>
+          </label>
+        )}
+        {addButton}
       </div>
+      <p class="snote" data-officer-count>
+        {active} active officer{active === 1 ? '' : 's'}
+        {inactive > 0 && `, ${inactive} deactivated`}
+      </p>
 
-      {users.length <= 1 && <Empty title="Only you so far">Add officers by their Discord user id. They can sign in with Discord right away.</Empty>}
+      {users.length <= 1 && <Empty title="Only you so far">Add officers by their Discord user ID. They can sign in with Discord right away.</Empty>}
       {rows.length === 0 && users.length > 1 ? (
         <Empty title="No officers match">Nothing matches “{q.trim()}”.</Empty>
       ) : (
         rows.length > 0 && (
-          <div class="table-wrap">
-            <table class="dt dt--people" data-officers>
-              <caption class="visually-hidden">Officers</caption>
-              <thead>
-                <tr>
-                  <th scope="col">officer</th>
-                  <th scope="col" class="people-seen">last sign-in</th>
-                  <th scope="col" class="people-menu">
-                    <span class="visually-hidden">actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((u) => (
-                  <tr key={u.id} class={u.active ? undefined : 'is-inactive'} data-officer={u.name}>
-                    <td class="people-who-cell">
-                      <span class="people-who">
-                      <Avatar name={u.name} id={u.id} />
-                      <span class="people-text">
-                        <span class="cell-title">
-                          {u.name}
-                          {u.isOwner && <span class="tag">Owner</span>}
-                          {u.id === meId && <span class="muted small"> (you)</span>}
-                          {!u.active && <span class="tag">deactivated</span>}
-                        </span>
-                        <span class="cell-sub">
-                          {u.title && <span class="people-title">{u.title}</span>}
-                          <CopyText text={u.discordId} label="Discord id" />
-                        </span>
-                      </span>
-                      </span>
-                    </td>
-                    <td class="people-seen">
-                      <span class="small muted" title={u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : undefined}>
-                        {u.lastLoginAt ? relative(u.lastLoginAt) : 'never signed in'}
-                      </span>
-                    </td>
-                    <td class="people-menu">
-                      <RowMenu
-                        label={`Actions for ${u.name}`}
-                        items={[
-                          ...(isOwner && u.active && !(u.isOwner && lastOwner) ? [
-                            { label: u.isOwner ? 'Remove owner' : 'Make co-owner', disabled: busyId !== null, onSelect: () => ownership(u, u.isOwner ? 'remove' : 'add') },
-                            ...(u.id !== meId ? [{ label: 'Transfer ownership', disabled: busyId !== null, onSelect: () => ownership(u, 'transfer') }] : []),
-                          ] : []),
-                          ...((u.id === meId || (u.isOwner && !isOwner) || !canDeactivate)
-                            ? []
-                            : [
-                                u.active
-                                  ? {
-                                      label: 'deactivate',
-                                      danger: true,
-                                      onSelect: () => {
-                                        if (!confirm(`Deactivate ${u.name}? They are signed out everywhere and can't sign in until you reactivate them.`)) return;
-                                        patch(u, { active: false }, `${u.name} is deactivated and signed out.`);
-                                      },
-                                    }
-                                  : {
-                                      label: 'reactivate',
-                                      onSelect: () => {
-                                        if (!confirm(`Reactivate ${u.name}? They can sign in with Discord again.`)) return;
-                                        patch(u, { active: true }, `${u.name} is active again.`);
-                                      },
-                                    },
-                              ]).map((item) => ({ ...item, disabled: busyId !== null }))
-                        ]}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul class="sl" aria-label="Officers" data-officers>
+            {rows.map((u) => (
+              <li key={u.id} class={u.active ? undefined : 'is-inactive'} data-officer={u.name}>
+                <Avatar name={u.name} id={u.id} />
+                <span class="sl-m">
+                  <b>
+                    {u.name}
+                    {u.isOwner && <em>Owner</em>}
+                    {u.id === meId && <em>You</em>}
+                    {!u.active && <em>Deactivated</em>}
+                  </b>
+                  <span>
+                    {u.title && <span class="people-title">{u.title}</span>}
+                    <CopyText text={u.discordId} label="Discord ID" />
+                  </span>
+                </span>
+                <span class="sl-t" title={u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : undefined}>
+                  {u.lastLoginAt ? relative(u.lastLoginAt) : 'Never signed in'}
+                </span>
+                <span class="sl-x">
+                  <RowMenu
+                    label={`Actions for ${u.name}`}
+                    items={[
+                    ...(isOwner && u.active && !(u.isOwner && lastOwner) ? [
+                      { label: u.isOwner ? 'Remove owner' : 'Make co-owner', disabled: busyId !== null, onSelect: () => ownership(u, u.isOwner ? 'remove' : 'add') },
+                      ...(u.id !== meId ? [{ label: 'Transfer ownership', disabled: busyId !== null, onSelect: () => ownership(u, 'transfer') }] : []),
+                    ] : []),
+                    ...((u.id === meId || (u.isOwner && !isOwner) || !canDeactivate)
+                      ? []
+                      : [
+                          u.active
+                            ? {
+                                label: 'Deactivate',
+                                danger: true,
+                                onSelect: () => {
+                                  if (!confirm(`Deactivate ${u.name}? They are signed out everywhere and can't sign in until you reactivate them.`)) return;
+                                  patch(u, { active: false }, `${u.name} is deactivated and signed out.`);
+                                },
+                              }
+                            : {
+                                label: 'Reactivate',
+                                onSelect: () => {
+                                  if (!confirm(`Reactivate ${u.name}? They can sign in with Discord again.`)) return;
+                                  patch(u, { active: true }, `${u.name} is active again.`);
+                                },
+                              },
+                        ]).map((item) => ({ ...item, disabled: busyId !== null }))
+                    ]}
+                  />
+                </span>
+              </li>
+            ))}
+          </ul>
         )
       )}
     </>
@@ -319,10 +311,10 @@ function AddUser({ me, onAdded, onCancel }: { me: CurrentUser; onAdded: (u: Admi
         }
       }}
     >
-      <Field id="au-discord" label="Discord user id" error={errors.discordId} hint="In Discord: Settings → Advanced → Developer Mode, then right-click the person → Copy User ID.">
+      <Field id="au-discord" label="Discord user ID" error={errors.discordId} hint="In Discord: Settings → Advanced → Developer Mode, then right-click the person → Copy User ID.">
         <input class="input input--money" inputMode="numeric" autoComplete="off" {...describe('au-discord', errors.discordId, true)} value={f.discordId} onInput={(e) => set('discordId', e.currentTarget.value)} />
       </Field>
-      <Field id="au-name" label="name" error={errors.name}>
+      <Field id="au-name" label="Name" error={errors.name}>
         <input class="input" autoComplete="off" {...describe('au-name', errors.name)} value={f.name} onInput={(e) => set('name', e.currentTarget.value)} />
       </Field>
       <TeamPicker
@@ -335,10 +327,10 @@ function AddUser({ me, onAdded, onCancel }: { me: CurrentUser; onAdded: (u: Admi
         hint="They confirm them during setup, before the rest of the dashboard opens."
         onChange={(ids) => setF((s) => ({ ...s, subteamIds: ids }))}
       />
-      <Field id="au-title" label="title" optional error={errors.title}>
+      <Field id="au-title" label="Title" optional error={errors.title}>
         <input class="input" placeholder="e.g. VP Events" {...describe('au-title', errors.title)} value={f.title} onInput={(e) => set('title', e.currentTarget.value)} />
       </Field>
-      <Field id="au-email" label="email" optional error={errors.email}>
+      <Field id="au-email" label="Email" optional error={errors.email}>
         <input class="input" type="email" autoComplete="off" {...describe('au-email', errors.email)} value={f.email} onInput={(e) => set('email', e.currentTarget.value)} />
       </Field>
       <Field id="au-school" label={<>{SCHOOL_EMAIL_LABEL} <span class="field-optional">(required)</span></>} error={errors.schoolEmail} hint={SCHOOL_EMAIL_HELP}>
@@ -350,10 +342,10 @@ function AddUser({ me, onAdded, onCancel }: { me: CurrentUser; onAdded: (u: Admi
       {error && <Notice tone="negative">{error}</Notice>}
       <div class="form-actions">
         <button type="submit" class="btn btn--primary" disabled={busy}>
-          {busy ? 'adding…' : 'add officer'}
+          {busy ? 'Adding…' : 'Add officer'}
         </button>
         <button type="button" class="btn btn--text" onClick={onCancel}>
-          cancel
+          Cancel
         </button>
       </div>
     </form>
