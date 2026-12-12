@@ -49,6 +49,7 @@
 .tools-note {margin-left:auto;font-size:12px;color:var(--muted);white-space:nowrap;}
 .tools-filters {display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;}
 .tools .tools-filter-toggle {display:none;}
+.tools-filter-n {min-width:18px;padding:0 5px;border-radius:9px;background:var(--text);color:var(--bg);font-size:12px;line-height:18px;text-align:center;font-variant-numeric:tabular-nums;}
 .tools .select[data-filter-set] {font-weight:500;border-color:var(--text);}
 /* The heading for what a month or week shows; the list's own count sits under the table. */
 .tools-title {margin:0 0 0 8px;font-size:16px;font-weight:500;outline:none;}

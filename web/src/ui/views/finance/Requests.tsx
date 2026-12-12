@@ -201,8 +201,7 @@ export function Requests({ canApprove, tick, fy, fyFailed, onRetryFy }: { canApp
         <RequestStats fy={fy} pending={n('submitted')} approved={n('approved', 'fulfilling', 'fulfilled')} awaiting={n('reimbursed')} canApprove={canApprove} loading={loading} tick={tick} fyFailed={fyFailed} onRetryFy={onRetryFy} />
       )}
       <div class="tidy-list">
-        <Toolbar>
-          <ToolbarSearch id="req-search" label="Search requests" placeholder="Title, vendor or #" value={q} onInput={setQ} />
+        <Toolbar filters={{ id: 'req-filters', on: Number(scope !== (canApprove ? 'all' : 'mine')) + Number(sort !== 'newest') + Number(status !== 'any'), controls: <>
           <div class="segmented" role="group" aria-label="Whose requests">
             {(['mine', 'all'] as const).map((k) => (
               <button type="button" class="segment" key={k} aria-pressed={scope === k} onClick={() => setParams({ scope: k }, { replace: true })}>
@@ -219,15 +218,17 @@ export function Requests({ canApprove, tick, fy, fyFailed, onRetryFy }: { canApp
               <option value="deadline">Needed by, soonest first</option>
             </select>
           </div>
+          <div class="chips fin-chips" role="group" aria-label="Filter by status">
+            {visibleFilters.map((f) => (
+              <button type="button" class="chip" aria-pressed={status === f.key} onClick={() => setParams({ status: f.key === 'any' ? null : f.key }, { replace: true })} key={f.key}>
+                {f.label}
+                {state.status === 'ready' && <span class="chip-count">{countFor(f)}</span>}
+              </button>
+            ))}
+          </div>
+        </> }}>
+          <ToolbarSearch id="req-search" label="Search requests" placeholder="Title, vendor or #" value={q} onInput={setQ} />
         </Toolbar>
-        <div class="chips fin-chips" role="group" aria-label="Filter by status">
-          {visibleFilters.map((f) => (
-            <button type="button" class="chip" aria-pressed={status === f.key} onClick={() => setParams({ status: f.key === 'any' ? null : f.key }, { replace: true })} key={f.key}>
-              {f.label}
-              {state.status === 'ready' && <span class="chip-count">{countFor(f)}</span>}
-            </button>
-          ))}
-        </div>
 
         <Async state={state} loading={<Loading rows={6} label="Loading requests" />}>
           {(d) =>

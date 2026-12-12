@@ -4,9 +4,15 @@ import { Icon } from './Icon';
 
 /**
  * The one row of controls above a list (spec.md § Tidy): search, then filters and view
- * switches, then a note at the right. Every control in it is 32px high (40px on phones).
+ * switches, then a note at the right. Every control in it is 32px high (40px on phones). Phones
+ * fold `filters` behind a Filters button, which says how many are `on`. `end` is a view switch.
  */
-export function Toolbar({ children, note, filters }: { children: ComponentChildren; note?: ComponentChildren; filters?: { id: string; controls: ComponentChildren } }) {
+export function Toolbar({ children, note, filters, end }: {
+  children?: ComponentChildren;
+  note?: ComponentChildren;
+  filters?: { id: string; controls: ComponentChildren; on?: number };
+  end?: ComponentChildren;
+}) {
   const [expanded, setExpanded] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   return (
@@ -20,11 +26,18 @@ export function Toolbar({ children, note, filters }: { children: ComponentChildr
       {filters && <>
         <button ref={toggle} type="button" class="btn tools-filter-toggle" aria-controls={filters.id} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
           <Icon name="sliders" size={16} /> Filters
+          {!!filters.on && (
+            <span class="tools-filter-n">
+              {filters.on}
+              <span class="visually-hidden"> on</span>
+            </span>
+          )}
         </button>
         <div id={filters.id} class="tools-filters" data-expanded={expanded}>
           {filters.controls}
         </div>
       </>}
+      {end}
       {note && <span class="tools-note">{note}</span>}
     </div>
   );

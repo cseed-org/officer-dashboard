@@ -52,6 +52,7 @@
 /* Due this week: one row of up to four */
 .thisweek {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 16px;min-width:0;}
 .thisweek-head {margin:0;font-size:13px;font-weight:500;}
+.thisweek-toggle {display:none;}
 .thisweek-list {position:relative;list-style:none;display:grid;grid-template-columns:repeat(4, minmax(0,1fr));gap:8px;min-width:0;margin:0;padding:0;}
 .thisweek-item {display:flex;align-items:center;gap:8px;height:36px;padding:0 12px 0 5px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface);color:inherit;font-size:13px;text-decoration:none;transition:border-color var(--dur-1) ease;}
 .thisweek-item:hover {border-color:var(--control);}
@@ -60,14 +61,13 @@
 @media (max-width:1340px) {.thisweek {grid-template-columns:minmax(0,1fr);}}
 
 /* Toolbar: the filters stay together; the view switch sits at the right. */
-.design-filters {display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;}
 .tools .tools-pick {width:auto;max-width:190px;}
 .tools .tools-pick, .design-detail :is(.design-worker,.design-upload) .select {appearance:none;padding:0 28px 0 10px;text-overflow:ellipsis;background-image:linear-gradient(45deg, transparent 43%, var(--muted) 43% 60%, transparent 60%), linear-gradient(-45deg, transparent 43%, var(--muted) 43% 60%, transparent 60%);background-position:right 14px center, right 9px center;background-size:5px 5px;background-repeat:no-repeat;}
 .tools .tools-pick[data-filter-set] {border-color:var(--text);font-weight:500;}
 .tools-clear {font-size:13px;}
 .design-views {margin-left:auto;}
 /* With less room the filters take their own row, under the search and the view switch. */
-@media (max-width:1340px) {.tools .design-filters {order:1;flex:1 0 100%;}}
+@media (min-width:768px) and (max-width:1340px) {.design-page .tools-filters {order:1;flex:1 0 100%;}}
 .design-none {display:grid;justify-items:center;gap:12px;padding:48px 16px;color:var(--muted);}
 .design-none p {margin:0;}
 
@@ -220,13 +220,18 @@
 .design-comment {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px;}
 
 @media (max-width:767px) {
-  .thisweek-list {grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:76%;margin:0 -16px;padding:0 16px;overflow-x:auto;scroll-snap-type:x proximity;scroll-padding:0 16px;scrollbar-width:none;}
-  .thisweek-list > li {scroll-snap-align:start;}
+  .thisweek-name {display:none;}
+  .thisweek-toggle {display:flex;align-items:center;gap:8px;width:100%;min-height:var(--ctl-tool);padding:0 12px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface);color:inherit;font:inherit;font-weight:400;text-align:left;cursor:pointer;}
+  .thisweek-toggle .icon {margin-left:auto;color:var(--muted);transition:transform var(--dur-2) var(--ease-out);}
+  .thisweek-toggle[aria-expanded="true"] .icon {transform:rotate(180deg);}
+  .thisweek-n {color:var(--muted);font-variant-numeric:tabular-nums;}
+  .thisweek-list {grid-template-columns:minmax(0,1fr);}
+  .thisweek-list[data-shown="false"] {display:none;}
   .thisweek-item {height:44px;padding-left:8px;}
-  .design-filters .segmented {display:flex;flex:1 0 100%;}
-  .design-filters .segment {flex:1;padding:0 4px;}
-  .tools .tools-pick {flex:1;max-width:none;font-size:16px;}
-  .design-views {display:flex;flex:1 0 100%;order:2;margin-left:0;}
+  .design-page .tools-filters .segmented {display:flex;grid-column:1 / -1;}
+  .design-page .tools-filters .segment {flex:1;padding:0 4px;}
+  .tools .tools-pick {max-width:none;font-size:16px;}
+  .design-views {display:flex;flex:1 0 100%;margin-left:0;}
   .design-views .segment {flex:1;}
 
   /* One lane at a time. Its switch stays under the top bar, so the next lane is in reach (and a

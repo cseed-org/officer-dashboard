@@ -113,6 +113,11 @@ export async function escapeSaved(page: Page, form: string) {
   }).toPass({ timeout: 15_000 });
 }
 
+/** Phones keep a page's filters behind one button. */
+export async function openFilters(page: Page) {
+  const button = page.locator('.tools-filter-toggle');
+  if ((await button.isVisible()) && (await button.getAttribute('aria-expanded')) === 'false') await button.click();
+}
 /** Open a fold-away section (Fold.tsx) of a form, if it is closed. */
 export async function openFold(scope: Locator, name: string | RegExp) {
   const button = scope.getByRole('button', { name, expanded: false });

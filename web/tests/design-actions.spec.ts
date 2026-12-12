@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { overflow, railMore, railRow, settle, THEMES, useTheme, watchErrors, devSignIn, ownerLoginAvailable } from './helpers';
+import { openFilters, overflow, railMore, railRow, settle, THEMES, useTheme, watchErrors, devSignIn, ownerLoginAvailable } from './helpers';
 
 async function login(page: Page, account: string) {
   test.skip(account === 'owner' && !ownerLoginAvailable, 'Requires local owner sign-in');
@@ -207,6 +207,7 @@ for (const theme of THEMES) {
         await expect(page.getByRole('menuitem', { name: 'Only designers and owners can move requests' })).toHaveAttribute('aria-disabled', 'true');
         await page.keyboard.press('Escape');
       }
+      await openFilters(page);
       for (const filter of ['mine', 'unassigned', 'due', 'all']) {
         await page.locator(`[data-filter="${filter}"]`).click();
         await expect(page.locator(`[data-filter="${filter}"]`)).toHaveAttribute('aria-pressed', 'true');

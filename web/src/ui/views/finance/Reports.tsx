@@ -7,8 +7,8 @@ import { fmtDate, fmtDateTime, formatCents, pct, REPORT_LABEL, RESTRICTION_LABEL
 import { setParams } from '../../../lib/nav';
 import { CategoryDot } from '../../components/kit';
 import { Async, Empty, Loading } from '../../components/states';
-import { Toolbar } from '../../components/Toolbar';
-import { BudgetFigures, cap, Head, money, type MoneyColumn, MoneyTable, type MoneyTotal, type Q, YearFund } from './pieces';
+import { Toolbar, ToolbarSelect } from '../../components/Toolbar';
+import { BudgetFigures, cap, Head, money, type MoneyColumn, MoneyTable, type MoneyTotal, type Q, yearFund } from './pieces';
 
 const ORDER: FinanceReport[] = ['budget-vs-actual', 'fund-balances', 'statement-of-activities', 'statement-of-financial-position', 'statement-of-functional-expenses', 'form-990', 'trial-balance'];
 
@@ -20,10 +20,19 @@ export function Reports({ query, canApprove, active, lookups }: { query: Q; canA
     <div class="tidy">
       <BudgetFigures state={summary} />
       <div class="tidy-list">
-        <Toolbar>
-          <YearFund lookups={lookups} fy={query.fiscalYear} fundId={query.fundId ?? ''} />
+        <Toolbar filters={yearFund(lookups, query)}>
+          {/* Phones pick the report here; wider screens have a button for each. */}
+          <div class="fin-report">
+            <ToolbarSelect aria-label="Report" value={report} onChange={(e) => setParams({ report: e.currentTarget.value }, { replace: true })}>
+              {allowed.map((r) => (
+                <option value={r} key={r}>
+                  {cap(REPORT_LABEL[r])}
+                </option>
+              ))}
+            </ToolbarSelect>
+          </div>
         </Toolbar>
-        <div class="chips fin-chips" role="group" aria-label="Report">
+        <div class="chips fin-chips fin-reports" role="group" aria-label="Report">
           {allowed.map((r) => (
             <button type="button" class="chip" key={r} aria-pressed={report === r} onClick={() => setParams({ report: r }, { replace: true })}>
               {cap(REPORT_LABEL[r])}
@@ -155,12 +164,12 @@ function ReportBody({ r }: { r: FinanceReportResponse }) {
           lead="v"
           name={account('Category', true)}
           columns={[
-            { key: 'fd', label: 'Fund', text: true, width: '20%', render: (x) => x.fund?.name ?? 'All funds' },
-            { key: 'b', label: 'Budget', width: '11%', render: (x) => formatCents(x.budgetCents) },
-            { key: 'ac', label: 'Actual', width: '11%', render: (x) => money(x.actualCents) },
-            { key: 'c', label: 'Committed', width: '11%', render: (x) => formatCents(x.committedCents) },
-            { key: 'v', label: 'Variance', width: '11%', render: (x) => money(x.varianceCents) },
-            { key: 'u', label: 'Used', width: '8%', render: (x) => <span class={x.usedRate !== null && x.usedRate > 1 ? 'check-bad' : undefined}>{pct(x.usedRate)}</span> },
+            { key: 'fd', label: 'Fund', text: true, line: true, width: '29%', render: (x) => <span title={x.fund?.name}>{x.fund?.name ?? 'All funds'}</span> },
+            { key: 'b', label: 'Budget', width: '9.5%', render: (x) => formatCents(x.budgetCents) },
+            { key: 'ac', label: 'Actual', width: '9.5%', render: (x) => money(x.actualCents) },
+            { key: 'c', label: 'Committed', width: '9.5%', render: (x) => formatCents(x.committedCents) },
+            { key: 'v', label: 'Variance', width: '9.5%', render: (x) => money(x.varianceCents) },
+            { key: 'u', label: 'Used', width: '7%', render: (x) => <span class={x.usedRate !== null && x.usedRate > 1 ? 'check-bad' : undefined}>{pct(x.usedRate)}</span> },
           ]}
           totals={[
             {

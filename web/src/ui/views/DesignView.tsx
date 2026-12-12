@@ -316,16 +316,9 @@ export default function DesignView({ me }: { me: CurrentUser }) {
                   </div>
                 ) : (
                   <>
-                    <Toolbar>
-                      <ToolbarSearch id="design-search" label="Search requests" placeholder="Title, event or program" value={q} onInput={setQ} />
-                      {view === 'mine' ? (
-                        q.trim() && (
-                          <button type="button" class="linkish tools-clear" onClick={() => setQ('')}>
-                            Clear search
-                          </button>
-                        )
-                      ) : (
-                        <div class="design-filters">
+                    <Toolbar
+                      filters={view === 'mine' ? undefined : { id: 'design-filters', on: Number(filter !== 'all') + Number(!!type) + Number(!!designer), controls: (
+                        <>
                           <div class="segmented" role="group" aria-label="Show">
                             {DESIGN_FILTERS.map((k) => (
                               <button type="button" class="segment" key={k} aria-pressed={filter === k} data-filter={k} onClick={() => setParams({ filter: k === 'all' ? null : k }, { replace: true })}>
@@ -355,15 +348,24 @@ export default function DesignView({ me }: { me: CurrentUser }) {
                               Clear filters
                             </button>
                           )}
+                        </>
+                      ) }}
+                      end={
+                        <div class="segmented design-views" role="group" aria-label="View">
+                          {(['board', 'list', 'mine'] as const).map((k) => (
+                            <button type="button" class="segment" key={k} aria-pressed={view === k} data-view={k} onClick={() => setParams({ view: k }, { replace: true })}>
+                              {VIEW_LABEL[k]}
+                            </button>
+                          ))}
                         </div>
+                      }
+                    >
+                      <ToolbarSearch id="design-search" label="Search requests" placeholder="Title, event or program" value={q} onInput={setQ} />
+                      {view === 'mine' && q.trim() && (
+                        <button type="button" class="linkish tools-clear" onClick={() => setQ('')}>
+                          Clear search
+                        </button>
                       )}
-                      <div class="segmented design-views" role="group" aria-label="View">
-                        {(['board', 'list', 'mine'] as const).map((k) => (
-                          <button type="button" class="segment" key={k} aria-pressed={view === k} data-view={k} onClick={() => setParams({ view: k }, { replace: true })}>
-                            {VIEW_LABEL[k]}
-                          </button>
-                        ))}
-                      </div>
                     </Toolbar>
                     {view === 'mine' ? (
                       <MyWork data={d} items={found} searching={!!q.trim()} me={me} menu={menu} onOpen={open} />
@@ -481,16 +483,28 @@ export default function DesignView({ me }: { me: CurrentUser }) {
 
 /** The few requests that need attention this week: overdue, due within seven days, or waiting on my approval. */
 function ThisWeek({ items, today }: { items: DesignRequestItem[]; today: string }) {
+  const [shown, setShown] = useState(false);
   const inWeek = (i: DesignRequestItem) => !!i.dueDate && Date.parse(i.dueDate) - Date.parse(today) <= 7 * 86_400_000;
   return (
     <section class="thisweek" aria-labelledby="thisweek-h" data-this-week>
       <h2 class="thisweek-head" id="thisweek-h">
-        Due this week
+        {items.length === 0 ? (
+          'Due this week'
+        ) : (
+          <>
+            <span class="thisweek-name">Due this week</span>
+            {/* Phones: one line, and the requests under it when asked for. */}
+            <button type="button" class="thisweek-toggle" aria-expanded={shown} aria-controls="thisweek-list" onClick={() => setShown(!shown)}>
+              Due this week <span class="thisweek-n">{items.length}</span>
+              <Icon name="chevron-down" size={14} />
+            </button>
+          </>
+        )}
       </h2>
       {items.length === 0 ? (
         <p class="tidy-note">Nothing due this week.</p>
       ) : (
-        <ul class="thisweek-list">
+        <ul class="thisweek-list" id="thisweek-list" data-shown={shown}>
           {items.map((i) => (
             <li key={i.id}>
               <a class="thisweek-item" title={i.title} {...requestLink(i.id, open)}>

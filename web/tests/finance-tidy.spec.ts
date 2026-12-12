@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { devLogin, devSignIn, openDialog, openFold, overflow, settle, watchErrors } from './helpers';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { devLogin, devSignIn, openDialog, openFilters, openFold, overflow, settle, watchErrors } from './helpers';
 
 /**
  * The Tidy Requests & Finance page (web/design/spec.md § Tidy): the same figures, toolbar and
@@ -66,6 +66,69 @@ test('every tab has the figures, and money lines up at the right', async ({ page
     expect(await overflow(page), path).toEqual([]);
   }
   expect(errors).toEqual([]);
+});
+
+test('phones fold the filters, and nothing in them is cut off', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone', 'Wider screens show them all.');
+  await devLogin(page, 'coordinator');
+  const { width, height } = page.viewportSize()!;
+  const inView = async (what: Locator) => {
+    for (const el of await what.all()) {
+      const box = (await el.boundingBox())!;
+      expect(box.x, (await el.textContent())!).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, (await el.textContent())!).toBeLessThanOrEqual(width);
+    }
+  };
+  await page.goto('/finance');
+  await settle(page);
+  const status = page.getByRole('group', { name: 'Filter by status' });
+  await expect(status).toBeHidden();
+  expect((await page.locator('#fin-panel tbody tr').first().boundingBox())!.y).toBeLessThan(height / 2);
+  await openFilters(page);
+  await inView(status.getByRole('button'));
+  await status.getByRole('button', { name: /^Pending/ }).click();
+  await page.getByLabel('Sort').selectOption('deadline');
+  await expect(page).toHaveURL(/status=pending&sort=deadline/);
+  await expect(page.getByRole('button', { name: 'Filters' })).toHaveAccessibleName('Filters 2 on');
+
+  // The report is picked from a list, where wider screens have a button for each.
+  await page.goto('/finance?tab=reports');
+  await settle(page);
+  await expect(page.getByRole('group', { name: 'Report' })).toBeHidden();
+  await expect(page.getByLabel('Fund', { exact: true })).toBeHidden();
+  const pick = page.getByRole('combobox', { name: 'Report' });
+  await expect(pick.locator('option')).toHaveCount(7);
+  await pick.selectOption({ label: 'Trial balance' });
+  await expect(page).toHaveURL(/report=trial-balance/);
+  await expect(page.getByRole('heading', { name: 'Trial balance' })).toBeVisible();
+  await openFilters(page);
+  await page.getByLabel('Fund', { exact: true }).selectOption({ index: 1 });
+  await expect(page.getByRole('button', { name: 'Filters' })).toHaveAccessibleName('Filters 1 on');
+});
+
+test('on a phone the amounts of every row stand in the same columns', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone', 'phones only');
+  await devLogin(page, 'coordinator');
+  for (const path of ['/finance?tab=budgets', '/finance?tab=reports', '/finance?tab=reports&report=fund-balances', '/finance?tab=reports&report=form-990']) {
+    await page.goto(path);
+    await settle(page);
+    const uneven = await page.locator('#fin-panel .fin-table').evaluateAll((tables) =>
+      tables.flatMap((t) => {
+        const at: Record<string, number> = {};
+        const bad: string[] = [];
+        for (const cell of t.querySelectorAll<HTMLElement>('tbody td[data-label], tfoot td[data-label]')) {
+          if (!cell.textContent || cell.classList.contains('is-line')) continue;
+          const { left, width } = cell.getBoundingClientRect();
+          const label = cell.dataset.label!;
+          if (Math.abs((at[label] ??= left) - left) > 1) bad.push(`${label} at ${left}, not ${at[label]}`);
+          if (cell.scrollWidth > Math.ceil(width)) bad.push(`${label} "${cell.textContent}" is cut off`);
+        }
+        return bad;
+      }),
+    );
+    expect(uneven, path).toEqual([]);
+    expect(await overflow(page), path).toEqual([]);
+  }
 });
 
 test('a report keeps every amount, named, on a phone', async ({ page }, info) => {
