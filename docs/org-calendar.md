@@ -255,23 +255,24 @@ items as a soft tint of their calendar's hue with a coloured dot and dark text.
   "Ask someone with Manage connections to connect Google Calendar" (or "tell someone with
   Manage connections" for a failing sync).
 
-### Settings → Google accounts → org Google Calendar (Manage connections)
+### Settings → Google accounts → Club calendar (Manage connections)
 
-Someone with **Manage connections** connects the dedicated org Gmail once, from a card in
+Someone with **Manage connections** connects the dedicated org Gmail once, from a row in
 **Settings** → **Google accounts** (`/settings#org-calendar`, `ui/views/OrgGooglePanel.tsx`; other officers don't see it). It reads
 `GET /api/settings/org-google/status` and shows one of:
 
-- **Not configured** (`configured:false`): an owner must set `GOOGLE_OAUTH_CLIENT_ID` and
+- **Not configured** (`configured:false`): the row sends them to Connections for the Google OAuth
+  client, and there is no Connect button. **Setup details** below has the rest: set `GOOGLE_OAUTH_CLIENT_ID` and
   `GOOGLE_OAUTH_CLIENT_SECRET` and register `APP_URL/auth/org-google/callback` as a redirect
-  URI ([configuration](configuration.md)). No Connect button.
-- **Not connected:** **Connect org Google account**, a plain link (navigation, not a fetch) to
+  URI ([configuration](configuration.md)).
+- **Not connected:** **Connect**, a plain link (navigation, not a fetch) to
   `GET /api/settings/org-google/connect`. Google consent returns to
   `/settings?orgGoogle=connected|failed|scope_required|not_configured`, which opens this
-  card in Settings → Google accounts, and the card says what happened.
+  panel, and it says once what happened.
 - **Connected:** the account email and **Disconnect**, behind a confirmation dialog
   (`DELETE /api/settings/org-google`; local meetings and the Google calendars are kept).
 - **Needs attention** (`needsReconnect` or `lastSyncError`): a warning with the error text and
-  **Reconnect Google** (the same consent link), with Disconnect still available.
+  **Reconnect** (the same consent link), with Disconnect still available.
 
 Tests: `web/tests/settings-org-google.spec.ts` mocks the status for each state (a dev server has
 no org account) and checks the real status loads. Screenshots:

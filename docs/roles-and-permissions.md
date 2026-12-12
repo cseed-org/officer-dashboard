@@ -108,7 +108,7 @@ and [Route authorization](security/route-authorization.md) for every route. Sour
 
 ### Granting permissions
 
-In the dashboard: **Settings** → **Teams**. Every officer can read it; each team's row
+In the dashboard: **Settings** → **Teams**, for those with **Admin** or **Manage teams**; each team's row
 summarizes its permissions ("No permissions granted" when none), and opening
 **<team> permissions** shows all twelve, each with what it allows and a switch
 (**Granted** or **Off**). A switch you may not change is disabled and says why: "Requires
