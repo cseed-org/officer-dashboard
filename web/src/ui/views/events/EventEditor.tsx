@@ -498,7 +498,7 @@ function EditorForm({
             </Fold>
           </Folds>
           <Field id="ev-description" label="Description" error={errors.description}>
-            <RichText handle="menu" maxLength={5000} value={d.description} onChange={(description) => setD((cur) => ({ ...cur, description }))} presence={descLive} {...describe('ev-description', errors.description)} />
+            <RichText handle="menu" maxLength={5000} value={d.description} onChange={(description) => setD((cur) => ({ ...cur, description }))} onAdopt={(description) => setClean((cur) => ({ ...cur, description }))} presence={descLive} {...describe('ev-description', errors.description)} />
           </Field>
         </div>
       </DrawerBody>

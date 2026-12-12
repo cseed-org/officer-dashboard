@@ -55,6 +55,8 @@ export interface RichTextProps {
   size?: 'short' | 'normal' | 'page';
   /** "menu": the tidy line handle (lines.ts), with a menu to move, copy, change or delete a line. */
   handle?: 'drag' | 'menu';
+  /** The field took a version someone else saved: what the form counts as saved changes with it. */
+  onAdopt?: (value: string) => void;
 }
 
 /** Where the slash menu sits, relative to the field: below the caret, or above it (`bottom`). */
@@ -271,6 +273,7 @@ export function RichText(props: RichTextProps) {
       // Nothing changed here: take their version, so saving this form keeps it.
       baseline.current = saved.text;
       replace(saved.text);
+      props.onAdopt?.(saved.text);
       setAdopted(saved.user.name);
     } else setConflictBoth({ name: saved.user.name, text: saved.text });
   }, [saved?.at]);
@@ -346,6 +349,7 @@ export function RichText(props: RichTextProps) {
     if (!c) return;
     baseline.current = c.text;
     replace(c.text);
+    props.onAdopt?.(c.text);
     setConflictBoth(null);
     ed.current?.focus();
   };
