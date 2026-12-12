@@ -88,9 +88,6 @@ const writeDraft = (userId: string, f: FormState | null) => {
   }
 };
 
-/** The person left a new request unsent: its text is not kept for the next one. */
-export const clearDraft = (userId: string) => writeDraft(userId, null);
-
 export interface Created {
   request: DesignRequestDetail;
   uploadFailed: number;
@@ -105,6 +102,11 @@ type FormProps = { lookups: LookupsResponse; initial: FormState; editing?: Desig
  */
 export default function DesignRequestForm({ eventId, editId, userId, onDone }: { userId: string; eventId?: string | undefined; editId?: string | null; onDone: (r: Created) => void }) {
   const lookups = useApi('lookups');
+  // Closing the form or following a link out of it drops the text, after asking. A reload or
+  // another page doesn't run this, so there the draft is kept; so is one the form couldn't show.
+  const shown = useRef('');
+  if (lookups.status === 'ready' && !editId && !eventId) shown.current = userId;
+  useEffect(() => () => void (shown.current && writeDraft(shown.current, null)), []);
   if (lookups.status === 'loading') return <Waiting label="Loading the form" />;
   if (lookups.status === 'error') return <Failed error={lookups.error} onRetry={lookups.reload} />;
   const common = { lookups: lookups.data, onDone };
@@ -160,9 +162,10 @@ function Form({ draftOf, lookups, editing, initial, note, onDone }: FormProps & 
   const refsLive = usePresence(editing ? `design:${editing.id}` : null, 'references');
 
   const dirty = files.length > 0 || JSON.stringify(f) !== JSON.stringify(clean);
-  // Sending creates the request, so the form stays open and takes no typing until it is done.
-  const sending = !!busy && !editing;
-  const { close } = useDrawerForm(dirty, sending);
+  // While it saves, the form stays open and takes no typing: what is typed then would be lost.
+  const { close } = useDrawerForm(dirty, !!busy);
+  const alive = useRef(true);
+  useEffect(() => () => void (alive.current = false), []);
 
   useEffect(() => {
     if (draftOf) writeDraft(draftOf, f);
@@ -218,6 +221,8 @@ function Form({ draftOf, lookups, editing, initial, note, onDone }: FormProps & 
     setBusy(editing ? 'Saving…' : 'Sending…');
     try {
       let { request } = editing ? await api('designRequestUpdate', { params: { id: editing.id }, body: parsed.data }) : await api('designRequestCreate', { body: parsed.data });
+      // Sent: a reload while the files upload must not bring the text back to be sent again.
+      if (draftOf) writeDraft(draftOf, null);
       briefLive?.saved(request.brief);
       refsLive?.saved(request.references ?? '');
       let failed = 0;
@@ -238,10 +243,10 @@ function Form({ draftOf, lookups, editing, initial, note, onDone }: FormProps & 
           }
         }
       }
+      if (!alive.current) return;
       setClean(f);
       setFiles([]);
       setBusy(null);
-      if (draftOf) writeDraft(draftOf, null);
       onDone({ request, uploadFailed: failed, storageOff });
     } catch (err) {
       setBusy(null);
@@ -267,7 +272,7 @@ function Form({ draftOf, lookups, editing, initial, note, onDone }: FormProps & 
         if (!busy) void save();
       }}
     >
-      <DrawerBody inert={sending}>
+      <DrawerBody inert={!!busy}>
         <div class="fields">
           {note && <Notice tone="attention">{note}</Notice>}
           <Field id="dr-title" label="Title" error={errors.title}>
@@ -358,7 +363,7 @@ function Form({ draftOf, lookups, editing, initial, note, onDone }: FormProps & 
         <p role="status" class={`drawer-foot-note${said ? ' notice notice--negative' : editing ? '' : ' is-draft'}`}>
           {said ?? (editing ? '' : 'The design team gets it right away.')}
         </p>
-        <button type="button" class="btn" onClick={close} disabled={sending}>
+        <button type="button" class="btn" onClick={close} disabled={!!busy}>
           Cancel
         </button>
         <button type="submit" class="btn btn--primary" disabled={!!busy}>

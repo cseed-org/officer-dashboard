@@ -84,7 +84,7 @@ export function List(props: TableProps) {
 }
 
 /** My work: assigned to me, waiting on my approval, my open requests, and what nobody has taken. */
-export function MyWork({ me, ...props }: TableProps & { me: CurrentUser }) {
+export function MyWork({ me, searching, ...props }: TableProps & { me: CurrentUser; searching: boolean }) {
   const { data, items } = props;
   const w = myWork(items, me.id);
   const groups: { key: string; title: string; items: DesignRequestItem[]; empty: string; show: boolean }[] = [
@@ -102,7 +102,7 @@ export function MyWork({ me, ...props }: TableProps & { me: CurrentUser }) {
       {groups
         .filter((g) => g.show)
         .map((g) => (
-          <Group key={g.key} id={g.key} title={g.title} empty={g.empty} {...props} items={g.items} />
+          <Group key={g.key} id={g.key} title={g.title} empty={searching ? 'No matches' : g.empty} {...props} items={g.items} />
         ))}
     </div>
   );

@@ -168,27 +168,19 @@
 .design-toast {display:flex;align-items:center;gap:10px;}
 .design-undo {color:inherit;font-weight:600;text-decoration:underline;}
 
-/* Design-file buttons (DesignLinks): compact icon pair on cards, labelled pair in the detail. */
-.dlinks {display:inline-flex;gap:4px;flex:none;}
-.dlink-wrap {position:relative;display:inline-flex;}
-.dlink {display:inline-grid;place-items:center;width:28px;height:28px;padding:0;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--muted);font:inherit;text-decoration:none;cursor:pointer;
-  transition:transform var(--dur-1) var(--ease-out), background-color var(--dur-1) ease, color var(--dur-1) ease, border-color var(--dur-1) ease, box-shadow var(--dur-1) ease;}
-.dlink.is-off {border-style:dashed;cursor:not-allowed;}
-.dlink.is-off:hover {color:var(--text);border-color:var(--control);}
-.dlink.is-linked {--hue:var(--c-blue);color:var(--hue);background:color-mix(in srgb, var(--hue) var(--tint), var(--surface));border-color:color-mix(in srgb, var(--hue) 30%, var(--line));}
+/* Design-file buttons (DesignLinks), in the request panel */
+.dlinks {display:inline-flex;flex:none;flex-wrap:wrap;gap:8px;}
+.dlink {display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--text);font:inherit;font-size:13px;font-weight:500;white-space:nowrap;text-decoration:none;cursor:pointer;
+  transition:transform var(--dur-1) var(--ease-out), background-color var(--dur-1) ease, border-color var(--dur-1) ease, box-shadow var(--dur-1) ease;}
+.dlink.is-off {color:var(--muted);cursor:not-allowed;}
+.dlink.is-off:hover {border-color:var(--control);}
+.dlink.is-linked {--hue:var(--c-blue);background:color-mix(in srgb, var(--hue) var(--tint), var(--surface));border-color:color-mix(in srgb, var(--hue) 30%, var(--line));}
 .dlink.is-linked[data-kind="figma"] {--hue:var(--c-violet);}
 .dlink.is-linked[data-kind="canva"] {--hue:var(--c-teal);}
 .dlink.is-linked[data-kind="folder"] {--hue:var(--c-amber);}
 .dlink.is-linked:hover {transform:translateY(-1px);box-shadow:var(--block-shadow);}
 .dlink:active {transform:scale(.94);}
 .dlink:focus-visible {outline:2px solid var(--c-blue);outline-offset:2px;}
-.dlink-tip {position:absolute;bottom:calc(100% + 6px);left:50%;z-index:5;transform:translate(-50%, 2px);padding:4px 8px;border-radius:6px;background:var(--accent);color:var(--accent-ink);font-size:11.5px;font-weight:500;white-space:nowrap;
-  pointer-events:none;opacity:0;transition:opacity var(--dur-1) ease, transform var(--dur-1) var(--ease-out);}
-.dlink-wrap:hover .dlink-tip, .dlink:focus-visible + .dlink-tip, .dlink-tip.is-shown {opacity:1;transform:translate(-50%, 0);}
-.dlinks--full {gap:8px;flex-wrap:wrap;}
-.dlinks--full .dlink {width:auto;height:36px;display:inline-flex;gap:8px;padding:0 12px;border-radius:10px;font-size:13px;font-weight:500;color:var(--text);}
-.dlinks--full .dlink.is-off {color:var(--muted);}
-.dlinks--full .dlink {white-space:nowrap;}
 .dlink-sub {font-size:12px;font-weight:400;color:var(--muted);}
 
 /* The request panel */
@@ -198,7 +190,6 @@
 .design-title-sub {display:block;font-size:13px;font-weight:400;letter-spacing:0;color:var(--muted);}
 .design-detail {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;}
 .design-detail > section {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;}
-.design-detail .dlink.is-off {border-style:solid;}
 .lane-steps {display:grid;grid-template-columns:repeat(4, 1fr);gap:4px;}
 .lane-step {display:grid;gap:8px;font-size:12px;color:var(--muted);}
 .lane-step i {display:block;height:3px;background:var(--line);}
@@ -274,10 +265,9 @@
   .design-up-gap {display:none;}
 
   .design-next-row > .btn {min-height:44px;flex:1 1 40%;}
-  .dlinks--full {flex:1 0 100%;}
-  .dlinks--full .dlink-wrap {flex:1 1 0;min-width:0;}
-  .dlinks--full .dlink {width:100%;min-height:44px;justify-content:center;}
-  .dlinks--full .dlink-sub {display:none;}
+  .dlinks {flex:1 0 100%;}
+  .dlink {flex:1 1 0;min-width:0;min-height:44px;justify-content:center;}
+  .dlink-sub {display:none;}
   .design-detail :is(.design-worker,.design-upload) :is(.input,.select) {font-size:16px;}
   .design-worker-fields {grid-auto-flow:row;grid-template-columns:1fr 1fr;}
   .design-worker-fields > :nth-child(3) {grid-column:1 / -1;}

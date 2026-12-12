@@ -34,7 +34,7 @@ import { Board, type Menu, type Viewer } from './design/Board';
 import { Due, forText, requestLink, TypeChip } from './design/parts';
 import { List, MyWork, UpcomingEvents } from './design/Tables';
 import DesignRequestDetail, { type Flash } from './DesignRequestDetail';
-import DesignRequestForm, { clearDraft, type Created } from './DesignRequestForm';
+import DesignRequestForm, { type Created } from './DesignRequestForm';
 
 type View = 'board' | 'list' | 'mine';
 const VIEW_LABEL: Record<View, string> = {
@@ -263,10 +263,7 @@ export default function DesignView({ me }: { me: CurrentUser }) {
   };
   const closeForm = () => {
     if (editId) setParams({ ...PANELS, id: editId }, { replace: true });
-    else if (creating) {
-      clearDraft(me.id);
-      setParams({ new: null, eventId: null });
-    }
+    else if (creating) setParams({ new: null, eventId: null });
   };
 
   const stats = state.status === 'ready' && designStats(state.data.items, me.id);
@@ -316,7 +313,13 @@ export default function DesignView({ me }: { me: CurrentUser }) {
                   <>
                     <Toolbar>
                       <ToolbarSearch id="design-search" label="Search requests" placeholder="Title, event or program" value={q} onInput={setQ} />
-                      {view !== 'mine' && (
+                      {view === 'mine' ? (
+                        q.trim() && (
+                          <button type="button" class="linkish tools-clear" onClick={() => setQ('')}>
+                            Clear search
+                          </button>
+                        )
+                      ) : (
                         <div class="design-filters">
                           <div class="segmented" role="group" aria-label="Show">
                             {DESIGN_FILTERS.map((k) => (
@@ -358,7 +361,7 @@ export default function DesignView({ me }: { me: CurrentUser }) {
                       </div>
                     </Toolbar>
                     {view === 'mine' ? (
-                      <MyWork data={d} items={found} me={me} menu={menu} onOpen={open} />
+                      <MyWork data={d} items={found} searching={!!q.trim()} me={me} menu={menu} onOpen={open} />
                     ) : shown.length === 0 ? (
                       <div class="design-none" data-state="filtered">
                         <p>No requests match.</p>

@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, isStorageUnavailable, STORAGE_UNAVAILABLE_MESSAGE } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
@@ -22,6 +23,7 @@ import { DesignLinks } from '../components/DesignLinks';
 import { useDrawerForm } from '../components/Drawer';
 import { Icon } from '../components/Icon';
 import { describe, Field } from '../components/kit';
+import { Failed, useTell } from '../components/panel';
 import { errorMessage, ErrorState, Loading, Notice } from '../components/states';
 import { Due, eventDay, High, trouble } from './design/parts';
 import { usePresence } from '../../lib/live';
@@ -112,16 +114,22 @@ function Body({ data, me, flash, onEdit, onUpdate, onDeleted, onRefresh }: { dat
   const begin = (label: string) => { if (locked.current) return false; locked.current = true; setBusy(label); return true; };
   const end = () => { locked.current = false; setBusy(null); };
   const [message, setMessage] = useState<Flash | null>(flash);
-  // A comment that isn't posted yet: leaving the panel asks first.
+  /** Why the last action failed, said by the button that was pressed. */
+  const [failed, setFailed] = useState<{ at: Place; text: string } | null>(null);
+  const failedAt = (at: Place) => failed?.at === at && <Failed>{failed.text}</Failed>;
+  // A comment that isn't posted yet or a designer, stage or date that isn't saved: leaving the
+  // panel asks first. While something saves the panel stays, so a failure is always seen.
   const [comment, setComment] = useState('');
-  const { leave } = useDrawerForm(!!comment.trim());
+  const [chosen, setChosen] = useState(false);
+  const { leave } = useDrawerForm(!!comment.trim() || chosen, !!busy);
   /** The Done moment: the stage a request came from when it just landed in Done here (for Undo). */
   const [landed, setLanded] = useState<DesignStage | null>(null);
 
-  const run = async (label: string, fn: () => Promise<DesignRequestResponse>, done: string) => {
+  const run: Run = async (label, fn, done, at = 'next') => {
     const from = r.stage;
     if (!begin(label)) return;
     setMessage(null);
+    setFailed(null);
     setLanded(null);
     try {
       const res = await fn();
@@ -129,7 +137,7 @@ function Body({ data, me, flash, onEdit, onUpdate, onDeleted, onRefresh }: { dat
       if (res.request.stage === 'delivered' && from !== 'delivered') setLanded(from);
       setMessage({ tone: 'positive', text: done });
     } catch (err) {
-      setMessage({ tone: 'negative', text: errorMessage(err) });
+      setFailed({ at, text: errorMessage(err) });
     } finally {
       end();
     }
@@ -137,12 +145,14 @@ function Body({ data, me, flash, onEdit, onUpdate, onDeleted, onRefresh }: { dat
   const undoDelivery = async (to: DesignStage) => {
     if (!begin('Undoing…')) return;
     setLanded(null);
+    setFailed(null);
     try {
       onUpdate(await api('designRequestMove', { params: { id: r.id }, body: { stage: to } }));
       setMessage({ tone: 'positive', text: `Delivery undone: back in ${STAGE_LABEL[to]}.` });
     } catch (err) {
       // Show the server's truth, not what we hoped for.
-      setMessage({ tone: 'negative', text: `Couldn't undo the delivery: ${errorMessage(err)}` });
+      setMessage(null);
+      setFailed({ at: 'next', text: `Couldn't undo the delivery: ${errorMessage(err)}` });
       onRefresh();
     } finally {
       end();
@@ -153,12 +163,14 @@ function Body({ data, me, flash, onEdit, onUpdate, onDeleted, onRefresh }: { dat
   const remove = async () => {
     if (!confirm(r.stage === 'new' && requesterIsMe ? `Withdraw “${r.title}”?` : `Delete “${r.title}” and its files and comments?`)) return;
     if (!begin('Deleting…')) return;
+    setMessage(null);
+    setFailed(null);
     try {
       await api('designRequestDelete', { params: { id: r.id } });
       onDeleted(r.title);
     } catch (err) {
       end();
-      setMessage({ tone: 'negative', text: errorMessage(err) });
+      setFailed({ at: 'manage', text: errorMessage(err) });
     }
   };
 
@@ -202,6 +214,7 @@ function Body({ data, me, flash, onEdit, onUpdate, onDeleted, onRefresh }: { dat
         </p>
       )}
 
+      {failedAt('next')}
       {/* The next step first, then the request's design file and folder. */}
       <div class="design-next-row">
         {next && p.moveTo.includes(next.to) && (
@@ -220,10 +233,10 @@ function Body({ data, me, flash, onEdit, onUpdate, onDeleted, onRefresh }: { dat
           </button>
         )}
         {/* No link data yet: an agent will fill these (see DesignLinks). */}
-        <DesignLinks links={{}} variant="full" title={r.title} />
+        <DesignLinks links={{}} title={r.title} />
       </div>
 
-      {works && <DesignerActions r={r} designers={data.designers} me={me} busy={!!busy} run={run} onStep={onUpdate} />}
+      {works && <DesignerActions r={r} designers={data.designers} me={me} busy={!!busy} run={run} onStep={onUpdate} onChosen={setChosen} failed={failedAt('worker')} />}
       {!p.canAssign && !p.canAssignSelf && p.moveTo.length === 0 && <p class="tidy-note">Only designers and owners can move requests. The requester can approve or request changes during review.</p>}
 
       <dl class="design-facts">
@@ -267,6 +280,7 @@ function Body({ data, me, flash, onEdit, onUpdate, onDeleted, onRefresh }: { dat
           <dd>{r.formats || 'Not specified'}</dd>
         </div>
       </dl>
+      {failedAt('manage')}
       {(p.canEdit || p.canDelete) && (
         <div class="design-actions">
           {p.canEdit && onEdit && (
@@ -333,10 +347,31 @@ function FileList({ files, label }: { files: DesignFile[]; label: string }) {
   );
 }
 
-type Run = (label: string, fn: () => Promise<DesignRequestResponse>, done: string) => Promise<void>;
+/** The panel's groups of buttons: next step, designer actions, edit and delete. */
+type Place = 'next' | 'worker' | 'manage';
+type Run = (label: string, fn: () => Promise<DesignRequestResponse>, done: string, at?: Place) => Promise<void>;
 
 /** Designer, stage and (for whoever may edit) the due date: an explicit alternative to dragging. */
-function DesignerActions({ r, designers, me, busy, run, onStep }: { r: Detail; designers: UserSummary[]; me: CurrentUser; busy: boolean; run: Run; onStep: (d: DesignRequestResponse) => void }) {
+function DesignerActions({
+  r,
+  designers,
+  me,
+  busy,
+  run,
+  onStep,
+  onChosen,
+  failed,
+}: {
+  r: Detail;
+  designers: UserSummary[];
+  me: CurrentUser;
+  busy: boolean;
+  run: Run;
+  onStep: (d: DesignRequestResponse) => void;
+  /** Something is chosen here that isn't saved yet. */
+  onChosen: (on: boolean) => void;
+  failed: ComponentChildren;
+}) {
   const p = r.permissions;
   const [assignee, setAssignee] = useState(r.assignee?.id ?? '');
   const [stage, setStage] = useState<DesignStage>(r.stage);
@@ -347,7 +382,10 @@ function DesignerActions({ r, designers, me, busy, run, onStep }: { r: Detail; d
   useEffect(() => setDue(r.dueDate ?? ''), [r.dueDate]);
 
   const options = designers.filter((d) => p.canAssign || d.id === me.id || d.id === r.assignee?.id);
+  // Whoever has the request is named here, also after leaving the design team.
+  if (r.assignee && !options.some((d) => d.id === r.assignee!.id)) options.unshift(r.assignee);
   const changed = assignee !== (r.assignee?.id ?? '') || stage !== r.stage || due !== (r.dueDate ?? '');
+  useTell(changed, onChosen);
   const meDesigner = designers.some((d) => d.id === me.id);
   const current = r.assignee?.id ?? '';
   // Past New a card keeps its designer, so "Unassigned + New" moves first, then unassigns.
@@ -376,6 +414,7 @@ function DesignerActions({ r, designers, me, busy, run, onStep }: { r: Detail; d
         return res!;
       },
       `${done.join('. ')}.`,
+      'worker',
     );
   };
 
@@ -415,13 +454,14 @@ function DesignerActions({ r, designers, me, busy, run, onStep }: { r: Detail; d
           {current ? 'Work past New keeps a designer: move it to New to unassign.' : 'Work past New needs a designer; moving it assigns you.'}
         </p>
       )}
+      {failed}
       {changed ? (
         <button type="button" class="btn btn--primary" disabled={busy || (stage !== r.stage || assignee !== current ? keepsDesigner && (current !== '' || !meDesigner) : false)} onClick={() => void apply()}>
           Update request
         </button>
       ) : (
         p.canAssignSelf && (
-          <button type="button" class="btn" disabled={busy} onClick={() => run('Assigning…', () => api('designRequestAssign', { params: { id: r.id }, body: { assigneeId: me.id } }), 'Assigned to you.')}>
+          <button type="button" class="btn" disabled={busy} onClick={() => run('Assigning…', () => api('designRequestAssign', { params: { id: r.id }, body: { assigneeId: me.id } }), 'Assigned to you.', 'worker')}>
             Assign to me
           </button>
         )
@@ -443,9 +483,10 @@ function Upload({ r, kinds, onUpdate, mutation }: { mutation: Mutation; r: Detai
     setBusy(true);
     setMsg(null);
     let ok = 0;
+    const problems: string[] = [];
     for (const file of Array.from(list)) {
       if (!(ATTACHMENT_MIME_TYPES as readonly string[]).includes(file.type) || file.size > ATTACHMENT_MAX_BYTES) {
-        setMsg({ ok: false, text: `${file.name}: use PDF, PNG, JPEG, WebP or HEIC up to ${bytes(ATTACHMENT_MAX_BYTES)}.` });
+        problems.push(`${file.name}: use PDF, PNG, JPEG, WebP or HEIC up to ${bytes(ATTACHMENT_MAX_BYTES)}.`);
         continue;
       }
       const form = new FormData();
@@ -455,16 +496,18 @@ function Upload({ r, kinds, onUpdate, mutation }: { mutation: Mutation; r: Detai
         onUpdate(await api('designRequestUpload', { params: { id: r.id }, body: form }));
         ok++;
       } catch (err) {
-        setMsg({ ok: false, text: isStorageUnavailable(err) ? STORAGE_UNAVAILABLE_MESSAGE : `${file.name}: ${errorMessage(err)}` });
+        problems.push(isStorageUnavailable(err) ? STORAGE_UNAVAILABLE_MESSAGE : `${file.name}: ${errorMessage(err)}`);
         if (isStorageUnavailable(err)) break;
       }
     }
     setBusy(false);
     mutation.end();
-    if (ok) setMsg((m) => m ?? { ok: true, text: `${ok === 1 ? 'File' : `${ok} files`} added.` });
+    if (problems.length) setMsg({ ok: false, text: problems.join(' ') });
+    else if (ok) setMsg({ ok: true, text: `${ok === 1 ? 'File' : `${ok} files`} added.` });
   };
   return (
     <div class="design-upload">
+      {msg && !msg.ok && <Failed>{msg.text}</Failed>}
       <div class="design-upload-row">
         {kinds.length > 1 && (
           <select class="select" id="dr-upload-kind" aria-label="File type" value={kind} onChange={(e) => setKind(e.currentTarget.value as DesignFileKind)}>
@@ -501,7 +544,7 @@ function Upload({ r, kinds, onUpdate, mutation }: { mutation: Mutation; r: Detai
           Uploading…
         </p>
       )}
-      {msg && <Notice tone={msg.ok ? 'positive' : 'negative'}>{msg.text}</Notice>}
+      {msg?.ok && <Notice tone="positive">{msg.text}</Notice>}
     </div>
   );
 }
@@ -554,7 +597,7 @@ function Comments({ r, me, body, setBody, onUpdate, mutation }: { mutation: Muta
         }}
       >
         <Field id="dr-comment" label="Add a comment" error={error}>
-          <RichText size="short" {...describe('dr-comment', error)} value={body} maxLength={4000} onChange={setBody} presence={commentLive} />
+          <RichText size="short" {...describe('dr-comment', error)} value={body} maxLength={4000} disabled={busy} onChange={setBody} presence={commentLive} />
         </Field>
         <button type="submit" class="btn" disabled={mutation.busy}>
           {busy ? 'Posting…' : 'Post comment'}
