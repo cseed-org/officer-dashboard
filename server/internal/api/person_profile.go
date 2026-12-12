@@ -282,7 +282,7 @@ func (c *Ctx) personHistory(ctx context.Context, q *store.Queries, out *PersonPr
 	if err != nil {
 		return err
 	}
-	zone, now := clubZone(ctx, q), c.S.now()
+	zone, now := c.S.clubLocation(ctx, q), c.S.now()
 	if day, err := time.ParseInLocation("2006-01-02", joined[:min(len(joined), 10)], zone); err == nil {
 		term := currentTerm(day)
 		out.JoinedTerm = &term

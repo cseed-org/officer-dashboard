@@ -3,13 +3,13 @@ package api
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/url"
 	"regexp"
 	"strings"
 	"time"
 
 	"officerdashboard/internal/accesssync"
+	"officerdashboard/internal/analytics"
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/store"
 	"officerdashboard/internal/validate"
@@ -782,33 +782,24 @@ func redactProfile(p *store.Profile) any {
 const OnboardingVersion = store.OnboardingVersion
 
 // currentTerm names the academic term a date falls in, like "Fall 2026".
-func currentTerm(t time.Time) string {
-	switch m := t.Month(); {
-	case m <= time.May:
-		return fmt.Sprintf("Spring %d", t.Year())
-	case m <= time.August:
-		return fmt.Sprintf("Summer %d", t.Year())
-	default:
-		return fmt.Sprintf("Fall %d", t.Year())
+func currentTerm(t time.Time) string { return analytics.TermOf(t).Label() }
+
+// clubLocation is the club's time zone.
+func (s *Server) clubLocation(ctx context.Context, q *store.Queries) *time.Location {
+	if cs, err := q.ClubSettings(ctx); err == nil {
+		if l, err := time.LoadLocation(cs.ClubTimezone); err == nil {
+			return l
+		}
 	}
+	if loc, err := time.LoadLocation(store.DefaultTimezone); err == nil {
+		return loc
+	}
+	return time.UTC
 }
 
 // clubTerm is the current term by the club's calendar, not UTC's.
 func (s *Server) clubTerm(ctx context.Context, q *store.Queries) string {
-	return currentTerm(s.now().In(clubZone(ctx, q)))
-}
-
-func clubZone(ctx context.Context, q *store.Queries) *time.Location {
-	loc, _ := time.LoadLocation(store.DefaultTimezone)
-	if cs, err := q.ClubSettings(ctx); err == nil {
-		if l, err := time.LoadLocation(cs.ClubTimezone); err == nil {
-			loc = l
-		}
-	}
-	if loc == nil {
-		loc = time.UTC
-	}
-	return loc
+	return currentTerm(s.now().In(s.clubLocation(ctx, q)))
 }
 
 // OnboardingState is present on /api/me while the account still has the intro + intake ahead.

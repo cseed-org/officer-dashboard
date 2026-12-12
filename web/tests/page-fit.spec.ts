@@ -3,7 +3,7 @@ import { devSignIn, settle } from './helpers';
 
 // V0.10 (V0.11: clientWidth, Events + Finance tables): every non-home page fits the viewport (no sideways scroll, nothing pushed past the edge),
 // and the StatRow tiles are Home's widget cards. Runs in the phone / tablet / desktop projects.
-const PAGES = ['/buildspace-launchpad', '/events', '/finance', '/settings', '/design', '/officers', '/members', '/contacts'];
+const PAGES = ['/buildspace-launchpad', '/events', '/finance', '/settings', '/design', '/officers', '/members', '/analytics', '/contacts'];
 
 for (const path of PAGES) {
   test(`${path} fits the viewport`, async ({ page }) => {
