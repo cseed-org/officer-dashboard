@@ -22,6 +22,7 @@ import { errorMessage, ErrorState, Loading } from '../components/states';
 import { StatRow } from '../components/StatRow';
 import { ConfirmDialog, removalLine, useMemberAdmin } from './MemberAdmin';
 import { OfficerSummaryDrawer } from './OfficerSummary';
+import { PersonChips } from './PersonChips';
 import '../../styles/profile.css';
 
 type Officer = ResponseOf<'membersList'>['officers'][number];
@@ -144,8 +145,6 @@ function Said({ children, onDismiss }: { children: ComponentChildren; onDismiss:
   );
 }
 
-const REMOVED_CHIP = { removed: 'Removed', removing: 'Removal not confirmed', restored: 'Undo not finished' } as const;
-
 function Profile({ me, p, titleRef, menu, onUndone, onFailed }: {
   me: CurrentUser;
   p: PersonProfile;
@@ -175,15 +174,7 @@ function Profile({ me, p, titleRef, menu, onUndone, onFailed }: {
           <h1 ref={titleRef} tabIndex={-1}>{p.name}</h1>
           {facts.some(Boolean) && <p class="muted" data-profile-facts>{facts.filter(Boolean).join(' · ')}</p>}
           <div class="people-chips" data-profile-chips>
-            {p.kind === 'attendee' ? (
-              <PeopleChip hue="amber">Attendee</PeopleChip>
-            ) : p.kind === 'removed' || p.removal ? (
-              <PeopleChip hue="coral">{p.removal ? REMOVED_CHIP[p.removal.state] : 'Removed'}</PeopleChip>
-            ) : (
-              <PeopleChip hue="green">Member</PeopleChip>
-            )}
-            {p.officer ? <PeopleChip hue="blue">Officer</PeopleChip> : !!m?.has_been_cseed_officer && <PeopleChip>Former officer</PeopleChip>}
-            {p.potentialAlum && <PeopleChip hue="violet">Potential alum</PeopleChip>}
+            <PersonChips p={p} />
           </div>
           {removed && <p class="muted small" data-profile-removal>{removed}</p>}
         </div>

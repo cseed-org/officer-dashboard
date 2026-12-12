@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { devLoginSkipTour, watchErrors } from './helpers';
+import { maya, profiles } from './person-fixture';
 
 /**
  * People > Analytics. The arithmetic is tested in Go (TestAnalytics…, counted by hand); here the
@@ -103,6 +104,60 @@ test('attendance: the figures, and the people behind a column', async ({ page },
   await expect(page).not.toHaveURL(/list=/);
   await expect(column).toBeFocused();
   expect(errors).toEqual([]);
+});
+
+test('a name opens the quick panel first, over its list; the profile is one step further', async ({ page }) => {
+  const errors = watchErrors(page);
+  await mock(page);
+  await profiles(page, {
+    'm-theo': maya({ id: 'm-theo', name: 'Theo Nguyen' }),
+    'a-lena': maya({ id: 'a-lena', name: 'Lena Torres', kind: 'attendee', member: null, joinedTerm: null, firstSeenAt: '2026-04-02T20:00:00.000Z', emails: [{ email: 'lena@mail.example', source: 'luma', confirmedBy: null, confirmedAt: null }], merges: [] }),
+  });
+  await devLoginSkipTour(page, 'officer');
+  const people = page.locator('dialog#analytics-people');
+  const panel = page.locator('dialog#analytics-person');
+  await page.goto('/analytics?list=active');
+  const lena = people.getByRole('link', { name: 'Lena Torres' });
+  await lena.click();
+  await expect(page).toHaveURL(/\/analytics\?list=active&person=a-lena$/);
+  await expect(panel.getByRole('heading', { name: 'Lena Torres' })).toBeVisible();
+  await expect(panel.locator('.person-hero')).toContainText('Attendee');
+  await expect(panel).toContainText('lena@mail.example');
+  await expect(panel).toContainText('Hack Night, Nov 13, 2026');
+  // Escape closes the panel alone, and the list is as it was.
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(people).toBeVisible();
+  await expect(page).toHaveURL(/\/analytics\?list=active$/);
+  await expect(lena).toBeFocused();
+  // So does Back, from the keyboard too.
+  await people.getByRole('link', { name: 'Theo Nguyen' }).press('Enter');
+  await expect(panel.getByRole('heading', { name: 'Theo Nguyen' })).toBeVisible();
+  await page.goBack();
+  await expect(panel).toHaveCount(0);
+  await expect(people).toBeVisible();
+  await people.getByRole('link', { name: 'Theo Nguyen' }).click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await expect(panel.getByRole('link', { name: 'Open profile' })).toHaveAttribute('href', '/members/m-theo');
+  await panel.getByRole('link', { name: 'Open profile' }).click();
+  await expect(page).toHaveURL(/\/members\/m-theo$/);
+  // The short list of lapsed regulars, and an event's hosts.
+  await page.goto('/analytics');
+  await card(page, 'Lapsed regulars').getByRole('link', { name: 'Theo Nguyen' }).click();
+  await expect(panel.getByRole('heading', { name: 'Theo Nguyen' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await page.goto('/analytics?tab=events');
+  const host = page.getByRole('table').locator('a.ana-num', { hasText: 'Theo Nguyen' });
+  if (await host.isVisible()) {
+    await host.click();
+    await expect(panel.getByRole('heading', { name: 'Theo Nguyen' })).toBeVisible();
+    await expect(page).toHaveURL(/person=m-theo/);
+  }
+  // Somebody deleted since the page was read.
+  await page.goto('/analytics?person=m-gone');
+  await expect(panel).toContainText('A person who was deleted has no profile');
+  expect(errors.filter((e) => !/404/.test(e))).toEqual([]);
 });
 
 test('columns keep their proportions: the tallest fills the plot, half as many is half as high', async ({ page }) => {
