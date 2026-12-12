@@ -219,6 +219,8 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   const go = (p: { m: string; w: string }) => setParams(periodParams(p, today), { replace: true });
   const reload = () => events.reload();
   const pickViewTab = (v: View) => {
+    // Leaving the phone's month: the other views open on the day it shows as picked.
+    if (narrow && view === 'month') setDay(monthDay);
     saveView(v);
     setSavedView(v);
     setParams({ view: v }, { replace: true });
@@ -238,6 +240,12 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   const pickDay = (d: string) => {
     go({ m: monthOf(d), w: mondayOf(d) });
     setDay(d);
+  };
+  // ‹ and ›. Stepping the phone's month picks today or the 1st, so the day it lists is the day picked.
+  const step = (n: number) => {
+    const to = stepView(period, month, monday, n);
+    if (narrow && view === 'month') pickDay(to.m === monthOf(today) ? today : `${to.m}-01`);
+    else go(to);
   };
 
   const syncLine = sync && (!sync.connected || sync.problem)
@@ -292,10 +300,10 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
           >
             Today
           </button>
-          <button type="button" class="oc-ibtn oc-tb-step" aria-label={`Previous ${period}`} onClick={() => go(stepView(period, month, monday, -1))}>
+          <button type="button" class="oc-ibtn oc-tb-step" aria-label={`Previous ${period}`} onClick={() => step(-1)}>
             <Icon name="chevronLeft" size={16} />
           </button>
-          <button type="button" class="oc-ibtn oc-tb-step" aria-label={`Next ${period}`} onClick={() => go(stepView(period, month, monday, 1))}>
+          <button type="button" class="oc-ibtn oc-tb-step" aria-label={`Next ${period}`} onClick={() => step(1)}>
             <Icon name="chevronRight" size={16} />
           </button>
         </div>
@@ -345,7 +353,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
           ) : events.status === 'loading' ? (
             <Loading label="Loading the calendar" rows={6} />
           ) : view === 'month' && narrow ? (
-            <MonthPhone month={month} entries={entries} onOpen={open} onStep={(n) => go(stepView('month', month, monday, n))} day={monthDay} onDay={pickDay} selected={selectedId} />
+            <MonthPhone month={month} entries={entries} onOpen={open} onStep={step} day={monthDay} onDay={pickDay} selected={selectedId} />
           ) : view === 'month' ? (
             <MonthGrid
               month={month}
@@ -441,7 +449,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
         {deleting && (
           <ConfirmDelete
             event={deleting}
-            inGoogle={!!deleting.googleEventId && !!sync?.connected}
+            inGoogle={!!sync?.connected}
             onCancel={() => setParams({ delete: null })}
             onDone={() => {
               setParams({ ...PANELS }, { replace: true });
@@ -456,7 +464,10 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   );
 }
 
-/** `inGoogle`: the item has a copy in Google Calendar and the connection to remove it is up. */
+/**
+ * `inGoogle`: Google Calendar is connected, so the server deletes the item there too. Its
+ * googleEventId can't tell: a meeting just created has none on this page until it reloads.
+ */
 function ConfirmDelete({ event, inGoogle, onCancel, onDone }: { event: OrgCalendarEvent; inGoogle: boolean; onCancel: () => void; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

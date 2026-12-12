@@ -138,19 +138,26 @@ export function WeekGrid({
     return () => ro.disconnect();
   }, [spans.length]);
   useLayoutEffect(place, [slot, spans.length]);
+  // Phones: all-day titles follow the sideways scroll (--sx), so a range begun earlier keeps its name.
+  const follow = () => {
+    const el = scroller.current;
+    const x = `${el?.scrollLeft ?? 0}px`;
+    if (el && el.style.getPropertyValue('--sx') !== x) el.style.setProperty('--sx', x);
+  };
   useLayoutEffect(() => {
     const el = scroller.current;
     const col = el?.querySelector<HTMLElement>(`.oc-col[data-date="${day}"]`);
     const gutter = el?.querySelector<HTMLElement>('.oc-wk-gut');
     if (!el || !col || !gutter || el.scrollWidth <= el.clientWidth) return;
     el.scrollLeft += col.getBoundingClientRect().left - gutter.getBoundingClientRect().right;
+    follow();
   }, [monday, day, home]);
 
   const live = drag ? { date: drag.date, start: first * 60 + Math.min(drag.a, drag.b) * 30, end: first * 60 + (Math.max(drag.a, drag.b) + 1) * 30 } : draft;
 
   return (
     <section class="oc-wk" aria-label={`Week of ${weekLabel(monday)}`} style={{ '--rows': rows, '--slot': `${slot}px` } as Record<string, string | number>}>
-      <div class="oc-wk-scroll" ref={scroller} tabIndex={0} role="region" aria-label="Hours, midnight to midnight" onWheel={release} onTouchStart={release} onKeyDown={release} onPointerDown={release}>
+      <div class="oc-wk-scroll" ref={scroller} tabIndex={0} role="region" aria-label="Hours, midnight to midnight" onScroll={follow} onWheel={release} onTouchStart={release} onKeyDown={release} onPointerDown={release}>
         <div class="oc-wk-head">
           <div class="oc-wk-corner" aria-hidden="true" title={zoneName(tz)} data-zone>
             {zoneAbbr(tz)}
@@ -169,18 +176,20 @@ export function WeekGrid({
                   <button
                     type="button"
                     class={`oc-ad${entryMods(e)}${selected === e.id ? ' is-selected' : ''}`}
-                    style={{ ...hueStyle(e.hue), gridColumn: `${clip.start + 1} / span ${clip.len}`, gridRow: band[i]!.lane + 1 }}
+                    style={{ ...hueStyle(e.hue), gridColumn: `${clip.start + 1} / span ${clip.len}`, gridRow: band[i]!.lane + 1, '--col': clip.start } as Record<string, string | number>}
                     key={e.id}
                     data-cal-event={e.id}
                     data-tentative-range={e.tentative || undefined}
                     data-locked={e.locked || undefined}
                     onClick={() => onOpen(e)}
                   >
-                    <Mark entry={e} />
-                    {e.tentative && <span class="oc-tag">Tentative · </span>}
-                    {e.title}
-                    {e.deadline && <span class="visually-hidden"> · Due</span>}
-                    {e.locked && <span class="visually-hidden"> (read-only)</span>}
+                    <span class="oc-ad-t">
+                      <Mark entry={e} />
+                      {e.tentative && <span class="oc-tag">Tentative · </span>}
+                      {e.title}
+                      {e.deadline && <span class="visually-hidden"> · Due</span>}
+                      {e.locked && <span class="visually-hidden"> (read-only)</span>}
+                    </span>
                   </button>
                 ))}
               </div>

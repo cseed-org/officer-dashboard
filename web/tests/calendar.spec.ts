@@ -830,17 +830,91 @@ test('calendar: phones switch between agenda, a three-day week and a month of do
     await page.getByRole('button', { name: 'Today', exact: true }).click();
     const today = page.locator('.oc-col[data-date="2027-03-12"]');
     await expect(today).toBeInViewport();
+    // The overlays add the all-day row, which moves the hours: let them land before the tap below.
+    const feed = page.waitForResponse(/\/api\/calendar\/feed/);
     await page.goto('/calendar');
+    await feed;
     await settle(page);
+    await expect(page.locator('.oc-wk-ad')).toBeVisible();
     await expect(tabs.getByRole('button', { name: 'Week' })).toHaveAttribute('aria-pressed', 'true');
     await expect(today).toBeInViewport();
     // A tap on an empty slot starts an event there.
-    await page.locator('.oc-col[data-date="2027-03-12"]').tap({ position: { x: 40, y: (await col('2027-03-12')).height * (15 / 24) + 4 } });
+    await page.locator('.oc-col[data-date="2027-03-12"]').tap({ position: { x: 40, y: (await col('2027-03-12')).height * (15.25 / 24) } });
     await expect(page).toHaveURL(/new=2027-03-12T15(%3A|:)00/);
   } finally {
     await removeMeeting(page, m.id);
   }
   expect(errors).toEqual([]);
+});
+
+test('calendar: the phone week names a range that began before the days on screen', async ({ page }, info) => {
+  test.skip(!phone(info.project.name), 'phone layout');
+  await page.clock.setFixedTime(new Date('2027-03-18T10:00:00-07:00'));
+  const range = await meeting(page, { title: `E2E retreat ${stamp()}`, startsAt: '2027-03-15', endsAt: '2027-03-20', allDay: true, sendInvites: false });
+  const maybe = await meeting(page, { title: `E2E offsite ${stamp()}`, tentativeFrom: '2027-03-16', tentativeTo: '2027-03-19', sendInvites: false });
+  const hour = await meeting(page, { title: `E2E hour ${stamp()}`, startsAt: '2027-03-18T10:00:00-07:00', endsAt: '2027-03-18T11:00:00-07:00', sendInvites: false });
+  try {
+    await page.goto('/calendar?view=week');
+    await settle(page);
+    const gutter = (await page.locator('.oc-wk-gut').boundingBox())!;
+    const edge = gutter.x + gutter.width;
+    const titleX = (t: string) => page.locator('.oc-wk-ad .oc-ad', { hasText: t }).locator('.oc-ad-t').evaluate((el) => el.getBoundingClientRect().left);
+    // Opens on Thursday: both bars began earlier, and their titles start at Thursday.
+    await expect.poll(async () => Math.abs((await page.locator('.oc-col[data-date="2027-03-18"]').boundingBox())!.x - edge)).toBeLessThan(3);
+    for (const m of [range, maybe]) {
+      await expect.poll(async () => (await titleX(m.title)) - edge).toBeGreaterThanOrEqual(0);
+      expect((await titleX(m.title)) - edge).toBeLessThan(20);
+    }
+    // Back at Monday, each title is at its own bar's start.
+    await page.locator('.oc-wk-scroll').evaluate((el) => (el.scrollLeft = 0));
+    const start = async (d: string) => (await page.locator(`.oc-col[data-date="${d}"]`).boundingBox())!.x;
+    for (const [m, d] of [[range, '2027-03-15'], [maybe, '2027-03-16']] as const) await expect.poll(async () => Math.abs((await titleX(m.title)) - (await start(d)) - 11)).toBeLessThan(5);
+    // An hour-long item shows only its title here; its name still has the time.
+    const item = page.getByRole('button', { name: new RegExp(`${hour.title}.*10–11 AM`) });
+    await expect(item).toHaveCount(1);
+    expect((await item.locator('.oc-ev-m').boundingBox())!.width).toBeLessThanOrEqual(1);
+  } finally {
+    for (const m of [range, maybe, hour]) await removeMeeting(page, m.id);
+  }
+});
+
+test('calendar: after stepping months on a phone, Week opens on the day picked', async ({ page }, info) => {
+  test.skip(!phone(info.project.name), 'phone layout');
+  await page.clock.setFixedTime(new Date('2027-04-14T10:00:00-07:00'));
+  await page.goto('/calendar?view=month');
+  await settle(page);
+  const picked = page.locator('.oc-mp [aria-pressed="true"]');
+  await expect(picked).toHaveAttribute('data-date', '2027-04-14');
+  // May 1 is a Saturday, in a week that starts in April.
+  await page.getByRole('button', { name: 'Next month', exact: true }).click();
+  await expect(picked).toHaveAttribute('data-date', '2027-05-01');
+  const tabs = page.getByRole('group', { name: 'Calendar view' });
+  await tabs.getByRole('button', { name: 'Week' }).click();
+  await expect(page.locator('.oc-col[data-date="2027-05-01"]')).toBeInViewport();
+  await expect(page.locator('.oc-col[data-date="2027-04-28"]')).not.toBeInViewport();
+  // Back to this month picks today again.
+  await page.goto('/calendar?view=month&m=2027-05&w=2027-04-26');
+  await settle(page);
+  await page.getByRole('button', { name: 'Previous month', exact: true }).click();
+  await expect(picked).toHaveAttribute('data-date', '2027-04-14');
+});
+
+test('calendar: deleting a meeting just created still warns about Google and its emails', async ({ page }) => {
+  // Connected, but the meeting's Google id hasn't reached this page yet.
+  await page.route('**/api/orgcal/calendars', async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, json: { ...(await r.json()), googleConnected: true } });
+  });
+  const m = await meeting(page, { title: `E2E new ${stamp()}`, startsAt: '2027-03-10T10:00:00-08:00', endsAt: '2027-03-10T11:00:00-08:00', invitees: [{ kind: 'email', ref: 'guest@example.org' }], sendInvites: true });
+  try {
+    await page.goto(`/calendar?w=${WEEK}&delete=${m.id}`);
+    await settle(page);
+    const confirm = page.locator('dialog#orgcal-delete');
+    await expect(confirm).toContainText('from the dashboard and from Google Calendar.');
+    await expect(confirm).toContainText('Invitees are told it was cancelled.');
+  } finally {
+    await removeMeeting(page, m.id);
+  }
 });
 
 test('calendar: polish evidence screenshots (EVIDENCE=1)', async ({ page }, info) => {

@@ -418,7 +418,9 @@
   .oc-hr {right:0;font-size:10px;}
   .oc-col {touch-action:pan-x pan-y;}
   /* An hour is two lines here: the title takes both, and the hours beside it give the time. */
-  .oc-ev.is-hour .oc-ev-m {display:none;}
+  .oc-ev.is-hour .oc-ev-m {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+  /* An all-day title starts at the first day on screen, not at a bar's start off to the left. */
+  .oc-ad-t {display:block;overflow:hidden;text-overflow:ellipsis;margin-left:clamp(0px, calc(var(--sx, 0px) - var(--col) * var(--day-w)), 100%);}
   /* Month: numbers over dots, then the picked day. */
   .oc-mp-dows, .oc-mp-grid {display:grid;grid-template-columns:repeat(7, minmax(0, 1fr));}
   .oc-mp-dows span {padding:4px 0;font-size:11px;color:var(--muted);text-align:center;}
