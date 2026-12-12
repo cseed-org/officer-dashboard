@@ -19,7 +19,9 @@ type Service struct {
 	Client *cloudflare.Client
 	DB     *store.DB
 	Log    *slog.Logger
-	mu     sync.Mutex
+	// Now is the clock removals are stamped with; nil is time.Now.
+	Now func() time.Time
+	mu  sync.Mutex
 }
 
 func (s *Service) Lock() bool { return s.mu.TryLock() }
@@ -48,6 +50,9 @@ func (s *Service) Run(ctx context.Context, actor *string) error {
 				}
 				return q.InsertAudit(ctx, store.AuditEntry{ID: auth.UUID(), ActorUserID: actor, Action: "members.synced", EntityType: "members", AfterJSON: jsonText(map[string]int{"people": len(people), "submissions": len(submissions)}), CreatedAt: store.Ms(now.UnixMilli())})
 			})
+		}
+		if err == nil {
+			err = s.settleRemovals(ctx, actor)
 		}
 		if err != nil {
 			failures = append(failures, err)
@@ -90,6 +95,49 @@ func (s *Service) Run(ctx context.Context, actor *string) error {
 	}
 	return errors.Join(failures...)
 }
+
+// settleRemovals drops the saved copy of a removal D1 never confirmed, once D1 is shown to hold
+// every row in it. Any other unconfirmed removal keeps its copy and waits for an officer.
+func (s *Service) settleRemovals(ctx context.Context, actor *string) error {
+	clock := s.Now
+	if clock == nil {
+		clock = time.Now
+	}
+	statuses, err := s.DB.Read().RemovedMembers(ctx)
+	if err != nil {
+		return err
+	}
+	for _, st := range statuses {
+		if st.State != store.MemberRemoving || clock().Sub(time.UnixMilli(st.RemovedAt)) < store.RemovalSettles {
+			continue
+		}
+		var saved cloudflare.MemberRecord
+		if err := json.Unmarshal([]byte(st.Snapshot), &saved); err != nil {
+			return err
+		}
+		now, err := s.Client.ReadMember(ctx, st.PersonID)
+		if err != nil {
+			return err
+		}
+		lacks, err := saved.Compare(now)
+		if err != nil {
+			return err
+		}
+		if !lacks.Complete() {
+			continue
+		}
+		if err := s.DB.Write(ctx, func(q *store.Queries) error {
+			if err := q.DeleteMemberStatus(ctx, st.PersonID); err != nil {
+				return err
+			}
+			return q.InsertAudit(ctx, store.AuditEntry{ID: auth.UUID(), ActorUserID: actor, Action: "member.remove_settled", EntityType: "member", EntityID: &st.PersonID, CreatedAt: store.Ms(clock().UnixMilli())})
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func jsonText(v any) *string { b, _ := json.Marshal(v); s := string(b); return &s }
 func (s *Service) recordError(ctx context.Context, kind string, err error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)

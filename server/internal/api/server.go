@@ -141,6 +141,8 @@ type Server struct {
 	memberMu         sync.Mutex
 	memberEmails     map[string]string
 	memberGeneration int64
+	// removalReminder is when MemberUpkeep, its only user, last reminded about an unfinished removal.
+	removalReminder time.Time
 
 	// live holds the clients built from keys an owner can replace in Settings; handlers read
 	// it through the accessors in connections_live.go and a save swaps it whole.

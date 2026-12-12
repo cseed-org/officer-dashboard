@@ -508,6 +508,7 @@ func serve(args []string, getenv func(string) string, log *slog.Logger) error {
 	srv.ResumeCalendar()
 	go calendarRetry(ctx, srv)
 	go srv.CloudflareDaily(ctx)
+	srv.StartMemberUpkeep(ctx)
 	srv.StartAccessSync(ctx)
 	// Upload the sidecar's encrypted snapshots to Drive according to its outbox schedule.
 	// The service resolves the current Drive each pass and idles while the outbox is
@@ -601,8 +602,7 @@ func calendarRetry(ctx context.Context, srv *api.Server) {
 	}
 }
 
-// sessionJanitor deletes expired sessions, removed members past their 30 days, OAuth codes and
-// unused MCP clients hourly.
+// sessionJanitor deletes expired sessions, OAuth codes and unused MCP clients hourly.
 func sessionJanitor(ctx context.Context, db *store.DB, log *slog.Logger) {
 	t := time.NewTicker(time.Hour)
 	defer t.Stop()
@@ -620,17 +620,6 @@ func sessionJanitor(ctx context.Context, db *store.DB, log *slog.Logger) {
 			})
 			if err != nil {
 				log.Error("session purge failed", "error", err)
-			}
-			// Removed members' private copies, once their 30 days to undo are over.
-			err = db.Write(ctx, func(w *store.Queries) error {
-				n, err := w.PurgeExpiredMemberStatus(ctx, time.Now().UnixMilli())
-				if err == nil && n > 0 {
-					log.Info("purged removed members", "count", n)
-				}
-				return err
-			})
-			if err != nil {
-				log.Error("removed member purge failed", "error", err)
 			}
 			// Expired OAuth codes and abandoned MCP client registrations (docs/mcp.md), in
 			// their own transaction so a failure here never undoes the session purge.

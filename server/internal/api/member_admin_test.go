@@ -157,7 +157,7 @@ func withD1(t *testing.T, e *testEnv) *fakeD1 {
 	f := newFakeD1(t)
 	client := cloudflare.New(cloudflare.Config{Token: "secret", AccountID: "a", DatabaseID: "d"})
 	client.BaseURL = f.URL
-	e.srv.cfg.Cloudflare = &cfsync.Service{Client: client, DB: e.db}
+	e.srv.cfg.Cloudflare = &cfsync.Service{Client: client, DB: e.db, Now: func() time.Time { return e.clock }}
 	syncMembers(t, e)
 	return f
 }
@@ -467,7 +467,7 @@ func TestMemberRemoveUnconfirmedCanBeFinished(t *testing.T) {
 	}
 	raw, _ := json.Marshal(rec)
 	e.exec(`INSERT INTO member_status(person_id,state,removed_at,undo_until,snapshot_json) VALUES('m-priya','removing',?,?,?)`, e.clock.UnixMilli(), e.clock.Add(time.Hour).UnixMilli(), string(raw))
-	if err := e.srv.cfg.Cloudflare.Client.DeleteMember(context.Background(), "m-priya"); err != nil {
+	if _, err := e.srv.cfg.Cloudflare.Client.DeleteMember(context.Background(), "m-priya"); err != nil {
 		t.Fatal(err)
 	}
 	syncMembers(t, e)

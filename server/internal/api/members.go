@@ -71,9 +71,12 @@ func (c *Ctx) membersList() error {
 	mf.Limit = f.Limit - len(page)
 	items := []cloudflare.Person{}
 	var total int
-	removals := []MemberRemovalDTO{}
+	removals, past := []MemberRemovalDTO{}, []PastRemovalDTO{}
 	if f.Removed {
 		if items, removals, total, err = c.removedMembersPage(c.Context(), q, f); err != nil {
+			return err
+		}
+		if past, err = c.pastRemovals(c.Context(), q, f); err != nil {
 			return err
 		}
 	} else if mf.Limit > 0 {
@@ -94,6 +97,10 @@ func (c *Ctx) membersList() error {
 	if err != nil {
 		return err
 	}
+	unfinished, err := c.unfinishedRemovals(c.Context(), q)
+	if err != nil {
+		return err
+	}
 	last, msg, err := q.SyncStatus(c.Context(), "members")
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
@@ -103,16 +110,21 @@ func (c *Ctx) membersList() error {
 	}
 	// Paging past the first page is how a bulk copy of the member list happens; leave a trace.
 	if f.Offset > 0 {
-		filters := map[string]any{"q": f.Search, "campus": f.Campus, "gradYear": f.GradYear, "officer": f.Officer, "removed": f.Removed}
 		if err := c.S.db.Write(c.Context(), func(w *store.Queries) error {
-			return c.audit(c.Context(), w, "members.paged", "members", "", nil, map[string]any{"offset": f.Offset, "limit": f.Limit, "returned": len(items), "filters": filters})
+			return c.audit(c.Context(), w, "members.paged", "members", "", nil, map[string]any{"offset": f.Offset, "limit": f.Limit, "returned": len(items), "filters": auditFilters(f)})
 		}); err != nil {
 			return err
 		}
 	}
 	c.W.Header().Set("Cache-Control", "no-store")
-	writeJSON(c.W, 200, map[string]any{"items": items, "total": total + e, "limit": f.Limit, "offset": f.Offset, "connected": c.S.cfg.Cloudflare.Client.D1Connected(), "lastSync": last, "syncError": msg, "facets": facets, "officers": officers, "officerRows": page, "removals": removals, "potentialAlums": alums})
+	writeJSON(c.W, 200, map[string]any{"items": items, "total": total + e, "limit": f.Limit, "offset": f.Offset, "connected": c.S.cfg.Cloudflare.Client.D1Connected(), "lastSync": last, "syncError": msg, "facets": facets, "officers": officers, "officerRows": page, "removals": removals, "pastRemovals": past, "unfinishedRemovals": unfinished, "potentialAlums": alums})
 	return nil
+}
+
+// auditFilters is what the audit log keeps of a member search. The text itself stays out: it is
+// usually someone's name or email, and Delete can't blank an entry about the whole directory.
+func auditFilters(f store.MemberFilter) map[string]any {
+	return map[string]any{"searched": f.Search != "", "campus": f.Campus, "gradYear": f.GradYear, "officer": f.Officer, "removed": f.Removed}
 }
 
 // MemberOfficerDTO is an active officer shown in the Members list. MemberID is set when an
@@ -228,13 +240,13 @@ func (c *Ctx) memberDetail() error {
 			return err
 		}
 	}
-	removal, alum, err := c.memberAdminDetail(c.Context(), q, t)
+	removal, alum, accounts, err := c.memberAdminDetail(c.Context(), q, t)
 	if err != nil {
 		return err
 	}
 	c.W.Header().Set("Cache-Control", "no-store")
 	t.person.Demographics = nil
-	writeJSON(c.W, 200, map[string]any{"member": t.person, "removal": removal, "potentialAlum": alum})
+	writeJSON(c.W, 200, map[string]any{"member": t.person, "removal": removal, "potentialAlum": alum, "accounts": accounts})
 	return nil
 }
 func (c *Ctx) cloudflareSync() error {
@@ -431,7 +443,7 @@ func (c *Ctx) membersExport() error {
 		return err
 	}
 	if err = c.S.db.Write(c.Context(), func(q *store.Queries) error {
-		return c.audit(c.Context(), q, "members.exported", "members", "", nil, map[string]any{"count": len(items), "filters": f})
+		return c.audit(c.Context(), q, "members.exported", "members", "", nil, map[string]any{"count": len(items), "filters": auditFilters(f)})
 	}); err != nil {
 		return err
 	}

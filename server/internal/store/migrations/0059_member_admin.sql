@@ -2,27 +2,35 @@
 -- Both tables are keyed by the D1 person_id with no foreign key, because the member mirror is
 -- wiped and refilled by every sync (ReplaceMembers) and these rows must outlive that.
 --
--- member_status holds one row per removed member, for the 30 days Undo is possible.
+-- member_status holds one row per removed member until they are undone or deleted.
 -- 'removing' is written before D1 is called, so a crash or a lost answer never loses the
 -- member's record: the row says what was being removed and the removal can be finished.
--- snapshot_json is the member's D1 row and submissions; undo_json is what else Remove changed.
+-- 'removed' can be undone until undo_until; after that the private copy is erased and the row
+-- becomes 'expired' (snapshot_json '{}'), which keeps Delete possible and nothing else.
+-- snapshot_json is the member's D1 row and submissions; undo_json is what else Remove changed,
+-- and once expired which attendance rows are theirs. registered_again is the join date of a
+-- different record D1 has under the same ID since the removal.
 CREATE TABLE member_status (
  person_id TEXT PRIMARY KEY,
- state TEXT NOT NULL CHECK(state IN ('removing','removed')),
+ state TEXT NOT NULL CHECK(state IN ('removing','removed','expired')),
  removed_at INTEGER NOT NULL,
  removed_by TEXT,
  undo_until INTEGER NOT NULL,
  snapshot_json TEXT NOT NULL CHECK(json_valid(snapshot_json)),
- undo_json TEXT CHECK(undo_json IS NULL OR json_valid(undo_json))
+ undo_json TEXT CHECK(undo_json IS NULL OR json_valid(undo_json)),
+ registered_again TEXT,
+ CHECK(state <> 'expired' OR snapshot_json = '{}')
 );
 --> statement-breakpoint
 CREATE INDEX member_status_undo_until ON member_status(undo_until);
 --> statement-breakpoint
+-- name is filled when a marked member's private copy is erased, so the mark stays readable.
 CREATE TABLE member_flags (
  person_id TEXT PRIMARY KEY,
  potential_alum_at INTEGER,
  potential_alum_by TEXT,
- note TEXT
+ note TEXT,
+ name TEXT
 );
 --> statement-breakpoint
 -- Delete erases a member for good, and earlier edits left copies of their record in the audit

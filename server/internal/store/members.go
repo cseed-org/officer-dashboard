@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"officerdashboard/internal/cloudflare"
+	"reflect"
 	"strings"
 )
 
@@ -95,8 +96,9 @@ func (q *Queries) SaveMember(ctx context.Context, p cloudflare.Person) error {
 }
 
 // ReplaceMembers runs inside one write transaction, so failed pulls never erase the mirror.
-// A removed member is left out while their removal stands, even if D1 lists them again. A
-// removal that was never confirmed (interrupted) is dropped when D1 still has the member.
+// A removed member is left out while their removal stands, even if D1 lists them again; when what
+// D1 lists isn't the record that was removed, the removal says they registered again. A removal
+// that was never confirmed hides nobody, and its saved copy is kept (cfsync settles those).
 func (q *Queries) ReplaceMembers(ctx context.Context, people []cloudflare.Person, submissions []cloudflare.Submission, now int64) error {
 	if err := q.Exec(ctx, "DELETE FROM members_submissions_mirror"); err != nil {
 		return err
@@ -108,25 +110,34 @@ func (q *Queries) ReplaceMembers(ctx context.Context, people []cloudflare.Person
 	if err != nil {
 		return err
 	}
-	state := map[string]string{}
+	removed, again := map[string]MemberStatus{}, map[string]*string{}
 	for _, s := range statuses {
-		state[s.PersonID] = s.State
+		if s.State == MemberRemoved {
+			removed[s.PersonID] = s
+		}
 	}
 	for _, p := range people {
-		switch state[p.ID] {
-		case MemberRemoved:
-			continue
-		case MemberRemoving:
-			if err := q.DeleteMemberStatus(ctx, p.ID); err != nil {
+		if s, ok := removed[p.ID]; ok {
+			var rec cloudflare.MemberRecord
+			if err := json.Unmarshal([]byte(s.Snapshot), &rec); err != nil {
 				return err
 			}
+			if saved, err := rec.Member(); err != nil || !reflect.DeepEqual(saved, p) {
+				again[p.ID] = &p.JoinDate
+			}
+			continue
 		}
 		if err := q.SaveMember(ctx, p); err != nil {
 			return err
 		}
 	}
+	for id := range removed {
+		if err := q.SetMemberRegisteredAgain(ctx, id, again[id]); err != nil {
+			return err
+		}
+	}
 	for _, s := range submissions {
-		if state[s.PersonID] == MemberRemoved {
+		if _, ok := removed[s.PersonID]; ok {
 			continue
 		}
 		if err := q.Exec(ctx, "INSERT INTO members_submissions_mirror VALUES(?,?,?,?)", s.ID, s.PersonID, s.Payload, s.ReceivedAt); err != nil {

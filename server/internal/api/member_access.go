@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"strings"
 	"time"
 
 	"officerdashboard/internal/accesssync"
@@ -25,6 +24,8 @@ import (
 // memberUndo is member_status.undo_json: what a removal changed besides the member's record.
 type memberUndo struct {
 	Accounts []memberUndoAccount `json:"accounts"`
+	// Attendance is filled once the removal expires: the rows Delete still has to anonymise.
+	Attendance []store.AttendanceRow `json:"attendance,omitempty"`
 }
 
 type memberUndoAccount struct {
@@ -41,19 +42,52 @@ func undoOf(st store.MemberStatus) (memberUndo, error) {
 	return undo, err
 }
 
-// MemberAccessDTO says where revoking Cloudflare Access stands: none, removed, queued, held or
-// by_hand. Message is the sentence the officer reads.
+func undoText(undo memberUndo) (*string, error) {
+	raw, err := json.Marshal(undo)
+	text := string(raw)
+	return &text, err
+}
+
+// MemberAccessDTO says where revoking Cloudflare Access stands: none, removed, queued, held,
+// by_hand, or kept (their account stays on). Message is the sentence the officer reads.
 type MemberAccessDTO struct {
 	State   string `json:"state"`
 	Message string `json:"message"`
 }
 
-// linkedAccounts are the active officer accounts that belong to a member: they share an email
-// with this record and with no other member's, so removing a duplicate record of someone never
-// locks them out.
-func linkedAccounts(ctx context.Context, q *store.Queries, p cloudflare.Person) ([]store.User, error) {
-	mine := personEmails(p)
-	others, err := q.OtherMemberEmails(ctx, p.ID)
+// MemberAccountDTO is an officer account with one of a member's emails, named so the officer can
+// see whose it is before and after. State: "on" is turned off by Remove and Delete; "shared"
+// stays on, because another member record has the same email; "off" was turned off by this
+// removal.
+type MemberAccountDTO struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Email string `json:"email"`
+	State string `json:"state"`
+}
+
+const (
+	accountOn     = "on"
+	accountShared = "shared"
+	accountOff    = "off"
+)
+
+// accountEmails are an officer account's emails, folded.
+func accountEmails(u store.User) []string {
+	return foldEmails(deref(u.SchoolEmail), deref(u.PersonalEmail), deref(u.Email))
+}
+
+// linkedAccount is an active officer account that shares an email with a member.
+type linkedAccount struct {
+	store.User
+	// shared: another member record has one of its emails too, so removing this one (which may be
+	// a duplicate of the same person) leaves the account alone.
+	shared bool
+}
+
+// linkedAccounts are the active officer accounts with any of a member's emails.
+func linkedAccounts(ctx context.Context, q *store.Queries, id string, emails []string) ([]linkedAccount, error) {
+	others, err := q.OtherMemberEmails(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -61,17 +95,49 @@ func linkedAccounts(ctx context.Context, q *store.Queries, p cloudflare.Person) 
 	if err != nil {
 		return nil, err
 	}
-	out := []store.User{}
+	out := []linkedAccount{}
 	for _, u := range users {
-		match, shared := false, false
-		for _, e := range []*string{u.SchoolEmail, u.PersonalEmail, u.Email} {
-			if v := store.Fold(strings.TrimSpace(deref(e))); v != "" {
-				match = match || slices.Contains(mine, v)
-				shared = shared || others[v]
+		theirs := accountEmails(u)
+		if u.Active && slices.ContainsFunc(theirs, func(e string) bool { return slices.Contains(emails, e) }) {
+			out = append(out, linkedAccount{u, slices.ContainsFunc(theirs, func(e string) bool { return others[e] })})
+		}
+	}
+	return out, nil
+}
+
+// memberAccounts lists the officer accounts an action on a member touches, or left alone.
+func memberAccounts(ctx context.Context, q *store.Queries, id string, emails []string, undo memberUndo) ([]MemberAccountDTO, error) {
+	out := []MemberAccountDTO{}
+	add := func(u store.User, state string) {
+		email := deref(u.SchoolEmail)
+		for _, e := range []*string{u.AccessEmail, u.Email, u.PersonalEmail} {
+			if email == "" {
+				email = deref(e)
 			}
 		}
-		if u.Active && match && !shared {
-			out = append(out, u)
+		out = append(out, MemberAccountDTO{ID: u.ID, Name: u.Name, Email: email, State: state})
+	}
+	linked, err := linkedAccounts(ctx, q, id, emails)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range linked {
+		state := accountOn
+		if a.shared {
+			state = accountShared
+		}
+		add(a.User, state)
+	}
+	for _, a := range undo.Accounts {
+		u, err := q.UserByID(ctx, a.UserID)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !u.Active {
+			add(*u, accountOff)
 		}
 	}
 	return out, nil
@@ -98,15 +164,20 @@ func (c *Ctx) canAdminMember(q *store.Queries, accounts, owners int) error {
 }
 
 // revocableAccounts are the accounts a removal turns off, after checking that the caller may and
-// that an owner would be left.
-func (c *Ctx) revocableAccounts(ctx context.Context, q *store.Queries, p cloudflare.Person) ([]store.User, error) {
-	accounts, err := linkedAccounts(ctx, q, p)
+// that an owner would be left and that it isn't their own.
+func (c *Ctx) revocableAccounts(ctx context.Context, q *store.Queries, id string, people []cloudflare.Person) ([]store.User, error) {
+	linked, err := linkedAccounts(ctx, q, id, personEmails(people...))
 	if err != nil {
 		return nil, err
 	}
-	owners := 0
-	for _, u := range accounts {
-		if u.IsOwner {
+	accounts, owners, own := []store.User{}, 0, false
+	for _, a := range linked {
+		if a.shared {
+			continue
+		}
+		accounts = append(accounts, a.User)
+		own = own || a.ID == c.User.ID
+		if a.IsOwner {
 			owners++
 		}
 	}
@@ -122,6 +193,10 @@ func (c *Ctx) revocableAccounts(ctx context.Context, q *store.Queries, p cloudfl
 			return nil, conflict("Cannot remove the last owner")
 		}
 	}
+	if own {
+		// They would be signed out at once, with nobody left to undo it.
+		return nil, conflict("You can't remove your own member record. Ask another officer to do it.")
+	}
 	return accounts, nil
 }
 
@@ -129,9 +204,9 @@ func (c *Ctx) revocableAccounts(ctx context.Context, q *store.Queries, p cloudfl
 // them, and returns what Undo has to put back. Turning an account off bumps the Access sync's
 // generation (migration 0040), so the change is queued once this commits; kickMemberAccess wakes
 // the sync at once.
-func (c *Ctx) revokeMemberAccess(ctx context.Context, w *store.Queries, p cloudflare.Person) (memberUndo, error) {
+func (c *Ctx) revokeMemberAccess(ctx context.Context, w *store.Queries, id string, people []cloudflare.Person) (memberUndo, error) {
 	undo := memberUndo{Accounts: []memberUndoAccount{}}
-	accounts, err := c.revocableAccounts(ctx, w, p)
+	accounts, err := c.revocableAccounts(ctx, w, id, people)
 	if err != nil {
 		return undo, err
 	}
@@ -228,8 +303,28 @@ var (
 // memberAccess says where a removed member's Cloudflare Access stands. With fresh it plans from
 // the group as it is now (one read of Cloudflare, no write), so a removal that will be held is
 // reported as held at once; otherwise, or when that read fails, it goes by the sync's records.
-func (c *Ctx) memberAccess(ctx context.Context, q *store.Queries, p cloudflare.Person, undo memberUndo, fresh bool) (MemberAccessDTO, error) {
-	for _, e := range personEmails(p) {
+// An account that stays on is always said too: nothing about it is revoked.
+func (c *Ctx) memberAccess(ctx context.Context, q *store.Queries, emails []string, accounts []MemberAccountDTO, undo memberUndo, fresh bool) (MemberAccessDTO, error) {
+	out, err := c.revokedAccess(ctx, q, emails, undo, fresh)
+	if err != nil {
+		return out, err
+	}
+	for _, a := range accounts {
+		if a.State != accountShared {
+			continue
+		}
+		kept := a.Name + "’s officer account stays on: another member record uses the same email."
+		if out.State == accessNone.State {
+			out = MemberAccessDTO{"kept", kept}
+		} else {
+			out.Message += " " + kept
+		}
+	}
+	return out, nil
+}
+
+func (c *Ctx) revokedAccess(ctx context.Context, q *store.Queries, memberEmails []string, undo memberUndo, fresh bool) (MemberAccessDTO, error) {
+	for _, e := range memberEmails {
 		kind, _, err := q.AccessEmailHolder(ctx, e, "")
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return MemberAccessDTO{}, err

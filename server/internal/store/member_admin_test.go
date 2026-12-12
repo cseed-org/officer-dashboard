@@ -18,15 +18,28 @@ func openMemberAdminDB(t *testing.T) *DB {
 	return db
 }
 
-func TestMemberStatusRoundTripAndPurge(t *testing.T) {
+func TestMemberStatusRoundTripAndExpiry(t *testing.T) {
 	db := openMemberAdminDB(t)
 	ctx := context.Background()
 	by := "user-director"
 	err := db.Write(ctx, func(q *Queries) error {
-		if err := q.SaveMemberStatus(ctx, MemberStatus{PersonID: "p-old", State: "removed", RemovedAt: 100, RemovedBy: &by, UndoUntil: 200, Snapshot: `{"person_id":"p-old"}`}); err != nil {
+		for _, m := range []MemberStatus{
+			{PersonID: "p-old", State: "removed", RemovedAt: 100, RemovedBy: &by, UndoUntil: 200, Snapshot: `{"person":{"person_id":"p-old","first_name":"Old","last_name":"Person","uw_email":"Old@uw.example"},"submissions":[]}`, Undo: strp(`{"accounts":[{"userId":"user-priya","wasOwner":false}]}`)},
+			// Never confirmed: its copy may be the only one, so it doesn't run out.
+			{PersonID: "p-stuck", State: "removing", RemovedAt: 100, RemovedBy: &by, UndoUntil: 200, Snapshot: `{"person":{"person_id":"p-stuck"},"submissions":[]}`},
+			{PersonID: "p-new", State: "removed", RemovedAt: 300, RemovedBy: &by, UndoUntil: 400, Snapshot: `{"person":{"person_id":"p-new"},"submissions":[]}`, Undo: strp(`{"deactivatedUserId":"user-priya"}`), RegisteredAgain: strp("2026-11-01")},
+		} {
+			if err := q.SaveMemberStatus(ctx, m); err != nil {
+				return err
+			}
+		}
+		if err := q.SaveMemberFlag(ctx, MemberFlag{PersonID: "p-old"}); err != nil {
 			return err
 		}
-		return q.SaveMemberStatus(ctx, MemberStatus{PersonID: "p-new", State: "removed", RemovedAt: 300, RemovedBy: &by, UndoUntil: 400, Snapshot: `{"person_id":"p-new"}`, Undo: strp(`{"deactivatedUserId":"user-priya"}`)})
+		if err := q.Exec(ctx, `INSERT INTO events(id,name,starts_at) VALUES('e1','Event','2026-01-01T00:00:00Z')`); err != nil {
+			return err
+		}
+		return q.Exec(ctx, `INSERT INTO event_guests(id,event_id,email,name) VALUES('g1','e1','old@uw.example','Old Person'),('g2','e1','new@uw.example','New')`)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -35,32 +48,53 @@ func TestMemberStatusRoundTripAndPurge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.PersonID != "p-new" || got.State != "removed" || got.RemovedAt != 300 || got.RemovedBy == nil || *got.RemovedBy != by || got.UndoUntil != 400 || got.Undo == nil || *got.Undo != `{"deactivatedUserId":"user-priya"}` {
+	if got.PersonID != "p-new" || got.State != "removed" || got.RemovedAt != 300 || got.RemovedBy == nil || *got.RemovedBy != by || got.UndoUntil != 400 || got.Undo == nil || *got.Undo != `{"deactivatedUserId":"user-priya"}` || got.RegisteredAgain == nil || *got.RegisteredAgain != "2026-11-01" {
 		t.Fatalf("round trip: %+v", got)
 	}
 	if _, err := db.Read().MemberStatus(ctx, "p-none"); err == nil {
 		t.Fatal("missing status must be not found")
 	}
 	all, err := db.Read().RemovedMembers(ctx)
-	if err != nil || len(all) != 2 {
+	if err != nil || len(all) != 3 {
 		t.Fatalf("removed: %+v %v", all, err)
 	}
-	n := -1
-	err = db.Write(ctx, func(q *Queries) error {
-		var e error
-		n, e = q.PurgeExpiredMemberStatus(ctx, 250)
-		return e
-	})
-	if err != nil || n != 1 {
-		t.Fatalf("purge n=%d err=%v", n, err)
+	for _, want := range []int{1, 0} { // the second run has nothing left to do
+		n := -1
+		err = db.Write(ctx, func(q *Queries) error {
+			var e error
+			n, e = q.ExpireRemovedMembers(ctx, 250)
+			return e
+		})
+		if err != nil || n != want {
+			t.Fatalf("expired n=%d err=%v, want %d", n, err, want)
+		}
 	}
-	if _, err := db.Read().MemberStatus(ctx, "p-old"); err == nil {
-		t.Fatal("expired status survived the purge")
+	// The private copy is gone; who, when, which accounts and which rows stay. No email does.
+	old, err := db.Read().MemberStatus(ctx, "p-old")
+	if err != nil || old.State != MemberExpired || old.Snapshot != "{}" || old.RemovedAt != 100 || old.Undo == nil || *old.Undo != `{"accounts":[{"userId":"user-priya","wasOwner":false}],"attendance":[{"table":"event_guests","id":"g1"}]}` {
+		t.Fatalf("expired: %+v %v", old, err)
 	}
-	if _, err := db.Read().MemberStatus(ctx, "p-new"); err != nil {
-		t.Fatal("unexpired status purged")
+	emails, err := db.Read().AttendanceEmails(ctx, []AttendanceRow{{"event_guests", "g1"}, {"event_guests", "no-longer-there"}})
+	if err != nil || len(emails) != 1 || emails[0] != "old@uw.example" {
+		t.Fatalf("attendance emails: %v %v", emails, err)
 	}
-	if err := db.Write(ctx, func(q *Queries) error { return q.DeleteMemberStatus(ctx, "p-new") }); err != nil {
+	flags, err := db.Read().MemberFlags(ctx)
+	if err != nil || flags["p-old"].Name == nil || *flags["p-old"].Name != "Old Person" {
+		t.Fatalf("the mark lost its name: %+v %v", flags, err)
+	}
+	for id, state := range map[string]string{"p-new": MemberRemoved, "p-stuck": MemberRemoving} {
+		if m, err := db.Read().MemberStatus(ctx, id); err != nil || m.State != state || m.Snapshot == "{}" {
+			t.Fatalf("%s: %+v %v", id, m, err)
+		}
+	}
+	if err := db.Write(ctx, func(q *Queries) error {
+		for _, id := range []string{"p-new", "p-old", "p-stuck"} {
+			if err := q.DeleteMemberStatus(ctx, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if all, err := db.Read().RemovedMembers(ctx); err != nil || len(all) != 0 {
@@ -288,8 +322,9 @@ func TestAuditRedactionCoversEveryColumn(t *testing.T) {
 	}
 }
 
-// A removal that was interrupted before D1 answered doesn't hide a member D1 still has.
-func TestReplaceMembersDropsAnUnconfirmedRemoval(t *testing.T) {
+// A removal that was interrupted before D1 answered doesn't hide a member D1 still has, and the
+// refill never drops its saved copy: D1 may still run the delete (cfsync settles it later).
+func TestReplaceMembersKeepsAnUnconfirmedRemoval(t *testing.T) {
 	db := openMemberAdminDB(t)
 	ctx := context.Background()
 	for _, id := range []string{"p-kept", "p-gone"} {
@@ -306,11 +341,9 @@ func TestReplaceMembersDropsAnUnconfirmedRemoval(t *testing.T) {
 	if _, err := db.Read().Member(ctx, "p-kept"); err != nil {
 		t.Fatal("a member D1 still has was hidden")
 	}
-	if _, err := db.Read().MemberStatus(ctx, "p-kept"); err == nil {
-		t.Fatal("the unconfirmed removal was kept")
-	}
-	// D1 lost this one: the snapshot is the only copy left, so it stays.
-	if _, err := db.Read().MemberStatus(ctx, "p-gone"); err != nil {
-		t.Fatal("the only copy of a removed member was dropped")
+	for _, id := range []string{"p-kept", "p-gone"} {
+		if _, err := db.Read().MemberStatus(ctx, id); err != nil {
+			t.Fatalf("the saved copy of %s was dropped", id)
+		}
 	}
 }

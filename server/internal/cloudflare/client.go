@@ -83,7 +83,8 @@ func (c *Client) post(ctx context.Context, path string, body, out any) error {
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		if res.StatusCode >= 400 && res.StatusCode < 500 {
+		// 408 is a timeout, not an answer: what was asked may still run.
+		if res.StatusCode >= 400 && res.StatusCode < 500 && res.StatusCode != http.StatusRequestTimeout {
 			var body struct {
 				Errors apiErrors `json:"errors"`
 			}

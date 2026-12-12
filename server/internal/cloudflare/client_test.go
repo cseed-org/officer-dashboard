@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -70,27 +71,74 @@ func TestRejectionCarriesCloudflaresReason(t *testing.T) {
 	defer srv.Close()
 	c := New(Config{Token: "secret", AccountID: "a", DatabaseID: "d"})
 	c.BaseURL = srv.URL
-	err := c.DeleteMember(context.Background(), "m1")
+	_, err := c.DeleteMember(context.Background(), "m1")
 	var rejected *RejectedError
 	if !errors.Is(err, ErrRejected) || !errors.As(err, &rejected) || rejected.Detail != "D1 is read-only" {
 		t.Fatalf("refused delete: %v", err)
 	}
 	srv.Close()
-	if err := c.DeleteMember(context.Background(), "m1"); err == nil || errors.Is(err, ErrRejected) {
+	if _, err := c.DeleteMember(context.Background(), "m1"); err == nil || errors.Is(err, ErrRejected) {
 		t.Fatalf("unreachable D1: %v", err)
 	}
 }
 
-// A kept row goes back column for column; only text is bound, and nothing but a plain column
+// A kept row goes back column for column; only text is bound, and nothing but a quoted column
 // name or a JSON number ever reaches the statement itself.
 func TestInsertStatementFromAKeptRow(t *testing.T) {
-	st, err := insertStatement("INSERT INTO People", json.RawMessage(`{"person_id":"m'1","major":null,"agreed":1,"score":2.5}`))
-	if err != nil || st.SQL != "INSERT INTO People(agreed,major,person_id,score) VALUES(1,NULL,?,2.5)" || len(st.Params) != 1 || st.Params[0] != "m'1" {
+	st, err := insertStatement("People", json.RawMessage(`{"person_id":"m'1","major":null,"agreed":1,"score":2.5}`))
+	if err != nil || st.SQL != `INSERT INTO People("agreed","major","person_id","score") VALUES(1,NULL,?,2.5)` || len(st.Params) != 1 || st.Params[0] != "m'1" {
 		t.Fatalf("%+v %v", st, err)
 	}
-	for _, row := range []string{`{}`, `{"a) VALUES(1);--":"x"}`, `{"a":{"b":1}}`, `{"a":[1]}`, `{"a":true}`, `[]`} {
-		if st, err := insertStatement("INSERT INTO People", json.RawMessage(row)); err == nil {
+	if st, err := insertStatement("People", json.RawMessage(`{"a\") VALUES(1);--":"x"}`)); err != nil || st.SQL != `INSERT INTO People("a"") VALUES(1);--") VALUES(?)` {
+		t.Fatalf("an odd column name: %+v %v", st, err)
+	}
+	for _, row := range []string{`{}`, `{"a":{"b":1}}`, `{"a":[1]}`, `{"a":true}`, `[]`} {
+		if st, err := insertStatement("People", json.RawMessage(row)); err == nil {
 			t.Errorf("accepted %s as %s", row, st.SQL)
 		}
+	}
+}
+
+// The saved copy may go only when D1 holds every saved row, value for value.
+func TestMemberRecordCompareAndWith(t *testing.T) {
+	raw := func(rows ...string) []json.RawMessage {
+		out := []json.RawMessage{}
+		for _, r := range rows {
+			out = append(out, json.RawMessage(r))
+		}
+		return out
+	}
+	saved := MemberRecord{Person: raw(`{"person_id":"p","major":"Design","big":9007199254740993}`)[0], Submissions: raw(`{"submission_id":"s1","n":1}`, `{"submission_id":"s2","n":2}`)}
+	for name, tc := range map[string]struct {
+		now      *MemberRecord
+		complete bool
+		want     Comparison
+	}{
+		"gone":              {nil, false, Comparison{PersonGone: true, Missing: saved.Submissions}},
+		"same, and more":    {&MemberRecord{raw(`{"big":9007199254740993,"major":"Design","person_id":"p","new":"x"}`)[0], raw(`{"n":2,"submission_id":"s2"}`, `{"submission_id":"s1","n":1}`, `{"submission_id":"s3","n":3}`)}, true, Comparison{}},
+		"as many, not same": {&MemberRecord{saved.Person, raw(`{"submission_id":"n1","n":1}`, `{"submission_id":"s2","n":2}`)}, false, Comparison{Missing: saved.Submissions[:1]}},
+		"another value":     {&MemberRecord{saved.Person, raw(`{"submission_id":"s1","n":9}`, `{"submission_id":"s2","n":2}`)}, false, Comparison{Changed: 1}},
+		"another person":    {&MemberRecord{raw(`{"person_id":"p","major":"Math","big":9007199254740993}`)[0], saved.Submissions}, false, Comparison{PersonDiffers: true}},
+		"a close number":    {&MemberRecord{raw(`{"person_id":"p","major":"Design","big":9007199254740992}`)[0], saved.Submissions}, false, Comparison{PersonDiffers: true}},
+	} {
+		got, err := saved.Compare(tc.now)
+		if err != nil || got.Complete() != tc.complete || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: %+v %v", name, got, err)
+		}
+	}
+	merged, err := saved.With(MemberRecord{Submissions: raw(`{"submission_id":"s1","n":9}`, `{"submission_id":"s3","n":3}`)})
+	if err != nil || string(merged.Person) != string(saved.Person) || !reflect.DeepEqual(merged.Submissions, raw(`{"submission_id":"s1","n":9}`, `{"submission_id":"s3","n":3}`, `{"submission_id":"s2","n":2}`)) {
+		t.Errorf("merged: %s %v", merged.Submissions, err)
+	}
+}
+
+// 408 says the answer is late, not that nothing ran.
+func TestRequestTimeoutIsNotARejection(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(408) }))
+	defer srv.Close()
+	c := New(Config{Token: "secret", AccountID: "a", DatabaseID: "d"})
+	c.BaseURL = srv.URL
+	if _, err := c.DeleteMember(context.Background(), "m1"); err == nil || errors.Is(err, ErrRejected) {
+		t.Fatalf("408: %v", err)
 	}
 }
