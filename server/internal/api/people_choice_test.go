@@ -81,25 +81,42 @@ func TestImportIntoThatEventCanBeTakenBack(t *testing.T) {
 // An event linked to the Luma event gets its imports with or without an answer, so taking the
 // answer back would change nothing: it is refused, and says what to do first.
 func TestAChoiceALinkAlsoMakesIsNotTakenBack(t *testing.T) {
-	for what, link := range map[string][2]string{
-		"Luma Plus":     {`INSERT INTO luma_links(event_id, luma_event_id) VALUES(?, 'evt-robot')`, `UPDATE luma_links SET no_luma = 1 WHERE event_id = ?`},
-		"a pasted link": {`UPDATE events SET luma_url = 'https://lu.ma/event/evt-robot' WHERE id = ?`, `UPDATE events SET luma_url = NULL WHERE id = ?`},
+	const (
+		plus, paste   = `INSERT INTO luma_links(event_id, luma_event_id) VALUES(?, 'evt-robot')`, `UPDATE events SET luma_url = 'https://lu.ma/event/evt-robot' WHERE id = ?`
+		noLuma, unset = `INSERT INTO luma_links(event_id, no_luma) VALUES(?, 1) ON CONFLICT(event_id) DO UPDATE SET no_luma = 1`, `UPDATE events SET luma_url = NULL WHERE id = ?`
+	)
+	// Each refusal names what undoes that link, and doing so is enough.
+	for what, link := range map[string]struct {
+		made, undone []string
+		says         string
+	}{
+		"Luma Plus":                 {[]string{plus}, []string{noLuma}, "Edit the event first: choose No Luma."},
+		"a pasted link":             {[]string{paste}, []string{unset}, "Edit the event first: take out its Luma link."},
+		"a pasted link, No Luma on": {[]string{paste, noLuma}, []string{unset}, "Edit the event first: turn off No Luma to see its Luma link, then take out the link."},
+		"both":                      {[]string{plus, paste}, []string{unset, noLuma}, "Edit the event first: take out its Luma link and save, then choose No Luma."},
 	} {
 		e := newEnv(t)
 		hack := e.importCSV(lumaCSV(t, "hack-night.csv"), hackNight...).str("eventId")
 		e.mustOK(e.importCSV(robotCSV, and(robotNight, "eventId", hack)...))
-		e.exec(link[0], hack)
+		for _, q := range link.made {
+			e.exec(q, hack)
+		}
 		more := robotCSV + "New Person,new@mail.example\n"
 		answer := "/api/people/holds/" + e.mustOK(e.importCSV(more, and(robotNight, "dryRun", "true")...)).str("chosen", "id")
 		r := e.post(answer, map[string]any{"decision": "forget"}, e.officer())
 		expectStatus(t, what, r, 409)
-		if !strings.Contains(string(r.Raw), "Hack Night") || !strings.Contains(string(r.Raw), "No Luma") {
-			t.Errorf("%s: the refusal does not say why: %s", what, r.Raw)
+		if got, want := r.str("error", "message"), "“Hack Night” is linked to this event on Luma, so its imports still go there. "+link.says; got != want {
+			t.Errorf("%s: the refusal says %q, want %q", what, got, want)
 		}
 		if p := e.mustOK(e.importCSV(more, and(robotNight, "dryRun", "true")...)); p.str("chosen", "id") == "" {
 			t.Errorf("%s: the choice is gone although it was refused: %s", what, p.Raw)
 		}
-		e.exec(link[1], hack)
+		for i, q := range link.undone {
+			if i > 0 {
+				expectStatus(t, what+", half undone", e.post(answer, map[string]any{"decision": "forget"}, e.officer()), 409)
+			}
+			e.exec(q, hack)
+		}
 		e.mustOK(e.post(answer, map[string]any{"decision": "forget"}, e.officer()))
 		if p := e.mustOK(e.importCSV(more, and(robotNight, "dryRun", "true")...)); p.at("eventId") != nil {
 			t.Errorf("%s: still goes into Hack Night: %s", what, p.Raw)

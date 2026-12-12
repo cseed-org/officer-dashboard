@@ -554,11 +554,50 @@ func (c *Ctx) forgetSame(ctx context.Context, w *store.Queries, h *store.EventHo
 	}
 	// Linked to it, by Luma Plus or by a pasted page, the event gets the imports without any answer.
 	if e, _, err := eventForLuma(ctx, w, h.LumaID); err == nil && e.ID == *h.SameAs {
-		return res, conflict(fmt.Sprintf("“%s” is linked to this event on Luma, so its imports still go there. Edit the event first: take out its Luma link, or choose No Luma.", e.Name))
+		return res, c.stillLinked(ctx, w, e, h.LumaID)
 	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return res, err
 	}
 	return res, c.audit(ctx, w, "event.import_answer_closed", "event", *h.SameAs, map[string]any{"lumaId": h.LumaID, "sameEvent": true}, map[string]any{"hold": h.ID, "lumaId": h.LumaID, "sameEvent": false})
+}
+
+// stillLinked refuses to take back a choice that the event's own link makes as well, with what
+// undoes that link: No Luma stops Luma Plus, but a pasted page counts until it is taken out.
+func (c *Ctx) stillLinked(ctx context.Context, w *store.Queries, e *store.Event, lumaID string) error {
+	is := func(found *store.Event, err error) (bool, error) {
+		if errors.Is(err, store.ErrNotFound) {
+			return false, nil
+		}
+		return err == nil && found.ID == e.ID, err
+	}
+	plus, err := is(w.EventByLumaLink(ctx, lumaID))
+	if err != nil {
+		return err
+	}
+	pasted, err := is(w.EventByLumaURL(ctx, lumaPage(lumaID)))
+	if err != nil {
+		return err
+	}
+	hidden := false // No Luma hides the link in the editor
+	if pasted {
+		off, err := c.S.luma.NoLuma(ctx, w)
+		if err != nil {
+			return err
+		}
+		hidden = off[e.ID]
+	}
+	todo := ""
+	switch {
+	case plus && pasted:
+		todo = " Edit the event first: take out its Luma link and save, then choose No Luma."
+	case plus:
+		todo = " Edit the event first: choose No Luma."
+	case pasted && hidden:
+		todo = " Edit the event first: turn off No Luma to see its Luma link, then take out the link."
+	case pasted:
+		todo = " Edit the event first: take out its Luma link."
+	}
+	return conflict(fmt.Sprintf("“%s” is linked to this event on Luma, so its imports still go there.%s", e.Name, todo))
 }
 
 // heldEvent is the event a held file goes into: the one the officer named, or a new one.
