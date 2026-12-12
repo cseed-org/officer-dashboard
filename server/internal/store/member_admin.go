@@ -82,9 +82,35 @@ func (q *Queries) SetMemberMismatch(ctx context.Context, personID string, mismat
 }
 
 // UpdateKeptMember puts an edited People row in the saved copy of a member who is in the
-// directory, so the copy stays what D1 has. Nothing happens for a member without one.
-func (q *Queries) UpdateKeptMember(ctx context.Context, personID string, row json.RawMessage) error {
-	return q.Exec(ctx, `UPDATE member_status SET snapshot_json=json_set(snapshot_json,'$.person',json(?)) WHERE person_id=? AND state IN (?,?)`, string(row), personID, MemberRemoving, MemberRestored)
+// directory, so the copy stays what D1 has. It does so only when the row is the saved person in
+// every column the edit didn't change: the copy may be all that is left of another registration.
+// Nothing happens for a member without one.
+func (q *Queries) UpdateKeptMember(ctx context.Context, personID string, row json.RawMessage, edited []string) error {
+	st, err := q.MemberStatus(ctx, personID)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil || st.State != MemberRemoving && st.State != MemberRestored {
+		return err
+	}
+	var rec cloudflare.MemberRecord
+	if err := json.Unmarshal([]byte(st.Snapshot), &rec); err != nil {
+		return err
+	}
+	if same, err := cloudflare.Holds(row, rec.Person, edited...); err != nil || !same {
+		return err
+	}
+	return q.Exec(ctx, `UPDATE member_status SET snapshot_json=json_set(snapshot_json,'$.person',json(?)) WHERE person_id=?`, string(row), personID)
+}
+
+// LostUndo is when the last Undo that D1 never answered was asked for, if that was after since:
+// D1 may still make it. One with no outcome at all, after a restart, counts too.
+func (q *Queries) LostUndo(ctx context.Context, personID string, since int64) (*int64, error) {
+	var at *int64
+	err := q.q.QueryRowContext(ctx, `SELECT max(r.created_at) FROM audit_log r WHERE r.entity_type='member' AND r.entity_id=? AND r.action='member.restore_requested' AND r.created_at>?
+ AND NOT EXISTS (SELECT 1 FROM audit_log o WHERE o.entity_type='member' AND o.entity_id=r.entity_id AND o.action IN ('member.restored','member.restore_failed')
+ AND json_extract(o.after_json,'$.operation')=json_extract(r.after_json,'$.operation'))`, personID, since).Scan(&at)
+	return at, err
 }
 
 // SetMemberRegisteredAgain records (or, with nil, clears) that D1 has a different record under a
@@ -144,18 +170,18 @@ func (q *Queries) ExpireRemovedMembers(ctx context.Context, now int64) (int, err
 		if err != nil {
 			return n, err
 		}
-		rows, err := q.AttendanceRows(ctx, p.Emails())
+		// An earlier removal of the same ID may have left some too.
+		undo, err := m.undone()
 		if err != nil {
 			return n, err
 		}
-		// An earlier removal of the same ID may have left some too.
-		var undo struct {
-			Attendance []AttendanceRow `json:"attendance"`
+		emails := p.Emails()
+		for _, v := range undo.Versions {
+			emails = append(emails, v.Emails()...)
 		}
-		if m.Undo != nil {
-			if err := json.Unmarshal([]byte(*m.Undo), &undo); err != nil {
-				return n, err
-			}
+		rows, err := q.AttendanceRows(ctx, emails)
+		if err != nil {
+			return n, err
 		}
 		raw, err := json.Marshal(append(undo.Attendance, rows...))
 		if err != nil {
@@ -164,12 +190,28 @@ func (q *Queries) ExpireRemovedMembers(ctx context.Context, now int64) (int, err
 		if err := q.Exec(ctx, `UPDATE member_flags SET name=? WHERE person_id=?`, strings.TrimSpace(p.FirstName+" "+p.LastName), m.PersonID); err != nil {
 			return n, err
 		}
-		if err := q.Exec(ctx, `UPDATE member_status SET state=?,snapshot_json='{}',undo_json=json_set(coalesce(undo_json,'{}'),'$.attendance',json(?)),registered_again=NULL,unanswered_at=NULL,mismatch=NULL WHERE person_id=?`, MemberExpired, string(raw), m.PersonID); err != nil {
+		if err := q.Exec(ctx, `UPDATE member_status SET state=?,snapshot_json='{}',undo_json=json_remove(json_set(coalesce(undo_json,'{}'),'$.attendance',json(?)),'$.versions'),registered_again=NULL,unanswered_at=NULL,mismatch=NULL WHERE person_id=?`, MemberExpired, string(raw), m.PersonID); err != nil {
 			return n, err
 		}
 		n++
 	}
 	return n, nil
+}
+
+// undone is the part of undo_json the store reads: the attendance rows known to be theirs, and the
+// names and emails of other versions of the person that the removal took.
+type undone struct {
+	Attendance []AttendanceRow     `json:"attendance"`
+	Versions   []cloudflare.Person `json:"versions"`
+}
+
+func (m MemberStatus) undone() (undone, error) {
+	var u undone
+	if m.Undo == nil {
+		return u, nil
+	}
+	err := json.Unmarshal([]byte(*m.Undo), &u)
+	return u, err
 }
 
 // RemovalSettles is how long a delete D1 hasn't answered may still be running there. Only after
@@ -455,6 +497,10 @@ func (q *Queries) OtherRemovedEmails(ctx context.Context, personID string) ([]st
 		if m.PersonID == personID {
 			continue
 		}
+		undo, err := m.undone()
+		if err != nil {
+			return nil, err
+		}
 		if m.State != MemberExpired {
 			var rec cloudflare.MemberRecord
 			if err := json.Unmarshal([]byte(m.Snapshot), &rec); err != nil {
@@ -465,15 +511,10 @@ func (q *Queries) OtherRemovedEmails(ctx context.Context, personID string) ([]st
 				return nil, err
 			}
 			out = append(out, p.Emails()...)
-			continue
-		}
-		var undo struct {
-			Attendance []AttendanceRow `json:"attendance"`
-		}
-		if m.Undo != nil {
-			if err := json.Unmarshal([]byte(*m.Undo), &undo); err != nil {
-				return nil, err
+			for _, v := range undo.Versions {
+				out = append(out, v.Emails()...)
 			}
+			continue
 		}
 		emails, err := q.AttendanceEmails(ctx, undo.Attendance)
 		if err != nil {

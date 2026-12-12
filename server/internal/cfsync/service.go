@@ -9,7 +9,9 @@ import (
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/cloudflare"
 	"officerdashboard/internal/store"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -22,6 +24,8 @@ type Service struct {
 	// Now is the clock removals are stamped with; nil is time.Now.
 	Now func() time.Time
 	mu  sync.Mutex
+	// settleTried is when SettleRestored last pulled the members.
+	settleTried atomic.Int64
 }
 
 func (s *Service) Lock() bool { return s.mu.TryLock() }
@@ -41,23 +45,8 @@ func (s *Service) Run(ctx context.Context, actor *string) error {
 	var failures []error
 	if !s.Client.D1Connected() {
 		log.Info("Cloudflare members sync skipped: Not connected")
-	} else {
-		people, submissions, err := s.Client.Pull(ctx)
-		if err == nil {
-			err = s.DB.Write(ctx, func(q *store.Queries) error {
-				if e := q.ReplaceMembers(ctx, people, submissions, now.UnixMilli()); e != nil {
-					return e
-				}
-				return q.InsertAudit(ctx, store.AuditEntry{ID: auth.UUID(), ActorUserID: actor, Action: "members.synced", EntityType: "members", AfterJSON: jsonText(map[string]int{"people": len(people), "submissions": len(submissions)}), CreatedAt: store.Ms(now.UnixMilli())})
-			})
-		}
-		if err == nil {
-			err = s.settleRemovals(ctx, actor)
-		}
-		if err != nil {
-			failures = append(failures, err)
-			s.recordError(ctx, "members", err)
-		}
+	} else if err := s.syncMembers(ctx, actor, now); err != nil {
+		failures = append(failures, err)
 	}
 	for _, kind := range []string{"web-analytics", "traffic-security", "performance", "workers-d1"} {
 		if !s.Client.AnalyticsConnectedFor(kind) {
@@ -96,9 +85,63 @@ func (s *Service) Run(ctx context.Context, actor *string) error {
 	return errors.Join(failures...)
 }
 
+// syncMembers replaces the local directory with what D1 has, and settles removals. The caller
+// holds the lock.
+func (s *Service) syncMembers(ctx context.Context, actor *string, now time.Time) error {
+	people, submissions, err := s.Client.Pull(ctx)
+	if err == nil {
+		err = s.DB.Write(ctx, func(q *store.Queries) error {
+			if e := q.ReplaceMembers(ctx, people, submissions, now.UnixMilli()); e != nil {
+				return e
+			}
+			return q.InsertAudit(ctx, store.AuditEntry{ID: auth.UUID(), ActorUserID: actor, Action: "members.synced", EntityType: "members", AfterJSON: jsonText(map[string]int{"people": len(people), "submissions": len(submissions)}), CreatedAt: store.Ms(now.UnixMilli())})
+		})
+	}
+	if err == nil {
+		err = s.settleRemovals(ctx, actor)
+	}
+	if err != nil {
+		s.recordError(ctx, "members", err)
+	}
+	return err
+}
+
+// SettleRestored syncs the members once when an Undo kept its copy and the 15 minutes are over, so
+// a delete that ran late is noticed the same day. Call it every few minutes: it does nothing while
+// there is nothing to settle, and after one try the daily sync takes over.
+func (s *Service) SettleRestored(ctx context.Context) error {
+	if !s.Client.D1Connected() {
+		return nil
+	}
+	clock := s.Now
+	if clock == nil {
+		clock = time.Now
+	}
+	statuses, err := s.DB.Read().RemovedMembers(ctx)
+	if err != nil {
+		return err
+	}
+	now := clock().UnixMilli()
+	if !slices.ContainsFunc(statuses, func(st store.MemberStatus) bool {
+		return st.State == store.MemberRestored && st.Mismatch == nil && st.RegisteredAgain == nil && st.UnansweredAt != nil &&
+			st.Settled(now) && *st.UnansweredAt+store.RemovalSettles.Milliseconds() > s.settleTried.Load()
+	}) {
+		return nil
+	}
+	if !s.Lock() {
+		return ErrBusy
+	}
+	defer s.Unlock()
+	s.settleTried.Store(now)
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	defer cancel()
+	return s.syncMembers(ctx, nil, time.Now().UTC())
+}
+
 // settleRemovals drops the saved copy of a removal D1 never confirmed, or of one that was undone,
-// once D1 is shown to hold every row in it and no unanswered delete can still run. Any other copy
-// stays and waits for an officer; an undone removal whose rows D1 lacks is flagged at once.
+// once D1 is shown to hold every row in it and no unanswered delete can still run. For an undone
+// one the person's own details may be newer. Any other copy stays and waits for an officer; an
+// undone removal whose rows D1 lacks is flagged at once.
 func (s *Service) settleRemovals(ctx context.Context, actor *string) error {
 	clock := s.Now
 	if clock == nil {
@@ -125,7 +168,7 @@ func (s *Service) settleRemovals(ctx context.Context, actor *string) error {
 		if err != nil {
 			return err
 		}
-		if !lacks.Complete() || !settled {
+		if !settled || !lacks.Complete() && !(restored && lacks.SameMember()) {
 			if !restored {
 				continue
 			}

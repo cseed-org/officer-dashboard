@@ -1822,8 +1822,8 @@ export const MemberRemovedResponse = z.object({removal:MemberRemoval});
 export const MemberRestoreRequest = z.object({registeredAgain:z.boolean().optional()});
 /** POST /api/members/:id/delete. `confirmName` is their first and last name, as shown (or their ID, once the name is erased). `registeredAgain`: delete the newer registration too. Without it, one answers 409. */
 export const MemberDeleteRequest = z.object({confirmName:z.string().trim().min(1).max(600),registeredAgain:z.boolean().optional()});
-/** Past event rows Delete left alone. `in_use`: another person has that email. `other_name`: a former email whose rows carry someone else's name. */
-export const AttendanceKept = z.object({email:z.string(),rows:z.number().int(),reason:z.enum(['in_use','other_name'])});
+/** Past event rows Delete left alone. `in_use`: another person has that email. `earlier_removal`: another removed member has it, who may be this same person under an older ID. `other_name`: a former email whose rows carry someone else's name. */
+export const AttendanceKept = z.object({email:z.string(),rows:z.number().int(),reason:z.enum(['in_use','earlier_removal','other_name'])});
 export type AttendanceKept = z.infer<typeof AttendanceKept>;
 export const MemberDeletedResponse = z.object({ok:z.literal(true),access:MemberAccess,accounts:z.array(MemberAccount).default([]),attendanceKept:z.array(AttendanceKept).default([])});
 export const MemberAlumRequest = z.object({note:z.string().trim().max(500).nullable().optional()});

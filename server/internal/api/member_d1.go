@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -25,6 +26,8 @@ const (
 )
 
 var (
+	// errD1Unread means D1 couldn't be read, so nothing was sent to it.
+	errD1Unread = errors.New("D1 could not be read")
 	// errD1Unconfirmed means nobody knows what D1 did, or will still do.
 	errD1Unconfirmed = errors.New("D1 did not confirm the change")
 	// errRegisteredAgain means D1 has a different record under a removed member's ID.
@@ -115,17 +118,17 @@ func deleteFromD1(ctx context.Context, d1 *cloudflare.Client, id string, saved c
 // restoreToD1 writes back what D1 lacks of a saved record and returns what D1 then holds. With
 // no error every saved row is there, value for value; with keepNewer, the rows D1 has a newer
 // version of stay as D1 has them. Without it such a row is errRegisteredAgain, and nothing is
-// written.
-func restoreToD1(ctx context.Context, d1 *cloudflare.Client, id string, saved cloudflare.MemberRecord, keepNewer bool) (*cloudflare.MemberRecord, error) {
+// written. state is the removal's: see registeredSince.
+func restoreToD1(ctx context.Context, d1 *cloudflare.Client, id, state string, saved cloudflare.MemberRecord, keepNewer bool) (*cloudflare.MemberRecord, error) {
 	now, err := d1.ReadMember(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", errD1Unread, err)
 	}
 	lacks, err := saved.Compare(now)
 	if err != nil {
 		return now, err
 	}
-	if (lacks.PersonDiffers || lacks.Changed > 0) && !keepNewer {
+	if registeredSince(state, lacks) && !keepNewer {
 		return now, errRegisteredAgain
 	}
 	writeErr := d1.InsertMember(ctx, saved, lacks)
@@ -140,11 +143,11 @@ func restoreToD1(ctx context.Context, d1 *cloudflare.Client, id string, saved cl
 		return after, err
 	}
 	switch {
-	case left.Complete(), keepNewer && !left.PersonGone && len(left.Missing) == 0:
+	case !left.PersonGone && len(left.Missing) == 0 && (keepNewer || !registeredSince(state, left)):
 		return after, nil
 	case errors.Is(writeErr, cloudflare.ErrRejected):
 		return after, writeErr
-	case writeErr == nil && (left.PersonDiffers || left.Changed > 0):
+	case writeErr == nil && registeredSince(state, left):
 		return after, errRegisteredAgain
 	}
 	return after, errD1Unconfirmed
@@ -214,6 +217,16 @@ func undoPossible(ctx context.Context, d1 *cloudflare.Client, rec cloudflare.Mem
 	return nil
 }
 
+// registeredSince: D1 has another record than the saved one, so the officer has to choose between
+// them. After an Undo the member can edit their own details again, so then only another join date,
+// or a changed form answer, counts.
+func registeredSince(state string, lacks cloudflare.Comparison) bool {
+	if state == store.MemberRestored {
+		return lacks.JoinDiffers || lacks.Changed > 0
+	}
+	return lacks.PersonDiffers || lacks.Changed > 0
+}
+
 // taken is a member whose D1 rows are gone.
 type taken struct {
 	// status is the removal as it is on disk, with the full saved copy.
@@ -223,6 +236,8 @@ type taken struct {
 	// answered is false when D1 was only seen to have nothing left: a row that arrived just before
 	// the delete could then be missing from the copy.
 	answered bool
+	// history is what Delete erases from past events, worked out before anything was deleted.
+	history attendance
 }
 
 // logged adds to an audit entry that D1's answer was lost, so someone can look.
@@ -256,6 +271,13 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 			return out, conflict("Nothing was changed: they registered again since, so they are a current member. Run a sync to see them in the directory.")
 		}
 		out.status, out.answered = *t.past, true
+		undo, err := undoOf(*t.past)
+		if err != nil {
+			return out, err
+		}
+		if out.history, err = c.attendanceOf(d1, id, out.people, undo); err != nil {
+			return out, err
+		}
 		return out, c.S.db.Write(ctx, func(w *store.Queries) error {
 			if err := c.canAdminMember(w, 0, 0); err != nil {
 				return err
@@ -290,7 +312,7 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 			if err != nil {
 				return out, err
 			}
-			keepPerson = lacks.PersonDiffers || lacks.Changed > 0
+			keepPerson = registeredSince(before.State, lacks)
 			if keepPerson && !both {
 				return out, c.registeredAgain(id, live)
 			}
@@ -340,7 +362,20 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 	if err != nil {
 		return out, err
 	}
-	out.people = append(out.people, person)
+	// What an earlier try took counts too: it may have stopped before its accounts were off.
+	undo, err := undoOf(st)
+	if err != nil {
+		return out, err
+	}
+	out.people = append(append(out.people, person), undo.Versions...)
+	if err := keepVersions(&st, out.people); err != nil {
+		return out, err
+	}
+	if verb == "delete" {
+		if out.history, err = c.attendanceOf(d1, id, out.people, undo); err != nil {
+			return out, err
+		}
+	}
 	// On disk before D1 is called: after that, this row may be the only copy of the record.
 	err = c.S.db.WriteDurable(ctx, func(w *store.Queries) error {
 		if _, err := c.revocableAccounts(ctx, w, id, out.people); err != nil {
@@ -361,15 +396,18 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 		if person, err = gone.Member(); err == nil {
 			out.people = append(out.people, person)
 		}
-		onDisk := st.Snapshot
+		onDisk, undoOnDisk := st.Snapshot, *st.Undo
 		if st.Snapshot, err = keep(gone); err != nil {
+			return out, c.unfinished(verb, err)
+		}
+		if err := keepVersions(&st, out.people); err != nil {
 			return out, c.unfinished(verb, err)
 		}
 		if answered {
 			st.UnansweredAt = unanswered
 		}
 		out.status, out.answered = st, answered
-		if st.Snapshot != onDisk {
+		if st.Snapshot != onDisk || *st.Undo != undoOnDisk {
 			// D1 no longer has these rows, so they go to disk before anything else can fail.
 			if err := c.S.db.WriteDurable(done, func(w *store.Queries) error { return w.SaveMemberStatus(done, st) }); err != nil {
 				return out, c.unfinished(verb, err)

@@ -123,7 +123,10 @@ func (q *Queries) ReplaceMembers(ctx context.Context, people []cloudflare.Person
 			if err := json.Unmarshal([]byte(s.Snapshot), &rec); err != nil {
 				return err
 			}
-			if saved, err := rec.Member(); err != nil || !reflect.DeepEqual(saved, p) {
+			saved, err := rec.Member()
+			// Once undone, they can edit their own details again: only another join date counts.
+			same := err == nil && (reflect.DeepEqual(saved, p) || s.State == MemberRestored && saved.JoinDate == p.JoinDate)
+			if !same {
 				again[p.ID] = &p.JoinDate
 			} else if mismatch := MismatchBack; s.State == MemberRemoved {
 				back[p.ID] = &mismatch

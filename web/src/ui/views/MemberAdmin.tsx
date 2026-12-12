@@ -214,9 +214,14 @@ export function useMemberAdmin(
   const close = () => setAsking(null);
   const wentOff = (accounts: MemberAccount[]) => accounts.filter((a) => a.state === 'off').map((a) => `${a.name}’s officer account is off. `).join('');
   /** The past event rows Delete left, because they may be somebody else's. */
+  const why: Record<AttendanceKept['reason'], string> = {
+    in_use: 'someone else has that email now.',
+    earlier_removal: 'another removed member has that email. If that is the same person, delete that one too.',
+    other_name: 'another person’s name is on that email.',
+  };
   const left = (kept: AttendanceKept[]) =>
     kept
-      .map((k) => ` ${k.rows} past event ${k.rows === 1 ? 'row' : 'rows'} under ${k.email} ${k.rows === 1 ? 'was' : 'were'} left: ${k.reason === 'in_use' ? 'someone else has that email now.' : 'another person’s name is on that email.'}`)
+      .map((k) => ` ${k.rows} past event ${k.rows === 1 ? 'row' : 'rows'} under ${k.email} ${k.rows === 1 ? 'was' : 'were'} left: ${why[k.reason]}`)
       .join('');
   let dialog: ComponentChildren = null;
   if (asking?.action === 'remove') {

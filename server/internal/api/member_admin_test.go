@@ -165,9 +165,11 @@ func withD1(t *testing.T, e *testEnv) *fakeD1 {
 // syncMembers is the nightly sync's member half (the fake has no analytics, so Run reports those).
 func syncMembers(t *testing.T, e *testEnv) {
 	t.Helper()
-	_ = e.srv.cfg.Cloudflare.Run(context.Background(), nil)
-	if _, msg, err := e.db.Read().SyncStatus(context.Background(), "members"); err != nil || msg != "" {
-		t.Fatalf("member sync: %q %v", msg, err)
+	synced := `SELECT count(*) FROM audit_log WHERE action='members.synced'`
+	before := e.scalar(synced).(int64)
+	runErr := e.srv.cfg.Cloudflare.Run(context.Background(), nil)
+	if _, msg, err := e.db.Read().SyncStatus(context.Background(), "members"); err != nil || msg != "" || e.scalar(synced) != before+1 {
+		t.Fatalf("member sync: %q %v; %v", msg, err, runErr)
 	}
 }
 
@@ -404,7 +406,7 @@ func TestMemberRemoveWhenD1Fails(t *testing.T) {
 			t.Fatalf("%s: D1 changed (%d, %d)", label, d1.person("m-priya"), d1.submissions("m-priya"))
 		}
 		if e.scalar(`SELECT count(*) FROM member_status`) != int64(0) || e.scalar(`SELECT active FROM users WHERE id='user-priya'`) != int64(1) || e.scalar(`SELECT count(*) FROM members_mirror WHERE person_id='m-priya'`) != int64(1) {
-			t.Fatalf("%s: local state changed", label)
+			t.Fatalf("%s: local state changed: %s; account %v, listed %v", label, savedCopies(e), e.scalar(`SELECT active FROM users WHERE id='user-priya'`), e.scalar(`SELECT count(*) FROM members_mirror WHERE person_id='m-priya'`))
 		}
 	}
 	// Refused after the submissions were already deleted: they are put back.

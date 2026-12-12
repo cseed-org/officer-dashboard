@@ -100,6 +100,7 @@ for (const theme of THEMES) {
       kept: [
         { email: 'typo@home.example', rows: 2, reason: 'other_name' },
         { email: 'shared@home.example', rows: 1, reason: 'in_use' },
+        { email: 'older@home.example', rows: 3, reason: 'earlier_removal' },
       ],
     });
     const shot = (name: string) => page.screenshot({ path: info.outputPath(`${name}-${theme}.png`), animations: 'disabled' });
@@ -176,6 +177,7 @@ for (const theme of THEMES) {
     // What Delete left alone is said, with the email and the count.
     await expect(result).toContainText('2 past event rows under typo@home.example were left: another person’s name is on that email.');
     await expect(result).toContainText('1 past event row under shared@home.example was left: someone else has that email now.');
+    await expect(result).toContainText('3 past event rows under older@home.example were left: another removed member has that email. If that is the same person, delete that one too.');
     await shot('deleted-notice');
     await expect(result.getByRole('button', { name: 'Undo' })).toHaveCount(0);
     await expect(row(page, 'm-ada')).toHaveCount(0);

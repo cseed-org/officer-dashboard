@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"time"
 
@@ -26,6 +27,39 @@ type memberUndo struct {
 	Accounts []memberUndoAccount `json:"accounts"`
 	// Attendance is filled once the removal expires: the rows Delete still has to anonymise.
 	Attendance []store.AttendanceRow `json:"attendance,omitempty"`
+	// Versions are the names and emails of the person in other records this removal took, such as
+	// a newer registration. The saved copy has only one of them, and an officer account or a past
+	// event can have any. Erased with the copy.
+	Versions []cloudflare.Person `json:"versions,omitempty"`
+}
+
+// contactOf is the part of a person's record that finds their accounts and attendance.
+func contactOf(p cloudflare.Person) cloudflare.Person {
+	return cloudflare.Person{ID: p.ID, FirstName: p.FirstName, LastName: p.LastName, PreferredName: p.PreferredName, UWEmail: p.UWEmail, CSEmail: p.CSEmail, PersonalEmail: p.PersonalEmail}
+}
+
+// keepVersions records in a removal every version of the person that its saved copy doesn't have.
+func keepVersions(st *store.MemberStatus, people []cloudflare.Person) error {
+	_, saved, err := snapshotOf(*st)
+	if err != nil {
+		return err
+	}
+	undo, err := undoOf(*st)
+	if err != nil {
+		return err
+	}
+	if undo.Accounts == nil {
+		undo.Accounts = []memberUndoAccount{}
+	}
+	undo.Versions = nil
+	for _, p := range people {
+		c := contactOf(p)
+		if !slices.ContainsFunc(append(undo.Versions, contactOf(saved)), func(v cloudflare.Person) bool { return reflect.DeepEqual(v, c) }) {
+			undo.Versions = append(undo.Versions, c)
+		}
+	}
+	st.Undo, err = undoText(undo)
+	return err
 }
 
 type memberUndoAccount struct {

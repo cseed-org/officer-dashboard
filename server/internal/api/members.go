@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/mail"
+	"slices"
 	"strings"
 	"time"
 
@@ -392,7 +394,7 @@ func (c *Ctx) memberUpdate() error {
 			if e := q.SaveMember(ctx, after); e != nil {
 				return e
 			}
-			if e := q.UpdateKeptMember(ctx, id, result[0].Results[0]); e != nil {
+			if e := q.UpdateKeptMember(ctx, id, result[0].Results[0], slices.Collect(maps.Keys(changes))); e != nil {
 				return e
 			}
 		}

@@ -180,7 +180,7 @@ func TestMemberDeleteLeavesOtherPeoplesAttendance(t *testing.T) {
 		if is(e, "g-plain") != "plain@uw.example" {
 			t.Error("erased the attendance of a removed member who can still be undone")
 		}
-		if len(r.list("attendanceKept")) != 1 || r.str("attendanceKept", 0, "email") != "plain@uw.example" || r.str("attendanceKept", 0, "reason") != "in_use" {
+		if len(r.list("attendanceKept")) != 1 || r.str("attendanceKept", 0, "email") != "plain@uw.example" || r.str("attendanceKept", 0, "reason") != "earlier_removal" {
 			t.Errorf("not said: %s", r.Raw)
 		}
 	})

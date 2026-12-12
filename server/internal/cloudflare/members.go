@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -39,7 +41,8 @@ func (p Person) Emails() []string {
 // Comparison is what D1 lacks of a saved record.
 type Comparison struct {
 	// PersonGone: D1 has no such person. PersonDiffers: it has the ID with other values.
-	PersonGone, PersonDiffers bool
+	// JoinDiffers: one of those is the join date, so it is another registration.
+	PersonGone, PersonDiffers, JoinDiffers bool
 	// Missing are the saved submissions D1 doesn't have for this person.
 	Missing []json.RawMessage
 	// Changed counts the submissions D1 has under the same ID with other values.
@@ -51,6 +54,12 @@ func (c Comparison) Complete() bool {
 	return !c.PersonGone && !c.PersonDiffers && len(c.Missing) == 0 && c.Changed == 0
 }
 
+// SameMember means D1 holds the same registration with every saved submission. The person's own
+// details may be newer.
+func (c Comparison) SameMember() bool {
+	return !c.PersonGone && !c.JoinDiffers && len(c.Missing) == 0 && c.Changed == 0
+}
+
 // Compare checks every saved row against what D1 holds now (nil: no such person), by ID and by
 // the value of each saved column. Rows and columns only D1 has don't count.
 func (r MemberRecord) Compare(now *MemberRecord) (Comparison, error) {
@@ -58,11 +67,20 @@ func (r MemberRecord) Compare(now *MemberRecord) (Comparison, error) {
 		return Comparison{PersonGone: true, Missing: r.Submissions}, nil
 	}
 	var c Comparison
-	same, err := holds(now.Person, r.Person)
+	same, err := Holds(now.Person, r.Person)
 	if err != nil {
 		return c, err
 	}
 	c.PersonDiffers = !same
+	saved, err := r.Member()
+	if err != nil {
+		return c, err
+	}
+	live, err := now.Member()
+	if err != nil {
+		return c, err
+	}
+	c.JoinDiffers = saved.JoinDate != live.JoinDate
 	current, err := byID(now.Submissions)
 	if err != nil {
 		return c, err
@@ -77,7 +95,7 @@ func (r MemberRecord) Compare(now *MemberRecord) (Comparison, error) {
 			c.Missing = append(c.Missing, raw)
 			continue
 		}
-		if same, err = holds(row, raw); err != nil {
+		if same, err = Holds(row, raw); err != nil {
 			return c, err
 		}
 		if !same {
@@ -143,8 +161,8 @@ func columnsOf(row json.RawMessage) (map[string]any, error) {
 	return out, err
 }
 
-// holds reports whether a row has every value of a saved row.
-func holds(row, saved json.RawMessage) (bool, error) {
+// Holds reports whether a row has every value of a saved row, apart from some columns.
+func Holds(row, saved json.RawMessage, apart ...string) (bool, error) {
 	have, err := columnsOf(row)
 	if err != nil {
 		return false, err
@@ -154,7 +172,7 @@ func holds(row, saved json.RawMessage) (bool, error) {
 		return false, err
 	}
 	for name, v := range want {
-		if !reflect.DeepEqual(have[name], v) {
+		if !slices.Contains(apart, name) && !reflect.DeepEqual(have[name], v) {
 			return false, nil
 		}
 	}
@@ -331,9 +349,34 @@ func (c *Client) PeopleWithEmails(ctx context.Context, exceptID string, emails [
 	return out, nil
 }
 
-// SideEffects names what else D1 would do by itself when a member's rows are deleted, "" when
-// nothing: a table of other software whose rows would be deleted or unlinked (they are in no
-// saved copy), or any trigger on the two tables, which could also stop the delete silently.
+// The start of a trigger as sqlite_master stores it: one name, an optional BEFORE or AFTER, and
+// the event. Nothing else may come between, because a name or a comment can contain another event.
+var (
+	triggerHead   = regexp.MustCompile(`(?is)^CREATE\s+TRIGGER\s+(?:"(?:[^"]|"")*"|\[[^\]]*\]|` + "`(?:[^`]|``)*`" + `|[\w$]+)\s+(?:(?:BEFORE|AFTER)\s+)?(DELETE|INSERT|UPDATE)\b(.*)$`)
+	triggerWrites = regexp.MustCompile(`(?i)\b(INSERT|UPDATE|DELETE|REPLACE)\b`)
+)
+
+// harmlessTrigger: it can't change anything when Remove, Undo and Delete send their DELETE and
+// INSERT. One on UPDATE never runs for those. One on INSERT may only check: if it refuses an Undo
+// the copy stays, and a row it skips is noticed. Anything else, or text that can't be read for
+// certain, isn't.
+func harmlessTrigger(sql string) bool {
+	m := triggerHead.FindStringSubmatch(sql)
+	if m == nil {
+		return false
+	}
+	switch strings.ToUpper(m[1]) {
+	case "UPDATE":
+		return true
+	case "INSERT":
+		return !triggerWrites.MatchString(m[2])
+	}
+	return false
+}
+
+// SideEffects names what else D1 would do by itself when a member's rows are deleted or put back,
+// "" when nothing: a table of other software whose rows would be deleted or unlinked (they are in
+// no saved copy), or a trigger on the two tables that isn't harmless.
 func (c *Client) SideEffects(ctx context.Context) (string, error) {
 	res, err := c.Query(ctx, "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE type IN ('table','trigger')")
 	if err != nil {
@@ -353,7 +396,8 @@ func (c *Client) SideEffects(ctx context.Context) (string, error) {
 			return "", err
 		}
 		if table.Type == "trigger" {
-			if strings.EqualFold(table.On, "People") || strings.EqualFold(table.On, "Membership_submissions") {
+			ours := strings.EqualFold(table.On, "People") || strings.EqualFold(table.On, "Membership_submissions")
+			if ours && (table.SQL == nil || !harmlessTrigger(*table.SQL)) {
 				return "the trigger “" + table.Name + "” on " + table.On, nil
 			}
 			continue
