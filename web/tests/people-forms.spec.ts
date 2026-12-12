@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import { devLogin, openDialog, settle } from './helpers';
 
 /**
@@ -366,6 +366,54 @@ test('editing an invite asks before closing, and only when something changed', a
   await expect(form).toBeHidden();
   await expect(ask(page)).toHaveCount(0);
   await expect(page.locator(`[data-invite="${digits}"]`)).toContainText('Edited Invitee');
+});
+
+test('after a search result and Keep editing, typing goes on where it was', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const digits = `9${Date.now()}${String(Math.floor(Math.random() * 1e4)).padStart(4, '0')}`;
+  const made = await page.request.post('/api/invites', { data: { name: 'Typed Invite', discordId: digits, schoolEmail: `typed.${digits}@example.org`, subteamIds: ['team-events'], method: 'link' } });
+  expect(made.ok()).toBe(true);
+  const other = await makeContact(page, unique('Other'));
+  const people = page.getByRole('table', { name: 'Board Members directory' });
+  const forms: [string, string, () => Promise<unknown>, () => Locator][] = [
+    ['Invite', '/officers', () => page.locator('[data-open-invite]').click(), () => page.locator('#inv-name')],
+    ['Edit invite', '/officers?tab=invites', async () => {
+      await page.locator(`[data-invite="${digits}"] .person-name`).click();
+      await page.locator('#invite-details [data-invite-edit]').click();
+    }, () => page.locator('#inv-edit-name')],
+    ['Manage', '/officers?person=user-riley', () => page.locator('#profile').getByRole('tab', { name: 'Manage' }).click(), () => page.locator('#profile').getByLabel('Title', { exact: true })],
+    ['My profile', '/officers', async () => {
+      await people.getByRole('button', { name: 'Jordan Lee' }).click();
+      await page.getByRole('button', { name: 'Edit my profile' }).click();
+    }, () => page.locator('#own-profile').getByLabel('Pronouns', { exact: true })],
+    ['Add contact', '/contacts', () => addButton(page).click(), () => page.locator('#contact-new').getByLabel('Name')],
+  ];
+  for (const [form, path, open, at] of forms) {
+    await page.goto(path);
+    await settle(page);
+    await open();
+    const field = at();
+    await field.fill('');
+    await field.pressSequentially('One three');
+    for (let i = 0; i < 'three'.length; i++) await page.keyboard.press('ArrowLeft');
+    await jumpTo(page, form === 'Add contact' ? other.name : 'Ava Romero');
+    await expect(ask(page), form).toBeVisible();
+    await page.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(ask(page), form).toHaveCount(0);
+    await page.keyboard.type('two ');
+    await expect(field, form).toHaveValue('One two three');
+    // Closing the search with a press beside it leaves the cursor there too.
+    await page.keyboard.press('Control+k');
+    await expect(page.locator('.palette')).toBeVisible();
+    await page.mouse.click(4, page.viewportSize()!.height - 4);
+    await expect(page.locator('.palette')).toBeHidden();
+    await page.keyboard.type('and ');
+    await expect(field, form).toHaveValue('One two and three');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Discard changes' }).click();
+    await expect(ask(page)).toHaveCount(0);
+  }
+  await removeContact(page, other.id);
 });
 
 const broken = (page: Page, url: string, method: string) =>

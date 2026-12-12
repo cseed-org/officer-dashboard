@@ -184,6 +184,11 @@ export default function CommandPalette() {
         if (!document.querySelector('dialog[open]:not(.drawer--page)')) document.documentElement.classList.remove('has-modal');
         if (opener.current?.isConnected) opener.current.focus();
       }}
+      // A press on a result or beside the box would take the cursor out of the field this was opened
+      // from, and closing gives back only the focus: the field would look ready and take no typing.
+      onMouseDown={(e) => {
+        if (e.target !== inputRef.current) e.preventDefault();
+      }}
       onClick={(e) => {
         if (e.target === ref.current) ref.current?.close();
       }}
