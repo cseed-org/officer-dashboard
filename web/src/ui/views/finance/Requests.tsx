@@ -11,7 +11,7 @@ import { type Column, CategoryDot, DataTable } from '../../components/kit';
 import { StatRow } from '../../components/StatRow';
 import { Async, Empty, ErrorState, Loading } from '../../components/states';
 import { Toolbar, ToolbarSearch } from '../../components/Toolbar';
-import { cap, Status } from './pieces';
+import { cap, Status, statusText } from './pieces';
 
 type Scope = 'mine' | 'all';
 type StatusFilter = NonNullable<PurchaseRequestsListQuery['status']> | 'any';
@@ -125,7 +125,7 @@ const columns = (showRequester: boolean): Column<PurchaseRequestListItem>[] => [
       </span>
     ),
   },
-  { key: 'status', label: 'Status', width: '138px', phone: 'status', render: (r) => <Status status={r.status} /> },
+  { key: 'status', label: 'Status', width: '138px', phone: 'status', title: (r) => statusText(r.status), render: (r) => <Status status={r.status} /> },
   { key: 'due', label: 'Needed by', width: '138px', title: neededTitle, render: (r) => <Needed r={r} /> },
   { key: 'total', label: 'Total', width: '100px', num: true, phone: 'figure', render: (r) => formatCents(r.totalCents) },
 ];

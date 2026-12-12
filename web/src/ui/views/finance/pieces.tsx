@@ -14,11 +14,13 @@ export type Q = { fiscalYear: number; fundId?: string };
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const STATUS_HERE: Partial<Record<PurchaseStatus, string>> = { reimbursed: 'Awaiting payment' };
-/** Where a request is now. `full` adds that the payout was approved. */
+/** The whole story, where there is room for it: the payout was approved. */
+export const statusText = (status: PurchaseStatus) => (status === 'reimbursed' ? 'Approved for payout, awaiting payment' : cap(STATUS_LABEL[status]));
+/** Where a request is now, or with `full` all of `statusText`. */
 export function Status({ status, full }: { status: PurchaseStatus; full?: boolean }) {
   return (
     <span class={`badge badge--${STATUS_TONE[status]}`} data-hue={STATUS_HUE[status] ?? undefined} data-status={status}>
-      {full && status === 'reimbursed' ? 'Approved for payout, awaiting payment' : (STATUS_HERE[status] ?? cap(STATUS_LABEL[status]))}
+      {(!full && STATUS_HERE[status]) || statusText(status)}
     </span>
   );
 }

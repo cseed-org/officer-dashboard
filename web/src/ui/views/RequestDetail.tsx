@@ -8,6 +8,7 @@ import { useApi } from '../../lib/api/useApi';
 import { useDrawerForm } from '../components/Drawer';
 import { Icon } from '../components/Icon';
 import { describe, Field } from '../components/kit';
+import { Failed, useTell } from '../components/panel';
 import { ErrorState, errorMessage, Loading, Notice } from '../components/states';
 import { bytes, safeUrl, dollarsToCents, fmtDate, fmtDateTime, formatCents, FUNCTIONAL_LABEL, TYPE_LABEL } from '../../lib/format';
 import { cap, Status } from './finance/pieces';
@@ -60,7 +61,12 @@ export default function RequestDetail({
   const whyLive = usePresence(`request:${id}`, 'justification');
   const created = flash.created ?? null;
   const uploadFailed = flash.uploadFailed ?? 0;
-  const [notice, setNotice] = useState<{ tone: 'positive' | 'negative'; text: string; n: number } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; n: number } | null>(null);
+  // What is typed or being saved in each part: leaving asks about the first, and waits for the
+  // second, so a failure is always seen.
+  const [typed, setTyped] = useState({ action: false, date: false });
+  const [saving, setSaving] = useState({ action: false, date: false, files: false });
+  useDrawerForm(typed.action || typed.date, saving.action || saving.date || saving.files);
   const statusRef = useRef<HTMLDivElement>(null);
   // Keyboard and screen-reader users land on the outcome: after a decision or other action,
   // and on arrival from the new-request form (flash.created).
@@ -79,10 +85,9 @@ export default function RequestDetail({
   const r = state.data.request;
   const update = (next: PurchaseRequestDetail, text: string) => {
     state.set({ request: next });
-    setNotice({ tone: 'positive', text, n: Date.now() });
+    setNotice({ text, n: Date.now() });
     onChanged?.();
   };
-  const onError = (err: unknown) => setNotice({ tone: 'negative', text: errorMessage(err), n: Date.now() });
 
   return (
     <div class="fin-detail" data-state="ready" data-request-detail={r.number}>
@@ -98,11 +103,18 @@ export default function RequestDetail({
               {flash.storageOff ? STORAGE_UNAVAILABLE_MESSAGE : `Add ${uploadFailed === 1 ? 'it' : 'them'} again below.`}
             </Notice>
           )}
-          {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
+          {notice && <Notice tone="positive">{notice.text}</Notice>}
         </div>
       )}
 
-      <Actions r={r} meId={meId} onDone={update} onError={onError} onDeleted={onDeleted} />
+      <Actions
+        r={r}
+        meId={meId}
+        onDone={update}
+        onDeleted={onDeleted}
+        onTyped={(action) => setTyped((t) => ({ ...t, action }))}
+        onSaving={(action) => setSaving((s) => ({ ...s, action }))}
+      />
 
       <section aria-labelledby="details-h">
         <h3 class="tidy-h" id="details-h">
@@ -131,6 +143,8 @@ export default function RequestDetail({
                 state.set({ request: next });
                 onChanged?.();
               }}
+              onTyped={(date) => setTyped((t) => ({ ...t, date }))}
+              onSaving={(date) => setSaving((s) => ({ ...s, date }))}
             />
           </Fact>
           <Fact label="Vendor">{r.vendor}</Fact>
@@ -159,7 +173,7 @@ export default function RequestDetail({
         <RichTextView value={r.justification} presence={whyLive} />
       </section>
 
-      <Attachments r={r} authorized={canApprove || meId === r.requester.id} onUploaded={(added) => state.set((current) => ({ request: { ...current.request, attachments: [...current.request.attachments, ...added.filter((a) => !current.request.attachments.some((old) => old.id === a.id))] } }))} />
+      <Attachments r={r} authorized={canApprove || meId === r.requester.id} onSaving={(files) => setSaving((s) => ({ ...s, files }))} onUploaded={(added) => state.set((current) => ({ request: { ...current.request, attachments: [...current.request.attachments, ...added.filter((a) => !current.request.attachments.some((old) => old.id === a.id))] } }))} />
 
       <section aria-labelledby="timeline-h">
         <h3 class="tidy-h" id="timeline-h">
@@ -192,12 +206,14 @@ const hostOf = (u: string) => {
 };
 
 /** The deadline, with an inline editor for whoever may edit the request (its requester, while a draft). */
-function NeededBy({ r, onSaved }: { r: PurchaseRequestDetail; onSaved: (r: PurchaseRequestDetail) => void }) {
+function NeededBy({ r, onSaved, onTyped, onSaving }: { r: PurchaseRequestDetail; onSaved: (r: PurchaseRequestDetail) => void; onTyped: (on: boolean) => void; onSaving: (on: boolean) => void }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(r.neededBy ?? '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  useTell(editing && value !== (r.neededBy ?? ''), onTyped);
+  useTell(busy, onSaving);
   useEffect(() => {
     if (editing) input.current?.focus();
   }, [editing]);
@@ -253,6 +269,7 @@ function NeededBy({ r, onSaved }: { r: PurchaseRequestDetail; onSaved: (r: Purch
         type="date"
         min={r.neededBy && r.neededBy < today ? r.neededBy : today}
         value={value}
+        disabled={busy}
         onInput={(e) => setValue(e.currentTarget.value)}
         onKeyDown={(e) => {
           if (e.key !== 'Escape') return;
@@ -264,7 +281,7 @@ function NeededBy({ r, onSaved }: { r: PurchaseRequestDetail; onSaved: (r: Purch
       <button class="btn btn--small btn--primary" disabled={busy}>
         {busy ? 'Saving…' : 'Save'}
       </button>
-      <button type="button" class="linkish small" onClick={() => setEditing(false)}>
+      <button type="button" class="linkish small" disabled={busy} onClick={() => setEditing(false)}>
         Cancel
       </button>
       {error && (
@@ -348,14 +365,16 @@ function Actions({
   r,
   meId,
   onDone,
-  onError,
   onDeleted,
+  onTyped,
+  onSaving,
 }: {
   r: PurchaseRequestDetail;
   meId: string;
   onDone: (r: PurchaseRequestDetail, msg: string) => void;
-  onError: (e: unknown) => void;
   onDeleted?: (() => void) | undefined;
+  onTyped: (on: boolean) => void;
+  onSaving: (on: boolean) => void;
 }) {
   const [comment, setComment] = useState('');
   const [commentError, setCommentError] = useState<string | undefined>();
@@ -364,6 +383,8 @@ function Actions({
   const [actual, setActual] = useState(() => (r.totalCents / 100).toFixed(2));
   const [orderRef, setOrderRef] = useState('');
   const [actualError, setActualError] = useState<string | undefined>();
+  /** Why the last action failed, said by its button. */
+  const [failed, setFailed] = useState<{ label: string; text: string } | null>(null);
   const t = new Set(r.allowedTransitions);
   // Decisions only happen on a submitted request. (A request being bought also lists
   // `approved` — the agent's revert when buying fails — which is not an approval decision.)
@@ -374,16 +395,20 @@ function Actions({
   const settleTo = t.has('fulfilled') ? 'fulfilled' : t.has('reimbursed') ? 'reimbursed' : null;
   const mine = r.requester.id === meId;
   // Leaving asks about these. Only fields still on screen count; deciding removes their panel.
-  useDrawerForm((canDecide && comment.trim() !== '') || (!!settleTo && (orderRef.trim() !== '' || actual !== (r.totalCents / 100).toFixed(2))));
+  useTell((canDecide && comment.trim() !== '') || (!!settleTo && (orderRef.trim() !== '' || actual !== (r.totalCents / 100).toFixed(2))), onTyped);
+  useTell(!!busy, onSaving);
+  const place = !failed ? null : failed.label === 'approve' || failed.label === 'deny' ? 'decide' : failed.label === 'settle' ? 'settle' : 'other';
+  const failedAt = (at: 'decide' | 'settle' | 'other') => place === at && <Failed>{failed!.text}</Failed>;
 
   const run = async (label: string, fn: () => Promise<{ request: PurchaseRequestDetail }>, msg: string) => {
     setBusy(label);
+    setFailed(null);
     try {
       const res = await fn();
       setComment('');
       onDone(res.request, msg);
     } catch (e) {
-      onError(e);
+      setFailed({ label, text: errorMessage(e) });
     } finally {
       setBusy(null);
     }
@@ -408,8 +433,9 @@ function Actions({
             </p>
           )}
           <Field id="decision-comment" label="Comment" error={commentError} hint="Required to deny. The requester sees it.">
-            <RichText size="short" {...describe('decision-comment', commentError, true)} value={comment} maxLength={2000} onChange={setComment} presence={commentLive} />
+            <RichText size="short" {...describe('decision-comment', commentError, true)} value={comment} maxLength={2000} disabled={!!busy} onChange={setComment} presence={commentLive} />
           </Field>
+          {failedAt('decide')}
           <div class="action-row">
             {canApprove && (
               <button
@@ -464,13 +490,14 @@ function Actions({
           <div class="fields-2">
             <Field id="settle-actual" label="Actual total" error={actualError}>
               <span class="money">
-                <input class="input input--money" inputMode="decimal" {...describe('settle-actual', actualError)} value={actual} onInput={(e) => setActual(e.currentTarget.value)} />
+                <input class="input input--money" inputMode="decimal" {...describe('settle-actual', actualError)} value={actual} disabled={!!busy} onInput={(e) => setActual(e.currentTarget.value)} />
               </span>
             </Field>
             <Field id="settle-ref" label="Order / payment reference">
-              <input class="input" id="settle-ref" value={orderRef} maxLength={200} onInput={(e) => setOrderRef(e.currentTarget.value)} />
+              <input class="input" id="settle-ref" value={orderRef} maxLength={200} disabled={!!busy} onInput={(e) => setOrderRef(e.currentTarget.value)} />
             </Field>
           </div>
+          {failedAt('settle')}
           <div class="action-row">
             <button
               type="button"
@@ -506,6 +533,7 @@ function Actions({
         </section>
       )}
 
+      {failedAt('other')}
       {(t.has('submitted') || t.has('fulfilling') || (r.status === 'fulfilling' && t.has('approved')) || t.has('closed') || t.has('cancelled') || r.canEdit) && (
         <div class="action-row" role="group" aria-label="Other actions">
           {t.has('submitted') && (
@@ -571,12 +599,15 @@ function Actions({
               disabled={!!busy}
               onClick={async () => {
                 if (!confirm('Delete this draft?')) return;
+                setBusy('delete');
+                setFailed(null);
                 try {
                   await api('requestDelete', { params: { id: r.id } });
                   if (onDeleted) onDeleted();
                   else location.assign(href.requests());
                 } catch (e) {
-                  onError(e);
+                  setFailed({ label: 'delete', text: errorMessage(e) });
+                  setBusy(null);
                 }
               }}
             >
@@ -589,10 +620,11 @@ function Actions({
   );
 }
 
-function Attachments({ r, authorized, onUploaded }: { r: PurchaseRequestDetail; authorized: boolean; onUploaded: (added: PurchaseRequestDetail['attachments']) => void }) {
+function Attachments({ r, authorized, onSaving, onUploaded }: { r: PurchaseRequestDetail; authorized: boolean; onSaving: (on: boolean) => void; onUploaded: (added: PurchaseRequestDetail['attachments']) => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const uploading = useRef(false);
+  useTell(!!busy, onSaving);
   const canUpload = authorized && !['denied', 'closed', 'cancelled'].includes(r.status);
 
   const upload = async (list: FileList | null) => {
@@ -660,7 +692,7 @@ function Attachments({ r, authorized, onUploaded }: { r: PurchaseRequestDetail; 
           ))}
         </ul>
       )}
-      {error && <Notice tone="negative">{error}</Notice>}
+      {error && <Failed>{error}</Failed>}
       {canUpload && (
         <Field id="att-files" label="Add files" hint={busy ?? `PDF or photo, up to ${bytes(ATTACHMENT_MAX_BYTES)} each`}>
           <FileDrop onFiles={(f) => void upload(f)}>

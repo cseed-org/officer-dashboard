@@ -4,7 +4,7 @@ import type { CurrentUser } from '../../lib/contracts';
 import { useApi } from '../../lib/api/useApi';
 import { setParams, useSearch } from '../../lib/nav';
 import type { FinanceTab } from '../../lib/routes';
-import { Drawer } from '../components/Drawer';
+import { Drawer, DrawerBody } from '../components/Drawer';
 import { Tabs } from '../components/kit';
 import { ErrorState, Loading } from '../components/states';
 import { BudgetForm, Budgets } from './finance/Budgets';
@@ -118,8 +118,13 @@ export default function FinanceView({ me }: { me: CurrentUser }) {
         )}
       </Drawer>
 
-      <Drawer id="budget-form" popup flush open={budgeting} onClose={() => budgeting && setParams({ edit: null })} title={`Edit the FY${fy ?? ''} budget`} size="lg">
-        {budgeting && known && fy && <BudgetForm key={fy} fiscalYear={fy} lookups={known} onSaved={() => setBudgetTick((n) => n + 1)} />}
+      <Drawer id="budget-form" popup flush open={budgeting} onClose={() => budgeting && setParams({ edit: null })} title={fy ? `Edit the FY${fy} budget` : 'Edit the budget'} size="lg">
+        {budgeting &&
+          (known && fy ? (
+            <BudgetForm key={fy} fiscalYear={fy} lookups={known} onSaved={() => setBudgetTick((n) => n + 1)} />
+          ) : (
+            <DrawerBody>{lookups.status === 'error' ? <ErrorState error={lookups.error} onRetry={lookups.reload} /> : <Loading rows={8} label="Loading the budget" />}</DrawerBody>
+          ))}
       </Drawer>
     </div>
   );

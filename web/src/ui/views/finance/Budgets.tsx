@@ -175,6 +175,18 @@ export function BudgetForm({ fiscalYear, lookups, onSaved }: { fiscalYear: numbe
   return <DrawerBody>{state.status === 'error' ? <ErrorState error={state.error} onRetry={state.reload} /> : <Loading rows={8} label="Loading budget lines" />}</DrawerBody>;
 }
 
+/** What is wrong with each line, by its key. */
+function check(rows: Draft[]): Record<string, string> {
+  const e: Record<string, string> = {};
+  for (const r of rows) {
+    const c = dollarsToCents(r.amount);
+    if (!r.accountId) e[r.key] = 'Pick a category.';
+    else if (c === null || Number.isNaN(c)) e[r.key] = 'Enter an amount, like 500.00.';
+    else if (rows.some((other) => other !== r && other.accountId === r.accountId && (other.fundId === r.fundId || !other.fundId || !r.fundId))) e[r.key] = "An all-funds line can't sit next to a fund-specific line for the same category, or duplicate its category and fund.";
+  }
+  return e;
+}
+
 /** The whole fiscal year at once (PUT replaces every line). */
 function BudgetEditor({ data, lookups, onSaved }: { data: BudgetsResponse; lookups: LookupsResponse; onSaved: () => void }) {
   const [saved, setSaved] = useState<Draft[]>(() => data.lines.map(toDraft));
@@ -186,6 +198,9 @@ function BudgetEditor({ data, lookups, onSaved }: { data: BudgetsResponse; looku
   const edit = (next: Draft[]) => {
     setRows(next);
     setNotice(null);
+    // A line that was refused loses its mark once it is right or removed; new ones wait for Save.
+    const now = check(next);
+    setErrors((e) => Object.fromEntries(Object.keys(e).flatMap((k) => (now[k] ? [[k, now[k]]] : []))));
   };
   const set = (key: string, patch: Partial<Draft>) => edit(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const total = rows.reduce((s, r) => s + (dollarsToCents(r.amount) || 0), 0);
@@ -193,13 +208,7 @@ function BudgetEditor({ data, lookups, onSaved }: { data: BudgetsResponse; looku
   const { close } = useDrawerForm(dirty, busy);
 
   const save = async () => {
-    const e: Record<string, string> = {};
-    for (const r of rows) {
-      const c = dollarsToCents(r.amount);
-      if (!r.accountId) e[r.key] = 'Pick a category.';
-      else if (c === null || Number.isNaN(c)) e[r.key] = 'Enter an amount, like 500.00.';
-      else if (rows.some((other) => other !== r && other.accountId === r.accountId && (other.fundId === r.fundId || !other.fundId || !r.fundId))) e[r.key] = "An all-funds line can't sit next to a fund-specific line for the same category, or duplicate its category and fund.";
-    }
+    const e = check(rows);
     setErrors(e);
     if (Object.keys(e).length) {
       const first = rows.findIndex((r) => e[r.key]);

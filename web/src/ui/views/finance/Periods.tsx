@@ -4,6 +4,7 @@ import { api } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
 import { fmtDate, pacificDate } from '../../../lib/format';
 import { Badge, DataTable } from '../../components/kit';
+import { Failed } from '../../components/panel';
 import { StatRow } from '../../components/StatRow';
 import { Async, Empty, errorMessage, Loading, Notice } from '../../components/states';
 import { cap, Head } from './pieces';
@@ -15,14 +16,18 @@ export function Periods({ fiscalYear }: { fiscalYear: number }) {
   const state = useApi('periods');
   const today = pacificDate(new Date());
   const [busy, setBusy] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ tone: 'positive' | 'negative'; text: string } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  /** Why it failed, said in the year it was asked for (`create`: by that button). */
+  const [failed, setFailed] = useState<{ key: string; text: string } | null>(null);
   const run = async (key: string, fn: () => Promise<{ periods: FinancePeriod[] }>, done: string) => {
     setBusy(key);
+    setNotice(null);
+    setFailed(null);
     try {
       state.set(await fn());
-      setNotice({ tone: 'positive', text: done });
+      setNotice(done);
     } catch (e) {
-      setNotice({ tone: 'negative', text: errorMessage(e) });
+      setFailed({ key, text: errorMessage(e) });
     } finally {
       setBusy(null);
     }
@@ -68,7 +73,7 @@ export function Periods({ fiscalYear }: { fiscalYear: number }) {
           ]}
         />
       )}
-      {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
+      {notice && <Notice tone="positive">{notice}</Notice>}
       <Async state={state} loading={<Loading rows={6} label="Loading fiscal periods" />}>
         {(d) => {
           const years = d.periods.map((p) => p.fiscalYear);
@@ -93,11 +98,13 @@ export function Periods({ fiscalYear }: { fiscalYear: number }) {
                   </button>
                 </div>
               </div>
+              {failed?.key === 'create' && <Failed>{failed.text}</Failed>}
               {fys.map((fy) => {
                 const rows = d.periods.filter((p) => p.fiscalYear === fy);
                 return (
                   <section class="fin-section" key={fy} aria-labelledby={`fy-${fy}`}>
                     <Head id={`fy-${fy}`} title={`FY${fy}`} note={`Jul ${fy - 1} – Jun ${fy}`} />
+                    {failed && rows.some((p) => p.id === failed.key) && <Failed>{failed.text}</Failed>}
                     {rows.length === 0 ? (
                       <Empty title={`No periods for FY${fy}`}>Nothing can post to this year until its periods exist.</Empty>
                     ) : (
