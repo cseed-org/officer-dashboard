@@ -303,6 +303,18 @@ func discordSenders(s settings, log *slog.Logger) (notify.Notifier, *notify.Aler
 	return n, notify.NewAlerter(s.WebhookURL, log)
 }
 
+// cloudflareClient is where the Cloudflare token goes. Browser tests put a stand-in for D1 at
+// CLOUDFLARE_API_URL; a release build never sends anything there.
+func cloudflareClient(s settings, log *slog.Logger) *cloudflare.Client {
+	c := cloudflare.New(s.Cloudflare)
+	c.Log = log
+	if api.DevBuild && s.CloudflareURL != "" {
+		log.Warn("Cloudflare calls go to CLOUDFLARE_API_URL (dev build)", "url", s.CloudflareURL)
+		c.BaseURL = s.CloudflareURL
+	}
+	return c
+}
+
 // buildServer wires configuration into an api.Server.
 func buildServer(s settings, db *store.DB, log *slog.Logger) (*api.Server, error) {
 	mismatch, err := db.BootstrapOwner(context.Background(), s.BootstrapDirector, s.BootstrapOwnerName, time.Now().UnixMilli())
@@ -328,13 +340,7 @@ func buildServer(s settings, db *store.DB, log *slog.Logger) (*api.Server, error
 		return nil, err
 	}
 	logAccessMode(log, s, access)
-	cfClient := cloudflare.New(s.Cloudflare)
-	cfClient.Log = log
-	if api.DevBuild && s.CloudflareURL != "" {
-		// Browser tests put a stand-in for D1 here. The release binary never reads it.
-		log.Warn("Cloudflare calls go to CLOUDFLARE_API_URL (dev build)", "url", s.CloudflareURL)
-		cfClient.BaseURL = s.CloudflareURL
-	}
+	cfClient := cloudflareClient(s, log)
 	cfg := api.Config{
 		Setup:          api.SetupConfig{BootstrapOwner: s.BootstrapDirector != "", DiscordWebhook: s.WebhookURL != "", DocsURL: s.SetupDocsURL},
 		Access:         access,
