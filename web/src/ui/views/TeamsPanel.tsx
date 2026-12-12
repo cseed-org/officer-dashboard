@@ -333,7 +333,7 @@ export function TeamsPanel({ me, onChange, keepLast = true, ruled = false }: { m
               const rm = removing?.id === team.id ? removing : null;
               const held = team.permissions.length;
               return (
-                <SettingFold key={team.id} title={team.name} aside={`${plural(team.members, 'person', 'people')}, ${held ? plural(held, 'permission') : 'no extra permissions'}`} data-team={team.name} data-team-design={team.handlesDesign ? 'on' : 'off'}>
+                <SettingFold key={team.id} level={3} title={team.name} aside={`${plural(team.members, 'person', 'people')}, ${held ? plural(held, 'permission') : 'no extra permissions'}`} data-team={team.name} data-team-design={team.handlesDesign ? 'on' : 'off'}>
                   {permissionList(team)}
                   {canManage && <div class="sbtns">{actions(team, 'btn btn--small')}</div>}
                   {edit && renameForm(team, edit)}

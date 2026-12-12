@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useState } from 'preact/hooks';
+import { Hn } from '../components/Hn';
 import { Icon } from '../components/Icon';
 
 /** One setting: its name and a muted line on the left, its control on the right. */
@@ -54,11 +55,13 @@ export function CopyLine({ text, what, ...rest }: { text: string; what: string; 
  * look is Fold's (tidy.css); this one also takes a line under the name, the row's data and an
  * old address's id, and can start open. Closed, its contents keep what was typed.
  */
-export function SettingFold({ id, title, sub, aside, start = false, openOn, children, ...rest }: {
+export function SettingFold({ id, title, sub, aside, level = 4, start = false, openOn, children, ...rest }: {
   id?: string;
   title: ComponentChildren;
   sub?: ComponentChildren;
   aside?: ComponentChildren;
+  /** Its heading's level: 4 under a heading of the panel, 3 straight under the panel's title. */
+  level?: 3 | 4;
   start?: boolean;
   /** Opens it whenever this changes to something true: a form or a message appeared inside. */
   openOn?: unknown;
@@ -72,7 +75,7 @@ export function SettingFold({ id, title, sub, aside, start = false, openOn, chil
   }, [openOn]);
   return (
     <section class={`fold${open ? ' is-open' : ''}`} id={id} {...rest}>
-      <h4 class="fold-head">
+      <Hn level={level} class="fold-head">
         <button type="button" class="fold-btn" aria-expanded={open} aria-controls={body} onClick={() => setOpen(!open)}>
           <Icon name="chevronRight" size={14} />
           <span class="fold-name">
@@ -81,7 +84,7 @@ export function SettingFold({ id, title, sub, aside, start = false, openOn, chil
           </span>
           {aside && <span class="fold-summary">{aside}</span>}
         </button>
-      </h4>
+      </Hn>
       <div class="fold-wrap" id={body} inert={!open}>
         <div class="fold-body">
           <div class="fold-content">{children}</div>

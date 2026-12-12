@@ -106,7 +106,7 @@ export function DiscordPanel() {
         {topics.map((topic, i) => {
           const own = here.filter((m) => topicOf(m) === topic);
           return (
-            <SettingFold key={`${where}-${topic}`} title={topic} start={i === 0} aside={`${own.filter((m) => m.enabled).length} of ${own.length} on`} data-discord-topic={topic}>
+            <SettingFold key={`${where}-${topic}`} level={3} title={topic} start={i === 0} aside={`${own.filter((m) => m.enabled).length} of ${own.length} on`} data-discord-topic={topic}>
               <ul class="sl sl--tight">{own.map(row)}</ul>
             </SettingFold>
           );

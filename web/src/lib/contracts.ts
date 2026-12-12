@@ -1708,7 +1708,7 @@ export const SetupStatus = z.object({integrations: z.array(z.object({
 })), steps: z.array(SetupStep)});
 export type SetupStatus = z.infer<typeof SetupStatus>;
 
-/** The keys an owner can replace in Settings > Advanced. Discord sign-in, Cloudflare, SMTP and backup keys stay on the host. */
+/** The keys an owner can replace in Settings > Connections. Discord sign-in, Cloudflare, SMTP and backup keys stay on the host. */
 export const ConnectionName = z.enum(['discord-bot', 'discord-webhook', 'google-oauth', 'google-service-account']);
 export type ConnectionName = z.infer<typeof ConnectionName>;
 /** One value of a connection. `value` is null for every secret, saved or not: no route returns a secret. */
