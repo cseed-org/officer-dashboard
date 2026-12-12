@@ -43,7 +43,7 @@ for(const theme of ['light','dark'] as const) {
     const panel=page.locator('[data-calendar-invites]');
     await expect(panel).toBeVisible();
     await expect(panel.getByRole('radio')).toHaveCount(0);
-    await expect(page.locator('#officer-calendars')).toHaveCount(0);
+    await expect(page.locator('[data-panel="officer-calendars"], [data-officer-calendars]')).toHaveCount(0);
     expect((await page.request.put('/api/me/calendar',{data:{mode:'calendar'}})).status()).toBe(409);
     expect((await page.request.put('/api/me/calendar',{data:{mode:'invites'}})).status()).toBe(200);
     await panel.scrollIntoViewIfNeeded();
@@ -171,7 +171,7 @@ for(const theme of ['light','dark'] as const) {
       // Provisioning is deliberately disconnected; the table shows Creating until connected.
       await page.goto('/settings#officer-calendars');await settle(page);
       const list=page.locator('[data-officer-calendars]');await expect(list).toBeVisible();
-      const row=list.getByRole('row').filter({hasText:'Priya Shah'});
+      const row=list.getByRole('listitem').filter({hasText:'Priya Shah'});
       await expect(row).toContainText('CSEED calendar');
       await row.scrollIntoViewIfNeeded();await shot(page,'admin',info.project.use.viewport!.width,theme);
       await row.getByRole('button',{name:'Repair calendar for Priya Shah'}).click();

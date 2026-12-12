@@ -6,10 +6,13 @@ import { api } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import { SCOPE_HUE } from '../../lib/colors';
 import { fmtDate, fmtDateTime, relative } from '../../lib/format';
-import { Drawer } from '../components/Drawer';
+import { Drawer, useDrawerForm } from '../components/Drawer';
 import { Badge, describe, Field } from '../components/kit';
-import { DotLabel, RowMenu } from '../components/people';
+import { Icon } from '../components/Icon';
+import { DotLabel } from '../components/people';
 import { Async, Empty, errorMessage, Loading, Notice } from '../components/states';
+import { useSettingsStep } from '../settings/form';
+import { usePlace } from '../settings/place';
 
 const SCOPE_INFO: Record<ServiceTokenScope, string> = {
   'ingest:buildspace': 'post builder weekly check-ins (Discord bot)',
@@ -26,11 +29,16 @@ const tokenState = (t: ServiceToken) =>
       ? { tone: 'negative' as const, label: 'expired' }
       : { tone: 'positive' as const, label: 'active' };
 
-/** Service tokens: list with scope dot-labels and a ⋯ menu; create in a drawer; the secret once, in a copy panel. */
-export default function AdminTokensView({ creating, onCloseCreate }: { creating: boolean; onCloseCreate: () => void }) {
+/** Settings > Service tokens: each with its permissions; create in a drawer; the secret once, in a copy panel. */
+export default function AdminTokensView() {
+  const { create } = usePlace();
+  const [creating, setCreating] = useState(!!create);
+  const onCloseCreate = () => setCreating(false);
   const state = useApi('adminTokens');
   const [created, setCreated] = useState<{ id: string; name: string; plaintext: string } | null>(null);
   const [notice, setNotice] = useState<{ tone: 'positive' | 'negative'; text: string } | null>(null);
+  // The secret can't be shown again, so nothing closes the panel until the person says they have it.
+  useSettingsStep(created && { say: 'Copy the new token first. It isn’t shown again.', button: 'Done', done: () => setCreated(null) });
 
   const revoke = async (t: ServiceToken) => {
     if (!confirm(`Revoke “${t.name}”? Anything using it stops working immediately.`)) return;
@@ -46,7 +54,12 @@ export default function AdminTokensView({ creating, onCloseCreate }: { creating:
   };
 
   return (
-    <div class="stack stack--tight">
+    <div data-service-tokens>
+      <div class="sadd sadd--end">
+        <button type="button" class="btn btn--primary" data-admin-create onClick={() => setCreating(true)}>
+          <Icon name="plus" size={16} /> Create token
+        </button>
+      </div>
       {created && <NewSecret name={created.name} plaintext={created.plaintext} onDone={() => setCreated(null)} />}
       {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
       <Async state={state} loading={<Loading rows={3} label="Loading tokens" />}>
@@ -54,84 +67,58 @@ export default function AdminTokensView({ creating, onCloseCreate }: { creating:
           if (d.tokens.length === 0) return <Empty title="No service tokens">Create one when you set up the Luma scraper or the purchasing agent.</Empty>;
           const live = d.tokens.filter((t) => tokenState(t).label === 'active').length;
           return (
-            <div class="list-block">
-              <div class="toolbar list-toolbar">
-                <span class="toolbar-count">
-                  {live} active token{live === 1 ? '' : 's'}
-                  {d.tokens.length > live && <span class="muted"> · {d.tokens.length - live} revoked or expired</span>}
-                </span>
-              </div>
-              <div class="table-wrap">
-                <table class="dt dt--people" data-tokens>
-                  <caption class="visually-hidden">Service tokens</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">token</th>
-                      <th scope="col">permissions</th>
-                      <th scope="col" class="people-seen">last used</th>
-                      <th scope="col" class="people-seen">expires</th>
-                      <th scope="col" class="people-menu">
-                        <span class="visually-hidden">actions</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {d.tokens.map((t) => {
-                      const st = tokenState(t);
-                      return (
-                        <tr key={t.id} class={st.label === 'active' ? undefined : 'is-inactive'} data-token={t.name}>
-                          <td class="people-who-cell">
-                            <span class="people-who">
-                            <span class="people-text">
-                              <span class="cell-title">
-                                {t.name} <Badge tone={st.tone}>{st.label}</Badge>
-                              </span>
-                              <span class="cell-sub">
-                                <span class="mono">{t.prefix}…</span> · by {t.createdBy.name}, {fmtDate(t.createdAt)}
-                              </span>
-                            </span>
-                            </span>
-                          </td>
-                          <td class="people-role">
-                            <span class="dot-labels">
-                              {t.scopes.map((s) => (
-                                <DotLabel hue={SCOPE_HUE[s] ?? 'blue'} key={s}>
-                                  <span class="mono">{s}</span>
-                                </DotLabel>
-                              ))}
-                            </span>
-                          </td>
-                          <td class="people-seen">
-                            <span class="small muted" title={t.lastUsedAt ? fmtDateTime(t.lastUsedAt) : undefined}>
-                              {t.lastUsedAt ? relative(t.lastUsedAt) : 'never used'}
-                            </span>
-                          </td>
-                          <td class="people-seen">
-                            <span class="small muted">{t.expiresAt ? fmtDate(t.expiresAt) : 'never'}</span>
-                          </td>
-                          <td class="people-menu">
-                            <RowMenu label={`Actions for ${t.name}`} items={t.revokedAt ? [] : [{ label: 'revoke', danger: true, onSelect: () => void revoke(t) }]} />
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            <>
+              <ul class="sl" aria-label="Service tokens" data-tokens>
+                {d.tokens.map((t) => {
+                  const st = tokenState(t);
+                  return (
+                    <li key={t.id} class={st.label === 'active' ? undefined : 'is-inactive'} data-token={t.name}>
+                      <span class="sl-m">
+                        <b>
+                          {t.name} <Badge tone={st.tone}>{st.label[0]!.toUpperCase() + st.label.slice(1)}</Badge>
+                        </b>
+                        <span class="dot-labels">
+                          {t.scopes.map((s) => (
+                            <DotLabel hue={SCOPE_HUE[s] ?? 'blue'} key={s}>
+                              <span class="mono">{s}</span>
+                            </DotLabel>
+                          ))}
+                        </span>
+                        <span>
+                          <span class="mono">{t.prefix}…</span> created by {t.createdBy.name}, {fmtDate(t.createdAt)}
+                        </span>
+                      </span>
+                      <span class="sl-t">
+                        <span title={t.lastUsedAt ? fmtDateTime(t.lastUsedAt) : undefined}>{t.lastUsedAt ? `Used ${relative(t.lastUsedAt)}` : 'Never used'}</span>
+                        <br />
+                        {t.expiresAt ? `Expires ${fmtDate(t.expiresAt)}` : 'Never expires'}
+                      </span>
+                      {!t.revokedAt && (
+                        <button type="button" class="btn btn--small btn--danger" aria-label={`Revoke ${t.name}`} onClick={() => void revoke(t)}>
+                          Revoke
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              <p class="snote">
+                {live} active token{live === 1 ? '' : 's'}
+                {d.tokens.length > live && `, ${d.tokens.length - live} revoked or expired`}. A token is shown once, when you create it.
+              </p>
+            </>
           );
         }}
       </Async>
 
       <Drawer
-        id="create-token" open={creating} title="create a service token"
+        id="create-token" open={creating} title="Create a service token"
         onClose={() => {
           onCloseCreate();
           if (created) document.getElementById('secret-h')?.focus();
         }}
       >
         <CreateToken
-          onCancel={onCloseCreate}
           onCreated={(t, plaintext) => {
             if (state.status === 'ready') state.set({ tokens: [t, ...state.data.tokens] });
             setCreated({ id: t.id, name: t.name, plaintext });
@@ -150,9 +137,9 @@ function NewSecret({ name, plaintext, onDone }: { name: string; plaintext: strin
   return (
     <section class="secret-panel" aria-labelledby="secret-h" role="alert">
       <div class="secret-panel-head">
-        <h2 id="secret-h" tabIndex={-1}>
-          copy “{name}” now
-        </h2>
+        <h3 id="secret-h" tabIndex={-1}>
+          Copy “{name}” now
+        </h3>
         <p class="small muted flush">This is the only time the token is shown. Store it in the agent’s secrets; CSEED keeps only a hash.</p>
       </div>
       <div class="secret">
@@ -169,23 +156,24 @@ function NewSecret({ name, plaintext, onDone }: { name: string; plaintext: strin
             }
           }}
         >
-          {copied ? 'copied ✓' : 'copy'}
+          {copied ? 'Copied' : 'Copy'}
         </button>
         <button type="button" class="btn" onClick={onDone}>
-          done
+          Done
         </button>
       </div>
     </section>
   );
 }
 
-function CreateToken({ onCreated, onCancel }: { onCreated: (t: ServiceToken, plaintext: string) => void; onCancel: () => void }) {
+function CreateToken({ onCreated }: { onCreated: (t: ServiceToken, plaintext: string) => void }) {
   const [name, setName] = useState('');
   const [scopes, setScopes] = useState<ServiceTokenScope[]>([]);
   const [expires, setExpires] = useState('90');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const { close } = useDrawerForm(name !== '' || scopes.length > 0 || expires !== '90', busy);
   return (
     <form
       class="form form--stack"
@@ -217,11 +205,11 @@ function CreateToken({ onCreated, onCancel }: { onCreated: (t: ServiceToken, pla
         }
       }}
     >
-      <Field id="tk-name" label="name" error={errors.name} hint="What will use it, e.g. Luma scraper (Pi).">
+      <Field id="tk-name" label="Name" error={errors.name} hint="What will use it, e.g. Luma scraper (Pi).">
         <input class="input" {...describe('tk-name', errors.name, true)} value={name} maxLength={100} onInput={(e) => setName(e.currentTarget.value)} />
       </Field>
       <fieldset class={`fieldset${errors.scopes ? ' field--error' : ''}`} aria-describedby={errors.scopes ? 'tk-scopes-error' : undefined}>
-        <legend class="field-label">permissions</legend>
+        <legend class="field-label">Permissions</legend>
         {SERVICE_TOKEN_SCOPES.map((s) => (
           <label class="check" key={s}>
             <input type="checkbox" checked={scopes.includes(s)} onChange={(e) => setScopes(e.currentTarget.checked ? [...scopes, s] : scopes.filter((x) => x !== s))} />
@@ -239,21 +227,21 @@ function CreateToken({ onCreated, onCancel }: { onCreated: (t: ServiceToken, pla
           </p>
         )}
       </fieldset>
-      <Field id="tk-exp" label="expires">
+      <Field id="tk-exp" label="Expires">
         <select class="select" id="tk-exp" value={expires} onChange={(e) => setExpires(e.currentTarget.value)}>
-          <option value="30">in 30 days</option>
-          <option value="90">in 90 days</option>
-          <option value="365">in a year</option>
-          <option value="never">never</option>
+          <option value="30">In 30 days</option>
+          <option value="90">In 90 days</option>
+          <option value="365">In a year</option>
+          <option value="never">Never</option>
         </select>
       </Field>
       {error && <Notice tone="negative">{error}</Notice>}
       <div class="form-actions">
         <button type="submit" class="btn btn--primary" disabled={busy}>
-          {busy ? 'creating…' : 'create token'}
+          {busy ? 'Creating…' : 'Create token'}
         </button>
-        <button type="button" class="btn btn--text" onClick={onCancel}>
-          cancel
+        <button type="button" class="btn btn--text" onClick={close} disabled={busy}>
+          Cancel
         </button>
       </div>
     </form>

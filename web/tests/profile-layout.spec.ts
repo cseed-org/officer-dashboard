@@ -5,14 +5,15 @@ import { devLoginSkipTour, overflow, settle, useTheme } from './helpers';
 const baseline = process.env.PROFILE_LAYOUT_BASELINE === '1';
 const shots = process.env.PROFILE_LAYOUT_SHOTS;
 
-async function check(page: Page, scope: Locator, name: string, theme: string) {
+/** `tall`: the height of a control from tablet up. Settings is a compact pop-up (36px); phones always get 44px. */
+async function check(page: Page, scope: Locator, name: string, theme: string, tall = 40) {
   await expect(scope).toBeVisible();
   // Drawers slide in; measure and shoot once they have stopped moving.
   await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
   if (shots) await page.screenshot({ path: `${shots}/${name}-${page.viewportSize()!.width}-${theme}.png`, fullPage: true });
   if (baseline) return;
   expect(await overflow(page)).toEqual([]);
-  const expectedHeight = page.viewportSize()!.width < 768 ? 44 : 40;
+  const expectedHeight = page.viewportSize()!.width < 768 ? 44 : tall;
   for (const control of await scope.locator('input.input:visible, select.select:visible').all()) {
     const box = await control.boundingBox();
     expect(box!.height).toBe(expectedHeight);
@@ -31,16 +32,17 @@ for (const theme of ['light', 'dark'] as const) {
     await page.goto('/settings#profile');
     await settle(page);
     const profile = page.locator('[data-profile-form]');
-    if (!(await profile.locator('details').evaluate((el) => (el as HTMLDetailsElement).open))) await profile.locator('summary').click();
-    await check(page, profile, 'settings-profile', theme);
+    await check(page, profile, 'settings-profile', theme, 36);
     if (!baseline) {
       const height = (await page.locator('#pf-phone').boundingBox())!.height;
       await profile.locator('[data-team-option]:not(:disabled)').last().click();
       expect((await page.locator('#pf-phone').boundingBox())!.height).toBe(height);
       await expect(profile.locator('#pf-linkedin')).toBeVisible();
       if (page.viewportSize()!.width >= 768) {
-        for (const id of ['pronouns', 'gradDate']) expect((await profile.locator(`#pf-${id}`).boundingBox())!.width).toBeLessThanOrEqual(200);
-        expect((await profile.locator('#pf-phone').boundingBox())!.width).toBeLessThanOrEqual(280);
+        // The pop-up's column is narrow, so its fields sit two to a row, each half of it.
+        const [name, pronouns] = await Promise.all(['preferredName', 'pronouns'].map(async (id) => (await profile.locator(`#pf-${id}`).boundingBox())!));
+        expect(Math.abs(name!.y - pronouns!.y)).toBeLessThan(2);
+        for (const id of ['pronouns', 'gradDate', 'phone']) expect((await profile.locator(`#pf-${id}`).boundingBox())!.width).toBeLessThanOrEqual(330);
       }
     }
 

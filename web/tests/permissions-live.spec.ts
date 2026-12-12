@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Team } from '../src/lib/contracts';
+import { openSection, settingsDialog } from './settings-helpers';
 import { devSignIn, openDialog, ownerLoginAvailable, settle } from './helpers';
 
 test('team permission grants and revocations reach an open tab', async ({ browser, baseURL }, info) => {
@@ -29,13 +30,13 @@ test('team permission grants and revocations reach an open tab', async ({ browse
       await setPermission(owner, true);
       await owner.reload();
     }
-    await devSignIn(officer, { user: 'user-priya' }, '/officers?tab=audit');
+    await devSignIn(officer, { user: 'user-priya' }, '/settings#audit-log');
     await settle(officer);
-    const audit = officer.getByRole('tab', { name: 'Audit log', exact: true });
+    const audit = settingsDialog(officer).locator('.st-list [data-panel="audit-log"]');
     await expect(audit).toBeVisible();
 
     const row = owner.locator('[data-team="Events"]');
-    await row.locator('summary').click();
+    await openSection(owner, 'Events');
     const permission = row.getByRole('switch', { name: 'Events: Audit log and tokens', exact: true });
     const change = async (grant: boolean) => {
       const response = owner.waitForResponse((r) => new URL(r.url()).pathname === path && r.request().method() === (grant ? 'PUT' : 'DELETE'));
@@ -50,8 +51,10 @@ test('team permission grants and revocations reach an open tab', async ({ browse
       await refresh();
       await expect(audit).toHaveCount(0, { timeout: 1_000 });
     }).toPass({ timeout: 20_000 });
-    await expect(officer.locator('[data-directory]')).toBeVisible();
-    await expect(officer.locator('[data-permissions-changed]')).toContainText('Your permissions changed');
+    // The panel they were reading is gone with it; Settings stays open on one they have.
+    await expect(officer.locator('[data-audit]')).toHaveCount(0);
+    await expect(officer.locator('[data-settings-panel="profile"]')).toBeVisible();
+    await expect(settingsDialog(officer).locator('[data-permissions-changed]')).toContainText('Your permissions changed');
 
     await change(true);
     await expect(async () => {

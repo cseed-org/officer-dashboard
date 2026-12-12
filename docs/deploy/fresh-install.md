@@ -617,7 +617,7 @@ an error. The paragraph only says that backups begin when the stack starts in st
 | The backup client ID and client secret | Get a restore past Cloudflare Access on the backup hostname |
 | The backup address (`https://backups.<your domain>`) | Where the backups are fetched from |
 | The token sealing key (`secrets/app/token-sealing-key`) | Opens the Google sign-ins stored in the database. Without it, a restored database keeps them only until each is connected again |
-| The keys saved in the dashboard (`secrets/app-managed`) | Keys an owner pasted in **Settings** → **Advanced** → **Connections**. They are files on the host, so no backup holds them: bring them with `scripts/setup export` and `import`, or paste them again |
+| The keys saved in the dashboard (`secrets/app-managed`) | Keys an owner pasted in **Settings** → **Connections**. They are files on the host, so no backup holds them: bring them with `scripts/setup export` and `import`, or paste them again |
 
 The first four bring back the data. The dashboard itself is reinstalled with this guide.
 
@@ -725,13 +725,13 @@ you passed Cloudflare with as your own school email, which is your sign-in email
 not type it. (An admin can later switch anyone but themself to their personal email with
 **Use personal email for sign-in**.) When step D
 wrote the sign-in sync's settings, the sync starts as a preview and adds nobody: the
-**Review** step and **Settings** → **Advanced** say that it is waiting, show who it would add,
+**Review** step and **Settings** → **Sign-in list** say that it is waiting, show who it would add,
 and have the button to start it. Only an owner, or an officer with **Approve sign-in changes**, can. Until you start it, an invitation
 still saves, and the page says the invited person will not get a sign-in code yet.
 
 Then you fill in your own profile. Until you finish step 3, nobody can be invited or
 added. Everything you entered can be changed later in **Settings**, by owners and
-officers with **Organization settings**. **Settings** → **Advanced** (`/settings#advanced`) shows the install checklist again at any
+officers with **Organization settings**. **Settings** → **Install steps** (`/settings#install-steps`) shows the install checklist again at any
 time, with the command for each step that does not look done.
 
 *If the link expired or you closed the page,* run the command again for a new link.
@@ -812,7 +812,7 @@ expires.
    ```
 4. **Do the [restore drill](upgrade-existing.md#monthly-restore-drill) once.** A backup
    you have never restored is a hope, not a backup.
-5. **Connect Google services** from **Settings** → **Advanced**, if you use them
+5. **Connect Google services** from **Settings** → **Google accounts**, if you use them
    ([step 7](#7-sign-in-and-connect-services)).
 6. If step D printed `missing` for the second token, the dashboard does not yet keep
    the officers' Cloudflare sign-in emails in step with its own officers list: create
@@ -1126,7 +1126,7 @@ ID matches `BOOTSTRAP_OWNER_DISCORD_ID`. That account becomes the initial owner
 only while no owner exists. For problems, see
 [ownership and recovery](../roles-and-permissions.md#dashboard-ownership-and-recovery).
 
-Open **Settings** → **Advanced** as the owner to see integration status and connect Google services.
+Open **Settings** → **Connections** as the owner to see integration status, and **Google accounts** to connect Google services.
 Follow [Google setup](google.md) and
 [Google Shared Drive setup](../deployment.md#file-storage-the-google-shared-drive-person-only-setup)
 for invites, file uploads, and the independent Drive backup copy. Optional

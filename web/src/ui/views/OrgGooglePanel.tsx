@@ -1,9 +1,11 @@
-import { GoogleRedirectURI } from '../components/GoogleRedirectURI';
 import { useEffect, useState } from 'preact/hooks';
 import { api, endpointUrl } from '../../lib/api/client';
 import type { OrgGoogleStatus } from '../../lib/contracts';
+import { fmtDateTime, fmtTime } from '../../lib/format';
 import { Drawer } from '../components/Drawer';
 import { errorMessage } from '../components/states';
+import { SettingRow } from '../settings/parts';
+import { NeedsClient } from './DrivePanel';
 
 /** `?orgGoogle=` after Google consent returns (server/internal/api/orgcal_oauth.go). */
 const RESULT: Record<string, { tone: 'positive' | 'negative' | 'info'; text: string }> = {
@@ -14,11 +16,11 @@ const RESULT: Record<string, { tone: 'positive' | 'negative' | 'info'; text: str
 };
 
 /**
- * Owner's card for the organization's Google account (plan decision 1): connect the
+ * Settings > Google accounts > Club calendar, the organization's Google account (plan decision 1): connect the
  * dedicated org Gmail once; the dashboard then owns the Internal, External, Weekly Programs and
  * Events calendars in it. Connect and Reconnect are navigations to Google consent, not fetches.
  */
-export function OrgGooglePanel() {
+export function OrgGooglePanel({ onStatus }: { onStatus: (st: OrgGoogleStatus) => void }) {
   const [st, setSt] = useState<OrgGoogleStatus | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [confirming, setConfirming] = useState(false);
@@ -38,6 +40,9 @@ export function OrgGooglePanel() {
     api('orgGoogleStatus').then(setSt, setError);
   };
   useEffect(load, []);
+  useEffect(() => {
+    if (st) onStatus(st);
+  }, [st]);
 
   const connectHref = endpointUrl('orgGoogleConnect');
 
@@ -67,46 +72,46 @@ export function OrgGooglePanel() {
     );
   } else if (!st) {
     body = <div class="skel skel--row" aria-busy="true" />;
-  } else if (!st.configured) {
-    body = (
-      <div class="stack stack--tight" data-org-google="not-configured">
-        {st.connected ? (
-          <>
-            <p class="notice notice--attention">
-              Connected as <strong data-org-google-email>{st.email}</strong>, but Google Calendar OAuth isn’t configured any more, so nothing syncs.
-            </p>
-            <div class="action-row">
-              <button type="button" class="btn" onClick={() => setConfirming(true)} disabled={busy} data-org-google-disconnect>
-                Disconnect
-              </button>
-            </div>
-          </>
-        ) : (
-          <p class="notice notice--attention">Google Calendar OAuth isn’t configured, so the org account can’t be connected yet.</p>
-        )}
-        <p class="field-hint" style={{ overflowWrap: 'anywhere' }}>
-          An owner sets <code>GOOGLE_OAUTH_CLIENT_ID</code> and <code>GOOGLE_OAUTH_CLIENT_SECRET</code> (the same Google OAuth client as officers’ calendar sync).
-        </p>
-      </div>
-    );
   } else {
     const trouble = st.needsReconnect || !!st.lastSyncError;
+    const stopped = st.connected && !st.configured;
     body = (
-      <div class="stack stack--tight" data-org-google={trouble ? 'needs-attention' : st.connected ? 'connected' : 'not-connected'}>
-        {st.connected ? (
-          <p class={`notice${trouble ? '' : ' notice--positive'}`}>
-            Connected as <strong data-org-google-email>{st.email}</strong>. Internal and External meetings, Weekly Programs and Events sync to its four calendars,
-            and Google sends their invitations from this account.
-          </p>
-        ) : (
-          <p class="notice">
-            Not connected. Meetings are saved on the dashboard and sync once the organization’s Google account is connected. Use the dedicated org Gmail, not a
-            personal account: the dashboard creates and owns four calendars in it.
+      <div class="stack stack--tight" data-org-google={!st.configured ? 'not-configured' : trouble ? 'needs-attention' : st.connected ? 'connected' : 'not-connected'}>
+        <SettingRow
+          title={st.connected ? <span data-org-google-email>{st.email}</span> : 'Not connected'}
+          sub={
+            st.connected ? (
+              <>
+                Meetings, weekly programs and events sync to its four calendars, and invitations come from it.
+                {st.configured && <LiveUpdates st={st} />}
+              </>
+            ) : (
+              <>
+                Meetings are saved here, and sync once the club’s own Gmail is connected. Don’t use a personal account: the dashboard makes four calendars in it.
+                {!st.configured && <NeedsClient />}
+              </>
+            )
+          }
+        >
+          {st.configured && (!st.connected || trouble) && (
+            <a class="btn btn--small" href={connectHref} data-reload data-org-google-connect aria-label={st.connected ? 'Reconnect the club calendar' : 'Connect the club calendar'}>
+              {st.connected ? 'Reconnect' : 'Connect'}
+            </a>
+          )}
+          {st.connected && (
+            <button type="button" class="btn btn--small btn--danger" onClick={() => setConfirming(true)} disabled={busy} data-org-google-disconnect aria-label="Disconnect the club calendar">
+              Disconnect
+            </button>
+          )}
+        </SettingRow>
+        {stopped && (
+          <p class="notice notice--attention" role="status">
+            The Google OAuth client isn’t configured any more, so nothing syncs.<NeedsClient />
           </p>
         )}
-        {trouble && (
+        {st.configured && trouble && (
           <p class="notice notice--attention" role="status" data-org-google-warning>
-            {st.needsReconnect ? 'Google revoked access to the org account. Reconnect to resume syncing.' : 'The last sync with Google failed.'}
+            {st.needsReconnect ? 'Google revoked access to the account. Reconnect to resume syncing.' : 'The last sync with Google failed.'}
             {st.lastSyncError && (
               <>
                 {' '}
@@ -115,20 +120,7 @@ export function OrgGooglePanel() {
             )}
           </p>
         )}
-        {st.connected && <LiveUpdates st={st} />}
-        <div class="action-row">
-          {(!st.connected || trouble) && (
-            <a class={`btn${!st.connected || st.needsReconnect ? ' btn--primary' : ''}`} href={connectHref} data-reload data-org-google-connect>
-              {st.connected ? 'Reconnect Google' : 'Connect org Google account'}
-            </a>
-          )}
-          {st.connected && (
-            <button type="button" class="btn" onClick={() => setConfirming(true)} disabled={busy} data-org-google-disconnect>
-              Disconnect
-            </button>
-          )}
-        </div>
-        {!st.connected && <p class="field-hint">Consent opens on Google and returns here.</p>}
+        {st.configured && st.connected && <LiveTrouble st={st} />}
       </div>
     );
   }
@@ -136,7 +128,6 @@ export function OrgGooglePanel() {
   return (
     <div class="stack" data-org-google-panel>
       {body}
-      {st && <GoogleRedirectURI uri={st.redirectUri} />}
       {note && (
         <p class={`notice notice--${note.tone}`} role="status" data-org-google-note>
           {note.text}
@@ -163,33 +154,34 @@ export function OrgGooglePanel() {
 }
 
 const PUSH_REASON: Record<NonNullable<OrgGoogleStatus['push']['reason']>, string> = {
-  off: 'Live updates are off (ORG_CALENDAR_PUSH=off). Changes made in Google show up within five minutes.',
-  local: 'Live updates need a public https address, so this dashboard checks Google every five minutes instead.',
-  failing: 'Google refused the live-update channel. Changes made in Google still show up within five minutes; the dashboard keeps retrying.',
+  off: 'Live updates are off, so changes made in Google show up within five minutes.',
+  local: 'Live updates need a public https address, so changes made in Google show up within five minutes.',
+  failing: 'Google refused live updates. Changes made in Google still show up within five minutes, and the dashboard keeps trying.',
   unverified_domain:
     'Google wants this dashboard’s hostname verified before it sends live updates (“Unauthorized WebHook callback channel”). Changes still show up within five minutes. See the Google setup guide, “Live updates”.',
 };
+const FAULTS = new Set(['failing', 'unverified_domain']);
 
-/** Push channel state: whether Google tells the dashboard about changes as they happen. */
-function LiveUpdates({ st }: { st: OrgGoogleStatus }) {
-  const { push, quotaLimitedUntil } = st;
+/** Whether Google tells the dashboard about changes as they happen, in the row's own line. */
+function LiveUpdates({ st: { push } }: { st: OrgGoogleStatus }) {
+  if (push.reason) return FAULTS.has(push.reason) ? null : <span data-org-google-push={push.reason}> {PUSH_REASON[push.reason]}</span>;
+  if (!push.channels.length) return <span data-org-google-push="starting"> Live updates are starting.</span>;
   const last = push.channels.reduce<number | null>((m, c) => (c.lastMessageAt && (!m || c.lastMessageAt > m) ? c.lastMessageAt : m), null);
+  return <span data-org-google-push="live"> Live updates are on{last && `, the last one ${fmtDateTime(new Date(last).toISOString())}`}.</span>;
+}
+
+/** What keeps changes waiting, as notices under the row. */
+function LiveTrouble({ st: { push, quotaLimitedUntil } }: { st: OrgGoogleStatus }) {
   return (
     <>
-      {push.reason ? (
-        <p class={`notice${push.reason === 'failing' || push.reason === 'unverified_domain' ? ' notice--attention' : ''}`} data-org-google-push={push.reason}>
+      {push.reason && FAULTS.has(push.reason) && (
+        <p class="notice notice--attention" data-org-google-push={push.reason}>
           {PUSH_REASON[push.reason]}
-        </p>
-      ) : (
-        <p class="field-hint" data-org-google-push={push.channels.length ? 'live' : 'starting'}>
-          {push.channels.length
-            ? `Live updates on: Google tells the dashboard about changes as they happen${last ? ` (last ${new Date(last).toLocaleString()})` : ''}.`
-            : 'Live updates are starting.'}
         </p>
       )}
       {quotaLimitedUntil && (
         <p class="notice notice--attention" role="status" data-org-google-quota>
-          Google’s calendar usage limits were reached. Changes wait until {new Date(quotaLimitedUntil).toLocaleTimeString()} and then go out.
+          Google’s calendar usage limits were reached. Changes wait until {fmtTime(new Date(quotaLimitedUntil).toISOString())} and then go out.
         </p>
       )}
     </>

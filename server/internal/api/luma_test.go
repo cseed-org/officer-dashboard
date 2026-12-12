@@ -45,7 +45,7 @@ func lumaEnv(t *testing.T, mutate ...func(*Config)) (*testEnv, *lumamock.Server,
 
 const lumaSettingsPath = "/api/settings/luma"
 
-// Settings → Integrations → Luma needs Manage connections; the key is saved as a file and
+// Settings → Luma needs Manage connections; the key is saved as a file and
 // never sent back or written to the audit log.
 func TestLumaSettingsAndKey(t *testing.T) {
 	e, _, dir := lumaEnv(t)

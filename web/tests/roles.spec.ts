@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { settingsDialog, settingsPanel } from './settings-helpers';
 import { devLoginSkipTour, settle } from './helpers';
 
 test("an officer can't see Admin", async ({ page }, info) => {
@@ -15,9 +16,10 @@ test("an officer can't see Admin", async ({ page }, info) => {
 
   await page.goto('/admin');
   await settle(page);
-  await expect(page).toHaveURL(/\/officers\?tab=access$/);
-  await expect(page.locator('[data-directory]')).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Access', exact: true })).toHaveCount(0);
+  await expect(page).toHaveURL(/\/settings#accounts$/);
+  // Settings says why, on a panel they have; none of Admin is in their list.
+  await expect(settingsPanel(page, 'profile').locator('[data-settings-missing="accounts"]')).toBeVisible();
+  for (const id of ['accounts', 'sign-in-list', 'service-tokens', 'audit-log']) await expect(settingsDialog(page).locator(`.st-list [data-panel="${id}"]`)).toHaveCount(0);
 
   // Director-only finance views are absent too.
   await page.goto('/finance');

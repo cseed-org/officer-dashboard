@@ -7,6 +7,7 @@ import { isEmail, isGradMonth, isLinkedIn, PROFILE_MAX } from '../../lib/profile
 import { OWN_SIGN_IN_EMAIL_NOTE, OWN_SIGN_IN_EMAIL_UNSET, OWNER_SIGN_IN_EMAIL_NOTE, OWNER_SIGN_IN_EMAIL_UNSET } from '../../lib/accessEmail';
 import { useMe } from '../../lib/session';
 import { teamAssignmentReason } from '../../lib/teamPermissions';
+import { useSettingsForm } from '../settings/form';
 import { sameTeamIds, teamNames, TeamPicker, focusTeamPicker } from '../components/TeamPicker';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -109,7 +110,6 @@ export function ProfileForm({
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [moreOpen, setMoreOpen] = useState(() => OPTIONAL.some((k) => !!initial(data.profile, data.emails)[k]));
-  const form = useRef<HTMLFormElement>(null);
   const needsSubteam = !data.subteamLocked;
   const startTeams = () => (data.profile?.subteams.length ? data.profile.subteams : data.defaultSubteams).map((t) => t.id);
   const [teamIds, setTeamIds] = useState<string[]>(startTeams);
@@ -139,6 +139,10 @@ export function ProfileForm({
     setTeamIds((ids) => ids.filter((id) => !drop.includes(id)));
     setTeamNote(unassignable.map((team) => `Unticked ${team.name}: ${teamBlocked(team)}`).join(' '));
   }, [unassignableKey]);
+
+  const dirty = () => (Object.keys(v) as (keyof Values)[]).some((k) => v[k].trim() !== savedValues.current[k].trim()) || !sameTeamIds(teamIds, savedTeams.current);
+  const { bar, props: formProps } = useSettingsForm(dirty(), busy);
+  const form = formProps.ref;
 
   const set = (k: keyof Values) => (e: Event) => {
     const val = (e.target as HTMLInputElement).value;
@@ -202,7 +206,6 @@ export function ProfileForm({
       setBusy(false);
     }
   };
-  const dirty = () => (Object.keys(v) as (keyof Values)[]).some((k) => v[k].trim() !== savedValues.current[k].trim()) || !sameTeamIds(teamIds, savedTeams.current);
   useImperativeHandle(handle as Ref<ProfileFormHandle>, () => ({ submit, dirty }), [v, teamIds, needsSubteam, section]);
 
   const desc = (id: string, hint = false) => {
@@ -277,7 +280,7 @@ export function ProfileForm({
 
   return (
     <form
-      ref={form}
+      {...formProps}
       class={brand ? 'onb-form' : 'stack'}
       noValidate
       data-profile-form
@@ -372,6 +375,19 @@ export function ProfileForm({
             {roleFields}
           </div>
         </>
+      ) : bar ? (
+        <div class="form-section">
+          <h3>About you</h3>
+          <div class="form-row">
+            {text('preferredName', 'Preferred name', 'text', 'nickname')}
+            {text('pronouns', 'Pronouns')}
+            {text('title', 'Title', 'text', 'organization-title')}
+            {graduationField}
+            {text('schoolEmail', 'School email', 'email', 'email')}
+            {text('personalEmail', 'Personal email', 'email', 'email')}
+            {text('linkedin', 'LinkedIn', 'url', 'url')}
+          </div>
+        </div>
       ) : (
         <details open={moreOpen} onToggle={(e) => setMoreOpen((e.target as HTMLDetailsElement).open)}>
           <summary>More about you (optional)</summary>
@@ -397,7 +413,7 @@ export function ProfileForm({
           </div>
         </details>
       )}
-      <p class="field-hint" hidden={!!section && section !== 'basics'}>
+      <p class="field-hint" hidden={(!!section && section !== 'basics') || (bar && needsSubteam)}>
         {needsSubteam || !subteamName ? 'Name and Discord come from your account.' : `Name, Discord and teams (${subteamName}) come from your invitation or an officer who can edit your profile.`}
       </p>
       {formError && (
@@ -405,7 +421,7 @@ export function ProfileForm({
           {formError}
         </p>
       )}
-      {showSave && (
+      {showSave && !bar && (
         <div class="action-row">
           <button class="btn btn--primary" type="submit" disabled={busy}>
             {busy ? 'Saving…' : 'Save profile'}

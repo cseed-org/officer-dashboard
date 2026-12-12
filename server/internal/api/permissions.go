@@ -95,7 +95,8 @@ func (c *Ctx) teamPermissionChange(grant bool) error {
 		if err := c.canGrantTeamPermission(q, permission); err != nil {
 			return err
 		}
-		if _, err := q.SubteamByID(ctx, id); err != nil {
+		team, err := q.SubteamByID(ctx, id)
+		if err != nil {
 			return teamError(err, store.SubteamUse{})
 		}
 		before, err := q.TeamPermissions(ctx, id)
@@ -113,7 +114,8 @@ func (c *Ctx) teamPermissionChange(grant bool) error {
 		if err != nil {
 			return err
 		}
-		return c.audit(ctx, q, "subteam.permissions_updated", "subteam", id, before, permissions)
+		return c.audit(ctx, q, "subteam.permissions_updated", "subteam", id,
+			map[string]any{"name": team.Name, "permissions": before}, map[string]any{"name": team.Name, "permissions": permissions})
 	})
 	if err != nil {
 		return err

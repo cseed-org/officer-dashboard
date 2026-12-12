@@ -181,7 +181,7 @@
   .wi-sheen {display:none;}
 }
 
-/* Settings › Advanced › Replay welcome intro (D-22, ReplayIntro.tsx): the shell's own logo hides while the
+/* Settings › Tour and intro › Replay welcome intro (D-22, ReplayIntro.tsx): the shell's own logo hides while the
    intro's logo stands in its exact box, and shows again in the frame the overlay goes. */
 .wi-replay :is(.topbar, .sidebar) :is(.wordmark-logo, .wordmark-mark) {visibility:hidden;}
 /* Once it plays, the light band stops (the phrase is melting). */

@@ -252,10 +252,28 @@ Opens over the page you are on; the page stays where it was.
 
 - The gear opens the last panel used; the profile name opens Profile. `Ctrl/Cmd + ,` opens it too.
 - Search covers panel names **and** the settings in them ("birthday", "waitlist", "SMTP"). A result opens the panel,
-  opens the closed section it is in, and marks the setting.
+  opens the closed section it is in, and marks the setting (a field, a button, a permission inside a team). Words
+  that only name an action in a menu, a list or a form ("deactivate", "token expiry") open the panel without a mark.
+  Panels where something starts with what was typed come first. "Sign out" is found too.
 - Esc: closes an open menu, then clears the search, then (phone) goes back to the list, then closes.
+- Back closes the pop-up and stays on the page; on a phone it goes from panel to list to closed. Closing it any other
+  way leaves nothing in the browser's history, and Forward opens it again. Opened by its address (`/settings#<id>`)
+  it has no page under it: closing goes to Home, and Back to where the person came from.
+- A pop-up open inside Settings (Add officer, Create token, a question before removing something) comes first: Back
+  closes only that one, and Settings stays where it was. With something typed in it, every way out of it asks
+  "Leave without saving?" there. While an account or a token is being created there is no way out until the answer.
+- A form with unsaved changes under another keeps its own protection: the one on top is asked first, then the one
+  under it.
 - Switches, theme and spacing save at once. Text fields show one bar, "You have unsaved changes", Discard and
-  Save. Leaving a changed panel keeps you there and points at the bar; nothing is lost or saved silently.
+  Save. Leaving a changed panel, Back included, keeps you there and points at the bar; nothing is lost or saved
+  silently. A new service token, shown once, holds the pop-up the same way until Done.
+- The Audit log says what happened in words, for every action the server writes (`ui/views/auditSentence.ts`;
+  `scripts/audit-actions.test.mjs` fails on one without a sentence). An action it doesn't know shows its own name.
+- The same thing by the same person several times in a row is one Audit log line with a count ("changed their
+  preferences 6 times"), which opens to show each. The Action filter lists the lines' words without the names.
+- The list fades at whichever end has more.
+- Connections starts with one line on whether keys can be changed there. The commands that allow it are in a closed
+  "Set up on the server" section.
 - The red dot on the gear and the count in the list replace today's `SettingsAttention` badge.
 - A group shows only when the person can use something in it. `/settings#<id>` links keep working and open the
   pop-up at that panel.
@@ -271,7 +289,7 @@ Opens over the page you are on; the page stays where it was.
 | Appearance | Theme and spacing | theme and density in `SettingsView` | everyone |
 | Notifications | Calendar invitations | `CalendarInvitesPanel` | everyone |
 | Organization | Club details | club default time zone from `TimezonePanel`; **new here:** name and location, which only `OrgSetupPage` can set today | `organization_settings` |
-| Organization | Teams | `TeamsPanel` | `manage_teams`; everyone can read it today |
+| Organization | Teams | `TeamsPanel` | `manage_teams`; or `admin`, with only the switches the server lets them change |
 | Organization | Club links | `ClubLinksPanel` | `organization_settings` |
 | Organization | Discord messages | `DiscordPanel` | `manage_connections` |
 | Organization | Luma | `LumaSettingsPanel` | `manage_connections` |
