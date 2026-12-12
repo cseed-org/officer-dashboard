@@ -89,7 +89,7 @@ test.describe('sidebar People folder', () => {
     else await expect(page.locator('[data-tour="sidebar-resize"]')).toBeVisible();
   });
 
-  test('icons-only rail: the three pages stack inline under the People icon', async ({ page }, info) => {
+  test('icons-only rail: the four pages stack inline under the People icon', async ({ page }, info) => {
     test.skip(info.project.name === 'phone', 'no rail on phones');
     await reset(page);
     await setRail(page);
@@ -100,9 +100,9 @@ test.describe('sidebar People folder', () => {
     const sb = (await page.locator('#sidebar').boundingBox())!;
     const t = (await toggle(page).boundingBox())!;
     const subs = panel(page).locator('a');
-    await expect(subs).toHaveCount(3);
+    await expect(subs).toHaveCount(4);
     let prev = t.y;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       await expect(subs.nth(i)).toBeVisible();
       const b = (await subs.nth(i).boundingBox())!;
       expect(b.x).toBeGreaterThanOrEqual(sb.x);
@@ -117,7 +117,7 @@ test.describe('sidebar People folder', () => {
     await expect(subs.first()).toBeHidden();
     await toggle(page).click();
     await expect(subs.first()).toBeVisible();
-    await subs.nth(2).click();
+    await subs.nth(3).click();
     await expect(page).toHaveURL(/\/contacts/);
     await expect(page.locator('.nav-folder')).toHaveAttribute('data-current', '');
   });
@@ -180,7 +180,7 @@ test.describe('sidebar People folder', () => {
       const links = panel(page).locator('a');
       await expect(links.first()).toBeVisible();
       const s = (await page.locator('#sidebar').boundingBox())!;
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 4; i++) {
         const b = (await links.nth(i).boundingBox())!;
         expect(b.x + b.width).toBeLessThanOrEqual(s.x + s.width + 0.5);
       }
