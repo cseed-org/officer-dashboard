@@ -197,6 +197,14 @@ type Event struct {
 		FullAddress *string `json:"full_address"`
 	} `json:"geo_address_json"`
 	GuestCounts map[string]Count `json:"guest_counts"`
+	Hosts       []Host           `json:"hosts"`
+}
+
+// Host is one of an event's hosts.
+type Host struct {
+	ID    string  `json:"id"`
+	Email string  `json:"email"`
+	Name  *string `json:"name"`
 }
 
 // GetEvent is GET /v1/events/get.

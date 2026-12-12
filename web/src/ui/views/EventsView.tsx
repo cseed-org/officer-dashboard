@@ -261,7 +261,7 @@ export default function EventsView() {
           tiles={[
             { label: 'Upcoming', icon: 'clock', hue: 'blue', value: stats ? stats.upcoming : 0, sub: 'on the calendar', loading: loadingStats },
             { label: 'This month', icon: 'calendar', hue: 'teal', value: stats ? stats.thisMonth : 0, sub: monthLabel(monthOf(today)), loading: loadingStats },
-            { label: 'Attendees', icon: 'users', hue: 'violet', value: stats ? stats.attendees : 0, sub: 'checked in, all events', loading: loadingStats },
+            { label: 'Check-ins', icon: 'users', hue: 'violet', value: stats ? stats.attendees : 0, sub: 'all events', loading: loadingStats },
             { label: 'Drafts', icon: 'pen', hue: 'amber', value: stats ? stats.drafts : 0, sub: 'not published yet', loading: loadingStats },
           ]}
         />

@@ -25,6 +25,10 @@ host, restore drills and moving machines, see
 that backs up every hour backs up once a day afterwards. With automatic updates on, do it
 before a maintainer approves 0.19.0.
 
+**Updating to 1.0.0?** Just *before* it, take a backup by hand and keep it:
+see [the step for 1.0.0](#one-time-step-for-100-keep-a-backup-from-just-before). With
+automatic updates on, do it before a maintainer approves 1.0.0.
+
 ## How updates work
 
 The host never follows the newest code by itself. It runs one exact image, written in
@@ -186,6 +190,29 @@ was made between the two versions. Database changes only go forward: an older ve
 may not understand a database a newer one has changed. If you must go back across a
 database change, the safe route is a restore from a backup taken before the update
 ([Updates and recovery](upgrade-existing.md)), which loses what was entered since.
+
+## One-time step for 1.0.0: keep a backup from just before
+
+1.0.0 sorts the guests already stored into members and attendees, and joins rows that are
+the same person at the same event. When one Luma guest was stored under two addresses, the
+older row's address, earliest registration and check-in are kept, but not the name and
+approval status it had. Only a backup from before the update still has those.
+
+The updater takes one too, but reports its ID only when an update fails. So just before the
+update, take your own:
+
+```sh
+cd <install-dir>/server/deploy
+docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.yml \
+  run --rm --no-deps backup backup
+```
+
+It prints the snapshot ID. On the default schedule that snapshot is deleted after **48
+hours**. Before then, on the recovery workstation, restore it as in the
+[restore drill](upgrade-existing.md#monthly-restore-drill) with `--snapshot <ID>`, encrypt
+the result again with `age -r <your BACKUP_AGE_RECIPIENT>`, store the encrypted file with
+your other long-term copies, and delete the readable one. Keep it until officers have
+checked the attendance of past events.
 
 ## One-time steps after updating to 0.19.0
 

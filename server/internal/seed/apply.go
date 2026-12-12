@@ -201,8 +201,14 @@ func apply(ctx context.Context, w *store.Queries) error {
 			if isIn {
 				checkedAt = start + int64(math.Floor(rand()*45*60_000))
 			}
-			if err := insert(ctx, w, "event_guests", "id, event_id, email, name, luma_guest_id, approval_status, registered_at, checked_in_at, created_at",
-				fmt.Sprintf("%s-g%d", e.ID, g), e.ID, email, title(first)+" "+title(last), fmt.Sprintf("gst-%s-%d", e.LumaID, g), "approved", registeredAt, checkedAt, now); err != nil {
+			// The seed has no members, so every guest is an attendee (migration 0058).
+			if err := w.Exec(ctx, `INSERT INTO attendees(id, email, name, first_seen_at, created_at) VALUES(?,?,?,?,?)
+				ON CONFLICT(email) DO UPDATE SET first_seen_at = min(first_seen_at, excluded.first_seen_at)`,
+				"attendee-"+email, email, title(first)+" "+title(last), registeredAt, now); err != nil {
+				return err
+			}
+			if err := insert(ctx, w, "event_guests", "id, event_id, email, name, luma_guest_id, approval_status, registered_at, checked_in_at, created_at, attendee_id, source",
+				fmt.Sprintf("%s-g%d", e.ID, g), e.ID, email, title(first)+" "+title(last), fmt.Sprintf("gst-%s-%d", e.LumaID, g), "approved", registeredAt, checkedAt, now, "attendee-"+email, store.SourceCSV); err != nil {
 				return err
 			}
 			if isIn && g < reflected {
