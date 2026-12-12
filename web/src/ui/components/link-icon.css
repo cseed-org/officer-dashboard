@@ -1,6 +1,13 @@
-/* The icon of a club link (LinkIcon.tsx). A drawn one is a mask over the text's colour, so it suits both themes. */
+/* The icon of a club link (LinkIcon.tsx). A drawn one is a mask over its brand's colour for the
+   theme (linkIconColors), or over the text's colour when it has none. */
 .link-icon {display:block;flex:none;width:18px;height:18px;object-fit:contain;}
-.link-icon--drawn {background:currentColor;-webkit-mask:var(--icon) center / contain no-repeat;mask:var(--icon) center / contain no-repeat;}
+.link-icon--drawn {--icon-color:var(--icon-light);background:var(--icon-color, currentColor);-webkit-mask:var(--icon) center / contain no-repeat;mask:var(--icon) center / contain no-repeat;}
+:where(:root[data-theme="dark"]) .link-icon--drawn {--icon-color:var(--icon-dark);}
+@media (prefers-color-scheme: dark) {
+  :where(:root[data-theme="system"]) .link-icon--drawn {--icon-color:var(--icon-dark);}
+}
+/* A link with no address yet stays grey, as its words are. */
+.link-unset .link-icon--drawn {--icon-color:initial;}
 @media (forced-colors: active) {
   .link-icon--drawn {forced-color-adjust:none;background:CanvasText;}
 }
