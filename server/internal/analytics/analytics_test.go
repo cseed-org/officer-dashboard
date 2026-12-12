@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -45,25 +46,28 @@ func TestTerms(t *testing.T) {
 	}
 }
 
-func TestJoinDates(t *testing.T) {
-	visit := time.Date(2026, 4, 10, 18, 0, 0, 0, pacific)
+// Somebody is a member from their join date on, that day included: at an event on April 10.
+func TestMemberFromTheJoinDateOn(t *testing.T) {
 	for _, c := range []struct {
-		date      string
-		ok, after bool
+		date             string
+		readable, member bool
 	}{
-		{"2026-04-09", true, false},
-		{"2026-04-10", true, true}, // only a date: they signed up at the event
-		{"2026-04-11", true, true},
-		{"2026-04-11T00:59:00Z", true, false}, // 5:59 PM the day of the event
-		{"2026-04-11T01:01:00.000Z", true, true},
-		{"2026-04-11 01:01:00", true, true}, // SQLite's own, in UTC
-		{"", false, false},
-		{"April", false, false},
-		{"0026-04-10", false, false},
+		{"2026-04-09", true, true},
+		{"2026-04-10", true, true},
+		{"2026-04-11", true, false},
+		{"2026-04-11T01:01:00.000Z", true, true}, // 6:01 PM on the 10th, during the event
+		{"2026-04-11 06:59:00", true, true},      // SQLite's own, in UTC: a minute before midnight
+		{"2026-04-11T07:01:00Z", true, false},
+		{"", false, true}, // nothing to go by: a member
+		{"April", false, true},
+		{"0026-04-10", false, true},
 	} {
-		j, ok := ParseJoined(c.date, pacific)
-		if ok != c.ok || ok && j.After(visit) != c.after {
-			t.Errorf("%q: read %v, after %v", c.date, ok, ok && j.After(visit))
+		start := time.Date(2026, 4, 10, 18, 0, 0, 0, pacific)
+		who := PersonID{Member: true, ID: "m"}
+		b := Open(Input{Now: start.AddDate(0, 1, 0), Loc: pacific, Members: []Member{{ID: "m", JoinDate: c.date}},
+			Events: []Event{{ID: "e", Start: start, Status: "published"}}, Visits: []Visit{{"e", who, start}}})
+		if (b.Person(who).Joined != nil) != c.readable || b.Score("e").Members.N == 1 != c.member {
+			t.Errorf("%q: join date %v, members %d", c.date, b.Person(who).Joined, b.Score("e").Members.N)
 		}
 	}
 }
@@ -84,16 +88,21 @@ func TestVisitBucketsAndLapsedAtTheirEdges(t *testing.T) {
 	for _, i := range []int{0, 1, 2} {
 		in.Visits = append(in.Visits, Visit{fmt.Sprint("e", i), PersonID{ID: "recent"}, in.Events[i].Start})
 	}
+	for _, i := range []int{4, 5, 6} {
+		in.Visits = append(in.Visits, Visit{fmt.Sprint("e", i), PersonID{ID: "away"}, in.Events[i].Start})
+	}
 	b := Open(in)
-	fall, _ := ParseTerm("fall-2026")
-	for i, want := range []int{1, 1, 4, 2} { // 1 · 2 · 3, 4, 5 and recent · 6, 7
-		if got := len(b.Frequency(fall, i)); got != want {
+	for i, want := range []int{1, 1, 5, 2} { // 1 · 2 · 3, 4, 5, recent and away · 6, 7
+		if got := len(b.Frequency(b.Period(3), i)); got != want {
 			t.Errorf("%s visits: %d people, want %d", VisitBuckets[i].Key, got, want)
 		}
 	}
 	lapsed := b.Lapsed()
-	if len(lapsed) != 5 { // 3 to 7; "recent" came 60 days ago
+	if len(lapsed) != 6 { // 3 to 7 and away; "recent" came 60 days ago
 		t.Fatalf("%d lapsed", len(lapsed))
+	}
+	if lapsed[0].ID.ID != "away" {
+		t.Errorf("%s comes before the one away the longest", lapsed[0].ID.ID)
 	}
 	for _, p := range lapsed {
 		if p.ID.ID == "recent" || p.ID.ID == "p2" {
@@ -102,11 +111,47 @@ func TestVisitBucketsAndLapsedAtTheirEdges(t *testing.T) {
 	}
 }
 
-func TestShareNeedsFivePeople(t *testing.T) {
-	if share(0, 0).Rate != nil || share(2, 4).Rate != nil {
-		t.Error("a share of fewer than five people")
+// The period ends today and goes back a month at a time, whatever the length of the months.
+func TestPeriods(t *testing.T) {
+	for _, c := range []struct {
+		now         string
+		months      int
+		first, last string
+		steps       string
+	}{
+		{"2026-12-12T23:30:00-08:00", 3, "2026-09-13", "2026-12-12", "2026-09-13 2026-10-13 2026-11-13"}, // December 13 in UTC
+		{"2026-10-31T11:00:00-07:00", 3, "2026-08-01", "2026-10-31", "2026-08-01 2026-09-01 2026-10-01"},
+		{"2026-03-30T11:00:00-07:00", 2, "2026-01-31", "2026-03-30", "2026-01-31 2026-02-28"}, // February has no 31st
+		{"2028-02-28T11:00:00-08:00", 24, "2026-02-28", "2028-02-28", ""},
+		{"2026-01-01T11:00:00-08:00", 1, "2025-12-02", "2026-01-01", "2025-12-02"},
+	} {
+		now, err := time.Parse(time.RFC3339, c.now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := Open(Input{Now: now, Loc: pacific})
+		if first, last := b.Period(c.months).Dates(); first != c.first || last != c.last {
+			t.Errorf("%s, %d months: %s to %s", c.now, c.months, first, last)
+		}
+		steps, at := []string{}, b.Period(c.months).From
+		for _, s := range b.Steps(c.months) {
+			if !s.From.Equal(at) || !s.To.After(s.From) {
+				t.Errorf("%s: a gap at %s", c.now, s.From)
+			}
+			first, _ := s.Dates()
+			steps, at = append(steps, first), s.To
+		}
+		if !at.Equal(b.Period(c.months).To) || c.steps != "" && strings.Join(steps, " ") != c.steps {
+			t.Errorf("%s: steps %v", c.now, steps)
+		}
 	}
-	if r := share(0, 5).Rate; r == nil || *r != 0 {
-		t.Error("none of five is a real 0%")
+}
+
+func TestShareNeedsTenPeople(t *testing.T) {
+	if ShareOf(0, 0).Rate != nil || ShareOf(4, 9).Rate != nil {
+		t.Error("a percentage of fewer than ten people")
+	}
+	if r := ShareOf(0, 10).Rate; r == nil || *r != 0 {
+		t.Error("none of ten is a real 0%")
 	}
 }

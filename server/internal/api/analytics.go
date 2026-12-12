@@ -18,35 +18,31 @@ import (
 // officer sees all of it (docs/api.md, People analytics). Each request reads whole sets in a
 // fixed number of queries and works the figures out in internal/analytics.
 
-// AnalyticsTermDTO is a term to choose from.
-type AnalyticsTermDTO struct {
-	Key     string `json:"key"`
-	Label   string `json:"label"`
-	Short   string `json:"short"`
-	LastDay string `json:"lastDay"`
-}
-
 // AnalyticsScopeDTO is what a part covers and what it can't know.
 type AnalyticsScopeDTO struct {
-	Term        string             `json:"term"`
-	CurrentTerm string             `json:"currentTerm"`
-	Terms       []AnalyticsTermDTO `json:"terms"`
+	// The period: so many months, from its first date to today.
+	Months      int    `json:"months"`
+	From        string `json:"from"`
+	To          string `json:"to"`
+	CurrentTerm string `json:"currentTerm"`
+	// MinPeople is the fewest people a percentage is given for.
+	MinPeople int `json:"minPeople"`
 	// OfficersLeftOut is how many people the switch left out; null while it is off.
 	OfficersLeftOut *int `json:"officersLeftOut"`
-	// TermEvents are the term's past events, and TermCheckedIn those with a check-in.
-	TermEvents    int `json:"termEvents"`
-	TermCheckedIn int `json:"termCheckedIn"`
+	// Events are the period's past events, and CheckedIn those with a check-in.
+	Events    int `json:"events"`
+	CheckedIn int `json:"checkedIn"`
 	// FirstCheckInOn is the date of the earliest visit the dashboard has; null without any.
 	FirstCheckInOn *string `json:"firstCheckInOn"`
 	// PendingMatches are attendees who may be a member until an officer decides.
 	PendingMatches int `json:"pendingMatches"`
 	// ErasedCheckIns belong to deleted people: in event totals, in no figure about people.
 	ErasedCheckIns int `json:"erasedCheckIns"`
-	// UndatedCheckIns are at events without a date, so in no term.
+	// UndatedCheckIns are at events without a date, so in no term and no period.
 	UndatedCheckIns int `json:"undatedCheckIns"`
 }
 
-// AnalyticsShareDTO is n of a whole. Rate is null with fewer than 5 people to count.
+// AnalyticsShareDTO is n of a whole. Rate is null with fewer than 10 people to count.
 type AnalyticsShareDTO struct {
 	N    int      `json:"n"`
 	Of   int      `json:"of"`
@@ -58,9 +54,9 @@ type AnalyticsPersonDTO struct {
 	Kind string `json:"kind"` // member | attendee
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	// Visits are all their check-ins, TermVisits those in the chosen term.
+	// Visits are all their check-ins, VisitsThen those in the list's own period or term.
 	Visits     int     `json:"visits"`
-	TermVisits int     `json:"termVisits"`
+	VisitsThen int     `json:"visitsThen"`
 	LastVisit  *string `json:"lastVisit"`
 	JoinedOn   *string `json:"joinedOn"`
 	// MayBeMember: an attendee whose name match waits for an officer.
@@ -73,7 +69,8 @@ type analyticsView struct {
 	c       *Ctx
 	q       *store.Queries
 	book    *analytics.Book
-	term    analytics.Term
+	months  int
+	period  analytics.Span
 	left    *int
 	pending map[string]bool
 	emails  map[string]analytics.PersonID // the addresses of every officer account
@@ -81,12 +78,12 @@ type analyticsView struct {
 }
 
 type analyticsQuery struct {
-	term     string
+	months   int
 	officers bool // leave them out
 }
 
 func readAnalyticsQuery(r *validate.Reader) analyticsQuery {
-	return analyticsQuery{term: r.Str("term", validate.S{Max: 20}).V, officers: r.Str("officers", validate.S{Enum: []string{"out"}}).V == "out"}
+	return analyticsQuery{months: int(r.Int("months", validate.I{Min: validate.Lo(1), Max: validate.Lo(analytics.MaxMonths), HasDef: true, Def: analytics.DefaultMonths}).V), officers: r.Str("officers", validate.S{Enum: []string{"out"}}).V == "out"}
 }
 
 // analyticsView reads what every part needs, from one moment of the database.
@@ -103,14 +100,6 @@ func (c *Ctx) analyticsView(f analyticsQuery, fn func(v *analyticsView) (any, er
 		return err
 	}
 	in.Now, in.Loc = c.S.now(), c.S.clubLocation(ctx, v.q)
-	v.term = analytics.TermOf(in.Now.In(in.Loc))
-	if f.term != "" {
-		t, ok := analytics.ParseTerm(f.term)
-		if !ok {
-			return badRequest("Choose a term like fall-2026")
-		}
-		v.term = t
-	}
 	if v.users, err = v.q.Users(ctx); err != nil {
 		return err
 	}
@@ -134,7 +123,8 @@ func (c *Ctx) analyticsView(f analyticsQuery, fn func(v *analyticsView) (any, er
 	if v.pending, err = v.q.PendingMatches(ctx); err != nil {
 		return err
 	}
-	v.book = analytics.Open(in)
+	v.book, v.months = analytics.Open(in), f.months
+	v.period = v.book.Period(f.months)
 	out, err := fn(v)
 	if err != nil {
 		return err
@@ -186,22 +176,12 @@ func (v *analyticsView) peopleByEmail(ctx context.Context, emails []string) (map
 
 func (v *analyticsView) scope() AnalyticsScopeDTO {
 	b := v.book
-	s := AnalyticsScopeDTO{Term: v.term.Key(), CurrentTerm: b.Current.Key(), Terms: []AnalyticsTermDTO{}, OfficersLeftOut: v.left,
-		ErasedCheckIns: b.Erased, UndatedCheckIns: b.Undated}
-	terms := b.Terms()
-	if !slices.Contains(terms, v.term) {
-		terms = append(terms, v.term)
-		slices.Sort(terms)
-	}
-	for _, t := range terms {
-		s.Terms = append(s.Terms, AnalyticsTermDTO{Key: t.Key(), Label: t.Label(), Short: t.Short(), LastDay: t.LastDay()})
-	}
-	for _, e := range b.PastEvents() {
-		if b.TermOf(e) == v.term {
-			s.TermEvents++
-			if b.Score(e.ID).Attended > 0 {
-				s.TermCheckedIn++
-			}
+	s := AnalyticsScopeDTO{Months: v.months, CurrentTerm: b.Current.Key(), MinPeople: analytics.MinForRate, OfficersLeftOut: v.left, ErasedCheckIns: b.Erased, UndatedCheckIns: b.Undated}
+	s.From, s.To = v.period.Dates()
+	for _, e := range b.PastEvents(v.period) {
+		s.Events++
+		if b.Score(e.ID).Attended > 0 {
+			s.CheckedIn++
 		}
 	}
 	var first time.Time
@@ -225,14 +205,10 @@ func shareDTO(s analytics.Share) AnalyticsShareDTO {
 	return AnalyticsShareDTO{N: s.N, Of: s.Of, Rate: s.Rate}
 }
 
-func countKinds(people []*analytics.Person) map[string]any {
-	m := 0
-	for _, p := range people {
-		if p.ID.Member {
-			m++
-		}
-	}
-	return map[string]any{"members": m, "attendees": len(people) - m}
+// countKinds counts who were members by a moment, and who were not.
+func countKinds(people []*analytics.Person, by time.Time) map[string]any {
+	n := analytics.SplitBy(people, by)
+	return map[string]any{"members": n.Members, "attendees": n.Attendees}
 }
 
 const lapsedShown = 5
@@ -248,8 +224,8 @@ func (c *Ctx) analyticsAttendance() error {
 	return c.analyticsView(f, func(v *analyticsView) (any, error) {
 		b := v.book
 		terms := []map[string]any{}
-		for _, t := range b.Terms() {
-			row := countKinds(b.Active(t))
+		for _, t := range b.Terms(v.period) {
+			row := countKinds(b.Active(t.Span(b.Loc)), t.Span(b.Loc).To)
 			members, everyone := b.Retention(t)
 			row["term"], row["from"] = t.Key(), (t - 1).Key()
 			row["returned"] = map[string]any{"members": shareDTO(members), "everyone": shareDTO(everyone)}
@@ -257,16 +233,16 @@ func (c *Ctx) analyticsAttendance() error {
 		}
 		frequency := []map[string]any{}
 		for i, bucket := range analytics.VisitBuckets {
-			row := countKinds(b.Frequency(v.term, i))
+			row := countKinds(b.Frequency(v.period, i), v.period.To)
 			row["visits"] = bucket.Key
 			frequency = append(frequency, row)
 		}
 		lapsed := b.Lapsed()
-		people, err := v.people(c.Context(), lapsed[:min(lapsedShown, len(lapsed))])
+		people, err := v.people(c.Context(), lapsed[:min(lapsedShown, len(lapsed))], v.period)
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"scope": v.scope(), "terms": terms, "frequency": frequency, "lapsed": map[string]any{"total": len(lapsed), "people": people}}, nil
+		return map[string]any{"scope": v.scope(), "active": countKinds(b.Active(v.period), v.period.To), "terms": terms, "frequency": frequency, "lapsed": map[string]any{"total": len(lapsed), "people": people}}, nil
 	})
 }
 
@@ -280,43 +256,37 @@ func (c *Ctx) analyticsGrowth() error {
 	}
 	return c.analyticsView(f, func(v *analyticsView) (any, error) {
 		b := v.book
-		never := map[analytics.Term]int{}
-		for _, p := range b.NeverCame() {
-			never[p.JoinTerm()]++
+		never, undated := b.NeverCame(), 0
+		for _, p := range never {
+			if p.Joined == nil {
+				undated++
+			}
 		}
-		joined := map[analytics.Term]int{}
-		for _, p := range b.Directory() {
-			joined[p.JoinTerm()]++
-		}
-		terms, total := []map[string]any{}, 0
-		for _, t := range b.Terms() {
-			total += joined[t]
-			conversion, already, open := b.Conversion(t)
-			terms = append(terms, map[string]any{"term": t.Key(), "newMembers": joined[t], "members": total, "cameFirst": len(b.CameFirst(t)), "neverCame": never[t],
-				"converted": shareDTO(conversion), "alreadyMembers": already, "openUntil": openUntil(t, open)})
+		months, total := []map[string]any{}, len(b.Joined(analytics.Span{To: v.period.From}))
+		for _, s := range b.Steps(v.months) {
+			joined := b.Joined(s)
+			total += len(joined)
+			from, to := s.Dates()
+			months = append(months, map[string]any{"from": from, "to": to, "newMembers": len(joined), "members": total, "neverCame": len(joinedIn(never, s))})
 		}
 		_, msg, err := v.q.SyncStatus(c.Context(), "members")
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return nil, err
 		}
-		return map[string]any{"scope": v.scope(), "terms": terms, "members": len(b.Directory()), "noJoinDate": b.NoDate, "syncFailed": msg != "",
-			"neverCame": shareOfMembers(len(b.NeverCame()), len(b.Directory()), b), "neverCameNoDate": never[analytics.NoTerm]}, nil
+		return map[string]any{"scope": v.scope(), "months": months, "members": len(b.Directory()), "noJoinDate": b.NoDate, "syncFailed": msg != "",
+			"neverCame": shareOfMembers(len(never), len(b.Directory()), b), "neverCameNoDate": undated}, nil
 	})
 }
 
-// openUntil is the last day somebody can still join and count; nil once it has passed.
-func openUntil(t analytics.Term, open bool) *string {
-	if !open {
-		return nil
-	}
-	return strPtr((t + 1).LastDay())
+func joinedIn(people []*analytics.Person, s analytics.Span) []*analytics.Person {
+	return slices.DeleteFunc(slices.Clone(people), func(p *analytics.Person) bool { return p.Joined == nil || !s.Has(p.Joined.At) })
 }
 
 // shareOfMembers has no rate before the first check-in: nobody could have come.
 func shareOfMembers(n, of int, b *analytics.Book) AnalyticsShareDTO {
-	s := AnalyticsShareDTO{N: n, Of: of}
-	if len(b.Visits) > 0 && of >= analytics.MinForRate {
-		s.Rate = ratio(n, of)
+	s := shareDTO(analytics.ShareOf(n, of))
+	if len(b.Visits) == 0 {
+		s.Rate = nil
 	}
 	return s
 }
@@ -326,22 +296,16 @@ type AnalyticsEventDTO struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
 	StartsAt   string `json:"startsAt"`
-	Term       string `json:"term"`
 	Registered int    `json:"registered"`
-	// Attended is 0 with ShowUpRate null when no check-in was recorded: that is not known, not 0%.
-	Attended   int      `json:"attended"`
-	ShowUpRate *float64 `json:"showUpRate"`
-}
-
-// AnalyticsScoreDTO adds what only the scorecard shows.
-type AnalyticsScoreDTO struct {
-	AnalyticsEventDTO
-	FirstTimers int      `json:"firstTimers"`
-	MemberShare *float64 `json:"memberShare"`
-	// Reflected are the checked-in guests who answered the survey; the rate is null without one.
-	Reflected      int                `json:"reflected"`
-	ReflectionRate *float64           `json:"reflectionRate"`
-	Hosts          []AnalyticsHostDTO `json:"hosts"`
+	Attended   int    `json:"attended"`
+	// ShowUp is null when no check-in was recorded: that is not known, not 0%.
+	ShowUp      *AnalyticsShareDTO `json:"showUp"`
+	FirstTimers int                `json:"firstTimers"`
+	// Members are the check-ins by people who were a member that day; null without check-ins.
+	Members *AnalyticsShareDTO `json:"members"`
+	// Reflected are the checked-in guests who answered the survey; null without an answer.
+	Reflected *AnalyticsShareDTO `json:"reflected"`
+	Hosts     []AnalyticsHostDTO `json:"hosts"`
 }
 
 // AnalyticsHostDTO is a host. Kind and ID are null when no person in the dashboard is them.
@@ -365,24 +329,17 @@ func (c *Ctx) analyticsEvents() error {
 		if err != nil {
 			return nil, err
 		}
-		trend, scored, ids := []AnalyticsEventDTO{}, []AnalyticsEventDTO{}, []string{}
+		rows, ids := []AnalyticsEventDTO{}, []string{}
 		attended, rsvps, counted := 0, 0, 0
-		for _, e := range b.PastEvents() {
-			t := b.TermOf(e)
-			if t > v.term {
-				continue
-			}
-			d := AnalyticsEventDTO{ID: e.ID, Name: e.Name, StartsAt: e.StartsAt, Term: t.Key(), Registered: registered[e.ID], Attended: b.Score(e.ID).Attended}
+		for _, e := range slices.Backward(b.PastEvents(v.period)) { // newest first
+			s := b.Score(e.ID)
+			d := AnalyticsEventDTO{ID: e.ID, Name: e.Name, StartsAt: e.StartsAt, Registered: registered[e.ID], Attended: s.Attended, FirstTimers: s.FirstTimers, Hosts: []AnalyticsHostDTO{}}
 			if d.Attended > 0 {
-				d.ShowUpRate = ratio(d.Attended, d.Registered)
-				trend = append(trend, d)
+				showUp, members := shareDTO(analytics.ShareOf(d.Attended, d.Registered)), shareDTO(s.Members)
+				d.ShowUp, d.Members = &showUp, &members
+				attended, rsvps, counted = attended+d.Attended, rsvps+d.Registered, counted+1
 			}
-			if t == v.term {
-				scored, ids = append(scored, d), append(ids, e.ID)
-				if d.ShowUpRate != nil {
-					attended, rsvps, counted = attended+d.Attended, rsvps+d.Registered, counted+1
-				}
-			}
+			rows, ids = append(rows, d), append(ids, e.ID)
 		}
 		reflected, err := v.q.EventReflected(ctx, ids)
 		if err != nil {
@@ -396,25 +353,24 @@ func (c *Ctx) analyticsEvents() error {
 		if err != nil {
 			return nil, err
 		}
-		rows := []AnalyticsScoreDTO{}
-		for _, d := range slices.Backward(scored) { // newest first
-			s := b.Score(d.ID)
-			row := AnalyticsScoreDTO{AnalyticsEventDTO: d, FirstTimers: s.FirstTimers, MemberShare: s.MemberShare, Hosts: hosts[d.ID]}
-			for _, p := range reflected[d.ID] {
-				if !b.LeaveOut[p] {
-					row.Reflected++
+		for i := range rows {
+			d := &rows[i]
+			if surveyed[d.ID] && d.Attended > 0 {
+				n := 0
+				for _, p := range reflected[d.ID] {
+					if !b.LeaveOut[p] {
+						n++
+					}
 				}
+				share := shareDTO(analytics.ShareOf(n, d.Attended))
+				d.Reflected = &share
 			}
-			if surveyed[d.ID] {
-				row.ReflectionRate = ratio(row.Reflected, d.Attended)
+			if h := hosts[d.ID]; h != nil {
+				d.Hosts = h
 			}
-			if row.Hosts == nil {
-				row.Hosts = []AnalyticsHostDTO{}
-			}
-			rows = append(rows, row)
 		}
-		return map[string]any{"scope": v.scope(), "events": rows, "trend": trend, "showUpLine": analytics.ShowUpLine,
-			"showUp": map[string]any{"events": counted, "attended": attended, "registered": rsvps, "rate": ratio(attended, rsvps)}}, nil
+		return map[string]any{"scope": v.scope(), "events": rows, "showUpLine": analytics.ShowUpLine,
+			"showUp": map[string]any{"events": counted, "attended": attended, "registered": rsvps, "rate": analytics.ShareOf(attended, rsvps).Rate}}, nil
 	})
 }
 
@@ -515,7 +471,7 @@ func personKind(p analytics.PersonID) string {
 // ─── the people behind a number ───
 
 // The lists, by the figure they are behind. Those about one event name it.
-var analyticsLists = []string{"active", "returned", "not-returned", "visits", "lapsed", "joined", "came-first", "members", "first-visit", "never-came",
+var analyticsLists = []string{"active", "returned", "not-returned", "visits", "lapsed", "joined", "members", "never-came",
 	"event-registered", "event-attended", "event-no-show", "event-first-timers", "event-reflected"}
 
 func (c *Ctx) analyticsPeople() error {
@@ -523,7 +479,8 @@ func (c *Ctx) analyticsPeople() error {
 		return err
 	}
 	var f analyticsQuery
-	var list, kind, visits, outcome, joined, event string
+	var list, kind, visits, term, joined, event string
+	var from, to string
 	var limit, offset int
 	buckets := []string{}
 	for _, b := range analytics.VisitBuckets {
@@ -534,8 +491,10 @@ func (c *Ctx) analyticsPeople() error {
 		list = r.Str("list", validate.S{Req: true, Enum: analyticsLists}).V
 		kind = r.Str("kind", validate.S{Enum: []string{"member", "attendee"}}).V
 		visits = r.Str("visits", validate.S{Enum: buckets}).V
-		outcome = r.Str("outcome", validate.S{Enum: []string{analytics.BecameMember, analytics.WasMember, analytics.NotMember}}).V
-		joined = r.Str("joined", validate.S{Max: 20}).V
+		term = r.Str("term", validate.S{Max: 20}).V
+		joined = r.Str("joined", validate.S{Enum: []string{"unknown"}}).V
+		from = r.Str("from", validate.S{Max: 10}).V
+		to = r.Str("to", validate.S{Max: 10}).V
 		event = r.Str("event", validate.S{Max: 200}).V
 		limit = int(r.Int("limit", validate.I{Min: validate.Lo(1), Max: validate.Lo(200), HasDef: true, Def: 50}).V)
 		offset = int(r.Int("offset", validate.I{Min: validate.Lo(0), Max: validate.Lo(1000000), HasDef: true, Def: 0}).V)
@@ -548,40 +507,48 @@ func (c *Ctx) analyticsPeople() error {
 	if list == "visits" && visits == "" {
 		return badRequest("Say how many visits")
 	}
-	var joinTerm analytics.Term
-	if joined != "" && joined != "unknown" {
-		var ok bool
-		if joinTerm, ok = analytics.ParseTerm(joined); !ok {
-			return badRequest("Choose a term like fall-2026")
+	t, ok := analytics.ParseTerm(term)
+	if term != "" && !ok {
+		return badRequest("Choose a term like fall-2026")
+	}
+	for _, d := range []string{from, to} {
+		if _, err := time.Parse(time.DateOnly, d); d != "" && err != nil {
+			return badRequest("Choose dates like 2026-10-31")
 		}
 	}
 	ctx := c.Context()
 	return c.analyticsView(f, func(v *analyticsView) (any, error) {
-		b, t := v.book, v.term
+		// then is the list's own period or term, and by the moment that says who was a member.
+		b, then := v.book, v.period
+		if term != "" {
+			then = t.Span(b.Loc)
+		} else {
+			t = b.Current
+		}
+		by := then.To
 		var people []*analytics.Person
 		erased := 0
 		var eventRef any
 		switch list {
 		case "active":
-			people = b.Active(t)
+			people = b.Active(then)
 		case "returned", "not-returned":
-			people = b.Returned(t, list == "returned")
+			people, then = b.Returned(t, list == "returned"), t.Span(b.Loc)
+			by = then.From // a member in the term before, as the share counts
 		case "visits":
-			people = b.Frequency(t, slices.Index(buckets, visits))
+			people = b.Frequency(then, slices.Index(buckets, visits))
 		case "lapsed":
 			people = b.Lapsed()
 		case "joined":
-			people = b.Joined(t)
-		case "came-first":
-			people = b.CameFirst(t)
+			people = b.Joined(v.joinSpan(from, to, true))
 		case "members":
-			people = b.MembersBy(t)
-		case "first-visit":
-			people = b.Cohort(t, outcome)
+			people = b.Joined(v.joinSpan("", to, false))
 		case "never-came":
 			people = b.NeverCame()
-			if joined != "" {
-				people = slices.DeleteFunc(people, func(p *analytics.Person) bool { return p.JoinTerm() != joinTerm })
+			if joined == "unknown" {
+				people = slices.DeleteFunc(people, func(p *analytics.Person) bool { return p.Joined != nil })
+			} else if from != "" || to != "" {
+				people = joinedIn(people, v.joinSpan(from, to, false))
 			}
 		default:
 			e, err := v.q.EventByID(ctx, event)
@@ -590,13 +557,14 @@ func (c *Ctx) analyticsPeople() error {
 			} else if err != nil {
 				return nil, err
 			}
+			by = b.DayAfter(e.ID)
 			eventRef = map[string]any{"id": e.ID, "name": e.Name}
 			if people, erased, err = v.eventPeople(ctx, list, event); err != nil {
 				return nil, err
 			}
 		}
 		if kind != "" {
-			people = slices.DeleteFunc(people, func(p *analytics.Person) bool { return personKind(p.ID) != kind })
+			people = slices.DeleteFunc(people, func(p *analytics.Person) bool { return p.MemberBy(by) != (kind == "member") })
 			erased = 0
 		}
 		total := len(people) + erased
@@ -607,7 +575,7 @@ func (c *Ctx) analyticsPeople() error {
 			return nil, err
 		}
 		page := people[min(offset, len(people)):min(offset+limit, len(people))]
-		items, err := v.people(ctx, page)
+		items, err := v.people(ctx, page, then)
 		if err != nil {
 			return nil, err
 		}
@@ -619,8 +587,24 @@ func (c *Ctx) analyticsPeople() error {
 				return nil, err
 			}
 		}
-		return map[string]any{"term": t.Key(), "event": eventRef, "total": total, "named": len(people), "removed": past, "erased": erased, "limit": limit, "offset": offset, "items": items}, nil
+		return map[string]any{"event": eventRef, "total": total, "named": len(people), "removed": past, "erased": erased, "limit": limit, "offset": offset, "items": items}, nil
 	})
+}
+
+// joinSpan is the join dates a list is about: from and to are dates, and may be left out. With
+// period, a list without dates is about the page's period.
+func (v *analyticsView) joinSpan(from, to string, period bool) analytics.Span {
+	s := analytics.Span{To: v.period.To}
+	if period && from == "" && to == "" {
+		return v.period
+	}
+	if d, err := time.ParseInLocation(time.DateOnly, from, v.book.Loc); err == nil {
+		s.From = d
+	}
+	if d, err := time.ParseInLocation(time.DateOnly, to, v.book.Loc); err == nil {
+		s.To = d.AddDate(0, 0, 1)
+	}
+	return s
 }
 
 func (v *analyticsView) eventPeople(ctx context.Context, list, event string) (people []*analytics.Person, erased int, err error) {
@@ -670,7 +654,7 @@ func (v *analyticsView) sort(ctx context.Context, list string, people []*analyti
 	if err := v.name(ctx, people); err != nil {
 		return err
 	}
-	byJoin := list == "joined" || list == "came-first" || list == "members" || list == "never-came"
+	byJoin := list == "joined" || list == "members" || list == "never-came"
 	keys := make(map[*analytics.Person]string, len(people))
 	for _, p := range people {
 		keys[p] = store.MatchKey(p.Name)
@@ -713,7 +697,7 @@ func (v *analyticsView) name(ctx context.Context, people []*analytics.Person) er
 	return nil
 }
 
-func (v *analyticsView) people(ctx context.Context, people []*analytics.Person) ([]AnalyticsPersonDTO, error) {
+func (v *analyticsView) people(ctx context.Context, people []*analytics.Person, then analytics.Span) ([]AnalyticsPersonDTO, error) {
 	if err := v.name(ctx, people); err != nil {
 		return nil, err
 	}
@@ -724,12 +708,7 @@ func (v *analyticsView) people(ctx context.Context, people []*analytics.Person) 
 	admin := v.c.has(auth.Admin)
 	out := []AnalyticsPersonDTO{}
 	for _, p := range people {
-		d := AnalyticsPersonDTO{Kind: personKind(p.ID), ID: p.ID.ID, Name: p.Name, Visits: len(p.Attended), MayBeMember: !p.ID.Member && v.pending[p.ID.ID]}
-		for _, a := range p.Attended {
-			if a.Term == v.term {
-				d.TermVisits++
-			}
-		}
+		d := AnalyticsPersonDTO{Kind: personKind(p.ID), ID: p.ID.ID, Name: p.Name, Visits: len(p.Attended), VisitsThen: p.In(then), MayBeMember: !p.ID.Member && v.pending[p.ID.ID]}
 		if n := len(p.Attended); n > 0 {
 			d.LastVisit = strPtr(isoMs(p.Attended[n-1].When.UnixMilli()))
 		}

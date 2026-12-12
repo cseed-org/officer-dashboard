@@ -49,6 +49,20 @@ func (t Term) Start(loc *time.Location) time.Time {
 	return time.Date(int(t)/3, seasonStart[t%3], 1, 0, 0, 0, 0, loc)
 }
 
+// Span is the term's first moment to the next term's.
+func (t Term) Span(loc *time.Location) Span { return Span{t.Start(loc), (t + 1).Start(loc)} }
+
+// Span is a stretch of time that starts with From and ends before To.
+type Span struct{ From, To time.Time }
+
+// Has: the moment is in the span.
+func (s Span) Has(t time.Time) bool { return !t.Before(s.From) && t.Before(s.To) }
+
+// Dates are the span's first and last dates.
+func (s Span) Dates() (first, last string) {
+	return s.From.Format(time.DateOnly), s.To.AddDate(0, 0, -1).Format(time.DateOnly)
+}
+
 // LastDay is the term's last date.
 func (t Term) LastDay() string {
 	return (t + 1).Start(time.UTC).AddDate(0, 0, -1).Format(time.DateOnly)
@@ -72,30 +86,21 @@ func ParseTerm(s string) (Term, bool) {
 }
 
 // Joined is when a member joined. D1 holds a date or a moment.
-type Joined struct {
-	At       time.Time
-	DateOnly bool
-}
+type Joined struct{ At time.Time }
 
 // ParseJoined reads a join_date. A date no club could have (a typing error) is no date.
 func ParseJoined(s string, loc *time.Location) (Joined, bool) {
 	j := Joined{}
 	var err error
 	if j.At, err = time.ParseInLocation(time.DateOnly, s, loc); err == nil {
-		j.DateOnly = true
-	} else if j.At, err = luma.ParseInstant(s); err == nil {
+		return j, plausible(j.At)
+	}
+	if j.At, err = luma.ParseInstant(s); err == nil {
 		j.At = j.At.In(loc)
 	} else if j.At, err = time.ParseInLocation(time.DateTime, s, time.UTC); err == nil { // SQLite's own
 		j.At = j.At.In(loc)
 	}
-	return j, err == nil && j.At.Year() >= 2000 && j.At.Year() < 2100
+	return j, err == nil && plausible(j.At)
 }
 
-// After says the member joined after a moment. With only a date, the same day counts: people
-// fill in the membership form at the event.
-func (j Joined) After(t time.Time) bool {
-	if j.DateOnly {
-		return j.At.Format(time.DateOnly) >= t.In(j.At.Location()).Format(time.DateOnly)
-	}
-	return j.At.After(t)
-}
+func plausible(t time.Time) bool { return t.Year() >= 2000 && t.Year() < 2100 }

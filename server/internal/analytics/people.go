@@ -11,8 +11,11 @@ const (
 	LapsedVisits = 3    // a regular has this many check-ins
 	LapsedDays   = 60   // and has lapsed with none in this many days
 	ShowUpLine   = 0.72 // 1 minus the 28% median no-show rate of free events
-	// MinForRate is the fewest people a share is given for: below it, only the counts.
-	MinForRate = 5
+	// MinForRate is the fewest people a percentage is given for: below it, only the counts.
+	MinForRate = 10
+	// DefaultMonths is the period the page opens on; officers change it a month at a time.
+	DefaultMonths = 3
+	MaxMonths     = 24
 )
 
 // PersonID names a person: a member by D1 person_id, or an attendee by attendees.id.
@@ -70,10 +73,11 @@ type Person struct {
 	Attended []Attended // oldest first
 }
 
-func (p *Person) in(t Term) int {
+// In counts a person's check-ins at events in a span. Those at events without a date are in none.
+func (p *Person) In(s Span) int {
 	n := 0
 	for _, a := range p.Attended {
-		if a.Term == t {
+		if a.Term != NoTerm && s.Has(a.When) {
 			n++
 		}
 	}
@@ -81,6 +85,12 @@ func (p *Person) in(t Term) int {
 }
 
 func (p *Person) current() bool { return p.ID.Member && !p.Past }
+
+// MemberBy: a member before a moment. Somebody is a member from their join date on, that day
+// included, and was a guest until then. Without a join date to go by, a member always was one.
+func (p *Person) MemberBy(end time.Time) bool {
+	return p.ID.Member && (p.Joined == nil || p.Joined.At.Before(end))
+}
 
 // Book is the input sorted by person.
 type Book struct {
@@ -91,15 +101,15 @@ type Book struct {
 	checked map[string][]*Person // who checked in at each event; nil is a deleted person
 	Erased  int                  // check-ins of deleted people
 	Undated int                  // check-ins at events without a date: in no term
-	NoDate  int                  // members whose join date can't be read
-	First   Term                 // the earliest term with a check-in, a past event or a new member
+	NoDate  int                  // members whose join date can't be read, or has yet to come
 	Current Term
+	end     time.Time // the end of today, where every period ends
 }
 
 // Open sorts the input.
 func Open(in Input) *Book {
 	b := &Book{Input: in, byID: map[PersonID]*Person{}, events: map[string]*Event{}, checked: map[string][]*Person{}, Current: TermOf(in.Now.In(in.Loc))}
-	b.First = b.Current
+	b.end = b.ago(0)
 	for i := range in.Events {
 		e := &b.Events[i]
 		b.events[e.ID] = e
@@ -110,9 +120,8 @@ func Open(in Input) *Book {
 			continue
 		}
 		p := &Person{ID: id, Name: m.Name}
-		if j, ok := ParseJoined(m.JoinDate, in.Loc); ok {
+		if j, ok := ParseJoined(m.JoinDate, in.Loc); ok && j.At.Before(b.end) {
 			p.Joined = &j
-			b.First = min(b.First, TermOf(j.At))
 		} else {
 			b.NoDate++
 		}
@@ -148,11 +157,6 @@ func Open(in Input) *Book {
 			return cmp.Or(x.When.Compare(y.When), x.In.Compare(y.In), cmp.Compare(x.EventID, y.EventID))
 		})
 	}
-	for i := range b.Events {
-		if e := &b.Events[i]; b.Happened(e) && b.TermOf(e) != NoTerm {
-			b.First = min(b.First, b.TermOf(e))
-		}
-	}
 	return b
 }
 
@@ -173,10 +177,31 @@ func (b *Book) Happened(e *Event) bool {
 	return !e.Start.IsZero() && !e.Start.After(b.Now) && e.Status != "draft" && e.Status != "cancelled"
 }
 
-// Terms are the terms to choose from, oldest first, up to the current one.
-func (b *Book) Terms() []Term {
+// ago is the end of today, months earlier. A day the month doesn't have is its last one.
+func (b *Book) ago(months int) time.Time {
+	y, m, d := b.Now.In(b.Loc).Date()
+	end := time.Date(y, m, d+1, 0, 0, 0, 0, b.Loc)
+	first := time.Date(end.Year(), end.Month()-time.Month(months), 1, 0, 0, 0, 0, b.Loc)
+	last := first.AddDate(0, 1, -1).Day()
+	return first.AddDate(0, 0, min(end.Day(), last)-1)
+}
+
+// Period is the last so many months, up to and with today.
+func (b *Book) Period(months int) Span { return Span{b.ago(months), b.end} }
+
+// Steps are the months of a period, oldest first. They start on its day of the month, not on the 1st.
+func (b *Book) Steps(months int) []Span {
+	out := []Span{}
+	for n := months; n > 0; n-- {
+		out = append(out, Span{b.ago(n), b.ago(n - 1)})
+	}
+	return out
+}
+
+// Terms are the terms a period touches, oldest first, up to the current one.
+func (b *Book) Terms(s Span) []Term {
 	out := []Term{}
-	for t := b.First; t <= b.Current; t++ {
+	for t := TermOf(s.From); t <= b.Current; t++ {
 		out = append(out, t)
 	}
 	return out
@@ -188,10 +213,11 @@ type Split struct{ Members, Attendees int }
 // Total is both.
 func (s Split) Total() int { return s.Members + s.Attendees }
 
-func split(people []*Person) Split {
+// SplitBy counts who of the people were members before a moment, and who were not.
+func SplitBy(people []*Person, end time.Time) Split {
 	var s Split
 	for _, p := range people {
-		if p.ID.Member {
+		if p.MemberBy(end) {
 			s.Members++
 		} else {
 			s.Attendees++
@@ -216,7 +242,8 @@ type Share struct {
 	Rate  *float64
 }
 
-func share(n, of int) Share {
+// ShareOf is n of a whole.
+func ShareOf(n, of int) Share {
 	s := Share{Of: of, N: n}
 	if of >= MinForRate {
 		r := float64(n) / float64(of)
@@ -227,20 +254,22 @@ func share(n, of int) Share {
 
 // ─── attendance and retention ───
 
-// Active: the distinct people with a check-in at an event in the term.
-func (b *Book) Active(t Term) []*Person {
-	return b.where(func(p *Person) bool { return p.in(t) > 0 })
+// Active: the distinct people with a check-in at an event in the span, a term or the period.
+func (b *Book) Active(s Span) []*Person {
+	return b.where(func(p *Person) bool { return p.In(s) > 0 })
 }
 
 // Returned: the people who came in the term before, by whether they came in this one too.
 func (b *Book) Returned(t Term, back bool) []*Person {
-	return b.where(func(p *Person) bool { return p.in(t-1) > 0 && (p.in(t) > 0) == back })
+	before, now := (t - 1).Span(b.Loc), t.Span(b.Loc)
+	return b.where(func(p *Person) bool { return p.In(before) > 0 && (p.In(now) > 0) == back })
 }
 
-// Retention is term-to-term retention, for members and for everyone.
+// Retention is term-to-term retention, for everyone and for those who were members in the term before.
 func (b *Book) Retention(t Term) (members, everyone Share) {
-	back, gone := split(b.Returned(t, true)), split(b.Returned(t, false))
-	return share(back.Members, back.Members+gone.Members), share(back.Total(), back.Total()+gone.Total())
+	joined := t.Start(b.Loc)
+	back, gone := SplitBy(b.Returned(t, true), joined), SplitBy(b.Returned(t, false), joined)
+	return ShareOf(back.Members, back.Members+gone.Members), ShareOf(back.Total(), back.Total()+gone.Total())
 }
 
 // VisitBuckets are the visit-frequency groups: 1, 2, 3 to 5, and 6 or more check-ins.
@@ -249,21 +278,21 @@ var VisitBuckets = []struct {
 	Min, Max int
 }{{"1", 1, 1}, {"2", 2, 2}, {"3-5", 3, 5}, {"6+", 6, 1 << 30}}
 
-// Frequency: the people with that many check-ins in the term.
-func (b *Book) Frequency(t Term, bucket int) []*Person {
+// Frequency: the people with that many check-ins in the span.
+func (b *Book) Frequency(s Span, bucket int) []*Person {
 	v := VisitBuckets[bucket]
-	return b.where(func(p *Person) bool { n := p.in(t); return n >= v.Min && n <= v.Max })
+	return b.where(func(p *Person) bool { n := p.In(s); return n >= v.Min && n <= v.Max })
 }
 
-// Lapsed regulars: 3 or more check-ins ever and none in the last 60 days, the most recently
-// seen first. People who were removed are nobody to follow up, so they are left out.
+// Lapsed regulars: 3 or more check-ins ever and none in the last 60 days, the longest
+// away first. People who were removed are nobody to follow up, so they are left out.
 func (b *Book) Lapsed() []*Person {
 	since := b.Now.In(b.Loc).AddDate(0, 0, -LapsedDays).Format(time.DateOnly)
 	out := b.where(func(p *Person) bool {
 		return !p.Past && len(p.Attended) >= LapsedVisits && p.last().When.In(b.Loc).Format(time.DateOnly) < since
 	})
 	slices.SortStableFunc(out, func(x, y *Person) int {
-		return cmp.Or(y.last().When.Compare(x.last().When), cmp.Compare(x.ID.ID, y.ID.ID))
+		return cmp.Or(x.last().When.Compare(y.last().When), cmp.Compare(x.ID.ID, y.ID.ID))
 	})
 	return out
 }
@@ -272,56 +301,9 @@ func (p *Person) last() Attended { return p.Attended[len(p.Attended)-1] }
 
 // ─── membership growth: current members only ───
 
-// Joined: the members who joined in the term.
-func (b *Book) Joined(t Term) []*Person {
-	return b.where(func(p *Person) bool { return p.current() && p.Joined != nil && TermOf(p.Joined.At) == t })
-}
-
-// MembersBy: the members who had joined by the end of the term.
-func (b *Book) MembersBy(t Term) []*Person {
-	return b.where(func(p *Person) bool { return p.current() && p.Joined != nil && TermOf(p.Joined.At) <= t })
-}
-
-// CameFirst: the members who joined in the term after a check-in.
-func (b *Book) CameFirst(t Term) []*Person {
-	return slices.DeleteFunc(b.Joined(t), func(p *Person) bool { return !p.joinedAfterVisit() })
-}
-
-func (p *Person) joinedAfterVisit() bool {
-	return len(p.Attended) > 0 && p.Joined != nil && p.Joined.After(p.Attended[0].In)
-}
-
-// What became of somebody whose first check-in was in a term.
-const (
-	BecameMember = "joined"  // joined after it, by the end of the next term
-	WasMember    = "already" // was a member before it
-	NotMember    = "not"     // has not joined, or joined later than that
-)
-
-// Cohort: the people whose first check-in was in the term, or those of one outcome ("" is all).
-// Removed members are in no growth figure, so not here either.
-func (b *Book) Cohort(t Term, outcome string) []*Person {
-	return b.where(func(p *Person) bool {
-		return !p.Past && len(p.Attended) > 0 && p.Attended[0].Term == t && (outcome == "" || p.outcome(t) == outcome)
-	})
-}
-
-func (p *Person) outcome(t Term) string {
-	switch {
-	case !p.ID.Member || p.Joined == nil:
-		return NotMember
-	case !p.joinedAfterVisit():
-		return WasMember
-	case TermOf(p.Joined.At) <= t+1:
-		return BecameMember
-	}
-	return NotMember
-}
-
-// Conversion is attendee to member: of everyone whose first check-in was in the term, the share
-// who then joined by the end of the next term. Open until that term is over.
-func (b *Book) Conversion(t Term) (s Share, already int, open bool) {
-	return share(len(b.Cohort(t, BecameMember)), len(b.Cohort(t, ""))), len(b.Cohort(t, WasMember)), b.Current <= t+1
+// Joined: the members who joined in the span.
+func (b *Book) Joined(s Span) []*Person {
+	return b.where(func(p *Person) bool { return p.current() && p.Joined != nil && s.Has(p.Joined.At) })
 }
 
 // Directory is the current members.
@@ -332,44 +314,36 @@ func (b *Book) NeverCame() []*Person {
 	return b.where(func(p *Person) bool { return p.current() && len(p.Attended) == 0 })
 }
 
-// JoinTerm is the term a member joined, or NoTerm.
-func (p *Person) JoinTerm() Term {
-	if p.Joined == nil {
-		return NoTerm
-	}
-	return TermOf(p.Joined.At)
-}
-
 // ─── events ───
 
 // Score is an event's attendance: the check-ins, and who they were.
 type Score struct {
 	Attended    int
 	FirstTimers int
-	MemberShare *float64 // of the check-ins, deleted people aside; nil without any
+	Members     Share // who were members that day, of the check-ins, deleted people aside
 }
 
 // Score works out an event's attendance.
 func (b *Book) Score(eventID string) Score {
 	s := Score{Attended: len(b.checked[eventID])}
-	known, members := 0, 0
 	for _, p := range b.checked[eventID] {
-		if p == nil {
-			continue
-		}
-		known++
-		if p.ID.Member {
-			members++
-		}
-		if p.Attended[0].EventID == eventID {
+		if p != nil && p.Attended[0].EventID == eventID {
 			s.FirstTimers++
 		}
 	}
-	if known > 0 {
-		v := float64(members) / float64(known)
-		s.MemberShare = &v
-	}
+	who := SplitBy(b.CheckedIn(eventID), b.DayAfter(eventID))
+	s.Members = ShareOf(who.Members, who.Total())
 	return s
+}
+
+// DayAfter is the end of an event's day. For one without a date it is the end of today.
+func (b *Book) DayAfter(eventID string) time.Time {
+	e := b.events[eventID]
+	if e == nil || e.Start.IsZero() {
+		return b.end
+	}
+	y, m, d := e.Start.In(b.Loc).Date()
+	return time.Date(y, m, d+1, 0, 0, 0, 0, b.Loc)
 }
 
 // CheckedIn are the people who checked in at an event; FirstTimers those on their first visit.
@@ -390,11 +364,11 @@ func (b *Book) Person(id PersonID) *Person {
 	return &Person{ID: id, Past: id.Member}
 }
 
-// PastEvents are the events with a date that happened, oldest first.
-func (b *Book) PastEvents() []*Event {
+// PastEvents are the span's events that happened, oldest first.
+func (b *Book) PastEvents(s Span) []*Event {
 	out := []*Event{}
 	for i := range b.Events {
-		if e := &b.Events[i]; !e.Start.IsZero() && b.Happened(e) {
+		if e := &b.Events[i]; !e.Start.IsZero() && s.Has(e.Start) && b.Happened(e) {
 			out = append(out, e)
 		}
 	}

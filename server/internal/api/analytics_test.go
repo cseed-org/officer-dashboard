@@ -136,105 +136,123 @@ func wantJSON(t *testing.T, r reply, path string, want any) {
 	}
 }
 
-// termRow is the index of a term in a part's "terms".
-func termRow(t *testing.T, r reply, term string) string {
+// row is the place of a term, a month's first date or an event in a part's lists.
+func row(t *testing.T, r reply, list, key, value string) string {
 	t.Helper()
-	for i := range r.list("terms") {
-		if r.str("terms", i, "term") == term {
-			return fmt.Sprintf("terms.%d.", i)
+	for i := range r.list(list) {
+		if r.str(list, i, key) == value {
+			return fmt.Sprintf("%s.%d.", list, i)
 		}
 	}
-	t.Fatalf("no %s in %s", term, r.Raw)
+	t.Fatalf("no %s in %s", value, r.Raw)
 	return ""
 }
 
+func termRow(t *testing.T, r reply, term string) string { return row(t, r, "terms", "term", term) }
+
 func TestAnalyticsAttendanceByHand(t *testing.T) {
 	e, _, plain := analyticsClub(t)
+	// Without a choice, the last three months: August 1 to October 31.
 	r := e.mustOK(e.get("/api/analytics/attendance", plain))
-	wantJSON(t, r, "scope.term", "fall-2026")
+	wantJSON(t, r, "scope.months", 3)
+	wantJSON(t, r, "scope.from", "2026-08-01")
+	wantJSON(t, r, "scope.to", "2026-10-31")
 	wantJSON(t, r, "scope.firstCheckInOn", "2026-04-10")
 	wantJSON(t, r, "scope.erasedCheckIns", 1)
-	wantJSON(t, r, "scope.termEvents", 3) // Kickoff, Panel, Hack Night
-	wantJSON(t, r, "scope.termCheckedIn", 2)
+	wantJSON(t, r, "scope.events", 3) // Kickoff, Panel, Hack Night
+	wantJSON(t, r, "scope.checkedIn", 2)
 	wantJSON(t, r, "scope.officersLeftOut", nil)
+	all := e.mustOK(e.get("/api/analytics/attendance?months=7", plain)) // from April 1
 
-	// View 1: active people per term.
-	for term, want := range map[string][2]int{"spring-2026": {5, 2}, "summer-2026": {4, 1}, "fall-2026": {4, 1}, "fall-2025": {0, 0}} {
-		wantJSON(t, r, termRow(t, r, term)+"members", want[0])
-		wantJSON(t, r, termRow(t, r, term)+"attendees", want[1])
+	// View 1: active people, in the period and per term. The period touches Summer and Fall,
+	// and August counts the whole Summer.
+	wantJSON(t, r, "active.members", 4) // ana, ben, dan, gus
+	wantJSON(t, r, "active.attendees", 1)
+	wantJSON(t, all, "active.members", 6) // and cat, hal
+	wantJSON(t, all, "active.attendees", 3)
+	if len(r.list("terms")) != 2 || len(all.list("terms")) != 3 {
+		t.Errorf("terms %s %s", r.Raw, all.Raw)
 	}
-	// View 2: term-to-term retention.
-	su, fa, sp := termRow(t, r, "summer-2026")+"returned.", termRow(t, r, "fall-2026")+"returned.", termRow(t, r, "spring-2026")+"returned."
-	wantJSON(t, r, su+"members.n", 3) // ana, cat, hal of ana, ben, cat, dan, hal
-	wantJSON(t, r, su+"members.rate", 3.0/5)
-	wantJSON(t, r, su+"everyone.n", 4) // and yun of xan, yun
-	wantJSON(t, r, su+"everyone.rate", 4.0/7)
-	wantJSON(t, r, fa+"members.n", 2)      // ana, gus of ana, cat, gus, hal
-	wantJSON(t, r, fa+"members.of", 4)     // too few for a share
-	wantJSON(t, r, fa+"members.rate", nil) //
-	wantJSON(t, r, fa+"everyone.rate", 2.0/5)
-	wantJSON(t, r, sp+"everyone.of", 0) // nobody to come back: not 0%
-	wantJSON(t, r, sp+"everyone.rate", nil)
-	// View 3: visit frequency, in Fall and in Spring.
+	// Who was a member by the end of the term: cat and dan came as guests in Spring, gus in Summer.
+	for term, want := range map[string][2]int{"spring-2026": {3, 4}, "summer-2026": {3, 2}, "fall-2026": {4, 1}} {
+		wantJSON(t, all, termRow(t, all, term)+"members", want[0])
+		wantJSON(t, all, termRow(t, all, term)+"attendees", want[1])
+	}
+	wantJSON(t, r, termRow(t, r, "summer-2026")+"members", 3)
+	// View 2: term-to-term retention. The term before may lie before the period.
+	su, fa, sp := termRow(t, r, "summer-2026")+"returned.", termRow(t, r, "fall-2026")+"returned.", termRow(t, all, "spring-2026")+"returned."
+	wantJSON(t, r, su+"members.n", 2) // ana, hal of ana, ben, hal: members in Spring
+	wantJSON(t, r, su+"members.of", 3)
+	wantJSON(t, r, su+"everyone.n", 4) // and cat, yun of cat, dan, xan, yun
+	wantJSON(t, r, su+"everyone.of", 7)
+	wantJSON(t, r, su+"everyone.rate", nil) // too few for a percentage
+	wantJSON(t, r, fa+"members.n", 1)       // ana of ana, cat, hal
+	wantJSON(t, r, fa+"members.of", 3)
+	wantJSON(t, r, fa+"everyone.n", 2) // and gus of gus, yun
+	wantJSON(t, r, fa+"everyone.of", 5)
+	wantJSON(t, all, sp+"everyone.of", 0) // nobody to come back: not 0%
+	wantJSON(t, all, sp+"everyone.rate", nil)
+	// View 3: visit frequency in the period, and in the longer one.
 	for i, want := range [][2]int{{1, 0}, {3, 1}, {0, 0}, {0, 0}} { // dan · ana, ben, gus and zoe
 		wantJSON(t, r, fmt.Sprintf("frequency.%d.members", i), want[0])
 		wantJSON(t, r, fmt.Sprintf("frequency.%d.attendees", i), want[1])
 	}
-	spring := e.mustOK(e.get("/api/analytics/attendance?term=spring-2026", plain))
-	for i, want := range [][2]int{{2, 0}, {3, 2}, {0, 0}, {0, 0}} { // cat, dan · ana, ben, hal and xan, yun
-		wantJSON(t, spring, fmt.Sprintf("frequency.%d.members", i), want[0])
-		wantJSON(t, spring, fmt.Sprintf("frequency.%d.attendees", i), want[1])
+	for i, want := range [][2]int{{0, 0}, {2, 2}, {4, 1}, {0, 0}} { // cat, dan and xan, zoe · ana 5, ben 4, gus 3, hal 3 and yun 3
+		wantJSON(t, all, fmt.Sprintf("frequency.%d.members", i), want[0])
+		wantJSON(t, all, fmt.Sprintf("frequency.%d.attendees", i), want[1])
 	}
-	// View 4: lapsed regulars. hal came as often and was removed, so is nobody to follow up.
-	wantJSON(t, r, "lapsed.total", 1)
-	wantJSON(t, r, "lapsed.people.0.name", "Yun Guest")
-	wantJSON(t, r, "lapsed.people.0.visits", 3)
-	wantJSON(t, r, "lapsed.people.0.lastVisit", "2026-07-10T19:00:00.000Z")
+	// View 4: lapsed regulars, whatever the period. hal came as often and was removed, so is
+	// nobody to follow up.
+	for _, r := range []reply{r, all} {
+		wantJSON(t, r, "lapsed.total", 1)
+		wantJSON(t, r, "lapsed.people.0.name", "Yun Guest")
+		wantJSON(t, r, "lapsed.people.0.visits", 3)
+		wantJSON(t, r, "lapsed.people.0.lastVisit", "2026-07-10T19:00:00.000Z")
+	}
 }
 
 func TestAnalyticsGrowthByHand(t *testing.T) {
 	e, _, plain := analyticsClub(t)
 	r := e.mustOK(e.get("/api/analytics/growth", plain))
-	// View 5: members over time. hal was removed and is in none of it.
+	// View 5: members over time, by the months of the period. hal was removed and is in none of it.
 	wantJSON(t, r, "members", 7)
-	if n := len(r.list("terms")); n != 9 {
-		t.Fatalf("%d terms from Spring 2024", n)
+	for i, want := range []struct {
+		from, to                   string
+		joined, members, neverCame int
+	}{{"2026-08-01", "2026-08-31", 0, 4, 0}, {"2026-09-01", "2026-09-30", 3, 7, 1}, {"2026-10-01", "2026-10-31", 0, 7, 0}} {
+		at := fmt.Sprintf("months.%d.", i) // September: gus, dan and eve, who never came
+		wantJSON(t, r, at+"from", want.from)
+		wantJSON(t, r, at+"to", want.to)
+		wantJSON(t, r, at+"newMembers", want.joined)
+		wantJSON(t, r, at+"members", want.members)
+		wantJSON(t, r, at+"neverCame", want.neverCame)
 	}
-	for i, want := range [][2]int{{1, 1}, {0, 1}, {0, 1}, {0, 1}, {0, 1}, {1, 2}, {1, 3}, {1, 4}, {3, 7}} {
-		wantJSON(t, r, fmt.Sprintf("terms.%d.newMembers", i), want[0])
-		wantJSON(t, r, fmt.Sprintf("terms.%d.members", i), want[1])
+	all := e.mustOK(e.get("/api/analytics/growth?months=24", plain)) // from November 1, 2024
+	if n := len(all.list("months")); n != 24 {
+		t.Fatalf("%d months", n)
 	}
-	wantJSON(t, r, termRow(t, r, "fall-2026")+"cameFirst", 2) // dan and gus, not eve
-	// View 6: attendee to member, by the term of the first check-in.
-	sp, su, fa := termRow(t, r, "spring-2026"), termRow(t, r, "summer-2026"), termRow(t, r, "fall-2026")
-	wantJSON(t, r, sp+"converted.n", 2) // ben and cat; dan joined a term too late
-	wantJSON(t, r, sp+"converted.of", 6)
-	wantJSON(t, r, sp+"converted.rate", 2.0/6)
-	wantJSON(t, r, sp+"alreadyMembers", 1) // ana
-	wantJSON(t, r, sp+"openUntil", nil)
-	wantJSON(t, r, su+"converted.n", 1) // gus
-	wantJSON(t, r, su+"converted.rate", nil)
-	wantJSON(t, r, su+"openUntil", "2026-12-31")
-	wantJSON(t, r, fa+"converted.of", 1) // zoe
-	wantJSON(t, r, fa+"openUntil", "2027-05-31")
-	// View 7: members who never came, by the term they joined.
-	wantJSON(t, r, "neverCame.n", 2) // eve and fay
-	wantJSON(t, r, "neverCame.rate", 2.0/7)
-	wantJSON(t, r, fa+"neverCame", 1)
-	wantJSON(t, r, "terms.0.neverCame", 1)
+	wantJSON(t, all, "months.0.members", 1) // fay, from before
+	wantJSON(t, all, row(t, all, "months", "from", "2025-10-01")+"members", 2)
+	wantJSON(t, all, row(t, all, "months", "from", "2026-07-01")+"newMembers", 1) // cat
+	// View 6: members who never came: of all members, whatever the period.
+	for _, r := range []reply{r, all} {
+		wantJSON(t, r, "neverCame.n", 2) // eve and fay
+		wantJSON(t, r, "neverCame.of", 7)
+	}
 }
 
 func TestAnalyticsEventsByHand(t *testing.T) {
 	e, _, plain := analyticsClub(t)
 	r := e.mustOK(e.get("/api/analytics/events", plain))
-	// View 8: the scorecard, newest first. Not the cancelled event, nor next month's.
+	// View 7: the scorecard, newest first. Not the cancelled event, nor next month's.
 	if n := len(r.list("events")); n != 3 {
 		t.Fatalf("%d events: %s", n, r.Raw)
 	}
 	for i, want := range []map[string]any{
-		{"id": "hack", "registered": 6, "attended": 4, "showUpRate": 4.0 / 6, "firstTimers": 0, "memberShare": 3.0 / 4, "reflected": 2, "reflectionRate": 2.0 / 4},
-		{"id": "panel", "registered": 2, "attended": 0, "showUpRate": nil, "firstTimers": 0, "memberShare": nil, "reflectionRate": nil},
-		{"id": "kickoff", "registered": 6, "attended": 5, "showUpRate": 5.0 / 6, "firstTimers": 1, "memberShare": 4.0 / 5, "reflectionRate": nil},
+		{"id": "hack", "registered": 6, "attended": 4, "showUp.n": 4, "showUp.of": 6, "showUp.rate": nil, "firstTimers": 0, "members.n": 3, "members.of": 4, "reflected.n": 2, "reflected.of": 4},
+		{"id": "panel", "registered": 2, "attended": 0, "showUp": nil, "firstTimers": 0, "members": nil, "reflected": nil},
+		// dan joined three days after the Kickoff, so he was a guest there.
+		{"id": "kickoff", "registered": 6, "attended": 5, "showUp.n": 5, "showUp.of": 6, "firstTimers": 1, "members.n": 3, "members.of": 5, "reflected": nil},
 	} {
 		for k, v := range want {
 			wantJSON(t, r, fmt.Sprintf("events.%d.%s", i, k), v)
@@ -248,26 +266,62 @@ func TestAnalyticsEventsByHand(t *testing.T) {
 	wantJSON(t, r, "events.0.hosts.1.name", "Plain Officer")
 	wantJSON(t, r, "events.0.hosts.1.id", nil)
 	wantJSON(t, r, "events.0.hosts.2.name", "Xan Guest")
-	// View 9: the show-up trend, oldest first. The Panel has no check-ins, so no share.
-	wantJSON(t, r, "showUpLine", 0.72)
-	if n := len(r.list("trend")); n != 5 {
-		t.Fatalf("trend %s", r.Raw)
-	}
-	for i, want := range []float64{8.0 / 9, 5.0 / 6, 1, 5.0 / 6, 4.0 / 6} {
-		wantJSON(t, r, fmt.Sprintf("trend.%d.showUpRate", i), want)
-	}
 	wantJSON(t, r, "showUp.events", 2)
-	wantJSON(t, r, "showUp.rate", 9.0/12)
-	// An earlier term's scorecard: the deleted guest is in the totals and is nobody's share.
-	sp := e.mustOK(e.get("/api/analytics/events?term=spring-2026", plain))
-	wantJSON(t, sp, "events.1.id", "mixer")
-	wantJSON(t, sp, "events.1.attended", 8)
-	wantJSON(t, sp, "events.1.registered", 9)
-	wantJSON(t, sp, "events.1.firstTimers", 7)
-	wantJSON(t, sp, "events.1.memberShare", 5.0/7)
-	if n := len(sp.list("trend")); n != 2 {
-		t.Errorf("the trend goes past the term: %d", n)
+	wantJSON(t, r, "showUp.rate", 9.0/12) // twelve registrations in all
+	// View 8: the show-up trend is the same events' rates. The Panel has no check-ins, so none.
+	wantJSON(t, r, "showUpLine", 0.72)
+	all := e.mustOK(e.get("/api/analytics/events?months=7", plain))
+	for id, want := range map[string][2]int{"mixer": {8, 9}, "demo": {5, 6}, "bbq": {5, 5}, "kickoff": {5, 6}, "hack": {4, 6}} {
+		at := row(t, all, "events", "id", id)
+		wantJSON(t, all, at+"showUp.n", want[0])
+		wantJSON(t, all, at+"showUp.of", want[1])
 	}
+	wantJSON(t, all, row(t, all, "events", "id", "panel")+"showUp", nil)
+	// The deleted guest is in the Mixer's totals and is nobody's share. ben joined that day.
+	mixer := row(t, all, "events", "id", "mixer")
+	wantJSON(t, all, mixer+"attended", 8)
+	wantJSON(t, all, mixer+"registered", 9)
+	wantJSON(t, all, mixer+"firstTimers", 7)
+	wantJSON(t, all, mixer+"members.n", 3) // ana, ben, hal
+	wantJSON(t, all, mixer+"members.of", 7)
+}
+
+// Percentages start at ten people. Ten more guests come to the Mixer and the BBQ and register for
+// Hack Night, and four more members join in October without coming.
+func TestAnalyticsPercentagesByHand(t *testing.T) {
+	e, _, plain := analyticsClub(t)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := e.db.W.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 10 {
+		id := fmt.Sprint("a-crowd", i)
+		exec(`INSERT INTO attendees(id,email,name,first_seen_at,created_at) VALUES(?,?,'Crowd',1,1)`, id, id+"@mail.example")
+		for _, event := range []string{"mixer", "bbq", "hack"} {
+			var in any
+			if event != "hack" {
+				in = 1
+			}
+			exec(`INSERT INTO event_guests(id,event_id,email,name,approval_status,checked_in_at,attendee_id,created_at) VALUES(?,?,?,'Crowd','approved',?,?,1)`, event+id, event, id+"@mail.example", in, id)
+		}
+	}
+	for i := range 4 {
+		exec(`INSERT INTO members_mirror(person_id,first_name,last_name,uw_email,join_date,has_been_officer,record_json) VALUES(?,'New','Member',?,'2026-10-05',0,'{}')`, fmt.Sprint("m-new", i), fmt.Sprintf("new%d@uw.example", i))
+	}
+	a := e.mustOK(e.get("/api/analytics/attendance", plain))
+	su := termRow(t, a, "summer-2026") + "returned."
+	wantJSON(t, a, su+"everyone.rate", 14.0/17)
+	wantJSON(t, a, su+"members.rate", nil) // still three
+	g := e.mustOK(e.get("/api/analytics/growth", plain))
+	wantJSON(t, g, "neverCame.rate", 6.0/11)
+	ev := e.mustOK(e.get("/api/analytics/events?months=7", plain))
+	mixer, hack := row(t, ev, "events", "id", "mixer"), row(t, ev, "events", "id", "hack")
+	wantJSON(t, ev, mixer+"showUp.rate", 18.0/19)
+	wantJSON(t, ev, mixer+"members.rate", 3.0/17)
+	wantJSON(t, ev, hack+"showUp.rate", 4.0/16)
+	wantJSON(t, ev, hack+"reflected.rate", nil) // of four
 }
 
 func TestAnalyticsLeavesOutOfficers(t *testing.T) {
@@ -278,12 +332,12 @@ func TestAnalyticsLeavesOutOfficers(t *testing.T) {
 	wantJSON(t, r, "frequency.1.members", 2)
 	g := e.mustOK(e.get("/api/analytics/growth?officers=out", plain))
 	wantJSON(t, g, "members", 6)
-	wantJSON(t, g, termRow(t, g, "fall-2026")+"newMembers", 2)
+	wantJSON(t, g, "months.1.newMembers", 2)
 	ev := e.mustOK(e.get("/api/analytics/events?officers=out", plain))
 	wantJSON(t, ev, "events.0.registered", 5)
 	wantJSON(t, ev, "events.0.attended", 3)
-	wantJSON(t, ev, "events.0.memberShare", 2.0/3)
-	wantJSON(t, ev, "events.0.reflected", 2)
+	wantJSON(t, ev, "events.0.members.n", 2)
+	wantJSON(t, ev, "events.0.reflected.n", 2)
 	// Deactivated, gus is an officer no more.
 	if _, err := e.db.W.Exec(`UPDATE users SET active = 0 WHERE id = 'u-gus'`); err != nil {
 		t.Fatal(err)
@@ -300,25 +354,24 @@ func TestAnalyticsPeopleBehindEachNumber(t *testing.T) {
 		names string
 		rest  [2]int // removed, deleted
 	}{
+		{"list=active", 5, "Ana Ben Dan Gus Zoe", [2]int{}},
+		{"list=active&months=7", 9, "Ana Ben Cat Dan Gus Xan Yun Zoe", [2]int{1, 0}},
 		{"list=active&term=spring-2026", 7, "Ana Ben Cat Dan Xan Yun", [2]int{1, 0}},
-		{"list=active&term=spring-2026&kind=attendee", 2, "Xan Yun", [2]int{}},
+		{"list=active&term=spring-2026&kind=attendee", 4, "Cat Dan Xan Yun", [2]int{}}, // guests then,
 		{"list=returned&term=summer-2026", 4, "Ana Cat Yun", [2]int{1, 0}},
-		{"list=not-returned&term=summer-2026&kind=member", 2, "Ben Dan", [2]int{}},
-		{"list=visits&visits=2&term=fall-2026", 4, "Ana Ben Gus Zoe", [2]int{}},
+		{"list=not-returned&term=summer-2026&kind=member", 1, "Ben", [2]int{}},
+		{"list=visits&visits=2", 4, "Ana Ben Gus Zoe", [2]int{}},
 		{"list=lapsed", 1, "Yun", [2]int{}},
-		{"list=joined&term=fall-2026", 3, "Eve Dan Gus", [2]int{}}, // the newest first
-		{"list=came-first&term=fall-2026", 2, "Dan Gus", [2]int{}},
-		{"list=members&term=fall-2025", 2, "Ana Fay", [2]int{}},
-		{"list=first-visit&term=spring-2026", 6, "Ana Ben Cat Dan Xan Yun", [2]int{}},
-		{"list=first-visit&term=spring-2026&outcome=joined", 2, "Ben Cat", [2]int{}},
-		{"list=first-visit&term=spring-2026&outcome=already", 1, "Ana", [2]int{}},
-		{"list=first-visit&term=spring-2026&outcome=not", 3, "Dan Xan Yun", [2]int{}},
+		{"list=joined", 3, "Eve Dan Gus", [2]int{}}, // the newest first
+		{"list=joined&from=2026-07-01&to=2026-07-31", 1, "Cat", [2]int{}},
+		{"list=members&to=2025-12-31", 2, "Ana Fay", [2]int{}},
 		{"list=never-came", 2, "Eve Fay", [2]int{}},
-		{"list=never-came&joined=spring-2024", 1, "Fay", [2]int{}},
+		{"list=never-came&from=2026-09-01&to=2026-09-30", 1, "Eve", [2]int{}},
+		{"list=never-came&to=2026-08-31", 1, "Fay", [2]int{}},
 		{"list=never-came&joined=unknown", 0, "", [2]int{}},
 		{"list=event-registered&event=mixer", 9, "Ana Ben Cat Dan Xan Yun Zoe", [2]int{1, 1}},
 		{"list=event-attended&event=mixer", 8, "Ana Ben Cat Dan Xan Yun", [2]int{1, 1}},
-		{"list=event-attended&event=mixer&kind=member", 5, "Ana Ben Cat Dan", [2]int{1, 0}},
+		{"list=event-attended&event=mixer&kind=member", 3, "Ana Ben", [2]int{1, 0}},
 		{"list=event-no-show&event=mixer", 1, "Zoe", [2]int{}},
 		{"list=event-first-timers&event=kickoff", 1, "Zoe", [2]int{}},
 		{"list=event-reflected&event=hack", 2, "Ana Zoe", [2]int{}},
@@ -347,7 +400,7 @@ func TestAnalyticsPeopleBehindEachNumber(t *testing.T) {
 	wantJSON(t, r, "items.4.potentialAlum", nil) // an attendee
 	wantJSON(t, r, "items.0.joinedOn", "2025-10-01")
 	wantJSON(t, r, "items.0.visits", 5)
-	wantJSON(t, r, "items.0.termVisits", 2)
+	wantJSON(t, r, "items.0.visitsThen", 2)
 	// Paging leaves a trace, as on Members.
 	p := e.mustOK(e.get("/api/analytics/people?list=active&term=spring-2026&limit=2&offset=2", plain))
 	if len(p.list("items")) != 2 || p.num("named") != 6 {
@@ -380,7 +433,7 @@ func TestAnalyticsSaysWhatIsNotKnown(t *testing.T) {
 	g := e.mustOK(e.get("/api/analytics/growth", owner))
 	wantJSON(t, g, "noJoinDate", 1)
 	wantJSON(t, g, "neverCameNoDate", 1)
-	wantJSON(t, g, termRow(t, g, "fall-2026")+"members", 6)
+	wantJSON(t, g, "months.2.members", 6)
 
 	// A new club: nothing to count is null, never 0%.
 	bare, first := newBareEnv(t)
@@ -403,7 +456,7 @@ func TestAnalyticsAccessAndBadQuestions(t *testing.T) {
 	for _, part := range []string{"attendance", "growth", "events", "people?list=lapsed"} {
 		expectStatus(t, part, e.get("/api/analytics/"+part, anon), 401)
 	}
-	for _, q := range []string{"attendance?term=winter-2026", "attendance?officers=in", "people", "people?list=everyone", "people?list=visits", "people?list=event-attended", "people?list=never-came&joined=2024"} {
+	for _, q := range []string{"attendance?months=0", "attendance?months=25", "attendance?months=x", "attendance?officers=in", "people?list=active&term=winter-2026", "people?list=joined&from=October", "people", "people?list=everyone", "people?list=first-visit", "people?list=visits", "people?list=event-attended", "people?list=never-came&joined=2024"} {
 		expectStatus(t, q, e.get("/api/analytics/"+q, plain), 400)
 	}
 	expectStatus(t, "unknown event", e.get("/api/analytics/people?list=event-attended&event="+url.QueryEscape("no such"), plain), 404)
@@ -456,7 +509,7 @@ func BenchmarkAnalytics(b *testing.B) {
 		b.Fatal(err)
 	}
 	who := e.as(owner)
-	for _, path := range []string{"attendance", "growth", "events", "people?list=active&limit=50", "people?list=members&limit=50", "people?list=event-attended&event=e1", "attendance?officers=out"} {
+	for _, path := range []string{"attendance", "growth", "events", "people?list=active&limit=50", "people?list=members&limit=50", "people?list=event-attended&event=e1", "attendance?months=24", "growth?months=24", "events?months=24"} {
 		b.Run(path, func(b *testing.B) {
 			for range b.N {
 				if r := e.get("/api/analytics/"+path, who); r.Status != 200 {
