@@ -170,11 +170,24 @@ export interface Column<T> {
   hideOnTablet?: boolean;
   /** Plain-text label for the phone card (defaults to label when it is a string). */
   cardLabel?: string;
+  /** Compact tables: the column's share of the width (`27%`, `96px`). */
+  width?: string;
+  /** Compact tables: the full text, for a cell that may be cut short. */
+  title?: (row: T) => string | undefined;
+  /** Compact tables: leave the column out when the table is narrower than this. */
+  hideUnder?: 620 | 760 | 1000;
+  /** Compact tables on phones: under the row's name, or at its right (a figure above a status). */
+  phone?: 'figure' | 'status';
 }
 
 /**
  * Hairline table on tablet/desktop; under 640px each row becomes a stacked card where
  * cells show their column label (data-label).
+ *
+ * `compact` is the Tidy table (spec.md § Tidy): 38px rows of one line each, columns with fixed
+ * shares of the width. On phones a row is two lines: the name over `phoneLine`, and at the
+ * right the columns marked `phone`. `compact="people"` is the same table with 42px rows, for
+ * lists of people.
  */
 export function DataTable<T>({
   rows,
@@ -186,6 +199,9 @@ export function DataTable<T>({
   showCaption,
   wide,
   bs,
+  compact,
+  phoneLine,
+  onOpen,
 }: {
   rows: T[];
   columns: Column<T>[];
@@ -199,7 +215,53 @@ export function DataTable<T>({
   wide?: boolean;
   /** Buildspace-style table (bs-table.css) instead of the hairline one. */
   bs?: boolean;
+  compact?: boolean | 'people';
+  /** Compact tables: the muted line under the name on phones. */
+  phoneLine?: (row: T) => ComponentChildren;
+  /** Compact tables: a click anywhere on a row (its links and buttons keep their own). */
+  onOpen?: (row: T) => void;
 }) {
+  if (compact) {
+    const cell = (c: Column<T>) =>
+      [c.num ? 'num' : '', c.hideUnder ? `tt-under-${c.hideUnder}` : '', c.primary ? 'tt-name' : c.phone ? `tt-phone-${c.phone}` : 'tt-wide'].filter(Boolean).join(' ') || undefined;
+    return (
+      <div class="tt-wrap">
+        <table class={`tt${compact === 'people' ? ' tt--people' : ''}${onOpen ? ' tt--opens' : ''}`}>
+          {caption && <caption class="visually-hidden">{caption}</caption>}
+          <thead>
+            <tr>
+              {columns.map((c) => (
+                <th key={c.key} scope="col" class={cell(c)} style={c.width ? { width: c.width } : undefined}>
+                  {c.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody class="motion-list">
+            {rows.map((row) => (
+              <tr
+                key={rowKey(row)}
+                onClick={
+                  onOpen &&
+                  ((e) => {
+                    if ((e.target as Element).closest('a, button, input, label') || e.defaultPrevented || getSelection()?.toString()) return;
+                    onOpen(row);
+                  })
+                }
+              >
+                {columns.map((c) => (
+                  <td key={c.key} class={cell(c)} title={c.title?.(row)}>
+                    {c.render(row)}
+                    {c.primary && phoneLine && <span class="tt-line">{phoneLine(row)}</span>}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
   return (
     <div class={bs ? 'table-wrap bs-wrap' : 'table-wrap'} {...(bs ? { tabIndex: 0, role: 'region', 'aria-label': caption ?? 'Table' } : {})}>
       <table class={bs ? 'bs-table' : `dt${dense ? ' dt--dense' : ''}${wide ? ' dt--wide' : ''}`}>

@@ -60,10 +60,13 @@ export function StatTile({ label, value, sub, href, loading, alert, pressed, pla
   );
 }
 
-/** A row of 3–4 summary tiles at the top of a page. Wraps to two columns on phones. */
-export function StatRow({ tiles, label = 'Summary' }: { tiles: StatTileData[]; label?: string }) {
+/**
+ * A row of 3–4 summary tiles at the top of a page. Wraps to two columns on phones. `compact` is
+ * the Tidy row (spec.md § Tidy): 56px tiles with the figure at the right of its label.
+ */
+export function StatRow({ tiles, label = 'Summary', compact = false }: { tiles: StatTileData[]; label?: string; compact?: boolean }) {
   return (
-    <section class="stat-tiles" aria-label={label} data-stat-row data-count={tiles.length}>
+    <section class={`stat-tiles${compact ? ' stat-tiles--compact' : ''}`} aria-label={label} data-stat-row data-count={tiles.length}>
       {tiles.map((t) => (
         <StatTile key={t.label} {...t} />
       ))}
