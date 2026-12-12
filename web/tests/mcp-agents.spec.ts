@@ -742,6 +742,7 @@ test('concurrency and rate limit: four in flight and a separate budget per agent
 
     // Go sends 100 Continue when it starts reading an admitted large body. Hold all four
     // bodies back until a fifth call has received its refusal, then let the four finish.
+    // WEB_ORIGIN must be the Go server itself: the `astro dev` proxy answers 100 Continue on its own.
     const url = new URL('/mcp', baseURL);
     const send = url.protocol === 'https:' ? httpsRequest : httpRequest;
     const body = JSON.stringify(whoami).padEnd(1024 * 1024 + 1, ' ');
@@ -768,7 +769,7 @@ test('concurrency and rate limit: four in flight and a separate budget per agent
       const refused = await rpc(other.browser, other.access, whoami);
       ev.step({ label: 'fifth in-flight call', request: 'tools/call whoami', status: refused.status, body: refused.json });
       ev.check(refused.status === 429 && refused.headers['retry-after'] === '1' &&
-        refused.json?.error?.code === -32000 && /try again in 1 second$/.test(refused.json.error.message),
+        refused.json?.error?.code === -32000 && /^Too many calls at once.*try again in 1 second$/.test(refused.json.error.message),
       'a fifth in-flight call gets 429 and a one-second retry instruction');
       for (const req of held) req.end(body);
       const completed = await responses;
