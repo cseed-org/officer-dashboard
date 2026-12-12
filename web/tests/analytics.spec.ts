@@ -106,7 +106,7 @@ test('attendance: the figures, and the people behind a column', async ({ page },
   expect(errors).toEqual([]);
 });
 
-test('a name opens the quick panel first, over its list; the profile is one step further', async ({ page }) => {
+test('a name opens the quick panel first, over its list; the profile is one step further', async ({ page }, info) => {
   const errors = watchErrors(page);
   await mock(page);
   await profiles(page, {
@@ -149,10 +149,14 @@ test('a name opens the quick panel first, over its list; the profile is one step
   await expect(panel).toHaveCount(0);
   await page.goto('/analytics?tab=events');
   const host = page.getByRole('table').locator('a.ana-num', { hasText: 'Theo Nguyen' });
-  if (await host.isVisible()) {
+  // Only a desktop has room for the Hosts column.
+  if (info.project.name === 'desktop') {
     await host.click();
     await expect(panel.getByRole('heading', { name: 'Theo Nguyen' })).toBeVisible();
     await expect(page).toHaveURL(/person=m-theo/);
+  } else {
+    await expect(page.getByRole('row', { name: /Hack Night/ }).first()).toBeVisible();
+    await expect(host).toBeHidden();
   }
   // Somebody deleted since the page was read.
   await page.goto('/analytics?person=m-gone');
