@@ -50,7 +50,7 @@ test('Finance lists due hints, sorts by deadline, and the requester edits a draf
   try {
     await page.goto('/finance?scope=mine');
     const row = page.locator('tr, li').filter({ hasText: soon.number }).first();
-    await expect(row).toContainText('due in 3 days');
+    await expect(row).toContainText('in 3 days');
     await page.getByLabel('sort').selectOption('deadline');
     await expect(page).toHaveURL(/sort=deadline/);
     const numbers = await page.locator('[data-request-link]').evaluateAll((els) => els.map((e) => e.getAttribute('data-request-link')));
@@ -58,14 +58,14 @@ test('Finance lists due hints, sorts by deadline, and the requester edits a draf
 
     await page.goto(`/finance?id=${soon.id}`);
     await page.getByRole('button', { name: 'change' }).click();
-    const edit = page.getByLabel('needed by', { exact: true }).last();
+    const edit = page.getByLabel('Needed by', { exact: true }).last();
     await expect(edit).toBeFocused();
     await edit.fill(laDate(-2));
-    await page.getByRole('button', { name: 'save', exact: true }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('alert')).toContainText('today or later');
     await edit.fill(laDate(10));
     const patch = page.waitForResponse((r) => r.url().includes(`/api/requests/${soon.id}`) && r.request().method() === 'PATCH');
-    await page.getByRole('button', { name: 'save', exact: true }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     expect((await patch).ok()).toBe(true);
     await expect(page.locator('.due-fact')).toContainText('due in 10 days');
     expect(errors).toEqual([]);
@@ -130,8 +130,8 @@ for (const theme of THEMES) {
     await expect(actions).toContainText('due in 2 days');
     await page.goto('/finance?scope=all&sort=deadline');
     await settle(page);
-    await expect(page.locator('tr, li').filter({ hasText: '2027-0004' }).first()).toContainText('due in 2 days');
-    await expect(page.locator('tr, li').filter({ hasText: '2027-0005' }).first()).toContainText('due in 8 days');
+    await expect(page.locator('tr, li').filter({ hasText: '2027-0004' }).first()).toContainText('in 2 days');
+    await expect(page.locator('tr, li').filter({ hasText: '2027-0005' }).first()).toContainText('in 8 days');
     expect(await overflow(page)).toEqual([]);
     if (SHOTS && info.project.name !== 'tablet') await page.screenshot({ path: `${shotDir}/finance-${info.project.name}-${theme}.png`, fullPage: info.project.name === 'phone' });
     if (SHOTS && info.project.name !== 'tablet') {

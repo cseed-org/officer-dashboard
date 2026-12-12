@@ -218,7 +218,7 @@ test('saving time zone settings keeps another dirty profile form intact', async 
 test('a dirty budget editor (not a native form) keeps edits until discarded', async ({ page }) => {
   await devSignIn(page, { as: 'coordinator' });
   await page.request.put('/api/me/prefs', { data: { timezoneMode: 'auto', timezone: 'America/Los_Angeles' } });
-  await page.goto('/finance?tab=budgets');
+  await page.goto('/finance?tab=budgets&edit=budget');
   await settle(page);
   const notes = page.locator('#bl-n-0');
   const before = await notes.inputValue();
@@ -228,10 +228,10 @@ test('a dirty budget editor (not a native form) keeps edits until discarded', as
     Intl.DateTimeFormat.prototype.resolvedOptions = function () { return { ...original.call(this), timeZone: 'America/New_York' }; };
     window.dispatchEvent(new Event('focus'));
   });
-  const notice = page.getByRole('status').filter({ hasText: 'Your time zone changed' });
+  const notice = page.locator('#budget-form').getByRole('status').filter({ hasText: 'Your time zone changed' });
   await expect(notice).toContainText('America/New_York');
   await expect(notes).toHaveValue('Keep this budget note');
-  await page.getByRole('button', { name: 'discard changes', exact: true }).click();
+  await page.getByRole('button', { name: 'Undo changes', exact: true }).click();
   await expect(notice).toHaveCount(0);
   await expect(page.locator('#bl-n-0')).toHaveValue(before);
   await page.request.put('/api/me/prefs', { data: { timezoneMode: 'club', timezone: '' } });

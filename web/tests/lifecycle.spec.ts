@@ -42,9 +42,9 @@ test('club purchase: officer submits, an approver approves, records the purchase
   await form.getByLabel('tax + shipping').fill('12.30');
   await expect(form.locator('[data-total]')).toHaveText('$159.30');
   await form.getByLabel('budget category').selectOption({ label: '5200 · Food & events' });
-  await form.getByLabel('fund', { exact: true }).selectOption({ label: 'General operating' });
+  await form.getByLabel('Fund', { exact: true }).selectOption({ label: 'General operating' });
   await form.getByLabel('justification').fill('Dinner for about 40 hackers at Hack Night.');
-  await form.getByLabel(/quote or receipt files/).setInputFiles([{ name: 'quote.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test quote') }]);
+  await form.getByLabel(/Quote or receipt files/).setInputFiles([{ name: 'quote.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test quote') }]);
   expect(await overflow(page)).toEqual([]);
   await form.getByRole('button', { name: 'submit for approval' }).click();
 
@@ -54,9 +54,9 @@ test('club purchase: officer submits, an approver approves, records the purchase
   await expect(detail.getByRole('heading', { level: 2, name: `Hack Night pizza ${marker}` })).toBeVisible();
   await expect(detail.getByText('Submitted. Your request is awaiting review.')).toBeVisible();
   await expect(detail.locator('[data-status-region]')).toBeFocused();
-  await expect(badge(page)).toHaveText('pending');
+  await expect(badge(page)).toHaveText('Pending');
   await expect(detail.getByText('quote.pdf')).toBeVisible();
-  await expect(detail.getByRole('button', { name: /^approve/ })).toHaveCount(0);
+  await expect(detail.getByRole('button', { name: /^Approve/ })).toHaveCount(0);
   const url = page.url();
 
   // The list behind the drawer has it.
@@ -70,22 +70,22 @@ test('club purchase: officer submits, an approver approves, records the purchase
   const d = openDialog(page);
   await d.getByRole('button', { name: 'deny' }).click();
   await expect(d.getByText('Say why it is denied')).toBeVisible();
-  await d.getByLabel(/comment/).fill('Approved for Hack Night.');
+  await d.getByLabel(/Comment/).fill('Approved for Hack Night.');
   page.once('dialog', (x) => void x.accept());
   await d.getByRole('button', { name: 'approve $159.30' }).click();
   await expect(d.getByText('Approved. The requester has been notified.')).toBeVisible();
-  await expect(badge(page)).toHaveText('approved');
+  await expect(badge(page)).toHaveText('Approved');
   await expect(d.locator('.timeline-comment')).toHaveText('Approved for Hack Night.');
 
   await d.getByRole('button', { name: 'mark as buying' }).click();
-  await expect(badge(page)).toHaveText('buying');
+  await expect(badge(page)).toHaveText('Buying');
   await d.getByLabel('actual total').fill('151.10');
   await d.getByRole('button', { name: 'mark bought' }).click();
   await expect(d.getByText('Marked bought and posted $151.10')).toBeVisible();
-  await expect(badge(page)).toHaveText('bought');
-  await d.getByRole('button', { name: 'close', exact: true }).click();
-  await expect(badge(page)).toHaveText('closed');
-  await expect(d.locator('ol.timeline')).toContainText('bought · $151.10');
+  await expect(badge(page)).toHaveText('Bought');
+  await d.locator('.action-row').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(badge(page)).toHaveText('Closed');
+  await expect(d.locator('ol.timeline')).toContainText('Bought · $151.10');
   expect(errors).toEqual([]);
 });
 
@@ -110,18 +110,18 @@ test('reimbursement: an approver approves, approves the payout and confirms it w
   await settle(page);
   const d = openDialog(page);
   page.once('dialog', (x) => void x.accept());
-  await d.getByRole('button', { name: /^approve/ }).click();
-  await expect(badge(page)).toHaveText('approved');
+  await d.getByRole('button', { name: /^Approve/ }).click();
+  await expect(badge(page)).toHaveText('Approved');
   await d.getByLabel('actual total').fill('16.40');
   await d.getByRole('button', { name: 'approve payout' }).click();
   await expect(d.getByText('Payout of $16.40')).toBeVisible();
-  await expect(badge(page)).toHaveText('approved for payout — awaiting payment');
+  await expect(badge(page)).toHaveText('Approved for payout, awaiting payment');
   page.once('dialog', (x) => void x.accept());
   await d.getByRole('button', { name: 'confirm reimbursement paid' }).click();
-  await expect(badge(page)).toHaveText('closed');
+  await expect(badge(page)).toHaveText('Closed');
   const timeline = d.locator('ol.timeline');
-  await expect(timeline).toContainText('payout approved · $16.40');
-  await expect(timeline).toContainText('reimbursement paid');
+  await expect(timeline).toContainText('Payout approved · $16.40');
+  await expect(timeline).toContainText('Reimbursement paid');
   expect(errors).toEqual([]);
 });
 

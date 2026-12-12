@@ -27,7 +27,7 @@ import { BuilderHome } from '../src/ui/portal/Builder';
 import { MentorHome } from '../src/ui/portal/Mentor';
 import { ProjectForm, PersonForm } from '../src/ui/views/buildspace/Forms';
 import { MonthView, WeekView } from '../src/ui/views/events/EventCalendar';
-import { Report } from '../src/ui/views/finance-parts';
+import { Report } from '../src/ui/views/finance/Reports';
 import { CohortBar } from '../src/ui/views/buildspace/Cohorts';
 import { MentorRoster } from '../src/ui/views/buildspace/Mentors';
 import { PersonCard, ProjectCard } from '../src/ui/views/buildspace/Cards';

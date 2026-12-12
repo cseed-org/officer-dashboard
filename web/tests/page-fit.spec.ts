@@ -47,7 +47,7 @@ test('StatRow tiles are styled like a Home widget card', async ({ page }, info) 
     return { radius: cs.borderRadius, border: cs.borderTopWidth + cs.borderTopStyle + cs.borderTopColor, shadow: cs.boxShadow, padding: cs.padding, title: getComputedStyle(el.querySelector('.wc-title')!).fontSize };
   });
   const home = await style(card);
-  for (const path of ['/finance', '/buildspace-launchpad', '/settings']) {
+  for (const path of ['/buildspace-launchpad', '/settings']) {
     await page.goto(path);
     await settle(page);
     const tiles = page.locator('[data-stat-row] .stat-tile');
@@ -59,16 +59,18 @@ test('StatRow tiles are styled like a Home widget card', async ({ page }, info) 
     }
   }
   // Tidy pages use the compact row: the same card with 12px corners, 56px or so high, and no chip on phones.
-  await page.goto('/events');
-  await settle(page);
-  const compact = page.locator('[data-stat-row].stat-tiles--compact .stat-tile');
-  expect(await compact.count()).toBeGreaterThanOrEqual(4);
-  for (let i = 0; i < (await compact.count()); i++) {
-    const tile = compact.nth(i);
-    const { padding: _, ...look } = await style(tile);
-    expect(look, `/events tile ${i}`).toEqual({ border: home.border, shadow: home.shadow, title: home.title, radius: '12px' });
-    expect((await tile.boundingBox())!.height, `/events tile ${i}`).toBeLessThanOrEqual(60);
-    await (info.project.name === 'phone' ? expect(tile.locator('.wc-chip')).toBeHidden() : expect(tile.locator('.wc-chip svg')).toBeVisible());
+  for (const path of ['/events', '/design', '/finance', '/finance?tab=budgets', '/finance?tab=reports', '/finance?tab=periods']) {
+    await page.goto(path);
+    await settle(page);
+    const compact = page.locator('[data-stat-row].stat-tiles--compact .stat-tile');
+    expect(await compact.count(), path).toBeGreaterThanOrEqual(4);
+    for (let i = 0; i < (await compact.count()); i++) {
+      const tile = compact.nth(i);
+      const { padding: _, ...look } = await style(tile);
+      expect(look, `${path} tile ${i}`).toEqual({ border: home.border, shadow: home.shadow, title: home.title, radius: '12px' });
+      expect((await tile.boundingBox())!.height, `${path} tile ${i}`).toBeLessThanOrEqual(60);
+      await (info.project.name === 'phone' ? expect(tile.locator('.wc-chip')).toBeHidden() : expect(tile.locator('.wc-chip svg')).toBeVisible());
+    }
   }
 });
 
