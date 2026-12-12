@@ -10,20 +10,10 @@ export function LeaveQuestion({ onStay, onLeave }: { onStay: () => void; onLeave
   // A layout effect: another is undone only once the dialog has left the page, too late for close().
   useLayoutEffect(() => {
     const d = ref.current;
-    const selection = getSelection();
-    const cursor = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
     d?.showModal();
     stay.current?.focus();
-    return () => {
-      // close() gives the focus back to the field it came from. In a text editor the cursor has to
-      // be put back too: a click on a button here moved it.
-      d?.close();
-      const field = document.activeElement;
-      if (cursor && field instanceof HTMLElement && field.isContentEditable && field.contains(cursor.startContainer)) {
-        selection?.removeAllRanges();
-        selection?.addRange(cursor);
-      }
-    };
+    // close() gives the focus back to the field it came from.
+    return () => d?.close();
   }, []);
   return (
     <dialog
@@ -43,6 +33,9 @@ export function LeaveQuestion({ onStay, onLeave }: { onStay: () => void; onLeave
         e.preventDefault();
         onStay();
       }}
+      // A press would move the cursor out of the field, and close() gives back only the focus: the
+      // field would look ready and take no typing.
+      onMouseDown={(e) => e.preventDefault()}
       onClick={(e) => {
         e.stopPropagation();
         if (e.target === ref.current) onStay();

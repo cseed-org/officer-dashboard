@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { devLogin, openDialog, openFold, overflow, settle, watchErrors } from './helpers';
 
 /**
@@ -163,6 +163,9 @@ test('Escape keeps asking when nothing in the form has the focus', async ({ page
   }
 });
 
+/** The text editor reads where the cursor went a moment after the key, sooner than anyone presses Back. */
+const editorCaughtUp = (page: Page) => page.waitForTimeout(100);
+
 test('after Keep editing the focus is back in the field it came from', async ({ page }) => {
   await devLogin(page, 'coordinator');
   await openNew(page);
@@ -185,12 +188,53 @@ test('after Keep editing the focus is back in the field it came from', async ({ 
   await notes.click();
   await page.keyboard.type('One three');
   for (let i = 0; i < 'three'.length; i++) await page.keyboard.press('ArrowLeft');
+  await editorCaughtUp(page);
   await page.goBack();
   await ask(page).getByRole('button', { name: 'Keep editing' }).click();
   await expect(ask(page)).toHaveCount(0);
   await page.keyboard.type('two ');
   await expect(notes).toHaveText('One two three');
 });
+
+/** Types in the middle of what is there, after the question was answered with a press. */
+async function typesOn(page: Page, field: Locator, how: 'click' | 'tap' | 'outside') {
+  for (let i = 0; i < 'three'.length; i++) await page.keyboard.press('ArrowLeft');
+  await editorCaughtUp(page);
+  await page.goBack();
+  await expect(ask(page)).toBeVisible();
+  if (how === 'outside') await page.mouse.click(5, 5);
+  else await ask(page).getByRole('button', { name: 'Keep editing' })[how]();
+  await expect(ask(page)).toHaveCount(0);
+  await expect(field).toBeFocused();
+  await page.keyboard.type('two ');
+}
+
+for (const how of ['click', 'tap', 'outside'] as const) {
+  test(`after a press on Keep editing (${how}) typing goes on where it was`, async ({ page }, info) => {
+    test.skip(how === 'tap' && !info.project.use.hasTouch, 'Needs a touch screen');
+    await devLogin(page, 'coordinator');
+    await openNew(page);
+    const name = popup(page).getByLabel('Event name');
+    await name.click();
+    await page.keyboard.type('One three');
+    await typesOn(page, name, how);
+    await expect(name).toHaveValue('One two three');
+
+    const notes = popup(page).locator('[contenteditable="true"]').first();
+    await notes.click();
+    await page.keyboard.type('One three');
+    await typesOn(page, notes, how);
+    await expect(notes).toHaveText('One two three');
+
+    // No form here has a plain text area yet; the question is the same for one.
+    await name.evaluate((el) => el.insertAdjacentHTML('afterend', '<textarea id="plain" aria-label="Plain"></textarea>'));
+    const area = popup(page).locator('#plain');
+    await area.click();
+    await page.keyboard.type('One three');
+    await typesOn(page, area, how);
+    await expect(area).toHaveValue('One two three');
+  });
+}
 
 test('cancelling the file picker does not ask about leaving', async ({ page }) => {
   await devLogin(page, 'coordinator');
