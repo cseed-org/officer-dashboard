@@ -106,6 +106,8 @@ test("Undo It's them: the reason when it can't be done, a failure that stays in 
   });
   await devLogin(page, 'coordinator');
   await page.goto('/members/m-maya');
+  // openFold doesn't wait for a section that isn't there yet.
+  await expect(page.locator('.profile').getByRole('button', { name: /^About/ })).toBeVisible();
   await openFold(page.locator('.profile'), /^About/);
   await expect(page.locator('[data-merge="mg-2"]')).toContainText('Can’t be undone: This email is on their member record');
   await expect(page.locator('[data-merge="mg-2"]').getByRole('button')).toHaveCount(0);
