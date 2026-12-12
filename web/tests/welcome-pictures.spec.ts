@@ -105,9 +105,21 @@ test.describe('the hello screen', () => {
   for (const reduced of [false, true]) {
     test(`a picture shows behind the words and the next comes after three languages${reduced ? ' (reduced motion)' : ''}`, async ({ page }) => {
       await withPictures(page, ['Demo night', BLUE], ['Build day', GOLD]);
+      // Every in-between opacity the first picture is drawn with: it fades in, also with reduced motion.
+      await page.addInitScript(() => {
+        const seen = ((window as unknown as { __fade: number[] }).__fade = []) as number[];
+        const tick = () => {
+          const layer = document.querySelector('.wi-pictures:not([data-settled])');
+          if (layer) seen.push(+getComputedStyle(layer).opacity);
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
       await openIntro(page, { reduced });
       await expect(top(page)).toHaveAttribute('alt', 'Demo night');
       await expect(overlay(page).getByRole('img', { name: 'Demo night' })).toBeVisible();
+      await expect(page.locator('.wi-pictures')).toHaveAttribute('data-settled', '');
+      expect((await page.evaluate(() => (window as unknown as { __fade: number[] }).__fade)).filter((o) => o > 0.05 && o < 0.95).length).toBeGreaterThan(5);
       // It fills the screen and moves nothing: the words are where they always are.
       const { width, height } = page.viewportSize()!;
       expect(await top(page).boundingBox()).toEqual({ x: 0, y: 0, width, height });
@@ -122,6 +134,10 @@ test.describe('the hello screen', () => {
       }
       expect(langs).toHaveLength(3);
       await expect(top(page)).toHaveAttribute('alt', 'Build day');
+      // Once it has faded in it is all there is to draw: what was under it cost frames when the screen leaves.
+      await expect(page.locator('.wi-pictures')).toHaveAttribute('data-settled', '');
+      await expect(page.locator('.wi-picture')).toHaveCount(1);
+      await expect(page.locator('[data-wi-standin]')).toBeHidden();
       // Only the one on top is described, and only opacity changes.
       await expect(overlay(page).getByRole('img')).toHaveCount(1);
       await expect(top(page)).toHaveCSS('transform', 'none');
