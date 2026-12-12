@@ -1,0 +1,62 @@
+.tidy-people-card {min-width:0;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--surface);}
+.tidy-people-tools {padding:10px 12px;border-bottom:1px solid var(--line);}
+.tidy-people-tools .tools > .select, .tidy-people-tools .tools-filters > .select {width:auto;max-width:100%;}
+.tidy-people .tt-wrap {padding:0 4px;}
+.tidy-people .tt .person-cell {gap:8px;min-width:0;}
+.tidy-people .tt .person-sub {display:none;}
+.tidy-people .tt .person-cell .avatar {width:26px;height:26px;font-size:10px;}
+.tidy-people .tt .people-chip {max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;}
+.tidy-person-name {display:flex;align-items:center;gap:6px;min-width:0;}
+.tidy-people .tt-group th {position:relative;z-index:1;}
+.tidy-people .list-foot {padding-inline:12px;}
+.officer-sign-in-notice {display:flex;align-items:baseline;gap:8px;padding:8px 12px;font-size:13px;border:1px solid color-mix(in srgb,var(--attention) 55%,var(--line));background:color-mix(in srgb,var(--attention) 6%,var(--surface));}
+.officer-sign-in-notice > .icon {flex:none;align-self:center;}
+.officer-sign-in-notice .linkish {font-size:inherit;}
+.officers-page:has([data-officers]) {gap:16px;}
+.officers-page:has([data-officers]) > .toolbar > .tabs {width:100%;}
+.tidy-people > .tabs {width:100%;}
+:is(.officers-page:has([data-officers]), .tidy-people) .tab-count {margin-inline-start:6px;color:var(--muted);font-variant-numeric:tabular-nums;}
+.tidy-people .tt-group .tab-count {margin-inline-start:0;}
+
+.person-drawer--tidy .person-band {display:none;}
+.person-drawer--tidy .person-hero {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 12px;margin:0;padding:18px 24px 12px;}
+.person-drawer--tidy:not(.drawer--page) .person-id {padding-right:72px;}
+.person-drawer--tidy .person-hero .avatar {width:40px;height:40px;margin:0;border:0;font-size:14px;}
+.person-drawer--tidy .person-id h2 {font-size:20px;}
+.person-drawer--tidy .person-id .eyebrow {display:none;}
+.person-drawer--tidy :is(.person-chips,.person-actions) {grid-column:1 / -1;}
+.person-drawer--tidy .person-actions .btn {min-height:32px;}
+.person-drawer--tidy .person-tools {z-index:2;}
+.person-drawer--tidy .person-facts {display:block;}
+.person-drawer--tidy .person-facts > div {display:grid;grid-template-columns:minmax(90px,30%) minmax(0,1fr);align-items:baseline;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);}
+.person-drawer--tidy .person-facts dd {min-width:0;overflow-wrap:anywhere;}
+.person-drawer--tidy .person-stats {display:flex;flex-wrap:wrap;gap:6px 12px;padding-block:8px;border-bottom:1px solid var(--line);}
+.person-drawer--tidy .person-stats > div {display:flex;flex-direction:row-reverse;align-items:baseline;gap:4px;min-width:0;margin:0;padding:0;border:0;background:transparent;}
+.person-drawer--tidy .person-stats dd {font-size:13px;font-weight:600;}
+.tidy-invite-actions {display:flex;align-items:center;justify-content:flex-end;gap:4px;}
+.tidy-invite-actions .btn {white-space:nowrap;}
+.tidy-invite-actions .row-menu-btn {width:32px;height:32px;min-height:32px;}
+.tidy-invite-info {padding:0 12px 12px;}
+
+@media (max-width:767px) {
+  .tidy-people-tools .tools-filters > .select {width:100%;}
+  .tidy-people .tt-wrap {padding-inline:10px;}
+  .tidy-people .tt td.tt-phone-status {max-width:35vw;white-space:nowrap;}
+  .tidy-people :not([data-invites]) > .tt-wrap .tt td.tt-phone-status {grid-row:1 / 3;align-self:center;}
+  .tidy-people .tt .person-sub {display:block;font-size:12px;}
+  .tidy-people .tt .person-cell .avatar {width:32px;height:32px;font-size:11px;}
+  .tidy-people .tt .tidy-person-name > :not(.person-cell) {display:none;}
+  .tidy-people .invite-expires {display:none;}
+  .tidy-people .tt .tt-group {margin-inline:-10px;padding-inline:2px;}
+  .tidy-people .tt .tt-group th {grid-column:1 / -1;}
+  .officers-page:has([data-officers]) {gap:12px;}
+  .officers-page:has([data-officers]) > .toolbar > .tabs, .tidy-people > .tabs {overflow-x:auto;}
+  .person-drawer--tidy.drawer:not(.drawer--page) {width:100vw;height:100dvh;border:0;border-radius:0;}
+  .person-drawer--tidy .drawer-resize {display:none;}
+  .person-drawer--tidy .person-hero {padding-inline:16px;}
+  .person-drawer--tidy .person-actions .btn {min-height:40px;}
+}
+
+@media (max-width:480px) {
+  :is(#invite, #contact-new, #contact-edit) .fields-2 {grid-template-columns:minmax(0,1fr);}
+}

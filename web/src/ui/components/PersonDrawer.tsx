@@ -79,6 +79,7 @@ export interface PersonStat {
 export interface PersonTab<K extends string = string> {
   key: K;
   label: string;
+  count?: number;
   render: () => ComponentChildren;
 }
 
@@ -209,7 +210,7 @@ function DrawerTabs<K extends string>({ id, name, tabs, active, onChange }: { id
       <button type="button" class="person-tabs-arrow is-start" aria-hidden="true" tabIndex={-1} hidden={!edges.start} onClick={() => page(-1)}>
         <Icon name="chevron-down" size={14} />
       </button>
-      <Tabs label={`${name}: sections`} idPrefix={`${id}-t`} active={active} tabs={tabs.map((t) => ({ key: t.key, label: t.label }))} onChange={onChange} />
+      <Tabs label={`${name}: sections`} idPrefix={`${id}-t`} active={active} tabs={tabs} onChange={onChange} />
       <button type="button" class="person-tabs-arrow is-end" aria-hidden="true" tabIndex={-1} hidden={!edges.end} onClick={() => page(1)}>
         <Icon name="chevron-down" size={14} />
       </button>
@@ -235,6 +236,7 @@ export function PersonDrawer<K extends string>({
   status,
   dismissible = true,
   record = 'person',
+  compact = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -255,6 +257,7 @@ export function PersonDrawer<K extends string>({
   dismissible?: boolean;
   /** The query parameter naming the person, for the full page (Drawer `record`). */
   record?: string;
+  compact?: boolean;
 }) {
   const [tab, setTab] = useState<K | null>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -267,7 +270,7 @@ export function PersonDrawer<K extends string>({
   const close = (e: Event) => (e.currentTarget as HTMLElement).closest('dialog')?.close();
 
   return (
-    <Drawer open={open} onClose={onClose} id={id} title={name} bare className="person-drawer" dismissible={dismissible} record={record}>
+    <Drawer open={open} onClose={onClose} id={id} title={name} bare className={compact ? 'person-drawer person-drawer--tidy' : 'person-drawer'} dismissible={dismissible} record={record}>
       <div class="person-scroll" ref={body} data-person={personKey}>
         <div class="person-band" data-hue={personHue(personKey)} aria-hidden="true" />
         <div class="person-tools">
