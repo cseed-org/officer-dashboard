@@ -56,6 +56,13 @@ test('an owner manages a key on the Connections section; other officers cannot',
   const writable = (await page.locator('[data-connections]').getAttribute('data-connections')) === 'writable';
   if (!writable) {
     // An install without the writable directory: read-only, with the commands that add it.
+    // One line says so; the commands wait in a closed section.
+    await expect(page.locator('[data-connections-status]')).toHaveText('Keys can’t be changed here yet.');
+    const setup = page.locator('[data-connections-read-only]').getByRole('button', { name: /^Set up on the server/ });
+    await expect(setup).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByRole('button', { name: 'Copy the command' })).toHaveCount(0);
+    await setup.click();
+    await expect(page.getByRole('button', { name: 'Copy the command' })).toHaveCount(3);
     await expect(page.locator('[data-connections-read-only]')).toContainText('cannot save keys from the dashboard yet');
     await expect(page.locator('[data-connections-read-only] code')).toHaveText([/git pull/, 'scripts/setup host --yes', /compose\.cloudflare\.yml up -d dashboard/]);
     await expect(oauth.locator('[data-connection-replace]')).toBeDisabled();
@@ -65,6 +72,7 @@ test('an owner manages a key on the Connections section; other officers cannot',
     expect((await refused.json()).error.message).toContain('On the host');
   } else {
     await expect(page.locator('[data-connections-read-only]')).toHaveCount(0);
+    await expect(page.locator('[data-connections-status]')).toHaveText('You can change keys here.');
     try {
       await oauth.locator('[data-connection-replace]').click();
       const form = oauth.locator('[data-connection-form]');

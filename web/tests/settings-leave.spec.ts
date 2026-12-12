@@ -461,16 +461,23 @@ test('an item that joins the list late doesn’t push the open panel’s into th
   expect(clear).toBeGreaterThanOrEqual(40);
 });
 
-test('the list shows there is more below, until its end', async ({ page }) => {
+test('the list shows there is more below and above, until its ends', async ({ page }) => {
   test.skip(!ownerLoginAvailable, 'Requires local owner sign-in');
   await members(page, 'owner');
   await gear(page);
   const box = settingsDialog(page).locator('.st-list');
   await expect(box).toHaveAttribute('data-more', '');
+  await expect(box).not.toHaveAttribute('data-above');
+  // Halfway it fades at both ends, and the panel that is open stays clear of the top one.
+  await box.evaluate((el) => el.scrollTo(0, 60));
+  await expect(box).toHaveAttribute('data-above', '');
+  await expect(box).toHaveAttribute('data-more', '');
   await box.evaluate((el) => el.scrollTo(0, el.scrollHeight));
   await expect(box).not.toHaveAttribute('data-more');
+  await expect(box).toHaveAttribute('data-above', '');
   await settingsDialog(page).getByLabel('Search settings').fill('smtp');
   await expect(box).not.toHaveAttribute('data-more');
+  await expect(box).not.toHaveAttribute('data-above');
 });
 
 test.describe('Back with a pop-up open inside Settings', () => {
@@ -542,6 +549,42 @@ test.describe('Back with a pop-up open inside Settings', () => {
       await stillThere(page, p.panel);
       await expect(bar(page)).toHaveCount(0);
       await backToHome(page, p.panel);
+    });
+  }
+
+  for (const p of [
+    { name: 'Add officer', panel: 'accounts', open: 'Add officer', fields: ['Name', 'Title'] },
+    { name: 'Create token', panel: 'service-tokens', open: 'Create token', fields: ['Name'] },
+  ]) {
+    test(`${p.name}: after a press on Keep editing, typing goes on where it was`, async ({ page }, info) => {
+      await members(page, 'coordinator');
+      await openSettings(page, p.panel);
+      await settingsPanel(page, p.panel).getByRole('button', { name: p.open }).click();
+      await expect(inner(page).getByRole('heading', { level: 2 })).toBeFocused();
+      for (const how of info.project.use.hasTouch ? (['click', 'tap'] as const) : (['click'] as const)) {
+        for (const name of p.fields) {
+          const field = inner(page).getByLabel(name, { exact: name === 'Name' });
+          await field.fill('');
+          await field.click();
+          await page.keyboard.type('One three');
+          for (let i = 0; i < 'three'.length; i++) await page.keyboard.press('ArrowLeft');
+          await page.goBack();
+          await question(page).getByRole('button', { name: 'Keep editing' })[how]();
+          await expect(question(page)).toHaveCount(0);
+          await page.keyboard.type('two ');
+          await expect(field, how).toHaveValue('One two three');
+        }
+        if (p.name !== 'Create token') continue;
+        const expires = inner(page).getByLabel('Expires');
+        await expires.selectOption({ index: 0 });
+        const first = await expires.inputValue();
+        await expires.focus();
+        await page.goBack();
+        await question(page).getByRole('button', { name: 'Keep editing' })[how]();
+        await expect(question(page)).toHaveCount(0);
+        await page.keyboard.press('ArrowDown');
+        await expect(expires, how).not.toHaveValue(first);
+      }
     });
   }
 

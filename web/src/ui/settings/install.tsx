@@ -157,6 +157,13 @@ function NeedsAttention({ attention }: { attention: Attention }) {
   );
 }
 
+/** Whether keys can be changed here, in one line. */
+const heldWords = (isOwner: boolean, held: Held) =>
+  !isOwner ? 'Only an owner can change keys.'
+  : held.status === 'error' ? 'The saved keys could not be checked.'
+  : held.status !== 'ready' ? 'Checking the saved keys…'
+  : held.data.writable ? 'You can change keys here.' : 'Keys can’t be changed here yet.';
+
 /** The owner's keys: one load error with a retry, and when the server cannot save them, the commands that let it. */
 function HeldNotice({ held }: { held: Held }) {
   if (held.status === 'error')
@@ -170,13 +177,14 @@ function HeldNotice({ held }: { held: Held }) {
   const data = held.data;
   return (
     <div data-connections={data.writable ? 'writable' : 'read-only'}>
-      <p class="snote">
-        A value saved here is stored on the server as a secret file, takes effect immediately and takes precedence over the server’s own file. A saved secret is never shown again. Only an owner can change these.
-      </p>
       {!data.writable && (
-        <div class="notice notice--attention stack stack--tight" role="status" data-connections-read-only>
-          <p class="flush">{data.readOnlyReason}</p>
-          {data.enableCommands.map((command) => <CopyLine key={command} text={command} what="command" />)}
+        <div class="folds">
+          <SettingFold level={3} title="Set up on the server" sub="For whoever runs the server, to let keys be changed here" data-connections-read-only>
+            <div class="stack">
+              <p>{data.readOnlyReason}</p>
+              {data.enableCommands.map((command) => <CopyLine key={command} text={command} what="command" />)}
+            </div>
+          </SettingFold>
         </div>
       )}
     </div>
@@ -204,7 +212,8 @@ export function ConnectionsSettings({ me, status, sync, attention }: { me: Curre
   return (
     <div data-connections-panel>
       <NeedsAttention attention={attention} />
-      <div class="sadd sadd--end">
+      <div class="st-state">
+        <p role="status" data-connections-status>{heldWords(me.isOwner, held)}</p>
         <button type="button" class="btn" onClick={() => { status.reload(); if (sync.status !== 'loading' && sync.data) sync.reload(); if (me.isOwner) held.reload(); }}>
           Refresh status
         </button>
@@ -258,6 +267,11 @@ export function ConnectionsSettings({ me, status, sync, attention }: { me: Curre
             </>
           )}
         </>
+      )}
+      {me.isOwner && (
+        <p class="snote">
+          A value saved here is stored on the server as a secret file, takes effect immediately and takes precedence over the server’s own file. A saved secret is never shown again. Only an owner can change these.
+        </p>
       )}
       {!duringSetup && <AllAgentConnections />}
     </div>

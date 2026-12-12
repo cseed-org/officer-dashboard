@@ -269,6 +269,11 @@ Opens over the page you are on; the page stays where it was.
   silently. A new service token, shown once, holds the pop-up the same way until Done.
 - The Audit log says what happened in words, for every action the server writes (`ui/views/auditSentence.ts`;
   `scripts/audit-actions.test.mjs` fails on one without a sentence). An action it doesn't know shows its own name.
+- The same thing by the same person several times in a row is one Audit log line with a count ("changed their
+  preferences 6 times"), which opens to show each. The Action filter lists the lines' words without the names.
+- The list fades at whichever end has more.
+- Connections starts with one line on whether keys can be changed there. The commands that allow it are in a closed
+  "Set up on the server" section.
 - The red dot on the gear and the count in the list replace today's `SettingsAttention` badge.
 - A group shows only when the person can use something in it. `/settings#<id>` links keep working and open the
   pop-up at that panel.

@@ -141,12 +141,23 @@
 .sl .audit-entity { margin: 0; color: inherit; text-decoration: none; }
 .sl .audit-entity:hover { text-decoration: underline; }
 .audit-row .sl-t { font-variant-numeric: tabular-nums; }
+/* Part of the sentence: room to tap, and no taller line. */
+.st .sl > .audit-row .linkish { min-height: 0; margin: -9px 0; padding: 9px 0; font-size: inherit; }
+/* Each of a repeated line, under its text. */
+.st .sl > .audit-row { flex-wrap: wrap; row-gap: 2px; }
+.audit-row > .sl-m { flex: 1 0 0; }
+.audit-each { flex: 0 0 100%; margin: 0; padding: 0 0 0 40px; list-style: none; font-size: 12px; color: var(--muted); }
+.audit-each li { display: flex; align-items: baseline; gap: 12px; padding: 3px 0; }
+.audit-each span { flex: 1; min-width: 0; }
 /* Over a list: what finds in it, and what adds to it. */
 .sadd { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
 .sadd > :is(.input, .st-search) { flex: 1; min-width: 0; }
 .sadd .btn { flex: none; gap: 6px; }
 .sadd .check { align-items: center; margin: 0 8px; white-space: nowrap; }
 .sadd--end { justify-content: flex-end; }
+.st-state { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 10px; }
+.st-state p { margin: 0; }
+.st-state .btn { flex: none; }
 .sadd + .snote { margin: 0 0 4px; }
 .st form.sadd { margin: 10px 0; }
 .sfilt { display: flex; gap: 8px; margin-bottom: 12px; }
@@ -221,8 +232,10 @@
 .st .st-google .snote { margin-top: 6px; }
 .smeter { height: 6px; border-radius: 3px; background: var(--line); overflow: clip; }
 .smeter i { display: block; height: 100%; border-radius: inherit; background: var(--brand); }
-/* More of the list under the edge: it fades out there until the end is reached. */
-.st-list[data-more] { mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent); }
+/* More of the list past an edge: it fades out there until that end is reached. */
+.st-list[data-more], .st-list[data-above] { mask-image: linear-gradient(to bottom, transparent, #000 var(--above, 0px), #000 calc(100% - var(--below, 0px)), transparent); }
+.st-list[data-above] { --above: 40px; }
+.st-list[data-more] { --below: 40px; }
 
 /* ---------- Tablet ---------- */
 @media (max-width: 860px) and (min-width: 768px) {

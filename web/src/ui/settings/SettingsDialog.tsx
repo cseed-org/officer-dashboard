@@ -379,10 +379,11 @@ export function SettingsDialog({ me, epoch, request, moves, hold: backHold, onCl
 
   // ---------- The list ----------
   const listBox = useRef<HTMLDivElement>(null);
-  /** Whether there is more of the list under its edge (settings.css fades it out there). */
+  /** Whether there is more of the list past its edges (settings.css fades it out there). */
   const more = () => {
     const l = listBox.current;
     l?.toggleAttribute('data-more', l.scrollHeight - l.scrollTop - l.clientHeight > 8);
+    l?.toggleAttribute('data-above', l.scrollTop > 8);
   };
   useLayoutEffect(more);
   useEffect(() => {
