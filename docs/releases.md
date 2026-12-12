@@ -39,14 +39,30 @@ database reads it. This query only reads, and returns no member data:
 SELECT type, name, tbl_name, sql FROM sqlite_master;
 ```
 
-Check three things, and don't release until each is settled:
+Check each of these, and don't release until it is settled:
 
-1. **Other tables.** No table has a foreign key to `People` or `Membership_submissions` with
-   `ON DELETE CASCADE`, `SET NULL` or `SET DEFAULT`. The dashboard checks this too and refuses,
-   so one of these means Remove and Delete won't work.
-2. **Triggers.** No trigger on `People` or `Membership_submissions` deletes or changes rows
-   when a row is deleted, or changes a row when it is inserted. The dashboard can't check this.
-3. **Columns.** Neither table has a generated column. The dashboard refuses Remove if one does.
+1. **Foreign keys with an action.** No table has a foreign key to `People` or
+   `Membership_submissions` with `ON DELETE CASCADE`, `SET NULL` or `SET DEFAULT`. The dashboard
+   checks this too and refuses, so one of these means Remove and Delete never work.
+2. **Plain foreign keys.** With one to either table, D1 refuses to delete anyone who has a row
+   in that other table. Nothing is lost, but Remove and Delete never work for those members.
+3. **Triggers.** The dashboard refuses Remove and Delete while `People` or
+   `Membership_submissions` has any trigger, and names it, because it can't tell what one does.
+   Read each one: does it delete or change other rows, stop a delete, change a row as it is
+   inserted, or copy a deleted row to another table? A copy means Delete wouldn't erase them.
+   A harmless one, such as a check of an email's domain, needs a change in the dashboard
+   (`SideEffects` in `server/internal/cloudflare/members.go`) before Remove works at all.
+4. **Other tables about the same people.** Look for tables with a person ID, name or email and
+   no foreign key. Delete leaves their rows, so someone has to decide what happens to them.
+5. **Columns.** Neither table has a generated column. The dashboard refuses Remove if one does.
+
+Then check that the real D1 API answers the two reads the dashboard makes before every removal.
+If it refuses either, Remove refuses everyone:
+
+```sql
+PRAGMA table_xinfo("People");
+PRAGMA foreign_key_list("Membership_submissions");
+```
 
 ## What a release carries
 

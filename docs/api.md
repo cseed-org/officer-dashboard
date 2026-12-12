@@ -971,37 +971,60 @@ Nobody can remove or delete the record their own account belongs to.
 | --- | --- | --- |
 | **Remove** | Deletes the `People` row and its `Membership_submissions` | Keeps a private copy for 30 days, hides the member, turns the linked officer account off |
 | **Undo** (30 days) | Puts back every saved row D1 doesn't have | Puts the member and the officer account back (ownership too); they sign in again |
-| **Delete** (type their name) | Deletes the rows, if Remove hasn't | Erases the local rows, the private copy and the potential alum mark; turns the linked account off; replaces their name and email on past guest, survey and Luma rows with a random address, so event totals don't move; blanks their older audit snapshots |
+| **Delete** (type their name) | Deletes the rows, if Remove hasn't | Erases the local rows, the private copy and the potential alum mark; turns the linked account off; replaces their name and email on past guest, survey and Luma rows with a random address, so event totals don't move (but see **Whose attendance** below); blanks their older audit snapshots |
 
 **The saved copy is never dropped until D1 is shown to hold every row in it.** In practice:
 
 - D1 goes first, and the copy is saved before that. The rows D1's delete returns are added to
   the copy, so a form sent a moment earlier is kept too.
-- An action succeeds only once D1 confirmed it. If D1 refuses, the error (502) carries
-  Cloudflare's reason. When D1's answer is lost (a timeout, a dropped connection, 408 or 5xx) the
-  rows are read back, but "still there" doesn't prove the delete won't run: the answer is a 502
-  that says Cloudflare did not confirm it, and the removal is kept as `removing`.
+- An action succeeds only once D1 confirmed it, or a read shows the rows are gone (Remove,
+  Delete) or back (Undo). If D1 refuses, the error (502) carries Cloudflare's reason, and any row
+  a half-run delete took is put back. When D1's answer is lost (a timeout, a dropped connection,
+  408 or 5xx) the rows are read back, but "still there" doesn't prove the delete won't run: the
+  answer is a 502 that says Cloudflare did not confirm it, and the removal is kept as `removing`.
 - Closing the browser doesn't stop an action that has started.
-- A `removing` copy never expires. Repeating the action settles it. So does a sync at least 15
-  minutes later, if D1 then holds every saved row. Until then `unfinishedRemovals` in
-  `GET /api/members` counts it for `edit_officers` and `admin`, and the Discord message
-  `member-removal-unfinished` goes out once a day.
+- A `removing` copy never expires. Removing them again or undoing it settles it. So does a sync at
+  least 15 minutes later, if D1 then holds every saved row.
+- A delete D1 never answered can still run after an Undo. The Undo isn't held up for it: the
+  member is back at once, and the copy stays (`restored`) until a sync 15 minutes after that
+  delete finds every row in D1. If the rows go missing before that, the sync puts the member on
+  the removed list with `mismatch: "gone"`, and Undo works again.
+- If D1 has a removed member again as they were (an Undo that didn't finish), the sync says so
+  with `mismatch: "back"`, and Undo finishes it.
+- `unfinishedRemovals` in `GET /api/members` counts all of these that need a person, for
+  `edit_officers` and `admin`, and the Discord message `member-removal-unfinished` goes out once
+  a day.
 - Remove checks first that Undo could work, and changes nothing (409) when it couldn't: `People`
-  or `Membership_submissions` has a generated or hidden column, or another table would lose or
-  change rows along with them (a foreign key with `ON DELETE CASCADE`, `SET NULL` or
-  `SET DEFAULT`). Delete refuses for such a table too. Triggers aren't checked; see
+  or `Membership_submissions` has a generated or hidden column or any trigger, or another table
+  would lose or change rows along with them (a foreign key with `ON DELETE CASCADE`, `SET NULL`
+  or `SET DEFAULT`). Delete refuses for a trigger or such a table too. See
   [the release check](releases.md#before-releasing-member-removal).
 
-**Registered again.** Someone can join again under the same ID during the 30 days. The sync
-leaves them on the removed list, and `registeredAgainOn` gives the new join date. Undo and
-Delete then answer 409 until the request says `registeredAgain: true`. Undo keeps the newer
-details and puts the older submissions back; the older details are erased. Delete deletes both.
+Two things can still be missed. When D1's answer to a delete is lost, a row that reached D1
+after the dashboard read the record, a second or more earlier, is deleted and not in the copy; the
+audit entry then says `"d1": "answer lost"`. And if an Undo's answer is lost and they are then
+deleted, that Undo can still run late and put them back in D1: the next sync lists them again.
+
+**Registered again.** Someone can join again under the same ID while a copy is kept. The sync
+lists them as removed, and `registeredAgainOn` gives the new join date. Undo, Remove (of a
+removal that was never confirmed) and Delete then answer 409 until the request says
+`registeredAgain: true`. Undo keeps the newer details and puts the older submissions back; the
+older details are erased. Remove keeps the older details for Undo, and the submissions of both.
+Delete deletes both. If they joined under a new ID with the same email, Undo answers 409 and names
+that record.
+
+**Whose attendance.** Delete never touches past event rows under an email someone else has: in
+the directory, in the copy of another removed member, on another officer account, or in D1 at
+that moment. Under an email the record only had before, it erases the rows with the member's name,
+and the ones without a name when nobody else's name turns up under that email. `attendanceKept`
+in the answer lists each email it left, the number of rows and why.
 
 **After 30 days** the private copy is erased within the hour and Undo ends. Nothing else is
 erased by itself. `pastRemovals` (with `removed=yes`) lists the ID, so Delete still works: type
 the ID, or the name of a potential alum, whose mark keeps it for `admin`. Someone who is in D1
-again then syncs as any other member. Guest rows imported after the 30 days under the old
-email aren't found by a later Delete.
+again then syncs as any other member. Nothing about their emails is kept, so guest rows imported
+after the 30 days are found by a later Delete only if the same email already had a row then; the
+page says this.
 
 - `access` says where revoking Cloudflare Access stands: `removed`, `queued`, `held` (waits for
   approval on the Officers page), `by_hand`, `kept` (their account stays on), or `none` when
