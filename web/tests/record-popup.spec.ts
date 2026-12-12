@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devLogin, openDialog, overflow, settle, watchErrors } from './helpers';
+import { devLogin, openDialog, openFold, overflow, settle, watchErrors } from './helpers';
 
 /**
  * The record pop-up (Drawer `popup`): centred by default, moved to the side with a toggle this
@@ -121,6 +121,74 @@ test('Back closes a question over the form, and the unsaved form stays', async (
   await expect(page).toHaveURL(/edit=event-hack-night/);
 });
 
+test('a search result asks before it closes an unsaved form', async ({ page }) => {
+  const errors = watchErrors(page);
+  await devLogin(page, 'coordinator');
+  await openNew(page);
+  const name = popup(page).getByLabel('Event name');
+  await name.fill('Not saved yet');
+  const pick = async () => {
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox', { name: /search/i }).fill('Import a Luma');
+    await page.getByRole('option', { name: /Import a Luma CSV/ }).click();
+  };
+  await pick();
+  await expect(ask(page)).toBeVisible();
+  await expect(ask(page).getByRole('button', { name: 'Keep editing' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(ask(page)).toBeHidden();
+  await expect(name).toHaveValue('Not saved yet');
+  await expect(page).toHaveURL(/[?&]new=1/);
+
+  // Discarding carries on to what was picked.
+  await pick();
+  await ask(page).getByRole('button', { name: 'Discard changes' }).click();
+  await expect(page.locator('dialog#import-dialog')).toBeVisible();
+  await expect(popup(page)).toBeHidden();
+  await expect(page).toHaveURL(/[?&]import=1/);
+  expect(errors).toEqual([]);
+});
+
+test('Escape keeps asking when nothing in the form has the focus', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await openNew(page);
+  await popup(page).getByLabel('Event name').fill('Not saved yet');
+  for (let i = 0; i < 3; i++) {
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await page.keyboard.press('Escape');
+    await expect(ask(page), `Escape ${i + 1}`).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(ask(page)).toBeHidden();
+    await expect(popup(page)).toBeVisible();
+  }
+});
+
+test('cancelling the file picker does not ask about leaving', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await openNew(page);
+  await popup(page).getByLabel('Event name').fill('Not saved yet');
+  await openFold(popup(page), /^Details/);
+  // What a browser sends when the picker closes with nothing chosen: it bubbles.
+  await popup(page).locator('#ev-cover').evaluate((el) => el.dispatchEvent(new Event('cancel', { bubbles: true })));
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await expect(ask(page)).toHaveCount(0);
+  await expect(popup(page)).toBeVisible();
+});
+
+test('closing the tab with unsaved changes asks in the browser’s own words', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await openNew(page);
+  const name = popup(page).getByLabel('Event name');
+  await name.click();
+  await page.keyboard.type('Not saved yet');
+  const question = page.waitForEvent('dialog');
+  await page.close({ runBeforeUnload: true });
+  const d = await question;
+  expect(d.type()).toBe('beforeunload');
+  await d.dismiss();
+  await expect(name).toHaveValue('Not saved yet');
+});
+
 test('typing a change and undoing it leaves nothing to ask about', async ({ page }) => {
   await devLogin(page, 'coordinator');
   await page.goto('/events?edit=event-hack-night');
@@ -166,10 +234,19 @@ test('an event opens in the centre too, and still opens as a full page', async (
   expect(errors).toEqual([]);
 });
 
-test('reduced motion: the pop-up appears without moving', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
+test('the pop-up moves in, and appears without moving under reduced motion', async ({ page }) => {
   await devLogin(page, 'coordinator');
+  const motion = () => popup(page).evaluate((d) => ({ name: getComputedStyle(d).animationName, ms: parseFloat(getComputedStyle(d).animationDuration) * 1000 }));
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await openNew(page);
-  const ms = await popup(page).evaluate((d) => parseFloat(getComputedStyle(d).animationDuration) * 1000);
-  expect(ms).toBeLessThanOrEqual(1);
+  const moving = await motion();
+  // Phones have a full sheet, which does not move (tidy-spec § 7).
+  if (phone()) expect(moving.name).toBe('none');
+  else {
+    expect(moving.name).toBe('popup-in');
+    expect(moving.ms).toBeGreaterThan(50);
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openNew(page);
+  expect((await motion()).name).toBe('none');
 });

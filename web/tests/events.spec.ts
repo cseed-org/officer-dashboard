@@ -385,3 +385,10 @@ test.describe('events review screenshots', () => {
     });
   }
 });
+
+test('events: the line under the list names the time zone', async ({ page }) => {
+  await devLogin(page, 'officer');
+  await page.goto('/events');
+  await settle(page);
+  await expect(page.locator('#view-list .list-foot')).toHaveText(/^\d+ events · \d+ upcoming · Times in America\/Los_Angeles$/);
+});

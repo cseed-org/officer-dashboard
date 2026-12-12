@@ -309,3 +309,157 @@ test('dragging the handle moves a line, and a list item keeps its list', async (
     await remove(page, ev.id);
   }
 });
+
+test('"Changes saved." shows only while nothing is unsaved', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const ev = await make(page);
+  try {
+    await edit(page, ev.id);
+    const note = editor(page).locator('#ev-saved');
+    const place = editor(page).getByLabel('Location');
+    await place.fill('Hall A');
+    await editor(page).getByRole('button', { name: 'Save changes' }).click();
+    await expect(note).toContainText('Changes saved.');
+    await place.fill('Hall B');
+    await expect(note).not.toContainText('Changes saved.');
+    // A failure stays until the next save.
+    await page.route(`**/api/events/${ev.id}`, (r) => (r.request().method() === 'PATCH' ? r.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'Try again soon.' } } }) : r.fallback()));
+    await editor(page).getByRole('button', { name: 'Save changes' }).click();
+    await expect(note).toHaveClass(/notice--negative/);
+    await place.fill('Hall C');
+    await expect(note).toHaveClass(/notice--negative/);
+  } finally {
+    await remove(page, ev.id);
+  }
+});
+
+test('the status is named on the closed Details line, and the footer leads to it', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const ev = await make(page, { capacity: 80 });
+  try {
+    await edit(page, ev.id);
+    const details = editor(page).getByRole('button', { name: /^Details/ });
+    await expect(details).toContainText('Draft, 80 people');
+    await expect(details).toHaveAttribute('aria-expanded', 'false');
+    const lead = editor(page).locator('#ev-saved').getByRole('button');
+    if (phone()) {
+      // Phones have no note beside the buttons; the line above says it.
+      await expect(lead).toBeHidden();
+      await details.click();
+    } else {
+      await lead.click();
+      await expect(details).toHaveAttribute('aria-expanded', 'true');
+      await expect(editor(page).getByLabel('Status')).toBeFocused();
+    }
+    await editor(page).getByLabel('Status').selectOption('published');
+    await expect(details).toContainText('Published, 80 people');
+  } finally {
+    await remove(page, ev.id);
+  }
+});
+
+test('while a first save runs the form neither closes nor takes typing that would be lost', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await page.goto('/events');
+  await settle(page);
+  await page.locator('[data-new-event]').click();
+  const form = editor(page);
+  await form.getByLabel('Event name').fill(`E2E first save ${Date.now().toString(36)}`);
+  await fillWhen(form, '2027-03-12', '18:00', '20:00');
+  await form.locator('#ev-teams').getByLabel('Events').check();
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  await page.route('**/api/events', async (r) => {
+    if (r.request().method() === 'POST') await held;
+    await r.fallback();
+  });
+  let id = '';
+  try {
+    await form.getByRole('button', { name: 'Save draft' }).click();
+    await expect(form.getByRole('button', { name: 'Saving…' })).toBeVisible();
+    await expect(form.locator('.drawer-body')).toHaveAttribute('inert', '');
+    await expect(form.getByRole('button', { name: 'Close', exact: true })).toBeDisabled();
+    await expect(form.getByRole('button', { name: 'Cancel', exact: true })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.goBack();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect(form).toBeVisible();
+    await expect(page).toHaveURL(/[?&]new=1/);
+    release();
+    await expect(form.locator('#ev-saved')).toContainText('Draft saved');
+    id = new URL(page.url()).searchParams.get('edit')!;
+    expect(id).toBeTruthy();
+    await expect(form.locator('.drawer-body')).not.toHaveAttribute('inert');
+    await form.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(form).toBeHidden();
+  } finally {
+    release();
+    if (id) await remove(page, id);
+  }
+});
+
+test('a failed reload after a save keeps the form and what was typed since', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const ev = await make(page);
+  try {
+    await edit(page, ev.id);
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    let reloads = 0;
+    await page.route(`**/api/events/${ev.id}`, async (r) => {
+      if (r.request().method() !== 'GET') return r.fallback();
+      reloads++;
+      await held;
+      await r.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'Try again soon.' } } });
+    });
+    await editor(page).getByLabel('Location').fill('Hall A');
+    await editor(page).getByRole('button', { name: 'Save changes' }).click();
+    await expect(editor(page).locator('#ev-saved')).toContainText('Changes saved.');
+    await editor(page).getByLabel('Location').fill('Typed after the save');
+    await expect.poll(() => reloads).toBeGreaterThan(0);
+    const failed = page.waitForResponse((r) => r.url().endsWith(`/api/events/${ev.id}`) && r.status() === 503);
+    release();
+    await failed;
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 200)));
+    await expect(editor(page).getByLabel('Location')).toHaveValue('Typed after the save');
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await editor(page).getByRole('button', { name: 'Save changes' }).click();
+    await expect.poll(async () => (await read(page, ev.id)).location).toBe('Typed after the save');
+  } finally {
+    await remove(page, ev.id);
+  }
+});
+
+test('deleting an event with unsaved changes asks only whether to delete it', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const ev = await make(page);
+  await edit(page, ev.id);
+  await editor(page).getByLabel('Location').fill('Not saved');
+  await editor(page).getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Delete event' }).click();
+  await page.locator('[data-confirm-delete]').click();
+  await expect(page.locator('#delete-note')).toBeVisible();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(editor(page)).toBeHidden();
+});
+
+test('a line action is one step to undo', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const ev = await make(page, { description: THREE });
+  try {
+    await edit(page, ev.id);
+    const was = ['p:First line', 'p:Second line', 'p:Third line'];
+    const menu = page.getByRole('menu', { name: 'Line options' });
+    for (const item of ['Move up', 'Duplicate', 'Delete', 'Heading 2', 'Bulleted list', 'Code']) {
+      await editor(page).locator('.rt-doc p', { hasText: 'Second line' }).click();
+      await grip(page).click();
+      await menu.getByRole('menuitem', { name: item }).first().click();
+      await expect.poll(() => lines(page), item).not.toEqual(was);
+      await page.keyboard.press('Control+z');
+      await expect.poll(() => lines(page), item).toEqual(was);
+    }
+  } finally {
+    await remove(page, ev.id);
+  }
+});
