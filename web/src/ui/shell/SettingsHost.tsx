@@ -2,19 +2,20 @@ import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useMe } from '../../lib/session';
 import { OPEN_SETTINGS, openSettings, settingsRequest, takeSettingsRequest, type SettingsRequest } from '../../lib/settingsOpen';
+import { onSettingsPage, phone, useSettingsHistory } from '../settings/history';
 import type { HelloMedia } from '../onboarding/WelcomeIntro';
 
 type Dialog = typeof import('../settings/SettingsDialog').SettingsDialog;
 type Replay = typeof import('../onboarding/ReplayIntro').ReplayIntro;
 
 const loadDialog = () => import('../settings/SettingsDialog').then((m) => m.SettingsDialog);
-const onSettingsPage = () => location.pathname.replace(/\/+$/, '') === '/settings';
 
 /**
  * Opens the Settings pop-up over whatever page is showing: from the gear, the profile name, any
  * link to `/settings…`, Ctrl/Cmd + comma and the command palette. One per page (AppLayout), kept
  * out of the side menu so a closed menu doesn't hide it. The pop-up's own code loads when it is
- * first asked for. On `/settings` itself it opens at once, at the part the address names.
+ * first asked for. On `/settings` itself it opens at once, at the part the address names, and
+ * closing it goes to Home. The browser's Back closes it too (ui/settings/history.ts).
  */
 export default function SettingsHost({ helloMedia }: { helloMedia?: HelloMedia }) {
   const me = useMe();
@@ -24,15 +25,33 @@ export default function SettingsHost({ helloMedia }: { helloMedia?: HelloMedia }
   const [intro, setIntro] = useState<{ view: Replay } | null>(null);
   const opened = useRef(false);
   opened.current = !!request;
+  /** Set by the open pop-up: holds Back at the bar while something isn't saved. */
+  const hold = useRef<(() => string | null) | null>(null);
+
+  const show = (r: SettingsRequest) => {
+    opened.current = true;
+    setRequest(r);
+    setFailed(false);
+    loadDialog().then((view) => setDialog({ view }), () => setFailed(true));
+  };
+  const moves = useSettingsHistory({
+    isOpen: () => opened.current,
+    hold: () => hold.current?.() ?? null,
+    onMove: (open) => {
+      setIntro(null);
+      if (open) show({});
+      else setRequest(null);
+    },
+  });
 
   useEffect(() => {
     const open = (r: SettingsRequest) => {
       // Asked for again with nothing new (the shortcut, while it is open): it stays where it is.
       if (opened.current && !r.target) return;
-      if (onSettingsPage() && r.target && location.hash.slice(1) !== r.target) history.replaceState(history.state, '', `/settings#${r.target}`);
-      setRequest(r);
-      setFailed(false);
-      loadDialog().then((view) => setDialog({ view }), () => setFailed(true));
+      // The query says how a Google sign-in went: the panel takes it out once it has said so.
+      if (onSettingsPage() && r.target && location.hash.slice(1) !== r.target) history.replaceState(history.state, '', `/settings${r.create ? '' : location.search}#${r.target}`);
+      if (!opened.current) moves.opened(r.target || !phone() ? 'panel' : 'list');
+      show(r);
     };
     const asked = () => {
       const r = takeSettingsRequest();
@@ -58,7 +77,7 @@ export default function SettingsHost({ helloMedia }: { helloMedia?: HelloMedia }
     };
     // The code for it, fetched as soon as someone reaches for the gear.
     const near = (e: Event) => (e.target as Element | null)?.closest?.('[data-nav="settings"], .user-chip') && void loadDialog().catch(() => {});
-    const here = () => onSettingsPage() && open(settingsRequest(location.href) ?? {});
+    const here = () => onSettingsPage() && !moves.ledTo(location.href) && open(settingsRequest(location.href) ?? {});
     addEventListener(OPEN_SETTINGS, asked);
     addEventListener('hashchange', here);
     document.addEventListener('click', onClick, true);
@@ -77,13 +96,14 @@ export default function SettingsHost({ helloMedia }: { helloMedia?: HelloMedia }
     };
   }, []);
 
-  const close = () => {
+  const close = (then?: () => void) => {
     setRequest(null);
-    if (onSettingsPage()) history.replaceState(history.state, '', '/settings');
+    moves.closed(then);
   };
   // The intro plays over the page, not over the pop-up; afterwards the pop-up comes back.
   const replay = () =>
     import('../onboarding/ReplayIntro').then((m) => {
+      opened.current = false;
       setRequest(null);
       setIntro({ view: m.ReplayIntro });
     });
@@ -105,5 +125,5 @@ export default function SettingsHost({ helloMedia }: { helloMedia?: HelloMedia }
       </p>
     );
   if (!Dialog || me.status !== 'ready') return null;
-  return h(Dialog.view, { me: me.user, epoch: me.epoch, request, onClose: close, onReplayIntro: replay });
+  return h(Dialog.view, { me: me.user, epoch: me.epoch, request, moves, hold, onClose: close, onReplayIntro: replay });
 }

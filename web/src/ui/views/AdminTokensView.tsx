@@ -11,6 +11,7 @@ import { Badge, describe, Field } from '../components/kit';
 import { Icon } from '../components/Icon';
 import { DotLabel } from '../components/people';
 import { Async, Empty, errorMessage, Loading, Notice } from '../components/states';
+import { useSettingsStep } from '../settings/form';
 import { usePlace } from '../settings/place';
 
 const SCOPE_INFO: Record<ServiceTokenScope, string> = {
@@ -36,6 +37,8 @@ export default function AdminTokensView() {
   const state = useApi('adminTokens');
   const [created, setCreated] = useState<{ id: string; name: string; plaintext: string } | null>(null);
   const [notice, setNotice] = useState<{ tone: 'positive' | 'negative'; text: string } | null>(null);
+  // The secret can't be shown again, so nothing closes the panel until the person says they have it.
+  useSettingsStep(created && { say: 'Copy the new token first. It isn’t shown again.', button: 'Done', done: () => setCreated(null) });
 
   const revoke = async (t: ServiceToken) => {
     if (!confirm(`Revoke “${t.name}”? Anything using it stops working immediately.`)) return;

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
 import type { CalendarSettings } from '../../lib/contracts';
 import { describe, Field } from '../components/kit';
+import { useSettingsForm } from '../settings/form';
 
 const DISMISS_KEY = 'cseed-calendar-retired-notice';
 
@@ -26,7 +27,18 @@ export function CalendarInvitesPanel({ onState }: { onState?: (s: CalendarSettin
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [hideRetired, setHideRetired] = useState(false);
-  const [retiredLink] = useState(() => typeof location !== 'undefined' && new URLSearchParams(location.search).get('google') === 'retired');
+  const [retiredLink] = useState(() => {
+    if (typeof location === 'undefined') return false;
+    const url = new URL(location.href);
+    if (url.searchParams.get('google') !== 'retired') return false;
+    // Say it once: a reload or a shared link must not repeat it.
+    url.searchParams.delete('google');
+    history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+    return true;
+  });
+  // In Settings the bar saves and discards the address; elsewhere the form has its own buttons.
+  const typed = editing && draft.trim() !== (st?.calendarEmail ?? '');
+  const { bar, props: formProps } = useSettingsForm(typed, busy);
 
   const apply = (s: CalendarSettings) => {
     setSt(s);
@@ -115,7 +127,7 @@ export function CalendarInvitesPanel({ onState }: { onState?: (s: CalendarSettin
           )}
         </div>
       )}
-      <p data-calendar-effective>
+      <p id="invitation-address" data-calendar-effective>
         {st.mode === 'calendar' ? 'Your calendar is managed by CSEED. Choose Going, Maybe or Not going on a meeting in the dashboard.' : st.effectiveEmail ? (
           <>
             Meetings and events come as Google Calendar invitations to <strong>{st.effectiveEmail}</strong>. Answer them in your calendar; the dashboard
@@ -128,9 +140,12 @@ export function CalendarInvitesPanel({ onState }: { onState?: (s: CalendarSettin
       {editing ? (
         <form
           class="stack stack--tight"
+          {...formProps}
           onSubmit={(ev) => {
             ev.preventDefault();
-            save(draft.trim() || null);
+            if (bar && !typed) return setEditing(false);
+            if (!draft.trim()) return setFieldError('Enter an address.');
+            save(draft.trim());
           }}
         >
           <Field id="cal-email" label="Send invitations to" error={fieldError} hint="Any address with a calendar: Google, Outlook or Apple.">
@@ -143,14 +158,18 @@ export function CalendarInvitesPanel({ onState }: { onState?: (s: CalendarSettin
               {...describe('cal-email', fieldError, true)}
             />
           </Field>
-          <div class="action-row">
-            <button type="submit" class="btn btn--primary" disabled={busy || !draft.trim()}>
-              Save address
-            </button>
-            <button type="button" class="btn" disabled={busy} onClick={() => (setEditing(false), setFieldError(undefined))}>
-              Cancel
-            </button>
-          </div>
+          {!(bar && typed) && (
+            <div class="action-row">
+              {!bar && (
+                <button type="submit" class="btn btn--primary" disabled={busy || !draft.trim()}>
+                  Save address
+                </button>
+              )}
+              <button type="button" class="btn" disabled={busy} onClick={() => (setEditing(false), setFieldError(undefined))}>
+                Cancel
+              </button>
+            </div>
+          )}
         </form>
       ) : (
         <div class="action-row">
