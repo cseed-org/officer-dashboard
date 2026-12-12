@@ -202,7 +202,10 @@ function EditorForm({
   const existingCover = !removeCover && event?.coverUrl ? safeUrl(event.coverUrl) : null;
   const shownCover = preview ?? existingCover;
   const dirty = !!cover || removeCover || JSON.stringify(d) !== JSON.stringify(clean);
-  const { close, leave } = useDrawerForm(dirty);
+  // The first save creates the event and reopens the form on it. Until then it stays open, and
+  // takes no typing: neither could be honoured.
+  const creating = busy && !event;
+  const { close, leave } = useDrawerForm(dirty, creating);
   const design = useApi('designRequestsList', {}, undefined, !!event);
   const requests = design.status === 'ready' ? design.data.items.filter((r) => r.event?.id === event?.id) : [];
 
@@ -275,6 +278,7 @@ function EditorForm({
       ...(plan !== 'none' || d.noLuma !== (event?.luma.noLuma ?? false) ? { noLuma: d.noLuma } : {}),
       ...(plan === 'free' && !d.noLuma ? { lumaUrl: d.lumaUrl.trim() || null } : {}),
     };
+    const from = document.activeElement as HTMLElement | null;
     setBusy(true);
     setMessage(null);
     let sid: string;
@@ -287,6 +291,7 @@ function EditorForm({
       setErrors(fields);
       setMessage({ tone: 'negative', text: errorMessage(err) });
       if (Object.keys(fields).length) setRefused((n) => n + 1);
+      else requestAnimationFrame(() => requestAnimationFrame(() => document.activeElement === document.body && from?.focus()));
       setBusy(false);
       return;
     }
@@ -368,7 +373,7 @@ function EditorForm({
           />
         </DrawerTools>
       )}
-      <DrawerBody>
+      <DrawerBody inert={creating}>
         <div class="fields">
           <Field id="ev-name" label="Event name" error={errors.name}>
             <input class="input" type="text" maxLength={200} value={d.name} onInput={set('name')} {...describe('ev-name', errors.name)} />
@@ -518,7 +523,7 @@ function EditorForm({
             </>
           )}
         </p>
-        <button class="btn" type="button" onClick={close}>
+        <button class="btn" type="button" onClick={close} disabled={creating}>
           {event && !dirty ? 'Done' : 'Cancel'}
         </button>
         <button class="btn btn--primary" type="submit" disabled={busy}>

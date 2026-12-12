@@ -48,6 +48,7 @@ interface DrawerControl {
   /** Do something that leaves the form (follow a link, open another panel), asking first. */
   leave: (go: () => void) => void;
   setDirty: (dirty: boolean) => void;
+  setSaving: (saving: boolean) => void;
   /** The header's slot for the record's own actions. */
   tools: HTMLElement | null;
 }
@@ -55,15 +56,21 @@ const ControlContext = createContext<DrawerControl | null>(null);
 
 /**
  * For a form inside a Drawer: report unsaved changes, and get `close` and `leave`. While there
- * are some, Close, Escape, a click outside, the browser's Back and `leave` all ask first.
+ * are some, Close, Escape, a click outside, the browser's Back and `leave` all ask first. While
+ * `saving`, none of them does anything: use it for a save that cannot be taken back, such as the
+ * one that creates the record.
  */
-export function useDrawerForm(dirty: boolean): Pick<DrawerControl, 'close' | 'leave'> {
+export function useDrawerForm(dirty: boolean, saving = false): Pick<DrawerControl, 'close' | 'leave'> {
   const c = useContext(ControlContext);
   useUnsavedEdits(dirty);
   useLayoutEffect(() => {
     c?.setDirty(dirty);
     return () => c?.setDirty(false);
   }, [c, dirty]);
+  useLayoutEffect(() => {
+    c?.setSaving(saving);
+    return () => c?.setSaving(false);
+  }, [c, saving]);
   return c ?? { close: () => {}, leave: (go) => go() };
 }
 
@@ -73,10 +80,10 @@ export function DrawerTools({ children }: { children: ComponentChildren }) {
   return tools ? createPortal(children, tools) : null;
 }
 
-/** The scrolling part of a `flush` Drawer. */
-export function DrawerBody({ children }: { children: ComponentChildren }) {
+/** The scrolling part of a `flush` Drawer. `inert` while what is typed there could not be kept. */
+export function DrawerBody({ children, inert }: { children: ComponentChildren; inert?: boolean }) {
   return (
-    <div class="drawer-body">
+    <div class="drawer-body" inert={inert}>
       <TimezonePendingNotice />
       {children}
     </div>
@@ -234,7 +241,13 @@ export function Drawer({
   const [guarded, setGuarded] = useState(false);
   const [asking, setAsking] = useState<{ go: () => void } | null>(null);
   const [tools, setTools] = useState<HTMLElement | null>(null);
-  const leave = (go: () => void) => (dirty.current ? setAsking({ go }) : go());
+  const saving = useRef(false);
+  const [held, setHeld] = useState(false);
+  const leave = (go: () => void) => {
+    if (saving.current) return;
+    if (dirty.current) setAsking({ go });
+    else go();
+  };
   const close = () => leave(() => ref.current?.close());
   const discard = () => {
     const go = asking?.go;
@@ -251,6 +264,10 @@ export function Drawer({
         dirty.current = d;
         setGuarded(d);
       },
+      setSaving: (s) => {
+        saving.current = s;
+        setHeld(s);
+      },
       tools,
     }),
     [tools],
@@ -263,7 +280,7 @@ export function Drawer({
     const here = location.href;
     const release = holdHistory(() => {
       // Back from a panel opened over the form lands on the form's own address: nothing is left.
-      if (!dirty.current || location.href === here) return false;
+      if (!(dirty.current || saving.current) || location.href === here) return false;
       history.pushState(null, '', here);
       close();
       return true;
@@ -271,7 +288,7 @@ export function Drawer({
       // A link that keeps what the form's own address says (its record, opened as a page, or a
       // panel over it) leaves the form where it is.
       const kept = listUrl(to).searchParams;
-      if (!dirty.current || [...listUrl(new URL(here)).searchParams].every(([k, v]) => kept.get(k) === v)) return false;
+      if (!(dirty.current || saving.current) || [...listUrl(new URL(here)).searchParams].every(([k, v]) => kept.get(k) === v)) return false;
       leave(go);
       return true;
     });
@@ -400,7 +417,7 @@ export function Drawer({
   const shownWidth = drag?.w ?? width;
   const sized = resizable && !page && shownWidth !== null;
   const closeButton = (
-    <button type="button" class="icon-btn" aria-label="Close" disabled={!dismissible} onClick={close}>
+    <button type="button" class="icon-btn" aria-label="Close" disabled={!dismissible || held} onClick={close}>
       <Icon name="close" />
     </button>
   );
@@ -462,7 +479,7 @@ export function Drawer({
           // A file picker's cancel bubbles up here: only the dialog's own closes it.
           if (e.target !== ref.current) return;
           if (!dismissible) e.preventDefault();
-          else if (dirty.current) {
+          else if (dirty.current || saving.current) {
             e.preventDefault();
             close();
           }
@@ -472,7 +489,7 @@ export function Drawer({
         }}
         onKeyDown={(e) => {
           // Ahead of the dialog's own Escape: browsers let a second one through without asking.
-          if (e.key === 'Escape' && !e.defaultPrevented && dirty.current && !page) {
+          if (e.key === 'Escape' && !e.defaultPrevented && (dirty.current || saving.current) && !page) {
             e.preventDefault();
             if (dismissible) close();
             return;
