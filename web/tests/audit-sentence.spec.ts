@@ -31,6 +31,24 @@ test('a Discord message and a team are named when the entry holds the name', () 
   expect(says('subteam.permissions_updated', { before: [], after: ['admin'] })).toBe('changed what a team may do');
 });
 
+test('an import says what was imported', () => {
+  expect(says('event.imported', { after: { kind: 'reflections', created: 4 } })).toBe('imported survey answers into an event');
+  expect(says('event.imported', { after: { kind: 'luma_guests', created: 4 } })).toBe('imported guests into an event');
+  expect(says('event.imported')).toBe('imported events or guests');
+});
+
+test('a person’s title is not their name', () => {
+  const treasurer = { entityType: 'user', entityId: 'u2', before: { title: 'Lead', subteamIds: [] }, after: { title: 'Treasurer', subteamIds: [] } };
+  expect(says('officer.updated', treasurer)).toBe('changed an officer’s details');
+  expect(says('officer.updated', { ...treasurer, after: { name: 'Sam Rivera', title: 'Treasurer' } })).toBe('changed Sam Rivera’s details');
+  expect(says('user.updated', treasurer)).toBe('changed an account');
+});
+
+test('no more is said than the server knows', () => {
+  expect(says('member.restore_failed', { entityType: 'member' })).toBe('could not bring back a removed member');
+  expect(says('event.luma_guest', { after: { guestId: 'g1', status: 'declined' } })).toBe('approved or declined a guest on Luma');
+});
+
 test('the Action filter’s words are the line’s, without the names', () => {
   const kind = (action: string, over: Partial<AuditLogEntry> = {}) => auditKind(entry(action, over));
   expect(kind('prefs.updated')).toBe('changed their preferences');
@@ -55,6 +73,28 @@ test('the same thing by the same person, several times in a row, is one line', (
   ];
   expect(foldRepeats(list).map((same) => same.map((e) => e.id))).toEqual([['1', '2'], ['3'], ['4'], ['5'], ['6'], ['7']]);
   expect(foldRepeats([])).toEqual([]);
+});
+
+test('entries of different people, targets or actions are never one line, even in the same words', () => {
+  const lines = (...list: AuditLogEntry[]) => foldRepeats(list).length;
+  const officer = (entityId: string) => entry('officer.updated', { entityType: 'user', entityId, after: { title: 'Treasurer' } });
+  expect(auditSentence(officer('u2'))).toEqual(auditSentence(officer('u3')));
+  expect(lines(officer('u2'), officer('u3'))).toBe(2);
+  expect(lines(officer('u2'), officer('u2'))).toBe(1);
+  // Two people with one name.
+  expect(lines(entry('members.synced', { entityId: null }), entry('members.synced', { entityId: null, actor: { id: 'u9', name: 'Priya Shah', avatarUrl: null } }))).toBe(2);
+  // Two actions with one sentence.
+  const accepted = ['invite.accepted', 'buildspace_launchpad.account.accepted'].map((a) => entry(a));
+  expect(auditSentence(accepted[0]!)).toEqual(auditSentence(accepted[1]!));
+  expect(lines(...accepted)).toBe(2);
+  // Two kinds of record with one id.
+  expect(lines(entry('prefs.updated', { entityType: 'user' }), entry('prefs.updated', { entityType: 'user_prefs' }))).toBe(2);
+  // Two portal accounts, and two guests of one event.
+  const portal = (accountId: string) => entry('buildspace_launchpad.portal.project_saved', { actor: null, entityType: 'buildspace_launchpad_project', after: { accountId, value: {} } });
+  expect(lines(portal('a1'), portal('a2'))).toBe(2);
+  expect(lines(portal('a1'), portal('a1'))).toBe(1);
+  const guest = (guestId: string) => entry('event.luma_guest', { entityType: 'event', after: { guestId, status: 'approved' } });
+  expect(lines(guest('g1'), guest('g2'))).toBe(2);
 });
 
 test('an action without a sentence shows its own name, never the kind of record', () => {

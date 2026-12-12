@@ -96,12 +96,13 @@ const SENTENCES: Record<string, Sentence> = {
   'event.design_need': (a) => `changed whether ${a.or('an event')} needs a design`,
   'event.cover_set': 'set an event’s cover',
   'event.cover_removed': 'removed an event’s cover',
-  'event.imported': 'imported events or guests',
+  'event.imported': (a) =>
+    a.after.kind === 'reflections' ? 'imported survey answers into an event' : a.after.kind === 'luma_guests' ? 'imported guests into an event' : 'imported events or guests',
   'event.import_held': (a) => `held the import of ${a.or('an event')} for review`,
   'event.import_discarded': (a) => `discarded the import of ${a.or('an event')}`,
   'event.import_resolved': (a) => `said a held import is ${a.after.sameEvent === true ? 'an event already here' : 'an event of its own'}`,
   'event.import_answer_closed': 'took back which event a Luma import belongs to',
-  'event.luma_guest': 'changed a guest’s answer on Luma',
+  'event.luma_guest': 'approved or declined a guest on Luma',
   'event.luma_conflict': 'kept the dashboard’s version of an event over Luma’s',
   'attendee.merged': (a) => `matched ${a.name ? `guest ${a.name}` : 'a guest'} to a member`,
   'attendance.moved': 'moved event visits from one member to another',
@@ -140,7 +141,7 @@ const SENTENCES: Record<string, Sentence> = {
   'member.remove_settled': 'saw that the removal of a member is complete',
   'member.restored': 'brought back a removed member',
   'member.restore_requested': 'asked to bring back a removed member',
-  'member.restore_failed': 'could not bring back a removed member, because Cloudflare refused',
+  'member.restore_failed': 'could not bring back a removed member',
   'member.restore_unconfirmed': 'asked to bring back a removed member, and Cloudflare has not confirmed it',
   'member.restore_settled': 'saw that the return of a removed member is complete',
   'member.deleted': 'deleted a member for good',
@@ -237,6 +238,8 @@ const SENTENCES: Record<string, Sentence> = {
 
 const connection = (id: string) => id.replace(/[._-]/g, ' ').replace(/\b(discord|google|smtp|luma|cloudflare)\b/g, (w) => (w === 'smtp' ? 'SMTP' : w[0]!.toUpperCase() + w.slice(1)));
 
+const PERSON = /^(user|invite|contact|member|attendee)|person|account/;
+
 /** Who did it and what they did. `actor` is the person (or token) alone, so filters group an officer with their agents. */
 export function auditSentence(e: Entry): { who: string; actor: string; what: string } {
   const summary = auditSummary(e as AuditLogEntry);
@@ -252,7 +255,9 @@ export function auditSentence(e: Entry): { who: string; actor: string; what: str
   const sentence = Object.hasOwn(SENTENCES, e.action) ? SENTENCES[e.action]! : null;
   if (!sentence) return { who, actor, what: `made a change: ${e.action}` };
   if (typeof sentence === 'string') return { who, actor, what: sentence };
-  const name = text(after.name) ?? text(after.title) ?? text(before.name) ?? text(before.title);
+  // A person's title is their role, not what they are called.
+  const title = (f: Fields) => (PERSON.test(e.entityType) ? null : text(f.title));
+  const name = text(after.name) ?? title(after) ?? text(before.name) ?? title(before);
   return { who, actor, what: sentence({ before, after, name, or: (words) => name ?? words, own: !!e.actor && e.actor.id === e.entityId, entity: e.entityId ?? 'someone', id: e.entityId }) };
 }
 
@@ -265,13 +270,18 @@ const unnamed = (v: unknown): Fields =>
 export const auditKind = (e: Entry): string =>
   auditSentence({ ...e, entityId: e.actor && e.actor.id === e.entityId ? e.entityId : null, before: unnamed(e.before), after: unnamed(e.after) }).what;
 
-/** Entries that follow each other and say the same thing of the same person are one line. */
+/**
+ * Entries that follow each other are one line when the same person did the same thing to the same
+ * target. The sentence alone can't tell: "changed an officer’s details" may be of two officers, and
+ * two Launchpad portal accounts have the same name here.
+ */
 export function foldRepeats<E extends Entry>(entries: E[]): E[][] {
   const lines: E[][] = [];
   let last = '';
   for (const e of entries) {
     const s = auditSentence(e);
-    const says = JSON.stringify([e.actor?.id ?? null, s.who, s.what]);
+    const after = fields(e.after);
+    const says = JSON.stringify([e.action, e.actor?.id, s.who, s.what, e.entityType, e.entityId, after.accountId, after.guestId]);
     if (says === last) lines.at(-1)!.push(e);
     else lines.push([e]);
     last = says;
