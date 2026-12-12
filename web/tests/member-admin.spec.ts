@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { devLogin, devLoginOwner, overflow, ownerLoginAvailable, THEMES, useTheme } from './helpers';
+import { devLogin, devLoginOwner, openFilters, overflow, ownerLoginAvailable, THEMES, useTheme } from './helpers';
 
 /**
  * Member admin on the Members page: Remove, Undo, Delete and the potential alum mark. The test
@@ -129,6 +129,11 @@ async function standIn(page: Page, opts: StandInOptions = {}) {
   return { calls, bodies, state };
 }
 
+/** Show removed, which is under Filters on phones. */
+const showRemoved = async (page: Page) => {
+  await openFilters(page);
+  await page.getByLabel('Show removed').check();
+};
 const row = (page: Page, id: string) => page.locator(`[data-person-row="${id}"]`);
 const menu = async (page: Page, name: string, item: string) => {
   await page.getByRole('button', { name: `Actions for ${name}`, exact: true }).click();
@@ -197,8 +202,8 @@ for (const theme of THEMES) {
     await shot('removed-notice');
     expect(await overflow(page)).toEqual([]);
 
-    await page.getByLabel('Show removed').check();
-    await expect(page.getByRole('heading', { name: '1 removed member' })).toBeVisible();
+    await showRemoved(page);
+    await expect(page.getByRole('status').filter({ hasText: '1–1 of 1 removed' })).toBeVisible();
     await expect(row(page, 'm-ada')).toContainText('Undo until Jan 10, 2027');
     await expect(page.getByRole('link', { name: 'Export CSV' })).toHaveCount(0);
     await shot('show-removed');
@@ -369,7 +374,7 @@ for (const theme of THEMES) {
     await expectPinned(page.getByRole('dialog', { name: 'Remove Ada Seed' }), [], 'Remove');
     await page.screenshot({ path: info.outputPath(`remove-short-${theme}.png`), animations: 'disabled' });
     await page.keyboard.press('Escape');
-    await page.getByLabel('Show removed').check();
+    await showRemoved(page);
     await menu(page, 'Bo Seed', 'Undo removal…');
     await expectPinned(page.getByRole('dialog', { name: 'Undo removing Bo Seed' }), [], 'Undo and keep the new details');
     await page.screenshot({ path: info.outputPath(`undo-short-${theme}.png`), animations: 'disabled' });
@@ -410,7 +415,7 @@ test('Escape can’t close a dialog while it works, so a failure is always seen'
       await page.unrouteAll();
       const api = await standIn(page, { again: true, past: [old] });
       await page.goto('/members');
-      if (who !== 'Ada Seed') await page.getByLabel('Show removed').check();
+      if (who !== 'Ada Seed') await showRemoved(page);
       await menu(page, who, item);
       const dialog = page.getByRole('dialog', { name: title });
       if (go === 'Delete permanently') await dialog.getByLabel('Type “Ada Seed” to confirm').fill('Ada Seed');
@@ -494,7 +499,7 @@ test('A lost answer about a past removal goes by the list', async ({ page }) => 
   const old = { personId: 'm-old', name: null, removedAt: '2026-10-01T20:00:00.000Z', undoEndedAt: '2026-10-31T20:00:00.000Z', potentialAlum: false };
   const api = await standIn(page, { past: [old] });
   await page.goto('/members');
-  await page.getByLabel('Show removed').check();
+  await showRemoved(page);
   await menu(page, 'm-old', 'Delete permanently…');
   const dialog = page.getByRole('dialog', { name: 'Permanently delete m-old' });
   await expect(dialog).toContainText('Their name and emails are already erased here, so a guest, survey answer, host, waiting file or audit log entry that isn’t filed under them can’t be found or listed.');
@@ -571,7 +576,7 @@ test('Clearing a past member’s alum mark asks first, because the name goes', a
   await devLoginOwner(page);
   const api = await standIn(page, { past: [{ personId: 'm-old', name: 'Old Seed', removedAt: '2026-10-01T20:00:00.000Z', undoEndedAt: '2026-10-31T20:00:00.000Z', potentialAlum: true }] });
   await page.goto('/members');
-  await page.getByLabel('Show removed').check();
+  await showRemoved(page);
   await menu(page, 'Old Seed', 'Clear potential alum…');
   const dialog = page.getByRole('dialog', { name: 'Clear potential alum for Old Seed' });
   await expect(dialog).toContainText('Their name is kept only for this mark');
@@ -612,7 +617,7 @@ for (const theme of THEMES) {
     await devLoginOwner(page);
     const api = await standIn(page, { again: true });
     await page.goto('/members');
-    await page.getByLabel('Show removed').check();
+    await showRemoved(page);
     await expect(row(page, 'm-bo')).toContainText('Registered again on 2026-12-12 · Undo until Jan 10, 2027');
     await menu(page, 'Bo Seed', 'Delete permanently…');
     const del = page.getByRole('dialog', { name: 'Permanently delete Bo Seed' });
@@ -644,7 +649,7 @@ for (const theme of THEMES) {
       await page.unrouteAll();
       const api = await standIn(page, { removal, again, unfinished: 1 });
       await page.goto('/members');
-      await page.getByLabel('Show removed').check();
+      await showRemoved(page);
       await expect(row(page, 'm-bo')).toBeVisible();
       return api;
     };

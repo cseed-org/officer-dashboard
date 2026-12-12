@@ -41,8 +41,6 @@ export const href = {
   report: (report: string) => `/finance?tab=reports&report=${enc(report)}`,
 
   analytics: '/analytics',
-  /** A person's own page; null where there is none yet (attendees), and the name is plain text. */
-  person: (kind: 'member' | 'attendee', id: string): string | null => (kind === 'member' ? `/members/${enc(id)}` : null),
 
   design: (o: { view?: 'board' | 'list' } = {}) => `/design${qs(o)}`,
   designRequest: (id: string) => `/design?id=${enc(id)}`,
@@ -50,6 +48,9 @@ export const href = {
 
   /** Accounts, service tokens and the audit log are panels of the Settings pop-up (lib/settingsPanels.ts). */
   admin: (tab?: AdminTab, o: { new?: 1 } = {}) => `/settings${qs(o)}#${ADMIN_PANEL[tab ?? 'users']}`,
+
+  /** A person's profile: a member, a removed member or an attendee. */
+  person: (id: string) => `/members/${enc(id)}`,
 
   /** Programs live on a tab of the Buildspace + Launchpad page; the org calendar links here. */
   program: (id: string) => `/buildspace-launchpad${qs({ tab: 'programs', program: id })}`,

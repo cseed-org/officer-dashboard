@@ -3859,6 +3859,39 @@
       }
     },
     {
+      "name": "get_person",
+      "title": "Get person",
+      "description": "One person's page: a member or an attendee who isn't one, with the events they registered for, attended and hosted, and their emails.",
+      "endpoint": "personProfile",
+      "method": "GET",
+      "path": "/api/people/:id",
+      "permission": "officer",
+      "queryKeys": [],
+      "fieldKeys": [],
+      "multipart": "",
+      "response": "json",
+      "annotations": {
+        "title": "Get person",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The record id (from a list_* or search result)."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "update_member",
       "title": "Update member",
       "description": "Edit a member record. Requires the edit_officers permission.",

@@ -166,7 +166,7 @@ func (q *Queries) ExpireRemovedMembers(ctx context.Context, now int64) (int, err
 			return n, err
 		}
 		p := people[0]
-		trace := MemberTrace{PersonID: m.PersonID}
+		trace := MemberTrace{PersonID: m.PersonID, Record: p.Emails()}
 		for _, v := range people {
 			trace.Own = append(trace.Own, v.Emails()...)
 			trace.Names = append(trace.Names, v.FirstName+" "+v.LastName)

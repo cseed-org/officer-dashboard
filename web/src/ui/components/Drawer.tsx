@@ -196,6 +196,7 @@ export function Drawer({
   popup = false,
   flush = false,
   record,
+  ownPage = false,
   className,
   children,
 }: {
@@ -220,6 +221,8 @@ export function Drawer({
   flush?: boolean;
   /** The query parameter naming this panel's record (`id`, `person`): gives it a full page. */
   record?: string;
+  /** That full page is a page of its own (a member's profile), so going there leaves this form. */
+  ownPage?: boolean;
   className?: string;
   children: ComponentChildren;
 }) {
@@ -238,7 +241,7 @@ export function Drawer({
   const recordId = route ? search.get(route.param) : null;
   const href = route && recordId ? recordHref(route, recordId) : null;
   const here = path ? recordAt(path) : null;
-  const page = open && !!href && here?.route === route && here?.id === recordId;
+  const page = open && !ownPage && !!href && here?.route === route && here?.id === recordId;
   const expand = () => href && navigate(recordHref(route!, recordId!, listUrl(new URL(location.href)).searchParams));
   const collapse = () => {
     const u = listUrl(new URL(location.href));
@@ -319,7 +322,8 @@ export function Drawer({
       // A link that keeps what the form's own address says (its record, opened as a page, or a
       // panel over it) leaves the form where it is.
       const kept = listUrl(to).searchParams;
-      if (!(dirty.current || saving.current) || [...listUrl(new URL(here)).searchParams].every(([k, v]) => kept.get(k) === v)) return false;
+      const leaves = ownPage && recordAt(to.pathname)?.route === route;
+      if (!(dirty.current || saving.current) || (!leaves && [...listUrl(new URL(here)).searchParams].every(([k, v]) => kept.get(k) === v))) return false;
       leave(go);
       return true;
     });

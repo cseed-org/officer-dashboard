@@ -37,6 +37,7 @@ PATCH /api/members/missing
 POST /api/members/missing/remove
 POST /api/members/missing/restore
 POST /api/members/missing/delete
+POST /api/people/merges/missing/undo
 GET /api/members/export
 POST /api/cloudflare/sync
 `},

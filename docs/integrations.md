@@ -102,7 +102,10 @@ have is listed in `sharedNames`: nobody is asked, and they stay an attendee.
 
 #### What an Undo merge needs
 
-There is no button yet. Attendance changes hands in two ways, and each audit entry holds all that
+The member's profile page (`/members/<id>`, About) lists the guests merged into them, with **Undo**
+for people with Edit officers (`POST /api/people/merges/:id/undo`, `UndoMerge` in `store/person_profile.go`).
+There is no time limit: an entry can be undone until Delete blanks it. The other way attendance changes
+hands, `attendance.moved`, has no button. Each audit entry holds all that
 taking it back needs. `rows` is the same in both, one per event: `eventId`, `guestRow` (the row
 the visit went into), `was` (the row it came from as it was, with every registration) and `kept`
 (the receiving member's own row as it was, when the two were combined).
@@ -132,7 +135,15 @@ To undo one, in one transaction:
    `match_review.confirmed` entry.
 4. Set the review (`reviewId`, if there is one) to `rejected`, or the next sync asks again.
 5. Set `luma_guests.member_id` to null for the address.
-6. Audit it.
+6. Audit it: `attendee.unmerged`, with ids only, because Delete can't blank this entry. Visits that
+   went to another member (step 1) also get an `attendance.moved` entry with the cause `merge_undone`.
+
+The pair's `rejected` answer also holds for Delete: the guest stays, with name, email, check-ins and
+survey answers, although the log still has the address under the member. Only an address that is on
+the member's record now is theirs all the same (`PlanErase` in `store/member_erase.go`).
+
+When it can't be undone, the page says why: the address is on the member's record, the member was
+removed, or none of their events is under the address any more.
 
 **`attendance.moved`**: visits went from one member to another. `entity_id` and `before.memberId`
 are the member who had them; `after` has `memberId` (who has them now), `emails` (the addresses
@@ -140,6 +151,7 @@ the visits are under), `rows` and `cause`:
 
 - `member_record`: an address of one member was another's in D1, for example because a signup or
   an officer mistyped it.
+- `merge_undone`: an Undo of *It's them* found that the address is this member's by now.
 - `luma`: the guest changed their address on Luma to the other member's. `was` has the address
   they had before.
 

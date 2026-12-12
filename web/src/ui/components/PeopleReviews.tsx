@@ -42,7 +42,7 @@ export function NameMatches({ matches, onDecided }: { matches: MatchReview[]; on
           return (
             <li class="guest-review-row" key={m.email + m.member.id}>
               <div class="guest-review-text">
-                <strong>{m.guestName}</strong> · {m.email}
+                <strong>{m.attendeeId ? <a href={href.person(m.attendeeId)}>{m.guestName}</a> : m.guestName}</strong> · {m.email}
                 <span class="muted small">
                   Is this {m.member.name}, member since {fmtDate(m.member.joinDate.slice(0, 10))}
                   {m.member.email && ` · ${m.member.email}`}?
@@ -80,7 +80,7 @@ function linkMessage(m: MatchReview) {
   return [
     `Link this guest to ${m.member.name}?`,
     `Guest: ${m.guestName}, ${m.email}\nMember: ${m.member.name}, ${m.member.email ?? 'no email on file'}`,
-    `${plural(m.events, 'event')} will move to ${m.member.name}, and later guests with ${m.email} will count as them. There is no undo button yet.`,
+    `${plural(m.events, 'event')} will move to ${m.member.name}, and later guests with ${m.email} will count as them. You can undo this on ${m.member.name}'s profile.`,
   ].join('\n\n');
 }
 

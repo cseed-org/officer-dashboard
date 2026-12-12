@@ -71,6 +71,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	h("GET /api/analytics/people", (*Ctx).analyticsPeople)
 	h("GET /api/people/reviews", (*Ctx).peopleReviews)
 	h("POST /api/people/reviews/{id}", (*Ctx).matchReviewDecide)
+	h("GET /api/people/{id}", (*Ctx).personProfile)
+	h("POST /api/people/merges/{id}/undo", (*Ctx).mergeUndo)
 	h("POST /api/people/holds/{id}", (*Ctx).eventHoldResolve)
 	h("POST /api/cloudflare/sync", (*Ctx).cloudflareSync)
 	h("GET /api/cloudflare/widgets", (*Ctx).cloudflareWidgets)

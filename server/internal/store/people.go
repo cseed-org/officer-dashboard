@@ -1284,6 +1284,7 @@ func (q *Queries) auditAs(ctx context.Context, who AuditEntry, action, entityTyp
 // MatchReview is an open "is this guest that member?" question.
 type MatchReview struct {
 	ID, Email, GuestName string
+	AttendeeID           *string
 	Events               int // the attendee's events, as a guest or a Luma host, which move to the member on a yes
 	MemberID, MemberName string
 	MemberEmail          *string
@@ -1293,11 +1294,11 @@ type MatchReview struct {
 
 func (q *Queries) reviews(ctx context.Context, where string, args ...any) ([]MatchReview, error) {
 	out := []MatchReview{}
-	err := iter(q.q.QueryContext(ctx, `SELECT r.id, r.email, r.guest_name, (SELECT count(*) FROM (SELECT event_id FROM event_guests WHERE attendee_id = r.attendee_id UNION SELECT event_id FROM event_luma_hosts WHERE email = r.email)),
+	err := iter(q.q.QueryContext(ctx, `SELECT r.id, r.email, r.guest_name, r.attendee_id, (SELECT count(*) FROM (SELECT event_id FROM event_guests WHERE attendee_id = r.attendee_id UNION SELECT event_id FROM event_luma_hosts WHERE email = r.email)),
 		m.person_id, m.first_name || ' ' || m.last_name, coalesce(nullif(m.uw_email,''), nullif(json_extract(m.record_json,'$.cs_email'),''), nullif(json_extract(m.record_json,'$.personal_email'),'')), m.join_date, r.created_at
 		FROM match_reviews r JOIN members_mirror m ON m.person_id = r.candidate_person_id WHERE `+where+` ORDER BY r.created_at DESC, r.guest_name, r.id`, args...)).each(func(rows *sql.Rows) error {
 		var r MatchReview
-		if err := rows.Scan(&r.ID, &r.Email, &r.GuestName, &r.Events, &r.MemberID, &r.MemberName, &r.MemberEmail, &r.MemberJoined, &r.CreatedAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.Email, &r.GuestName, &r.AttendeeID, &r.Events, &r.MemberID, &r.MemberName, &r.MemberEmail, &r.MemberJoined, &r.CreatedAt); err != nil {
 			return err
 		}
 		out = append(out, r)

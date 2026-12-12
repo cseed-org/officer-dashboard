@@ -1,30 +1,56 @@
-/* Members (V0.10): the directory card, table and drawer are in people.css. */
-.members-page {
+/* Members: the directory's own parts (the list is tidy-people.css), the edit form and the dialogs. */
+.members-page,
+.members-page > * {
   min-width: 0;
 }
-.members-page .page-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  margin-bottom: 24px;
-}
-.members-notice {
-  margin: 0 0 16px;
-}
-.members-page > .members-notice,
+.members-notice,
 .members-page .needs-review {
-  margin-bottom: 16px;
+  margin: 0;
 }
-.people-card .members-notice {
-  margin: 12px 16px;
+.tidy-people-card .members-notice {
+  margin: 12px;
 }
-.members-filters .field {
-  flex: 1 1 140px;
+/* Under the name: "Goes by Ro" and "Potential alum". A 42px row has room for both lines. */
+.members-page .tt .person-name {
+  line-height: 18px;
 }
-.members-filters .people-search {
-  flex: 2 1 220px;
+.members-page .tt .person-sub:has(.members-goes, .members-mark) {
+  display: flex;
+  font-size: 11.5px;
+  line-height: 14px;
+}
+.members-page .tt .members-phone {
+  display: none;
+}
+.members-goes,
+.members-major {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.members-mark {
+  flex: none;
+  white-space: pre;
+}
+.members-goes + .members-mark::before {
+  content: " · ";
+}
+.members-pagination .action-row {
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+/* Phones have no room for the sync time in the toolbar. */
+.members-synced {
+  display: none;
+}
+.members-page .tt td:has(.row-menu) {
+  padding: 0 8px;
+  text-overflow: clip;
+}
+.members-page .tt .row-menu-btn {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
 }
 .members-edit-fields {
   display: grid;
@@ -46,20 +72,13 @@
   color: var(--muted);
   opacity: 1;
 }
-.people-table td[data-cell="menu"] {
-  padding-inline: 0 12px;
-  text-align: right;
-}
-/* The undo date and the alum mark matter more than one-line rows. */
-.members-page .people-table .person-sub {
-  white-space: normal;
-}
 .members-removed {
-  align-self: end;
-  min-height: 36px;
+  min-height: var(--ctl-tool);
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  font-size: 13px;
+  white-space: nowrap;
 }
 .members-outcome {
   display: flex;
@@ -176,28 +195,54 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-@media (max-width: 600px) {
-  .people-table td[data-cell="menu"] {
-    padding: 0;
+@media (max-width: 767px) {
+  /* Name and line, the Officer chip, then the row's menu. */
+  .members-page .tt tbody tr {
+    grid-template-columns: minmax(0, 1fr) auto auto;
   }
-  .members-page .row-menu-btn {
+  .members-page .tt td:has(.row-menu) {
+    display: block;
+    padding: 0;
+    grid-area: 1 / 3 / 3 / 4;
+    align-self: center;
+  }
+  .members-page .tt .row-menu-btn {
     width: 44px;
     height: 44px;
   }
-  .members-removed {
-    min-height: 44px;
-    flex-basis: 100%;
+  .members-page .tt .person-sub {
+    display: flex;
+    font-size: 12px;
+    line-height: 16px;
   }
-  .members-filters .field {
-    flex-basis: calc(50% - 12px);
-    min-width: 0;
+  .members-page .tt .members-phone {
+    display: block;
+    flex: none;
+    white-space: pre;
   }
-  .members-filters .people-search {
-    flex-basis: 100%;
+  .members-page .tt .members-major {
+    flex: 0 1 auto;
   }
-  .members-page .btn,
-  .members-page select {
-    min-height: 44px;
+  .members-page .tt .members-goes {
+    display: none;
+  }
+  .members-mark::before {
+    content: " · ";
+  }
+  /* A removal's undo date matters more than one-line rows. */
+  .members-page .tt [data-removed] .person-sub {
+    display: block;
+    white-space: normal;
+  }
+  .members-page .tt [data-removed] .members-phone {
+    display: inline;
+    white-space: normal;
+  }
+  .members-synced {
+    display: block;
+  }
+  .members-pagination {
+    padding-block: 8px;
   }
   .members-edit-fields {
     grid-template-columns: 1fr;
