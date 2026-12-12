@@ -283,7 +283,7 @@ Order: figures row, "Due this week", toolbar, then the board, list or My work, t
 | Piece | Use and contract |
 |---|---|
 | Due this week | `.thisweek`: one row of links to open requests due in the next seven days or overdue. It scrolls sideways on phones and is left out when nothing is due. |
-| Toolbar | Search, `.segmented` All / Mine / Unassigned / Due soon, type and designer selects, then Board / List / My work at the right. All but the search are in the address (`?filter=`, `?type=`, `?designer=`, `?view=`). `.tools-clear` appears while anything narrows the list. |
+| Toolbar | Search, `.segmented` All / Mine / No designer / Due soon, type and designer selects, then Board / List / My work at the right. All but the search are in the address (`?filter=`, `?type=`, `?designer=`, `?view=`). `.tools-clear` appears while anything narrows the list. |
 | Board | `.board-lanes` > `.lane`: To do, Doing, Review, Done (`?lane=` on phones). Lanes are as tall as the tallest, so a card can be dropped anywhere in one. Two by two on tablets. Phones show one lane at a time under `.board-tabs`, which stay under the top bar. A refused drop says why in `.lane-refusal`. |
 | Card | `.kanban-card`: the title with "High" when urgent, then type and due date, the event it is for, and the designer with the comment count. `.kanban-trouble` is one line that says what needs attention ("Due after the event", "Event cancelled"), in words, never by colour alone. |
 | Moving a card | Drag it, or use its ⋯ menu: both follow the same rules and ask the same questions. Undo is in the toast for a few seconds. |
