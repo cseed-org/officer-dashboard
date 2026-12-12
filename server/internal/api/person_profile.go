@@ -130,7 +130,7 @@ func (c *Ctx) personProfile() error {
 		return err
 	})
 	if errors.Is(err, store.ErrNotFound) {
-		return noProfile("There is no profile here. A person who was deleted has none, and a removed member has none once their name is erased.")
+		return noProfile("A person who was deleted has no profile, and a removed member has none once their name is erased.")
 	}
 	if err != nil {
 		return err
