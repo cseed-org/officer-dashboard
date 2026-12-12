@@ -147,6 +147,11 @@ jobs:
           docker compose -p ci-e2e -f compose.dev.yaml stop web
           docker compose -p ci-e2e -f compose.dev.yaml -f compose.e2e-personal.yaml up -d --no-deps --wait app
           docker compose -p ci-e2e -f compose.dev.yaml -f compose.e2e-personal.yaml run --rm --no-deps e2e npx playwright test tests/calendar-mode.spec.ts --project=desktop
+      - name: Member Delete against a stand-in for Cloudflare D1
+        run: |
+          docker compose -p ci-e2e -f compose.dev.yaml stop web
+          docker compose -p ci-e2e -f compose.dev.yaml -f compose.e2e-d1.yaml up -d --no-deps --wait app
+          docker compose -p ci-e2e -f compose.dev.yaml -f compose.e2e-d1.yaml run --rm --no-deps e2e npx playwright test tests/member-delete-d1.spec.ts --workers=1
       - name: Logs on failure
         if: failure()
         run: docker compose -p ci-e2e -f compose.dev.yaml logs --tail 100

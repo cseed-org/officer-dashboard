@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { CsvImportResponse, EventHold, EventHoldDecision, MatchReview } from '../../lib/contracts';
 import { api } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
@@ -156,9 +156,15 @@ function holdMessage(h: EventHold, r: CsvImportResponse) {
   return `Imported into ${into ? `“${into}”` : `a new event, “${h.name}”`}: ${r.created} new, ${r.updated} updated.`;
 }
 
-/** Members → Needs review. Nothing shows while nothing waits. */
-export function NeedsReview({ onChanged }: { onChanged?: () => void }) {
+/** Members → Needs review. Nothing shows while nothing waits. A new `version` reads it again. */
+export function NeedsReview({ onChanged, version = 0 }: { onChanged?: () => void; version?: number }) {
   const state = useApi('peopleReviews');
+  const seen = useRef(version);
+  useEffect(() => {
+    if (seen.current === version) return;
+    seen.current = version;
+    state.reload();
+  }, [version]);
   const [toast, setToast] = useState<string | null>(null);
   useEffect(() => {
     if (!toast) return;

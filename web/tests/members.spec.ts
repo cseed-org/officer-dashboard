@@ -159,7 +159,7 @@ for (const theme of THEMES) {
       } else await route.fulfill({ json: { member } });
     });
     await page.goto("/members");
-    await page.getByRole("button", { name: "Member 0001 Seed" }).click();
+    await page.getByRole("button", { name: "Member 0001 Seed", exact: true }).click();
     const drawer = page.locator("#member-detail[open]");
     await drawer.getByRole("tab", { name: "Manage", exact: true }).click();
     await expect(drawer.getByLabel("Join date", { exact: true })).toHaveCount(
@@ -262,7 +262,7 @@ test("Members: removing an email says which events stay with the member", async 
     return route.fulfill({ json: { member, eventsMoved: 0, eventsKept: 2, emailsShared: [] } });
   });
   await page.goto("/members");
-  await page.getByRole("button", { name: "Ann Seed" }).click();
+  await page.getByRole("button", { name: "Ann Seed", exact: true }).click();
   const drawer = page.locator("#member-detail[open]");
   await drawer.getByRole("tab", { name: "Manage", exact: true }).click();
   await drawer.getByLabel("Personal email", { exact: true }).fill("");
@@ -287,7 +287,7 @@ test("Members: a corrected email that another member has too is named", async ({
     return route.fulfill({ json: { member, eventsMoved: 0, eventsKept: 0, emailsShared: [{ email: "ben@mail.example", member: "Ben Ray" }] } });
   });
   await page.goto("/members");
-  await page.getByRole("button", { name: "Ann Seed" }).click();
+  await page.getByRole("button", { name: "Ann Seed", exact: true }).click();
   const drawer = page.locator("#member-detail[open]");
   await drawer.getByRole("tab", { name: "Manage", exact: true }).click();
   await drawer.getByLabel("Personal email", { exact: true }).fill("ben@mail.example");

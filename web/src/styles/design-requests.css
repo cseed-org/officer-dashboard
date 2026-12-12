@@ -121,8 +121,6 @@
   .design-drag-handle {position:absolute;right:26px;top:0;opacity:0;}
   .kanban-card:hover .design-drag-handle, .kanban-card:focus-visible .design-drag-handle, .design-drag-handle:focus-visible {opacity:1;}
 }
-/* Floating menus escape the board and the tables (fixed, placed by RowMenu). */
-.row-menu-list.is-floating {position:fixed;right:auto;top:auto;z-index:60;max-width:calc(100vw - 16px);}
 
 /* Tables */
 .design-name {display:flex;align-items:center;gap:8px;min-width:0;}
