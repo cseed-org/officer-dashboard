@@ -24,6 +24,7 @@ type MemberTrace struct {
 	PersonID string
 	Own      []string // the emails on their record, in every version of it
 	Former   []string // emails their record had before, which can have been a mistake
+	Record   []string // the emails on their record as it is now
 	Names    []string // every full name their record had
 	// Others are the people who also have one of those emails.
 	Others []EmailHolder
@@ -82,6 +83,7 @@ type ErasePlan struct {
 	members             map[string][]string // every other current member's, with their ids
 	own, strange        map[string]bool
 	claimed             map[string]bool // emails with another current member's name under them
+	refused             map[string]bool // emails an officer said aren't theirs: "Not them", or an Undo of "It's them"
 	known               map[string]bool // every email that is or was theirs: the ones looked under
 	holders             map[string][]EmailHolder
 	apart               map[[2]string]bool // email and name of guests an earlier Delete set apart (guests_apart)
@@ -121,16 +123,24 @@ func emailKey(e string) string { return Fold(strings.TrimSpace(e)) }
 // it stays. owned means the row is filed under them. When in doubt it stays.
 func (p *ErasePlan) theirs(email, name string, owned bool) string {
 	key := MatchKey(name)
+	// What is filed under them once their removal ran out was sorted while their record was known.
+	refused := p.refused[email] && !(owned && p.t.Settled)
 	if others := p.holders[email]; len(others) > 0 {
 		// The address alone says nothing. A row with their name and not the other person's is theirs,
 		// if it is filed under them or the address is one they are known to have.
-		if (owned || p.known[email]) && p.names[key] && !slices.ContainsFunc(others, func(h EmailHolder) bool { return h.Name == "" || MatchKey(h.Name) == key }) {
+		if !refused && (owned || p.known[email]) && p.names[key] && !slices.ContainsFunc(others, func(h EmailHolder) bool { return h.Name == "" || MatchKey(h.Name) == key }) {
 			return ""
 		}
 		if slices.ContainsFunc(others, func(h EmailHolder) bool { return !h.Removed }) {
 			return KeptInUse
 		}
 		return KeptRemoval
+	}
+	if refused {
+		if p.foreign(name) {
+			return KeptOtherName
+		}
+		return KeptSameName
 	}
 	own := p.own[email]
 	if key == "" {
@@ -284,7 +294,7 @@ func (q *Queries) removedTrace(ctx context.Context, m MemberStatus) (names, emai
 // PlanErase looks up everything past events, waiting files, Needs review and shared audit entries
 // have about a member, and decides what is theirs. It only reads.
 func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, error) {
-	p := &ErasePlan{t: t, names: map[string]bool{}, own: map[string]bool{}, strange: map[string]bool{}, claimed: map[string]bool{}, holders: map[string][]EmailHolder{}, apart: map[[2]string]bool{}}
+	p := &ErasePlan{t: t, names: map[string]bool{}, own: map[string]bool{}, strange: map[string]bool{}, claimed: map[string]bool{}, refused: map[string]bool{}, holders: map[string][]EmailHolder{}, apart: map[[2]string]bool{}}
 	named := func(name string) {
 		if k := MatchKey(name); k != "" {
 			p.names[k] = true
@@ -316,10 +326,23 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 			p.holders[e] = append(p.holders[e], h)
 		}
 	}
+	// A guest with their name whom an officer told apart from them is somebody else, also when the
+	// log still has the address as theirs. Only their record as it is now says otherwise.
+	refused, err := q.texts(ctx, `SELECT email FROM match_reviews WHERE candidate_person_id = ?1 AND status = 'rejected'
+	 AND email NOT IN (SELECT email FROM member_emails WHERE person_id = ?1)`, t.PersonID)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range refused {
+		p.refused[emailKey(e)] = true
+	}
+	for _, e := range t.Record {
+		delete(p.refused, emailKey(e))
+	}
 	look := map[string]bool{}
 	add := func(own bool, emails ...string) {
 		for _, e := range emails {
-			if e = emailKey(e); e != "" {
+			if e = emailKey(e); e != "" && !p.refused[e] {
 				look[e] = true
 				p.own[e] = p.own[e] || own
 			}
@@ -496,7 +519,7 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 		}
 		if len(r.erase) > 0 {
 			for _, f := range g.former {
-				if len(p.holders[f]) == 0 {
+				if len(p.holders[f]) == 0 && !p.refused[f] {
 					addresses = append(addresses, f)
 				}
 			}

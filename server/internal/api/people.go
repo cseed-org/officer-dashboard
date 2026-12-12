@@ -105,6 +105,8 @@ type matchReviewDTO struct {
 	GuestName string         `json:"guestName"`
 	Events    int            `json:"events"`
 	Member    matchMemberDTO `json:"member"`
+	// AttendeeID opens the guest's own page; nil in a preview.
+	AttendeeID *string `json:"attendeeId"`
 }
 
 type matchMemberDTO struct {
@@ -151,7 +153,7 @@ type holdEventDTO struct {
 func matchReviews(rs []store.MatchReview) []matchReviewDTO {
 	out := make([]matchReviewDTO, 0, len(rs))
 	for _, r := range rs {
-		out = append(out, matchReviewDTO{&r.ID, r.Email, r.GuestName, r.Events, matchMemberDTO{r.MemberID, r.MemberName, r.MemberEmail, r.MemberJoined}})
+		out = append(out, matchReviewDTO{&r.ID, r.Email, r.GuestName, r.Events, matchMemberDTO{r.MemberID, r.MemberName, r.MemberEmail, r.MemberJoined}, r.AttendeeID})
 	}
 	return out
 }
@@ -337,7 +339,7 @@ func (r *csvImportResult) preview(newEvent bool) {
 		r.EventID, r.Event = nil, nil
 	}
 	for i := range r.NameMatches {
-		r.NameMatches[i].ID = nil
+		r.NameMatches[i].ID, r.NameMatches[i].AttendeeID = nil, nil
 	}
 }
 

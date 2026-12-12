@@ -142,3 +142,10 @@ export async function railMore(page: Page, row: Locator, item: string) {
   await row.getByRole('button', { name: /^More for / }).click();
   await page.getByRole('menuitem', { name: item, exact: true }).click();
 }
+
+/** On phones a toolbar's filters fold behind one button. */
+export async function openFilters(page: Page) {
+  await page.locator('.tools').first().waitFor();
+  const toggle = page.getByRole('button', { name: 'Filters', exact: true, expanded: false });
+  if (await toggle.isVisible()) await toggle.click();
+}

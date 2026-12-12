@@ -107,6 +107,7 @@ const SENTENCES: Record<string, Sentence> = {
   'event.luma_guest': 'approved or declined a guest on Luma',
   'event.luma_conflict': 'kept the dashboard’s version of an event over Luma’s',
   'attendee.merged': (a) => `matched ${a.name ? `guest ${a.name}` : 'a guest'} to a member`,
+  'attendee.unmerged': 'took a guest’s event visits back from a member',
   'attendance.moved': 'moved event visits from one member to another',
   'match_review.confirmed': 'said a guest is a member',
   'match_review.rejected': 'said a guest is not the member they were matched to',
