@@ -237,6 +237,7 @@ don't belong in `dashboard.env`.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `DEV_AUTH` | – | `1` turns on the developer sign-in `/auth/dev`, in a `-tags dev` build only (a release build logs that it ignores it) |
+| `CLOUDFLARE_API_URL` | – | `-tags dev` builds only (a release build ignores it). Sends Cloudflare API calls to another address, such as the stand-in for D1 in the browser tests |
 | `DEV_AUTH_KEY` | – | `-tags dev` builds only. When set, every developer sign-in (`POST /auth/dev`), its confirmation page and the login page's Developer mode panel need `key=<DEV_AUTH_KEY>`; a wrong or missing key gets the site's 404. Shareable link: `https://<host>/auth/dev?as=coordinator\|officer\|builder\|mentor&key=<KEY>[&next=/events]` (or `user=<id>` for any active non-owner account) (`builder` and `mentor` open the Launchpad portal). **Required, at least 16 characters, whenever `APP_URL` or the listen address is not loopback**: the server refuses to start otherwise. **Test deployments only**: the key signs anyone in as any active non-owner account, whatever its permissions. `as=owner` works only without a key on a loopback-only local server. Use `openssl rand -hex 24`; see [development](development.md#developer-mode-on-a-test-deployment) |
 | `API_ORIGIN` | `http://localhost:8090` | the web dev server's API backend; must match the Go server's `APP_URL`, including scheme, hostname and port |
 | `WEB_PORT` | `4340` | Playwright's dev-server port |

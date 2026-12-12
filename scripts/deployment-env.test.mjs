@@ -21,8 +21,9 @@ const allTemplates = template + "\n" + backupTemplate;
 const hasEntry = (source, key) => new RegExp(`(?:^|\\n)#?${key}(?:_FILE)?=`).test(source);
 
 // ADDR and DB_PATH are set by the systemd unit/container. Dev auth belongs only on
-// disposable test deployments. New deployments use DRIVE_ROOT_FOLDER_ID, not its alias.
-const templateExclusions = new Set(["ADDR", "DB_PATH", "DEV_AUTH", "DEV_AUTH_KEY", "GOOGLE_DRIVE_FOLDER_ID"]);
+// disposable test deployments, and CLOUDFLARE_API_URL works only in dev builds.
+// New deployments use DRIVE_ROOT_FOLDER_ID, not its alias.
+const templateExclusions = new Set(["ADDR", "DB_PATH", "CLOUDFLARE_API_URL", "DEV_AUTH", "DEV_AUTH_KEY", "GOOGLE_DRIVE_FOLDER_ID"]);
 
 test("every server environment key is documented", () => {
   const missing = [...keys].filter((key) => !configuration.includes(`\`${key}\``));
