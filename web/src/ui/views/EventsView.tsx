@@ -460,8 +460,9 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
         <RowMenu
           label="More actions"
           items={[
-            // Luma Plus publishes by itself, and a No Luma event has nothing to hand off.
-            ...(e.luma?.plan !== 'plus' && !e.luma?.noLuma ? [{ label: 'Open handoff kit', onSelect: () => navigate(href.eventKit(e.id)) }] : []),
+            // Luma Plus publishes by itself, and a No Luma event has nothing to hand off. But a
+            // pasted link can always be taken out in the kit.
+            ...(e.lumaUrl || (e.luma?.plan !== 'plus' && !e.luma?.noLuma) ? [{ label: 'Open handoff kit', onSelect: () => navigate(href.eventKit(e.id)) }] : []),
             { label: 'Request design', onSelect: () => navigate(designRequestHref(e.id)) },
             { label: 'New purchase request', onSelect: () => navigate(href.newRequest(e.id)) },
             { label: 'Import CSV', onSelect: toImport },

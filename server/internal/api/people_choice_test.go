@@ -90,10 +90,10 @@ func TestAChoiceALinkAlsoMakesIsNotTakenBack(t *testing.T) {
 		made, undone []string
 		says         string
 	}{
-		"Luma Plus":                 {[]string{plus}, []string{noLuma}, "Edit the event first: choose No Luma."},
-		"a pasted link":             {[]string{paste}, []string{unset}, "Edit the event first: take out its Luma link."},
-		"a pasted link, No Luma on": {[]string{paste, noLuma}, []string{unset}, "Edit the event first: turn off No Luma to see its Luma link, then take out the link."},
-		"both":                      {[]string{plus, paste}, []string{unset, noLuma}, "Edit the event first: take out its Luma link and save, then choose No Luma."},
+		"Luma Plus":                 {[]string{plus}, []string{noLuma}, "First edit the event and choose No Luma."},
+		"a pasted link":             {[]string{paste}, []string{unset}, "First open its handoff kit and choose Unlink."},
+		"a pasted link, No Luma on": {[]string{paste, noLuma}, []string{unset}, "First open its handoff kit and choose Unlink."},
+		"both":                      {[]string{plus, paste}, []string{unset, noLuma}, "First open its handoff kit and choose Unlink, then edit the event and choose No Luma."},
 	} {
 		e := newEnv(t)
 		hack := e.importCSV(lumaCSV(t, "hack-night.csv"), hackNight...).str("eventId")

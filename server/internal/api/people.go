@@ -562,7 +562,8 @@ func (c *Ctx) forgetSame(ctx context.Context, w *store.Queries, h *store.EventHo
 }
 
 // stillLinked refuses to take back a choice that the event's own link makes as well, with what
-// undoes that link: No Luma stops Luma Plus, but a pasted page counts until it is taken out.
+// undoes that link: No Luma stops Luma Plus, but a pasted page counts until it is taken out. The
+// handoff kit can do that on every plan; the event form has the link only on Luma Free.
 func (c *Ctx) stillLinked(ctx context.Context, w *store.Queries, e *store.Event, lumaID string) error {
 	is := func(found *store.Event, err error) (bool, error) {
 		if errors.Is(err, store.ErrNotFound) {
@@ -578,24 +579,14 @@ func (c *Ctx) stillLinked(ctx context.Context, w *store.Queries, e *store.Event,
 	if err != nil {
 		return err
 	}
-	hidden := false // No Luma hides the link in the editor
-	if pasted {
-		off, err := c.S.luma.NoLuma(ctx, w)
-		if err != nil {
-			return err
-		}
-		hidden = off[e.ID]
-	}
 	todo := ""
 	switch {
 	case plus && pasted:
-		todo = " Edit the event first: take out its Luma link and save, then choose No Luma."
+		todo = " First open its handoff kit and choose Unlink, then edit the event and choose No Luma."
 	case plus:
-		todo = " Edit the event first: choose No Luma."
-	case pasted && hidden:
-		todo = " Edit the event first: turn off No Luma to see its Luma link, then take out the link."
+		todo = " First edit the event and choose No Luma."
 	case pasted:
-		todo = " Edit the event first: take out its Luma link."
+		todo = " First open its handoff kit and choose Unlink."
 	}
 	return conflict(fmt.Sprintf("“%s” is linked to this event on Luma, so its imports still go there.%s", e.Name, todo))
 }
