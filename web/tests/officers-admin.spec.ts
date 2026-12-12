@@ -14,7 +14,7 @@ for (const theme of THEMES) {
     if (process.env.SHOTS) await page.screenshot({ path: `design/shots/v04/officers-directory-${info.project.name}-${theme}.png`, fullPage: true });
     // Accounts, Service tokens and Audit log are in Settings now; Directory and Invites stay.
     await expect(page.getByRole('tab')).toHaveText([/^Directory/, /^Invites/]);
-    await page.getByRole('tab', { name: 'Invites', exact: true }).click();
+    await page.getByRole('tab', { name: /^Invites/ }).click();
     await settle(page);
     expect(await overflow(page)).toEqual([]);
     if (process.env.SHOTS) await page.screenshot({ path: `design/shots/v04/officers-invites-${info.project.name}-${theme}.png`, fullPage: true });
