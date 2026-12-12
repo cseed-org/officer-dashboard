@@ -139,16 +139,11 @@ func (p *ErasePlan) keep(email, name, reason string) {
 	p.Kept[i].Rows++
 }
 
-// planRow sorts a row's registrations. Each belongs to whoever its address and name say, except
-// that a guest Luma has had under one of the member's own addresses is the member.
+// planRow sorts a row's registrations. Each belongs to whoever its address and name say.
 func (p *ErasePlan) planRow(g *guestRow) *plannedRow {
 	out := &plannedRow{g: g}
-	same := len(g.parts) == 0 && len(p.holders[g.Email]) == 0 && slices.ContainsFunc(g.former, func(e string) bool { return p.own[e] && len(p.holders[e]) == 0 })
 	for _, r := range g.all() {
 		why := p.theirs(r.Email, deref(r.Name), g.MemberID != nil)
-		if same {
-			why = ""
-		}
 		if why == "" {
 			out.erase = append(out.erase, r)
 		} else {
@@ -595,14 +590,34 @@ func (q *Queries) planReviews(ctx context.Context, p *ErasePlan, emails string) 
 	}); err != nil {
 		return err
 	}
-	return iter(q.q.QueryContext(ctx, `SELECT a.email, coalesce(a.name,''), count(*) FROM attendees a JOIN event_guests g ON g.attendee_id = a.id
+	already := slices.Clone(p.Kept)
+	said := func(email string) bool {
+		return slices.ContainsFunc(already, func(k KeptVisits) bool { return k.Email == email })
+	}
+	if err := iter(q.q.QueryContext(ctx, `SELECT a.email, coalesce(a.name,''), count(*) FROM attendees a JOIN event_guests g ON g.attendee_id = a.id
 		GROUP BY a.id ORDER BY a.email`)).each(func(rows *sql.Rows) error {
 		k := KeptVisits{Reason: KeptUnanswered}
 		if err := rows.Scan(&k.Email, &k.Name, &k.Rows); err != nil {
 			return err
 		}
-		if (asked[k.Email] || p.names[MatchKey(k.Name)]) && !rejected[k.Email] && !slices.Contains(p.Emails, k.Email) {
+		if (asked[k.Email] || p.names[MatchKey(k.Name)]) && !rejected[k.Email] && !slices.Contains(p.Emails, k.Email) && !said(k.Email) {
 			p.Kept = append(p.Kept, k)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	// Their name on a visit of another member, under an address that was never theirs.
+	return iter(q.q.QueryContext(ctx, `SELECT email, name FROM event_guests WHERE member_id <> ?1 AND name IS NOT NULL
+		UNION ALL SELECT a.email, a.name FROM event_guest_addresses a JOIN event_guests g ON g.id = a.guest_row_id WHERE g.member_id <> ?1 AND a.former = 0 AND a.name IS NOT NULL`, p.t.PersonID)).each(func(rows *sql.Rows) error {
+		var email, name string
+		if err := rows.Scan(&email, &name); err != nil {
+			return err
+		}
+		key := MatchKey(name)
+		namesake := slices.ContainsFunc(p.holders[email], func(h EmailHolder) bool { return MatchKey(h.Name) == key })
+		if p.names[key] && !namesake && !slices.Contains(p.Emails, email) && !said(email) {
+			p.keep(email, name, KeptInUse)
 		}
 		return nil
 	})

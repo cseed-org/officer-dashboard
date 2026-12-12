@@ -388,12 +388,12 @@ func TestMemberDeleteAsksAboutEveryAddress(t *testing.T) {
 	owner := e.owner()
 	e.mustOK(e.post("/api/members/m-zelda/remove", map[string]any{}, owner))
 	event := e.lumaEvent(10, "gst-1,Zelda Quillfeather,zelda@uw.example,approved,2026-10-11T02:00:00Z\n")
-	e.mustOK(e.importCSV(guestHead+"gst-1,Cleo Marsh,cleo@uw.example,approved,2026-10-11T02:00:00Z\n", "eventId", event))
+	e.mustOK(e.importCSV(guestHead+"gst-1,Zelda Quillfeather,cleo@uw.example,approved,2026-10-11T02:00:00Z\n", "eventId", event))
 	// With her name, from while she was away: nobody has been asked whether it is her.
 	e.lumaEvent(11, "gst-2,Zelda Quillfeather,unknown@mail.example,approved,\n")
 	d1.exec(`INSERT INTO People(person_id,uw_email,first_name,last_name,join_date,agreed_to_membership_agreement) VALUES('m-cleo','cleo@uw.example','Cleo','Marsh','2026-12-01',1)`)
 	r := e.mustOK(deleteZelda(e))
-	if n := e.scalar(`SELECT count(*) FROM event_guests WHERE email='cleo@uw.example' AND name='Cleo Marsh'`); n != int64(1) {
+	if n := e.scalar(`SELECT count(*) FROM event_guests WHERE email='cleo@uw.example'`); n != int64(1) {
 		t.Errorf("a new member's visit was erased: %s", r.Raw)
 	}
 	if len(r.list("attendanceKept")) != 2 || r.str("attendanceKept", 0, "reason") != "in_use" || r.str("attendanceKept", 1, "email") != "unknown@mail.example" || r.str("attendanceKept", 1, "reason") != "unanswered" {

@@ -1,7 +1,11 @@
 package store
 
 import (
+	"database/sql"
+	"fmt"
+	"math/rand/v2"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -189,5 +193,100 @@ func TestErasePlanNamesSomeoneElsesRemovedMember(t *testing.T) {
 	}
 	if got := e.rows(`SELECT email FROM event_guests`)[0]; strings.HasPrefix(got, "removed-") {
 		t.Error("erased a visit that can be the other removal's")
+	}
+}
+
+// Random lists, address swaps on Luma and edits of three members who share addresses. Whatever the
+// order, Delete loses nobody else's registration without showing it, and leaves nothing of the
+// deleted member that it doesn't name.
+func TestEraseRandomHistories(t *testing.T) {
+	type reg struct{ event, email, name string }
+	for seed := range uint64(25) {
+		rnd := rand.New(rand.NewPCG(seed, 7))
+		e := newPeopleEnv(t)
+		pool := []string{"s1@mail.example", "s2@mail.example", "s3@mail.example", "x@mail.example", ""}
+		people := [][3]string{{"m-ada", "Ada", "Lovell"}, {"m-ida", "Ida", "Moss"}, {"m-bo", "Bo", "Ferrow"}}
+		adas := map[string]bool{}
+		personal := make([]string, len(people))
+		save := func(i int) {
+			personal[i] = pool[rnd.IntN(len(pool))]
+			if i == 0 && personal[i] != "" {
+				adas[personal[i]] = true
+			}
+			e.member(people[i][0], people[i][1], people[i][2], people[i][0]+"@uw.example", personal[i])
+		}
+		for i := range people {
+			save(i)
+		}
+		for range 12 {
+			switch rnd.IntN(5) {
+			case 0:
+				save(rnd.IntN(len(people)))
+				e.merge()
+			case 1:
+				e.exec(`INSERT INTO reflections(id,event_id,email,submitted_at) VALUES(?,?,?,1) ON CONFLICT DO NOTHING`, fmt.Sprint("s", rnd.Int()), fmt.Sprint("ev-", 1+rnd.IntN(3)), pool[rnd.IntN(4)])
+			default:
+				p, email := people[rnd.IntN(len(people))], pool[rnd.IntN(4)]
+				if rnd.IntN(3) == 0 {
+					email = p[0] + "@uw.example"
+				}
+				name := p[1] + " " + p[2]
+				if rnd.IntN(6) == 0 {
+					name = ""
+				}
+				e.attach(fmt.Sprint("ev-", 1+rnd.IntN(3)), guest(email, name, fmt.Sprint("g-", rnd.IntN(9)), int64(rnd.IntN(2)*50)))
+			}
+		}
+		regs := func() map[reg]bool {
+			out := map[reg]bool{}
+			for _, q := range []string{`SELECT event_id,email,coalesce(name,'') FROM event_guests g WHERE email NOT LIKE 'removed-%' AND NOT EXISTS (SELECT 1 FROM event_guest_addresses a WHERE a.guest_row_id=g.id AND a.former=0)`,
+				`SELECT g.event_id,a.email,coalesce(a.name,'') FROM event_guest_addresses a JOIN event_guests g ON g.id=a.guest_row_id WHERE a.former=0`} {
+				if err := iter(e.db.R.Query(q)).each(func(r *sql.Rows) error {
+					var x reg
+					err := r.Scan(&x.event, &x.email, &x.name)
+					out[x] = true
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return out
+		}
+		before := regs()
+
+		trace := MemberTrace{PersonID: "m-ada", Own: []string{"m-ada@uw.example"}, Names: []string{"Ada Lovell"}}
+		if personal[0] != "" {
+			trace.Own = append(trace.Own, personal[0])
+		}
+		for a := range adas {
+			trace.Former = append(trace.Former, a)
+		}
+		p := e.erase(trace)
+		shown := func(x reg) bool {
+			return slices.ContainsFunc(p.Visits, func(v ErasedVisit) bool {
+				return v.EventID != nil && *v.EventID == x.event && slices.Contains(v.Emails, x.email) && (x.name == "" || slices.Contains(v.Names, x.name)) && (x.name == "" || x.name == "Ada Lovell" || v.OtherName)
+			})
+		}
+		after := regs()
+		for x := range before {
+			if !after[x] && !after[reg{x.event, x.email, ""}] && !shown(x) {
+				t.Errorf("seed %d: lost %+v, not on the list", seed, x)
+			}
+			if !after[x] && x.name != "" && x.name != "Ada Lovell" && x.email != "m-ada@uw.example" && x.email != personal[0] {
+				t.Errorf("seed %d: erased %+v", seed, x)
+			}
+		}
+		for x := range after {
+			if x.name == "Ada Lovell" && !slices.ContainsFunc(p.Kept, func(k KeptVisits) bool { return k.Email == x.email }) {
+				t.Errorf("seed %d: left %+v without saying so", seed, x)
+			}
+		}
+		e.want(fmt.Sprint("seed ", seed, ": rows of nobody"), []string{"0"}, `SELECT count(*) FROM event_guests g WHERE member_id='m-ada' OR member_id IS NULL AND attendee_id IS NULL AND email NOT LIKE 'removed-%'
+			OR attendee_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM attendees a WHERE a.id=g.attendee_id)`)
+		e.want(fmt.Sprint("seed ", seed, ": own address"), []string{"0"}, `SELECT (SELECT count(*) FROM event_guests WHERE email='m-ada@uw.example') + (SELECT count(*) FROM event_guest_addresses WHERE email='m-ada@uw.example')
+			+ (SELECT count(*) FROM attendees WHERE email='m-ada@uw.example') + (SELECT count(*) FROM reflections WHERE email='m-ada@uw.example')`)
+		if t.Failed() {
+			return
+		}
 	}
 }
