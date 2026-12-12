@@ -133,7 +133,7 @@ test('Buildspace cards use retained last-activity dates when history is not load
 });
 
 test('delivered history does not overwrite a newer board reload', async ({ page }) => {
-  await devLoginSkipTour(page, 'coordinator');
+  await devLoginSkipTour(page, 'owner'); // only designers and owners can move a card
   const response = await page.request.get('/api/design-requests');
   expect(response.ok()).toBe(true);
   const data = await response.json();
