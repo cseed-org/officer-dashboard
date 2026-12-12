@@ -78,7 +78,7 @@ own purchase requests, profile and calendar); the permissions add the rest.
 | Key | Name | Allows |
 | --- | --- | --- |
 | `invite_officers` | Invite and add officers | Invitations (list, send, fix, revoke) and adding an officer directly |
-| `edit_officers` | Edit officers | Another person's teams, title, start term, emails and sign-in choice; member records (edit, export, the membership sync); private officer contact details |
+| `edit_officers` | Edit officers | Another person's teams, title, start term, emails and sign-in choice; member records (edit, export, the membership sync, and Remove, Undo and Delete, which also need **Deactivate accounts** when the member has an officer account); private officer contact details |
 | `deactivate_accounts` | Deactivate accounts | Deactivate and reactivate accounts |
 | `manage_teams` | Manage teams | Create, rename and remove teams |
 | `organization_settings` | Organization settings | Organization name, location and time zone, program tracks, the Launchpad schedule, and changing an event's host |
@@ -87,11 +87,11 @@ own purchase requests, profile and calendar); the permissions add the rest.
 | `audit_log_and_tokens` | Audit log and tokens | The audit history and service tokens |
 | `manage_connections` | Manage connections | **Settings** → **Advanced** (connections and install checks), organization setup, Discord message settings, the Drive and organization Google accounts. Pasted keys stay owner-only |
 | `approve_sign_in_changes` | Approve sign-in changes | The Cloudflare access sync: see it, start it, approve held changes, pause, resume, Restore access; the list of people with no usable sign-in email |
-| `admin` | Admin: grant permissions | Change which permissions each team has |
+| `admin` | Admin: grant permissions | Change which permissions each team has; mark members as potential alums |
 | `handles_design` | Handles design requests | Design-desk work: assign and move design requests, add review and final files, mark an event as not needing design. Before 0.18.0 this was the team's **Handles design requests** switch |
 
 What stays with **owners** only, whatever the teams: adding, removing and transferring
-ownership; acting on an owner's account; keys pasted in **Settings** → **Advanced** → **Connections**; changing
+ownership; acting on an owner's account (removing their member record included); keys pasted in **Settings** → **Advanced** → **Connections**; changing
 your own sign-in address; taking over and releasing Cloudflare emails the dashboard has no
 record of; settling a purchase above the approved estimate plus the agent tolerance; and a
 design delivery override.

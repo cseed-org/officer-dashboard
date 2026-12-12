@@ -220,25 +220,8 @@ func (c *Ctx) adminUserUpdate() error {
 			return err
 		}
 		if active.Set && !active.V {
-			agents, err := w.DeleteUserSessions(ctx, before.ID, c.S.nowMs())
-			if err != nil {
+			if err := c.endUserAccess(ctx, w, before.ID); err != nil {
 				return err
-			}
-			if agents > 0 {
-				if err := c.audit(ctx, w, "agent.revoked_with_user", "user", before.ID, nil, map[string]any{"count": agents}); err != nil {
-					return err
-				}
-			}
-		}
-		if active.Set && !active.V {
-			n, err := w.RevokeUserTokens(ctx, before.ID, c.S.nowMs())
-			if err != nil {
-				return err
-			}
-			if n > 0 {
-				if err := c.audit(ctx, w, "token.revoked_with_user", "user", before.ID, nil, map[string]any{"count": n}); err != nil {
-					return err
-				}
 			}
 		}
 		got, err := w.UserByID(ctx, before.ID)
@@ -258,6 +241,49 @@ func (c *Ctx) adminUserUpdate() error {
 	c.S.kickOrgCalendar()
 	writeJSON(c.W, 200, map[string]any{"user": out})
 	return nil
+}
+
+// endUserAccess signs a deactivated person out everywhere, disconnects their agents and revokes
+// their service tokens. Call it in the transaction that turns the account off.
+func (c *Ctx) endUserAccess(ctx context.Context, w *store.Queries, userID string) error {
+	agents, err := w.DeleteUserSessions(ctx, userID, c.S.nowMs())
+	if err != nil {
+		return err
+	}
+	if agents > 0 {
+		if err := c.audit(ctx, w, "agent.revoked_with_user", "user", userID, nil, map[string]any{"count": agents}); err != nil {
+			return err
+		}
+	}
+	n, err := w.RevokeUserTokens(ctx, userID, c.S.nowMs())
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return c.audit(ctx, w, "token.revoked_with_user", "user", userID, nil, map[string]any{"count": n})
+	}
+	return nil
+}
+
+// deactivateAccount turns an account off as PATCH /api/admin/users/{id} does. The caller has
+// checked Deactivate accounts, and ownership for an owner, in this transaction.
+func (c *Ctx) deactivateAccount(ctx context.Context, w *store.Queries, before *store.User) error {
+	if before.IsOwner {
+		if err := w.SetOwner(ctx, before.ID, false, c.S.nowMs()); err != nil {
+			return err
+		}
+	}
+	if err := w.UpdateUser(ctx, before.ID, store.UserPatch{Active: store.Set(false)}, c.S.nowMs()); err != nil {
+		return err
+	}
+	if err := c.endUserAccess(ctx, w, before.ID); err != nil {
+		return err
+	}
+	after, err := w.UserByID(ctx, before.ID)
+	if err != nil {
+		return err
+	}
+	return c.audit(ctx, w, "user.updated", "user", before.ID, userSnapshot(before), userSnapshot(after))
 }
 
 func tokenView(cat *catalog, t *store.ServiceToken) (ServiceTokenDTO, error) {

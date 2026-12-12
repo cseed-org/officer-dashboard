@@ -508,6 +508,7 @@ func serve(args []string, getenv func(string) string, log *slog.Logger) error {
 	srv.ResumeCalendar()
 	go calendarRetry(ctx, srv)
 	go srv.CloudflareDaily(ctx)
+	srv.StartMemberUpkeep(ctx)
 	srv.StartAccessSync(ctx)
 	// Upload the sidecar's encrypted snapshots to Drive according to its outbox schedule.
 	// The service resolves the current Drive each pass and idles while the outbox is

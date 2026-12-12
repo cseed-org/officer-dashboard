@@ -1,0 +1,399 @@
+import { test, expect, type Page } from '@playwright/test';
+import { devLogin, devLoginOwner, overflow, ownerLoginAvailable, THEMES, useTheme } from './helpers';
+
+/**
+ * Member admin on the Members page: Remove, Undo, Delete and the potential alum mark. The test
+ * server has no Cloudflare D1, so the API is a small stand-in that behaves as the Go handlers do
+ * (those are tested against a fake D1 in server/internal/api/member_admin_test.go).
+ */
+const person = (id: string, first: string, email: string) => ({
+  person_id: id, first_name: first, last_name: 'Seed', preferred_name: null, uw_email: email, cs_email: null, personal_email: null,
+  major: 'Design', grad_year: '2028', campus: 'Seattle', pronouns: null, demographics: null, join_date: '2026-10-31',
+  agreed_to_membership_agreement: 1, has_been_cseed_officer: 0,
+});
+
+interface StandInOptions {
+  refuse?: string;
+  /** Bo registered again after being removed. */
+  again?: boolean;
+  past?: object[];
+  unfinished?: number;
+  /** Bo's removal isn't an ordinary one. */
+  removal?: object;
+  /** Attendance rows Delete leaves. */
+  kept?: object[];
+  /** What Delete erases on past events. */
+  erased?: object[];
+  /** The first look at them fails. */
+  noPreview?: string;
+}
+
+async function standIn(page: Page, opts: StandInOptions = {}) {
+  const members = [person('m-ada', 'Ada', 'ada.seed@uw.example'), person('m-bo', 'Bo', 'bo.seed@uw.example')];
+  const removed = new Set<string>(opts.again || opts.removal ? ['m-bo'] : []);
+  const alums = new Set<string>();
+  const calls: string[] = [];
+  const bodies: unknown[] = [];
+  const state = { refuse: opts.refuse ?? '' };
+  let past = opts.past ?? [];
+  let noPreview = opts.noPreview;
+  // Ada is an officer; Bo's account stays on, because another member record has the same email.
+  const accounts = (id: string) =>
+    id === 'm-ada'
+      ? [{ id: 'u-ada', name: 'Ada Officer', email: 'ada.seed@uw.example', state: removed.has(id) ? 'off' : 'on' }]
+      : [{ id: 'u-bo', name: 'Bo Officer', email: 'bo.seed@uw.example', state: 'shared' }];
+  const access = { state: 'queued', message: 'Cloudflare: queued. The Access sync removes them on its next run.' };
+  const removal = (id: string) => ({ personId: id, state: 'removed', removedAt: '2026-12-11T20:00:00.000Z', removedBy: 'Seed Owner', undoUntil: '2027-01-10T20:00:00.000Z', access, accounts: accounts(id), registeredAgainOn: opts.again ? '2026-12-12T08:00:00Z' : null, mismatch: null, ...opts.removal });
+  const alum = (id: string) => (alums.has(id) ? { markedAt: '2026-12-11T20:00:00.000Z', markedBy: 'Seed Owner', note: null } : null);
+  await page.route(/\/api\/members(\/|\?|$)/, async (route) => {
+    const url = new URL(route.request().url());
+    const method = route.request().method();
+    const [, , , id, action] = url.pathname.split('/');
+    if (!id) {
+      const showRemoved = url.searchParams.get('removed') === 'yes';
+      const items = members.filter((m) => removed.has(m.person_id) === showRemoved);
+      return route.fulfill({
+        json: {
+          officers: [], officerRows: [], items, total: items.length, offset: 0, limit: 25, connected: true, lastSync: Date.now(), syncError: '',
+          facets: { campus: ['Seattle'], grad_year: ['2028'] }, removals: showRemoved ? items.map((m) => removal(m.person_id)) : [], potentialAlums: [...alums],
+          pastRemovals: showRemoved ? past : [], unfinishedRemovals: opts.unfinished ?? 0,
+        },
+      });
+    }
+    const i = members.findIndex((m) => m.person_id === id);
+    if (method !== 'GET') {
+      calls.push(`${method} ${action}`);
+      bodies.push(route.request().postDataJSON());
+    }
+    if (state.refuse && method === 'POST') return route.fulfill({ status: 502, json: { error: { code: 'internal', message: state.refuse } } });
+    if (action === 'delete-preview') {
+      if (noPreview) {
+        const message = noPreview;
+        noPreview = undefined;
+        return route.fulfill({ status: 502, json: { error: { code: 'internal', message } } });
+      }
+      return route.fulfill({ json: { erased: opts.erased ?? [], kept: opts.kept ?? [] } });
+    }
+    if (action === 'remove') {
+      removed.add(id);
+      return route.fulfill({ json: { removal: removal(id) } });
+    }
+    if (action === 'restore') {
+      removed.delete(id);
+      return route.fulfill({ json: { member: members[i] } });
+    }
+    if (action === 'delete') {
+      const off = i >= 0 ? accounts(id).map((a) => (a.state === 'on' ? { ...a, state: 'off' } : a)) : [];
+      if (i >= 0) members.splice(i, 1);
+      else past = [];
+      return route.fulfill({ json: { ok: true, accounts: off, access: { state: 'none', message: 'No Cloudflare access to revoke.' }, attendanceKept: opts.kept ?? [] } });
+    }
+    if (action === 'potential-alum') {
+      if (method === 'PUT') alums.add(id);
+      else alums.delete(id);
+      return route.fulfill({ json: { potentialAlum: alum(id) } });
+    }
+    return route.fulfill({ json: { member: members[i], removal: removed.has(id) ? removal(id) : null, potentialAlum: alum(id), accounts: accounts(id) } });
+  });
+  return { calls, bodies, state };
+}
+
+const row = (page: Page, id: string) => page.locator(`[data-person-row="${id}"]`);
+const menu = async (page: Page, name: string, item: string) => {
+  await page.getByRole('button', { name: `Actions for ${name}`, exact: true }).click();
+  await page.getByRole('menuitem', { name: item, exact: true }).click();
+};
+
+for (const theme of THEMES) {
+  test(`Remove, Undo and Delete a member · ${theme}`, async ({ page }, info) => {
+    test.skip(!ownerLoginAvailable, 'needs the owner sign-in');
+    await useTheme(page, theme);
+    await devLoginOwner(page);
+    const visit = (n: number, more: object = {}) => ({ eventId: `ev-${n}`, eventName: `Evening ${n}`, startsAt: `2026-10-${n}T18:00:00-07:00`, kind: 'guest', names: ['Ada Seed'], emails: ['ada.seed@uw.example'], otherName: false, ...more });
+    const api = await standIn(page, {
+      erased: [
+        visit(28, { eventId: null, kind: 'file' }),
+        visit(27, { names: ['Ada Seed', 'A. Seed'], emails: ['ada.seed@uw.example', 'ada@home.example'] }),
+        visit(26, { names: ['Grace Seedling'], otherName: true }),
+        visit(25, { kind: 'survey', names: [] }),
+        ...[24, 23, 22, 21].map((n) => visit(n)),
+      ],
+      kept: [
+        { email: 'typo@home.example', name: '', rows: 2, reason: 'other_name' },
+        { email: 'shared@home.example', name: '', rows: 1, reason: 'in_use' },
+        { email: 'older@home.example', name: '', rows: 3, reason: 'earlier_removal' },
+        { email: 'maybe@home.example', name: 'Ada Seed', rows: 1, reason: 'unanswered' },
+      ],
+    });
+    const shot = (name: string) => page.screenshot({ path: info.outputPath(`${name}-${theme}.png`), animations: 'disabled' });
+    await page.goto('/members');
+    await expect(row(page, 'm-ada')).toBeVisible();
+    // Where the email column is shown, emails stay on one line beside the row menu (R-7).
+    const email = row(page, 'm-ada').locator('td').nth(1);
+    if (await email.isVisible()) {
+      const lines = await email.evaluate((td) => {
+        const range = document.createRange();
+        range.selectNodeContents(td);
+        return range.getClientRects().length;
+      });
+      expect(lines).toBe(1);
+    }
+
+    await page.getByRole('button', { name: 'Actions for Ada Seed' }).click();
+    const list = page.getByRole('menu', { name: 'Actions for Ada Seed' });
+    await expect(list).toBeInViewport({ ratio: 1 });
+    await shot('menu');
+    await page.getByRole('menuitem', { name: 'Remove…' }).click();
+    // Cancel changes nothing.
+    let dialog = page.getByRole('dialog', { name: 'Remove Ada Seed' });
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(api.calls).toEqual([]);
+    await menu(page, 'Ada Seed', 'Remove…');
+    // It says which Ada this is and whose account goes off, before anything happens.
+    await expect(dialog.locator('[data-member-who]')).toContainText('ada.seed@uw.example');
+    await expect(dialog.locator('[data-member-who]')).toContainText('Joined 2026-10-31');
+    await expect(dialog.locator('[data-account="on"]')).toContainText('Ada Officer’s officer account (ada.seed@uw.example) is turned off');
+    await shot('remove');
+    await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+    const result = page.locator('[data-member-outcome]');
+    await expect(result).toContainText('Ada Seed is removed. Ada Officer’s officer account is off. Cloudflare: queued.');
+    await expect(result).toBeFocused();
+    await expect(row(page, 'm-ada')).toHaveCount(0);
+    await shot('removed-notice');
+    expect(await overflow(page)).toEqual([]);
+
+    await page.getByLabel('Show removed').check();
+    await expect(page.getByRole('heading', { name: '1 removed member' })).toBeVisible();
+    await expect(row(page, 'm-ada')).toContainText('Undo until Jan 10, 2027');
+    await expect(page.getByRole('link', { name: 'Export CSV' })).toHaveCount(0);
+    await shot('show-removed');
+    // The drawer says what happened and has the same actions, in a menu inside the dialog.
+    await page.getByRole('button', { name: 'Ada Seed', exact: true }).click();
+    const drawer = page.locator('#member-detail[open]');
+    await expect(drawer).toContainText('Seed Owner');
+    await expect(drawer).toContainText('Cloudflare: queued.');
+    await expect(drawer.getByRole('tab', { name: 'Manage' })).toHaveCount(0);
+    // Clicking while the drawer still slides in would scroll it.
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    await drawer.getByRole('button', { name: 'More actions for Ada Seed' }).click();
+    await expect(drawer.getByRole('menu')).toBeInViewport({ ratio: 1 });
+    await shot('drawer');
+    await drawer.getByRole('menuitem', { name: 'Undo removal' }).click();
+    await expect(drawer).toHaveCount(0);
+    await expect(result).toContainText('Ada Seed is a member again.');
+    await page.getByLabel('Show removed').uncheck();
+    await expect(row(page, 'm-ada')).toBeVisible();
+
+    await menu(page, 'Ada Seed', 'Delete permanently…');
+    dialog = page.getByRole('dialog', { name: 'Permanently delete Ada Seed' });
+    const go = dialog.getByRole('button', { name: 'Delete permanently' });
+    await expect(go).toBeDisabled();
+    await dialog.getByLabel('Type “Ada Seed” to confirm').fill('ada seed');
+    await expect(go).toBeDisabled();
+    await dialog.getByLabel('Type “Ada Seed” to confirm').fill('Ada Seed');
+    await expect(dialog).toContainText('What stays: an officer account and its history, backups until they expire');
+    await expect(dialog).toContainText('Importing an old guest list, a second Luma listing of an event or a survey can add them again.');
+    // Every event it erases, with the name and email on it, and what it leaves.
+    const erased = dialog.locator('[data-erased-visits]');
+    await expect(erased.getByRole('heading', { name: 'Erased from past events (8)' })).toBeVisible();
+    await expect(erased.getByRole('listitem').nth(0)).toContainText('In a file that waits for an answer');
+    await expect(erased.getByRole('listitem').nth(1)).toContainText('Ada Seed, A. Seed · ada.seed@uw.example, ada@home.example');
+    await expect(erased.getByRole('listitem').nth(2)).toContainText('Grace Seedling · ada.seed@uw.exampleDifferent name');
+    await expect(erased.getByRole('listitem').nth(3)).toContainText('Oct 25, 2026 · Survey answer');
+    await expect(erased.locator('.members-kept')).toContainText('maybe@home.example (1 row): a guest with the same name, and nobody has said if it is them. If it is, cancel and answer Yes under Needs review first.');
+    await shot('delete');
+    await erased.evaluate((el) => el.scrollIntoView());
+    await shot('delete-events');
+    expect(await overflow(page)).toEqual([]);
+    await go.click();
+    await expect(result).toContainText('Ada Seed is permanently deleted. Ada Officer’s officer account is off. No Cloudflare access to revoke.');
+    // What Delete left alone is said, with the email and the count.
+    await expect(result).toContainText('2 past event rows under typo@home.example were left: another person’s name is on that email.');
+    await expect(result).toContainText('1 past event row under shared@home.example was left: someone else has that email now.');
+    await expect(result).toContainText('3 past event rows under older@home.example were left: another removed member has that email. If that is the same person, delete that one too.');
+    await shot('deleted-notice');
+    await expect(result.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+    await expect(row(page, 'm-ada')).toHaveCount(0);
+    expect(api.calls).toEqual(['POST remove', 'POST restore', 'POST delete']);
+    expect(api.bodies).toEqual([{}, {}, { confirmName: 'Ada Seed' }]);
+    expect(await overflow(page)).toEqual([]);
+  });
+}
+
+test('A refusal from Cloudflare is shown and nothing is removed', async ({ page }) => {
+  test.skip(!ownerLoginAvailable, 'needs the owner sign-in');
+  await devLoginOwner(page);
+  const refusal = 'Cloudflare D1 refused, so nothing was changed. Cloudflare said: D1 is read-only';
+  const api = await standIn(page, { refuse: refusal });
+  await page.goto('/members');
+  await menu(page, 'Ada Seed', 'Remove…');
+  const dialog = page.getByRole('dialog', { name: 'Remove Ada Seed' });
+  await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toHaveText(refusal);
+  await expect(row(page, 'm-ada')).toBeVisible();
+  // Trying again after the cause is fixed works from the same dialog, and the notice can undo.
+  api.state.refuse = '';
+  await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.locator('[data-member-outcome]').getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('[data-member-outcome]')).toContainText('is a member again');
+  await expect(row(page, 'm-ada')).toBeVisible();
+});
+
+test('Delete waits for the list of past events', async ({ page }) => {
+  test.skip(!ownerLoginAvailable, 'needs the owner sign-in');
+  await devLoginOwner(page);
+  const problem = 'Cloudflare D1 could not say who else has their emails, so nothing was changed.';
+  const api = await standIn(page, { noPreview: problem });
+  await page.goto('/members');
+  await menu(page, 'Ada Seed', 'Delete permanently…');
+  const dialog = page.getByRole('dialog', { name: 'Permanently delete Ada Seed' });
+  await dialog.getByLabel('Type “Ada Seed” to confirm').fill('Ada Seed');
+  await expect(dialog.getByRole('alert')).toContainText(problem);
+  await expect(dialog.getByRole('button', { name: 'Delete permanently' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Try again' }).click();
+  await expect(dialog).toContainText('Nothing on past events is surely theirs.');
+  await expect(dialog.getByRole('button', { name: 'Delete permanently' })).toBeEnabled();
+  expect(api.calls).toEqual([]);
+});
+
+test('An account that stays on is said before removing', async ({ page }) => {
+  test.skip(!ownerLoginAvailable, 'needs the owner sign-in');
+  await devLoginOwner(page);
+  await standIn(page);
+  await page.goto('/members');
+  await menu(page, 'Bo Seed', 'Remove…');
+  const dialog = page.getByRole('dialog', { name: 'Remove Bo Seed' });
+  await expect(dialog.locator('[data-account="shared"]')).toContainText('stays on: another member record uses the same email');
+  await expect(dialog).not.toContainText('is turned off');
+});
+
+for (const theme of THEMES) {
+  test(`Undo and Delete ask about a newer registration · ${theme}`, async ({ page }, info) => {
+    test.skip(!ownerLoginAvailable, 'needs the owner sign-in');
+    await useTheme(page, theme);
+    await devLoginOwner(page);
+    const api = await standIn(page, { again: true });
+    await page.goto('/members');
+    await page.getByLabel('Show removed').check();
+    await expect(row(page, 'm-bo')).toContainText('Registered again on 2026-12-12 · Undo until Jan 10, 2027');
+    await menu(page, 'Bo Seed', 'Delete permanently…');
+    const del = page.getByRole('dialog', { name: 'Permanently delete Bo Seed' });
+    await del.getByLabel('Type “Bo Seed” to confirm').fill('Bo Seed');
+    // The name alone isn't enough: the new registration goes too, and that has its own box.
+    const both = del.getByLabel('They registered again on 2026-12-12. Delete that new registration too.');
+    await expect(both).not.toBeChecked();
+    await expect(del.getByRole('button', { name: 'Delete permanently' })).toBeDisabled();
+    await both.check();
+    await expect(del.getByRole('button', { name: 'Delete permanently' })).toBeEnabled();
+    await page.screenshot({ path: info.outputPath(`delete-again-${theme}.png`), animations: 'disabled' });
+    expect(await overflow(page)).toEqual([]);
+    await del.getByRole('button', { name: 'Cancel' }).click();
+    await menu(page, 'Bo Seed', 'Undo removal…');
+    const undo = page.getByRole('dialog', { name: 'Undo removing Bo Seed' });
+    await expect(undo).toContainText('The details from their new registration are kept.');
+    await page.screenshot({ path: info.outputPath(`undo-again-${theme}.png`), animations: 'disabled' });
+    expect(api.calls).toEqual([]);
+    await undo.getByRole('button', { name: 'Undo and keep the new details' }).click();
+    await expect(page.locator('[data-member-outcome]')).toContainText('is a member again, with the details from their new registration.');
+    expect(api.bodies).toEqual([{ registeredAgain: true }]);
+  });
+
+  test(`An unfinished removal or undo says what to do · ${theme}`, async ({ page }, info) => {
+    test.skip(!ownerLoginAvailable, 'needs the owner sign-in');
+    await useTheme(page, theme);
+    await devLoginOwner(page);
+    const open = async (removal: object, again = false) => {
+      await page.unrouteAll();
+      const api = await standIn(page, { removal, again, unfinished: 1 });
+      await page.goto('/members');
+      await page.getByLabel('Show removed').check();
+      await expect(row(page, 'm-bo')).toBeVisible();
+      return api;
+    };
+    for (const [name, removal, line, advice] of [
+      ['back', { mismatch: 'back' }, 'Cloudflare has them again · Undo until', 'Undo the removal to bring them back here too.'],
+      ['gone', { state: 'restored', mismatch: 'gone' }, 'Undo not finished', 'Undo it again to put back what is missing.'],
+    ] as const) {
+      const api = await open(removal);
+      await expect(row(page, 'm-bo')).toContainText(line);
+      await page.getByRole('button', { name: 'Bo Seed', exact: true }).click();
+      const drawer = page.locator('#member-detail[open]');
+      await expect(drawer).toContainText(advice);
+      await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+      await page.screenshot({ path: info.outputPath(`${name}-${theme}.png`), animations: 'disabled' });
+      await drawer.getByRole('button', { name: 'More actions for Bo Seed' }).click();
+      await drawer.getByRole('menuitem', { name: 'Undo removal' }).click();
+      await expect(page.locator('[data-member-outcome]')).toContainText('Bo Seed is a member again.');
+      expect(api.calls).toEqual(['POST restore']);
+    }
+    // Never confirmed, and they registered again since: Remove asks about that too.
+    const api = await open({ state: 'removing' }, true);
+    await expect(row(page, 'm-bo')).toContainText('Registered again on 2026-12-12 · Removal not confirmed by Cloudflare');
+    await menu(page, 'Bo Seed', 'Remove again…');
+    const dialog = page.getByRole('dialog', { name: 'Remove Bo Seed' });
+    const both = dialog.getByLabel('They registered again on 2026-12-12. Remove that new registration too.');
+    await expect(dialog.getByRole('button', { name: 'Remove', exact: true })).toBeDisabled();
+    await both.check();
+    await page.screenshot({ path: info.outputPath(`remove-again-${theme}.png`), animations: 'disabled' });
+    expect(await overflow(page)).toEqual([]);
+    await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+    await expect(page.locator('[data-member-outcome]')).toContainText('Bo Seed is removed.');
+    expect(api.bodies).toEqual([{ registeredAgain: true }]);
+  });
+
+  test(`A removal past its 30 days can still be deleted · ${theme}`, async ({ page }, info) => {
+    test.skip(!ownerLoginAvailable, 'needs the owner sign-in');
+    await useTheme(page, theme);
+    await devLoginOwner(page);
+    const past = { personId: 'm-old', name: null, removedAt: '2026-10-01T20:00:00.000Z', undoEndedAt: '2026-10-31T20:00:00.000Z', potentialAlum: false };
+    const api = await standIn(page, { past: [past], unfinished: 1 });
+    await page.goto('/members');
+    // An unfinished removal is pointed out on the directory, with the way to it.
+    const reminder = page.locator('[data-unfinished-removals]');
+    await expect(reminder).toContainText('A removal or its undo isn’t finished');
+    await reminder.getByRole('button', { name: 'Show removed' }).click();
+    const old = page.locator('[data-past-removal="m-old"]');
+    await expect(old).toContainText('Name erased');
+    await expect(old).toContainText('Undo ended Oct 31, 2026');
+    await expect(page.locator('.members-past')).toContainText('Delete finds them only if the same email was already on an event when the 30 days ended.');
+    await old.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath(`past-${theme}.png`), animations: 'disabled' });
+    expect(await overflow(page)).toEqual([]);
+    await menu(page, 'm-old', 'Delete permanently…');
+    const dialog = page.getByRole('dialog', { name: 'Permanently delete m-old' });
+    await dialog.getByLabel('Type “m-old” to confirm').fill('m-old');
+    await dialog.getByRole('button', { name: 'Delete permanently' }).click();
+    await expect(page.locator('[data-member-outcome]')).toContainText('m-old is permanently deleted.');
+    await expect(old).toHaveCount(0);
+    expect(api.bodies).toEqual([{ confirmName: 'm-old' }]);
+  });
+}
+
+test('Potential alum is marked and cleared from the row and the drawer', async ({ page }) => {
+  test.skip(!ownerLoginAvailable, 'needs the owner sign-in');
+  await devLoginOwner(page);
+  await standIn(page);
+  await page.goto('/members');
+  await menu(page, 'Bo Seed', 'Mark as potential alum');
+  await expect(row(page, 'm-bo')).toContainText('Potential alum');
+  await page.getByRole('button', { name: 'Bo Seed', exact: true }).click();
+  const drawer = page.locator('#member-detail[open]');
+  await expect(drawer.locator('.person-chips')).toContainText('Potential alum');
+  await drawer.getByRole('button', { name: 'More actions for Bo Seed' }).click();
+  await drawer.getByRole('menuitem', { name: 'Clear potential alum' }).click();
+  // A saved mark keeps the drawer open and updates it in place.
+  await expect(drawer.locator('.person-chips')).not.toContainText('Potential alum');
+  await expect(drawer).toBeVisible();
+});
+
+test('Officers without the permissions see no member actions', async ({ page }) => {
+  await devLogin(page, 'officer');
+  await standIn(page);
+  await page.goto('/members');
+  await expect(row(page, 'm-ada')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Actions for/ })).toHaveCount(0);
+  await expect(page.getByLabel('Show removed')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Ada Seed', exact: true }).click();
+  await expect(page.locator('#member-detail[open]').getByRole('button', { name: /^More actions/ })).toHaveCount(0);
+});

@@ -121,7 +121,8 @@ they serialise without `SQLITE_BUSY` storms) and a **read pool** of read-only co
 `journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000`, `synchronous=NORMAL`. Statements use
 placeholders throughout. The original schema and triggers are preserved, with later migrations from 0000 onward covering officers, onboarding, calendar, Launchpad and MCP (`internal/store/migrations`,
 applied by an embedded runner into `schema_migrations`), so the same integrity rules hold:
-posted journal entries immutable, balanced posting, closed periods, append-only audit log,
+posted journal entries immutable, balanced posting, closed periods, append-only audit log
+(only a permanently deleted member's snapshots may be blanked, migration 0059),
 last-owner guard, one approval and one settlement per request.
 
 Each mutation uses a `BEGIN IMMEDIATE` transaction and re-reads current state

@@ -29,6 +29,54 @@ idempotent, so rerun the failed release-image workflow
 from Actions once CI is green; keep the original release/tag. See
 [image tags and verification](deployment.md#release-images-and-verification).
 
+## Before releasing member removal
+
+Once, before the first release with **Remove** and **Delete** on the Members page. The real
+Cloudflare D1 schema isn't in this repository, so someone with access to the `cseed-membership`
+database reads it. This query only reads, and returns no member data:
+
+```sql
+SELECT type, name, tbl_name, sql FROM sqlite_master;
+```
+
+Check each of these, and don't release until it is settled:
+
+1. **Foreign keys with an action.** No table has a foreign key to `People` or
+   `Membership_submissions` with `ON DELETE CASCADE`, `SET NULL` or `SET DEFAULT`. The dashboard
+   checks this too and refuses, so one of these means Remove and Delete never work.
+2. **Plain foreign keys.** With one to either table, D1 refuses to delete anyone who has a row
+   in that other table. Nothing is lost, but Remove and Delete never work for those members.
+3. **Triggers on `People` and `Membership_submissions`.** The dashboard allows one on `UPDATE`,
+   and one on `INSERT` that only checks, such as a check of an email's domain. It refuses Remove
+   and Delete, and names the trigger, for one on `DELETE`, one on `INSERT` that writes anything
+   (the words `INSERT`, `UPDATE`, `DELETE` or `REPLACE` anywhere in it), and one whose text it
+   can't read for certain, such as a comment before the event. Read each refused one: does it
+   stop a delete, change other rows, or copy a deleted row to another table? A copy means Delete
+   wouldn't erase them. Changing the rule means changing `harmlessTrigger` in
+   `server/internal/cloudflare/members.go`.
+
+   For each check on `INSERT`, count the records it would refuse today. They were added before
+   the check or changed since, and **Undo could never put them back**: the copy stays, but D1
+   refuses it. Use the check's own condition with the column in place of `NEW.column`. For a
+   check that only allows `@uw.edu` emails:
+
+   ```sql
+   SELECT count(*) FROM People WHERE uw_email NOT LIKE '%@uw.edu';
+   ```
+
+   If the count isn't 0, settle those records or the check before the release.
+4. **Other tables about the same people.** Look for tables with a person ID, name or email and
+   no foreign key. Delete leaves their rows, so someone has to decide what happens to them.
+5. **Columns.** Neither table has a generated column. The dashboard refuses Remove if one does.
+
+Then check that the real D1 API answers the two reads the dashboard makes before every removal.
+If it refuses either, Remove refuses everyone:
+
+```sql
+PRAGMA table_xinfo("People");
+PRAGMA foreign_key_list("Membership_submissions");
+```
+
 ## What a release carries
 
 A published release has three parts, none built by hand:

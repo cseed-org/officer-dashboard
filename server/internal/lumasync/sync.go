@@ -369,10 +369,15 @@ func (s *Service) alert(ctx context.Context, e *store.Event, m string, snap *Sna
 }
 
 // saveGuests replaces the event's Plus guests, matches them to members by email, and
-// attaches them to the event's attendance (event_guests) like an import.
+// attaches them to the event's attendance (event_guests) like an import. A guest Delete erased
+// keeps counting here, without their name and email.
 func (s *Service) saveGuests(ctx context.Context, w *store.Queries, eventID string, guests []Guest) error {
 	db := w.Conn()
 	members, err := w.MemberMatches(ctx)
+	if err != nil {
+		return err
+	}
+	anonymous, err := erasedGuests(ctx, w, eventID, guests)
 	if err != nil {
 		return err
 	}
@@ -386,12 +391,34 @@ func (s *Service) saveGuests(ctx context.Context, w *store.Queries, eventID stri
 			continue
 		}
 		seen[g.ID] = true
+		if email, ok := anonymous[g.ID]; ok {
+			g.Email, g.Name = email, ""
+		}
 		if _, err := db.ExecContext(ctx, `INSERT INTO luma_guests(event_id, guest_id, email, name, status, registered_at, checked_in_at, member_id, updated_at) VALUES(?,?,?,?,?,?,?,?,?)`,
 			eventID, g.ID, g.Email, nullStr(g.Name), g.Status, nullStr(g.RegisteredAt), nullStr(g.CheckedInAt), memberOf(members, g.Email), now); err != nil {
 			return err
 		}
 	}
 	return attachGuests(ctx, w, eventID, guests, now)
+}
+
+// erasedGuests maps the guests Delete erased to the address the event's list has for them.
+func erasedGuests(ctx context.Context, w *store.Queries, eventID string, guests []Guest) (map[string]string, error) {
+	ids := make([]string, 0, len(guests))
+	for _, g := range guests {
+		ids = append(ids, g.ID)
+	}
+	erased, err := w.ErasedGuests(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for id := range erased {
+		if out[id], err = w.AnonymousLumaEmail(ctx, eventID, id); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 func memberOf(members map[string]store.MemberMatch, email string) any {
