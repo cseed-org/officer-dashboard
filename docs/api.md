@@ -54,8 +54,13 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | --- | --- | --- | --- | --- | --- |
 | GET | `/api/members` | officer | `MembersQuery` | — | `MembersResponse` |
 | GET | `/api/members/export` | `edit_officers` | `MembersQuery` | — | CSV |
-| GET | `/api/members/:id` | officer | — | — | `MemberResponse` |
+| GET | `/api/members/:id` | officer | — | — | `MemberDetailResponse` |
 | PATCH | `/api/members/:id` | `edit_officers` | — | `MemberUpdateRequest` | `MemberResponse` |
+| POST | `/api/members/:id/remove` | `edit_officers` | — | — | `MemberRemovedResponse` |
+| POST | `/api/members/:id/restore` | `edit_officers` | — | — | `MemberResponse` |
+| POST | `/api/members/:id/delete` | `edit_officers` | — | `MemberDeleteRequest` | `MemberDeletedResponse` |
+| PUT | `/api/members/:id/potential-alum` | `admin` | — | `MemberAlumRequest` | `MemberAlumResponse` |
+| DELETE | `/api/members/:id/potential-alum` | `admin` | — | — | `MemberAlumResponse` |
 | POST | `/api/cloudflare/sync` | `edit_officers` | — | — | `CloudflareSyncResponse` |
 | GET | `/api/cloudflare/widgets` | officer | — | — | `CloudflareWidgetsResponse` |
 | GET | `/api/health` | public | — | — | `HealthResponse` |
@@ -335,6 +340,8 @@ answer 404. Long text fields are Markdown under their existing names and limits.
   `/mcp` is limited per agent connection (OAuth grant), not per IP: 120 JSON-RPC calls a minute,
   then 429 with `Retry-After` and a JSON-RPC error body (see [mcp.md](mcp.md)).
 - **Audit.** Every state-changing call writes an `audit_log` row (append-only).
+  One exception: permanently deleting a member blanks the snapshots of that member's older
+  entries (see [Removing and deleting members](#removing-and-deleting-members)).
 
 ## Pages
 
@@ -949,12 +956,44 @@ own triggers run. Each external write records intent first, then success or an u
 outcome. A failed response can mean D1 committed: sync before retrying. Writes and sync
 share one lock; overlapping operations return 409. Permissions are rechecked before writes.
 
+### Removing and deleting members
+
+Remove, Undo and Delete need `edit_officers`. When the member has a linked officer account
+they also need `deactivate_accounts`, and an owner's account needs an owner; the last owner
+can't be removed. A linked account is an active one that shares an email with this record and
+with no other member's, so removing a duplicate record never locks anyone out.
+
+| Action | Cloudflare D1 | Dashboard |
+| --- | --- | --- |
+| **Remove** | Deletes the `People` row and its `Membership_submissions` | Keeps a private copy for 30 days, hides the member, turns the linked officer account off |
+| **Undo** (30 days) | Writes the same rows back | Puts the member and the officer account back (ownership too); they sign in again |
+| **Delete** (type their name) | Deletes the rows, if Remove hasn't | Erases the local rows, the private copy and the potential alum mark; turns the linked account off; replaces their name and email on past guest, survey and Luma rows with a random address, so event totals don't move; blanks their older audit snapshots |
+
+- D1 goes first. The action succeeds only once D1 confirmed it. If D1 refuses, nothing changes
+  here and the error (502) carries Cloudflare's reason. If D1's answer is lost, the rows are
+  read back; when that fails too, the removal is kept as `removing`, and repeating it or
+  running a sync settles it.
+- `access` says where revoking Cloudflare Access stands: `removed`, `queued`, `held` (waits for
+  approval on the Officers page), `by_hand`, or `none` when there was none to revoke.
+- The sync never brings a removed member back during the 30 days. After that the private copy
+  is erased within the hour; someone who is in D1 again then syncs as any other member.
+- `GET /api/members?removed=yes` lists removed members, for `edit_officers` or `admin` only.
+- After a Delete the audit log keeps who did what and when, with the member's ID but no
+  snapshot. The schema allows blanking only for a member with a `member.deleted` entry, and
+  nothing else on an entry can change.
+- Delete doesn't reach copies outside the live databases: backups keep theirs until they
+  expire (see [configuration.md](configuration.md)), and importing an event's guests again
+  brings that event's guest row back.
+
+A **potential alum** mark (`admin` only, with an optional note) works on current and removed
+members. Only `admin` sees it.
+
 Cloudflare configuration is environment-only: `CLOUDFLARE_API_TOKEN`,
 `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`, `D1_DATABASE_ID` (the ID of
 `cseed-membership`). No settings or tokens are sent to the browser. The token needs
 Zone → Analytics → Read on the configured zone for the Traffic & security widget,
 and product dataset access for account analytics; D1 reads need D1 Read, and member editing
-also needs D1 Edit. A read-only token supports analytics and mirror pulls but cannot
+also needs D1 Edit, as do removing, restoring and deleting members. A read-only token supports analytics and mirror pulls but cannot
 perform edits. Unset configuration logs a skip for each job and shows Not connected.
 
 The job runs on startup and every 24 hours, with a four-minute deadline (manual Sync now is bounded to 45 seconds, below the HTTP timeout). D1 pages are
