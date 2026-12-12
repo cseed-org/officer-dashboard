@@ -82,6 +82,7 @@ const ENDPOINTS: Record<EndpointName, { method: 'GET' | 'POST' | 'PUT' | 'PATCH'
   memberUpdate: { method: 'PATCH', path: '/api/members/:id' },
   memberRemove: { method: 'POST', path: '/api/members/:id/remove' },
   memberRestore: { method: 'POST', path: '/api/members/:id/restore' },
+  memberDeletePreview: { method: 'GET', path: '/api/members/:id/delete-preview' },
   memberDelete: { method: 'POST', path: '/api/members/:id/delete' },
   memberAlumMark: { method: 'PUT', path: '/api/members/:id/potential-alum' },
   memberAlumClear: { method: 'DELETE', path: '/api/members/:id/potential-alum' },

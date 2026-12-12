@@ -975,7 +975,7 @@ Nobody can remove or delete the record their own account belongs to.
 | --- | --- | --- |
 | **Remove** | Deletes the `People` row and its `Membership_submissions` | Keeps a private copy for 30 days, hides the member, turns the linked officer account off |
 | **Undo** (30 days) | Puts back every saved row D1 doesn't have | Puts the member and the officer account back (ownership too); they sign in again |
-| **Delete** (type their name) | Deletes the rows, if Remove hasn't | Erases the local rows, the private copy and the potential alum mark; turns the linked account off; replaces their name and email on past guest, survey and Luma rows with a random address, so event totals don't move (but see **Whose attendance** below); blanks their older audit snapshots |
+| **Delete** (type their name) | Deletes the rows, if Remove hasn't | Erases the local rows, the private copy and the potential alum mark; turns the linked account off; replaces their name and email on past guest, survey and Luma rows with a random address, so event totals don't move (but see **Whose attendance** below); takes them off Luma host lists, out of files that wait for an answer and out of Needs review; blanks their older audit snapshots |
 
 **The saved copy is never dropped until D1 is shown to hold every row in it.** In practice:
 
@@ -1032,13 +1032,40 @@ Delete deletes both. If they joined under a new ID with the same email, Undo ans
 that record. After an Undo whose copy is still kept, only another join date or a changed form
 answer counts as registering again, because members can edit their own details on the site.
 
-**Whose attendance.** Delete never touches past event rows under an email someone else has: in
-the directory, in the copy of another removed member, on another officer account, or in D1 at
-that moment. Under an email the record only had before, it erases the rows with the member's name,
-and the ones without a name when nobody else's name turns up under that email. `attendanceKept`
-in the answer lists each email it left, the number of rows and why: `in_use`, `other_name`, or
-`earlier_removal` when another removed member has the email. That can be the same person under an
-older ID; deleting that one too erases the rows.
+**Whose attendance.** `GET /api/members/:id/delete-preview` lists what Delete would erase on past
+events, with the names and emails on each, and what it would leave; the page shows it before
+Delete. It changes nothing, needs `edit_officers`, refuses connected agents, and answers 502 when
+D1 can't say who else has the emails. Delete works the list out again in the transaction that
+erases. If it finds an address D1 wasn't asked about by then, it erases nothing in the dashboard
+and answers 502, so Delete has to be tried again from **Show removed**. It goes registration by
+registration, also in a row that combines several:
+
+- Under an email on their record, or one an officer confirmed, that nobody else has: theirs,
+  whatever the name says. The list marks a name their record never had (`otherName`).
+- Under an email someone else has (in the directory, in the copy of another removed member, on
+  another officer account, or in D1 at that moment): it stays, unless the row is filed under them
+  with their name and that isn't the other person's name too.
+- Under an email their record only had before: theirs with their name, or without a name when
+  nobody else's name turns up under that email.
+- A row of another member always stays. Only an address of the deleted member that Luma had on it
+  earlier is replaced.
+
+A registration that stays but was filed under them goes to the member whose email it is, or to an
+attendee. `attendanceKept` in the answer (`kept` in the preview) lists each email it left, the
+number of rows and why: `in_use`; `other_name`; `earlier_removal` when another removed member has
+the email, who can be the same person under an older ID (deleting that one too erases the rows);
+or `unanswered`, a guest with their name under an email nobody has said is or isn't theirs. Answer
+that one in Needs review before Delete. An email that was taken off their record in D1 directly,
+not here, is known to be theirs only if visits under it were filed under them.
+
+A survey answer keeps its link to the guest row, so the event's figures stay. Audit entries about
+two people, such as a visit that moved from one member to another (`attendance.moved`), are
+blanked whole: the other member's history stays, but that move can't be undone any more. The
+deletion's own entry lists them in `alsoBlanked`.
+
+**While they are removed** their past events stay filed under their ID, and no other member with
+one of their emails gets them before the 30 days are over. What they go to meanwhile is an
+attendee's, and Undo gives it to them.
 
 **After 30 days** the private copy is erased within minutes and Undo ends. Nothing else is
 erased by itself. `pastRemovals` (with `removed=yes`) lists the ID, so Delete still works: type
@@ -1054,13 +1081,15 @@ page says this.
   Connected agents never get it, or a removed member's copy.
 - After a Delete the audit log keeps who did what and when, with the member's ID and the IDs of
   the accounts turned off, but no snapshot. The schema allows blanking only for a member with a
-  `member.deleted` entry, and nothing else on an entry can change.
+  `member.deleted` entry and the entries that one lists, of the five kinds that name two people,
+  and nothing else on an entry can change.
 - Delete leaves the officer account itself and its history, and any external contact, donor or
   Launchpad account with the same email. Backups keep their copies until they expire (see
   [configuration.md](configuration.md)). Member searches in audit entries from before this
   feature keep their text; newer ones record only that there was a search.
-- Reading an event's guests from Luma again, which Luma Plus does by itself, brings a deleted
-  person's guest row back.
+- Reading an event's guests from Luma again, which Luma Plus does by itself, doesn't bring a
+  deleted person back, but an old guest list, a second Luma listing of the event or a survey can:
+  see [integrations.md](integrations.md#members-deleted-for-good).
 
 A **potential alum** mark (`admin` only, with an optional note) works on current and removed
 members. Only `admin` sees it.

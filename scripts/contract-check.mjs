@@ -505,6 +505,10 @@ const imported = await call('eventsImport', { who: officer, form: csv('luma_gues
 must(imported.json.people.members === 1 && imported.json.people.reviews === 1 && imported.json.people.attendeesNew === 1, 'an import sorts guests into groups', imported.json);
 const repeated = await call('eventsImport', { who: officer, form: csv('luma_guests', guestFile, csvEvent) });
 must(repeated.json.status === 'already_imported' && repeated.json.previousImport.by && repeated.json.people.alreadyImported === 3, 'the same file again changes nothing', repeated.json);
+// A guest whose member record was deleted for good is left out, and counted.
+db.prepare('INSERT INTO erased_guests(luma_guest_id) VALUES (?)').run('contract-erased');
+const leftOut = await call('eventsImport', { who: officer, form: csv('luma_guests', 'Name,Email,Guest ID\nGone,gone@example.org,contract-erased\n', { ...csvEvent, dryRun: 'true' }) });
+must(leftOut.json.people.erased === 1 && leftOut.json.people.attendeesNew === 0, 'a deleted person is left out of an import', leftOut.json);
 const copy = { lumaEventId: 'contract-csv-copy', eventName: 'CSV EVENT!', eventStartsAt: '2026-12-10T19:00:00-08:00' };
 const heldImport = await call('eventsImport', { who: officer, form: csv('luma_guests', guestFile, copy) });
 must(heldImport.json.status === 'held' && heldImport.json.hold.candidates[0].id === imported.json.eventId, 'a likely duplicate event is held', heldImport.json);
@@ -834,7 +838,7 @@ await call('memberUpdate',{who:directorA,params:{id:member.person_id},body:{majo
 await call('memberUpdate',{who:officer,params:{id:member.person_id},body:{major:'Math',auditNote:'Correction'},expect:403});
 await call('membersExport',{who:directorA,csv:true});
 // Member admin: D1 isn't connected here, so Remove, Undo and Delete stop before changing anything.
-for (const [name, body] of [['memberRemove', {}], ['memberRestore', {}], ['memberDelete', {confirmName:'Ada Member'}]]) {
+for (const [name, body] of [['memberRemove', {}], ['memberRestore', {}], ['memberDeletePreview'], ['memberDelete', {confirmName:'Ada Member'}]]) {
   await call(name,{who:syncOwner,params:{id:member.person_id},body,expect:503});
   await call(name,{who:officer,params:{id:member.person_id},body,expect:403});
 }

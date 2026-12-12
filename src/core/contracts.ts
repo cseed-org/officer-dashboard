@@ -583,6 +583,8 @@ export const CsvImportResponse = z.object({
       attendeesNew: z.number().int().nonnegative(),
       attendeesKnown: z.number().int().nonnegative(),
       alreadyImported: z.number().int().nonnegative(),
+      /** Left out: members deleted for good, known by their Luma guest id. Absent when none. */
+      erased: z.number().int().positive().optional(),
     })
     .nullable(),
   nameMatches: z.array(MatchReview),
@@ -1910,9 +1912,14 @@ export const MemberRemovedResponse = z.object({removal:MemberRemoval});
 export const MemberRestoreRequest = z.object({registeredAgain:z.boolean().optional()});
 /** POST /api/members/:id/delete. `confirmName` is their first and last name, as shown (or their ID, once the name is erased). `registeredAgain`: delete the newer registration too. Without it, one answers 409. */
 export const MemberDeleteRequest = z.object({confirmName:z.string().trim().min(1).max(600),registeredAgain:z.boolean().optional()});
-/** Past event rows Delete left alone. `in_use`: another person has that email. `earlier_removal`: another removed member has it, who may be this same person under an older ID. `other_name`: a former email whose rows carry someone else's name. */
-export const AttendanceKept = z.object({email:z.string(),rows:z.number().int(),reason:z.enum(['in_use','earlier_removal','other_name'])});
+/** Past event rows Delete leaves alone. `in_use`: another person has that email. `earlier_removal`: another removed member has it, who may be this same person under an older ID. `other_name`: the rows carry someone else's name. `unanswered`: a guest with the member's name (`name`), and nobody said in Needs review whether it is them. */
+export const AttendanceKept = z.object({email:z.string(),name:z.string().default(''),rows:z.number().int(),reason:z.enum(['in_use','earlier_removal','other_name','unanswered'])});
 export type AttendanceKept = z.infer<typeof AttendanceKept>;
+/** One line of what Delete erases: what an event, or a file that waits for an answer (`eventId` null), has of the member. `survey`: an answer without a guest row. `otherName`: a name on it was never on their record. */
+export const ErasedVisit = z.object({eventId:z.string().nullable(),eventName:z.string(),startsAt:z.string(),kind:z.enum(['guest','survey','host','file']),names:z.array(z.string()),emails:z.array(z.string()),otherName:z.boolean()});
+export type ErasedVisit = z.infer<typeof ErasedVisit>;
+/** GET /api/members/:id/delete-preview: what Delete would erase on past events now, newest first, and what it would leave. */
+export const MemberDeletePreviewResponse = z.object({erased:z.array(ErasedVisit),kept:z.array(AttendanceKept)});
 export const MemberDeletedResponse = z.object({ok:z.literal(true),access:MemberAccess,accounts:z.array(MemberAccount).default([]),attendanceKept:z.array(AttendanceKept).default([])});
 export const MemberAlumRequest = z.object({note:z.string().trim().max(500).nullable().optional()});
 export const MemberAlumResponse = z.object({potentialAlum:MemberAlum.nullable()});
@@ -2312,6 +2319,7 @@ export const ENDPOINTS = {
   memberUpdate: {method:'PATCH',path:'/api/members/:id',auth: 'edit_officers',body:MemberUpdateRequest,response:MemberUpdateResponse},
   memberRemove: {method:'POST',path:'/api/members/:id/remove',auth: 'edit_officers',body:MemberRemoveRequest,response:MemberRemovedResponse},
   memberRestore: {method:'POST',path:'/api/members/:id/restore',auth: 'edit_officers',body:MemberRestoreRequest,response:MemberResponse},
+  memberDeletePreview: {method:'GET',path:'/api/members/:id/delete-preview',auth: 'edit_officers',response:MemberDeletePreviewResponse},
   memberDelete: {method:'POST',path:'/api/members/:id/delete',auth: 'edit_officers',body:MemberDeleteRequest,response:MemberDeletedResponse},
   memberAlumMark: {method:'PUT',path:'/api/members/:id/potential-alum',auth: 'admin',body:MemberAlumRequest,response:MemberAlumResponse},
   memberAlumClear: {method:'DELETE',path:'/api/members/:id/potential-alum',auth: 'admin',response:MemberAlumResponse},

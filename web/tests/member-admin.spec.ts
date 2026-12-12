@@ -22,6 +22,10 @@ interface StandInOptions {
   removal?: object;
   /** Attendance rows Delete leaves. */
   kept?: object[];
+  /** What Delete erases on past events. */
+  erased?: object[];
+  /** The first look at them fails. */
+  noPreview?: string;
 }
 
 async function standIn(page: Page, opts: StandInOptions = {}) {
@@ -32,6 +36,7 @@ async function standIn(page: Page, opts: StandInOptions = {}) {
   const bodies: unknown[] = [];
   const state = { refuse: opts.refuse ?? '' };
   let past = opts.past ?? [];
+  let noPreview = opts.noPreview;
   // Ada is an officer; Bo's account stays on, because another member record has the same email.
   const accounts = (id: string) =>
     id === 'm-ada'
@@ -61,6 +66,14 @@ async function standIn(page: Page, opts: StandInOptions = {}) {
       bodies.push(route.request().postDataJSON());
     }
     if (state.refuse && method === 'POST') return route.fulfill({ status: 502, json: { error: { code: 'internal', message: state.refuse } } });
+    if (action === 'delete-preview') {
+      if (noPreview) {
+        const message = noPreview;
+        noPreview = undefined;
+        return route.fulfill({ status: 502, json: { error: { code: 'internal', message } } });
+      }
+      return route.fulfill({ json: { erased: opts.erased ?? [], kept: opts.kept ?? [] } });
+    }
     if (action === 'remove') {
       removed.add(id);
       return route.fulfill({ json: { removal: removal(id) } });
@@ -96,11 +109,20 @@ for (const theme of THEMES) {
     test.skip(!ownerLoginAvailable, 'needs the owner sign-in');
     await useTheme(page, theme);
     await devLoginOwner(page);
+    const visit = (n: number, more: object = {}) => ({ eventId: `ev-${n}`, eventName: `Evening ${n}`, startsAt: `2026-10-${n}T18:00:00-07:00`, kind: 'guest', names: ['Ada Seed'], emails: ['ada.seed@uw.example'], otherName: false, ...more });
     const api = await standIn(page, {
+      erased: [
+        visit(28, { eventId: null, kind: 'file' }),
+        visit(27, { names: ['Ada Seed', 'A. Seed'], emails: ['ada.seed@uw.example', 'ada@home.example'] }),
+        visit(26, { names: ['Grace Seedling'], otherName: true }),
+        visit(25, { kind: 'survey', names: [] }),
+        ...[24, 23, 22, 21].map((n) => visit(n)),
+      ],
       kept: [
-        { email: 'typo@home.example', rows: 2, reason: 'other_name' },
-        { email: 'shared@home.example', rows: 1, reason: 'in_use' },
-        { email: 'older@home.example', rows: 3, reason: 'earlier_removal' },
+        { email: 'typo@home.example', name: '', rows: 2, reason: 'other_name' },
+        { email: 'shared@home.example', name: '', rows: 1, reason: 'in_use' },
+        { email: 'older@home.example', name: '', rows: 3, reason: 'earlier_removal' },
+        { email: 'maybe@home.example', name: 'Ada Seed', rows: 1, reason: 'unanswered' },
       ],
     });
     const shot = (name: string) => page.screenshot({ path: info.outputPath(`${name}-${theme}.png`), animations: 'disabled' });
@@ -171,7 +193,19 @@ for (const theme of THEMES) {
     await expect(go).toBeDisabled();
     await dialog.getByLabel('Type “Ada Seed” to confirm').fill('Ada Seed');
     await expect(dialog).toContainText('What stays: an officer account and its history, backups until they expire');
+    await expect(dialog).toContainText('Importing an old guest list, a second Luma listing of an event or a survey can add them again.');
+    // Every event it erases, with the name and email on it, and what it leaves.
+    const erased = dialog.locator('[data-erased-visits]');
+    await expect(erased.getByRole('heading', { name: 'Erased from past events (8)' })).toBeVisible();
+    await expect(erased.getByRole('listitem').nth(0)).toContainText('In a file that waits for an answer');
+    await expect(erased.getByRole('listitem').nth(1)).toContainText('Ada Seed, A. Seed · ada.seed@uw.example, ada@home.example');
+    await expect(erased.getByRole('listitem').nth(2)).toContainText('Grace Seedling · ada.seed@uw.exampleDifferent name');
+    await expect(erased.getByRole('listitem').nth(3)).toContainText('Oct 25, 2026 · Survey answer');
+    await expect(erased.locator('.members-kept')).toContainText('maybe@home.example (1 row): a guest with the same name, and nobody has said if it is them. If it is, cancel and answer Yes under Needs review first.');
     await shot('delete');
+    await erased.evaluate((el) => el.scrollIntoView());
+    await shot('delete-events');
+    expect(await overflow(page)).toEqual([]);
     await go.click();
     await expect(result).toContainText('Ada Seed is permanently deleted. Ada Officer’s officer account is off. No Cloudflare access to revoke.');
     // What Delete left alone is said, with the email and the count.
@@ -204,6 +238,23 @@ test('A refusal from Cloudflare is shown and nothing is removed', async ({ page 
   await page.locator('[data-member-outcome]').getByRole('button', { name: 'Undo' }).click();
   await expect(page.locator('[data-member-outcome]')).toContainText('is a member again');
   await expect(row(page, 'm-ada')).toBeVisible();
+});
+
+test('Delete waits for the list of past events', async ({ page }) => {
+  test.skip(!ownerLoginAvailable, 'needs the owner sign-in');
+  await devLoginOwner(page);
+  const problem = 'Cloudflare D1 could not say who else has their emails, so nothing was changed.';
+  const api = await standIn(page, { noPreview: problem });
+  await page.goto('/members');
+  await menu(page, 'Ada Seed', 'Delete permanently…');
+  const dialog = page.getByRole('dialog', { name: 'Permanently delete Ada Seed' });
+  await dialog.getByLabel('Type “Ada Seed” to confirm').fill('Ada Seed');
+  await expect(dialog.getByRole('alert')).toContainText(problem);
+  await expect(dialog.getByRole('button', { name: 'Delete permanently' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Try again' }).click();
+  await expect(dialog).toContainText('Nothing on past events is surely theirs.');
+  await expect(dialog.getByRole('button', { name: 'Delete permanently' })).toBeEnabled();
+  expect(api.calls).toEqual([]);
 });
 
 test('An account that stays on is said before removing', async ({ page }) => {

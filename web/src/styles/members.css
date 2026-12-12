@@ -82,6 +82,45 @@
 .members-consequences li {
   overflow-wrap: anywhere;
 }
+.members-erased h4 {
+  margin: 0 0 4px;
+  font-size: 0.875rem;
+}
+.members-erased p {
+  margin: 0 0 8px;
+}
+.members-erased ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 240px; /* cuts a row, so it shows there is more */
+  overflow-y: auto;
+  border-block: 1px solid var(--line);
+}
+.members-erased li {
+  display: grid;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+.members-erased li + li {
+  border-top: 1px solid var(--line);
+}
+.members-erased .badge {
+  margin-left: 8px;
+}
+.members-erased ul + h4 {
+  margin-top: 12px;
+}
+.members-erased .members-kept {
+  max-height: none;
+}
+.members-erased-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
 .members-again {
   display: flex;
   align-items: flex-start;

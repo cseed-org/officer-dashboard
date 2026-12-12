@@ -260,6 +260,7 @@ function ImportResult({
             <dd class="muted small">{r.people.attendeesNew} new · {r.people.attendeesKnown} known</dd>
           </div>
           <div><dt>already imported</dt><dd>{r.people.alreadyImported}</dd></div>
+          {r.people.erased && <div><dt>left out, deleted for good</dt><dd>{r.people.erased}</dd></div>}
         </dl>
       )}
       {r.dryRun && r.event && r.chosen && <ChosenEvent event={r.event} chosen={r.chosen} busy={busy} onForgotten={onForgotten} />}

@@ -6,7 +6,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, fieldErrors } from '../../lib/api/client';
-import type { AttendanceKept, CurrentUser, Member, MemberAccount, MemberAlum, MemberRemoval, PastRemoval } from '../../lib/contracts';
+import type { AttendanceKept, CurrentUser, ErasedVisit, Member, MemberAccount, MemberAlum, MemberRemoval, PastRemoval } from '../../lib/contracts';
 import { fmtDate, fmtDateTime } from '../../lib/format';
 import { can } from '../../lib/session';
 import { describe, Field } from '../components/kit';
@@ -213,15 +213,9 @@ export function useMemberAdmin(
 
   const close = () => setAsking(null);
   const wentOff = (accounts: MemberAccount[]) => accounts.filter((a) => a.state === 'off').map((a) => `${a.name}’s officer account is off. `).join('');
-  /** The past event rows Delete left, because they may be somebody else's. */
-  const why: Record<AttendanceKept['reason'], string> = {
-    in_use: 'someone else has that email now.',
-    earlier_removal: 'another removed member has that email. If that is the same person, delete that one too.',
-    other_name: 'another person’s name is on that email.',
-  };
   const left = (kept: AttendanceKept[]) =>
     kept
-      .map((k) => ` ${k.rows} past event ${k.rows === 1 ? 'row' : 'rows'} under ${k.email} ${k.rows === 1 ? 'was' : 'were'} left: ${why[k.reason]}`)
+      .map((k) => ` ${k.rows} past event ${k.rows === 1 ? 'row' : 'rows'} under ${k.email} ${k.rows === 1 ? 'was' : 'were'} left: ${KEPT_WHY[k.reason]}`)
       .join('');
   let dialog: ComponentChildren = null;
   if (asking?.action === 'remove') {
@@ -242,6 +236,83 @@ export function useMemberAdmin(
   }
 
   return { enabled: canEdit || isAdmin, items, pastItems, notice, dialog };
+}
+
+/** Why Delete leaves a past event row that may be somebody else's. */
+const KEPT_WHY: Record<AttendanceKept['reason'], string> = {
+  in_use: 'someone else has that email now.',
+  earlier_removal: 'another removed member has that email. If that is the same person, delete that one too.',
+  other_name: 'another person’s name is on that email.',
+  unanswered: 'a guest with the same name, and nobody has said if it is them.',
+};
+const VISIT_KIND: Record<ErasedVisit['kind'], string> = { guest: '', survey: 'Survey answer', host: 'Host on Luma', file: 'In a file that waits for an answer' };
+
+/** What Delete erases on past events, read when the dialog opens. */
+function useErased(id: string) {
+  const [state, setState] = useState<{ erased: ErasedVisit[]; kept: AttendanceKept[] } | null>(null);
+  const [error, setError] = useState('');
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setError('');
+    api('memberDeletePreview', { params: { id }, signal: controller.signal }).then(setState, (e) => e.name !== 'AbortError' && setError((e as Error).message));
+    return () => controller.abort();
+  }, [id, tries]);
+  return { state, error, retry: () => setTries(tries + 1) };
+}
+
+/** The list an officer checks first: a row can be filed under the wrong person, and Delete is for good. */
+function ErasedVisits({ list: { state, error, retry }, busy }: { list: ReturnType<typeof useErased>; busy: boolean }) {
+  if (error)
+    return (
+      <div class="notice notice--negative members-erased-error" role="alert">
+        <span>{error}</span>
+        <button type="button" class="btn btn--small" disabled={busy} onClick={retry}>
+          Try again
+        </button>
+      </div>
+    );
+  if (!state) return <p role="status">Looking up their past events…</p>;
+  const { erased, kept } = state;
+  return (
+    <section class="members-erased" aria-labelledby="member-erased-head" data-erased-visits>
+      <h4 id="member-erased-head">Erased from past events ({erased.length})</h4>
+      {erased.length ? (
+        <>
+          <p class="muted small">Check the names. If a row is someone else’s, cancel.</p>
+          <ul tabIndex={0} aria-labelledby="member-erased-head">
+            {erased.map((v, i) => (
+              <li key={i}>
+                <span>
+                  <strong>{v.eventName || 'Unnamed event'}</strong>
+                  <span class="muted small"> {[v.startsAt && fmtDate(v.startsAt), VISIT_KIND[v.kind]].filter(Boolean).join(' · ')}</span>
+                </span>
+                <span class="small">
+                  {[v.names.join(', ') || 'No name', v.emails.join(', ')].filter(Boolean).join(' · ')}
+                  {v.otherName && <span class="badge badge--attention">Different name</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p class="muted small">Nothing on past events is surely theirs.</p>
+      )}
+      {kept.length > 0 && (
+        <>
+          <h4>Left as they are</h4>
+          <ul class="members-kept">
+            {kept.map((k) => (
+              <li key={`${k.email} ${k.reason}`} class="small">
+                {k.email} ({k.rows} {k.rows === 1 ? 'row' : 'rows'}): {KEPT_WHY[k.reason]}
+                {k.reason === 'unanswered' && ' If it is, cancel and answer Yes under Needs review first.'}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
 }
 
 /** The officer accounts and the removal as they are now, read when a dialog opens. */
@@ -391,6 +462,7 @@ const squash = (s: string) => s.trim().replace(/\s+/g, ' ');
 
 function DeleteDialog({ who, onClose, onDone }: { who: Subject; onClose: () => void; onDone: (r: { accounts: MemberAccount[]; access: { message: string }; attendanceKept?: AttendanceKept[] }) => void }) {
   const fresh = useFresh(who);
+  const visits = useErased(who.id);
   const again = fresh.state?.again;
   const [both, setBoth] = useState(false);
   const [typed, setTyped] = useState('');
@@ -398,7 +470,7 @@ function DeleteDialog({ who, onClose, onDone }: { who: Subject; onClose: () => v
   const [error, setError] = useState('');
   const [issue, setIssue] = useState('');
   const name = squash(who.name);
-  const ready = squash(typed) === name && !!fresh.state && (!again || both);
+  const ready = squash(typed) === name && !!fresh.state && !!visits.state && !visits.error && (!again || both);
   async function go() {
     if (!ready || busy) return;
     setBusy(true);
@@ -426,10 +498,12 @@ function DeleteDialog({ who, onClose, onDone }: { who: Subject; onClose: () => v
         <Who who={who} />
         <ul class="members-consequences">
           {who.member && <li>Their membership record and form answers are erased from Cloudflare D1 and from this dashboard.</li>}
-          <li>Past event attendance stays in the totals, without their name or email. Rows that may be someone else’s are left, and you’ll see which.</li>
+          <li>Past event attendance stays in the totals, without their name or email.</li>
           {who.member && <AccountLines state={fresh.state} />}
           <li>What stays: an officer account and its history, backups until they expire, and any external contact, donor or Launchpad account with the same email.</li>
+          <li>Reading the same event from Luma again doesn’t bring them back. Importing an old guest list, a second Luma listing of an event or a survey can add them again.</li>
         </ul>
+        <ErasedVisits list={visits} busy={busy} />
         <p class="notice notice--attention">This can’t be undone.{who.member && ' To keep 30 days to change your mind, use Remove instead.'}</p>
         {again && (
           <label class="members-again">
