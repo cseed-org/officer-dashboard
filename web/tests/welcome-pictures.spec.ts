@@ -90,8 +90,16 @@ test.describe('Settings', () => {
 
   test('a file that can’t be used is named, and the good ones are still added', async ({ page }) => {
     await choose(page, { name: 'logo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') } as ReturnType<typeof picture>, picture('a.png', BLUE));
-    await expect(settingsPanel(page, 'welcome-pictures').getByRole('alert')).toContainText('logo.svg can’t be used. Choose a PNG, JPG or WebP file.');
+    const alert = settingsPanel(page, 'welcome-pictures').getByRole('alert');
+    await expect(alert).toContainText('logo.svg can’t be used. Choose a PNG, JPG or WebP file.');
     await expect(rows(page)).toHaveCount(1);
+    await rows(page).locator('.input').fill('One');
+    // One that only has the name of a picture goes as soon as it can't be shown.
+    await choose(page, { ...picture('fake.png', BLUE), buffer: Buffer.from('hello') }, picture('b.png', GOLD));
+    await expect(alert).toHaveText('fake.png can’t be opened as a picture. Choose another one.');
+    await expect(alert).toBeInViewport();
+    expect(await alts(page)).toEqual(['One', '']);
+    await expect(rows(page).nth(1).locator('.input')).toBeFocused();
   });
 });
 

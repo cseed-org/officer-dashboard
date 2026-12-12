@@ -11,3 +11,6 @@ export function pictureProblem(file: Pick<File, 'name' | 'type' | 'size'>, types
   if (file.type === 'image/svg+xml' && file.size > MAX_SVG_BYTES) return `${file.name} is over 200 KB. Choose a simpler SVG.`;
   return '';
 }
+
+/** Said when the browser can't show a picked file: it is damaged, or not the kind its name says. */
+export const unreadable = (file: Pick<File, 'name'>) => `${file.name} can’t be opened as a picture. Choose another one.`;

@@ -11,11 +11,11 @@ export type IconChoice = string | File;
 
 const ACCEPT = [...PICTURE_TYPES, 'image/svg+xml'];
 
-/** A picked file before it is saved. */
-export function FileImage({ file, class: cls, alt = '' }: { file: File; class: string; alt?: string }) {
+/** A picked file before it is saved. `onUnread`: it can't be shown, so the server would refuse it too. */
+export function FileImage({ file, class: cls, alt = '', onUnread }: { file: File; class: string; alt?: string; onUnread: () => void }) {
   const url = useMemo(() => URL.createObjectURL(file), [file]);
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
-  return <img class={cls} src={url} alt={alt} />;
+  return <img class={cls} src={url} alt={alt} onError={onUnread} />;
 }
 
 /**
@@ -23,13 +23,15 @@ export function FileImage({ file, class: cls, alt = '' }: { file: File; class: s
  * sheet on phones) with "Default" first and an upload below.
  *
  * Keyboard: typing searches, the arrows, Home and End move, Enter picks, and Escape closes and goes
- * back to the button. `usual` is how the link looks without an icon.
+ * back to the button. `usual` is how the link looks without an icon. After a file that can't be shown
+ * (`onUnread`) the icon is the one from before it.
  */
-export function LinkIconPicker({ link, name, value, usual, disabled, onChange }: { link: ClubLinkName; name: string; value: IconChoice; usual: ComponentChildren; disabled: boolean; onChange: (icon: IconChoice) => void }) {
+export function LinkIconPicker({ link, name, value, usual, disabled, onChange, onUnread }: { link: ClubLinkName; name: string; value: IconChoice; usual: ComponentChildren; disabled: boolean; onChange: (icon: IconChoice) => void; onUnread: (file: File) => void }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const [problem, setProblem] = useState('');
+  const before = useRef<IconChoice>('');
   const btn = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   const scrim = useRef<HTMLDivElement>(null);
@@ -67,6 +69,7 @@ export function LinkIconPicker({ link, name, value, usual, disabled, onChange }:
   };
   const pick = (icon: IconChoice | undefined) => {
     if (icon === undefined) return;
+    before.current = value;
     onChange(icon);
     close();
   };
@@ -93,7 +96,7 @@ export function LinkIconPicker({ link, name, value, usual, disabled, onChange }:
         onClick={() => (open ? close() : setOpen(true))}
         data-icon-picker={link}
       >
-        {value instanceof File ? <FileImage file={value} class="link-icon" /> : <LinkIcon link={link} icon={value}>{usual}</LinkIcon>}
+        {value instanceof File ? <FileImage file={value} class="link-icon" onUnread={() => { onChange(before.current); onUnread(value); }} /> : <LinkIcon link={link} icon={value}>{usual}</LinkIcon>}
         <Icon name="chevronDown" size={10} />
       </button>
       {open && (

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ClubLinkName } from '../../core/constants';
 import { api } from '../../lib/api/client';
 import type { ClubLinkIcon, ClubSettings } from '../../lib/contracts';
+import { unreadable } from '../../lib/pictures';
 import { refreshTimezone } from '../../lib/timezone';
 import { Sapling } from '../brand/Sapling';
 import { errorMessage, ErrorState, Loading } from '../components/states';
@@ -26,6 +27,7 @@ export function ClubLinksPanel() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [error, setError] = useState('');
+  const [unread, setUnread] = useState<Partial<Record<ClubLinkName, string>>>({});
   const [busy, setBusy] = useState(false);
   const failed = useRef<HTMLParagraphElement>(null);
   const show = (c: ClubSettings) => { setSaved(read(c)); setDraft(read(c)); };
@@ -71,9 +73,12 @@ export function ClubLinksPanel() {
       return <div class="field" key={link}>
         <label class="field-label" for={id}>{name}</label>
         <div class="lip-row">
-          <LinkIconPicker link={link} name={name} value={draft[link].icon} usual={usual} disabled={busy} onChange={(icon) => set(link, { icon })} />
+          <LinkIconPicker link={link} name={name} value={draft[link].icon} usual={usual} disabled={busy} 
+            onChange={(icon) => { set(link, { icon }); setUnread((u) => ({ ...u, [link]: undefined })); }}
+            onUnread={(file) => setUnread((u) => ({ ...u, [link]: unreadable(file) }))} />
           <input id={id} class="input" type="url" placeholder="https://" value={draft[link].url} maxLength={2048} disabled={busy} aria-describedby={hint ? `${id}-hint` : undefined} onInput={(e) => set(link, { url: e.currentTarget.value })} />
         </div>
+        {unread[link] && <p class="field-error" role="alert">{unread[link]}</p>}
         {hint && <p class="field-hint" id={`${id}-hint`}>{hint}</p>}
       </div>;
     })}

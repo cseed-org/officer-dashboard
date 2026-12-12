@@ -89,9 +89,16 @@ test.describe('in Settings and on Home', () => {
     const file = pop(page).locator('[data-icon-upload]');
     await file.setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
     await expect(pop(page).getByRole('alert')).toContainText('notes.txt can’t be used');
+    // One that only has the name of a picture is refused as soon as it can't be shown, and the icon from before stays.
+    await file.setInputFiles({ name: 'fake.png', mimeType: 'image/png', buffer: Buffer.from('hello') });
+    await expect(settingsPanel(page, 'club-links').getByRole('alert')).toHaveText('fake.png can’t be opened as a picture. Choose another one.');
+    await expect(button(page, 'notion')).toHaveAccessibleName('Icon for Notion: Default');
+    await expect(settingsDialog(page).locator('[data-settings-bar]')).toHaveCount(0);
+    await button(page, 'notion').click();
     await file.setInputFiles(picture('crest.png', [200, 30, 60], 300, 150));
     await expect(pop(page)).toHaveCount(0);
     await expect(button(page, 'notion')).toHaveAccessibleName('Icon for Notion: crest.png, not saved yet');
+    await expect(settingsPanel(page, 'club-links').getByRole('alert')).toHaveCount(0);
     expect(await button(page, 'notion').locator('img').evaluate(async (i: HTMLImageElement) => { await i.decode(); return i.naturalWidth; })).toBe(300);
 
     const url = settingsPanel(page, 'club-links').getByLabel('Notion', { exact: true });

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { MAX_WELCOME_PICTURES } from '../../core/constants';
 import { api } from '../../lib/api/client';
 import type { WelcomePicture } from '../../lib/contracts';
-import { PICTURE_TYPES, pictureProblem } from '../../lib/pictures';
+import { PICTURE_TYPES, pictureProblem, unreadable } from '../../lib/pictures';
 import { Icon } from '../components/Icon';
 import { errorMessage, ErrorState, Loading } from '../components/states';
 import { useSettingsForm } from '../settings/form';
@@ -51,6 +51,13 @@ export function WelcomePicturesPanel() {
     if (!fresh.length) return;
     focus.current = `[data-picture="${fresh[0]!.key}"] .input`;
     setDraft([...draft, ...fresh]);
+  };
+  /** A file the browser can't show goes again; the others stay. */
+  const refuse = ({ key, file }: Item) => {
+    // On to the next one to describe, or the Add button.
+    if (list.current?.querySelector(`[data-picture="${key}"]`)?.contains(document.activeElement)) focus.current = '[data-picture^="new-"] .input:placeholder-shown';
+    setErrors((e) => [...e, unreadable(file!)]);
+    setDraft((d) => d.filter((x) => x.key !== key));
   };
   const move = (i: number, by: 1 | -1) => {
     const next = [...draft];
@@ -118,7 +125,7 @@ export function WelcomePicturesPanel() {
             const place = `picture ${i + 1}`;
             return (
               <li key={item.key} data-picture={item.key}>
-                {item.file ? <FileImage file={item.file} class="swp-img" /> : <img class="swp-img" src={item.url} alt="" loading="lazy" />}
+                {item.file ? <FileImage file={item.file} class="swp-img" onUnread={() => refuse(item)} /> : <img class="swp-img" src={item.url} alt="" loading="lazy" />}
                 <div class="field">
                   <label class="field-label" for={id}>What it shows<span class="visually-hidden">, {place}</span></label>
                   <input id={id} class="input" value={item.alt} maxLength={200} required disabled={busy} placeholder="Officers at demo night"
