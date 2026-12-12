@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 
 /**
  * "Leave without saving?", over a Drawer whose form has unsaved changes. Keep editing has the
@@ -7,12 +7,23 @@ import { useEffect, useRef } from 'preact/hooks';
 export function LeaveQuestion({ onStay, onLeave }: { onStay: () => void; onLeave: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const stay = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
+  // A layout effect: another is undone only once the dialog has left the page, too late for close().
+  useLayoutEffect(() => {
     const d = ref.current;
+    const selection = getSelection();
+    const cursor = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
     d?.showModal();
     stay.current?.focus();
-    // close() gives the focus back to the field it came from.
-    return () => d?.close();
+    return () => {
+      // close() gives the focus back to the field it came from. In a text editor the cursor has to
+      // be put back too: a click on a button here moved it.
+      d?.close();
+      const field = document.activeElement;
+      if (cursor && field instanceof HTMLElement && field.isContentEditable && field.contains(cursor.startContainer)) {
+        selection?.removeAllRanges();
+        selection?.addRange(cursor);
+      }
+    };
   }, []);
   return (
     <dialog

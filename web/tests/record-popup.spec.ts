@@ -163,6 +163,35 @@ test('Escape keeps asking when nothing in the form has the focus', async ({ page
   }
 });
 
+test('after Keep editing the focus is back in the field it came from', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await openNew(page);
+  const name = popup(page).getByLabel('Event name');
+  await name.fill('Not saved yet');
+  const notes = popup(page).locator('[contenteditable="true"]').first();
+  for (const field of [name, notes]) {
+    for (const stay of ['the button', 'Escape'] as const) {
+      await field.click();
+      // Back, as Escape in the description belongs to the text editor.
+      await page.goBack();
+      await expect(ask(page)).toBeVisible();
+      if (stay === 'Escape') await page.keyboard.press('Escape');
+      else await ask(page).getByRole('button', { name: 'Keep editing' }).click();
+      await expect(ask(page)).toHaveCount(0);
+      await expect(field, stay).toBeFocused();
+    }
+  }
+  // Typing goes on where it was, in the middle of a line.
+  await notes.click();
+  await page.keyboard.type('One three');
+  for (let i = 0; i < 'three'.length; i++) await page.keyboard.press('ArrowLeft');
+  await page.goBack();
+  await ask(page).getByRole('button', { name: 'Keep editing' }).click();
+  await expect(ask(page)).toHaveCount(0);
+  await page.keyboard.type('two ');
+  await expect(notes).toHaveText('One two three');
+});
+
 test('cancelling the file picker does not ask about leaving', async ({ page }) => {
   await devLogin(page, 'coordinator');
   await openNew(page);
