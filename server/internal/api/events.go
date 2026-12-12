@@ -927,28 +927,29 @@ func (c *Ctx) eventsImport() error {
 	var result csvImportResult
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
 		var existing *store.Event
+		var answer *store.SameAnswer
 		var qerr error
 		switch {
 		case eventID.V != "":
 			existing, qerr = w.EventByID(ctx, eventID.V)
 		case lumaEventID.V != "":
-			existing, qerr = eventForLuma(ctx, w, lumaEventID.V)
+			existing, answer, qerr = eventForLuma(ctx, w, lumaEventID.V)
 		}
 		if qerr != nil && !errors.Is(qerr, store.ErrNotFound) {
 			return qerr
 		}
 		unknown := false // an officer put a Luma event nobody knew yet into this event
 		if eventID.V != "" && existing != nil && lumaEventID.V != "" {
-			_, err := eventForLuma(ctx, w, lumaEventID.V)
+			_, _, err := eventForLuma(ctx, w, lumaEventID.V)
 			if err != nil && !errors.Is(err, store.ErrNotFound) {
 				return err
 			}
 			unknown = err != nil
 		}
-		if (eventID.V == "" || unknown) && existing != nil && existing.LumaID == nil {
-			// Matched through its lu.ma/event/<id> link, or by the officer: store the id, so the
-			// event is still found if the link later changes to a vanity URL.
-			if err := w.UpdateEvent(ctx, existing.ID, store.EventPatch{LumaID: store.Opt[string]{Set: true, V: lumaEventID.V}}, now); err != nil {
+		if eventID.V == "" && existing != nil && answer == nil {
+			// Matched through its lu.ma/event/<id> link: store the id, so the event is still found
+			// if the link later changes to a vanity URL.
+			if err := w.KeepLumaID(ctx, existing, lumaEventID.V, now); err != nil {
 				return err
 			}
 		}
@@ -989,13 +990,16 @@ func (c *Ctx) eventsImport() error {
 		} else if id, err = insertLumaEvent(ctx, w, lumaEventID.V, eventName.V, startsAt.V, now); err != nil {
 			return err
 		}
-		if result, err = c.importFile(ctx, w, id, file, errs); err != nil {
+		if unknown {
+			result, err = c.importInto(ctx, w, existing, lumaEventID.V, file, errs)
+		} else {
+			result, err = c.importFile(ctx, w, id, file, errs)
+		}
+		if err != nil {
 			return err
 		}
-		if unknown && existing.LumaID != nil {
-			if err := w.RememberSame(ctx, file, lumaEventID.V, existing); err != nil {
-				return err
-			}
+		if answer != nil {
+			result.Chosen = &chosenDTO{answer.HoldID, isoMs(answer.At), answer.By}
 		}
 		result.Hold, result.SimilarEvent = held, similar
 		if dryRun {
@@ -1090,26 +1094,31 @@ func (c *Ctx) ingestLuma() error {
 		if err != nil {
 			return err
 		}
-		existing, qerr := eventForLuma(ctx, w, ev.LumaID.V)
+		existing, answer, qerr := eventForLuma(ctx, w, ev.LumaID.V)
 		if qerr != nil && !errors.Is(qerr, store.ErrNotFound) {
 			return qerr
 		}
 		now := c.S.nowMs()
+		// An officer said this Luma event is one the dashboard has under another id: its guests
+		// go there, and the event keeps its own name, time and place.
+		chosen := existing != nil && answer != nil && (existing.LumaID == nil || *existing.LumaID != ev.LumaID.V)
 		ends := ptrIf(ev.EndsAt)
-		if !ev.EndsAt.Set && existing != nil {
+		if !ev.EndsAt.Set && existing != nil && !chosen {
 			ends = existing.EndsAt
 		}
 		if ends != nil && endsBeforeStarts(ev.StartsAt.V, *ends) {
 			return badRequest("Event ends before it starts")
 		}
 		var id string
-		if existing != nil {
+		if chosen {
+			id = existing.ID
+		} else if existing != nil {
 			id = existing.ID
 			patch := store.EventPatch{Name: optOf(ev.Name), StartsAt: optOf(ev.StartsAt), EndsAt: optOf(ev.EndsAt), Location: optOf(ev.Location), URL: optOf(ev.URL)}
-			if existing.LumaID == nil {
-				patch.LumaID = store.Opt[string]{Set: true, V: ev.LumaID.V} // matched through its lu.ma/event link
-			}
 			if err := w.UpdateEvent(ctx, id, patch, now); err != nil {
+				return err
+			}
+			if err := w.KeepLumaID(ctx, existing, ev.LumaID.V, now); err != nil { // matched through its lu.ma/event link
 				return err
 			}
 		} else {
@@ -1148,7 +1157,7 @@ func (c *Ctx) ingestLuma() error {
 		for _, e := range order {
 			list = append(list, gm[e])
 		}
-		attached, err := w.AttachGuests(ctx, id, list, store.GuestSource{Kind: store.SourceIngest}, now)
+		attached, err := w.AttachGuests(ctx, id, list, store.GuestSource{Kind: store.SourceIngest, Who: c.auditActor()}, now)
 		if err != nil {
 			return err
 		}
@@ -1202,18 +1211,58 @@ func likelyDuplicates(ctx context.Context, w *store.Queries, name, startsAt stri
 
 // eventForLuma finds the event for a Luma event id: by its stored id, by the link Luma Plus
 // keeps, by a linked page that is that event's lu.ma/event/<id> URL (an officer pasted it
-// before any import), or else the event an officer said it is the same as when an import was
-// held.
-func eventForLuma(ctx context.Context, w *store.Queries, lumaID string) (*store.Event, error) {
+// before any import), or else the event an officer said it is the same as. answer is what the
+// officer said, when it names the event found.
+func eventForLuma(ctx context.Context, w *store.Queries, lumaID string) (e *store.Event, answer *store.SameAnswer, err error) {
+	if answer, err = w.SameAnswerFor(ctx, lumaID); errors.Is(err, store.ErrNotFound) {
+		answer = nil
+	} else if err != nil {
+		return nil, nil, err
+	}
 	for _, find := range []func() (*store.Event, error){
 		func() (*store.Event, error) { return w.EventByLumaID(ctx, lumaID) },
 		func() (*store.Event, error) { return w.EventByLumaLink(ctx, lumaID) },
 		func() (*store.Event, error) { return w.EventByLumaURL(ctx, "https://lu.ma/event/"+lumaID) },
-		func() (*store.Event, error) { return w.EventMergedFrom(ctx, lumaID) },
 	} {
-		if e, err := find(); !errors.Is(err, store.ErrNotFound) {
-			return e, err
+		if e, err = find(); errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err == nil && answer != nil && answer.EventID != e.ID {
+			answer = nil
+		}
+		return e, answer, err
+	}
+	if answer == nil {
+		return nil, nil, store.ErrNotFound
+	}
+	e, err = w.EventByID(ctx, answer.EventID)
+	return e, answer, err
+}
+
+// importInto applies a file to the event an officer chose for a Luma event nobody knew yet, and
+// remembers the choice. It answers a question that waits about that Luma event, so the files
+// waiting for it are imported too: before this one, which is newer.
+func (c *Ctx) importInto(ctx context.Context, w *store.Queries, e *store.Event, lumaID string, file store.ImportBatch, errs []rowError) (csvImportResult, error) {
+	waiting, err := w.HoldsFor(ctx, lumaID)
+	if err != nil {
+		return csvImportResult{}, err
+	}
+	var same *store.EventHold // this very file waits
+	for i := range waiting {
+		if waiting[i].SHA256 == file.SHA256 {
+			same = &waiting[i]
+		} else if _, err := c.importHeld(ctx, w, &waiting[i], e.ID, true); err != nil {
+			return csvImportResult{}, err
 		}
 	}
-	return nil, store.ErrNotFound
+	if same != nil {
+		res, err := c.importHeld(ctx, w, same, e.ID, true)
+		res.Errors = errs
+		return res, err
+	}
+	res, err := c.importFile(ctx, w, e.ID, file, errs)
+	if err != nil || len(waiting) > 0 || len(file.Guests)+len(file.Survey) == 0 {
+		return res, err
+	}
+	return res, w.RememberSame(ctx, file, lumaID, e)
 }

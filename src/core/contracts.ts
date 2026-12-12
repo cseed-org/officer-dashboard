@@ -557,12 +557,16 @@ export type EventHold = z.infer<typeof EventHold>;
 export const CsvImportResponse = z.object({
   /** Null while there is no event: a preview of a new one, or a held import. */
   eventId: Id.nullable(),
+  /** The event the file went into, or would. */
+  event: z.object({ id: Id, name: z.string(), startsAt: z.string() }).nullable(),
+  /** Set when the file goes there because an officer said this Luma event is that one. `id` is the hold that "forget" takes back. */
+  chosen: z.object({ id: Id, at: IsoDateTime, by: z.string().nullable() }).nullable(),
   kind: z.enum(CSV_IMPORT_KINDS),
   dryRun: z.boolean(),
   /**
    * already_imported: the event has this very file, so nothing changed (see previousImport).
    * discarded: an officer threw the held file away. separate: an automatically imported event
-   * is confirmed as its own; there was nothing to import.
+   * is confirmed as its own, or a "same event" answer was taken back; nothing was imported.
    */
   status: z.enum(['previewed', 'imported', 'held', 'already_imported', 'discarded', 'separate']),
   rows: z.number().int().nonnegative(),
@@ -584,7 +588,7 @@ export const CsvImportResponse = z.object({
   nameMatches: z.array(MatchReview),
   /** New attendees whose name several members have, so there is no one member to ask about. */
   sharedNames: z.array(z.object({ guestName: z.string(), email: z.string(), members: z.number().int().min(2) })),
-  /** Preview of a new event: another event that day with at least half of the file's people. Only a notice; importing with its eventId and the lumaEventId remembers they are the same. */
+  /** Preview of a new event: another event that day with at least half of the file's people. Only a notice; importing with its eventId and the lumaEventId sends every later import of that Luma event there too, until "forget". */
   similarEvent: z.object({ id: Id, name: z.string(), startsAt: z.string(), shared: z.number().int().positive(), people: z.number().int().positive() }).nullable(),
   hold: EventHold.nullable(),
   previousImport: z.object({ at: IsoDateTime, by: z.string().nullable() }).nullable(),
@@ -615,7 +619,7 @@ export const LumaIngestRequest = z.object({
     .max(5000),
 });
 export type LumaIngestRequest = z.infer<typeof LumaIngestRequest>;
-export const LumaIngestResponse = CsvImportResponse.omit({ kind: true, dryRun: true, status: true, people: true, nameMatches: true, sharedNames: true, similarEvent: true, hold: true, previousImport: true }).extend({ eventId: Id });
+export const LumaIngestResponse = CsvImportResponse.omit({ event: true, chosen: true, kind: true, dryRun: true, status: true, people: true, nameMatches: true, sharedNames: true, similarEvent: true, hold: true, previousImport: true }).extend({ eventId: Id });
 export type LumaIngestResponse = z.infer<typeof LumaIngestResponse>;
 
 /** GET /api/people/reviews — name matches and possible duplicate events waiting for an officer. */
@@ -629,9 +633,10 @@ export type MatchReviewDecision = z.infer<typeof MatchReviewDecision>;
 /**
  * POST /api/people/holds/:id — same: import into `eventId`, one of the candidates. different:
  * import into a new event. discard: delete the held file. The first two settle every file
- * waiting for the same Luma event.
+ * waiting for the same Luma event. forget: take back a "same event" answer (`chosen.id`), so
+ * later imports no longer go into that event; what was imported stays.
  */
-export const EventHoldDecision = z.object({ decision: z.enum(['same', 'different', 'discard']), eventId: Id.optional() });
+export const EventHoldDecision = z.object({ decision: z.enum(['same', 'different', 'discard', 'forget']), eventId: Id.optional() });
 export type EventHoldDecision = z.infer<typeof EventHoldDecision>;
 
 // ───────────────────────────── Purchase requests ─────────────────────────────
@@ -1879,8 +1884,8 @@ export const MembersQuery = z.object({q:z.string().max(200).optional(),campus:z.
 export const MemberOfficer = z.object({id:Id,name:z.string(),title:z.string().nullable(),subteams:z.array(z.string()),email:z.string(),memberId:z.string().nullable()});
 export const MembersResponse = z.object({officers:z.array(MemberOfficer),officerRows:z.array(MemberOfficer),items:z.array(Member),total:z.number().int(),limit:z.number().int(),offset:z.number().int(),connected:z.boolean(),lastSync:z.number().nullable(),syncError:z.string(),facets:z.object({campus:z.array(z.string()),grad_year:z.array(z.string())})});
 export const MemberResponse = z.object({member:Member});
-/** eventsMoved: events whose attendance went to or from this member because an email changed. */
-export const MemberUpdateResponse = z.object({member:Member,eventsMoved:z.number().int().nonnegative()});
+/** eventsMoved: events whose attendance went to or from this member because an email changed. eventsKept: events recorded under an email this edit took out, which stay with them. */
+export const MemberUpdateResponse = z.object({member:Member,eventsMoved:z.number().int().nonnegative(),eventsKept:z.number().int().nonnegative()});
 export const MemberUpdateRequest = z.object({first_name:z.string().trim().min(1).max(254).optional(),last_name:z.string().trim().min(1).max(254).optional(),preferred_name:z.string().max(254).nullable().optional(),uw_email:z.email().max(254).nullable().optional(),cs_email:z.email().max(254).nullable().optional(),personal_email:z.email().max(254).nullable().optional(),major:z.string().max(254).nullable().optional(),grad_year:z.string().max(254).nullable().optional(),campus:z.string().max(254).nullable().optional(),pronouns:z.string().max(254).nullable().optional(),auditNote:z.string().trim().min(1).max(2000)}).strict();
 export const CloudflareSyncResponse = z.object({ok:z.literal(true),connected:z.boolean()});
 /** Traffic security: available counts, confirmed dataset unavailable, or optional-query error. Older snapshots omit the flag. */

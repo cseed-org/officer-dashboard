@@ -334,13 +334,14 @@ func TestTheRegisteredAddressWinsInAnyOrder(t *testing.T) {
 	}
 }
 
-// One of a member's two registrations moves to an address that is not theirs.
+// One of a member's two registrations moves to another member's address, and back.
 func TestACombinedRowSplitsWhenOneAddressChanges(t *testing.T) {
 	e := newPeopleEnv(t)
 	e.memberCS("m-ada", "Ada", "Osei", "ada@uw.example", "", "ada@home.example", "2025-01-01")
+	e.memberCS("m-fr", "Fr", "Iend", "", "", "friend@mail.example", "2025-01-01")
 	e.attach("ev-1", guest("ada@uw.example", "Ada", "g1", 0), guest("ada@home.example", "Ada", "g2", 50))
 	e.attach("ev-1", guest("friend@mail.example", "Fr Iend", "g2", 50))
-	e.want("two people", []string{"ada@uw.example|m-ada|-|g1", "friend@mail.example|-|50|g2"}, `SELECT email, member_id, checked_in_at, luma_guest_id FROM event_guests ORDER BY email`)
+	e.want("two people", []string{"ada@uw.example|m-ada|-|g1", "friend@mail.example|m-fr|50|g2"}, `SELECT email, member_id, checked_in_at, luma_guest_id FROM event_guests ORDER BY email`)
 	e.attach("ev-1", guest("ada@uw.example", "Ada", "g2", 50))
 	e.want("and together again", []string{"ada@uw.example|m-ada|50|g2"}, `SELECT email, member_id, checked_in_at, luma_guest_id FROM event_guests`)
 	e.want("no attendee left", []string{"0"}, `SELECT count(*) FROM attendees`)

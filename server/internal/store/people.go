@@ -346,10 +346,12 @@ func set[T any](dst **T, v *T) {
 	}
 }
 
-// GuestSource says how guests arrived. BatchID is the import_batches row of a CSV.
+// GuestSource says how guests arrived. BatchID is the import_batches row of a CSV. Who is the
+// actor for the audit entry of a visit that changes hands; nobody when Luma sent the guests.
 type GuestSource struct {
 	Kind    string
 	BatchID *string
+	Who     AuditEntry
 }
 
 // AttachResult counts what AttachGuests did. Members, Reviews, AttendeesNew, AttendeesKnown
@@ -432,10 +434,43 @@ func (x *guestIndex) drop(g *guestRow) {
 	}
 }
 
+// takenLast puts a guest who gives up an address on Luma before the one who takes it over, so
+// neither is mistaken for the other. Guests who trade addresses with each other in one pass
+// have no such order: their visits end up right, but the audit log has only the first move.
+func (x *guestIndex) takenLast(guests []GuestIn) []GuestIn {
+	at := map[string]int{}
+	for i, g := range guests {
+		if g.LumaGuestID != nil {
+			at[*g.LumaGuestID] = i
+		}
+	}
+	out, done := make([]GuestIn, 0, len(guests)), make([]bool, len(guests))
+	var add func(i int)
+	add = func(i int) {
+		if done[i] {
+			return
+		}
+		done[i] = true
+		if row := x.email[guests[i].Email]; row != nil {
+			if id := row.byEmail(guests[i].Email).GuestID; id != nil {
+				if holder, ok := at[*id]; ok {
+					add(holder)
+				}
+			}
+		}
+		out = append(out, guests[i])
+	}
+	for i := range guests {
+		add(i)
+	}
+	return out
+}
+
 // AttachGuests adds guests to an event or updates the rows it has, and says whose each row
 // is. A guest is the same registration by Luma guest id or by email, and the same row when
 // they are the same member under another of their addresses, so repeating a call changes
-// nothing. Only MergeAttendees takes a row from one member for another, with an audit entry.
+// nothing. A member keeps their rows, with one exception: a guest who changes their address on
+// Luma to another member's takes the visit along, with an attendance.moved entry.
 func (q *Queries) AttachGuests(ctx context.Context, eventID string, guests []GuestIn, src GuestSource, now int64) (AttachResult, error) {
 	var res AttachResult
 	if len(guests) == 0 {
@@ -453,27 +488,32 @@ func (q *Queries) AttachGuests(ctx context.Context, eventID string, guests []Gue
 	for _, g := range stored {
 		index.put(g)
 	}
-	var left []string // attendees who lost this visit
-	for _, in := range guests {
+	guests = slices.Clone(guests)
+	for i := range guests {
+		in := &guests[i]
 		in.Email = strings.ToLower(strings.TrimSpace(in.Email))
 		if in.LumaGuestID != nil && strings.TrimSpace(*in.LumaGuestID) == "" {
 			in.LumaGuestID = nil
 		}
+	}
+	var left []string // attendees who lost this visit
+	var moves moveLog
+	for _, in := range index.takenLast(guests) {
 		owner, owned := m.members[Fold(in.Email)]
-		row, split, renamed, gone, err := q.followGuest(ctx, index, in, owner.PersonID)
+		f, err := q.followGuest(ctx, index, in, owner.PersonID)
 		if err != nil {
 			return res, err
 		}
-		left = append(left, gone...)
+		left = append(left, f.gone...)
 
-		created := false
+		row, created := f.row, false
 		switch {
 		case row != nil:
 			index.drop(row)
 			row.byEmail(in.Email).merge(in)
 			row.combine()
 		default:
-			g := split
+			g := f.split
 			if g == nil {
 				g, created = &guestRow{fresh: true}, true
 			}
@@ -508,7 +548,7 @@ func (q *Queries) AttachGuests(ctx context.Context, eventID string, guests []Gue
 		var review *MatchReview
 		known := false
 		switch {
-		case owned && (row.MemberID == nil || renamed && *row.MemberID != owner.PersonID):
+		case owned && (row.MemberID == nil || f.renamed && *row.MemberID != owner.PersonID):
 			if twin := index.member[owner.PersonID]; twin != nil { // they are at this event already
 				index.drop(twin)
 				if err := q.deleteGuestRow(ctx, row); err != nil {
@@ -520,10 +560,10 @@ func (q *Queries) AttachGuests(ctx context.Context, eventID string, guests []Gue
 			} else {
 				row.MemberID, row.AttendeeID, row.Match = &owner.PersonID, nil, owner.Via
 			}
-		case row.MemberID != nil && (owned || !renamed):
-			// Already a member's row: it stays theirs if they left the member list.
+		case row.MemberID != nil:
+			// Already a member's row: it stays theirs if they left the member list, or if their
+			// address on Luma is nobody's now.
 		default:
-			row.MemberID = nil
 			seen := now
 			if row.Registered != nil {
 				seen = min(seen, *row.Registered)
@@ -543,6 +583,9 @@ func (q *Queries) AttachGuests(ctx context.Context, eventID string, guests []Gue
 		index.put(row)
 		if was != nil && (row.AttendeeID == nil || *row.AttendeeID != *was) {
 			left = append(left, *was)
+		}
+		if f.from != "" && row.MemberID != nil && *row.MemberID != f.from {
+			moves.add(f.from, *row.MemberID, []string{in.Email}, movedRow{EventID: eventID, GuestRow: row.ID, Was: f.was, Kept: f.kept})
 		}
 
 		switch {
@@ -566,62 +609,123 @@ func (q *Queries) AttachGuests(ctx context.Context, eventID string, guests []Gue
 			}
 		}
 	}
+	who := src.Who
+	who.CreatedAt = Ms(now)
+	if err := q.auditMoves(ctx, who, moves, "luma"); err != nil {
+		return res, err
+	}
 	return res, q.dropUnseenAttendees(ctx, left)
 }
 
+// followed is the row an incoming guest has, and what a change of address on Luma did to it.
+type followed struct {
+	row     *guestRow      // nil when the event does not have the guest yet
+	split   *guestRow      // a registration that left a member's combined row for another member
+	renamed bool           // whose the row is must be decided again
+	gone    []string       // attendees whose row was joined to another
+	from    string         // a member whose visit this was and may now be another's
+	was     map[string]any // that member's row as it was
+	kept    map[string]any // the row the visit may join, as it was
+}
+
 // followGuest finds the row an incoming guest has, after following an address change on Luma
-// (the same guest id under another email). split is a registration that left a member's
-// combined row because the new address is not that member's; renamed says whose the row is
-// must be decided again; gone lists attendees whose row was joined to another.
-func (q *Queries) followGuest(ctx context.Context, index *guestIndex, in GuestIn, owner string) (row, split *guestRow, renamed bool, gone []string, err error) {
-	row = index.email[in.Email]
+// (the same guest id under another email). A member's visit stays with them when the new
+// address is theirs or nobody's: Luma says it is the same guest.
+func (q *Queries) followGuest(ctx context.Context, index *guestIndex, in GuestIn, owner string) (followed, error) {
+	f := followed{row: index.email[in.Email]}
 	if in.LumaGuestID == nil {
-		return row, nil, false, nil, nil
+		return f, nil
 	}
-	had := index.guest[*in.LumaGuestID]
+	row, had := f.row, index.guest[*in.LumaGuestID]
+	var reg *registration
+	if had != nil {
+		if reg = had.byGuestID(*in.LumaGuestID); reg.Email == in.Email {
+			return f, nil
+		}
+	}
+	stays := had != nil && had.MemberID != nil && (owner == "" || owner == *had.MemberID)
+	if had != nil && had.MemberID != nil && !stays {
+		f.from, f.was = *had.MemberID, had.snapshot()
+		if kept := index.member[owner]; kept != nil {
+			f.kept = kept.snapshot()
+		}
+	} else if stays && row != nil && row != had && row.MemberID != nil {
+		f.from, f.was, f.kept = *row.MemberID, row.snapshot(), had.snapshot()
+	}
+	if row != nil && row != had {
+		// Another guest had this address, or it was registered again. Who came under the old
+		// registration says nothing about this one.
+		if r := row.byEmail(in.Email); r.GuestID != nil && *r.GuestID != *in.LumaGuestID {
+			r.CheckedIn = nil
+			row.combine()
+		}
+	}
 	if had == nil {
-		return row, nil, false, nil, nil
+		return f, nil
 	}
-	reg := had.byGuestID(*in.LumaGuestID)
-	if reg.Email == in.Email {
-		return row, nil, false, nil, nil
-	}
+
 	old := *reg
 	index.drop(had)
-	if row == nil && (len(had.parts) == 0 || had.MemberID != nil && *had.MemberID == owner) {
+	switch {
+	case row == nil && (len(had.parts) == 0 || stays):
 		reg.Email = in.Email
 		had.combine()
 		had.remember(old.Email)
-		return had, nil, true, nil, nil
-	}
-	if row != nil && row != had && len(had.parts) == 0 { // the new address is registered too: they are one guest
-		if had.AttendeeID != nil {
-			gone = append(gone, *had.AttendeeID)
-		}
-		row.byEmail(in.Email).absorb(&old)
-		row.combine()
-		row.remember(append(had.former, old.Email)...)
-		return row, nil, false, gone, q.deleteGuestRow(ctx, had)
-	}
-	had.take(old.Email)
-	if row == had {
+		f.row, f.renamed = had, true
+		return f, nil
+	case row == had:
+		had.take(old.Email)
 		row.byEmail(in.Email).absorb(&old)
 		row.combine()
 		row.remember(old.Email)
 		index.put(row)
-		return row, nil, false, nil, nil
+		return f, nil
+	case stays: // the new address is registered too: that registration is the member's
+		index.drop(row)
+		other := *row.byEmail(in.Email)
+		if len(row.parts) == 0 {
+			if row.AttendeeID != nil {
+				f.gone = append(f.gone, *row.AttendeeID)
+			}
+			had.remember(row.former...)
+			if err := q.deleteGuestRow(ctx, row); err != nil {
+				return f, err
+			}
+		} else {
+			row.take(in.Email)
+			if err := q.saveGuestRow(ctx, row); err != nil {
+				return f, err
+			}
+			index.put(row)
+		}
+		reg.Email = in.Email
+		reg.absorb(&other)
+		had.combine()
+		had.remember(old.Email)
+		f.row = had
+		return f, nil
+	case row != nil && len(had.parts) == 0: // the new address is registered too: they are one guest
+		if had.AttendeeID != nil {
+			f.gone = append(f.gone, *had.AttendeeID)
+		}
+		row.byEmail(in.Email).absorb(&old)
+		row.combine()
+		row.remember(append(had.former, old.Email)...)
+		return f, q.deleteGuestRow(ctx, had)
 	}
+	had.take(old.Email)
 	if err := q.saveGuestRow(ctx, had); err != nil {
-		return nil, nil, false, nil, err
+		return f, err
 	}
 	index.put(had)
 	if row == nil {
-		return nil, &guestRow{registration: old, former: []string{old.Email}}, false, nil, nil
+		f.split = &guestRow{registration: old, former: []string{old.Email}}
+		return f, nil
 	}
 	row.byEmail(in.Email).absorb(&old)
 	row.combine()
 	row.remember(old.Email)
-	return row, nil, false, nil, nil
+	return f, nil
 }
 
 type attendee struct {
@@ -810,14 +914,18 @@ func (q *Queries) moveMisplaced(ctx context.Context, m *matcher, who AuditEntry)
 	if err != nil {
 		return nil, err
 	}
-	type pair struct{ from, to string }
-	type change struct {
-		emails []string
-		rows   []movedRow
-	}
-	var order []pair
-	changes := map[pair]*change{}
-	for _, g := range rows {
+	var moves moveLog
+	given := map[string][]movedRow{}
+	for _, listed := range rows {
+		// An earlier move may have joined a visit to this row, or emptied it: read it again.
+		now, err := q.guestRows(ctx, `id = ? AND member_id IS NOT NULL`, listed.ID)
+		if err != nil {
+			return nil, err
+		}
+		if len(now) == 0 {
+			continue
+		}
+		g := now[0]
 		from, emails := *g.MemberID, map[MemberMatch][]string{}
 		var owners []MemberMatch
 		for _, r := range g.all() {
@@ -833,33 +941,72 @@ func (q *Queries) moveMisplaced(ctx context.Context, m *matcher, who AuditEntry)
 			if err != nil {
 				return nil, err
 			}
-			p := pair{from, o.PersonID}
-			if changes[p] == nil {
-				changes[p], order = &change{}, append(order, p)
-			}
-			c := changes[p]
-			c.rows = append(c.rows, moved)
-			for _, e := range emails[o] {
-				if !slices.Contains(c.emails, e) {
-					c.emails = append(c.emails, e)
-				}
-			}
+			moves.add(from, o.PersonID, emails[o], moved)
+			given[o.PersonID] = append(given[o.PersonID], moved)
 		}
 	}
-	given := map[string][]movedRow{}
-	for _, p := range order {
-		c := changes[p]
-		given[p.to] = append(given[p.to], c.rows...)
+	for _, c := range moves {
 		for _, e := range c.emails {
-			if err := q.Exec(ctx, `UPDATE luma_guests SET member_id = ? WHERE email = ?`, p.to, e); err != nil {
+			if err := q.Exec(ctx, `UPDATE luma_guests SET member_id = ? WHERE email = ?`, c.to, e); err != nil {
 				return nil, err
 			}
 		}
-		if err := q.auditAs(ctx, who, "attendance.moved", "member", p.from, map[string]any{"memberId": p.from}, map[string]any{"memberId": p.to, "emails": c.emails, "rows": c.rows}); err != nil {
-			return nil, err
+	}
+	return given, q.auditMoves(ctx, who, moves, "member_record")
+}
+
+// moveLog collects the visits that went from one member to another, one entry per pair.
+type moveLog []*movedVisits
+
+type movedVisits struct {
+	from, to string
+	emails   []string // the addresses the visits are under now
+	rows     []movedRow
+}
+
+func (l *moveLog) add(from, to string, emails []string, r movedRow) {
+	i := slices.IndexFunc(*l, func(c *movedVisits) bool { return c.from == from && c.to == to })
+	if i < 0 {
+		i = len(*l)
+		*l = append(*l, &movedVisits{from: from, to: to})
+	}
+	c := (*l)[i]
+	c.rows = append(c.rows, r)
+	for _, e := range emails {
+		if !slices.Contains(c.emails, e) {
+			c.emails = append(c.emails, e)
 		}
 	}
-	return given, nil
+}
+
+// auditMoves writes an attendance.moved entry per pair of members. cause is "member_record"
+// (an address is another member's now) or "luma" (the guest changed theirs to one that is).
+func (q *Queries) auditMoves(ctx context.Context, who AuditEntry, moves moveLog, cause string) error {
+	for _, c := range moves {
+		if err := q.auditAs(ctx, who, "attendance.moved", "member", c.from, map[string]any{"memberId": c.from},
+			map[string]any{"memberId": c.to, "cause": cause, "emails": c.emails, "rows": c.rows}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// EventsLeftUnder counts the member's events recorded under these addresses, leaving out an
+// address that is a member's. They stay: the address being taken out of one record does not
+// say whose the visits are.
+func (q *Queries) EventsLeftUnder(ctx context.Context, person string, emails []string) (n int, err error) {
+	if len(emails) == 0 {
+		return 0, nil
+	}
+	raw, err := json.Marshal(emails)
+	if err != nil {
+		return 0, err
+	}
+	err = q.q.QueryRowContext(ctx, `SELECT count(DISTINCT event_id) FROM (
+		SELECT event_id, email FROM event_guests WHERE member_id = ?1
+		UNION SELECT a.event_id, a.email FROM event_guests g JOIN event_guest_addresses a ON a.guest_row_id = g.id AND a.former = 0 WHERE g.member_id = ?1)
+		WHERE email IN (SELECT value FROM json_each(?2)) AND email NOT IN (SELECT email FROM member_email)`, person, string(raw)).Scan(&n)
+	return n, err
 }
 
 // movedRow is what undoing one event of a move needs: where the visit is now (GuestRow), the
@@ -1240,7 +1387,8 @@ type EventHold struct {
 	Candidates             []EventRef // the events it may be, without those deleted or cancelled since
 	LumaID, Name, StartsAt string
 	Status                 string
-	FileName               string
+	SameAs                 *string // the event a "same event" answer named
+	FileName, SHA256       string
 	Rows                   int
 	CreatedByName          *string
 	CreatedAt              int64
@@ -1248,10 +1396,10 @@ type EventHold struct {
 
 func (q *Queries) holds(ctx context.Context, where string, args ...any) ([]EventHold, error) {
 	out := []EventHold{}
-	err := iter(q.q.QueryContext(ctx, `SELECT h.id, h.kind, h.batch_id, h.event_id, h.incoming_luma_id, coalesce(e.name, h.incoming_name), coalesce(e.starts_at, h.incoming_starts_at), h.status, coalesce(b.file_name,''), coalesce(b.rows_total,0), u.name, h.created_at
+	err := iter(q.q.QueryContext(ctx, `SELECT h.id, h.kind, h.batch_id, h.event_id, h.incoming_luma_id, coalesce(e.name, h.incoming_name), coalesce(e.starts_at, h.incoming_starts_at), h.status, h.merged_into, coalesce(b.file_name,''), coalesce(b.file_sha256,''), coalesce(b.rows_total,0), u.name, h.created_at
 		FROM event_holds h LEFT JOIN import_batches b ON b.id = h.batch_id LEFT JOIN events e ON e.id = h.event_id LEFT JOIN users u ON u.id = b.created_by `+where, args...)).each(func(rows *sql.Rows) error {
 		var h EventHold
-		if err := rows.Scan(&h.ID, &h.Kind, &h.BatchID, &h.Made, &h.LumaID, &h.Name, &h.StartsAt, &h.Status, &h.FileName, &h.Rows, &h.CreatedByName, &h.CreatedAt); err != nil {
+		if err := rows.Scan(&h.ID, &h.Kind, &h.BatchID, &h.Made, &h.LumaID, &h.Name, &h.StartsAt, &h.Status, &h.SameAs, &h.FileName, &h.SHA256, &h.Rows, &h.CreatedByName, &h.CreatedAt); err != nil {
 			return err
 		}
 		out = append(out, h)
@@ -1373,12 +1521,16 @@ func (q *Queries) CloseHold(ctx context.Context, id string, sameAs, by *string, 
 	return q.Exec(ctx, `UPDATE event_holds SET status = ?, merged_into = ?, decided_by = ?, decided_at = ? WHERE id = ?`, status, sameAs, by, now, id)
 }
 
-// RememberSame records that an officer imported a Luma event's file into an event with another
-// Luma id, as answering "same event" does, so the next import finds it.
+// RememberSame records that an officer imported a Luma event's file into this event, as
+// answering "same event" does, so the next import finds it. No file may be waiting for an
+// answer about that Luma event.
 func (q *Queries) RememberSame(ctx context.Context, b ImportBatch, lumaID string, e *Event) error {
 	id, err := q.insertHold(ctx, EventHold{Kind: b.Kind, BatchID: &b.ID, LumaID: lumaID, Name: e.Name, StartsAt: e.StartsAt, CreatedAt: b.CreatedAt})
-	if err != nil || id == "" {
+	if err != nil {
 		return err
+	}
+	if id == "" {
+		return errors.New("a question about this Luma event is still open")
 	}
 	return q.CloseHold(ctx, id, &e.ID, b.CreatedBy, b.CreatedAt)
 }
@@ -1388,9 +1540,41 @@ func (q *Queries) DiscardHeld(ctx context.Context, batchID string) error {
 	return q.Exec(ctx, `DELETE FROM import_batches WHERE id = ? AND status = 'held'`, batchID)
 }
 
-// EventMergedFrom is the event an officer said a Luma event id is the same as, or ErrNotFound.
-func (q *Queries) EventMergedFrom(ctx context.Context, lumaID string) (*Event, error) {
-	return q.eventWhere(ctx, `SELECT merged_into FROM event_holds WHERE status = 'merged' AND incoming_luma_id = ? AND merged_into IS NOT NULL ORDER BY decided_at DESC LIMIT 1`, lumaID)
+// SameAnswer is an officer's answer that a Luma event is one the dashboard has.
+type SameAnswer struct {
+	HoldID, EventID string
+	By              *string // the officer's name
+	At              int64
+}
+
+// SameAnswerFor is the answer about a Luma event that counts, or ErrNotFound.
+func (q *Queries) SameAnswerFor(ctx context.Context, lumaID string) (*SameAnswer, error) {
+	a := &SameAnswer{}
+	err := q.q.QueryRowContext(ctx, `SELECT h.id, h.merged_into, u.name, coalesce(h.decided_at, h.created_at) FROM event_holds h LEFT JOIN users u ON u.id = h.decided_by
+		WHERE h.status = 'merged' AND h.incoming_luma_id = ? AND h.merged_into IS NOT NULL ORDER BY h.decided_at DESC, h.id LIMIT 1`, lumaID).Scan(&a.HoldID, &a.EventID, &a.By, &a.At)
+	return a, notFound(err)
+}
+
+// ForgetSame takes back every "same event" answer about a Luma event, with the Luma id an
+// answer gave the event. What was imported stays where it is.
+func (q *Queries) ForgetSame(ctx context.Context, lumaID string, by *string, now int64) error {
+	if err := q.Exec(ctx, `UPDATE events SET luma_id = NULL WHERE luma_id = ?1 AND id IN (SELECT merged_into FROM event_holds WHERE status = 'merged' AND incoming_luma_id = ?1)`, lumaID); err != nil {
+		return err
+	}
+	return q.Exec(ctx, `UPDATE event_holds SET status = 'separate', merged_into = NULL, decided_by = ?, decided_at = ? WHERE status = 'merged' AND incoming_luma_id = ?`, by, now, lumaID)
+}
+
+// KeepLumaID gives an event the Luma id an import found it by, unless it has one: its own, or
+// the one Luma Plus links it to.
+func (q *Queries) KeepLumaID(ctx context.Context, e *Event, lumaID string, now int64) error {
+	if e.LumaID != nil {
+		return nil
+	}
+	var linked bool
+	if err := q.q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM luma_links WHERE event_id = ? AND no_luma = 0 AND luma_event_id <> ?)`, e.ID, lumaID).Scan(&linked); err != nil || linked {
+		return err
+	}
+	return q.UpdateEvent(ctx, e.ID, EventPatch{LumaID: Opt[string]{Set: true, V: lumaID}}, now)
 }
 
 // EventByLumaLink is the event Luma Plus linked to a Luma event id, or ErrNotFound.

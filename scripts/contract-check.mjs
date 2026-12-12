@@ -516,6 +516,15 @@ await call('matchReviewDecide', { who: officer, params: { id: waiting.json.match
 const separate = await call('eventHoldResolve', { who: officer, params: { id: waiting.json.holds[0].id }, body: { decision: 'different' } });
 must(separate.json.status === 'imported' && separate.json.eventId !== imported.json.eventId && separate.json.people.members === 2, 'a different event imports into its own', separate.json);
 await call('eventHoldResolve', { who: officer, params: { id: waiting.json.holds[0].id }, body: { decision: 'same', eventId: imported.json.eventId }, expect: 409 });
+// Another Luma event's file goes into the event on an officer's word, which can be taken back.
+const choice = { lumaEventId: 'contract-csv-choice', eventName: 'Renamed event', eventStartsAt: '2026-12-10T18:00:00-08:00' };
+const into = await call('eventsImport', { who: officer, form: csv('luma_guests', 'Email\nyan@example.org\n', { ...choice, eventId: imported.json.eventId }) });
+must(into.json.status === 'imported' && into.json.event.name === csvEvent.eventName, 'the result names the event the file went into', into.json);
+const chosenPreview = await call('eventsImport', { who: officer, form: csv('luma_guests', 'Email\nnew@example.org\n', { ...choice, dryRun: 'true' }) });
+must(chosenPreview.json.event.id === imported.json.eventId && chosenPreview.json.chosen.by, 'a preview says why the file goes there', chosenPreview.json);
+const forgotten = await call('eventHoldResolve', { who: officer, params: { id: chosenPreview.json.chosen.id }, body: { decision: 'forget' } });
+must(forgotten.json.status === 'separate' && forgotten.json.eventId === null, 'the choice is taken back', forgotten.json);
+await call('eventHoldResolve', { who: officer, params: { id: chosenPreview.json.chosen.id }, body: { decision: 'forget' }, expect: 409 });
 const heldSurvey = await call('eventsImport', { who: officer, form: csv('reflections', 'Email,Timestamp\nyan@example.org,2026-12-11T09:00:00Z\n', { ...copy, lumaEventId: 'contract-csv-third' }) });
 must(heldSurvey.json.status === 'held' && heldSurvey.json.hold.kind === 'reflections' && heldSurvey.json.hold.candidates.length === 2, 'a survey of a likely duplicate is held, with every candidate', heldSurvey.json);
 const discarded = await call('eventHoldResolve', { who: officer, params: { id: heldSurvey.json.hold.id }, body: { decision: 'discard' } });

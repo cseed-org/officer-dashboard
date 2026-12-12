@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"officerdashboard/internal/auth"
+	"officerdashboard/internal/cloudflare"
 	"officerdashboard/internal/luma"
 	"officerdashboard/internal/store"
 	"officerdashboard/internal/validate"
@@ -27,7 +28,7 @@ const (
 	importHeld            = "held"
 	importAlreadyImported = "already_imported"
 	importDiscarded       = "discarded" // a held file an officer threw away
-	importSeparate        = "separate"  // two events an officer said are different; nothing to import
+	importSeparate        = "separate"  // two events an officer said are different; nothing was imported
 )
 
 // csvMaxRows is the ingest API's limit. Everyone else's changes wait while a file is imported.
@@ -36,6 +37,8 @@ const csvMaxRows = 5000
 type csvImportResult struct {
 	// EventID is nil while no event exists: a preview of a new event, or a held import.
 	EventID        *string          `json:"eventId"`
+	Event          *holdEventDTO    `json:"event"`  // the event EventID is
+	Chosen         *chosenDTO       `json:"chosen"` // why the file goes there, when an officer said so
 	Kind           string           `json:"kind"`
 	DryRun         bool             `json:"dryRun"`
 	Status         string           `json:"status"`
@@ -63,6 +66,13 @@ type importPeople struct {
 }
 
 type previousImport struct {
+	At string  `json:"at"`
+	By *string `json:"by"`
+}
+
+// chosenDTO is an officer's answer that a Luma event is one the dashboard has.
+type chosenDTO struct {
+	ID string  `json:"id"` // the hold that keeps the answer
 	At string  `json:"at"`
 	By *string `json:"by"`
 }
@@ -242,7 +252,7 @@ func (c *Ctx) importFile(ctx context.Context, w *store.Queries, eventID string, 
 	}
 	audit := map[string]any{"kind": res.Kind, "errors": errs}
 	if b.Kind == store.KindGuests {
-		got, err := w.AttachGuests(ctx, eventID, b.Guests, store.GuestSource{Kind: store.SourceCSV, BatchID: &b.ID}, c.S.nowMs())
+		got, err := w.AttachGuests(ctx, eventID, b.Guests, store.GuestSource{Kind: store.SourceCSV, BatchID: &b.ID, Who: c.auditActor()}, c.S.nowMs())
 		if err != nil {
 			return res, err
 		}
@@ -282,15 +292,23 @@ func (c *Ctx) finishImport(ctx context.Context, w *store.Queries, res *csvImport
 
 func (c *Ctx) importMetrics(ctx context.Context, w *store.Queries, res *csvImportResult, errs []rowError, rows int) error {
 	counts, err := w.EventCounts(ctx, *res.EventID)
+	if err != nil {
+		return err
+	}
+	e, err := w.EventByID(ctx, *res.EventID)
+	if err != nil {
+		return err
+	}
+	res.Event = &holdEventDTO{e.ID, e.Name, e.StartsAt}
 	res.Rows, res.Errors, res.Metrics = rows, errs, eventCounts(counts[*res.EventID])
-	return err
+	return nil
 }
 
 // preview turns a rolled-back import into its dry-run report: what it named does not exist.
 func (r *csvImportResult) preview(newEvent bool) {
 	r.DryRun, r.Status = true, importPreviewed
 	if newEvent {
-		r.EventID = nil
+		r.EventID, r.Event = nil, nil
 	}
 	for i := range r.NameMatches {
 		r.NameMatches[i].ID = nil
@@ -308,10 +326,23 @@ func (c *Ctx) holdImport(ctx context.Context, w *store.Queries, b store.ImportBa
 	return res, c.audit(ctx, w, "event.import_held", "event", like[0].ID, nil, map[string]any{"hold": h.ID, "kind": b.Kind, "name": name, "startsAt": startsAt, "lumaId": lumaID, "rows": b.Rows})
 }
 
-// mergeAttendees moves guests who are members now into their member history. It runs in the
-// same transaction as the member change.
-func (c *Ctx) mergeAttendees(ctx context.Context, q *store.Queries) (events int, err error) {
-	return q.MergeAttendees(ctx, c.auditActor())
+// memberChanged moves attendance along with a member's addresses, in the same transaction as
+// the edit. kept counts the events recorded under an address the edit took out, which stay.
+func (c *Ctx) memberChanged(ctx context.Context, q *store.Queries, before, after cloudflare.Person) (moved, kept int, err error) {
+	if moved, err = q.MergeAttendees(ctx, c.auditActor()); err != nil {
+		return 0, 0, err
+	}
+	emails := func(p cloudflare.Person) (out []string) {
+		for _, e := range []*string{p.UWEmail, p.CSEmail, p.PersonalEmail} {
+			if e != nil && strings.TrimSpace(*e) != "" {
+				out = append(out, strings.ToLower(strings.TrimSpace(*e)))
+			}
+		}
+		return out
+	}
+	now := emails(after)
+	kept, err = q.EventsLeftUnder(ctx, after.ID, slices.DeleteFunc(emails(before), func(e string) bool { return slices.Contains(now, e) }))
+	return moved, kept, err
 }
 
 // peopleReviews lists what waits for an officer: name matches and possible duplicate events.
@@ -383,12 +414,12 @@ func (c *Ctx) matchReviewDecide() error {
 }
 
 // eventHoldResolve answers "is this the same event?" and runs the import that waited, or
-// throws the file away.
+// throws the file away. "forget" takes a "same event" answer back.
 func (c *Ctx) eventHoldResolve() error {
 	if _, err := c.officer(); err != nil {
 		return err
 	}
-	decision, eventID, err := c.decision("same", "different", "discard")
+	decision, eventID, err := c.decision("same", "different", "discard", "forget")
 	if err != nil {
 		return err
 	}
@@ -400,6 +431,10 @@ func (c *Ctx) eventHoldResolve() error {
 	err = c.S.db.Write(ctx, func(w *store.Queries) error {
 		h, err := w.EventHold(ctx, c.R.PathValue("id"))
 		if err != nil {
+			return err
+		}
+		if decision == "forget" {
+			result, err = c.forgetSame(ctx, w, h)
 			return err
 		}
 		if h.Status != "pending" {
@@ -462,10 +497,22 @@ func (c *Ctx) eventHoldResolve() error {
 	return nil
 }
 
+// forgetSame takes back "this Luma event is that one", so later imports no longer go there.
+func (c *Ctx) forgetSame(ctx context.Context, w *store.Queries, h *store.EventHold) (csvImportResult, error) {
+	res := csvImportResult{Kind: h.Kind, Status: importSeparate, Errors: []rowError{}, Metrics: eventCounts(nil), NameMatches: []matchReviewDTO{}, SharedNames: []sharedNameDTO{}}
+	if h.Status != "merged" || h.SameAs == nil {
+		return res, conflict("This choice was already changed. Check the file again.")
+	}
+	if err := w.ForgetSame(ctx, h.LumaID, c.auditActor().ActorUserID, c.S.nowMs()); err != nil {
+		return res, err
+	}
+	return res, c.audit(ctx, w, "event.import_answer_closed", "event", *h.SameAs, map[string]any{"lumaId": h.LumaID, "sameEvent": true}, map[string]any{"hold": h.ID, "lumaId": h.LumaID, "sameEvent": false})
+}
+
 // heldEvent is the event a held file goes into: the one the officer named, or a new one.
 func (c *Ctx) heldEvent(ctx context.Context, w *store.Queries, h *store.EventHold, same bool, eventID string) (string, error) {
 	// The Luma event may have arrived another way while the file waited.
-	known, err := eventForLuma(ctx, w, h.LumaID)
+	known, _, err := eventForLuma(ctx, w, h.LumaID)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return "", err
 	}
@@ -477,10 +524,10 @@ func (c *Ctx) heldEvent(ctx context.Context, w *store.Queries, h *store.EventHol
 		return "", conflict("This Luma event is in the dashboard as its own event now. Choose Different event to import into it.")
 	case same:
 		e, err := w.EventByID(ctx, eventID)
-		if err != nil || e.LumaID != nil {
-			return eventID, err
+		if err != nil {
+			return "", err
 		}
-		return eventID, w.UpdateEvent(ctx, eventID, store.EventPatch{LumaID: store.Opt[string]{Set: true, V: h.LumaID}}, now)
+		return eventID, w.KeepLumaID(ctx, e, h.LumaID, now)
 	case known != nil:
 		return known.ID, nil
 	}
