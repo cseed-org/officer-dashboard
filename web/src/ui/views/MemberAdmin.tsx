@@ -6,7 +6,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, fieldErrors } from '../../lib/api/client';
-import type { CurrentUser, Member, MemberAccount, MemberAlum, MemberRemoval, PastRemoval } from '../../lib/contracts';
+import type { AttendanceKept, CurrentUser, Member, MemberAccount, MemberAlum, MemberRemoval, PastRemoval } from '../../lib/contracts';
 import { fmtDate, fmtDateTime } from '../../lib/format';
 import { can } from '../../lib/session';
 import { describe, Field } from '../components/kit';
@@ -34,9 +34,13 @@ const day = (s: string) => s.slice(0, 10);
 /** One line under a removed member's name. */
 export const removalLine = (r: MemberRemoval | undefined) =>
   r &&
-  (r.state === 'removed'
-    ? [r.registeredAgainOn && `Registered again on ${day(r.registeredAgainOn)}`, `Undo until ${fmtDate(r.undoUntil)}`].filter(Boolean).join(' · ')
-    : 'Removal not confirmed by Cloudflare');
+  [
+    r.registeredAgainOn && `Registered again on ${day(r.registeredAgainOn)}`,
+    r.mismatch === 'back' && 'Cloudflare has them again',
+    r.state === 'removed' ? `Undo until ${fmtDate(r.undoUntil)}` : r.state === 'removing' ? 'Removal not confirmed by Cloudflare' : 'Undo not finished',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
 /** What happens, or happened, to an officer account with one of the member's emails. */
 function accountLine(a: MemberAccount) {
@@ -49,10 +53,16 @@ export function RemovalFacts({ removal: r }: { removal: MemberRemoval }) {
   return (
     <PersonSection title="Removal">
       {r.state === 'removing' && (
-        <p class="notice notice--attention">Cloudflare never confirmed this removal, so it may be unfinished and an officer account may still be on. Remove them again to finish it.</p>
+        <p class="notice notice--attention">Cloudflare never confirmed this removal, so it may be unfinished and an officer account may still be on. Remove them again to finish it, or undo it.</p>
+      )}
+      {r.mismatch === 'back' && (
+        <p class="notice notice--attention">Cloudflare has their record again, all or part of it: an earlier Undo may not have finished. Undo the removal to bring them back here too. To keep them removed, undo it and then remove them again.</p>
+      )}
+      {r.mismatch === 'gone' && (
+        <p class="notice notice--attention">This removal was undone, but Cloudflare no longer has all of their record: an earlier delete ran late. Undo it again to put back what is missing.</p>
       )}
       {r.registeredAgainOn && (
-        <p class="notice notice--attention">They registered again on {day(r.registeredAgainOn)}. Undo and Delete ask what happens to the new registration.</p>
+        <p class="notice notice--attention">They registered again on {day(r.registeredAgainOn)}. Undo, Remove and Delete ask what happens to the new registration.</p>
       )}
       <PersonFacts
         facts={[
@@ -73,7 +83,10 @@ export function PastRemovals({ items, menu }: { items: PastRemoval[]; menu: (r: 
   return (
     <section class="members-past" aria-labelledby="members-past-head">
       <h2 id="members-past-head">Removed more than 30 days ago</h2>
-      <p class="muted small">Their saved copy is erased and can’t be undone. Their ID stays here so you can still delete what past events and the audit log say about them.</p>
+      <p class="muted small">
+        Their saved copy is erased and can’t be undone. Their ID stays here so you can still delete what past events and the audit log say about them. On a guest list imported since then, Delete finds them only if
+        the same email was already on an event when the 30 days ended.
+      </p>
       <ul>
         {items.map((r) => (
           <li key={r.personId} data-past-removal={r.personId}>
@@ -163,11 +176,14 @@ export function useMemberAdmin(
       ...(isAdmin ? [{ label: alum ? 'Clear potential alum' : 'Mark as potential alum', onSelect: () => void mark(who.id, alum) }] : []),
       ...(canEdit
         ? [
-            removal?.state === 'removed'
-              ? again
-                ? { label: 'Undo removal…', onSelect: () => setAsking({ action: 'undo', who, again }) }
-                : { label: 'Undo removal', onSelect: () => void undo(member) }
-              : { label: removal ? 'Remove again…' : 'Remove…', onSelect: () => setAsking({ action: 'remove', who }) },
+            ...(removal
+              ? [
+                  again
+                    ? { label: 'Undo removal…', onSelect: () => setAsking({ action: 'undo', who, again }) }
+                    : { label: 'Undo removal', onSelect: () => void undo(member) },
+                ]
+              : []),
+            ...(removal?.state === 'removed' ? [] : [{ label: removal ? 'Remove again…' : 'Remove…', onSelect: () => setAsking({ action: 'remove', who }) }]),
             { label: 'Delete permanently…', danger: true, onSelect: () => setAsking({ action: 'delete', who }) },
           ]
         : []),
@@ -197,6 +213,11 @@ export function useMemberAdmin(
 
   const close = () => setAsking(null);
   const wentOff = (accounts: MemberAccount[]) => accounts.filter((a) => a.state === 'off').map((a) => `${a.name}’s officer account is off. `).join('');
+  /** The past event rows Delete left, because they may be somebody else's. */
+  const left = (kept: AttendanceKept[]) =>
+    kept
+      .map((k) => ` ${k.rows} past event ${k.rows === 1 ? 'row' : 'rows'} under ${k.email} ${k.rows === 1 ? 'was' : 'were'} left: ${k.reason === 'in_use' ? 'someone else has that email now.' : 'another person’s name is on that email.'}`)
+      .join('');
   let dialog: ComponentChildren = null;
   if (asking?.action === 'remove') {
     const { member } = asking.who;
@@ -211,7 +232,7 @@ export function useMemberAdmin(
     dialog = <UndoDialog who={asking.who} again={asking.again} onClose={close} onDone={() => finish({ text: `${asking.who.name} is a member again, with the details from their new registration.` })} />;
   } else if (asking) {
     dialog = (
-      <DeleteDialog who={asking.who} onClose={close} onDone={(r) => finish({ text: `${asking.who.name} is permanently deleted. ${wentOff(r.accounts)}${r.access.message}` })} />
+      <DeleteDialog who={asking.who} onClose={close} onDone={(r) => finish({ text: `${asking.who.name} is permanently deleted. ${wentOff(r.accounts)}${r.access.message}${left(r.attendanceKept ?? [])}` })} />
     );
   }
 
@@ -277,13 +298,15 @@ function Failure({ children }: { children: string }) {
 
 function RemoveDialog({ who, onClose, onDone }: { who: Subject; onClose: () => void; onDone: (r: MemberRemoval) => void }) {
   const fresh = useFresh(who);
+  const again = fresh.state?.again;
+  const [both, setBoth] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function go() {
     setBusy(true);
     setError('');
     try {
-      onDone((await api('memberRemove', { params: { id: who.id } })).removal);
+      onDone((await api('memberRemove', { params: { id: who.id }, body: again ? { registeredAgain: true } : {} })).removal);
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -299,9 +322,15 @@ function RemoveDialog({ who, onClose, onDone }: { who: Subject; onClose: () => v
           <AccountLines state={fresh.state} />
           <li>You can undo this for 30 days. After that the saved copy is erased.</li>
         </ul>
+        {again && (
+          <label class="members-again">
+            <input type="checkbox" checked={both} disabled={busy} onChange={(e) => setBoth(e.currentTarget.checked)} />
+            <span>They registered again on {day(again)}. Remove that new registration too. Undo brings back the earlier details, not the new ones.</span>
+          </label>
+        )}
         <Failure>{error || fresh.error}</Failure>
         <div class="action-row">
-          <button type="button" class="btn btn--primary" disabled={busy || !fresh.state} onClick={go}>
+          <button type="button" class="btn btn--primary" disabled={busy || !fresh.state || (!!again && !both)} onClick={go}>
             {busy ? 'Removing…' : 'Remove'}
           </button>
           <button type="button" class="btn" disabled={busy} onClick={onClose}>
@@ -355,7 +384,7 @@ function UndoDialog({ who, again, onClose, onDone }: { who: Subject; again: stri
 
 const squash = (s: string) => s.trim().replace(/\s+/g, ' ');
 
-function DeleteDialog({ who, onClose, onDone }: { who: Subject; onClose: () => void; onDone: (r: { accounts: MemberAccount[]; access: { message: string } }) => void }) {
+function DeleteDialog({ who, onClose, onDone }: { who: Subject; onClose: () => void; onDone: (r: { accounts: MemberAccount[]; access: { message: string }; attendanceKept?: AttendanceKept[] }) => void }) {
   const fresh = useFresh(who);
   const again = fresh.state?.again;
   const [both, setBoth] = useState(false);
@@ -392,7 +421,7 @@ function DeleteDialog({ who, onClose, onDone }: { who: Subject; onClose: () => v
         <Who who={who} />
         <ul class="members-consequences">
           {who.member && <li>Their membership record and form answers are erased from Cloudflare D1 and from this dashboard.</li>}
-          <li>Past event attendance stays in the totals, without their name or email.</li>
+          <li>Past event attendance stays in the totals, without their name or email. Rows that may be someone else’s are left, and you’ll see which.</li>
           {who.member && <AccountLines state={fresh.state} />}
           <li>What stays: an officer account and its history, backups until they expire, and any external contact, donor or Launchpad account with the same email.</li>
         </ul>

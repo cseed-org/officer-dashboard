@@ -18,11 +18,15 @@ interface StandInOptions {
   again?: boolean;
   past?: object[];
   unfinished?: number;
+  /** Bo's removal isn't an ordinary one. */
+  removal?: object;
+  /** Attendance rows Delete leaves. */
+  kept?: object[];
 }
 
 async function standIn(page: Page, opts: StandInOptions = {}) {
   const members = [person('m-ada', 'Ada', 'ada.seed@uw.example'), person('m-bo', 'Bo', 'bo.seed@uw.example')];
-  const removed = new Set<string>(opts.again ? ['m-bo'] : []);
+  const removed = new Set<string>(opts.again || opts.removal ? ['m-bo'] : []);
   const alums = new Set<string>();
   const calls: string[] = [];
   const bodies: unknown[] = [];
@@ -34,7 +38,7 @@ async function standIn(page: Page, opts: StandInOptions = {}) {
       ? [{ id: 'u-ada', name: 'Ada Officer', email: 'ada.seed@uw.example', state: removed.has(id) ? 'off' : 'on' }]
       : [{ id: 'u-bo', name: 'Bo Officer', email: 'bo.seed@uw.example', state: 'shared' }];
   const access = { state: 'queued', message: 'Cloudflare: queued. The Access sync removes them on its next run.' };
-  const removal = (id: string) => ({ personId: id, state: 'removed', removedAt: '2026-12-11T20:00:00.000Z', removedBy: 'Seed Owner', undoUntil: '2027-01-10T20:00:00.000Z', access, accounts: accounts(id), registeredAgainOn: opts.again ? '2026-12-12T08:00:00Z' : null });
+  const removal = (id: string) => ({ personId: id, state: 'removed', removedAt: '2026-12-11T20:00:00.000Z', removedBy: 'Seed Owner', undoUntil: '2027-01-10T20:00:00.000Z', access, accounts: accounts(id), registeredAgainOn: opts.again ? '2026-12-12T08:00:00Z' : null, mismatch: null, ...opts.removal });
   const alum = (id: string) => (alums.has(id) ? { markedAt: '2026-12-11T20:00:00.000Z', markedBy: 'Seed Owner', note: null } : null);
   await page.route(/\/api\/members(\/|\?|$)/, async (route) => {
     const url = new URL(route.request().url());
@@ -69,7 +73,7 @@ async function standIn(page: Page, opts: StandInOptions = {}) {
       const off = i >= 0 ? accounts(id).map((a) => (a.state === 'on' ? { ...a, state: 'off' } : a)) : [];
       if (i >= 0) members.splice(i, 1);
       else past = [];
-      return route.fulfill({ json: { ok: true, accounts: off, access: { state: 'none', message: 'No Cloudflare access to revoke.' } } });
+      return route.fulfill({ json: { ok: true, accounts: off, access: { state: 'none', message: 'No Cloudflare access to revoke.' }, attendanceKept: opts.kept ?? [] } });
     }
     if (action === 'potential-alum') {
       if (method === 'PUT') alums.add(id);
@@ -92,7 +96,12 @@ for (const theme of THEMES) {
     test.skip(!ownerLoginAvailable, 'needs the owner sign-in');
     await useTheme(page, theme);
     await devLoginOwner(page);
-    const api = await standIn(page);
+    const api = await standIn(page, {
+      kept: [
+        { email: 'typo@home.example', rows: 2, reason: 'other_name' },
+        { email: 'shared@home.example', rows: 1, reason: 'in_use' },
+      ],
+    });
     const shot = (name: string) => page.screenshot({ path: info.outputPath(`${name}-${theme}.png`), animations: 'disabled' });
     await page.goto('/members');
     await expect(row(page, 'm-ada')).toBeVisible();
@@ -164,10 +173,14 @@ for (const theme of THEMES) {
     await shot('delete');
     await go.click();
     await expect(result).toContainText('Ada Seed is permanently deleted. Ada Officer’s officer account is off. No Cloudflare access to revoke.');
+    // What Delete left alone is said, with the email and the count.
+    await expect(result).toContainText('2 past event rows under typo@home.example were left: another person’s name is on that email.');
+    await expect(result).toContainText('1 past event row under shared@home.example was left: someone else has that email now.');
+    await shot('deleted-notice');
     await expect(result.getByRole('button', { name: 'Undo' })).toHaveCount(0);
     await expect(row(page, 'm-ada')).toHaveCount(0);
     expect(api.calls).toEqual(['POST remove', 'POST restore', 'POST delete']);
-    expect(api.bodies.slice(1)).toEqual([{}, { confirmName: 'Ada Seed' }]);
+    expect(api.bodies).toEqual([{}, {}, { confirmName: 'Ada Seed' }]);
     expect(await overflow(page)).toEqual([]);
   });
 }
@@ -233,6 +246,48 @@ for (const theme of THEMES) {
     expect(api.bodies).toEqual([{ registeredAgain: true }]);
   });
 
+  test(`An unfinished removal or undo says what to do · ${theme}`, async ({ page }, info) => {
+    test.skip(!ownerLoginAvailable, 'needs the owner sign-in');
+    await useTheme(page, theme);
+    await devLoginOwner(page);
+    const open = async (removal: object, again = false) => {
+      await page.unrouteAll();
+      const api = await standIn(page, { removal, again, unfinished: 1 });
+      await page.goto('/members?removed=yes');
+      await expect(row(page, 'm-bo')).toBeVisible();
+      return api;
+    };
+    for (const [name, removal, line, advice] of [
+      ['back', { mismatch: 'back' }, 'Cloudflare has them again · Undo until', 'Undo the removal to bring them back here too.'],
+      ['gone', { state: 'restored', mismatch: 'gone' }, 'Undo not finished', 'Undo it again to put back what is missing.'],
+    ] as const) {
+      const api = await open(removal);
+      await expect(row(page, 'm-bo')).toContainText(line);
+      await page.getByRole('button', { name: 'Bo Seed', exact: true }).click();
+      const drawer = page.locator('#member-detail[open]');
+      await expect(drawer).toContainText(advice);
+      await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+      await page.screenshot({ path: info.outputPath(`${name}-${theme}.png`), animations: 'disabled' });
+      await drawer.getByRole('button', { name: 'More actions for Bo Seed' }).click();
+      await drawer.getByRole('menuitem', { name: 'Undo removal' }).click();
+      await expect(page.locator('[data-member-outcome]')).toContainText('Bo Seed is a member again.');
+      expect(api.calls).toEqual(['POST restore']);
+    }
+    // Never confirmed, and they registered again since: Remove asks about that too.
+    const api = await open({ state: 'removing' }, true);
+    await expect(row(page, 'm-bo')).toContainText('Registered again on 2026-12-12 · Removal not confirmed by Cloudflare');
+    await menu(page, 'Bo Seed', 'Remove again…');
+    const dialog = page.getByRole('dialog', { name: 'Remove Bo Seed' });
+    const both = dialog.getByLabel('They registered again on 2026-12-12. Remove that new registration too.');
+    await expect(dialog.getByRole('button', { name: 'Remove', exact: true })).toBeDisabled();
+    await both.check();
+    await page.screenshot({ path: info.outputPath(`remove-again-${theme}.png`), animations: 'disabled' });
+    expect(await overflow(page)).toEqual([]);
+    await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+    await expect(page.locator('[data-member-outcome]')).toContainText('Bo Seed is removed.');
+    expect(api.bodies).toEqual([{ registeredAgain: true }]);
+  });
+
   test(`A removal past its 30 days can still be deleted · ${theme}`, async ({ page }, info) => {
     test.skip(!ownerLoginAvailable, 'needs the owner sign-in');
     await useTheme(page, theme);
@@ -242,11 +297,12 @@ for (const theme of THEMES) {
     await page.goto('/members');
     // An unfinished removal is pointed out on the directory, with the way to it.
     const reminder = page.locator('[data-unfinished-removals]');
-    await expect(reminder).toContainText('A removal was never confirmed by Cloudflare');
+    await expect(reminder).toContainText('A removal or its undo isn’t finished');
     await reminder.getByRole('button', { name: 'Show removed' }).click();
     const old = page.locator('[data-past-removal="m-old"]');
     await expect(old).toContainText('Name erased');
     await expect(old).toContainText('Undo ended Oct 31, 2026');
+    await expect(page.locator('.members-past')).toContainText('Delete finds them only if the same email was already on an event when the 30 days ended.');
     await old.scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath(`past-${theme}.png`), animations: 'disabled' });
     expect(await overflow(page)).toEqual([]);

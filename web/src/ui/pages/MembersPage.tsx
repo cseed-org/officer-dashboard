@@ -200,8 +200,8 @@ function Members({ me }: { me: CurrentUser }) {
       {!!data?.unfinishedRemovals && !admin.notice && (
         <div class="notice notice--attention members-notice members-outcome" data-unfinished-removals>
           <span>
-            {data.unfinishedRemovals === 1 ? "A removal was" : `${data.unfinishedRemovals} removals were`} never confirmed by Cloudflare, so an officer account may still be on.
-            Remove them again to finish.
+            {data.unfinishedRemovals === 1 ? "A removal or its undo isn’t" : `${data.unfinishedRemovals} removals or undos aren’t`} finished: Cloudflare and the dashboard disagree, so an officer account may be on or
+            off when it shouldn’t be. Open each one under Show removed to finish it.
           </span>
           {!showingRemoved && (
             <button type="button" class="btn btn--small" onClick={() => change("removed", "yes")}>
@@ -436,7 +436,7 @@ function Members({ me }: { me: CurrentUser }) {
           member && (
             <>
               {detail?.removal ? (
-                <PeopleChip hue="coral">{detail.removal.state === "removed" ? "Removed" : "Removal not confirmed"}</PeopleChip>
+                <PeopleChip hue="coral">{{ removed: "Removed", removing: "Removal not confirmed", restored: "Undo not finished" }[detail.removal.state]}</PeopleChip>
               ) : officerOfOpen ? (
                 <PeopleChip hue="blue">Officer</PeopleChip>
               ) : member.has_been_cseed_officer ? (
