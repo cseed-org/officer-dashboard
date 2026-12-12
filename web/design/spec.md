@@ -73,9 +73,9 @@ Mockups are local HTML documents referencing exactly the three production styles
 
 ### Integration hooks
 
-`.block-action`, `.section-actions`, `.state-action` wrap action groups; `.block-body`, `.budget-label`, `.palette-option-title` permit long content to wrap. `.data-link` wraps external URLs; `.funnel-value` keeps tabular totals together. `.is-future` and `.user-chip--loading` use muted text; `.palette-esc` does not shrink; `.state--error` has an error boundary. `.kpis--4` fixes four equal columns at desktop widths, retaining auto-fit and the two-column phone layout below that.
+`.block-action`, `.section-actions`, `.state-action` wrap action groups; `.block-body`, `.palette-option-title` permit long content to wrap. `.data-link` wraps external URLs; `.funnel-value` keeps tabular totals together. `.is-future` and `.user-chip--loading` use muted text; `.palette-esc` does not shrink; `.state--error` has an error boundary. `.kpis--4` fixes four equal columns at desktop widths, retaining auto-fit and the two-column phone layout below that.
 
-Intentional structural hooks without separate rules: `.budget-bars` and `.line-chart` inherit `.chart`; `.swatch--spent` inherits `.swatch` (the first series colour); `.toolbar--wrap` inherits the wrapping `.toolbar`; `.state--empty` inherits `.state`. These hooks do not need empty CSS declarations.
+Intentional structural hooks without separate rules: `.line-chart` inherits `.chart`; `.swatch--spent` inherits `.swatch` (the first series colour); `.toolbar--wrap` inherits the wrapping `.toolbar`; `.state--empty` inherits `.state`. These hooks do not need empty CSS declarations.
 
 ## V0.3 additions
 
@@ -282,13 +282,13 @@ Order: figures row, "Due this week", toolbar, then the board, list or My work, t
 
 | Piece | Use and contract |
 |---|---|
-| Due this week | `.thisweek`: one row of links to open requests due in the next seven days or overdue. It scrolls sideways on phones and is left out when nothing is due. |
-| Toolbar | Search, `.segmented` All / Mine / No designer / Due soon, type and designer selects, then Board / List / My work at the right. All but the search are in the address (`?filter=`, `?type=`, `?designer=`, `?view=`). `.tools-clear` appears while anything narrows the list. |
+| Due this week | `.thisweek`: one row of links to open requests due in the next seven days or overdue. It scrolls sideways on phones, and says "Nothing due this week." when there is nothing. |
+| Toolbar | Search, `.segmented` All / Mine / No designer / Due soon, type and designer selects, then Board / List / My work at the right. All but the search are in the address (`?filter=`, `?type=`, `?designer=`, `?view=`). `.tools-clear` appears while anything narrows the list. Anything empty because of a search or filter says "No matches". |
 | Board | `.board-lanes` > `.lane`: To do, Doing, Review, Done (`?lane=` on phones). Lanes are as tall as the tallest, so a card can be dropped anywhere in one. Two by two on tablets. Phones show one lane at a time under `.board-tabs`, which stay under the top bar. A refused drop says why in `.lane-refusal`. |
 | Card | `.kanban-card`: the title with "High" when urgent, then type and due date, the event it is for, and the designer with the comment count. `.kanban-trouble` is one line that says what needs attention ("Due after the event", "Event cancelled"), in words, never by colour alone. |
 | Moving a card | Drag it, or use its ⋯ menu: both follow the same rules and ask the same questions. Undo is in the toast for a few seconds. |
 | List, My work, Upcoming events | `DataTable compact`. My work has Assigned to you, Waiting on your approval, Your open requests and Up for grabs, nearest due first. Upcoming events shows whether each event needs design (`.design-need[data-need]`, a dot and the words). |
-| New and edit form, request panel | Record pop-ups at `?new=1`, `?edit=` and `?id=`. The panel has one next step at the top, then the facts, brief, files and comments. |
+| New and edit form, request panel | Record pop-ups at `?new=1`, `?edit=` and `?id=`. The panel has one next step at the top, then the facts, brief, files and comments. Closing asks about a comment, designer, stage or date that isn't saved; while something saves, the pop-up stays open. A failed save is said by its button (`Failed` in `components/panel.tsx`, which scrolls into view) or in the form's footer. |
 
 Times: dates use the `src/lib/format.ts` helpers, which follow the viewer's effective time zone (`src/lib/timezone.ts`). No zones are hard-coded.
 
@@ -302,7 +302,7 @@ Tidy style, drawn in tidy-spec.md §§ 1 to 8. Rules live in `src/styles/finance
 | Money table | `MoneyTable({caption, name, columns, rows, totals, lead})`. Figures are right-aligned and tabular; negatives are in brackets and red. Totals are `tfoot` rows on the sunken ground. With under 640px a row is its name and `lead` figure, over the other figures with their column names (`data-label`). |
 | New request | `?new=1` (`&eventId=` chooses the event). Essentials first, "More details" folded; the estimated total stays in the footer. The form stays open while it saves, then opens the new request. |
 | Budget editor | `?tab=budgets&edit=budget`, for purchase approvers. One row per line, the total in the footer. |
-| Request panel | `?id=`. Status and amount, the decision or next step, then details, justification, files and timeline. |
+| Request panel | `?id=`. Status and amount, the decision or next step, then details, justification, files and timeline. Unsaved text, running saves and failures work as in the Design panel. |
 
 ## Setup ledger
 
