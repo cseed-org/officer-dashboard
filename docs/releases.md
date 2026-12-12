@@ -29,6 +29,25 @@ idempotent, so rerun the failed release-image workflow
 from Actions once CI is green; keep the original release/tag. See
 [image tags and verification](deployment.md#release-images-and-verification).
 
+## Before releasing member removal
+
+Once, before the first release with **Remove** and **Delete** on the Members page. The real
+Cloudflare D1 schema isn't in this repository, so someone with access to the `cseed-membership`
+database reads it. This query only reads, and returns no member data:
+
+```sql
+SELECT type, name, tbl_name, sql FROM sqlite_master;
+```
+
+Check three things, and don't release until each is settled:
+
+1. **Other tables.** No table has a foreign key to `People` or `Membership_submissions` with
+   `ON DELETE CASCADE`, `SET NULL` or `SET DEFAULT`. The dashboard checks this too and refuses,
+   so one of these means Remove and Delete won't work.
+2. **Triggers.** No trigger on `People` or `Membership_submissions` deletes or changes rows
+   when a row is deleted, or changes a row when it is inserted. The dashboard can't check this.
+3. **Columns.** Neither table has a generated column. The dashboard refuses Remove if one does.
+
 ## What a release carries
 
 A published release has three parts, none built by hand:

@@ -326,7 +326,8 @@ answer 404. Long text fields are Markdown under their existing names and limits.
   the creator revokes their tokens (`token.revoked_with_user` in the audit log). Deactivation also disconnects the person's MCP
   agents (`agent.revoked_with_user`, see [mcp.md](mcp.md)).
 - **Member paging.** Any officer may list members; reading past the first page
-  (`offset > 0`) writes a `members.paged` audit row (offset, limit, rows returned, filters).
+  (`offset > 0`) writes a `members.paged` audit row (offset, limit, rows returned, filters). It
+  and `members.exported` say that there was a search, never its text: usually a name or email.
 - **Health.** `GET /api/health` returns `version` only to signed-in callers.
 - **Rate limits.** Per client IP, `/auth/*`, `GET /api/portal/invite` and every `POST /oauth/*`
   share a 30-requests-a-minute sign-in budget. `POST /api/hooks/google-calendar` and `POST /api/hooks/luma` have their own budget of
@@ -961,29 +962,61 @@ share one lock; overlapping operations return 409. Permissions are rechecked bef
 Remove, Undo and Delete need `edit_officers`. When the member has a linked officer account
 they also need `deactivate_accounts`, and an owner's account needs an owner; the last owner
 can't be removed. A linked account is an active one that shares an email with this record and
-with no other member's, so removing a duplicate record never locks anyone out.
+with no other member's, so removing a duplicate record never locks anyone out. `accounts` names
+each account with one of their emails: `on` (Remove and Delete turn it off), `shared` (stays
+on, because another member record has the same email) or `off` (this removal turned it off).
+Nobody can remove or delete the record their own account belongs to.
 
 | Action | Cloudflare D1 | Dashboard |
 | --- | --- | --- |
 | **Remove** | Deletes the `People` row and its `Membership_submissions` | Keeps a private copy for 30 days, hides the member, turns the linked officer account off |
-| **Undo** (30 days) | Writes the same rows back | Puts the member and the officer account back (ownership too); they sign in again |
+| **Undo** (30 days) | Puts back every saved row D1 doesn't have | Puts the member and the officer account back (ownership too); they sign in again |
 | **Delete** (type their name) | Deletes the rows, if Remove hasn't | Erases the local rows, the private copy and the potential alum mark; turns the linked account off; replaces their name and email on past guest, survey and Luma rows with a random address, so event totals don't move; blanks their older audit snapshots |
 
-- D1 goes first. The action succeeds only once D1 confirmed it. If D1 refuses, nothing changes
-  here and the error (502) carries Cloudflare's reason. If D1's answer is lost, the rows are
-  read back; when that fails too, the removal is kept as `removing`, and repeating it or
-  running a sync settles it.
+**The saved copy is never dropped until D1 is shown to hold every row in it.** In practice:
+
+- D1 goes first, and the copy is saved before that. The rows D1's delete returns are added to
+  the copy, so a form sent a moment earlier is kept too.
+- An action succeeds only once D1 confirmed it. If D1 refuses, the error (502) carries
+  Cloudflare's reason. When D1's answer is lost (a timeout, a dropped connection, 408 or 5xx) the
+  rows are read back, but "still there" doesn't prove the delete won't run: the answer is a 502
+  that says Cloudflare did not confirm it, and the removal is kept as `removing`.
+- Closing the browser doesn't stop an action that has started.
+- A `removing` copy never expires. Repeating the action settles it. So does a sync at least 15
+  minutes later, if D1 then holds every saved row. Until then `unfinishedRemovals` in
+  `GET /api/members` counts it for `edit_officers` and `admin`, and the Discord message
+  `member-removal-unfinished` goes out once a day.
+- Remove checks first that Undo could work, and changes nothing (409) when it couldn't: `People`
+  or `Membership_submissions` has a generated or hidden column, or another table would lose or
+  change rows along with them (a foreign key with `ON DELETE CASCADE`, `SET NULL` or
+  `SET DEFAULT`). Delete refuses for such a table too. Triggers aren't checked; see
+  [the release check](releases.md#before-releasing-member-removal).
+
+**Registered again.** Someone can join again under the same ID during the 30 days. The sync
+leaves them on the removed list, and `registeredAgainOn` gives the new join date. Undo and
+Delete then answer 409 until the request says `registeredAgain: true`. Undo keeps the newer
+details and puts the older submissions back; the older details are erased. Delete deletes both.
+
+**After 30 days** the private copy is erased within the hour and Undo ends. Nothing else is
+erased by itself. `pastRemovals` (with `removed=yes`) lists the ID, so Delete still works: type
+the ID, or the name of a potential alum, whose mark keeps it for `admin`. Someone who is in D1
+again then syncs as any other member. Guest rows imported after the 30 days under the old
+email aren't found by a later Delete.
+
 - `access` says where revoking Cloudflare Access stands: `removed`, `queued`, `held` (waits for
-  approval on the Officers page), `by_hand`, or `none` when there was none to revoke.
-- The sync never brings a removed member back during the 30 days. After that the private copy
-  is erased within the hour; someone who is in D1 again then syncs as any other member.
+  approval on the Officers page), `by_hand`, `kept` (their account stays on), or `none` when
+  there was none to revoke.
 - `GET /api/members?removed=yes` lists removed members, for `edit_officers` or `admin` only.
-- After a Delete the audit log keeps who did what and when, with the member's ID but no
-  snapshot. The schema allows blanking only for a member with a `member.deleted` entry, and
-  nothing else on an entry can change.
-- Delete doesn't reach copies outside the live databases: backups keep theirs until they
-  expire (see [configuration.md](configuration.md)), and importing an event's guests again
-  brings that event's guest row back.
+  Connected agents never get it, or a removed member's copy.
+- After a Delete the audit log keeps who did what and when, with the member's ID and the IDs of
+  the accounts turned off, but no snapshot. The schema allows blanking only for a member with a
+  `member.deleted` entry, and nothing else on an entry can change.
+- Delete leaves the officer account itself and its history, and any external contact, donor or
+  Launchpad account with the same email. Backups keep their copies until they expire (see
+  [configuration.md](configuration.md)). Member searches in audit entries from before this
+  feature keep their text; newer ones record only that there was a search.
+- Reading an event's guests from Luma again, which Luma Plus does by itself, brings a deleted
+  person's guest row back.
 
 A **potential alum** mark (`admin` only, with an optional note) works on current and removed
 members. Only `admin` sees it.
