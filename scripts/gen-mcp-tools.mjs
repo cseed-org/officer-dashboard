@@ -29,6 +29,7 @@ const out = join(root, 'server/internal/api/mcp_tools.json');
  * never manage access or credentials), officer invites (an invite link is a sign-up
  * credential), the service-token APIs (/api/ingest, /api/agent), the builder/mentor portal
  * (/api/portal/*: portal accounts, never an officer; refused below),
+ * removing, restoring and deleting members and the potential alum mark (a person decides these),
  * club settings, preferences/widget layout, Cloudflare sync and the owner's connection keys
  * (/api/settings/connections: a key is pasted by a person; the handlers refuse agents too).
  */

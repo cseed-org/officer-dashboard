@@ -3747,6 +3747,7 @@
         "campus",
         "gradYear",
         "officer",
+        "removed",
         "limit",
         "offset"
       ],
@@ -3780,6 +3781,12 @@
             "enum": [
               "yes",
               "no"
+            ]
+          },
+          "removed": {
+            "type": "string",
+            "enum": [
+              "yes"
             ]
           },
           "limit": {
@@ -3995,6 +4002,7 @@
         "campus",
         "gradYear",
         "officer",
+        "removed",
         "limit",
         "offset"
       ],
@@ -4028,6 +4036,12 @@
             "enum": [
               "yes",
               "no"
+            ]
+          },
+          "removed": {
+            "type": "string",
+            "enum": [
+              "yes"
             ]
           },
           "limit": {

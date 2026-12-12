@@ -795,6 +795,23 @@ await call('memberDetail',{who:officer,params:{id:member.person_id}});
 await call('memberUpdate',{who:directorA,params:{id:member.person_id},body:{major:'Math',auditNote:'Correction'},expect:503});
 await call('memberUpdate',{who:officer,params:{id:member.person_id},body:{major:'Math',auditNote:'Correction'},expect:403});
 await call('membersExport',{who:directorA,csv:true});
+// Member admin: D1 isn't connected here, so Remove, Undo and Delete stop before changing anything.
+for (const [name, body] of [['memberRemove'], ['memberRestore'], ['memberDelete', {confirmName:'Ada Member'}]]) {
+  await call(name,{who:syncOwner,params:{id:member.person_id},body,expect:503});
+  await call(name,{who:officer,params:{id:member.person_id},body,expect:403});
+}
+await call('memberAlumMark',{who:officer,params:{id:member.person_id},body:{},expect:403});
+const alumMark = await call('memberAlumMark',{who:syncOwner,params:{id:member.person_id},body:{note:'Mentor next year'}});
+must(alumMark.json.potentialAlum?.note === 'Mentor next year', 'the mark comes back', alumMark.json);
+// A member removed yesterday: on the Show removed list and in the drawer, not in the directory.
+db.prepare('INSERT INTO member_status(person_id,state,removed_at,removed_by,undo_until,snapshot_json) VALUES(?,?,?,?,?,?)').run('contract-removed','removed',Date.now()-864e5,null,Date.now()+29*864e5,JSON.stringify({person:{...member,person_id:'contract-removed'},submissions:[]}));
+const removedList = await call('membersList',{who:syncOwner,query:{removed:'yes'}});
+must(removedList.json.items.length === 1 && removedList.json.removals[0]?.personId === 'contract-removed' && removedList.json.potentialAlums.includes(member.person_id), 'removed members are listed with their removal', removedList.json);
+const removedDetail = await call('memberDetail',{who:syncOwner,params:{id:'contract-removed'}});
+must(removedDetail.json.removal?.access.state === 'none', 'a member with no officer account has no access to revoke', removedDetail.json);
+await call('memberDetail',{who:officer,params:{id:'contract-removed'},expect:404});
+await call('membersList',{who:officer,query:{removed:'yes'},expect:403});
+await call('memberAlumClear',{who:syncOwner,params:{id:member.person_id}});
 await call('cloudflareWidgets',{who:officer});
 await call('cloudflareSync',{who:directorA});
 await call('cloudflareSync',{who:officer,expect:403});
