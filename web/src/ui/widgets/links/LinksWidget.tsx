@@ -5,6 +5,7 @@ import { api } from '../../../lib/api/client';
 import type { Loadable } from '../../../lib/api/useApi';
 import { can } from '../../../lib/session';
 import { timezoneSnapshot } from '../../../lib/timezone';
+import { LinkIcon } from '../../components/LinkIcon';
 import WidgetCard, { WidgetEmpty, WidgetState } from '../shell/WidgetCard';
 import type { WidgetProps } from '../registry';
 
@@ -34,13 +35,13 @@ export default function LinksWidget({ me, size }: WidgetProps) {
   const body = () => {
     if (state.status !== 'ready') return <WidgetState state={state} label="links" />;
     const s = state.data;
-    const links = ([['C', 'Club website', s.websiteUrl], ['N', 'Notion', s.notionUrl], ['D', 'Google Drive', s.driveUrl]] as const)
-      .filter(([, , url]) => url || canEditLinks);
+    const links = ([['website', 'C', 'Club website', s.websiteUrl, s.websiteIcon], ['notion', 'N', 'Notion', s.notionUrl, s.notionIcon], ['drive', 'D', 'Google Drive', s.driveUrl, s.driveIcon]] as const)
+      .filter(([, , , url]) => url || canEditLinks);
     if (!links.length) return <WidgetEmpty icon="link" size={size}>No club links yet</WidgetEmpty>;
     return <ul class={`links links--${layout} club-links`}>
-      {links.map(([chip, label, url]) => <li key={label}>
+      {links.map(([link, chip, label, url, icon]) => <li key={label}>
         <a class={`link-row${url ? '' : ' link-unset'}`} href={url || '/settings#club-links'} {...(url ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
-          <span class="link-chip" aria-hidden="true">{chip === 'C' ? <Sapling /> : chip}</span>
+          <span class="link-chip" aria-hidden="true"><LinkIcon link={link} icon={icon}>{chip === 'C' ? <Sapling /> : chip}</LinkIcon></span>
           <span class="row-main"><span class="row-title">{label}{url && <span class="visually-hidden"> (opens in a new tab)</span>}</span>
             {layout !== 'row' && <span class="row-meta">{url ? domain(url) : layout === 'grid' ? 'Not set · add in Settings' : 'Add link'}</span>}</span>
         </a>

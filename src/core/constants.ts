@@ -122,8 +122,8 @@ export const CLUB_LINKS = ['website', 'notion', 'drive'] as const;
 export type ClubLinkName = (typeof CLUB_LINKS)[number];
 
 /**
- * The built-in icons a club link may have: web/public/link-icons/<name>.svg (its README says where
- * each is from). The server has the same list (linkIconNames in api/club_pictures.go).
+ * The built-in icons a club link may have: web/public/link-icons/<name>.svg (LICENSES.txt there says
+ * where each is from). The server has the same list (linkIconNames in api/club_pictures.go).
  */
 export const LINK_ICONS = [
   'google-drive',
