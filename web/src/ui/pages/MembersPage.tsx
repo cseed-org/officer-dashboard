@@ -211,7 +211,7 @@ function Members({ me }: { me: CurrentUser }) {
           )}
         </div>
       )}
-      <NeedsReview />
+      <NeedsReview version={tick} />
       <PeopleCard label="Member directory" busy={loading} data="members">
         <div class="people-status members-sync">
           <strong>

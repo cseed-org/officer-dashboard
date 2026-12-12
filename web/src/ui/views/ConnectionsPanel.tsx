@@ -212,7 +212,7 @@ export function ConnectionRow({ conn, writable, onChange, connectsTo }: {
             </button>
           </span>
           {/* In the Actions cell, which always renders, so Remove opens it whatever the row shows. */}
-          <Drawer id={`${id}-remove`} kind="dialog" open={removing} onClose={closeRemove} title={`Remove the saved ${conn.label.toLowerCase()} key?`}>
+          <Drawer id={`${id}-remove`} kind="dialog" dismissible={!busy} open={removing} onClose={closeRemove} title={`Remove the saved ${conn.label.toLowerCase()} key?`}>
             <div class="stack">
               <p>The value saved in the dashboard is deleted. The value in the server’s own file is used again if there is one; otherwise this connection is turned off.</p>
               {removeRefused && (

@@ -142,7 +142,7 @@ export function OrgGooglePanel() {
           {note.text}
         </p>
       )}
-      <Drawer id="org-google-disconnect" kind="dialog" open={confirming} onClose={() => setConfirming(false)} title="Disconnect the org Google account?">
+      <Drawer id="org-google-disconnect" kind="dialog" dismissible={!busy} open={confirming} onClose={() => setConfirming(false)} title="Disconnect the org Google account?">
         <div class="stack">
           <p>
             Syncing with {st?.email ?? 'the org account'} stops: new and changed meetings stay on the dashboard only, and Google edits aren’t pulled. The four calendars

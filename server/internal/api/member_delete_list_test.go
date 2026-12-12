@@ -167,6 +167,51 @@ func TestMemberDeleteNamesOwnAddressAfterThirtyDays(t *testing.T) {
 	wantSaid(t, e.preview("m-zelda"), "zelda@uw.example", "other_name 1")
 }
 
+// An address an officer once confirmed doesn't say whose a later guest is either.
+func TestMemberDeleteConfirmedAddressAfterThirtyDays(t *testing.T) {
+	e := newEnv(t)
+	zeldaEnv(t, e)
+	e.lumaEvent(10, "gst-1,Zelda Quillfeather,zal@mail.example,approved,\n")
+	review := e.scalar(`SELECT id FROM match_reviews WHERE email='zal@mail.example'`).(string)
+	e.mustOK(e.post("/api/people/reviews/"+review, map[string]any{"decision": "confirm"}, e.owner()))
+	removeZelda(t, e, 31)
+	e.lumaEvent(12, "gst-2,Rowan Tamsin,zal@mail.example,approved,\n")
+	wantSaid(t, e.preview("m-zelda"), "zal@mail.example", "erased", "other_name 1")
+	e.mustOK(e.deleteMember("m-zelda", map[string]any{"confirmName": "m-zelda"}, e.owner()))
+	if e.scalar(`SELECT count(*) FROM event_guests WHERE name='Rowan Tamsin' AND email='zal@mail.example'`) != int64(1) {
+		t.Error("Rowan's visit was erased")
+	}
+}
+
+// Her old address becomes somebody else's after the 30 days. Her visit doesn't become his with it,
+// and Delete still finds it.
+func TestMemberExpiredRowsStayWhenTheAddressMoves(t *testing.T) {
+	e := newEnv(t)
+	d1 := zeldaEnv(t, e)
+	e.lumaEvent(10, "gst-1,Zelda Quillfeather,zelda@uw.example,approved,\n")
+	removeZelda(t, e, 31)
+	d1.exec(`UPDATE People SET personal_email='zelda@uw.example' WHERE person_id='m-ben'`)
+	syncMembers(t, e)
+	if got := e.history("m-ben"); got != "none" {
+		t.Errorf("his history: %s", got)
+	}
+	wantSaid(t, e.preview("m-zelda"), "zelda@uw.example", "erased")
+}
+
+// Someone removed long ago shares her address, and nobody knows any more what they were called.
+func TestMemberDeleteSharedWithANameNobodyKnows(t *testing.T) {
+	e := newEnv(t)
+	d1 := zeldaEnv(t, e)
+	d1.exec(`UPDATE People SET personal_email='flat@mail.example' WHERE person_id IN ('m-zelda','m-ben')`)
+	syncMembers(t, e)
+	e.lumaEvent(10, "gst-1,Zelda Quillfeather,flat@mail.example,approved,\n")
+	e.mustOK(e.post("/api/members/m-ben/remove", map[string]any{}, e.owner()))
+	wantSaid(t, e.preview("m-zelda"), "flat@mail.example", "erased")
+	e.clock = e.clock.Add(31 * 24 * time.Hour)
+	e.srv.MemberUpkeep(t.Context())
+	wantSaid(t, e.preview("m-zelda"), "flat@mail.example", "earlier_removal 1")
+}
+
 func TestMemberDeleteNeedsTheListItShowed(t *testing.T) {
 	body := map[string]any{"confirmName": "Zelda Quillfeather"}
 	setup := func(t *testing.T) (*testEnv, *fakeD1) {

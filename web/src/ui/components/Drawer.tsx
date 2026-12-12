@@ -1,6 +1,6 @@
 import { createContext, type ComponentChildren } from 'preact';
 import { TimezonePendingNotice } from './TimezonePendingNotice';
-import { useContext, useEffect, useRef, useState } from 'preact/hooks';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from './Icon';
 import { navigate, useSearch } from '../../lib/nav';
 import { listUrl, pageOf, recordAt, recordHref, routeFor } from '../../lib/records';
@@ -74,6 +74,35 @@ export function DrawerPageButtons() {
 }
 
 /**
+ * Keeps a modal dialog open while `held` (a write is running), so its outcome is always seen.
+ * Preventing `cancel` isn't enough: disabling the pressed button drops the focus, and the browser
+ * closes the dialog on the next Escape whatever the page says. So Escape is stopped before the
+ * dialog sees it, and the focus goes to the dialog. `reopen` in onClose covers any other way out.
+ */
+export function useHeldOpen(ref: { current: HTMLDialogElement | null }, held: boolean) {
+  // Right with what is on screen: an effect's cleanup runs a moment after the outcome shows.
+  const now = useRef(held);
+  now.current = held;
+  useLayoutEffect(() => {
+    const d = ref.current;
+    if (!held || !d?.open) return;
+    const stop = (e: KeyboardEvent) => now.current && e.key === 'Escape' && e.preventDefault();
+    document.addEventListener('keydown', stop, true);
+    if (!d.contains(document.activeElement) || (document.activeElement as HTMLButtonElement).disabled) d.querySelector<HTMLElement>('[tabindex="-1"]')?.focus();
+    return () => document.removeEventListener('keydown', stop, true);
+  }, [held]);
+  return {
+    /** True when the dialog closed while held, and is open again. */
+    reopen() {
+      const d = ref.current;
+      if (!held || !d?.isConnected) return false;
+      if (!d.open) d.showModal();
+      return true;
+    },
+  };
+}
+
+/**
  * Slide-over panel on a native modal <dialog>: focus is trapped while open, Escape and the
  * backdrop close it, the heading takes focus on open and focus returns to the opener.
  *
@@ -123,6 +152,7 @@ export function Drawer({
   const switching = useRef(false);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const held = useHeldOpen(ref, open && !dismissible);
 
   // The record's full-page link, and whether this is it.
   const search = useSearch();
@@ -301,6 +331,7 @@ export function Drawer({
             switching.current = false;
             return;
           }
+          if (open && held.reopen()) return;
           if (!document.querySelector('dialog:modal')) document.documentElement.classList.remove('has-modal');
           if (opener.current?.isConnected) opener.current.focus();
           opener.current = null;

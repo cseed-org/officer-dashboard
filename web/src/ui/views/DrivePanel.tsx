@@ -187,7 +187,7 @@ export function DrivePanel() {
           {note.text}
         </p>
       )}
-      <Drawer id="drive-disconnect" kind="dialog" open={confirming} onClose={() => setConfirming(false)} title="Disconnect Google Drive?">
+      <Drawer id="drive-disconnect" kind="dialog" dismissible={!busy} open={confirming} onClose={() => setConfirming(false)} title="Disconnect Google Drive?">
         <div class="stack">
           <p>
             Uploads stop until a Google account is connected again, and stored receipts and design files can’t be opened in the meantime. Nothing is deleted from
