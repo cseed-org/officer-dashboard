@@ -65,7 +65,7 @@ type ErasedVisit struct {
 // KeptVisits are the rows under one email that Delete leaves.
 type KeptVisits struct {
 	Email  string
-	Name   string // of a guest nobody was sure about
+	Names  []string // on those rows, sorted
 	Rows   int
 	Reason string
 }
@@ -84,6 +84,7 @@ type ErasePlan struct {
 	claimed             map[string]bool // emails with another current member's name under them
 	known               map[string]bool // every email that is or was theirs: the ones looked under
 	holders             map[string][]EmailHolder
+	apart               map[[2]string]bool // email and name of guests an earlier Delete set apart (guests_apart)
 	rows                []*plannedRow
 	shared              []*guestRow // other people's rows that keep one of their old addresses
 	surveys             []eventEmail
@@ -135,7 +136,7 @@ func (p *ErasePlan) theirs(email, name string, owned bool) string {
 	if key == "" {
 		own = own && !p.claimed[email] || !p.strange[email]
 	} else {
-		own = own && p.members[key] == nil || p.names[key]
+		own = own && p.members[key] == nil && !p.apart[[2]string{email, key}] || p.names[key]
 	}
 	if own {
 		return ""
@@ -155,9 +156,19 @@ func (p *ErasePlan) erasable(email string) bool { return p.theirs(email, "", fal
 func (p *ErasePlan) keep(email, name, reason string) {
 	i := slices.IndexFunc(p.Kept, func(k KeptVisits) bool { return k.Email == email && k.Reason == reason })
 	if i < 0 {
-		i, p.Kept = len(p.Kept), append(p.Kept, KeptVisits{Email: email, Name: name, Reason: reason})
+		i, p.Kept = len(p.Kept), append(p.Kept, KeptVisits{Email: email, Reason: reason})
 	}
-	p.Kept[i].Rows++
+	p.Kept[i].add(name, 1)
+}
+
+func (k *KeptVisits) add(name string, rows int) {
+	k.Rows += rows
+	if name = strings.TrimSpace(name); name == "" {
+		return
+	}
+	if i, found := slices.BinarySearch(k.Names, name); !found {
+		k.Names = slices.Insert(k.Names, i, name)
+	}
 }
 
 // planRow sorts a row's registrations. Each belongs to whoever its address and name say.
@@ -273,7 +284,7 @@ func (q *Queries) removedTrace(ctx context.Context, m MemberStatus) (names, emai
 // PlanErase looks up everything past events, waiting files, Needs review and shared audit entries
 // have about a member, and decides what is theirs. It only reads.
 func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, error) {
-	p := &ErasePlan{t: t, names: map[string]bool{}, own: map[string]bool{}, strange: map[string]bool{}, claimed: map[string]bool{}, holders: map[string][]EmailHolder{}}
+	p := &ErasePlan{t: t, names: map[string]bool{}, own: map[string]bool{}, strange: map[string]bool{}, claimed: map[string]bool{}, holders: map[string][]EmailHolder{}, apart: map[[2]string]bool{}}
 	named := func(name string) {
 		if k := MatchKey(name); k != "" {
 			p.names[k] = true
@@ -289,6 +300,15 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 	for k, ids := range p.members {
 		if ids = slices.DeleteFunc(ids, func(id string) bool { return id == t.PersonID }); len(ids) == 0 {
 			delete(p.members, k)
+		}
+	}
+	apart, err := q.guestRows(ctx, `id IN (SELECT guest_row_id FROM guests_apart)`)
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range apart {
+		for _, r := range g.all() {
+			p.apart[[2]string{r.Email, MatchKey(deref(r.Name))}] = true
 		}
 	}
 	for _, h := range t.Others {
@@ -472,7 +492,7 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 		}
 		for i, reg := range r.stay {
 			stays[eventEmail{g.EventID, reg.Email}] = r.why[i]
-			p.keep(reg.Email, "", r.why[i])
+			p.keep(reg.Email, deref(reg.Name), r.why[i])
 		}
 		if len(r.erase) > 0 {
 			for _, f := range g.former {
@@ -505,7 +525,7 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 				}
 				r.stay = append(r.stay, reg)
 				stays[eventEmail{g.EventID, reg.Email}] = why
-				p.keep(reg.Email, "", why)
+				p.keep(reg.Email, deref(reg.Name), why)
 			}
 		}
 		if len(r.erase) == 0 {
@@ -561,7 +581,7 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 		l.erase = why == ""
 		p.luma = append(p.luma, l.plannedLuma)
 		if !l.erase {
-			p.keep(l.email, "", why)
+			p.keep(l.email, l.name, why)
 			continue
 		}
 		p.ids = append(p.ids, l.guest)
@@ -569,7 +589,7 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 	}
 	for _, h := range hosts {
 		if why := p.theirs(h.email, h.name, false); why != "" {
-			p.keep(h.email, "", why)
+			p.keep(h.email, h.name, why)
 			continue
 		}
 		p.hosts = append(p.hosts, h.plannedHost)
@@ -585,7 +605,7 @@ func (q *Queries) PlanErase(ctx context.Context, t MemberTrace) (*ErasePlan, err
 			why := p.theirs(e, deref(g.Name), false)
 			if (!look[e] || why != "") && (g.LumaGuestID == nil || !slices.Contains(p.ids, *g.LumaGuestID)) {
 				if look[e] {
-					p.keep(e, "", why)
+					p.keep(e, deref(g.Name), why)
 				} else {
 					waiting = append(waiting, namedRow{email: e, name: deref(g.Name), rows: 1})
 				}
@@ -739,9 +759,9 @@ func (q *Queries) planNames(ctx context.Context, p *ErasePlan, all []namedRow, a
 		}
 		i := slices.IndexFunc(found, func(k KeptVisits) bool { return k.Email == r.email && k.Reason == why })
 		if i < 0 {
-			i, found = len(found), append(found, KeptVisits{Email: r.email, Name: r.name, Reason: why})
+			i, found = len(found), append(found, KeptVisits{Email: r.email, Reason: why})
 		}
-		found[i].Rows += r.rows
+		found[i].add(r.name, r.rows)
 	}
 	for _, k := range found {
 		k.Rows = max(k.Rows, 1)
@@ -772,9 +792,9 @@ func (q *Queries) planAuditNames(ctx context.Context, p *ErasePlan, asked answer
 		}
 		i := slices.IndexFunc(found, func(k KeptVisits) bool { return k.Email == email })
 		if i < 0 {
-			i, found = len(found), append(found, KeptVisits{Email: email, Name: name, Reason: KeptAuditLog})
+			i, found = len(found), append(found, KeptVisits{Email: email, Reason: KeptAuditLog})
 		}
-		found[i].Rows++
+		found[i].add(name, 1)
 		return nil
 	}); err != nil {
 		return err

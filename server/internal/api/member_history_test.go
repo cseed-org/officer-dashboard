@@ -364,7 +364,7 @@ func TestMemberDeletePreview(t *testing.T) {
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("the list:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if len(r.list("kept")) != 1 || r.str("kept", 0, "email") != "unknown@mail.example" || r.str("kept", 0, "reason") != "unanswered" || r.str("kept", 0, "name") != "Zelda Quillfeather" {
+	if len(r.list("kept")) != 1 || r.str("kept", 0, "email") != "unknown@mail.example" || r.str("kept", 0, "reason") != "unanswered" || r.str("kept", 0, "names", 0) != "Zelda Quillfeather" {
 		t.Errorf("left: %s", r.Raw)
 	}
 	expectStatus(t, "an officer who can't delete", e.get(path, e.officer()), 403)

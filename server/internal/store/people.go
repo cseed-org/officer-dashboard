@@ -588,7 +588,7 @@ func (q *Queries) AttachGuests(ctx context.Context, eventID string, guests []Gue
 		if owned && m.setApart("", in.Email, in.Name, owner.PersonID) {
 			owner, owned = MemberMatch{}, false
 		}
-		f, err := q.followGuest(ctx, index, in, owner.PersonID)
+		f, err := q.followGuest(ctx, index, in, owner.PersonID, m.expired)
 		if err != nil {
 			return res, err
 		}
@@ -732,8 +732,9 @@ type followed struct {
 
 // followGuest finds the row an incoming guest has, after following an address change on Luma
 // (the same guest id under another email). A member's visit stays with them when the new
-// address is theirs or nobody's: Luma says it is the same guest.
-func (q *Queries) followGuest(ctx context.Context, index *guestIndex, in GuestIn, owner string) (followed, error) {
+// address is theirs or nobody's: Luma says it is the same guest. Not when their removal has
+// expired and the name is new too: then the registration was passed on.
+func (q *Queries) followGuest(ctx context.Context, index *guestIndex, in GuestIn, owner string, expired map[string]bool) (followed, error) {
 	f := followed{row: index.email[in.Email]}
 	if in.LumaGuestID == nil {
 		return f, nil
@@ -745,7 +746,8 @@ func (q *Queries) followGuest(ctx context.Context, index *guestIndex, in GuestIn
 			return f, nil
 		}
 	}
-	stays := had != nil && had.MemberID != nil && (owner == "" || owner == *had.MemberID)
+	passed := had != nil && had.MemberID != nil && expired[*had.MemberID] && in.Name != nil && MatchKey(*in.Name) != "" && MatchKey(*in.Name) != MatchKey(deref(reg.Name))
+	stays := had != nil && had.MemberID != nil && (owner == "" || owner == *had.MemberID) && !passed
 	if had != nil && had.MemberID != nil && !stays {
 		f.from, f.was = *had.MemberID, had.snapshot()
 		if kept := index.member[owner]; kept != nil {
@@ -761,13 +763,19 @@ func (q *Queries) followGuest(ctx context.Context, index *guestIndex, in GuestIn
 		return f, nil
 	}
 
-	old := *reg
+	old, left := *reg, []string{reg.Email}
 	index.drop(had)
+	if passed {
+		left = nil // it says nothing about the new guest
+		if len(had.parts) == 0 {
+			had.MemberID, had.former = nil, nil
+		}
+	}
 	switch {
 	case row == nil && (len(had.parts) == 0 || stays):
 		reg.Email = in.Email
 		had.combine()
-		had.remember(old.Email)
+		had.remember(left...)
 		f.row, f.renamed = had, true
 		return f, nil
 	case row == had:
@@ -807,7 +815,7 @@ func (q *Queries) followGuest(ctx context.Context, index *guestIndex, in GuestIn
 		}
 		row.byEmail(in.Email).absorb(&old)
 		row.combine()
-		row.remember(append(had.former, old.Email)...)
+		row.remember(append(had.former, left...)...)
 		return f, q.deleteGuestRow(ctx, had)
 	}
 	had.take(old.Email)
@@ -816,12 +824,12 @@ func (q *Queries) followGuest(ctx context.Context, index *guestIndex, in GuestIn
 	}
 	index.put(had)
 	if row == nil {
-		f.split = &guestRow{registration: old, former: []string{old.Email}}
+		f.split = &guestRow{registration: old, former: left}
 		return f, nil
 	}
 	row.byEmail(in.Email).absorb(&old)
 	row.combine()
-	row.remember(old.Email)
+	row.remember(left...)
 	return f, nil
 }
 

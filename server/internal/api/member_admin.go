@@ -482,7 +482,7 @@ func (c *Ctx) memberDelete() error {
 		}
 		rowsLeft := 0
 		for _, k := range plan.Kept {
-			left = append(left, AttendanceKeptDTO(k))
+			left = append(left, keptOf(k))
 			rowsLeft += k.Rows
 		}
 		if err := w.DeleteMember(ctx, id); err != nil {

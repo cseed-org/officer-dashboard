@@ -289,6 +289,42 @@ func TestMemberDeleteNeedsTheListItShowed(t *testing.T) {
 		}
 	})
 
+	// Her record gets Ida's address in D1, so Ida's visit would go with her.
+	gets := `UPDATE People SET personal_email='ida@mail.example' WHERE person_id='m-zelda'`
+	t.Run("her record changed in D1", func(t *testing.T) {
+		e, d1 := setup(t)
+		e.lumaEvent(12, "gst-3,Ida Moss,ida@mail.example,approved,2026-10-13T02:00:00Z\n")
+		shown := e.preview("m-zelda")
+		d1.exec(gets)
+		untouched(t, e, d1, len(d1.seen), e.approve("m-zelda", body, shown.str("fingerprint"), e.owner()))
+		wantSaid(t, e.preview("m-zelda"), "ida@mail.example", "erased, different name")
+	})
+
+	t.Run("her record changed just before D1 deletes it", func(t *testing.T) {
+		e, d1 := setup(t)
+		e.lumaEvent(12, "gst-3,Ida Moss,ida@mail.example,approved,2026-10-13T02:00:00Z\n")
+		p := proxyD1(t, e, d1)
+		shown, changed := e.preview("m-zelda"), false
+		p.on(func(w http.ResponseWriter, b string, pass func()) bool {
+			if strings.Contains(b, "DELETE FROM") && !changed {
+				changed = true
+				d1.exec(gets)
+			}
+			return false
+		})
+		r := e.approve("m-zelda", body, shown.str("fingerprint"), e.owner())
+		expectStatus(t, "changed meanwhile", r, 409)
+		if !changed || !strings.Contains(r.str("error", "message"), "Cloudflare D1 no longer has") {
+			t.Errorf("why: %s", r.Raw)
+		}
+		if e.scalar(`SELECT count(*) FROM event_guests WHERE name='Ida Moss'`) != int64(1) {
+			t.Error("a visit that was never on the list is gone")
+		}
+		now := e.preview("m-zelda")
+		wantSaid(t, now, "ida@mail.example", "erased, different name")
+		e.mustOK(e.approve("m-zelda", body, now.str("fingerprint"), e.owner()))
+	})
+
 	t.Run("an import while D1 deletes", func(t *testing.T) {
 		e, d1 := setup(t)
 		p := proxyD1(t, e, d1)
@@ -482,6 +518,121 @@ func TestMemberDeleteUnderASharedAddress(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Once Zelda is deleted, the address is Ben's alone. Delete knew that Grace isn't Ben, so deleting
+// him later leaves her visit, and everything else with her name under that address, and says so.
+func TestMemberDeleteKeepsWhoWasSetApart(t *testing.T) {
+	for _, days := range []int{0, 31} {
+		t.Run(fmt.Sprint(days, " days"), func(t *testing.T) {
+			e := newEnv(t)
+			d1 := zeldaEnv(t, e)
+			d1.exec(`UPDATE People SET personal_email='flat@mail.example' WHERE person_id IN ('m-zelda','m-ben')`)
+			syncMembers(t, e)
+			event := e.lumaEvent(10, "gst-1,Grace Okafor,flat@mail.example,approved,2026-10-11T02:00:00Z\ngst-2,Ben Ferrow,ben@uw.example,approved,\n")
+			e.lumaEvent(11, "gst-3,Ben Ferrow,flat@mail.example,approved,\n")
+			e.exec(`INSERT INTO luma_guests(event_id,guest_id,email,name,status,updated_at) VALUES(?,'gst-1','flat@mail.example','Grace Okafor','approved',1)`, event)
+			e.mustOK(e.deleteMember("m-zelda", map[string]any{"confirmName": "Zelda Quillfeather"}, e.owner()))
+			syncMembers(t, e)
+			confirm := "Ben Ferrow"
+			if days > 0 {
+				confirm = "m-ben"
+				e.mustOK(e.post("/api/members/m-ben/remove", map[string]any{}, e.owner()))
+				e.clock = e.clock.Add(time.Duration(days) * 24 * time.Hour)
+				e.srv.MemberUpkeep(t.Context())
+			}
+			r := e.preview("m-ben")
+			wantSaid(t, r, "flat@mail.example", "erased", "other_name 2")
+			if got := fmt.Sprint(r.at("kept", 0, "names")); got != "[Grace Okafor]" {
+				t.Errorf("who stays: %s", got)
+			}
+			e.mustOK(e.deleteMember("m-ben", map[string]any{"confirmName": confirm}, e.owner()))
+			for _, table := range []string{"event_guests", "luma_guests", "attendees"} {
+				if n := e.scalar(`SELECT count(*) FROM ` + table + ` WHERE name='Grace Okafor' AND email='flat@mail.example'`); n != int64(1) {
+					t.Errorf("Grace in %s: %v", table, n)
+				}
+			}
+			if got := e.found("ferrow"); len(got) != 0 {
+				t.Errorf("his: %v", got)
+			}
+		})
+	}
+}
+
+// "Left as they are" names everybody whose rows stay under an address.
+func TestMemberDeleteNamesWhoStays(t *testing.T) {
+	e := newEnv(t)
+	d1 := zeldaEnv(t, e)
+	d1.exec(`UPDATE People SET personal_email='flat@mail.example' WHERE person_id IN ('m-zelda','m-ben')`)
+	syncMembers(t, e)
+	e.lumaEvent(10, "gst-1,Grace Okafor,flat@mail.example,approved,\n")
+	e.lumaEvent(11, "gst-2,Ben Ferrow,flat@mail.example,approved,\n")
+	e.lumaEvent(12, "gst-3,Ben Ferrow,flat@mail.example,approved,\n")
+	e.lumaEvent(13, "gst-4,,flat@mail.example,approved,\n")
+	r := e.preview("m-zelda")
+	wantSaid(t, r, "flat@mail.example", "in_use 4")
+	if got := fmt.Sprint(r.at("kept", 0, "names")); got != "[Ben Ferrow Grace Okafor]" {
+		t.Errorf("who stays: %s", got)
+	}
+}
+
+// Long after Zelda was removed, Luma has Paul on her registration, with his own address. It is
+// his now: Delete leaves it, and the event shows his name.
+func TestMemberExpiredRegistrationPassedOn(t *testing.T) {
+	const paul = "Paul Moss,paul@mail.example,approved,2026-10-11T02:00:00Z\n"
+	for _, tc := range []struct{ name, before, after, filed string }{
+		{"hers alone", "gst-1,Zelda Quillfeather,zelda@home.example,approved,\n", "gst-1," + paul, ""},
+		{"he was there already", "gst-1,Zelda Quillfeather,zelda@home.example,approved,\ngst-2," + paul, "gst-1," + paul, ""},
+		{"one of her two", "gst-1,Zelda Quillfeather,zelda@home.example,approved,\ngst-3,Zelda Quillfeather,zelda@uw.example,approved,\n", "gst-1," + paul, "Zelda Quillfeather <zelda@uw.example>"},
+		{"only a new address", "gst-1,Zelda Quillfeather,zelda@home.example,approved,\n", "gst-1,Zelda Quillfeather,new@mail.example,approved,\n", "Zelda Quillfeather <new@mail.example>"},
+	} {
+		for _, member := range []bool{false, true} {
+			t.Run(fmt.Sprint(tc.name, ", a member ", member), func(t *testing.T) {
+				e := newEnv(t)
+				d1 := zeldaEnv(t, e)
+				if member {
+					d1.exec(`INSERT INTO People(person_id,uw_email,first_name,last_name,personal_email,join_date,agreed_to_membership_agreement) VALUES('m-paul','paul@uw.example','Paul','Moss','paul@mail.example','2026-01-06',1)`)
+					syncMembers(t, e)
+				}
+				e.lumaEvent(10, "gst-1,Zelda Quillfeather,zelda@cs.example,approved,\n") // she changed it before
+				e.lumaEvent(10, tc.before)
+				removeZelda(t, e, 31)
+				e.lumaEvent(10, tc.after)
+				if got := e.scalar(`SELECT coalesce(group_concat(name||' <'||email||'>'),'') FROM event_guests WHERE member_id='m-zelda'`); got != tc.filed {
+					t.Errorf("filed under her: %v, want %v", got, tc.filed)
+				}
+				passed := strings.Contains(tc.after, "Paul")
+				check := func(when string) {
+					t.Helper()
+					if n := e.scalar(`SELECT count(*) FROM event_guests WHERE name='Paul Moss' AND email='paul@mail.example' AND checked_in_at IS NOT NULL`); passed && n != int64(1) {
+						t.Errorf("%s, Paul's visits: %v", when, n)
+					}
+					if got := e.history("m-paul"); member && passed && got != "Evening 10:11" {
+						t.Errorf("%s, his history: %s", when, got)
+					}
+				}
+				check("after the import")
+				e.mustOK(e.deleteMember("m-zelda", map[string]any{"confirmName": "m-zelda"}, e.owner()))
+				check("after Delete")
+				if got := e.found("quillfeather", "zelda@"); len(got) != 0 {
+					t.Errorf("hers: %v", got)
+				}
+			})
+		}
+	}
+}
+
+// Before the 30 days are over Undo can still bring her back, so the visit stays hers as it always did.
+func TestMemberRemovedRegistrationPassedOn(t *testing.T) {
+	e := newEnv(t)
+	zeldaEnv(t, e)
+	e.lumaEvent(10, "gst-1,Zelda Quillfeather,zelda@home.example,approved,\n")
+	removeZelda(t, e, 5)
+	e.lumaEvent(10, "gst-1,Paul Moss,paul@mail.example,approved,2026-10-11T02:00:00Z\n")
+	e.mustOK(e.post("/api/members/m-zelda/restore", map[string]any{}, e.owner()))
+	if got := e.history("m-zelda"); got != "Evening 10:11" {
+		t.Errorf("her history: %s", got)
 	}
 }
 

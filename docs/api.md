@@ -1050,8 +1050,9 @@ The rule is that in doubt a row stays and is listed. It goes registration by reg
 a row that combines several:
 
 - Under an email on their record, or one an officer confirmed, that nobody else has: theirs,
-  unless the name on it is exactly another current member's. The list marks any other name their
-  record never had (`otherName`). If such a row is someone else's, cancel, take that email off the
+  unless the name on it is exactly another current member's, or an earlier Delete set that name
+  apart under that email (`guests_apart`). The list marks any other name their record never had
+  (`otherName`). If such a row is someone else's, cancel, take that email off the
   record first, then delete.
 - Under an email someone else has (in the directory, in the copy of another removed member, on
   another officer account, or in D1 at that moment): theirs only with exactly their name, when the
@@ -1064,7 +1065,7 @@ a row that combines several:
 
 A registration that stays but was filed under them goes to the member whose email it is, or to an
 attendee. `attendanceKept` in the answer (`kept` in the preview) lists each email it left, the
-number of rows and why. It covers guest rows and their earlier addresses, hosts, the Luma guest
+`names` on those rows, the number of rows and why. It covers guest rows and their earlier addresses, hosts, the Luma guest
 list, files that wait for an answer, and audit entries:
 
 | `reason` | Why it stays | Before Delete |
@@ -1096,8 +1097,10 @@ again then syncs as any other member. At that moment, only rows with their name 
 filed under the ID. Nothing about their emails is kept, so from then on no address counts as
 theirs by itself: a later Delete takes their names from the rows still filed under them, and erases
 rows with those names, or no name, under the addresses on those rows. Guest rows imported after
-the 30 days are found only if the same email already had a row then, and a guest, host or audit
-entry with their name that isn't filed under them can't be found or listed. The page says this.
+the 30 days are found only if the same email already had a row then, and a guest, survey answer,
+host, waiting file or audit entry that isn't filed under them can't be found or listed. The page
+says this. When a guest list gives one of their registrations another email and another name, it
+was passed on: the row is the new person's from then on, under the new name.
 
 - `access` says where revoking Cloudflare Access stands: `removed`, `queued`, `held` (waits for
   approval on the Officers page), `by_hand`, `kept` (their account stays on), or `none` when

@@ -19,14 +19,14 @@ import (
 // AttendanceKeptDTO is an email whose rows on past events Delete leaves alone. Reason: "in_use",
 // another person has that email; "earlier_removal", another removed member has it, who can be this
 // same person under an older ID; "other_name", the rows carry someone else's name; "unanswered", a
-// guest with the member's name (Name) and nobody said whether it is them; "same_name", their name
-// under an email that isn't known to be theirs; "audit_log", their name in entries about somebody
-// else.
+// guest with the member's name and nobody said whether it is them; "same_name", their name under an
+// email that isn't known to be theirs; "audit_log", their name in entries about somebody else.
+// Names are those on the rows.
 type AttendanceKeptDTO struct {
-	Email  string `json:"email"`
-	Name   string `json:"name"`
-	Rows   int    `json:"rows"`
-	Reason string `json:"reason"`
+	Email  string   `json:"email"`
+	Names  []string `json:"names"`
+	Rows   int      `json:"rows"`
+	Reason string   `json:"reason"`
 }
 
 // erasedVisitDTO is one line of what Delete erases.
@@ -151,13 +151,17 @@ type deleteList struct {
 	Fingerprint string              `json:"fingerprint"`
 }
 
+func keptOf(k store.KeptVisits) AttendanceKeptDTO {
+	return AttendanceKeptDTO{k.Email, append([]string{}, k.Names...), k.Rows, k.Reason}
+}
+
 func listOf(plan *store.ErasePlan) (deleteList, error) {
 	l := deleteList{Erased: []erasedVisitDTO{}, Kept: []AttendanceKeptDTO{}}
 	for _, v := range plan.Visits {
 		l.Erased = append(l.Erased, erasedVisitDTO{v.EventID, v.EventName, v.StartsAt, v.Kind, append([]string{}, v.Names...), append([]string{}, v.Emails...), v.OtherName})
 	}
 	for _, k := range plan.Kept {
-		l.Kept = append(l.Kept, AttendanceKeptDTO(k))
+		l.Kept = append(l.Kept, keptOf(k))
 	}
 	raw, err := json.Marshal(l)
 	if err != nil {
