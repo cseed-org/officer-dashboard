@@ -14,6 +14,8 @@ const qs = (params: Record<string, string | number | null | undefined | false>) 
 export type FinanceTab = 'requests' | 'budgets' | 'reports' | 'periods';
 export type AdminTab = 'users' | 'tokens' | 'audit';
 
+const ADMIN_PANEL: Record<AdminTab, string> = { users: 'accounts', tokens: 'service-tokens', audit: 'audit-log' };
+
 export const href = {
   home: '/',
   login: (next?: string) => `/login${qs({ next: next && next !== '/' ? next : null })}`,
@@ -42,7 +44,8 @@ export const href = {
   designRequest: (id: string) => `/design?id=${enc(id)}`,
   newDesignRequest: (eventId?: string) => `/design${qs({ new: 1, eventId })}`,
 
-  admin: (tab?: AdminTab) => `/officers${qs({ tab: !tab || tab === 'users' ? 'access' : tab })}`,
+  /** Accounts, service tokens and the audit log are panels of the Settings pop-up (lib/settingsPanels.ts). */
+  admin: (tab?: AdminTab, o: { new?: 1 } = {}) => `/settings${qs(o)}#${ADMIN_PANEL[tab ?? 'users']}`,
 
   /** Programs live on a tab of the Buildspace + Launchpad page; the org calendar links here. */
   program: (id: string) => `/buildspace-launchpad${qs({ tab: 'programs', program: id })}`,
@@ -50,7 +53,8 @@ export const href = {
 
 /**
  * Map legacy paths from old links or backends to their current homes:
- * /requests/:id → /finance?id=, /events/:id → /events?id=, /admin/tokens → /officers?tab=tokens.
+ * /requests/:id → /finance?id=, /events/:id → /events?id=, /admin/tokens → /settings#service-tokens,
+ * and the Officers tabs that moved to Settings (?tab=access, tokens, audit).
  * Anything else passes through. These mappings apply to in-app links, not server routes.
  */
 export function normalizeHref(raw: string): string {
@@ -68,10 +72,14 @@ export function normalizeHref(raw: string): string {
   if (p === '/requests') return `/finance${u.search}`;
   if (p === '/events/import') return href.eventImport();
   if ((m = /^\/events\/([^/]+)$/.exec(p))) return href.event(decodeURIComponent(m[1]!));
+  const creating = u.searchParams.get('new') === '1' ? { new: 1 as const } : {};
   if (p === '/admin' || /^\/admin\/(users|tokens|audit)$/.test(p)) {
     const requested = p.split('/')[2] || u.searchParams.get('tab') || u.hash.slice(1);
-    const tab = requested === 'tokens' || requested === 'audit' ? requested : 'access';
-    return `/officers${qs({ ...Object.fromEntries(u.searchParams), tab })}`;
+    return href.admin(requested === 'tokens' || requested === 'audit' ? requested : 'users', creating);
+  }
+  if (p === '/officers') {
+    const moved = ({ access: 'users', tokens: 'tokens', audit: 'audit' } as const)[u.searchParams.get('tab') ?? ''];
+    if (moved) return href.admin(moved, creating);
   }
   return `${p}${u.search}${u.hash}`;
 }

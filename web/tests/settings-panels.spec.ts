@@ -1,0 +1,111 @@
+import { expect, test } from '@playwright/test';
+import type { Permission } from '../src/lib/contracts';
+import { normalizeHref } from '../src/lib/routes';
+import type { CurrentUser } from '../src/lib/session';
+import { PANELS, resolveSettings, searchSettings, settingsTarget, visiblePanels, type PanelId } from '../src/lib/settingsPanels';
+
+/** The Settings pop-up's panels: who sees which, what the search finds, and where old addresses lead. No browser. */
+test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'unit tests run once'));
+
+const person = (permissions: Permission[] = [], over: Partial<CurrentUser> = {}): CurrentUser =>
+  ({ id: 'u', name: 'Sample', role: 'officer', isOwner: false, avatarUrl: null, discordId: '1', title: null, permissions, ...over }) as CurrentUser;
+const ids = (me: CurrentUser, calendars = true) => visiblePanels(me, { officerCalendars: calendars }).map((p) => p.id);
+const OWN: PanelId[] = ['profile', 'time-zone', 'agents', 'tour', 'appearance', 'calendar'];
+
+test('an officer with no permissions sees their own panels only', () => {
+  expect(ids(person())).toEqual(OWN);
+});
+
+test('each permission adds the panels it can use, and no others', () => {
+  const added = (permission: Permission, calendars = true) => ids(person([permission]), calendars).filter((id) => !OWN.includes(id));
+  expect(added('organization_settings')).toEqual(['organization', 'club-links']);
+  expect(added('manage_teams')).toEqual(['teams']);
+  expect(added('manage_connections')).toEqual(['discord', 'luma', 'officer-calendars', 'connections', 'google-accounts', 'backups', 'install-steps']);
+  expect(added('manage_connections', false)).not.toContain('officer-calendars');
+  for (const p of ['edit_officers', 'deactivate_accounts', 'invite_officers'] as const) expect(added(p), p).toEqual(['accounts']);
+  expect(added('approve_sign_in_changes')).toEqual(['sign-in-list']);
+  expect(added('audit_log_and_tokens')).toEqual(['service-tokens', 'audit-log']);
+  for (const p of ['approve_purchases', 'manage_launchpad', 'handles_design', 'admin'] as const) expect(added(p), p).toEqual([]);
+});
+
+test('an owner sees every panel; while organization setup is unfinished, only the connections and install ones', () => {
+  expect(ids(person([], { isOwner: true }))).toEqual(PANELS.map((p) => p.id));
+  expect(ids(person([], { isOwner: true, orgSetupRequired: true }))).toEqual(['sign-in-list', 'connections', 'google-accounts', 'backups', 'install-steps']);
+});
+
+test('the search finds panel names and the settings inside them, only among the panels the person has', () => {
+  const owner = visiblePanels(person([], { isOwner: true }), { officerCalendars: true });
+  const found = (q: string, panels = owner) => searchSettings(panels, q).map((h) => [h.panel.id, h.word]);
+  expect(found('birthday')).toContainEqual(['profile', 'Birthday']);
+  expect(found('SMTP')).toEqual([['connections', 'SMTP email']]);
+  expect(found('teams')).toContainEqual(['teams', 'Teams']);
+  expect(found('   ')).toEqual([]);
+  expect(found('zzz')).toEqual([]);
+  const own = visiblePanels(person(), { officerCalendars: true });
+  expect(found('SMTP', own)).toEqual([]);
+  // What the server lists (the Discord messages) is searched too.
+  expect(searchSettings(owner, 'waitlist', { discord: ['Luma waitlist opened'] }).map((h) => [h.panel.id, h.word])).toEqual([['discord', 'Luma waitlist opened']]);
+});
+
+test('every address Settings has ever had opens the panel that holds it now', () => {
+  const owner = ids(person([], { isOwner: true }));
+  const at = (target: string) => {
+    const r = resolveSettings(target, owner);
+    return [r.panel, r.anchor ?? null];
+  };
+  const cases: Record<string, [PanelId, string | null]> = {
+    '': ['profile', null], profile: ['profile', null], appearance: ['appearance', null], 'time-zone': ['time-zone', null],
+    organization: ['organization', null], 'club-location': ['organization', null], teams: ['teams', null], 'club-links': ['club-links', null],
+    calendar: ['calendar', null], 'officer-calendars': ['officer-calendars', null], discord: ['discord', null], luma: ['luma', null], agents: ['agents', null],
+    session: ['profile', null], dashboard: ['tour', null], advanced: ['connections', null], integrations: ['connections', null],
+    connections: ['connections', null], 'managed-on-server': ['connections', null],
+    'discord-connectors': ['connections', 'discord-connectors'], 'google-connectors': ['connections', 'google-connectors'], 'cloudflare-connectors': ['connections', 'cloudflare-connectors'],
+    'discord-bot': ['connections', 'connection-discord-bot'], 'discord-webhook': ['connections', 'connection-discord-webhook'],
+    'connection-google-oauth': ['connections', 'connection-google-oauth'], 'discord-login': ['connections', 'discord-login'], 'bootstrap-owner': ['connections', 'bootstrap-owner'],
+    'sealing-key': ['connections', 'sealing-key'], smtp: ['connections', 'smtp'], cloudflare: ['connections', 'cloudflare'], 'd1-backups': ['connections', 'd1-backups'],
+    'cloudflare-access-sync': ['connections', 'cloudflare-access-sync'], 'access-verification': ['connections', 'access-verification'], 'cloudflare-tokens': ['connections', 'cloudflare-tokens'],
+    drive: ['google-accounts', 'drive'], 'org-calendar': ['google-accounts', 'org-calendar'], 'org-google': ['google-accounts', 'org-calendar'],
+    backups: ['backups', null], 'sign-in-list': ['sign-in-list', null], 'install-steps': ['install-steps', null], 'step-owner': ['install-steps', 'step-owner'],
+    accounts: ['accounts', null], 'service-tokens': ['service-tokens', null], 'audit-log': ['audit-log', null],
+    nonsense: ['profile', null],
+  };
+  for (const [target, want] of Object.entries(cases)) expect(at(target), target || '(none)').toEqual(want);
+});
+
+test('an address whose panel the person does not have opens Profile and says which one was asked for', () => {
+  const own = ids(person());
+  expect(resolveSettings('install-steps', own)).toEqual({ panel: 'profile', missing: 'install-steps' });
+  expect(resolveSettings('audit-log', own)).toEqual({ panel: 'profile', missing: 'audit-log' });
+  // "You were added to Design" links here: the person's own teams are on their profile.
+  expect(resolveSettings('teams', own)).toEqual({ panel: 'profile', anchor: 'profile-teams' });
+  // Advanced always opened for everyone: the first part of it they still have.
+  expect(resolveSettings('advanced', own)).toEqual({ panel: 'tour' });
+  const approver = ids(person(['approve_sign_in_changes']));
+  expect(resolveSettings('advanced', approver)).toEqual({ panel: 'sign-in-list' });
+  // They can't open Connections, and the sync's controls are on the panel they do have.
+  expect(resolveSettings('cloudflare-access-sync', approver)).toEqual({ panel: 'sign-in-list' });
+  expect(resolveSettings('cloudflare-connectors', approver)).toEqual({ panel: 'sign-in-list' });
+});
+
+test('a sign-in return names its panel, and a fragment wins over it', () => {
+  const at = (u: string) => settingsTarget(new URL(u, 'http://x'));
+  expect(at('/settings')).toBe('');
+  expect(at('/settings?drive=connected')).toBe('drive');
+  expect(at('/settings?orgGoogle=failed')).toBe('org-calendar');
+  expect(at('/settings?google=retired')).toBe('calendar');
+  expect(at('/settings?google=retired#install-steps')).toBe('install-steps');
+});
+
+test('old Admin and Officers addresses lead to the Settings panels that replaced them', () => {
+  expect(normalizeHref('/admin')).toBe('/settings#accounts');
+  expect(normalizeHref('/admin#users')).toBe('/settings#accounts');
+  expect(normalizeHref('/admin/audit')).toBe('/settings#audit-log');
+  expect(normalizeHref('/admin?tab=tokens')).toBe('/settings#service-tokens');
+  expect(normalizeHref('/officers?tab=access')).toBe('/settings#accounts');
+  expect(normalizeHref('/officers?tab=access&new=1')).toBe('/settings?new=1#accounts');
+  expect(normalizeHref('/officers?tab=tokens&new=1')).toBe('/settings?new=1#service-tokens');
+  expect(normalizeHref('/officers?tab=audit')).toBe('/settings#audit-log');
+  // The tabs that stayed are left alone.
+  expect(normalizeHref('/officers?tab=invites')).toBe('/officers?tab=invites');
+  expect(normalizeHref('/officers?person=u1')).toBe('/officers?person=u1');
+});
