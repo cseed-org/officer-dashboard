@@ -448,7 +448,7 @@ deactivates and reactivates them, `edit_officers` edits them; acting on an owner
 Team and permission changes keep the person signed in; their next request carries a new
 `X-Perm-Version`. Deactivation ends their sessions.
 
-`GET/PUT /api/me/prefs` returns `{widgetLayout: [{id, size}], timezoneMode, timezone, effectiveTimezone}`. PUT accepts partial updates so widget and timezone preferences never overwrite each other. `timezoneMode` is `club` (the default), `auto`, or `manual`; `timezone` is the detected/manual IANA name, or an empty string for club fallback. Manual mode requires a valid zone. `effectiveTimezone` is read-only. Array order is
+`GET/PUT /api/me/prefs` returns `{widgetLayout: [{id, size}], timezoneMode, timezone, effectiveTimezone, sidebarWidth, dashboardTutorialSeen}`. `dashboardTutorialSeen` is whether they finished or skipped the current dashboard tour (`store.TourVersion`); an older tour doesn’t count. PUT accepts partial updates so widget and timezone preferences never overwrite each other. `timezoneMode` is `club` (the default), `auto`, or `manual`; `timezone` is the detected/manual IANA name, or an empty string for club fallback. Manual mode requires a valid zone. `effectiveTimezone` is read-only. Array order is
 widget order, IDs are unique (1–64 characters), maximum 50 widgets. Sizes are Home grid
 blocks, `W×H`: `1x1`, `2x1`, `1x2`, `2x2`, `4x1`, `4x2` (each widget supports a subset; see
 `web/src/ui/widgets/registry.ts`). V0.3 sizes `S`, `M`, `L` and the old `kpis` widget are still
@@ -840,7 +840,7 @@ row (seeded, bootstrap, created before V0.4) are never gated.
 sign-in page uses it when an invite link opens in a browser where someone else is
 signed in: it shows "Signed in as X" with a sign-out button instead of continuing as X.
 
-**Onboarding** is the first-login flow (welcome intro, five-stage intake, then the Home tour). `/api/me`
+**Onboarding** is the first-login flow (welcome intro, five-stage intake, then the dashboard tour). `/api/me`
 carries `onboarding` (step to resume, the account's name and `subteams`, `hasProfile`, `returning`,
 `startTerm`) or `null`. It is present for invitees and admin-created accounts until they finish,
 and for every account below the server's onboarding version (existing officers see it once).
