@@ -1,4 +1,3 @@
-import { effectiveTimezone } from '../../lib/timezone';
 import { flattenError } from 'zod';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, fieldErrors as apiFieldErrors, isStorageUnavailable } from '../../lib/api/client';
@@ -13,10 +12,13 @@ import {
   type DesignType,
   type LookupsResponse,
 } from '../../lib/contracts';
-import { TYPE_LABEL, URGENCY_LABEL } from '../../lib/design';
-import { bytes, eventMillis, fmtEventDate } from '../../lib/format';
+import { TYPE_LABEL } from '../../lib/design';
+import { bytes, eventMillis, fmtEventDate, plural } from '../../lib/format';
+import { DrawerBody, DrawerFoot, useDrawerForm } from '../components/Drawer';
+import { Fold, Folds } from '../components/Fold';
+import { Icon } from '../components/Icon';
 import { describe, Field } from '../components/kit';
-import { Async, errorMessage, Loading, Notice } from '../components/states';
+import { errorMessage, ErrorState, Loading, Notice } from '../components/states';
 import { usePresence } from '../../lib/live';
 import { RichText } from '../richtext/RichText';
 
@@ -34,10 +36,6 @@ interface FormState {
 
 const PROGRAM = '__program';
 const DRAFT_KEY = 'cseed-design-draft';
-const FIELD_ID: Record<string, string> = {
-  title: 'dr-title', type: 'dr-type', eventId: 'dr-link', program: 'dr-program', dueDate: 'dr-due', urgency: 'dr-urgency',
-  formats: 'dr-formats', brief: 'dr-brief', references: 'dr-refs', files: 'dr-files',
-};
 const FRIENDLY: Record<string, string> = {
   title: 'Give the request a short title.',
   brief: 'Describe what you need: the message, the audience and anything that must appear.',
@@ -90,70 +88,94 @@ const writeDraft = (userId: string, f: FormState | null) => {
   }
 };
 
+/** The person left a new request unsent: its text is not kept for the next one. */
+export const clearDraft = (userId: string) => writeDraft(userId, null);
+
 export interface Created {
   request: DesignRequestDetail;
   uploadFailed: number;
   storageOff: boolean;
 }
 
-/** New request (optionally prefilled from an event) or edit of an existing one. */
-export default function DesignRequestForm({
-  eventId,
-  userId,
-  editing,
-  onDone,
-  onCancel,
-}: {
-  userId: string;
-  eventId?: string | undefined;
-  editing?: DesignRequestDetail;
-  onDone: (r: Created) => void;
-  onCancel: () => void;
-}) {
-  if (eventId && !editing) return <FromEvent key={eventId} eventId={eventId} onDone={onDone} onCancel={onCancel} />;
-  return <Plain key={userId} userId={userId} editing={editing} onDone={onDone} onCancel={onCancel} />;
+type FormProps = { lookups: LookupsResponse; initial: FormState; editing?: DesignRequestDetail | undefined; note?: string; onDone: (r: Created) => void };
+
+/**
+ * A new request (optionally prefilled from an event) or, with `editId`, an existing one. Both
+ * live in the page's address (`?new=1`, `?edit=<id>`), so leaving always asks about unsaved text.
+ */
+export default function DesignRequestForm({ eventId, editId, userId, onDone }: { userId: string; eventId?: string | undefined; editId?: string | null; onDone: (r: Created) => void }) {
+  const lookups = useApi('lookups');
+  if (lookups.status === 'loading') return <Waiting label="Loading the form" />;
+  if (lookups.status === 'error') return <Failed error={lookups.error} onRetry={lookups.reload} />;
+  const common = { lookups: lookups.data, onDone };
+  if (editId) return <EditRequest key={editId} id={editId} {...common} />;
+  if (eventId) return <FromEvent key={eventId} eventId={eventId} {...common} />;
+  return <Form key={userId} draftOf={userId} initial={empty} {...common} />;
 }
 
-function Plain({ userId, editing, onDone, onCancel }: { userId: string; editing?: DesignRequestDetail | undefined; onDone: (r: Created) => void; onCancel: () => void }) {
-  const lookups = useApi('lookups');
-  return (
-    <Async state={lookups} loading={<Loading rows={8} label="Loading the form" />}>
-      {(l) => <Form userId={userId} lookups={l} editing={editing} persist={!editing} initial={editing ? fromRequest(editing) : readDraft(userId) ?? empty} onDone={onDone} onCancel={onCancel} />}
-    </Async>
-  );
-}
+const Waiting = ({ label }: { label: string }) => (
+  <DrawerBody>
+    <Loading rows={8} label={label} />
+  </DrawerBody>
+);
+const Failed = (props: { error: unknown; onRetry: () => void }) => (
+  <DrawerBody>
+    <ErrorState {...props} />
+  </DrawerBody>
+);
 
-function FromEvent({ eventId, onDone, onCancel }: { eventId: string; onDone: (r: Created) => void; onCancel: () => void }) {
-  const lookups = useApi('lookups');
-  const draft = useApi('designRequestDraftFromEvent', { params: { id: eventId } });
-  if (draft.status === 'loading' || lookups.status === 'loading') return <Loading rows={8} label="Preparing the request from the event" />;
-  if (lookups.status === 'error') return <Async state={lookups}>{() => null}</Async>;
-  if (draft.status === 'error') {
+type Loaded = Pick<FormProps, 'lookups' | 'onDone'>;
+
+function EditRequest({ id, ...common }: Loaded & { id: string }) {
+  const state = useApi('designRequestDetail', { params: { id } });
+  if (state.status === 'loading') return <Waiting label="Loading the request" />;
+  if (state.status === 'error') return <Failed error={state.error} onRetry={state.reload} />;
+  const r = state.data.request;
+  if (!r.permissions.canEdit)
     return (
-      <>
-        <Notice tone="attention">Couldn't prefill from that event: {errorMessage(draft.error)} Fill in the brief below.</Notice>
-        <Form lookups={lookups.data} initial={{ ...empty, link: eventId }} onDone={onDone} onCancel={onCancel} />
-      </>
+      <DrawerBody>
+        <Notice tone="attention">{r.stage === 'delivered' ? 'This request is delivered, so it can no longer be edited.' : 'Only the person who asked and owners can edit this request.'}</Notice>
+      </DrawerBody>
     );
-  }
-  return <Form lookups={lookups.data} initial={fromDraft(draft.data.draft)} onDone={onDone} onCancel={onCancel} />;
+  return <Form editing={r} initial={fromRequest(r)} {...common} />;
 }
 
-function Form({ userId = '', lookups, editing, initial, persist = false, onDone, onCancel }: { userId?: string; lookups: LookupsResponse; editing?: DesignRequestDetail | undefined; initial: FormState; persist?: boolean; onDone: (r: Created) => void; onCancel: () => void }) {
-  const [f, setF] = useState<FormState>(initial);
+function FromEvent({ eventId, ...common }: Loaded & { eventId: string }) {
+  const draft = useApi('designRequestDraftFromEvent', { params: { id: eventId } });
+  if (draft.status === 'loading') return <Waiting label="Preparing the request from the event" />;
+  if (draft.status === 'error') return <Form initial={{ ...empty, link: eventId }} note={`Couldn't prefill from that event: ${errorMessage(draft.error)} Fill in the brief below.`} {...common} />;
+  return <Form initial={fromDraft(draft.data.draft)} {...common} />;
+}
+
+/** `draftOf`: keep an unsent new request of this person across reloads and lost connections. */
+function Form({ draftOf, lookups, editing, initial, note, onDone }: FormProps & { draftOf?: string }) {
+  const [clean, setClean] = useState<FormState>(initial);
+  const [f, setF] = useState<FormState>(() => (draftOf && readDraft(draftOf)) || initial);
   const [files, setFiles] = useState<File[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  const summaryRef = useRef<HTMLDivElement>(null);
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setF((s) => ({ ...s, [k]: v }));
   const briefLive = usePresence(editing ? `design:${editing.id}` : null, 'brief');
   const refsLive = usePresence(editing ? `design:${editing.id}` : null, 'references');
 
-  // Keep an unsent new request across reloads and network failures (cleared on success).
+  const dirty = files.length > 0 || JSON.stringify(f) !== JSON.stringify(clean);
+  // Sending creates the request, so the form stays open and takes no typing until it is done.
+  const sending = !!busy && !editing;
+  const { close } = useDrawerForm(dirty, sending);
+
   useEffect(() => {
-    if (persist) writeDraft(userId, f);
-  }, [f, persist]);
+    if (draftOf) writeDraft(draftOf, f);
+  }, [f, draftOf]);
+
+  // After a refused save the first field with a mistake takes the focus (its section opens).
+  const form = useRef<HTMLFormElement>(null);
+  const [refused, setRefused] = useState(0);
+  useEffect(() => {
+    if (!refused) return;
+    const frame = requestAnimationFrame(() => requestAnimationFrame(() => form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()));
+    return () => cancelAnimationFrame(frame);
+  }, [refused]);
 
   // Newest first; an undated (tentative) event sorts by the first day of its range.
   const events = lookups.events.slice().sort((a, b) => (eventMillis(b) || 0) - (eventMillis(a) || 0));
@@ -178,11 +200,7 @@ function Form({ userId = '', lookups, editing, initial, persist = false, onDone,
 
   const showErrors = (e: Record<string, string>) => {
     setErrors(e);
-    requestAnimationFrame(() => {
-      const first = Object.keys(FIELD_ID).find((k) => e[k]);
-      if (first) document.getElementById(FIELD_ID[first]!)?.focus();
-      else summaryRef.current?.focus();
-    });
+    if (Object.keys(e).length) setRefused((n) => n + 1);
   };
 
   const save = async () => {
@@ -192,17 +210,16 @@ function Form({ userId = '', lookups, editing, initial, persist = false, onDone,
       const flat = flattenError(parsed.error).fieldErrors as Record<string, string[] | undefined>;
       const e: Record<string, string> = {};
       for (const k of Object.keys(flat)) if (flat[k]?.length) e[k] = FRIENDLY[k] ?? flat[k]![0]!;
-      if (f.link === PROGRAM && !f.program.trim()) e.program = 'Name the program, or choose "Not linked".';
+      if (f.link === PROGRAM && !f.program.trim()) e.program = 'Name the program, or choose None.';
       return showErrors(e);
     }
-    if (f.link === PROGRAM && !f.program.trim()) return showErrors({ program: 'Name the program, or choose "Not linked".' });
+    if (f.link === PROGRAM && !f.program.trim()) return showErrors({ program: 'Name the program, or choose None.' });
     setErrors({});
-    setBusy(editing ? 'Saving…' : 'Submitting…');
+    setBusy(editing ? 'Saving…' : 'Sending…');
     try {
       let { request } = editing ? await api('designRequestUpdate', { params: { id: editing.id }, body: parsed.data }) : await api('designRequestCreate', { body: parsed.data });
       briefLive?.saved(request.brief);
       refsLive?.saved(request.references ?? '');
-      if (persist) writeDraft(userId, null);
       let failed = 0;
       let storageOff = false;
       for (const [i, file] of files.entries()) {
@@ -221,7 +238,10 @@ function Form({ userId = '', lookups, editing, initial, persist = false, onDone,
           }
         }
       }
+      setClean(f);
+      setFiles([]);
       setBusy(null);
+      if (draftOf) writeDraft(draftOf, null);
       onDone({ request, uploadFailed: failed, storageOff });
     } catch (err) {
       setBusy(null);
@@ -231,116 +251,120 @@ function Form({ userId = '', lookups, editing, initial, persist = false, onDone,
     }
   };
 
-  const errCount = Object.keys(errors).length;
+  const inFold = !!(errors.references || errors.files);
+  const folded = [files.length > 0 && plural(files.length, 'file'), f.references.trim() && 'references added'].filter(Boolean).join(', ');
+  const said = failure ?? (Object.keys(errors).length ? 'Fix the highlighted fields, then try again.' : null);
 
   return (
     <form
-      class="form"
+      class="drawer-form"
+      ref={form}
       noValidate
       aria-busy={busy ? 'true' : undefined}
       data-design-form
       onSubmit={(e) => {
         e.preventDefault();
-        void save();
+        if (!busy) void save();
       }}
     >
-      <div ref={summaryRef} tabIndex={-1}>
-        {errCount > 0 && <Notice tone="negative">{errCount === 1 ? 'One field needs attention.' : `${errCount} fields need attention.`}</Notice>}
-        {failure && <Notice tone="negative">{failure}</Notice>}
-      </div>
-
-      <div class="grid-fields">
-        <Field id="dr-title" label="Title" error={errors.title} wide>
-          <input class="input" {...describe('dr-title', errors.title)} value={f.title} maxLength={200} placeholder="e.g. Venture night poster" onInput={(e) => set('title', e.currentTarget.value)} />
-        </Field>
-        <Field id="dr-type" label="Type" error={errors.type}>
-          <select class="select" {...describe('dr-type', errors.type)} value={f.type} onChange={(e) => set('type', e.currentTarget.value as DesignType)}>
-            {DESIGN_TYPES.map((t) => (
-              <option value={t} key={t}>
-                {TYPE_LABEL[t]}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field id="dr-link" label="Linked event or program" optional error={errors.eventId}>
-          <select class="select" {...describe('dr-link', errors.eventId)} value={f.link} onChange={(e) => set('link', e.currentTarget.value)}>
-            <option value="">Not linked</option>
-            {linkedMissing && editing?.event && <option value={f.link}>{editing.event.name}</option>}
-            {events.map((ev) => (
-              <option value={ev.id} key={ev.id}>
-                {ev.name} · {fmtEventDate(ev)}
-              </option>
-            ))}
-            <option value={PROGRAM}>A program (not an event)…</option>
-          </select>
-        </Field>
-        {f.link === PROGRAM && (
-          <Field id="dr-program" label="Program name" error={errors.program}>
-            <input class="input" {...describe('dr-program', errors.program)} value={f.program} maxLength={200} placeholder="e.g. Mentorship program" onInput={(e) => set('program', e.currentTarget.value)} />
+      <DrawerBody inert={sending}>
+        <div class="fields">
+          {note && <Notice tone="attention">{note}</Notice>}
+          <Field id="dr-title" label="Title" error={errors.title}>
+            <input class="input" {...describe('dr-title', errors.title)} value={f.title} maxLength={200} placeholder="Venture night poster" onInput={(e) => set('title', e.currentTarget.value)} />
           </Field>
-        )}
-        <Field id="dr-due" label="Due date" optional error={errors.dueDate} hint={`Date in ${effectiveTimezone()}. Leave a week for design and review.`}>
-          <input class="input" type="date" {...describe('dr-due', errors.dueDate, true)} value={f.dueDate} onInput={(e) => set('dueDate', e.currentTarget.value)} />
-        </Field>
-        <Field id="dr-urgency" label="Urgency" error={errors.urgency}>
-          <select class="select" {...describe('dr-urgency', errors.urgency)} value={f.urgency} onChange={(e) => set('urgency', e.currentTarget.value as 'normal' | 'high')}>
-            <option value="normal">{URGENCY_LABEL.normal}</option>
-            <option value="high">{URGENCY_LABEL.high}</option>
-          </select>
-        </Field>
-        <Field id="dr-formats" label="Sizes / formats" optional error={errors.formats} wide>
-          <input class="input" {...describe('dr-formats', errors.formats)} value={f.formats} maxLength={500} placeholder="e.g. A3 print PDF; 1080 × 1350 PNG" onInput={(e) => set('formats', e.currentTarget.value)} />
-        </Field>
-      </div>
-      <Field id="dr-brief" label="Brief" error={errors.brief} hint="The message, the audience, and anything that must appear (date, place, QR code, sponsors).">
-        <RichText {...describe('dr-brief', errors.brief, true)} value={f.brief} maxLength={4000} onChange={(v) => set('brief', v)} presence={briefLive} />
-      </Field>
-      <Field id="dr-refs" label="References" optional error={errors.references} hint="Templates, links or past work to follow.">
-        <RichText size="short" {...describe('dr-refs', errors.references, true)} value={f.references} maxLength={4000} onChange={(v) => set('references', v)} presence={refsLive} />
-      </Field>
-      <Field id="dr-files" label={editing ? 'Add reference files' : 'Attachments'} optional error={errors.files} hint={`Copy, logos or examples · PDF, PNG, JPEG, WebP or HEIC, up to ${bytes(ATTACHMENT_MAX_BYTES)} each`}>
-        <input
-          class="input"
-          type="file"
-          multiple
-          accept={ATTACHMENT_MIME_TYPES.join(',')}
-          {...describe('dr-files', errors.files, true)}
-          onChange={(e) => {
-            addFiles(e.currentTarget.files);
-            e.currentTarget.value = '';
-          }}
-        />
-      </Field>
-      {files.length > 0 && (
-        <ul class="files" aria-label="Files to upload">
-          {files.map((file, i) => (
-            <li key={`${file.name}-${file.size}`}>
-              <span class="file-name">{file.name}</span>
-              <span class="file-meta">{bytes(file.size)}</span>
-              <button type="button" class="linkish linkish--danger" onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label={`Remove ${file.name}`}>
-                remove
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <div class="form-actions">
-        <button type="submit" class="btn btn--primary" disabled={!!busy}>
-          {busy ?? (editing ? 'Save changes' : 'Submit design request')}
-        </button>
-        <button
-          type="button"
-          class="linkish"
-          onClick={() => {
-            if (persist) writeDraft(userId, null);
-            onCancel();
-          }}
-        >
+          <fieldset class="fieldset team-picker" id="dr-type">
+            <legend class="field-label">Type</legend>
+            <div class="team-chips">
+              {DESIGN_TYPES.map((t) => (
+                <label class="team-chip" key={t}>
+                  <input type="radio" name="dr-type" value={t} checked={f.type === t} onChange={() => set('type', t)} />
+                  {TYPE_LABEL[t]}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div class="fields-2">
+            <Field id="dr-link" label="Event or program" error={errors.eventId}>
+              <select class="select" {...describe('dr-link', errors.eventId)} value={f.link} onChange={(e) => set('link', e.currentTarget.value)}>
+                <option value="">None</option>
+                {linkedMissing && editing?.event && <option value={f.link}>{editing.event.name}</option>}
+                <option value={PROGRAM}>A program (not an event)…</option>
+                {events.map((ev) => (
+                  <option value={ev.id} key={ev.id}>
+                    {ev.name} · {fmtEventDate(ev)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field id="dr-due" label="Needed by" error={errors.dueDate} hint="Leave a week for design and review.">
+              <input class="input" type="date" {...describe('dr-due', errors.dueDate, true)} value={f.dueDate} onInput={(e) => set('dueDate', e.currentTarget.value)} />
+            </Field>
+          </div>
+          {f.link === PROGRAM && (
+            <Field id="dr-program" label="Program name" error={errors.program}>
+              <input class="input" {...describe('dr-program', errors.program)} value={f.program} maxLength={200} placeholder="Mentorship" onInput={(e) => set('program', e.currentTarget.value)} />
+            </Field>
+          )}
+          <Field id="dr-formats" label="Sizes" error={errors.formats}>
+            <input class="input" {...describe('dr-formats', errors.formats)} value={f.formats} maxLength={500} placeholder="A3 print PDF; 1080 × 1350 PNG" onInput={(e) => set('formats', e.currentTarget.value)} />
+          </Field>
+          <label class="check">
+            <input type="checkbox" id="dr-urgency" checked={f.urgency === 'high'} onChange={(e) => set('urgency', e.currentTarget.checked ? 'high' : 'normal')} />
+            High urgency: the date cannot move
+          </label>
+          <Field id="dr-brief" label="Brief" error={errors.brief} hint="The message, the audience, and anything that must appear (date, place, QR code, sponsors).">
+            <RichText handle="menu" {...describe('dr-brief', errors.brief, true)} value={f.brief} maxLength={4000} onChange={(v) => set('brief', v)} onAdopt={(v) => setClean((c) => ({ ...c, brief: v }))} presence={briefLive} />
+          </Field>
+          <Folds>
+            <Fold id="fold-refs" title="References and files" summary={folded || 'None yet'} openOn={inFold ? errors : null}>
+              <Field id="dr-refs" label="References" error={errors.references} hint="Templates, links or past work to follow.">
+                <RichText size="short" {...describe('dr-refs', errors.references, true)} value={f.references} maxLength={4000} onChange={(v) => set('references', v)} onAdopt={(v) => setClean((c) => ({ ...c, references: v }))} presence={refsLive} />
+              </Field>
+              <Field id="dr-files" label="Files" error={errors.files} hint={`Copy, logos or examples. PDF, PNG, JPEG, WebP or HEIC, up to ${bytes(ATTACHMENT_MAX_BYTES)} each.`}>
+                <span class="file-pick">
+                  <Icon name="upload" size={14} />
+                  <span>Choose files</span>
+                  <input
+                    type="file"
+                    multiple
+                    accept={ATTACHMENT_MIME_TYPES.join(',')}
+                    {...describe('dr-files', errors.files, true)}
+                    onChange={(e) => {
+                      addFiles(e.currentTarget.files);
+                      e.currentTarget.value = '';
+                    }}
+                  />
+                </span>
+              </Field>
+              {files.length > 0 && (
+                <ul class="files" aria-label="Files to upload">
+                  {files.map((file, i) => (
+                    <li key={`${file.name}-${file.size}`}>
+                      <span class="file-name">{file.name}</span>
+                      <span class="file-meta">{bytes(file.size)}</span>
+                      <button type="button" class="linkish linkish--danger" onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label={`Remove ${file.name}`}>
+                        Remove
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Fold>
+          </Folds>
+        </div>
+      </DrawerBody>
+      <DrawerFoot>
+        <p role="status" class={`drawer-foot-note${said ? ' notice notice--negative' : editing ? '' : ' is-draft'}`}>
+          {said ?? (editing ? '' : 'The design team gets it right away.')}
+        </p>
+        <button type="button" class="btn" onClick={close} disabled={sending}>
           Cancel
         </button>
-      </div>
+        <button type="submit" class="btn btn--primary" disabled={!!busy}>
+          {busy ?? (editing ? 'Save changes' : 'Send request')}
+        </button>
+      </DrawerFoot>
     </form>
   );
 }
-

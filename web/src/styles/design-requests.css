@@ -1,6 +1,5 @@
-/* Design requests page: the Kanban and brand empty-state rules from web/design/v03.css
-   (spec.md § "V0.3 additions"), with only the tokens they need. Imported by the Design page
-   alone. When v03.css moves into tokens.css/components.css wholesale, drop the duplicates here. */
+/* The Design page: its board, cards and request panel, and the brand empty state with the
+   tokens it needs. Imported by that page alone. */
 
 @font-face {font-family:'Playfair Display';src:url('/fonts/playfair-display.woff2') format('woff2');font-weight:400 900;font-style:normal;font-display:swap;}
 
@@ -24,222 +23,138 @@
   }
 }
 
-/* Detail drawer */
-.design-prose {margin:0;white-space:pre-wrap;overflow-wrap:anywhere;}
-.design-actions {display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
-.design-worker {display:grid;gap:12px;padding:14px;border:1px solid var(--line);border-radius:var(--radius-card);background:var(--sunken);}
-.design-upload {display:flex;flex-wrap:wrap;gap:8px;align-items:end;}
-.design-upload .field {flex:1 1 180px;}
-
 /* ───────────── Brand empty state (first-run only) ───────────── */
 .state--brand {padding:40px 24px;border:0;border-radius:var(--radius-card);background:var(--paper);color:var(--brand-ink);gap:12px;}
 .state--brand .state-title {font-family:var(--font-display);font-weight:400;font-size:24px;letter-spacing:-.01em;}
 .state--brand .state-body {color:var(--brand-ink-soft);}
 
-/* ───────────── V0.4 Design page: summary filters, upcoming events rail, clearer cards ─────────────
-   spec.md § "V0.4 Design page". Work register; the only brand touches are the Anonymous Pro
-   eyebrow over the rail and the --seed edge on events that still need a design. */
-
-/* Summary: counts that are also filters (aria-pressed chips), then a type select. */
-.design-summary {display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;}
-.design-filters {display:flex;flex-wrap:wrap;gap:6px;}
-.design-filter {display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:4px 12px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface);font:inherit;font-size:13px;color:var(--text);cursor:pointer;transition:border-color var(--dur-1) ease, background-color var(--dur-1) ease;}
-.design-filter:hover {border-color:var(--control);}
-.design-filter[aria-pressed='true'] {background:var(--text);border-color:var(--text);color:var(--bg);}
-.design-filter-n {font-variant-numeric:tabular-nums;font-weight:600;}
-.design-filter-n.is-alert {color:var(--negative);}
-.design-filter[aria-pressed='true'] .design-filter-n.is-alert {color:inherit;}
-.design-type {display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);}
-.design-type .select {min-height:32px;padding-top:4px;padding-bottom:4px;width:auto;}
-.design-meta {margin:0;}
-
-/* Upcoming events rail */
-.design-rail {display:grid;gap:10px;min-width:0;margin-bottom:12px;}
-.design-rail-head {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px;}
-.design-rail-title {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin:0;font-size:15px;font-weight:600;}
-.design-rail-title .brand-eyebrow {font-weight:400;color:var(--muted);}
-.design-rail-note {margin:0;font-size:13px;color:var(--muted);}
-.design-rail-note strong {color:var(--text);font-weight:600;}
-.design-rail-list {list-style:none;margin:0;padding:0 0 6px;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(232px, 264px);gap:10px;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:thin;}
-.design-rail-list:focus-visible {outline:2px solid var(--focus, var(--c-blue));outline-offset:3px;}
-.rail-event {position:relative;display:grid;grid-template-columns:44px minmax(0,1fr);grid-template-rows:auto auto 1fr auto;column-gap:12px;row-gap:6px;padding:12px 12px 12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface);scroll-snap-align:start;min-width:0;}
-.rail-event::before {content:'';position:absolute;left:-1px;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:transparent;}
-.rail-event[data-need='needs']::before {background:var(--seed, #f5e530);}
-.rail-date {grid-row:1 / span 3;display:grid;justify-items:center;align-content:start;padding:6px 0;border-radius:8px;background:var(--sunken);line-height:1.1;}
-.rail-date-mon {font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);}
-.rail-date-day {font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;}
-.rail-date-dow {font-size:11px;color:var(--muted);}
-.rail-title {margin:0;font-size:13px;font-weight:600;line-height:1.35;overflow-wrap:anywhere;}
-.rail-title a {color:inherit;}
-.rail-title a:hover {text-decoration:underline;}
-.rail-sub {margin:0;display:flex;flex-wrap:wrap;gap:2px 8px;font-size:12px;color:var(--muted);}
-.rail-status[data-status='draft'] {font-style:italic;}
-.rail-actions {grid-column:1 / -1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding-top:8px;border-top:1px solid var(--line);}
-.rail-actions .btn {min-height:30px;padding:3px 10px;font-size:12px;}
-.rail-actions .linkish {font-size:12px;color:var(--muted);}
-.rail-empty {margin:0;padding:14px 12px;border:1px dashed var(--line);border-radius:10px;font-size:13px;color:var(--muted);}
-
-/* Design indicator: dot + written state, never a filled capsule. */
-.design-need {display:inline;font-size:12px;font-weight:500;color:var(--text);}
-.design-need::before {content:'';display:inline-block;width:7px;height:7px;margin-right:6px;vertical-align:1px;border-radius:50%;background:var(--hue, var(--control));}
-.design-need[data-need='needs'] {--hue:var(--c-amber);}
-.design-need[data-need='requested'] {--hue:var(--c-blue);}
-.design-need[data-need='done'] {--hue:var(--c-green);}
-.design-need[data-need='not-needed'] {--hue:transparent;color:var(--muted);}
-.design-need[data-need='not-needed']::before {box-sizing:border-box;border:1.5px solid var(--control);}
-.design-need-sub {font-weight:400;color:var(--muted);}
-
-/* Cards (V0.4): due chip, urgency flag, event line with date, labelled actions trigger. */
-.kanban-card-top {display:flex;align-items:flex-start;gap:8px;}
-.kanban-card-top .kanban-card-title {flex:1;min-width:0;}
-.urgent-flag {flex:none;display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:var(--negative);text-transform:uppercase;letter-spacing:.04em;}
-.urgent-flag::before {content:'';width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-bottom:7px solid currentColor;}
-.due-chip {display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border:1px solid var(--line);border-radius:999px;font-size:12px;font-variant-numeric:tabular-nums;color:var(--text);white-space:nowrap;}
-.due-chip.is-soon {border-color:color-mix(in srgb, var(--c-amber) 55%, var(--line));color:var(--attention);}
-.due-chip.is-overdue {border-color:color-mix(in srgb, var(--negative) 55%, var(--line));color:var(--negative);font-weight:600;}
-.due-chip.is-none {color:var(--muted);border-style:dashed;}
-.kanban-event {margin:0;display:flex;align-items:center;gap:6px;min-width:0;font-size:12px;color:var(--muted);}
-.kanban-event a {color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
-.kanban-event a:hover {text-decoration:underline;}
-.kanban-event-when {flex:none;font-variant-numeric:tabular-nums;}
-.kanban-people .kanban-people-name {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.kanban-card.is-mine {box-shadow:inset 3px 0 0 var(--text);}
-.card-actions {display:inline-flex;align-items:center;gap:4px;min-height:30px;padding:3px 8px 3px 10px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface);font:inherit;font-size:12px;font-weight:500;color:var(--text);cursor:pointer;white-space:nowrap;}
-.card-actions:hover, .card-actions[aria-expanded='true'] {border-color:var(--control);background:var(--hover);}
-.card-actions-chev {font-size:10px;color:var(--muted);}
-/* Floating menus escape the board's horizontal scroller (fixed, placed by RowMenu). */
-.row-menu-list.is-floating {position:fixed;right:auto;top:auto;z-index:60;max-width:calc(100vw - 16px);}
-
-/* My work: one column of sections, nearest due first. */
-.mywork {display:grid;gap:20px;}
-.mywork-section {display:grid;gap:8px;}
-.mywork-head {display:flex;align-items:baseline;gap:10px;margin:0;font-size:14px;font-weight:600;}
-.mywork-head .kanban-count {font-weight:400;}
-.mywork-list {list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill, minmax(260px, 1fr));gap:10px;}
-.mywork-empty {margin:0;font-size:13px;color:var(--muted);}
-
-@media (max-width: 639px) {
-  .design-rail-list {grid-auto-columns:82%;margin:0 -16px;padding:0 16px 8px;scroll-padding:0 16px;scroll-snap-type:x mandatory;}
-  .design-filter {min-height:40px;}
-  .rail-actions .btn {min-height:40px;}
-  .card-actions {min-height:40px;padding:6px 12px;}
-  .design-type {width:100%;}
-  .design-type .select {flex:1;min-height:40px;}
-  .mywork-list {grid-template-columns:1fr;}
-}
-
-/* Keep labels and controls aligned even when one field has a hint. */
-[data-design-form] .grid-fields > .field {grid-template-rows:auto 44px;}
-[data-design-form] .grid-fields .input, [data-design-form] .grid-fields .select {height:44px;min-height:44px;}
-
-/* ───────────── V0.10 Design board: pipeline, This week, four lanes grouped by designer ─────────────
-   Approved mockup: web/design/mockups/v10/design-kanban/ (C layout, A phone, A+C Done).
-   Surfaces match the Home tiles (16px radius, hairline border, --block-shadow). */
-.design-page {--lane-radius:var(--block-radius, 16px);}
-.design-body {gap:16px;}
-[data-lane="todo"], [data-hue-lane="todo"] {--lane:var(--control);}
+/* ───────────── The Tidy Design page (tidy-spec.md § 14) ─────────────
+   The page, figures, toolbar, tables and pop-up come from tidy.css; here is what only Design has:
+   the week's row, the board and its cards, and the request panel. */
+.design-page {--tag:color-mix(in srgb, var(--hue, var(--control)) var(--tint), var(--surface));}
+[data-lane="todo"] {--lane:var(--control);}
 [data-lane="doing"] {--lane:var(--c-amber);}
 [data-lane="review"] {--lane:var(--c-violet);}
 [data-lane="done"] {--lane:var(--c-green);}
-:is(.board, .thisweek) [data-hue="blue"] {--hue:var(--c-blue);} :is(.board, .thisweek) [data-hue="violet"] {--hue:var(--c-violet);} :is(.board, .thisweek) [data-hue="amber"] {--hue:var(--c-amber);}
-:is(.board, .thisweek) [data-hue="teal"] {--hue:var(--c-teal);} :is(.board, .thisweek) [data-hue="coral"] {--hue:var(--c-coral);} :is(.board, .thisweek) [data-hue="green"] {--hue:var(--c-green);}
+.design-page [data-hue="blue"] {--hue:var(--c-blue);} .design-page [data-hue="violet"] {--hue:var(--c-violet);} .design-page [data-hue="amber"] {--hue:var(--c-amber);}
+.design-page [data-hue="teal"] {--hue:var(--c-teal);} .design-page [data-hue="coral"] {--hue:var(--c-coral);} .design-page [data-hue="green"] {--hue:var(--c-green);}
 
-/* Pipeline: the split across lanes, sized by count. */
-.pipeline {display:flex;gap:4px;min-width:0;height:34px;}
-.pipeline-seg {flex:1 1 0;min-width:84px;display:flex;align-items:center;gap:6px;padding:0 12px;border-radius:10px;font-size:12.5px;color:var(--text);white-space:nowrap;overflow:hidden;
-  background:color-mix(in srgb, var(--lane) 14%, var(--surface));border:1px solid color-mix(in srgb, var(--lane) 35%, var(--line));transition:flex-grow var(--dur-3) var(--ease-out);}
-.pipeline-seg b {font-size:15px;font-variant-numeric:tabular-nums;}
+/* Pieces a request shows everywhere */
+.type-chip {flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:var(--radius-control);color:var(--hue, var(--control));background:color-mix(in srgb, var(--hue, var(--control)) var(--tint), var(--surface));}
+.design-due {font-variant-numeric:tabular-nums;white-space:nowrap;}
+.design-due.is-soon {color:var(--attention);}
+.design-due.is-overdue {color:var(--negative);}
+.design-due.is-quiet {color:var(--muted);}
+.design-high {flex:none;font-size:12px;color:var(--negative);}
+.avatar-empty {flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border:1px dashed var(--control);border-radius:50%;font-size:11px;color:var(--muted);}
+.design-who {flex:none;display:inline-flex;margin-left:auto;}
 
-/* This week: the few requests that need attention. */
-.thisweek {display:grid;grid-template-columns:150px minmax(0, 1fr);gap:10px;align-items:stretch;min-width:0;}
-.thisweek-head {margin:0;display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;}
-.thisweek-empty {margin:0;align-self:center;font-size:13px;color:var(--muted);}
-.thisweek-list {list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill, minmax(220px, 1fr));gap:10px;min-width:0;}
-.thisweek-item {display:flex;align-items:center;gap:10px;height:100%;padding:10px 12px;border-radius:14px;border:1px solid var(--line);background:var(--surface);box-shadow:var(--block-shadow);color:inherit;text-decoration:none;min-width:0;
-  transition:transform var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out), border-color var(--dur-1) ease;}
-.thisweek-item:hover {border-color:color-mix(in srgb, var(--control) 50%, var(--line));transform:translateY(-1px);box-shadow:var(--overlay-shadow);}
-.thisweek-item:focus-visible {outline:2px solid var(--c-blue);outline-offset:2px;}
-.thisweek-main {flex:1;min-width:0;display:grid;gap:4px;justify-items:start;}
-.thisweek-title {font-size:13px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+/* Due this week: one row of up to four */
+.thisweek {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 16px;min-width:0;}
+.thisweek-head {margin:0;font-size:13px;font-weight:500;}
+.thisweek-list {position:relative;list-style:none;display:grid;grid-template-columns:repeat(4, minmax(0,1fr));gap:8px;min-width:0;margin:0;padding:0;}
+.thisweek-item {display:flex;align-items:center;gap:8px;height:36px;padding:0 12px 0 5px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface);color:inherit;font-size:13px;text-decoration:none;transition:border-color var(--dur-1) ease;}
+.thisweek-item:hover {border-color:var(--control);}
+.thisweek-title {flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.thisweek-item .design-due {flex:none;font-size:12px;}
+@media (max-width:1340px) {.thisweek {grid-template-columns:minmax(0,1fr);}}
 
-/* Toolbar: new request, filters, view switch. */
-.design-toolbar {display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;}
-.design-toolbar .design-filters {flex:1;align-items:center;}
-.design-toolbar .btn--primary {gap:6px;}
-.design-filter {border-radius:999px;white-space:nowrap;flex:none;}
-.design-type {flex:none;}
-.design-type .select {border-radius:999px;}
+/* Toolbar: the filters stay together; the view switch sits at the right. */
+.design-filters {display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;}
+.tools .tools-pick {width:auto;max-width:190px;}
+.tools .tools-pick, .design-detail :is(.design-worker,.design-upload) .select {appearance:none;padding:0 28px 0 10px;text-overflow:ellipsis;background-image:linear-gradient(45deg, transparent 43%, var(--muted) 43% 60%, transparent 60%), linear-gradient(-45deg, transparent 43%, var(--muted) 43% 60%, transparent 60%);background-position:right 14px center, right 9px center;background-size:5px 5px;background-repeat:no-repeat;}
+.tools .tools-pick[data-filter-set] {border-color:var(--text);font-weight:500;}
+.tools-clear {font-size:13px;}
+.design-views {margin-left:auto;}
+/* With less room the filters take their own row, under the search and the view switch. */
+@media (max-width:1340px) {.tools .design-filters {order:1;flex:1 0 100%;}}
+.design-none {display:grid;justify-items:center;gap:12px;padding:48px 16px;color:var(--muted);}
+.design-none p {margin:0;}
 
 /* Lanes. Every lane spans the board's height, so a card dragged straight across from low in a
    tall lane still lands on a drop target (the V0.10 drag regression). */
 .board {position:relative;min-width:0;container-type:inline-size;container-name:board;}
 .board-tabs {display:none;}
-.board-lanes {display:grid;grid-template-columns:repeat(4, minmax(232px, 1fr));gap:14px;align-items:stretch;overflow-x:auto;padding-bottom:4px;}
-.lane {position:relative;display:flex;flex-direction:column;gap:10px;min-width:0;min-height:280px;padding:10px;border-radius:var(--lane-radius);background:var(--sunken);border:1px solid var(--line);
-  transition:opacity var(--dur-2) ease, border-color var(--dur-1) ease, background-color var(--dur-1) ease;}
-.lane-head {position:relative;display:flex;align-items:center;gap:8px;padding:2px 4px;min-height:28px;}
-.lane-dot {flex:none;width:10px;height:10px;border-radius:50%;background:var(--lane);}
-.lane-name {flex:1;margin:0;font-size:13.5px;font-weight:600;}
+.board-lanes {display:grid;grid-template-columns:repeat(4, minmax(0,1fr));align-items:stretch;gap:12px;}
+.lane {position:relative;display:flex;flex-direction:column;min-width:0;min-height:160px;padding:4px 8px 8px;border-radius:var(--radius-card);background:var(--sunken);outline:2px dashed transparent;outline-offset:-2px;
+  transition:opacity var(--dur-2) ease, background-color var(--dur-1) ease;}
+.lane-head {position:relative;display:flex;align-items:center;gap:8px;height:32px;padding:0 4px;}
+.lane-dot {flex:none;width:7px;height:7px;border-radius:50%;background:var(--lane);}
+.lane-name {flex:1;margin:0;font-size:13px;font-weight:600;}
 .lane-count {font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;}
-.lane.is-target {border:2px dashed color-mix(in srgb, var(--lane) 60%, var(--line));padding:9px;background:color-mix(in srgb, var(--lane) 6%, var(--sunken));}
+.lane.is-target {outline-color:color-mix(in srgb, var(--lane) 60%, var(--line));background:color-mix(in srgb, var(--lane) 6%, var(--sunken));}
 .lane.is-over {background:color-mix(in srgb, var(--lane) 12%, var(--sunken));}
 .lane.is-unavailable {opacity:.5;}
-.lane-refusal {margin:0;padding:6px 8px;border:1px dashed var(--line);border-radius:10px;font-size:12px;color:var(--muted);text-align:center;}
-.lane-group {display:grid;gap:8px;}
-.lane-group-head {margin:0;display:flex;align-items:center;gap:6px;padding:0 4px;font-size:12px;color:var(--muted);}
-.lane-group-name {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.lane-group-n {font-variant-numeric:tabular-nums;}
-.lane-more {align-self:center;font-size:12px;color:var(--muted);}
-.kanban-list {list-style:none;margin:0;padding:0;display:grid;gap:8px;}
-.kanban-drop {height:64px;flex:none;border:2px dashed color-mix(in srgb, var(--lane) 60%, var(--line));border-radius:12px;background:color-mix(in srgb, var(--lane) 8%, transparent);}
-.kanban-empty {margin:0;padding:16px 8px;border:1px dashed var(--line);border-radius:12px;text-align:center;font-size:12px;color:var(--muted);}
+.lane-refusal, .lane-empty {margin:0;padding:8px 4px;font-size:12px;color:var(--muted);}
+.lane-more {justify-self:center;align-self:center;margin-top:8px;font-size:12px;color:var(--muted);}
+.kanban-list {list-style:none;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:0;padding:0;}
+/* Four lanes get too narrow to read, so they go two by two and every lane stays on screen. Keyed
+   to the board, not the window, as the sidebar's width varies. */
+@container board (max-width:739px) {.board-lanes {grid-template-columns:repeat(2, minmax(0,1fr));}}
 
-/* Cards */
-.kanban-card {position:relative;display:grid;gap:8px;padding:12px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-card);box-shadow:var(--block-shadow);min-width:0;
-  transition:border-color var(--dur-1) ease, box-shadow var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out);}
-.kanban-card:hover {border-color:color-mix(in srgb, var(--control) 50%, var(--line));}
-@media (hover: hover) {.kanban-card:hover {transform:translateY(-1px);box-shadow:var(--overlay-shadow);}}
-.kanban-card[data-movable=true] {cursor:grab;}
-.kanban-card:focus-visible {outline:2px solid var(--c-blue);outline-offset:2px;}
-.kanban-card.is-dragging {cursor:grabbing;transform:rotate(-2deg) scale(1.03);box-shadow:0 24px 48px -16px rgb(0 0 0 / .35);border-color:var(--control);z-index:2;}
-.board[data-dragging] .kanban-card:not(.is-dragging) {transform:none;}
-.kanban-card.is-mine {box-shadow:inset 3px 0 0 var(--text), var(--block-shadow);}
-.kanban-card-top {display:flex;align-items:flex-start;gap:8px;}
-.kanban-card-title {flex:1;min-width:0;margin:0;font-size:13.5px;font-weight:600;line-height:1.3;overflow-wrap:anywhere;}
+/* Cards: three lines */
+.kanban-card {position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:8px 8px 8px 10px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface);cursor:pointer;
+  transition:border-color var(--dur-1) ease, transform var(--dur-2) var(--ease-out);}
+.kanban-card:hover {border-color:var(--control);}
+.kanban-card:focus-visible {outline:2px solid var(--text);outline-offset:2px;}
+.kanban-card.is-dragging {cursor:grabbing;transform:rotate(-1.5deg) scale(1.02);box-shadow:var(--overlay-shadow);border-color:var(--control);z-index:2;}
+.kanban-card-top {position:relative;display:flex;align-items:center;gap:8px;min-height:24px;}
+.kanban-card-title {flex:1;min-width:0;margin:0;overflow:hidden;font-size:13px;font-weight:500;white-space:nowrap;text-overflow:ellipsis;}
 .kanban-card-title a {color:inherit;text-decoration:none;}
-.kanban-card-title a:hover {text-decoration:underline;}
-.type-chip {flex:none;display:inline-grid;place-items:center;width:26px;height:26px;border-radius:8px;color:var(--hue, var(--control));background:color-mix(in srgb, var(--hue, var(--control)) var(--tint), var(--surface));}
-.thisweek-item .type-chip {--hue:inherit;}
-.kanban-card-meta {display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;color:var(--muted);}
-.kanban-event svg {flex:none;}
-.approval-chip {display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;font-size:12px;font-weight:600;color:var(--c-violet);
-  border:1px solid color-mix(in srgb, var(--c-violet) 40%, var(--line));background:color-mix(in srgb, var(--c-violet) 8%, var(--surface));white-space:nowrap;}
-.due-chip {min-height:22px;}
-.due-chip.is-soon {background:color-mix(in srgb, var(--c-amber) 8%, var(--surface));}
-.due-chip.is-overdue {background:color-mix(in srgb, var(--negative) 7%, var(--surface));}
-.due-chip.is-done {color:var(--positive);}
-.kanban-card-foot {display:flex;align-items:center;gap:6px;min-height:30px;}
-.kanban-from {flex:1;min-width:0;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.avatar-empty {flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;font-size:11px;font-weight:600;color:var(--muted);background:var(--sunken);border:1px dashed var(--control);}
-.lane-group-head .avatar-empty {width:18px;height:18px;font-size:10px;}
-.kanban-card .row-menu-btn {width:30px;height:30px;}
-.design-drag-handle {flex:none;display:inline-grid;place-items:center;width:28px;height:28px;margin:-4px -6px 0 0;padding:0;border:0;border-radius:8px;background:none;color:var(--muted);cursor:grab;opacity:.55;transition:opacity var(--dur-1) ease, background-color var(--dur-1) ease;}
-.kanban-card:hover .design-drag-handle, .design-drag-handle:focus-visible {opacity:1;}
-.design-drag-handle:hover {background:var(--hover);}
+.kanban-card-title a:hover {text-decoration:underline;text-underline-offset:3px;}
+.kanban-card .row-menu-btn {width:24px;height:24px;font-size:16px;}
+.kanban-event {margin:0;overflow:hidden;font-size:12px;line-height:18px;white-space:nowrap;text-overflow:ellipsis;}
+.kanban-event a {color:inherit;text-decoration:none;}
+.kanban-event a:hover {text-decoration:underline;text-underline-offset:3px;}
+.kanban-from {color:var(--muted);}
+.kanban-card-foot {display:flex;align-items:center;gap:8px;min-height:24px;font-size:12px;}
+.kanban-card-meta {display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden;white-space:nowrap;}
+.approval-chip {color:var(--muted);}
+.kanban-comments + .design-who {margin-left:0;}
+.kanban-comments {flex:none;margin-left:auto;display:inline-flex;align-items:center;gap:3px;color:var(--muted);font-variant-numeric:tabular-nums;}
+.kanban-trouble {margin:0;font-size:12px;color:var(--attention);}
+.lane[data-lane="done"] .design-due {color:var(--muted);}
+/* The drag handle: always there for touch. A mouse drags the whole card, so it shows on hover. */
+.design-drag-handle {flex:none;display:inline-grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:var(--radius-control);background:var(--surface);color:var(--muted);cursor:grab;}
+.design-drag-handle:hover {background:var(--hover);color:var(--text);}
+@media (hover:hover) and (pointer:fine) {
+  .design-drag-handle {position:absolute;right:26px;top:0;opacity:0;}
+  .kanban-card:hover .design-drag-handle, .kanban-card:focus-visible .design-drag-handle, .design-drag-handle:focus-visible {opacity:1;}
+}
+/* Floating menus escape the board and the tables (fixed, placed by RowMenu). */
+.row-menu-list.is-floating {position:fixed;right:auto;top:auto;z-index:60;max-width:calc(100vw - 16px);}
 
-/* Done: a small gallery of delivered work. */
-.shipped-grid {grid-template-columns:repeat(auto-fill, minmax(170px, 1fr));}
-.kanban-card--shipped {grid-template-columns:52px minmax(0, 1fr);grid-template-rows:auto 1fr;column-gap:10px;row-gap:4px;padding:8px;}
-.kanban-card--shipped .shipped-thumb {grid-row:1 / span 2;height:52px;}
-.shipped-thumb {display:grid;place-items:center;height:64px;border-radius:8px;color:var(--hue);
-  background:linear-gradient(135deg, color-mix(in srgb, var(--hue) 22%, var(--surface)), color-mix(in srgb, var(--brand) 22%, var(--surface)));}
-.shipped-row {display:flex;align-items:flex-start;gap:4px;}
-.kanban-card--shipped .kanban-card-title {font-size:12.5px;}
-.shipped-foot {display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0;}
-.shipped-when {flex:1 1 100%;font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.kanban-card--shipped .dlink {width:24px;height:24px;}
-.kanban-card--shipped .row-menu {margin-left:auto;}
-.kanban-card--shipped .row-menu-btn {width:26px;height:26px;}
+/* Tables */
+.design-name {display:flex;align-items:center;gap:8px;min-width:0;}
+.design-name .cell-title {min-width:0;}
+.design-name-text {min-width:0;overflow:hidden;text-overflow:ellipsis;}
+.design-page .tt .row-menu-btn {width:28px;height:28px;}
+.design-page .tt td:has(> .row-menu) {overflow:visible;padding-inline:8px;text-align:right;}
+/* My work: the column names once, then each group under its heading. */
+.design-mine .tt th {border-bottom:0;}
+.design-group .tt thead th {height:0;padding-block:0;font-size:0;line-height:0;}
+.design-group-head {margin:0;font-size:13px;}
+.design-group-head button {display:flex;align-items:center;gap:8px;width:100%;height:36px;padding:0 10px;border:0;border-bottom:1px solid var(--line);background:var(--sunken);color:var(--text);font:inherit;font-weight:500;text-align:left;cursor:pointer;}
+.design-group-head .icon {flex:none;color:var(--muted);transition:transform var(--dur-2) var(--ease-out);}
+.design-group-head [aria-expanded="false"] .icon {transform:rotate(-90deg);}
+.design-group-head button:focus-visible {outline-offset:-2px;}
+.design-group-n {font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums;}
+.design-group-empty {margin:0;padding:10px;font-size:13px;color:var(--muted);border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);}
+
+/* Upcoming events */
+.design-up {gap:4px;margin-top:8px;}
+.design-up .tidy-h {padding:0 10px;}
+.design-up > .tidy-note {padding:0 10px;}
+.design-up-note {margin-left:8px;font-size:12px;font-weight:400;color:var(--muted);}
+.design-up-do {display:inline-flex;align-items:center;justify-content:flex-end;gap:4px;}
+.design-up-do .btn--small {min-height:26px;padding-block:0;}
+.design-up-gap {width:28px;}
+.design-up .tt td.num {overflow:visible;padding-right:8px;}
+/* A dot and the written state, never a filled capsule. */
+.design-need::before {content:'';display:inline-block;width:7px;height:7px;margin-right:6px;vertical-align:1px;border-radius:50%;background:var(--hue, var(--control));}
+.design-need[data-need="needs-design"] {--hue:var(--c-amber);}
+.design-need[data-need="requested"] {--hue:var(--c-blue);}
+.design-need[data-need="done"] {--hue:var(--c-green);}
 
 /* Done moment: a short burst on the lane head and a toast with Undo. */
 .confetti {position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none;}
@@ -276,77 +191,103 @@
 .dlinks--full .dlink {white-space:nowrap;}
 .dlink-sub {font-size:12px;font-weight:400;color:var(--muted);}
 
-/* Detail: lane steps, design links and the next step. */
+/* The request panel */
+.design-title {display:flex;align-items:center;gap:12px;min-width:0;}
+.design-title > .type-chip {width:32px;height:32px;}
+.design-title > :last-child {min-width:0;overflow-wrap:anywhere;}
+.design-title-sub {display:block;font-size:13px;font-weight:400;letter-spacing:0;color:var(--muted);}
+.design-detail {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;}
+.design-detail > section {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;}
+.design-detail .dlink.is-off {border-style:solid;}
 .lane-steps {display:grid;grid-template-columns:repeat(4, 1fr);gap:4px;}
-.lane-step {display:grid;gap:4px;font-size:11.5px;color:var(--muted);}
-.lane-step i {display:block;height:6px;border-radius:4px;background:var(--line);}
+.lane-step {display:grid;gap:8px;font-size:12px;color:var(--muted);}
+.lane-step i {display:block;height:3px;background:var(--line);}
 .lane-step.is-done i {background:var(--lane);}
-.lane-step.is-current {color:var(--text);font-weight:600;}
-.design-links-row {display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
-.design-next {margin-left:auto;}
+.lane-step.is-current {color:var(--text);font-weight:500;}
+.design-next-row {display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
+.design-approval {margin:0;font-size:13px;}
+.design-approval.is-approved {color:var(--muted);}
+.design-worker {display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 12px;}
+.design-worker-fields {display:grid;grid-template-columns:repeat(auto-fit, minmax(0,1fr));grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:12px;flex:1 1 380px;min-width:0;}
+.design-worker > :not(.design-worker-fields, .btn) {flex:0 0 100%;}
+.design-detail :is(.design-worker,.design-upload) :is(.input,.select) {height:var(--ctl-form);min-height:var(--ctl-form);padding-block:0;font-size:13px;}
+.design-worker .field-label {font-weight:500;}
+.design-facts {display:grid;margin:0;font-size:13px;}
+.design-facts > div {display:grid;grid-template-columns:132px minmax(0,1fr);align-items:baseline;gap:12px;padding:8px 0;border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);}
+.design-facts dt {color:var(--muted);}
+.design-facts dd {margin:0;overflow-wrap:anywhere;}
+.design-facts .design-high {margin-left:6px;}
+.design-trouble {color:var(--attention);}
+.design-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:-4px;}
+.design-files {display:grid;margin:0;padding:0;list-style:none;font-size:13px;}
+.design-files li {display:flex;align-items:center;gap:8px;min-height:36px;border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);}
+.design-files .icon {flex:none;color:var(--muted);}
+.design-files .file-name {flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.design-files .file-meta {flex:none;max-width:60%;overflow:hidden;font-size:12px;color:var(--muted);white-space:nowrap;text-overflow:ellipsis;}
+.design-upload {display:grid;gap:6px;}
+.design-upload-row {display:flex;flex-wrap:wrap;gap:8px;}
+.design-upload .select {width:auto;}
+.design-upload .file-pick {font-size:13px;}
+.design-comment {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px;}
 
-/* Tablet: lanes scroll sideways inside the board; the page never does. */
-@media (max-width: 1099px) {
-  .thisweek {grid-template-columns:1fr;}
-  .thisweek-list {grid-template-columns:repeat(auto-fill, minmax(200px, 1fr));}
-}
+@media (max-width:767px) {
+  .thisweek-list {grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:76%;margin:0 -16px;padding:0 16px;overflow-x:auto;scroll-snap-type:x proximity;scroll-padding:0 16px;scrollbar-width:none;}
+  .thisweek-list > li {scroll-snap-align:start;}
+  .thisweek-item {height:44px;padding-left:8px;}
+  .design-filters .segmented {display:flex;flex:1 0 100%;}
+  .design-filters .segment {flex:1;padding:0 4px;}
+  .tools .tools-pick {flex:1;max-width:none;font-size:16px;}
+  .design-views {display:flex;flex:1 0 100%;order:2;margin-left:0;}
+  .design-views .segment {flex:1;}
 
-/* Phones (A): stage tabs show one lane; the detail is a bottom sheet. Pipeline and This week
-   stay on wider screens (the summary tiles already carry the totals). */
-/* When the board is narrower than four lanes (4 x 232 + 3 x 14 = 970px), a 2 x 2 grid keeps every
-   lane, Done included, on screen. Keyed to the board, not the viewport, as the sidebar width varies. */
-@container board (max-width: 969px) {
-  .board-lanes {grid-template-columns:repeat(2, minmax(0, 1fr));overflow-x:visible;}
-}
-@media (max-width: 639px) {
-  .pipeline, .thisweek {display:none;}
-  .design-toolbar .design-filters {order:3;flex-basis:100%;overflow-x:auto;flex-wrap:nowrap;padding-bottom:2px;}
-  .design-toolbar .segmented {margin-left:auto;}
-  .board-tabs {position:relative;display:grid;grid-template-columns:repeat(4, 1fr);gap:4px;margin-bottom:12px;padding:3px;border-radius:12px;background:var(--sunken);border:1px solid var(--line);}
-  .board-tab {position:relative;display:grid;justify-items:center;gap:0;min-height:48px;padding:6px 0;border:0;border-radius:9px;background:none;font:inherit;font-size:12.5px;color:var(--muted);cursor:pointer;}
-  .board-tab b {font-size:16px;color:var(--text);font-variant-numeric:tabular-nums;}
-  .board-tab[aria-selected="true"] {background:var(--surface);box-shadow:var(--block-shadow);color:var(--text);font-weight:600;}
+  /* One lane at a time. Its switch stays under the top bar, so the next lane is in reach (and a
+     drop target for the drag handle) however far the cards have scrolled. */
+  .board-tabs {position:sticky;top:60px;z-index:20;display:grid;grid-template-columns:repeat(4, 1fr);gap:2px;margin-bottom:8px;padding:2px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--sunken);}
+  .board-tab {position:relative;min-height:40px;padding:0 4px;border:0;border-radius:6px;background:none;font:inherit;font-size:13px;color:var(--muted);cursor:pointer;}
+  .board-tab-n {margin-left:3px;font-size:12px;font-variant-numeric:tabular-nums;}
+  .board-tab[aria-selected="true"] {background:var(--surface);color:var(--text);font-weight:600;}
   .board-tab.is-target {outline:2px dashed color-mix(in srgb, var(--lane) 60%, var(--line));outline-offset:-2px;}
   .board-tab.is-over {background:color-mix(in srgb, var(--lane) 14%, var(--surface));}
   .board-tab.is-unavailable {opacity:.45;}
-  .board-lanes {display:block;overflow:visible;}
-  .lane {display:none;min-height:0;padding:0;border:0;background:none;}
+  .board .board-lanes {display:block;}
+  .lane {display:none;min-height:0;padding:8px;}
   .lane[data-active="true"] {display:flex;}
-  .lane.is-target {padding:0;border:0;background:none;}
+  .lane.is-target {background:var(--sunken);outline-color:transparent;}
   .lane-head {display:none;}
-  .kanban-card {padding:14px;}
-  .kanban-card .row-menu-btn {width:40px;height:40px;}
-  .design-drag-handle {width:40px;height:40px;opacity:1;}
-  .dlink {width:36px;height:36px;}
-  .design-filter {min-height:40px;}
-  /* Bottom sheet */
-  #design-detail.drawer:not(.drawer--page) {margin:auto 0 0;width:100vw;height:auto;max-height:90dvh;border:0;border-radius:20px 20px 0 0;box-shadow:0 -20px 40px -20px rgb(0 0 0 / .4);}
-  #design-detail.drawer:not(.drawer--page)[open] {animation:sheet-in var(--dur-3) var(--ease-out);}
-  #design-detail:not(.drawer--page) .drawer-inner {max-height:90dvh;}
-  #design-detail:not(.drawer--page) .drawer-inner::before {content:'';display:block;width:40px;height:5px;margin:8px auto 0;border-radius:3px;background:var(--line);}
-  #design-detail:not(.drawer--page) .drawer-head {padding-top:10px;}
-  .design-next {flex:1 1 100%;margin-left:0;min-height:44px;justify-content:center;}
-  .dlinks--full {width:100%;}
-  .dlinks--full .dlink-wrap {flex:1 1 100%;min-width:0;}
+  /* Scrolled to, a card stops below the top bar and the switch. */
+  .kanban-card {padding:10px 4px 10px 12px;scroll-margin-top:120px;}
+  .kanban-card-title {font-size:14px;}
+  .kanban-card .row-menu-btn, .design-drag-handle {width:40px;height:40px;margin-block:-8px;}
+  .kanban-card-foot {padding-right:8px;}
+
+  .design-group-head button {height:40px;padding-inline:8px;}
+  .design-group-empty {padding-inline:0;}
+  .design-page .tt .type-chip {width:32px;height:32px;}
+  .design-page .tt td.tt-name {grid-template-columns:minmax(0,1fr);}
+  .design-page .tt .tt-name:has(.type-chip) .tt-line {padding-left:40px;}
+  .design-page .tt .tt-name:has(.type-chip) .design-name {margin-bottom:-14px;}
+  .design-page .tt .tt-name:has(.type-chip) .design-name > :not(.type-chip) {transform:translateY(-7px);}
+  .design-up .tidy-h, .design-up > .tidy-note {padding:0;}
+  .design-up .tt td.tt-phone-figure {grid-row:1 / 3;}
+  .design-up-do .btn--small, .design-up-do .linkish {min-height:36px;}
+  .design-up .tt .row-menu-btn {width:40px;height:40px;}
+  .design-up-gap {display:none;}
+
+  .design-next-row > .btn {min-height:44px;flex:1 1 40%;}
+  .dlinks--full {flex:1 0 100%;}
+  .dlinks--full .dlink-wrap {flex:1 1 0;min-width:0;}
   .dlinks--full .dlink {width:100%;min-height:44px;justify-content:center;}
-  .design-type {width:auto;}
-  .design-type .select {flex:none;}
+  .dlinks--full .dlink-sub {display:none;}
+  .design-detail :is(.design-worker,.design-upload) :is(.input,.select) {font-size:16px;}
+  .design-worker-fields {grid-auto-flow:row;grid-template-columns:1fr 1fr;}
+  .design-worker-fields > :nth-child(3) {grid-column:1 / -1;}
+  .design-worker > .btn {width:100%;min-height:44px;}
+  .design-actions .btn {min-height:40px;}
+  .design-facts > div {grid-template-columns:104px minmax(0,1fr);}
+  .design-comment {grid-template-columns:minmax(0,1fr);}
+  .design-comment .btn {min-height:44px;}
 }
-@keyframes sheet-in {from {transform:translateY(40px);opacity:.6;} to {transform:none;opacity:1;}}
-@supports (transition-behavior: allow-discrete) {
-  @media (max-width: 639px) {#design-detail.drawer:not([open]) {transform:translateY(100%);}}
-}
-@media (prefers-reduced-motion: reduce) {
+@media (prefers-reduced-motion:reduce) {
   .confetti {display:none;}
-  .kanban-card, .kanban-card.is-dragging, .thisweek-item, .dlink, .pipeline-seg {transition:none;transform:none;}
-  #design-detail.drawer[open] {animation:none;}
+  .kanban-card, .kanban-card.is-dragging, .dlink {transition:none;transform:none;}
 }
-/* List view helpers (designer + due cells). */
-.kanban-due.is-soon {color:var(--attention);}
-.kanban-due.is-overdue {color:var(--negative);font-weight:500;}
-.kanban-people {display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text);min-width:0;}
-.kanban-unassigned {font-size:12px;color:var(--muted);}
-.mywork-head .kanban-count {font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;}
-/* The Done moment inside the request detail (approval or an owner delivery). */
-.done-moment {position:relative;display:flex;align-items:center;gap:10px;overflow:visible;}
-.done-moment .confetti {left:24px;}
