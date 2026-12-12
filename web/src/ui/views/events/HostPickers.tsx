@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import type { LookupsResponse } from '../../../lib/contracts';
+import { Icon } from '../../components/Icon';
 import { Avatar } from '../../components/people';
 
 type Host = LookupsResponse['hosts'][number];
@@ -8,7 +9,7 @@ type Host = LookupsResponse['hosts'][number];
 const FACES = 4;
 
 /**
- * Host officers (optional): a field showing the picked officers as avatars that opens a
+ * Co-hosts (optional): a field showing the picked officers, faces and names, that opens a
  * searchable list (a popover, a bottom sheet on phones). The list shows the officers on the
  * host teams, or everyone when no team is chosen or "Show all officers" is on; picked
  * officers always show. The lead is always a host, so their row stays checked and locked.
@@ -112,7 +113,7 @@ export function OfficerPicker({
   return (
     <div class={`field officer-pick${error ? ' field--error' : ''}${open ? ' is-open' : ''}`} data-officer-picker>
       <span class="field-label" id={`${id}-label`}>
-        Host officers<span class="field-optional"> (optional)</span>
+        Co-hosts
       </span>
       <button
         ref={btn}
@@ -143,6 +144,7 @@ export function OfficerPicker({
               <Avatar key={h.id} name={h.name} id={h.id} src={h.avatarUrl} />
             ))}
             {picked.length > FACES && <span class="officer-pick-more">+{picked.length - FACES}</span>}
+            <span class="officer-pick-names">{names}</span>
           </span>
         ) : (
           <span class="officer-pick-empty" aria-hidden="true">
@@ -153,7 +155,7 @@ export function OfficerPicker({
           {picked.length ? `${picked.length} picked: ${names}` : 'none picked'}
         </span>
         <span class="officer-pick-chev" aria-hidden="true">
-          ▾
+          <Icon name="chevronDown" size={12} />
         </span>
       </button>
       {error && (
@@ -164,7 +166,7 @@ export function OfficerPicker({
       {open && (
         <>
           <div class="officer-pick-scrim" aria-hidden="true" ref={scrim} onClick={close} />
-          <div class="officer-pick-pop" id={`${id}-pop`} role="dialog" aria-label="Host officers" 
+          <div class="officer-pick-pop" id={`${id}-pop`} role="dialog" aria-label="Co-hosts" 
             ref={pop}
             onKeyDown={onKey}
             onFocusOut={(e) => {
@@ -175,7 +177,7 @@ export function OfficerPicker({
             data-officer-picker-pop
           >
             <div class="officer-pick-head">
-              <strong>Host officers</strong>
+              <strong>Co-hosts</strong>
               <button type="button" class="btn btn--small" onClick={close} data-officer-picker-done>
                 Done
               </button>

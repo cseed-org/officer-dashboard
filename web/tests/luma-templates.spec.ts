@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
-import { devLogin, devLoginOwner, openDialog, overflow, ownerLoginAvailable, settle, useTheme, watchErrors } from './helpers';
+import { devLogin, devLoginOwner, fillWhen, openDialog, openFold, overflow, ownerLoginAvailable, settle, useTheme, watchErrors } from './helpers';
 
 /**
  * Event hosts and lead (every template), and the Luma templates: No Luma, Free and Plus.
@@ -106,10 +106,11 @@ test('templates: Free needs the Luma link unless the event is No Luma; Plus says
     const luma = editor.locator('[data-luma-template="free"]');
     await expect(luma).toBeVisible();
     await editor.getByLabel('Event name').fill(`E2E free ${info.project.name} ${Date.now().toString(36)}`);
-    await editor.getByLabel(/^Starts/).fill(inDays(5).slice(0, 16));
+    await fillWhen(editor, inDays(5).slice(0, 10), inDays(5).slice(11, 16));
     await editor.getByRole('button', { name: 'Save draft' }).click();
     await expect(editor.getByText("Paste the event's Luma link, or choose No Luma.")).toBeVisible();
-    // Host teams are required and host officers are an optional dropdown, on every template.
+    // Host teams are required and co-hosts are an optional dropdown, on every template.
+    await openFold(editor, /^Details/);
     await expect(editor.getByText('Pick at least one host team.')).toBeVisible();
     await expect(editor.locator('[data-officer-picker-btn]')).toContainText('Add officers');
     await editor.locator('#ev-teams').getByLabel('Events').check();
@@ -154,9 +155,13 @@ test('templates: Free needs the Luma link unless the event is No Luma; Plus says
     await page.goto('/events?new=1');
     await settle(page);
     const plus = openDialog(page);
+    // Plus asks for nothing up front, so it sits with the details.
+    await openFold(plus, /^Details/);
     await expect(plus.locator('[data-luma-template="plus"]')).toBeVisible();
     await expect(plus.locator('[data-luma-plus-note]')).toContainText('Publishing creates the Luma event');
-    await expect(plus.getByText('Draft · Publishing it creates the Luma event.')).toBeVisible();
+    const note = plus.getByText('Draft. Publishing it creates the Luma event.');
+    // Phones give the footer to its two buttons; the note in Details says the same.
+    await (info.project.name === 'phone' ? expect(note).toBeHidden() : expect(note).toBeVisible());
     await expect(plus.getByLabel('Luma link')).toHaveCount(0);
     await expect(plus.locator('[data-officer-picker-btn]')).toContainText('Add officers');
     await expect(plus.locator('#ev-teams')).toBeVisible();
@@ -165,6 +170,8 @@ test('templates: Free needs the Luma link unless the event is No Luma; Plus says
     await setPlan(page, 'none');
     await page.goto('/events?new=1');
     await settle(page);
+    await expect(openDialog(page).getByLabel('Event name')).toBeVisible();
+    await openFold(openDialog(page), /^Details/);
     await expect(openDialog(page).locator('[data-luma-template]')).toHaveCount(0);
     await expect(openDialog(page).locator('[data-officer-picker-btn]')).toContainText('Add officers');
     expect(errors).toEqual([]);
@@ -215,12 +222,12 @@ test('status card: counts, capacity, state and last checked; unavailable keeps t
     await expect(card.locator('[data-luma-checked]')).toContainText('Last checked 4 minutes ago');
     await expect(card.getByRole('meter')).toHaveAttribute('aria-valuenow', '84');
     // The registered tile shows the same figure as the card, never "no Luma id".
-    const tile = page.locator('section[aria-label="Turnout figures"] .kpi').first();
+    const tile = page.locator('section[aria-label="Turnout figures"] .stat-tile').first();
     await expect(tile).toContainText('211');
     await expect(tile).toContainText('on Luma');
     await expect(page.getByText('no Luma id')).toHaveCount(0);
     // Further down, the attendance figures say they are the imported list.
-    await expect(page.locator(`section[aria-labelledby="guests-${id}"]`).getByText('registered (imported)')).toBeVisible();
+    await expect(page.locator(`section[aria-labelledby="guests-${id}"]`).getByText('Registered (imported)')).toBeVisible();
     await page.unroute(`**/api/events/${id}`);
     await withStatus(page, id, { ...freeStatus, unavailable: true, checkedAt: now - 60_000, okAt: now - 3 * 3_600_000 });
     await page.reload();
@@ -287,10 +294,11 @@ test.describe('luma screenshots', () => {
           await settle(page);
           const editor = openDialog(page);
           await editor.getByLabel('Event name').fill('Demo night');
+          await openFold(editor, /^Details/);
           await editor.locator(`[data-luma-template="${plan}"]`).scrollIntoViewIfNeeded();
           await page.waitForTimeout(300);
           await page.screenshot({ path: shot(`editor-${plan}`), animations: 'disabled' });
-          // The lead, host teams and host officers, from the top of the lead field: the
+          // The lead, host teams and co-hosts, from the top of the lead field: the
           // officers dropdown closed, then open. Plus shows it with officers picked.
           await editor.locator('#ev-teams').getByLabel('Events').check();
           const pick = editor.locator('[data-officer-picker-btn]');

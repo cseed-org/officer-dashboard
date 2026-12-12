@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { settle, overflow, devSignIn } from './helpers';
+import { devSignIn, fillWhen, overflow, settle } from './helpers';
 import { mkdirSync } from 'node:fs';
 
 // Exercise the real preference API and browser detection; no mocked API responses.
@@ -125,11 +125,11 @@ test('automatic zone changes preserve an unsaved event and apply after saving', 
   await page.goto('/events');
   await settle(page);
   await page.locator('[data-new-event]').click();
-  const editor = page.locator('dialog[open]');
+  const editor = page.locator('dialog#editor');
   const name = `Zone change draft ${Date.now()}`;
   await editor.getByLabel('Event name').fill(name);
   await editor.locator('#ev-teams').getByLabel('Events').check();
-  await editor.getByLabel(/^Starts/).fill('2026-11-20T18:00');
+  await fillWhen(editor, '2026-11-20', '18:00');
   await page.evaluate(() => {
     const original = Intl.DateTimeFormat.prototype.resolvedOptions;
     Intl.DateTimeFormat.prototype.resolvedOptions = function () { return { ...original.call(this), timeZone: 'America/New_York' }; };
@@ -140,13 +140,15 @@ test('automatic zone changes preserve an unsaved event and apply after saving', 
   await expect(editor.getByRole('status').filter({ hasText: 'Your time zone changed' })).toBeVisible();
   await expect(editor.getByRole('status').filter({ hasText: 'Your time zone changed' })).toContainText('America/New_York');
   await expect(editor.getByLabel('Event name')).toHaveValue(name);
-  await expect(editor.getByLabel(/^Starts/)).toHaveValue('2026-11-20T18:00');
+  await expect(editor.getByLabel('Date', { exact: true })).toHaveValue('2026-11-20');
+  await expect(editor.getByLabel('Starts', { exact: true })).toHaveValue('18:00');
   await editor.getByRole('button', { name: 'Save draft', exact: true }).click();
   await expect(page).toHaveURL(/[?&]edit=/);
   const id = new URL(page.url()).searchParams.get('edit')!;
   await expect(page.getByText('Your time zone changed', { exact: false })).toHaveCount(0);
   await expect(editor.getByLabel('Event name')).toHaveValue(name);
-  await expect(editor.getByLabel(/^Starts/)).toHaveValue('2026-11-20T21:00');
+  await expect(editor.getByLabel('Date', { exact: true })).toHaveValue('2026-11-20');
+  await expect(editor.getByLabel('Starts', { exact: true })).toHaveValue('21:00');
   const saved = await (await page.request.get(`/api/events/${id}`)).json();
   expect(new Date(saved.event.startsAt).toISOString()).toBe('2026-11-21T02:00:00.000Z');
   await page.request.delete(`/api/events/${id}`);
@@ -159,10 +161,10 @@ test('a failed save retains edits and the pending zone applies when the drawer c
   await page.goto('/events');
   await settle(page);
   await page.locator('[data-new-event]').click();
-  const editor = page.locator('dialog[open]');
+  const editor = page.locator('dialog#editor');
   await editor.getByLabel('Event name').fill('Keep this failed draft');
   await editor.locator('#ev-teams').getByLabel('Events').check();
-  await editor.getByLabel(/^Starts/).fill('2026-11-20T18:00');
+  await fillWhen(editor, '2026-11-20', '18:00');
   await page.evaluate(() => {
     const original = Intl.DateTimeFormat.prototype.resolvedOptions;
     Intl.DateTimeFormat.prototype.resolvedOptions = function () { return { ...original.call(this), timeZone: 'America/New_York' }; };
@@ -178,6 +180,8 @@ test('a failed save retains edits and the pending zone applies when the drawer c
   await expect(editor.getByLabel('Event name')).toHaveValue('Keep this failed draft');
   await expect(notice).toBeVisible();
   await editor.getByRole('button', { name: 'Close', exact: true }).click();
+  // The draft was not saved, so closing asks first.
+  await page.getByRole('alertdialog', { name: 'Leave without saving?' }).getByRole('button', { name: 'Discard changes' }).click();
   await expect(page.locator('dialog[open]')).toHaveCount(0);
   await expect(page.getByText('Your time zone changed', { exact: false })).toHaveCount(0);
   const zone = await page.evaluate(async () => { const path = '/src/lib/timezone.ts'; return (await import(path)).effectiveTimezone(); });

@@ -3,8 +3,21 @@ import AppLayout from '../layouts/AppLayout.astro';
 import EventsPage from '../ui/pages/EventsPage';
 import '../styles/calendar.css';
 import '../styles/events.css';
+import { Icon } from '../ui/components/Icon';
+import { href } from '../lib/routes';
 ---
 
-<AppLayout title="Events" page="events">
+<AppLayout title="Events" page="events" customHeader>
+  <header class="page-header page-header--tidy">
+    <h1>Events</h1>
+    <div class="page-actions">
+      <a class="btn btn--icon-phone" href={href.eventImport()} title="Import CSV" data-open-import>
+        <Icon name="upload" size={16} /> <span>Import CSV</span>
+      </a>
+      <a class="btn btn--primary" href={href.eventNew()} data-new-event>
+        <Icon name="plus" size={16} /> New event
+      </a>
+    </div>
+  </header>
   <EventsPage client:load />
 </AppLayout>
