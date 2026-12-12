@@ -183,6 +183,19 @@ func TestMemberDeleteConfirmedAddressAfterThirtyDays(t *testing.T) {
 	}
 }
 
+// Their record has no name, so no name on a row can be called a different one.
+func TestMemberDeleteMarksNoNameWithoutOneToCompare(t *testing.T) {
+	e := newEnv(t)
+	d1 := zeldaEnv(t, e)
+	d1.exec(`UPDATE People SET first_name='', last_name='', preferred_name=NULL WHERE person_id='m-zelda'`)
+	syncMembers(t, e)
+	e.lumaEvent(10, "gst-1,Grace Okafor,zelda@uw.example,approved,\n")
+	r := e.preview("m-zelda")
+	if len(r.list("erased")) != 1 || r.at("erased", 0, "otherName") != false {
+		t.Errorf("the list: %s", r.Raw)
+	}
+}
+
 // Her old address becomes somebody else's after the 30 days. Her visit doesn't become his with it,
 // and Delete still finds it.
 func TestMemberExpiredRowsStayWhenTheAddressMoves(t *testing.T) {
