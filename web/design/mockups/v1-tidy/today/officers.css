@@ -1,0 +1,2 @@
+@media (width<=640px){.officers-page .people-menu .row-menu-list{left:0;right:auto}}.officers-page .dt td a:not(.cell-title){overflow-wrap:anywhere}
+.access-sync{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-card);padding:14px 18px}.access-sync>summary{cursor:pointer;align-items:baseline;gap:8px;display:flex}.access-sync[open]>summary{margin-bottom:12px}.access-sync-list{gap:4px;margin:0;padding-left:18px;display:grid}.access-sync-list li{overflow-wrap:anywhere}.access-sync h4,.access-sync .stack p{margin:0}

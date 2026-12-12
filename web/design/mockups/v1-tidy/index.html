@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSEED V1, Tidy</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="shell.css">
+</head>
+<body>
+<header class="top">
+  <h1>V1, Tidy</h1>
+  <div class="ctl">
+    <div class="seg" role="group" aria-label="Version" data-set="v"><button data-v="0">Today</button><button data-v="1">Tidy</button></div>
+    <div class="seg" role="group" aria-label="Screen" data-set="screen"><button data-v="settings">Settings</button><button data-v="officers">Board/Officers</button><button data-v="contacts">External Contacts</button><button data-v="design">Design</button></div>
+    <div class="seg" role="group" aria-label="Device" data-set="device"><button data-v="desktop">Desktop</button><button data-v="phone">Phone</button></div>
+    <div class="seg" role="group" aria-label="Theme" data-set="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></div>
+    <div class="seg" role="group" aria-label="Signed in as" data-set="as"><button data-v="owner">As an owner</button><button data-v="officer">As an officer</button></div>
+  </div>
+  <button class="fbt" id="vs" aria-pressed="false" title="Show today's page next to Tidy">Beside today</button>
+  <button class="fbt" id="fbt" aria-expanded="false" aria-controls="fb">Feedback</button>
+</header>
+<div class="body">
+  <main class="stage" id="stage"></main>
+  <aside class="fb" id="fb" aria-label="Feedback" hidden>
+    <div class="fb-s">
+      <section>
+        <h2>What works, what doesn't</h2>
+        <table class="mx"><tbody id="votes"></tbody></table>
+      </section>
+      <section>
+        <h2><label for="note">Notes</label></h2>
+        <textarea id="note" rows="6" placeholder="Anything to keep, change or drop"></textarea>
+      </section>
+    </div>
+    <div class="fb-x"><button class="pri" id="copy">Copy my feedback</button><button class="sec" id="reset">Clear</button><p id="said" role="status"></p><textarea id="out" hidden readonly aria-label="Your feedback as text"></textarea></div>
+  </aside>
+</div>
+<script src="shell.js"></script>
+</body>
+</html>

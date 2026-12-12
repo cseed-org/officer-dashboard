@@ -234,3 +234,98 @@ Form length with sample data: 1,625px today, **609px** here with sections closed
 
 Tokens and toolbar controls; figures row; compact table on Members, then Requests, then Events; `Drawer` centred
 and side view; section rows and the event form; the drag handle.
+
+## 11. Settings pop-up
+
+Drawn in `mockups/v1-tidy/` (Settings). Opens over the page you are on; the page stays where it was.
+
+| Part | Desktop | Phone (767px and less) |
+| --- | --- | --- |
+| Gear | 36px button at the right of the profile name; replaces the Settings row | 44px, in the side menu |
+| Gear, side menu collapsed | 40px, above the picture | |
+| Dialog | 1000 × 720, at least 24px from the window edge, `--radius-overlay` | full screen |
+| List | 236px, `--sunken`; search 32, items 32, group names 12px | its own screen; search 40, items 44 |
+| Panel | padding 32, text column 660 at most, title 20px | padding 16, back arrow and title 18px |
+| Rows | 48 at least, 1px `--line` at 70% | 56 at least |
+| Closed sections | 44px head, chevron 14 | 48 |
+
+- The gear opens the last panel used; the profile name opens Profile. `Ctrl/Cmd + ,` opens it too.
+- Search covers panel names **and** the settings in them ("birthday", "waitlist", "SMTP"). A result opens the panel,
+  opens the closed section it is in, and marks the setting.
+- Esc: closes an open menu, then clears the search, then (phone) goes back to the list, then closes.
+- Switches, theme and spacing save at once. Text fields show one bar, "You have unsaved changes", Discard and
+  Save. Leaving a changed panel keeps you there and points at the bar; nothing is lost or saved silently.
+- The red dot on the gear and the count in the list replace today's `SettingsAttention` badge.
+- A group shows only when the person can use something in it. `/settings#<id>` links keep working and open the
+  pop-up at that panel.
+
+### Where each panel goes
+
+| Group | Item | Today's code | Who sees it |
+| --- | --- | --- | --- |
+| My account | Profile | `ProfileForm`, profile and hosting lists in `SettingsView` | everyone |
+| My account | Time zone | `TimezonePanel`, your own choice | everyone |
+| My account | Connected agents | `AgentsPanel`, yours | everyone |
+| My account | Tour and intro | replay buttons in `SettingsView` | everyone |
+| Appearance | Theme and spacing | theme and density in `SettingsView` | everyone |
+| Notifications | Calendar invitations | `CalendarInvitesPanel` | everyone |
+| Organization | Club details | club default time zone from `TimezonePanel`; **new here:** name and location, which only `OrgSetupPage` can set today | `organization_settings` |
+| Organization | Teams | `TeamsPanel` | `manage_teams`; everyone can read it today |
+| Organization | Club links | `ClubLinksPanel` | `organization_settings` |
+| Organization | Discord messages | `DiscordPanel` | `manage_connections` |
+| Organization | Luma | `LumaSettingsPanel` | `manage_connections` |
+| Organization | Officer calendars | `OfficerCalendarsPanel` | `manage_connections` |
+| Admin | Accounts | `AdminUsersView` (Officers, Access tab) | `edit_officers`, `deactivate_accounts` or `invite_officers` |
+| Admin | Sign-in list | `AccessSyncPanel`, `SignInListSetup`, `AccessTakeOver` | `approve_sign_in_changes`; take-over for owners |
+| Admin | Service tokens | `AdminTokensView` (Officers tab) | `audit_log_and_tokens` |
+| Admin | Audit log | `AuditLog` (Officers tab) | `audit_log_and_tokens` |
+| Admin | Connections | `ConnectionsPanel`, `AdvancedConnectors`, everyone's agents from `AgentsPanel` | `manage_connections` |
+| Admin | Google accounts | `DrivePanel`, `OrgGooglePanel` | `manage_connections` |
+| Admin | Backups | `BackupScheduleForm` | `manage_connections` |
+| Admin | Install steps | `InstallStepsTable` in `SetupPage` | `manage_connections` |
+
+Not moved: fiscal periods stay in Finance, Launchpad management in Buildspace + Launchpad, Directory and Invites on
+Officers. Old links to the three moved Officers tabs should open the matching panel.
+
+Discord messages: 64 switches in three tabs (Channel 38, Direct messages 6, Server alerts 20), then closed sections
+by topic with "5 of 6 on". Today it is one long list.
+
+## 12. Officers
+
+- Header: Invite officer. Tabs: Directory, Invites with its count. "My profile" goes: the profile name opens it.
+- The sign-in box becomes one line that names each person and opens them.
+- Columns: Name 22, Title 16, Teams 18, Email 25, Sign-in 13, Since 11, Contact 12.5 (shares, not pixels). Since goes
+  at narrow laptop widths, then Teams, then Email. A chip shows only when something is wrong; otherwise "Can sign in" in muted text.
+- Three groups in one table, 36px `--sunken` heads that close: Officers, Club support contacts, Former officers. Give
+  a group row one cell per column, not a wide `colspan`: that keeps hidden columns alive and squashes the rest.
+- Person panel: 520px at the side; Overview, Activity, Manage.
+
+## 13. External contacts
+
+- Tabs: Everyone, Speakers, Mentors, Club support, with counts. Someone who is both is in both. They replace the Type
+  menu and the Club support tick box.
+- Columns: Name 18, Organization with role 22, Type 15, Topics 21, Events with us 16, Last reached out 21, Contact 9.5.
+  Speakers drops Type and calls the events column "Spoke at".
+- Panel: Log outreach first; Overview, Outreach, Edit.
+
+## 14. Design
+
+- Figures 56px as in section 3. Waiting on me and Due soon also filter the board.
+- Due this week: one 36px row of four; the heading moves above it under 1340px. The stage bar goes: the column heads
+  have the same counts.
+- Card: about 92px (today about 130). Type icon, title, menu; what it is for and who asked; due date, High, comments,
+  designer. No designer headings inside columns: the designer is on the card and in the filter. The design file and
+  folder buttons move to the request panel.
+- Moving a card: drag, or the card's menu (keyboard and phone). Either way offers Undo. A drop on To do sets Accepted.
+- Phone: one column at a time, with a four-way switch. 768 to 1000px: the board scrolls sideways inside itself.
+- Request panel: next step first (Accept, Start designing, Send to review, Approve or Request changes).
+
+## 15. Decisions needed for these pages
+
+1. **Discord messages per person.** The six direct messages are switched for the whole club today. Letting each officer
+   choose needs new saved settings, and would go under Notifications.
+2. **Stage bar and designer headings** on the Design board are gone. Say if either is used.
+3. **Teams for officers without the permission.** Today they can read the list in Settings. Here it is hidden; the
+   same teams show on Officers.
+4. **Club name and location** can only be set during first-time setup today. Tidy shows them in Club details; the API
+   (`clubSettingsPut`) already allows it.
