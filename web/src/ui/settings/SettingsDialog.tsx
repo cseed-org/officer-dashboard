@@ -372,7 +372,7 @@ export function SettingsDialog({ me, epoch, request, moves, hold: backHold, onCl
     size.observe(listBox.current!);
     return () => size.disconnect();
   }, []);
-  useLayoutEffect(() => listBox.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' }), [shown.panel]);
+  useLayoutEffect(() => listBox.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' }), [shown.panel, panels.length]);
   const searching = q.trim() !== '';
   const messages = useApi('discordMessagesGet', {}, null, manager && searching);
   const hits = searching ? searchSettings(panels, q, { discord: messages.data?.messages.map((m) => m.label) }) : [];
