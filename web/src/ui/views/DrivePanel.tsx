@@ -1,10 +1,10 @@
-import { GoogleRedirectURI } from '../components/GoogleRedirectURI';
 import { useEffect, useState } from 'preact/hooks';
 import { api, endpointUrl } from '../../lib/api/client';
 import type { DriveStatus } from '../../lib/contracts';
 import { Drawer } from '../components/Drawer';
 import { errorMessage } from '../components/states';
 import { fmtDateTime } from '../../lib/format';
+import { SettingRow } from '../settings/parts';
 
 /** `?drive=` after Google consent returns (server/internal/api/drive.go). */
 const RESULT: Record<string, { tone: 'positive' | 'negative' | 'info'; text: string }> = {
@@ -14,14 +14,17 @@ const RESULT: Record<string, { tone: 'positive' | 'negative' | 'info'; text: str
   not_configured: { tone: 'info', text: 'Google OAuth is not configured on this dashboard yet.' },
 };
 
+/** Neither account can be connected before this. The server's own names for it are in Setup details. */
+export const NeedsClient = () => <> Add the <a href="#connection-google-oauth">Google OAuth client</a> in Connections first.</>;
+
 const gb = (n: number) => `${(n / 1e9).toFixed(1)} GB`;
 
 /**
- * Owners' card for file storage: connect the Google account the dashboard stores receipts and
+ * Settings > Google accounts > Google Drive, where files are stored: connect the Google account the dashboard stores receipts and
  * design files as (a member of the club's shared drive), and choose the shared drive folder.
  * Officers never need access to the drive: files open through the dashboard.
  */
-export function DrivePanel() {
+export function DrivePanel({ onStatus }: { onStatus: (st: DriveStatus) => void }) {
   const [st, setSt] = useState<DriveStatus | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [confirming, setConfirming] = useState(false);
@@ -42,6 +45,9 @@ export function DrivePanel() {
     api('driveStatus').then(setSt, setError);
   };
   useEffect(load, []);
+  useEffect(() => {
+    if (st) onStatus(st);
+  }, [st]);
 
   const connectHref = endpointUrl('driveConnect');
 
@@ -78,40 +84,30 @@ export function DrivePanel() {
     body = <div class="skel skel--row" aria-busy="true" />;
   } else {
     const trouble = st.needsReconnect || (st.connected && !!st.rootFolderId && !st.rootReachable) || (st.rootReachable && !st.canWrite);
+    const place = st.rootReachable && st.rootName ? <>in <strong>{st.rootName}</strong>{st.sharedDrive && ', on the shared drive'}</> : 'in Google Drive';
+    const [title, sub] = st.needsReconnect
+      ? [st.email ?? 'The Drive account', 'Google revoked access. Uploads are paused until you reconnect.']
+      : st.connected
+        ? [<span data-drive-email>{st.email}</span>, <>Receipts and design files are stored {place}. Officers open them here and need no access to the drive.</>]
+        : st.storage === 'drive'
+          ? [<span data-drive-service-account>The server’s service account</span>, <>Receipts and design files are stored {place}. Officers open them here.</>]
+          : st.storage === 'local'
+            ? ['On this server’s disk', 'To store files in the club’s shared drive, connect the Google account that has Content manager access to it.']
+            : ['Not connected', 'Connect the Google account that has Content manager access to the club’s shared drive.'];
     body = (
       <div class="stack stack--tight" data-drive={trouble ? 'needs-attention' : st.connected ? 'connected' : 'not-connected'}>
-        {st.connected ? (
-          <p class={`notice${trouble ? '' : ' notice--positive'}`}>
-            Receipts and design files are stored as <strong data-drive-email>{st.email}</strong>
-            {st.rootReachable && st.rootName ? (
-              <>
-                {' '}
-                in <strong>{st.rootName}</strong>
-                {st.sharedDrive ? ' on the shared drive' : ''}
-              </>
-            ) : null}
-            . Officers open them through the dashboard; they don’t need access to the drive.
-          </p>
-        ) : st.storage === 'drive' ? (
-          <p class="notice notice--positive" data-drive-service-account>
-            Receipts and design files are stored with the server’s service account
-            {st.rootReachable && st.rootName ? (
-              <>
-                {' '}
-                in <strong>{st.rootName}</strong>
-              </>
-            ) : null}
-            . Officers open them through the dashboard.
-          </p>
-        ) : (
-          <p class={`notice${st.needsReconnect ? ' notice--attention' : ''}`}>
-            {st.needsReconnect
-              ? `Google revoked access to ${st.email ?? 'the Drive account'}. Uploads are paused until you reconnect.`
-              : st.storage === 'local'
-                ? 'Files are stored on this server’s disk. Connect the Google account that has Content manager access to the club’s shared drive to store them there.'
-                : 'Not connected. Connect the Google account that has Content manager access to the club’s shared drive.'}
-          </p>
-        )}
+        <SettingRow title={title} sub={<>{sub}{!st.configured && !st.connected && <NeedsClient />}</>}>
+          {st.configured && (!st.connected || st.needsReconnect) && (
+            <a class="btn btn--small" href={connectHref} data-reload data-drive-connect aria-label={st.needsReconnect ? 'Reconnect Google Drive' : 'Connect Google Drive'}>
+              {st.needsReconnect ? 'Reconnect' : 'Connect'}
+            </a>
+          )}
+          {st.connected && (
+            <button type="button" class="btn btn--small btn--danger" onClick={() => setConfirming(true)} disabled={busy} data-drive-disconnect aria-label="Disconnect Google Drive">
+              Disconnect
+            </button>
+          )}
+        </SettingRow>
         {st.error && (
           <p class="notice notice--attention" role="status" data-drive-warning>
             {st.error}
@@ -123,57 +119,39 @@ export function DrivePanel() {
           </p>
         )}
         {st.usage && (
-          <p class="small muted" data-drive-usage>
-            {gb(st.usage.usedBytes)} of {gb(st.usage.quotaBytes)} used ({st.usage.percent}%), measured {fmtDateTime(st.usage.measuredAt)}. Owners are alerted at 70%.{' '}
-            <button type="button" class="btn btn--small" onClick={refreshUsage} disabled={busy} data-drive-refresh>
-              Refresh
-            </button>
-          </p>
-        )}
-        {st.connected &&
-          (st.rootFromEnv ? (
-            <p class="field-hint">
-              Folder <code>{st.rootFolderId}</code> is set on the server (<code>DRIVE_ROOT_FOLDER_ID</code>).
+          <div data-drive-usage>
+            <div class="smeter" role="img" aria-label={`${st.usage.percent} percent of storage used`}>
+              <i style={{ width: `${Math.min(100, st.usage.percent)}%` }} />
+            </div>
+            <p class="snote">
+              {gb(st.usage.usedBytes)} of {gb(st.usage.quotaBytes)} used, measured {fmtDateTime(st.usage.measuredAt)}. Owners are told at 70%.{' '}
+              <button type="button" class="linkish" onClick={refreshUsage} disabled={busy} data-drive-refresh>
+                Measure again
+              </button>
             </p>
-          ) : (
-            <form class="stack stack--tight" onSubmit={saveRoot} data-drive-root>
-              <label class="field">
-                <span class="field-label">Shared drive folder</span>
-                <input
-                  type="text"
-                  class="input"
-                  value={folder}
-                  placeholder={st.rootFolderId || 'https://drive.google.com/drive/folders/…'}
-                  onInput={(e) => setFolder((e.target as HTMLInputElement).value)}
-                  required
-                />
-                <span class="field-hint">Paste the folder’s link from Drive. The dashboard creates Finance, Events, Design requests and Backups folders inside it.</span>
-              </label>
-              <div class="action-row">
-                <button type="submit" class="btn" disabled={busy || !folder.trim()}>
-                  {busy ? 'Checking…' : 'Check and use folder'}
-                </button>
-              </div>
-            </form>
-          ))}
-        {!st.configured && (
-          <p class="field-hint" style={{ overflowWrap: 'anywhere' }} data-drive="oauth-not-configured">
-            To connect a Google account, an owner sets <code>GOOGLE_OAUTH_CLIENT_ID</code> and <code>GOOGLE_OAUTH_CLIENT_SECRET</code> on the server (the same client used for calendars).
-          </p>
+          </div>
         )}
-        <div class="action-row">
-          {st.configured && (!st.connected || st.needsReconnect) && (
-            <a class="btn btn--primary" href={connectHref} data-reload data-drive-connect>
-              {st.needsReconnect ? 'Reconnect Google Drive' : 'Connect Google Drive'}
-            </a>
-          )}
-          {st.connected && (
-            <button type="button" class="btn" onClick={() => setConfirming(true)} disabled={busy} data-drive-disconnect>
-              Disconnect
-            </button>
-          )}
-        </div>
-        {st.configured && !st.connected && <p class="field-hint">Consent opens on Google and returns here.</p>}
+        {st.connected && !st.rootFromEnv && (
+          <form class="stack stack--tight" onSubmit={saveRoot} data-drive-root>
+            <label class="field">
+              <span class="field-label">Shared drive folder</span>
+              <input
+                type="text"
+                class="input"
+                value={folder}
+                placeholder={st.rootFolderId || 'https://drive.google.com/drive/folders/…'}
+                onInput={(e) => setFolder((e.target as HTMLInputElement).value)}
+                required
+              />
+              <span class="field-hint">Paste the folder’s link from Drive. The dashboard makes Finance, Events, Design requests and Backups folders inside it.</span>
+            </label>
+            <div class="action-row">
+              <button type="submit" class="btn" disabled={busy || !folder.trim()}>
+                {busy ? 'Checking…' : 'Check and use folder'}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     );
   }
@@ -181,7 +159,6 @@ export function DrivePanel() {
   return (
     <div class="stack" data-drive-panel>
       {body}
-      {st && <GoogleRedirectURI uri={st.redirectUri} />}
       {note && (
         <p class={`notice notice--${note.tone}`} role="status" data-drive-note>
           {note.text}

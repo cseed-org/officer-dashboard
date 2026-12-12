@@ -1,4 +1,13 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
+
+/** The field last typed in or picked from: Close and Cancel take the focus before they ask. */
+let lastField: HTMLElement | null = null;
+const isField = (el: EventTarget | null): el is HTMLElement =>
+  el instanceof HTMLElement && (el.isContentEditable || el.matches('textarea, select, input:not([type=button], [type=submit], [type=reset])'));
+if (typeof document !== 'undefined')
+  document.addEventListener('focusin', (e) => {
+    if (isField(e.target)) lastField = e.target;
+  });
 
 /**
  * "Leave without saving?", over a Drawer whose form has unsaved changes. Keep editing has the
@@ -7,12 +16,17 @@ import { useEffect, useRef } from 'preact/hooks';
 export function LeaveQuestion({ onStay, onLeave }: { onStay: () => void; onLeave: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const stay = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
+  // A layout effect: another is undone only once the dialog has left the page, too late for close().
+  useLayoutEffect(() => {
     const d = ref.current;
+    const form = d?.parentElement?.closest('dialog');
     d?.showModal();
     stay.current?.focus();
-    // close() gives the focus back to the field it came from.
-    return () => d?.close();
+    return () => {
+      // close() gives the focus back to where it was: the field, or the button that asked.
+      d?.close();
+      if (!isField(document.activeElement) && lastField && form?.contains(lastField)) lastField.focus();
+    };
   }, []);
   return (
     <dialog
@@ -32,6 +46,9 @@ export function LeaveQuestion({ onStay, onLeave }: { onStay: () => void; onLeave
         e.preventDefault();
         onStay();
       }}
+      // A press would move the cursor out of the field, and close() gives back only the focus: the
+      // field would look ready and take no typing.
+      onMouseDown={(e) => e.preventDefault()}
       onClick={(e) => {
         e.stopPropagation();
         if (e.target === ref.current) onStay();

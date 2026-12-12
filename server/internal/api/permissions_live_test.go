@@ -166,6 +166,10 @@ func TestTeamPermissionsAreAUnionAcrossMemberships(t *testing.T) {
 	if !slices.Equal(permissions, []any{"audit_log_and_tokens", "edit_officers"}) {
 		t.Fatalf("effective permissions = %v", permissions)
 	}
+	if n := e.scalar(`SELECT count(*) FROM audit_log WHERE action='subteam.permissions_updated' AND entity_id='team-build'
+		AND json_extract(after_json,'$.name')=(SELECT name FROM subteams WHERE id='team-build') AND json_extract(after_json,'$.permissions[0]') IS NOT NULL`); n != int64(1) {
+		t.Fatalf("expected one audit entry with the team's name and permissions, got %v", n)
+	}
 	e.mustOK(e.get("/api/admin/users", ava))
 	e.mustOK(e.get("/api/admin/audit", ava))
 }

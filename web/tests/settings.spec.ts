@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { devLogin, settle, devSignIn } from './helpers';
+import { openSettings, settingsPanel } from './settings-helpers';
 
 test('the theme setting persists across a reload with no flash', async ({ page }) => {
   await devLogin(page, 'coordinator');
@@ -7,7 +8,10 @@ test('the theme setting persists across a reload with no flash', async ({ page }
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.goto('/settings#appearance');
   await settle(page);
-  await page.getByLabel('Dark').check();
+  // A picture of each theme, with its name under it: press the name.
+  const choose = (name: string) => page.locator('[data-setting="theme"]').getByText(name, { exact: true }).click();
+  await choose('Dark');
+  await expect(page.getByLabel('Dark')).toBeChecked();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 
   // Reload with every module script blocked: only the inline pre-paint script can set the
@@ -27,7 +31,7 @@ test('the theme setting persists across a reload with no flash', async ({ page }
 
   // System follows the device.
   await page.emulateMedia({ colorScheme: 'light' });
-  await page.getByLabel('System').check();
+  await choose('Same as this device');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -37,7 +41,7 @@ test('the theme setting persists across a reload with no flash', async ({ page }
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-density', 'compact');
   await page.getByLabel('Comfortable').check();
-  await page.getByLabel('Light').check();
+  await choose('Light');
 });
 
 test('signed-out visitors are sent to /login, which links to Discord and back to where they were', async ({ page }) => {
@@ -59,7 +63,7 @@ test('signed-out visitors are sent to /login, which links to Discord and back to
 });
 
 /**
- * What the signed-in user's hosting tiles should show right now: their published or completed
+ * What the signed-in user's hosting figures should show right now: their published or completed
  * events that have already started (the product's rule), worked out from the events list so
  * the spec holds on any date as seeded events slip into the past.
  */
@@ -71,7 +75,7 @@ async function expectedHosting(page: Page) {
   const hosted = items
     .filter((e) => e.host?.id === meId && (e.status === 'published' || e.status === 'completed') && Date.parse(e.startsAt) <= Date.now())
     .sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt));
-  return { count: hosted.length, attendees: hosted.reduce((n, e) => n + e.metrics.checkedIn, 0), last: hosted[0] };
+  return { count: hosted.length, checkIns: hosted.reduce((n, e) => n + e.metrics.checkedIn, 0), last: hosted[0] };
 }
 
 test('settings shows the signed-in officer\'s own hosting stats, a Discord placeholder and the tour entry', async ({ page }) => {
@@ -80,42 +84,39 @@ test('settings shows the signed-in officer\'s own hosting stats, a Discord place
   await settle(page);
   const want = await expectedHosting(page);
   expect(want.last, 'the seed gives this officer at least one started event').toBeTruthy();
-  const row = page.locator('[data-stat-row]');
-  await expect(row.locator('.stat-tile')).toHaveCount(4);
-  await expect(row.locator('[data-stat="events-hosted"] .stat-tile-value')).toHaveText(String(want.count));
-  await expect(row.locator('[data-stat="attendees"] .stat-tile-value')).toHaveText(String(want.attendees));
-  const discord = row.locator('[data-stat="discord-messages"]');
-  await expect(discord).toContainText('Coming soon');
-  await expect(discord).not.toContainText(/\d/);
-  const last = row.locator('[data-stat="last-event-hosted"]');
-  await expect(last).toContainText(want.last!.name);
-  await expect(last).toHaveAttribute('href', `/events?id=${want.last!.id}`);
-  await expect(page.getByRole('heading', { name: /Your profile/ })).toBeVisible();
-  await page.locator('#advanced button').click();
-  await expect(page.getByRole('link', { name: 'Replay dashboard tour' })).toHaveAttribute('href', '/?tutorial=1');
+  const profile = await openSettings(page, 'profile');
+  const stats = profile.locator('[data-hosting-stats]');
+  await expect(stats).toContainText(`${want.count} ${want.count === 1 ? 'event' : 'events'} hosted`);
+  await expect(stats).toContainText(`${want.checkIns} ${want.checkIns === 1 ? 'check-in' : 'check-ins'}`);
+  const discord = stats.getByText('Discord messages');
+  await expect(discord).toHaveText('Discord messages: coming soon');
+  await expect(stats.getByRole('link', { name: want.last!.name })).toHaveAttribute('href', `/events?id=${want.last!.id}`);
+  await expect(profile.getByRole('heading', { name: 'Profile', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const tour = await openSettings(page, 'tour');
+  await tour.getByRole('button', { name: 'Replay dashboard tour' }).click();
+  await expect(page).toHaveURL(/\/\?tutorial=1$|\/$/);
+  await expect(page.locator('[data-tour-step]')).toBeVisible();
 });
 
 test('a director who has hosted nothing sees zeros and the empty state', async ({ page }) => {
   await devLogin(page, 'coordinator');
-  await page.goto('/settings');
-  await settle(page);
-  const row = page.locator('[data-stat-row]');
-  await expect(row.locator('[data-stat="events-hosted"] .stat-tile-value')).toHaveText('0');
-  await expect(row.locator('[data-stat="attendees"] .stat-tile-value')).toHaveText('0');
-  await expect(row.locator('[data-stat="last-event-hosted"]')).toContainText('not hosted');
+  await page.goto('/settings#profile');
+  const stats = settingsPanel(page, 'profile').locator('[data-hosting-stats]');
+  await expect(stats).toContainText('0 events hosted');
+  await expect(stats).toContainText('0 check-ins');
+  await expect(stats).toContainText('not hosted');
 });
 
 test('a failed stats request shows a retry, not zeros', async ({ page }) => {
   await devLogin(page, 'officer');
   const want = await expectedHosting(page);
   await page.route('**/api/me/stats', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"x"}' }));
-  await page.goto('/settings');
-  await settle(page);
-  const hosted = page.locator('[data-stat="events-hosted"]');
-  await expect(hosted).toContainText('Could not load');
-  await expect(hosted.locator('.stat-tile-value')).toHaveText('—');
+  await page.goto('/settings#profile');
+  const stats = settingsPanel(page, 'profile').locator('[data-hosting-stats]');
+  await expect(stats).toContainText('Could not load');
+  await expect(stats).not.toContainText(/\d/);
   await page.unroute('**/api/me/stats');
-  await hosted.getByRole('button', { name: 'Retry' }).click();
-  await expect(hosted.locator('.stat-tile-value')).toHaveText(String(want.count));
+  await stats.getByRole('button', { name: 'Retry' }).click();
+  await expect(stats).toContainText(`${want.count} ${want.count === 1 ? 'event' : 'events'} hosted`);
 });

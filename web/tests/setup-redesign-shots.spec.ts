@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { devLogin, devSignIn, openDialog, ownerLoginAvailable, settle, THEMES, useTheme } from './helpers';
+import { openSection, openSettings, settingsDialog } from './settings-helpers';
 import { ORG, OWNER_EMAIL, restoreInstall, type ClubBefore } from './org-setup-helpers';
 
 /**
@@ -110,22 +111,23 @@ for (const theme of THEMES) {
       await expect(page.locator('#step-title')).toHaveText('Review');
       await shot('wizard-4-review-after-finish');
 
-      // ── Connections on the Setup page ──
+      // ── Connections, from the old Setup address ──
       await page.unrouteAll({ behavior: 'wait' });
       await restoreInstall(page.request, before, { discordIds: [invitee], teams: [TEAM] });
       await mockConnections(page);
       await devSignIn(page, { as: 'owner' }, '/setup#connections');
       await expect(page.locator('[data-connection]')).toHaveCount(4);
-      await expect(page.locator('[data-install-steps]')).toBeVisible();
-      const section = page.locator('section[aria-labelledby="connections"]');
-      await section.scrollIntoViewIfNeeded();
+      const section = settingsDialog(page);
       await section.screenshot({ path: resolve(OUT, `${width}-${theme}-connections-1-list.png`) });
+      await openSection(page, 'Discord notifications');
       const hook = page.locator('[data-connection="discord-webhook"]');
       await hook.locator('[data-connection-replace]').click();
       await hook.getByLabel('Webhook URL').fill(['https://discord.example.com/api/webhooks/', '000000/', 'xxxxxxxxxxxxxxxx'].join(''));
       await hook.locator('[data-connection-test-candidate]').click();
       await expect(hook.locator('[data-connection-note]')).toContainText('Test passed');
       await section.screenshot({ path: resolve(OUT, `${width}-${theme}-connections-2-replace.png`) });
+      await openSettings(page, 'install-steps');
+      await expect(page.locator('[data-install-steps]')).toBeVisible();
       await page.screenshot({ path: resolve(OUT, `${width}-${theme}-setup-page.png`), fullPage: true });
       await page.unrouteAll({ behavior: 'wait' });
 

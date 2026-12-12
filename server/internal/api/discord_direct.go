@@ -138,7 +138,7 @@ func (c *Ctx) teamChangeDMs(q *store.Queries, recipient string, before, after []
 		return nil
 	}
 	ctx := c.Context()
-	link := c.S.link("/settings#teams", c.R)
+	link := c.S.link("/settings#profile", c.R)
 	var messages []optionalDM
 	add := func(id, heading string, from, to []string) {
 		enabled, err := q.DiscordMessageEnabled(ctx, id, false)

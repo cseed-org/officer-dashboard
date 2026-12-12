@@ -1,7 +1,7 @@
 ---
 /**
  * Every page: the pre-paint theme script, the Notion-style sidebar (icons-only on tablet,
- * a top bar + menu sheet on phone), the main column and the ⌘K command palette.
+ * a top bar + menu sheet on phone), the main column, the ⌘K command palette and the Settings pop-up.
  */
 import { Sapling } from '../ui/brand/Sapling';
 import '../styles/tokens.css';
@@ -13,8 +13,10 @@ import '../styles/tidy.css';
 import { Icon, type IconName } from '../ui/components/Icon';
 import CommandPalette from '../ui/shell/CommandPalette';
 import SettingsAttention from '../ui/shell/SettingsAttention';
+import SettingsHost from '../ui/shell/SettingsHost';
 import UserChip from '../ui/shell/UserChip';
 import SidebarResizer from '../ui/shell/SidebarResizer';
+import { helloMedia } from '../ui/onboarding/helloMedia';
 import { EARLY_PAGE, EARLY_SHARED, earlyScript } from '../lib/early';
 
 export type PageKey = 'buildspace' | 'home' | 'events' | 'calendar' | 'finance' | 'admin' | 'settings' | 'setup' | 'officers' | 'members' | 'contacts' | 'design';
@@ -184,12 +186,11 @@ const NAVSCRIPT = `(function () {
               </li>
             </ul>
             <div class="sidebar-foot">
-              <a class="nav-link" href="/settings" aria-current={page === 'settings' ? 'page' : undefined} title="Settings" data-nav="settings">
+              <UserChip client:load />
+              <a class="nav-gear" href="/settings" aria-current={page === 'settings' ? 'page' : undefined} aria-label="Settings" title="Settings" data-nav="settings">
                 <Icon name="settings" />
-                <span class="nav-label">Settings</span>
                 <SettingsAttention client:idle />
               </a>
-              <UserChip client:load />
             </div>
           </nav>
           <SidebarResizer client:load />
@@ -205,6 +206,7 @@ const NAVSCRIPT = `(function () {
       )
     }
     {!bare && <CommandPalette client:load />}
+    {!bare && <SettingsHost client:load helloMedia={helloMedia()} />}
     {!bare && <script is:inline set:html={NAVSCRIPT} />}
     {!bare && <script>import '../lib/nav-people';</script>}
   </body>

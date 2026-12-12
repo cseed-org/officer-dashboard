@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { Officer, Permission, Team } from '../src/lib/contracts';
+import { openSection, openSettings, settingsDialog } from './settings-helpers';
 import { openDialog, overflow, THEMES, useTheme } from './helpers';
 
 const events: Team = { id: 'events', name: 'Events', members: 1, handlesDesign: false, permissions: [] };
@@ -74,7 +75,7 @@ for (const theme of THEMES) {
     await useTheme(page, theme);
     await page.goto('/settings#teams');
     const team = page.locator('[data-team="Events"]');
-    await team.getByText('Events permissions', { exact: true }).click();
+    await openSection(page, 'Events');
     await expect(team.getByRole('switch')).toHaveCount(12);
     const designSwitch = team.getByRole('switch', { name: 'Events: Handles design requests', exact: true });
     await expect(designSwitch).not.toBeChecked();
@@ -88,10 +89,6 @@ for (const theme of THEMES) {
     if (scratch && ['desktop', 'phone'].includes(info.project.name)) {
       const screens = join(scratch, 'screens');
       await mkdir(screens, { recursive: true });
-      await page.locator('#teams').evaluate((section) => {
-        section.scrollIntoView({ block: 'start' });
-        window.scrollBy(0, -60);
-      });
       await page.screenshot({ scale: 'css', path: join(screens, `team-permissions-${page.viewportSize()!.width}-${theme}.png`) });
     }
 
@@ -104,22 +101,45 @@ for (const theme of THEMES) {
 }
 
 test('team permission controls require Admin and the permission being changed', async ({ page }) => {
-  await fixture(page, { held: ['admin', 'invite_officers'] });
+  await fixture(page, { held: ['admin', 'invite_officers', 'manage_teams'] });
   await page.goto('/settings#teams');
   const events = page.locator('[data-team="Events"]');
-  await events.getByText('Events permissions', { exact: true }).click();
+  await openSection(page, 'Events');
   await expect(events.getByRole('switch', { name: 'Events: Invite and add officers', exact: true })).toBeEnabled();
   const design = events.getByRole('switch', { name: 'Events: Handles design requests', exact: true });
   await expect(design).toBeDisabled();
   await expect(design).toHaveAccessibleDescription(/You must hold this permission/);
-  await expect(events.getByRole('button', { name: 'Rename Events' })).toHaveCount(0);
+});
+
+test('Admin without Manage teams: Teams has only the switches they may change', async ({ page }) => {
+  await fixture(page, { held: ['admin', 'invite_officers'] });
+  await page.goto('/settings#teams');
+  await expect(settingsDialog(page).locator('[data-settings-panel="teams"] [data-teams]')).toBeVisible();
+  await openSection(page, 'Events');
+  const team = page.locator('[data-team="Events"]');
+  // The one they hold themselves can be given; the server refuses the others.
+  await expect(team.getByRole('switch', { name: 'Events: Invite and add officers', exact: true })).toBeEnabled();
+  const other = team.getByRole('switch', { name: 'Events: Approve purchases', exact: true });
+  await expect(other).toBeDisabled();
+  await expect(other).toHaveAccessibleDescription(/You must hold this permission/);
+  // Adding, renaming and removing teams stay with Manage teams.
+  await expect(page.locator('[data-team-add]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^(Rename|Remove) / })).toHaveCount(0);
+});
+
+test('with neither Manage teams nor Admin there is no Teams panel', async ({ page }) => {
+  await fixture(page, { held: ['invite_officers', 'edit_officers'] });
+  await page.goto('/settings#teams');
+  await expect(settingsDialog(page)).toBeVisible();
+  await expect(settingsDialog(page).locator('.st-list [data-panel="teams"]')).toHaveCount(0);
+  await expect(page.locator('[data-teams], [data-team-add]')).toHaveCount(0);
 });
 
 test('officer permission sources and disabled team assignments', async ({ page }) => {
-  await fixture(page, { held: ['invite_officers', 'edit_officers'] });
+  await fixture(page, { held: ['invite_officers', 'edit_officers', 'manage_teams'] });
   await page.goto('/settings#teams');
   const team = page.locator('[data-team="Events"]');
-  await team.getByText('Events permissions', { exact: true }).click();
+  await openSection(page, 'Events');
   const inviteSwitch = team.getByRole('switch', { name: 'Events: Invite and add officers', exact: true });
   await expect(inviteSwitch).toBeDisabled();
   await expect(inviteSwitch).toHaveAccessibleDescription(/Requires Admin/);
@@ -141,8 +161,7 @@ test('officer permission sources and disabled team assignments', async ({ page }
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'Invite officer', exact: true }).click();
-  const checkTeams = async () => {
-    const dialog = openDialog(page);
+  const checkTeams = async (dialog = openDialog(page)) => {
     await expect(dialog.getByRole('checkbox', { name: 'Events', exact: true })).toBeEnabled();
     const restricted = dialog.getByRole('checkbox', { name: 'Design', exact: true });
     await expect(restricted).toBeDisabled();
@@ -151,9 +170,9 @@ test('officer permission sources and disabled team assignments', async ({ page }
   };
   await checkTeams();
   await page.keyboard.press('Escape');
-  await page.getByRole('tab', { name: 'Access', exact: true }).click();
-  await page.getByRole('button', { name: 'add officer', exact: true }).click();
-  await checkTeams();
+  await openSettings(page, 'accounts');
+  await page.getByRole('button', { name: 'Add officer', exact: true }).click();
+  await checkTeams(page.locator('#add-officer[open]'));
 });
 
 test('choosing your own teams disables every team carrying a permission you lack', async ({ page }) => {
@@ -234,10 +253,11 @@ test('an API version change grants and revokes access in the open page', async (
   const session = await fixture(page);
   await page.goto('/officers');
   await expect(page.locator('[data-directory]')).toBeVisible();
-  const audit = page.getByRole('tab', { name: 'Audit log', exact: true });
-  const setup = page.locator('[data-nav="setup"]');
+  await openSettings(page, 'profile');
+  const audit = settingsDialog(page).locator('.st-list [data-panel="audit-log"]');
+  const connections = settingsDialog(page).locator('.st-list [data-panel="connections"]');
   await expect(audit).toHaveCount(0);
-  await expect(setup).toBeHidden();
+  await expect(connections).toHaveCount(0);
   const before = session.sessionReads();
   const document = await page.evaluateHandle(() => window.document);
 
@@ -252,14 +272,14 @@ test('an API version change grants and revokes access in the open page', async (
   session.changePermissions(['audit_log_and_tokens', 'manage_connections']);
   await search('officers');
   await expect(audit).toBeVisible();
-  await expect(setup).toBeVisible();
-  await expect(page.locator('[data-permissions-changed]')).toContainText('Your permissions changed');
+  await expect(connections).toBeVisible();
+  await expect(settingsDialog(page).locator('[data-permissions-changed]')).toContainText('Your permissions changed');
   expect(session.sessionReads()).toBeGreaterThan(before);
 
   session.changePermissions([]);
   await search('settings');
   await expect(audit).toHaveCount(0);
-  await expect(setup).toBeHidden();
+  await expect(connections).toHaveCount(0);
   await expect(page.locator('[data-directory]')).toBeVisible();
   expect(await document.evaluate((initial) => initial === window.document)).toBe(true);
 });

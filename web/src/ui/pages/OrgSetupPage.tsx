@@ -15,7 +15,7 @@ import { InviteDialog, inviteStatus } from '../views/OfficersView';
 import { SignInListSetup } from '../views/AccessSyncPanel';
 import { ConnectionsPanel, ManagedOnServer } from '../views/ConnectionsPanel';
 import { TeamsPanel } from '../views/TeamsPanel';
-import { InstallSteps } from './SetupPage';
+import { InstallSteps } from '../views/InstallSteps';
 
 /**
  * Organization setup: the one-time setup of a new install, for the owner. Five named steps:
@@ -78,7 +78,7 @@ function ConnectionsSummary() {
 function OwnerInstall({ part }: { part: 'steps' | 'managed' }) {
   const st = useApi('setupStatus');
   if (st.status === 'loading') return <p class="onb-sec-note">Loading the install status…</p>;
-  if (st.status === 'error') return <p class="onb-sec-note">The install status could not be loaded. It is also in Advanced settings.</p>;
+  if (st.status === 'error') return <p class="onb-sec-note">The install status could not be loaded. It is also in Settings.</p>;
   return part === 'steps' ? <InstallSteps steps={st.data.steps} /> : <ManagedOnServer integrations={st.data.integrations.filter((i) => i.key !== 'drive' && i.key !== 'org-calendar')} />;
 }
 
@@ -432,7 +432,7 @@ export default function OrgSetupPage() {
     },
     connections: {
       title: 'Connections',
-      lede: 'The dashboard sends Discord messages and uses Google services once their keys are saved. Each connection can be added now or later in Advanced settings.',
+      lede: 'The dashboard sends Discord messages and uses Google services once their keys are saved. Each connection can be added now or later in Settings.',
       required: 'nothing on this step. Setup can be finished without any connection.',
     },
     review: completed
@@ -566,7 +566,7 @@ export default function OrgSetupPage() {
             <p class="onb-sec-note">No teams yet. At least one is required.</p>
           )}
         </StepSection>
-        <StepSection title="Connections" action={editAction(2, 'connections') ?? (user.isOwner ? settingsLink('/settings#connections', 'Change in Advanced settings') : null)} data-org-summary="connections">
+        <StepSection title="Connections" action={editAction(2, 'connections') ?? (user.isOwner ? settingsLink('/settings#connections', 'Change in Settings') : null)} data-org-summary="connections">
           {user.isOwner ? <ConnectionsSummary /> : <p class="onb-sec-note">Managed by the owner of this dashboard.</p>}
         </StepSection>
         {user.isOwner ? (
@@ -575,8 +575,8 @@ export default function OrgSetupPage() {
             note={
               <>
                 This reports on the server installation. Nothing here has to be done before finishing. The same checklist, the Google accounts and the keys are also in{' '}
-                <a href="/settings#advanced" data-org-setup-link>
-                  Advanced settings
+                <a href="/settings#install-steps" data-org-setup-link>
+                  Settings
                 </a>
                 , which you can open at any time.
               </>
@@ -587,7 +587,7 @@ export default function OrgSetupPage() {
           </StepSection>
         ) : (
           <StepSection title="Install checklist">
-            <p class="onb-sec-note">The install checklist (Google accounts, backups, server configuration) is in the owner’s Advanced settings.</p>
+            <p class="onb-sec-note">The install checklist (Google accounts, backups, server configuration) is in the owner’s Settings.</p>
           </StepSection>
         )}
         <div class="onb-sec" data-org-sign-in-sync>

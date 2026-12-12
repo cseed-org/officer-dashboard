@@ -15,36 +15,43 @@ interface Hold {
   stay: () => boolean;
   link?: (to: URL, go: () => void) => boolean;
 }
-let hold: Hold | null = null;
+/** One per unsaved form, the last opened at the end: a form over another never replaces its hold. */
+const holds: Hold[] = [];
 /**
  * While a form has unsaved changes: `stay` runs when Back or Forward has left the form's
  * address, before the page follows. It returns true to keep the page as it is (having put the
  * address back). `link` runs before navigate() follows a link or a search result on this page;
  * it returns true when it takes over, and calls `go` if the person leaves after all. setParams()
- * does not ask: that is the page's own code, such as a form moving on once it is saved. Returns
- * the release.
+ * does not ask: that is the page's own code, such as a form moving on once it is saved. With one
+ * form over another the one on top is asked first, then the one under it. Returns the release.
  */
 export function holdHistory(stay: Hold['stay'], link?: Hold['link']): () => void {
   const mine = { stay, link };
-  hold = mine;
+  holds.push(mine);
   return () => {
-    if (hold === mine) hold = null;
+    const i = holds.indexOf(mine);
+    if (i >= 0) holds.splice(i, 1);
   };
 }
 // One listener for the page: popstate reaches window's listeners in the order they were added,
 // so a later one could not stop the earlier ones.
 if (typeof window !== 'undefined') {
   window.addEventListener('popstate', () => {
-    if (!hold?.stay()) dispatchEvent(new Event(MOVED));
+    if (![...holds].reverse().some((h) => h.stay())) dispatchEvent(new Event(MOVED));
   });
 }
 
 /** Follow a link. On this page a form with unsaved changes asks first (holdHistory). */
 export function navigate(url: string, opts: { replace?: boolean } = {}) {
   const next = new URL(url, location.href);
-  const go = () => move(next, opts);
-  if (pageOf(next.pathname) !== pageOf(location.pathname)) location.assign(next.href);
-  else if (!hold?.link?.(next, go)) go();
+  if (pageOf(next.pathname) !== pageOf(location.pathname)) return location.assign(next.href);
+  const asking = [...holds];
+  // Leaving the form on top goes on to the one under it, which may ask too.
+  const go = () => {
+    for (let h = asking.pop(); h; h = asking.pop()) if (h.link?.(next, go)) return;
+    move(next, opts);
+  };
+  go();
 }
 
 function move(next: URL, opts: { replace?: boolean }) {

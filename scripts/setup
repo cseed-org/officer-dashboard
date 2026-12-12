@@ -176,7 +176,7 @@ def managed_dir_note(deploy):
     path = deploy / MANAGED_DIR
     if not (deploy / 'secrets').is_dir():
         return ''
-    fix = 'Keys cannot be saved from the dashboard (Settings > Advanced) until this is fixed: '
+    fix = 'Keys cannot be saved from the dashboard (Settings > Connections) until this is fixed: '
     try:
         info = path.lstat()
     except FileNotFoundError:

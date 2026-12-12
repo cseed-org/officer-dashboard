@@ -389,7 +389,7 @@ func buildServer(s settings, db *store.DB, log *slog.Logger) (*api.Server, error
 			cfg.Files = d
 		case s.Host[managed.GoogleServiceAcct] != s.ServiceAccountJSON:
 			// Saved from the dashboard: an owner replaces it there, so the server must start.
-			log.Warn("the Google service account key saved in Settings cannot be parsed: replace it in Settings > Advanced > Google connectors")
+			log.Warn("the Google service account key saved in Settings cannot be parsed: replace it in Settings > Connections")
 			cfg.Files = files.Unavailable{}
 		default:
 			return nil, err
@@ -406,10 +406,10 @@ func buildServer(s settings, db *store.DB, log *slog.Logger) (*api.Server, error
 	cfg.Connections = &api.Connections{Dir: managed.Dir{Path: s.ManagedDir}, Host: s.Host, BaseFiles: base}
 	cfg.SealingKey = s.SealingKey
 	if len(s.SealingKey) == 0 && s.ManagedDir != "" {
-		log.Warn("no token sealing key (TOKEN_SEALING_KEY_FILE): the Google OAuth client cannot be changed in Settings > Advanced > Google connectors until `scripts/setup host --yes` runs on the host")
+		log.Warn("no token sealing key (TOKEN_SEALING_KEY_FILE): the Google OAuth client cannot be changed in Settings > Connections until `scripts/setup host --yes` runs on the host")
 	}
 	if err := (managed.Dir{Path: s.ManagedDir}).Writable(); s.ManagedDir != "" && err != nil {
-		log.Warn("keys cannot be saved in Settings > Advanced: "+err.Error(), "dir", s.ManagedDir)
+		log.Warn("keys cannot be saved in Settings > Connections: "+err.Error(), "dir", s.ManagedDir)
 	}
 	var root fs.FS
 	switch {
