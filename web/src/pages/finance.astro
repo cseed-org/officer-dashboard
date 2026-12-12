@@ -1,8 +1,19 @@
 ---
 import AppLayout from '../layouts/AppLayout.astro';
 import FinancePage from '../ui/pages/FinancePage';
+import '../styles/finance.css';
+import { Icon } from '../ui/components/Icon';
+import { href } from '../lib/routes';
 ---
 
-<AppLayout title="Requests & Finance" page="finance">
+<AppLayout title="Requests & Finance" page="finance" customHeader>
+  <header class="page-header page-header--tidy">
+    <h1>Requests & Finance</h1>
+    <div class="page-actions">
+      <a class="btn btn--primary" href={href.newRequest()} data-new-request>
+        <Icon name="plus" size={16} /> New request
+      </a>
+    </div>
+  </header>
   <FinancePage client:load />
 </AppLayout>

@@ -55,7 +55,7 @@ Use the existing builder markup. These are exact classes, not illustrative names
 
 Events: search and time filter, one Import CSV button, event table. Detail drawer carries date/location properties, attendance metrics, understated trend chart and guests; import dialog uses the file/preview/error pattern.
 
-Requests & Finance: Requests, Budgets, Reports, Periods tabs. Requests default to actionable entries; one New request action opens a drawer. Detail places amount and status above properties, receipts and history; approve/deny/settle controls follow permission and state. Budgets show allocated/spent/committed/available columns. Reports are statement tables with restrained CSV export. Periods expose close state in text and place destructive close/reopen behind a confirmation.
+Requests & Finance: Requests, Budgets, Reports, Fiscal periods tabs. One New request action opens the form in a pop-up. Detail places amount and status above properties, receipts and history; approve/deny/settle controls follow permission and state. Budgets show allocated/spent/committed/available columns. Reports are statement tables with restrained CSV export. Periods expose close state in text and place destructive close/reopen behind a confirmation.
 
 Officers: Directory (default), Invites, Access, Service tokens, Audit log tabs. All officers see the directory; director+ see the management tabs. Access reuses searchable officer controls; ownership actions live in the row menu. Directors manage officer active status; leadership changes roles and manages director/leadership active status, with owner guards enforced on the server. Tokens reveal their secret once in `.secret` with copy action. Audit retains actor, timestamp and target. *Superseded (V0.9): Settings now has a stats row, then Account, Preferences (appearance, time zone, club location), Club, Calendar & Dashboard and Session sections; see `shots/v09/settings-after-desktop.png`.* Settings: separate Theme, Density, Profile sections with native radio groups and inline properties; save preferences immediately and announce the change.
 
@@ -73,9 +73,9 @@ Mockups are local HTML documents referencing exactly the three production styles
 
 ### Integration hooks
 
-`.block-action`, `.section-actions`, `.state-action` wrap action groups; `.block-body`, `.budget-label`, `.palette-option-title` permit long content to wrap. `.data-link` wraps external URLs; `.funnel-value` keeps tabular totals together. `.is-future` and `.user-chip--loading` use muted text; `.palette-esc` does not shrink; `.state--error` has an error boundary. `.kpis--4` fixes four equal columns at desktop widths, retaining auto-fit and the two-column phone layout below that.
+`.block-action`, `.section-actions`, `.state-action` wrap action groups; `.block-body`, `.palette-option-title` permit long content to wrap. `.data-link` wraps external URLs; `.funnel-value` keeps tabular totals together. `.is-future` and `.user-chip--loading` use muted text; `.palette-esc` does not shrink; `.state--error` has an error boundary. `.kpis--4` fixes four equal columns at desktop widths, retaining auto-fit and the two-column phone layout below that.
 
-Intentional structural hooks without separate rules: `.budget-bars` and `.line-chart` inherit `.chart`; `.swatch--spent` inherits `.swatch` (the first series colour); `.toolbar--wrap` inherits the wrapping `.toolbar`; `.state--empty` inherits `.state`. These hooks do not need empty CSS declarations.
+Intentional structural hooks without separate rules: `.line-chart` inherits `.chart`; `.swatch--spent` inherits `.swatch` (the first series colour); `.toolbar--wrap` inherits the wrapping `.toolbar`; `.state--empty` inherits `.state`. These hooks do not need empty CSS declarations.
 
 ## V0.3 additions
 
@@ -274,23 +274,35 @@ stays visible with its date, the banner uses `notice--attention`, and edits paus
 connected** (no credentials and no mirror: say so, never show a zero count). Never replace a
 failed sync with an empty directory.
 
-## V0.4 Design page
+## Design page
 
-Reference: [mockups/design-v04.html](mockups/design-v04.html) (`python3 web/design/build-design-v04.py`, captured with `node web/design/capture.mjs design-v04` into `shots/design-v04-{1440,390}-{light,dark}.png`). The page title becomes **Design**. Classes live in `src/styles/design-requests.css`, which the mockup loads directly, so there is one copy.
+A compact board in the Tidy style (below), drawn in tidy-spec.md § 14. Rules live in `src/styles/design-requests.css`; the parts are `src/ui/views/design/` (`Board`, `Tables`, `parts`). The V0.4 mockup (`mockups/design-v04.html`, shown in `shots/design-v04-{1440,390}-{light,dark}.png`) is history: it no longer matches the page. Screenshots: `docs/evidence/v1-tidy-design-finance/`.
 
-Order: toolbar (New design request; `.segmented` Board / List / My work), then the upcoming events rail, then the summary filters and the board, list or My work. Work register throughout; the brand touches are the Anonymous Pro `.brand-eyebrow` ("next six weeks") beside the rail heading and a 3px `--seed` edge on events that still need design (decorative; the state is always written).
+Order: figures row, "Due this week", toolbar, then the board, list or My work, then "Upcoming events".
 
-| Component | Classes and state contract |
+| Piece | Use and contract |
 |---|---|
-| Upcoming events rail | `section.design-rail` > `.design-rail-head` (`h2.design-rail-title` + eyebrow, `.design-rail-note` "**3 need design** · 2 requested · 1 done", or "Nothing needs design") + `ul.design-rail-list[tabindex=0]` (horizontal scroller; 82% wide snapping tiles on phone) > `li.rail-event[data-need=needs\|requested\|done\|not-needed]`. A tile holds `.rail-date` (month, day, weekday; `aria-hidden`, with the date repeated in visually hidden text), `.rail-title` (link to the event), `.rail-sub` (status: Draft in italics or Published, then team · host or "No host yet"), the indicator, and `.rail-actions`. Empty: `.rail-empty` with a link to Events. |
-| Design indicator | `span.design-need[data-need]`: a 7px dot plus the written state. Needs design (amber), Requested (blue, followed by `.design-need-sub` "In progress · Jordan" or "2 requests open"), Done (green), Not needed (hollow ring, muted text). Never a filled capsule. |
-| Rail actions | Needs design: a hairline `Request design` button (opens the prefilled request) and, for director+ or the event's host only, `Mark not needed` (`.linkish`). Requested: Open request, Request another. Done: See delivered files. Not needed: Needs design after all (anyone). |
-| Summary filters | `.design-summary` > `.design-filters[role=group]` > `button.design-filter[aria-pressed][data-filter=all\|mine\|unassigned\|due]` with `.design-filter-n` (Due soon's count is `.is-alert`), then `label.design-type` with a type `select`. Filters and type live in the URL (`?filter=`, `?type=`) and apply to Board and List. Mine = assigned to me or requested by me. A filter that empties the board shows a plain `.state` with Clear filters. |
-| Card (V0.4) | `.kanban-card-top` (title + `.urgent-flag` "High" with a small triangle, open work only), `.kanban-card-meta` (type tag + `.due-chip` with `.is-soon`, `.is-overdue` or `.is-none` and the words "Due soon"/"Overdue"/"No due date"; delivered cards say "Delivered"), `p.kanban-event` (event link + `.kanban-event-when` date), foot (avatar + name, then the actions trigger). `.kanban-card.is-mine` draws a 3px ink inset edge on cards assigned to the viewer. |
-| Actions trigger | The bare "⋯" on cards is replaced by a labelled `button.card-actions` "Actions ▾" (40px tall on phone). Its `.row-menu-list.is-floating` is `position: fixed`, placed from the button and flipped upward near the bottom edge, so the Kanban's horizontal scroller can no longer clip it; it follows its button when the page or board scrolls. Tables keep the "⋯" row menu. |
-| My work | `.mywork` > `section.mywork-section` (`h3.mywork-head` + count) > `ul.mywork-list` of the same cards (one column on phone). Sections: Assigned to you (designers), Waiting on your approval, Your open requests, Up for grabs (designers and director+). Nearest due first. |
+| Due this week | `.thisweek`: one row of links to open requests due in the next seven days or overdue. It scrolls sideways on phones, and says "Nothing due this week." when there is nothing. |
+| Toolbar | Search, `.segmented` All / Mine / No designer / Due soon, type and designer selects, then Board / List / My work at the right. All but the search are in the address (`?filter=`, `?type=`, `?designer=`, `?view=`). `.tools-clear` appears while anything narrows the list. Anything empty because of a search or filter says "No matches". |
+| Board | `.board-lanes` > `.lane`: To do, Doing, Review, Done (`?lane=` on phones). Lanes are as tall as the tallest, so a card can be dropped anywhere in one. Two by two on tablets. Phones show one lane at a time under `.board-tabs`, which stay under the top bar. A refused drop says why in `.lane-refusal`. |
+| Card | `.kanban-card`: the title with "High" when urgent, then type and due date, the event it is for, and the designer with the comment count. `.kanban-trouble` is one line that says what needs attention ("Due after the event", "Event cancelled"), in words, never by colour alone. |
+| Moving a card | Drag it, or use its ⋯ menu: both follow the same rules and ask the same questions. Undo is in the toast for a few seconds. |
+| List, My work, Upcoming events | `DataTable compact`. My work has Assigned to you, Waiting on your approval, Your open requests and Up for grabs, nearest due first. Upcoming events shows whether each event needs design (`.design-need[data-need]`, a dot and the words). |
+| New and edit form, request panel | Record pop-ups at `?new=1`, `?edit=` and `?id=`. The panel has one next step at the top, then the facts, brief, files and comments. Closing asks about a comment, designer, stage or date that isn't saved; while something saves, the pop-up stays open. A failed save is said by its button (`Failed` in `components/panel.tsx`, which scrolls into view) or in the form's footer. |
 
-Times: dates use the `src/lib/format.ts` helpers, which follow the viewer's effective time zone (`src/lib/timezone.ts`); the board line reads "Deadlines shown in <effective zone>". No zones are hard-coded.
+Times: dates use the `src/lib/format.ts` helpers, which follow the viewer's effective time zone (`src/lib/timezone.ts`). No zones are hard-coded.
+
+## Requests & Finance page
+
+Tidy style, drawn in tidy-spec.md §§ 1 to 8. Rules live in `src/styles/finance.css`; each tab is a file in `src/ui/views/finance/`, and `pieces.tsx` holds what they share. Every tab has a figures row, a toolbar and compact tables.
+
+| Piece | Use and contract |
+|---|---|
+| Request list | One 38px row: request, vendor, requester, category and fund, status, needed by, total. The number is in hidden text, so search and screen readers find it. Phones: title and total over "Costco · Priya Shah · by Dec 16" and the status. |
+| Money table | `MoneyTable({caption, name, columns, rows, totals, lead})`. Figures are right-aligned and tabular; negatives are in brackets and red. Totals are `tfoot` rows on the sunken ground. With under 640px a row is its name and `lead` figure, over the other figures with their column names (`data-label`). |
+| New request | `?new=1` (`&eventId=` chooses the event). Essentials first, "More details" folded; the estimated total stays in the footer. The form stays open while it saves, then opens the new request. |
+| Budget editor | `?tab=budgets&edit=budget`, for purchase approvers. One row per line, the total in the footer. |
+| Request panel | `?id=`. Status and amount, the decision or next step, then details, justification, files and timeline. Unsaved text, running saves and failures work as in the Design panel. |
 
 ## Setup ledger
 
@@ -321,7 +333,7 @@ Organization setup (`/org-setup`), officer onboarding (`/onboarding`, after the 
 
 ## Tidy
 
-The look for pages that list records and for the forms that edit them: one line per row, one toolbar, one field size, and a record that opens over its list. Measurements and the plan for the remaining pages are in [tidy-spec.md](tidy-spec.md). Events uses it; Members, Officers, Contacts, Requests & Finance, Design and Settings follow one at a time. Home and Calendar do not use it. Before and after, at 1440 and 390 px, light and dark: `docs/evidence/v1-tidy-events/`.
+The look for pages that list records and for the forms that edit them: one line per row, one toolbar, one field size, and a record that opens over its list. Measurements and the plan for the remaining pages are in [tidy-spec.md](tidy-spec.md). Events, Design and Requests & Finance use it; Members, Officers, Contacts and Settings follow one at a time. Home and Calendar do not use it. Before and after, at 1440 and 390 px, light and dark: `docs/evidence/v1-tidy-events/`.
 
 Rules live in `src/styles/tidy.css`, which loads last on every page. Every rule sits under a class below, so a page that has not adopted them looks as it did. Sizes are the `--ctl-tool`, `--ctl-form`, `--row-h`, `--row-h-people` and `--row-head-h` tokens, which change on phones (767px and below).
 

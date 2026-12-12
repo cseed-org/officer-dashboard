@@ -6,7 +6,7 @@
 import type { Hue } from './colors';
 import type { DesignIndicator, DesignRequestItem, DesignStage, DesignType, DesignUpcomingEvent } from './contracts';
 import { DESIGN_STAGES } from './contracts';
-import { todayPacific } from './format';
+import { plural, todayPacific } from './format';
 
 export const STAGE_LABEL: Record<DesignStage, string> = {
   new: 'New',
@@ -43,8 +43,6 @@ export const TYPE_HUE: Record<DesignType, Hue> = {
   other: 'green',
 };
 
-export const URGENCY_LABEL = { normal: 'Normal', high: 'High · date cannot move' } as const;
-
 const dayMs = 86_400_000;
 const shortDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const longDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
@@ -54,22 +52,25 @@ export const fmtDueLong = (d: string) => longDate.format(new Date(`${d}T00:00:00
 
 export type DueState = 'overdue' | 'soon' | 'ok' | 'none';
 
+const daysUntil = (date: string, today: string) => Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / dayMs);
+
 /** Overdue or due within three days (selected-zone dates), unless already delivered. */
 export function dueState(item: Pick<DesignRequestItem, 'dueDate' | 'stage'>, today = todayPacific()): DueState {
   if (!item.dueDate) return 'none';
   if (item.stage === 'delivered') return 'ok';
-  const days = (Date.parse(`${item.dueDate}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / dayMs;
+  const days = daysUntil(item.dueDate, today);
   if (days < 0) return 'overdue';
   if (days <= 3) return 'soon';
   return 'ok';
 }
 
-/** "Nov 6 · High urgency", "Nov 4 · Due soon", "Nov 1 · Overdue", "No due date". */
-export function dueText(item: Pick<DesignRequestItem, 'dueDate' | 'stage' | 'urgency'>, today = todayPacific()): string {
-  if (!item.dueDate) return item.urgency === 'high' ? 'No due date · High urgency' : 'No due date';
+/** "Nov 1, overdue", "Nov 4, in 2 days", "Nov 20", "No date"; with `fmtDueLong`, the year too. */
+export function dueText(item: Pick<DesignRequestItem, 'dueDate' | 'stage'>, today = todayPacific(), fmt: (d: string) => string = fmtDue): string {
+  if (!item.dueDate) return 'No date';
   const s = dueState(item, today);
-  const tail = item.stage === 'delivered' ? '' : s === 'overdue' ? ' · Overdue' : s === 'soon' ? ' · Due soon' : item.urgency === 'high' ? ' · High urgency' : '';
-  return fmtDue(item.dueDate) + tail;
+  const days = daysUntil(item.dueDate, today);
+  const tail = s === 'overdue' ? ', overdue' : s === 'soon' ? (days === 0 ? ', today' : `, in ${plural(days, 'day')}`) : '';
+  return fmt(item.dueDate) + tail;
 }
 
 /**
@@ -97,13 +98,13 @@ export const INDICATOR_LABEL: Record<DesignIndicator, string> = {
   done: 'Done',
 };
 
-/** "In progress · Jordan", "New · unassigned", "2 requests"; empty when there is nothing to add. */
+/** "In progress, Jordan", "New, no designer yet", "2 requests open"; empty when there is nothing to add. */
 export function indicatorDetail(e: Pick<DesignUpcomingEvent, 'indicator' | 'requests'>): string {
   if (e.indicator !== 'requested') return '';
   const open = e.requests.filter((r) => r.stage !== 'delivered');
   if (open.length !== 1) return `${open.length} requests open`;
   const r = open[0]!;
-  return `${STAGE_LABEL[r.stage]} · ${r.assignee ? firstName(r.assignee.name) : 'unassigned'}`;
+  return `${STAGE_LABEL[r.stage]}, ${r.assignee ? firstName(r.assignee.name) : 'no designer yet'}`;
 }
 
 /** "3 need design · 2 requested · 1 done · 1 not needed" (zero counts left out). */
@@ -128,7 +129,7 @@ export type DesignFilter = (typeof DESIGN_FILTERS)[number];
 export const FILTER_LABEL: Record<DesignFilter, string> = {
   all: 'All',
   mine: 'Mine',
-  unassigned: 'Unassigned',
+  unassigned: 'No designer',
   due: 'Due soon',
 };
 
@@ -146,6 +147,12 @@ export function matchesFilter(item: DesignRequestItem, filter: DesignFilter, meI
     default:
       return true;
   }
+}
+
+/** The search box: the title, the event and the program. */
+export function matchesSearch(item: Pick<DesignRequestItem, 'title' | 'event' | 'program'>, q: string): boolean {
+  const words = q.trim().toLowerCase();
+  return !words || [item.title, item.event?.name, item.program].some((t) => t?.toLowerCase().includes(words));
 }
 
 /** Nearest due first; undated work last, then most recently updated. */
@@ -209,23 +216,15 @@ export const needsApproval = (i: Pick<DesignRequestItem, 'stage'>) => i.stage ==
 export function thisWeek(items: DesignRequestItem[], meId: string, today = todayPacific(), limit = 4): DesignRequestItem[] {
   const week = (i: DesignRequestItem) => {
     if (!i.dueDate || i.stage === 'delivered') return false;
-    return (Date.parse(`${i.dueDate}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / dayMs <= 7;
+    return daysUntil(i.dueDate, today) <= 7;
   };
   const approve = (i: DesignRequestItem) => i.stage === 'in-review' && i.requester.id === meId;
   return items.filter((i) => week(i) || approve(i)).sort(byDue).slice(0, limit);
 }
 
-/** Group a lane's cards by designer: me first, then by name, unassigned last; nearest due first inside. */
-export function byDesigner(items: DesignRequestItem[], meId: string): { key: string; name: string; person: DesignRequestItem['assignee']; items: DesignRequestItem[] }[] {
-  const groups = new Map<string, { key: string; name: string; person: DesignRequestItem['assignee']; items: DesignRequestItem[] }>();
-  for (const i of items) {
-    const key = i.assignee?.id ?? '';
-    if (!groups.has(key)) groups.set(key, { key, name: i.assignee ? (i.assignee.id === meId ? 'You' : i.assignee.name) : 'Unassigned', person: i.assignee, items: [] });
-    groups.get(key)!.items.push(i);
-  }
-  const rank = (g: { key: string }) => (g.key === meId ? 0 : g.key === '' ? 2 : 1);
-  return [...groups.values()].map((g) => ({ ...g, items: g.items.sort(byDue) })).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
-}
+/** A lane's cards: soonest due first; Done shows what was delivered last first. */
+export const laneItems = (items: DesignRequestItem[], lane: DesignLane): DesignRequestItem[] =>
+  items.filter((i) => laneOf(i.stage) === lane).sort(lane === 'done' ? (a, b) => b.updatedAt.localeCompare(a.updatedAt) : byDue);
 
 /** Design-file links on a request. No data source yet: an agent fills these later. */
 export interface DesignLinkSet {

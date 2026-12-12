@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { ApiError as BrowserApiError } from '../src/lib/contracts';
 import { ApiError as CanonicalApiError } from '../../src/core/contracts';
-import { byDesigner, designMoveTargets, designStats, designTool, laneOf, laneTarget, thisWeek } from '../src/lib/design';
+import { designMoveTargets, designStats, designTool, dueText, laneItems, laneOf, laneTarget, matchesSearch, thisWeek } from '../src/lib/design';
 import type { CalendarFeedItem, DesignRequestItem } from '../src/lib/contracts';
 import { isGradMonth, isLinkedIn } from '../src/lib/profileRules';
 import { normalizeHref } from '../src/lib/routes';
@@ -339,7 +339,7 @@ test('V0.10: DesignLinks picks Figma or Canva from the URL host', () => {
   expect(designTool(null)).toBe('file');
 });
 
-test('V0.10: This week and designer groups on the Design board', () => {
+test('Design: what is due this week, and the order of the cards in a lane', () => {
   const me = { id: 'u1', name: 'Me', avatarUrl: null };
   const item = (id: string, over: Partial<DesignRequestItem>) => ({ id, stage: 'accepted', dueDate: null, updatedAt: '2026-11-01T00:00:00Z', requester: { id: 'o', name: 'O', avatarUrl: null }, assignee: null, ...over }) as DesignRequestItem;
   const items = [
@@ -350,8 +350,31 @@ test('V0.10: This week and designer groups on the Design board', () => {
     item('done', { stage: 'delivered', dueDate: '2026-11-12' }),
   ];
   expect(thisWeek(items, 'u1', '2026-11-13').map((i) => i.id)).toEqual(['late', 'soon', 'approve']);
-  const groups = byDesigner([item('a', { assignee: { id: 'z', name: 'Zed', avatarUrl: null } }), item('b', {}), item('c', { assignee: me }), item('d', { assignee: { id: 'y', name: 'Ann', avatarUrl: null } })], 'u1');
-  expect(groups.map((g) => g.name)).toEqual(['You', 'Ann', 'Zed', 'Unassigned']);
+  // A lane: soonest due first and undated last; Done: the newest first.
+  const lanes = [
+    item('undated', {}),
+    item('later', { dueDate: '2026-12-01', stage: 'new' }),
+    item('first', { dueDate: '2026-11-02' }),
+    item('doing', { stage: 'in-progress', dueDate: '2026-11-01' }),
+    item('older', { stage: 'delivered', updatedAt: '2026-11-03T00:00:00Z', dueDate: '2026-10-01' }),
+    item('newest', { stage: 'delivered', updatedAt: '2026-11-09T00:00:00Z', dueDate: '2026-11-08' }),
+  ];
+  expect(laneItems(lanes, 'todo').map((i) => i.id)).toEqual(['first', 'later', 'undated']);
+  expect(laneItems(lanes, 'done').map((i) => i.id)).toEqual(['newest', 'older']);
+});
+
+test('Design: a due date says how soon it is, and search reads the title, event and program', () => {
+  const due = (dueDate: string | null, stage = 'accepted') => dueText({ dueDate, stage } as DesignRequestItem, '2026-11-13');
+  expect(due('2026-11-10')).toBe('Nov 10, overdue');
+  expect(due('2026-11-13')).toBe('Nov 13, today');
+  expect(due('2026-11-14')).toBe('Nov 14, in 1 day');
+  expect(due('2026-11-16')).toBe('Nov 16, in 3 days');
+  expect(due('2026-11-17')).toBe('Nov 17');
+  expect(due(null)).toBe('No date');
+  expect(due('2026-11-10', 'delivered')).toBe('Nov 10');
+  const r = { title: 'Welcome card', event: null, program: 'Mentorship' } as DesignRequestItem;
+  const e = { title: 'Poster', event: { name: 'Hack Night' }, program: null } as DesignRequestItem;
+  expect([matchesSearch(r, ' welcome '), matchesSearch(r, 'MENTOR'), matchesSearch(e, 'hack'), matchesSearch(e, 'mentor'), matchesSearch(e, '')]).toEqual([true, true, true, false, true]);
 });
 
 const calendarItem = (id: string, date: string, startsAt: string | null = null, endsAt: string | null = null): CalendarFeedItem => ({

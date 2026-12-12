@@ -6,8 +6,8 @@
  */
 import type { TargetedPointerEvent } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { categoryHue, type Hue, usageHue } from '../../lib/colors';
-import { dollars, fmtShort, formatCents, pct } from '../../lib/format';
+import type { Hue } from '../../lib/colors';
+import { fmtShort, pct } from '../../lib/format';
 
 /** Horizontal bars for the event funnel: registered → checked in → reflected. */
 export function FunnelChart({ steps, label }: { steps: { label: string; value: number; rate?: number | null; note?: string; hue?: Hue }[]; label: string }) {
@@ -173,65 +173,6 @@ export function ColumnChart({ points, label, valueLabel }: { points: { date: str
           );
         })}
       </svg>
-    </figure>
-  );
-}
-
-/**
- * Budget bars: one row per category, spent + committed (lighter) stacked inside a budget
- * track and coloured by use: green under 80%, amber 80–100%, coral over. Over budget is
- * also called out in text with a marker, not by colour alone. The category's own colour is
- * the dot by its name.
- */
-export function BudgetBars({
-  rows,
-  label,
-}: {
-  rows: { key: string; code?: string; label: string; budgetCents: number; spentCents: number; committedCents: number }[];
-  label: string;
-}) {
-  const max = Math.max(1, ...rows.map((r) => Math.max(r.budgetCents, r.spentCents + r.committedCents)));
-  return (
-    <figure class="chart budget-bars" aria-label={label}>
-      <div class="legend" aria-hidden="true">
-        <span class="legend-item">
-          <span class="swatch swatch--spent" />
-          spent
-        </span>
-        <span class="legend-item">
-          <span class="swatch swatch--committed" />
-          committed
-        </span>
-        <span class="legend-item">
-          <span class="swatch swatch--budget" />
-          budget
-        </span>
-      </div>
-      <ul class="budget-list">
-        {rows.map((r) => {
-          const used = r.spentCents + r.committedCents;
-          const over = used > r.budgetCents;
-          const w = (c: number) => `${(c / max) * 100}%`;
-          const hue = usageHue(r.budgetCents ? used / r.budgetCents : used > 0 ? 2 : 0);
-          return (
-            <li class="budget-row" key={r.key} data-hue={hue}>
-              <span class="budget-label cat-name">
-                {r.code && <span class="cat-dot" data-hue={categoryHue(r.code)} aria-hidden="true" />}
-                {r.label}
-              </span>
-              <span class="budget-track" style={{ width: w(r.budgetCents) }} title={`${r.label}: ${formatCents(r.spentCents)} spent, ${formatCents(r.committedCents)} committed of ${formatCents(r.budgetCents)}`}>
-                <span class="budget-spent" style={{ width: `${(r.spentCents / Math.max(r.budgetCents, used, 1)) * 100}%` }} />
-                <span class="budget-committed" style={{ width: `${(r.committedCents / Math.max(r.budgetCents, used, 1)) * 100}%` }} />
-              </span>
-              <span class={`budget-value num${over ? ' is-over' : ''}`}>
-                {over && <span aria-hidden="true">▲ </span>}
-                {dollars(used)} <span class="budget-of">/ {dollars(r.budgetCents)}</span>
-                {over && <span class="visually-hidden"> (over budget)</span>}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
     </figure>
   );
 }
