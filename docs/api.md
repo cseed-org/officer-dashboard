@@ -348,7 +348,7 @@ answer 404. Long text fields are Markdown under their existing names and limits.
 | `/officers` | officer | Officer directory; Invites need `invite_officers`, Access `edit_officers` or `deactivate_accounts`, Tokens and Audit `audit_log_and_tokens` |
 | `/contacts` | officer | External Contacts, speaking history and outreach |
 | `/design`, `/design?id=<id>`, `/design?new=1&eventId=<id>` | officer | Design needs and request board; query parameters select views, filters and the prefilled form |
-| `/settings`, `/settings#<panel>` | officer | The Settings pop-up over a near-empty page: profile, preferences, the club's settings, connections and the Admin panels (accounts, sign-in list, service tokens, audit log), each shown to those who can use it |
+| `/settings`, `/settings#<panel>` | officer | The Settings pop-up over an empty page (closing it goes to Home): profile, preferences, the club's settings, connections and the Admin panels (accounts, sign-in list, service tokens, audit log), each shown to those who can use it |
 | `/onboarding` | officer | Welcome and officer setup flow |
 | `/buildspace-launchpad` | officer | Builder register, projects, mentors, cohorts and accounts |
 | `/launchpad/` | portal | Builder/mentor portal; portal session |
