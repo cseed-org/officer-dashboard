@@ -321,7 +321,7 @@ Organization setup (`/org-setup`), officer onboarding (`/onboarding`, after the 
 
 ## Tidy
 
-The look for pages that list records and for the forms that edit them: one line per row, one toolbar, one field size, and a record that opens over its list. Measurements and the plan for the remaining pages are in [tidy-spec.md](tidy-spec.md). Events uses it; Members, Officers, Contacts, Requests & Finance, Design and Settings follow one at a time. Home and Calendar do not use it.
+The look for pages that list records and for the forms that edit them: one line per row, one toolbar, one field size, and a record that opens over its list. Measurements and the plan for the remaining pages are in [tidy-spec.md](tidy-spec.md). Events uses it; Members, Officers, Contacts, Requests & Finance, Design and Settings follow one at a time. Home and Calendar do not use it. Before and after, at 1440 and 390 px, light and dark: `docs/evidence/v1-tidy-events/`.
 
 Rules live in `src/styles/tidy.css`, which loads last on every page. Every rule sits under a class below, so a page that has not adopted them looks as it did. Sizes are the `--ctl-tool`, `--ctl-form`, `--row-h`, `--row-h-people` and `--row-head-h` tokens, which change on phones (767px and below).
 
