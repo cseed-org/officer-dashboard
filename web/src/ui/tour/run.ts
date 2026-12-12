@@ -11,6 +11,8 @@ export interface TourRun {
   dir: 1 | -1;
   /** Stops whose page or control wasn't there; not tried again. */
   missing: number[];
+  /** Asked for in Settings: it runs though they have had it. */
+  replay: boolean;
 }
 
 const RUN = 'cseed-tour';

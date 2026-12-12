@@ -61,17 +61,28 @@ export default function TourHost() {
   };
 
   const begin = (id: string, forced: boolean) => {
-    const first: TourRun = { user: id, at: 0, dir: 1, missing: [] };
+    const first: TourRun = { user: id, at: 0, dir: 1, missing: [], replay: forced };
     saveRun(null);
     void loadTour().catch(() => {});
+    const start = () => {
+      saveRun(first);
+      open(first);
+    };
     // By itself it also waits for Home to be there; asked for, it says what it is waiting for.
-    whenCalm(
-      () => forced || !!findTarget(TOUR_STOPS[0]!),
-      () => {
-        saveRun(first);
-        open(first);
-      },
-    );
+    const wait = () =>
+      whenCalm(
+        () => forced || !!findTarget(TOUR_STOPS[0]!),
+        () => {
+          if (forced) return start();
+          // It may have waited long, and they may have had it in another tab or on their phone since.
+          const mine = turn.current;
+          api('prefsGet').then(
+            (p) => mine === turn.current && !p.dashboardTutorialSeen && (calm() ? start() : wait()),
+            () => {}, // can't tell: not now
+          );
+        },
+      );
+    wait();
   };
 
   const save = (id: string) => {
@@ -88,7 +99,9 @@ export default function TourHost() {
     if (!id) return;
     let live = true;
     const arrive = () => {
-      const here = runHere(id, onHome() ? '/' : location.pathname.replace(/\/+$/, ''));
+      let here = runHere(id, onHome() ? '/' : location.pathname.replace(/\/+$/, ''));
+      // Finished or skipped elsewhere since.
+      if (here && !here.replay && timezoneSnapshot().prefs?.dashboardTutorialSeen) here = null;
       saveRun(here);
       if (here && calm()) open(here);
       else if (here) whenCalm(() => true, () => open(here));

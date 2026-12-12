@@ -119,6 +119,31 @@ test('it runs once: skipped here, it does not start on another device', async ({
   await other.context().close();
 });
 
+test('finished on another device, it neither goes on nor starts here', async ({ page }) => {
+  await openTour(page);
+  await button(page, 'Next').click();
+  await atStop(page, 2);
+  await setSeen(page, true); // their phone, meanwhile
+  await page.reload();
+  await settle(page);
+  await stillNothing(page);
+  // One that was waiting for a pop-up to close asks again before it starts.
+  await setSeen(page, false);
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+    const d = document.createElement('dialog');
+    d.id = 'in-the-way';
+    d.textContent = 'A pop-up';
+    document.body.append(d);
+    d.show();
+  }));
+  await page.goto('/');
+  await settle(page);
+  await stillNothing(page);
+  await setSeen(page, true);
+  await page.locator('#in-the-way').evaluate((d: HTMLDialogElement) => d.close());
+  await stillNothing(page);
+});
+
 test('it starts on Home only, and waits there for an officer who came by a link', async ({ page }) => {
   await devLoginSkipTour(page, 'officer');
   await setSeen(page, false);
@@ -278,6 +303,8 @@ test('Settings plays it again, from its own page and over Home', async ({ page }
   await page.getByRole('button', { name: 'Replay dashboard tour' }).click();
   await atStop(page, 1);
   expect(new URL(page.url()).search).toBe(''); // Back won't play it once more
+  await button(page, 'Next').click();
+  await atStop(page, 2); // a replay goes on, though they have seen it
   await button(page, 'Skip tour').click();
   await expect(tour(page)).toHaveCount(0);
   // Over Home it starts once the pop-up has closed, and gives the focus back.
