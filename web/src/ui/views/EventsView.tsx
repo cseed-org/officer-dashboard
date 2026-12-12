@@ -368,7 +368,9 @@ export default function EventsView() {
       ) : (
         <section id="view-list" data-state="ready">
           <DataTable compact rows={listOrder(ready!.items, now)} columns={listColumns(now)} rowKey={(e) => e.id} caption="Events" phoneLine={phoneLine} onOpen={openEvent} />
-          <p class="list-foot">{ready!.nextCursor ? `The first ${ready!.items.length} events. Search to find older ones.` : period}</p>
+          <p class="list-foot">
+            {ready!.nextCursor ? `The first ${ready!.items.length} events. Search to find older ones. ` : `${period} · `}Times in {effectiveTimezone()}
+          </p>
         </section>
       )}
       </Async>}
