@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -54,6 +55,25 @@ type csvImportResult struct {
 	SimilarEvent   *similarEventDTO `json:"similarEvent"` // previews of a new event only
 	Hold           *eventHoldDTO    `json:"hold"`
 	PreviousImport *previousImport  `json:"previousImport"`
+	Waiting        *waitingFiles    `json:"waiting,omitempty"`
+}
+
+// waitingFiles is what came in besides this file: those that waited for the same answer.
+type waitingFiles struct {
+	Files  int `json:"files"`
+	Guests int `json:"guests"` // new ones
+}
+
+// arrived counts a file that waited.
+func (w *waitingFiles) arrived(r csvImportResult) *waitingFiles {
+	if w == nil {
+		w = &waitingFiles{}
+	}
+	w.Files++
+	if r.Kind == store.KindGuests {
+		w.Guests += r.Created
+	}
+	return w
 }
 
 // importPeople sorts every guest in a file into one group.
@@ -179,13 +199,17 @@ func newCSVBatch(kind, zone, text, name string, rows int, by *store.User, now in
 	return b
 }
 
-// csvGuests collapses duplicate emails to the last row, keeping first-seen order.
+// csvGuests collapses duplicate emails to the last row, keeping first-seen order. Someone
+// checked in on any of their rows has come.
 func csvGuests(rows []luma.Guest) []store.GuestIn {
 	at := map[string]int{}
 	out := []store.GuestIn{}
 	for _, g := range rows {
 		in := store.GuestIn{Email: g.Email, Name: g.Name, LumaGuestID: g.LumaGuestID, ApprovalStatus: g.ApprovalStatus, RegisteredAt: msOf(g.RegisteredAt), CheckedInAt: msOf(g.CheckedInAt)}
 		if i, ok := at[g.Email]; ok {
+			if in.CheckedInAt == nil {
+				in.CheckedInAt = out[i].CheckedInAt
+			}
 			out[i] = in
 			continue
 		}
@@ -491,6 +515,7 @@ func (c *Ctx) eventHoldResolve() error {
 		if err != nil {
 			return err
 		}
+		var waiting *waitingFiles
 		for _, other := range all {
 			res, err := c.importHeld(ctx, w, &other, id, decision == "same")
 			if err != nil {
@@ -498,8 +523,11 @@ func (c *Ctx) eventHoldResolve() error {
 			}
 			if other.ID == h.ID {
 				result = res
+			} else {
+				waiting = waiting.arrived(res)
 			}
 		}
+		result.Waiting = waiting
 		if decision == "same" {
 			result.Chosen, err = savedChoice(ctx, w, h.LumaID)
 		}
@@ -520,6 +548,12 @@ func (c *Ctx) forgetSame(ctx context.Context, w *store.Queries, h *store.EventHo
 		return res, conflict("This choice was already changed. Check the file again.")
 	}
 	if err := w.ForgetSame(ctx, h.LumaID, c.auditActor().ActorUserID, c.S.nowMs()); err != nil {
+		return res, err
+	}
+	// Linked to it, by Luma Plus or by a pasted page, the event gets the imports without any answer.
+	if e, _, err := eventForLuma(ctx, w, h.LumaID); err == nil && e.ID == *h.SameAs {
+		return res, conflict(fmt.Sprintf("“%s” is linked to this event on Luma, so its imports still go there. Edit the event first: take out its Luma link, or choose No Luma.", e.Name))
+	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return res, err
 	}
 	return res, c.audit(ctx, w, "event.import_answer_closed", "event", *h.SameAs, map[string]any{"lumaId": h.LumaID, "sameEvent": true}, map[string]any{"hold": h.ID, "lumaId": h.LumaID, "sameEvent": false})

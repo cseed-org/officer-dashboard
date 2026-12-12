@@ -8,7 +8,7 @@ import { useApi } from '../../lib/api/useApi';
 import { bytes, fmtDate, fmtEventDate, pacificIso, pct, plural } from '../../lib/format';
 import { Icon } from './Icon';
 import { describe, Field } from './kit';
-import { HoldQuestion, NameMatches } from './PeopleReviews';
+import { HoldQuestion, NameMatches, waitingText } from './PeopleReviews';
 import { errorMessage, Notice } from './states';
 
 type Kind = 'luma_guests' | 'reflections';
@@ -235,6 +235,7 @@ function ImportResult({
       {r.dryRun && r.event && !r.chosen && `Goes into “${r.event.name}”. `}
       {r.previousImport && `Already imported on ${fmtDate(r.previousImport.at)}${r.previousImport.by ? ` by ${r.previousImport.by}` : ''}. `}
       {plural(r.rows, 'row')}: {r.created} new, {r.updated} updated, {r.skipped} skipped.{' '}
+      {r.waiting && `${waitingText(r.waiting)} `}
       {r.kind === 'luma_guests'
         ? `${m.registered} registered, ${m.checkedIn} checked in (${pct(m.checkInRate)}).`
         : `${m.matchedReflections} of ${m.checkedIn} checked-in guests reflected (${pct(m.reflectionRate)}).`}

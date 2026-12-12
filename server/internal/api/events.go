@@ -1268,19 +1268,25 @@ func (c *Ctx) importInto(ctx context.Context, w *store.Queries, e *store.Event, 
 		return csvImportResult{}, err
 	}
 	var same *store.EventHold // this very file waits
+	var others *waitingFiles
 	for i := range waiting {
 		if waiting[i].SHA256 == file.SHA256 {
 			same = &waiting[i]
-		} else if _, err := c.importHeld(ctx, w, &waiting[i], e.ID, true); err != nil {
+			continue
+		}
+		res, err := c.importHeld(ctx, w, &waiting[i], e.ID, true)
+		if err != nil {
 			return csvImportResult{}, err
 		}
+		others = others.arrived(res)
 	}
 	if same != nil {
 		res, err := c.importHeld(ctx, w, same, e.ID, true)
-		res.Errors = errs
+		res.Errors, res.Waiting = errs, others
 		return res, err
 	}
 	res, err := c.importFile(ctx, w, e.ID, file, errs)
+	res.Waiting = others
 	if err != nil || len(waiting) > 0 || len(file.Guests)+len(file.Survey) == 0 {
 		return res, err
 	}

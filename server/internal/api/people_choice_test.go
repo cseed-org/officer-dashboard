@@ -78,6 +78,82 @@ func TestImportIntoThatEventCanBeTakenBack(t *testing.T) {
 	}
 }
 
+// An event linked to the Luma event gets its imports with or without an answer, so taking the
+// answer back would change nothing: it is refused, and says what to do first.
+func TestAChoiceALinkAlsoMakesIsNotTakenBack(t *testing.T) {
+	for what, link := range map[string][2]string{
+		"Luma Plus":     {`INSERT INTO luma_links(event_id, luma_event_id) VALUES(?, 'evt-robot')`, `UPDATE luma_links SET no_luma = 1 WHERE event_id = ?`},
+		"a pasted link": {`UPDATE events SET luma_url = 'https://lu.ma/event/evt-robot' WHERE id = ?`, `UPDATE events SET luma_url = NULL WHERE id = ?`},
+	} {
+		e := newEnv(t)
+		hack := e.importCSV(lumaCSV(t, "hack-night.csv"), hackNight...).str("eventId")
+		e.mustOK(e.importCSV(robotCSV, and(robotNight, "eventId", hack)...))
+		e.exec(link[0], hack)
+		more := robotCSV + "New Person,new@mail.example\n"
+		answer := "/api/people/holds/" + e.mustOK(e.importCSV(more, and(robotNight, "dryRun", "true")...)).str("chosen", "id")
+		r := e.post(answer, map[string]any{"decision": "forget"}, e.officer())
+		expectStatus(t, what, r, 409)
+		if !strings.Contains(string(r.Raw), "Hack Night") || !strings.Contains(string(r.Raw), "No Luma") {
+			t.Errorf("%s: the refusal does not say why: %s", what, r.Raw)
+		}
+		if p := e.mustOK(e.importCSV(more, and(robotNight, "dryRun", "true")...)); p.str("chosen", "id") == "" {
+			t.Errorf("%s: the choice is gone although it was refused: %s", what, p.Raw)
+		}
+		e.exec(link[1], hack)
+		e.mustOK(e.post(answer, map[string]any{"decision": "forget"}, e.officer()))
+		if p := e.mustOK(e.importCSV(more, and(robotNight, "dryRun", "true")...)); p.at("eventId") != nil {
+			t.Errorf("%s: still goes into Hack Night: %s", what, p.Raw)
+		}
+	}
+}
+
+// The files that waited come in with the answer, so it says how many guests they brought.
+func TestAChoiceCountsTheGuestsThatWaited(t *testing.T) {
+	waits := []string{"lumaEventId", "evt-copy", "eventName", "Hack Night", "eventStartsAt", "2026-10-23T18:00:00-07:00"}
+	old, newer := "name,email\nOne,one@mail.example\nTwo,two@mail.example\n", "name,email\nTwo,two@mail.example\nThree,three@mail.example\n"
+	survey := "Email,Timestamp\none@mail.example,2026-10-24T09:00:00Z\n"
+	setup := func() (*testEnv, string) {
+		e := newEnv(t)
+		hack := e.importCSV(lumaCSV(t, "hack-night.csv"), hackNight...).str("eventId")
+		for _, r := range []reply{e.importCSV(old, waits...), e.importCSV(survey, and(waits, "kind", "reflections")...)} {
+			if r.str("status") != "held" {
+				t.Fatalf("held %s", r.Raw)
+			}
+		}
+		return e, hack
+	}
+	e, hack := setup()
+	into := e.mustOK(e.importCSV(newer, and([]string{"lumaEventId", "evt-copy", "eventName", "Autumn Hack", "eventStartsAt", "2026-10-23T18:00:00-07:00"}, "eventId", hack)...))
+	if into.num("created") != 1 || into.num("waiting", "files") != 2 || into.num("waiting", "guests") != 2 {
+		t.Errorf("import into: %s", into.Raw)
+	}
+	// Answered from the survey's question, the guest file that waited counts as well.
+	e, hack = setup()
+	id := ""
+	for _, h := range e.get("/api/people/reviews", e.officer()).list("holds") {
+		if h := h.(map[string]any); h["kind"] == "reflections" {
+			id = h["id"].(string)
+		}
+	}
+	r := e.mustOK(e.post("/api/people/holds/"+id, map[string]any{"decision": "same", "eventId": hack}, e.officer()))
+	if r.num("waiting", "files") != 1 || r.num("waiting", "guests") != 2 {
+		t.Errorf("answer: %s", r.Raw)
+	}
+	// Nothing waited: nothing is said.
+	if r := e.mustOK(e.importCSV(newer, robotNight...)); r.at("waiting") != nil {
+		t.Errorf("alone: %s", r.Raw)
+	}
+}
+
+// Someone twice in a file, checked in under one row only, has come.
+func TestAnAddressTwiceInAFileKeepsItsCheckIn(t *testing.T) {
+	e := newEnv(t)
+	id := e.mustOK(e.importCSV("name,email,approval_status,checked_in_at\nSam,sam@mail.example,approved,2026-10-24T01:00:00Z\nSam Lee,sam@mail.example,approved,\n", robotNight...)).str("eventId")
+	if got := e.scalar(`SELECT name || '|' || (checked_in_at IS NOT NULL) FROM event_guests WHERE event_id = ?`, id); got != "Sam Lee|1" {
+		t.Errorf("got %v", got)
+	}
+}
+
 // An officer's "same event" about a held file can be taken back as well.
 func TestASameEventAnswerCanBeTakenBack(t *testing.T) {
 	e := newEnv(t)
