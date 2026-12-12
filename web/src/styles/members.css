@@ -230,9 +230,12 @@
     content: " · ";
   }
   /* A removal's undo date matters more than one-line rows. */
-  .members-page .tt .members-phone:only-child,
+  .members-page .tt [data-removed] .person-sub {
+    display: block;
+    white-space: normal;
+  }
   .members-page .tt [data-removed] .members-phone {
-    flex: 0 1 auto;
+    display: inline;
     white-space: normal;
   }
   .members-synced {

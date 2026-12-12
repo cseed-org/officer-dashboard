@@ -12,8 +12,8 @@ import { devLogin, devSignIn, openDialog, popupsAtSide, settle, watchErrors } fr
 const desktop = () => test.skip(test.info().project.name !== 'desktop', 'Drag and keyboard resizing are desktop checks.');
 const handle = (page: Page) => openDialog(page).locator('.drawer-resize');
 const width = async (page: Page) => Math.round((await openDialog(page).boundingBox())!.width);
-/** The seed has no membership rows: Members opens an officer as a summary after this 404. */
-const expected = (errors: string[]) => errors.filter((e) => !/\/api\/(members|people)\/user-solo → 404$/.test(e));
+/** The seed has no membership rows: an officer's address on Members shows their officer summary after this 404. */
+const expected = (errors: string[]) => errors.filter((e) => !/\/api\/(members|people)\/user-priya → 404$/.test(e));
 /** The record's dialog shown in the page (non-modal), with the list hidden. */
 const pageDialog = (page: Page) => page.locator('dialog.drawer--page[open]');
 const isModal = (page: Page) => openDialog(page).first().evaluate((d) => d.matches(':modal'));
@@ -184,7 +184,7 @@ test('every record link loads directly as a page; panels without a record have n
     ['/events/event-hack-night', /./],
     ['/requests/req-0005', /./],
     ['/design/design-kickoff-recap', /./],
-    ['/members/user-solo', /./],
+    ['/members/user-priya', 'Priya Shah'],
     ['/officers/user-priya', 'Priya Shah'],
     [`/contacts/${contact}`, /./],
     ['/buildspace/bs-person-01', /./],
@@ -211,10 +211,10 @@ test('every record link loads directly as a page; panels without a record have n
 
 test('a record link signed out goes through sign-in and lands on the page', async ({ page }) => {
   desktop();
-  await page.goto('/members/user-solo');
-  await expect(page).toHaveURL(/\/login\?next=%2Fmembers%2Fuser-solo/);
-  await devSignIn(page, { as: 'coordinator' }, '/members/user-solo');
-  await expect(page).toHaveURL(/\/members\/user-solo$/);
+  await page.goto('/members/user-priya');
+  await expect(page).toHaveURL(/\/login\?next=%2Fmembers%2Fuser-priya/);
+  await devSignIn(page, { as: 'coordinator' }, '/members/user-priya');
+  await expect(page).toHaveURL(/\/members\/user-priya$/);
   await settle(page);
   await expect(pageDialog(page)).toBeVisible();
 });
@@ -232,10 +232,10 @@ test('phones keep the full-screen sheet with no handle, and its full-page button
   await expect(page).toHaveURL(/\/events\/event-hack-night$/);
   await expect(pageDialog(page)).toBeVisible();
   // People sheets have it too, beside their close button.
-  await page.goto('/members?person=user-solo');
+  await page.goto('/members?person=user-priya');
   await settle(page);
   await openDialog(page).getByRole('button', { name: 'Open as full page' }).click();
-  await expect(page).toHaveURL(/\/members\/user-solo$/);
+  await expect(page).toHaveURL(/\/members\/user-priya$/);
   await expect(pageDialog(page)).toBeVisible();
   expect(expected(errors)).toEqual([]);
 });
