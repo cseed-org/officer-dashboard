@@ -2,13 +2,20 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"io"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"officerdashboard/internal/pictures"
 )
 
 func pictureFile(t testing.TB, w, h int) string {
@@ -196,4 +203,56 @@ func TestWelcomePicturesAreOpenDuringOnboarding(t *testing.T) {
 	expectStatus(t, "adding one", e.do("POST", path, upload("image/png", pictureFile(t, 20, 10), map[string]string{"alt": "x"}), alex), 403)
 	expectStatus(t, "changing them", e.do("PUT", path, map[string]any{"pictures": []any{}}, alex), 403)
 	expectStatus(t, "a link icon", e.get("/api/club/link-icons/notion", alex), 403)
+}
+
+// watched says when something has been read from it.
+type watched struct {
+	io.Reader
+	read atomic.Bool
+}
+
+func (w *watched) Read(p []byte) (int, error) {
+	w.read.Store(true)
+	return w.Reader.Read(p)
+}
+
+// An upload that waits for another holds nothing of its file meanwhile.
+func TestAPictureIsNotReadBeforeItsTurn(t *testing.T) {
+	e := newEnv(t)
+	admin := e.as("user-leadership")
+	for _, c := range []struct{ method, path string }{{"PUT", "/api/club/link-icons/notion"}, {"POST", "/api/club/welcome-pictures"}} {
+		done, err := pictures.Turn(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := &watched{Reader: strings.NewReader("--x\r\nContent-Disposition: form-data; name=\"alt\"\r\n\r\nWords\r\n--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a\"\r\nContent-Type: image/png\r\n\r\n" + pictureFile(t, 40, 20) + "\r\n--x--\r\n")}
+		send := func(ctx context.Context) int {
+			req := httptest.NewRequest(c.method, "http://localhost:8090"+c.path, body).WithContext(ctx)
+			req.Header.Set("Content-Type", "multipart/form-data; boundary=x")
+			req.AddCookie(admin.cookie)
+			rec := httptest.NewRecorder()
+			e.h.ServeHTTP(rec, req)
+			return rec.Code
+		}
+		// One that can't wait any longer is told so, and the next one waits on.
+		short, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		if code := send(short); code != 429 || body.read.Load() {
+			t.Errorf("%s: gave up with %d, read %v", c.path, code, body.read.Load())
+		}
+		cancel()
+		answer := make(chan int, 1)
+		go func() { answer <- send(context.Background()) }()
+		select {
+		case code := <-answer:
+			t.Fatalf("%s answered %d before its turn", c.path, code)
+		case <-time.After(100 * time.Millisecond):
+		}
+		if body.read.Load() {
+			t.Errorf("%s: read before its turn", c.path)
+		}
+		done()
+		if code := <-answer; code != 200 {
+			t.Errorf("%s: %d after its turn", c.path, code)
+		}
+	}
 }

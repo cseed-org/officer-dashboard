@@ -1,12 +1,14 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/files"
@@ -38,6 +40,21 @@ const (
 )
 
 var errLinkUnknown = notFoundErr("Record not found")
+
+// pictureWait is how long an upload waits for the one before it, well within the server's own limit
+// for reading and answering a request.
+const pictureWait = 20 * time.Second
+
+// pictureTurn waits for this upload's turn. Nothing of it is read before then.
+func (c *Ctx) pictureTurn() (done func(), err error) {
+	ctx, cancel := context.WithTimeout(c.Context(), pictureWait)
+	defer cancel()
+	if done, err = pictures.Turn(ctx); err != nil {
+		c.W.Header().Set("Retry-After", "5")
+		return nil, fail(http.StatusTooManyRequests, "rate_limited", "Other pictures are being saved. Try again in a moment")
+	}
+	return done, nil
+}
 
 // pictureUpload reads the "file" of a multipart request, and checks that it is what it says it is.
 func (c *Ctx) pictureUpload(svg bool) (mime string, body []byte, err error) {
@@ -124,6 +141,11 @@ func (c *Ctx) linkIconPut() error {
 	if !slices.Contains(clubLinks, link) {
 		return errLinkUnknown
 	}
+	done, err := c.pictureTurn()
+	if err != nil {
+		return err
+	}
+	defer done()
 	mime, body, err := c.pictureUpload(true)
 	if err != nil {
 		return err
@@ -211,6 +233,11 @@ func (c *Ctx) welcomePictureAdd() error {
 	if _, err := c.can(auth.OrganizationSettings); err != nil {
 		return err
 	}
+	done, err := c.pictureTurn()
+	if err != nil {
+		return err
+	}
+	defer done()
 	mime, body, err := c.pictureUpload(false)
 	if err != nil {
 		return err

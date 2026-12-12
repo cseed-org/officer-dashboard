@@ -5,13 +5,14 @@ package pictures
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/jpeg"
 	"image/png"
-	"sync"
+	"runtime/debug"
 
 	"golang.org/x/image/webp"
 )
@@ -23,6 +24,10 @@ const MaxBytes = 5 * 1024 * 1024
 // 512 MB in all, and a file of a few kilobytes can claim to be any size. A 24-megapixel photo fits.
 const maxDecoded = 200 << 20
 
+// maxSide is the longest side taken. Whole rows are held beside the picture, so in one that is very
+// wide and not high each row would be as large as all of it. It is also the longest a WebP can be.
+const maxSide = 16384
+
 // Error says, for the person who uploaded it, why a file can't be used.
 type Error string
 
@@ -31,6 +36,7 @@ func (e Error) Error() string { return string(e) }
 var (
 	errUnread = Error("This picture couldn’t be read. Save it again as a PNG or JPG, and upload that")
 	errPixels = Error("This picture has too many pixels. Save a smaller copy, up to about 4000 by 3000")
+	errSide   = Error("This picture is too wide or too high. Save a smaller copy, up to about 4000 by 3000")
 )
 
 // Picture is a picture ready to store.
@@ -40,8 +46,22 @@ type Picture struct {
 	Width, Height int
 }
 
-// one at a time: two large photos at once would be most of the server's memory.
-var one sync.Mutex
+var turn = make(chan struct{}, 1)
+
+// Turn waits until no other picture is being made: two large ones at once would be most of the server's
+// memory. Take it before reading an upload, so those that wait hold nothing. done lets the next one go,
+// after giving back the memory this one took, which the next would otherwise come on top of.
+func Turn(ctx context.Context) (done func(), err error) {
+	select {
+	case turn <- struct{}{}:
+		return func() {
+			debug.FreeOSMemory()
+			<-turn
+		}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
 
 // Icon fits a picture inside size by size pixels and returns a PNG, see-through where it was.
 func Icon(mime string, body []byte, size int) (Picture, error) {
@@ -61,8 +81,6 @@ func Photo(mime string, body []byte, size int) (Picture, error) {
 }
 
 func fit(mime string, body []byte, size int, encode func(*bytes.Buffer, *image.RGBA) (string, error)) (Picture, error) {
-	one.Lock()
-	defer one.Unlock()
 	img, turn, err := decode(mime, body)
 	if err != nil {
 		return Picture{}, err
@@ -123,6 +141,9 @@ func decode(mime string, body []byte) (img image.Image, turn int, err error) {
 		if body[28] != 0 {
 			perPixel *= 2
 		}
+	}
+	if max(cfg.Width, cfg.Height) > maxSide {
+		return nil, 1, errSide
 	}
 	if int64(cfg.Width)*int64(cfg.Height) > int64(maxDecoded/perPixel) {
 		return nil, 1, errPixels

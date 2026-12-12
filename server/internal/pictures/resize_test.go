@@ -183,7 +183,7 @@ func TestAPictureThatWouldFillTheMemoryIsRefusedUnread(t *testing.T) {
 		"a 100-megapixel PNG": claims(10000, 10000, 8, 2),
 	} {
 		_, err := Photo("image/png", body, 1920)
-		if !errors.Is(err, errPixels) && !errors.Is(err, errUnread) {
+		if !errors.Is(err, errPixels) && !errors.Is(err, errSide) && !errors.Is(err, errUnread) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -248,6 +248,33 @@ func TestWhatTakesMoreMemoryMayHaveFewerPixels(t *testing.T) {
 		if _, err := Photo(c.mime, c.body, 1920); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", name, err, c.want)
 		}
+	}
+}
+
+// In a picture of one row, that row is as large as the picture, and the reader and shrink hold three.
+func TestAPictureWithAVeryLongSideIsRefusedUnread(t *testing.T) {
+	jpg := []byte{0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 1, 0x40, 1, 1, 1, 0x11, 0, 0xff, 0xda, 0, 2}         // 16385 by 1
+	webp := append([]byte("RIFF\x16\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00"), 0, 0, 0, 0, 0, 0, 0, 0, 0x40, 0) // 1 by 16385
+	for name, c := range map[string]struct {
+		mime string
+		body []byte
+		want error
+	}{
+		// The first is how a file of 401 KB began that took over 600 MB to read.
+		"a PNG of one row":       {"image/png", claims(52428800, 1, 8, 6), errSide},
+		"a 16-bit one":           {"image/png", claims(26214400, 1, 16, 6), errSide},
+		"a PNG of one column":    {"image/png", claims(1, 52428800, 8, 6), errSide},
+		"a PNG just too wide":    {"image/png", claims(maxSide+1, 1, 8, 6), errSide},
+		"a JPG just too wide":    {"image/jpeg", jpg, errSide},
+		"a WebP just too high":   {"image/webp", webp, errSide},
+		"the longest side taken": {"image/png", claims(maxSide, 1, 8, 6), errUnread}, // read, and nothing follows its header
+	} {
+		if _, err := Photo(c.mime, c.body, 1920); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", name, err, c.want)
+		}
+	}
+	if p, err := Photo("image/png", pngOf(t, halves(maxSide, 3)), 1920); err != nil || p.Width != 1920 {
+		t.Errorf("a long picture that is whole: %v", err)
 	}
 }
 

@@ -350,7 +350,8 @@ answer 404. Long text fields are Markdown under their existing names and limits.
   share a 30-requests-a-minute sign-in budget. `POST /api/hooks/google-calendar` and `POST /api/hooks/luma` have their own budget of
   120 a minute. The upload/import routes
   (`POST /api/requests/:id/attachments`, `POST /api/design-requests/:id/files`,
-  `PUT /api/events/:id/cover`, `POST /api/events/import`, `POST /api/ingest/luma`) share a
+  `PUT /api/events/:id/cover`, `PUT /api/club/link-icons/:link`, `POST /api/club/welcome-pictures`,
+  `POST /api/events/import`, `POST /api/ingest/luma`) share a
   separate 30-requests-a-minute upload budget, then answer 429. Behind a trusted proxy (`TRUSTED_PROXIES`, loopback by
   default) the client is the right-most `X-Forwarded-For` hop that is not itself a trusted proxy;
   IPv6 clients share a budget per /64; each limiter tracks at most 10,000 clients. Direct loopback
@@ -1251,7 +1252,7 @@ Automatic mode detects the browser zone on load, focus, and visibility return, p
 
 `/api/club/welcome-pictures` is the set behind the words on the hello screen: at most 12, PNG, JPG or WebP up to 5 MB each, made into a JPG that fits 1920 px, each with `alt` (1 to 200 characters). `POST` adds one at the end. `PUT` takes `pictures` (`{id, alt}` in order) and `removed` (ids), which together must name every picture there is; otherwise someone else changed them and it is a 409 with nothing saved. Invitees can read them before they finish onboarding.
 
-Pictures are kept in the database (migration 0061) and only as the server made them (`server/internal/pictures`): a photo loses its metadata, and an SVG is rebuilt from a short list of drawing elements and attributes, without scripts, event handlers, style sheets, links, fonts, embedded images or anything from outside. They are served with `nosniff` and a policy that lets them load and run nothing. One is decoded at a time, and one that could take more than about 200 MB of memory to read is refused before its pixels are read: over 52 megapixels for a PNG, 26 for an interlaced or 16-bit PNG, a JPG or a WebP, and 14 for a progressive JPG (fewer still for an interlaced 16-bit PNG or a progressive JPG in CMYK or RGB).
+Pictures are kept in the database (migration 0061) and only as the server made them (`server/internal/pictures`): a photo loses its metadata, and an SVG is rebuilt from a short list of drawing elements and attributes, without scripts, event handlers, style sheets, links, fonts, embedded images or anything from outside. They are served with `nosniff` and a policy that lets them load and run nothing. One is made at a time: an upload waits for its turn before any of its file is read (429 after 20 seconds), and the memory one took is given back before the next. One with a side over 16,384 pixels, or that could take more than about 200 MB of memory to read, is refused before its pixels are read. That is over 52 megapixels for a PNG, 26 for an interlaced or 16-bit PNG, a JPG or a WebP, and 14 for a progressive JPG (fewer still for an interlaced 16-bit PNG or a progressive JPG in CMYK or RGB).
 
 ### Buildspace + Launchpad compatibility
 

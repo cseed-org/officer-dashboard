@@ -336,6 +336,12 @@ func TestAuthAndUploadRoutesAreRateLimitedPerIP(t *testing.T) {
 	if over.str("error", "code") != "rate_limited" {
 		t.Errorf("429 body %s", over.Raw)
 	}
+	// The club's pictures draw on the same budget, so this client has none left. Setting their order doesn't.
+	admin := e.as("user-leadership")
+	admin.remote = "198.51.100.20:1"
+	expectStatus(t, "a link icon", e.do("PUT", "/api/club/link-icons/notion", upload("image/png", "x", nil), admin), 429)
+	expectStatus(t, "a welcome picture", e.do("POST", "/api/club/welcome-pictures", upload("image/png", "x", nil), admin), 429)
+	expectStatus(t, "their order", e.do("PUT", "/api/club/welcome-pictures", map[string]any{"pictures": []any{}}, admin), 200)
 	// Ordinary API reads are not limited.
 	for i := 0; i < 5; i++ {
 		expectStatus(t, "reads", e.get("/api/requests/"+id, actor{cookie: e.login("user-priya"), remote: "198.51.100.20:1"}), 200)
