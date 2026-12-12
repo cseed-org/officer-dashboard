@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { LookupsResponse } from '../../lib/contracts';
 import {
   ATTACHMENT_MAX_BYTES,
@@ -131,8 +131,9 @@ function RequestForm({ lookups, initialEventId, onCreated }: { lookups: LookupsR
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const saving = useRef(false);
+  // A layout effect: its cleanup runs as the form goes, a plain effect's only after the next paint.
   const alive = useRef(true);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  useLayoutEffect(() => () => void (alive.current = false), []);
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setF((s) => ({ ...s, [k]: v }));
 
   // Saving creates the request, so the form stays open and takes no typing until it is done.

@@ -1,5 +1,5 @@
 import { flattenError } from 'zod';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { api, fieldErrors as apiFieldErrors, isStorageUnavailable } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import {
@@ -164,8 +164,9 @@ function Form({ draftOf, lookups, editing, initial, note, onDone }: FormProps & 
   const dirty = files.length > 0 || JSON.stringify(f) !== JSON.stringify(clean);
   // While it saves, the form stays open and takes no typing: what is typed then would be lost.
   const { close } = useDrawerForm(dirty, !!busy);
+  // A layout effect: its cleanup runs as the form goes, a plain effect's only after the next paint.
   const alive = useRef(true);
-  useEffect(() => () => void (alive.current = false), []);
+  useLayoutEffect(() => () => void (alive.current = false), []);
 
   useEffect(() => {
     if (draftOf) writeDraft(draftOf, f);
