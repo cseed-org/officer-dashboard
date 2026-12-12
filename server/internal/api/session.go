@@ -268,7 +268,7 @@ func cleanPath(p string) string {
 
 // onboardingOpenPath lists the API an invitee may use before finishing setup: their own
 // account (/api/me and everything under it: profile, prefs, calendar, onboarding), the club
-// time zone the app shell reads, and health. Everything else answers 403 onboarding_required.
+// time zone the app shell reads, the pictures on the hello screen, and health. Everything else answers 403 onboarding_required.
 func onboardingOpenPath(method, p string) bool {
 	switch {
 	case p == "/api/me", strings.HasPrefix(p, "/api/me/"), p == "/api/health":
@@ -276,7 +276,7 @@ func onboardingOpenPath(method, p string) bool {
 	case p == "/api/portal", strings.HasPrefix(p, "/api/portal/"):
 		// Portal handlers never consult the officer identity.
 		return true
-	case p == "/api/club/settings":
+	case p == "/api/club/settings", p == "/api/club/welcome-pictures", strings.HasPrefix(p, "/api/club/welcome-pictures/"):
 		return method == http.MethodGet || method == http.MethodHead
 	}
 	return false

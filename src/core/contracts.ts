@@ -34,6 +34,8 @@ import {
   FULFILLMENT_JOB_STATUSES,
   FUNCTIONAL_CLASSES,
   FUND_KINDS,
+  LINK_ICONS,
+  MAX_WELCOME_PICTURES,
   PURCHASE_STATUSES,
   PURCHASE_TYPES,
   RESTRICTIONS,
@@ -1544,8 +1546,11 @@ export const IanaTimezone = z.string().max(100).refine((v) => {
   try { return v !== 'Local' && (v === 'UTC' || v.includes('/')) && !!new Intl.DateTimeFormat('en-US', { timeZone: v }); } catch { return false; }
 }, 'Choose an IANA time zone');
 const ClubLink = z.string().max(2048).refine(v => { if (!v) return true; try { const u = new URL(v); return ['http:', 'https:'].includes(u.protocol) && !!u.hostname && !u.username && !u.password; } catch { return false; } }, 'Use an http or https URL').default('');
+/** The icon of a club link: '' for none, a built-in one, or 'upload:<when>' for a picture of its own (`linkIconGet`). */
+export const ClubLinkIcon = z.union([z.enum(['', ...LINK_ICONS]), z.string().regex(/^upload:\d+$/)], 'Choose an icon from the list');
+export type ClubLinkIcon = z.infer<typeof ClubLinkIcon>;
 /** `orgName` is the organization's own name: empty until leadership sets it in organization setup. */
-export const ClubSettings = z.object({ websiteUrl: ClubLink, notionUrl: ClubLink, driveUrl: ClubLink, clubTimezone: IanaTimezone, location: z.string().trim().min(1).max(200), orgName: z.string().max(80) });
+export const ClubSettings = z.object({ websiteUrl: ClubLink, notionUrl: ClubLink, driveUrl: ClubLink, clubTimezone: IanaTimezone, location: z.string().trim().min(1).max(200), orgName: z.string().max(80), websiteIcon: ClubLinkIcon.default(''), notionIcon: ClubLinkIcon.default(''), driveIcon: ClubLinkIcon.default('') });
 export type ClubSettings = z.infer<typeof ClubSettings>;
 export const BackupSettings = z.object({
   d1Schedule: z.enum(['hourly', '6h', 'daily']),
@@ -1554,9 +1559,29 @@ export const BackupSettings = z.object({
 });
 export type BackupSettings = z.infer<typeof BackupSettings>;
 export const BackupSettingsPut = BackupSettings.partial({ d1UtcHour: true });
-/** PUT /api/club/settings. `orgName` is optional: a save that leaves it out keeps the current name. */
-export const ClubSettingsUpdate = ClubSettings.omit({ orgName: true }).extend({ orgName: z.string().trim().min(1).max(80).optional() });
+/**
+ * PUT /api/club/settings. `orgName` and the icons are optional: a save that leaves one out keeps it.
+ * An icon sent back as 'upload:…' also stays as it is; `linkIconPut` uploads one.
+ */
+export const ClubSettingsUpdate = ClubSettings.omit({ orgName: true, websiteIcon: true, notionIcon: true, driveIcon: true }).extend({
+  orgName: z.string().trim().min(1).max(80).optional(),
+  websiteIcon: ClubLinkIcon.optional(),
+  notionIcon: ClubLinkIcon.optional(),
+  driveIcon: ClubLinkIcon.optional(),
+});
 export type ClubSettingsUpdate = z.infer<typeof ClubSettingsUpdate>;
+/** A picture behind the words on the hello screen. `alt` says what it shows. */
+export const WelcomePicture = z.object({ id: Id, alt: z.string().min(1).max(200), url: z.string(), width: z.number().int().positive(), height: z.number().int().positive() });
+export type WelcomePicture = z.infer<typeof WelcomePicture>;
+export const WelcomePicturesResponse = z.object({ pictures: z.array(WelcomePicture).max(MAX_WELCOME_PICTURES) });
+/**
+ * PUT /api/club/welcome-pictures: the order and words of the pictures, and the ones to remove. The two
+ * lists name every picture there is; otherwise someone else changed them, and it is a 409.
+ */
+export const WelcomePicturesPut = z.object({
+  pictures: z.array(z.object({ id: Id, alt: z.string().trim().min(1).max(200) })).max(MAX_WELCOME_PICTURES),
+  removed: z.array(Id).max(MAX_WELCOME_PICTURES).optional(),
+});
 
 // ───────────────────────────── Teams and organization setup ─────────────────────────────
 
@@ -2518,6 +2543,16 @@ export const ENDPOINTS = {
   backupSettingsGet: { method: 'GET', path: '/api/settings/backups', auth: 'manage_connections', response: BackupSettings },
   backupSettingsPut: { method: 'PUT', path: '/api/settings/backups', auth: 'manage_connections', body: BackupSettingsPut, response: BackupSettings },
   clubSettingsPut: { method: 'PUT', path: '/api/club/settings', auth: 'organization_settings', body: ClubSettingsUpdate, response: ClubSettings },
+  /** A link's uploaded icon (PNG, or an SVG the server has cleaned). `link`: website, notion or drive. */
+  linkIconGet: { method: 'GET', path: '/api/club/link-icons/:link', auth: 'officer', response: 'binary' },
+  /** Field `file`: PNG, JPG, WebP or SVG, up to 5 MB. */
+  linkIconPut: { method: 'PUT', path: '/api/club/link-icons/:link', auth: 'organization_settings', body: 'multipart', response: ClubSettings },
+  /** Open during onboarding, as is each picture: the hello screen comes first. */
+  welcomePicturesList: { method: 'GET', path: '/api/club/welcome-pictures', auth: 'officer', response: WelcomePicturesResponse },
+  welcomePictureGet: { method: 'GET', path: '/api/club/welcome-pictures/:id', auth: 'officer', response: 'binary' },
+  /** Fields `file` (PNG, JPG or WebP, up to 5 MB) and `alt`. It goes last. */
+  welcomePictureAdd: { method: 'POST', path: '/api/club/welcome-pictures', auth: 'organization_settings', body: 'multipart', response: WelcomePicturesResponse },
+  welcomePicturesPut: { method: 'PUT', path: '/api/club/welcome-pictures', auth: 'organization_settings', body: WelcomePicturesPut, response: WelcomePicturesResponse },
   subteamsList: { method: 'GET', path: '/api/subteams', auth: 'officer', response: TeamsResponse },
   subteamCreate: { method: 'POST', path: '/api/subteams', auth: 'manage_teams', body: TeamWriteRequest, response: TeamResponse },
   subteamRename: { method: 'PATCH', path: '/api/subteams/:id', auth: 'manage_teams', body: TeamUpdateRequest, response: TeamResponse },

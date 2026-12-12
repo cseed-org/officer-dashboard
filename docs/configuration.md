@@ -299,7 +299,7 @@ other settings. Setup: [Google setup](deploy/google.md). How it syncs:
 
 Cloudflared and build base images are pinned to multi-platform manifest digests in Compose and the Dockerfiles. Update the tag and digest together; `CLOUDFLARED_VERSION` is no longer an override. Application release selection remains separate.
 
-Notion and Google Drive links default to empty. Officers with **Organization settings** configure them in Settings → Club links; these values are stored in `club_settings`. Clearing either removes the link. The public club website retains its default.
+Notion and Google Drive links default to empty. Officers with **Organization settings** configure them in Settings → Club links; these values are stored in `club_settings`. Clearing either removes the link. The public club website retains its default. Each link can also have an icon there, from the list or uploaded; without one it looks as it always did. The pictures behind the words on the hello screen are under Settings → Welcome pictures.
 
 ## Container secret files and isolation
 

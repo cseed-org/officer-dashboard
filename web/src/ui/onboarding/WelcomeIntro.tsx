@@ -3,6 +3,7 @@ import { ACCESSIBLE_GREETING, GREETINGS, type Greeting } from './greetings';
 import { LogoImages } from './LogoMark';
 import { buildPlan, retargetPlan, sampleAt, skipPlan, type Box, type Input, type Plan, type Sample, type Target } from './introPlan';
 import { startKey, type EarlyInput } from './introEarly';
+import { WelcomePictures } from './WelcomePictures';
 import './intro.css';
 
 /**
@@ -492,8 +493,8 @@ export function WelcomeIntro({ onDone, targetSelector = '[data-onb-logo]', media
       }}
     >
       <div class="wi-paper" ref={paper} aria-hidden="true" />
-      <div class="wi-backdrop" ref={backdrop} aria-hidden="true" data-wi-backdrop>
-        <div class="wi-standin" data-wi-standin />
+      <div class="wi-backdrop" ref={backdrop} data-wi-backdrop>
+        <div class="wi-standin" aria-hidden="true" data-wi-standin />
         {media.poster && <img class="wi-poster" src={media.poster} alt="" decoding="async" fetchpriority="high" data-wi-poster />}
         {videoOn && (
           <video
@@ -514,7 +515,9 @@ export function WelcomeIntro({ onDone, targetSelector = '[data-onb-logo]', media
             onError={() => setVideoOn(false)}
           />
         )}
-        <div class="wi-scrim" />
+        {/* Over the video, which then needn't play on. */}
+        <WelcomePictures languages={slots.n} onShown={() => setVideoOn(false)} />
+        <div class="wi-scrim" aria-hidden="true" />
       </div>
       <p class="visually-hidden">{ACCESSIBLE_GREETING}</p>
       <div class="wi-greet" ref={greet} aria-hidden="true" data-wi-greeting>

@@ -99,8 +99,8 @@ test('an address opens its panel, old addresses included, and a missing permissi
 test.describe('who has what', () => {
   const MINE = ['profile', 'time-zone', 'agents', 'tour', 'appearance', 'calendar'];
   const people: [who: string, sign: { as?: string; user?: string }, more: string[]][] = [
-    ['the owner', { as: 'owner' }, ['organization', 'teams', 'club-links', 'discord', 'luma', 'accounts', 'sign-in-list', 'service-tokens', 'audit-log', 'connections', 'google-accounts', 'backups', 'install-steps']],
-    ['Coordination', { as: 'coordinator' }, ['organization', 'club-links', 'accounts', 'sign-in-list', 'service-tokens', 'audit-log']],
+    ['the owner', { as: 'owner' }, ['organization', 'teams', 'club-links', 'welcome-pictures', 'discord', 'luma', 'accounts', 'sign-in-list', 'service-tokens', 'audit-log', 'connections', 'google-accounts', 'backups', 'install-steps']],
+    ['Coordination', { as: 'coordinator' }, ['organization', 'club-links', 'welcome-pictures', 'accounts', 'sign-in-list', 'service-tokens', 'audit-log']],
     ['Operations', { as: 'officer' }, []],
     ['Design', { user: 'user-riley' }, []],
     ['Events', { user: 'user-priya' }, []],

@@ -13,7 +13,7 @@ import { TEAM_PERMISSIONS } from './teamPermissions';
 
 export type PanelId =
   | 'profile' | 'time-zone' | 'agents' | 'tour' | 'appearance' | 'calendar'
-  | 'organization' | 'teams' | 'club-links' | 'discord' | 'luma' | 'officer-calendars'
+  | 'organization' | 'teams' | 'club-links' | 'welcome-pictures' | 'discord' | 'luma' | 'officer-calendars'
   | 'accounts' | 'sign-in-list' | 'service-tokens' | 'audit-log' | 'connections' | 'google-accounts' | 'backups' | 'install-steps';
 export type GroupId = 'me' | 'look' | 'bell' | 'org' | 'admin';
 
@@ -64,7 +64,9 @@ export const PANELS: readonly SettingsPanel[] = [
   { id: 'teams', group: 'org', name: 'Teams', icon: 'users', about: 'What each team is called and what its members may do.', needs: ['manage_teams', 'admin'],
     words: [['Add team', 'Team name', 'manage_teams'], ['Rename team', null, 'manage_teams'], ['Remove team', null, 'manage_teams'], ...Object.values(TEAM_PERMISSIONS).map(([label]) => label)] },
   { id: 'club-links', group: 'org', name: 'Club links', icon: 'link', about: 'Shown to everyone in the Links card on Home. An empty link isn’t shown.', needs: ['organization_settings'],
-    words: ['Club website', 'Notion', 'Google Drive'] },
+    words: ['Club website', 'Notion', 'Google Drive', ['Link icons', '#link-websiteUrl']] },
+  { id: 'welcome-pictures', group: 'org', name: 'Welcome pictures', icon: 'image', about: 'Shown behind the words on the hello screen new officers see first. They change every three languages.', needs: ['organization_settings'],
+    words: ['Add pictures', ['Hello screen', 'Add pictures'], ['Onboarding pictures', 'Add pictures']] },
   { id: 'discord', group: 'org', name: 'Discord messages', icon: 'message', about: 'What the club bot sends, and where. Changes save right away.', needs: ['manage_connections'],
     words: ['Channel', 'Direct messages', 'Server alerts', ['Send test', 'Channel']] },
   { id: 'luma', group: 'org', name: 'Luma', icon: 'ticket', about: 'The club has one Luma calendar. An event can still skip Luma.', needs: ['manage_connections'],

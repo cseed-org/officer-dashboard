@@ -290,7 +290,8 @@ Opens over the page you are on; the page stays where it was.
 | Notifications | Calendar invitations | `CalendarInvitesPanel` | everyone |
 | Organization | Club details | club default time zone from `TimezonePanel`; **new here:** name and location, which only `OrgSetupPage` can set today | `organization_settings` |
 | Organization | Teams | `TeamsPanel` | `manage_teams`; or `admin`, with only the switches the server lets them change |
-| Organization | Club links | `ClubLinksPanel` | `organization_settings` |
+| Organization | Club links | `ClubLinksPanel`, with an icon for each link (`LinkIconPicker`) | `organization_settings` |
+| Organization | Welcome pictures | `WelcomePicturesPanel`: the pictures behind the words on the hello screen | `organization_settings` |
 | Organization | Discord messages | `DiscordPanel` | `manage_connections` |
 | Organization | Luma | `LumaSettingsPanel` | `manage_connections` |
 | Organization | Officer calendars | `OfficerCalendarsPanel` | `manage_connections` |

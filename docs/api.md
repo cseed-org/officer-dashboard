@@ -73,6 +73,12 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | GET | `/api/me/stats` | officer | — | — | `MyStats` |
 | GET | `/api/club/settings` | officer | — | — | `ClubSettings` |
 | PUT | `/api/club/settings` | `organization_settings` | — | `ClubSettingsUpdate` | `ClubSettings` |
+| GET | `/api/club/link-icons/:link` | officer | — | — | binary (PNG or cleaned SVG) |
+| PUT | `/api/club/link-icons/:link` | `organization_settings` | — | multipart `file` | `ClubSettings` |
+| GET | `/api/club/welcome-pictures` | officer | — | — | `WelcomePicturesResponse` |
+| GET | `/api/club/welcome-pictures/:id` | officer | — | — | binary (JPG) |
+| POST | `/api/club/welcome-pictures` | `organization_settings` | — | multipart `file`, `alt` | `WelcomePicturesResponse` |
+| PUT | `/api/club/welcome-pictures` | `organization_settings` | — | `WelcomePicturesPut` | `WelcomePicturesResponse` |
 | GET | `/api/subteams` | officer | — | — | `TeamsResponse` |
 | POST | `/api/subteams` | `manage_teams` | — | `TeamWriteRequest` | 201 `TeamResponse` |
 | PATCH | `/api/subteams/:id` | `manage_teams` | — | `TeamUpdateRequest` | `TeamResponse` |
@@ -344,7 +350,8 @@ answer 404. Long text fields are Markdown under their existing names and limits.
   share a 30-requests-a-minute sign-in budget. `POST /api/hooks/google-calendar` and `POST /api/hooks/luma` have their own budget of
   120 a minute. The upload/import routes
   (`POST /api/requests/:id/attachments`, `POST /api/design-requests/:id/files`,
-  `PUT /api/events/:id/cover`, `POST /api/events/import`, `POST /api/ingest/luma`) share a
+  `PUT /api/events/:id/cover`, `PUT /api/club/link-icons/:link`, `POST /api/club/welcome-pictures`,
+  `POST /api/events/import`, `POST /api/ingest/luma`) share a
   separate 30-requests-a-minute upload budget, then answer 429. Behind a trusted proxy (`TRUSTED_PROXIES`, loopback by
   default) the client is the right-most `X-Forwarded-For` hop that is not itself a trusted proxy;
   IPv6 clients share a budget per /64; each limiter tracks at most 10,000 clients. Direct loopback
@@ -823,7 +830,8 @@ complete, every sign-in lands on `/onboarding`.
 
 **Setup gate.** Until onboarding is complete, the server answers every API call outside
 `/api/me` and `/api/me/*` (profile, prefs, calendar, calendar emails, onboarding),
-`GET /api/club/settings` and `/api/health` with **403 `onboarding_required`**. The web
+`GET /api/club/settings`, the welcome pictures (`GET /api/club/welcome-pictures` and each
+picture) and `/api/health` with **403 `onboarding_required`**. The web
 client sends the browser to `/onboarding` when it sees that code. Accounts with no invite
 row (seeded, bootstrap, created before V0.4) are never gated.
 
@@ -1239,6 +1247,14 @@ External Contacts lives at `/contacts`; `/speakers` permanently redirects to its
 `GET /api/club/settings` returns `{location, clubTimezone}` for every officer. `PUT` requires `organization_settings`, rechecks it in the transaction, and records `club_settings.updated` with before/after values. Others receive 403. Both fields are required; location is 1–200 characters and clubTimezone is a valid IANA name. Defaults: University of Washington, Seattle / America/Los_Angeles.
 
 Automatic mode detects the browser zone on load, focus, and visibility return, persisting changes through `/api/me/prefs` for calendar emails. Until detection is possible it uses the club zone. Date-only deadlines remain calendar dates; timestamps remain UTC instants. Invitations retain UTC DTSTART/DTEND for interoperability and include the recipient’s display zone as `X-CSEED-TIMEZONE` metadata. Email text uses that same zone. Calendar clients choose their own display zone.
+
+### Club pictures
+
+`ClubSettings` also has `websiteIcon`, `notionIcon` and `driveIcon`: `''` for none, a built-in name (`LINK_ICONS` in `src/core/constants.ts`), or `upload:<when>` for a picture of the link's own. `PUT /api/club/settings` takes the first two; an icon left out, or sent back as `upload:…`, stays as it is. `PUT /api/club/link-icons/:link` (`website`, `notion` or `drive`) uploads one: PNG, JPG or WebP up to 5 MB, made into a PNG that fits 128 px, or an SVG up to 200 KB.
+
+`/api/club/welcome-pictures` is the set behind the words on the hello screen: at most 12, PNG, JPG or WebP up to 5 MB each, made into a JPG that fits 1920 px, each with `alt` (1 to 200 characters). `POST` adds one at the end. `PUT` takes `pictures` (`{id, alt}` in order) and `removed` (ids), which together must name every picture there is; otherwise someone else changed them and it is a 409 with nothing saved. Invitees can read them before they finish onboarding.
+
+Pictures are kept in the database (migration 0061) and only as the server made them (`server/internal/pictures`): a photo loses its metadata, and an SVG is rebuilt from a short list of drawing elements and attributes, without scripts, event handlers, style sheets, links, fonts, embedded images or anything from outside. They are served with `nosniff` and a policy that lets them load and run nothing. One is made at a time: an upload waits for its turn before any of its file is read (429 after 20 seconds), and the memory one took is given back before the next. One with a side over 16,384 pixels, or that could take more than about 200 MB of memory to read, is refused before its pixels are read. That is over 52 megapixels for a PNG, 26 for an interlaced or 16-bit PNG, a JPG or a WebP, and 14 for a progressive JPG (fewer still for an interlaced 16-bit PNG or a progressive JPG in CMYK or RGB).
 
 ### Buildspace + Launchpad compatibility
 

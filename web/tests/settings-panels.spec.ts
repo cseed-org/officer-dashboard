@@ -18,7 +18,7 @@ test('an officer with no permissions sees their own panels only', () => {
 
 test('each permission adds the panels it can use, and no others', () => {
   const added = (permission: Permission, calendars = true) => ids(person([permission]), calendars).filter((id) => !OWN.includes(id));
-  expect(added('organization_settings')).toEqual(['organization', 'club-links']);
+  expect(added('organization_settings')).toEqual(['organization', 'club-links', 'welcome-pictures']);
   // Admin decides what a team may do, so it opens Teams too (the server lets it change the permissions, not the teams).
   for (const p of ['manage_teams', 'admin'] as const) expect(added(p), p).toEqual(['teams']);
   expect(added('manage_connections')).toEqual(['discord', 'luma', 'officer-calendars', 'connections', 'google-accounts', 'backups', 'install-steps']);

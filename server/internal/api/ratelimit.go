@@ -230,6 +230,10 @@ func limitedRoute(r *http.Request) string {
 		return "upload"
 	case len(seg) == 4 && seg[0] == "api" && seg[1] == "events" && seg[3] == "cover" && r.Method == http.MethodPut:
 		return "upload"
+	case p == "/api/club/welcome-pictures" && r.Method == http.MethodPost:
+		return "upload"
+	case len(seg) == 4 && seg[0] == "api" && seg[1] == "club" && seg[2] == "link-icons":
+		return "upload"
 	}
 	return ""
 }
