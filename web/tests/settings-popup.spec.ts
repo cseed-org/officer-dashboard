@@ -118,7 +118,7 @@ test.describe('who has what', () => {
     ['Events', { user: 'user-priya' }, []],
     ['Build and Events', { user: 'user-ava' }, []],
   ];
-  for (const [who, sign, more] of people) {
+  for (const [who, sign, usual] of people) {
     test(`${who}: the list, and no request the server refuses`, async ({ page }) => {
       test.skip(sign.as === 'owner' && !ownerLoginAvailable, 'Requires local owner sign-in');
       const refused: string[] = [];
@@ -127,6 +127,9 @@ test.describe('who has what', () => {
       await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
       await expect(settingsDialog(page)).toBeVisible();
       await settle(page);
+      // Officer calendars is there only on a server that offers them.
+      const offered = usual.includes('google-accounts') && (await (await page.request.get('/api/me/calendar')).json()).calendarModeAvailable;
+      const more = offered ? usual.flatMap((id) => (id === 'luma' ? [id, 'officer-calendars'] : [id])) : usual;
       const ids = async () => list(page).locator('[data-panel]').evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.panel));
       await expect.poll(ids).toEqual([...MINE, ...more]);
       // A group shows only when there is something in it.

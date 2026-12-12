@@ -203,7 +203,8 @@ test('org Google card: officers do not see it; /calendar tells every role when s
   const link = page.locator('[data-google-settings]');
   await expect(link).toHaveText('Connect it in Advanced settings →');
   await expect(link).toHaveAttribute('href', '/settings#org-calendar');
-  // It opens Settings at the card, over the calendar.
+  // It opens Settings at the card, over the calendar. On small screens the notice is in the Calendars panel, which starts closed.
+  if (!(await link.isVisible())) await page.locator('.oc-sheet-btn, .oc-rail [data-panel-toggle]').filter({ visible: true }).click();
   await link.click();
   await expect(card(page).locator('[data-org-google="not-connected"]')).toBeVisible();
   await expect(page).toHaveURL(/\/calendar$/);

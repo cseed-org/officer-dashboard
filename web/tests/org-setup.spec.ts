@@ -369,7 +369,7 @@ test('an owner who leaves at any step lands back on it in a new browser, with ev
     await settle(page);
     // Settings itself stays open to the owner, with only what setup needs and the same link back.
     await page.goto('/settings');
-    await expect(page.locator('[data-org-setup-unfinished] a')).toBeVisible();
+    await expect(settingsDialog(page).getByRole('link', { name: 'Return to organization setup' })).toHaveCount(1);
     await expect(settingsDialog(page).locator('.st-list [data-panel]')).toHaveCount(5);
     for (const path of ['/', '/officers', '/onboarding']) {
       await page.goto(path);
