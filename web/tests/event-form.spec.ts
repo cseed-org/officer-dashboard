@@ -132,7 +132,7 @@ test('Budget shows the event’s requests and their total, and starts a new one 
   const total = `$${(counted.reduce((n, r) => n + r.totalCents, 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
   await edit(page, eventId);
   const section = editor(page).getByRole('button', { name: /^Budget/ });
-  await expect(section).toHaveAccessibleName(new RegExp(total.replace(/[$.]/g, '\\$&')));
+  await expect(section).toContainText(total);
   await section.click();
   await expect(editor(page).locator('[data-event-request]')).toHaveCount(detail.requests.length);
   await expect(editor(page).locator('[data-budget-total]')).toContainText(total);
