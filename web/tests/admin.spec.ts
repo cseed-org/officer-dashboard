@@ -92,7 +92,13 @@ test('admin: audit log rows filter by actor, action and date', async ({ page }) 
   await settle(page);
   const rows = page.locator('.audit-row');
   await expect(rows.first()).toBeVisible();
-  const total = await rows.count();
+  const count = page.locator('[data-audit-count]');
+  await expect(count).toContainText('most recent');
+  const total = Number.parseInt((await count.textContent())!, 10);
+  const lines = await rows.count();
+  // Every entry is in a line; one that says how often holds several.
+  const held = await rows.evaluateAll((els) => els.reduce((n, el) => n + Number((el as HTMLElement).dataset.auditTimes), 0));
+  expect(held).toBe(total);
   // One line each: who, what in plain words and the clock time. The exact time and the server's name for the action are on hover.
   await expect(page.locator('[data-audit-day] h3').first()).toHaveText(/^(Today|Yesterday|\w{3} \d{1,2}, \d{4})$/);
   await expect(rows.first().locator('time')).toHaveText(/^\d{1,2}:\d{2}\s[AP]M$/);
@@ -100,17 +106,52 @@ test('admin: audit log rows filter by actor, action and date', async ({ page }) 
   const action = (await rows.first().getAttribute('data-action'))!;
   await expect(rows.first()).toHaveAttribute('title', new RegExp(`^${action.replaceAll('.', '\\.')}`));
   await expect(rows.first()).not.toContainText(action);
-  await page.locator('#audit-action').selectOption(action);
-  for (const a of await rows.evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.action))) expect(a).toBe(action);
+  // The filter has the lines' words, and no codes.
+  const choices = await page.locator('#audit-action option').allTextContents();
+  for (const c of choices) expect(c).toMatch(/^[A-Z][^_]*$/);
+  expect(choices.join('|')).not.toMatch(/\w\.\w/);
+  await page.locator('#audit-action').selectOption(await page.locator('#audit-action option').nth(1).getAttribute('value'));
+  await expect(count).toContainText(`of ${total} loaded`);
   await page.locator('#audit-action').selectOption('');
   const actor = (await page.locator('#audit-actor option').nth(1).textContent())!.trim();
   await page.locator('#audit-actor').selectOption(actor);
-  await expect(page.locator('[data-audit-count]')).toContainText(`of ${total} loaded`);
+  await expect(count).toContainText(`of ${total} loaded`);
   for (const t of await rows.locator('.sl-l > b').allTextContents()) expect(t).toBe(actor);
   await page.locator('#audit-since').fill('2099-01-01');
   await expect(page.getByText('No entries match')).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters' }).click();
-  await expect(rows).toHaveCount(total);
+  await expect(rows).toHaveCount(lines);
+});
+
+test('admin: the same change several times in a row is one line that opens', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const at = (minute: number) => new Date(Date.UTC(2026, 10, 12, 20) - minute * 60_000).toISOString();
+  const entry = (id: string, over = {}) => ({
+    id, actor: { id: 'u1', name: 'Priya Shah', avatarUrl: null }, actorTokenName: null, actorAgentName: null, action: 'prefs.updated',
+    entityType: 'user', entityId: 'u1', before: null, after: null, createdAt: at(Number(id)), ...over,
+  });
+  const message = { action: 'discord_message.updated', entityType: 'discord_message', entityId: 'request.held', after: { name: 'Purchase held', enabled: false } };
+  await page.route('**/api/admin/audit?*', (r) => r.fulfill({ json: { items: [entry('1'), entry('2'), entry('3'), entry('4', message), entry('5')], nextCursor: null } }));
+  await page.goto('/settings#audit-log');
+  await settle(page);
+  const rows = page.locator('.audit-row');
+  await expect(page.locator('[data-audit-count]')).toHaveText(/^5 most recent entries/);
+  await expect(rows.locator('.sl-l')).toHaveText([/^Priya Shah changed their preferences 3 times$/, /^Priya Shah changed the Discord message “Purchase held”$/, /^Priya Shah changed their preferences$/]);
+  const more = rows.first().getByRole('button', { name: '3 times' });
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await more.focus();
+  await page.keyboard.press('Enter');
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  const each = rows.first().getByRole('list').getByRole('listitem');
+  await expect(each).toHaveCount(3);
+  for (const [i, e] of (await each.all()).entries()) await expect(e.locator('time')).toHaveAttribute('datetime', at(i + 1));
+  // Under the line, not beside it.
+  const line = (await more.boundingBox())!;
+  const first = (await each.first().boundingBox())!;
+  expect(first.y).toBeGreaterThanOrEqual(line.y + line.height - 1);
+  expect(first.width).toBeGreaterThan((await rows.first().boundingBox())!.width * 0.8);
+  await page.keyboard.press('Enter');
+  await expect(each).toHaveCount(0);
 });
 
 test('accounts: the Discord ID is in the search and the row menu, not on the row', async ({ page }) => {

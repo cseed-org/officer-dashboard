@@ -11,7 +11,7 @@ type Fields = Record<string, unknown>;
 const fields = (v: unknown): Fields => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Fields) : {});
 
 /** `name`: what it happened to, as the entry recorded it. `or`: that, or these words when it has none. */
-interface About { before: Fields; after: Fields; name: string | null; or: (words: string) => string; own: boolean; entity: string }
+interface About { before: Fields; after: Fields; name: string | null; or: (words: string) => string; own: boolean; entity: string; id: string | null }
 type Sentence = string | ((a: About) => string);
 
 const about = (verb: string, words: string): Sentence => (a) => `${verb} ${a.or(words)}`;
@@ -57,11 +57,11 @@ const SENTENCES: Record<string, Sentence> = {
   'invite.accepted': 'accepted their invite',
   'invite.dm': (a) => (a.after.status === 'sent' ? 'sent an invite on Discord' : 'could not send an invite on Discord'),
 
-  'subteam.created': (a) => `added the ${a.name ? `${a.name} team` : 'team'}`,
+  'subteam.created': (a) => `added ${a.name ? `the ${a.name} team` : 'a team'}`,
   'subteam.deleted': (a) => `removed ${a.name ? `the ${a.name} team` : 'a team'}`,
   'subteam.renamed': (a) => (text(a.before.name) && a.name ? `renamed ${text(a.before.name)} to ${a.name}` : 'renamed a team'),
   'subteam.updated': (a) => `changed ${a.name ? `the ${a.name} team` : 'a team'}`,
-  'subteam.permissions_updated': 'changed what a team may do',
+  'subteam.permissions_updated': (a) => `changed what ${a.name ? `the ${a.name} team` : 'a team'} may do`,
   'club_settings.updated': 'changed the club’s details',
   'org_setup.completed': 'finished setting up the organization',
   'org_setup.step': 'went on with organization setup',
@@ -112,7 +112,7 @@ const SENTENCES: Record<string, Sentence> = {
   'program.saved': about('saved', 'a program'),
   'program.deleted': about('deleted', 'a program'),
   'program.exception': 'changed one date of a program',
-  'program_track.created': (a) => `added the ${a.name ? `${a.name} track` : 'track'}`,
+  'program_track.created': (a) => `added ${a.name ? `the ${a.name} track` : 'a track'}`,
 
   'design_request.created': about('asked for', 'a design'),
   'design_request.updated': about('changed', 'a design request'),
@@ -125,9 +125,9 @@ const SENTENCES: Record<string, Sentence> = {
   'design_request.files_orphaned': 'could not remove a design request’s files from storage',
   'design_request.deleted': about('deleted', 'a design request'),
 
-  'contact.created': (a) => `created contact${a.name ? ` ${a.name}` : ''}`,
-  'contact.updated': (a) => `changed contact${a.name ? ` ${a.name}` : ''}`,
-  'contact.deleted': (a) => `deleted contact${a.name ? ` ${a.name}` : ''}`,
+  'contact.created': (a) => `created ${a.name ? `contact ${a.name}` : 'a contact'}`,
+  'contact.updated': (a) => `changed ${a.name ? `contact ${a.name}` : 'a contact'}`,
+  'contact.deleted': (a) => `deleted ${a.name ? `contact ${a.name}` : 'a contact'}`,
   'contact.outreach_logged': 'logged outreach to a contact',
   'member.updated': 'changed a member',
   'member.update_requested': 'asked for a change to a member',
@@ -154,19 +154,19 @@ const SENTENCES: Record<string, Sentence> = {
   'members.exported': 'exported the member list',
   'members.paged': 'looked through the member list',
 
-  'token.created': (a) => `created the service token ${a.name ? `“${a.name}”` : ''}`.trim(),
+  'token.created': (a) => `created ${a.name ? `the service token “${a.name}”` : 'a service token'}`,
   'token.revoked': (a) => (text(a.before.name) ? `revoked the service token “${text(a.before.name)}”` : 'revoked a service token'),
   'token.revoked_with_user': 'revoked the service tokens of a deactivated account',
   'agent.connected': 'connected an AI agent',
-  'agent.revoked': (a) => (text(a.before.client) && text(a.before.userName) ? `revoked agent ${text(a.before.client)} for ${text(a.before.userName)}` : 'disconnected an officer’s AI agent'),
+  'agent.revoked': (a) => (text(a.before.client) && text(a.before.userName) ? `revoked agent ${text(a.before.client)} for ${text(a.before.userName)}` : 'revoked an officer’s agent'),
   'agent.revoked_code_reuse': 'was disconnected, because a sign-in code was used twice',
   'agent.revoked_token_reuse': 'was disconnected, because an old sign-in was used again',
-  'agent.disconnected': (a) => (text(a.before.client) ? `disconnected their agent ${text(a.before.client)}` : 'disconnected an AI agent'),
+  'agent.disconnected': (a) => (text(a.before.client) ? `disconnected their agent ${text(a.before.client)}` : 'disconnected their agent'),
   'agent.revoked_with_user': 'disconnected the AI agents of a deactivated account',
 
-  'connection.updated': (a) => `changed the ${connection(a.entity)} connection`,
-  'connection.cleared': (a) => `removed the ${connection(a.entity)} connection`,
-  'discord_message.updated': 'changed a Discord message',
+  'connection.updated': (a) => `changed ${a.id ? `the ${connection(a.id)}` : 'a'} connection`,
+  'connection.cleared': (a) => `removed ${a.id ? `the ${connection(a.id)}` : 'a'} connection`,
+  'discord_message.updated': (a) => `changed ${a.name ? `the Discord message “${a.name}”` : 'a Discord message'}`,
   'backup_settings.updated': 'changed the backup schedule',
   'luma.plan': 'changed the Luma plan',
   'luma.key_saved': 'saved the Luma API key',
@@ -253,5 +253,28 @@ export function auditSentence(e: Entry): { who: string; actor: string; what: str
   if (!sentence) return { who, actor, what: `made a change: ${e.action}` };
   if (typeof sentence === 'string') return { who, actor, what: sentence };
   const name = text(after.name) ?? text(after.title) ?? text(before.name) ?? text(before.title);
-  return { who, actor, what: sentence({ before, after, name, or: (words) => name ?? words, own: !!e.actor && e.actor.id === e.entityId, entity: e.entityId ?? 'someone' }) };
+  return { who, actor, what: sentence({ before, after, name, or: (words) => name ?? words, own: !!e.actor && e.actor.id === e.entityId, entity: e.entityId ?? 'someone', id: e.entityId }) };
+}
+
+/** What an entry names its subject by. The rest (a status, on or off) says what happened. */
+const NAMING = new Set(['name', 'title', 'Name', 'client', 'userName', 'email', 'fiscalYear']);
+const unnamed = (v: unknown): Fields =>
+  Object.fromEntries(Object.entries(fields(v)).filter(([k]) => !NAMING.has(k)).map(([k, x]) => [k, k === 'value' ? unnamed(x) : x]));
+
+/** The sentence without names, "approved a purchase request": what the Action filter lists. */
+export const auditKind = (e: Entry): string =>
+  auditSentence({ ...e, entityId: e.actor && e.actor.id === e.entityId ? e.entityId : null, before: unnamed(e.before), after: unnamed(e.after) }).what;
+
+/** Entries that follow each other and say the same thing of the same person are one line. */
+export function foldRepeats<E extends Entry>(entries: E[]): E[][] {
+  const lines: E[][] = [];
+  let last = '';
+  for (const e of entries) {
+    const s = auditSentence(e);
+    const says = JSON.stringify([e.actor?.id ?? null, s.who, s.what]);
+    if (says === last) lines.at(-1)!.push(e);
+    else lines.push([e]);
+    last = says;
+  }
+  return lines;
 }

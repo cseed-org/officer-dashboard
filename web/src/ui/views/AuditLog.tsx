@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useId, useMemo, useState } from 'preact/hooks';
 import type { AuditLogEntry } from '../../lib/contracts';
 import { api } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
@@ -7,7 +7,7 @@ import { Avatar } from '../components/people';
 import { Async, Empty, errorMessage, Loading, Notice } from '../components/states';
 import { PanelHeading } from '../settings/parts';
 import { auditHref } from '../widgets/activity/audit';
-import { auditSentence } from './auditSentence';
+import { auditKind, auditSentence, foldRepeats } from './auditSentence';
 
 const ENTITY_TYPES: [string, string][] = [
   ['', 'Everything'],
@@ -22,8 +22,9 @@ const ENTITY_TYPES: [string, string][] = [
 
 /**
  * Settings > Audit log: one line per change, by day (who, what they did as a link to it, the time; the server's
- * name for the action on hover). "What" filters on the server; actor, action and date filter
- * the loaded entries, and "load older" pages further back.
+ * name for the action on hover). The same thing done again and again is one line with a count that
+ * opens. "What" filters on the server; actor, action and date filter the loaded entries, and
+ * "load older" pages further back.
  */
 export default function AuditLog() {
   const [entityType, setEntityType] = useState('');
@@ -38,8 +39,8 @@ export default function AuditLog() {
   const loaded = useMemo(() => (first.status === 'ready' ? [...first.data.items, ...(extra?.items ?? [])] : []), [first, extra]);
   const actorOf = (e: AuditLogEntry) => auditSentence(e).actor; // an officer's agents count as them
   const actors = useMemo(() => [...new Set(loaded.map(actorOf))].sort(), [loaded]);
-  const actions = useMemo(() => [...new Set(loaded.map((e) => e.action))].sort(), [loaded]);
-  const filtered = loaded.filter((e) => (!actor || actorOf(e) === actor) && (!action || e.action === action) && (!since || pacificDate(e.createdAt) >= since));
+  const actions = useMemo(() => [...new Set(loaded.map(auditKind))].sort(), [loaded]);
+  const filtered = loaded.filter((e) => (!actor || actorOf(e) === actor) && (!action || auditKind(e) === action) && (!since || pacificDate(e.createdAt) >= since));
   const filtering = !!(actor || action || since);
   const today = fmtDate(new Date().toISOString());
   const yesterday = fmtDate(new Date(Date.now() - 86_400_000).toISOString());
@@ -65,7 +66,7 @@ export default function AuditLog() {
           <label class="field-label" for="audit-action">Action</label>
           <select id="audit-action" class="select" value={action} onChange={(e) => setAction(e.currentTarget.value)}>
             <option value="">Any</option>
-            {actions.map((a) => <option value={a} key={a}>{a}</option>)}
+            {actions.map((a) => <option value={a} key={a}>{a[0]!.toUpperCase() + a.slice(1)}</option>)}
           </select>
         </div>
         <div class="field">
@@ -96,23 +97,7 @@ export default function AuditLog() {
                   <section key={day} aria-label={day} data-audit-day={day}>
                     <PanelHeading>{day === today ? 'Today' : day === yesterday ? 'Yesterday' : day}</PanelHeading>
                     <ol class="sl sl--tight">
-                      {entries.map((e) => {
-                        const s = auditSentence(e);
-                        const link = auditHref(e);
-                        return (
-                          <li key={e.id} class="audit-row" title={[e.action, e.entityId].filter(Boolean).join(' ')} data-action={e.action}>
-                            <Avatar name={e.actor?.name ?? e.actorTokenName ?? 'system'} id={e.actor?.id ?? e.actorTokenName} size="sm" />
-                            <span class="sl-m">
-                              <span class="sl-l">
-                                <b>{s.who}</b> {link ? <a href={link} class="audit-entity">{s.what}</a> : s.what}
-                              </span>
-                            </span>
-                            <time class="sl-t" dateTime={e.createdAt} title={fmtDateTime(e.createdAt)}>
-                              {fmtTime(e.createdAt)}
-                            </time>
-                          </li>
-                        );
-                      })}
+                      {foldRepeats(entries).map((same) => <Line same={same} key={same[0]!.id} />)}
                     </ol>
                   </section>
                 ))
@@ -144,5 +129,53 @@ export default function AuditLog() {
         }}
       </Async>
     </div>
+  );
+}
+
+const onHover = (e: AuditLogEntry) => [e.action, e.entityId].filter(Boolean).join(' ');
+const What = ({ entry }: { entry: AuditLogEntry }) => {
+  const link = auditHref(entry);
+  const { what } = auditSentence(entry);
+  return link ? <a href={link} class="audit-entity">{what}</a> : <>{what}</>;
+};
+const Clock = ({ at }: { at: string }) => (
+  <time class="sl-t" dateTime={at} title={fmtDateTime(at)}>
+    {fmtTime(at)}
+  </time>
+);
+
+/** One line: an entry, or the same thing several times, whose count opens each of them. */
+function Line({ same }: { same: AuditLogEntry[] }) {
+  const [open, setOpen] = useState(false);
+  const each = useId();
+  const e = same[0]!;
+  const s = auditSentence(e);
+  const times = same.length === 2 ? 'twice' : `${same.length} times`;
+  return (
+    <li class="audit-row" title={same.length === 1 ? onHover(e) : e.action} data-action={e.action} data-audit-times={same.length}>
+      <Avatar name={e.actor?.name ?? e.actorTokenName ?? 'system'} id={e.actor?.id ?? e.actorTokenName} size="sm" />
+      <span class="sl-m">
+        <span class="sl-l">
+          <b>{s.who}</b>{' '}
+          {same.length === 1 ? <What entry={e} /> : (
+            <>
+              {s.what}{' '}
+              <button type="button" class="linkish" aria-expanded={open} aria-controls={open ? each : undefined} onClick={() => setOpen(!open)}>{times}</button>
+            </>
+          )}
+        </span>
+      </span>
+      <Clock at={e.createdAt} />
+      {open && (
+        <ol class="audit-each" id={each} aria-label={`${s.who} ${s.what}, ${times}`}>
+          {same.map((x) => (
+            <li key={x.id} title={onHover(x)}>
+              <span><What entry={x} /></span>
+              <Clock at={x.createdAt} />
+            </li>
+          ))}
+        </ol>
+      )}
+    </li>
   );
 }

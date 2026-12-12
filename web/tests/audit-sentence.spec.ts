@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { AuditLogEntry } from '../src/lib/contracts';
-import { auditSentence } from '../src/ui/views/auditSentence';
+import { auditKind, auditSentence, foldRepeats } from '../src/ui/views/auditSentence';
 
 /** What the Audit log says for each action (ui/views/auditSentence.ts). No browser. */
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'unit tests run once'));
@@ -21,6 +21,40 @@ test('plain sentences, with the name the entry recorded', () => {
   expect(says('access.added', { entityId: 'a@example.org' })).toBe('added a@example.org to the sign-in list');
   // Nothing recorded to name it by.
   expect(says('event.deleted')).toBe('deleted an event');
+});
+
+test('a Discord message and a team are named when the entry holds the name', () => {
+  expect(says('discord_message.updated', { entityId: 'request.held', after: { name: 'Purchase held', enabled: false } })).toBe('changed the Discord message “Purchase held”');
+  expect(says('discord_message.updated', { entityId: 'request.held', after: { enabled: false } })).toBe('changed a Discord message');
+  expect(says('subteam.permissions_updated', { after: { name: 'Design', permissions: ['admin'] } })).toBe('changed what the Design team may do');
+  // Entries from before the name was recorded.
+  expect(says('subteam.permissions_updated', { before: [], after: ['admin'] })).toBe('changed what a team may do');
+});
+
+test('the Action filter’s words are the line’s, without the names', () => {
+  const kind = (action: string, over: Partial<AuditLogEntry> = {}) => auditKind(entry(action, over));
+  expect(kind('prefs.updated')).toBe('changed their preferences');
+  expect(kind('request.approved', { after: { title: 'Winter social catering', status: 'approved' } })).toBe('approved a purchase request');
+  expect(kind('user.updated', { before: { name: 'Sam Rivera', active: true }, after: { name: 'Sam Rivera', active: false } })).toBe('deactivated an account');
+  expect(kind('user.created', { entityId: 'u1', after: { name: 'Priya Shah' } })).toBe('joined');
+  expect(kind('access.added', { entityId: 'a@example.org' })).toBe('added someone to the sign-in list');
+  expect(kind('connection.updated', { entityId: 'discord-bot' })).toBe('changed a connection');
+  expect(kind('discord_message.updated', { after: { name: 'Purchase held', enabled: false } })).toBe('changed a Discord message');
+  expect(kind('token.created', { after: { name: 'Luma scraper' } })).toBe('created a service token');
+  expect(kind('invite.dm', { after: { status: 'sent' } })).toBe('sent an invite on Discord');
+  const portal = { actor: null, entityType: 'buildspace_launchpad_project', after: { accountId: 'a1', value: { name: 'Solar kiosk' } } };
+  expect(kind('buildspace_launchpad.portal.project_saved', portal)).toBe('changed their project');
+});
+
+test('the same thing by the same person, several times in a row, is one line', () => {
+  const sam = { actor: { id: 'u2', name: 'Sam Rivera', avatarUrl: null } };
+  const list = [
+    entry('prefs.updated', { id: '1' }), entry('prefs.updated', { id: '2' }), entry('prefs.updated', { id: '3', ...sam }),
+    entry('prefs.updated', { id: '4' }), entry('event.updated', { id: '5', after: { name: 'Pitch night' } }), entry('event.updated', { id: '6', after: { name: 'Demo day' } }),
+    entry('event.updated', { id: '7', actorAgentName: 'Claude Code', after: { name: 'Demo day' } }),
+  ];
+  expect(foldRepeats(list).map((same) => same.map((e) => e.id))).toEqual([['1', '2'], ['3'], ['4'], ['5'], ['6'], ['7']]);
+  expect(foldRepeats([])).toEqual([]);
 });
 
 test('an action without a sentence shows its own name, never the kind of record', () => {
