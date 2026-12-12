@@ -22,6 +22,8 @@ type ClubSettings struct {
 	// OrgName is the organization's own name, shown where the dashboard names it. Empty
 	// until leadership sets it during organization setup.
 	OrgName string `json:"orgName"`
+	// The icons of the three links, in a table of their own (club_pictures.go).
+	LinkIcons
 }
 
 // Private workspace links are configured in club_settings by leadership, never in source.
@@ -47,8 +49,13 @@ type TimezonePref struct {
 func (q *Queries) ClubSettings(ctx context.Context) (ClubSettings, error) {
 	var s ClubSettings
 	err := q.queryRow(ctx, `SELECT club_timezone,location,website_url,notion_url,drive_url,org_name FROM club_settings WHERE id=1`).Scan(&s.ClubTimezone, &s.Location, &s.WebsiteURL, &s.NotionURL, &s.DriveURL, &s.OrgName)
+	if err == nil {
+		s.LinkIcons, err = q.linkIcons(ctx)
+	}
 	return s.WithDefaultLinks(), err
 }
+
+// SaveClubSettings saves everything but the link icons (SetLinkIcon).
 func (q *Queries) SaveClubSettings(ctx context.Context, s ClubSettings) error {
 	return q.Exec(ctx, `UPDATE club_settings SET club_timezone=?,location=?,website_url=?,notion_url=?,drive_url=?,org_name=? WHERE id=1`, s.ClubTimezone, s.Location, s.WebsiteURL, s.NotionURL, s.DriveURL, s.OrgName)
 }

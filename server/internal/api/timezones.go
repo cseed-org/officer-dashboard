@@ -6,6 +6,7 @@ import (
 	"officerdashboard/internal/auth"
 	"officerdashboard/internal/store"
 	"officerdashboard/internal/validate"
+	"slices"
 	"strings"
 	"time"
 )
@@ -34,6 +35,7 @@ func (c *Ctx) clubSettingsPut() error {
 	}
 	var s store.ClubSettings
 	var website, notion, drive, orgName validate.Field[string]
+	icons := map[string]validate.Field[string]{}
 	if err := c.jsonBody(func(r *validate.Reader) {
 		website = r.Str("websiteUrl", validate.S{Max: 2048, Trim: true})
 		notion = r.Str("notionUrl", validate.S{Max: 2048, Trim: true})
@@ -45,6 +47,13 @@ func (c *Ctx) clubSettingsPut() error {
 					r.Issues.Add(key, "Use an http or https URL")
 				}
 			}
+		}
+		for _, link := range clubLinks {
+			icon := r.Str(link+"Icon", validate.S{Max: 40})
+			if icon.Set && icon.V != "" && !store.IsLinkIconUpload(icon.V) && !slices.Contains(linkIconNames, icon.V) {
+				r.Issues.Add(link+"Icon", "Choose an icon from the list")
+			}
+			icons[link] = icon
 		}
 		// Optional: a save that leaves it out keeps the name the organization has.
 		orgName = r.Str("orgName", validate.S{Trim: true, Min: 1, Max: 80})
@@ -65,7 +74,7 @@ func (c *Ctx) clubSettingsPut() error {
 		if err != nil {
 			return err
 		}
-		s.WebsiteURL, s.NotionURL, s.DriveURL, s.OrgName = prior.WebsiteURL, prior.NotionURL, prior.DriveURL, prior.OrgName
+		s.WebsiteURL, s.NotionURL, s.DriveURL, s.OrgName, s.LinkIcons = prior.WebsiteURL, prior.NotionURL, prior.DriveURL, prior.OrgName, prior.LinkIcons
 		if orgName.Set {
 			s.OrgName = orgName.V
 		}
@@ -77,6 +86,17 @@ func (c *Ctx) clubSettingsPut() error {
 		}
 		if drive.Set {
 			s.DriveURL = drive.V
+		}
+		for _, link := range clubLinks {
+			// An uploaded picture is set by its own request; sent back here it means "as it is".
+			icon, now := icons[link], s.Of(link)
+			if !icon.Set || icon.V == *now || store.IsLinkIconUpload(icon.V) {
+				continue
+			}
+			if err := q.SetLinkIcon(ctx, link, icon.V, c.S.nowMs()); err != nil {
+				return err
+			}
+			*now = icon.V
 		}
 		s = s.WithDefaultLinks()
 		if err = q.SaveClubSettings(ctx, s); err != nil {

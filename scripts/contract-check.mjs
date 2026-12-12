@@ -44,7 +44,7 @@ async function check(resources, signal) {
 const bundle = join(work, 'contracts.mjs');
 await build({ stdin: { contents: "export * from './src/core/contracts.ts'; export { ApiError as BrowserApiError } from './web/src/lib/contracts.ts';", resolveDir: root, loader: 'ts' }, bundle: true, format: 'esm', platform: 'node', outfile: bundle, logLevel: 'error' });
 signal.throwIfAborted();
-const { ENDPOINTS, ApiError, BrowserApiError } = await import(pathToFileURL(bundle).href);
+const { ENDPOINTS, ApiError, BrowserApiError, LINK_ICONS } = await import(pathToFileURL(bundle).href);
 const browserEndpoints = await checkContractParity(root);
 // M-012: every code the server emits must fit both published ApiError schemas.
 for (const name of readdirSync(join(root, 'server/internal/api')).filter((n) => n.endsWith('.go') && !n.endsWith('_test.go'))) {
@@ -635,6 +635,32 @@ must((await call('clubSettingsPut', { who: syncOwner, body: { location: 'Seattle
 must((await call('clubSettingsPut', { who: syncOwner, body: { location: 'Seattle, WA', clubTimezone: 'America/Los_Angeles', orgName: 'Contract Club' } })).json.orgName === 'Contract Club', 'orgName saves');
 await call('clubSettingsPut', { who: syncOwner, body: { location: 'Seattle, WA', clubTimezone: 'America/Los_Angeles', orgName: 'CSEED' } });
 must((await call('me', { who: syncOwner })).json.orgSetupRequired === false, 'a seeded install needs no organization setup');
+// Link icons and the hello screen's pictures. Every built-in name in the contract is one the server takes.
+const clubSave = { location: 'Seattle, WA', clubTimezone: 'America/Los_Angeles' };
+must(club.websiteIcon === '' && club.notionIcon === '' && club.driveIcon === '', 'links start without icons', club);
+for (const icon of LINK_ICONS) must((await call('clubSettingsPut', { who: syncOwner, body: { ...clubSave, driveIcon: icon } })).json.driveIcon === icon, `the icon ${icon} saves`);
+await call('clubSettingsPut', { who: syncOwner, body: { ...clubSave, driveIcon: '' } });
+await call('clubSettingsPut', { who: syncOwner, body: { ...clubSave, driveIcon: 'not-an-icon' }, expect: 400 });
+const pictureForm = (fields = {}, type = 'image/png', body = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')) => {
+  const f = new FormData();
+  f.set('file', new Blob([body], { type }), 'picture');
+  for (const [k, v] of Object.entries(fields)) f.set(k, v);
+  return f;
+};
+await call('linkIconPut', { who: officer, params: { link: 'drive' }, form: pictureForm(), expect: 403 });
+await call('linkIconPut', { who: syncOwner, params: { link: 'drive' }, form: pictureForm({}, 'image/svg+xml', '<svg>'), expect: 400 });
+must(/^upload:/.test((await call('linkIconPut', { who: syncOwner, params: { link: 'drive' }, form: pictureForm() })).json.driveIcon), 'an uploaded icon is the link’s own');
+must((await call('linkIconGet', { who: officer, params: { link: 'drive' } })).raw?.[0] === 0x89, 'an uploaded icon is served');
+await call('linkIconGet', { who: officer, params: { link: 'notion' }, expect: 404 });
+await call('clubSettingsPut', { who: syncOwner, body: { ...clubSave, driveIcon: '' } });
+await call('welcomePictureAdd', { who: officer, form: pictureForm({ alt: 'Founders' }), expect: 403 });
+await call('welcomePictureAdd', { who: syncOwner, form: pictureForm(), expect: 400 });
+const { pictures } = (await call('welcomePictureAdd', { who: syncOwner, form: pictureForm({ alt: 'Founders' }) })).json;
+must((await call('welcomePictureGet', { who: officer, params: { id: pictures[0].id } })).raw?.[0] === 0xff, 'a welcome picture is served as a JPG');
+await call('welcomePicturesPut', { who: syncOwner, body: { pictures: [] }, expect: 409 });
+must((await call('welcomePicturesPut', { who: syncOwner, body: { pictures: [{ id: pictures[0].id, alt: 'Demo night' }] } })).json.pictures[0].alt === 'Demo night', 'its words save');
+await call('welcomePicturesPut', { who: syncOwner, body: { pictures: [], removed: [pictures[0].id] } });
+must((await call('welcomePicturesList', { who: officer })).json.pictures.length === 0, 'a removed picture is gone');
 const teamsBefore = (await call('subteamsList', { who: officer })).json.subteams;
 must(teamsBefore.some((t) => t.name === 'Design') && teamsBefore.some((t) => t.members > 0), 'teams list with member counts');
 await call('subteamCreate', { who: directorA, body: { name: 'Contract team' }, expect: 403 });
