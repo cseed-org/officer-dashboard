@@ -7,7 +7,7 @@ const stamp = () => Date.now().toString(36);
 
 test('admin: add an officer in the drawer, deactivate and reactivate them', async ({ page }) => {
   const errors = watchErrors(page);
-  // The owner sees the full menu (co-owner first); keyed test servers use the coordinator.
+  // The owner sees the full menu (co-owner too); keyed test servers use the coordinator.
   if (ownerLoginAvailable) await devLoginOwner(page);
   else await devLogin(page, 'coordinator');
   await page.goto('/settings#accounts');
@@ -42,8 +42,9 @@ test('admin: add an officer in the drawer, deactivate and reactivate them', asyn
 
   // Deactivate from the ⋯ menu (keyboard), then it is hidden until "show deactivated".
   await row.getByRole('button', { name: `Actions for ${name}` }).click();
-  if (ownerLoginAvailable) await expect(page.getByRole('menuitem', { name: 'Make co-owner' })).toBeFocused();
-  if (ownerLoginAvailable) await page.keyboard.press('ArrowUp');
+  await expect(page.getByRole('menuitem', { name: 'Copy Discord ID' })).toBeFocused();
+  await expect(page.getByRole('menuitem', { name: 'Make co-owner' })).toHaveCount(ownerLoginAvailable ? 1 : 0);
+  await page.keyboard.press('ArrowUp');
   await expect(page.getByRole('menuitem', { name: 'deactivate' })).toBeFocused();
   page.once('dialog', (d) => void d.accept());
   await page.keyboard.press('Enter');
@@ -92,8 +93,16 @@ test('admin: audit log rows filter by actor, action and date', async ({ page }) 
   const rows = page.locator('.audit-row');
   await expect(rows.first()).toBeVisible();
   const total = await rows.count();
-  // Exact time on hover.
+  // One line each: who, what in plain words and the clock time. The exact time and the server's name for the action are on hover.
+  await expect(page.locator('[data-audit-day] h3').first()).toHaveText(/^(Today|Yesterday|\w{3} \d{1,2}, \d{4})$/);
+  await expect(rows.first().locator('time')).toHaveText(/^\d{1,2}:\d{2}\s[AP]M$/);
   await expect(rows.first().locator('time')).toHaveAttribute('title', /\d{4}/);
+  const action = (await rows.first().getAttribute('data-action'))!;
+  await expect(rows.first()).toHaveAttribute('title', new RegExp(`^${action.replaceAll('.', '\\.')}`));
+  await expect(rows.first()).not.toContainText(action);
+  await page.locator('#audit-action').selectOption(action);
+  for (const a of await rows.evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.action))) expect(a).toBe(action);
+  await page.locator('#audit-action').selectOption('');
   const actor = (await page.locator('#audit-actor option').nth(1).textContent())!.trim();
   await page.locator('#audit-actor').selectOption(actor);
   await expect(page.locator('[data-audit-count]')).toContainText(`of ${total} loaded`);
@@ -102,4 +111,26 @@ test('admin: audit log rows filter by actor, action and date', async ({ page }) 
   await expect(page.getByText('No entries match')).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await expect(rows).toHaveCount(total);
+});
+
+test('accounts: the Discord ID is in the search and the row menu, not on the row', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { (window as any).copied = text; } } });
+  });
+  await devLogin(page, 'coordinator');
+  const { users } = await (await page.request.get('/api/admin/users')).json();
+  await page.goto('/settings#accounts');
+  const list = page.locator('[data-officers]');
+  await expect(list).toBeVisible();
+  const shown = await list.innerText();
+  expect(users.filter((u: { discordId: string }) => shown.includes(u.discordId))).toEqual([]);
+  // Own row included.
+  for (const u of users.filter((x: { active: boolean }) => x.active).slice(0, 3)) {
+    await page.locator('#officer-search').fill(u.discordId);
+    await expect(list.locator('[data-officer]')).toHaveCount(1);
+    await list.getByRole('button', { name: `Actions for ${u.name}` }).click();
+    await page.getByRole('menuitem', { name: 'Copy Discord ID' }).click();
+    await expect.poll(() => page.evaluate(() => (window as any).copied)).toBe(u.discordId);
+    await expect(page.locator('[data-accounts]').getByRole('status').filter({ hasText: `Copied ${u.name}’s Discord ID.` })).toBeVisible();
+  }
 });

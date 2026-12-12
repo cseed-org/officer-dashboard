@@ -24,8 +24,10 @@ for (const theme of THEMES) {
       expect(await overflow(page)).toEqual([]);
       if (process.env.SHOTS) await page.screenshot({ path: `design/shots/v04/officers-${id}-${info.project.name}-${theme}.png` });
     }
-    // The only owner can't remove themselves (the server refuses it), so their row has no menu.
-    await expect(page.locator('li[data-officer="Sam Rivera"] .row-menu-btn')).toHaveCount(0);
+    // The only owner can't remove themselves (the server refuses it), so their menu changes nothing.
+    await page.locator('li[data-officer="Sam Rivera"] .row-menu-btn').click();
+    await expect(page.getByRole('menuitem')).toHaveText(['Copy Discord ID']);
+    await page.keyboard.press('Escape');
     const row = page.locator('li[data-officer="Priya Shah"]');
     await expect(row.getByRole('button', { name: 'Make co-owner' })).toHaveCount(0);
     await row.getByRole('button', { name: 'Actions for Priya Shah' }).click();
@@ -57,8 +59,10 @@ test('a coordinator can deactivate non-owners and cannot manage ownership', asyn
   await page.goto('/settings#accounts');
   await settle(page);
   await expect(page.locator('[data-officers]')).toBeVisible();
-  await expect(page.locator('li[data-officer="Sam Rivera"] .row-menu-btn')).toHaveCount(0);
+  await page.locator('li[data-officer="Sam Rivera"] .row-menu-btn').click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Copy Discord ID']);
+  await page.keyboard.press('Escape');
   await page.locator('li[data-officer="Priya Shah"] .row-menu-btn').click();
-  await expect(page.getByRole('menuitem', { name: 'Deactivate' })).toBeVisible();
+  await expect(page.getByRole('menuitem')).toHaveText(['Copy Discord ID', 'Deactivate']);
   await expect(page.getByRole('menuitem', { name: 'Make co-owner' })).toHaveCount(0);
 });

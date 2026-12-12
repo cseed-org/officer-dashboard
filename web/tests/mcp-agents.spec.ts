@@ -285,7 +285,7 @@ test('audit log: agent actions read "Name via Agent", the who filter keeps them,
   await expect(row.first()).toBeVisible();
   await page.locator('#audit-actor').selectOption('');
   await page.locator('#audit-type').selectOption('agent');
-  await expect(page.locator('.audit-row').first()).toContainText(/connected agent|disconnected agent/);
+  await expect(page.locator('.audit-row').first()).toContainText(/(dis)?connected (an AI|their) agent/);
   const texts = await page.locator('.audit-row').allTextContents();
   expect(texts.every((t) => /agent/.test(t))).toBe(true);
   if (SHOTS) await page.screenshot({ path: `${shotDir}/audit-agents-filter.png` });
