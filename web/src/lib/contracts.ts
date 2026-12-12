@@ -1930,7 +1930,7 @@ export type PersonMerge = z.infer<typeof PersonMerge>;
 /**
  * GET /api/people/:id: a member, a removed member (Edit officers or Admin, while their name is
  * known) or an attendee. The id of an attendee who became a member answers with that member.
- * Figures leave out cancelled events; `rate` counts events that have started, as Home does.
+ * Figures leave out cancelled events; `rsvp` and `hosted` count upcoming ones too; `rate` counts events that have started, as Home does.
  * `past`: a removal whose 30 days are over, with a name only a potential alum mark kept (Admin).
  */
 export const PersonProfile = z.object({

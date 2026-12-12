@@ -106,8 +106,14 @@ export function MemberProfile({ me, id, onEdit }: { me: CurrentUser; id: string;
       ) : state.status === 'error' && !(missing && officer === undefined) ? (
         missing ? (
           <div class="state state--error" role="alert" data-state="error">
-            <p class="state-title">No profile here</p>
-            <p class="state-body">{errorMessage(state.error)}</p>
+            {can(me, 'edit_officers') || can(me, 'admin') ? (
+              <>
+                <p class="state-title">No profile here</p>
+                <p class="state-body">{errorMessage(state.error)}</p>
+              </>
+            ) : (
+              <p class="state-title">{errorMessage(state.error)}</p>
+            )}
           </div>
         ) : (
           <ErrorState error={state.error} onRetry={state.reload} />
@@ -156,6 +162,10 @@ function Profile({ me, p, titleRef, menu, onUndone, onFailed }: {
       : [];
   const removed = p.removal ? removalLine(p.removal) : p.past ? `Undo ended ${fmtDate(p.past.undoEndedAt)}` : '';
   const { rsvp, attended, hosted, rate } = p.figures;
+  const soon = (what: 'rsvp' | 'hosted') => {
+    const n = p.events.filter((e) => e[what] && e.upcoming && !e.cancelled).length;
+    return n ? `incl. ${n} upcoming` : undefined;
+  };
   const email = m ? m.uw_email || m.personal_email : p.emails[0]?.email;
   return (
     <>
@@ -191,10 +201,10 @@ function Profile({ me, p, titleRef, menu, onUndone, onFailed }: {
         compact
         label="Attendance"
         tiles={[
-          { label: "RSVP'd", value: rsvp },
+          { label: "RSVP'd", value: rsvp, sub: soon('rsvp') },
           { label: 'Attended', value: attended },
-          { label: 'Hosted', value: hosted },
-          { label: 'Attendance rate', value: rate.of ? pct(rate.attended / rate.of) : '—', sub: rate.of ? `${rate.attended} of ${rate.of}` : 'No events yet' },
+          { label: 'Hosted', value: hosted, sub: soon('hosted') },
+          { label: 'Attendance rate', value: rate.of ? pct(rate.attended / rate.of) : '—', sub: rate.of ? `${rate.attended} of ${rate.of}` : 'Nothing to count yet' },
         ]}
       />
       <Timeline events={p.events} />
@@ -232,6 +242,7 @@ function Timeline({ events }: { events: PersonEvent[] }) {
           ))}
         </div>
       </div>
+      {shown.some((e) => e.cancelled) && <p class="muted small" data-profile-note>Cancelled events are listed but not counted.</p>}
       {!shown.length && <p class="muted profile-none" role="status">{SHOW.find(([key]) => key === show)![2]}</p>}
       {terms.map((t) => (
         <section key={t.term} aria-label={t.term}>

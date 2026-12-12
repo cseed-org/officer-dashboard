@@ -104,6 +104,31 @@ func TestPersonProfileOfAnAttendee(t *testing.T) {
 		t.Errorf("attendee: %s", r.Raw)
 	}
 	expectStatus(t, "nobody", e.get("/api/people/nobody", e.officer()), 404)
+	// A file without registration times says when it was imported, which is later than the event.
+	const seen = `UPDATE attendees SET first_seen_at=? WHERE id='a-sam@mail.example'`
+	e.exec(seen, e.clock.UnixMilli())
+	if r := e.mustOK(e.get("/api/people/a-sam@mail.example", e.officer())); r.str("firstSeenAt") != "2026-10-02T01:00:00.000Z" {
+		t.Errorf("first seen at the event: %s", r.str("firstSeenAt"))
+	}
+	e.exec(seen, time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC).UnixMilli())
+	if r := e.mustOK(e.get("/api/people/a-sam@mail.example", e.officer())); r.str("firstSeenAt") != "2026-09-01T00:00:00.000Z" {
+		t.Errorf("first seen when they registered: %s", r.str("firstSeenAt"))
+	}
+}
+
+// What they will host counts like what they have RSVP'd to, and a cancelled event like neither.
+func TestPersonProfileCountsUpcomingHosting(t *testing.T) {
+	e := profileEnv(t)
+	for _, id := range []string{"p-3", "p-5", "p-6"} {
+		e.exec(`INSERT INTO event_luma_hosts(event_id,host_id,email,name) VALUES(?,'h-1','priya@uw.example','Priya Member')`, id)
+	}
+	r := e.mustOK(e.get("/api/people/m-priya", e.officer()))
+	if got := figures(r); got != "5 2 2 2/4" {
+		t.Errorf("figures %s", got)
+	}
+	if got := timeline(r)[0]; got != "Soon Fall 2026 rsvp hosted upcoming" {
+		t.Errorf("newest %s", got)
+	}
 }
 
 func TestPersonProfileOfARemovedMember(t *testing.T) {
@@ -111,7 +136,15 @@ func TestPersonProfileOfARemovedMember(t *testing.T) {
 	owner, officer := e.owner(), e.officer()
 	e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
 	// As in the directory, only people who can act on a removal see one.
-	expectStatus(t, "officer", e.get("/api/people/m-priya", officer), 404)
+	hidden := e.get("/api/people/m-priya", officer)
+	expectStatus(t, "officer", hidden, 404)
+	// The answer is the one for an address nobody ever had, so it doesn't say who was removed.
+	if why := hidden.str("error", "message"); why != "This page isn't available to you." || string(e.get("/api/people/nobody", officer).Raw) != string(hidden.Raw) {
+		t.Errorf("officer: %s", hidden.Raw)
+	}
+	if r := e.get("/api/people/nobody", owner); !strings.Contains(r.str("error", "message"), "who was deleted has no profile") {
+		t.Errorf("owner: %s", r.Raw)
+	}
 	r := e.mustOK(e.get("/api/people/m-priya", owner))
 	if r.str("kind") != "removed" || r.str("removal", "state") != "removed" || figures(r) != "5 2 0 2/4" || len(timeline(r)) != 6 {
 		t.Errorf("removed: %s", r.Raw)

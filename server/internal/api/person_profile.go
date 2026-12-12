@@ -32,7 +32,7 @@ type PersonProfileDTO struct {
 	Member *cloudflare.Person `json:"member"`
 	// JoinedTerm is the term of the join date, like "Spring 2026".
 	JoinedTerm *string `json:"joinedTerm"`
-	// FirstSeen is an attendee's first event or registration.
+	// FirstSeenAt is an attendee's first event or registration, whichever came first.
 	FirstSeenAt   *string            `json:"firstSeenAt"`
 	Removal       *MemberRemovalDTO  `json:"removal"`
 	Past          *PastRemovalDTO    `json:"past"`
@@ -51,6 +51,7 @@ type PersonOfficerDTO struct {
 	Title *string `json:"title"`
 }
 
+// PersonFiguresDTO leaves out cancelled events. RSVP and Hosted have upcoming ones too.
 type PersonFiguresDTO struct {
 	RSVP     int `json:"rsvp"`
 	Attended int `json:"attended"`
@@ -129,6 +130,10 @@ func (c *Ctx) personProfile() error {
 		}
 		return err
 	})
+	if errors.Is(err, store.ErrNotFound) && c.canSeeRemoved() != nil {
+		// The same for every address, or it would say who was removed.
+		return noProfile("This page isn't available to you.")
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		return noProfile("A person who was deleted has no profile, and a removed member has none once their name is erased.")
 	}
@@ -247,7 +252,14 @@ func (c *Ctx) attendeeProfile(ctx context.Context, q *store.Queries, id string) 
 	if out.Officer, err = personOfficer(ctx, q, a.ID, []string{store.Fold(a.Email)}); err != nil {
 		return nil, err
 	}
-	return out, c.personHistory(ctx, q, out, personAttendee, "", nil)
+	if err := c.personHistory(ctx, q, out, personAttendee, "", nil); err != nil || len(out.Events) == 0 {
+		return out, err
+	}
+	// Without a registration time on the list, first seen is when it was imported.
+	if first, err := luma.ParseInstant(out.Events[len(out.Events)-1].StartsAt); err == nil && first.UnixMilli() < a.FirstSeenAt {
+		seen = isoMs(first.UnixMilli())
+	}
+	return out, nil
 }
 
 // personOfficer is the active officer account with one of these emails, unless another member has
@@ -301,7 +313,7 @@ func (c *Ctx) personHistory(ctx context.Context, q *store.Queries, out *PersonPr
 		if d.Attended {
 			f.Attended++
 		}
-		if d.Hosted && !d.Upcoming {
+		if d.Hosted {
 			f.Hosted++
 		}
 		if d.RSVP && !d.Upcoming {

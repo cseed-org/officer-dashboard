@@ -20,6 +20,9 @@ for (const theme of THEMES) {
     const figures = page.getByRole('region', { name: 'Attendance' });
     for (const [name, value] of [['rsvp-d', '5'], ['attended', '3'], ['hosted', '1'], ['attendance-rate', '75%']]) await expect(figures.locator(`[data-stat="${name}"] .stat-tile-value`)).toHaveText(value!);
     await expect(figures.locator('[data-stat="attendance-rate"]')).toContainText('3 of 4');
+    await expect(figures.locator('[data-stat="rsvp-d"]')).toContainText('incl. 1 upcoming');
+    await expect(figures.locator('[data-stat="hosted"]')).not.toContainText('upcoming');
+    await expect(page.locator('[data-profile-note]')).toHaveText('Cancelled events are listed but not counted.');
 
     await expect(timeline(page).locator('h3')).toHaveText(['Winter 2027', 'Fall 2026', 'Spring 2026']);
     await expect(row(page, 'ev-6')).toContainText('Upcoming · Maple Commons');
@@ -31,6 +34,7 @@ for (const theme of THEMES) {
     const filter = page.getByRole('group', { name: 'Show' });
     await filter.getByRole('button', { name: 'Hosted' }).click();
     await expect(page.locator('[data-profile-event]')).toHaveCount(1);
+    await expect(page.locator('[data-profile-note]')).toHaveCount(0);
     await expect(timeline(page).locator('h3')).toHaveText(['Fall 2026']);
     await filter.getByRole('button', { name: 'Attended' }).click();
     await expect(page.locator('[data-profile-event]')).toHaveCount(3);
@@ -158,7 +162,7 @@ test('A removed member, a potential alum and an attendee say what they are', asy
   await page.goto('/members/a-may');
   await expect(page.locator('[data-profile-chips]')).toHaveText('Attendee');
   await expect(page.locator('[data-profile-facts]')).toHaveText('first seen Apr 2, 2026');
-  await expect(page.locator('[data-stat="attendance-rate"]')).toContainText('No events yet');
+  await expect(page.locator('[data-stat="attendance-rate"]')).toContainText('Nothing to count yet');
   await expect(timeline(page)).toContainText('No events yet.');
   await expect(page.getByRole('button', { name: /^Actions for/ })).toHaveCount(0);
 });
@@ -185,4 +189,12 @@ test('Delete from the profile: the page says so, and the address has no profile 
   await page.locator('[data-record-back]').click();
   await settle(page);
   await expect(page).toHaveURL(/\/members$/);
+});
+
+test("A plain officer is told only that a removed member's page isn't available", async ({ page }) => {
+  await directory(page, []);
+  await page.route('**/api/people/m-gone', (route) => route.fulfill({ status: 404, json: { error: { code: 'not_found', message: "This page isn't available to you." } } }));
+  await devLogin(page, 'officer');
+  await page.goto('/members/m-gone');
+  await expect(page.locator('.profile [data-state="error"]')).toHaveText("This page isn't available to you.");
 });
