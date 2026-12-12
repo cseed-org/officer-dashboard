@@ -421,6 +421,32 @@ test('events: between a phone and a desktop the list keeps every status whole', 
   }
 });
 
+test('events: deleting an event that was put on Luma and later set to No Luma still says its page stays up', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const stamp = Date.now().toString(36);
+  const base = { hostTeamIds: ['team-events'], startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00' };
+  const make = async (data: object) => {
+    const r = await page.request.post('/api/events', { data: { ...base, ...data } });
+    expect(r.ok(), await r.text()).toBe(true);
+    return (await r.json()).event.id as string;
+  };
+  const was = await make({ name: `E2E was on Luma ${stamp}`, lumaUrl: `https://lu.ma/e2e-${stamp}` });
+  const never = await make({ name: `E2E never on Luma ${stamp}`, noLuma: true });
+  try {
+    expect((await page.request.patch(`/api/events/${was}`, { data: { noLuma: true } })).ok()).toBe(true);
+    const box = page.locator('dialog#delete');
+    await page.goto(`/events?delete=${never}`);
+    await expect(box.locator('[data-delete-dialog]')).toContainText('from the dashboard?');
+    await expect(box).not.toContainText('Luma:');
+    await page.goto(`/events?delete=${was}`);
+    await expect(box.locator('[data-delete-dialog]')).toContainText('It stays on Luma: remove it there too.');
+    await box.getByRole('button', { name: 'Delete draft' }).click();
+    await expect(page.locator('#delete-note')).toContainText('Luma');
+  } finally {
+    for (const id of [was, never]) await page.request.delete(`/api/events/${id}`);
+  }
+});
+
 test('events: a draft that is not on Luma is deleted without a word about Luma, in a small box', async ({ page }, info) => {
   await devLogin(page, 'coordinator');
   const r = await page.request.post('/api/events', { data: { name: `E2E delete ${Date.now().toString(36)}`, hostTeamIds: ['team-events'], startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00' } });

@@ -11,8 +11,8 @@ export function DeleteEvent({ eventId, onDeleted, onCancel }: { eventId: string;
   if (detail.status === 'error') return <ErrorState error={detail.error} onRetry={detail.reload} />;
   const e = detail.data.event;
   const draft = e.status === 'draft';
-  // Only an event that is there needs removing there.
-  const onLuma = !e.luma?.noLuma && !!(e.lumaId || e.lumaUrl || e.luma?.url);
+  // Only an event that is there needs removing there. Choosing No Luma later leaves its page up.
+  const onLuma = !!(e.lumaId || e.lumaUrl || e.luma?.url || e.luma?.lumaEventId);
   const remove = async () => {
     setBusy(true);
     setError(null);
