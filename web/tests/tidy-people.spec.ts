@@ -81,7 +81,10 @@ test('the sign-in chip says which email is missing, and fits', async ({ page }) 
   await page.route('**/api/officers', async (route) => {
     const response = await route.fetch();
     const json = await response.json();
-    for (const o of json.officers) if (o.access) Object.assign(o, { accessEmail: null, access: { ...o.access, state: 'no_email' } });
+    for (const o of json.officers) if (o.access) {
+      delete o.accessEmail;
+      o.access = { email: null, state: 'sync_off' };
+    }
     await route.fulfill({ response, json });
   });
   await devLogin(page, 'coordinator');

@@ -1656,7 +1656,7 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
         const email = directoryEmail(row);
         return email ? <a class="tt-email" href={'mailto:' + email}>{email}</a> : <span class="muted">{row.officer ? 'No school email' : '—'}</span>;
       } },
-      { key: 'sign-in', label: 'Sign-in', width: '16%', phone: 'status' as const, render: (row: DirectoryPerson) => <DirectorySignIn row={row} /> },
+      { key: 'sign-in', label: 'Sign-in', width: '146px', phone: 'status' as const, render: (row: DirectoryPerson) => <DirectorySignIn row={row} /> },
     ] : []),
     { key: 'since', ...sortHeader('since', 'Since'), width: '9%', hideUnder: 1000, render: (row) => row.officer?.startTerm ?? '—' },
     { key: 'contact', label: 'Contact', width: '12%', render: (row) => <ContactLinks email={directoryEmail(row)} discordId={row.officer?.discordId} linkedin={safeUrl((row.officer ?? row.contact).linkedin)} /> },
