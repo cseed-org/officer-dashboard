@@ -22,6 +22,8 @@
 .finance-page .tools-filters {display:contents;}
 .fin-report {display:none;}
 .fin-sort {margin-left:auto;}
+/* Clear filters stays on the first row, so the list below doesn't move. */
+@media (min-width:768px) {.fin-sort {order:1;} .finance-page .tools .fin-chips {order:2;}}
 .fin-sort .tools-pick {min-width:180px;}
 .tools .fin-chips {flex:1 0 100%;}
 .fin-chips .chip {min-height:28px;border-radius:var(--radius-control);white-space:nowrap;}
@@ -48,16 +50,17 @@
 .fin-section > .tidy-note, .fin-check {margin:0;padding-left:10px;font-size:12px;}
 .fin-section .state {padding:24px 16px;}
 
-/* The money table: 38px rows, figures at the right, totals at the foot. */
+/* The money table: 38px rows, figures at the right, totals at the foot. A figure is never cut:
+   its column is as wide as its widest amount, and the names beside it give way. */
 .fin-wrap {min-width:0;container-type:inline-size;}
 .fin-wrap.is-narrow {max-width:720px;}
 .fin-wrap.is-narrow + .fin-part {margin-top:14px;}
-.fin-table {width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:13px;}
-.fin-table :is(th,td) {padding:0 10px;overflow:hidden;text-align:left;white-space:nowrap;text-overflow:ellipsis;}
+.fin-table {width:100%;border-collapse:separate;border-spacing:0;font-size:13px;}
+.fin-table :is(th,td) {max-width:0;padding:0 10px;overflow:hidden;text-align:left;white-space:nowrap;text-overflow:ellipsis;}
 .fin-table th {width:var(--w);height:var(--row-head-h);border-bottom:1px solid var(--line);font-size:12px;font-weight:500;color:var(--muted);}
 .fin-table td {height:var(--row-h);border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);}
 .fin-table tbody tr:hover {background:var(--sunken);}
-.fin-table .num {text-align:right;font-variant-numeric:tabular-nums;}
+.fin-table :is(th,td).num {max-width:none;text-align:right;font-variant-numeric:tabular-nums;}
 .fin-table .cell-title {display:inline;font-weight:500;}
 .fin-table tfoot .is-strong {background:var(--sunken);}
 .fin-table tfoot .is-strong td {font-weight:600;}
@@ -71,7 +74,7 @@
 @container (max-width:640px) {
   .is-rows .fin-table, .is-rows .fin-table :is(thead,tbody,tfoot) {display:block;}
   .is-rows .fin-table tr {display:grid;grid-template-columns:repeat(3, minmax(0,1fr));align-items:baseline;gap:2px 8px;padding:8px 0;border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);}
-  .is-rows .fin-table :is(th,td) {width:auto;height:auto;padding:0;border:0;}
+  .is-rows .fin-table :is(th,td) {width:auto;max-width:none;height:auto;padding:0;border:0;}
   .is-rows .fin-table thead tr {padding:4px 0;}
   .is-rows .fin-table th:not(:first-child,.is-lead) {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
   .is-rows .fin-table :is(th:first-child,td.fin-name) {grid-column:1 / -2;grid-row:1;}
@@ -91,9 +94,12 @@
   .is-narrow .fin-table td {height:auto;padding-block:8px;vertical-align:baseline;}
   .is-narrow .fin-table td.fin-name {font-size:14px;white-space:normal;}
 }
-/* Seven or eight columns, between the two. */
+/* Seven or eight columns, between the two: names wrap. */
 @container (min-width:641px) and (max-width:900px) {
   .is-wide .fin-table :is(th,td) {padding-inline:6px;font-size:12px;}
+  .is-wide .fin-table td {height:auto;min-height:var(--row-h);padding-block:8px;}
+  .is-wide .fin-table :is(th,td):not(.num) {max-width:none;white-space:normal;}
+  .is-wide .fin-table th.is-line {width:22%;}
 }
 
 /* The budget editor */

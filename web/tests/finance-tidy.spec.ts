@@ -42,7 +42,7 @@ test('a request is one row that says what, who, when and how much, and opens on 
     await expect(rows).toHaveCount(1);
     await page.getByRole('searchbox', { name: 'Search requests' }).fill('no such purchase');
     await expect(page.getByText('No requests match.')).toBeVisible();
-    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await page.locator('[data-state="empty"]').getByRole('button', { name: 'Clear filters' }).click();
     await expect(row).toBeVisible();
     expect(await overflow(page)).toEqual([]);
     expect(errors).toEqual([]);
@@ -89,7 +89,16 @@ test('phones fold the filters, and nothing in them is cut off', async ({ page },
   await status.getByRole('button', { name: /^Pending/ }).click();
   await page.getByLabel('Sort').selectOption('deadline');
   await expect(page).toHaveURL(/status=pending&sort=deadline/);
-  await expect(page.getByRole('button', { name: 'Filters' })).toHaveAccessibleName('Filters 2 on');
+  // The order is no filter: it isn't counted, and Clear filters leaves it.
+  const toggle = page.locator('.tools-filter-toggle');
+  await expect(toggle).toHaveAccessibleName('Filters 1 on');
+  await page.locator('#req-filters').getByRole('button', { name: 'Mine', exact: true }).click();
+  await expect(toggle).toHaveAccessibleName('Filters 2 on');
+  await page.locator('#req-filters').getByRole('button', { name: 'Clear filters' }).click();
+  await expect(toggle).toHaveAccessibleName('Filters');
+  await expect(toggle).toBeFocused();
+  await expect(page).toHaveURL(/\/finance\?sort=deadline$/);
+  await expect(page.locator('#req-filters').getByRole('button', { name: 'Clear filters' })).toHaveCount(0);
 
   // The report is picked from a list, where wider screens have a button for each.
   await page.goto('/finance?tab=reports');
@@ -103,7 +112,58 @@ test('phones fold the filters, and nothing in them is cut off', async ({ page },
   await expect(page.getByRole('heading', { name: 'Trial balance' })).toBeVisible();
   await openFilters(page);
   await page.getByLabel('Fund', { exact: true }).selectOption({ index: 1 });
-  await expect(page.getByRole('button', { name: 'Filters' })).toHaveAccessibleName('Filters 1 on');
+  await expect(toggle).toHaveAccessibleName('Filters 1 on');
+});
+
+test('Budgets and Reports clear their year and fund in one press, and keep the report', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  for (const [path, left] of [['/finance?tab=budgets', /\?tab=budgets$/], ['/finance?tab=reports&report=trial-balance', /\?tab=reports&report=trial-balance$/]] as const) {
+    await page.goto(path);
+    await settle(page);
+    await openFilters(page);
+    const clear = page.locator('#fin-filters').getByRole('button', { name: 'Clear filters' });
+    await expect(clear).toHaveCount(0);
+    await page.getByLabel('Fiscal year').selectOption({ index: 1 });
+    await page.getByLabel('Fund', { exact: true }).selectOption({ index: 1 });
+    await expect(page).toHaveURL(/fy=\d+&fund=/);
+    await clear.click();
+    await expect(page).toHaveURL(left);
+    await expect(clear).toHaveCount(0);
+    await expect(page.getByLabel('Fund', { exact: true })).toHaveValue('');
+    expect(await overflow(page)).toEqual([]);
+  }
+});
+
+test('no amount is cut off in any report or budget, from a small tablet up', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'it sets its own widths');
+  test.slow();
+  await devLogin(page, 'coordinator');
+  // As they are, then ten times as large.
+  let times = 1;
+  const grow = (v: unknown, key = ''): unknown =>
+    Array.isArray(v) ? v.map((x) => grow(x)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, grow(x, k)])) : typeof v === 'number' && key.endsWith('Cents') ? v * times : v;
+  await page.route(/\/api\/finance\/(reports\/|summary)/, async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, json: grow(await r.json()) });
+  });
+  const reports = ['budget-vs-actual', 'fund-balances', 'statement-of-activities', 'statement-of-financial-position', 'statement-of-functional-expenses', 'form-990', 'trial-balance'];
+  for (times of [1, 10])
+    for (const width of [768, 820, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 1000 });
+      for (const path of ['/finance?tab=budgets', ...reports.map((r) => `/finance?tab=reports&report=${r}`)]) {
+        await page.goto(path);
+        await settle(page);
+        await expect(page.locator('#fin-panel .fin-table td.num').first()).toBeVisible();
+        const cut = await page.locator('#fin-panel .fin-wrap').evaluateAll((wraps) =>
+          wraps.flatMap((w) => [
+            ...(w.scrollWidth > w.clientWidth ? [`the table is ${w.scrollWidth - w.clientWidth}px too wide`] : []),
+            ...[...w.querySelectorAll<HTMLElement>('.num')].filter((c) => c.scrollWidth > c.clientWidth).map((c) => c.textContent),
+            ...[...w.querySelectorAll<HTMLElement>('td.fin-name, td.is-line')].filter((c) => c.clientWidth < 80).map((c) => `${c.textContent} has only ${c.clientWidth}px`),
+          ]),
+        );
+        expect(cut, `${path} at ${width}, amounts times ${times}`).toEqual([]);
+      }
+    }
 });
 
 test('on a phone the amounts of every row stand in the same columns', async ({ page }, info) => {

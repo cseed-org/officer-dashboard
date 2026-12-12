@@ -71,6 +71,11 @@ test('phones fold the filters and what is due, so a card shows in the first half
   await expect(page.getByLabel('Type', { exact: true })).toBeHidden();
   await expect(filters).toBeFocused();
   await expect(filters).toHaveAccessibleName('Filters 2 on');
+  await filters.click();
+  await page.locator('#design-filters').getByRole('button', { name: 'Clear filters' }).click();
+  await expect(filters).toHaveAccessibleName('Filters');
+  await expect(page.locator('#design-filters').getByRole('button', { name: 'Clear filters' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
 
   // Due this week is one line; opened, every request is as wide as the page and none is cut off.
   const week = page.locator('[data-this-week]');

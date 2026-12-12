@@ -155,11 +155,15 @@ export function BudgetFigures({ state }: { state: Loadable<FinanceSummaryRespons
 }
 
 /** A toolbar's fiscal year and fund, for its `filters`. */
-export const yearFund = (lookups: LookupsResponse | null, query: Q) => ({
-  id: 'fin-filters',
-  on: Number(!!lookups && query.fiscalYear !== lookups.currentFiscalYear) + Number(!!query.fundId),
-  controls: <YearFund lookups={lookups} fy={query.fiscalYear} fundId={query.fundId ?? ''} />,
-});
+export const yearFund = (lookups: LookupsResponse | null, query: Q) => {
+  const on = Number(!!lookups && query.fiscalYear !== lookups.currentFiscalYear) + Number(!!query.fundId);
+  return {
+    id: 'fin-filters',
+    on,
+    clear: on ? () => setParams({ fy: null, fund: null }, { replace: true }) : undefined,
+    controls: <YearFund lookups={lookups} fy={query.fiscalYear} fundId={query.fundId ?? ''} />,
+  };
+};
 function YearFund({ lookups, fy, fundId }: { lookups: LookupsResponse | null; fy: number | null; fundId: string }) {
   const current = lookups?.currentFiscalYear;
   return (

@@ -597,7 +597,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
         />
         <section class="tidy-people-card" data-people-card="contacts" id="contacts-panel" role="tabpanel" aria-labelledby={`contacts-tab-${active}`}>
           <div class="tidy-people-tools">
-            <Toolbar filters={{ id: "contact-filters", controls: <>
+            <Toolbar filters={{ id: "contact-filters", clear: hasFilters ? clearFilters : undefined, controls: <>
               <ToolbarSelect aria-label="Speaking history" data-filter-set={spoken || undefined} value={spoken} onChange={(e) => setSpoken(e.currentTarget.value)}>
                 <option value="">Spoken or not</option>
                 <option value="true">Has spoken for us</option>
@@ -607,7 +607,6 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
                 <option value="">All topics</option>
                 {topics.map((t) => <option key={t} value={t}>{t}</option>)}
               </ToolbarSelect>
-              {hasFilters && <button type="button" class="linkish" onClick={clearFilters}>Clear filters</button>}
             </> }}>
               <ToolbarSearch id="contact-search" label="Find a contact" value={q} placeholder="Name, org or topic" onInput={setQ} />
             </Toolbar>

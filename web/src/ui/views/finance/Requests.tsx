@@ -190,6 +190,12 @@ export function Requests({ canApprove, tick, fy, fyFailed, onRetryFy }: { canApp
   const visibleFilters = FILTERS.filter((f) => f.key === 'any' || f.key === status || countFor(f) > 0);
   const n = (...k: PurchaseStatus[]) => k.reduce((a, st) => a + (counts[st] ?? 0), 0);
   const loading = state.status === 'loading';
+  const scopeSet = scope !== (canApprove ? 'all' : 'mine');
+  /** The order is no filter, so it stays. */
+  const clearFilters = () => {
+    setQ('');
+    setParams({ status: null, scope: null }, { replace: true });
+  };
   const clear = () => {
     setParams({ status: null, sort: null }, { replace: true });
     setQ('');
@@ -201,7 +207,7 @@ export function Requests({ canApprove, tick, fy, fyFailed, onRetryFy }: { canApp
         <RequestStats fy={fy} pending={n('submitted')} approved={n('approved', 'fulfilling', 'fulfilled')} awaiting={n('reimbursed')} canApprove={canApprove} loading={loading} tick={tick} fyFailed={fyFailed} onRetryFy={onRetryFy} />
       )}
       <div class="tidy-list">
-        <Toolbar filters={{ id: 'req-filters', on: Number(scope !== (canApprove ? 'all' : 'mine')) + Number(sort !== 'newest') + Number(status !== 'any'), controls: <>
+        <Toolbar filters={{ id: 'req-filters', on: Number(scopeSet) + Number(status !== 'any'), clear: scopeSet || status !== 'any' || q ? clearFilters : undefined, controls: <>
           <div class="segmented" role="group" aria-label="Whose requests">
             {(['mine', 'all'] as const).map((k) => (
               <button type="button" class="segment" key={k} aria-pressed={scope === k} onClick={() => setParams({ scope: k }, { replace: true })}>

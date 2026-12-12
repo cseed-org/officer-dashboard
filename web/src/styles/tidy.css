@@ -50,6 +50,7 @@
 .tools-filters {display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;}
 .tools .tools-filter-toggle {display:none;}
 .tools-filter-n {min-width:18px;padding:0 5px;border-radius:9px;background:var(--text);color:var(--bg);font-size:12px;line-height:18px;text-align:center;font-variant-numeric:tabular-nums;}
+.tools-clear {font-size:13px;}
 .tools .select[data-filter-set] {font-weight:500;border-color:var(--text);}
 /* The heading for what a month or week shows; the list's own count sits under the table. */
 .tools-title {margin:0 0 0 8px;font-size:16px;font-weight:500;outline:none;}
@@ -238,7 +239,7 @@ dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
   .tools-filters {display:none;flex:0 0 100%;}
   .tools-filters[data-expanded="true"] {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));}
   .tools-filters .select {width:100%;min-width:0;}
-  .tools-filters .linkish {justify-self:start;}
+  .tools-filters .linkish {justify-self:start;min-height:var(--ctl-tool);}
 
   /* A row becomes two lines: its name over the rest, with the figure and status at the right. */
   .tt, .tt tbody {display:block;}

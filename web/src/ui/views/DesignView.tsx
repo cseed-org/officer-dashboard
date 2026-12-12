@@ -319,7 +319,7 @@ export default function DesignView({ me }: { me: CurrentUser }) {
                 ) : (
                   <>
                     <Toolbar
-                      filters={view === 'mine' ? undefined : { id: 'design-filters', on: Number(filter !== 'all') + Number(!!type) + Number(!!designer), controls: (
+                      filters={view === 'mine' ? undefined : { id: 'design-filters', on: Number(filter !== 'all') + Number(!!type) + Number(!!designer), clear: narrowed || q ? clear : undefined, controls: (
                         <>
                           <div class="segmented" role="group" aria-label="Show">
                             {DESIGN_FILTERS.map((k) => (
@@ -345,11 +345,6 @@ export default function DesignView({ me }: { me: CurrentUser }) {
                             ))}
                             <option value={NOBODY}>Nobody yet</option>
                           </select>
-                          {(narrowed || q) && shown.length > 0 && (
-                            <button type="button" class="linkish tools-clear" onClick={clear}>
-                              Clear filters
-                            </button>
-                          )}
                         </>
                       ) }}
                       end={
