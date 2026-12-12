@@ -11,11 +11,13 @@ import { liftListItem, sinkListItem, splitListItem } from 'prosemirror-schema-li
 import { EditorState, NodeSelection, Plugin, TextSelection, type Command } from 'prosemirror-state';
 import { Decoration, DecorationSet, EditorView, type NodeView } from 'prosemirror-view';
 import { isEmptyDoc, parseMarkdown, safeHref, schema, toMarkdown } from './markdown';
+import { deleteLine, duplicateLine, lineCount, lineHandle, lineKeys, stepLine, turnLine, type LineTarget } from './lines';
 import { SHORTCUTS } from './shortcuts';
-import { runSlash, slashKey, slashPlugin, type SlashItem, type SlashState } from './slash';
+import { runSlash, SLASH_ITEMS, slashKey, slashPlugin, type SlashItem, type SlashState } from './slash';
 
 export { pickMeta, slashKey } from './slash';
 export type { SlashItem, SlashState } from './slash';
+export type { LineTarget } from './lines';
 
 const n = schema.nodes;
 const m = schema.marks;
@@ -31,6 +33,8 @@ export interface EditorOptions {
   /** Every state change (the slash menu follows it). */
   onState: (view: EditorView) => void;
   onFocus: (focused: boolean) => void;
+  /** The tidy line handle (lines.ts) in place of the drag-only one: called to open its menu. */
+  onLineMenu?: ((target: LineTarget) => void) | undefined;
 }
 
 export interface RichEditor {
@@ -40,6 +44,9 @@ export interface RichEditor {
   setAttributes(attrs: Record<string, string>): void;
   runSlash(item: SlashItem): void;
   slash(): SlashState | undefined;
+  /** What the handle's menu can do with a line, and doing it. */
+  line(k: number): { up: boolean; down: boolean; kinds: SlashItem[] };
+  runLine(k: number, what: 'up' | 'down' | 'duplicate' | 'delete' | SlashItem): void;
   focus(): void;
   destroy(): void;
 }
@@ -321,12 +328,13 @@ export function createEditor(mount: HTMLElement, o: EditorOptions): RichEditor {
     ...(o.maxLength ? [lengthCap(o.maxLength)] : []),
     slashPlugin(),
     inputRules({ rules: SHORTCUTS.map((r) => new InputRule(r.match, r.handler, { inCodeMark: !r.inline })) }),
+    ...(o.onLineMenu ? [lineKeys()] : []),
     keys(),
     keymap(baseKeymap),
     history(),
     paste(),
     placeholder(o.placeholder),
-    handles(),
+    o.onLineMenu ? lineHandle(o.onLineMenu) : handles(),
   ];
   const stateFor = (md: string) => EditorState.create({ doc: parseMarkdown(md), plugins });
   const view = new EditorView(mount, {
@@ -370,6 +378,18 @@ export function createEditor(mount: HTMLElement, o: EditorOptions): RichEditor {
       view.focus();
     },
     slash: () => slashKey.getState(view.state),
+    line: (k) => ({
+      up: k < lineCount(view.state.doc) && !!stepLine(view.state, k, -1),
+      down: k < lineCount(view.state.doc) && !!stepLine(view.state, k, 1),
+      kinds: SLASH_ITEMS.filter((it) => it.id !== 'divider'),
+    }),
+    runLine(k, what) {
+      const { state } = view;
+      if (k >= lineCount(state.doc)) return;
+      const tr = what === 'up' ? stepLine(state, k, -1) : what === 'down' ? stepLine(state, k, 1) : what === 'duplicate' ? duplicateLine(state, k) : what === 'delete' ? deleteLine(state, k) : turnLine(state, k, what);
+      if (tr) view.dispatch(tr);
+      view.focus();
+    },
     focus: () => view.focus(),
     destroy: () => view.destroy(),
   };
