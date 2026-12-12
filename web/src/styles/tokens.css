@@ -116,6 +116,10 @@
    --tint: 18%;
  }
 }
+/* Tidy (spec.md § Tidy): control and row heights. Lists of people get a little more room. On
+   phones a row has two lines and these are its least height. */
+:root { --ctl-tool: 32px; --ctl-form: 36px; --row-h: 38px; --row-h-people: 42px; --row-head-h: 32px; }
+@media (max-width: 767px) { :root { --ctl-tool: 40px; --ctl-form: 44px; --row-h: 56px; --row-h-people: 60px; } }
 :root[data-density="compact"] { --pad: 16px; --gap: 16px; --row: 8px; }
 
 /* Card surface shared by Home widgets and the stat tiles on every other page. */

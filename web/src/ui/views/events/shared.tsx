@@ -56,12 +56,26 @@ export const openPatch = (e: Pick<EventListItem, 'id' | 'status'>) => (e.status 
 export const hostLabel = (e: Pick<EventListItem, 'host' | 'hostSubteam' | 'hostTeams'>) =>
   [e.hostTeams.length ? e.hostTeams.map((t) => t.name).join(', ') : e.hostSubteam?.name, e.host?.name].filter(Boolean).join(' · ') || null;
 
+/** Does something that leaves the form, asking first when there are unsaved changes (Drawer). */
+export type Leave = (go: () => void) => void;
+/** A link inside the form: a plain click asks first; a new tab or window leaves the form alone. */
+export const followLeaving = (leave: Leave) => (e: { currentTarget: HTMLAnchorElement } & MouseEvent) => {
+  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  const to = e.currentTarget.href;
+  leave(() => location.assign(to));
+};
+
+/** "Dec 1 – Dec 12", or the one day it could be. */
+export const tentativeRange = (e: Pick<EventListItem, 'tentativeFrom' | 'tentativeTo'>) =>
+  e.tentativeFrom === tentativeEnd(e) ? fmtShort(e.tentativeFrom!) : `${fmtShort(e.tentativeFrom!)} – ${fmtShort(tentativeEnd(e))}`;
+
 /** The list's When cell: a fixed start/end, or the tentative range with its badge. */
 export function EventWhen({ e }: { e: Pick<EventListItem, 'startsAt' | 'endsAt' | 'tentativeFrom' | 'tentativeTo'> }) {
   if (isTentative(e)) {
     return (
       <span class="bs-nowrap" data-tentative-range>
-        {e.tentativeFrom === tentativeEnd(e) ? fmtShort(e.tentativeFrom!) : `${fmtShort(e.tentativeFrom!)} – ${fmtShort(tentativeEnd(e))}`} <Badge tone="attention">Tentative</Badge>
+        {tentativeRange(e)} <Badge tone="attention">Tentative</Badge>
       </span>
     );
   }

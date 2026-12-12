@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { overflow, settle, THEMES, useTheme, watchErrors, devSignIn } from './helpers';
+import { devSignIn, openDialog, openFold, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
 
 /**
  * Design requests against the seeded Go server (DEV_AUTH=1): Priya (officer) requests,
@@ -177,6 +177,7 @@ test('upcoming events show their design needs on the Design page', async ({ page
     // The editor carries the same switch.
     await page.goto(`/events?edit=${eventId}`);
     await settle(page);
+    await openFold(openDialog(page), /^Design request/);
     const toggle = page.locator('[data-design-need]').getByLabel('Needs design');
     await expect(toggle).toBeChecked();
     await expect(toggle).toBeEnabled();

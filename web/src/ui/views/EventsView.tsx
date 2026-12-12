@@ -2,7 +2,7 @@ import { effectiveTimezone } from '../../lib/timezone';
 import { useEffect, useState } from 'preact/hooks';
 import { api } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
-import { addDays, monthGrid, monthLabel, monthOf, mondayOf, pacificParts, pacificToday, weekLabel } from '../../lib/calendar';
+import { addDays, monthGrid, monthLabel, monthOf, mondayOf, pacificParts, pacificToday, weekLabel, whenShort } from '../../lib/calendar';
 import type { EventListItem } from '../../lib/contracts';
 import { dollars, fmtDate, fmtTime, fmtWeekday, lumaManageUrl, pct, plural, safeUrl } from '../../lib/format';
 import { setParams, useSearch } from '../../lib/nav';
@@ -11,8 +11,8 @@ import { ColumnChart, FunnelChart, LineChart } from '../components/charts';
 import { CsvImportForm } from '../components/CsvImportForm';
 import { Drawer } from '../components/Drawer';
 import { StatRow } from '../components/StatRow';
-import { Icon } from '../components/Icon';
-import { Badge, type Column, DataTable, Kpi, Section } from '../components/kit';
+import { Toolbar, ToolbarSearch } from '../components/Toolbar';
+import { Badge, type Column, DataTable, Section } from '../components/kit';
 import { Async, Empty, ErrorState, Loading, Notice } from '../components/states';
 import { requestColumns } from './columns';
 import { MonthView, WeekView } from './events/EventCalendar';
@@ -23,7 +23,7 @@ import { RichTextView } from '../richtext/RichTextView';
 import { DeleteEvent } from './events/DeleteEvent';
 import { HostRow } from './events/HostRow';
 import { LumaSlot } from './events/luma/LumaSlot';
-import { designRequestHref, EventStatusBadge, EventWhen, hostLabel, isTentative, isUpcoming, listOrder, openPatch, tentativeEnd, tentativeIn } from './events/shared';
+import { designRequestHref, EventStatusBadge, EventWhen, hostLabel, isTentative, isUpcoming, listOrder, openPatch, tentativeEnd, tentativeIn, tentativeRange } from './events/shared';
 
 type View = 'list' | 'month' | 'week';
 const VIEWS: { key: View; label: string }[] = [
@@ -34,6 +34,7 @@ const VIEWS: { key: View; label: string }[] = [
 /** Every panel the page can show; opening one closes the others (except stacked editor → design/delete). */
 const PANELS = { id: null, edit: null, new: null, kit: null, delete: null, import: null } as const;
 
+const NEEDS_TEAM = 'Needs a host team';
 const isMonth = (v: string | null) => !!v && /^\d{4}-\d{2}$/.test(v);
 const isDate = (v: string | null) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
@@ -41,47 +42,59 @@ function openEvent(e: EventListItem) {
   setParams({ ...PANELS, ...openPatch(e) });
 }
 
+/** "Dec 18 · 6–9 PM · Maple Commons": a row's second line on phones. */
+function phoneLine(e: EventListItem) {
+  const when = isTentative(e) ? `${tentativeRange(e)} · Tentative` : whenShort(e.startsAt, e.endsAt);
+  return [when, e.location, e.hostTeams.length ? null : NEEDS_TEAM].filter(Boolean).join(' · ');
+}
+
 function listColumns(now: number): Column<EventListItem>[] {
   return [
     {
       key: 'name',
       label: 'Event',
-      cardLabel: 'Event',
       primary: true,
-      render: (e) => (
-        <>
-          {e.status === 'draft' ? (
-            <a class="cell-title" href={href.eventEdit(e.id)} data-event-edit={e.id}>
-              {e.name}
-            </a>
-          ) : (
-            <a class="cell-title" href={href.event(e.id)} data-event-link={e.id}>
-              {e.name}
-            </a>
-          )}
-          {e.location && <span class="cell-sub">{e.location}</span>}
-        </>
-      ),
+      width: '27%',
+      title: (e) => e.name,
+      render: (e) =>
+        e.status === 'draft' ? (
+          <a class="cell-title" href={href.eventEdit(e.id)} data-event-edit={e.id}>
+            {e.name}
+          </a>
+        ) : (
+          <a class="cell-title" href={href.event(e.id)} data-event-link={e.id}>
+            {e.name}
+          </a>
+        ),
     },
-    { key: 'when', label: `When · ${effectiveTimezone()}`, cardLabel: 'When', render: (e) => <EventWhen e={e} /> },
+    { key: 'when', label: <span title={`Times in ${effectiveTimezone()}`}>When</span>, width: '20%', render: (e) => <EventWhen e={e} /> },
+    { key: 'place', label: 'Place', width: '17%', hideUnder: 760, title: (e) => e.location ?? undefined, render: (e) => e.location ?? <span class="muted">—</span> },
     {
       key: 'host',
       label: 'Host',
-      render: (e) => (
-        <>
-          {hostLabel(e) ?? <span class="muted">—</span>}
-          {!e.hostTeams.length && (
-            <span class="cell-sub" data-needs-team>
-              Needs a host team
+      width: '17%',
+      hideUnder: 620,
+      title: (e) => hostLabel(e) ?? undefined,
+      render: (e) =>
+        e.hostTeams.length ? (
+          hostLabel(e)
+        ) : (
+          <>
+            {hostLabel(e) && `${hostLabel(e)} · `}
+            <span class="tt-warn" data-needs-team>
+              {NEEDS_TEAM}
             </span>
-          )}
-        </>
-      ),
+          </>
+        ),
     },
-    { key: 'status', label: 'Status', render: (e) => <EventStatusBadge event={e} now={now} /> },
+    { key: 'status', label: 'Status', width: '10%', phone: 'status', render: (e) => <EventStatusBadge event={e} now={now} /> },
     {
       key: 'reg',
-      label: 'Registered / capacity',
+      label: 'Registered',
+      width: '96px',
+      num: true,
+      phone: 'figure',
+      title: (e) => (e.capacity ? `${e.metrics.registered} registered, room for ${e.capacity}` : undefined),
       render: (e) =>
         e.metrics.registered === 0 && e.status === 'draft' ? (
           <span class="muted">{e.capacity ? `— / ${e.capacity}` : '—'}</span>
@@ -92,19 +105,20 @@ function listColumns(now: number): Column<EventListItem>[] {
     {
       key: 'handoff',
       label: 'Handoff',
+      width: '13%',
+      hideUnder: 1000,
       render: (e) => {
-        const luma = safeUrl(e.lumaUrl);
-        if (luma)
-          return (
-            <a href={href.eventKit(e.id)} data-handoff={e.id}>
-              Luma linked
-            </a>
-          );
-        if (e.metrics.registered > 0 || e.lumaId) return <span>CSV imported</span>;
+        const imported = e.metrics.registered > 0 || e.lumaId;
         return (
-          <a class="btn btn--small" href={href.eventKit(e.id)} data-handoff={e.id}>
-            Open kit
-          </a>
+          <span class="tt-quiet">
+            {!safeUrl(e.lumaUrl) && imported ? (
+              'CSV imported'
+            ) : (
+              <a href={href.eventKit(e.id)} data-handoff={e.id}>
+                {safeUrl(e.lumaUrl) ? 'Luma linked' : 'Open kit'}
+              </a>
+            )}
+          </span>
         );
       },
     },
@@ -123,17 +137,21 @@ function EventHealth({ e }: { e: EventListItem }) {
   const noShow = Math.max(0, m.registered - m.checkedIn);
   const noReflection = Math.max(0, m.checkedIn - m.matchedReflections);
   return (
-    <section class="block" aria-labelledby="health-h" id="health">
-      <div class="block-head">
-        <h2 id="health-h">Event health · {e.name}</h2>
-      </div>
-      <div class="kpis">
-        <Kpi label="Registered" value={m.registered} sub={`${fmtDate(e.startsAt)} · from CSV`} />
-        <Kpi label="Checked in" value={m.checkedIn} sub={`${pct(m.checkInRate)} of registrations`} />
-        <Kpi label="Reflections" value={m.matchedReflections} sub={m.checkedIn ? `${pct(m.reflectionRate)} of attendees` : 'none yet'} />
-      </div>
+    <section class="tidy-list" aria-labelledby="health-h" id="health">
+      <h2 id="health-h" class="tidy-h">
+        Event health · {e.name}
+      </h2>
+      <StatRow
+        compact
+        label={`Turnout for ${e.name}`}
+        tiles={[
+          { label: 'Registered', icon: 'user', hue: 'blue', value: m.registered, sub: `${fmtDate(e.startsAt)} · from CSV` },
+          { label: 'Checked in', icon: 'check', hue: 'teal', value: m.checkedIn, sub: `${pct(m.checkInRate)} of registrations` },
+          { label: 'Reflections', icon: 'message', hue: 'violet', value: m.matchedReflections, sub: m.checkedIn ? `${pct(m.reflectionRate)} of attendees` : 'none yet' },
+        ]}
+      />
       {(noShow > 0 || noReflection > 0) && (
-        <p class="notice notice--attention">
+        <p class="tidy-note">
           {noShow > 0 && `${plural(noShow, 'registered guest')} did not check in. `}
           {noReflection > 0 && `${plural(noReflection, 'attendee')} ${noReflection === 1 ? 'has' : 'have'} no reflection yet.`}
         </p>
@@ -254,9 +272,10 @@ export default function EventsView() {
   };
 
   return (
-    <div class="stack events-page">
+    <div class="tidy events-page">
       {summary?.first === first && summary?.error != null ? <ErrorState error={summary.error} onRetry={() => setSummaryTick((n) => n + 1)} /> : all.status !== 'error' && (
         <StatRow
+          compact
           label="Events summary"
           tiles={[
             { label: 'Upcoming', icon: 'clock', hue: 'blue', value: stats ? stats.upcoming : 0, sub: 'on the calendar', loading: loadingStats },
@@ -266,31 +285,9 @@ export default function EventsView() {
           ]}
         />
       )}
-      <div class="toolbar">
-        <div class="toolbar-main">
-          {view === 'list' && (
-            <div class="toolbar-search">
-              <label class="field-label" for="event-search">
-                Search events
-              </label>
-              <input id="event-search" class="input" type="search" placeholder="Name or location" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
-            </div>
-          )}
-        </div>
-        <div class="toolbar-actions action-row">
-          <a class="btn" href={href.eventImport()} data-open-import>
-            <Icon name="upload" size={16} /> Import CSV
-          </a>
-          <a class="btn btn--primary" href={href.eventNew()} data-new-event>
-            <Icon name="plus" size={16} /> New event
-          </a>
-        </div>
-      </div>
-
-      <div class="cal-head">
-        <h2 id="period" tabIndex={-1}>
-          {period}
-        </h2>
+      <div class="tidy-list">
+      <Toolbar>
+        {view === 'list' && <ToolbarSearch id="event-search" label="Search events" placeholder="Name or location" value={q} onInput={setQ} />}
         {total !== 0 && (
           <div class="segmented" role="group" aria-label="Event view">
             {VIEWS.map((x) => (
@@ -307,7 +304,12 @@ export default function EventsView() {
             ))}
           </div>
         )}
-      </div>
+        {/* The list's count shows under the table; a month or week is named here. */}
+        <h2 id="period" class={view === 'list' ? 'visually-hidden' : 'tools-title'} tabIndex={-1}>
+          {period}
+        </h2>
+        {view === 'week' && <span class="tools-zone">{effectiveTimezone()}</span>}
+      </Toolbar>
 
       {deleted && (
         <p class="notice notice--positive" role="status" id="delete-note">
@@ -365,19 +367,22 @@ export default function EventsView() {
         </Empty>
       ) : (
         <section id="view-list" data-state="ready">
-          <DataTable rows={listOrder(ready!.items, now)} columns={listColumns(now)} rowKey={(e) => e.id} caption="Events" bs />
-          {ready!.nextCursor && <p class="muted small">Showing the first {ready!.items.length} events. Narrow the search to find older ones.</p>}
+          <DataTable compact rows={listOrder(ready!.items, now)} columns={listColumns(now)} rowKey={(e) => e.id} caption="Events" phoneLine={phoneLine} onOpen={openEvent} />
+          <p class="list-foot">
+            {ready!.nextCursor ? `The first ${ready!.items.length} events. Search to find older ones. ` : `${period} · `}Times in {effectiveTimezone()}
+          </p>
         </section>
       )}
       </Async>}
+      </div>
 
       {health && state.status === 'ready' && <EventHealth e={health} />}
 
-      <Drawer id="event-panel" record="id" open={!!openId} onClose={() => openId && setParams({ id: null })} title={title} eyebrow="event" size="lg">
+      <Drawer id="event-panel" popup record="id" open={!!openId} onClose={() => openId && setParams({ id: null })} title={title} size="lg">
         {openId && <EventDetail key={openId} id={openId} onChanged={reload} onTitle={setTitle} />}
       </Drawer>
 
-      <Drawer id="editor" open={creating || !!editId} onClose={() => (creating || editId) && setParams({ new: null, edit: null })} title={editId ? 'Event editor' : 'New event'} size="lg">
+      <Drawer id="editor" open={creating || !!editId} onClose={() => (creating || editId) && setParams({ new: null, edit: null })} title={editId ? 'Edit event' : 'New event'} popup flush>
         {(creating || editId) && (
           <EventEditor
             eventId={editId}
@@ -385,6 +390,7 @@ export default function EventsView() {
               reload();
               if (created) setParams({ new: null, edit: id }, { replace: true });
             }}
+            onOpen={(id) => setParams({ ...PANELS, id })}
             onOpenKit={(id) => setParams({ ...PANELS, kit: id })}
             onRequestDesign={(id) => location.assign(designRequestHref(id))}
             onDelete={(id) => setParams({ delete: id })}
@@ -436,12 +442,12 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
   const upcoming = isUpcoming(e);
   const lumaCount = e.luma.plan !== 'none' && !e.luma.noLuma ? e.luma.registered : null;
   // With a live Luma count on the tile, the attendance figures below are the imported list.
-  const importedLabel = lumaCount !== null ? 'registered (imported)' : 'registered';
+  const importedLabel = lumaCount !== null ? 'Registered (imported)' : 'Registered';
   const luma = safeUrl(e.lumaUrl) ?? safeUrl(e.url) ?? lumaManageUrl(e.lumaId);
   const sub = e.location ?? '';
 
   return (
-    <div class="stack" data-state="ready" data-event-detail={e.id}>
+    <div class="stack event-detail" data-state="ready" data-event-detail={e.id}>
       <div class="detail-meta">
         <p class="page-sub">
           <EventStatusBadge event={e} /> ·{' '}
@@ -476,10 +482,10 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
             </a>
           )}
           <a class="btn btn--small" href={`#import-${e.id}`}>
-            import CSV
+            Import CSV
           </a>
           <a class="btn btn--small" href={href.newRequest(e.id)}>
-            new request for this event
+            New request
           </a>
           <a class="btn btn--small" href={href.eventDelete(e.id)}>
             Delete
@@ -490,21 +496,23 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
 
       <LumaSlot where="event" event={e} />
 
-      <section aria-label="Turnout figures">
-        <div class="kpis kpis--4">
-          {/* With a Luma plan the tile shows the status card's figure (guests holding a spot). */}
-          <Kpi
-            label="registered"
-            icon="user"
-            hue="blue"
-            value={lumaCount ?? m.registered}
-            sub={lumaCount !== null ? 'on Luma' : e.lumaId ? <span class="mono">{e.lumaId}</span> : e.luma.url || e.lumaUrl ? 'imported from Luma' : 'no Luma link'}
-          />
-          <Kpi label="checked in" icon="check" hue="teal" value={upcoming && m.checkedIn === 0 ? '—' : m.checkedIn} sub={upcoming && m.checkedIn === 0 ? 'after the event' : `${pct(m.checkInRate)} of registered`} />
-          <Kpi label="reflections" icon="message" hue="violet" value={m.matchedReflections} sub={m.checkedIn ? `${pct(m.reflectionRate)} of checked in` : 'none yet'} />
-          <Kpi label="spent" icon="wallet" hue="green" value={dollars(spentCents)} sub={plural(requests.length, 'request')} />
-        </div>
-      </section>
+      <StatRow
+        compact
+        label="Turnout figures"
+        tiles={[
+          // With a Luma plan the tile shows the status card's figure (guests holding a spot).
+          {
+            label: 'Registered',
+            icon: 'user',
+            hue: 'blue',
+            value: lumaCount ?? m.registered,
+            sub: lumaCount !== null ? 'on Luma' : e.lumaId ? <span class="mono">{e.lumaId}</span> : e.luma.url || e.lumaUrl ? 'imported from Luma' : 'no Luma link',
+          },
+          { label: 'Checked in', icon: 'check', hue: 'teal', value: upcoming && m.checkedIn === 0 ? '—' : m.checkedIn, sub: upcoming && m.checkedIn === 0 ? 'after the event' : `${pct(m.checkInRate)} of registered` },
+          { label: 'Reflections', icon: 'message', hue: 'violet', value: m.matchedReflections, sub: m.checkedIn ? `${pct(m.reflectionRate)} of checked in` : 'none yet' },
+          { label: 'Spent', icon: 'wallet', hue: 'green', value: dollars(spentCents), sub: plural(requests.length, 'request') },
+        ]}
+      />
 
       {m.unmatchedReflections > 0 && (
         <Notice tone="attention">
@@ -515,18 +523,18 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
         </Notice>
       )}
 
-      <Section title="turnout" id={`turnout-${e.id}`}>
+      <Section title="Turnout" id={`turnout-${e.id}`}>
         <FunnelChart
           label={`Turnout for ${e.name}`}
           steps={[
             { label: importedLabel, value: m.registered, hue: 'blue' },
-            { label: 'checked in', value: m.checkedIn, rate: m.checkInRate, hue: 'teal' },
-            { label: 'reflected', value: m.matchedReflections, rate: m.reflectionRate, hue: 'violet' },
+            { label: 'Checked in', value: m.checkedIn, rate: m.checkInRate, hue: 'teal' },
+            { label: 'Reflected', value: m.matchedReflections, rate: m.reflectionRate, hue: 'violet' },
           ]}
         />
       </Section>
 
-      <Section title="registrations" id={`registrations-${e.id}`}>
+      <Section title="Registrations" id={`registrations-${e.id}`}>
         <Async state={metrics} loading={<Loading rows={3} label="Loading the chart" />}>
           {(md) =>
             md.registrationsByDay.length === 0 ? (
@@ -536,7 +544,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
                 <LineChart label={`Cumulative registrations for ${e.name}`} valueLabel="registered" points={md.registrationsByDay.map((p) => ({ date: p.date, value: p.cumulative }))} />
                 {md.reflectionsByDay.length > 0 && (
                   <>
-                    <h3 class="subhead">reflections received per day after the event</h3>
+                    <h3 class="subhead">Reflections received per day after the event</h3>
                     {m.unmatchedReflections > 0 && (
                       <p class="small muted" data-unmatched-note>
                         All responses, including {plural(m.unmatchedReflections, 'response')} that didn’t match a check-in. The reflection KPI counts only the {m.matchedReflections} matched.
@@ -551,28 +559,28 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
         </Async>
       </Section>
 
-      <Section title="guests" id={`guests-${e.id}`}>
+      <Section title="Guests" id={`guests-${e.id}`}>
         <dl class="facts">
           <div>
             <dt>{importedLabel}</dt>
             <dd>{m.registered}</dd>
           </div>
           <div>
-            <dt>checked in</dt>
+            <dt>Checked in</dt>
             <dd>{m.checkedIn}</dd>
           </div>
           <div>
-            <dt>reflections received</dt>
+            <dt>Reflections received</dt>
             <dd>{m.reflections}</dd>
           </div>
           <div>
-            <dt>matched to a check-in</dt>
+            <dt>Matched to a check-in</dt>
             <dd>{m.matchedReflections}</dd>
           </div>
         </dl>
       </Section>
 
-      <Section title="spending" id={`spending-${e.id}`} actions={<a href={href.newRequest(e.id)}>new request →</a>}>
+      <Section title="Spending" id={`spending-${e.id}`} actions={<a href={href.newRequest(e.id)}>New request →</a>}>
         {requests.length === 0 ? (
           <Empty title="No purchase requests">Requests linked to this event show here.</Empty>
         ) : (
@@ -582,7 +590,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
 
       <section class="section" id={`import-${e.id}`} aria-labelledby={`import-${e.id}-h`}>
         <div class="section-head">
-          <h2 id={`import-${e.id}-h`}>import CSV</h2>
+          <h2 id={`import-${e.id}-h`}>Import CSV</h2>
         </div>
         <CsvImportForm
           eventId={e.id}

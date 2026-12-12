@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 export type Theme = 'light' | 'dark';
 export const THEMES: Theme[] = ['light', 'dark'];
@@ -104,3 +104,20 @@ export async function overflow(page: Page) {
 
 /** The panel/drawer open on top of the page, if any. */
 export const openDialog = (page: Page) => page.locator('dialog[open]');
+
+/** Open a fold-away section (Fold.tsx) of a form, if it is closed. */
+export async function openFold(scope: Locator, name: string | RegExp) {
+  const button = scope.getByRole('button', { name, expanded: false });
+  if (await button.count()) await button.click();
+  await expect(scope.getByRole('button', { name, expanded: true })).toBeVisible();
+}
+
+/** The event form's date and times: one day, with an end that may fall on the next one. */
+export async function fillWhen(editor: Locator, date: string, starts: string, ends?: string) {
+  await editor.getByLabel('Date', { exact: true }).fill(date);
+  await editor.getByLabel('Starts', { exact: true }).fill(starts);
+  if (ends) await editor.getByLabel('Ends', { exact: true }).fill(ends);
+}
+
+/** Open record pop-ups at the side (the remembered choice), before any page script runs. */
+export const popupsAtSide = (page: Page) => page.addInitScript(() => localStorage.setItem('cseed-record-view', 'side'));

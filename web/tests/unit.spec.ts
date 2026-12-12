@@ -11,6 +11,7 @@ import { internalPath, internalRoute, safeImageUrl, safeUrl } from '../src/lib/u
 import { migrateLayout, moveTo, nearestSize } from '../src/ui/widgets/layout';
 import { defaultWidgetLayout, layoutForChoices } from '../src/ui/widgets/catalog';
 import { mergeActivity } from '../src/ui/components/LoadHistory';
+import { blankWhen, endsNextDay, endsOf, splitWhen, startsOf } from '../src/lib/eventWhen';
 import { byDay, cascade, clipSpan, entryDays, hourRange, overlapLanes, weekOpensAt, type CalEntry } from '../src/ui/components/calendar/layout';
 import { buildRepeat, canRSVP, occurrenceKey, orgEntry, overlayEntry, overlayGroups, overlayTitle, parseRepeat, periodFromParams, periodParams, pickView, prefill, readToggles, stepView, viewRange } from '../src/lib/orgcal';
 import type { OrgCalendarEvent } from '../src/lib/contracts';
@@ -664,4 +665,27 @@ test('D-51: record links map to their list page and panel parameter, and back', 
   expect(recordHref(programs, 'p 1', new URLSearchParams('tab=programs&program=p&view=list'))).toBe('/buildspace/programs/p%201?view=list');
   expect(routeFor('/finance/', 'id')?.prefix).toBe('/requests');
   expect(routeFor('/events', 'new')).toBeUndefined();
+});
+
+test('an event form’s date and times: same day, past midnight, or an end date of its own', () => {
+  // Loaded and written back unchanged, whatever the end.
+  for (const [from, to, long, next] of [
+    ['2027-03-12T18:00', '2027-03-12T20:00', false, false],
+    ['2027-03-12T21:00', '2027-03-13T01:00', false, true],
+    ['2027-12-31T22:00', '2028-01-01T00:30', false, true],
+    ['2027-03-12T18:00', '2027-03-13T20:00', true, false],
+    ['2027-03-12T18:00', '2027-03-14T12:00', true, false],
+    ['2027-03-12T18:00', '2027-03-11T20:00', true, false], // wrong, and shown as it is
+    ['2027-03-12T18:00', '', false, false],
+    ['', '', false, false],
+  ] as const) {
+    const w = splitWhen(from, to);
+    expect([startsOf(w), endsOf(w), w.long, endsNextDay(w)], `${from} – ${to}`).toEqual([from, to, long, next]);
+  }
+  // The same time as the start stays on the day: nothing to roll over.
+  expect(endsOf({ ...blankWhen, date: '2027-03-12', starts: '18:00', ends: '18:00' })).toBe('2027-03-12T18:00');
+  // Nothing to send until there is a day to put the time on.
+  expect(startsOf({ ...blankWhen, starts: '18:00' })).toBe('');
+  expect(endsOf({ ...blankWhen, ends: '20:00' })).toBe('');
+  expect(endsOf({ ...blankWhen, date: '2027-03-12', starts: '18:00', ends: '20:00', long: true })).toBe('');
 });
