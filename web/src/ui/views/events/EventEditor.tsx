@@ -335,6 +335,8 @@ function EditorForm({
   }
 
   const status = event?.status ?? 'draft';
+  // "Changes saved." is true only until the next change; a failure stays until the next save.
+  const said = message && (message.tone === 'negative' || !dirty) ? message : null;
   const inDetails = !!(errors.hostOfficerIds || errors.capacity || errors.cover);
   const coHosts = d.hostOfficerIds.filter((h) => h !== d.hostUserId).length;
   const details = [coHosts > 0 && plural(coHosts, 'co-host'), d.capacity.trim() && `${Number(d.capacity).toLocaleString('en-US')} people`, shownCover && 'cover added'].filter(Boolean).join(', ');
@@ -489,8 +491,8 @@ function EditorForm({
         </div>
       </DrawerBody>
       <DrawerFoot>
-        <p role="status" id="ev-saved" class={message ? `drawer-foot-note notice notice--${message.tone}` : `drawer-foot-note${status === 'draft' ? ' is-draft' : ''}`}>
-          {message?.text ?? stateNote(status, plan, d.noLuma)}
+        <p role="status" id="ev-saved" class={said ? `drawer-foot-note notice notice--${said.tone}` : `drawer-foot-note${status === 'draft' ? ' is-draft' : ''}`}>
+          {said?.text ?? stateNote(status, plan, d.noLuma)}
         </p>
         <button class="btn" type="button" onClick={close}>
           {event && !dirty ? 'Done' : 'Cancel'}
