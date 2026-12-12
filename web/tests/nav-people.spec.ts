@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { devLoginSkipTour, watchErrors } from './helpers';
+import { TOUR_STOPS } from '../src/ui/tour/steps';
 
 /**
  * V0.10 sidebar People folder: order, open/closed remembered across reloads, the icons-only
@@ -84,9 +85,9 @@ test.describe('sidebar People folder', () => {
 
   test('the tour targets still resolve', async ({ page }, info) => {
     await reset(page);
-    await expect(page.locator('[data-tour="sidebar"]#sidebar')).toHaveCount(1);
-    if (info.project.name === 'phone') await expect(page.locator('[data-tour="nav-toggle"]')).toBeVisible();
-    else await expect(page.locator('[data-tour="sidebar-resize"]')).toBeVisible();
+    const stop = TOUR_STOPS.find((s) => s.id === 'settings')!;
+    const [gear, menu] = stop.targets;
+    await expect(page.locator(info.project.name === 'phone' ? menu! : gear!)).toBeVisible();
   });
 
   test('icons-only rail: the four pages stack inline under the People icon', async ({ page }, info) => {

@@ -53,8 +53,8 @@ export async function devLogin(page: Page, as: 'coordinator' | 'officer' | 'owne
 }
 
 /**
- * devLogin, with the first-visit dashboard tour marked seen. The tour's dialog covers the
- * top bar and sidebar, so tests that click the menu or search button sign in with this.
+ * devLogin, with the dashboard tour marked seen. It starts by itself on Home and covers the
+ * page, so tests that use Home, the menu or the search button sign in with this.
  */
 export async function devLoginSkipTour(page: Page, as: 'coordinator' | 'officer' | 'owner') {
   await devLogin(page, as);

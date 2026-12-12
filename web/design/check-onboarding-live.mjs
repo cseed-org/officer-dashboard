@@ -4,7 +4,7 @@
 //               calendar (with Finish later failing offline) and widgets
 //   correction  the invitee's subteam comes from the invite; the director fixes it from
 //               Officers → Invites → Edit details and the basics stage shows the fix
-//   tour        Go to dashboard lands on Home with the guided tour; Skip tour ends it
+//   tour        Go to dashboard lands on Home with the dashboard tour; Skip tour ends it
 // plus the shared-browser sign-in (someone else's invite link) and the unavailable-invite screen.
 // The mockup counterpart is check-onboarding.mjs. Run from the repository root:
 //   BASE_URL=http://127.0.0.1:8090 DEV_AUTH_KEY=… node web/design/check-onboarding-live.mjs
@@ -96,8 +96,8 @@ for(const theme of ['light','dark'])for(const width of [1440,390]){
 
  // Home with the guided tour, once.
  await next(p);await p.waitForURL(u=>new URL(u).pathname==='/'&&new URL(u).searchParams.get('tutorial')==='onboarding');await settle(p);
- await p.locator('[data-home-tour]').waitFor();await shot('home-tour');
- await p.locator('[data-home-tour]').getByRole('button',{name:'Skip tour'}).click();await p.locator('[data-home-tour]').waitFor({state:'detached'});
+ await p.locator('[data-tour-dialog]').waitFor();await shot('tour');
+ await p.locator('[data-tour-dialog]').getByRole('button',{name:'Skip tour'}).click();await p.locator('[data-tour-dialog]').waitFor({state:'detached'});
  const profile=(await (await p.request.get('/api/me/profile')).json()).profile;
  assert(profile.birthday==='11-03'&&profile.pronouns==='they/them'&&profile.subteam?.name==='Build',`${tag}: profile saved with the corrected subteam`);
  await p.goto('/onboarding');await p.waitForURL(u=>new URL(u).pathname==='/');assert(true,`${tag}: setup done for good, /onboarding goes Home`);

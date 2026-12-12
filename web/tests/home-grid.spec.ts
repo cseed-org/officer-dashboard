@@ -313,57 +313,6 @@ test('Corner resize previews supported footprint, Escape restores, Done persists
   await expect(widget(page, 'web-analytics')).toHaveAttribute('data-size', '2x2');
 });
 
-test('Tutorial skips with Escape, stays seen on reload, and replays from Settings', async ({ page }) => {
-  await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: false } });
-  await page.goto('/');
-  const tour = page.getByRole('dialog', { name: 'This is Home' });
-  await expect(tour).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(tour).not.toBeVisible();
-  const prefs = await (await page.request.get('/api/me/prefs')).json();
-  expect(prefs.dashboardTutorialSeen).toBe(true);
-  await page.reload();
-  await expect(page.locator('[data-home-tour][open]')).toHaveCount(0);
-  await page.goto('/settings#tour');
-  await page.getByRole('button', { name: /Replay dashboard (tutorial|tour)/ }).click();
-  await expect(page.getByRole('dialog', { name: 'This is Home' })).toBeVisible();
-  await page.getByRole('button', { name: 'Next', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Your widgets' })).toBeVisible();
-  await page.getByRole('button', { name: 'Skip tour' }).click();
-});
-
-
-test('Coachmarks spotlight real controls and discard their temporary edit preview', async ({ page }) => {
-  await openHome(page, [{ id: 'kpi-upcoming', size: '1x1' }]);
-  const before = await savedLayout(page);
-  await page.goto('/?tutorial=1');
-  const tour = page.locator('[data-home-tour]');
-  await expect(tour).toBeVisible();
-  const nextStop = () => tour.getByRole('button', { name: 'Next', exact: true }).click();
-  await nextStop(); // widgets
-  await nextStop(); // edit
-  await expect(page.locator('[data-tour="edit"]')).toHaveClass(/is-tour-target/);
-  await nextStop();
-  await expect(widget(page, 'links')).toBeVisible(); // temporary example, never saved
-  await expect(page.locator('[data-tour="drag"].is-tour-target')).toHaveCount(1);
-  await nextStop();
-  const corner = page.locator('[data-tour="resize"].is-tour-target');
-  await expect(corner).toHaveCount(1);
-  const r = (await corner.boundingBox())!;
-  const hole = await tour.locator('mask rect').nth(1).evaluate(e => ({ x: Number(e.getAttribute('x')), y: Number(e.getAttribute('y')), w: Number(e.getAttribute('width')), h: Number(e.getAttribute('height')) }));
-  expect(hole.w).toBeGreaterThanOrEqual(r.width);
-  expect(hole.h).toBeGreaterThanOrEqual(r.height);
-  await nextStop();
-  await expect(page.locator('[data-tour="add"]')).toHaveClass(/is-tour-target/);
-  // sidebar, 'Resize the sidebar' (width >= 768 only), search
-  for (let i = 0; i < ((page.viewportSize()?.width ?? 1440) >= 768 ? 3 : 2); i++) await nextStop();
-  await tour.getByRole('button', { name: 'Finish', exact: true }).click();
-  await expect(tour).not.toBeVisible();
-  await expect(widget(page, 'links')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Edit home' })).toBeVisible();
-  expect(await savedLayout(page)).toEqual(before);
-});
-
 test('The coordinator configures private club links; blank values remove them', async ({ page }) => {
   await devLogin(page, 'coordinator');
   const settings = await (await page.request.get('/api/club/settings')).json();
@@ -411,17 +360,6 @@ test('Default widgets fill a complete rectangle without an oversized actions car
     for(let i=1;i<row.length;i++) expect(row[i]!.x-row[i-1]!.right).toBeLessThanOrEqual(gap+2);
   }
 });
-
-test('An onboarding landing starts the tour once, without forcing a replay', async ({ page }) => {
-  await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: false } });
-  await page.goto('/?tutorial=onboarding');
-  await expect(page.getByRole('dialog', { name: 'This is Home' })).toBeVisible();
-  await page.getByRole('button', { name: 'Skip tour' }).click();
-  await page.goto('/?tutorial=onboarding');
-  await expect(page.getByRole('button', { name: 'Edit home' })).toBeEnabled();
-  await expect(page.locator('[data-home-tour][open]')).toHaveCount(0);
-});
-
 
 test('Calendar resize grips reach every supported footprint and persist', async ({ page }) => {
   await openHome(page, [{ id: 'calendar', size: '2x1' }, { id: 'links', size: '2x1' }]);
