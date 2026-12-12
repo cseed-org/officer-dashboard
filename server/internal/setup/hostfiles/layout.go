@@ -29,7 +29,7 @@ var Dirs = []DirSpec{
 }
 
 // ManagedDir is the one secret directory the dashboard can write: keys an owner pastes in
-// Settings > Advanced are saved here (internal/managed), mounted read-write at
+// Settings > Connections are saved here (internal/managed), mounted read-write at
 // ManagedMount by compose.cloudflare.yml. secrets/app stays read-only, so the dashboard
 // can never replace the Discord sign-in secret or a Cloudflare token. `setup host` creates
 // it; it is not in Dirs, so the other phases neither need it nor make it.

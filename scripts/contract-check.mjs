@@ -85,7 +85,7 @@ const port = await new Promise((ok) => {
 });
 signal.throwIfAborted();
 const base = `http://127.0.0.1:${port}`;
-// Keys saved in Settings > Advanced are files in this directory (never the database).
+// Keys saved in Settings > Connections are files in this directory (never the database).
 const managedDir = join(work, 'app-managed');
 mkdirSync(managedDir, { mode: 0o700 });
 // The token sealing key `scripts/setup host` generates (synthetic): with it the Google

@@ -93,7 +93,7 @@ fail startup. Keep the generated token sealing key with the recovery kit. On leg
 without it, the client secret also seals tokens; see [token sealing key](../configuration.md#token-sealing-key)
 before replacing credentials. Changing client ID requires reconnecting grants issued by the old client.
 
-Alternatively, save the OAuth client in **Settings → Advanced → Google connectors**.
+Alternatively, save the OAuth client in **Settings → Connections**.
 [Keys saved in the dashboard](../configuration.md#keys-saved-in-the-dashboard) override host env values.
 Check the effective client before editing Console redirect registrations.
 
@@ -109,12 +109,12 @@ The same client settings enable every OAuth flow; each account still needs its o
 
 ## 3. Org calendar
 
-**Settings → Advanced → Google connectors → Org Google Calendar → Connect org Google account**.
+**Settings → Google accounts → Org Google Calendar → Connect org Google account**.
 Copy the panel's redirect URI into Console first. Choose the dedicated org Gmail and allow
 calendar access. Use a private browser window if multiple Google accounts make selection confusing.
 The shared client and sealing-key variables above are the only Google env settings needed here.
 
-Before connecting, give every officer a Google account email in **Officers → Access**:
+Before connecting, give every officer a Google account email in **Settings → Accounts**:
 calendar sharing uses that address. After consent, the panel should say **Connected as** the org Gmail.
 
 Verify the first sync creates **Internal Meetings**, **External Meetings**, **Weekly Programs** and
@@ -178,7 +178,7 @@ Use the shared OAuth variables in section 2. Optional Drive settings in `dashboa
 A service account needs access to the Shared Drive and `DRIVE_ROOT_FOLDER_ID`; it does not use
 an OAuth callback. `RECEIPTS_DIR` is a local file fallback, not a Drive backup destination.
 
-1. Open **Settings → Advanced → Google connectors → Google Drive** (`/settings#drive`).
+1. Open **Settings → Google accounts → Google Drive** (`/settings#drive`).
 2. Copy the exact redirect URI shown, add it to the configured OAuth client in Console, and save.
 3. Choose **Connect Google Drive**, select the Shared Drive member account, and allow Drive access.
 4. Paste the root folder's link and choose **Check and use folder**, unless the env pins it.
@@ -205,7 +205,7 @@ Connecting fixes the missing Drive destination, but does not generate a backup b
 
 - Configure the backup container's `BACKUP_AGE_RECIPIENT` and sink credentials in `backup.env`,
   with its shared data volume and healthy snapshot production.
-- In **Settings → Advanced → Backups**, select weekly or monthly **Google Drive copies**;
+- In **Settings → Backups**, select weekly or monthly **Google Drive copies**;
   `off` stages no new copies. Saved Settings win over first-run `BACKUP_DRIVE_SCHEDULE`.
 - Ensure the root remains writable, storage/quota is available, and the Google Drive API is enabled.
   Keep the sealing key, OAuth client and refresh grant valid. If access expires or is revoked,

@@ -12,7 +12,7 @@ import (
 	"officerdashboard/internal/store"
 )
 
-// Settings is Settings → Integrations → Luma. The key itself is never in it.
+// Settings is Settings → Luma. The key itself is never in it.
 type Settings struct {
 	Plan              string  `json:"plan"` // the owner's choice; Free when none was saved
 	EffectivePlan     string  `json:"effectivePlan"`

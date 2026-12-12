@@ -68,7 +68,7 @@ Before connecting, complete the [Drive provider setup](deployment.md#file-storag
 including enabling the Drive API, adding the Drive OAuth callback URI and publishing the consent screen.
 
 Receipts and design files live in one Google **Shared Drive** (made by a UW advisor). The
-dashboard reaches it as a **member Google account**: an owner or an officer with **Manage connections** connects that account once in **Settings** → **Advanced** → **Google Drive** (`/settings#drive`), and chooses the folder the dashboard files everything
+dashboard reaches it as a **member Google account**: an owner or an officer with **Manage connections** connects that account once in **Settings** → **Google accounts** → **Google Drive** (`/settings#drive`), and chooses the folder the dashboard files everything
 under (or pins it with `DRIVE_ROOT_FOLDER_ID`). The account needs the drive's **Content
 manager** role, so it can add, rename and trash files. Officers need no access to the drive.
 
@@ -85,7 +85,7 @@ matching its type), so a file changed in Drive is not served.
 ### Folder tree
 
 ```text
-<root folder>/                                   DRIVE_ROOT_FOLDER_ID, or chosen in Settings → Advanced
+<root folder>/                                   DRIVE_ROOT_FOLDER_ID, or chosen in Settings → Google accounts
   Finance/FY<year>/<request id>/<receipt>        receipts and quotes (this PR)
   Events/<YYYY-MM-DD> <event name> [<event id>]/
     Design/<design request id>/<file>            design files of an event's request (this PR)
@@ -122,7 +122,7 @@ once. Large files (backups) use resumable uploads in 8 MiB chunks.
   `DISCORD_WEBHOOK_URL`, else the log).
 - **Running low:** once a day the dashboard sums the shared drive's file sizes (trashed
   files included, since they count until purged) and alerts at 70 % of
-  `DRIVE_QUOTA_BYTES` (default 100 GB). **Settings** → **Advanced** → **Google Drive** shows that figure with its time,
+  `DRIVE_QUOTA_BYTES` (default 100 GB). **Settings** → **Google accounts** → **Google Drive** shows that figure with its time,
   and measures again only when someone with **Manage connections** presses Refresh or the
   figure is a day old, because
   each measurement lists the whole drive.
@@ -166,7 +166,7 @@ account wins over the service account.
 ## Keys an owner can replace in the dashboard
 
 The Discord bot token, the notification webhook, the Google OAuth client and the Google
-service account (with its Drive root folder ID) can be pasted in **Settings** → **Advanced** → **Connections** by
+service account (with its Drive root folder ID) can be pasted in **Settings** → **Connections** by
 an owner. A saved value is a secret file on the host, wins over the host's own value, takes
 effect without a restart and is never shown again. Each has a test; see
 [Keys saved in the dashboard](configuration.md#keys-saved-in-the-dashboard) for storage,
@@ -230,7 +230,7 @@ plan** records it). A chosen No Luma is kept. Luma Plus without an API key runs 
   Plus adopts upcoming published events that already link to Luma, by their Luma id, without
   changing them.
 - **Alerts.** Half full, sold out and waitlist opened post to the dashboard Discord channel,
-  once per event each; each has its own switch in **Settings** → **Discord**.
+  once per event each; each has its own switch in **Settings** → **Discord messages**.
 - **Cloudflare Access.** `/api/hooks/luma` must bypass Access, like
   `/api/hooks/google-calendar` ([Cloudflare](deploy/cloudflare.md)).
 - **Checking against Luma.** `dashboard luma-check --live [-event evt-…] [-page https://lu.ma/…]`

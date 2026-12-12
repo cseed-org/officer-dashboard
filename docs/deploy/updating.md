@@ -457,9 +457,9 @@ migration step; items 2 and 3 still apply.
 ## One-time step after updating to 0.17.0: host folders for saved keys
 
 From 0.17.0 an owner can paste Discord and Google keys in the dashboard (**Settings** →
-**Advanced** → **Connections**), and stored Google sign-ins are sealed with their own key file. Both
+**Connections**), and stored Google sign-ins are sealed with their own key file. Both
 need something on the host that an install made before 0.17.0 does not have. Until you
-do this, the dashboard runs as before and the Connections page is read-only.
+do this, the dashboard runs as before and the Connections panel is read-only.
 
 Do it once, after the update itself ([step 3](#3-update-now)):
 
@@ -477,7 +477,7 @@ updates as they are, on or off.
 *You should see* `host` create two things and leave everything else as `exists`:
 `secrets/app-managed`, the one folder the dashboard may write pasted keys to, and
 `secrets/app/token-sealing-key`, the key that seals stored Google sign-ins. Then the
-dashboard is recreated and **Settings** → **Advanced** → **Connections** accepts changes.
+dashboard is recreated and **Settings** → **Connections** accepts changes.
 
 Two things to know:
 
@@ -570,7 +570,7 @@ not touched: it stays your break-glass list, so keep your own email in it.
    for sign-in until it is proven that way or an admin confirms it: those people are
    listed at the top of the Officers page, with **Confirm … for sign-in** in each
    person's drawer. As an owner, open **Settings** →
-   **Advanced** (or **Officers** → **Cloudflare access**): the sync is waiting for you, shows
+   **Sign-in list**: the sync is waiting for you, shows
    who it would add, and starts when you press **Start syncing**
    ([details](cloudflare.md#start-syncing)).
 

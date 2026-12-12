@@ -24,7 +24,7 @@ services:
       TRUSTED_PROXIES: ${TUNNEL_NET:-10.250.89}.8/29
       BACKUP_REQUIRED: "1"
       DEPLOY_IMAGE: ${DASHBOARD_IMAGE}
-      # Keys an owner pastes in Settings > Advanced are saved here and win over the
+      # Keys an owner pastes in Settings > Connections are saved here and win over the
       # host's own files (docs/configuration.md, "Keys saved in the dashboard").
       MANAGED_SECRETS_DIR: /run/secrets/app-managed
     networks: [tunnel]
