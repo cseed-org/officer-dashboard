@@ -210,10 +210,35 @@ function placeholder(text: string) {
 
 const MARKDOWNISH = /^(#{1,6}\s|\s*[-*+]\s|\s*\d+[.)]\s|>\s|```|---\s*$|\s*[-*+] \[[ xX]\]\s)|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\)|`[^`\n]+`/m;
 
+/**
+ * Notes have no tables: each row of a pasted one becomes a line, with a bar between its cells. A
+ * row of one cell only lays out a page, so what it holds stays as it is.
+ */
+function tablesToLines(html: string): string {
+  if (!/<table/i.test(html)) return html;
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  // The innermost first.
+  for (const table of [...doc.querySelectorAll('table')].reverse()) {
+    const lines = [...table.rows].flatMap((row) => {
+      if (row.cells.length === 1) return [...row.cells[0]!.childNodes];
+      const line = doc.createElement('p');
+      for (const cell of row.cells) {
+        for (const el of [...cell.querySelectorAll('p, div, br')].reverse()) el.replaceWith(...el.childNodes, ' ');
+        if (line.hasChildNodes()) line.append(' | ');
+        line.append(...cell.childNodes);
+      }
+      return line.textContent!.trim() ? [line] : [];
+    });
+    table.replaceWith(...lines);
+  }
+  return doc.body.innerHTML;
+}
+
 /** Pasting: Markdown text is formatted; a URL pasted over a selection links it. */
 function paste() {
   return new Plugin({
     props: {
+      transformPastedHTML: tablesToLines,
       handlePaste(view, event) {
         const data = event.clipboardData;
         const text = data?.getData('text/plain') ?? '';

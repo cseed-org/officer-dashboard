@@ -32,6 +32,7 @@ export function WhenFields({
   const nextDay = endsNextDay(w);
   return (
     <>
+      <div class="fields-when-wrap">
       {tentative ? (
         <div class="fields-when is-range" data-tentative-range-fields>
           <Field id="ev-tfrom" label="Earliest date" error={errors.tentativeFrom}>
@@ -59,6 +60,7 @@ export function WhenFields({
           </Field>
         </div>
       )}
+      </div>
       <div class="fields-under" data-tentative-field>
         <label class="check">
           <input type="checkbox" id="ev-tentative" checked={tentative} onChange={(e) => onRange({ tentative: e.currentTarget.checked })} />

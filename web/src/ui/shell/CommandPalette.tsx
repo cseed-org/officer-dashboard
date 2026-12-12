@@ -76,6 +76,8 @@ export default function CommandPalette() {
       setOpen(true);
     };
     const onKey = (e: KeyboardEvent) => {
+      // The notes editor uses the same keys to link the selected text.
+      if (e.defaultPrevented) return;
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         if (ref.current?.open) ref.current.close();

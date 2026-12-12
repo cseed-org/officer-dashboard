@@ -673,7 +673,7 @@ function InviteEditDialog({ me, invite, subteams, officers, onClose, onSaved }: 
             <div class="fields-2">
               <div class="field">
                 <label class="field-label" for="inv-edit-school">
-                  {SCHOOL_EMAIL_LABEL} {!emailLocked && <span class="muted">(required)</span>}
+                  {SCHOOL_EMAIL_LABEL}
                 </label>
                 <input
                   class="input"
@@ -697,7 +697,7 @@ function InviteEditDialog({ me, invite, subteams, officers, onClose, onSaved }: 
               </div>
               <div class="field">
                 <label class="field-label" for="inv-edit-personal">
-                  {PERSONAL_EMAIL_LABEL} {!emailLocked && <span class="muted">(optional)</span>}
+                  {PERSONAL_EMAIL_LABEL}
                 </label>
                 <input
                   class="input"

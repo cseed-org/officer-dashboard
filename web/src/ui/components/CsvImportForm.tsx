@@ -6,6 +6,7 @@ import { CSV_MAX_BYTES } from '../../lib/contracts';
 import { api, fieldErrors } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import { bytes, fmtDate, fmtEventDate, pacificIso, pct, plural } from '../../lib/format';
+import { Icon } from './Icon';
 import { describe, Field } from './kit';
 import { HoldQuestion, NameMatches } from './PeopleReviews';
 import { errorMessage, Notice } from './states';
@@ -40,7 +41,7 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
     else if (!/\.csv$/i.test(file.name) && file.type !== 'text/csv') e.file = 'That is not a .csv file.';
     if (!eventId && !target) e.eventId = 'Pick the event this export belongs to.';
     if (creating && !newName.trim()) e.eventName = 'Name the new event.';
-    if (creating && !newLuma.trim()) e.lumaEventId = 'Enter the Luma event id (from the event URL).';
+    if (creating && !newLuma.trim()) e.lumaEventId = 'Enter the Luma event ID (from the event URL).';
     if (creating && !/^\d{4}-\d{2}-\d{2}$/.test(newDate)) e.eventStartsAt = 'Pick the event date.';
     return e;
   };
@@ -78,7 +79,7 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
 
   return (
     <form
-      class="form"
+      class="fields import-form"
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
@@ -92,39 +93,37 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
           : 'Export the reflection survey responses as CSV. Responses are matched to checked-in guests by email.'}
       </p>
       <fieldset class="fieldset">
-        <legend class={compact ? 'visually-hidden' : undefined}>what are you importing?</legend>
-        <div class="choice-row">
-          <label class="choice">
+        <legend class={compact ? 'visually-hidden' : 'field-label'}>What are you importing?</legend>
+        <div class="team-chips">
+          <label class="team-chip">
             <input type="radio" name={`${idp}-kind`} value="luma_guests" checked={kind === 'luma_guests'} onChange={() => setKind('luma_guests')} />
-            <span class="choice-title">Luma guest list</span>
-            <span class="choice-sub">registrations and check-ins</span>
+            <span>Luma guest list</span>
           </label>
-          <label class="choice">
+          <label class="team-chip">
             <input type="radio" name={`${idp}-kind`} value="reflections" checked={kind === 'reflections'} onChange={() => setKind('reflections')} />
-            <span class="choice-title">reflection survey</span>
-            <span class="choice-sub">post-event responses</span>
+            <span>Reflection survey</span>
           </label>
         </div>
       </fieldset>
 
       {!eventId && (
-        <div class="grid-fields">
-          <Field id={`${idp}-event`} label="event" error={errors.eventId}>
+        <div class="fields-2">
+          <Field id={`${idp}-event`} label="Event" error={errors.eventId}>
             <select class="select" {...describe(`${idp}-event`, errors.eventId)} value={target} onChange={(e) => setTarget(e.currentTarget.value)}>
-              <option value="">choose an event…</option>
+              <option value="">Choose an event…</option>
               <EventOptions />
-              <option value="__new">+ a new event from this export</option>
+              <option value="__new">A new event from this export</option>
             </select>
           </Field>
           {creating && (
             <>
-              <Field id={`${idp}-name`} label="event name" error={errors.eventName}>
+              <Field id={`${idp}-name`} label="Event name" error={errors.eventName}>
                 <input class="input" {...describe(`${idp}-name`, errors.eventName)} value={newName} onInput={(e) => setNewName(e.currentTarget.value)} />
               </Field>
-              <Field id={`${idp}-luma`} label="Luma event id" error={errors.lumaEventId} hint="from the event URL, e.g. evt-abc123">
+              <Field id={`${idp}-luma`} label="Luma event ID" error={errors.lumaEventId} hint="From the event URL, like evt-abc123">
                 <input class="input" {...describe(`${idp}-luma`, errors.lumaEventId, true)} value={newLuma} onInput={(e) => setNewLuma(e.currentTarget.value)} />
               </Field>
-              <Field id={`${idp}-date`} label="date" error={errors.eventStartsAt} hint={`${effectiveTimezone()}; imported as 6 pm that day`}>
+              <Field id={`${idp}-date`} label="Date" error={errors.eventStartsAt} hint={`Imported as 6 PM that day, ${effectiveTimezone()}`}>
                 <input class="input" type="date" {...describe(`${idp}-date`, errors.eventStartsAt, true)} value={newDate} onInput={(e) => setNewDate(e.currentTarget.value)} />
               </Field>
             </>
@@ -133,7 +132,9 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
       )}
 
       <Field id={`${idp}-file`} label="CSV file" error={errors.file} hint={`.csv in UTF-8, up to ${bytes(CSV_MAX_BYTES)} and 5,000 rows`}>
-        <div class="dropzone">
+        <span class="file-pick">
+          <Icon name="upload" size={14} />
+          <span>{file ? `${file.name} · ${bytes(file.size)}` : 'Choose a file'}</span>
           <input
             type="file"
             accept=".csv,text/csv"
@@ -144,12 +145,7 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
               setRemoved(null);
             }}
           />
-          {file && (
-            <span class="small muted">
-              {file.name} · {bytes(file.size)}
-            </span>
-          )}
-        </div>
+        </span>
       </Field>
 
       {removed && <Notice>Choice removed. Later imports for this Luma event no longer go into “{removed}”.</Notice>}
@@ -174,10 +170,10 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
 
       <div class="form-actions">
         <button type="button" class="btn" disabled={!!busy} onClick={() => void run(true)}>
-          {busy === 'check' ? 'checking…' : 'check file'}
+          {busy === 'check' ? 'Checking…' : 'Check file'}
         </button>
         <button type="submit" class="btn btn--primary" disabled={!!busy}>
-          {busy === 'import' ? 'importing…' : 'import'}
+          {busy === 'import' ? 'Importing…' : 'Import'}
         </button>
       </div>
     </form>
@@ -227,7 +223,7 @@ function ImportResult({
         {r.previousImport.by && ` by ${r.previousImport.by}`}: {plural(rows, 'row')} {rows === 1 ? 'was' : 'were'} in that import
         {r.skipped > 0 && `, and ${plural(r.skipped, 'row')} can't be read`}.{' '}
         {r.chosen && r.event && `The choice is saved: later imports for this Luma event go into “${r.event.name}” too. `}
-        {r.eventId && <a href={href.event(r.eventId)}>open the event →</a>}
+        {r.eventId && <a href={href.event(r.eventId)}>Open the event</a>}
         <RowErrors r={r} />
       </div>
     );
@@ -247,20 +243,20 @@ function ImportResult({
       {!r.dryRun && r.eventId && (
         <>
           {' '}
-          <a href={href.event(r.eventId)}>open the event →</a>
+          <a href={href.event(r.eventId)}>Open the event</a>
         </>
       )}
       {r.people && (
         <dl class="import-groups" data-import-groups>
-          <div><dt>matched to members</dt><dd>{r.people.members}</dd></div>
-          <div><dt>name matches to review</dt><dd>{r.people.reviews}</dd></div>
+          <div><dt>Matched to members</dt><dd>{r.people.members}</dd></div>
+          <div><dt>Name matches to review</dt><dd>{r.people.reviews}</dd></div>
           <div>
-            <dt>attendees</dt>
+            <dt>Attendees</dt>
             <dd>{r.people.attendeesNew + r.people.attendeesKnown}</dd>
             <dd class="muted small">{r.people.attendeesNew} new · {r.people.attendeesKnown} known</dd>
           </div>
-          <div><dt>already imported</dt><dd>{r.people.alreadyImported}</dd></div>
-          {r.people.erased && <div><dt>left out, deleted for good</dt><dd>{r.people.erased}</dd></div>}
+          <div><dt>Already imported</dt><dd>{r.people.alreadyImported}</dd></div>
+          {r.people.erased && <div><dt>Left out, deleted for good</dt><dd>{r.people.erased}</dd></div>}
         </dl>
       )}
       {r.dryRun && r.event && r.chosen && <ChosenEvent event={r.event} chosen={r.chosen} busy={busy} onForgotten={onForgotten} />}
@@ -340,7 +336,7 @@ function RowErrors({ r }: { r: CsvImportResponse }) {
     <ul class="small">
       {r.errors.slice(0, 8).map((e) => (
         <li key={e.row}>
-          row {e.row}: {e.message}
+          Row {e.row}: {e.message}
         </li>
       ))}
       {r.errors.length > 8 && <li>…and {r.errors.length - 8} more</li>}

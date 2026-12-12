@@ -25,7 +25,8 @@ import { RichText } from '../../richtext/RichText';
 
 type Detail = EventDetailResponse['event'];
 /** What the footer says. `publish` is the part about publishing: it leads to the status, under Details. */
-type Note = { text: string; publish?: string };
+/** `go`: where publishing is done, for a saved event. */
+type Note = { text: string; go?: 'kit' | 'status' };
 type Flash = Note & { tone: 'positive' | 'negative' };
 
 const COVER_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -135,8 +136,8 @@ function WithEvent({ id, render }: { id: string; render: (detail: EventDetailRes
 function stateNote(status: EventStatus, plan: LookupsResponse['lumaPlan'], noLuma: boolean, saved: boolean): Note {
   const plus = plan === 'plus';
   if (status === 'draft') {
-    if (noLuma) return { text: 'Draft. Only saved here.', publish: saved ? 'Set its status to publish it.' : undefined };
-    return { text: 'Draft.', publish: plus ? 'Publishing it creates the Luma event.' : 'Only saved here until you publish in Luma.' };
+    if (noLuma) return saved ? { text: 'Draft. Only saved here. Set its status to publish it.', go: 'status' } : { text: 'Draft. Only saved here.' };
+    return plus ? { text: 'Draft. Publishing it creates the Luma event.', go: 'status' } : { text: 'Draft. Only saved here until you publish in Luma.', go: 'kit' };
   }
   if (status === 'cancelled') return { text: noLuma ? 'Cancelled.' : 'Cancelled. If it was published in Luma, cancel it there too.' };
   const shown = status === 'completed' ? 'Completed.' : 'Published.';
@@ -305,10 +306,10 @@ function EditorForm({
     const done: Note = event
       ? { text: 'Changes saved.' }
       : d.noLuma
-        ? { text: 'Draft saved.', publish: 'Set its status to publish it.' }
+        ? { text: 'Draft saved. Set its status to publish it.', go: 'status' }
         : plan === 'plus'
-          ? { text: 'Draft saved.', publish: 'Publishing it creates the Luma event.' }
-          : { text: 'Draft saved. To publish, open its handoff kit from the ⋯ menu.' };
+          ? { text: 'Draft saved. Publishing it creates the Luma event.', go: 'status' }
+          : { text: 'Draft saved. Publish it in Luma.', go: 'kit' };
     let result: Flash = { tone: 'positive', ...done };
     try {
       if (cover) {
@@ -514,16 +515,12 @@ function EditorForm({
       <DrawerFoot>
         <p role="status" id="ev-saved" class={said ? `drawer-foot-note notice notice--${said.tone}` : `drawer-foot-note${status === 'draft' ? ' is-draft' : ''}`}>
           {note.text}
-          {note.publish && (
+          {id && note.go && (
             <>
               {' '}
-              {event ? (
-                <button type="button" class="linkish" title="Show the status, under Details" onClick={showStatus}>
-                  {note.publish}
-                </button>
-              ) : (
-                note.publish
-              )}
+              <button type="button" class="linkish" onClick={note.go === 'kit' ? () => leave(() => onOpenKit(id)) : showStatus}>
+                {note.go === 'kit' ? 'Open handoff kit' : 'Show status'}
+              </button>
             </>
           )}
         </p>

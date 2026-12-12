@@ -5,16 +5,17 @@ import { useApi } from '../../lib/api/useApi';
 import { addDays, monthGrid, monthLabel, monthOf, mondayOf, pacificParts, pacificToday, weekLabel, whenShort } from '../../lib/calendar';
 import type { EventListItem } from '../../lib/contracts';
 import { dollars, fmtDate, fmtTime, fmtWeekday, lumaManageUrl, pct, plural, safeUrl } from '../../lib/format';
-import { setParams, useSearch } from '../../lib/nav';
+import { navigate, setParams, useSearch } from '../../lib/nav';
 import { href } from '../../lib/routes';
 import { ColumnChart, FunnelChart, LineChart } from '../components/charts';
 import { CsvImportForm } from '../components/CsvImportForm';
-import { Drawer } from '../components/Drawer';
+import { Drawer, DrawerTools } from '../components/Drawer';
+import { RowMenu } from '../components/people';
 import { StatRow } from '../components/StatRow';
 import { Toolbar, ToolbarSearch } from '../components/Toolbar';
 import { Badge, type Column, DataTable, Section } from '../components/kit';
 import { Async, Empty, ErrorState, Loading, Notice } from '../components/states';
-import { requestColumns } from './columns';
+import { requestColumns, requestLine } from './columns';
 import { MonthView, WeekView } from './events/EventCalendar';
 import { EventEditor } from './events/EventEditor';
 import { HandoffKit } from './events/luma/HandoffKit';
@@ -48,6 +49,8 @@ function phoneLine(e: EventListItem) {
   return [when, e.location, e.hostTeams.length ? null : NEEDS_TEAM].filter(Boolean).join(' · ');
 }
 
+const whenTitle = (e: EventListItem) => (isTentative(e) ? `${tentativeRange(e)}, tentative` : whenShort(e.startsAt, e.endsAt));
+
 function listColumns(now: number): Column<EventListItem>[] {
   return [
     {
@@ -67,13 +70,13 @@ function listColumns(now: number): Column<EventListItem>[] {
           </a>
         ),
     },
-    { key: 'when', label: <span title={`Times in ${effectiveTimezone()}`}>When</span>, width: '20%', render: (e) => <EventWhen e={e} /> },
+    { key: 'when', label: <span title={`Times in ${effectiveTimezone()}`}>When</span>, width: '20%', title: whenTitle, render: (e) => <EventWhen e={e} /> },
     { key: 'place', label: 'Place', width: '17%', hideUnder: 760, title: (e) => e.location ?? undefined, render: (e) => e.location ?? <span class="muted">—</span> },
     {
       key: 'host',
       label: 'Host',
       width: '17%',
-      hideUnder: 620,
+      hideUnder: 760,
       title: (e) => hostLabel(e) ?? undefined,
       render: (e) =>
         e.hostTeams.length ? (
@@ -87,7 +90,7 @@ function listColumns(now: number): Column<EventListItem>[] {
           </>
         ),
     },
-    { key: 'status', label: 'Status', width: '10%', phone: 'status', render: (e) => <EventStatusBadge event={e} now={now} /> },
+    { key: 'status', label: 'Status', width: '108px', phone: 'status', render: (e) => <EventStatusBadge event={e} now={now} /> },
     {
       key: 'reg',
       label: 'Registered',
@@ -177,7 +180,7 @@ export default function EventsView() {
 
   const [q, setQ] = useState(urlQ);
   const [debounced, setDebounced] = useState(urlQ);
-  const [deleted, setDeleted] = useState<string | null>(null);
+  const [deleted, setDeleted] = useState<{ name: string; onLuma: boolean } | null>(null);
   useEffect(() => setQ(urlQ), [urlQ]);
   useEffect(() => {
     const t = setTimeout(() => setDebounced(q.trim()), 250);
@@ -313,7 +316,7 @@ export default function EventsView() {
 
       {deleted && (
         <p class="notice notice--positive" role="status" id="delete-note">
-          {deleted} deleted. Remove any published Luma event separately.
+          {deleted.name} deleted.{deleted.onLuma && ' It is still on Luma: remove it there too.'}
         </p>
       )}
 
@@ -402,14 +405,14 @@ export default function EventsView() {
         {kitId && <HandoffKit key={kitId} eventId={kitId} onChanged={reload} />}
       </Drawer>
 
-      <Drawer id="delete" open={!!deleteId} onClose={() => deleteId && setParams({ delete: null })} title="Delete event?">
+      <Drawer id="delete" kind="dialog" open={!!deleteId} onClose={() => deleteId && setParams({ delete: null })} title="Delete event?">
         {deleteId && (
           <DeleteEvent
             key={deleteId}
             eventId={deleteId}
             onCancel={() => setParams({ delete: null })}
-            onDeleted={(name) => {
-              setDeleted(name);
+            onDeleted={(name, onLuma) => {
+              setDeleted({ name, onLuma });
               closeAll();
               reload();
               focusPeriod();
@@ -445,9 +448,27 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
   const importedLabel = lumaCount !== null ? 'Registered (imported)' : 'Registered';
   const luma = safeUrl(e.lumaUrl) ?? safeUrl(e.url) ?? lumaManageUrl(e.lumaId);
   const sub = e.location ?? '';
+  const toImport = () => {
+    const heading = document.getElementById(`import-${e.id}-h`);
+    heading?.scrollIntoView({ block: 'start' });
+    heading?.focus({ preventScroll: true });
+  };
 
   return (
     <div class="stack event-detail" data-state="ready" data-event-detail={e.id}>
+      <DrawerTools>
+        <RowMenu
+          label="More actions"
+          items={[
+            // Luma Plus publishes by itself, and a No Luma event has nothing to hand off.
+            ...(e.luma?.plan !== 'plus' && !e.luma?.noLuma ? [{ label: 'Open handoff kit', onSelect: () => navigate(href.eventKit(e.id)) }] : []),
+            { label: 'Request design', onSelect: () => navigate(designRequestHref(e.id)) },
+            { label: 'New purchase request', onSelect: () => navigate(href.newRequest(e.id)) },
+            { label: 'Import CSV', onSelect: toImport },
+            { label: 'Delete event', danger: true, onSelect: () => navigate(href.eventDelete(e.id)) },
+          ]}
+        />
+      </DrawerTools>
       <div class="detail-meta">
         <p class="page-sub">
           <EventStatusBadge event={e} /> ·{' '}
@@ -466,30 +487,12 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
           <a class="btn btn--small" href={href.eventEdit(e.id)} data-edit-event>
             Edit
           </a>
-          {/* Luma Plus publishes by itself, and a No Luma event has nothing to hand off. */}
-          {e.luma?.plan !== 'plus' && !e.luma?.noLuma && (
-            <a class="btn btn--small" href={href.eventKit(e.id)}>
-              Luma handoff kit
-            </a>
-          )}
-          <a class="btn btn--small" href={designRequestHref(e.id)} data-request-design>
-            Request design
-          </a>
           {/* With a Luma plan the status card carries the link. */}
           {luma && (!e.luma || e.luma.plan === 'none') && (
             <a class="btn btn--small" href={luma} target="_blank" rel="noopener noreferrer">
               Luma page <span aria-hidden="true">↗</span>
             </a>
           )}
-          <a class="btn btn--small" href={`#import-${e.id}`}>
-            Import CSV
-          </a>
-          <a class="btn btn--small" href={href.newRequest(e.id)}>
-            New request
-          </a>
-          <a class="btn btn--small" href={href.eventDelete(e.id)}>
-            Delete
-          </a>
         </div>
         <HostRow hosts={e.hostProfiles} needsTeam={!e.hostTeams.length} />
       </div>
@@ -584,13 +587,15 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
         {requests.length === 0 ? (
           <Empty title="No purchase requests">Requests linked to this event show here.</Empty>
         ) : (
-          <DataTable rows={requests} columns={requestColumns} rowKey={(r) => r.id} caption={`Requests for ${e.name}`} />
+          <DataTable compact rows={requests} columns={requestColumns} rowKey={(r) => r.id} phoneLine={requestLine} caption={`Requests for ${e.name}`} />
         )}
       </Section>
 
       <section class="section" id={`import-${e.id}`} aria-labelledby={`import-${e.id}-h`}>
         <div class="section-head">
-          <h2 id={`import-${e.id}-h`}>Import CSV</h2>
+          <h2 id={`import-${e.id}-h`} tabIndex={-1}>
+            Import CSV
+          </h2>
         </div>
         <CsvImportForm
           eventId={e.id}

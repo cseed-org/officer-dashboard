@@ -28,6 +28,17 @@ export function useSeen(id: string, error: string | undefined) {
   }, [error]);
 }
 
+/**
+ * Put the focus back in a field whose save failed. Saving turns the field and its button off, which
+ * drops the focus. Anyone who has gone on to something else keeps their place.
+ */
+export function useFieldBack(id: string, failed: boolean) {
+  useEffect(() => {
+    const at = document.activeElement;
+    if (failed && (!at || at === document.body || at instanceof HTMLDialogElement)) document.getElementById(id)?.focus({ preventScroll: true });
+  }, [failed]);
+}
+
 /** Why a save failed. Put it by the button that was pressed; it scrolls itself into view. */
 export function Failed({ children }: { children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null);

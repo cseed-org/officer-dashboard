@@ -304,6 +304,7 @@ test('a decision that fails says so by its button, and keeps the comment', async
   await expect(failed).toContainText('The server said no');
   await expect(failed).toBeInViewport({ ratio: 1 });
   await expect(panel.getByLabel(/^Comment/)).toContainText('Good price.');
+  await expect(panel.getByLabel(/^Comment/)).toBeFocused();
   await panel.getByRole('button', { name: 'Deny' }).click();
   await expect(panel.getByText('Denied. The requester has been notified.')).toBeVisible();
   await expect(panel.locator('[data-failed]')).toHaveCount(0);
@@ -331,6 +332,7 @@ test('a new needed-by date in the panel is not dropped unasked', async ({ page }
     await panel.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(panel.locator('#rq-needed-edit-error')).toContainText('The server said no');
     await expect(panel.locator('#rq-needed-edit-error')).toBeInViewport({ ratio: 1 });
+    await expect(date).toBeFocused();
     await panel.locator('.due-edit').getByRole('button', { name: 'Cancel' }).click();
     await page.keyboard.press('Escape');
     await expect(openDialog(page)).toHaveCount(0);

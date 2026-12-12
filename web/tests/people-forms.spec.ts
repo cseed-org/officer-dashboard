@@ -350,6 +350,8 @@ test('editing an invite asks before closing, and only when something changed', a
     await expect(form.locator('#inv-edit-name')).toHaveValue('Edited Invite');
   };
   await open();
+  // Its labels read like the invite form's: what is missing is said on saving.
+  for (const [id, label] of [['school', 'School email'], ['personal', 'Personal email']]) await expect(form.locator(`label[for="inv-edit-${id}"]`)).toHaveText(label!);
   await page.keyboard.press('Escape');
   await expect(form).toBeHidden();
   await expect(ask(page)).toHaveCount(0);

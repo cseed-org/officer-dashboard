@@ -495,6 +495,7 @@ test('a failed save in the panel is said where it was pressed, in view', async (
     await said();
     await expect(panel.locator('[data-designer-actions] [data-failed]')).toBeVisible();
     await expect(due).toHaveValue('2027-06-02');
+    await expect(due).toBeFocused(); // ready for another try
     await due.fill('');
     await panel.getByRole('button', { name: 'Withdraw request' }).click();
     await said();
@@ -512,6 +513,7 @@ test('a failed save in the panel is said where it was pressed, in view', async (
     await expect(panel.locator('#dr-comment-error')).toContainText('The server said no');
     await expect(panel.locator('#dr-comment-error')).toBeInViewport({ ratio: 1 });
     await expect(panel.getByLabel('Add a comment')).toContainText('Please use our logo.');
+    await expect(panel.getByLabel('Add a comment')).toBeFocused();
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await remove(page, id);

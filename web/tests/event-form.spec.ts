@@ -335,13 +335,14 @@ test('"Changes saved." shows only while nothing is unsaved', async ({ page }) =>
 
 test('the status is named on the closed Details line, and the footer leads to it', async ({ page }) => {
   await devLogin(page, 'coordinator');
-  const ev = await make(page, { capacity: 80 });
+  // Not on Luma: publishing is choosing the status here.
+  const ev = await make(page, { capacity: 80, noLuma: true });
   try {
     await edit(page, ev.id);
     const details = editor(page).getByRole('button', { name: /^Details/ });
     await expect(details).toContainText('Draft, 80 people');
     await expect(details).toHaveAttribute('aria-expanded', 'false');
-    const lead = editor(page).locator('#ev-saved').getByRole('button');
+    const lead = editor(page).locator('#ev-saved').getByRole('button', { name: 'Show status' });
     if (phone()) {
       // Phones have no note beside the buttons; the line above says it.
       await expect(lead).toBeHidden();
@@ -353,6 +354,107 @@ test('the status is named on the closed Details line, and the footer leads to it
     }
     await editor(page).getByLabel('Status').selectOption('published');
     await expect(details).toContainText('Published, 80 people');
+  } finally {
+    await remove(page, ev.id);
+  }
+});
+
+test('a draft that goes to Luma leads from the footer to its handoff kit, not to the status', async ({ page }) => {
+  test.skip(phone(), 'Phones have no note beside the buttons; the menu has the kit.');
+  await devLogin(page, 'coordinator');
+  const ev = await make(page);
+  try {
+    await edit(page, ev.id);
+    const note = editor(page).locator('#ev-saved');
+    await expect(note).toContainText('Draft. Only saved here until you publish in Luma.');
+    await expect(note.getByRole('button')).toHaveText('Open handoff kit');
+    await note.getByRole('button').click();
+    await expect(page.locator('dialog#handoff')).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`kit=${ev.id}`));
+  } finally {
+    await remove(page, ev.id);
+  }
+});
+
+test('dragged as narrow as it goes at the side, the form keeps its dates inside', async ({ page }) => {
+  test.skip(test.info().project.name !== 'desktop', 'only a wide screen has the side view');
+  await page.addInitScript(() => {
+    localStorage.setItem('cseed-record-view', 'side');
+    localStorage.setItem('cseed-drawer-w:editor', '380');
+  });
+  await devLogin(page, 'coordinator');
+  const ev = await make(page);
+  try {
+    await edit(page, ev.id);
+    const box = (await editor(page).boundingBox())!;
+    expect(box.width).toBeLessThan(420);
+    const at = async (name: string) => (await editor(page).getByLabel(name, { exact: true }).boundingBox())!;
+    const [date, starts, ends] = [await at('Date'), await at('Starts'), await at('Ends')];
+    for (const b of [date, starts, ends]) expect(b.x + b.width).toBeLessThanOrEqual(box.x + box.width - 16);
+    expect(starts.y).toBeGreaterThan(date.y + date.height);
+    expect(ends.y).toBe(starts.y);
+    expect(await editor(page).locator('.drawer-body').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  } finally {
+    await remove(page, ev.id);
+  }
+});
+
+test('in the notes, the link keys link the selected text and do not open search', async ({ page }) => {
+  test.skip(test.info().project.name !== 'desktop', 'a keyboard shortcut');
+  await devLogin(page, 'coordinator');
+  const ev = await make(page, { description: 'Snacks' });
+  try {
+    await edit(page, ev.id);
+    const asked: string[] = [];
+    page.on('dialog', (d) => { asked.push(d.type()); void d.accept('https://example.org/menu'); });
+    const notes = editor(page).locator('.rt-doc');
+    await notes.click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Control+k');
+    await expect(notes.getByRole('link', { name: 'Snacks' })).toHaveAttribute('href', 'https://example.org/menu');
+    expect(asked).toEqual(['prompt']);
+    await expect(page.getByRole('combobox', { name: /^Search requests/ })).toBeHidden();
+    // With nothing selected they are the page's search keys, as everywhere.
+    await page.keyboard.press('End');
+    await page.keyboard.press('Control+k');
+    await expect(page.getByRole('combobox', { name: /^Search requests/ })).toBeVisible();
+  } finally {
+    await remove(page, ev.id);
+  }
+});
+
+test('a pasted table becomes a line per row, with its cells apart', async ({ page }) => {
+  test.skip(test.info().project.name !== 'desktop', 'the same code at every size');
+  await devLogin(page, 'coordinator');
+  const ev = await make(page);
+  try {
+    await edit(page, ev.id);
+    await editor(page).locator('.rt-doc').click();
+    await editor(page).locator('.rt-doc').evaluate((el) => {
+      const data = new DataTransfer();
+      data.setData('text/html', '<table><tr><th>Item</th><th>Cost</th></tr><tr><td><p>Pizza</p></td><td><b>$40</b></td></tr></table><p>After</p>');
+      data.setData('text/plain', 'Item Cost Pizza $40 After');
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    expect((await lines(page)).filter((l) => l !== 'p:').map((l) => l.replace(/\s+/g, ' ').trim())).toEqual(['p:Item | Cost', 'p:Pizza | $40', 'p:After']);
+    await expect(editor(page).locator('.rt-doc strong')).toHaveText('$40');
+  } finally {
+    await remove(page, ev.id);
+  }
+});
+
+test('on a phone the whole line menu shows without scrolling', async ({ page }) => {
+  test.skip(!phone(), 'Phones only.');
+  await devLogin(page, 'coordinator');
+  const ev = await make(page, { description: 'One\n\nTwo\n\nThree' });
+  try {
+    await edit(page, ev.id);
+    await editor(page).locator('.rt-doc p').nth(1).click();
+    await grip(page).click();
+    const menu = page.getByRole('menu', { name: 'Line options' });
+    await expect(menu).toBeVisible();
+    for (const name of ['Quote', 'Code']) await expect(menu.getByRole('menuitem', { name: new RegExp(`^${name}`) })).toBeInViewport({ ratio: 1 });
+    expect(await menu.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
   } finally {
     await remove(page, ev.id);
   }

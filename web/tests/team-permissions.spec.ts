@@ -169,6 +169,10 @@ test('officer permission sources and disabled team assignments', async ({ page }
     await expect(dialog.getByLabel('Role', { exact: true })).toHaveCount(0);
   };
   await checkTeams();
+  // A team that can't be picked is a chip like the others; why is said under them.
+  const heights = await openDialog(page).locator('.team-chip').evaluateAll((els) => [...new Set(els.map((el) => Math.round(el.getBoundingClientRect().height)))]);
+  expect(heights).toHaveLength(1);
+  await expect(openDialog(page).locator('[data-team-picker]')).toContainText('Design: Requires permissions you do not hold');
   await page.keyboard.press('Escape');
   await openSettings(page, 'accounts');
   await page.getByRole('button', { name: 'Add officer', exact: true }).click();

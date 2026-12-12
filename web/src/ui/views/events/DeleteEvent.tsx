@@ -3,7 +3,7 @@ import { api } from '../../../lib/api/client';
 import { useApi } from '../../../lib/api/useApi';
 import { errorMessage, ErrorState, Loading } from '../../components/states';
 
-export function DeleteEvent({ eventId, onDeleted, onCancel }: { eventId: string; onDeleted: (name: string) => void; onCancel: () => void }) {
+export function DeleteEvent({ eventId, onDeleted, onCancel }: { eventId: string; onDeleted: (name: string, onLuma: boolean) => void; onCancel: () => void }) {
   const detail = useApi('eventDetail', { params: { id: eventId } });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -11,12 +11,14 @@ export function DeleteEvent({ eventId, onDeleted, onCancel }: { eventId: string;
   if (detail.status === 'error') return <ErrorState error={detail.error} onRetry={detail.reload} />;
   const e = detail.data.event;
   const draft = e.status === 'draft';
+  // Only an event that is there needs removing there.
+  const onLuma = !e.luma?.noLuma && !!(e.lumaId || e.lumaUrl || e.luma?.url);
   const remove = async () => {
     setBusy(true);
     setError(null);
     try {
       await api('eventDelete', { params: { id: e.id } });
-      onDeleted(e.name);
+      onDeleted(e.name, onLuma);
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
@@ -25,7 +27,7 @@ export function DeleteEvent({ eventId, onDeleted, onCancel }: { eventId: string;
   return (
     <div class="stack" data-delete-dialog>
       <p>
-        Delete <strong>{e.name}</strong> from the dashboard? Its guest list and reflections go with it. The published Luma event must be removed separately.
+        Delete <strong>{e.name}</strong> from the dashboard? Its guest list and reflections go with it.{onLuma && ' It stays on Luma: remove it there too.'}
       </p>
       {error && (
         <p class="notice notice--negative" role="alert">
