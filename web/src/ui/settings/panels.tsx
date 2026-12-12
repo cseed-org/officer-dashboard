@@ -14,6 +14,7 @@ import { LumaSettingsPanel } from '../views/events/luma/LumaSettingsPanel';
 import { OfficerCalendarsPanel } from '../views/OfficerCalendarsPanel';
 import { TeamsPanel } from '../views/TeamsPanel';
 import { ClubDetailsPanel, TimezonePanel } from '../views/TimezonePanel';
+import { WelcomePicturesPanel } from '../views/WelcomePicturesPanel';
 import { BackupsSettings, ConnectionsSettings, GoogleAccountsSettings, InstallStepsSettings } from './install';
 import { AppearancePanel, ProfilePanel, TourPanel } from './own';
 
@@ -40,6 +41,7 @@ export function SettingsPanelBody({ id, me, status, sync, attention, onReplayInt
     case 'organization': return <ClubDetailsPanel />;
     case 'teams': return <TeamsPanel me={me} />;
     case 'club-links': return <ClubLinksPanel />;
+    case 'welcome-pictures': return <WelcomePicturesPanel />;
     case 'discord': return <DiscordPanel />;
     case 'luma': return <LumaSettingsPanel />;
     case 'officer-calendars': return <OfficerCalendarsPanel />;

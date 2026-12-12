@@ -103,12 +103,13 @@ is outside this event-and-cover cleanup.
 
 ## Stack, and why each dependency
 
-The module has two direct third-party dependencies (see [go.mod](../server/go.mod)):
+The module has three direct third-party dependencies (see [go.mod](../server/go.mod)):
 
 | Dependency | Why |
 | --- | --- |
 | `github.com/mattn/go-sqlite3` | SQLite through cgo; requires a C compiler at build time (the Dockerfile cross-installs one). |
 | `filippo.io/age` | Encrypts the backup helper's snapshots to the offline recovery recipient; its cryptographic dependencies are recorded in `go.mod` and `go.sum`. |
+| `golang.org/x/image` | Reads uploaded WebP pictures, which the standard library can't (`internal/pictures`). |
 
 The dashboard HTTP and application code otherwise uses the standard library: `net/http` method+path routing (Go 1.22), `database/sql`,
 `crypto/*` (sessions, tokens, RS256 for Google service accounts, PKCE), `encoding/json`,

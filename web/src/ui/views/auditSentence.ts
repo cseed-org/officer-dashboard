@@ -63,6 +63,9 @@ const SENTENCES: Record<string, Sentence> = {
   'subteam.updated': (a) => `changed ${a.name ? `the ${a.name} team` : 'a team'}`,
   'subteam.permissions_updated': (a) => `changed what ${a.name ? `the ${a.name} team` : 'a team'} may do`,
   'club_settings.updated': 'changed the club’s details',
+  'club_settings.link_icon_uploaded': (a) => `gave ${{ website: 'the club website', notion: 'Notion', drive: 'Google Drive' }[String(a.after.link)] ?? 'a club link'} a new icon`,
+  'welcome_picture.added': 'added a welcome picture',
+  'welcome_pictures.updated': 'changed the welcome pictures',
   'org_setup.completed': 'finished setting up the organization',
   'org_setup.step': 'went on with organization setup',
 

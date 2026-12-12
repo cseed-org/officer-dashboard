@@ -81,6 +81,13 @@ func (s *Server) routes(mux *http.ServeMux) {
 	h("GET /api/me/stats", (*Ctx).meStats)
 	h("GET /api/club/settings", (*Ctx).clubSettingsGet)
 	h("PUT /api/club/settings", (*Ctx).clubSettingsPut)
+	// The club's own pictures (club_pictures.go). Not MCP tools: a person picks them.
+	h("GET /api/club/link-icons/{link}", (*Ctx).linkIconGet)
+	h("PUT /api/club/link-icons/{link}", (*Ctx).linkIconPut)
+	h("GET /api/club/welcome-pictures", (*Ctx).welcomePicturesGet)
+	h("POST /api/club/welcome-pictures", (*Ctx).welcomePictureAdd)
+	h("PUT /api/club/welcome-pictures", (*Ctx).welcomePicturesPut)
+	h("GET /api/club/welcome-pictures/{id}", (*Ctx).welcomePictureGet)
 	h("GET /api/settings/org-google/status", (*Ctx).orgGoogleStatus)
 	h("GET /api/settings/org-google/connect", (*Ctx).orgGoogleConnect)
 	h("GET /auth/org-google/callback", (*Ctx).orgGoogleCallback)

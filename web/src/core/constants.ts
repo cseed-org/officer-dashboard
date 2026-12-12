@@ -116,3 +116,44 @@ export const DESIGN_TYPES = ['poster', 'social', 'slides', 'merch', 'video', 'ot
 export const DESIGN_INDICATORS = ['needs-design', 'requested', 'not-needed', 'done'] as const;
 export const BUILDSPACE_TRACKS = ['Software', 'Hardware', 'Creative', 'Extended Virtual Reality (XR)'] as const;
 export const BUILDSPACE_STAGES = ['Ideating', 'Building', 'Demo-ready', 'Shipped', 'At risk'] as const;
+
+/** The club links of the Links card, by the name their settings start with. */
+export const CLUB_LINKS = ['website', 'notion', 'drive'] as const;
+export type ClubLinkName = (typeof CLUB_LINKS)[number];
+
+/**
+ * The built-in icons a club link may have: web/public/link-icons/<name>.svg (LICENSES.txt there says
+ * where each is from). The server has the same list (linkIconNames in api/club_pictures.go).
+ */
+export const LINK_ICONS = [
+  'google-drive',
+  'google-docs',
+  'google-sheets',
+  'google-slides',
+  'google-forms',
+  'notion',
+  'onedrive',
+  'dropbox',
+  'figma',
+  'canva',
+  'github',
+  'discord',
+  'slack',
+  'instagram',
+  'linkedin',
+  'youtube',
+  'zoom',
+  'link',
+  'website',
+  'folder',
+  'document',
+  'form',
+  'calendar',
+  'event',
+  'people',
+  'video',
+] as const;
+export type LinkIconName = (typeof LINK_ICONS)[number];
+
+/** The most pictures the hello screen takes turns with. */
+export const MAX_WELCOME_PICTURES = 12;

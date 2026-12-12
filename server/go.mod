@@ -7,7 +7,8 @@ toolchain go1.27.5
 require (
 	filippo.io/age v1.4.0
 	github.com/mattn/go-sqlite3 v1.14.53
-	golang.org/x/sys v0.50.0
+	golang.org/x/image v0.49.0
+	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.48.0
 )
 
