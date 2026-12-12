@@ -72,5 +72,5 @@ const components: Record<string, ComponentType<any>> = {
 export { applyTimezone, refreshTimezone };
 export function mount(kind: string, props: Record<string, unknown>) {
   const el = document.getElementById('fixture')!;
-  render(h(components[kind]!, { onDone: noop, onSaved: noop, onCreated: () => document.body.dataset.created = 'yes', onCancel: noop, onTitle: noop, onChanged: noop, onDeleted: noop, refreshMe: noop, onPreview: noop, onPerson: noop, onOpen: noop, onMonth: noop, onWeek: noop, saved: noop, changed: noop, reload: noop, setNotice: noop, ...props }), el);
+  render(h(components[kind]!, { onDone: () => document.body.dataset.done = 'yes', onSaved: noop, onCreated: () => document.body.dataset.created = 'yes', onCancel: noop, onTitle: noop, onChanged: noop, onDeleted: noop, refreshMe: noop, onPreview: noop, onPerson: noop, onOpen: noop, onMonth: noop, onWeek: noop, saved: noop, changed: noop, reload: noop, setNotice: noop, ...props }), el);
 }

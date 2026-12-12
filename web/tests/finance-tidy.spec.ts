@@ -221,3 +221,114 @@ test('a typed decision comment is not lost by closing the panel', async ({ page 
   await page.keyboard.press('Escape');
   await expect(openDialog(page)).toHaveCount(0);
 });
+
+const refuse = (page: Page, url: string, method: string) =>
+  page.route(url, (route) => (route.request().method() === method ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The server said no' } } }) : route.continue()));
+
+test('a decision that fails says so by its button, and keeps the comment', async ({ page }) => {
+  await devLogin(page, 'officer');
+  const r = await draft(page);
+  expect((await page.request.post(`/api/requests/${r.id}/submit`)).ok()).toBe(true);
+  await devLogin(page, 'coordinator');
+  page.on('dialog', (d) => void d.accept());
+  await refuse(page, `**/api/requests/${r.id}/approve`, 'POST');
+  await page.goto(`/finance?id=${r.id}`);
+  await settle(page);
+  const panel = openDialog(page);
+  await panel.getByLabel(/^Comment/).fill('Good price.');
+  await panel.getByRole('button', { name: /^Approve \$/ }).click();
+  const failed = panel.locator('.action-panel [data-failed]');
+  await expect(failed).toContainText('The server said no');
+  await expect(failed).toBeInViewport({ ratio: 1 });
+  await expect(panel.getByLabel(/^Comment/)).toContainText('Good price.');
+  await panel.getByRole('button', { name: 'Deny' }).click();
+  await expect(panel.getByText('Denied. The requester has been notified.')).toBeVisible();
+  await expect(panel.locator('[data-failed]')).toHaveCount(0);
+});
+
+test('a new needed-by date in the panel is not dropped unasked', async ({ page }) => {
+  await devLogin(page, 'officer');
+  const r = await draft(page, { neededBy: laDate(3) });
+  try {
+    await page.goto('/finance?scope=mine');
+    await settle(page);
+    await page.locator(`[data-request-link="${r.number}"]`).click();
+    const panel = openDialog(page);
+    await panel.getByRole('button', { name: 'Change', exact: true }).click();
+    const date = panel.locator('#rq-needed-edit');
+    await date.fill(laDate(10));
+    for (const leave of [() => panel.getByRole('button', { name: 'Close', exact: true }).click(), () => page.goBack()]) {
+      await leave();
+      await expect(leaving(page)).toBeVisible();
+      await page.getByRole('button', { name: 'Keep editing' }).click();
+      await expect(date).toHaveValue(laDate(10));
+    }
+    // A date that didn't save says so beside it; Cancel puts the old one back, and nothing is asked.
+    await refuse(page, `**/api/requests/${r.id}`, 'PATCH');
+    await panel.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(panel.locator('#rq-needed-edit-error')).toContainText('The server said no');
+    await expect(panel.locator('#rq-needed-edit-error')).toBeInViewport({ ratio: 1 });
+    await panel.locator('.due-edit').getByRole('button', { name: 'Cancel' }).click();
+    await page.keyboard.press('Escape');
+    await expect(openDialog(page)).toHaveCount(0);
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await remove(page, r.id);
+  }
+});
+
+test('a wrong budget line stops asking for attention once it is right or gone', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await page.goto('/finance?tab=budgets&edit=budget');
+  await settle(page);
+  const editor = openDialog(page).locator('[data-budget-editor]');
+  const lines = await editor.locator('tbody tr').count();
+  await editor.getByRole('button', { name: 'Add line' }).click();
+  await editor.getByLabel('Amount, line 1', { exact: true }).fill('lots');
+  await editor.getByRole('button', { name: 'Save budget' }).click();
+  await expect(editor.getByText('2 lines need attention.')).toBeVisible();
+  await editor.getByLabel('Amount, line 1', { exact: true }).fill('500');
+  await expect(editor.getByText('One line needs attention.')).toBeVisible();
+  await editor.getByRole('button', { name: `Remove line ${lines + 1}`, exact: true }).click();
+  await expect(editor.getByText(/need(s)? attention/)).toHaveCount(0);
+  await expect(editor.locator('.field-error')).toHaveCount(0);
+});
+
+test('the budget pop-up says when it cannot load, and tries again', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await refuse(page, '**/api/lookups', 'GET');
+  await page.goto('/finance?tab=budgets&edit=budget');
+  const popup = page.locator('#budget-form');
+  await expect(popup.getByText('The server said no')).toBeVisible();
+  await page.unroute('**/api/lookups');
+  await popup.getByRole('button', { name: /try again/i }).click();
+  await expect(popup.locator('[data-budget-editor]')).toBeVisible();
+});
+
+test('a period that could not be closed says so in view', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  page.on('dialog', (d) => void d.accept());
+  await refuse(page, '**/api/finance/periods/*/close', 'POST');
+  await page.goto('/finance?tab=periods');
+  await settle(page);
+  const buttons = page.locator('[data-period-action]');
+  test.skip((await buttons.count()) === 0, 'No month can be closed or locked with this data.');
+  await buttons.last().click();
+  await expect(page.locator('[data-failed]')).toContainText('The server said no');
+  await expect(page.locator('[data-failed]')).toBeInViewport({ ratio: 1 });
+});
+
+test('a reimbursement that awaits payment says the payout was approved in its tooltip', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'Tooltips need a mouse.');
+  await devLogin(page, 'coordinator');
+  await page.route('**/api/requests?*', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    body.items[0].status = 'reimbursed';
+    await route.fulfill({ json: body });
+  });
+  await page.goto('/finance');
+  const row = page.locator('#fin-panel tbody tr').first();
+  await expect(row).toContainText('Awaiting payment');
+  await expect(row.getByTitle('Approved for payout, awaiting payment')).toBeVisible();
+});

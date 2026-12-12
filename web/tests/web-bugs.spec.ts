@@ -366,6 +366,28 @@ test('M-065: a purchase form that is saving cannot be closed, and then shows the
     hold.resolve(); await expect(page.locator('#new-request[open]')).toHaveCount(0); await expect(page.locator('#request-panel[open]')).toHaveCount(1); await expect(page).toHaveURL(new RegExp(`[?&]id=${request.id}`));
   }
 });
+test('M-065: a form that is gone never reopens its request when a late save returns', async ({ page }) => {
+  for (const kind of ['RequestForm', 'DesignForm']) {
+    const hold = gate(); let started = false; let answered = false;
+    const create = kind === 'RequestForm' ? '**/api/requests' : '**/api/design-requests';
+    await page.route(create, async (r) => { started = true; await hold.promise; await json(r, kind === 'RequestForm' ? { request } : design); answered = true; });
+    await mount(page, kind, kind === 'DesignForm' ? { userId: 'a' } : {});
+    if (kind === 'RequestForm') {
+      await page.locator('#rq-title').fill('Pending creation'); await page.locator('#rq-vendor').fill('Vendor'); await page.locator('#rq-unit').fill('10'); await page.locator('#rq-account').selectOption(lookups.expenseAccounts[0].id); await page.locator('#rq-why').fill('Reason');
+      await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
+    } else {
+      await page.locator('#dr-title').fill('Pending creation'); await page.locator('#dr-brief').fill('Reason');
+      await page.getByRole('button', { name: 'Send request', exact: true }).click();
+    }
+    await expect.poll(() => started).toBe(true);
+    await rerender(page, 'Hook'); await expect(page.locator('[data-hook]')).toBeVisible();
+    hold.resolve(); await expect.poll(() => answered).toBe(true);
+    // Long enough for the form to have handled the answer, had it still been there.
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => [document.body.dataset.created, document.body.dataset.done])).toEqual([undefined, undefined]);
+    await page.unroute(create);
+  }
+});
 test('M-067: an invite reissue disables every action for that invite until completion', async ({ page }) => {
   const invite = { id: 'i', name: 'Invitee', discordId: '900000000000000001', subteams: [lookups.subteams[0]], invitedBy: me, method: 'link', status: 'pending', dmSentAt: null, dmError: null, createdAt: new Date().toISOString(), expiresAt: null, acceptedAt: null, onboardedAt: null, userId: null, schoolEmail: 'invitee@school.example', personalEmail: null, usePersonalEmail: false, accessEmail: 'invitee@school.example' };
   const hold = gate(); let writes = 0;

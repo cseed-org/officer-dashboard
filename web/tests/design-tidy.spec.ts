@@ -241,3 +241,236 @@ test('the panel puts the next step first and takes a new due date with the desig
     await remove(page, id);
   }
 });
+
+/** Hold every request of `method` to `url` until the returned function is called. */
+async function hold(page: Page, url: string, method: string) {
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  await page.route(url, async (route) => {
+    if (route.request().method() === method) await held;
+    await route.continue();
+  });
+  return release;
+}
+const refuse = (page: Page, url: string, method: string) =>
+  page.route(url, (route) => (route.request().method() === method ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The server said no' } } }) : route.continue()));
+const keptDraft = (page: Page) => page.evaluate(() => sessionStorage.getItem('cseed-design-draft:user-priya') ?? '');
+const PNG = { mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64') };
+
+test('while an edit is being saved, the form stays open and takes no typing', async ({ page }) => {
+  await open(page, 'user-priya');
+  const id = await create(page, `Tidy edit saving ${Date.now()}`);
+  try {
+    await page.goto(`/design?edit=${id}`);
+    await settle(page);
+    await form(page).getByLabel('Sizes').fill('A3 print PDF');
+    const release = await hold(page, `**/api/design-requests/${id}`, 'PATCH');
+    await form(page).getByRole('button', { name: 'Save changes' }).click();
+    await expect(form(page).getByRole('button', { name: 'Saving…' })).toBeDisabled();
+    await expect(form(page).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await expect(form(page).locator('.drawer-body')).toHaveJSProperty('inert', true);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(form(page)).toBeVisible();
+    await expect(leaving(page)).toHaveCount(0);
+    release();
+    await expect(openDialog(page).locator('[data-design-detail]')).toContainText('A3 print PDF');
+  } finally {
+    await remove(page, id);
+  }
+});
+
+test('an unsent request is kept until it is dropped or sent, whatever else is opened', async ({ page }) => {
+  page.on('dialog', (d) => void d.accept()); // the browser's own question on leaving the page
+  await open(page, 'user-priya', '/design?new=1');
+  const title = `Tidy kept ${Date.now()}`;
+  await form(page).getByLabel('Title').fill(title);
+  await expect.poll(() => keptDraft(page)).toContain(title);
+
+  // A request started from an event has its own text; closing it leaves the other one alone.
+  const events = (await (await page.request.get('/api/lookups')).json()).events as { id: string }[];
+  await page.goto(`/design?new=1&eventId=${events[0]!.id}`);
+  await settle(page);
+  await expect(form(page).getByLabel('Event or program')).toHaveValue(events[0]!.id);
+  await page.keyboard.press('Escape');
+  await expect(openDialog(page)).toHaveCount(0);
+  await page.locator('[data-new-design]').click();
+  await expect(form(page).getByLabel('Title')).toHaveValue(title);
+
+  // Following a link and choosing Discard drops it, as Cancel does.
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox', { name: /search/i }).fill('Design');
+  await page.locator('.palette [data-href="/design"]').click();
+  await leaving(page).getByRole('button', { name: 'Discard changes' }).click();
+  await expect(openDialog(page)).toHaveCount(0);
+  expect(await keptDraft(page)).toBe('');
+  await page.locator('[data-new-design]').click();
+  await expect(form(page).getByLabel('Title')).toHaveValue('');
+});
+
+test('a reload while files upload does not bring a sent request back', async ({ page }) => {
+  await open(page, 'user-priya', '/design?new=1');
+  const title = `Tidy uploading ${Date.now()}`;
+  await form(page).getByLabel('Title').fill(title);
+  await form(page).getByLabel('Brief', { exact: true }).fill('A brief.');
+  await openFold(form(page), /^References and files/);
+  await form(page).locator('#dr-files').setInputFiles({ name: 'logo.png', ...PNG });
+  await expect.poll(() => keptDraft(page)).toContain(title);
+  const release = await hold(page, '**/api/design-requests/*/files', 'POST');
+  await form(page).getByRole('button', { name: 'Send request' }).click();
+  await expect(form(page).getByRole('button', { name: 'Uploading 1 of 1…' })).toBeVisible();
+  expect(await keptDraft(page)).toBe('');
+  release();
+  const detail = openDialog(page).locator('[data-design-detail]');
+  await expect(detail).toContainText('logo.png');
+  await remove(page, (await detail.getAttribute('data-design-detail'))!);
+});
+
+test('a date chosen in the panel is not dropped unasked', async ({ page }) => {
+  await open(page, 'user-riley');
+  const id = await create(page, `Tidy date ${Date.now()}`);
+  try {
+    await page.goto('/design');
+    await settle(page);
+    await page.locator(`[data-request="${id}"] .kanban-card-title a`).click();
+    const due = openDialog(page).locator('[data-designer-actions]').getByLabel('Due', { exact: true });
+    await due.fill('2027-06-02');
+    for (const leave of [
+      () => page.keyboard.press('Escape'),
+      () => page.goBack(),
+      () => openDialog(page).getByRole('button', { name: 'Close', exact: true }).click(),
+      () => openDialog(page).getByRole('button', { name: 'Edit request' }).click(),
+    ]) {
+      await leave();
+      await expect(leaving(page)).toBeVisible();
+      await page.getByRole('button', { name: 'Keep editing' }).click();
+      await expect(due).toHaveValue('2027-06-02');
+    }
+    // Put back, there is nothing to ask about.
+    await due.fill('');
+    await page.keyboard.press('Escape');
+    await expect(openDialog(page)).toHaveCount(0);
+  } finally {
+    await remove(page, id);
+  }
+});
+
+test('the panel names a designer who has left the design team', async ({ page }) => {
+  await open(page, 'user-riley');
+  const id = await create(page, `Tidy left ${Date.now()}`);
+  try {
+    await page.route(`**/api/design-requests/${id}`, async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const res = await route.fetch();
+      const body = await res.json();
+      body.request.assignee = { id: 'user-left', name: 'Sam Left', avatarUrl: null };
+      await route.fulfill({ json: body });
+    });
+    await page.goto(`/design?id=${id}`);
+    await settle(page);
+    const designer = openDialog(page).locator('[data-designer-actions]').getByLabel('Designer', { exact: true });
+    await expect(designer).toHaveValue('user-left');
+    await expect(designer.locator('option:checked')).toHaveText('Sam Left');
+  } finally {
+    await remove(page, id);
+  }
+});
+
+test('a search that hides everything says so, in My work and on the board', async ({ page }) => {
+  await open(page, 'user-riley', '/design?view=mine');
+  const search = page.getByRole('searchbox', { name: 'Search requests' });
+  await search.fill('no such request');
+  const groups = page.locator('[data-mywork-section]');
+  await expect(groups).toHaveCount(4);
+  await expect(page.locator('.design-group-empty')).toHaveText(Array(4).fill('No matches'));
+  await page.getByRole('button', { name: 'Clear search' }).click();
+  await expect(search).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Clear search' })).toHaveCount(0);
+
+  // Only a To do card matches: the other lanes don't claim to be empty.
+  const title = `Tidy alone ${Date.now()}`;
+  const id = await create(page, title);
+  try {
+    await page.goto('/design');
+    await settle(page);
+    await search.fill(title);
+    await expect(page.locator(`[data-request="${id}"]`)).toBeVisible();
+    for (const l of ['doing', 'review', 'done'] as Lane[]) await expect(lane(page, l).locator('.lane-empty')).toHaveText('No matches');
+  } finally {
+    await remove(page, id);
+  }
+});
+
+test('a failed save in the panel is said where it was pressed, in view', async ({ page }) => {
+  page.on('dialog', (d) => void d.accept());
+  await open(page, 'user-riley');
+  const id = await create(page, `Tidy failing ${Date.now()}`, { brief: 'A long brief.\n\n'.repeat(30) });
+  try {
+    await page.goto(`/design?id=${id}`);
+    await settle(page);
+    const panel = openDialog(page);
+    const failed = panel.locator('[data-failed]');
+    const said = async (text = 'The server said no') => {
+      await expect(failed).toHaveCount(1);
+      await expect(failed).toContainText(text);
+      await expect(failed).toBeInViewport({ ratio: 1 });
+    };
+    await refuse(page, `**/api/design-requests/${id}/move`, 'POST');
+    await refuse(page, `**/api/design-requests/${id}`, 'PATCH');
+    await refuse(page, `**/api/design-requests/${id}`, 'DELETE');
+    await refuse(page, `**/api/design-requests/${id}/files`, 'POST');
+    await refuse(page, `**/api/design-requests/${id}/comments`, 'POST');
+
+    await panel.getByRole('button', { name: 'Accept request' }).click();
+    await said();
+    const due = panel.locator('[data-designer-actions]').getByLabel('Due', { exact: true });
+    await due.fill('2027-06-02');
+    await panel.getByRole('button', { name: 'Update request' }).click();
+    await said();
+    await expect(panel.locator('[data-designer-actions] [data-failed]')).toBeVisible();
+    await expect(due).toHaveValue('2027-06-02');
+    await due.fill('');
+    await panel.getByRole('button', { name: 'Withdraw request' }).click();
+    await said();
+
+    // Every file that failed is named, not only the last one.
+    await panel.locator('#dr-upload-file').setInputFiles([{ name: 'one.png', ...PNG }, { name: 'two.png', ...PNG }]);
+    const upload = panel.locator('.design-upload [data-failed]');
+    await expect(upload).toContainText('one.png');
+    await expect(upload).toContainText('two.png');
+    await expect(upload).toBeInViewport({ ratio: 1 });
+
+    // A comment that didn't post stays in its box, with the reason above its button.
+    await panel.getByLabel('Add a comment').fill('Please use our logo.');
+    await panel.getByRole('button', { name: 'Post comment' }).click();
+    await expect(panel.locator('#dr-comment-error')).toContainText('The server said no');
+    await expect(panel.locator('#dr-comment-error')).toBeInViewport({ ratio: 1 });
+    await expect(panel.getByLabel('Add a comment')).toContainText('Please use our logo.');
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await remove(page, id);
+  }
+});
+
+test('while a comment posts, its box takes no typing and the panel stays', async ({ page }) => {
+  await open(page, 'user-riley');
+  const id = await create(page, `Tidy posting ${Date.now()}`);
+  try {
+    await page.goto(`/design?id=${id}`);
+    await settle(page);
+    const box = openDialog(page).getByLabel('Add a comment');
+    await box.fill('First thought.');
+    const release = await hold(page, `**/api/design-requests/${id}/comments`, 'POST');
+    await openDialog(page).getByRole('button', { name: 'Post comment' }).click();
+    await expect(box).toHaveAttribute('contenteditable', 'false');
+    await page.keyboard.press('Escape');
+    await expect(leaving(page)).toHaveCount(0);
+    await expect(openDialog(page)).toHaveCount(1);
+    release();
+    await expect(openDialog(page).locator('.timeline')).toContainText('First thought.');
+    await expect(box).toHaveAttribute('contenteditable', 'true');
+    await expect(box).not.toContainText('First thought.');
+  } finally {
+    await remove(page, id);
+  }
+});
