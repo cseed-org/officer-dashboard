@@ -70,12 +70,15 @@ export function RowMenu({
   label,
   items,
   trigger,
+  triggerClass = 'card-actions',
   floating = false,
 }: {
   label: string;
   items: MenuItem[];
   /** Visible trigger text (a labelled button) instead of the bare "⋯". */
   trigger?: string;
+  /** The labelled trigger's style, e.g. `btn` beside other buttons. */
+  triggerClass?: string;
   /** Place the list with position: fixed so a scrolling parent (the Kanban) cannot clip it. */
   floating?: boolean;
 }) {
@@ -170,7 +173,7 @@ export function RowMenu({
       <button
         ref={btn}
         type="button"
-        class={trigger ? 'card-actions' : 'icon-btn row-menu-btn'}
+        class={trigger ? triggerClass : 'icon-btn row-menu-btn'}
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}

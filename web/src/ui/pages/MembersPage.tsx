@@ -52,7 +52,8 @@ const MEMBER_COLUMNS: Column[] = [
   { label: "Officer", width: "6%" },
 ];
 /** With the row menu, for people who can use it. */
-const ADMIN_COLUMNS: Column[] = [{ label: "Name", width: "26%" }, ...MEMBER_COLUMNS.slice(1), { label: "", width: "52px" }];
+const ADMIN_WIDTHS = ["25%", "21%", "13%", "9%", "10%", "11%", "7%"];
+const ADMIN_COLUMNS: Column[] = [...MEMBER_COLUMNS.map((c, i) => ({ ...c, width: ADMIN_WIDTHS[i] })), { label: "", width: "52px" }];
 function Members({ me }: { me: CurrentUser }) {
   const canEditMembers = can(me, 'edit_officers');
   const [filters, setFilters] = useState<Filters>(EMPTY),
@@ -290,7 +291,7 @@ function Members({ me }: { me: CurrentUser }) {
             <>
               <PeopleGroup
                 section="members"
-                title={`${data.total.toLocaleString()} ${showingRemoved ? "removed " : ""}members`}
+                title={`${data.total.toLocaleString()} ${showingRemoved ? "removed " : ""}${data.total === 1 ? "member" : "members"}`}
                 caption="CSEED membership directory"
                 collapsible={false}
                 columns={admin.enabled ? ADMIN_COLUMNS : MEMBER_COLUMNS}

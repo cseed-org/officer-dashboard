@@ -310,7 +310,7 @@ export function PersonDrawer<K extends string>({
                   </button>
                 ),
               )}
-              {more.length > 0 && <RowMenu label={`More actions for ${name}`} trigger="More" floating items={more} />}
+              {more.length > 0 && <RowMenu label={`More actions for ${name}`} trigger="More" triggerClass="btn" floating items={more} />}
             </div>
           )}
         </header>

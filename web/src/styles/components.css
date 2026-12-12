@@ -562,6 +562,8 @@ th.people-menu, td.people-menu {width:48px;text-align:right;}
 .row-menu-btn {width:32px;height:32px;color:var(--muted);font-size:18px;line-height:1;}
 .row-menu-btn[aria-expanded='true'] {background:var(--hover);color:var(--text);}
 .row-menu-list {position:absolute;right:0;top:calc(100% + 4px);z-index:20;min-width:160px;padding:4px;display:grid;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 20px rgb(0 0 0 / .08);animation:pop-in var(--dur-2) var(--ease-out);transform-origin:top right;}
+/* Floating menus escape a scrolling or clipping parent (fixed, placed by RowMenu). */
+.row-menu-list.is-floating {position:fixed;right:auto;top:auto;z-index:60;max-width:calc(100vw - 16px);}
 .row-menu-item {display:block;width:100%;padding:8px 10px;border:0;border-radius:6px;background:none;font:inherit;font-size:13px;text-align:left;color:var(--text);cursor:pointer;}
 .row-menu-item:hover, .row-menu-item:focus {background:var(--hover);outline:none;}
 .row-menu-item.is-danger {color:var(--negative);}

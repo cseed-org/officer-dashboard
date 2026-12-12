@@ -23,7 +23,7 @@ const nameOf = (m: Member) => `${m.first_name} ${m.last_name}`.trim();
 
 /** One line under a removed member's name. */
 export const removalLine = (r: MemberRemoval | undefined) =>
-  r && (r.state === 'removed' ? `Removed ${fmtDate(r.removedAt)} · undo until ${fmtDate(r.undoUntil)}` : 'Removal not confirmed by Cloudflare');
+  r && (r.state === 'removed' ? `Undo until ${fmtDate(r.undoUntil)}` : 'Removal not confirmed by Cloudflare');
 
 export function RemovalFacts({ removal: r }: { removal: MemberRemoval }) {
   return (
