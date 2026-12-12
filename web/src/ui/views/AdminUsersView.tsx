@@ -12,7 +12,7 @@ import { Drawer } from '../components/Drawer';
 import { Icon } from '../components/Icon';
 import { describe, Field } from '../components/kit';
 import { focusTeamPicker, TeamPicker } from '../components/TeamPicker';
-import { Avatar, CopyText, RowMenu } from '../components/people';
+import { Avatar, RowMenu } from '../components/people';
 import { Async, Empty, ErrorState, errorMessage, Loading, Notice } from '../components/states';
 import { usePlace } from '../settings/place';
 
@@ -49,6 +49,14 @@ export default function AdminUsersView({ me }: { me: CurrentUser }) {
     } finally {
       setBusyId(null);
     }
+  };
+
+  const copyId = (u: AdminUser) => {
+    const said = (text: string, tone: 'positive' | 'negative') => setNotice({ tone, text, n: Date.now() });
+    // No clipboard (an http address, a refused permission): the ID itself, to copy by hand.
+    const failed = () => said(`That couldn’t be copied. ${u.name}’s Discord ID is ${u.discordId}.`, 'negative');
+    if (!navigator.clipboard) return failed();
+    navigator.clipboard.writeText(u.discordId).then(() => said(`Copied ${u.name}’s Discord ID.`, 'positive'), failed);
   };
 
   const ownership = async (u: AdminUser, action: 'add' | 'remove' | 'transfer') => {
@@ -89,6 +97,7 @@ export default function AdminUsersView({ me }: { me: CurrentUser }) {
             ownership={ownership}
             busyId={busyId}
             patch={patch}
+            copyId={copyId}
             q={q}
             setQ={setQ}
             showInactive={showInactive}
@@ -132,6 +141,7 @@ function UserList({
   ownership,
   busyId,
   patch,
+  copyId,
   q,
   setQ,
   showInactive,
@@ -145,6 +155,7 @@ function UserList({
   ownership: (u: AdminUser, action: 'add' | 'remove' | 'transfer') => void;
   busyId: string | null;
   patch: (u: AdminUser, body: { active?: boolean }, msg: string) => void;
+  copyId: (u: AdminUser) => void;
   q: string;
   setQ: (s: string) => void;
   showInactive: boolean;
@@ -201,10 +212,7 @@ function UserList({
                     {u.id === meId && <em>You</em>}
                     {!u.active && <em>Deactivated</em>}
                   </b>
-                  <span>
-                    {u.title && <span class="people-title">{u.title}</span>}
-                    <CopyText text={u.discordId} label="Discord ID" />
-                  </span>
+                  {u.title && <span class="people-title">{u.title}</span>}
                 </span>
                 <span class="sl-t" title={u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : undefined}>
                   {u.lastLoginAt ? relative(u.lastLoginAt) : 'Never signed in'}
@@ -213,6 +221,7 @@ function UserList({
                   <RowMenu
                     label={`Actions for ${u.name}`}
                     items={[
+                    { label: 'Copy Discord ID', onSelect: () => copyId(u) },
                     ...(isOwner && u.active && !(u.isOwner && lastOwner) ? [
                       { label: u.isOwner ? 'Remove owner' : 'Make co-owner', disabled: busyId !== null, onSelect: () => ownership(u, u.isOwner ? 'remove' : 'add') },
                       ...(u.id !== meId ? [{ label: 'Transfer ownership', disabled: busyId !== null, onSelect: () => ownership(u, 'transfer') }] : []),
