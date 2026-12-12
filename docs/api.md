@@ -126,6 +126,10 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | GET | `/api/events/:id/luma/guests` | officer | — | — | `LumaGuestsResponse` (Plus) |
 | POST | `/api/events/:id/luma/guests/:guestId` | officer | — | `LumaGuestSetRequest` | `LumaGuestsResponse` (Plus) |
 | POST | `/api/events/import` | officer | — | multipart: `CsvImportFields` + `file` | `CsvImportResponse` |
+| GET | `/api/analytics/attendance` | officer | `AnalyticsQuery` | — | `AnalyticsAttendanceResponse` |
+| GET | `/api/analytics/growth` | officer | `AnalyticsQuery` | — | `AnalyticsGrowthResponse` |
+| GET | `/api/analytics/events` | officer | `AnalyticsQuery` | — | `AnalyticsEventsResponse` |
+| GET | `/api/analytics/people` | officer | `AnalyticsPeopleQuery` | — | `AnalyticsPeopleResponse` |
 | GET | `/api/people/reviews` | officer | — | — | `PeopleReviewsResponse` |
 | POST | `/api/people/reviews/:id` | officer; `confirm` needs `edit_officers` | — | `MatchReviewDecision` | `OkResponse` |
 | POST | `/api/people/holds/:id` | officer | — | `EventHoldDecision` | `CsvImportResponse` |
@@ -364,6 +368,7 @@ answer 404. Long text fields are Markdown under their existing names and limits.
 | `/events`, `/events?id=<id>` | officer | List, month and week views; editor, Luma handoff kit, request design; CSV import on `/events?import=1` |
 | `/finance`, `/finance?id=<id>`, `/finance?new=1` | officer | Purchase requests; approve / deny buttons with `approve_purchases`; officers may also read `budget-vs-actual` and `fund-balances` |
 | `/members` | officer | Member directory and person drawer |
+| `/analytics` | officer | People analytics: attendance and retention, growth, events; `?tab`, `?months`, `?officers=out` and the open list are in the address |
 | `/officers` | officer | Officer directory; Invites need `invite_officers`, Access `edit_officers` or `deactivate_accounts`, Tokens and Audit `audit_log_and_tokens` |
 | `/contacts` | officer | External Contacts, speaking history and outreach |
 | `/design`, `/design?id=<id>`, `/design?new=1&eventId=<id>` | officer | Design needs and request board; query parameters select views, filters and the prefilled form |
@@ -1161,6 +1166,41 @@ GraphQL error messages, paths and codes are logged on the server.
 Cloudflare references: [D1 query API](https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/query/),
 [GraphQL datasets](https://developers.cloudflare.com/analytics/graphql-api/features/data-sets/),
 [D1 analytics](https://developers.cloudflare.com/d1/observability/metrics-analytics/).
+
+### People analytics
+
+`GET /api/analytics/attendance`, `/growth` and `/events` each answer one part of People →
+Analytics, and `/people` lists who is behind a number. Every officer may read them; they are
+read-only and not MCP tools. `months=3` is the period: the last 1 to 24 months up to and with
+today, 3 by default. `officers=out` leaves out the people with an active officer account. The
+definitions live in `internal/analytics`, which works on what a few whole-set queries read;
+nothing runs per person.
+
+| Word | Meaning |
+| --- | --- |
+| Person | A member or an attendee. A guest whose name match waits for an officer is an attendee until then (`scope.pendingMatches`). |
+| RSVP'd, attended | The rule for [guest counts](integrations.md): pending, invited, waitlisted, declined and cancelled guests don't count unless they checked in. Attended is a check-in. |
+| Period | Active people, visit frequency, the scorecard, the show-up trend and new members are about exactly the period. `months` in `/growth` are the calendar months it touches, so 3 months on December 12 are September from the 13th, October, November and December up to the 12th. |
+| Member, attendee | Somebody is a member from their `join_date` on, that day included, and an attendee before it. An event asks on its own day, a term at its end, the period today. A member without a readable join date always counts as one. `kind` on a person is what their record is today. |
+| Term | The event's start date in the club's time zone: Spring is January to May, Summer June to August, Fall September to December. An event without a date is in no term and no period. `terms` are those the period touches, each counted whole. |
+| Active | One or more check-ins in the period, or in the term. |
+| Retention | Of the people active in the term before, the share active in this one too, for everyone and for those who were members at the end of the term before. |
+| Visit frequency | People by check-ins in the period: 1, 2, 3 to 5, 6 or more. |
+| Lapsed regular | 3 or more check-ins ever and none in the last 60 days, whatever the period, the longest away first. |
+| Members over time | Current members by `join_date`, for each calendar month of the period. A date that can't be read is in no month (`noJoinDate`). Nothing here says why somebody joined. |
+| Never came | Current members without a check-in: the share of all of them, and those who joined in each calendar month of the period. |
+| Show-up rate | Attended ÷ RSVP'd. The period's own figure adds up its events; Home's card averages the rates of single events, so the two can differ. |
+
+What can't be known is `null`, never 0%: the rate of fewer than 10 people
+(`MinForRate`; the counts are still there), and every share of an event without a recorded check-in. Removed members are in no growth figure and no lapsed list;
+their earlier check-ins still count as a member's, and lists report them as `removed` without a
+name. Deleted people are only anonymous visits in event totals (`erased`). A host whose officer
+account is off and who is no current member is "A former officer", without a name or an id. Paging through a list
+of people writes `members.paged`, as on Members.
+
+With 2,000 members, 3,000 attendees, 300 events and 30,000 guests (`BenchmarkAnalytics`, SQLite
+in Docker on a laptop) a request takes 35 to 42 ms for attendance, 31 to 32 ms for growth, 58 to 60 ms for events
+and 31 to 34 ms for a list, with 3 months or 24, so no index was added.
 
 ### External Contacts
 

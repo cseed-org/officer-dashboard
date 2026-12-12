@@ -40,6 +40,10 @@ export const href = {
   newRequest: (eventId?: string) => `/finance${qs({ new: 1, eventId })}`,
   report: (report: string) => `/finance?tab=reports&report=${enc(report)}`,
 
+  analytics: '/analytics',
+  /** A person's own page; null where there is none yet (attendees), and the name is plain text. */
+  person: (kind: 'member' | 'attendee', id: string): string | null => (kind === 'member' ? `/members/${enc(id)}` : null),
+
   design: (o: { view?: 'board' | 'list' } = {}) => `/design${qs(o)}`,
   designRequest: (id: string) => `/design?id=${enc(id)}`,
   newDesignRequest: (eventId?: string) => `/design${qs({ new: 1, eventId })}`,
