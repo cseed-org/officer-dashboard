@@ -338,7 +338,7 @@ test('an unsent request is kept until it is dropped or sent, whatever else is op
   await page.locator('.palette [data-href="/design"]').click();
   await leaving(page).getByRole('button', { name: 'Discard changes' }).click();
   await expect(openDialog(page)).toHaveCount(0);
-  expect(await keptDraft(page)).toBe('');
+  await expect.poll(() => keptDraft(page)).toBe(''); // the dialog's close event comes just after it is gone
   await page.locator('[data-new-design]').click();
   await expect(form(page).getByLabel('Title')).toHaveValue('');
 });
