@@ -563,7 +563,8 @@ func (c *Ctx) forgetSame(ctx context.Context, w *store.Queries, h *store.EventHo
 
 // stillLinked refuses to take back a choice that the event's own link makes as well, with what
 // undoes that link: No Luma stops Luma Plus, but a pasted page counts until it is taken out. The
-// handoff kit can do that on every plan; the event form has the link only on Luma Free.
+// handoff kit can do that on every plan; the event form has the link only on Luma Free. Where
+// Unlink alone would publish a new Luma event, No Luma comes first.
 func (c *Ctx) stillLinked(ctx context.Context, w *store.Queries, e *store.Event, lumaID string) error {
 	is := func(found *store.Event, err error) (bool, error) {
 		if errors.Is(err, store.ErrNotFound) {
@@ -579,8 +580,14 @@ func (c *Ctx) stillLinked(ctx context.Context, w *store.Queries, e *store.Event,
 	if err != nil {
 		return err
 	}
+	publishes, err := c.S.luma.UnlinkPublishes(ctx, w, e)
+	if err != nil {
+		return err
+	}
 	todo := ""
 	switch {
+	case pasted && publishes:
+		todo = " First edit the event, choose No Luma and save. Then open its handoff kit and choose Unlink."
 	case plus && pasted:
 		todo = " First open its handoff kit and choose Unlink, then edit the event and choose No Luma."
 	case plus:

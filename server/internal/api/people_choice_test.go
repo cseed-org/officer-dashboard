@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -120,6 +121,47 @@ func TestAChoiceALinkAlsoMakesIsNotTakenBack(t *testing.T) {
 		e.mustOK(e.post(answer, map[string]any{"decision": "forget"}, e.officer()))
 		if p := e.mustOK(e.importCSV(more, and(robotNight, "dryRun", "true")...)); p.at("eventId") != nil {
 			t.Errorf("%s: still goes into Hack Night: %s", what, p.Raw)
+		}
+	}
+}
+
+// On Luma Plus, Unlink alone makes a published event publish a new Luma event. The refusal says to
+// choose No Luma first, and following it publishes none.
+func TestTakingAChoiceBackPublishesNothingOnLumaPlus(t *testing.T) {
+	for _, follow := range []bool{true, false} {
+		e, mock, _ := lumaEnv(t)
+		owner, officer := e.owner(), e.officer()
+		patch := func(id string, body map[string]any) {
+			t.Helper()
+			e.mustOK(e.do("PATCH", "/api/events/"+id, body, officer))
+			e.srv.luma.Pass(context.Background())
+		}
+		id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Robot Social", "startsAt": "2026-10-23T18:00:00-07:00", "status": "published", "noLuma": true}, officer)).str("event", "id")
+		e.mustOK(e.importCSV(robotCSV, and(robotNight, "eventId", id)...))
+		e.exec(`UPDATE events SET luma_url = 'https://lu.ma/event/evt-robot' WHERE id = ?`, id)
+		e.exec(`UPDATE luma_links SET no_luma = 0 WHERE event_id = ?`, id)
+		e.mustOK(e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "secret-key-1"}, owner))
+		e.mustOK(e.do("PUT", lumaSettingsPath, map[string]any{"plan": "plus"}, owner))
+		e.srv.luma.Pass(context.Background())
+
+		more := robotCSV + "New Person,new@mail.example\n"
+		answer := "/api/people/holds/" + e.mustOK(e.importCSV(more, and(robotNight, "dryRun", "true")...)).str("chosen", "id")
+		r := e.post(answer, map[string]any{"decision": "forget"}, officer)
+		expectStatus(t, "linked", r, 409)
+		if got, want := r.str("error", "message"), "“Robot Social” is linked to this event on Luma, so its imports still go there. First edit the event, choose No Luma and save. Then open its handoff kit and choose Unlink."; got != want {
+			t.Errorf("the refusal says %q, want %q", got, want)
+		}
+		want := 1 // what the advice prevents
+		if follow {
+			want = 0
+			patch(id, map[string]any{"noLuma": true})
+		}
+		patch(id, map[string]any{"lumaUrl": nil})
+		if n := mock.Called("POST /v1/events/create"); n != want {
+			t.Errorf("No Luma first %v: %d Luma events created, want %d", follow, n, want)
+		}
+		if follow {
+			e.mustOK(e.post(answer, map[string]any{"decision": "forget"}, officer))
 		}
 	}
 }

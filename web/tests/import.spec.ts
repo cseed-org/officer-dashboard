@@ -219,6 +219,56 @@ for (const [plan, noLuma] of [['free', false], ['plus', true]] as const) {
   });
 }
 
+// On Luma Plus, Unlink alone makes a published event publish a new Luma event, so the kit asks.
+test('events: Unlink asks first when Luma Plus would publish a new Luma event', async ({ page }) => {
+  const stamp = Date.now().toString(36);
+  await devLogin(page, 'coordinator');
+  let noLuma = false;
+  await page.route(/\/api\/events\/[^/?]+$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const r = await route.fetch();
+    const body = await r.json();
+    if (body.event?.luma) Object.assign(body.event.luma, { plan: 'plus', noLuma });
+    await route.fulfill({ response: r, json: body });
+  });
+  const lumaUrl = `https://lu.ma/event/evt-ask${stamp}`;
+  const made = await page.request.post('/api/events', { data: { name: `agent-e2e ask ${stamp}`, hostTeamIds: ['team-events'], startsAt: '2026-10-23T18:00:00-07:00', endsAt: '2026-10-23T20:00:00-07:00', status: 'published', lumaUrl } });
+  expect(made.ok(), await made.text()).toBe(true);
+  const id = (await made.json()).event.id as string;
+  const asked: string[] = [];
+  let accept = false;
+  page.on('dialog', (d) => {
+    asked.push(d.message());
+    void (accept ? d.accept() : d.dismiss());
+  });
+  const kit = page.locator('dialog#handoff');
+  const unlink = kit.getByRole('button', { name: 'Unlink', exact: true });
+  const open = async () => {
+    await page.goto(`/events?kit=${id}`);
+    await settle(page);
+    await expect(unlink).toBeVisible();
+  };
+  try {
+    await open();
+    await unlink.click();
+    expect(asked).toEqual(['This will publish a new Luma event. Choose No Luma first to avoid that.']);
+    expect((await (await page.request.get(`/api/events/${id}`)).json()).event.lumaUrl).toBe(lumaUrl);
+    accept = true;
+    await unlink.click();
+    await expect(kit.locator('#link-state')).toContainText('Unlinked.');
+    expect(asked).toHaveLength(2);
+    // With No Luma on nothing is published, so nothing is asked.
+    expect((await page.request.patch(`/api/events/${id}`, { data: { lumaUrl } })).ok()).toBe(true);
+    noLuma = true;
+    await open();
+    await unlink.click();
+    await expect(kit.locator('#link-state')).toContainText('Unlinked.');
+    expect(asked).toHaveLength(2);
+  } finally {
+    await page.request.delete(`/api/events/${id}`);
+  }
+});
+
 test('events: files with nothing to import are refused, and a held one can be discarded', async ({ page }) => {
   const stamp = Date.now().toString(36);
   const name = `agent-e2e refuse ${stamp}`;

@@ -90,7 +90,9 @@ are imported with it (`waiting` says how many, and their new guests). The previe
 `chosen.id`), which takes the choice back; what was imported stays. It is refused (409) while the event is linked
 to that Luma event, by Luma Plus or by a pasted page, because imports would go there anyway. The
 answer says what to do first: for a pasted page, open the event's handoff kit and choose *Unlink*
-(choosing No Luma keeps the link); for Luma Plus, choose No Luma. An event with a pasted link has
+(choosing No Luma keeps the link); for Luma Plus, choose No Luma. On Luma Plus a published event
+with only a pasted link needs No Luma first: *Unlink* alone publishes a new Luma event, so the kit
+asks before it does. An event with a pasted link has
 *Open handoff kit* in its menu on every plan. The ingest API only adds
 guests to an event found this way: it does not change its name, time or place. A `checkedInAt`
 of null from such a Luma event does not clear a check-in. From the event's own it does, also one
