@@ -4,36 +4,65 @@
  * calendar's hue with a coloured dot and dark text; overlays are outlined, tentative ranges dashed.
  * The Events page keeps its own grid in calendar.css.
  */
-.main:has(.orgcal) {max-width:none;padding:20px 28px 16px;}
+/* The page sits a little closer to the navigation than other pages, so the panel hugs the
+ * edge (:root outweighs the sidebar's own .main padding rules). */
+:root .main:has(.orgcal) {--page-t:20px;--page-b:16px;max-width:none;padding:var(--page-t) 28px var(--page-b) 14px;}
 .orgcal {
   --grid:color-mix(in srgb, var(--line) 75%, transparent);
   --grid-soft:color-mix(in srgb, var(--line) 45%, transparent);
   --slot:24px; --gut:56px; --panel-w:236px; --rail-w:48px;
-  display:flex;flex-direction:column;height:calc(100dvh - 36px);min-height:520px;min-width:0;
+  display:flex;flex-direction:column;height:calc(100dvh - var(--page-t) - var(--page-b));min-height:520px;min-width:0;
 }
 .oc-dot {display:inline-block;flex:none;width:6px;height:6px;margin-right:6px;border-radius:50%;background:var(--hue, var(--c-blue));vertical-align:1px;}
+/* A deadline's mark: a small flag in its calendar's colour where a meeting has its dot. */
+.oc-flag {display:inline-flex;flex:none;margin:0 5px 0 -1px;color:var(--hue, var(--c-blue));vertical-align:-1px;}
+.oc-flag--lg {margin:0;}
 .oc-ibtn {display:inline-grid;place-items:center;flex:none;width:30px;height:30px;padding:0;border:0;border-radius:6px;background:none;color:var(--text);cursor:pointer;text-decoration:none;}
 .oc-ibtn:hover, .oc-tbtn:hover, .oc-rb:hover {background:var(--hover);}
 
-/* Toolbar: the month as the title, quiet navigation, a segmented view switch, one ink button. */
-.oc-tb {display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding:0 0 16px 4px;}
+/* Toolbar: the month as the page's headline at display size, quiet navigation, a pill view
+ * switch, one ink button. */
+.oc-tb {display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding:0 0 18px 4px;}
 .oc-tb-title {display:grid;gap:2px;min-width:0;}
-.orgcal-period {margin:0;font-size:28px;line-height:1.15;font-weight:600;letter-spacing:-.035em;}
+.orgcal-period {margin:0;font-size:46px;line-height:1.04;font-weight:650;letter-spacing:-.045em;}
 .orgcal-period:focus {outline:none;}
 .oc-tb-y {font-weight:400;color:var(--muted);}
 .oc-tb-nav {display:flex;align-items:center;gap:2px;}
 .oc-tbtn {height:30px;margin-right:4px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:none;color:var(--text);font:inherit;font-size:13px;cursor:pointer;}
 .oc-tb-end {display:flex;align-items:center;gap:12px;margin-left:auto;}
-/* Soft Glass's segmented control, squarer: a grey track, the chosen view a white segment. */
-.oc-tabs {display:flex;padding:2px;border-radius:6px;background:var(--sunken);box-shadow:inset 0 0 0 1px var(--line);}
-.oc-tab {height:28px;padding:0 14px;border:0;border-radius:4px;background:none;color:var(--muted);font:inherit;font-size:13px;cursor:pointer;}
-.oc-tab:hover {color:var(--text);}
-.oc-tab[aria-pressed="true"] {background:var(--surface);color:var(--text);font-weight:500;box-shadow:0 1px 3px rgb(0 0 0 / .12), 0 0 0 .5px rgb(0 0 0 / .08);}
-/* Dark: the surface is darker than the track, so the chosen segment takes the lighter hover fill. */
-:root[data-theme="dark"] .oc-tab[aria-pressed="true"] {background:var(--hover);}
-@media (prefers-color-scheme: dark) { :root[data-theme="system"] .oc-tab[aria-pressed="true"] {background:var(--hover);} }
-.oc-new {min-height:32px;padding:0 12px;border-radius:6px;font-size:13px;font-weight:500;}
+/* The view switch: a rounded pill like the folded navigation, a grey track and a raised
+ * indicator that slides under the chosen view (ViewSwitch.tsx places it). */
+.oc-tabs {position:relative;display:flex;padding:3px;border-radius:999px;background:var(--sunken);box-shadow:inset 0 0 0 1px var(--line);}
+.oc-tabs-ind {position:absolute;top:3px;bottom:3px;left:0;width:var(--w);border-radius:999px;background:var(--surface);box-shadow:0 1px 3px rgb(0 0 0 / .12), 0 0 0 .5px rgb(0 0 0 / .08);transform:translateX(var(--x));pointer-events:none;}
+.oc-tabs[data-ready] .oc-tabs-ind {transition:transform var(--dur-3) var(--ease-out), width var(--dur-3) var(--ease-out);}
+.oc-tab {position:relative;z-index:1;height:30px;padding:0 16px;border:0;border-radius:999px;background:none;color:var(--muted);font:inherit;font-size:13px;font-weight:500;cursor:pointer;transition:color var(--dur-2) ease;}
+.oc-tab:hover, .oc-tab[aria-pressed="true"] {color:var(--text);}
+.oc-tab:focus-visible {outline:2px solid var(--text);outline-offset:1px;}
+/* Before the indicator is measured (and without script), the chosen view keeps its own fill. */
+.oc-tabs:not(:has(.oc-tabs-ind)) .oc-tab[aria-pressed="true"] {background:var(--surface);box-shadow:0 1px 3px rgb(0 0 0 / .12);}
+/* Dark: the surface is darker than the track, so the indicator takes the lighter hover fill. */
+:root[data-theme="dark"] .oc-tabs-ind {background:var(--hover);}
+@media (prefers-color-scheme: dark) { :root[data-theme="system"] .oc-tabs-ind {background:var(--hover);} }
+
+/* Create: the ink button opens a small menu, an event or a deadline / task. */
+.oc-create {position:relative;}
+.oc-new {gap:6px;min-height:34px;padding:0 10px 0 12px;border-radius:999px;font-size:13px;font-weight:500;}
+.oc-new-chev {display:inline-flex;margin-left:-1px;opacity:.7;}
+.oc-new[aria-expanded="true"] .oc-new-chev {transform:rotate(180deg);}
+.oc-cm {position:absolute;right:0;top:calc(100% + 6px);z-index:65;display:grid;gap:2px;width:248px;padding:6px;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--overlay-shadow);animation:oc-pop-in var(--dur-2) var(--ease-out);transform-origin:top right;}
+.oc-cm-i {display:flex;align-items:flex-start;gap:10px;width:100%;padding:8px 10px;border:0;border-radius:10px;background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer;}
+.oc-cm-i:hover, .oc-cm-i:focus-visible {background:var(--hover);outline:none;}
+.oc-cm-ic {display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:8px;background:var(--sunken);color:var(--text);}
+.oc-cm-t {display:grid;gap:1px;min-width:0;}
+.oc-cm-l {font-size:13px;font-weight:500;}
+.oc-cm-h {font-size:12px;color:var(--muted);}
 .oc-sheet-btn {display:none;}
+
+/* Scroll panes keep a thin scrollbar that shows on hover or while scrolling (CalendarView sets
+ * data-scrolling), then fades. The thumb colour is a registered property so it can fade. */
+@property --oc-thumb {syntax:'<color>';inherits:true;initial-value:transparent;}
+.orgcal :is(.oc-wk-scroll, .oc-wk-ad, .oc-mo-grid, .oc-ag-list, .oc-panel-body) {scrollbar-width:thin;scrollbar-color:var(--oc-thumb) transparent;transition:--oc-thumb 400ms ease 200ms;}
+.orgcal :is(.oc-wk-scroll, .oc-wk-ad, .oc-mo-grid, .oc-ag-list, .oc-panel-body):is(:hover, [data-scrolling]) {--oc-thumb:color-mix(in srgb, var(--muted) 55%, transparent);transition-duration:var(--dur-1);transition-delay:0s;}
 
 .oc-body {flex:1;min-height:0;display:grid;grid-template-columns:var(--panel-w) minmax(0, 1fr);column-gap:16px;}
 .orgcal[data-folded] .oc-body {grid-template-columns:var(--rail-w) minmax(0, 1fr);}
@@ -44,7 +73,7 @@
 
 /* Left panel and its folded rail: floating cards with a soft shadow, no divider beside the grid. */
 .oc-panel {display:grid;min-width:0;min-height:0;}
-.oc-rail {display:none;flex-direction:column;align-items:center;align-self:start;gap:2px;padding:10px 0;}
+.oc-rail {display:none;flex-direction:column;align-items:center;align-self:stretch;gap:2px;padding:10px 0;}
 .orgcal[data-folded] .oc-rail {display:flex;}
 .orgcal[data-folded] .oc-panel-body {display:none;}
 .oc-rb {display:inline-grid;place-items:center;width:34px;height:34px;padding:0;border:0;border-radius:6px;background:none;color:var(--text);cursor:pointer;}
@@ -57,7 +86,9 @@
 @media (min-width: 768px) {
   .oc-rail, .oc-panel-body {border-radius:16px;background:color-mix(in srgb, var(--sunken) 82%, var(--bg));box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--line) 80%, transparent), 0 1px 2px rgb(0 0 0 / .04), 0 8px 24px -12px rgb(0 0 0 / .18);}
   .oc-panel-body {margin-bottom:2px;}
-  .oc-rail {width:44px;justify-self:center;}
+  /* Folded, the rail runs through the page's bottom padding to the window's edge, like the
+   * navigation beside it, so its lower corners are square. */
+  .oc-rail {width:44px;justify-self:center;margin-bottom:calc(-1 * var(--page-b));border-radius:16px 16px 0 0;}
   .orgcal-mini-day.is-in-view {background:var(--surface);}
 }
 .oc-panel-top {display:flex;align-items:center;margin:0 0 -12px -4px;}
@@ -137,7 +168,7 @@
 .oc-wk-body {display:grid;grid-template-columns:var(--gut) repeat(7, minmax(0, 1fr));}
 .oc-wk-gut {position:relative;height:calc(var(--rows) * var(--slot));}
 .oc-hr {position:absolute;right:8px;top:calc(var(--at) * var(--slot));transform:translateY(-50%);font-size:11px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums;}
-.oc-col {position:relative;min-width:0;height:calc(var(--rows) * var(--slot));border-left:1px solid var(--grid-soft);background-image:linear-gradient(var(--grid) 1px, transparent 1px);background-size:100% calc(var(--slot) * 2);cursor:copy;touch-action:pan-y;user-select:none;}
+.oc-col {position:relative;min-width:0;height:calc(var(--rows) * var(--slot));border-left:1px solid var(--grid-soft);background-image:linear-gradient(var(--grid) 1px, transparent 1px);background-size:100% calc(var(--slot) * 2);touch-action:pan-y;user-select:none;}
 .oc-col.is-today {background-color:color-mix(in srgb, var(--sunken) 55%, transparent);}
 /* Overlaps cascade like stacked paper: each later layer steps right and sits on top. A ring in
  * the page colour keeps stacked cards apart, as in Apple Calendar. */
@@ -161,10 +192,10 @@
 .oc-mo-dows {display:grid;grid-template-columns:repeat(7, minmax(0, 1fr));border-bottom:1px solid var(--line);}
 .oc-mo-dows span {padding:10px 0 8px;font-size:12px;color:var(--muted);text-align:center;}
 .oc-mo-grid {flex:1;min-height:0;display:grid;grid-template-columns:repeat(7, minmax(0, 1fr));grid-template-rows:repeat(var(--weeks), minmax(96px, 1fr));overflow:auto;}
-.oc-md {display:flex;flex-direction:column;gap:2px;min-width:0;padding:6px 6px 4px;border-left:1px solid var(--grid-soft);border-bottom:1px solid var(--grid);overflow:hidden;cursor:copy;}
+.oc-md {display:flex;flex-direction:column;gap:2px;min-width:0;padding:6px 6px 4px;border-left:1px solid var(--grid-soft);border-bottom:1px solid var(--grid);overflow:hidden;}
 .oc-md.is-mon {border-left:0;}
 .oc-md.is-draft {background:color-mix(in srgb, var(--c-blue) 6%, transparent);}
-.oc-md-n {align-self:center;flex:none;min-width:24px;height:24px;margin-bottom:calc(var(--lanes, 0) * 21px);padding:0 6px;border:0;border-radius:999px;background:none;color:var(--text);font:inherit;font-size:13px;font-weight:500;font-variant-numeric:tabular-nums;cursor:pointer;}
+.oc-md-n {align-self:center;flex:none;min-width:24px;height:24px;margin-bottom:calc(var(--lanes, 0) * 21px);padding:0 6px;border:0;border-radius:999px;background:none;color:var(--text);font:inherit;font-size:13px;font-weight:500;font-variant-numeric:tabular-nums;cursor:default;}
 .oc-md-n:hover {background:var(--hover);}
 .oc-md.is-outside .oc-md-n {color:var(--muted);font-weight:400;}
 .oc-md.is-today .oc-md-n {background:var(--accent);color:var(--accent-ink);}
@@ -183,8 +214,6 @@
 /* Agenda: a day strip over the week's items */
 .oc-ag {flex:1;min-height:0;display:flex;flex-direction:column;}
 .oc-strip-wrap {padding:8px 12px 0;touch-action:pan-y;}
-.oc-strip-head {display:flex;align-items:center;justify-content:space-between;padding:0 0 4px;font-size:13px;color:var(--muted);}
-.oc-strip-nav {display:inline-flex;color:var(--muted);}
 .oc-strip {display:grid;grid-template-columns:repeat(7, minmax(0, 1fr));gap:4px;padding-bottom:6px;border-bottom:1px solid var(--line);}
 .oc-sd {display:grid;justify-items:center;gap:2px;min-height:64px;padding:6px 0;border:0;border-radius:8px;background:none;color:var(--text);font:inherit;cursor:pointer;}
 .oc-sd:hover {background:var(--hover);}
@@ -193,6 +222,7 @@
 .oc-sd.is-today .oc-sd-n {font-weight:600;box-shadow:inset 0 0 0 1px var(--control);}
 .oc-sd.is-on .oc-sd-n {background:var(--accent);color:var(--accent-ink);font-weight:600;box-shadow:none;}
 .oc-sd-dots {display:flex;gap:2px;height:5px;}
+.oc-sd.is-outside .oc-sd-n {color:var(--muted);}
 .oc-sd-dots i {width:4px;height:4px;border-radius:50%;background:var(--hue);}
 .oc-ag-list {flex:1;min-height:0;overflow:auto;padding:0 12px 24px 16px;}
 .oc-ag-h {margin:0;padding:14px 0 6px;border-bottom:1px solid var(--line);font-size:13px;font-weight:400;color:var(--muted);}
@@ -210,9 +240,6 @@
 .oc-ag-now {position:relative;height:18px;margin:4px 0 0 74px;}
 .oc-ag-now::before {content:'';position:absolute;left:0;right:0;top:9px;border-top:1.5px solid var(--negative);}
 .oc-ag-now span {position:absolute;left:-74px;top:1px;font-size:11px;font-weight:600;color:var(--negative);}
-@media (min-width: 768px) {
-  .oc-strip-head {display:none;}
-}
 
 /* Cards: the event detail and the meeting editor, anchored beside their item */
 .oc-scrim {display:none;}
@@ -339,19 +366,29 @@
 
 .oc-toast {position:fixed;left:50%;bottom:24px;z-index:70;max-width:min(560px, calc(100vw - 32px));padding:10px 16px;border-radius:8px;background:var(--accent);color:var(--accent-ink);font-size:13px;box-shadow:var(--overlay-shadow);transform:translateX(-50%);}
 
-/* Phone: agenda with the day strip; the panel and the cards are bottom sheets. */
+/* Phone: the agenda with its day strip, a three-day week that scrolls sideways, or a month of
+ * dots over the picked day's list; the panel and the cards are bottom sheets. */
 @media (max-width: 767px) {
-  .main:has(.orgcal) {padding:12px 16px 48px;}
+  :root .main:has(.orgcal) {--page-t:12px;--page-b:48px;padding:var(--page-t) 16px var(--page-b);}
   .orgcal {height:auto;min-height:0;}
-  /* One header row: the month, then filter, Today and an icon-only New. */
-  .oc-tb {flex-wrap:nowrap;align-items:center;gap:6px;padding:4px 0 8px;}
-  .orgcal-period {font-size:22px;letter-spacing:-.02em;white-space:nowrap;}
-  .oc-tb-step, .oc-tabs {display:none;}
+  /* Two header rows: the month, Today and an icon-only Create, then the view pill, ‹ › and the
+   * calendars filter. The title scales so "September 2026" fits its row at 360px. */
+  .oc-tb {align-items:center;gap:8px 6px;padding:4px 0 10px;}
+  .oc-tb::after {content:'';order:4;flex-basis:100%;height:0;margin-top:-8px;}
+  .orgcal-period {font-size:min(32px, 8vw);line-height:1.05;letter-spacing:-.04em;white-space:nowrap;}
+  .oc-tabs {order:5;flex:1 1 0;min-width:0;}
+  .oc-tab {flex:1 1 auto;height:34px;padding:0 6px;}
+  .oc-tb-step {order:6;width:36px;height:40px;}
+  .oc-tb-step + .oc-tb-step {margin-left:-6px;}
   .oc-tb-nav, .oc-tb-end {display:contents;}
   .oc-tb-title {flex:1 1 auto;}
-  .oc-sheet-btn {order:1;display:inline-grid;width:40px;height:40px;}
+  .oc-sheet-btn {order:7;display:inline-grid;width:40px;height:40px;}
   .oc-tbtn {order:2;height:40px;margin:0;}
-  .oc-new {order:3;width:40px;min-height:40px;padding:0;justify-content:center;}
+  .oc-create {order:3;}
+  .oc-new {width:40px;min-height:40px;padding:0;justify-content:center;}
+  .oc-new-chev {display:none;}
+  .oc-cm {width:min(264px, calc(100vw - 32px));}
+  .oc-cm-i {min-height:52px;align-items:center;}
   .oc-new-l {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
   .oc-body {display:block;border-top:0;}
   .oc-panel {display:block;}
@@ -366,7 +403,29 @@
   .orgcal-mini-head {margin-right:0;}
   .oc-tg, .oc-mine {min-height:44px;}
   .oc-strip-wrap {padding:0;}
-  .oc-strip-head .oc-ibtn {width:36px;height:32px;}
+  .oc-empty {margin:0 0 12px;}
+  /* Week: the hours stay put while three days at a time scroll sideways. */
+  :root .main:has(.orgcal[data-view="week"]) {--page-b:12px;}
+  .orgcal[data-view="week"] {--gut:44px;--day-w:calc((100vw - 32px - var(--gut)) / 3);height:calc(100dvh - 52px - var(--page-t) - var(--page-b));min-height:440px;}
+  .orgcal[data-view="week"] .oc-body {display:flex;flex-direction:column;}
+  .orgcal[data-view="week"] .oc-main {flex:1;}
+  .oc-wk-scroll {scroll-snap-type:x proximity;scroll-padding-left:var(--gut);}
+  .oc-wk-head, .oc-wk-body {width:calc(var(--gut) + 7 * var(--day-w));}
+  .oc-dh {scroll-snap-align:start;}
+  .oc-wk-corner, .oc-wk-adl, .oc-wk-gut {position:sticky;left:0;z-index:28;background:var(--bg);}
+  .oc-wk-corner, .oc-wk-adl, .oc-hr {padding-right:6px;}
+  .oc-wk-adl {font-size:10px;white-space:nowrap;}
+  .oc-hr {right:0;font-size:10px;}
+  .oc-col {touch-action:pan-x pan-y;}
+  /* An hour is two lines here: the title takes both, and the hours beside it give the time. */
+  .oc-ev.is-hour .oc-ev-m {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+  /* An all-day title starts at the first day on screen, not at a bar's start off to the left. */
+  .oc-ad-t {display:block;overflow:hidden;text-overflow:ellipsis;margin-left:clamp(0px, calc(var(--sx, 0px) - var(--col) * var(--day-w)), 100%);}
+  /* Month: numbers over dots, then the picked day. */
+  .oc-mp-dows, .oc-mp-grid {display:grid;grid-template-columns:repeat(7, minmax(0, 1fr));}
+  .oc-mp-dows span {padding:4px 0;font-size:11px;color:var(--muted);text-align:center;}
+  .oc-mp-grid {padding-bottom:6px;border-bottom:1px solid var(--line);touch-action:pan-y;}
+  .oc-mp-grid .oc-sd {min-height:48px;padding:3px 0;}
   .oc-ag-list {overflow:visible;padding:0 0 24px;}
   .oc-scrim {display:block;position:fixed;inset:0;z-index:59;background:rgb(20 22 20 / .32);}
   .oc-pop, .oc-pop--editor {top:auto !important;left:0 !important;right:0;bottom:0;width:auto;max-height:86dvh;border:0;border-top:1px solid var(--line);border-radius:14px 14px 0 0;visibility:visible;}
@@ -380,5 +439,6 @@
   .oc-toast {bottom:16px;}
 }
 @media (max-width: 1099px) and (min-width: 768px) {
-  .main:has(.orgcal) {padding:16px 20px 12px;}
+  :root .main:has(.orgcal) {--page-t:16px;--page-b:12px;padding:var(--page-t) 20px var(--page-b) 10px;}
+  .orgcal-period {font-size:38px;}
 }

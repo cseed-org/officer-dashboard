@@ -36,6 +36,8 @@ export interface CalEntry {
   locked?: boolean;
   /** Dashboard overlay (deadline, check-in): an outlined chip, never a calendar's fill. */
   overlay?: boolean;
+  /** A deadline or task on the org calendar: a flag marks it instead of the dot. */
+  deadline?: boolean;
 }
 
 export const isSpan = (e: CalEntry) => !e.startsAt;

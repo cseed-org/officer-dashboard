@@ -100,9 +100,9 @@ const VIEW_KEY = 'cseed-orgcal-view';
 const RAIL_KEY = 'cseed-orgcal-rail';
 const isView = (v: unknown): v is View => v === 'week' || v === 'month' || v === 'agenda';
 
-/** The view in the URL, else the person's last choice on this device, else Week. */
-export function pickView(param: string | null | undefined, saved: string | null | undefined): View {
-  return isView(param) ? param : isView(saved) ? saved : 'week';
+/** The view in the URL, else the person's last choice on this device, else Week (phones: Agenda). */
+export function pickView(param: string | null | undefined, saved: string | null | undefined, fallback: View = 'week'): View {
+  return isView(param) ? param : isView(saved) ? saved : fallback;
 }
 export function loadView(): string | null {
   try {
@@ -199,7 +199,12 @@ export function orgEntry(e: OrgCalendarEvent, hue: string, calendarName: string)
     hue,
     locked: e.sourceKind !== 'manual',
     draft: /^\[draft\]/i.test(e.title),
+    ...(e.kind === 'deadline' ? { deadline: true } : {}),
   };
+  if (e.kind === 'deadline' && e.startsAt) {
+    const day = e.startsAt.slice(0, 10);
+    return { ...base, from: day, to: day, note: ' · Due', agendaWhen: `Due · ${rangeText(day, day)}`, agendaSuffix: ` · ${calendarName}` };
+  }
   if (e.startsAt === null) {
     const from = e.tentativeFrom ?? '';
     const to = e.tentativeTo ?? from;

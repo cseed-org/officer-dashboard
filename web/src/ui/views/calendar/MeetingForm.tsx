@@ -4,7 +4,7 @@ import { api } from '../../../lib/api/client';
 import { longDay, shortDay, weekdayShort } from '../../../lib/calendar';
 import type { OrgCalendar, OrgCalendarEvent, OrgEventWriteRequest } from '../../../lib/contracts';
 import { InviteesField, useInviteeNames, withPendingEmail } from './InviteesField';
-import { check, draftOf, isDate, meetingBody, type Draft, type Key, type Reminder } from './meeting';
+import { check, draftOf, isDate, meetingBody, type Draft, type ItemKind, type Key, type Reminder } from './meeting';
 import { MANUAL_KEYS, REMINDER_MINUTES, REPEAT_LABEL, reminderText, zoneName, type Repeat } from '../../../lib/orgcal';
 import { effectiveTimezone } from '../../../lib/timezone';
 import { describe } from '../../components/kit';
@@ -17,6 +17,7 @@ import { RichText } from '../../richtext/RichText';
 export function MeetingForm({
   event,
   newParam,
+  kind = 'meeting',
   calendars,
   defaultKey,
   onSaved,
@@ -26,13 +27,19 @@ export function MeetingForm({
   event: OrgCalendarEvent | null;
   /** `?new=` value: a date or date+time from the grid, or `1`. */
   newParam: string;
+  /** What a new item is (`?kind=`); an edit takes the item's own. */
+  kind?: ItemKind;
   calendars: OrgCalendar[];
   defaultKey: Key;
   onSaved: (e: OrgCalendarEvent, created: boolean) => void;
   onCancel: () => void;
   onDelete: (e: OrgCalendarEvent) => void;
 }) {
-  const base = useMemo(() => draftOf(event, newParam, defaultKey), [event?.id, newParam]);
+  const base = useMemo(() => draftOf(event, newParam, defaultKey, kind), [event?.id, newParam, kind]);
+  const deadline = base.kind === 'deadline';
+  // A deadline is a date for everyone, not an invitation: its people only show when it already
+  // has some (added through the API or in Google), so they can be changed or removed.
+  const people = !deadline || base.invitees.length > 0;
   const [d, setD] = useState<Draft>(base);
   const descLive = usePresence(event ? `meeting:${event.id}` : null, 'description');
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -116,7 +123,7 @@ export function MeetingForm({
   }
 
   return (
-    <form class="stack orgcal-form oc-ed" onSubmit={save} noValidate data-meeting-form={event?.id ?? 'new'}>
+    <form class="stack orgcal-form oc-ed" onSubmit={save} noValidate data-meeting-form={event?.id ?? 'new'} data-kind={base.kind}>
       {recurring && seriesDate && (
         <Notice tone="info">
           This meeting repeats. Changes apply to every occurrence (series starts {longDay(seriesDate)}).
@@ -127,12 +134,20 @@ export function MeetingForm({
         <label class="visually-hidden" for="mt-title">
           Title
         </label>
-        <input class="oc-ed-title-input" type="text" maxLength={200} placeholder="Add a title" value={d.title} onInput={set('title')} {...describe('mt-title', errors.title)} />
+        <input class="oc-ed-title-input" type="text" maxLength={200} placeholder={deadline ? 'What is due?' : 'Add a title'} value={d.title} onInput={set('title')} {...describe('mt-title', errors.title)} />
         {err('mt-title', errors.title)}
       </div>
 
-      <Row icon="clock">
-        {d.mode === 'tentative' ? (
+      <Row icon={deadline ? 'flag' : 'clock'}>
+        {deadline ? (
+          <>
+            <div class="oc-chips">
+              <DateChip id="mt-date" label="Due" prefix="Due" value={d.date} onInput={set('date')} error={errors.date} />
+            </div>
+            <p class="oc-ed-hint">Shows on that day for everyone who can see the calendar.</p>
+            {err('mt-date', errors.date)}
+          </>
+        ) : d.mode === 'tentative' ? (
           <>
             <div class="oc-chips">
               <DateChip id="mt-tfrom" label="Earliest day" value={d.tentFrom} onInput={set('tentFrom')} error={errors.tentFrom} />
@@ -214,48 +229,52 @@ export function MeetingForm({
         </span>
         {event && d.calendarKey !== event.calendarKey && (
           <p class="oc-ed-hint" id="mt-cal-hint">
-            Moves the meeting to the other calendar in Google too. Guests keep their invitation.
+            {deadline ? 'Moves the deadline to the other calendar.' : 'Moves the meeting to the other calendar in Google too. Guests keep their invitation.'}
           </p>
         )}
       </Row>
 
-      <Row icon="users">
-        {guests ? (
-          <div class="oc-ed-guests">
-            <InviteesField
-              id="mt"
-              invitees={d.invitees}
-              onChange={(invitees) => setD((x) => ({ ...x, invitees }))}
-              pendingEmail={email}
-              onPendingEmail={setEmail}
-              emailError={emailError}
-              onEmailError={setEmailError}
-            />
-          </div>
-        ) : (
-          <>
-            {d.invitees.length > 0 && (
-              <ul class="orgcal-invitees" aria-label="Invited">
-                {d.invitees.map((i) => (
-                  <li class="orgcal-invitee" key={`${i.kind}:${i.ref}`} data-invitee-kind={i.kind}>
-                    <span class="orgcal-invitee-name">{nameOf(i)}</span>
-                    <button type="button" class="icon-btn icon-btn--small" aria-label={`Remove ${nameOf(i)}`} onClick={() => setD((x) => ({ ...x, invitees: x.invitees.filter((y) => !(y.kind === i.kind && y.ref === i.ref)) }))}>
-                      <Icon name="close" size={12} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <button type="button" class="oc-ed-add" onClick={() => setGuests(true)}>
-              Add guests or a subteam
-            </button>
-          </>
-        )}
-      </Row>
+      {people && (
+        <Row icon="users">
+          {guests ? (
+            <div class="oc-ed-guests">
+              <InviteesField
+                id="mt"
+                invitees={d.invitees}
+                onChange={(invitees) => setD((x) => ({ ...x, invitees }))}
+                pendingEmail={email}
+                onPendingEmail={setEmail}
+                emailError={emailError}
+                onEmailError={setEmailError}
+              />
+            </div>
+          ) : (
+            <>
+              {d.invitees.length > 0 && (
+                <ul class="orgcal-invitees" aria-label={deadline ? 'For' : 'Invited'}>
+                  {d.invitees.map((i) => (
+                    <li class="orgcal-invitee" key={`${i.kind}:${i.ref}`} data-invitee-kind={i.kind}>
+                      <span class="orgcal-invitee-name">{nameOf(i)}</span>
+                      <button type="button" class="icon-btn icon-btn--small" aria-label={`Remove ${nameOf(i)}`} onClick={() => setD((x) => ({ ...x, invitees: x.invitees.filter((y) => !(y.kind === i.kind && y.ref === i.ref)) }))}>
+                        <Icon name="close" size={12} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <button type="button" class="oc-ed-add" onClick={() => setGuests(true)}>
+                {deadline ? 'Add someone this is for' : 'Add guests or a subteam'}
+              </button>
+            </>
+          )}
+        </Row>
+      )}
 
-      <Row icon="pin">
-        <input class="oc-ed-line" type="text" maxLength={500} value={d.location} onInput={set('location')} id="mt-location" aria-label="Location" placeholder="Add a place or a call link" />
-      </Row>
+      {!deadline && (
+        <Row icon="pin">
+          <input class="oc-ed-line" type="text" maxLength={500} value={d.location} onInput={set('location')} id="mt-location" aria-label="Location" placeholder="Add a place or a call link" />
+        </Row>
+      )}
       <Row icon="textLines">
         <label class="visually-hidden" for="mt-description">
           Description
@@ -263,34 +282,38 @@ export function MeetingForm({
         <RichText maxLength={10000} value={d.description} onChange={(description) => setD((x) => ({ ...x, description }))} id="mt-description" presence={descLive} placeholder="Add notes" />
       </Row>
 
-      <Row icon="mail">
-        <label class="oc-ed-switch">
-          <span>
-            Email invitations
-            <span class="visually-hidden">: Google emails guests the invitation and real changes. Off: they are still added as guests, silently.</span>
-          </span>
-          <input class="oc-switch" type="checkbox" role="switch" checked={d.sendInvites} onChange={(e) => setD((x) => ({ ...x, sendInvites: (e.currentTarget as HTMLInputElement).checked }))} data-send-invites />
-        </label>
-      </Row>
+      {people && (
+        <Row icon="mail">
+          <label class="oc-ed-switch">
+            <span>
+              {deadline ? 'Email them about changes' : 'Email invitations'}
+              {!deadline && <span class="visually-hidden">: Google emails guests the invitation and real changes. Off: they are still added as guests, silently.</span>}
+            </span>
+            <input class="oc-switch" type="checkbox" role="switch" checked={d.sendInvites} onChange={(e) => setD((x) => ({ ...x, sendInvites: (e.currentTarget as HTMLInputElement).checked }))} data-send-invites />
+          </label>
+        </Row>
+      )}
 
       {more && (
         <div class="oc-ed-more" id="mt-more">
-          <fieldset class="fieldset">
-            <legend class="field-label">When</legend>
-            <div class="segmented" role="group" aria-label="Fixed date or tentative range">
-              <button type="button" class="segment" aria-pressed={d.mode === 'fixed'} onClick={() => setD((x) => ({ ...x, mode: 'fixed' }))}>
-                Date and time
-              </button>
-              <button
-                type="button"
-                class="segment"
-                aria-pressed={d.mode === 'tentative'}
-                onClick={() => setD((x) => ({ ...x, mode: 'tentative', tentFrom: isDate(x.tentFrom) ? x.tentFrom : x.date, tentTo: isDate(x.tentTo) ? x.tentTo : x.date }))}
-              >
-                No set date yet
-              </button>
-            </div>
-          </fieldset>
+          {!deadline && (
+            <fieldset class="fieldset">
+              <legend class="field-label">When</legend>
+              <div class="segmented" role="group" aria-label="Fixed date or tentative range">
+                <button type="button" class="segment" aria-pressed={d.mode === 'fixed'} onClick={() => setD((x) => ({ ...x, mode: 'fixed' }))}>
+                  Date and time
+                </button>
+                <button
+                  type="button"
+                  class="segment"
+                  aria-pressed={d.mode === 'tentative'}
+                  onClick={() => setD((x) => ({ ...x, mode: 'tentative', tentFrom: isDate(x.tentFrom) ? x.tentFrom : x.date, tentTo: isDate(x.tentTo) ? x.tentTo : x.date }))}
+                >
+                  No set date yet
+                </button>
+              </div>
+            </fieldset>
+          )}
           <fieldset class="fieldset">
             <legend class="field-label">Reminders</legend>
             {d.reminders.length === 0 && <p class="field-hint">No reminders.</p>}

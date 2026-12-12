@@ -9,7 +9,10 @@ import { buildRepeat, parseRepeat, prefill, type Repeat } from '../../../lib/org
 
 export type Key = 'internal' | 'external';
 export type Reminder = { method: 'email' | 'popup'; minutes: number };
+/** A meeting, or a deadline: a task due on one all-day date. */
+export type ItemKind = 'meeting' | 'deadline';
 export interface Draft {
+  kind: ItemKind;
   calendarKey: Key;
   title: string;
   mode: 'fixed' | 'tentative';
@@ -37,14 +40,16 @@ const clockOf = (iso: string) => {
 export const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 const isTime = (s: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 
-export function draftOf(event: OrgCalendarEvent | null, newParam: string, defaultKey: Key): Draft {
+export function draftOf(event: OrgCalendarEvent | null, newParam: string, defaultKey: Key, kind: ItemKind = 'meeting'): Draft {
   if (!event) {
     const p = prefill(newParam);
+    const deadline = kind === 'deadline';
     return {
+      kind,
       calendarKey: defaultKey,
       title: '',
       mode: 'fixed',
-      allDay: false,
+      allDay: deadline,
       date: p.date,
       endDate: p.date,
       start: p.start,
@@ -53,9 +58,10 @@ export function draftOf(event: OrgCalendarEvent | null, newParam: string, defaul
       tentTo: addDays(p.date, 6),
       repeat: 'none',
       until: '',
-      reminders: [{ method: 'popup', minutes: 10 }],
+      // A deadline is a date on the calendar: no reminder, and nobody is emailed unless asked.
+      reminders: deadline ? [] : [{ method: 'popup', minutes: 10 }],
       invitees: [],
-      sendInvites: true,
+      sendInvites: !deadline,
       location: '',
       description: '',
     };
@@ -69,6 +75,7 @@ export function draftOf(event: OrgCalendarEvent | null, newParam: string, defaul
   const date = tentative ? (event.tentativeFrom ?? '') : allDay ? startsAt! : pacificParts(startsAt!).date;
   const endDate = allDay && endsAt && isDate(endsAt) ? addDays(endsAt, -1) : date;
   return {
+    kind: event.kind === 'deadline' ? 'deadline' : 'meeting',
     calendarKey: event.calendarKey === 'external' ? 'external' : 'internal',
     title: event.title,
     mode: tentative ? 'tentative' : 'fixed',
@@ -99,12 +106,14 @@ export type PatchBody = Partial<OrgEventWriteRequest> & { moveSeriesStart?: bool
 /** The draft as an API body: the whole meeting on create; on edit only what changed. */
 export function meetingBody(d: Draft, original: OrgCalendarEvent | null, base: Draft | null, moveStart = false): OrgEventWriteRequest | PatchBody {
   const when: Partial<OrgEventWriteRequest> =
-    d.mode === 'tentative'
+    d.kind === 'deadline'
+      ? { startsAt: d.date, endsAt: addDays(d.date, 1), allDay: true, tentativeFrom: null, tentativeTo: null }
+      : d.mode === 'tentative'
       ? { startsAt: null, endsAt: null, tentativeFrom: d.tentFrom, tentativeTo: d.tentTo, rrule: null }
       : d.allDay
         ? { startsAt: d.date, endsAt: addDays(d.endDate, 1), allDay: true, tentativeFrom: null, tentativeTo: null }
         : { startsAt: pacificIso(d.date, d.start), endsAt: pacificIso(d.date, d.end), allDay: false, tentativeFrom: null, tentativeTo: null };
-  const rrule = d.mode === 'tentative' ? null : buildRepeat(d.repeat, d.until, original?.rrule, d.allDay);
+  const rrule = d.mode === 'tentative' || d.kind === 'deadline' ? null : buildRepeat(d.repeat, d.until, original?.rrule, d.allDay);
   const full: OrgEventWriteRequest = {
     calendarKey: d.calendarKey,
     title: d.title.trim(),
@@ -115,6 +124,7 @@ export function meetingBody(d: Draft, original: OrgCalendarEvent | null, base: D
     reminders: d.reminders,
     invitees: d.invitees,
     sendInvites: d.sendInvites,
+    ...(d.kind === 'deadline' ? { kind: 'deadline' as const } : {}),
   };
   if (!original || !base) return full;
   // Edits send only what changed. The draft holds the series' own date (seriesTimes), and the
@@ -142,7 +152,11 @@ export function meetingBody(d: Draft, original: OrgCalendarEvent | null, base: D
 
 export function check(d: Draft): Record<string, string> {
   const e: Record<string, string> = {};
-  if (!d.title.trim()) e.title = 'Give the meeting a title.';
+  if (!d.title.trim()) e.title = d.kind === 'deadline' ? 'Say what is due.' : 'Give the meeting a title.';
+  if (d.kind === 'deadline') {
+    if (!isDate(d.date)) e.date = 'Pick the day it is due.';
+    return e;
+  }
   if (d.mode === 'tentative') {
     if (!isDate(d.tentFrom)) e.tentFrom = 'Pick the first possible day.';
     if (!isDate(d.tentTo)) e.tentTo = 'Pick the last possible day.';

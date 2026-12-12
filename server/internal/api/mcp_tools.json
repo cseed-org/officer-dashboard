@@ -53,8 +53,8 @@
     },
     {
       "name": "orgcal_create",
-      "title": "Create meeting",
-      "description": "Create an Internal or External meeting. Weekly Programs and Events calendars are locked. Agents send no invitation emails unless body.sendInvites is true. Optional `rrule`: \"RRULE:FREQ=DAILY|WEEKLY|MONTHLY\" with optional INTERVAL=1..52, BYDAY (weekly only, e.g. MO,WE, must include the start day) and one of UNTIL=YYYYMMDD or COUNT=1..500; biweekly is FREQ=WEEKLY;INTERVAL=2, monthly repeats on the start day of month.",
+      "title": "Create meeting or deadline",
+      "description": "Create an Internal or External meeting, or a deadline / task: kind \"deadline\" is due on one all-day date (startsAt YYYY-MM-DD, endsAt the next day, allDay true) and cannot have a time, a tentative range or an rrule. Weekly Programs and Events calendars are locked. Agents send no invitation emails unless body.sendInvites is true. Optional `rrule`: \"RRULE:FREQ=DAILY|WEEKLY|MONTHLY\" with optional INTERVAL=1..52, BYDAY (weekly only, e.g. MO,WE, must include the start day) and one of UNTIL=YYYYMMDD or COUNT=1..500; biweekly is FREQ=WEEKLY;INTERVAL=2, monthly repeats on the start day of month.",
       "endpoint": "orgEventCreate",
       "method": "POST",
       "path": "/api/orgcal/events",
@@ -64,7 +64,7 @@
       "multipart": "",
       "response": "json",
       "annotations": {
-        "title": "Create meeting",
+        "title": "Create meeting or deadline",
         "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": false,
@@ -220,6 +220,13 @@
                     }
                   ]
                 }
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "meeting",
+                  "deadline"
+                ]
               }
             },
             "required": [
@@ -237,8 +244,8 @@
     },
     {
       "name": "orgcal_update",
-      "title": "Update meeting",
-      "description": "Edit any Internal or External meeting by id. Locked items must be changed through their source workflow. A changed `rrule` follows the same rules as orgcal_create; tentative meetings cannot recur. An update that omits sendInvites turns invitation emails off. For a recurring meeting, new startsAt/endsAt times apply on the original series date (orgcal_list gives it as seriesStartsAt/seriesEndsAt); pass moveSeriesStart: true only to move the whole series to a new first date, which drops earlier occurrences.",
+      "title": "Update meeting or deadline",
+      "description": "Edit any Internal or External meeting or deadline by id. A deadline stays on one all-day date (send startsAt and endsAt, the next day, together); to give it a time or a repeat, also send kind \"meeting\". Locked items must be changed through their source workflow. A changed `rrule` follows the same rules as orgcal_create; tentative meetings cannot recur. An update that omits sendInvites turns invitation emails off. For a recurring meeting, new startsAt/endsAt times apply on the original series date (orgcal_list gives it as seriesStartsAt/seriesEndsAt); pass moveSeriesStart: true only to move the whole series to a new first date, which drops earlier occurrences.",
       "endpoint": "orgEventUpdate",
       "method": "PATCH",
       "path": "/api/orgcal/events/:id",
@@ -248,7 +255,7 @@
       "multipart": "",
       "response": "json",
       "annotations": {
-        "title": "Update meeting",
+        "title": "Update meeting or deadline",
         "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": true,
@@ -409,6 +416,13 @@
                   ]
                 }
               },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "meeting",
+                  "deadline"
+                ]
+              },
               "moveSeriesStart": {
                 "type": "boolean"
               }
@@ -425,8 +439,8 @@
     },
     {
       "name": "orgcal_delete",
-      "title": "Delete meeting",
-      "description": "Delete an Internal or External meeting. Locked calendars cannot be changed here.",
+      "title": "Delete meeting or deadline",
+      "description": "Delete an Internal or External meeting or deadline. Locked calendars cannot be changed here.",
       "endpoint": "orgEventDelete",
       "method": "DELETE",
       "path": "/api/orgcal/events/:id",
@@ -436,7 +450,7 @@
       "multipart": "",
       "response": "json",
       "annotations": {
-        "title": "Delete meeting",
+        "title": "Delete meeting or deadline",
         "readOnlyHint": false,
         "destructiveHint": true,
         "idempotentHint": false,

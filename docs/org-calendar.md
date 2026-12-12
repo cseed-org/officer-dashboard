@@ -76,6 +76,12 @@ deleted source events are removed. See [programs](programs.md) for recurring sou
 Changing a fixed source event back to tentative keeps it on the Events calendar as an all-day
 `[Tentative]` entry without guests; setting a fixed date again invites them again.
 
+Each manual item has a `kind`: `meeting` (the default) or `deadline`, a task due on one day.
+A deadline is a single all-day date (`startsAt` YYYY-MM-DD, `endsAt` the next day, never a
+tentative range and never an `rrule`); anything else is a 400. Google receives it as an ordinary
+all-day event. If someone moves its Google copy to a time or across several days, or makes it
+repeat, the next pull makes it a meeting.
+
 Writes save their projection and outbox in one SQLite transaction. Failures retain jobs with
 exponential backoff from one minute to one hour. Startup/hourly retry resumes jobs;
 deterministic Google IDs prevent duplicate inserts. ID/etag metadata identifies later
@@ -178,8 +184,8 @@ viewer's time zone (Settings), weeks starting on Monday.
 The look is "Ink and Paper": hairline grid lines, quiet headers, no frame around the grid, and
 items as a soft tint of their calendar's hue with a coloured dot and dark text.
 
-- **Top bar:** the month as the title, Today, ‹ ›, the **Week / Month / Agenda** segmented
-  control and **New**. Week is the default. The last view chosen is kept
+- **Top bar:** the month as the title, Today, ‹ ›, the **Week / Month / Agenda** pill
+  and **Create**. Week is the default (Agenda on phones). The last view chosen is kept
   in this browser (`localStorage` `cseed-orgcal-view`); a `?view=` link still wins. The period
   lives in the URL (`?view=week&w=2027-03-08`, `?view=month&m=2027-03`), so links and Back work.
   A link to one item (`?id=`, as in Google event descriptions) moves to that item's week or month.
@@ -194,7 +200,7 @@ items as a soft tint of their calendar's hue with a coloured dot and dark text.
   sync state is a line at the foot of the panel.
 - **Folding the panel:** its collapse button folds it to a thin floating rail. The rail keeps a
   button to open it again, a date picker, **My meetings only** and one colour circle per calendar, so what shows can still change. The state is kept in this browser
-  (`cseed-orgcal-rail`). Below 1100px wide the panel starts folded.
+  (`cseed-orgcal-rail`). The rail runs to the bottom of the window. Below 1100px wide the panel starts folded.
 - **Week:** the whole day, 0:00 to 24:00, in a pane that shows about twelve hours and scrolls
   under sticky date headers and the all-day band (all-day meetings and tentative ranges, dashed,
   "Tentative ·"). Each header is a small weekday over a big number; today's is in a disc. The
@@ -206,17 +212,26 @@ items as a soft tint of their calendar's hue with a coloured dot and dark text.
   across each week row. **Agenda:** a day strip with dots on busy days over the week's
   items, day by day (start and end on the left, the place under the title); picking a day
   scrolls to it.
-- **Phone:** always the agenda, under one header row (filter, Today, **+**). Swipe the day strip
-  (or use ‹ ›) for another week. The panel opens as a bottom sheet from the filter button.
+- **Phone:** two header rows: the month, Today and **+**, then the view pill, ‹ › and the
+  **Calendars** button, which opens the panel as a bottom sheet. It opens on the **Agenda**; swipe
+  the day strip for another week. **Week** shows three days at a time beside fixed hours, opens on
+  the picked day (or today) and scrolls sideways. **Month** (`MonthPhone`) shows a dot per item,
+  up to three a day, and lists the picked day's items under the grid; swipe it for another month,
+  and **+** starts on the picked day.
 - **Create:** click an empty week slot for an hour, drag down a day for any length (30-minute
-  steps), click a month day, or press **New**. Each opens the same small draft card beside the
+  steps), click a month day, or press **Create** and pick **Event**. Each opens the same small draft card beside the
   draft block: a large title, then rows of chips for date and time, repeat and all day, the
   calendar, guests (**Add guests or a subteam**: subteams, officers from `/api/lookups` and typed
   emails), the place, notes (the rich text description) and **Email invitations** (on by default). **More options**
   holds **No set date yet** and reminders. The editor closes only from Close, Cancel or Save, so
   Esc or a stray click never loses what was typed. Slot
-  clicks and drags are pointer only; keyboard users press **New** or a month day's number (a
+  clicks and drags are pointer only; keyboard users press **Create** or a month day's number (a
   button named "New meeting on <date>"). `?new=` carries the draft (`2027-03-10T14:00-15:30`).
+- **Deadline / task:** **Create** → **Deadline / task** (`?new=1&kind=deadline`) opens a smaller
+  card: what is due, one **Due** date, the calendar and notes, with reminders under **More
+  options**. It has no guests or emails; a deadline given people through the API or Google lists
+  them, so they can be removed. It shows on its day with a flag in place of the dot, reads
+  "Due" in the agenda and its card, and has no answer buttons.
 - **Open an item:** a compact card beside it (Google Calendar style), or a bottom sheet on a
   phone. No side drawer. It shows the title, time and repeat, calendar, location, the start of the
   description, the guests with their answers, and icon buttons: Edit and Delete (Internal and
@@ -263,13 +278,13 @@ no org account) and checks the real status loads. Screenshots:
 `docs/evidence/org-calendar/settings-org-google-*.png`.
 
 Code: `web/src/pages/calendar.astro` → `ui/pages/CalendarPage.tsx` → `ui/views/calendar/*`
-(`CalendarView`, `CalendarPanel`, `WeekGrid`, `MonthGrid`, `AgendaView`, `ItemCard`, `MeetingForm`,
+(`CalendarView`, `CalendarPanel`, `WeekGrid`, `MonthGrid`, `MonthPhone`, `AgendaView`, `ItemCard`, `MeetingForm`,
 `MiniMonth`), the card shell `ui/components/calendar/AnchoredCard.tsx`, styles in
 `styles/org-calendar.css`, and pure helpers in `lib/orgcal.ts` and `ui/components/calendar/layout.ts`
 (`cascade`, span clipping, bucketing). The Events page keeps its own `MonthView`/`WeekView` and
 `styles/calendar.css`. Tests: `web/tests/calendar.spec.ts` (phone, tablet, desktop) and the "org
-calendar" cases in `tests/unit.spec.ts`. Screenshots: `docs/evidence/org-calendar/` and
-`docs/evidence/calendar-redesign/`.
+calendar" cases in `tests/unit.spec.ts`. Screenshots: `docs/evidence/org-calendar/`,
+`docs/evidence/calendar-redesign/` and `docs/evidence/calendar-polish/`.
 
 ## Retired personal sync
 

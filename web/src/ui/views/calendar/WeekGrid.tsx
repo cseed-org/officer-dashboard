@@ -3,6 +3,7 @@ import { dayNumber, minuteRange, pacificParts, pacificToday, timeRange, weekDays
 import { effectiveTimezone } from '../../../lib/timezone';
 import { zoneAbbr, zoneName } from '../../../lib/orgcal';
 import { cascade, clipSpan, hueStyle, isSpan, overlapLanes, weekOpensAt, type CalEntry, type TimedSlot } from '../../components/calendar/layout';
+import { Icon } from '../../components/Icon';
 
 /** 13 → "1 PM". */
 export const hourLabel = (h: number) => `${h % 12 === 0 ? 12 : h % 12} ${h < 12 || h === 24 ? 'AM' : 'PM'}`;
@@ -12,7 +13,18 @@ export const clockParam = (min: number) => `${pad(Math.floor(min / 60))}:${pad(m
 /** The draft block a new meeting shows while its card is open: a day and [start, end) minutes. */
 export type DraftSlot = { date: string; start: number; end: number };
 
-export const entryMods = (e: CalEntry) => `${e.draft ? ' is-draft' : ''}${e.tentative ? ' is-tentative' : ''}${e.overlay ? ' is-overlay' : ''}${e.locked ? ' is-locked' : ''}`;
+export const entryMods = (e: CalEntry) => `${e.draft ? ' is-draft' : ''}${e.tentative ? ' is-tentative' : ''}${e.overlay ? ' is-overlay' : ''}${e.locked ? ' is-locked' : ''}${e.deadline ? ' is-deadline' : ''}`;
+
+/** The item's mark before its title: the calendar's dot, or a flag for a deadline. */
+export function Mark({ entry }: { entry: CalEntry }) {
+  return entry.deadline ? (
+    <span class="oc-flag" aria-hidden="true">
+      <Icon name="flag" size={11} stroke={2.25} />
+    </span>
+  ) : (
+    <i class="oc-dot" aria-hidden="true" />
+  );
+}
 
 /**
  * Week (Ink and Paper): hairline hours, centred day headers, an all-day band, and timed blocks.
@@ -20,7 +32,7 @@ export const entryMods = (e: CalEntry) => `${e.draft ? ' is-draft' : ''}${e.tent
  * the now line, or the week's earliest start (8 AM at the latest). Overlapping blocks cascade:
  * each later one sits a step to the right and on top, with a page-coloured edge, so every title
  * stays readable. Click a slot for an hour-long draft, or drag down a column for any length
- * (30-minute steps).
+ * (30-minute steps). Phones show three days at a time and scroll sideways beside the hours.
  */
 export function WeekGrid({
   monday,
@@ -29,6 +41,7 @@ export function WeekGrid({
   onCreate,
   draft,
   selected,
+  day,
   home = 0,
 }: {
   monday: string;
@@ -38,6 +51,8 @@ export function WeekGrid({
   draft: DraftSlot | null;
   /** The entry whose card is open (outlined). */
   selected: string | null;
+  /** The day to open on where the pane is narrower than the week (phones show three days). */
+  day: string;
   /** Bumped by Today: scroll back to the now line even when the week stays the same. */
   home?: number;
 }) {
@@ -123,12 +138,26 @@ export function WeekGrid({
     return () => ro.disconnect();
   }, [spans.length]);
   useLayoutEffect(place, [slot, spans.length]);
+  // Phones: all-day titles follow the sideways scroll (--sx), so a range begun earlier keeps its name.
+  const follow = () => {
+    const el = scroller.current;
+    const x = `${el?.scrollLeft ?? 0}px`;
+    if (el && el.style.getPropertyValue('--sx') !== x) el.style.setProperty('--sx', x);
+  };
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    const col = el?.querySelector<HTMLElement>(`.oc-col[data-date="${day}"]`);
+    const gutter = el?.querySelector<HTMLElement>('.oc-wk-gut');
+    if (!el || !col || !gutter || el.scrollWidth <= el.clientWidth) return;
+    el.scrollLeft += col.getBoundingClientRect().left - gutter.getBoundingClientRect().right;
+    follow();
+  }, [monday, day, home]);
 
   const live = drag ? { date: drag.date, start: first * 60 + Math.min(drag.a, drag.b) * 30, end: first * 60 + (Math.max(drag.a, drag.b) + 1) * 30 } : draft;
 
   return (
     <section class="oc-wk" aria-label={`Week of ${weekLabel(monday)}`} style={{ '--rows': rows, '--slot': `${slot}px` } as Record<string, string | number>}>
-      <div class="oc-wk-scroll" ref={scroller} tabIndex={0} role="region" aria-label="Hours, midnight to midnight" onWheel={release} onTouchStart={release} onKeyDown={release} onPointerDown={release}>
+      <div class="oc-wk-scroll" ref={scroller} tabIndex={0} role="region" aria-label="Hours, midnight to midnight" onScroll={follow} onWheel={release} onTouchStart={release} onKeyDown={release} onPointerDown={release}>
         <div class="oc-wk-head">
           <div class="oc-wk-corner" aria-hidden="true" title={zoneName(tz)} data-zone>
             {zoneAbbr(tz)}
@@ -147,17 +176,20 @@ export function WeekGrid({
                   <button
                     type="button"
                     class={`oc-ad${entryMods(e)}${selected === e.id ? ' is-selected' : ''}`}
-                    style={{ ...hueStyle(e.hue), gridColumn: `${clip.start + 1} / span ${clip.len}`, gridRow: band[i]!.lane + 1 }}
+                    style={{ ...hueStyle(e.hue), gridColumn: `${clip.start + 1} / span ${clip.len}`, gridRow: band[i]!.lane + 1, '--col': clip.start } as Record<string, string | number>}
                     key={e.id}
                     data-cal-event={e.id}
                     data-tentative-range={e.tentative || undefined}
                     data-locked={e.locked || undefined}
                     onClick={() => onOpen(e)}
                   >
-                    <i class="oc-dot" aria-hidden="true" />
-                    {e.tentative && <span class="oc-tag">Tentative · </span>}
-                    {e.title}
-                    {e.locked && <span class="visually-hidden"> (read-only)</span>}
+                    <span class="oc-ad-t">
+                      <Mark entry={e} />
+                      {e.tentative && <span class="oc-tag">Tentative · </span>}
+                      {e.title}
+                      {e.deadline && <span class="visually-hidden"> · Due</span>}
+                      {e.locked && <span class="visually-hidden"> (read-only)</span>}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -226,7 +258,7 @@ export function WeekGrid({
                   return (
                     <button
                       type="button"
-                      class={`oc-ev${entryMods(s.entry)}${short ? ' is-short' : ''}${covered ? ' is-covered' : ''}${selected === s.entry.id ? ' is-selected' : ''}`}
+                      class={`oc-ev${entryMods(s.entry)}${short ? ' is-short' : s.len <= 2 ? ' is-hour' : ''}${covered ? ' is-covered' : ''}${selected === s.entry.id ? ' is-selected' : ''}`}
                       style={{ ...hueStyle(s.entry.hue), '--start': s.start, '--len': s.len, '--layer': Math.min(layer.depth, 4), '--z': layer.z } as Record<string, string | number>}
                       key={s.entry.id}
                       data-cal-event={s.entry.id}
@@ -235,7 +267,7 @@ export function WeekGrid({
                       onClick={() => onOpen(s.entry)}
                     >
                       <span class="oc-ev-t">
-                        <i class="oc-dot" aria-hidden="true" />
+                        <Mark entry={s.entry} />
                         {s.entry.title}
                         {s.entry.note ?? ''}
                         {s.entry.locked && <span class="visually-hidden"> (read-only)</span>}

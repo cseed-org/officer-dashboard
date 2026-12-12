@@ -288,6 +288,9 @@ func validateOrgEvent(e *store.OrgEvent, checkRecurrence bool) error {
 			return badRequest("A tentative meeting cannot recur; send rrule:null with the tentative range")
 		}
 	}
+	if err := validateOrgKind(e); err != nil {
+		return err
+	}
 	if e.RRule != nil && checkRecurrence {
 		if err := validateOrgRecurrence(*e.RRule, e); err != nil {
 			return err
@@ -302,6 +305,31 @@ func validateOrgEvent(e *store.OrgEvent, checkRecurrence bool) error {
 	for _, v := range e.Reminders {
 		if (v.Method != "email" && v.Method != "popup") || v.Minutes < 0 || v.Minutes > 40320 {
 			return badRequest("Invalid reminder")
+		}
+	}
+	return nil
+}
+
+// validateOrgKind: a meeting (the default), or a deadline: a task due on one all-day date,
+// startsAt YYYY-MM-DD with endsAt the next day. A deadline is never a tentative range and never
+// repeats.
+func validateOrgKind(e *store.OrgEvent) error {
+	if e.Kind == "" {
+		e.Kind = "meeting"
+	}
+	if e.Kind != "meeting" && e.Kind != "deadline" {
+		return badRequest("kind is meeting or deadline")
+	}
+	if e.Kind == "deadline" {
+		if e.RRule != nil {
+			return badRequest("A deadline cannot repeat; send rrule:null, or kind:meeting")
+		}
+		if e.StartsAt == nil || e.EndsAt == nil || !e.AllDay {
+			return badRequest("A deadline is due on one date: set startsAt (YYYY-MM-DD) and endsAt the next day")
+		}
+		day, err := time.Parse("2006-01-02", *e.StartsAt)
+		if err != nil || *e.EndsAt != day.AddDate(0, 0, 1).Format("2006-01-02") {
+			return badRequest("A deadline is due on one date: set startsAt (YYYY-MM-DD) and endsAt the next day")
 		}
 	}
 	return nil
@@ -349,7 +377,7 @@ func (c *Ctx) orgEventWrite() error {
 		return badRequest("Expected JSON object")
 	}
 	allowed := map[string]bool{}
-	for _, k := range []string{"calendarKey", "title", "description", "location", "startsAt", "endsAt", "allDay", "tentativeFrom", "tentativeTo", "rrule", "reminders", "sendInvites", "invitees", "moveSeriesStart"} {
+	for _, k := range []string{"calendarKey", "title", "description", "location", "startsAt", "endsAt", "allDay", "tentativeFrom", "tentativeTo", "rrule", "reminders", "sendInvites", "invitees", "kind", "moveSeriesStart"} {
 		allowed[k] = true
 	}
 	for k := range fields {

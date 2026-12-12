@@ -15,7 +15,7 @@ import { byDay, cascade, clipSpan, entryDays, hourRange, overlapLanes, weekOpens
 import { buildRepeat, canRSVP, occurrenceKey, orgEntry, overlayEntry, overlayGroups, overlayTitle, parseRepeat, periodFromParams, periodParams, pickView, prefill, readToggles, stepView, viewRange } from '../src/lib/orgcal';
 import type { OrgCalendarEvent } from '../src/lib/contracts';
 import { orgDateOf } from '../src/lib/orgcal';
-import { draftOf, meetingBody } from '../src/ui/views/calendar/meeting';
+import { check, draftOf, meetingBody } from '../src/ui/views/calendar/meeting';
 
 /** Pure-function tests (no browser); run once, in the desktop project. */
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'unit tests run once'));
@@ -410,7 +410,7 @@ const orgEvent = (over: Partial<OrgCalendarEvent>): OrgCalendarEvent => ({
   id: 'm1', calendarKey: 'internal', title: 'Sync', description: '', location: '', startsAt: '2027-03-10T10:00:00-08:00', endsAt: '2027-03-10T11:00:00-08:00',
   allDay: false, tentativeFrom: null, tentativeTo: null, rrule: null, seriesStartsAt: null, seriesEndsAt: null, reminders: [], sendInvites: false, invitees: [], sourceKind: 'manual', sourceId: null, sourceHref: null,
   googleEventId: null, googleEtag: null, createdBy: null, updatedBy: null, createdAt: 0, updatedAt: 0,
-  origin: 'dashboard', organizerEmail: null, guestsCanInvite: false, attendees: [], myStatus: null, ...over,
+  origin: 'dashboard', organizerEmail: null, guestsCanInvite: false, attendees: [], myStatus: null, kind: 'meeting', ...over,
 });
 
 test('org calendar: RSVP buttons only where the server accepts an answer', () => {
@@ -611,9 +611,26 @@ test('org calendar: an edit sends calendarKey only when the meeting moves calend
   expect(readToggles(null).mine).toBe(false);
 });
 
+test('org calendar: a deadline is one all-day date with no reminder and no invites by default', () => {
+  const fresh = draftOf(null, '2027-03-12', 'internal', 'deadline');
+  expect(fresh).toMatchObject({ kind: 'deadline', allDay: true, date: '2027-03-12', reminders: [], sendInvites: false });
+  expect(check({ ...fresh, title: '' })).toEqual({ title: 'Say what is due.' });
+  expect(meetingBody({ ...fresh, title: 'Grant report' }, null, null)).toMatchObject({ kind: 'deadline', startsAt: '2027-03-12', endsAt: '2027-03-13', allDay: true, rrule: null });
+  // A meeting's body never names its kind, so the server's default holds.
+  expect(meetingBody({ ...draftOf(null, '1', 'internal'), title: 'Sync' }, null, null)).not.toHaveProperty('kind');
+  // Editing one moves its single day and keeps the kind out of the patch.
+  const due = orgEvent({ kind: 'deadline', startsAt: '2027-03-12', endsAt: '2027-03-13', allDay: true });
+  const base = draftOf(due, '1', 'internal');
+  expect(base.kind).toBe('deadline');
+  expect(meetingBody({ ...base, date: '2027-03-15' }, due, base)).toEqual({ startsAt: '2027-03-15', endsAt: '2027-03-16', allDay: true, tentativeFrom: null, tentativeTo: null });
+  // On the grid it is a day item with a flag and a "Due" line.
+  expect(orgEntry(due, 'blue', 'Internal Meetings')).toMatchObject({ deadline: true, from: '2027-03-12', to: '2027-03-12', agendaWhen: 'Due · Mar 12' });
+});
+
 test('org calendar: the remembered view and the overlap cascade', () => {
   // The URL wins, then the person's last choice, then Week.
   expect(pickView(null, null)).toBe('week');
+  expect(pickView(null, null, 'agenda')).toBe('agenda'); // phones
   expect(pickView(null, 'month')).toBe('month');
   expect(pickView('agenda', 'month')).toBe('agenda');
   expect(pickView('bogus', 'nonsense')).toBe('week');

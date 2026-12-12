@@ -39,16 +39,22 @@ import { Icon } from '../../components/Icon';
 import { ErrorState, errorMessage, Loading, Notice } from '../../components/states';
 import { AgendaView, stripDay } from './AgendaView';
 import { CalendarPanel } from './CalendarPanel';
+import { CreateMenu } from './CreateMenu';
 import { ItemCard } from './ItemCard';
 import { MeetingForm } from './MeetingForm';
+import type { ItemKind } from './meeting';
 import { MonthGrid } from './MonthGrid';
+import { MonthPhone } from './MonthPhone';
+import { ViewSwitch } from './ViewSwitch';
 import { clockParam, WeekGrid, type DraftSlot } from './WeekGrid';
 
 /** Every card parameter; opening one closes the others. */
-const PANELS = { id: null, at: null, edit: null, new: null, delete: null } as const;
+const PANELS = { id: null, at: null, edit: null, new: null, kind: null, delete: null } as const;
 const VIEW_LABEL: Record<View, string> = { week: 'Week', month: 'Month', agenda: 'Agenda' };
 /** Below this width the panel starts folded to its rail. */
 const NARROW_PANEL = '(max-width: 1099px)';
+/** The calendar's scrolling panes: thin scrollbars that show on hover or while scrolling. */
+const SCROLLERS = '.oc-wk-scroll, .oc-wk-ad, .oc-mo-grid, .oc-ag-list, .oc-panel-body';
 
 type Item = { kind: 'org'; event: OrgCalendarEvent; calendar: OrgCalendar } | { kind: 'feed'; items: CalendarFeedItem[]; source: CalendarFeedSource | undefined; hue?: string };
 
@@ -59,16 +65,16 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   const search = useSearch();
   const narrow = useNarrow();
   const [savedView, setSavedView] = useState(() => loadView());
-  const view = pickView(search.get('view'), savedView);
-  // Phones always get the agenda with its day strip; the period is a week.
-  const shown: View = narrow ? 'agenda' : view;
-  const period: 'month' | 'week' = shown === 'month' ? 'month' : 'week';
+  // Phones open on the agenda until the person picks another view.
+  const view = pickView(search.get('view'), savedView, narrow ? 'agenda' : 'week');
+  const period: 'month' | 'week' = view === 'month' ? 'month' : 'week';
   const today = pacificToday();
   const { month, monday } = periodFromParams(search.get('m'), search.get('w'), today);
   const openId = search.get('id');
   const openAt = search.get('at');
   const editId = search.get('edit');
   const newParam = search.get('new');
+  const newKind: ItemKind = search.get('kind') === 'deadline' ? 'deadline' : 'meeting';
   const deleteId = search.get('delete');
 
   const [toggles, setToggles] = useState<Toggles>(() => loadToggles());
@@ -94,10 +100,26 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`#orgcal-panel ${f ? '.oc-rail' : '.oc-panel-body'} [data-panel-toggle]`)?.focus());
   };
   const [sheet, setSheet] = useState(false);
+  // A pane's scrollbar shows while it scrolls, then fades (org-calendar.css keeps it while hovered).
+  useEffect(() => {
+    const timers = new WeakMap<HTMLElement, number>();
+    const onScroll = (ev: Event) => {
+      const el = ev.target;
+      if (!(el instanceof HTMLElement) || !el.matches(SCROLLERS) || !el.closest('.orgcal')) return;
+      el.dataset.scrolling = 'true';
+      clearTimeout(timers.get(el));
+      timers.set(el, window.setTimeout(() => delete el.dataset.scrolling, 900));
+    };
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    return () => document.removeEventListener('scroll', onScroll, { capture: true });
+  }, []);
   // Today also brings the week back to the now line.
   const [home, setHome] = useState(0);
   const [day, setDay] = useState(() => stripDay(monday, today));
-  useEffect(() => setDay(stripDay(monday, today)), [monday]);
+  // Another week starts on today or its Monday, unless the day picked is already in it.
+  useEffect(() => setDay((d) => (d >= monday && d <= addDays(monday, 6) ? d : stripDay(monday, today))), [monday]);
+  // The phone's month lists one day: the one picked, else today, else the 1st.
+  const monthDay = monthOf(day) === month ? day : monthOf(today) === month ? today : `${month}-01`;
 
   const range = viewRange(period, month, monday);
   const cals = useApi('orgCalendars');
@@ -183,10 +205,10 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
 
   // The draft block a new meeting shows in the week.
   const draft: DraftSlot | null = useMemo(() => {
-    if (!creating) return null;
+    if (!creating || newKind === 'deadline') return null;
     const p = prefill(newParam!);
     return { date: p.date, start: toMinutes(p.start), end: toMinutes(p.end) };
-  }, [creating, newParam]);
+  }, [creating, newParam, newKind]);
 
   const open = (en: CalEntry) => {
     const it = items.get(en.id);
@@ -197,6 +219,8 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   const go = (p: { m: string; w: string }) => setParams(periodParams(p, today), { replace: true });
   const reload = () => events.reload();
   const pickViewTab = (v: View) => {
+    // Leaving the phone's month: the other views open on the day it shows as picked.
+    if (narrow && view === 'month') setDay(monthDay);
     saveView(v);
     setSavedView(v);
     setParams({ view: v }, { replace: true });
@@ -211,7 +235,18 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   // The days the grid draws: the month's own days, or the week. The read has a day of margin.
   const inPeriod = (d: string) => (period === 'week' ? d >= monday && d < addDays(monday, 7) : monthOf(d) === month);
   const defaultKey = toggles.internal || !toggles.external ? 'internal' : 'external';
-  const newMeeting = () => setParams({ ...PANELS, new: 1 });
+  // The phone's month has no cells to tap for a new item, so Create starts on the day picked.
+  const create = (kind: ItemKind) => setParams({ ...PANELS, new: narrow && view === 'month' ? monthDay : 1, kind: kind === 'deadline' ? kind : null });
+  const pickDay = (d: string) => {
+    go({ m: monthOf(d), w: mondayOf(d) });
+    setDay(d);
+  };
+  // ‹ and ›. Stepping the phone's month picks today or the 1st, so the day it lists is the day picked.
+  const step = (n: number) => {
+    const to = stepView(period, month, monday, n);
+    if (narrow && view === 'month') pickDay(to.m === monthOf(today) ? today : `${to.m}-01`);
+    else go(to);
+  };
 
   const syncLine = sync && (!sync.connected || sync.problem)
     ? {
@@ -243,7 +278,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   const nothing = events.status === 'ready' && !entries.some((en) => entryDays(en).some(inPeriod));
 
   return (
-    <div class="orgcal" data-view={shown} data-folded={folded ? 'true' : undefined}>
+    <div class="orgcal" data-view={view} data-folded={folded ? 'true' : undefined}>
       <h1 class="visually-hidden">Calendar</h1>
       <header class="oc-tb">
         <div class="oc-tb-title">
@@ -259,33 +294,25 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
             type="button"
             class="oc-tbtn"
             onClick={() => {
-              go({ m: monthOf(today), w: mondayOf(today) });
+              pickDay(today);
               setHome((n) => n + 1);
             }}
           >
             Today
           </button>
-          <button type="button" class="oc-ibtn oc-tb-step" aria-label={`Previous ${period}`} onClick={() => go(stepView(period, month, monday, -1))}>
+          <button type="button" class="oc-ibtn oc-tb-step" aria-label={`Previous ${period}`} onClick={() => step(-1)}>
             <Icon name="chevronLeft" size={16} />
           </button>
-          <button type="button" class="oc-ibtn oc-tb-step" aria-label={`Next ${period}`} onClick={() => go(stepView(period, month, monday, 1))}>
+          <button type="button" class="oc-ibtn oc-tb-step" aria-label={`Next ${period}`} onClick={() => step(1)}>
             <Icon name="chevronRight" size={16} />
           </button>
         </div>
         <div class="oc-tb-end">
-          <div class="oc-tabs" role="group" aria-label="Calendar view">
-            {VIEWS.map((v) => (
-              <button type="button" class="oc-tab" key={v} aria-pressed={view === v} onClick={() => pickViewTab(v)}>
-                {VIEW_LABEL[v]}
-              </button>
-            ))}
-          </div>
-          <button type="button" class="oc-ibtn oc-sheet-btn" aria-label="Calendars" aria-expanded={sheet} aria-controls="orgcal-panel-body" onClick={() => setSheet(true)}>
+          <ViewSwitch views={VIEWS} value={view} labels={VIEW_LABEL} onPick={pickViewTab} />
+          <button type="button" class="oc-ibtn oc-sheet-btn" aria-label="Calendars" title="Calendars" aria-expanded={sheet} aria-controls="orgcal-panel-body" onClick={() => setSheet(true)}>
             <Icon name="sliders" size={18} />
           </button>
-          <button type="button" class="btn btn--primary oc-new" id="orgcal-new" onClick={newMeeting}>
-            <Icon name="plus" size={16} /> <span class="oc-new-l">New</span>
-          </button>
+          <CreateMenu onPick={create} />
         </div>
       </header>
 
@@ -294,8 +321,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
           month={month}
           inView={inView}
           onPick={(d) => {
-            go({ m: monthOf(d), w: mondayOf(d) });
-            setDay(d);
+            pickDay(d);
             setSheet(false);
           }}
           toggles={toggles}
@@ -317,7 +343,7 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
             <p class="oc-empty" data-state="empty">
               Nothing on the calendar for {label}.{' '}
               {CAL_KEYS.some((k) => !toggles[k]) ? 'Some calendars are hidden; turn them on in the panel to see more. ' : ''}
-              <button type="button" class="linkish" onClick={newMeeting}>
+              <button type="button" class="linkish" onClick={() => create('meeting')}>
                 Create a meeting
               </button>
             </p>
@@ -326,7 +352,9 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
             <ErrorState error={events.error} onRetry={reload} />
           ) : events.status === 'loading' ? (
             <Loading label="Loading the calendar" rows={6} />
-          ) : shown === 'month' ? (
+          ) : view === 'month' && narrow ? (
+            <MonthPhone month={month} entries={entries} onOpen={open} onStep={step} day={monthDay} onDay={pickDay} selected={selectedId} />
+          ) : view === 'month' ? (
             <MonthGrid
               month={month}
               entries={entries}
@@ -337,8 +365,8 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
               draftDate={creating ? (draft?.date ?? null) : null}
               selected={selectedId}
             />
-          ) : shown === 'week' ? (
-            <WeekGrid monday={monday} entries={entries} onOpen={open} onCreate={(d, s, e) => setParams({ ...PANELS, new: `${d}T${clockParam(s)}-${clockParam(e)}` })} draft={draft} selected={selectedId} home={home} />
+          ) : view === 'week' ? (
+            <WeekGrid monday={monday} entries={entries} onOpen={open} onCreate={(d, s, e) => setParams({ ...PANELS, new: `${d}T${clockParam(s)}-${clockParam(e)}` })} draft={draft} selected={selectedId} day={day} home={home} />
           ) : (
             <AgendaView
               monday={monday}
@@ -388,24 +416,25 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
           className="oc-pop--editor"
           outsideClose={false}
           anchor={() => (editing ? byAttr('data-cal-event', openAt) : (document.querySelector<HTMLElement>('[data-draft]') ?? byAttr('data-date', draft?.date)?.closest<HTMLElement>('.oc-md') ?? null)) ?? document.getElementById('orgcal-new')}
-          onClose={() => setParams({ new: null, edit: null, at: null })}
-          watch={`${newParam}~${editId}~${events.status}`}
+          onClose={() => setParams({ new: null, kind: null, edit: null, at: null })}
+          watch={`${newParam}~${newKind}~${editId}~${events.status}`}
         >
           <div class="oc-ed-head">
             <h2 id="orgcal-editor-title" tabIndex={-1} data-pop-title>
-              {editing ? 'Edit meeting' : 'New meeting'}
+              {editing ? (editing.kind === 'deadline' ? 'Edit deadline' : 'Edit meeting') : newKind === 'deadline' ? 'New deadline' : 'New meeting'}
             </h2>
-            <button type="button" class="oc-ibtn" aria-label="Close" title="Close" onClick={() => setParams({ new: null, edit: null, at: null })}>
+            <button type="button" class="oc-ibtn" aria-label="Close" title="Close" onClick={() => setParams({ new: null, kind: null, edit: null, at: null })}>
               <Icon name="close" size={16} />
             </button>
           </div>
           <MeetingForm
-            key={editing ? `edit~${editing.id}` : `new~${newParam}`}
+            key={editing ? `edit~${editing.id}` : `new~${newParam}~${newKind}`}
             event={editing}
             newParam={newParam ?? '1'}
+            kind={newKind}
             calendars={calendars}
             defaultKey={defaultKey}
-            onCancel={() => setParams({ new: null, edit: null, at: null })}
+            onCancel={() => setParams({ new: null, kind: null, edit: null, at: null })}
             onDelete={(e) => setParams({ ...PANELS, delete: e.id })}
             onSaved={(e, created) => {
               setParams({ ...PANELS }, { replace: true });
@@ -416,10 +445,11 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
         </AnchoredCard>
       )}
 
-      <Drawer id="orgcal-delete" kind="dialog" open={!!deleting} onClose={() => deleteId && setParams({ delete: null })} title="Delete meeting?">
+      <Drawer id="orgcal-delete" kind="dialog" open={!!deleting} onClose={() => deleteId && setParams({ delete: null })} title={deleting?.kind === 'deadline' ? 'Delete deadline?' : 'Delete meeting?'}>
         {deleting && (
           <ConfirmDelete
             event={deleting}
+            inGoogle={!!sync?.connected}
             onCancel={() => setParams({ delete: null })}
             onDone={() => {
               setParams({ ...PANELS }, { replace: true });
@@ -434,14 +464,18 @@ export default function CalendarView({ me }: { me: CurrentUser }) {
   );
 }
 
-function ConfirmDelete({ event, onCancel, onDone }: { event: OrgCalendarEvent; onCancel: () => void; onDone: () => void }) {
+/**
+ * `inGoogle`: Google Calendar is connected, so the server deletes the item there too. Its
+ * googleEventId can't tell: a meeting just created has none on this page until it reloads.
+ */
+function ConfirmDelete({ event, inGoogle, onCancel, onDone }: { event: OrgCalendarEvent; inGoogle: boolean; onCancel: () => void; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
     <div class="stack">
       <p>
-        “{event.title}” will be removed from the dashboard and from Google Calendar
-        {event.rrule ? ', every occurrence included' : ''}.{event.sendInvites ? ' Invitees are told it was cancelled.' : ''}
+        “{event.title}” will be removed from the dashboard{inGoogle ? ' and from Google Calendar' : ''}
+        {event.rrule ? ', every occurrence included' : ''}.{inGoogle && event.sendInvites && event.invitees.length > 0 ? ' Invitees are told it was cancelled.' : ''}
       </p>
       {error && <Notice tone="negative">{error}</Notice>}
       <div class="action-row">
@@ -462,7 +496,7 @@ function ConfirmDelete({ event, onCancel, onDone }: { event: OrgCalendarEvent; o
             }
           }}
         >
-          {busy ? 'Deleting…' : 'Delete meeting'}
+          {busy ? 'Deleting…' : event.kind === 'deadline' ? 'Delete deadline' : 'Delete meeting'}
         </button>
         <button type="button" class="btn" onClick={onCancel} disabled={busy}>
           Keep it
