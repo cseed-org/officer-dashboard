@@ -1535,7 +1535,7 @@ const ClubLink = z.string().max(2048).refine(v => { if (!v) return true; try { c
 export const ClubLinkIcon = z.union([z.enum(['', ...LINK_ICONS]), z.string().regex(/^upload:\d+$/)], 'Choose an icon from the list');
 export type ClubLinkIcon = z.infer<typeof ClubLinkIcon>;
 /** `orgName` is the organization's own name: empty until leadership sets it in organization setup. */
-export const ClubSettings = z.object({ websiteUrl: ClubLink, notionUrl: ClubLink, driveUrl: ClubLink, clubTimezone: IanaTimezone, location: z.string().trim().min(1).max(200), orgName: z.string().max(80), websiteIcon: ClubLinkIcon, notionIcon: ClubLinkIcon, driveIcon: ClubLinkIcon });
+export const ClubSettings = z.object({ websiteUrl: ClubLink, notionUrl: ClubLink, driveUrl: ClubLink, clubTimezone: IanaTimezone, location: z.string().trim().min(1).max(200), orgName: z.string().max(80), websiteIcon: ClubLinkIcon.default(''), notionIcon: ClubLinkIcon.default(''), driveIcon: ClubLinkIcon.default('') });
 export type ClubSettings = z.infer<typeof ClubSettings>;
 export const BackupSettings = z.object({
   d1Schedule: z.enum(['hourly', '6h', 'daily']),

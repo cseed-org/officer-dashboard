@@ -8,7 +8,7 @@ import './link-icon.css';
  * The icon of a club link: a built-in one in the text's colour, or the club's own picture. `children`
  * show for a link without one, and when its picture can't be loaded. Decoration: the link says its name.
  */
-export function LinkIcon({ link, icon, children }: { link: ClubLinkName; icon: string; children: ComponentChildren }) {
+export function LinkIcon({ link, icon = '', children }: { link: ClubLinkName; icon?: string; children: ComponentChildren }) {
   const src = uploadedIconUrl(link, icon);
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [src]);
