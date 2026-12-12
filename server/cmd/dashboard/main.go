@@ -141,6 +141,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 // settings is the process configuration: environment variables, overridable by flags.
 type settings struct {
 	Cloudflare                      cloudflare.Config
+	CloudflareURL                   string // CLOUDFLARE_API_URL; only a dev build uses it
 	Addr, DBPath, AppURL, StaticDir string
 	SetupDocsURL                    string
 	AppURLSet                       bool // APP_URL came from the environment or a flag
@@ -189,6 +190,7 @@ func loadSettings(fs *flag.FlagSet, args []string, getenv func(string) string) (
 		return def
 	}
 	s := settings{Cloudflare: cloudflare.FromEnv(getenv)}
+	s.CloudflareURL = env("CLOUDFLARE_API_URL", "")
 	s.SetupDocsURL = env("SETUP_DOCS_URL", "")
 	fs.StringVar(&s.Addr, "addr", env("ADDR", "127.0.0.1:8090"), "listen address (ADDR); bind beyond loopback only with APP_URL set")
 	fs.StringVar(&s.DBPath, "db", env("DB_PATH", "./data/dashboard.db"), "SQLite file (DB_PATH)")
@@ -328,6 +330,11 @@ func buildServer(s settings, db *store.DB, log *slog.Logger) (*api.Server, error
 	logAccessMode(log, s, access)
 	cfClient := cloudflare.New(s.Cloudflare)
 	cfClient.Log = log
+	if api.DevBuild && s.CloudflareURL != "" {
+		// Browser tests put a stand-in for D1 here. The release binary never reads it.
+		log.Warn("Cloudflare calls go to CLOUDFLARE_API_URL (dev build)", "url", s.CloudflareURL)
+		cfClient.BaseURL = s.CloudflareURL
+	}
 	cfg := api.Config{
 		Setup:          api.SetupConfig{BootstrapOwner: s.BootstrapDirector != "", DiscordWebhook: s.WebhookURL != "", DocsURL: s.SetupDocsURL},
 		Access:         access,
