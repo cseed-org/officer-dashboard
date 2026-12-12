@@ -176,6 +176,8 @@ test('delivered history does not overwrite a newer board reload', async ({ page 
   await expect.poll(() => boardLoads).toBeGreaterThan(1);
   await expect(page.locator('[data-request="perf-fresh"]')).toBeVisible();
   releaseHistory();
+  // Phones show one lane at a time.
+  if (test.info().project.name === 'phone') await page.locator('.board-tabs [data-lane="done"]').click();
   await expect(page.locator('[data-request="perf-late-history"]')).toBeVisible();
   await expect(page.locator('[data-request="perf-fresh"]')).toHaveCount(1);
 });

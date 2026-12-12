@@ -139,7 +139,7 @@ test('M-016: invite and support failures show retry, never false empty data or D
 test('M-017: request pagination appends 101 rows and labels partial money as shown', async ({ page }) => {
   const sample = data['/api/requests'].items[0]; const rows = Array.from({ length: 101 }, (_, i) => ({ ...sample, id: `r-${i}`, number: `2027-${i}`, title: `Purchase ${i}` }));
   await page.route('**/api/requests?*', (r) => json(r, { items: new URL(r.request().url()).searchParams.has('cursor') ? rows.slice(100) : rows.slice(0, 100), nextCursor: new URL(r.request().url()).searchParams.has('cursor') ? null : 'second', counts: { submitted: 101 } }));
-  await mount(page, 'Finance', { me }); await expect(page.getByText(/first 100 of 101 requests.*shown/)).toBeVisible();
+  await mount(page, 'Finance', { me }); await expect(page.getByText(/First 100 of 101 requests.*shown/)).toBeVisible();
   await page.getByRole('button', { name: 'Show more', exact: true }).click(); await expect(page.getByText('Purchase 100', { exact: true })).toBeVisible(); await expect(page.getByText(/101 requests.*total/)).toBeVisible();
 });
 
@@ -262,7 +262,7 @@ test('M-061: a committed write succeeds when its contract module cannot load', a
   expect(result).toBe('saved'); expect(writes).toBe(1);
 });
 test('M-078: design comment and upload mutations share the stage-action busy state', async ({ page }) => {
-  const d = clone(design); d.request.stage = 'in-review'; d.request.permissions.canApprove = true;
+  const d = clone(design); d.request.stage = 'in-review'; d.request.permissions.canApprove = true; d.request.permissions.uploadKinds = ['review'];
   const hold = gate(); await page.route('**/api/design-requests/' + d.request.id, (r) => json(r, d));
   await page.route('**/api/design-requests/*/comments', async (r) => { await hold.promise; await json(r, d); });
   await mount(page, 'DesignDetail', { id: d.request.id, me }); await page.getByLabel('Add a comment', { exact: true }).fill('Review note'); await page.getByRole('button', { name: 'Post comment', exact: true }).click();
