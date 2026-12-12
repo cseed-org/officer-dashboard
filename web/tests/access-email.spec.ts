@@ -136,6 +136,7 @@ test('only owners switch their own: the tick box is off for a non-owner on thems
 // Re-review N3, with the owner's constraint: an install may have a single owner, so an
 // owner can always switch their own.
 test('an owner can tick the box for themself', async ({ page }) => {
+  test.skip(!ownerLoginAvailable, 'owner dev sign-in needs a local server without DEV_AUTH_KEY');
   await devLoginOwner(page);
   const me = ((await (await page.request.get('/api/me')).json()) as { user: { id: string } }).user.id;
   const section = await openManage(page, me);
@@ -157,6 +158,9 @@ test('in their own profile, an officer sees their sign-in email read-only and ca
   const school = `officer.${stamp()}@school.example`;
   await devLogin(page, 'officer');
   const me = ((await (await page.request.get('/api/me')).json()) as { user: { id: string } }).user.id;
+  // Dispose of the current page before clearing the cookie so its background requests
+  // cannot reach the server signed out during the account switch.
+  await page.goto('about:blank');
   await page.context().clearCookies();
   await devLogin(page, 'coordinator');
   const section = await openManage(page, me);
@@ -164,6 +168,7 @@ test('in their own profile, an officer sees their sign-in email read-only and ca
   await section.locator('[data-access-email-save]').click();
   await expect(section.getByRole('status')).toContainText('Saved');
 
+  await page.goto('about:blank');
   await page.context().clearCookies();
   await devLogin(page, 'officer');
   await page.goto('/settings#profile');
