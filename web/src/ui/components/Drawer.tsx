@@ -273,7 +273,7 @@ export function Drawer({
     [tools],
   );
   useEffect(() => {
-    if (!open || !guarded) return;
+    if (!open || !(guarded || held)) return;
     const onUnload = (e: BeforeUnloadEvent) => {
       if (dirty.current) e.preventDefault();
     };
@@ -297,7 +297,17 @@ export function Drawer({
       release();
       removeEventListener('beforeunload', onUnload);
     };
-  }, [open, guarded]);
+  }, [open, guarded, held]);
+  // Saving disables the button that had the focus, so Escape reaches only the page: the dialog's
+  // own handler does not hear it, and a browser closes the dialog on a second one unasked.
+  useEffect(() => {
+    if (!open || !held) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') e.preventDefault();
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [open, held]);
   useEffect(() => {
     if (!open) setAsking(null);
   }, [open]);
