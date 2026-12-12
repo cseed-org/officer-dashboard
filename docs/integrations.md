@@ -21,6 +21,32 @@ matched to checked-in guests. Bad rows are reported by physical source row and s
 Files are limited to 5 MB; JSON
 ingest is limited to 5,000 guests by contract.
 
+### Who each guest is
+
+Every guest row belongs to a member or an **attendee** (a non-member with their own event
+history). CSV import, `/api/ingest/luma` and Luma Plus share one matcher
+(`server/internal/store/people.go`):
+
+1. The email is one of a member's D1 emails, or an address an officer confirmed
+   (`member_emails`): the row is the member's.
+2. No email match, but the full name is exactly one member's (case, accents and punctuation
+   ignored): the guest counts as an attendee and the pair waits in **Members** → **Needs
+   review**. *It's them* records the address and moves the history; *Not them* is never asked
+   again.
+3. Anyone else is an attendee.
+
+When an attendee's email becomes a member's (member sync, a member edit, or *It's them*),
+their rows move to the member and the attendee is deleted in the same transaction, with an
+`attendee.merged` audit entry. Two registrations of one person at one event become one row with
+the earliest registration and any check-in. The view `person_events` has one row per person
+and event: registered, attended, hosted (dashboard host officers and, on Plus, Luma's hosts).
+
+`dryRun=true` sorts guests into members, name matches, attendees (new or known) and already
+imported. The same file uploaded to an event twice changes nothing and says who imported it
+and when. A CSV that would create an event with the title and club-zone day of one already
+here, without a shared Luma ID, is **held**: nothing is imported until an officer picks *Same
+event* or *Different event*. The ingest API is never held.
+
 The club zone applies to both Luma guests and reflection CSV timestamps. Explicit
 offsets and Z retain their instant. `/api/ingest/luma` accepts JSON with explicit
 offsets only; naive timestamps are rejected. Fiscal and accounting date boundaries

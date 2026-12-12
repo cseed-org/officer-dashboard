@@ -113,6 +113,9 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | GET | `/api/events/:id/luma/guests` | officer | — | — | `LumaGuestsResponse` (Plus) |
 | POST | `/api/events/:id/luma/guests/:guestId` | officer | — | `LumaGuestSetRequest` | `LumaGuestsResponse` (Plus) |
 | POST | `/api/events/import` | officer | — | multipart: `CsvImportFields` + `file` | `CsvImportResponse` |
+| GET | `/api/people/reviews` | officer | — | — | `PeopleReviewsResponse` |
+| POST | `/api/people/reviews/:id` | officer | — | `MatchReviewDecision` | `OkResponse` |
+| POST | `/api/people/holds/:id` | officer | — | `EventHoldDecision` | `CsvImportResponse` |
 | POST | `/api/ingest/luma` | token:ingest:luma | — | `LumaIngestRequest` | `LumaIngestResponse` |
 | GET | `/api/requests` | officer | `PurchaseRequestsListQuery` | — | `PurchaseRequestsListResponse` |
 | POST | `/api/requests` | officer | — | `PurchaseRequestCreateRequest` | `PurchaseRequestResponse` |

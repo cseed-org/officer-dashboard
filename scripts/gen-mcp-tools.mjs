@@ -29,7 +29,8 @@ const out = join(root, 'server/internal/api/mcp_tools.json');
  * never manage access or credentials), officer invites (an invite link is a sign-up
  * credential), the service-token APIs (/api/ingest, /api/agent), the builder/mentor portal
  * (/api/portal/*: portal accounts, never an officer; refused below),
- * club settings, preferences/widget layout, Cloudflare sync and the owner's connection keys
+ * answers to people reviews (who a guest is and whether an event is a duplicate are an
+ * officer's call), club settings, preferences/widget layout, Cloudflare sync and the owner's connection keys
  * (/api/settings/connections: a key is pasted by a person; the handlers refuse agents too).
  */
 const TOOLS = {
@@ -54,7 +55,8 @@ const TOOLS = {
   eventUpdate: { name: 'update_event', title: 'Update event', description: 'Change fields of an event (partial update: send only what changes). Every event needs a lead and a host team: if get_event shows no lead (hostUserId null) or no hostTeams, include hostUserId (an officer id from lookups.hosts) and hostTeamIds (team ids from lookups.subteams), or the update is refused with 400. A change of status alone (publish, cancel, complete) needs neither.' },
   eventDelete: { name: 'delete_event', title: 'Delete event', hint: 'destructive', description: 'Permanently delete an event. Ask the officer to confirm first.' },
   eventMetrics: { name: 'get_event_metrics', title: 'Event metrics', hint: 'read', description: 'Registration, check-in and reflection metrics for one event.' },
-  eventsImport: { name: 'import_event_csv', title: 'Import Luma CSV', multipart: 'csv', description: 'Import a Luma guest export or survey CSV into an event (registrations/check-ins or reflections). Pass the CSV text in `content`. Use dryRun "true" first to preview.' },
+  eventsImport: { name: 'import_event_csv', title: 'Import Luma CSV', multipart: 'csv', description: 'Import a Luma guest export or survey CSV into an event (registrations/check-ins or reflections). Pass the CSV text in `content`. Use dryRun "true" first to preview: it sorts guests into members, name matches, attendees and already imported. Status "held" means the event may already exist; an officer decides in Members → Needs review.' },
+  peopleReviews: { name: 'list_people_reviews', title: 'List people reviews', hint: 'read', description: 'What waits for an officer after guest imports: guests who may be a member (same full name, other email) and imports whose event may already exist. An officer answers them in Members → Needs review.' },
   eventDesignNeed: { name: 'set_event_design_need', title: 'Set event design need', hint: 'idempotent', description: 'Say whether an event needs design work (posters, slides…). Only the event host or a member of a team that handles design requests may mark "not needed".' },
   designRequestDraftFromEvent: { name: 'draft_design_request_for_event', title: 'Draft design request from event', hint: 'read', description: 'A design request prefilled from an event (title, due date, brief). Review it, then create it with create_design_request_for_event.' },
   designRequestCreateFromEvent: { name: 'create_design_request_for_event', title: 'Create design request for event', description: 'Create a design request linked to an event.' },

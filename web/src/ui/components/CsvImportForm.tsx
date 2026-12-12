@@ -5,15 +5,17 @@ import type { CsvImportResponse } from '../../lib/contracts';
 import { CSV_MAX_BYTES } from '../../lib/contracts';
 import { api, fieldErrors } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
-import { bytes, fmtEventDate, pacificIso, pct, plural } from '../../lib/format';
+import { bytes, fmtDate, fmtEventDate, pacificIso, pct, plural } from '../../lib/format';
 import { describe, Field } from './kit';
+import { HoldQuestion, NameMatches } from './PeopleReviews';
 import { errorMessage, Notice } from './states';
 
 type Kind = 'luma_guests' | 'reflections';
 
 /**
  * Upload a Luma guest export or the reflection survey export (POST /api/events/import).
- * "Check file" runs a dry run first so officers see row errors before anything is written.
+ * "Check file" runs a dry run first so officers see row errors, and who each guest is, before
+ * anything is written.
  */
 export function CsvImportForm({ eventId, compact, onImported }: { eventId?: string; compact?: boolean; onImported?: (r: CsvImportResponse) => void }) {
   const [kind, setKind] = useState<Kind>('luma_guests');
@@ -60,7 +62,7 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
     try {
       const r = await api('eventsImport', { body: form });
       setResult(r);
-      if (!dryRun) onImported?.(r);
+      if (r.status === 'imported') onImported?.(r);
     } catch (err) {
       setErrors(fieldErrors(err));
       setError(errorMessage(err));
@@ -145,7 +147,15 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
       </Field>
 
       {error && <Notice tone="negative">{error}</Notice>}
-      {result && <ImportResult r={result} />}
+      {result && (
+        <ImportResult
+          r={result}
+          onResolved={(r) => {
+            setResult(r);
+            if (r.status === 'imported') onImported?.(r);
+          }}
+        />
+      )}
 
       <div class="form-actions">
         <button type="button" class="btn" disabled={!!busy} onClick={() => void run(true)}>
@@ -159,34 +169,68 @@ export function CsvImportForm({ eventId, compact, onImported }: { eventId?: stri
   );
 }
 
-function ImportResult({ r }: { r: CsvImportResponse }) {
+function ImportResult({ r, onResolved }: { r: CsvImportResponse; onResolved: (r: CsvImportResponse) => void }) {
   const m = r.metrics;
+  if (r.status === 'held' && r.hold)
+    return (
+      <div class="notice notice--attention" role="status" data-import-result>
+        <HoldQuestion hold={r.hold} onResolved={onResolved} />
+        <RowErrors r={r} />
+      </div>
+    );
   return (
     <div class={`notice ${r.errors.length ? 'notice--attention' : 'notice--positive'}`} role="status" data-import-result>
-      <strong>{r.dryRun ? 'Checked — nothing saved yet. ' : 'Imported. '}</strong>
+      <strong>{r.dryRun ? 'Checked — nothing saved yet. ' : r.status === 'already_imported' ? 'Nothing changed. ' : 'Imported. '}</strong>
+      {r.previousImport && `Already imported on ${fmtDate(r.previousImport.at)}${r.previousImport.by ? ` by ${r.previousImport.by}` : ''}. `}
       {plural(r.rows, 'row')}: {r.created} new, {r.updated} updated, {r.skipped} skipped.{' '}
       {r.kind === 'luma_guests'
         ? `${m.registered} registered, ${m.checkedIn} checked in (${pct(m.checkInRate)}).`
         : `${m.matchedReflections} of ${m.checkedIn} checked-in guests reflected (${pct(m.reflectionRate)}).`}
       {m.unmatchedReflections > 0 &&
         ` ${plural(m.unmatchedReflections, 'response')} ${m.unmatchedReflections === 1 ? "doesn't" : "don't"} match a checked-in email.`}
-      {!r.dryRun && (
+      {!r.dryRun && r.eventId && (
         <>
           {' '}
           <a href={href.event(r.eventId)}>open the event →</a>
         </>
       )}
-      {r.errors.length > 0 && (
-        <ul class="small">
-          {r.errors.slice(0, 8).map((e) => (
-            <li key={e.row}>
-              row {e.row}: {e.message}
-            </li>
-          ))}
-          {r.errors.length > 8 && <li>…and {r.errors.length - 8} more</li>}
-        </ul>
+      {r.people && (
+        <dl class="import-groups" data-import-groups>
+          <div><dt>matched to members</dt><dd>{r.people.members}</dd></div>
+          <div><dt>name matches to review</dt><dd>{r.people.reviews}</dd></div>
+          <div>
+            <dt>attendees</dt>
+            <dd>{r.people.attendeesNew + r.people.attendeesKnown}</dd>
+            <dd class="muted small">{r.people.attendeesNew} new · {r.people.attendeesKnown} known</dd>
+          </div>
+          <div><dt>already imported</dt><dd>{r.people.alreadyImported}</dd></div>
+        </dl>
       )}
+      {r.hold && <HoldQuestion hold={r.hold} />}
+      {r.nameMatches.length > 0 && (
+        <>
+          <p class="muted small">
+            Same name as a member, other email. They count as attendees until an officer answers{r.dryRun ? ', after the import,' : ''} here or in Members.
+          </p>
+          <NameMatches matches={r.nameMatches} />
+        </>
+      )}
+      <RowErrors r={r} />
     </div>
+  );
+}
+
+function RowErrors({ r }: { r: CsvImportResponse }) {
+  if (!r.errors.length) return null;
+  return (
+    <ul class="small">
+      {r.errors.slice(0, 8).map((e) => (
+        <li key={e.row}>
+          row {e.row}: {e.message}
+        </li>
+      ))}
+      {r.errors.length > 8 && <li>…and {r.errors.length - 8} more</li>}
+    </ul>
   );
 }
 

@@ -495,7 +495,26 @@ const dry = await call('eventsImport', { who: officer, form: csv('reflections', 
 must(dry.json.dryRun === true && dry.json.metrics.matchedReflections === 1, 'dry run reports the match');
 const real = await call('eventsImport', { who: officer, form: csv('reflections', 'Email,Timestamp\nann@example.org,2026-12-06T09:00:00Z\n', { eventId: ingest.json.eventId }) });
 must(real.json.created === 1, 'import writes the reflection');
-await call('eventsImport', { who: officer, form: csv('luma_guests', 'Name,Email\nZed,zed@example.org\nBad,not-an-email\n', { lumaEventId: 'contract-csv', eventName: 'CSV event', eventStartsAt: '2026-12-10T18:00:00-08:00' }) });
+// People: a member found by email, a name match, an attendee; the same file again; a likely duplicate event.
+db.prepare('INSERT INTO members_mirror(person_id,first_name,last_name,uw_email,join_date,has_been_officer,record_json) VALUES (?,?,?,?,?,0,?)').run('contract-guest-member', 'Zed', 'Alvarez', 'zed@example.org', '2026-01-01', '{}');
+const guestFile = 'Name,Email\nZed,zed@example.org\nZed Alvarez,zed.home@example.org\nYan,yan@example.org\nBad,not-an-email\n';
+const csvEvent = { lumaEventId: 'contract-csv', eventName: 'CSV event', eventStartsAt: '2026-12-10T18:00:00-08:00' };
+const guestPreview = await call('eventsImport', { who: officer, form: csv('luma_guests', guestFile, { ...csvEvent, dryRun: 'true' }) });
+must(guestPreview.json.status === 'previewed' && guestPreview.json.eventId === null && guestPreview.json.nameMatches[0]?.id === null, 'a preview of a new event names nothing saved', guestPreview.json);
+const imported = await call('eventsImport', { who: officer, form: csv('luma_guests', guestFile, csvEvent) });
+must(imported.json.people.members === 1 && imported.json.people.reviews === 1 && imported.json.people.attendeesNew === 1, 'an import sorts guests into groups', imported.json);
+const repeated = await call('eventsImport', { who: officer, form: csv('luma_guests', guestFile, csvEvent) });
+must(repeated.json.status === 'already_imported' && repeated.json.previousImport.by && repeated.json.people.alreadyImported === 3, 'the same file again changes nothing', repeated.json);
+const copy = { lumaEventId: 'contract-csv-copy', eventName: 'CSV EVENT!', eventStartsAt: '2026-12-10T19:00:00-08:00' };
+const heldImport = await call('eventsImport', { who: officer, form: csv('luma_guests', guestFile, copy) });
+must(heldImport.json.status === 'held' && heldImport.json.hold.candidate.id === imported.json.eventId, 'a likely duplicate event is held', heldImport.json);
+const waiting = await call('peopleReviews', { who: officer });
+must(waiting.json.matches.length === 1 && waiting.json.holds.length === 1, 'both questions are listed', waiting.json);
+await call('matchReviewDecide', { who: officer, params: { id: waiting.json.matches[0].id }, body: { decision: 'confirm' } });
+await call('matchReviewDecide', { who: officer, params: { id: waiting.json.matches[0].id }, body: { decision: 'reject' }, expect: 409 });
+const separate = await call('eventHoldResolve', { who: officer, params: { id: waiting.json.holds[0].id }, body: { decision: 'different' } });
+must(separate.json.status === 'imported' && separate.json.eventId !== imported.json.eventId && separate.json.people.members === 2, 'a different event imports into its own', separate.json);
+await call('eventHoldResolve', { who: officer, params: { id: waiting.json.holds[0].id }, body: { decision: 'same' }, expect: 409 });
 await call('eventsImport', { who: officer, form: csv('reflections', 'Name\nAnn\n', { eventId }), expect: 422 });
 
 // Events

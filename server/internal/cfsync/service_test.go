@@ -150,3 +150,61 @@ func TestMissingConfigDoesNotCallHTTP(t *testing.T) {
 	}
 	svc.Unlock()
 }
+
+// A guest who joins the club takes their event history with them at the next sync, in the
+// same transaction as the new member list.
+func TestSyncMovesAttendeeHistoryToNewMembers(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(t.TempDir() + "/join.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	people := []cloudflare.Person{}
+	fake := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			SQL    string   `json:"sql"`
+			Params []string `json:"params"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		rows := []any{}
+		if strings.Contains(body.SQL, "People") && body.Params[0] == "" {
+			for _, p := range people {
+				rows = append(rows, p)
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": []any{map[string]any{"success": true, "results": rows}}})
+	})
+	client := cloudflare.New(cloudflare.Config{Token: "secret", AccountID: "account", DatabaseID: "db"})
+	client.BaseURL = "http://cloudflare.test"
+	client.HTTP = &http.Client{Transport: handlerTransport{fake}}
+	svc := &Service{Client: client, DB: db}
+	if err := db.Write(ctx, func(q *store.Queries) error {
+		if err := q.InsertEvent(ctx, store.Event{ID: "ev", Name: "Demo day", StartsAt: "2026-10-29T18:00:00-07:00", Status: "published"}); err != nil {
+			return err
+		}
+		_, err := q.AttachGuests(ctx, "ev", []store.GuestIn{{Email: "lena@mail.example"}, {Email: "other@mail.example"}}, store.GuestSource{Kind: store.SourceCSV}, 1)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	owners := func() string {
+		var s string
+		if err := db.R.QueryRow(`SELECT (SELECT group_concat(coalesce(member_id, 'attendee'), ' ') FROM (SELECT member_id FROM event_guests ORDER BY email)) || ', ' || (SELECT count(*) FROM attendees)`).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	_ = svc.Run(ctx, nil)
+	if got := owners(); got != "attendee attendee, 2" {
+		t.Fatalf("before joining: %s", got)
+	}
+	email := "Lena@Mail.example"
+	people = append(people, cloudflare.Person{ID: "m-lena", FirstName: "Lena", LastName: "Torres", JoinDate: "2026-10-30", PersonalEmail: &email})
+	for range 2 { // the refill of the mirror must not undo it
+		_ = svc.Run(ctx, nil)
+		if got := owners(); got != "m-lena attendee, 1" {
+			t.Fatalf("after joining: %s", got)
+		}
+	}
+}

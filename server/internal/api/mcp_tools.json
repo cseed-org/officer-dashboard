@@ -1298,7 +1298,7 @@
     {
       "name": "import_event_csv",
       "title": "Import Luma CSV",
-      "description": "Import a Luma guest export or survey CSV into an event (registrations/check-ins or reflections). Pass the CSV text in `content`. Use dryRun \"true\" first to preview.",
+      "description": "Import a Luma guest export or survey CSV into an event (registrations/check-ins or reflections). Pass the CSV text in `content`. Use dryRun \"true\" first to preview: it sorts guests into members, name matches, attendees and already imported. Status \"held\" means the event may already exist; an officer decides in Members → Needs review.",
       "endpoint": "eventsImport",
       "method": "POST",
       "path": "/api/events/import",
@@ -1367,6 +1367,32 @@
           "kind",
           "content"
         ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_people_reviews",
+      "title": "List people reviews",
+      "description": "What waits for an officer after guest imports: guests who may be a member (same full name, other email) and imports whose event may already exist. An officer answers them in Members → Needs review.",
+      "endpoint": "peopleReviews",
+      "method": "GET",
+      "path": "/api/people/reviews",
+      "permission": "officer",
+      "queryKeys": [],
+      "fieldKeys": [],
+      "multipart": "",
+      "response": "json",
+      "annotations": {
+        "title": "List people reviews",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
         "additionalProperties": false
       }
     },

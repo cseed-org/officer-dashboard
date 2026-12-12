@@ -8,6 +8,7 @@ import { api, endpointUrl, fieldErrors } from "../../lib/api/client";
 import type { BodyOf, ResponseOf } from "../../lib/api/client";
 import type { CurrentUser, Member, OfficerActivityResponse } from "../../lib/contracts";
 import { ErrorState, Loading } from "../components/states";
+import { NeedsReview } from "../components/PeopleReviews";
 import "../../styles/members.css";
 import { usePresence } from "../../lib/live";
 import { RichText } from "../richtext/RichText";
@@ -176,6 +177,7 @@ function Members({ me }: { me: CurrentUser }) {
           {status}
         </p>
       )}
+      <NeedsReview />
       <PeopleCard label="Member directory" busy={loading} data="members">
         <div class="people-status members-sync">
           <strong>

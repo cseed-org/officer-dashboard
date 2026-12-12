@@ -494,16 +494,59 @@ export const CsvImportFields = z.object({
 });
 export type CsvImportFields = z.infer<typeof CsvImportFields>;
 
+/** A guest whose full name (not email) is one member's, waiting for an officer. Until then they count as an attendee. */
+export const MatchReview = z.object({
+  /** Null in a preview: there is nothing saved to answer yet. */
+  id: Id.nullable(),
+  email: z.string(),
+  guestName: z.string(),
+  /** Events in the attendee's history, which move to the member on a yes. */
+  events: z.number().int().nonnegative(),
+  member: z.object({ id: Id, name: z.string(), email: z.string().nullable(), joinDate: z.string() }),
+});
+export type MatchReview = z.infer<typeof MatchReview>;
+
+/** An import whose new event has the title and day of an event already here, waiting for an officer. */
+export const EventHold = z.object({
+  /** Null in a preview. */
+  id: Id.nullable(),
+  fileName: z.string(),
+  rows: z.number().int().nonnegative(),
+  name: z.string(),
+  startsAt: z.string(),
+  /** Null when that event was deleted since. */
+  candidate: z.object({ id: Id, name: z.string(), startsAt: z.string() }).nullable(),
+  createdBy: z.string().nullable(),
+  createdAt: IsoDateTime,
+});
+export type EventHold = z.infer<typeof EventHold>;
+
 export const CsvImportResponse = z.object({
-  eventId: Id,
+  /** Null while there is no event: a preview of a new one, or a held import. */
+  eventId: Id.nullable(),
   kind: z.enum(CSV_IMPORT_KINDS),
   dryRun: z.boolean(),
+  /** already_imported: the event has this very file, so nothing changed (see previousImport). */
+  status: z.enum(['previewed', 'imported', 'held', 'already_imported']),
   rows: z.number().int().nonnegative(),
   created: z.number().int().nonnegative(),
   updated: z.number().int().nonnegative(),
   skipped: z.number().int().nonnegative(),
   errors: z.array(z.object({ row: z.number().int().positive(), message: z.string() })),
   metrics: EventCounts,
+  /** Guest files: every guest in one group. Null for reflections and held imports. */
+  people: z
+    .object({
+      members: z.number().int().nonnegative(),
+      reviews: z.number().int().nonnegative(),
+      attendeesNew: z.number().int().nonnegative(),
+      attendeesKnown: z.number().int().nonnegative(),
+      alreadyImported: z.number().int().nonnegative(),
+    })
+    .nullable(),
+  nameMatches: z.array(MatchReview),
+  hold: EventHold.nullable(),
+  previousImport: z.object({ at: IsoDateTime, by: z.string().nullable() }).nullable(),
 });
 export type CsvImportResponse = z.infer<typeof CsvImportResponse>;
 
@@ -531,8 +574,20 @@ export const LumaIngestRequest = z.object({
     .max(5000),
 });
 export type LumaIngestRequest = z.infer<typeof LumaIngestRequest>;
-export const LumaIngestResponse = CsvImportResponse.omit({ kind: true, dryRun: true });
+export const LumaIngestResponse = CsvImportResponse.omit({ kind: true, dryRun: true, status: true, people: true, nameMatches: true, hold: true, previousImport: true }).extend({ eventId: Id });
 export type LumaIngestResponse = z.infer<typeof LumaIngestResponse>;
+
+/** GET /api/people/reviews — name matches and possible duplicate events waiting for an officer. */
+export const PeopleReviewsResponse = z.object({ matches: z.array(MatchReview), holds: z.array(EventHold) });
+export type PeopleReviewsResponse = z.infer<typeof PeopleReviewsResponse>;
+
+/** POST /api/people/reviews/:id — confirm: it's them, and their history moves to the member. reject: not them, never asked again. */
+export const MatchReviewDecision = z.object({ decision: z.enum(['confirm', 'reject']) });
+export type MatchReviewDecision = z.infer<typeof MatchReviewDecision>;
+
+/** POST /api/people/holds/:id — same: import into the event already here. different: import into a new one. */
+export const EventHoldDecision = z.object({ decision: z.enum(['same', 'different']) });
+export type EventHoldDecision = z.infer<typeof EventHoldDecision>;
 
 // ───────────────────────────── Purchase requests ─────────────────────────────
 
@@ -2271,6 +2326,9 @@ export const ENDPOINTS = {
   eventLumaGuests: { method: 'GET', path: '/api/events/:id/luma/guests', auth: 'officer', response: LumaGuestsResponse },
   eventLumaGuestSet: { method: 'POST', path: '/api/events/:id/luma/guests/:guestId', auth: 'officer', body: LumaGuestSetRequest, response: LumaGuestsResponse },
   eventsImport: { method: 'POST', path: '/api/events/import', auth: 'officer', body: 'multipart', response: CsvImportResponse },
+  peopleReviews: { method: 'GET', path: '/api/people/reviews', auth: 'officer', response: PeopleReviewsResponse },
+  matchReviewDecide: { method: 'POST', path: '/api/people/reviews/:id', auth: 'officer', body: MatchReviewDecision, response: OkResponse },
+  eventHoldResolve: { method: 'POST', path: '/api/people/holds/:id', auth: 'officer', body: EventHoldDecision, response: CsvImportResponse },
   ingestLuma: { method: 'POST', path: '/api/ingest/luma', auth: 'token:ingest:luma', body: LumaIngestRequest, response: LumaIngestResponse },
 
   requestsList: { method: 'GET', path: '/api/requests', auth: 'officer', query: PurchaseRequestsListQuery, response: PurchaseRequestsListResponse },
