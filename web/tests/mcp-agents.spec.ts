@@ -1,8 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { createServer, type Server } from 'node:http';
+import { once } from 'node:events';
+import { createServer, request as httpRequest, type Server } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { test, expect, request as pwRequest, type APIRequestContext, type Page } from '@playwright/test';
 import { devSignIn, overflow, settle, useTheme, watchErrors, type Theme, ownerLoginAvailable } from './helpers';
 
@@ -100,9 +103,10 @@ class Evidence {
 const desktopOnly = () => test.skip(test.info().project.name !== 'desktop', 'protocol evidence runs once, on desktop');
 
 /** An API client signed in as a role (its own cookie jar). */
-async function session(baseURL: string, as: string): Promise<APIRequestContext> {
+async function session(baseURL: string, as: string, user?: string): Promise<APIRequestContext> {
   const ctx = await pwRequest.newContext({ baseURL });
   const form: Record<string, string> = { as, next: '/' };
+  if (user) form.user = user;
   if (process.env.E2E_DEV_AUTH_KEY) form.key = process.env.E2E_DEV_AUTH_KEY;
   const r = await ctx.post('/auth/dev', { form, maxRedirects: 0 });
   expect([302, 303]).toContain(r.status());
@@ -120,8 +124,8 @@ async function register(api: APIRequestContext, name: string, uris = [REDIRECT])
 }
 
 /** The whole OAuth flow as `as`, without a browser; returns the tokens. */
-async function connectAgent(baseURL: string, as: string, name: string, ev?: Evidence) {
-  const browser = await session(baseURL, as);
+async function connectAgent(baseURL: string, as: string, name: string, ev?: Evidence, user?: string) {
+  const browser = await session(baseURL, as, user);
   const reg = await register(browser, name);
   const { verifier, challenge } = pkce();
   const allow = await browser.post('/oauth/authorize', {
@@ -200,7 +204,7 @@ for (const theme of ['light', 'dark'] as Theme[]) {
     // 2. Signed in: the consent page names the agent and the officer.
     await devSignIn(page, { as: 'officer' }, authorize);
     await expect(page.getByRole('heading', { name: /Allow Claude Code to work in the dashboard as you/ })).toBeVisible();
-    await expect(page.getByText('signed in as officer')).toBeVisible();
+    await expect(page.getByText('Priya Shah', { exact: true })).toBeVisible();
     expect(await overflow(page)).toEqual([]);
     if (SHOTS) await page.screenshot({ path: `${shotDir}/flow-2-consent-${device}-${theme}.png`, fullPage: true });
 
@@ -519,6 +523,19 @@ async function sweep(api: APIRequestContext, token: string, role: string, offere
   await call('dashboard_overview');
   await call('lookups');
   await call('calendar_feed', { start: '2026-11-01', end: '2026-12-31' });
+  await call('programs_list');
+  const meeting = await call('orgcal_create', { body: {
+    calendarKey: 'internal', title: `Sweep meeting ${stamp}`,
+    startsAt: '2026-12-05T18:00:00-08:00', endsAt: '2026-12-05T20:00:00-08:00',
+  } });
+  const meetingId = meeting.json?.event?.id;
+  try {
+    await call('orgcal_update', { id: meetingId, body: { location: 'Room 2' } });
+    const calendar = await call('orgcal_list', { from: '2026-12-05', to: '2026-12-06', cal: 'internal' });
+    expect(calendar.json?.events).toEqual(expect.arrayContaining([expect.objectContaining({ id: meetingId, location: 'Room 2' })]));
+  } finally {
+    await call('orgcal_delete', { id: meetingId });
+  }
   await call('club_settings');
   await call('list_events', { when: 'all', limit: 5 });
   await call('get_event', { id: 'event-hack-night' });
@@ -629,7 +646,7 @@ test('arguments: unknown or missing arguments are refused, never silently droppe
       ['create_event', { body: { name: '' } }, /HTTP 400.*name/s],
       ['attach_receipt', { id: own, filename: 'big.pdf', mimeType: 'application/pdf', contentBase64: Buffer.alloc(10 * 1024 * 1024 + 1).toString('base64') }, /maximum is 10 MB/],
       ['attach_receipt', { id: own, filename: 'x.exe', mimeType: 'application/x-msdownload', contentBase64: 'TVqQ' }, /Unsupported receipt MIME type/],
-      ['finance_report', { report: 'trial-balance' }, /director/],
+      ['finance_report', { report: 'trial-balance' }, /approve purchases/i],
     ];
     for (const [name, args, want] of cases) {
       const r = await tool(a.browser, a.access, name, args);
@@ -678,25 +695,91 @@ test('transport: JSON-RPC shapes, batches, protocol header, trailing slash', asy
   }
 });
 
-test('concurrency and rate limit: 120 parallel calls, then 429 for that agent only', async ({ page, baseURL }) => {
+test('concurrency and rate limit: four in flight and a separate budget per agent', async ({ page, baseURL }) => {
   desktopOnly();
-  const ev = new Evidence('concurrency', '120 parallel calls, then the per-agent rate limit', 'One agent fires its whole budget at once: 90 reads and 30 contact creations (120 calls, the per-connection limit per minute). Its next calls get 429 with Retry-After; another agent of the same officer is unaffected.');
+  const ev = new Evidence('concurrency', 'Four in flight and a separate budget per agent', 'Groups of four run 90 reads and 30 writes. A batch beyond the remaining budget gets 429 with Retry-After. A second agent can still read the writes and has its own four in-flight slots.');
   try {
     const a = await connectAgent(baseURL!, 'coordinator', 'Stress');
     const other = await connectAgent(baseURL!, 'coordinator', 'Stress (second agent)');
     const tag = `Stress ${Date.now()}`;
     const t0 = Date.now();
-    const rs = await Promise.all(Array.from({ length: 120 }, (_, i) => (i % 4 === 0 ? tool(a.browser, a.access, 'create_contact', { body: { name: `${tag} ${i}`, type: 'speaker' } }) : tool(a.browser, a.access, ['list_events', 'whoami', 'search', 'list_design_requests'][i % 4]!, i % 4 === 2 ? { q: 'hack' } : {}))));
+    const rs: Awaited<ReturnType<typeof tool>>[] = [];
+    for (let i = 0; i < 30; i++) {
+      rs.push(...await Promise.all([
+        tool(a.browser, a.access, 'create_contact', { body: { name: `${tag} ${i}`, type: 'speaker' } }),
+        tool(a.browser, a.access, 'whoami'),
+        tool(a.browser, a.access, 'search', { q: 'hack' }),
+        tool(a.browser, a.access, 'list_design_requests'),
+      ]));
+    }
     const ms = Date.now() - t0;
     const errs = rs.filter((r) => r.isError);
-    const over = await rpc(a.browser, a.access, { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'whoami', arguments: {} } });
+    const whoami = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whoami', arguments: {} } };
+    // The bucket refills continuously. A batch still exceeds the few tokens that refilled.
+    const batch = Array.from({ length: 20 }, (_, id) => ({ ...whoami, id }));
+    let over = await rpc(a.browser, a.access, batch);
+    if (over.status === 429 && over.json?.id === null) {
+      // An empty bucket can refuse before the server reads the batch. Wait for one token
+      // so the next rejection proves that parsing preserves all of the batch's IDs.
+      ev.check(over.headers['retry-after'] === '1' && over.json.error?.code === -32000,
+        'early rate refusal gives a one-second retry instruction');
+      await delay(1000);
+      over = await rpc(a.browser, a.access, batch);
+    }
     const listed = await tool(other.browser, other.access, 'list_contacts', { q: tag });
-    ev.step({ label: 'result', request: '120 × tools/call in parallel', body: { calls: rs.length, errors: errs.length, milliseconds: ms, contactsCreated: listed.json?.items?.length } });
-    ev.step({ label: 'call 121', request: 'tools/call whoami', status: over.status, ok: over.status === 429, body: { 'retry-after': over.headers['retry-after'], error: over.json?.error } });
+    ev.step({ label: 'result', request: '120 × tools/call, four at a time', body: { calls: rs.length, errors: errs.length, milliseconds: ms, contactsCreated: listed.json?.items?.length } });
+    ev.step({ label: 'batch over budget', request: '20 × tools/call whoami', status: over.status, ok: over.status === 429, body: { 'retry-after': over.headers['retry-after'], firstError: over.json?.[0] } });
     ev.check(errs.length === 0, 'no call within the budget failed');
-    ev.check(listed.json?.items?.length === 30, 'all 30 writes landed exactly once');
-    ev.check(over.status === 429 && Number(over.headers['retry-after']) >= 1 && over.json?.error?.code === -32000 && over.json?.id === 9, 'call 121 gets 429, Retry-After and a JSON-RPC error');
+    expect(listed.json?.items?.map((contact: { name: string }) => contact.name).sort()).toEqual(
+      Array.from({ length: 30 }, (_, i) => `${tag} ${i}`).sort(),
+    );
+    ev.check(over.status === 429 && Number(over.headers['retry-after']) >= 1 &&
+      over.json?.length === batch.length &&
+      batch.every(({ id }, i) => over.json[i]?.id === id && over.json[i]?.error?.code === -32000 &&
+        /120 calls a minute/.test(over.json[i].error.message)),
+    'over-budget batch gets 429, Retry-After and a JSON-RPC error for every id');
     ev.check(!listed.isError, "the officer's second agent has its own budget");
+
+    // Go sends 100 Continue when it starts reading an admitted large body. Hold all four
+    // bodies back until a fifth call has received its refusal, then let the four finish.
+    const url = new URL('/mcp', baseURL);
+    const send = url.protocol === 'https:' ? httpsRequest : httpRequest;
+    const body = JSON.stringify(whoami).padEnd(1024 * 1024 + 1, ' ');
+    const held = Array.from({ length: 4 }, () => send(url, {
+      method: 'POST',
+      signal: AbortSignal.timeout(15_000),
+      headers: {
+        authorization: `Bearer ${other.access}`, 'content-type': 'application/json',
+        'content-length': Buffer.byteLength(body), expect: '100-continue',
+      },
+    }));
+    const responses = Promise.allSettled(held.map(async (req) => {
+      const [res] = await once(req, 'response');
+      const chunks: Buffer[] = [];
+      for await (const chunk of res) chunks.push(chunk);
+      return { status: res.statusCode, json: JSON.parse(Buffer.concat(chunks).toString()) };
+    }));
+    try {
+      await Promise.all(held.map((req) => {
+        const admitted = once(req, 'continue');
+        req.flushHeaders();
+        return admitted;
+      }));
+      const refused = await rpc(other.browser, other.access, whoami);
+      ev.step({ label: 'fifth in-flight call', request: 'tools/call whoami', status: refused.status, body: refused.json });
+      ev.check(refused.status === 429 && refused.headers['retry-after'] === '1' &&
+        refused.json?.error?.code === -32000 && /try again in 1 second$/.test(refused.json.error.message),
+      'a fifth in-flight call gets 429 and a one-second retry instruction');
+      for (const req of held) req.end(body);
+      const completed = await responses;
+      ev.check(completed.every((r) => r.status === 'fulfilled' && r.value.status === 200 &&
+        r.value.json.result?.isError !== true &&
+        JSON.parse(r.value.json.result.content[0].text).user.id === 'user-director'), 'all four admitted calls complete as the coordinator');
+      ev.check(!(await tool(other.browser, other.access, 'whoami')).isError, 'a later call succeeds once the slots are released');
+    } finally {
+      for (const req of held) req.destroy();
+      await responses;
+    }
   } finally {
     await ev.render(page);
   }
@@ -720,21 +803,16 @@ test('revocation: disconnect and deactivation cut the agent off at once', async 
     ev.step({ label: 'disconnect, then call', request: 'DELETE /api/me/agents/:id → POST /mcp', status: `${del.status()} → ${after.status}` });
     ev.check(del.ok() && after.status === 401, 'disconnected agent gets 401 on its next call');
     // Deactivation: Marcus connects an agent, a director deactivates him, then restores him.
-    const marcus = await pwRequest.newContext({ baseURL });
-    const form: Record<string, string> = { as: 'officer', user: 'user-marcus', next: '/' };
-    await marcus.post('/auth/dev', { form, maxRedirects: 0 });
-    const reg = await register(marcus, 'Marcus agent');
-    const p = pkce();
-    const allow = await marcus.post('/oauth/authorize', { form: { client_id: reg.json.client_id, redirect_uri: REDIRECT, response_type: 'code', code_challenge: p.challenge, code_challenge_method: 'S256', decision: 'allow' }, maxRedirects: 0 });
-    const code = new URL(allow.headers()['location'] ?? 'http://missing/').searchParams.get('code')!;
-    const tok = await (await marcus.post('/oauth/token', { form: { grant_type: 'authorization_code', code, code_verifier: p.verifier, client_id: reg.json.client_id } })).json();
-    const before = await rpc(marcus, tok.access_token, { jsonrpc: '2.0', id: 1, method: 'ping' });
+    const marcus = await connectAgent(baseURL!, 'officer', 'Marcus agent', ev, 'user-marcus');
+    const who = await tool(marcus.browser, marcus.access, 'whoami');
+    ev.check(!who.isError && who.json?.user?.id === 'user-marcus', 'the agent acts as Marcus before deactivation');
+    const before = await rpc(marcus.browser, marcus.access, { jsonrpc: '2.0', id: 1, method: 'ping' });
     try {
       const off = await director.patch('/api/admin/users/user-marcus', { data: { active: false } });
-      const gone = await rpc(marcus, tok.access_token, { jsonrpc: '2.0', id: 1, method: 'ping' });
-      const refresh = await marcus.post('/oauth/token', { form: { grant_type: 'refresh_token', refresh_token: tok.refresh_token } });
+      const gone = await rpc(marcus.browser, marcus.access, { jsonrpc: '2.0', id: 1, method: 'ping' });
+      const refresh = await marcus.browser.post('/oauth/token', { form: { grant_type: 'refresh_token', refresh_token: marcus.refresh } });
       ev.step({ label: 'director deactivates Marcus', request: 'ping → PATCH /api/admin/users/user-marcus {active:false} → ping, refresh', status: `${before.status} → ${off.status()} → ${gone.status}, ${refresh.status()}` });
-      ev.check(before.status === 200 && gone.status === 401 && refresh.status() === 400, "the deactivated officer's agent and refresh token stop at once");
+      ev.check(before.status === 200 && off.ok() && gone.status === 401 && refresh.status() === 400, "the deactivated officer's agent and refresh token stop at once");
     } finally {
       await director.patch('/api/admin/users/user-marcus', { data: { active: true } });
     }
@@ -776,6 +854,10 @@ for (const name of GO_TESTS) {
   test(`go test ${name}`, async ({ page }) => {
     desktopOnly();
     test.skip(!!process.env.MCP_SKIP_GO, 'MCP_SKIP_GO set');
+    test.skip(!existsSync(`${ROOT}/server/go.mod`), 'Go source is absent in this Playwright environment. CI runs these cases with go test ./...');
+    const go = spawnSync('go', ['version'], { encoding: 'utf8', env: plainEnv, timeout: 10_000 });
+    test.skip((go.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT', 'Go is absent in this Playwright environment. CI runs these cases with go test ./...');
+    expect(go.status, go.error?.message ?? go.stderr).toBe(0);
     const src = readFileSync(`${ROOT}/server/internal/api/mcp_test.go`, 'utf8');
     const at = src.indexOf(`func ${name}(`);
     expect(at, `${name} exists in mcp_test.go`).toBeGreaterThan(-1);
