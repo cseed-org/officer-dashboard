@@ -2,27 +2,15 @@ import { useState } from 'preact/hooks';
 import { api } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
 import { fmtDate, relative } from '../../lib/format';
-import { SettingsSection as Section } from '../components/SettingsSection';
 import { ErrorState, Loading } from '../components/states';
+import { CopyLine, PanelHeading } from '../settings/parts';
 
-/** Settings → Connected agents: connect your own AI agent to /mcp, see and disconnect agents (docs/mcp.md). */
-export function AgentsPanel({ canManage = false }: { canManage?: boolean }) {
+/** Settings > Connected agents: connect your own AI agent to /mcp, see and disconnect yours (docs/mcp.md). */
+export function AgentsPanel() {
   const agents = useApi('agentsList');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const [copied, setCopied] = useState('');
-  const [revision, setRevision] = useState(0);
   const url = `${typeof location === 'undefined' ? '' : location.origin}/mcp`;
-  const command = `claude mcp add --transport http cseed ${url}`;
-
-  async function copy(text: string, which: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(which);
-    } catch {
-      setCopied('');
-    }
-  }
 
   async function disconnect(id: string, name: string) {
     if (!confirm(`Disconnect ${name}? It stops working at once; connect it again any time.`)) return;
@@ -31,7 +19,6 @@ export function AgentsPanel({ canManage = false }: { canManage?: boolean }) {
     try {
       await api('agentDisconnect', { params: { id } });
       agents.reload();
-      setRevision((r) => r + 1);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -40,67 +27,53 @@ export function AgentsPanel({ canManage = false }: { canManage?: boolean }) {
   }
 
   return (
-    <Section title="Connected agents" id="agents" summary={agents.data ? `${agents.data.agents.length} connected` : "Agent access"} attention={agents.status === "error" ? "Agent list unavailable" : undefined}>
-      <p class="small muted flush">
-        Connect your own AI agent (Claude Code, Claude, Cursor, ChatGPT…) to work in the dashboard for you. It signs in as you and can do exactly what you can, nothing more; everything it changes shows in the audit log as you, via the agent.
-      </p>
-      <div class="stack" data-agents-connect>
+    <>
+      <PanelHeading>Connect one</PanelHeading>
+      <div class="form" data-agents-connect>
         <div class="field">
-          <span>MCP server URL</span>
-          <span class="secret">
-            <code data-mcp-url>{url}</code>
-            <button type="button" class="btn" onClick={() => copy(url, 'url')}>
-              {copied === 'url' ? 'copied ✓' : 'copy'}
-            </button>
-          </span>
+          <span class="field-label">MCP server URL</span>
+          <CopyLine text={url} what="URL" data-mcp-url />
         </div>
         <div class="field">
-          <span>Claude Code</span>
-          <span class="secret">
-            <code>{command}</code>
-            <button type="button" class="btn" onClick={() => copy(command, 'cmd')}>
-              {copied === 'cmd' ? 'copied ✓' : 'copy'}
-            </button>
-          </span>
+          <span class="field-label">Claude Code</span>
+          <CopyLine text={`claude mcp add --transport http cseed ${url}`} what="command" />
         </div>
-        <p class="small muted flush">
-          In Claude, Cursor or ChatGPT, add the URL as a custom connector / MCP server. Your browser opens this dashboard: sign in if asked, then choose <strong>Allow</strong>.
+        <p class="snote">
+          In Claude, Cursor or ChatGPT, add the URL as a custom connector (MCP server). Your browser opens this dashboard: sign in if asked, then choose <strong>Allow</strong>.
         </p>
       </div>
-      {error && <p role="alert">{error}</p>}
-      <h3 class="flush">Your agents</h3>
+      <PanelHeading>Your agents</PanelHeading>
+      {error && <p class="notice notice--negative" role="alert">{error}</p>}
       {agents.status === 'loading' ? (
         <Loading rows={2} label="Loading connected agents" />
       ) : agents.status === 'error' ? (
         <ErrorState error={agents.error} onRetry={agents.reload} />
       ) : agents.data.agents.length === 0 ? (
-        <p class="small muted" data-agents-empty>No agents connected yet.</p>
+        <p class="st-empty" data-agents-empty>No agents connected yet.</p>
       ) : (
-        <ul class="list agents-list" data-agents-list>
+        <ul class="sl" data-agents-list>
           {agents.data.agents.map((a) => (
-            <li class="list-row" key={a.id}>
-              <span class="list-main">
-                <strong>{a.clientName}</strong>
-                <span class="small muted">
-                  connected {fmtDate(a.connectedAt)} · {a.lastUsedAt ? `last used ${relative(a.lastUsedAt)}` : 'not used yet'}
+            <li key={a.id}>
+              <span class="sl-m">
+                <b>{a.clientName}</b>
+                <span>
+                  Connected {fmtDate(a.connectedAt)}, {a.lastUsedAt ? `last used ${relative(a.lastUsedAt)}` : 'not used yet'}
                 </span>
               </span>
-              <span class="list-side">
-                <button type="button" class="btn btn--danger" disabled={busy === a.id} onClick={() => disconnect(a.id, a.clientName)}>
-                  {busy === a.id ? 'disconnecting…' : 'disconnect'}
-                </button>
-              </span>
+              <button type="button" class="btn btn--small btn--danger" disabled={busy === a.id} aria-label={`Disconnect ${a.clientName}`} onClick={() => disconnect(a.id, a.clientName)}>
+                {busy === a.id ? 'Disconnecting…' : 'Disconnect'}
+              </button>
             </li>
           ))}
         </ul>
       )}
-      {canManage && <AllAgentConnections revision={revision} onRevoke={agents.reload} />}
-    </Section>
+    </>
   );
 }
 
-function AllAgentConnections({ revision, onRevoke }: { revision: number; onRevoke: () => void }) {
-  const agents = useApi('adminAgents', {}, revision);
+/** Settings > Connections: every officer's agents, which someone with Manage connections may revoke. */
+export function AllAgentConnections() {
+  const agents = useApi('adminAgents');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -114,7 +87,6 @@ function AllAgentConnections({ revision, onRevoke }: { revision: number; onRevok
       await api('adminAgentRevoke', { params: { id } });
       agents.set((d) => ({ agents: d.agents.filter((a) => a.id !== id) }));
       agents.reload();
-      onRevoke();
       setNotice(`${client} for ${user} was revoked.`);
     } catch (e) {
       setError((e as Error).message);
@@ -123,27 +95,29 @@ function AllAgentConnections({ revision, onRevoke }: { revision: number; onRevok
     }
   }
 
-  return <div class="stack stack--tight" data-admin-agents>
-    <h3 class="flush">All agent connections</h3>
-    <p class="small muted flush">Active connections across all users. Revoking a connection stops its access immediately and records who revoked it in the audit log.</p>
-    {error && <p role="alert">{error}</p>}
-    {notice && <p class="small flush" role="status">{notice}</p>}
-    {agents.status === 'loading' ? <Loading rows={2} label="Loading all agent connections" />
-      : agents.status === 'error' ? <ErrorState error={agents.error} onRetry={agents.reload} />
-      : agents.data.agents.length === 0 ? <p class="small muted flush">No active agent connections.</p>
-      : <table class="dt dt--ledger agent-connections">
-        <caption class="visually-hidden">All active agent connections</caption>
-        <thead><tr>
-          <th scope="col">User</th><th scope="col">Agent</th><th scope="col">Scopes</th><th scope="col">Created</th><th scope="col">Last used</th><th scope="col">Action</th>
-        </tr></thead>
-        <tbody>{agents.data.agents.map((a) => <tr key={a.id}>
-          <th scope="row">{a.user.name}</th>
-          <td data-label="Agent">{a.clientName}</td>
-          <td data-label="Scopes"><code>{a.scopes.join(', ')}</code></td>
-          <td data-label="Created">{fmtDate(a.connectedAt)}</td>
-          <td data-label="Last used">{a.lastUsedAt ? relative(a.lastUsedAt) : 'Not used yet'}</td>
-          <td data-label="Action"><button type="button" class="btn btn--danger" disabled={busy !== ''} aria-label={`Revoke ${a.clientName} for ${a.user.name}`} onClick={() => revoke(a.id, a.clientName, a.user.name)}>{busy === a.id ? 'Revoking…' : 'Revoke'}</button></td>
-        </tr>)}</tbody>
-      </table>}
-  </div>;
+  return (
+    <section aria-labelledby="all-agents" data-admin-agents>
+      <PanelHeading id="all-agents">Agents officers connected</PanelHeading>
+      <p class="snote">Revoking stops an agent at once. The audit log keeps who revoked it.</p>
+      {error && <p class="notice notice--negative" role="alert">{error}</p>}
+      {notice && <p class="snote" role="status">{notice}</p>}
+      {agents.status === 'loading' ? <Loading rows={2} label="Loading all agent connections" />
+        : agents.status === 'error' ? <ErrorState error={agents.error} onRetry={agents.reload} />
+        : agents.data.agents.length === 0 ? <p class="st-empty">No active agent connections.</p>
+        : <ul class="sl">
+          {agents.data.agents.map((a) => (
+            <li key={a.id} data-agent={a.id}>
+              <span class="sl-m">
+                <b>{a.clientName}</b>
+                <span>{a.user.name}, connected {fmtDate(a.connectedAt)}, {a.lastUsedAt ? `last used ${relative(a.lastUsedAt)}` : 'not used yet'}</span>
+                <span><code>{a.scopes.join(', ')}</code></span>
+              </span>
+              <button type="button" class="btn btn--small btn--danger" disabled={busy !== ''} aria-label={`Revoke ${a.clientName} for ${a.user.name}`} onClick={() => revoke(a.id, a.clientName, a.user.name)}>
+                {busy === a.id ? 'Revoking…' : 'Revoke'}
+              </button>
+            </li>
+          ))}
+        </ul>}
+    </section>
+  );
 }

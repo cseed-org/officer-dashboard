@@ -1,32 +1,55 @@
 import { useState } from 'preact/hooks';
 import { api } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
+import type { ResponseOf } from '../../lib/api/client';
 import { ErrorState, Loading } from '../components/states';
 
+type Officer = ResponseOf<'officerCalendars'>['officers'][number];
+const state = (o: Officer): [badge: string, word: string] =>
+  o.mode === 'invites' && !o.googleCalendarId ? ['', '']
+    : o.state === 'ready' ? ['badge--positive', 'Ready']
+    : o.state === 'creating' ? ['badge--neutral', 'Creating']
+    : o.state === 'offboarded' ? ['badge--off', 'Unshared']
+    : o.state === 'deleted' ? ['badge--off', 'Deleted']
+    : ['badge--negative', 'Problem'];
+
+/** Settings > Officer calendars: the calendars the club keeps for officers who chose one. */
 export function OfficerCalendarsPanel() {
-  const state = useApi('officerCalendars');
-  const [busy,setBusy] = useState<string|null>(null);
-  const [error,setError] = useState<string|null>(null);
-  const repair = async(id:string) => {
-    setBusy(id);setError(null);
-    try { await api('repairOfficerCalendar',{params:{id}});state.reload(); }
-    catch(e) {setError(e instanceof Error ? e.message : 'Could not repair calendar.');}
-    finally {setBusy(null);}
+  const list = useApi('officerCalendars');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const repair = async (id: string) => {
+    setBusy(id); setError(null);
+    try { await api('repairOfficerCalendar', { params: { id } }); list.reload(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Could not repair calendar.'); }
+    finally { setBusy(null); }
   };
-  if(state.status==='loading') return <Loading rows={3} label="Loading officer calendars" />;
-  if(state.status==='error') return <ErrorState error={state.error} onRetry={state.reload} />;
-  return <div class="stack" data-officer-calendars>
-    <p class="small muted">Calendars are shared with See all event details access. Offboarding removes access, then deletes the calendar after 30 days.</p>
-    {error && <p class="notice notice--negative" role="alert">{error}</p>}
-    <div class="table-wrap"><table class="dt"><caption class="visually-hidden">Officer calendar delivery</caption>
-      <thead><tr><th scope="col">Officer</th><th scope="col">Delivery</th><th scope="col">Calendar state</th><th scope="col">Action</th></tr></thead>
-      <tbody>{state.data.officers.map(o=><tr key={o.userId}>
-        <td data-label="Officer">{o.name}<span class="cell-sub">{o.email ?? 'No email'}{!o.active && ' · Offboarded'}</span></td>
-        <td data-label="Delivery">{o.mode==='calendar'?'CSEED calendar':'Invites'}</td>
-        <td data-label="Calendar state">{o.mode==='invites'&&!o.googleCalendarId?'—':o.state==='ready'?'Ready':o.state==='creating'?'Creating':o.state==='offboarded'?'Unshared':o.state==='deleted'?'Deleted':'Problem'}</td>
-        <td data-label="Action">{((o.active&&o.mode==='calendar')||o.googleCalendarId!==null)&&<button type="button" class="btn btn--small" disabled={busy!==null} onClick={()=>void repair(o.userId)} aria-label={`Repair calendar for ${o.name}`}>{busy===o.userId?'Repairing…':'Repair'}</button>}</td>
-      </tr>)}</tbody>
-    </table></div>
-    <button type="button" class="btn btn--small" onClick={state.reload}>Refresh calendars</button>
-  </div>;
+  if (list.status === 'loading') return <Loading rows={3} label="Loading officer calendars" />;
+  if (list.status === 'error') return <ErrorState error={list.error} onRetry={list.reload} />;
+  return (
+    <div data-officer-calendars>
+      {error && <p class="notice notice--negative" role="alert">{error}</p>}
+      <ul class="sl" aria-label="Officer calendar delivery">
+        {list.data.officers.map((o) => {
+          const [badge, word] = state(o);
+          return (
+            <li key={o.userId} data-officer-calendar={o.userId}>
+              <span class="sl-m">
+                <b>{o.name}</b>
+                <span>{o.email ?? 'No email'}{!o.active && ', offboarded'}. {o.mode === 'calendar' ? 'CSEED calendar' : 'Email invitations'}</span>
+              </span>
+              {word && <span class={`badge ${badge}`}>{word}</span>}
+              {((o.active && o.mode === 'calendar') || o.googleCalendarId !== null) && (
+                <button type="button" class="btn btn--small" disabled={busy !== null} onClick={() => void repair(o.userId)} aria-label={`Repair calendar for ${o.name}`}>
+                  {busy === o.userId ? 'Repairing…' : 'Repair'}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p class="snote">Shared calendars show all event details to their officer.</p>
+      <button type="button" class="btn btn--small" onClick={list.reload}>Refresh calendars</button>
+    </div>
+  );
 }

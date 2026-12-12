@@ -36,6 +36,13 @@ export function hasUnsavedEdits() {
   }
   return dirty.size > 0;
 }
+/** The forms inside `root` with edits nobody has saved yet, except those that report their own (useSettingsForm). */
+export function unsavedForms(root: Element): HTMLFormElement[] {
+  hasUnsavedEdits(); // drops what was undone or removed
+  const forms = new Set<HTMLFormElement>();
+  for (const el of dirty.keys()) if (el.form && root.contains(el) && initial.get(el) !== value(el) && !el.form.matches('[data-settings-form]')) forms.add(el.form);
+  return [...forms];
+}
 /** Capture the submitting form before the request starts; clear only the values it saved. */
 export function savingForm() {
   const form = submitting;

@@ -8,6 +8,8 @@ import { fmtDateTime } from '../../lib/format';
 import { PeopleChip } from '../components/PeopleTable';
 import { AccessTakeOverSection } from './AccessTakeOver';
 import { Hn } from '../components/Hn';
+import { ErrorState, Loading } from '../components/states';
+import { SettingFold, SettingRow } from '../settings/parts';
 
 /** The level of the panel's small sub-list headings (ItemList, EmailList), one below its own. */
 const SubLevel = createContext(4);
@@ -62,7 +64,7 @@ export function accessSyncAttention(s: AccessSyncStatus | null | undefined): str
 
 /**
  * The Officers page's one line when the sync needs someone (D-9/D-11): what is wrong and a link
- * to the sync panel, which lives in Settings › Advanced › Cloudflare connectors.
+ * to the sync panel, Settings > Sign-in list.
  */
 export function AccessSyncAttentionLine({ s }: { s: AccessSyncStatus | null }) {
   const why = accessSyncAttention(s);
@@ -70,7 +72,7 @@ export function AccessSyncAttentionLine({ s }: { s: AccessSyncStatus | null }) {
   return (
     <p class="notice notice--negative access-sync-line" role="status" data-access-sync-attention>
       <strong>The Cloudflare access sync needs attention:</strong> {why.join('; ')}.{' '}
-      <a href="/settings#sign-in-list">Review it in Settings › Advanced</a>
+      <a href="/settings#sign-in-list">Review it in Settings › Sign-in list</a>
     </p>
   );
 }
@@ -151,11 +153,12 @@ function EmailList({ emails, label, hint, data }: { emails: string[]; label: str
 }
 
 /**
- * The collapsed "Cloudflare access" section of the Officers page. Approve sign-in changes
- * (`s.canManage`) approves, pauses and resumes; taking over and releasing emails is for owners
- * only, as on the server.
+ * The Cloudflare access sync itself. Approve sign-in changes (`s.canManage`) approves, pauses and
+ * resumes; taking over and releasing emails is for owners only, as on the server. `plain` is the
+ * Settings panel: the state first, what needs someone next, and the rest in closed sections.
+ * Organization setup shows all of it folded into one.
  */
-export function AccessSyncPanel({ s, isOwner, onChanged, level = 3 }: { s: AccessSyncStatus; isOwner: boolean; onChanged: () => void; level?: number }) {
+function AccessSyncPanel({ s, isOwner, onChanged, level = 3, plain = false }: { s: AccessSyncStatus; isOwner: boolean; onChanged: () => void; level?: number; plain?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = async (fn: () => Promise<unknown>) => {
@@ -174,191 +177,245 @@ export function AccessSyncPanel({ s, isOwner, onChanged, level = 3 }: { s: Acces
   const state = accessSyncState(s);
   const held = s.held;
   const takeOverHint = isOwner ? 'Remove them by hand, or take them over below.' : 'Remove them by hand; only an owner can take them over.';
+  const status = s.paused ? `Paused. ${PAUSED_REASON[s.pausedReason ?? ''] ?? ''}` : !s.started ? 'Not started: someone with Approve sign-in changes starts it after a preview.' : s.failing ? 'Failing' : 'Running';
+  // A level under the closed section it is in, in Settings.
+  const inner = plain ? 5 : level;
+  const facts = (
+    <dl class="facts small">
+      <Fact label="Group">
+        {s.groupName ?? 'Not read yet'} <span class="mono muted">{s.groupId}</span>
+      </Fact>
+      <Fact label="Status" data="status">
+        {status}
+      </Fact>
+      <Fact label="Last success">{s.lastSuccessAt ? fmtDateTime(s.lastSuccessAt) : 'Not yet'}</Fact>
+      {s.lastError && <Fact label="Last error">{s.lastError}</Fact>}
+      {s.token && (
+        <Fact label="Token">{s.token.error ? `Couldn’t check: ${s.token.error}` : `${s.token.status}${s.token.expiresOn ? `, expires ${fmtDateTime(s.token.expiresOn)}` : ', no expiry'}`}</Fact>
+      )}
+      <Fact label="No sign-in email">{s.noAccessEmail} active people (they cannot be sent a code until they have one)</Fact>
+    </dl>
+  );
+  const heldReview = held && (
+    <section class="stack" data-access-held>
+      <Hn level={level}>{held.plan.preview ? 'Preview: what Start syncing would do' : 'Held for review'}</Hn>
+      {held.holds.map((h) => (
+        <p key={h.guard} class="notice notice--info small" data-access-hold={h.guard}>
+          {h.reason}
+        </p>
+      ))}
+      <ItemList items={held.plan.adds} label="Add" data="held-adds" />
+      <ItemList items={held.plan.removes} label="Remove" data="held-removes" />
+      <ItemList items={held.plan.kept} label="Kept (an owner’s email)" data="held-kept" />
+      {held.plan.preview && (
+        <>
+          <EmailList emails={held.plan.byHand} label="In the group, not recorded by the dashboard (for example after a restore)" hint="Still in Cloudflare; the dashboard doesn’t manage these. Remove them by hand." data="by-hand" />
+          <EmailList emails={held.plan.unrecorded} label="In the group, matching no one here" hint="Still in Cloudflare; the dashboard doesn’t manage these. Remove them by hand." data="unrecorded" />
+          <p class="small muted" data-access-officers-note>
+            Anyone you also added to the Officers group by hand keeps that access when the dashboard turns them off: the dashboard never reads or changes that group. Remove them from Officers by hand if you want the dashboard to fully control them.
+          </p>
+        </>
+      )}
+      {s.canManage ? (
+        held.approvable ? (
+          <div class="action-row">
+            <button class="btn btn--primary" disabled={busy} data-access-approve onClick={() => run(() => api('accessSyncApprove', { body: { fingerprint: held.fingerprint } }))}>
+              {held.plan.preview ? 'Start syncing' : 'Approve these changes'}
+            </button>
+          </div>
+        ) : (
+          <p class="small muted">This can’t be approved: fix it in Cloudflare first.</p>
+        )
+      ) : (
+        <p class="small muted">Only someone with Approve sign-in changes can approve held changes.</p>
+      )}
+    </section>
+  );
+  const nextPass = s.plan && !held && (
+    <section class="stack" data-access-plan>
+      <Hn level={level}>Next pass</Hn>
+      {s.plan.adds.length + s.plan.removes.length === 0 ? <p class="small muted">Nothing to change.</p> : null}
+      <ItemList items={s.plan.adds} label="Add" data="plan-adds" />
+      <ItemList items={s.plan.removes} label="Remove" data="plan-removes" />
+    </section>
+  );
+  const missing = s.plan && <ItemList items={s.plan.missing} label="Removed in Cloudflare by hand (left removed)" data="missing" />;
+  const unmanaged = s.plan && !s.plan.preview && (
+    <>
+      <EmailList emails={s.plan.unrecorded} label="Still in the group, not managed by the dashboard" hint={`Still in Cloudflare; the dashboard doesn’t manage these. ${takeOverHint} This includes anyone turned off whose email the dashboard never recorded, for example after a database restore.`} data="unmanaged" />
+      <EmailList emails={s.plan.byHand} label="In the group, not recorded by the dashboard (for example after a restore)" hint={`Still in Cloudflare; the dashboard doesn’t manage these. ${takeOverHint} The dashboard won’t remove these when the person is turned off.`} data="unmanaged-wanted" />
+    </>
+  );
+  const takeOver = s.started && isOwner && <AccessTakeOverSection s={s} onChanged={onChanged} level={inner} />;
+  const grants = s.inviteGrants.length > 0 && (
+    <div class="stack" data-access-invite-grants>
+      <Hn level={plain ? 5 : level + 1} class="small">Granted through invites, before anyone signed in ({s.inviteGrants.length})</Hn>
+      <ul class="access-sync-list">
+        {s.inviteGrants.map((g) => (
+          <li key={g.inviteId} data-access-grant={g.email}>
+            <span class="mono">{g.email}</span> <span class="muted">· {g.name}</span>
+            <span class="small muted">
+              {' '}
+              · first sent {fmtDateTime(g.firstSentAt)}
+              {g.invitedBy ? ` by ${g.invitedBy}` : ''} · reissued {g.reissues} {g.reissues === 1 ? 'time' : 'times'}
+            </span>
+            {g.longLived && (
+              <>
+                {' '}
+                <PeopleChip hue="coral" data={{ 'data-access-long-lived': '' }}>
+                  Kept alive over 14 days
+                </PeopleChip>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+  const revocations = s.revocations.length > 0 && (
+    <div class="stack" data-access-revocations>
+      <Hn level={level + 1} class="small">Sessions still to end ({s.revocations.length})</Hn>
+      <ul class="access-sync-list">
+        {s.revocations.map((r) => (
+          <li key={r.email}>
+            <span class="mono">{r.email}</span>
+            {r.lastError && <span class="small muted"> · {r.lastError}</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+  const control =
+    s.canManage &&
+    (s.paused ? (
+      <button class="btn" disabled={busy} data-access-resume onClick={() => run(() => api('accessSyncResume', {}))}>
+        Resume sync
+      </button>
+    ) : (
+      <button class="btn" disabled={busy} data-access-pause onClick={() => run(() => api('accessSyncPause', {}))}>
+        Pause sync
+      </button>
+    ));
+  const failed = error && (
+    <p class="notice notice--negative" role="alert">
+      {error}
+    </p>
+  );
+  if (plain) {
+    const others = s.plan && !s.plan.preview ? s.plan.unrecorded.length + s.plan.byHand.length : 0;
+    const taken = s.takeOver ? s.takeOver.candidates.length + s.takeOver.takenOver.length + s.takeOver.removed.length : 0;
+    return (
+      <SubLevel.Provider value={4}>
+        <div data-access-sync>
+          <SettingRow
+            title={<>Cloudflare access <span class={`badge ${state.badge}`} data-access-sync-summary={state.key}>{state.word}</span></>}
+            sub={[status.replace(/\.?\s*$/, '.'), s.lastSuccessAt ? `Last checked ${fmtDateTime(s.lastSuccessAt)}.` : 'Not checked yet.', s.lastError && `Last error: ${s.lastError}`].filter(Boolean).join(' ')}
+          >
+            {control}
+          </SettingRow>
+          {failed}
+          {heldReview}
+          {nextPass}
+          {missing}
+          {revocations}
+          <div class="folds">
+            {grants && <SettingFold title="Invited, not signed in yet" aside={plural(s.inviteGrants.length)}>{grants}</SettingFold>}
+            {(others > 0 || (takeOver && taken > 0)) && (
+              <SettingFold title="In the group, not managed here" aside={plural(Math.max(others, s.takeOver?.candidates.length ?? 0))} data-access-others>
+                {unmanaged}
+                {takeOver}
+              </SettingFold>
+            )}
+            <SettingFold title="Group and token" aside={s.groupName ?? 'Not read yet'} data-access-group>{facts}</SettingFold>
+          </div>
+        </div>
+      </SubLevel.Provider>
+    );
+  }
   return (
     <SubLevel.Provider value={level + 1}>
-    {/* Open whenever the sync needs someone, so what needs attention is in view. */}
-    <details class="card access-sync" data-access-sync open={accessSyncAttention(s).length > 0}>
-      <summary>
-        <strong>Cloudflare access</strong> <span class={`badge ${state.badge}`} data-access-sync-summary={state.key}>{state.word}</span>
-      </summary>
-      {!s.configured ? (
+      {/* Open whenever the sync needs someone, so what needs attention is in view. */}
+      <details class="card access-sync" data-access-sync open={accessSyncAttention(s).length > 0}>
+        <summary>
+          <strong>Cloudflare access</strong> <span class={`badge ${state.badge}`} data-access-sync-summary={state.key}>{state.word}</span>
+        </summary>
         <div class="stack">
-          <p class="small">
-            The Cloudflare access sync isn’t configured on this server. Sign-in emails are only stored: add and remove people in the Officers group in Cloudflare by hand.
-          </p>
-          {s.noAccessEmail > 0 && <p class="small muted">{s.noAccessEmail} active people have no sign-in email yet.</p>}
+          {facts}
+          {heldReview}
+          {nextPass}
+          {missing}
+          {unmanaged}
+          {takeOver}
+          {grants}
+          {revocations}
+          {control && <div class="action-row">{control}</div>}
+          {failed}
         </div>
-      ) : (
-        <div class="stack">
-          <dl class="facts small">
-            <Fact label="Group">
-              {s.groupName ?? 'Not read yet'} <span class="mono muted">{s.groupId}</span>
-            </Fact>
-            <Fact label="Status" data="status">
-              {s.paused ? `Paused. ${PAUSED_REASON[s.pausedReason ?? ''] ?? ''}` : !s.started ? 'Not started: someone with Approve sign-in changes starts it after a preview.' : s.failing ? 'Failing' : 'Running'}
-            </Fact>
-            <Fact label="Last success">{s.lastSuccessAt ? fmtDateTime(s.lastSuccessAt) : 'Not yet'}</Fact>
-            {s.lastError && <Fact label="Last error">{s.lastError}</Fact>}
-            {s.token && (
-              <Fact label="Token">{s.token.error ? `Couldn’t check: ${s.token.error}` : `${s.token.status}${s.token.expiresOn ? `, expires ${fmtDateTime(s.token.expiresOn)}` : ', no expiry'}`}</Fact>
-            )}
-            <Fact label="No sign-in email">{s.noAccessEmail} active people (they cannot be sent a code until they have one)</Fact>
-          </dl>
-          {held && (
-            <section class="stack" data-access-held>
-              <Hn level={level}>{held.plan.preview ? 'Preview: what Start syncing would do' : 'Held for review'}</Hn>
-              {held.holds.map((h) => (
-                <p key={h.guard} class="notice notice--info small" data-access-hold={h.guard}>
-                  {h.reason}
-                </p>
-              ))}
-              <ItemList items={held.plan.adds} label="Add" data="held-adds" />
-              <ItemList items={held.plan.removes} label="Remove" data="held-removes" />
-              <ItemList items={held.plan.kept} label="Kept (an owner’s email)" data="held-kept" />
-              {held.plan.preview && (
-                <>
-                  <EmailList emails={held.plan.byHand} label="In the group, not recorded by the dashboard (for example after a restore)" hint="Still in Cloudflare; the dashboard doesn’t manage these. Remove them by hand." data="by-hand" />
-                  <EmailList emails={held.plan.unrecorded} label="In the group, matching no one here" hint="Still in Cloudflare; the dashboard doesn’t manage these. Remove them by hand." data="unrecorded" />
-                  <p class="small muted" data-access-officers-note>
-                    Anyone you also added to the Officers group by hand keeps that access when the dashboard turns them off: the dashboard never reads or changes that group. Remove them from Officers by hand if you want the dashboard to fully control them.
-                  </p>
-                </>
-              )}
-              {s.canManage ? (
-                held.approvable ? (
-                  <div class="action-row">
-                    <button class="btn btn--primary" disabled={busy} data-access-approve onClick={() => run(() => api('accessSyncApprove', { body: { fingerprint: held.fingerprint } }))}>
-                      {held.plan.preview ? 'Start syncing' : 'Approve these changes'}
-                    </button>
-                  </div>
-                ) : (
-                  <p class="small muted">This can’t be approved: fix it in Cloudflare first.</p>
-                )
-              ) : (
-                <p class="small muted">Only someone with Approve sign-in changes can approve held changes.</p>
-              )}
-            </section>
-          )}
-          {s.plan && !held && (
-            <section class="stack" data-access-plan>
-              <Hn level={level}>Next pass</Hn>
-              {s.plan.adds.length + s.plan.removes.length === 0 ? <p class="small muted">Nothing to change.</p> : null}
-              <ItemList items={s.plan.adds} label="Add" data="plan-adds" />
-              <ItemList items={s.plan.removes} label="Remove" data="plan-removes" />
-            </section>
-          )}
-          {s.plan && <ItemList items={s.plan.missing} label="Removed in Cloudflare by hand (left removed)" data="missing" />}
-          {/* After switch-on too: emails the dashboard can't remove must never be invisible (review F-1). */}
-          {s.plan && !s.plan.preview && (
-            <>
-              <EmailList emails={s.plan.unrecorded} label="Still in the group, not managed by the dashboard" hint={`Still in Cloudflare; the dashboard doesn’t manage these. ${takeOverHint} This includes anyone turned off whose email the dashboard never recorded, for example after a database restore.`} data="unmanaged" />
-              <EmailList emails={s.plan.byHand} label="In the group, not recorded by the dashboard (for example after a restore)" hint={`Still in Cloudflare; the dashboard doesn’t manage these. ${takeOverHint} The dashboard won’t remove these when the person is turned off.`} data="unmanaged-wanted" />
-            </>
-          )}
-          {s.started && isOwner && <AccessTakeOverSection s={s} onChanged={onChanged} level={level} />}
-          {s.inviteGrants.length > 0 && (
-            <div class="stack" data-access-invite-grants>
-              <Hn level={level + 1} class="small">Granted through invites, before anyone signed in ({s.inviteGrants.length})</Hn>
-              <ul class="access-sync-list">
-                {s.inviteGrants.map((g) => (
-                  <li key={g.inviteId} data-access-grant={g.email}>
-                    <span class="mono">{g.email}</span> <span class="muted">· {g.name}</span>
-                    <span class="small muted">
-                      {' '}
-                      · first sent {fmtDateTime(g.firstSentAt)}
-                      {g.invitedBy ? ` by ${g.invitedBy}` : ''} · reissued {g.reissues} {g.reissues === 1 ? 'time' : 'times'}
-                    </span>
-                    {g.longLived && (
-                      <>
-                        {' '}
-                        <PeopleChip hue="coral" data={{ 'data-access-long-lived': '' }}>
-                          Kept alive over 14 days
-                        </PeopleChip>
-                      </>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {s.revocations.length > 0 && (
-            <div class="stack" data-access-revocations>
-              <Hn level={level + 1} class="small">Sessions still to end ({s.revocations.length})</Hn>
-              <ul class="access-sync-list">
-                {s.revocations.map((r) => (
-                  <li key={r.email}>
-                    <span class="mono">{r.email}</span>
-                    {r.lastError && <span class="small muted"> · {r.lastError}</span>}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {s.canManage && (
-            <div class="action-row">
-              {s.paused ? (
-                <button class="btn" disabled={busy} data-access-resume onClick={() => run(() => api('accessSyncResume', {}))}>
-                  Resume sync
-                </button>
-              ) : (
-                <button class="btn" disabled={busy} data-access-pause onClick={() => run(() => api('accessSyncPause', {}))}>
-                  Pause sync
-                </button>
-              )}
-            </div>
-          )}
-          {error && (
-            <p class="notice notice--negative" role="alert">
-              {error}
-            </p>
-          )}
-        </div>
-      )}
-    </details>
+      </details>
     </SubLevel.Provider>
   );
 }
 
-/**
- * The sign-in list, in Settings › Advanced › Cloudflare connectors and in organization setup's
- * review step: whether the dashboard manages it, and when it does, the whole Cloudflare access
- * panel (status, next pass, held changes and their approval, invites, take-over, pause and
- * resume). The panel lives here only: the Officers page links to it when the sync needs someone.
- * `level` is the title's heading level (Advanced: 4, under Cloudflare connectors; organization
- * setup: 2). `sync` shares Advanced's own status read, so an approval updates its counts too;
- * `onChanged` runs after any change the panel makes.
- */
-export function SignInListSetup({ isOwner, nested = false, level, sync, onChanged }: {
-  isOwner: boolean; nested?: boolean; level?: number;
-  sync?: ReturnType<typeof useApi<'accessSyncStatus'>>; onChanged?: () => void;
-}) {
-  const own = useApi('accessSyncStatus', {}, null, !sync);
-  const st = sync ?? own;
+const plural = (n: number) => `${n} ${n === 1 ? 'address' : 'addresses'}`;
+
+type Phase = 'off' | 'waiting' | 'paused' | 'on';
+const phaseOf = (s: AccessSyncStatus): Phase => (!s.configured ? 'off' : !s.started ? 'waiting' : s.paused ? 'paused' : 'on');
+
+/** What the sign-in list's state means for the people someone invites. */
+function PhaseNote({ s, phase }: { s: AccessSyncStatus; phase: Phase }) {
+  if (phase === 'off')
+    return (
+      <p>
+        The dashboard isn’t managing the Cloudflare sign-in list on this server. People you invite are saved with their sign-in email, but they will not get a one-time code until someone adds the address to the Officers group in Cloudflare by hand.
+        To have the dashboard do it, run <span class="mono">scripts/setup preview</span> and <span class="mono">scripts/setup apply</span> on the host with the sign-in list token.
+      </p>
+    );
+  if (phase === 'waiting')
+    return (
+      <p class="notice notice--attention" role="status" data-sign-in-list-waiting>
+        <strong>The sign-in list is waiting for approval.</strong> New people get no one-time code until the first sync is approved.{' '}
+        {s.held ? (s.canManage ? 'Review who it would add below, then press Start syncing.' : 'Someone with Approve sign-in changes reviews it, then presses Start syncing.') : 'The preview is being prepared: refresh in a few seconds.'}
+      </p>
+    );
+  if (phase === 'paused')
+    return <p class="notice notice--attention" role="status">The sign-in list sync is paused. New people get no one-time code until someone with Approve sign-in changes resumes it.</p>;
+  return <p>The dashboard keeps the Cloudflare sign-in list in step with everyone’s sign-in email: a new person can get a one-time code within seconds of being invited.</p>;
+}
+
+type Sync = ReturnType<typeof useApi<'accessSyncStatus'>>;
+
+/** Settings > Sign-in list. `sync` is the pop-up's own read, so an approval updates its counts; `onChanged` runs after any change. */
+export function SignInListPanel({ isOwner, sync, onChanged }: { isOwner: boolean; sync: Sync; onChanged: () => void }) {
+  if (sync.status === 'loading') return <Loading rows={3} label="Loading the sign-in list" />;
+  if (sync.status === 'error') return <ErrorState error={sync.error} onRetry={sync.reload} />;
+  const s = sync.data;
+  const phase = phaseOf(s);
+  return (
+    <div class="sign-in-list" data-sign-in-list={phase}>
+      <PhaseNote s={s} phase={phase} />
+      {s.configured ? (
+        <AccessSyncPanel s={s} isOwner={isOwner} plain onChanged={() => { sync.reload(); onChanged(); }} />
+      ) : (
+        s.noAccessEmail > 0 && <p class="snote">{s.noAccessEmail} active people have no sign-in email yet.</p>
+      )}
+    </div>
+  );
+}
+
+/** The sign-in list in organization setup's review step: whether the dashboard manages it, and the whole sync panel when it does. */
+export function SignInListSetup({ isOwner }: { isOwner: boolean }) {
+  const st = useApi('accessSyncStatus');
   if (st.status !== 'ready') return null;
   const s = st.data;
-  const title = level ?? (nested ? 3 : 2);
-  const phase = !s.configured ? 'off' : !s.started ? 'waiting' : s.paused ? 'paused' : 'on';
+  const phase = phaseOf(s);
   return (
     <section class="section sign-in-list" aria-labelledby="sign-in-list" data-sign-in-list={phase}>
       <div class="section-head">
-        <Hn level={title} id="sign-in-list">Sign-in list</Hn>
+        <h2 id="sign-in-list">Sign-in list</h2>
       </div>
       <div class="stack stack--tight">
-        {phase === 'off' && (
-          <p>
-            The dashboard isn’t managing the Cloudflare sign-in list on this server. People you invite are saved with their sign-in email, but they will not get a one-time code until someone adds the address to the Officers group in Cloudflare by hand.
-            To have the dashboard do it, run <span class="mono">scripts/setup preview</span> and <span class="mono">scripts/setup apply</span> on the host with the sign-in list token.
-          </p>
-        )}
-        {phase === 'waiting' && (
-          <p class="notice notice--attention" role="status" data-sign-in-list-waiting>
-            <strong>The sign-in list is waiting for approval.</strong> New people get no one-time code until the first sync is approved.{' '}
-            {s.held ? (s.canManage ? 'Review who it would add below, then press Start syncing.' : 'Someone with Approve sign-in changes reviews it, then presses Start syncing.') : 'The preview is being prepared: refresh in a few seconds.'}
-          </p>
-        )}
-        {phase === 'paused' && <p class="notice notice--attention" role="status">The sign-in list sync is paused. New people get no one-time code until someone with Approve sign-in changes resumes it.</p>}
-        {phase === 'on' && <p>The dashboard keeps the Cloudflare sign-in list in step with everyone’s sign-in email: a new person can get a one-time code within seconds of being invited.</p>}
-        {s.configured && <AccessSyncPanel s={s} isOwner={isOwner} level={title + 1} onChanged={() => { st.reload(); onChanged?.(); }} />}
+        <PhaseNote s={s} phase={phase} />
+        {s.configured && <AccessSyncPanel s={s} isOwner={isOwner} level={3} onChanged={st.reload} />}
       </div>
     </section>
   );

@@ -14,7 +14,7 @@
 .nav-link {display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:4px;color:var(--text);text-decoration:none;}
 .nav-link:hover {background:var(--hover);}
 .nav-link[aria-current='page'] {background:var(--surface);font-weight:600;box-shadow:inset 2px 0 0 var(--brand);}
-.sidebar-foot {margin-top:auto;display:grid;grid-template-rows:44px 48px;gap:4px;}
+.sidebar-foot {margin-top:auto;display:flex;align-items:center;gap:2px;}
 .user-chip {display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:4px;color:var(--text);text-decoration:none;min-height:40px;}
 .user-chip-text {display:grid;line-height:1.2;min-width:0;}
 .user-chip-name {font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -812,13 +812,23 @@ html[data-people='closed'] .nav-folder:not([data-current]):not([data-state]) .na
 }
 .count-badge--alert { background: var(--negative); color: var(--bg); }
 .count-badge--quiet { background: var(--sunken); color: var(--muted); border: 1px solid var(--line); }
-.nav-attention:empty { display: none; }
-.nav-link .nav-attention { margin-left: auto; display: inline-flex; }
 
-/* In the icons-only rail the count sits on the icon's corner. */
-@media (max-width:1099px) and (min-width:768px) {
-  html:not([data-sidebar]) .nav-link:has(.nav-attention) {position:relative;}
-  html:not([data-sidebar]) .nav-link .nav-attention {position:absolute;top:-2px;right:-4px;margin:0;}
+/* The gear beside the profile name opens Settings; a red dot when something there needs attention. */
+.sidebar-foot .user-chip {flex:1;min-width:0;}
+.nav-gear {position:relative;display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:var(--radius-control);color:var(--muted);transition:background-color var(--dur-1) ease;}
+.nav-gear:hover, .nav-gear[aria-current] {background:var(--hover);color:var(--text);}
+.nav-attention {display:none;}
+.nav-attention[data-nav-attention] {display:block;position:absolute;top:6px;right:6px;width:8px;height:8px;border:2px solid var(--sunken);border-radius:50%;background:var(--negative);box-sizing:content-box;}
+@media (max-width:767px) {
+  .nav-gear {width:44px;height:44px;}
+  .nav-attention[data-nav-attention] {top:9px;right:9px;}
 }
-html[data-sidebar="rail"] .nav-link:has(.nav-attention) {position:relative;}
-html[data-sidebar="rail"] .nav-link .nav-attention {position:absolute;top:-2px;right:-4px;margin:0;}
+/* Icons only: the gear sits above the picture. */
+@media (max-width:1099px) and (min-width:768px) {
+  html:not([data-sidebar]) .sidebar-foot {flex-direction:column-reverse;gap:4px;}
+  html:not([data-sidebar]) .sidebar-foot .user-chip {flex:none;justify-content:center;width:40px;padding:6px;}
+  html:not([data-sidebar]) .nav-gear {width:40px;height:40px;}
+}
+html[data-sidebar="rail"] .sidebar-foot {flex-direction:column-reverse;gap:4px;}
+html[data-sidebar="rail"] .sidebar-foot .user-chip {flex:none;justify-content:center;width:40px;padding:6px;}
+html[data-sidebar="rail"] .nav-gear {width:40px;height:40px;}
