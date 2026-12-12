@@ -282,7 +282,8 @@ test('near the bottom of the screen the slash menu opens above the caret, fits, 
     const desc = editorIn(openDialog(a.page), /^Description/);
     await expect(desc).toHaveAttribute('contenteditable', 'true');
     await desc.click();
-    for (const line of ['Doors at six', 'Talks at seven', 'Pizza after']) {
+    // Enough lines for the pop-up to reach its full height and scroll.
+    for (const line of ['Doors at six', 'Talks at seven', 'Pizza after', ...Array.from({ length: 12 }, (_, i) => `Table ${i + 1}`)]) {
       await a.page.keyboard.type(line);
       await a.page.keyboard.press('Enter');
     }
@@ -310,5 +311,28 @@ test('near the bottom of the screen the slash menu opens above the caret, fits, 
   } finally {
     await a.page.request.delete(`/api/events/${ev.id}`);
     await a.ctx.close();
+  }
+});
+
+test('a colleague’s saved description leaves an untouched form with nothing to ask about', async ({ browser }) => {
+  const a = await officer(browser, 'coordinator');
+  const b = await officer(browser, 'officer');
+  const ev = await newEvent(a.page);
+  try {
+    for (const p of [a.page, b.page]) {
+      await p.goto(`/events?edit=${ev.id}`);
+      await expect(editorIn(openDialog(p), /^Description/)).toHaveAttribute('contenteditable', 'true');
+    }
+    await editorIn(openDialog(b.page), /^Description/).click();
+    await b.page.keyboard.type('Doors at six');
+    await openDialog(b.page).getByRole('button', { name: 'Save changes' }).click();
+    await expect(editorIn(openDialog(a.page), /^Description/)).toContainText('Doors at six');
+    await a.page.locator('dialog#editor').getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(a.page.getByRole('alertdialog')).toHaveCount(0);
+    await expect(a.page.locator('dialog#editor')).toBeHidden();
+  } finally {
+    await a.page.request.delete(`/api/events/${ev.id}`);
+    await a.ctx.close();
+    await b.ctx.close();
   }
 });

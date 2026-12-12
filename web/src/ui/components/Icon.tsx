@@ -63,6 +63,9 @@ const PATHS: Record<string, string> = {
   /** Open a side panel as a full page, and back. */
   expand: 'M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5',
   'panel-right': 'M4 4h16v16H4zM14 4v16',
+  'arrow-up': 'M12 19V5M6 11l6-6 6 6',
+  'arrow-down': 'M12 5v14M6 13l6 6 6-6',
+  'panel-center': 'M4 4h16v16H4zM8 8h8v8H8z',
 };
 
 export type IconName = keyof typeof PATHS;

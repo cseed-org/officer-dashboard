@@ -8,7 +8,8 @@
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { usePeers, type Presence } from '../../lib/live';
-import type { RichEditor, SlashState } from './editor';
+import type { LineTarget, RichEditor, SlashState } from './editor';
+import { LineMenu } from './LineMenu';
 import { PeerBar } from './Presence';
 import { Rendered } from './RichTextView';
 import './richtext.css';
@@ -52,6 +53,10 @@ export interface RichTextProps {
   presence?: Presence | null;
   /** "page": an open section that fills the rest of the page (event descriptions). */
   size?: 'short' | 'normal' | 'page';
+  /** "menu": the tidy line handle (lines.ts), with a menu to move, copy, change or delete a line. */
+  handle?: 'drag' | 'menu';
+  /** The field took a version someone else saved: what the form counts as saved changes with it. */
+  onAdopt?: (value: string) => void;
 }
 
 /** Where the slash menu sits, relative to the field: below the caret, or above it (`bottom`). */
@@ -116,6 +121,7 @@ export function RichText(props: RichTextProps) {
   const [focused, setFocused] = useState(false);
   const [keyFocus, setKeyFocus] = useState(false);
   const [menu, setMenu] = useState<Menu | null>(null);
+  const [lineMenu, setLineMenu] = useState<LineTarget | null>(null);
   const [conflict, setConflict] = useState<{ name: string; text: string } | null>(null);
   const [asking, setAsking] = useState(false);
   const [adopted, setAdopted] = useState<string | null>(null);
@@ -202,6 +208,7 @@ export function RichText(props: RichTextProps) {
           live.current?.editing(on, latest.current);
           if (!on) setMenu(null);
         },
+        onLineMenu: props.handle === 'menu' ? (target) => setLineMenu((open) => (open ? null : target)) : undefined,
       });
       setReady(true);
       // If the editor code cannot load, the field keeps showing its text; a remount retries.
@@ -266,6 +273,7 @@ export function RichText(props: RichTextProps) {
       // Nothing changed here: take their version, so saving this form keeps it.
       baseline.current = saved.text;
       replace(saved.text);
+      props.onAdopt?.(saved.text);
       setAdopted(saved.user.name);
     } else setConflictBoth({ name: saved.user.name, text: saved.text });
   }, [saved?.at]);
@@ -341,6 +349,7 @@ export function RichText(props: RichTextProps) {
     if (!c) return;
     baseline.current = c.text;
     replace(c.text);
+    props.onAdopt?.(c.text);
     setConflictBoth(null);
     ed.current?.focus();
   };
@@ -398,6 +407,22 @@ export function RichText(props: RichTextProps) {
             <div class="rt-slash-empty">No matching block</div>
           )}
         </div>
+      )}
+      {lineMenu && ed.current && (
+        <LineMenu
+          handle={lineMenu.handle}
+          actions={{
+            ...ed.current.line(lineMenu.line),
+            run: (what) => {
+              setLineMenu(null);
+              ed.current?.runLine(lineMenu.line, what);
+            },
+          }}
+          onClose={(refocus) => {
+            setLineMenu(null);
+            if (refocus) lineMenu.handle.focus();
+          }}
+        />
       )}
       {draft && (
         <details class="rt-peer-draft">

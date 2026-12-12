@@ -1,9 +1,12 @@
 import { createContext, type ComponentChildren } from 'preact';
+import { createPortal } from 'preact/compat';
 import { TimezonePendingNotice } from './TimezonePendingNotice';
-import { useContext, useEffect, useRef, useState } from 'preact/hooks';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Icon } from './Icon';
-import { navigate, useSearch } from '../../lib/nav';
+import { LeaveQuestion } from './LeaveQuestion';
+import { holdHistory, navigate, useSearch } from '../../lib/nav';
 import { listUrl, pageOf, recordAt, recordHref, routeFor } from '../../lib/records';
+import { useUnsavedEdits } from '../../lib/unsaved';
 
 /** Side panels: drag or arrow-key width, from 380px to 85% of the window. Past that a record opens as a page. */
 export const DRAWER_MIN = 380;
@@ -26,6 +29,70 @@ function saveWidth(id: string, w: number | null) {
   } catch {
     /* private mode: this visit only */
   }
+}
+
+/** Where record pop-ups open: one choice for every kind of record, kept in this browser. */
+type RecordView = 'center' | 'side';
+const VIEW_KEY = 'cseed-record-view';
+function savedView(): RecordView {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'side' ? 'side' : 'center';
+  } catch {
+    return 'center';
+  }
+}
+
+interface DrawerControl {
+  /** Close the panel, asking first when there are unsaved changes. */
+  close: () => void;
+  /** Do something that leaves the form (follow a link, open another panel), asking first. */
+  leave: (go: () => void) => void;
+  setDirty: (dirty: boolean) => void;
+  setSaving: (saving: boolean) => void;
+  /** The header's slot for the record's own actions. */
+  tools: HTMLElement | null;
+}
+const ControlContext = createContext<DrawerControl | null>(null);
+
+/**
+ * For a form inside a Drawer: report unsaved changes, and get `close` and `leave`. While there
+ * are some, Close, Escape, a click outside, the browser's Back and `leave` all ask first. While
+ * `saving`, none of them does anything: use it for a save that cannot be taken back, such as the
+ * one that creates the record.
+ */
+export function useDrawerForm(dirty: boolean, saving = false): Pick<DrawerControl, 'close' | 'leave'> {
+  const c = useContext(ControlContext);
+  useUnsavedEdits(dirty);
+  useLayoutEffect(() => {
+    c?.setDirty(dirty);
+    return () => c?.setDirty(false);
+  }, [c, dirty]);
+  useLayoutEffect(() => {
+    c?.setSaving(saving);
+    return () => c?.setSaving(false);
+  }, [c, saving]);
+  return c ?? { close: () => {}, leave: (go) => go() };
+}
+
+/** Puts a record's actions (a RowMenu) in the Drawer's header, beside the view buttons. */
+export function DrawerTools({ children }: { children: ComponentChildren }) {
+  const tools = useContext(ControlContext)?.tools;
+  return tools ? createPortal(children, tools) : null;
+}
+
+/** The scrolling part of a `flush` Drawer. `inert` while what is typed there could not be kept. */
+export function DrawerBody({ children, inert }: { children: ComponentChildren; inert?: boolean }) {
+  return (
+    <div class="drawer-body" inert={inert}>
+      <TimezonePendingNotice />
+      {children}
+    </div>
+  );
+}
+
+/** A `flush` Drawer's buttons: always in view, under the part that scrolls. */
+export function DrawerFoot({ children }: { children: ComponentChildren }) {
+  return <footer class="drawer-foot">{children}</footer>;
 }
 
 /** A drawer's full-page link and its controls; null outside a drawer or without a record. */
@@ -82,6 +149,10 @@ export function DrawerPageButtons() {
  * With `record`, the URL parameter that names the panel's record, the panel also opens as a
  * full page at the record's own link (lib/records.ts): the header button, Ctrl/Cmd+Enter, or a
  * drag past 85%. On that link the same dialog shows in the page, non-modal, and the list is hidden.
+ *
+ * `popup` makes it the record pop-up (spec.md § Tidy): it opens in the centre, has buttons to
+ * move it to the side (today's panel, resize handle included) and back, and remembers the
+ * choice. Phones have one full-screen sheet. Forms inside use `useDrawerForm`.
  */
 export function Drawer({
   open,
@@ -93,6 +164,8 @@ export function Drawer({
   kind = 'drawer',
   dismissible = true,
   bare = false,
+  popup = false,
+  flush = false,
   record,
   className,
   children,
@@ -112,6 +185,10 @@ export function Drawer({
    * close button.
    */
   bare?: boolean;
+  /** The record pop-up: centred by default, or at the side (kept in this browser). */
+  popup?: boolean;
+  /** The children draw DrawerBody and DrawerFoot themselves, so a form can hold both. */
+  flush?: boolean;
   /** The query parameter naming this panel's record (`id`, `person`): gives it a full page. */
   record?: string;
   className?: string;
@@ -144,8 +221,99 @@ export function Drawer({
     return u.pathname + u.search;
   };
 
+  // In the centre or at the side. Read when it opens, so every pop-up follows the last choice.
+  const [view, setView] = useState<RecordView>('center');
+  useLayoutEffect(() => {
+    if (open && popup) setView(savedView());
+  }, [open, popup]);
+  const chooseView = (v: RecordView) => {
+    setView(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      /* private mode: this visit only */
+    }
+  };
+  const centred = popup && !page && view === 'center';
+
+  // Unsaved changes: leaving asks first (useDrawerForm).
+  const dirty = useRef(false);
+  const [guarded, setGuarded] = useState(false);
+  const [asking, setAsking] = useState<{ go: () => void } | null>(null);
+  const [tools, setTools] = useState<HTMLElement | null>(null);
+  const saving = useRef(false);
+  const [held, setHeld] = useState(false);
+  const leave = (go: () => void) => {
+    if (saving.current) return;
+    if (dirty.current) setAsking({ go });
+    else go();
+  };
+  const close = () => leave(() => ref.current?.close());
+  const discard = () => {
+    const go = asking?.go;
+    dirty.current = false;
+    setGuarded(false);
+    setAsking(null);
+    go?.();
+  };
+  const control = useMemo<DrawerControl>(
+    () => ({
+      close,
+      leave,
+      setDirty: (d) => {
+        dirty.current = d;
+        setGuarded(d);
+      },
+      setSaving: (s) => {
+        saving.current = s;
+        setHeld(s);
+      },
+      tools,
+    }),
+    [tools],
+  );
+  useEffect(() => {
+    if (!open || !(guarded || held)) return;
+    const onUnload = (e: BeforeUnloadEvent) => {
+      if (dirty.current) e.preventDefault();
+    };
+    const here = location.href;
+    const release = holdHistory(() => {
+      // Back from a panel opened over the form lands on the form's own address: nothing is left.
+      if (!(dirty.current || saving.current) || location.href === here) return false;
+      history.pushState(null, '', here);
+      close();
+      return true;
+    }, (to, go) => {
+      // A link that keeps what the form's own address says (its record, opened as a page, or a
+      // panel over it) leaves the form where it is.
+      const kept = listUrl(to).searchParams;
+      if (!(dirty.current || saving.current) || [...listUrl(new URL(here)).searchParams].every(([k, v]) => kept.get(k) === v)) return false;
+      leave(go);
+      return true;
+    });
+    addEventListener('beforeunload', onUnload);
+    return () => {
+      release();
+      removeEventListener('beforeunload', onUnload);
+    };
+  }, [open, guarded, held]);
+  // Saving disables the button that had the focus, so Escape reaches only the page: the dialog's
+  // own handler does not hear it, and a browser closes the dialog on a second one unasked.
+  useEffect(() => {
+    if (!open || !held) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') e.preventDefault();
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [open, held]);
+  useEffect(() => {
+    if (!open) setAsking(null);
+  }, [open]);
+
   // Remembered width (desktop and tablet).
-  const resizable = kind === 'drawer';
+  const resizable = kind === 'drawer' && !centred;
   const [width, setWidth] = useState<number | null>(null);
   /** While dragging: the width under the pointer, and whether letting go opens the page. */
   const [drag, setDrag] = useState<{ w: number; snap: boolean } | null>(null);
@@ -259,7 +427,7 @@ export function Drawer({
   const shownWidth = drag?.w ?? width;
   const sized = resizable && !page && shownWidth !== null;
   const closeButton = (
-    <button type="button" class="icon-btn" aria-label="Close" disabled={!dismissible} onClick={() => ref.current?.close()}>
+    <button type="button" class="icon-btn" aria-label="Close" disabled={!dismissible || held} onClick={close}>
       <Icon name="close" />
     </button>
   );
@@ -285,14 +453,25 @@ export function Drawer({
         </div>
       </nav>
     ) : null;
+  const viewButtons = popup && (
+    <div class="drawer-view" role="group" aria-label="View">
+      <button type="button" class="icon-btn" aria-label="In the centre" title="In the centre" aria-pressed={view === 'center'} onClick={() => chooseView('center')}>
+        <Icon name="panel-center" size={16} />
+      </button>
+      <button type="button" class="icon-btn" aria-label="At the side" title="At the side" aria-pressed={view === 'side'} onClick={() => chooseView('side')}>
+        <Icon name="panel-right" size={16} />
+      </button>
+    </div>
+  );
   const ctx = href && route && recordId ? { href, page, expand, collapse } : null;
 
   return (
+    <ControlContext.Provider value={control}>
     <PageContext.Provider value={ctx}>
       <dialog
         ref={ref}
         id={id}
-        class={`${kind} ${kind}--${size}${page ? ` ${kind}--page` : ''}${sized ? ' is-sized' : ''}${drag ? ' is-resizing' : ''}${drag?.snap ? ' is-snap' : ''}${className ? ` ${className}` : ''}`}
+        class={`${kind} ${kind}--${size}${page ? ` ${kind}--page` : ''}${popup ? ' is-popup' : ''}${centred ? ' drawer--center' : ''}${sized ? ' is-sized' : ''}${drag ? ' is-resizing' : ''}${drag?.snap ? ' is-snap' : ''}${className ? ` ${className}` : ''}`}
         style={sized ? { '--drawer-w': `${shownWidth}px` } : undefined}
         aria-labelledby={`${id}-title`}
         data-record-page={page ? '' : undefined}
@@ -307,12 +486,24 @@ export function Drawer({
           closeRef.current();
         }}
         onCancel={(e) => {
+          // A file picker's cancel bubbles up here: only the dialog's own closes it.
+          if (e.target !== ref.current) return;
           if (!dismissible) e.preventDefault();
+          else if (dirty.current || saving.current) {
+            e.preventDefault();
+            close();
+          }
         }}
         onClick={(e) => {
-          if (dismissible && !page && e.target === ref.current) ref.current?.close();
+          if (dismissible && !page && e.target === ref.current) close();
         }}
         onKeyDown={(e) => {
+          // Ahead of the dialog's own Escape: browsers let a second one through without asking.
+          if (e.key === 'Escape' && !e.defaultPrevented && (dirty.current || saving.current) && !page) {
+            e.preventDefault();
+            if (dismissible) close();
+            return;
+          }
           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.defaultPrevented && ctx && !page) {
             e.preventDefault();
             expand();
@@ -336,17 +527,23 @@ export function Drawer({
               </div>
               {page ? null : kind === 'drawer' ? (
                 <div class="drawer-tools">
+                  {popup && <span class="drawer-slot" ref={setTools} />}
                   <DrawerPageButtons />
+                  {viewButtons}
                   {closeButton}
                 </div>
               ) : (
                 closeButton
               )}
             </header>
-            <div class={`${kind}-body`}>
-              {open && <TimezonePendingNotice />}
-              {open ? children : null}
-            </div>
+            {flush ? (
+              open ? children : null
+            ) : (
+              <div class={`${kind}-body`}>
+                {open && <TimezonePendingNotice />}
+                {open ? children : null}
+              </div>
+            )}
           </div>
         )}
         {resizable && !page && (
@@ -372,7 +569,9 @@ export function Drawer({
             Release to open as a page
           </span>
         )}
+        {asking && <LeaveQuestion onStay={() => setAsking(null)} onLeave={discard} />}
       </dialog>
     </PageContext.Provider>
+    </ControlContext.Provider>
   );
 }
