@@ -28,7 +28,6 @@ const history = (page: Page) => openDialog(page).getByRole('button', { name: /^H
 
 async function editContact(page: Page) {
   await tab(page, 'Edit');
-  await openDialog(page).getByRole('button', { name: 'Edit contact', exact: true }).click();
   await expect(openDialog(page).getByRole('heading', { name: 'Edit contact', exact: true })).toBeFocused();
 }
 

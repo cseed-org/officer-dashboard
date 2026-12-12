@@ -14,7 +14,7 @@ import { personHue } from '../../lib/colors';
 import { fmtDate, fmtRange } from '../../lib/format';
 import { currentParams, setParams, useSearch } from '../../lib/nav';
 import type { PersonActivityItem } from '../../lib/contracts';
-import { Drawer, DrawerPageButtons } from './Drawer';
+import { Drawer, DrawerPageButtons, useDrawerForm } from './Drawer';
 import { Icon, type IconName } from './Icon';
 import { Tabs } from './kit';
 import { Avatar } from './people';
@@ -81,6 +81,8 @@ export interface PersonTab<K extends string = string> {
   label: string;
   count?: number;
   render: () => ComponentChildren;
+  /** Runs instead of showing the tab: a tab that opens its own form. */
+  onSelect?: () => void;
 }
 
 /** Copies text and says so for a moment (Discord ids, emails). */
@@ -218,6 +220,16 @@ function DrawerTabs<K extends string>({ id, name, tabs, active, onChange }: { id
   );
 }
 
+/** Outside the tabs, so changes typed on one are still asked about from another. */
+function CloseButton({ dirty, saving, disabled }: { dirty: boolean; saving: boolean; disabled: boolean }) {
+  const { close } = useDrawerForm(dirty, saving);
+  return (
+    <button type="button" class="icon-btn person-close" aria-label="Close" disabled={disabled || saving} onClick={close}>
+      <Icon name="close" />
+    </button>
+  );
+}
+
 // ─────────────────────────── drawer ───────────────────────────
 
 export function PersonDrawer<K extends string>({
@@ -237,6 +249,8 @@ export function PersonDrawer<K extends string>({
   dismissible = true,
   record = 'person',
   compact = false,
+  dirty = false,
+  saving = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -258,16 +272,20 @@ export function PersonDrawer<K extends string>({
   /** The query parameter naming the person, for the full page (Drawer `record`). */
   record?: string;
   compact?: boolean;
+  /** Unsaved changes on any tab: leaving asks first. While `saving`, leaving waits. */
+  dirty?: boolean;
+  saving?: boolean;
 }) {
   const [tab, setTab] = useState<K | null>(null);
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => setTab(null), [personKey]);
   const active = tabs.find((t) => t.key === tab) ?? tabs[0];
   const change = (k: K) => {
+    const opens = tabs.find((t) => t.key === k)?.onSelect;
+    if (opens) return opens();
     setTab(k);
     body.current?.scrollTo?.({ top: 0 });
   };
-  const close = (e: Event) => (e.currentTarget as HTMLElement).closest('dialog')?.close();
 
   return (
     <Drawer open={open} onClose={onClose} id={id} title={name} bare className={compact ? 'person-drawer person-drawer--tidy' : 'person-drawer'} dismissible={dismissible} record={record}>
@@ -276,9 +294,7 @@ export function PersonDrawer<K extends string>({
         <div class="person-tools">
           <DrawerPageButtons />
         </div>
-        <button type="button" class="icon-btn person-close" aria-label="Close" disabled={!dismissible} onClick={close}>
-          <Icon name="close" />
-        </button>
+        <CloseButton dirty={dirty} saving={saving} disabled={!dismissible} />
         <header class="person-hero">
           <Avatar name={name} id={personKey} src={avatarUrl} size="xl" />
           <div class="person-id">

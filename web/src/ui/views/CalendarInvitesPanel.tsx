@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
 import type { CalendarSettings } from '../../lib/contracts';
 import { describe, Field } from '../components/kit';
@@ -18,7 +18,11 @@ function dismissed(at: string): boolean {
  * Calendar invites: the address the org calendar invites this officer at (the account email
  * unless they choose another). Replaces the personal Google sync and .ics delivery (0.21).
  */
-export function CalendarInvitesPanel({ onState }: { onState?: (s: CalendarSettings) => void }) {
+export function CalendarInvitesPanel({ onState, onTyped }: {
+  onState?: (s: CalendarSettings) => void;
+  /** Whether an address is typed here and not saved, for a panel that asks before it closes. */
+  onTyped?: (typed: boolean) => void;
+}) {
   const [st, setSt] = useState<CalendarSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -39,6 +43,11 @@ export function CalendarInvitesPanel({ onState }: { onState?: (s: CalendarSettin
   // In Settings the bar saves and discards the address; elsewhere the form has its own buttons.
   const typed = editing && draft.trim() !== (st?.calendarEmail ?? '');
   const { bar, props: formProps } = useSettingsForm(typed, busy);
+
+  useLayoutEffect(() => {
+    onTyped?.(typed);
+    return () => onTyped?.(false);
+  }, [typed]);
 
   const apply = (s: CalendarSettings) => {
     setSt(s);

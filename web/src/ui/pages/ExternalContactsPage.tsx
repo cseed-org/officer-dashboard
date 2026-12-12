@@ -8,6 +8,7 @@ import { useApi } from "../../lib/api/useApi";
 import { usePersonParam, PersonDrawer, PersonFacts, PersonSection, type PersonTab } from "../components/PersonDrawer";
 import { ContactLinks, PeopleChip, PersonCell, nextSort, sortBy, type Sort } from "../components/PeopleTable";
 import { DataTable, Tabs, type Column } from "../components/kit";
+import { EmailInUse } from "../components/EmailInUse";
 import { Icon } from "../components/Icon";
 import { Toolbar, ToolbarSearch, ToolbarSelect } from "../components/Toolbar";
 import { contactDraftKey } from "../../lib/session";
@@ -16,6 +17,7 @@ import type { Hue } from "../../lib/colors";
 import { safeUrl, fmtDate, fmtShort, fmtDateTime, fmtEventDate, eventIsPast, todayPacific } from "../../lib/format";
 import { Fold, Folds } from "../components/Fold";
 import { Drawer, DrawerBody, DrawerFoot, useDrawerForm } from "../components/Drawer";
+import { FootError } from "../components/FormNote";
 import { Async, ErrorState, errorMessage } from "../components/states";
 import { Gate } from "../shell/Gate";
 import { usePeers, usePresence } from "../../lib/live";
@@ -244,6 +246,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
     setError("");
     setValidation({});
     setSaved(false);
+    setConfirmDelete(false);
     setEditing(true);
   }
   const editDirty = editing && !!contact && !same(openDraft, draftOf(contact));
@@ -334,6 +337,8 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
       await api("contactDelete", { params: { id: openId! } });
       list.reload();
       setNotice("Contact deleted.");
+      // Nothing left to ask about: the form is clean before the address moves on.
+      if (contact) setOpenDraft(draftOf(contact));
       person.close();
     } catch (e) {
       setError(formError(e));
@@ -364,13 +369,18 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
     }
   }
   const editorId = adding ? "contact-new" : "contact-edit";
+  const typedEmail = draft.email.trim().toLowerCase();
+  const emailInUse = !typedEmail || list.status !== "ready" ? [] : list.data.items
+    .filter((c) => c.email.trim().toLowerCase() === typedEmail && (adding || c.id !== openId))
+    .map((c) => ({ id: c.id, name: c.name, href: `/contacts?person=${encodeURIComponent(c.id)}`, as: "their email" }));
   const field = (key: "name" | "org" | "role" | "topics" | "email" | "linkedin", title: string, type: "text" | "email" | "url" = "text") => {
     const id = editorId + "-" + key;
     const problem = validation[key];
+    const sameEmail = key === "email" ? emailInUse : [];
     const props = {
       id, name: key, class: "input", value: draft[key], required: key === "name",
       "aria-invalid": problem ? true : undefined,
-      "aria-describedby": problem ? id + "-err" : key === "topics" ? id + "-hint" : undefined,
+      "aria-describedby": problem ? id + "-err" : key === "topics" ? id + "-hint" : sameEmail.length ? id + "-same" : undefined,
       maxLength: key === "email" ? 254 : key === "linkedin" ? 2000 : key === "topics" ? undefined : 200,
       onInput: (e: { currentTarget: HTMLInputElement }) => {
         setDraft({ ...draft, [key]: e.currentTarget.value });
@@ -382,6 +392,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
         <label class="field-label" for={id}>{title}</label>
         {type === "email" ? <input type="email" {...props} /> : type === "url" ? <input type="url" {...props} /> : <input type="text" {...props} />}
         {key === "topics" && <p class="field-hint" id={id + "-hint"}>Separate topics with commas.</p>}
+        <EmailInUse id={id + "-same"} people={sameEmail} />
         {problem && <p class="field-error" id={id + "-err"} role="alert">{title}: {problem}</p>}
       </div>
     );
@@ -438,7 +449,14 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
         <span class="field-label">General notes</span>
         <RichText handle="menu" maxLength={10000} value={draft.notes} onChange={(notes) => setDraft((d) => ({ ...d, notes }))} presence={notesLive} />
       </label>
-      {error && <p class="field-error" role="alert">{error}</p>}
+      {!adding && contact && (
+        <div class="danger-zone action-row" data-contact-manage>
+          <button type="button" class="btn" onClick={remove}>
+            {confirmDelete ? "Confirm delete contact and outreach history" : "Delete contact"}
+          </button>
+          {confirmDelete && <button type="button" class="btn" onClick={() => setConfirmDelete(false)}>Keep contact</button>}
+        </div>
+      )}
     </fieldset>
   );
   const openLog = () => {
@@ -514,24 +532,8 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
         {
           key: "manage",
           label: "Edit",
-          render: () => (
-            <div class="stack" data-contact-manage>
-              <button type="button" class="btn btn--primary" onClick={edit}>Edit contact</button>
-              {error && <p class="field-error" role="alert">{error}</p>}
-              <div class="danger-zone action-row">
-                <button class="btn" disabled={busy} onClick={remove}>
-                  {confirmDelete
-                    ? "Confirm delete contact and outreach history"
-                    : "Delete contact"}
-                </button>
-                {confirmDelete && (
-                  <button class="btn" onClick={() => setConfirmDelete(false)}>
-                    Keep contact
-                  </button>
-                )}
-              </div>
-            </div>
-          ),
+          onSelect: edit,
+          render: () => null,
         },
       ]
     : [];
@@ -607,7 +609,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
               </ToolbarSelect>
               {hasFilters && <button type="button" class="linkish" onClick={clearFilters}>Clear filters</button>}
             </> }}>
-              <ToolbarSearch id="contact-search" label="Find a contact" value={q} placeholder="Name, organization or topic" onInput={setQ} />
+              <ToolbarSearch id="contact-search" label="Find a contact" value={q} placeholder="Name, org or topic" onInput={setQ} />
             </Toolbar>
           </div>
           <Async state={list}>
@@ -627,7 +629,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
           </Async>
         </section>
       <Drawer popup flush dismissible={!busy} id="contact-new" open={adding} title="Add contact" onClose={closeAdd}>
-        <ContactEditor dirty={!same(newDraft, blank)} busy={busy} onSubmit={save} submit="Add contact" onKeepDraft={keepAddDraft}
+        <ContactEditor dirty={!same(newDraft, blank)} busy={busy} onSubmit={save} submit="Add contact" error={error} onKeepDraft={keepAddDraft}
           note={<p class="drawer-foot-note">Everyone on the board can see contacts.</p>}
         >{fields}</ContactEditor>
       </Drawer>
@@ -643,11 +645,9 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
           setError("");
         }}
       >
-        <ContactEditor dirty={editDirty} busy={busy} onSubmit={save} submit="Save contact" leaveTo={leaveTo} onAsked={() => setLeaveTo(null)}
-          note={<>
-            <button type="button" class="btn" data-person-action="log-outreach" disabled={busy} onClick={openLog}>Log outreach</button>
-            <p class="drawer-foot-note" role="status">{saved && !editDirty ? "Contact saved." : ""}</p>
-          </>}
+        <ContactEditor dirty={editDirty} busy={busy} onSubmit={save} submit="Save contact" error={error} leaveTo={leaveTo} onAsked={() => setLeaveTo(null)}
+          start={<button type="button" class="btn" data-person-action="log-outreach" disabled={busy} onClick={openLog}>Log outreach</button>}
+          note={<p class="drawer-foot-note" role="status">{saved && !editDirty ? "Contact saved." : ""}</p>}
         >{fields}</ContactEditor>
       </Drawer>
       <PersonDrawer
@@ -696,7 +696,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
           }
         }}
       >
-        <OutreachForm dirty={outDirty} busy={busy} onSubmit={log} note={<p class="drawer-foot-note">Reached out by {me.name} (you)</p>}>
+        <OutreachForm dirty={outDirty} busy={busy} error={error} onSubmit={log} note={<p class="drawer-foot-note">Reached out by {me.name} (you)</p>}>
             <fieldset class="speakers-fieldset fields" disabled={busy}>
               <p>
                 <strong>{contact?.name}</strong>
@@ -770,7 +770,6 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
                 Latest dated entry updates “Last reached out by”. Contact notes
                 stay separate.
               </p>
-              {error && <p class="field-error" role="alert">{error}</p>}
             </fieldset>
         </OutreachForm>
       </Drawer>
@@ -782,13 +781,16 @@ interface FormProps {
   dirty: boolean;
   busy: boolean;
   onSubmit: (event: SubmitEvent) => void;
-  /** The left of the footer. */
+  /** The left of the footer, until a save fails: what went wrong takes its place, always in view. */
   note: ComponentChildren;
+  error: string;
   children: ComponentChildren;
 }
 
-function ContactEditor({ dirty, busy, onSubmit, note, children, submit, onKeepDraft, leaveTo, onAsked }: FormProps & {
+function ContactEditor({ dirty, busy, onSubmit, note, error, start, children, submit, onKeepDraft, leaveTo, onAsked }: FormProps & {
   submit: string;
+  /** The footer's first button. */
+  start?: ComponentChildren;
   onKeepDraft?: () => void;
   /** A link followed while this form was put away: ask about it now. */
   leaveTo?: string | null;
@@ -804,7 +806,8 @@ function ContactEditor({ dirty, busy, onSubmit, note, children, submit, onKeepDr
     <form class="drawer-form" onSubmit={onSubmit} noValidate>
       <DrawerBody inert={busy}>{children}</DrawerBody>
       <DrawerFoot>
-        {note}
+        {start}
+        {error ? <FootError>{error}</FootError> : note}
         {onKeepDraft && dirty && <button type="button" class="btn" disabled={busy} title="Close this and go on with it later" onClick={onKeepDraft}>Keep draft</button>}
         <button type="button" class="btn" disabled={busy} onClick={close}>Cancel</button>
         <button type="submit" class="btn btn--primary" disabled={busy}>{busy ? "Saving…" : submit}</button>
@@ -813,13 +816,13 @@ function ContactEditor({ dirty, busy, onSubmit, note, children, submit, onKeepDr
   );
 }
 
-function OutreachForm({ dirty, busy, onSubmit, note, children }: FormProps) {
+function OutreachForm({ dirty, busy, onSubmit, note, error, children }: FormProps) {
   const { close } = useDrawerForm(dirty, busy);
   return (
     <form class="drawer-form" onSubmit={onSubmit}>
       <DrawerBody inert={busy}>{children}</DrawerBody>
       <DrawerFoot>
-        {note}
+        {error ? <FootError>{error}</FootError> : note}
         <button type="button" class="btn" disabled={busy} onClick={close}>Cancel</button>
         <button class="btn btn--primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Save outreach"}</button>
       </DrawerFoot>

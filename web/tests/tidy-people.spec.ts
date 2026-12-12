@@ -113,6 +113,33 @@ test('Officers opens and closes whole groups from one directory table', async ({
   await expect(person).toBeVisible();
 });
 
+test('an empty tab is the card itself: no box inside it, and no blank band under it', async ({ page }) => {
+  await page.route('**/api/contacts', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: { ...json, items: json.items.map((c: object) => ({ ...c, type: 'mentor', topics: ['A very long topic name that nobody would ever pick '.repeat(3).trim()] })) } });
+  });
+  await devLogin(page, 'officer');
+  await page.goto('/contacts?tab=speakers');
+  await settle(page);
+  const empty = page.locator('.people-empty');
+  await expect(empty).toContainText('No speakers yet');
+  await expect(empty).toHaveCSS('border-top-width', '0px');
+  const gap = () => page.evaluate(() => document.querySelector('[data-people-card="contacts"]')!.getBoundingClientRect().bottom - document.querySelector('.people-empty')!.getBoundingClientRect().bottom);
+  await expect.poll(gap).toBeLessThan(4);
+  // One long topic does not stretch its filter.
+  const topic = page.getByLabel('Topic', { exact: true });
+  if (await topic.isVisible()) expect((await topic.boundingBox())!.width).toBeLessThanOrEqual(200);
+  // The whole placeholder shows.
+  const search = page.getByLabel('Find a contact');
+  expect(await search.evaluate((el: HTMLInputElement) => {
+    const c = document.createElement('canvas').getContext('2d')!;
+    const s = getComputedStyle(el);
+    c.font = s.font;
+    return c.measureText(el.placeholder).width <= el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+  })).toBe(true);
+});
+
 test('Contacts reveals toolbar filters on a phone and Escape restores focus', async ({ page }, info) => {
   test.skip(info.project.name !== 'phone');
   await devLogin(page, 'officer');

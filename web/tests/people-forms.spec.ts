@@ -169,7 +169,6 @@ test('outreach notes, and contact edits waiting under them, are not lost to a se
 
     // An edit that waits under an untouched outreach form comes back, with the question over it.
     await page.locator('#contact').getByRole('tab', { name: 'Edit' }).click();
-    await page.getByRole('button', { name: 'Edit contact', exact: true }).click();
     const edit = page.locator('#contact-edit');
     await edit.getByLabel('Organization').fill('Unsaved Org');
     await edit.getByRole('button', { name: 'Log outreach' }).click();
@@ -185,7 +184,6 @@ test('outreach notes, and contact edits waiting under them, are not lost to a se
     // With notes typed over the edit, each form asks about its own: one Discard never drops both.
     await page.goto(`/contacts?person=${here.id}`);
     await page.locator('#contact').getByRole('tab', { name: 'Edit' }).click();
-    await page.getByRole('button', { name: 'Edit contact', exact: true }).click();
     await edit.getByLabel('Organization').fill('Unsaved Org');
     await edit.getByRole('button', { name: 'Log outreach' }).click();
     await log.getByLabel('Notes').fill('Asked about April.');
@@ -212,7 +210,6 @@ test('saving a contact says so inside the form', async ({ page }) => {
   try {
     await page.goto(`/contacts?person=${c.id}`);
     await page.locator('#contact').getByRole('tab', { name: 'Edit' }).click();
-    await page.getByRole('button', { name: 'Edit contact', exact: true }).click();
     const edit = page.locator('#contact-edit');
     await edit.getByLabel('Role').fill('Adviser');
     await edit.getByRole('button', { name: 'Save contact' }).click();
@@ -367,6 +364,187 @@ test('editing an invite asks before closing, and only when something changed', a
   await expect(form).toBeHidden();
   await expect(ask(page)).toHaveCount(0);
   await expect(page.locator(`[data-invite="${digits}"]`)).toContainText('Edited Invitee');
+});
+
+const broken = (page: Page, url: string, method: string) =>
+  page.route(url, (route) => (route.request().method() === method ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'The server had a problem.' } } }) : route.fallback()));
+
+test('a contact that fails to save says so in view, keeps the text and still asks', async ({ page }) => {
+  await devLogin(page, 'officer');
+  await page.goto('/contacts?new=1');
+  const form = page.locator('#contact-new');
+  const name = unique('Failing');
+  await form.getByLabel('Name').fill(name);
+  await broken(page, '**/api/contacts', 'POST');
+  await form.getByRole('button', { name: 'Add contact' }).click();
+  await expect(form.locator('.drawer-foot').getByRole('alert')).toBeInViewport({ ratio: 1 });
+  await expect(form.getByLabel('Name')).toHaveValue(name);
+  await page.keyboard.press('Escape');
+  await expect(ask(page)).toBeVisible();
+  await page.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(form.getByLabel('Name')).toHaveValue(name);
+});
+
+test('Manage says beside each button how its save went, and keeps the other half as typed', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await page.goto('/officers?person=user-riley');
+  const panel = page.locator('#profile');
+  await panel.getByRole('tab', { name: 'Manage' }).click();
+  const title = panel.getByLabel('Title', { exact: true });
+  const school = panel.getByLabel('School email', { exact: true });
+  const before = await title.inputValue();
+  const typed = `riley.${Date.now()}@example.org`;
+  const save = panel.getByRole('button', { name: 'Save changes' });
+  await title.fill('Design Lead (acting)');
+  await broken(page, '**/api/officers/*', 'PATCH');
+  await save.click();
+  const role = panel.locator('[data-officer-edit]');
+  await expect(role.getByRole('alert')).toBeInViewport({ ratio: 1 });
+  await expect(title).toHaveValue('Design Lead (acting)');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  try {
+    await school.fill(typed);
+    await save.click();
+    await expect(role.getByRole('status')).toHaveText('Saved ✓');
+    await expect(role.getByRole('status')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('[data-officer="user-riley"]')).toContainText('Design Lead (acting)');
+    await expect(school).toHaveValue(typed);
+    await page.keyboard.press('Escape');
+    await expect(ask(page)).toBeVisible();
+    await page.getByRole('button', { name: 'Discard changes' }).click();
+    await expect(openDialog(page)).toHaveCount(0);
+  } finally {
+    await page.goto('/officers?person=user-riley');
+    await panel.getByRole('tab', { name: 'Manage' }).click();
+    await title.fill(before);
+    await save.click();
+    await expect(role.getByRole('status')).toHaveText('Saved ✓');
+    await page.keyboard.press('Escape'); // saved: nothing to ask about
+    await expect(ask(page)).toHaveCount(0);
+    await expect(openDialog(page)).toHaveCount(0);
+  }
+});
+
+for (const which of ['Manage', 'My profile'] as const) {
+  test(`${which} asks before typed text is dropped, from any tab`, async ({ page }) => {
+    await devLogin(page, 'coordinator');
+    await page.goto('/officers');
+    await settle(page);
+    const mine = which === 'My profile';
+    const panel = page.locator(mine ? '#own-profile' : '#profile');
+    const field = panel.getByLabel(mine ? 'Pronouns' : 'Title', { exact: true });
+    const who = mine ? 'Jordan Lee' : 'Riley Park';
+    await page.getByRole('table', { name: 'Board Members directory' }).getByRole('button', { name: who }).click();
+    if (mine) await page.getByRole('button', { name: 'Edit my profile' }).click();
+    else await panel.getByRole('tab', { name: 'Manage' }).click();
+    const typed = 'typed and not saved';
+    await field.fill(typed);
+    const ways: [string, () => Promise<unknown>][] = [
+      ['Escape', () => page.keyboard.press('Escape')],
+      ['X', () => panel.getByRole('button', { name: 'Close', exact: true }).click()],
+      ['Back', () => page.goBack()],
+      ['a search result', () => jumpTo(page, 'Ava Romero')],
+    ];
+    if (page.viewportSize()!.width >= 768) ways.push(['outside', () => page.mouse.click(4, 4)]);
+    for (const [way, leave] of ways) {
+      await leave();
+      await expect(ask(page), way).toBeVisible();
+      await page.getByRole('button', { name: 'Keep editing' }).click();
+      await expect(field, way).toHaveValue(typed);
+    }
+    if (!mine) {
+      await panel.getByRole('tab', { name: 'Overview' }).click();
+      await page.keyboard.press('Escape');
+      await expect(ask(page)).toBeVisible();
+      await page.getByRole('button', { name: 'Keep editing' }).click();
+      await panel.getByRole('tab', { name: 'Manage' }).click();
+      await expect(field).toHaveValue(typed);
+    }
+    // A reload is the browser's own question.
+    const question = page.waitForEvent('dialog');
+    void page.reload().catch(() => {});
+    const dialog = await question;
+    expect(dialog.type()).toBe('beforeunload');
+    await dialog.dismiss();
+    await expect(field).toHaveValue(typed);
+    // Leaving for someone else takes the form away.
+    await jumpTo(page, 'Ava Romero');
+    await page.getByRole('button', { name: 'Discard changes' }).click();
+    await expect(page.locator('#profile').getByRole('heading', { level: 2, name: 'Ava Romero' })).toBeVisible();
+    if (mine) await expect(panel).toBeHidden();
+  });
+}
+
+test('an email someone else has is a warning with a link, not a refusal', async ({ page }) => {
+  await devLogin(page, 'officer');
+  const email = `shared.${Date.now()}@example.org`;
+  const first = await makeContact(page, unique('First'), { email });
+  const name = unique('Second');
+  try {
+    await page.goto('/contacts?new=1');
+    const form = page.locator('#contact-new');
+    await form.getByLabel('Name').fill(name);
+    await form.getByLabel('Email').fill(email.toUpperCase());
+    const warning = form.locator('.email-in-use');
+    await expect(warning).toContainText(`${first.name} already has this as their email.`);
+    await warning.getByRole('link', { name: first.name }).click();
+    await expect(ask(page)).toBeVisible();
+    await page.getByRole('button', { name: 'Keep editing' }).click();
+    await form.getByRole('button', { name: 'Add contact' }).click();
+    await expect(page.locator('#contact').getByRole('heading', { level: 2, name })).toBeVisible();
+    // Their own address is not a clash.
+    await page.goto(`/contacts?person=${first.id}`);
+    await page.locator('#contact').getByRole('tab', { name: 'Edit' }).click();
+    await expect(page.locator('#contact-edit .email-in-use')).toContainText(name);
+    await expect(page.locator('#contact-edit .email-in-use')).not.toContainText(first.name);
+  } finally {
+    for (const c of [first, ...(await contactsNamed(page, name))]) await removeContact(page, c.id);
+  }
+});
+
+test('inviting with an officer’s personal email says whose it is', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const { officers } = await (await page.request.get('/api/officers')).json();
+  const taken = (officers as { name: string; personalEmail: string | null }[]).find((o) => o.personalEmail)!;
+  await page.goto('/officers?invite=new');
+  const form = page.locator('#invite');
+  await form.locator('[data-invite-school-email]').fill(taken.personalEmail!);
+  await expect(form.locator('.email-in-use')).toContainText(`${taken.name} already has this as their personal email.`);
+  await expect(form.locator('[data-send-invite]')).toBeEnabled();
+});
+
+test('the Edit tab opens the editor, which can delete a contact with changes typed', async ({ page }) => {
+  await devLogin(page, 'officer');
+  const { id, name } = await makeContact(page, unique('Deleted'));
+  try {
+    await page.goto('/contacts');
+    await settle(page);
+    await page.locator(`[data-contact-row="${id}"]`).getByRole('button', { name }).click();
+    await page.locator('#contact').getByRole('tab', { name: 'Edit' }).click();
+    const form = page.locator('#contact-edit');
+    await form.getByLabel('Organization').fill('Never saved');
+    await form.getByRole('button', { name: 'Delete contact' }).click();
+    await form.getByRole('button', { name: 'Keep contact' }).click();
+    await form.getByRole('button', { name: 'Delete contact' }).click();
+    await form.getByRole('button', { name: 'Confirm delete contact and outreach history' }).click();
+    await expect(openDialog(page)).toHaveCount(0);
+    await expect(ask(page)).toHaveCount(0);
+    await expect(page).toHaveURL(/\/contacts$/);
+    await expect(page.locator(`[data-contact-row="${id}"]`)).toHaveCount(0);
+  } finally {
+    await removeContact(page, id);
+  }
+});
+
+test('an officer sees their own phone, and only their own', async ({ page }) => {
+  await devLogin(page, 'officer');
+  const me = (await (await page.request.get('/api/me')).json()).user.id as string;
+  const phone = (await (await page.request.get('/api/me/profile')).json()).profile.phone as string;
+  await page.goto(`/officers?person=${me}`);
+  await expect(page.locator('#profile [data-phone]')).toHaveText(phone);
+  await page.goto('/officers?person=user-riley');
+  await expect(page.locator('#profile')).toContainText('Visible to people with Edit officers');
+  await expect(page.locator('#profile [data-phone]')).toHaveCount(0);
 });
 
 test('signing out forgets a contact kept as a draft', async ({ page }) => {

@@ -52,14 +52,13 @@ for (const theme of ['light', 'dark'] as const) {
     await page.locator(`[data-officer="${user.id}"] .person-name`).click();
     await page.getByRole('button', { name: 'Edit my profile', exact: true }).click();
     const own = page.locator('#own-profile');
-    if (!(await own.locator('details').evaluate((el) => (el as HTMLDetailsElement).open))) await own.locator('summary').click();
-    await check(page, own.locator('[data-profile-form]'), 'my-profile', theme);
+    await check(page, own.locator('[data-profile-form]'), 'my-profile', theme, 36);
     await own.getByRole('button', { name: 'Close', exact: true }).click();
     await page.locator('#profile').getByRole('button', { name: 'Close', exact: true }).click();
 
     await page.locator('[data-officer="user-director"]').getByRole('button').first().click();
     await page.getByRole('tab', { name: 'Manage', exact: true }).click();
-    await check(page, page.locator('[data-officer-manage]'), 'officer-manage', theme);
+    await check(page, page.locator('[data-officer-manage]'), 'officer-manage', theme, 36);
     if (!baseline) await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toHaveClass(/btn--primary/);
     if (!baseline && page.viewportSize()!.width >= 768) {
       const [t, term] = await Promise.all([page.locator('#pd-title').boundingBox(), page.locator('#pd-term').boundingBox()]);
@@ -80,6 +79,6 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('tab', { name: /^Invites/ }).click();
     await page.locator(`[data-invite="${id}"]`).getByRole('button', { name: /^More for/ }).click();
     await page.getByRole('menuitem', { name: 'Edit details' }).click();
-    await check(page, page.locator('[data-invite-edit-form]'), 'invite-edit', theme);
+    await check(page, page.locator('[data-invite-edit-form]'), 'invite-edit', theme, 36);
   });
 }

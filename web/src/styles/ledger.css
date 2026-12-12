@@ -135,11 +135,6 @@ button.step-item:hover .step-name {text-decoration:underline;text-underline-offs
 .review-empty {color:var(--muted);}
 
 /* Invite form (the dialog on Officers and in organization setup) */
-.invite-form {display:grid;gap:18px;}
-.invite-form .grid-fields {grid-template-columns:repeat(2, minmax(0, 1fr));gap:16px 20px;}
-.invite-form .team-picker {gap:4px;align-content:start;}
-.invite-form .team-picker > legend {margin-bottom:2px;font-size:12px;}
-.invite-form .choice {padding:12px 14px;}
 .invite-intro {margin:0;font-size:12px;color:var(--muted);}
 .invite-foot {display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:10px;margin:0 -20px -32px;padding:14px 20px;border-top:1px solid var(--line);}
 
@@ -163,7 +158,6 @@ button.step-item:hover .step-name {text-decoration:underline;text-underline-offs
   .teams-add-row {grid-template-columns:minmax(0, 1fr);}
   .review-list {grid-template-columns:minmax(0, 1fr);gap:0;}
   .review-list dd {margin-bottom:10px;}
-  .invite-form .grid-fields {grid-template-columns:minmax(0, 1fr);}
   .invite-foot {margin-inline:-16px;padding-inline:16px;}
   .invite-foot .btn {flex:1 1 auto;}
 }
@@ -192,4 +186,4 @@ button.step-item:hover .step-name {text-decoration:underline;text-underline-offs
 
 
 /* A read-only field (a sign-in email that only an admin changes) looks different from one you can type in. */
-.onb .input[readonly], .invite-form .input[readonly] {background:var(--sunken);color:var(--muted);cursor:default;}
+.onb .input[readonly] {background:var(--sunken);color:var(--muted);cursor:default;}

@@ -174,7 +174,6 @@ test('External Contacts: open, stats, edit in a record pop-up, Back closes', asy
     await expect(d.getByRole('link', { name: 'Email' })).toHaveAttribute('href', 'mailto:drawer@example.org');
     await expectFullScreenOnPhone(page);
     await d.getByRole('tab', { name: 'Edit', exact: true }).click();
-    await d.getByRole('button', { name: 'Edit contact', exact: true }).click();
     await d.getByLabel('Role').fill('Mentor lead');
     await d.getByRole('button', { name: 'Save contact' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();

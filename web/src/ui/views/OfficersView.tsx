@@ -22,11 +22,13 @@ import { AccessChip, AccessSyncAttentionLine } from './AccessSyncPanel';
 import type { Hue } from '../../lib/colors';
 import { can, type CurrentUser } from '../../lib/session';
 import { TEAM_PERMISSIONS, TEAM_PERMISSION_KEYS, teamAssignmentReason } from '../../lib/teamPermissions';
-import { setParams, useSearch } from '../../lib/nav';
+import { currentParams, setParams, useSearch } from '../../lib/nav';
 import { ActivityList, PersonDrawer, PersonFacts, PersonSection, useCopied, usePersonParam, type PersonTab } from '../components/PersonDrawer';
 import { ContactLinks, PeopleChip, PersonCell, nextSort, sortBy, type Sort } from '../components/PeopleTable';
 import { fmtDate, fmtDateTime, fmtShort, safeUrl } from '../../lib/format';
+import { EmailInUse } from '../components/EmailInUse';
 import { Fold, Folds } from '../components/Fold';
+import { FootError, SaveNote } from '../components/FormNote';
 import { RowMenu } from '../components/people';
 import { Icon } from '../components/Icon';
 import { DataTable, type Column } from '../components/kit';
@@ -265,6 +267,7 @@ export function InviteDialog({
   prefill,
   onSent,
   me,
+  officers = [],
 }: {
   open: boolean;
   onClose: () => void;
@@ -273,6 +276,8 @@ export function InviteDialog({
   dmConfigured: boolean | null;
   prefill: InvitePrefill | null;
   onSent: () => void;
+  /** To say when someone already has the address typed here. */
+  officers?: Officer[];
 }) {
   const [name, setName] = useState('');
   const [discordId, setDiscordId] = useState('');
@@ -347,13 +352,16 @@ export function InviteDialog({
     } catch (err) {
       const fe = fieldErrors(err);
       if (fe.accessEmail && !fe.schoolEmail) fe.schoolEmail = fe.accessEmail;
-      if (Object.keys(fe).length) setErrors(fe);
-      else setError(errText(err, 'The invite could not be created.'));
+      if (Object.keys(fe).length) {
+        setErrors(fe);
+        setError(showRefused(fe, { name: 'inv-name', discordId: 'inv-discord', schoolEmail: 'inv-school', personalEmail: 'inv-personal' }, 'inv-team'));
+      } else setError(errText(err, 'The invite could not be created.'));
     } finally {
       setBusy(false);
     }
   };
 
+  const same = (email: string) => (result ? [] : officersWithEmail(officers, email, discordId));
   const showLink = result && (result.invite.method !== 'dm' || result.dm.status !== 'sent');
   const d = (id: string) => ({ 'aria-invalid': errors[id] ? true : undefined, 'aria-describedby': errors[id] ? `inv-${id}-error` : undefined });
   const fe = (id: string) =>
@@ -413,12 +421,13 @@ export function InviteDialog({
                   disabled={!!result}
                   onInput={(e) => setSchoolEmail((e.target as HTMLInputElement).value)}
                   aria-invalid={errors.schoolEmail ? true : undefined}
-                  aria-describedby={`inv-school-hint${errors.schoolEmail ? ' inv-schoolEmail-error' : ''}`}
+                  aria-describedby={`inv-school-hint${errors.schoolEmail ? ' inv-schoolEmail-error' : ''}${same(schoolEmail).length ? ' inv-school-same' : ''}`}
                   data-invite-school-email
                 />
                 <p class="field-hint" id="inv-school-hint">
                   {SCHOOL_EMAIL_HELP}
                 </p>
+                <EmailInUse id="inv-school-same" people={same(schoolEmail)} />
                 {fe('schoolEmail')}
               </div>
               <div class="field">
@@ -434,12 +443,13 @@ export function InviteDialog({
                   disabled={!!result}
                   onInput={(e) => setPersonalEmail((e.target as HTMLInputElement).value)}
                   aria-invalid={errors.personalEmail ? true : undefined}
-                  aria-describedby={`inv-personal-hint${errors.personalEmail ? ' inv-personalEmail-error' : ''}`}
+                  aria-describedby={`inv-personal-hint${errors.personalEmail ? ' inv-personalEmail-error' : ''}${same(personalEmail).length ? ' inv-personal-same' : ''}`}
                   data-invite-personal-email
                 />
                 <p class="field-hint" id="inv-personal-hint">
                   {PERSONAL_EMAIL_HELP}
                 </p>
+                <EmailInUse id="inv-personal-same" people={same(personalEmail)} />
                 {fe('personalEmail')}
               </div>
             </div>
@@ -482,11 +492,6 @@ export function InviteDialog({
                 <p class="small muted">In Discord, open Settings, then Advanced, and turn on Developer Mode. Right-click the person and choose Copy User ID.</p>
               </Fold>
             </Folds>
-            {error && (
-              <div class="invite-status invite-status--failed" role="alert">
-                <span class="invite-status-text">{error}</span>
-              </div>
-            )}
             {result && (
               <>
                 {result.reinvited && <p class="notice">They already had a pending invite. It now has these details and a new link; the old link stopped working.</p>}
@@ -507,7 +512,7 @@ export function InviteDialog({
             )}
           </div>
         </DrawerBody>
-        <InviteFooter dirty={dirty} busy={busy} submitted={!!result}>
+        <InviteFooter dirty={dirty} busy={busy} submitted={!!result} error={error}>
           {!result && <button class="btn btn--primary" type="submit" disabled={busy} data-send-invite>{busy ? 'Sending…' : 'Send invitation'}</button>}
         </InviteFooter>
       </form>
@@ -515,31 +520,49 @@ export function InviteDialog({
   );
 }
 
-function InviteFooter({ dirty, busy, submitted, children }: { dirty: boolean; busy: boolean; submitted: boolean; children: ComponentChildren }) {
+function InviteFooter({ dirty, busy, submitted, error, children }: { dirty: boolean; busy: boolean; submitted: boolean; error: string | null; children: ComponentChildren }) {
   const { close } = useDrawerForm(dirty, busy);
   return <DrawerFoot>
-    <p class="drawer-foot-note">The link works for 7 days.</p>
+    {error ? <FootError>{error}</FootError> : <p class="drawer-foot-note">The link works for 7 days.</p>}
     <button class="btn" type="button" disabled={busy} onClick={close}>{submitted ? 'Done' : 'Cancel'}</button>
     {children}
   </DrawerFoot>;
 }
 
-function InviteEditActions({ dirty, busy }: { dirty: boolean; busy: boolean }) {
+function InviteEditFooter({ dirty, busy, error }: { dirty: boolean; busy: boolean; error: string | null }) {
   const { close } = useDrawerForm(dirty, busy);
-  return (
-    <div class="action-row">
-      <button class="btn btn--primary" type="submit" disabled={busy} data-invite-edit-save>
-        {busy ? 'Saving…' : 'Save details'}
-      </button>
-      <button class="btn btn--text" type="button" disabled={busy} onClick={close}>
-        Cancel
-      </button>
-    </div>
-  );
+  return <DrawerFoot>
+    {error ? <FootError>{error}</FootError> : <span class="drawer-foot-note" />}
+    <button class="btn" type="button" disabled={busy} onClick={close}>Cancel</button>
+    <button class="btn btn--primary" type="submit" disabled={busy} data-invite-edit-save>{busy ? 'Saving…' : 'Save details'}</button>
+  </DrawerFoot>;
+}
+
+/**
+ * Moves to the first field the server refused, so a failed save is never out of view. Returns
+ * what to say in the footer when the form has no field for it.
+ */
+function showRefused(errs: Record<string, string>, fields: Record<string, string>, teamPicker: string): string | null {
+  const first = Object.keys(fields).find((key) => errs[key]);
+  // After the form takes input again: while it saves, nothing in it can have the focus.
+  if (first) requestAnimationFrame(() => document.getElementById(fields[first]!)?.focus());
+  else if (errs.subteamIds || errs.subteamId) requestAnimationFrame(() => focusTeamPicker(teamPicker));
+  else return Object.values(errs).join(' ');
+  return null;
+}
+
+/** Officers, other than this Discord account, whose record already has the address. */
+function officersWithEmail(officers: Officer[], email: string, discordId: string) {
+  const typed = normalizeAccessEmail(email);
+  if (!typed) return [];
+  return officers.flatMap((o) => {
+    const as = normalizeAccessEmail(o.schoolEmail ?? '') === typed ? 'their school email' : normalizeAccessEmail(o.personalEmail ?? '') === typed ? 'their personal email' : null;
+    return as && o.discordId !== discordId.trim() ? [{ id: o.id, name: o.name, href: `/officers?person=${encodeURIComponent(o.id)}`, as }] : [];
+  });
 }
 
 /** Fix the name or teams of an invite before setup is finished (an invitee's correction). */
-function InviteEditDialog({ me, invite, subteams, onClose, onSaved }: { me: CurrentUser; invite: Invite | null; subteams: Team[]; onClose: () => void; onSaved: (i: Invite) => void }) {
+function InviteEditDialog({ me, invite, subteams, officers, onClose, onSaved }: { me: CurrentUser; invite: Invite | null; subteams: Team[]; officers: Officer[]; onClose: () => void; onSaved: (i: Invite) => void }) {
   const [name, setName] = useState('');
   const [subteamIds, setSubteamIds] = useState<string[]>([]);
   const [schoolEmail, setSchoolEmail] = useState('');
@@ -612,12 +635,16 @@ function InviteEditDialog({ me, invite, subteams, onClose, onSaved }: { me: Curr
       const fe = fieldErrors(err);
       if (fe.accessEmail && !fe.schoolEmail) fe.schoolEmail = fe.accessEmail;
       if (fe.usePersonalEmail && !fe.personalEmail) fe.personalEmail = fe.usePersonalEmail;
-      if (Object.keys(fe).length) setErrors(fe);
+      if (Object.keys(fe).length) {
+        setErrors(fe);
+        setError(showRefused(fe, { name: 'inv-edit-name', schoolEmail: 'inv-edit-school', personalEmail: 'inv-edit-personal' }, 'inv-edit-team'));
+      }
       else setError(errText(err, 'The invite could not be updated.'));
     } finally {
       setBusy(false);
     }
   };
+  const same = (which: 'school' | 'personal') => officersWithEmail(officers, which === 'school' ? schoolEmail : personalEmail, invite?.discordId ?? '');
   const d = (id: string) => ({ 'aria-invalid': errors[id] ? true : undefined, 'aria-describedby': errors[id] ? `inv-edit-${id}-error` : undefined });
   const fe = (id: string) =>
     errors[id] ? (
@@ -626,81 +653,80 @@ function InviteEditDialog({ me, invite, subteams, onClose, onSaved }: { me: Curr
       </p>
     ) : null;
   return (
-    <Drawer open={!!invite} onClose={onClose} id="invite-edit" kind="dialog" title="Edit invite details">
-      <form class="invite-form" onSubmit={save} noValidate data-invite-edit-form>
-        <p class="small muted">
-          {invite?.status === 'accepted'
-            ? 'They’re setting up now. Their Confirm step updates as soon as you save; the link and Discord ID stay the same.'
-            : 'The invite link and Discord ID stay the same.'}
-        </p>
-        <div class="grid-fields">
-          <div class="field field--wide">
-            <label class="field-label" for="inv-edit-name">
-              Name
-            </label>
-            <input class="input" id="inv-edit-name" value={name} maxLength={100} autocomplete="off" onInput={(e) => setName((e.target as HTMLInputElement).value)} {...d('name')} />
-            {fe('name')}
+    <Drawer open={!!invite} onClose={onClose} id="invite-edit" popup flush dismissible={!busy} title="Edit invite details">
+      <form class="drawer-form" onSubmit={save} noValidate data-invite-edit-form>
+        <DrawerBody inert={busy}>
+          <div class="fields">
+            <p class="small muted">
+              {invite?.status === 'accepted'
+                ? 'They’re setting up now. Their Confirm step updates as soon as you save; the link and Discord ID stay the same.'
+                : 'The invite link and Discord ID stay the same.'}
+            </p>
+            <div class="field">
+              <label class="field-label" for="inv-edit-name">
+                Name
+              </label>
+              <input class="input" id="inv-edit-name" value={name} maxLength={100} autocomplete="off" onInput={(e) => setName((e.target as HTMLInputElement).value)} {...d('name')} />
+              {fe('name')}
+            </div>
+            <TeamPicker chips id="inv-edit-team" teams={subteams} blockedReason={(team) => invite?.subteams.some(({ id }) => id === team.id) ? undefined : teamAssignmentReason(me, team)} value={subteamIds} error={errors.subteamIds ?? errors.subteamId} onChange={setSubteamIds} />
+            <div class="fields-2">
+              <div class="field">
+                <label class="field-label" for="inv-edit-school">
+                  {SCHOOL_EMAIL_LABEL} {!emailLocked && <span class="muted">(required)</span>}
+                </label>
+                <input
+                  class="input"
+                  id="inv-edit-school"
+                  type="email"
+                  required={!emailLocked}
+                  aria-required={emailLocked ? undefined : 'true'}
+                  autocomplete="off"
+                  value={schoolEmail}
+                  disabled={emailLocked}
+                  onInput={(e) => setSchoolEmail((e.target as HTMLInputElement).value)}
+                  aria-invalid={errors.schoolEmail ? true : undefined}
+                  aria-describedby={`inv-edit-school-hint${errors.schoolEmail ? ' inv-edit-schoolEmail-error' : ''}${same('school').length ? ' inv-edit-school-same' : ''}`}
+                  data-invite-edit-school-email
+                />
+                <p class="field-hint" id="inv-edit-school-hint">
+                  {emailLocked ? 'They’ve accepted, so their emails are on their account now. Change them from their page in the directory.' : 'It can be changed, not removed.'}
+                </p>
+                {!emailLocked && <EmailInUse id="inv-edit-school-same" people={same('school')} />}
+                {fe('schoolEmail')}
+              </div>
+              <div class="field">
+                <label class="field-label" for="inv-edit-personal">
+                  {PERSONAL_EMAIL_LABEL} {!emailLocked && <span class="muted">(optional)</span>}
+                </label>
+                <input
+                  class="input"
+                  id="inv-edit-personal"
+                  type="email"
+                  autocomplete="off"
+                  value={personalEmail}
+                  disabled={emailLocked}
+                  onInput={(e) => setPersonalEmail((e.target as HTMLInputElement).value)}
+                  {...d('personalEmail')}
+                  data-invite-edit-personal-email
+                />
+                {!emailLocked && <EmailInUse id="inv-edit-personal-same" people={same('personal')} />}
+                {fe('personalEmail')}
+              </div>
+            </div>
+            <fieldset class="fieldset" disabled={emailLocked}>
+              <legend class="field-label">Sign-in</legend>
+              <label class="choice">
+                <input type="checkbox" checked={usePersonal} onChange={(e) => setUsePersonal((e.target as HTMLInputElement).checked)} aria-describedby="inv-edit-use-personal-hint" data-invite-edit-use-personal />
+                <span class="choice-title">{USE_PERSONAL_LABEL}</span>
+              </label>
+              <p class="field-hint" id="inv-edit-use-personal-hint">
+                {USE_PERSONAL_HELP}
+              </p>
+            </fieldset>
           </div>
-        </div>
-        <TeamPicker id="inv-edit-team" teams={subteams} blockedReason={(team) => invite?.subteams.some(({ id }) => id === team.id) ? undefined : teamAssignmentReason(me, team)} value={subteamIds} error={errors.subteamIds ?? errors.subteamId} onChange={setSubteamIds} />
-        <div class="grid-fields">
-        <div class="field">
-          <label class="field-label" for="inv-edit-school">
-            {SCHOOL_EMAIL_LABEL} {!emailLocked && <span class="muted">(required)</span>}
-          </label>
-          <input
-            class="input"
-            id="inv-edit-school"
-            type="email"
-            required={!emailLocked}
-            aria-required={emailLocked ? undefined : 'true'}
-            autocomplete="off"
-            value={schoolEmail}
-            disabled={emailLocked}
-            onInput={(e) => setSchoolEmail((e.target as HTMLInputElement).value)}
-            aria-invalid={errors.schoolEmail ? true : undefined}
-            aria-describedby={`inv-edit-school-hint${errors.schoolEmail ? ' inv-edit-schoolEmail-error' : ''}`}
-            data-invite-edit-school-email
-          />
-          <p class="field-hint" id="inv-edit-school-hint">
-            {emailLocked ? 'They’ve accepted, so their emails are on their account now. Change them from their page in the directory.' : 'It can be changed, not removed.'}
-          </p>
-          {fe('schoolEmail')}
-        </div>
-        <div class="field">
-          <label class="field-label" for="inv-edit-personal">
-            {PERSONAL_EMAIL_LABEL} {!emailLocked && <span class="muted">(optional)</span>}
-          </label>
-          <input
-            class="input"
-            id="inv-edit-personal"
-            type="email"
-            autocomplete="off"
-            value={personalEmail}
-            disabled={emailLocked}
-            onInput={(e) => setPersonalEmail((e.target as HTMLInputElement).value)}
-            {...d('personalEmail')}
-            data-invite-edit-personal-email
-          />
-          {fe('personalEmail')}
-        </div>
-        </div>
-        <fieldset class="fieldset" disabled={emailLocked}>
-          <legend>Sign-in</legend>
-          <label class="choice">
-            <input type="checkbox" checked={usePersonal} onChange={(e) => setUsePersonal((e.target as HTMLInputElement).checked)} aria-describedby="inv-edit-use-personal-hint" data-invite-edit-use-personal />
-            <span class="choice-title">{USE_PERSONAL_LABEL}</span>
-          </label>
-          <p class="field-hint" id="inv-edit-use-personal-hint">
-            {USE_PERSONAL_HELP}
-          </p>
-        </fieldset>
-        {error && (
-          <p class="notice notice--negative" role="alert">
-            {error}
-          </p>
-        )}
-        <InviteEditActions dirty={dirty} busy={busy} />
+        </DrawerBody>
+        <InviteEditFooter dirty={dirty} busy={busy} error={error} />
       </form>
     </Drawer>
   );
@@ -737,9 +763,11 @@ function InvitesSection({
   onResend,
   confirm,
   subteams,
+  officers,
   me,
 }: {
   invites: Invite[];
+  officers: Officer[];
   dmConfigured: boolean;
   onChanged: () => void;
   onResend: (i: Invite) => void;
@@ -864,6 +892,7 @@ function InvitesSection({
         me={me}
         invite={editing}
         subteams={subteams}
+        officers={officers}
         onClose={() => setEditing(null)}
         onSaved={(i) => {
           setEditing(null);
@@ -913,14 +942,37 @@ function OfficerDrawer({
   const [activity, setActivity] = useState<OfficerActivityResponse | null>(null);
   const [activityError, setActivityError] = useState<unknown>(null);
   const [copied, copyText] = useCopied();
+  /** Each half as last saved, until the list says the same: a save is not unsaved work. */
+  const [savedRole, setSavedRole] = useState('');
+  const [savedEmails, setSavedEmails] = useState('');
+  /** Whose values the fields hold. */
+  const [loaded, setLoaded] = useState<string>();
+  // Two effects: saving one half must not put back what is typed in the other.
   useEffect(() => {
     setTeam(officer?.subteams.map((t) => t.id) ?? []);
     setTitle(officer?.title ?? '');
     setTerm(officer?.startTerm ?? '');
+    setSavedRole('');
+  }, [officer?.id, officer?.subteams.map((t) => t.id).join(','), officer?.title, officer?.startTerm]);
+  useEffect(() => {
     setSchoolEmail(officer?.schoolEmail ?? '');
     setPersonalEmail(officer?.personalEmail ?? '');
     setUsePersonal(officer?.signInUses === 'personal');
-  }, [officer?.id, officer?.subteams.map((t) => t.id).join(','), officer?.title, officer?.startTerm, officer?.schoolEmail, officer?.personalEmail, officer?.signInUses]);
+    setSavedEmails('');
+    setLoaded(officer?.id);
+  }, [officer?.id, officer?.schoolEmail, officer?.personalEmail, officer?.signInUses]);
+  // Someone without Edit officers gets nobody's phone in the list: their own comes from their profile.
+  const [ownPhone, setOwnPhone] = useState<string | null>();
+  const needsOwnPhone = officer && officer.id === me.id && officer.phone === undefined ? officer : null;
+  useEffect(() => {
+    if (!needsOwnPhone) return;
+    const ctrl = new AbortController();
+    api('profileGet', { signal: ctrl.signal }).then(
+      (r) => !ctrl.signal.aborted && setOwnPhone(r.profile?.phone ?? null),
+      () => {}, // My profile shows it, and says when it can't
+    );
+    return () => ctrl.abort();
+  }, [needsOwnPhone]);
   // "Saved ✓" survives the list refresh that the save triggers; a different person clears it.
   useEffect(() => {
     setNote(null);
@@ -951,6 +1003,7 @@ function OfficerDrawer({
   const nextPersonal = normalizeAccessEmail(personalEmail);
   const emailsChanged =
     !!o && (nextSchool !== (o.schoolEmail ?? null) || nextPersonal !== (o.personalEmail ?? null) || usePersonal !== (o.signInUses === 'personal'));
+  const typedEmails = JSON.stringify([schoolEmail, personalEmail, usePersonal]);
   const saveAccess = async () => {
     if (!o) return;
     if ((nextSchool && !EMAIL_RE.test(nextSchool)) || (nextPersonal && !EMAIL_RE.test(nextPersonal))) {
@@ -976,6 +1029,7 @@ function OfficerDrawer({
         ...(usePersonal !== (o.signInUses === 'personal') ? { usePersonalEmail: usePersonal } : {}),
       };
       await api('adminUserUpdate', { params: { id: o.id }, body });
+      setSavedEmails(typedEmails);
       setAccessNote({
         ok: true,
         text: syncOn
@@ -1038,12 +1092,16 @@ function OfficerDrawer({
   };
 
   const teamsChanged = !!o && !sameTeamIds(team, o.subteams.map((t) => t.id));
+  const roleChanged = !!o && (teamsChanged || title.trim() !== (o.title ?? '') || term.trim() !== (o.startTerm ?? ''));
+  const typedRole = JSON.stringify([team, title, term]);
+  const dirty = loaded === o?.id && ((roleChanged && typedRole !== savedRole) || (emailsChanged && typedEmails !== savedEmails));
   const saveTeam = async () => {
     if (!o) return;
     setBusy(true);
     setNote(null);
     try {
       await api('officerUpdate', { params: { id: o.id }, body: { ...(teamsChanged ? { subteamIds: team } : {}), title: title.trim() || null, ...(term.trim() !== (o.startTerm ?? '') ? { startTerm: term.trim() || null } : {}) } });
+      setSavedRole(typedRole);
       setNote({ ok: true, text: 'Saved ✓' });
       onChanged();
     } catch (e) {
@@ -1083,7 +1141,10 @@ function OfficerDrawer({
               facts={[
                 ['School email', <span data-school-email>{o.schoolEmail ? <a href={`mailto:${o.schoolEmail}`}>{o.schoolEmail}</a> : 'none'}</span>],
                 ['Personal email', o.personalEmail && <a data-personal-email href={`mailto:${o.personalEmail}`}>{o.personalEmail}</a>],
-                ['Phone', o.phone !== undefined ? <span data-phone>{o.phone}</span> : <span class="muted">Visible to people with Edit officers</span>],
+                ['Phone', o.phone !== undefined ? <span data-phone>{o.phone}</span>
+                  : !self ? <span class="muted">Visible to people with Edit officers</span>
+                  : ownPhone === undefined ? <span class="muted">Shown in My profile</span>
+                  : ownPhone && <span data-phone>{ownPhone}</span>],
                 ['Discord', <span class="mono">{o.discordId}</span>],
                 ['LinkedIn', linkedin && (
                   <a href={linkedin} target="_blank" rel="noopener noreferrer">
@@ -1144,19 +1205,19 @@ function OfficerDrawer({
             key: 'manage' as const,
             label: 'Manage',
             render: () => (
-              <div class="stack" data-officer-manage>
+              <div class="officer-manage" data-officer-manage>
                 {issueNotice}
           {canEditTeam && o.profileComplete && (
-            <section class="stack" data-officer-edit>
+            <section class="fields" data-officer-edit>
               <h3>Teams, title and start term</h3>
-              <div class="form-row form-row--short-end">
+              <div class="fields-2">
                 <div class="field">
                   <label class="field-label" for="pd-title">
                     Title
                   </label>
                   <input class="input" id="pd-title" value={title} maxLength={100} onInput={(e) => setTitle((e.target as HTMLInputElement).value)} />
                 </div>
-                <div class="field field--sm">
+                <div class="field">
                   <label class="field-label" for="pd-term">
                     Start term
                   </label>
@@ -1164,17 +1225,18 @@ function OfficerDrawer({
                   <p class="field-hint">Set automatically at first sign-in. Changing it requires Edit officers.</p>
                 </div>
               </div>
-              <TeamPicker columns id="pd-team" teams={subteams} value={team} blockedReason={(team) => o.subteams.some(({ id }) => id === team.id) ? undefined : teamAssignmentReason(me, team)} onChange={setTeam} error={team.length ? undefined : 'Choose at least one team'} />
+              <TeamPicker chips id="pd-team" teams={subteams} value={team} blockedReason={(team) => o.subteams.some(({ id }) => id === team.id) ? undefined : teamAssignmentReason(me, team)} onChange={setTeam} error={team.length ? undefined : 'Choose at least one team'} />
               <div class="action-row">
-                <button class="btn btn--primary" onClick={saveTeam} disabled={busy || team.length === 0 || (!teamsChanged && title.trim() === (o.title ?? '') && term.trim() === (o.startTerm ?? ''))}>
+                <button class="btn btn--primary" onClick={saveTeam} disabled={busy || team.length === 0 || !roleChanged}>
                   Save changes
                 </button>
+                <SaveNote note={note} />
               </div>
             </section>
           )}
 
           {canEditAccess && (
-            <section class="stack" data-access-email>
+            <section class="fields" data-access-email>
               <h3>Sign-in</h3>
               <p class="small" data-drawer-sign-in-uses={o.signInUses ?? ''}>
                 {signInUsesText(o.signInUses)}
@@ -1195,80 +1257,74 @@ function OfficerDrawer({
                   )}
                 </div>
               )}
-              <div class="form-narrow form-section">
-                <div class="form-row">
-                  <div class="field">
-                    <label class="field-label" for="pd-school">
-                      {SCHOOL_EMAIL_LABEL}
-                    </label>
-                    <input
-                      class="input"
-                      id="pd-school"
-                      type="email"
-                      autocomplete="off"
-                      value={schoolEmail}
-                      maxLength={254}
-                      aria-describedby="pd-access-hint"
-                      onInput={(e) => setSchoolEmail((e.target as HTMLInputElement).value)}
-                      data-drawer-school-email
-                    />
-                  </div>
-                  <div class="field">
-                    <label class="field-label" for="pd-personal">
-                      {PERSONAL_EMAIL_LABEL}
-                    </label>
-                    <input
-                      class="input"
-                      id="pd-personal"
-                      type="email"
-                      autocomplete="off"
-                      value={personalEmail}
-                      maxLength={254}
-                      onInput={(e) => setPersonalEmail((e.target as HTMLInputElement).value)}
-                      data-drawer-personal-email
-                    />
-                  </div>
+              <div class="fields-2">
+                <div class="field">
+                  <label class="field-label" for="pd-school">
+                    {SCHOOL_EMAIL_LABEL}
+                  </label>
+                  <input
+                    class="input"
+                    id="pd-school"
+                    type="email"
+                    autocomplete="off"
+                    value={schoolEmail}
+                    maxLength={254}
+                    aria-describedby="pd-access-hint"
+                    onInput={(e) => setSchoolEmail((e.target as HTMLInputElement).value)}
+                    data-drawer-school-email
+                  />
                 </div>
                 <div class="field">
-                  <label class="choice">
-                    <input
-                      type="checkbox"
-                      checked={usePersonal}
-                      disabled={self && !me.isOwner}
-                      aria-describedby="pd-use-personal-hint"
-                      onChange={(e) => setUsePersonal((e.target as HTMLInputElement).checked)}
-                      data-use-personal-email
-                    />
-                    <span class="choice-title">{USE_PERSONAL_LABEL}</span>
+                  <label class="field-label" for="pd-personal">
+                    {PERSONAL_EMAIL_LABEL}
                   </label>
-                  <p class="field-hint" id="pd-use-personal-hint">
-                    {self && !me.isOwner ? 'You can’t change your own sign-in email. Ask another admin.' : USE_PERSONAL_HELP}
-                  </p>
-                </div>
-                <p class="field-hint" id="pd-access-hint">
-                  {accessEmailHint(syncOn)}
-                </p>
-                <div class="action-row">
-                  <button class="btn btn--primary" onClick={saveAccess} disabled={busy || !emailsChanged} data-access-email-save>
-                    Save sign-in
-                  </button>
-                  {!o.accessEmail && !!o.schoolEmail && !emailsChanged && !(self && !me.isOwner) && (
-                    <button class="btn" onClick={confirmAccess} disabled={busy} data-access-email-confirm>
-                      Confirm {o.schoolEmail} for sign-in
-                    </button>
-                  )}
+                  <input
+                    class="input"
+                    id="pd-personal"
+                    type="email"
+                    autocomplete="off"
+                    value={personalEmail}
+                    maxLength={254}
+                    onInput={(e) => setPersonalEmail((e.target as HTMLInputElement).value)}
+                    data-drawer-personal-email
+                  />
                 </div>
               </div>
-              {accessNote && (
-                <p class={`notice${accessNote.ok ? ' notice--positive' : ' notice--negative'}`} role={accessNote.ok ? 'status' : 'alert'}>
-                  {accessNote.text}
+              <div class="field">
+                <label class="choice">
+                  <input
+                    type="checkbox"
+                    checked={usePersonal}
+                    disabled={self && !me.isOwner}
+                    aria-describedby="pd-use-personal-hint"
+                    onChange={(e) => setUsePersonal((e.target as HTMLInputElement).checked)}
+                    data-use-personal-email
+                  />
+                  <span class="choice-title">{USE_PERSONAL_LABEL}</span>
+                </label>
+                <p class="field-hint" id="pd-use-personal-hint">
+                  {self && !me.isOwner ? 'You can’t change your own sign-in email. Ask another admin.' : USE_PERSONAL_HELP}
                 </p>
-              )}
+              </div>
+              <p class="field-hint" id="pd-access-hint">
+                {accessEmailHint(syncOn)}
+              </p>
+              <div class="action-row">
+                <button class="btn btn--primary" onClick={saveAccess} disabled={busy || !emailsChanged} data-access-email-save>
+                  Save sign-in
+                </button>
+                {!o.accessEmail && !!o.schoolEmail && !emailsChanged && !(self && !me.isOwner) && (
+                  <button class="btn" onClick={confirmAccess} disabled={busy} data-access-email-confirm>
+                    Confirm {o.schoolEmail} for sign-in
+                  </button>
+                )}
+                <SaveNote note={accessNote} />
+              </div>
             </section>
           )}
 
           {canDeactivate && !self && (
-            <section class="stack" data-access>
+            <section class="fields" data-access>
               <h3>Workspace access</h3>
               <div class="action-row">
 
@@ -1296,7 +1352,7 @@ function OfficerDrawer({
           )}
 
           {me.isOwner && !self && o.active && (
-            <section class="stack" data-owner-controls>
+            <section class="fields" data-owner-controls>
               <h3>Owner controls</h3>
               <p class="small muted">Owners can add co-owners and transfer ownership. At least one owner must remain.</p>
               <div class="action-row">
@@ -1358,11 +1414,6 @@ function OfficerDrawer({
               </div>
             </section>
           )}
-                {note && (
-                  <p class={`notice${note.ok ? ' notice--positive' : ' notice--negative'}`} role="status">
-                    {note.text}
-                  </p>
-                )}
               </div>
             ),
           },
@@ -1374,6 +1425,8 @@ function OfficerDrawer({
     <PersonDrawer
       open
       compact
+      dirty={dirty}
+      saving={busy}
       onClose={onClose}
       id="profile"
       personKey={o.id}
@@ -1450,6 +1503,7 @@ function MyProfileDrawer({ open, onClose, onSaved }: { open: boolean; onClose: (
   const [data, setData] = useState<ProfileResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
+  const [calendarTyped, setCalendarTyped] = useState(false);
   useEffect(() => {
     if (!open) return;
     const ctrl = new AbortController();
@@ -1458,15 +1512,20 @@ function MyProfileDrawer({ open, onClose, onSaved }: { open: boolean; onClose: (
     api('profileGet', { signal: ctrl.signal }).then((data) => !ctrl.signal.aborted && setData(data), (error) => !ctrl.signal.aborted && setError(error));
     return () => ctrl.abort();
   }, [open, attempt]);
+  const calendar = (
+    <section class="own-profile-calendar" id="calendar">
+      <h3>Calendar</h3>
+      <CalendarInvitesPanel onTyped={setCalendarTyped} />
+    </section>
+  );
   return (
-    <Drawer open={open} onClose={onClose} id="own-profile" title="My profile" size="lg">
-      <div class="stack">
-        {error ? <ErrorState error={error} onRetry={() => setAttempt((n) => n + 1)} /> : !data ? <Loading rows={4} label="Loading your profile" /> : <ProfileForm data={data} onSaved={(r) => (setData(r), onSaved())} />}
-        <section class="stack" id="calendar">
-          <h3>Calendar</h3>
-          <CalendarInvitesPanel />
-        </section>
-      </div>
+    <Drawer open={open} onClose={onClose} id="own-profile" title="My profile" size="lg" flush>
+      {data
+        ? <ProfileForm data={data} drawer={{ below: calendar, typed: calendarTyped }} onSaved={(r) => (setData(r), onSaved())} />
+        : <DrawerBody>
+            {error ? <ErrorState error={error} onRetry={() => setAttempt((n) => n + 1)} /> : <Loading rows={4} label="Loading your profile" />}
+            {!!error && calendar}
+          </DrawerBody>}
     </Drawer>
   );
 }
@@ -1497,7 +1556,8 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
   const person = usePersonParam();
   // `?invite=new`, or the id of an invite to send again: in the address, so a search result, a
   // link or Back asks before it takes the form away.
-  const inviting = useSearch().get('invite');
+  const search = useSearch();
+  const inviting = search.get('invite');
   const [prefill, setPrefill] = useState<InvitePrefill | null>(null);
   useEffect(() => {
     if (!inviting || inviting === 'new') return setPrefill(null);
@@ -1510,7 +1570,14 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
   const invitesAsked = useRef(false);
   if (invitesState.status !== 'loading') invitesAsked.current = true;
   const inviteOpen = inviting === 'new' ? !prefill && invitesAsked.current : !!inviting && prefill?.id === inviting;
-  const [mine, setMine] = useState(() => typeof location !== 'undefined' && new URLSearchParams(location.search).get('profile') === 'me');
+  // My profile is in the address too (`?profile=me`), over whatever panel it was opened from.
+  const mine = search.get('profile') === 'me';
+  const showMine = (show: boolean) => {
+    if ((currentParams().get('profile') === 'me') === show) return; // the address already moved on
+    const state = history.state; // the panel under it still closes with Back
+    setParams({ profile: show ? 'me' : null }, { replace: true });
+    history.replaceState(state, '', location.href);
+  };
   const [confirm, setConfirm] = useState<Confirm | null>(null);
 
   const supportList = useApi('contactsList', { query: { clubSupport: 'true' } });
@@ -1564,7 +1631,6 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
     if (canInvite) loadInvites();
     if (canSync) syncState.reload();
   };
-  const openMine = () => setMine(true);
   const openInvite = () => setParams({ invite: 'new' });
   const clearFilters = () => {
     setQ('');
@@ -1621,13 +1687,14 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
       {section === 'directory' && (
         <section class="tidy-people-card" data-people-card="officers" data-directory aria-label="Directory">
           <div class="tidy-people-tools">
-            <Toolbar>
-              <ToolbarSearch id="officer-search" label="Find a person" value={q} placeholder="Name, title or email" onInput={setQ} data={{ 'data-officer-search': '' }} />
+            <Toolbar filters={{ id: 'officer-filters', controls: <>
               <ToolbarSelect aria-label="Team" data-filter-set={team || undefined} value={team} onChange={(e) => setTeam(e.currentTarget.value)}>
                 <option value="">All teams</option>
                 {subteams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
               </ToolbarSelect>
               {filtering && <button type="button" class="linkish" onClick={clearFilters}>Clear filters</button>}
+            </> }}>
+              <ToolbarSearch id="officer-search" label="Find a person" value={q} placeholder="Name, title or email" onInput={setQ} data={{ 'data-officer-search': '' }} />
             </Toolbar>
           </div>
           <DataTable<DirectoryPerson> compact="people" caption="Board Members directory" rows={[]} groups={groups}
@@ -1652,6 +1719,7 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
           onChanged={refresh}
           confirm={setConfirm}
           subteams={subteams}
+          officers={officers}
           onResend={(i) => setParams({ invite: i.id })}
         />
       )}
@@ -1667,7 +1735,7 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
           onClose={person.close}
           onChanged={refresh}
           confirm={setConfirm}
-          onEditMine={openMine}
+          onEditMine={() => showMine(true)}
           syncOn={syncOn}
           syncPhase={syncPhase}
         />
@@ -1680,15 +1748,13 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
           subteams={subteams}
           dmConfigured={invites?.dmConfigured ?? null}
           prefill={prefill}
+          officers={officers}
           onSent={refresh}
         />
       )}
       <MyProfileDrawer
         open={mine}
-        onClose={() => {
-          setMine(false);
-          if (new URLSearchParams(location.search).get('profile') === 'me') setParams({ profile: null }, { replace: true });
-        }}
+        onClose={() => showMine(false)}
         onSaved={list.reload}
       />
       <ConfirmDialog c={confirm} onClose={() => setConfirm(null)} />

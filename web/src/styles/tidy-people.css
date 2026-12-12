@@ -42,14 +42,30 @@
 /* With no toolbar above it, the header's own background would cover the card's round corners. */
 [data-invites] .tt th:first-child {border-top-left-radius:calc(var(--radius-card) - 1px);}
 [data-invites] .tt th:last-child {border-top-right-radius:calc(var(--radius-card) - 1px);}
-#invite .team-chip:has(.check-sub) {padding-block:6px;}
-#invite .team-chip .check-sub {margin-left:0;}
+:is(#invite, #invite-edit, #profile, #own-profile) .team-chip:has(.check-sub) {padding-block:6px;}
+:is(#invite, #invite-edit, #profile, #own-profile) .team-chip .check-sub {margin-left:0;}
+.email-in-use {padding-left:8px;border-left:2px solid var(--c-amber);color:var(--text);}
+/* An empty tab: the card is the box, and only as tall as its words (Async holds the list's height). */
+.tidy-people-card .people-empty {border:0;border-radius:0;}
+.tidy-people-card .async-state:has(.people-empty) {min-height:0 !important;}
+.tidy-people-tools .tools-select {max-width:200px;}
+.tidy-people-tools .tools-select > .select {max-width:100%;text-overflow:ellipsis;}
+
+/* The Manage tab and My profile: the same fields as the pop-ups. */
+.officer-manage {display:grid;gap:16px;}
+.officer-manage > section + section, .own-profile-calendar {padding-top:16px;border-top:1px solid var(--line);}
+.own-profile-calendar {display:grid;gap:12px;margin-top:16px;}
+:is(.officer-manage, .own-profile-calendar) h3 {margin:0;font-size:14px;}
+.officer-manage p {margin:0;}
+.save-note {flex:1 1 200px;margin:0;padding:8px 12px;font-size:13px;scroll-margin-block:56px 16px;}
+#own-profile fieldset.field > legend {margin-bottom:4px;padding:0;}
 .tidy-invite-actions {display:flex;align-items:center;justify-content:flex-end;gap:4px;}
 .tidy-invite-actions .btn {white-space:nowrap;}
 .tidy-invite-actions .row-menu-btn {width:32px;height:32px;min-height:32px;}
 .tidy-invite-info {padding:0 12px 12px;}
 
 @media (max-width:767px) {
+  .tidy-people-tools .tools-select {max-width:none;}
   .tidy-people .tt tr {padding-inline:10px;}
   .tidy-people .tt td.tt-phone-status {max-width:max(35vw,120px);white-space:nowrap;}
   .contact-phone-words {display:inline;}
@@ -70,5 +86,5 @@
 }
 
 @media (max-width:480px) {
-  :is(#invite, #contact-new, #contact-edit) .fields-2 {grid-template-columns:minmax(0,1fr);}
+  :is(#invite, #invite-edit, #contact-new, #contact-edit, #profile, #own-profile) .fields-2 {grid-template-columns:minmax(0,1fr);}
 }

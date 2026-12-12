@@ -129,12 +129,16 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   expect(errors).toEqual(['http: /api/invites → 409']);
 });
 
-test('the team filter matches any of a person’s teams', async ({ page }) => {
+test('the team filter matches any of a person’s teams', async ({ page }, info) => {
   // Seed: Ava Romero is on Build and Events, Priya Shah on Events only.
   await devLogin(page, 'officer');
   await page.goto('/officers');
   await settle(page);
   const team = page.getByLabel('Team', { exact: true });
+  if (info.project.name === 'phone') {
+    await expect(team).toBeHidden();
+    await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  }
   const section = page.locator('[data-section="officers"]');
   await team.selectOption({ label: 'Events' });
   await expect(section.getByRole('button', { name: 'Ava Romero' }).first()).toBeVisible();
