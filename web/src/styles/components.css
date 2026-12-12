@@ -181,27 +181,19 @@ a.cell-title:hover {text-decoration:underline;}
 .field.field--sm {max-width:200px;}
 .field.field--md {max-width:280px;}
 .form-row {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;min-width:0;}
-.form-row--short-end {grid-template-columns:minmax(0,1fr) minmax(0,200px);}
 .form-row--basics {grid-template-columns:minmax(0,280px) minmax(0,1fr);}
 .form-row--birthday {grid-template-columns:minmax(0,180px) 96px;gap:8px;max-width:284px;}
 .form-contents {display:contents;}
 .check-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:2px 16px;}
 .form-section {display:grid;gap:12px;min-width:0;align-content:start;}
 .form-section > h3 {font-size:1rem;}
-.form-narrow {max-width:520px;width:100%;}
-[data-profile-form]:not(.onb-form) {container-type:inline-size;gap:24px;}
+[data-profile-form]:not(.onb-form, .fields) {container-type:inline-size;gap:24px;}
 [data-profile-form] > .form-section {gap:16px;}
 [data-profile-form] > .form-section > h3 {margin-bottom:-4px;}
-[data-profile-form] details > .form-section {margin-top:12px;gap:16px;}
-:is([data-officer-edit],[data-access-email]) {gap:16px;container-type:inline-size;}
-[data-officer-edit] > .action-row {margin-top:4px;}
-:is([data-profile-form],[data-officer-edit],[data-access-email],.invite-form) :is(.input,.select) {height:40px;min-height:40px;}
+[data-profile-form]:where(:not(.fields)) :is(.input,.select) {height:40px;min-height:40px;}
 [data-profile-form] .input[readonly] {background:var(--sunken);}
 @container (max-width:579px) {
   .form-row--basics {grid-template-columns:minmax(0,1fr);}
-}
-@container (max-width:599px) {
-  .form-narrow .form-row {grid-template-columns:minmax(0,1fr);}
 }
 @container (max-width:399px) {
   .form-row:not(.form-row--birthday) {grid-template-columns:minmax(0,1fr);}
@@ -209,8 +201,8 @@ a.cell-title:hover {text-decoration:underline;}
 @media (max-width:767px) {
   .form-row:not(.form-row--birthday) {grid-template-columns:minmax(0,1fr);}
   .form-row--birthday {grid-template-columns:minmax(0,180px) 96px;}
-  :is([data-profile-form],[data-officer-edit],[data-access-email],.invite-form) :is(.input,.select) {height:44px;min-height:44px;}
-  :is([data-profile-form],[data-officer-edit],[data-access-email],.invite-form) .action-row .btn--primary {flex:1;}
+  [data-profile-form]:where(:not(.fields)) :is(.input,.select) {height:44px;min-height:44px;}
+  :is([data-profile-form],[data-officer-edit],[data-access-email]) .action-row .btn--primary {flex:1;}
 }
 .money {display:flex;align-items:center;gap:4px;}
 .money::before {content:'$';color:var(--muted);}

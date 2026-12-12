@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { DesignRequestsListResponse } from '../src/lib/contracts';
-import { devLogin, openDialog, overflow, settle, watchErrors } from './helpers';
+import { devLogin, escapeSaved, openDialog, overflow, settle, watchErrors } from './helpers';
 
 /**
  * V0.10 PersonDrawer, the one side drawer every people page opens: from a row on Board
@@ -158,7 +158,7 @@ test('Members: an officer with no membership record opens in the drawer, not on 
   expect(memberLookups).toBe(0);
 });
 
-test('External Contacts: open, stats, edit from Manage, Back closes', async ({ page }) => {
+test('External Contacts: open, stats, edit in a record pop-up, Back closes', async ({ page }) => {
   await devLogin(page, 'officer');
   const name = `Drawer ${Date.now().toString(36)}`;
   const made = await page.request.post('/api/contacts', { data: { name, org: 'Drawer Labs', type: 'mentor', email: 'drawer@example.org' } });
@@ -173,10 +173,11 @@ test('External Contacts: open, stats, edit from Manage, Back closes', async ({ p
     await expect(d.locator('[data-person-stats]')).toContainText('Outreach logged');
     await expect(d.getByRole('link', { name: 'Email' })).toHaveAttribute('href', 'mailto:drawer@example.org');
     await expectFullScreenOnPhone(page);
-    await d.getByRole('tab', { name: 'Manage', exact: true }).click();
+    await d.getByRole('tab', { name: 'Edit', exact: true }).click();
     await d.getByLabel('Role').fill('Mentor lead');
     await d.getByRole('button', { name: 'Save contact' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
+    await escapeSaved(page, '#contact-edit');
     await expect(d).toContainText('Mentor lead · Drawer Labs');
     await page.goBack();
     await expect(openDialog(page)).toHaveCount(0);

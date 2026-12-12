@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, useState } from 'preact/hooks';
-import type { Ref } from 'preact';
+import type { ComponentChildren, Ref } from 'preact';
 import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
 import type { MyProfile, Permission, ProfileResponse, ProfileUpsertRequest, SubteamOption } from '../../lib/contracts';
 import { useApi } from '../../lib/api/useApi';
@@ -8,6 +8,8 @@ import { OWN_SIGN_IN_EMAIL_NOTE, OWN_SIGN_IN_EMAIL_UNSET, OWNER_SIGN_IN_EMAIL_NO
 import { useMe } from '../../lib/session';
 import { teamAssignmentReason } from '../../lib/teamPermissions';
 import { useSettingsForm } from '../settings/form';
+import { DrawerBody, DrawerFoot, useDrawerForm } from '../components/Drawer';
+import { FootError } from '../components/FormNote';
 import { sameTeamIds, teamNames, TeamPicker, focusTeamPicker } from '../components/TeamPicker';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -77,8 +79,7 @@ export interface ProfileFormHandle {
 }
 
 /**
- * Required: phone and birthday (month and day only). Optional fields live in a disclosure
- * that opens itself when one of them is invalid. Errors are inline under each field.
+ * Required: phone and birthday (month and day only). Errors are inline under each field.
  */
 export function ProfileForm({
   data,
@@ -87,6 +88,7 @@ export function ProfileForm({
   handle,
   showSave = true,
   section,
+  drawer,
 }: {
   data: ProfileResponse;
   onSaved?: (r: ProfileResponse) => void;
@@ -95,6 +97,11 @@ export function ProfileForm({
   showSave?: boolean;
   /** Intake only: show one stage of the form. The other stages stay mounted, so nothing typed is lost. */
   section?: ProfileSection;
+  /**
+   * My profile, a `flush` Drawer: the Tidy fields, the buttons in its footer, and leaving asks
+   * first. `below` scrolls under the form; `typed` says something unsaved is typed there too.
+   */
+  drawer?: { below: ComponentChildren; typed: boolean };
 }) {
   const [v, setV] = useState<Values>(() => initial(data.profile, data.emails));
   const savedValues = useRef<Values>(initial(data.profile, data.emails));
@@ -109,7 +116,6 @@ export function ProfileForm({
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(() => OPTIONAL.some((k) => !!initial(data.profile, data.emails)[k]));
   const needsSubteam = !data.subteamLocked;
   const startTeams = () => (data.profile?.subteams.length ? data.profile.subteams : data.defaultSubteams).map((t) => t.id);
   const [teamIds, setTeamIds] = useState<string[]>(startTeams);
@@ -156,7 +162,6 @@ export function ProfileForm({
     const order = ['phone', 'birthday', 'subteamIds', ...OPTIONAL];
     const first = order.find((k) => errs[k]);
     if (!first) return;
-    if ((OPTIONAL as readonly string[]).includes(first)) setMoreOpen(true);
     requestAnimationFrame(() => (first === 'subteamIds' ? focusTeamPicker('pf-subteamIds') : form.current?.querySelector<HTMLElement>(`#pf-${first === 'birthday' ? 'month' : first}`)?.focus()));
   };
 
@@ -259,7 +264,7 @@ export function ProfileForm({
     </>
   );
   const graduationField = (
-    <div class={section ? 'field' : 'field field--sm'}>
+    <div class={section || drawer ? 'field' : 'field field--sm'}>
       <label class="field-label" for="pf-gradDate">
         Graduation date
       </label>
@@ -278,10 +283,16 @@ export function ProfileForm({
     </>
   );
 
-  return (
+  const startTerm = data.profile?.startTerm && (
+    <p class="field-hint" data-start-term>
+      Start term: {data.profile.startTerm}. Set automatically when you joined; changing it requires Edit officers.
+    </p>
+  );
+  const formNode = (
     <form
       {...formProps}
-      class={brand ? 'onb-form' : 'stack'}
+      id={drawer ? DRAWER_FORM : undefined}
+      class={brand ? 'onb-form' : drawer ? 'fields' : 'stack'}
       noValidate
       data-profile-form
       onSubmit={(e) => {
@@ -294,10 +305,10 @@ export function ProfileForm({
           {errorCount} fields need attention.
         </p>
       )}
-      <div class={section ? 'grid-fields' : 'form-section'} hidden={!!section && section !== 'basics'}>
-        {!section && <h3>Contact and basics</h3>}
-        <div class={section ? 'form-contents' : 'form-row form-row--basics'}>
-          <div class={section ? 'field' : 'field field--md'}>
+      <div class={section ? 'grid-fields' : drawer ? 'fields' : 'form-section'} hidden={!!section && section !== 'basics'}>
+        {!section && !drawer && <h3>Contact and basics</h3>}
+        <div class={section ? 'form-contents' : drawer ? 'fields-2' : 'form-row form-row--basics'}>
+          <div class={section || drawer ? 'field' : 'field field--md'}>
             <label class="field-label" for="pf-phone">
               Phone <span class="field-req">(required)</span>
             </label>
@@ -311,7 +322,7 @@ export function ProfileForm({
             <legend class="field-label">
               Birthday <span class="field-req">(required)</span>
             </legend>
-            <div class={section ? undefined : 'form-row form-row--birthday'} style={section ? 'display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:8px' : undefined}>
+            <div class={section || drawer ? undefined : 'form-row form-row--birthday'} style={section || drawer ? 'display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:8px' : undefined}>
               <label class="visually-hidden" for="pf-month">
                 Birthday month
               </label>
@@ -344,7 +355,8 @@ export function ProfileForm({
         {needsSubteam && (
           <TeamPicker
             id="pf-subteamIds"
-            columns={!section}
+            columns={!section && !drawer}
+            chips={!!drawer}
             label={<>Teams <span class="field-req">(required)</span></>}
             teams={data.subteams}
             value={teamIds}
@@ -375,7 +387,20 @@ export function ProfileForm({
             {roleFields}
           </div>
         </>
-      ) : bar ? (
+      ) : drawer ? (
+        <>
+          <div class="fields-2">
+            {text('preferredName', 'Preferred name', 'text', 'nickname')}
+            {text('pronouns', 'Pronouns')}
+            {text('schoolEmail', 'School email', 'email', 'email')}
+            {text('personalEmail', 'Personal email', 'email', 'email')}
+            {text('title', 'Title', 'text', 'organization-title')}
+            {graduationField}
+          </div>
+          {text('linkedin', 'LinkedIn', 'url', 'url')}
+          {startTerm}
+        </>
+      ) : (
         <div class="form-section">
           <h3>About you</h3>
           <div class="form-row">
@@ -388,40 +413,16 @@ export function ProfileForm({
             {text('linkedin', 'LinkedIn', 'url', 'url')}
           </div>
         </div>
-      ) : (
-        <details open={moreOpen} onToggle={(e) => setMoreOpen((e.target as HTMLDetailsElement).open)}>
-          <summary>More about you (optional)</summary>
-          <div class="form-section">
-            <div class="form-row form-row--short-end">
-              {text('preferredName', 'Preferred name', 'text', 'nickname')}
-              {text('pronouns', 'Pronouns', 'text', 'off', 'field--sm')}
-            </div>
-            <div class="form-row">
-              {text('schoolEmail', 'School email', 'email', 'email')}
-              {text('personalEmail', 'Personal email', 'email', 'email')}
-            </div>
-            <div class="form-row form-row--short-end">
-              {text('title', 'Title', 'text', 'organization-title')}
-              {graduationField}
-            </div>
-            {text('linkedin', 'LinkedIn', 'url', 'url', 'field--wide')}
-            {data.profile?.startTerm && (
-              <p class="field-hint" data-start-term>
-                Start term: {data.profile.startTerm}. Set automatically when you joined; changing it requires Edit officers.
-              </p>
-            )}
-          </div>
-        </details>
       )}
       <p class="field-hint" hidden={(!!section && section !== 'basics') || (bar && needsSubteam)}>
         {needsSubteam || !subteamName ? 'Name and Discord come from your account.' : `Name, Discord and teams (${subteamName}) come from your invitation or an officer who can edit your profile.`}
       </p>
-      {formError && (
+      {formError && !drawer && (
         <p class="notice notice--negative" role="alert">
           {formError}
         </p>
       )}
-      {showSave && !bar && (
+      {showSave && !bar && !drawer && (
         <div class="action-row">
           <button class="btn btn--primary" type="submit" disabled={busy}>
             {busy ? 'Saving…' : 'Save profile'}
@@ -432,5 +433,28 @@ export function ProfileForm({
         </div>
       )}
     </form>
+  );
+  if (!drawer) return formNode;
+  return (
+    <>
+      <DrawerBody inert={busy}>
+        {formNode}
+        {drawer.below}
+      </DrawerBody>
+      <ProfileFoot dirty={dirty()} typedBelow={drawer.typed} busy={busy} saved={saved} error={formError} />
+    </>
+  );
+}
+
+const DRAWER_FORM = 'own-profile-form';
+
+function ProfileFoot({ dirty, typedBelow, busy, saved, error }: { dirty: boolean; typedBelow: boolean; busy: boolean; saved: boolean; error: string | null }) {
+  const { close } = useDrawerForm(dirty || typedBelow, busy);
+  return (
+    <DrawerFoot>
+      {error ? <FootError>{error}</FootError> : <p class="drawer-foot-note" role="status">{saved && !dirty ? 'Saved ✓' : ''}</p>}
+      <button class="btn" type="button" disabled={busy} onClick={close}>Cancel</button>
+      <button class="btn btn--primary" type="submit" form={DRAWER_FORM} disabled={busy}>{busy ? 'Saving…' : 'Save profile'}</button>
+    </DrawerFoot>
   );
 }
