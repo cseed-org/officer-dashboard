@@ -82,7 +82,7 @@ function DirectorySignIn({ row }: { row: DirectoryPerson }) {
     <span data-cell="sign-in" data-sign-in={status.kind} title={status.text}>
       {needsAccessChip(o) ? <AccessChip access={o.access} /> :
         !o.active ? <span class="muted">Access ended</span> :
-        !o.accessEmail ? <PeopleChip hue="amber">No email</PeopleChip> :
+        !o.accessEmail ? <PeopleChip hue="amber">No sign-in email</PeopleChip> :
         <span class="muted">{status.kind === 'on' ? 'Can sign in' : 'Managed by hand'}</span>}
     </span>
   );
@@ -524,6 +524,20 @@ function InviteFooter({ dirty, busy, submitted, children }: { dirty: boolean; bu
   </DrawerFoot>;
 }
 
+function InviteEditActions({ dirty, busy }: { dirty: boolean; busy: boolean }) {
+  const { close } = useDrawerForm(dirty, busy);
+  return (
+    <div class="action-row">
+      <button class="btn btn--primary" type="submit" disabled={busy} data-invite-edit-save>
+        {busy ? 'Saving…' : 'Save details'}
+      </button>
+      <button class="btn btn--text" type="button" disabled={busy} onClick={close}>
+        Cancel
+      </button>
+    </div>
+  );
+}
+
 /** Fix the name or teams of an invite before setup is finished (an invitee's correction). */
 function InviteEditDialog({ me, invite, subteams, onClose, onSaved }: { me: CurrentUser; invite: Invite | null; subteams: Team[]; onClose: () => void; onSaved: (i: Invite) => void }) {
   const [name, setName] = useState('');
@@ -546,6 +560,10 @@ function InviteEditDialog({ me, invite, subteams, onClose, onSaved }: { me: Curr
     setErrors({});
     setError(null);
   }, [invite?.id]);
+  const dirty = !!invite && (
+    name !== invite.name || !sameTeamIds(subteamIds, invite.subteams.map((t) => t.id)) ||
+    schoolEmail !== (invite.schoolEmail ?? '') || personalEmail !== (invite.personalEmail ?? '') || usePersonal !== invite.usePersonalEmail
+  );
   const save = async (e: Event) => {
     e.preventDefault();
     if (!invite) return;
@@ -682,14 +700,7 @@ function InviteEditDialog({ me, invite, subteams, onClose, onSaved }: { me: Curr
             {error}
           </p>
         )}
-        <div class="action-row">
-          <button class="btn btn--primary" type="submit" disabled={busy} data-invite-edit-save>
-            {busy ? 'Saving…' : 'Save details'}
-          </button>
-          <button class="btn btn--text" type="button" onClick={onClose}>
-            Cancel
-          </button>
-        </div>
+        <InviteEditActions dirty={dirty} busy={busy} />
       </form>
     </Drawer>
   );
@@ -1052,7 +1063,7 @@ function OfficerDrawer({
       <div>
         {issues.map((issue) => {
           const { problem, fix } = signInIssueText(issue);
-          return <p key={issue.kind}>{problem} {canEditAccess ? fix : ownerLocked ? 'Only an owner can change it.' : 'Someone with Edit officers can change it.'}</p>;
+          return <p key={issue.kind}>{problem} {canEditAccess && self && !me.isOwner ? 'Ask another admin to change it.' : canEditAccess ? fix : ownerLocked ? 'Only an owner can change it.' : 'Someone with Edit officers can change it.'}</p>;
         })}
       </div>
     </div>
@@ -1572,14 +1583,14 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
         {row.officer?.isOwner ? <span class="muted small">Owner</span> : row.officer?.id === me.id && <span class="muted small">You</span>}
       </span>
     ) },
-    { key: 'title', label: 'Title', width: '14%', title: (row) => directoryTitle(row) ?? undefined, render: (row) => directoryTitle(row) || '—' },
-    { key: 'teams', label: 'Teams', width: '15%', hideUnder: 760, title: directoryTeam, render: (row) => <span data-cell="teams">{directoryTeam(row) || '—'}</span> },
+    { key: 'title', label: 'Title', width: '13%', title: (row) => directoryTitle(row) ?? undefined, render: (row) => directoryTitle(row) || '—' },
+    { key: 'teams', label: 'Teams', width: '14%', hideUnder: 760, title: directoryTeam, render: (row) => <span data-cell="teams">{directoryTeam(row) || '—'}</span> },
     ...(canManage ? [
-      { key: 'email', label: 'Email', width: '21%', hideUnder: 620 as const, title: (row: DirectoryPerson) => directoryEmail(row) || undefined, render: (row: DirectoryPerson) => {
+      { key: 'email', label: 'Email', width: '18%', hideUnder: 620 as const, title: (row: DirectoryPerson) => directoryEmail(row) || undefined, render: (row: DirectoryPerson) => {
         const email = directoryEmail(row);
         return email ? <a class="tt-email" href={'mailto:' + email}>{email}</a> : <span class="muted">{row.officer ? 'No school email' : '—'}</span>;
       } },
-      { key: 'sign-in', label: 'Sign-in', width: '11%', phone: 'status' as const, render: (row: DirectoryPerson) => <DirectorySignIn row={row} /> },
+      { key: 'sign-in', label: 'Sign-in', width: '16%', phone: 'status' as const, render: (row: DirectoryPerson) => <DirectorySignIn row={row} /> },
     ] : []),
     { key: 'since', ...sortHeader('since', 'Since'), width: '9%', hideUnder: 1000, render: (row) => row.officer?.startTerm ?? '—' },
     { key: 'contact', label: 'Contact', width: '12%', render: (row) => <ContactLinks email={directoryEmail(row)} discordId={row.officer?.discordId} linkedin={safeUrl((row.officer ?? row.contact).linkedin)} /> },

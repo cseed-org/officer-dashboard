@@ -23,6 +23,75 @@ test('Contacts has a Speakers view and keeps both-type contacts in Mentors', asy
   }
 });
 
+test('Contacts names the past events someone came to, and says who has spoken without one', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const stamp = Date.now().toString(36);
+  const event = async (name: string, startsAt: string) => {
+    const r = await page.request.post('/api/events', { data: { name: `${name} ${stamp}`, hostTeamIds: ['team-events'], startsAt } });
+    expect(r.ok()).toBe(true);
+    return (await r.json()).event as { id: string; name: string };
+  };
+  const contact = async (name: string, data: object) => {
+    const r = await page.request.post('/api/contacts', { data: { name: `${name} ${stamp}`, type: 'speaker', ...data } });
+    expect(r.ok()).toBe(true);
+    return (await r.json()).contact as { id: string };
+  };
+  const past = [await event('First talk', '2025-02-03T18:00:00-08:00'), await event('Second talk', '2025-03-03T18:00:00-08:00')];
+  const ahead = await event('Coming talk', '2031-03-03T18:00:00-08:00');
+  const came = await contact('Came', { eventIds: [...past, ahead].map((e) => e.id) });
+  const spoke = await contact('Spoke', { hasSpokenForUs: true, eventIds: [ahead.id] });
+  const neither = await contact('Neither', { hasSpokenForUs: false, eventIds: [ahead.id] });
+  try {
+    for (const tab of ['', '?tab=speakers']) {
+      await page.goto(`/contacts${tab}`);
+      await settle(page);
+      const heading = page.locator('thead th', { hasText: tab ? 'Spoke at' : 'Events with us' });
+      const column = await heading.evaluate((th) => (th as HTMLTableCellElement).cellIndex);
+      // Phones hide the column, but the cells are the same ones.
+      const cell = (id: string) => page.locator(`[data-contact-row="${id}"] > *`).nth(column);
+      for (const e of past) await expect(cell(came.id)).toContainText(e.name);
+      await expect(cell(came.id)).not.toContainText(ahead.name);
+      await expect(cell(spoke.id)).toHaveText('Has spoken');
+      await expect(cell(neither.id)).toHaveText('None yet');
+    }
+  } finally {
+    for (const c of [came, spoke, neither]) await page.request.delete(`/api/contacts/${c.id}`);
+    for (const e of [...past, ahead]) await page.request.delete(`/api/events/${e.id}`);
+  }
+});
+
+test('on a phone, a contact nobody has reached says what has not happened', async ({ page }, info) => {
+  await devLogin(page, 'officer');
+  const made = await page.request.post('/api/contacts', { data: { name: `Unreached ${Date.now()}`, type: 'mentor' } });
+  const { contact } = await made.json();
+  try {
+    await page.goto('/contacts');
+    await settle(page);
+    const row = page.locator(`[data-contact-row="${contact.id}"]`);
+    const words = row.locator('.contact-phone-words');
+    await expect(row).toContainText('Not reached out yet');
+    if (info.project.name === 'phone') await expect(words).toBeVisible();
+    else await expect(words).toBeHidden(); // the column's heading says it
+  } finally {
+    await page.request.delete(`/api/contacts/${contact.id}`);
+  }
+});
+
+test('the sign-in chip says which email is missing, and fits', async ({ page }) => {
+  await page.route('**/api/officers', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const o of json.officers) if (o.access) Object.assign(o, { accessEmail: null, access: { ...o.access, state: 'no_email' } });
+    await route.fulfill({ response, json });
+  });
+  await devLogin(page, 'coordinator');
+  await page.goto('/officers');
+  await settle(page);
+  const chip = page.locator('[data-cell="sign-in"] .people-chip').first();
+  await expect(chip).toHaveText('No sign-in email');
+  expect(await chip.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+});
+
 test('Officers opens and closes whole groups from one directory table', async ({ page }) => {
   await devLogin(page, 'coordinator');
   await page.goto('/officers');

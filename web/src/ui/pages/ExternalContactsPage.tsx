@@ -10,6 +10,7 @@ import { ContactLinks, PeopleChip, PersonCell, nextSort, sortBy, type Sort } fro
 import { DataTable, Tabs, type Column } from "../components/kit";
 import { Icon } from "../components/Icon";
 import { Toolbar, ToolbarSearch, ToolbarSelect } from "../components/Toolbar";
+import { contactDraftKey } from "../../lib/session";
 import { holdHistory, navigate, setParams, useSearch } from "../../lib/nav";
 import type { Hue } from "../../lib/colors";
 import { safeUrl, fmtDate, fmtShort, fmtDateTime, fmtEventDate, eventIsPast, todayPacific } from "../../lib/format";
@@ -63,10 +64,9 @@ const draftOf = (c: Contact): Draft => ({
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** A new contact set aside with Keep draft: in this tab only, per person, as design requests do. */
-const DRAFT_KEY = "cseed-contact-draft";
 const readDraft = (userId: string): Draft | null => {
   try {
-    const raw = sessionStorage.getItem(`${DRAFT_KEY}:${userId}`);
+    const raw = sessionStorage.getItem(contactDraftKey(userId));
     return raw ? { ...blank, ...(JSON.parse(raw) as Partial<Draft>) } : null;
   } catch {
     return null;
@@ -74,8 +74,8 @@ const readDraft = (userId: string): Draft | null => {
 };
 const writeDraft = (userId: string, draft: Draft | null) => {
   try {
-    if (draft) sessionStorage.setItem(`${DRAFT_KEY}:${userId}`, JSON.stringify(draft));
-    else sessionStorage.removeItem(`${DRAFT_KEY}:${userId}`);
+    if (draft) sessionStorage.setItem(contactDraftKey(userId), JSON.stringify(draft));
+    else sessionStorage.removeItem(contactDraftKey(userId));
   } catch {
     /* storage blocked: the draft lasts until this page is left */
   }
@@ -248,10 +248,10 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   }
   const editDirty = editing && !!contact && !same(openDraft, draftOf(contact));
   const outDirty = outreach && !same(outDraft, outStart);
-  // Logging outreach from the edit form puts that form away, unsaved changes and all. Until
-  // something is typed here too, leaving goes back to it, and it asks.
+  // Logging outreach from the edit form puts that form away, unsaved changes and all. Leaving
+  // goes back to it, and it asks; typed outreach is asked about first, by its own form.
   useLayoutEffect(() => {
-    if (!outreach || busy || outDirty || !editDirty) return;
+    if (!outreach || !editDirty) return;
     const here = location.href;
     const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
     const release = holdHistory(
@@ -272,7 +272,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
       release();
       removeEventListener("beforeunload", onUnload);
     };
-  }, [outreach, busy, outDirty, editDirty]);
+  }, [outreach, editDirty]);
   async function save(e: SubmitEvent) {
     e.preventDefault();
     if (busy) return;
@@ -547,7 +547,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
       {title}<Icon name={sort?.key === key ? "chevron-down" : "chevrons-up-down"} size={12} />
     </button>,
   });
-  const pastEvents = (c: Contact) => c.events.filter(eventIsPast).map((event) => event.name).join(", ");
+  const pastEvents = (c: Contact) => c.events.filter((e) => eventIsPast(e)).map((event) => event.name).join(", ");
   const organization = (c: Contact) => [c.org, c.role].filter(Boolean).join(" · ");
   const namesByFirst = new Map<string, Set<string>>();
   for (const name of [
@@ -562,7 +562,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   const year = todayPacific().slice(0, 4);
   const outreachSummary = (c: Contact) => {
     const outreach = c.lastOutreach;
-    if (!outreach) return <span class="muted">Not yet</span>;
+    if (!outreach) return <span class="muted">Not <span class="contact-phone-words">reached out </span>yet</span>;
     const [first, ...rest] = outreach.officerName.trim().split(/\s+/);
     const initial = rest.at(-1)?.[0];
     const name = initial && (namesByFirst.get(first!.toLowerCase())?.size ?? 0) > 1 ? first + " " + initial + "." : first;
@@ -575,7 +575,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
     { key: "organization", label: "Organization", width: active === "speakers" ? "19%" : "18%", title: organization, render: (c) => <>{c.org} {c.role && <span class="muted">{c.role}</span>}</> },
     { key: "type", label: "Type", width: "11%", hideUnder: 1000, render: (c) => <PeopleChip hue={TYPE_HUE[c.type]}>{label(c.type)}</PeopleChip> },
     { key: "topics", label: "Topics", width: active === "speakers" ? "20%" : "17%", hideUnder: 620, title: (c) => c.topics.join(", "), render: (c) => c.topics.join(", ") },
-    { key: "events", label: active === "speakers" ? "Spoke at" : "Events with us", width: active === "speakers" ? "18%" : "13%", hideUnder: 760, title: pastEvents, render: (c) => pastEvents(c) || <span class="muted">None yet</span> },
+    { key: "events", label: active === "speakers" ? "Spoke at" : "Events with us", width: active === "speakers" ? "18%" : "13%", hideUnder: 760, title: pastEvents, render: (c) => pastEvents(c) || <span class="muted">{c.hasSpokenForUs ? "Has spoken" : "None yet"}</span> },
     { key: "last", ...sortHeader("last", "Last reached out"), width: active === "speakers" ? "19%" : "18%", phone: "status", title: lastReached, render: outreachSummary },
     { key: "contact", label: "Contact", width: "8%", render: (c) => <ContactLinks email={c.email} linkedin={safeUrl(c.linkedin)} /> },
   ];

@@ -6,7 +6,7 @@ import { CONTRACT_ERROR_EVENT } from '../../lib/api/client';
 import { advancedAttention, announceAttention, needWords, stepsWords } from '../../lib/advancedAttention';
 import { navigate } from '../../lib/nav';
 import { pageOf } from '../../lib/records';
-import { can, clearCachedSession, type CurrentUser } from '../../lib/session';
+import { can, clearCachedSession, forgetContactDraft, type CurrentUser } from '../../lib/session';
 import { onLeaveSettings, type SettingsRequest } from '../../lib/settingsOpen';
 import { GROUPS, panelById, PANELS, resolveSettings, searchSettings, visiblePanels, type PanelId, type SettingsHit } from '../../lib/settingsPanels';
 import { TEAM_PERMISSIONS } from '../../lib/teamPermissions';
@@ -504,6 +504,7 @@ export function SettingsDialog({ me, epoch, request, moves, hold: backHold, onCl
             }
             markGreetingSignedOut(me.id);
             clearCachedSession();
+            forgetContactDraft(me.id);
           }}
         >
           <button type="submit" class="st-out" data-sign-out>

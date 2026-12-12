@@ -269,7 +269,7 @@ for (const theme of THEMES) {
     else await expect(row).toContainText(new RegExp(`${expectedName}(?: \\p{L}\\.)?, Oct 30 · Interested`, 'u'));
     await expect(row.locator('td[title*="LinkedIn · Interested"]')).toBeAttached();
     await expect(row).toContainText('North Shore Ventures');
-
+    await expect(row).toContainText('Has spoken'); // ticked, with no past event linked
 
     // Filters: a mentor with another topic, then type/topic/search narrowing.
     const mentor = `Sofia ${m}`;

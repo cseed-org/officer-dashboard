@@ -262,6 +262,7 @@ test('a fresh link keeps the invite’s emails; Edit invite details refuses to r
   await expect(edit.locator('#inv-edit-schoolEmail-error')).toContainText('Enter their school email');
   expect(patched).toBe(0);
   await edit.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Discard changes' }).click();
   await row.locator('.person-name').click();
   await expect(page.locator('#invite-details [data-invite-school-email]')).toContainText(email);
 });

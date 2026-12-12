@@ -181,6 +181,25 @@ test('outreach notes, and contact edits waiting under them, are not lost to a se
     await jumpTo(page, other.name);
     await page.getByRole('button', { name: 'Discard changes' }).click();
     await expect(page.locator('#contact').getByRole('heading', { level: 2, name: other.name })).toBeVisible();
+
+    // With notes typed over the edit, each form asks about its own: one Discard never drops both.
+    await page.goto(`/contacts?person=${here.id}`);
+    await page.locator('#contact').getByRole('tab', { name: 'Edit' }).click();
+    await page.getByRole('button', { name: 'Edit contact', exact: true }).click();
+    await edit.getByLabel('Organization').fill('Unsaved Org');
+    await edit.getByRole('button', { name: 'Log outreach' }).click();
+    await log.getByLabel('Notes').fill('Asked about April.');
+    await jumpTo(page, other.name);
+    await expect(log.getByRole('alertdialog')).toBeVisible();
+    await page.getByRole('button', { name: 'Discard changes' }).click();
+    await expect(log).toBeHidden();
+    await expect(edit.getByRole('alertdialog')).toBeVisible();
+    await page.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(edit.getByLabel('Organization')).toHaveValue('Unsaved Org');
+    await expect(page).toHaveURL(new RegExp(`person=${here.id}`));
+    await jumpTo(page, other.name);
+    await page.getByRole('button', { name: 'Discard changes' }).click();
+    await expect(page.locator('#contact').getByRole('heading', { level: 2, name: other.name })).toBeVisible();
   } finally {
     await removeContact(page, here.id);
     await removeContact(page, other.id);
@@ -293,6 +312,9 @@ test('a person’s panel says what is wrong with their sign-in email, and who el
     await page.locator('[data-sign-in-attention]').getByRole('button', { name }).click();
     const issue = page.locator('#profile [data-sign-in-issue]');
     await expect(issue).toContainText(text);
+    // Signed in as Jordan Lee: only an owner can change their own sign-in email.
+    if (name === 'Jordan Lee') await expect(issue).toContainText('Ask another admin to change it.');
+    else await expect(issue).toContainText('under Manage');
     await expect(issue).toBeInViewport();
     await page.keyboard.press('Escape');
     await expect(openDialog(page)).toHaveCount(0);
@@ -313,6 +335,53 @@ test('a former officer’s sign-in column says access ended, not a warning chip'
   const cell = page.locator('[data-section="ex-officers"] [data-officer="user-marcus"] [data-cell="sign-in"]');
   await expect(cell).toHaveText('Access ended');
   await expect(cell.locator('.people-chip')).toHaveCount(0);
+});
+
+test('editing an invite asks before closing, and only when something changed', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const digits = `9${Date.now()}${String(Math.floor(Math.random() * 1e4)).padStart(4, '0')}`;
+  const made = await page.request.post('/api/invites', { data: { name: 'Edited Invite', discordId: digits, schoolEmail: `edit.${digits}@example.org`, subteamIds: ['team-events'], method: 'link' } });
+  expect(made.ok()).toBe(true);
+  await page.goto('/officers?tab=invites');
+  await settle(page);
+  const form = page.locator('#invite-edit');
+  const open = async () => {
+    await page.locator(`[data-invite="${digits}"] .person-name`).click();
+    await page.locator('#invite-details [data-invite-edit]').click();
+    await expect(form.locator('#inv-edit-name')).toHaveValue('Edited Invite');
+  };
+  await open();
+  await page.keyboard.press('Escape');
+  await expect(form).toBeHidden();
+  await expect(ask(page)).toHaveCount(0);
+
+  await open();
+  await form.locator('#inv-edit-name').fill('Edited Invitee');
+  for (const leave of [() => page.keyboard.press('Escape'), () => form.getByRole('button', { name: 'Cancel' }).click(), () => jumpTo(page, 'Ava Romero')]) {
+    await leave();
+    await expect(ask(page)).toBeVisible();
+    await page.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(form.locator('#inv-edit-name')).toHaveValue('Edited Invitee');
+  }
+  await form.locator('[data-invite-edit-save]').click();
+  await expect(form).toBeHidden();
+  await expect(ask(page)).toHaveCount(0);
+  await expect(page.locator(`[data-invite="${digits}"]`)).toContainText('Edited Invitee');
+});
+
+test('signing out forgets a contact kept as a draft', async ({ page }) => {
+  await devLogin(page, 'officer');
+  await page.goto('/contacts');
+  await addButton(page).click();
+  await page.locator('#contact-new').getByLabel('Name').fill(unique('Kept'));
+  await page.getByRole('button', { name: 'Keep draft' }).click();
+  const kept = () => page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('cseed-contact-draft')).length);
+  expect(await kept()).toBe(1);
+  await page.goto('/settings');
+  await settle(page);
+  await page.locator('[data-sign-out]').click();
+  await expect(page).toHaveURL(/\/login/);
+  expect(await kept()).toBe(0);
 });
 
 test('reloading the invite form still ticks Discord message when the bot is set up', async ({ page }) => {
