@@ -987,23 +987,37 @@ Nobody can remove or delete the record their own account belongs to.
   least 15 minutes later, if D1 then holds every saved row.
 - A delete D1 never answered can still run after an Undo. The Undo isn't held up for it: the
   member is back at once, and the copy stays (`restored`) until a sync 15 minutes after that
-  delete finds every row in D1. If the rows go missing before that, the sync puts the member on
-  the removed list with `mismatch: "gone"`, and Undo works again.
+  delete finds them in D1 with the same join date and every saved submission. Details they edited
+  since are accepted. The dashboard runs one member sync for this 15 to 20 minutes after the
+  delete; if that fails, the daily sync does it. If the rows go missing before that, the sync puts
+  the member on the removed list with `mismatch: "gone"`, and Undo works again.
+- An edit of a member whose copy is kept updates the copy too, but only when D1's row is the saved
+  person in every column the edit didn't change. Otherwise the copy is another registration and
+  stays as it is.
+- Remove and Delete save the names and emails of a newer registration they take along before D1 is
+  called, and use them on every try, also after a restart, so its officer account goes off and
+  Delete finds its past event rows. They are erased with the copy.
+- Delete asks D1 who else has these emails before it deletes anything. Without an answer it stops
+  (502) and nothing was changed.
+- Delete answers 409 with the time to try again while an Undo from the last 15 minutes that D1
+  never answered could still run and put them back.
 - If D1 has a removed member again as they were (an Undo that didn't finish), the sync says so
   with `mismatch: "back"`, and Undo finishes it.
 - `unfinishedRemovals` in `GET /api/members` counts all of these that need a person, for
   `edit_officers` and `admin`, and the Discord message `member-removal-unfinished` goes out once
   a day.
 - Remove checks first that Undo could work, and changes nothing (409) when it couldn't: `People`
-  or `Membership_submissions` has a generated or hidden column or any trigger, or another table
-  would lose or change rows along with them (a foreign key with `ON DELETE CASCADE`, `SET NULL`
-  or `SET DEFAULT`). Delete refuses for a trigger or such a table too. See
+  or `Membership_submissions` has a generated or hidden column or a trigger that could change
+  something, or another table would lose or change rows along with them (a foreign key with
+  `ON DELETE CASCADE`, `SET NULL` or `SET DEFAULT`). Delete refuses for such a trigger or table
+  too, and the answer names it. Triggers on `UPDATE` are allowed, and triggers on `INSERT` that
+  only check; a trigger on `DELETE`, one on `INSERT` that writes anything, or one whose text can't
+  be read for certain is not. See
   [the release check](releases.md#before-releasing-member-removal).
 
-Two things can still be missed. When D1's answer to a delete is lost, a row that reached D1
+One thing can still be missed. When D1's answer to a delete is lost, a row that reached D1
 after the dashboard read the record, a second or more earlier, is deleted and not in the copy; the
-audit entry then says `"d1": "answer lost"`. And if an Undo's answer is lost and they are then
-deleted, that Undo can still run late and put them back in D1: the next sync lists them again.
+audit entry then says `"d1": "answer lost"`.
 
 **Registered again.** Someone can join again under the same ID while a copy is kept. The sync
 lists them as removed, and `registeredAgainOn` gives the new join date. Undo, Remove (of a
@@ -1011,15 +1025,18 @@ removal that was never confirmed) and Delete then answer 409 until the request s
 `registeredAgain: true`. Undo keeps the newer details and puts the older submissions back; the
 older details are erased. Remove keeps the older details for Undo, and the submissions of both.
 Delete deletes both. If they joined under a new ID with the same email, Undo answers 409 and names
-that record.
+that record. After an Undo whose copy is still kept, only another join date or a changed form
+answer counts as registering again, because members can edit their own details on the site.
 
 **Whose attendance.** Delete never touches past event rows under an email someone else has: in
 the directory, in the copy of another removed member, on another officer account, or in D1 at
 that moment. Under an email the record only had before, it erases the rows with the member's name,
 and the ones without a name when nobody else's name turns up under that email. `attendanceKept`
-in the answer lists each email it left, the number of rows and why.
+in the answer lists each email it left, the number of rows and why: `in_use`, `other_name`, or
+`earlier_removal` when another removed member has the email. That can be the same person under an
+older ID; deleting that one too erases the rows.
 
-**After 30 days** the private copy is erased within the hour and Undo ends. Nothing else is
+**After 30 days** the private copy is erased within minutes and Undo ends. Nothing else is
 erased by itself. `pastRemovals` (with `removed=yes`) lists the ID, so Delete still works: type
 the ID, or the name of a potential alum, whose mark keeps it for `admin`. Someone who is in D1
 again then syncs as any other member. Nothing about their emails is kept, so guest rows imported
