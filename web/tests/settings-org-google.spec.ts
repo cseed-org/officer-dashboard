@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { settingsDialog, settingsPanel } from './settings-helpers';
+import { openSection, settingsDialog, settingsPanel } from './settings-helpers';
 import { devLogin, overflow, settle, useTheme, watchErrors, ownerLoginAvailable } from './helpers';
 
 /**
@@ -44,9 +44,13 @@ test('org Google card: every state, as the owner', async ({ page }, info) => {
   await page.goto('/settings#org-google');
   await settle(page);
   await expect(settingsPanel(page, 'google-accounts').getByRole('heading', { name: 'Club calendar' })).toBeVisible();
-  await expect(card(page).locator('[data-org-google="not-configured"]')).toContainText('GOOGLE_OAUTH_CLIENT_ID');
-  await expect(card(page)).toContainText('GOOGLE_OAUTH_CLIENT_SECRET');
-  await expect(card(page)).toContainText('/auth/org-google/callback');
+  const missing = card(page).locator('[data-org-google="not-configured"]');
+  await expect(missing).toContainText('Add the Google OAuth client in Connections first');
+  // The server's names for it and the redirect address are a step away, in Setup details.
+  await expect(missing).not.toContainText('GOOGLE_OAUTH');
+  await openSection(page, 'Setup details');
+  const setup = page.locator('[data-google-setup]');
+  for (const text of ['GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET', '/auth/org-google/callback']) await expect(setup).toContainText(text);
   await expect(card(page).locator('[data-org-google-connect]')).toHaveCount(0);
   expect(await overflow(page)).toEqual([]);
   await evidence(page, 'not-configured', info.project.name);
@@ -57,7 +61,7 @@ test('org Google card: every state, as the owner', async ({ page }, info) => {
   await page.reload();
   await settle(page);
   const connect = card(page).locator('[data-org-google-connect]');
-  await expect(connect).toHaveText('Connect org Google account');
+  await expect(connect).toHaveText('Connect');
   await expect(connect).toHaveAttribute('href', '/api/settings/org-google/connect');
   await expect(card(page).locator('[data-org-google-disconnect]')).toHaveCount(0);
   await evidence(page, 'not-connected', info.project.name);
@@ -100,7 +104,7 @@ test('org Google card: every state, as the owner', async ({ page }, info) => {
     const warning = card(page).locator('[data-org-google-warning]');
     await expect(warning).toContainText(name === 'needs-reconnect' ? 'revoked' : 'The last sync with Google failed.');
     await expect(warning).toContainText(STATES[name]!.lastSyncError!);
-    await expect(card(page).locator('[data-org-google-connect]')).toHaveText('Reconnect Google');
+    await expect(card(page).locator('[data-org-google-connect]')).toHaveText('Reconnect');
     await expect(card(page).locator('[data-org-google-connect]')).toHaveAttribute('href', '/api/settings/org-google/connect');
     await expect(card(page).locator('[data-org-google-disconnect]')).toBeVisible();
     expect(await overflow(page)).toEqual([]);
@@ -118,10 +122,11 @@ test('org Google card: every state, as the owner', async ({ page }, info) => {
   await expect(card(page).locator('[data-org-google-connect]')).toHaveCount(0);
 
   // The result Google consent returns with is shown once: the parameter leaves the URL.
-  await page.goto('/settings?orgGoogle=scope_required#org-google');
+  await page.goto('about:blank');
+  await page.goto('/settings?orgGoogle=scope_required');
   await settle(page);
   await expect(card(page).locator('[data-org-google-note]')).toContainText('didn’t grant calendar access');
-  await expect(page).toHaveURL(/\/settings#org-google$/);
+  await expect(page).toHaveURL(/\/settings#org-calendar$/);
   await page.reload();
   await settle(page);
   await expect(card(page).locator('[data-org-google]')).toBeVisible();
@@ -201,7 +206,7 @@ test('org Google card: officers do not see it; /calendar tells every role when s
   await page.goto('/calendar');
   await settle(page);
   const link = page.locator('[data-google-settings]');
-  await expect(link).toHaveText('Connect it in Advanced settings →');
+  await expect(link).toHaveText('Connect it in Google accounts →');
   await expect(link).toHaveAttribute('href', '/settings#org-calendar');
   // It opens Settings at the card, over the calendar. On small screens the notice is in the Calendars panel, which starts closed.
   if (!(await link.isVisible())) await page.locator('.oc-sheet-btn, .oc-rail [data-panel-toggle]').filter({ visible: true }).click();
@@ -212,6 +217,6 @@ test('org Google card: officers do not see it; /calendar tells every role when s
   await page.goto('/calendar');
   await settle(page);
   await expect(notice).toHaveAttribute('data-google', 'sync-problem');
-  await expect(link).toHaveText('Check it in Advanced settings →');
+  await expect(link).toHaveText('Check it in Google accounts →');
   expect(errors).toEqual([]);
 });

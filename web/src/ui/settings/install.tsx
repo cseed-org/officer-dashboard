@@ -3,9 +3,10 @@
  * thing says its state and where it is changed: here, by an owner, or on the server.
  */
 import type { ComponentChildren } from 'preact';
+import { useState } from 'preact/hooks';
 import { needWords, type Attention } from '../../lib/advancedAttention';
 import { useApi } from '../../lib/api/useApi';
-import type { AccessSyncStatus, Connection, ConnectionName, ConnectionsResponse, SetupStatus, SetupStep } from '../../lib/contracts';
+import type { AccessSyncStatus, Connection, ConnectionName, ConnectionsResponse, DriveStatus, OrgGoogleStatus, SetupStatus, SetupStep } from '../../lib/contracts';
 import type { CurrentUser } from '../../lib/session';
 import { CountBadge } from '../components/CountBadge';
 import { ErrorState, errorMessage, Loading } from '../components/states';
@@ -265,22 +266,74 @@ export function ConnectionsSettings({ me, status, sync, attention }: { me: Curre
 
 // ---------- Google accounts ----------
 
+const GOOGLE_GUIDE = 'https://github.com/cseed-org/officer-dashboard/blob/main/docs/deploy/google.md';
+
+/** One row and one action for each account. What only the person setting up Google needs is in Setup details. */
 export function GoogleAccountsSettings({ status }: { status: Setup }) {
-  const section = (key: 'drive' | 'org-calendar', title: string, panel: ComponentChildren) => {
-    const item = status.data?.integrations.find((i) => i.key === key);
-    return (
-      <section class="st-google" aria-labelledby={key}>
-        <PanelHeading id={key} aside={item && <StatusBadge status={integrationStatus(item)} />}>{title}</PanelHeading>
-        {panel}
-        {/* The server's own note: which account, and when files were last copied to Drive. */}
-        {item && <p class="snote"><span data-connector-detail>{item.detail.replace(/\.?\s*;\s*/g, '. ').replace(/\.?\s*$/, '.')}</span> <a href={item.docs} target="_blank" rel="noopener noreferrer">Configuration guide</a></p>}
-      </section>
+  const [drive, setDrive] = useState<DriveStatus | null>(null);
+  const [calendar, setCalendar] = useState<OrgGoogleStatus | null>(null);
+  const item = (key: 'drive' | 'org-calendar') => status.data?.integrations.find((i) => i.key === key);
+  const heading = (key: 'drive' | 'org-calendar', title: string) => {
+    const found = item(key);
+    return <PanelHeading id={key} aside={found && <StatusBadge status={integrationStatus(found)} />}>{title}</PanelHeading>;
+  };
+  // The server's own note: which account, and when files were last copied to Drive.
+  const note = (key: 'drive' | 'org-calendar', title: string) => {
+    const found = item(key);
+    return found && (
+      <p data-connector-detail={key}>
+        {title}: {found.detail.replace(/\.?\s*;\s*/g, '. ').replace(/\.?\s*$/, '.')}
+      </p>
     );
   };
   return (
     <div data-google-accounts>
-      {section('drive', 'Google Drive', <DrivePanel />)}
-      {section('org-calendar', 'Club calendar', <OrgGooglePanel />)}
+      <section class="st-google" aria-labelledby="drive">
+        {heading('drive', 'Google Drive')}
+        <DrivePanel onStatus={setDrive} />
+      </section>
+      <section class="st-google" aria-labelledby="org-calendar">
+        {heading('org-calendar', 'Club calendar')}
+        <OrgGooglePanel onStatus={setCalendar} />
+      </section>
+      <div class="folds">
+        <SettingFold level={3} title="Setup details" sub="For whoever sets up the Google OAuth client" data-google-setup>
+          <div class="stack">
+            <p>
+              Both accounts use one Google OAuth client. Set it in <a href="#connection-google-oauth">Connections</a>, or on the server as <code>GOOGLE_OAUTH_CLIENT_ID</code> and{' '}
+              <code>GOOGLE_OAUTH_CLIENT_SECRET</code>.
+            </p>
+            {(drive || calendar) && (
+              <div class="field">
+                <span class="field-label">Redirect addresses to add to the client</span>
+                {drive && <CopyLine text={drive.redirectUri} what="Google Drive redirect address" data-google-redirect="drive" />}
+                {calendar && <CopyLine text={calendar.redirectUri} what="club calendar redirect address" data-google-redirect="org-calendar" />}
+              </div>
+            )}
+            {drive?.rootFromEnv && (
+              <p>
+                The shared drive folder <code>{drive.rootFolderId}</code> is set on the server as <code>DRIVE_ROOT_FOLDER_ID</code>.
+              </p>
+            )}
+            {calendar?.push.reason === 'off' && (
+              <p>
+                Live updates are turned off on the server with <code>ORG_CALENDAR_PUSH=off</code>.
+              </p>
+            )}
+            {note('drive', 'Google Drive')}
+            {note('org-calendar', 'Club calendar')}
+            <p>
+              <a href={GOOGLE_GUIDE} target="_blank" rel="noopener noreferrer">Google setup guide</a>
+              {item('drive') && (
+                <>
+                  {' '}and{' '}
+                  <a href={item('drive')!.docs} target="_blank" rel="noopener noreferrer">configuration guide</a>
+                </>
+              )}
+            </p>
+          </div>
+        </SettingFold>
+      </div>
     </div>
   );
 }
