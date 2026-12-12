@@ -113,11 +113,6 @@ export async function escapeSaved(page: Page, form: string) {
   }).toPass({ timeout: 15_000 });
 }
 
-/** Phones keep a page's filters behind one button. */
-export async function openFilters(page: Page) {
-  const button = page.locator('.tools-filter-toggle');
-  if ((await button.isVisible()) && (await button.getAttribute('aria-expanded')) === 'false') await button.click();
-}
 /** Open a fold-away section (Fold.tsx) of a form, if it is closed. */
 export async function openFold(scope: Locator, name: string | RegExp) {
   const button = scope.getByRole('button', { name, expanded: false });
@@ -143,9 +138,9 @@ export async function railMore(page: Page, row: Locator, item: string) {
   await page.getByRole('menuitem', { name: item, exact: true }).click();
 }
 
-/** On phones a toolbar's filters fold behind one button. */
+/** On phones a toolbar's filters fold behind one button, which also says how many are on. */
 export async function openFilters(page: Page) {
   await page.locator('.tools').first().waitFor();
-  const toggle = page.getByRole('button', { name: 'Filters', exact: true, expanded: false });
+  const toggle = page.getByRole('button', { name: /^Filters( \d+ on)?$/, expanded: false });
   if (await toggle.isVisible()) await toggle.click();
 }
