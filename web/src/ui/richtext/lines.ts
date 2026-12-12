@@ -116,9 +116,20 @@ export function deleteLine(state: EditorState, k: number): Transaction {
   return tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(from, tr.doc.content.size)), from ? -1 : 1)).scrollIntoView();
 }
 
-/** Back to a plain paragraph first, then into the new kind, as one undo step. */
-export function turnLine(state: EditorState, k: number, item: SlashItem): Transaction {
-  const { pos, node } = linesOf(state.doc)[k]!;
+/** The "Turn into" item that names what a line already is. */
+function kindOf({ node, list }: Line): string {
+  if (list) return list.type === n.ordered_list ? 'numbered' : node.attrs.checked === null ? 'bullet' : 'todo';
+  if (node.type === n.heading) return `h${node.attrs.level}`;
+  if (node.type === n.blockquote) return 'quote';
+  if (node.type === n.code_block) return 'code';
+  return node.type === n.horizontal_rule ? 'divider' : 'text';
+}
+
+/** Back to a plain paragraph first, then into the new kind, as one undo step; null when it is that kind already. */
+export function turnLine(state: EditorState, k: number, item: SlashItem): Transaction | null {
+  const line = linesOf(state.doc)[k]!;
+  if (kindOf(line) === item.id) return null;
+  const { pos, node } = line;
   const tr = state.tr;
   // A divider has no text to keep: it becomes an empty line.
   if (node.isLeaf) tr.replaceWith(pos, pos + node.nodeSize, n.paragraph!.create());
