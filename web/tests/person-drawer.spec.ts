@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import type { DesignRequestsListResponse } from '../src/lib/contracts';
 import { devLogin, openDialog, overflow, settle, watchErrors } from './helpers';
 
 /**
@@ -24,6 +25,12 @@ async function expectFullScreenOnPhone(page: Page) {
 test('Board Members: open from the list, stats and activity, edit, Esc, Back and Forward', async ({ page }) => {
   const errors = watchErrors(page);
   await devLogin(page, 'coordinator');
+  const design = await page.request.get('/api/design-requests');
+  await expect(design).toBeOK();
+  const { items }: DesignRequestsListResponse = await design.json();
+  const openDesign = items.filter((r) => r.stage !== 'delivered' &&
+    (r.requester.id === 'user-priya' || r.assignee?.id === 'user-priya')).length;
+  expect(openDesign).toBeGreaterThanOrEqual(2); // Priya's two open seed requests.
   await page.goto('/officers');
   await settle(page);
 
@@ -33,10 +40,10 @@ test('Board Members: open from the list, stats and activity, edit, Esc, Back and
   const d = openDialog(page);
   await expect(d.getByRole('heading', { level: 2, name: 'Priya Shah' })).toBeFocused();
   await expectFullScreenOnPhone(page);
-  // Hero stats come from existing rows: Priya requested two open design requests.
+  // Check the drawer's aggregate against the design board, including any added requests.
   const stats = d.locator('[data-person-stats]');
   await expect(stats).toContainText('Open design requests');
-  await expect(stats.locator('div', { hasText: 'Open design requests' }).locator('dd')).toHaveText('2');
+  await expect(stats.locator('div', { hasText: 'Open design requests' }).locator('dd')).toHaveText(String(openDesign));
   await d.getByRole('tab', { name: 'Activity', exact: true }).click();
   await expect(d.locator('[data-person-activity]')).toContainText('Fall Kickoff recap slides');
 
