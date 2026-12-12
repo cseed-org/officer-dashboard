@@ -459,6 +459,8 @@ export function Drawer({
           closeRef.current();
         }}
         onCancel={(e) => {
+          // A file picker's cancel bubbles up here: only the dialog's own closes it.
+          if (e.target !== ref.current) return;
           if (!dismissible) e.preventDefault();
           else if (dirty.current) {
             e.preventDefault();
