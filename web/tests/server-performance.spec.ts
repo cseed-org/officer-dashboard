@@ -31,7 +31,6 @@ test('delivered history loads another page without dropping active cards', async
   });
   await page.goto('/design?view=board&lane=done');
   await settle(page);
-  await expect(page.locator('[data-pipeline]')).toHaveAttribute('aria-label', /Done 120/);
   await expect(page.locator('section[data-lane="done"] .lane-count')).toHaveText('120 requests');
   await expect(page.locator('.kanban-card[data-request="perf-active"]')).toHaveCount(1);
   await page.getByRole('button', { name: 'Load more delivered work', exact: true }).click();
@@ -41,7 +40,7 @@ test('delivered history loads another page without dropping active cards', async
   await expect(page.getByRole('button', { name: 'Load more delivered work', exact: true })).toHaveCount(0);
 });
 
-test('filtered Done lane counts loaded matches while Pipeline keeps the delivered total', async ({ page }) => {
+test('filtered Done lane counts loaded matches and the unfiltered lane keeps the delivered total', async ({ page }) => {
   await devLoginSkipTour(page, 'coordinator');
   const response = await page.request.get('/api/design-requests');
   expect(response.ok()).toBe(true);
@@ -66,9 +65,8 @@ test('filtered Done lane counts loaded matches while Pipeline keeps the delivere
   for (const filter of ['filter=unassigned', 'type=social']) {
     await page.goto(`/design?view=board&lane=done&${filter}`);
     await settle(page);
-    await expect(page.locator('[data-pipeline]')).toHaveAttribute('aria-label', /Done 120/);
     await expect(page.locator('section[data-lane="done"] .lane-count')).toHaveText('0+ requests');
-    await expect(page.locator('.board-tab[data-lane="done"] b')).toHaveText('0+');
+    await expect(page.locator('.board-tab[data-lane="done"] .board-tab-n')).toHaveText('0+');
     await expect(page.locator('section[data-lane="done"] .kanban-card')).toHaveCount(0);
   }
   await page.goto('/design?view=board&lane=done');

@@ -99,24 +99,22 @@ test('at 820 and 1280 all four lanes are on screen and a mouse drag into Done wo
   }
 });
 
-test('design-file buttons say "Not linked yet" on cards and in the detail', async ({ page }, info) => {
+test('design-file buttons in the request panel say "Not linked yet" and do nothing', async ({ page }) => {
   await devSignIn(page, { user: 'user-riley' }, '/design');
   await page.goto('/design?view=board');
   await settle(page);
   const card = page.locator('.lane[data-lane="todo"] .kanban-card', { hasText: 'Hack Night poster' });
-  const file = card.getByRole('button', { name: 'Design file for Hack Night poster: not linked yet' });
-  const folder = card.getByRole('button', { name: 'Folder for Hack Night poster: not linked yet' });
-  await expect(file).toHaveAttribute('aria-disabled', 'true');
-  await expect(folder).toHaveAttribute('aria-disabled', 'true');
-  // Hover (or a tap on touch) shows the tooltip; it describes the button.
-  if (info.project.name === 'desktop') await folder.hover();
-  else await folder.tap({ force: true });
-  await expect(card.locator('.dlink-tip', { hasText: 'Folder · Not linked yet' })).toBeVisible();
-  // A disabled button does nothing: no navigation, no drawer.
-  await file.click({ force: true }); // aria-disabled still receives the click, which must do nothing
-  await expect(page).toHaveURL(/\/design\?view=board$/);
   await card.getByRole('link', { name: 'Hack Night poster' }).click();
   const detail = page.locator('dialog[open] [data-design-detail]');
+  const file = detail.getByRole('button', { name: 'Design file for Hack Night poster: not linked yet' });
+  const folder = detail.getByRole('button', { name: 'Folder for Hack Night poster: not linked yet' });
+  await expect(file).toHaveAttribute('aria-disabled', 'true');
+  await expect(folder).toHaveAttribute('aria-disabled', 'true');
+  // A disabled button does nothing: no navigation, and the panel stays.
+  const url = page.url();
+  await file.click({ force: true }); // aria-disabled still receives the click, which must do nothing
+  await folder.click({ force: true });
+  expect(page.url()).toBe(url);
   await expect(detail.locator('[data-design-links] .dlink')).toHaveCount(2);
   await expect(detail.locator('[data-design-links]')).toContainText('Not linked yet');
   // The one-click next step (New → Accepted) is offered to a designer.

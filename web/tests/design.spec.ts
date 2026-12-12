@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devSignIn, openDialog, openFold, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { devSignIn, openDialog, openFold, overflow, railMore, railRow, settle, THEMES, useTheme, watchErrors } from './helpers';
 
 /**
  * Design requests against the seeded Go server (DEV_AUTH=1): Priya (officer) requests,
@@ -31,14 +31,14 @@ for (const theme of THEMES) test(`a design request moves across the board (${the
   // it has started. On the event day itself, before 6 PM, the due date is today.
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date());
   const started = Date.now() >= Date.parse('2026-11-13T18:00:00-08:00');
-  await expect(form.getByLabel('Due date')).toHaveValue(started ? '' : today > '2026-11-06' ? today : '2026-11-06');
+  await expect(form.getByLabel('Needed by')).toHaveValue(started ? '' : today > '2026-11-06' ? today : '2026-11-06');
   await form.getByLabel('Title').fill(title);
-  await form.getByLabel('Type').selectOption('poster');
-  await form.getByLabel('Sizes / formats').fill('A3 PDF');
-  await form.getByRole('button', { name: 'Submit design request' }).click();
+  await form.getByRole('radio', { name: 'Poster' }).check({ force: true });
+  await form.getByLabel('Sizes').fill('A3 PDF');
+  await form.getByRole('button', { name: 'Send request' }).click();
   const detail = page.locator('dialog[open] [data-design-detail]');
   await expect(detail).toHaveAttribute('data-stage', 'new');
-  await expect(detail.getByText('Unassigned')).toBeVisible();
+  await expect(detail.getByText('Nobody yet')).toBeVisible();
   // Officers outside the design team get no designer actions.
   await expect(detail.locator('[data-designer-actions]')).toHaveCount(0);
 
@@ -55,7 +55,7 @@ for (const theme of THEMES) test(`a design request moves across the board (${the
   // Then via the drawer's Designer actions (the keyboard/touch path).
   await card(page, title).getByRole('link', { name: title }).click();
   const actions = page.locator('dialog[open] [data-designer-actions]');
-  await actions.getByLabel('Move to').selectOption('in-review');
+  await actions.getByLabel('Stage').selectOption('in-review');
   await actions.getByRole('button', { name: 'Update request' }).click();
   await expect(page.locator('dialog[open] [data-design-detail]')).toHaveAttribute('data-stage', 'in-review');
   await expect(page.locator('dialog[open] [data-approval]')).toContainText('Waiting for Priya');
@@ -147,30 +147,30 @@ test('upcoming events show their design needs on the Design page', async ({ page
     const rail = page.locator('[data-rail]');
     await expect(rail.getByRole('heading', { name: /Upcoming events/ })).toBeVisible();
     // Hack Night (seeded) already has an open poster request.
-    const hack = rail.locator('[data-rail-event="event-hack-night"]');
+    const hack = railRow(page, 'event-hack-night');
     if (await hack.count()) await expect(hack.locator('[data-indicator]')).toHaveAttribute('data-indicator', 'requested');
 
     // Priya hosts the new draft, so she may rule it out; then bring it back.
-    const tile = rail.locator(`[data-rail-event="${eventId}"]`);
+    const tile = railRow(page, eventId);
     await expect(tile.locator('[data-indicator]')).toHaveText('Needs design');
-    await tile.getByRole('button', { name: 'Mark not needed' }).click();
+    await railMore(page, tile, 'Mark not needed');
     await expect(tile.locator('[data-indicator]')).toHaveText('Not needed');
-    await tile.getByRole('button', { name: 'Needs design after all' }).click();
+    await tile.getByRole('button', { name: 'Needs design' }).click();
     await expect(tile.locator('[data-indicator]')).toHaveText('Needs design');
 
     // One click opens the request prefilled from the event.
     await tile.getByRole('button', { name: 'Request design' }).click();
     const form = page.locator('dialog[open] [data-design-form]');
     await expect(form.getByLabel('Title')).toHaveValue(`${name} promo`);
-    await form.getByRole('button', { name: 'Submit design request' }).click();
+    await form.getByRole('button', { name: 'Send request' }).click();
     const createdDetail = page.locator('[data-design-detail]');
     await expect(createdDetail).toBeVisible();
     const requestId = await createdDetail.getAttribute('data-design-detail');
     await page.keyboard.press('Escape');
     await expect(tile.locator('[data-indicator]')).toHaveAttribute('data-indicator', 'requested');
-    await tile.getByRole('button', { name: 'Request another' }).click();
+    await railMore(page, tile, 'Request another');
     await expect(form.getByLabel('Title')).toHaveValue(`${name} promo`);
-    await expect(form.getByLabel('Linked event or program')).toHaveValue(eventId);
+    await expect(form.getByLabel('Event or program')).toHaveValue(eventId);
     await page.keyboard.press('Escape');
     await page.request.delete(`/api/design-requests/${requestId}`);
 

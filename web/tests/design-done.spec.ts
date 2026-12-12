@@ -182,7 +182,7 @@ test('an owner delivering a New request from the detail gets the Done moment, an
     await settle(page);
     const detail = page.locator('dialog[open] [data-design-detail]');
     const actions = detail.locator('[data-designer-actions]');
-    await actions.getByLabel('Move to', { exact: true }).selectOption('delivered');
+    await actions.getByLabel('Stage', { exact: true }).selectOption('delivered');
     page.once('dialog', (d) => d.accept());
     await actions.getByRole('button', { name: 'Update request' }).click();
     await expect(detail).toHaveAttribute('data-stage', 'delivered');

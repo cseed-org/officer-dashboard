@@ -121,3 +121,11 @@ export async function fillWhen(editor: Locator, date: string, starts: string, en
 
 /** Open record pop-ups at the side (the remembered choice), before any page script runs. */
 export const popupsAtSide = (page: Page) => page.addInitScript(() => localStorage.setItem('cseed-record-view', 'side'));
+
+/** A row of "Upcoming events" on the Design page. */
+export const railRow = (page: Page, eventId: string) => page.locator('[data-rail] tbody tr', { has: page.locator(`[data-rail-event="${eventId}"]`) });
+/** Pick from that row's ⋯ menu. */
+export async function railMore(page: Page, row: Locator, item: string) {
+  await row.getByRole('button', { name: /^More for / }).click();
+  await page.getByRole('menuitem', { name: item, exact: true }).click();
+}
