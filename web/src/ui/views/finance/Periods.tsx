@@ -1,0 +1,127 @@
+import { useState } from 'preact/hooks';
+import type { FinancePeriod } from '../../../lib/contracts';
+import { api } from '../../../lib/api/client';
+import { useApi } from '../../../lib/api/useApi';
+import { fmtDate, pacificDate } from '../../../lib/format';
+import { Badge, DataTable } from '../../components/kit';
+import { StatRow } from '../../components/StatRow';
+import { Async, Empty, errorMessage, Loading, Notice } from '../../components/states';
+import { cap, Head } from './pieces';
+
+const TONE = { open: 'positive', closed: 'neutral', locked: 'attention' } as const;
+
+/** Create a fiscal year's monthly periods and close or lock them. */
+export function Periods({ fiscalYear }: { fiscalYear: number }) {
+  const state = useApi('periods');
+  const today = pacificDate(new Date());
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ tone: 'positive' | 'negative'; text: string } | null>(null);
+  const run = async (key: string, fn: () => Promise<{ periods: FinancePeriod[] }>, done: string) => {
+    setBusy(key);
+    try {
+      state.set(await fn());
+      setNotice({ tone: 'positive', text: done });
+    } catch (e) {
+      setNotice({ tone: 'negative', text: errorMessage(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const action = (p: FinancePeriod) => {
+    if (p.status === 'locked') return <span class="muted">Final</span>;
+    if (p.endDate >= today) return <span class="muted">{p.startDate > today ? 'Not started' : 'In progress'}</span>;
+    return (
+      <button
+        type="button"
+        class="btn btn--small"
+        disabled={busy !== null}
+        data-period-action={p.status === 'open' ? 'close' : 'lock'}
+        aria-label={`${p.status === 'open' ? 'Close' : 'Lock'} ${p.name}`}
+        onClick={() => {
+          const to = p.status === 'open' ? 'closed' : 'locked';
+          const warn = to === 'closed' ? `Close ${p.name}? No new entries can post to it, and it can’t reopen.` : `Lock ${p.name}? This is final.`;
+          if (!confirm(warn)) return;
+          void run(p.id, () => api('periodClose', { params: { id: p.id }, body: { to } }), `${p.name} is ${to}.`);
+        }}
+      >
+        {busy === p.id ? 'Saving…' : p.status === 'open' ? 'Close' : 'Lock'}
+      </button>
+    );
+  };
+
+  const all = state.status === 'ready' ? state.data.periods : [];
+  const loading = state.status === 'loading';
+  const now = all.find((p) => p.startDate <= today && today <= p.endDate);
+  const count = (s: FinancePeriod['status']) => all.filter((p) => p.status === s).length;
+  return (
+    <div class="tidy">
+      {state.status !== 'error' && (
+        <StatRow
+          compact
+          label="Fiscal periods summary"
+          tiles={[
+            { label: 'This month', icon: 'calendar', hue: 'blue', value: now?.name.split(' ')[0] ?? '—', plain: true, sub: now ? `${now.name}, ${now.status}` : 'No period yet', alert: !!now && now.status !== 'open', loading },
+            { label: 'Open', icon: 'pen', hue: 'green', value: count('open'), sub: 'Take new entries', loading },
+            { label: 'Closed', icon: 'check', hue: 'amber', value: count('closed'), sub: 'No new entries', loading },
+            { label: 'Locked', icon: 'lock', hue: 'violet', value: count('locked'), sub: 'Final', loading },
+          ]}
+        />
+      )}
+      {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
+      <Async state={state} loading={<Loading rows={6} label="Loading fiscal periods" />}>
+        {(d) => {
+          const years = d.periods.map((p) => p.fiscalYear);
+          const next = years.length ? Math.max(...years) + 1 : fiscalYear;
+          const fys = [...new Set([fiscalYear, ...years])].sort((a, b) => b - a);
+          return (
+            <div class="tidy">
+              <div class="fin-head">
+                <p class="tidy-note">Entries post only into open periods. Closing a month stops new entries; locking makes it final. Neither can be undone.</p>
+                <div class="fin-head-do">
+                  <button
+                    type="button"
+                    class="btn btn--small"
+                    disabled={busy !== null}
+                    data-create-periods={next}
+                    onClick={() => {
+                      if (!confirm(`Create the 12 monthly periods for FY${next} (Jul ${next - 1} – Jun ${next})?`)) return;
+                      void run('create', () => api('periodsCreate', { body: { fiscalYear: next } }), `FY${next} periods created.`);
+                    }}
+                  >
+                    {busy === 'create' ? 'Creating…' : `Create FY${next} periods`}
+                  </button>
+                </div>
+              </div>
+              {fys.map((fy) => {
+                const rows = d.periods.filter((p) => p.fiscalYear === fy);
+                return (
+                  <section class="fin-section" key={fy} aria-labelledby={`fy-${fy}`}>
+                    <Head id={`fy-${fy}`} title={`FY${fy}`} note={`Jul ${fy - 1} – Jun ${fy}`} />
+                    {rows.length === 0 ? (
+                      <Empty title={`No periods for FY${fy}`}>Nothing can post to this year until its periods exist.</Empty>
+                    ) : (
+                      <DataTable
+                        compact
+                        caption={`FY${fy} periods`}
+                        rows={rows}
+                        rowKey={(p) => p.id}
+                        phoneLine={(p) => `${cap(p.status)} · ${fmtDate(p.startDate)} – ${fmtDate(p.endDate)}`}
+                        columns={[
+                          { key: 'n', label: 'Period', primary: true, width: '24%', render: (p) => <span class="cell-title">{p.name}</span> },
+                          { key: 'd', label: 'Dates', width: '36%', render: (p) => `${fmtDate(p.startDate)} – ${fmtDate(p.endDate)}` },
+                          { key: 's', label: 'Status', width: '20%', render: (p) => <Badge tone={TONE[p.status]}>{cap(p.status)}</Badge> },
+                          { key: 'a', label: 'Action', width: '20%', phone: 'figure', render: action },
+                        ]}
+                      />
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          );
+        }}
+      </Async>
+    </div>
+  );
+}

@@ -1,0 +1,153 @@
+/* The Requests & Finance page, in the Tidy design (web/design/spec.md § Tidy). The figures,
+   toolbar, request list and pop-up come from tidy.css; here is what only Finance has: the money
+   table, the budget editor and the request panel. Imported by that page alone. */
+
+/* Tabs: a 36px row with one line across the page. */
+.finance-page {gap:16px;}
+.finance-page > .tabs {margin-top:-8px;}
+.finance-page > .tabs .tab {min-height:36px;font-size:13px;}
+.finance-page .tab-panel {gap:16px;}
+
+/* Toolbar */
+.finance-page .tools .tools-pick {width:auto;max-width:260px;appearance:none;padding:0 28px 0 10px;text-overflow:ellipsis;background-image:linear-gradient(45deg, transparent 43%, var(--muted) 43% 60%, transparent 60%), linear-gradient(-45deg, transparent 43%, var(--muted) 43% 60%, transparent 60%);background-position:right 14px center, right 9px center;background-size:5px 5px;background-repeat:no-repeat;}
+.finance-page .tools .tools-pick[data-filter-set] {border-color:var(--text);font-weight:500;}
+.fin-sort {margin-left:auto;}
+.fin-sort .tools-pick {min-width:180px;}
+.fin-chips .chip {min-height:28px;border-radius:var(--radius-control);white-space:nowrap;}
+.fin-none {display:grid;justify-items:center;gap:12px;padding:48px 16px;color:var(--muted);}
+.fin-none p {margin:0;}
+
+/* The request list */
+.fin-title {display:flex;align-items:center;gap:8px;min-width:0;}
+.fin-title .cell-title {flex:none;max-width:100%;}
+.fin-kind {flex:0 100 auto;min-width:0;overflow:hidden;font-size:12px;color:var(--muted);text-overflow:ellipsis;}
+.fin-cat .cat-dot {display:inline-block;margin-right:4px;vertical-align:1px;}
+.fin-due {white-space:nowrap;}
+.fin-due-in {margin-left:2px;font-size:12px;color:var(--muted);}
+.due--soon .fin-due-in {color:var(--attention);}
+:is(.due--today,.due--overdue) .fin-due-in, .fin-due.due--overdue time {color:var(--negative);}
+@container (max-width:1000px) {.fin-title .fin-kind {display:none;}}
+
+/* A section: its heading, a note and one action over a table. */
+.fin-section {display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0;}
+.fin-head {display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:32px;padding-left:10px;}
+.fin-head .legend {gap:12px;}
+.fin-head-do {margin-left:auto;font-size:13px;}
+.fin-part {margin:10px 0 0;padding-left:10px;font-size:13px;font-weight:500;}
+.fin-section > .tidy-note, .fin-check {margin:0;padding-left:10px;font-size:12px;}
+.fin-section .state {padding:24px 16px;}
+
+/* The money table: 38px rows, figures at the right, totals at the foot. */
+.fin-wrap {min-width:0;container-type:inline-size;}
+.fin-wrap.is-narrow {max-width:720px;}
+.fin-wrap.is-narrow + .fin-part {margin-top:14px;}
+.fin-table {width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:13px;}
+.fin-table :is(th,td) {padding:0 10px;overflow:hidden;text-align:left;white-space:nowrap;text-overflow:ellipsis;}
+.fin-table th {height:var(--row-head-h);border-bottom:1px solid var(--line);font-size:12px;font-weight:500;color:var(--muted);}
+.fin-table td {height:var(--row-h);border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);}
+.fin-table tbody tr:hover {background:var(--sunken);}
+.fin-table .num {text-align:right;font-variant-numeric:tabular-nums;}
+.fin-table .cell-title {display:inline;font-weight:500;}
+.fin-table tfoot .is-strong td {font-weight:600;background:var(--sunken);}
+.fin-table .fin-kind {margin-left:4px;}
+.fin-table .mono {font-size:12px;}
+.fin-used {display:flex;align-items:center;gap:10px;font-size:12px;font-variant-numeric:tabular-nums;}
+.fin-used .budget-track {flex:1;min-width:32px;max-width:120px;height:6px;}
+
+/* With little room a row is its name and main figure, over the other figures with their labels. */
+@container (max-width:640px) {
+  .fin-table, .fin-table :is(tbody,tfoot) {display:block;}
+  .fin-table thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+  .fin-table tr {display:flex;flex-wrap:wrap;align-items:baseline;gap:1px 12px;padding:8px 0;border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);}
+  .fin-table td {height:auto;padding:0;border:0;}
+  .fin-table td.fin-name {flex:1 1 0;min-width:55%;font-size:14px;white-space:normal;}
+  .fin-table td.is-lead {order:1;flex:none;}
+  .fin-table tr::after {content:'';order:2;flex:0 0 100%;}
+  .fin-table td:not(.fin-name,.is-lead) {order:3;max-width:100%;font-size:12px;color:var(--muted);text-align:left;}
+  .fin-table td:not(.fin-name,.is-lead)::before {content:attr(data-label) ' ';}
+  .fin-table td:not(.fin-name,.is-lead):empty {display:none;}
+  .fin-used {display:inline-flex;gap:6px;}
+  .fin-used .budget-track {flex:none;width:72px;}
+}
+/* Seven or eight columns, between the two. */
+@container (min-width:641px) and (max-width:900px) {
+  .is-wide .fin-table :is(th,td) {padding-inline:6px;font-size:12px;}
+}
+
+/* The budget editor */
+.fin-edit {width:100%;border-collapse:separate;border-spacing:0 6px;table-layout:fixed;font-size:13px;}
+.fin-edit th {padding:0 0 0 2px;font-size:12px;font-weight:500;text-align:left;color:var(--muted);}
+.fin-edit th.num {text-align:right;padding-right:10px;}
+.fin-edit th:nth-child(1) {width:28%;} .fin-edit th:nth-child(2) {width:25%;} .fin-edit th:nth-child(3) {width:18%;} .fin-edit th:nth-child(5) {width:34px;}
+.fin-edit td {padding:0 8px 0 0;vertical-align:top;}
+.fin-edit td:last-child {padding:0;}
+.fin-edit :is(.input,.select) {width:100%;height:var(--ctl-tool);min-height:var(--ctl-tool);padding-block:0;font-size:13px;}
+.fin-edit .select {appearance:none;padding-right:24px;text-overflow:ellipsis;background-image:linear-gradient(45deg, transparent 43%, var(--muted) 43% 60%, transparent 60%), linear-gradient(-45deg, transparent 43%, var(--muted) 43% 60%, transparent 60%);background-position:right 13px center, right 8px center;background-size:5px 5px;background-repeat:no-repeat;}
+.fin-edit [aria-invalid="true"] {border-color:var(--negative);}
+.fin-edit .input--money, .fin-cost .input--money {text-align:right;font-variant-numeric:tabular-nums;}
+.fin-edit .icon-btn {width:32px;height:32px;min-height:0;color:var(--muted);}
+.fin-edit .icon-btn:hover {color:var(--negative);}
+.fin-add {justify-self:start;margin-top:4px;}
+
+/* The forms' foot: the total stays in view, with the result or the sum beside it. */
+.fin-foot {display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;}
+.fin-total {font-size:13px;}
+.fin-total output {margin-left:2px;font-size:15px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums;}
+.fin-cost {display:grid;grid-template-columns:1fr 1.4fr 1.4fr;align-items:start;gap:12px;}
+.fin-cost .money {width:100%;}
+.file-pick.is-over {border-color:var(--text);background:var(--sunken);}
+
+/* The request panel */
+.fin-detail {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;font-size:13px;}
+.fin-detail > .detail-sub {margin:0;}
+.fin-detail > section {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;}
+.fin-detail .action-panel {gap:12px;padding:14px;}
+.fin-facts {display:grid;grid-template-columns:repeat(auto-fit, minmax(300px, 1fr));gap:0 24px;margin:0;}
+.fin-facts > div {display:grid;grid-template-columns:128px minmax(0,1fr);align-items:baseline;gap:12px;padding:8px 0;border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);}
+.fin-facts dt {color:var(--muted);}
+.fin-facts dd {margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;}
+.fin-files {display:grid;margin:0;padding:0;list-style:none;font-size:13px;}
+.fin-files li {display:flex;align-items:center;gap:8px;min-height:36px;border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);}
+.fin-files .icon {flex:none;color:var(--muted);}
+.fin-files .file-name {flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.fin-files .file-meta {flex:none;max-width:60%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+
+@media (max-width:767px) {
+  .finance-page > .tabs {width:auto;max-width:none;margin-inline:-16px;padding-inline:16px;justify-self:stretch;align-self:stretch;}
+  .finance-page > .tabs .tab {min-height:44px;}
+  .finance-page .tools .tools-pick {flex:1 1 220px;min-width:0;max-width:100%;font-size:16px;}
+  .fin-sort {display:flex;flex:1 1 180px;margin-left:0;}
+  .finance-page .tools-note {display:block;margin-left:0;}
+  .finance-page .tools .segmented {flex:1 1 150px;display:flex;}
+  .finance-page .tools .segment {flex:1;}
+  .finance-page .tools-search {flex:1 0 100%;}
+  .fin-chips {position:relative;flex-wrap:nowrap;margin:0 -16px;padding:0 16px;overflow-x:auto;scrollbar-width:none;}
+  .fin-chips .chip {flex:none;min-height:34px;}
+  .fin-head {display:grid;grid-template-columns:minmax(0,1fr) auto;}
+  .fin-head > .tidy-note {grid-column:1;grid-row:2;margin:0;}
+  .fin-head-do {grid-column:2;grid-row:1 / 3;}
+  .fin-head .btn--small {min-height:36px;}
+  .fin-head, .fin-part, .fin-section > .tidy-note, .fin-check {padding-left:0;}
+  .finance-page .tt .btn--small {min-height:36px;}
+
+  /* A budget line: category, fund and amount, then its notes. */
+  .fin-edit, .fin-edit tbody {display:block;}
+  .fin-edit thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+  .fin-edit tr {display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 40px;gap:6px;padding:10px 0;border-bottom:1px solid var(--line);}
+  .fin-edit td {padding:0;}
+  .fin-edit :is(.is-category,.is-notes) {grid-column:1 / 3;}
+  .fin-edit .is-category {grid-row:1;}
+  .fin-edit .is-remove {grid-column:3;grid-row:1;}
+  .fin-edit :is(.is-fund,.is-amount) {grid-row:2;}
+  .fin-edit .is-amount {grid-column:2 / 4;}
+  .fin-edit .is-notes {grid-column:1 / -1;grid-row:3;}
+  .fin-edit :is(.input,.select) {height:40px;font-size:16px;}
+  .fin-edit .icon-btn {width:40px;height:40px;}
+
+  .fin-cost {grid-template-columns:repeat(3, minmax(0,1fr));gap:8px;}
+  /* Three buttons: the one that sends it has its own row. */
+  .drawer-foot:has(.fin-cancel) .btn--primary {order:-1;flex:1 0 100%;}
+  .drawer-foot:has(.fin-cancel) .drawer-foot-note {order:-2;}
+  .fin-detail .action-row .btn {flex:1 1 40%;min-height:44px;}
+  .fin-facts > div {grid-template-columns:120px minmax(0,1fr);}
+}

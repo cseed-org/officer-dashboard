@@ -10,12 +10,16 @@ import {
 } from '../../core/constants';
 import { api, fieldErrors as apiFieldErrors, isStorageUnavailable, loadContracts } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
+import { DrawerBody, DrawerFoot, useDrawerForm } from '../components/Drawer';
+import { Fold, Folds } from '../components/Fold';
+import { Icon } from '../components/Icon';
 import { describe, Field } from '../components/kit';
-import { Async, errorMessage, Loading, Notice } from '../components/states';
+import { errorMessage, ErrorState, Loading, Notice } from '../components/states';
 import type { Flash } from './RequestDetail';
-import { bytes, dollarsToCents, fmtEventDate, formatCents, FUNCTIONAL_LABEL } from '../../lib/format';
+import { bytes, dollarsToCents, fmtEventDate, formatCents, FUNCTIONAL_LABEL, plural } from '../../lib/format';
 import { pacificToday } from '../../lib/calendar';
 import { RichText } from '../richtext/RichText';
+import { cap } from './finance/pieces';
 
 interface FormState {
   type: PurchaseType;
@@ -34,9 +38,9 @@ interface FormState {
 }
 
 const FUNCTIONAL_HINT: Record<FunctionalClass, string> = {
-  program: 'events, workshops, member programs',
-  mgmt_general: 'admin, tools, officer operations',
-  fundraising: 'sponsor outreach, donor events',
+  program: 'Events, workshops, member programs.',
+  mgmt_general: 'Admin, tools, officer operations.',
+  fundraising: 'Sponsor outreach, donor events.',
 };
 
 const FIELD_ORDER = ['type', 'title', 'vendor', 'itemUrl', 'quantity', 'unitCostCents', 'taxShipCents', 'expenseAccountId', 'fundId', 'eventId', 'functionalClass', 'neededBy', 'justification', 'files'];
@@ -94,19 +98,19 @@ function toBody(f: FormState, submit: boolean) {
 
 type Done = (id: string, flash: Flash) => void;
 
-/** New purchase request (in the /finance drawer). Saves, uploads the files, then hands over the new id. */
-export default function RequestFormView({ initialEventId, onCreated, onCancel }: { initialEventId?: string | undefined; onCreated: Done; onCancel: () => void }) {
+/** New purchase request, in the pop-up at `?new=1`. Saves, uploads the files, then hands over the new id. */
+export default function RequestFormView({ initialEventId, onCreated }: { initialEventId?: string | undefined; onCreated: Done }) {
   const lookups = useApi('lookups');
-  return (
-    <Async state={lookups} loading={<Loading rows={8} label="Loading the form" />}>
-      {(l) => <RequestForm lookups={l} initialEventId={initialEventId} onCreated={onCreated} onCancel={onCancel} />}
-    </Async>
-  );
+  if (lookups.status === 'ready') return <RequestForm lookups={lookups.data} initialEventId={initialEventId} onCreated={onCreated} />;
+  return <DrawerBody>{lookups.status === 'error' ? <ErrorState error={lookups.error} onRetry={lookups.reload} /> : <Loading rows={8} label="Loading the form" />}</DrawerBody>;
 }
 
-function RequestForm({ lookups, initialEventId, onCreated, onCancel }: { lookups: LookupsResponse; initialEventId?: string | undefined; onCreated: Done; onCancel: () => void }) {
+/** The fields inside "More details". */
+const FOLDED = ['itemUrl', 'eventId', 'functionalClass'];
+
+function RequestForm({ lookups, initialEventId, onCreated }: { lookups: LookupsResponse; initialEventId?: string | undefined; onCreated: Done }) {
   const general = lookups.funds.find((f) => f.kind === 'general') ?? lookups.funds[0];
-  const [f, setF] = useState<FormState>({
+  const [initial] = useState<FormState>({
     type: 'reimbursement',
     title: '',
     vendor: '',
@@ -121,6 +125,7 @@ function RequestForm({ lookups, initialEventId, onCreated, onCancel }: { lookups
     neededBy: '',
     justification: '',
   });
+  const [f, setF] = useState(initial);
   const [files, setFiles] = useState<File[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -128,8 +133,10 @@ function RequestForm({ lookups, initialEventId, onCreated, onCancel }: { lookups
   const saving = useRef(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const summaryRef = useRef<HTMLDivElement>(null);
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setF((s) => ({ ...s, [k]: v }));
+
+  // Saving creates the request, so the form stays open and takes no typing until it is done.
+  const { close } = useDrawerForm(files.length > 0 || JSON.stringify(f) !== JSON.stringify(initial), !!busy);
 
   const total = useMemo(() => {
     const q = Number(f.quantity);
@@ -156,20 +163,25 @@ function RequestForm({ lookups, initialEventId, onCreated, onCancel }: { lookups
     });
   };
 
+  // After a refused save the first field with a mistake takes the focus (its section opens).
+  const [refused, setRefused] = useState(0);
+  useEffect(() => {
+    if (!refused || busy) return;
+    const first = FIELD_ORDER.find((k) => errors[k]);
+    if (!first) return;
+    const frame = requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(FIELD_ID[first]!)?.focus()));
+    return () => cancelAnimationFrame(frame);
+  }, [refused, busy]);
   const showErrors = (e: Record<string, string>) => {
     setErrors(e);
-    requestAnimationFrame(() => {
-      const first = FIELD_ORDER.find((k) => e[k]);
-      if (first) document.getElementById(FIELD_ID[first]!)?.focus();
-      else summaryRef.current?.focus();
-    });
+    if (Object.keys(e).length) setRefused((n) => n + 1);
   };
 
   const save = async (submit: boolean) => {
     if (saving.current) return;
     saving.current = true;
     setFailure(null);
-    setBusy(submit ? 'submitting…' : 'saving…');
+    setBusy(submit ? 'Submitting…' : 'Saving…');
     try {
       // Validation is needed only on submit; api() has normally prefetched both modules by then.
       const { PurchaseRequestCreateRequest } = await loadContracts();
@@ -190,7 +202,7 @@ function RequestForm({ lookups, initialEventId, onCreated, onCancel }: { lookups
       let failed = 0;
       let storageOff = false;
       for (const [i, file] of files.entries()) {
-        setBusy(`uploading ${i + 1} of ${files.length}…`);
+        setBusy(`Uploading ${i + 1} of ${files.length}…`);
         const form = new FormData();
         form.set('kind', 'receipt');
         form.set('file', file);
@@ -219,185 +231,193 @@ function RequestForm({ lookups, initialEventId, onCreated, onCancel }: { lookups
 
   const errCount = Object.keys(errors).length;
   const acctHint = lookups.expenseAccounts.find((a) => a.id === f.expenseAccountId)?.form990Line;
+  const foldedErrors = useMemo(() => (FOLDED.some((k) => errors[k]) ? errors : null), [errors]);
+  const event = lookups.events.find((e) => e.id === f.eventId);
+  const unit = dollarsToCents(f.unitCost) ?? 0;
+  const extra = dollarsToCents(f.taxShip) ?? 0;
 
   return (
     <form
-      class="form"
+      class="drawer-form"
       noValidate
+      data-request-form
       aria-busy={busy ? 'true' : undefined}
       onSubmit={(e) => {
         e.preventDefault();
         void save(true);
       }}
     >
-      <div ref={summaryRef} tabIndex={-1}>
-        {errCount > 0 && (
-          <Notice tone="negative">
-            {errCount === 1 ? 'One field needs attention.' : `${errCount} fields need attention.`} {failure && failure !== 'Some fields need attention.' ? failure : ''}
-          </Notice>
-        )}
-        {failure && errCount === 0 && <Notice tone="negative">{failure}</Notice>}
-      </div>
-
-      <fieldset class="fieldset">
-        <legend>what kind of request?</legend>
-        <div class="choice-row" role="radiogroup" aria-label="Request type">
-          <label class="choice">
-            <input type="radio" id="rq-type-reimbursement" name="type" checked={f.type === 'reimbursement'} onChange={() => set('type', 'reimbursement')} />
-            <span class="choice-title">pay me back</span>
-            <span class="choice-sub">reimbursement — you already paid, attach the receipt</span>
-          </label>
-          <label class="choice">
-            <input type="radio" id="rq-type-club" name="type" checked={f.type === 'club_purchase'} onChange={() => set('type', 'club_purchase')} />
-            <span class="choice-title">club buys it</span>
-            <span class="choice-sub">club purchase — CSEED orders it after approval</span>
-          </label>
+      <DrawerBody inert={!!busy}>
+        <div class="fields">
+          <fieldset class="fieldset team-picker">
+            <legend class="field-label">What kind of request?</legend>
+            <div class="team-chips" role="radiogroup" aria-label="Request type">
+              <label class="team-chip">
+                <input type="radio" id="rq-type-reimbursement" name="type" aria-describedby="rq-type-hint" checked={f.type === 'reimbursement'} onChange={() => set('type', 'reimbursement')} />
+                Pay me back
+              </label>
+              <label class="team-chip">
+                <input type="radio" id="rq-type-club" name="type" aria-describedby="rq-type-hint" checked={f.type === 'club_purchase'} onChange={() => set('type', 'club_purchase')} />
+                Club buys it
+              </label>
+            </div>
+            <p class="field-hint" id="rq-type-hint">
+              {f.type === 'reimbursement' ? 'Reimbursement: you already paid, attach the receipt.' : 'Club purchase: CSEED orders it after approval.'}
+            </p>
+          </fieldset>
+          <Field id="rq-title" label="What is it?" error={errors.title}>
+            <input class="input" {...describe('rq-title', errors.title)} value={f.title} maxLength={200} placeholder="Pizza for Hack Night" onInput={(e) => set('title', e.currentTarget.value)} />
+          </Field>
+          <div class="fields-2">
+            <Field id="rq-vendor" label="Vendor" error={errors.vendor}>
+              <input class="input" {...describe('rq-vendor', errors.vendor)} value={f.vendor} maxLength={200} placeholder="Costco" autoComplete="organization" onInput={(e) => set('vendor', e.currentTarget.value)} />
+            </Field>
+            <Field id="rq-needed" label="Needed by" error={errors.neededBy} hint="The last day it’s useful. Shows on the Home calendar.">
+              <input class="input" type="date" min={pacificToday()} {...describe('rq-needed', errors.neededBy, true)} value={f.neededBy} onInput={(e) => set('neededBy', e.currentTarget.value)} />
+            </Field>
+          </div>
+          <div class="fin-cost">
+            <Field id="rq-qty" label="Quantity" error={errors.quantity}>
+              <input class="input input--money" type="number" min={1} max={10000} step={1} inputMode="numeric" {...describe('rq-qty', errors.quantity)} value={f.quantity} onInput={(e) => set('quantity', e.currentTarget.value)} />
+            </Field>
+            <Field id="rq-unit" label="Unit cost" error={errors.unitCostCents}>
+              <span class="money">
+                <input class="input input--money" inputMode="decimal" {...describe('rq-unit', errors.unitCostCents)} value={f.unitCost} placeholder="0.00" onInput={(e) => set('unitCost', e.currentTarget.value)} />
+              </span>
+            </Field>
+            <Field id="rq-tax" label="Tax + shipping" error={errors.taxShipCents}>
+              <span class="money">
+                <input class="input input--money" inputMode="decimal" {...describe('rq-tax', errors.taxShipCents)} value={f.taxShip} placeholder="0.00" onInput={(e) => set('taxShip', e.currentTarget.value)} />
+              </span>
+            </Field>
+          </div>
+          <div class="fields-2">
+            <Field id="rq-account" label="Budget category" error={errors.expenseAccountId} hint={acctHint ? `Form 990 ${acctHint}` : undefined}>
+              <select class="select" {...describe('rq-account', errors.expenseAccountId, !!acctHint)} value={f.expenseAccountId} onChange={(e) => set('expenseAccountId', e.currentTarget.value)}>
+                <option value="">Choose…</option>
+                {lookups.expenseAccounts.map((a) => (
+                  <option value={a.id} key={a.id}>
+                    {a.code} · {a.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field id="rq-fund" label="Fund" error={errors.fundId} hint="Grant funds can only pay for what the grant covers.">
+              <select class="select" {...describe('rq-fund', errors.fundId, true)} value={f.fundId} onChange={(e) => set('fundId', e.currentTarget.value)}>
+                <option value="">Choose…</option>
+                {lookups.funds.map((x) => (
+                  <option value={x.id} key={x.id}>
+                    {x.name}
+                    {x.restriction === 'with_donor' ? ' (restricted)' : ''}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          <Field id="rq-why" label="Justification" error={errors.justification} hint="Who it's for, how many people, and why this vendor.">
+            <RichText handle="menu" {...describe('rq-why', errors.justification, true)} value={f.justification} maxLength={4000} onChange={(v) => set('justification', v)} />
+          </Field>
+          <Field
+            id="rq-files"
+            label={f.type === 'reimbursement' ? 'Receipt files' : 'Quote or receipt files'}
+            error={errors.files}
+            hint={`PDF or photo, up to ${bytes(ATTACHMENT_MAX_BYTES)} each. ${f.type === 'reimbursement' ? 'Reimbursements are paid once a receipt is attached.' : 'You can add the receipt later from the request.'}`}
+          >
+            <FileDrop onFiles={addFiles}>
+              <input type="file" multiple accept={ATTACHMENT_MIME_TYPES.join(',')} {...describe('rq-files', errors.files, true)} onChange={(e) => {
+                addFiles(e.currentTarget.files);
+                e.currentTarget.value = '';
+              }} />
+            </FileDrop>
+          </Field>
+          {files.length > 0 && (
+            <ul class="fin-files" aria-label="Files to upload">
+              {files.map((file, i) => (
+                <li key={`${file.name}-${file.size}`}>
+                  <Icon name="file" size={14} />
+                  <span class="file-name">{file.name}</span>
+                  <span class="file-meta">{bytes(file.size)}</span>
+                  <button type="button" class="linkish linkish--danger" onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label={`Remove ${file.name}`}>
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <Folds>
+            <Fold id="fold-more" title="More details" summary={[event?.name ?? 'No event', cap(FUNCTIONAL_LABEL[f.functionalClass]), f.itemUrl.trim() && 'link added'].filter(Boolean).join(', ')} openOn={foldedErrors}>
+              <Field id="rq-url" label="Item link" error={errors.itemUrl}>
+                <input class="input" type="url" inputMode="url" {...describe('rq-url', errors.itemUrl)} value={f.itemUrl} placeholder="https://" onInput={(e) => set('itemUrl', e.currentTarget.value)} />
+              </Field>
+              <div class="fields-2">
+                <Field id="rq-event" label="Event" error={errors.eventId}>
+                  <select class="select" {...describe('rq-event', errors.eventId)} value={f.eventId} onChange={(e) => set('eventId', e.currentTarget.value)}>
+                    <option value="">Not for a specific event</option>
+                    {lookups.events.map((ev) => (
+                      <option value={ev.id} key={ev.id}>
+                        {ev.name} · {fmtEventDate(ev)}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field id="rq-class" label="Functional class" error={errors.functionalClass} hint={FUNCTIONAL_HINT[f.functionalClass]}>
+                  <select class="select" {...describe('rq-class', errors.functionalClass, true)} value={f.functionalClass} onChange={(e) => set('functionalClass', e.currentTarget.value as FunctionalClass)}>
+                    {FUNCTIONAL_CLASSES.map((c) => (
+                      <option value={c} key={c}>
+                        {cap(FUNCTIONAL_LABEL[c])}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+            </Fold>
+          </Folds>
         </div>
-      </fieldset>
-
-      <fieldset class="fieldset">
-        <legend>the item</legend>
-        <div class="grid-fields">
-          <Field id="rq-title" label="what is it?" error={errors.title} wide>
-            <input class="input" {...describe('rq-title', errors.title)} value={f.title} maxLength={200} placeholder="e.g. Pizza for Hack Night" onInput={(e) => set('title', e.currentTarget.value)} />
-          </Field>
-          <Field id="rq-vendor" label="vendor" error={errors.vendor}>
-            <input class="input" {...describe('rq-vendor', errors.vendor)} value={f.vendor} maxLength={200} placeholder="e.g. Costco" autoComplete="organization" onInput={(e) => set('vendor', e.currentTarget.value)} />
-          </Field>
-          <Field id="rq-url" label="item link" optional error={errors.itemUrl}>
-            <input class="input" type="url" inputMode="url" {...describe('rq-url', errors.itemUrl)} value={f.itemUrl} placeholder="https://" onInput={(e) => set('itemUrl', e.currentTarget.value)} />
-          </Field>
-        </div>
-        <div class="grid-fields grid-fields--3">
-          <Field id="rq-qty" label="quantity" error={errors.quantity}>
-            <input class="input input--money" type="number" min={1} max={10000} step={1} inputMode="numeric" {...describe('rq-qty', errors.quantity)} value={f.quantity} onInput={(e) => set('quantity', e.currentTarget.value)} />
-          </Field>
-          <Field id="rq-unit" label="unit cost" error={errors.unitCostCents}>
-            <span class="money">
-              <input class="input input--money" inputMode="decimal" {...describe('rq-unit', errors.unitCostCents)} value={f.unitCost} placeholder="0.00" onInput={(e) => set('unitCost', e.currentTarget.value)} />
+      </DrawerBody>
+      <DrawerFoot>
+        <div class="drawer-foot-note fin-foot">
+          <span class="fin-total">
+            Estimated total{' '}
+            <output for="rq-qty rq-unit rq-tax" aria-live="polite" data-total title={total !== null ? `${f.quantity} × ${formatCents(unit)} + ${formatCents(extra)}` : undefined}>
+              {total === null ? '—' : formatCents(total)}
+            </output>
+          </span>
+          {errCount > 0 ? (
+            <Notice tone="negative">
+              {errCount === 1 ? 'One field needs attention.' : `${errCount} fields need attention.`} {failure && failure !== 'Some fields need attention.' ? failure : ''}
+            </Notice>
+          ) : failure ? (
+            <Notice tone="negative">{failure}</Notice>
+          ) : total !== null && (f.quantity !== '1' || extra > 0) ? (
+            <span>
+              {f.quantity} × {formatCents(unit)}
+              {extra > 0 && ` + ${formatCents(extra)}`}
             </span>
-          </Field>
-          <Field id="rq-tax" label="tax + shipping" error={errors.taxShipCents}>
-            <span class="money">
-              <input class="input input--money" inputMode="decimal" {...describe('rq-tax', errors.taxShipCents)} value={f.taxShip} placeholder="0.00" onInput={(e) => set('taxShip', e.currentTarget.value)} />
-            </span>
-          </Field>
+          ) : (
+            files.length > 0 && <span>{plural(files.length, 'file')} attached</span>
+          )}
         </div>
-        <div class="total-line">
-          <span class="muted">estimated total {total !== null && f.quantity !== '1' && <span class="small">({f.quantity} × {formatCents(dollarsToCents(f.unitCost) ?? 0)} + {formatCents(dollarsToCents(f.taxShip) ?? 0)})</span>}</span>
-          <output for="rq-qty rq-unit rq-tax" aria-live="polite" data-total>
-            {total === null ? '—' : formatCents(total)}
-          </output>
-        </div>
-      </fieldset>
-
-      <fieldset class="fieldset">
-        <legend>where the money comes from</legend>
-        <div class="grid-fields">
-          <Field id="rq-account" label="budget category" error={errors.expenseAccountId} hint={acctHint ? `Form 990 ${acctHint}` : undefined}>
-            <select class="select" {...describe('rq-account', errors.expenseAccountId, !!acctHint)} value={f.expenseAccountId} onChange={(e) => set('expenseAccountId', e.currentTarget.value)}>
-              <option value="">choose…</option>
-              {lookups.expenseAccounts.map((a) => (
-                <option value={a.id} key={a.id}>
-                  {a.code} · {a.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field id="rq-fund" label="fund" error={errors.fundId} hint="Grant funds can only pay for what the grant covers.">
-            <select class="select" {...describe('rq-fund', errors.fundId, true)} value={f.fundId} onChange={(e) => set('fundId', e.currentTarget.value)}>
-              <option value="">choose…</option>
-              {lookups.funds.map((x) => (
-                <option value={x.id} key={x.id}>
-                  {x.name}
-                  {x.restriction === 'with_donor' ? ' (restricted)' : ''}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field id="rq-event" label="event" optional error={errors.eventId}>
-            <select class="select" {...describe('rq-event', errors.eventId)} value={f.eventId} onChange={(e) => set('eventId', e.currentTarget.value)}>
-              <option value="">not for a specific event</option>
-              {lookups.events.map((ev) => (
-                <option value={ev.id} key={ev.id}>
-                  {ev.name} — {fmtEventDate(ev)}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field id="rq-class" label="functional class" error={errors.functionalClass} hint={FUNCTIONAL_HINT[f.functionalClass]}>
-            <select class="select" {...describe('rq-class', errors.functionalClass, true)} value={f.functionalClass} onChange={(e) => set('functionalClass', e.currentTarget.value as FunctionalClass)}>
-              {FUNCTIONAL_CLASSES.map((c) => (
-                <option value={c} key={c}>
-                  {FUNCTIONAL_LABEL[c]}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field id="rq-needed" label="needed by" optional error={errors.neededBy} hint="the last day it’s useful; shows on the Home calendar">
-            <input class="input" type="date" min={pacificToday()} {...describe('rq-needed', errors.neededBy, true)} value={f.neededBy} onInput={(e) => set('neededBy', e.currentTarget.value)} />
-          </Field>
-        </div>
-      </fieldset>
-
-      <fieldset class="fieldset">
-        <legend>why</legend>
-        <Field id="rq-why" label="justification" error={errors.justification} hint="Who it's for, how many people, and why this vendor.">
-          <RichText {...describe('rq-why', errors.justification, true)} value={f.justification} maxLength={4000} onChange={(v) => set('justification', v)} />
-        </Field>
-      </fieldset>
-
-      <fieldset class="fieldset">
-        <legend>receipts</legend>
-        <Field
-          id="rq-files"
-          label={f.type === 'reimbursement' ? 'receipt files' : 'quote or receipt files'}
-          optional={f.type !== 'reimbursement'}
-          error={errors.files}
-          hint={`PDF or photo, up to ${bytes(ATTACHMENT_MAX_BYTES)} each. ${f.type === 'reimbursement' ? 'Reimbursements are paid once a receipt is attached.' : 'You can add the receipt later from the request page.'}`}
-        >
-          <Dropzone onFiles={addFiles}>
-            <input type="file" multiple accept={ATTACHMENT_MIME_TYPES.join(',')} {...describe('rq-files', errors.files, true)} onChange={(e) => {
-              addFiles(e.currentTarget.files);
-              e.currentTarget.value = '';
-            }} />
-          </Dropzone>
-        </Field>
-        {files.length > 0 && (
-          <ul class="files" aria-label="Files to upload">
-            {files.map((file, i) => (
-              <li key={`${file.name}-${file.size}`}>
-                <span class="file-name">{file.name}</span>
-                <span class="file-meta">{bytes(file.size)}</span>
-                <button type="button" class="linkish linkish--danger" onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label={`Remove ${file.name}`}>
-                  remove
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </fieldset>
-
-      <div class="form-actions">
-        <button type="submit" class="btn btn--primary" disabled={!!busy}>
-          {busy && busy !== 'saving…' ? busy : 'submit for approval'}
+        <button type="button" class="btn fin-cancel" onClick={close} disabled={!!busy}>
+          Cancel
         </button>
         <button type="button" class="btn" disabled={!!busy} onClick={() => void save(false)}>
-          {busy === 'saving…' ? busy : 'save as draft'}
+          {busy === 'Saving…' ? busy : 'Save as draft'}
         </button>
-        <button type="button" class="linkish" onClick={onCancel}>
-          cancel
+        <button type="submit" class="btn btn--primary" disabled={!!busy}>
+          {busy && busy !== 'Saving…' ? busy : 'Submit for approval'}
         </button>
-      </div>
+      </DrawerFoot>
     </form>
   );
 }
 
-export function Dropzone({ onFiles, children }: { onFiles: (f: FileList | null) => void; children: ComponentChildren }) {
+/** One line to choose files or drop them on. */
+export function FileDrop({ onFiles, children }: { onFiles: (f: FileList | null) => void; children: ComponentChildren }) {
   const [over, setOver] = useState(false);
   return (
-    <div
-      class={`dropzone${over ? ' is-over' : ''}`}
+    <span
+      class={`file-pick dropzone-line${over ? ' is-over' : ''}`}
+      data-dropzone
       onDragOver={(e) => {
         e.preventDefault();
         setOver(true);
@@ -409,8 +429,9 @@ export function Dropzone({ onFiles, children }: { onFiles: (f: FileList | null) 
         onFiles(e.dataTransfer?.files ?? null);
       }}
     >
+      <Icon name="upload" size={14} />
+      <span>Choose files, or drop them here</span>
       {children}
-      <span class="small muted">or drop files here</span>
-    </div>
+    </span>
   );
 }
