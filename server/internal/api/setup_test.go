@@ -110,17 +110,17 @@ func TestSetupStatusBackupOutbox(t *testing.T) {
 		t.Run(state, func(t *testing.T) {
 			e := newEnv(t)
 			outbox := drivebackup.OutboxDir(e.db.Path)
-			want := "Outbox exists: false"
+			want := ""
 			if state == "unreadable" {
 				if err := os.WriteFile(outbox, []byte("synthetic obstruction"), 0600); err != nil {
 					t.Fatal(err)
 				}
-				want = "Outbox readable: false"
+				want = "Backups waiting to upload can't be read"
 			} else if state != "absent" {
 				if err := os.Mkdir(outbox, 0700); err != nil {
 					t.Fatal(err)
 				}
-				want = "Outbox exists: true ; Pending files: false"
+				want = ""
 				// Temporary, rejected and unrelated files must not count as pending.
 				for _, name := range []string{"dashboard-2026-11-22.db.gz.age.tmp", "dashboard-2026-11-22.db.gz.age.rejected", "dashboard-2026-11-22.db.gz.age", "synthetic-private-file"} {
 					if err := os.WriteFile(filepath.Join(outbox, name), nil, 0600); err != nil {
@@ -138,7 +138,7 @@ func TestSetupStatusBackupOutbox(t *testing.T) {
 							t.Fatal(err)
 						}
 					}
-					want = "Outbox exists: true ; Pending files: true ; Oldest pending file: 2026-11-23T20:00:00Z"
+					want = "A backup has been waiting to upload since 2026-11-23T20:00:00Z"
 				}
 			}
 			r := e.mustOK(e.get("/api/setup/status", e.as("user-leadership")))
@@ -148,6 +148,10 @@ func TestSetupStatusBackupOutbox(t *testing.T) {
 					detail := i["detail"].(string)
 					if !strings.Contains(detail, want) || !strings.Contains(detail, "Last verified backup upload: managed by the backup container") {
 						t.Fatalf("backup status: %s", detail)
+					}
+					// Nothing waiting is nothing to say.
+					if want == "" && (strings.Contains(detail, "utbox") || strings.Contains(detail, "waiting to upload")) {
+						t.Fatalf("backup status mentions an empty outbox: %s", detail)
 					}
 					if strings.Contains(detail, filepath.Dir(e.db.Path)) || strings.Contains(detail, "synthetic-private-file") || strings.Contains(detail, "dashboard-2026") {
 						t.Fatalf("backup status disclosed a path or filename: %s", detail)

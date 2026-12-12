@@ -105,7 +105,7 @@ func (c *Ctx) setupStatus() error {
 	}
 	detail += " ; Last export: " + lastExport
 	// The uploader verifies uploads but does not persist their timestamps.
-	detail += " ; Last verified backup upload: managed by the backup container ; " + setupOutbox(drivebackup.OutboxDir(s.db.Path), backupSettings.DriveSchedule)
+	detail += " ; Last verified backup upload: managed by the backup container" + setupOutbox(drivebackup.OutboxDir(s.db.Path), backupSettings.DriveSchedule)
 	entries = append(entries, setupIntegration{"drive", "Google Drive", state, detail, "connect", docsURL})
 	email, reconnect, last, err := c.orgGoogleState()
 	if err != nil {
@@ -239,15 +239,16 @@ func setupRun(ms int64) string {
 	return time.UnixMilli(ms).UTC().Format(time.RFC3339)
 }
 
-// setupOutbox reads local metadata only. Never include paths, filenames or raw errors
-// in the response. The oldest timestamp shows how long a pending file has waited.
+// setupOutbox says whether a backup is waiting to go to Drive, or nothing when none is. It reads
+// local metadata only: never include paths, filenames or raw errors in the response. The oldest
+// timestamp shows how long a pending file has waited.
 func setupOutbox(dir string, schedule backupcadence.Drive) string {
 	entries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
-		return "Outbox exists: false"
+		return ""
 	}
 	if err != nil {
-		return "Outbox exists: true ; Outbox readable: false"
+		return " ; Backups waiting to upload can't be read"
 	}
 	var oldest time.Time
 	for _, entry := range entries {
@@ -259,14 +260,14 @@ func setupOutbox(dir string, schedule backupcadence.Drive) string {
 			continue // The uploader may have just removed a verified snapshot.
 		}
 		if err != nil {
-			return "Outbox exists: true ; Outbox readable: false"
+			return " ; Backups waiting to upload can't be read"
 		}
 		if oldest.IsZero() || info.ModTime().Before(oldest) {
 			oldest = info.ModTime()
 		}
 	}
 	if oldest.IsZero() {
-		return "Outbox exists: true ; Pending files: false"
+		return ""
 	}
-	return "Outbox exists: true ; Pending files: true ; Oldest pending file: " + oldest.UTC().Format(time.RFC3339)
+	return " ; A backup has been waiting to upload since " + oldest.UTC().Format(time.RFC3339)
 }
