@@ -94,7 +94,7 @@ func (c *Ctx) setupStatus() error {
 		state, detail = "error", "Google Drive access expired or was revoked. Reconnect below."
 	}
 	if drive["configured"] != true && drive["connected"] == true {
-		state, detail = "error", "The Google OAuth client is missing. Add it in Settings > Advanced > Google connectors to use this account."
+		state, detail = "error", "The Google OAuth client is missing. Add it in Settings > Connections to use this account."
 	}
 	if usage, ok := drive["usage"].(map[string]any); ok {
 		detail += fmt.Sprintf(" ; %v%% of DRIVE_QUOTA_BYTES used", usage["percent"])
@@ -105,7 +105,7 @@ func (c *Ctx) setupStatus() error {
 	}
 	detail += " ; Last export: " + lastExport
 	// The uploader verifies uploads but does not persist their timestamps.
-	detail += " ; Last verified backup upload: managed by the backup container ; " + setupOutbox(drivebackup.OutboxDir(s.db.Path), backupSettings.DriveSchedule)
+	detail += " ; Last verified backup upload: managed by the backup container" + setupOutbox(drivebackup.OutboxDir(s.db.Path), backupSettings.DriveSchedule)
 	entries = append(entries, setupIntegration{"drive", "Google Drive", state, detail, "connect", docsURL})
 	email, reconnect, last, err := c.orgGoogleState()
 	if err != nil {
@@ -124,15 +124,15 @@ func (c *Ctx) setupStatus() error {
 	}
 	if s.google() == nil {
 		if email != nil || reconnect || last != "" {
-			state, detail = "error", "The Google OAuth client is missing. Add it in Settings > Advanced > Google connectors to use this account."
+			state, detail = "error", "The Google OAuth client is missing. Add it in Settings > Connections to use this account."
 		} else {
-			state, detail = "missing", "Add the Google OAuth client in Settings > Advanced > Google connectors."
+			state, detail = "missing", "Add the Google OAuth client in Settings > Connections."
 		}
 	}
 	entries = append(entries, setupIntegration{"org-calendar", "Org Google Calendar", state, detail, "connect", docsURL})
 	add("discord-login", "Discord login", s.cfg.Discord != nil, "Set DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET_FILE in host configuration.")
-	add("discord-bot", "Discord bot", s.dm() != nil, "Add the bot token in Settings > Advanced > Discord connectors.")
-	add("discord-webhook", "Discord notifications", s.webhookSet(), "Add the webhook URL in Settings > Advanced > Discord connectors.")
+	add("discord-bot", "Discord bot", s.dm() != nil, "Add the bot token in Settings > Connections.")
+	add("discord-webhook", "Discord notifications", s.webhookSet(), "Add the webhook URL in Settings > Connections.")
 	add("smtp", "SMTP email", s.cfg.Mailer != nil, "Set SMTP_HOST and SMTP_FROM; use SMTP_USERNAME_FILE and SMTP_PASSWORD_FILE in host secrets.")
 	cf := s.cfg.Cloudflare != nil && s.cfg.Cloudflare.Client != nil && s.cfg.Cloudflare.Client.Config.Token != ""
 	add("cloudflare", "Cloudflare sync", cf, "Set CLOUDFLARE_API_TOKEN_FILE in host secrets and the account/resource IDs. Last sync: "+setupRun(history.LastCloudflare))
@@ -239,15 +239,16 @@ func setupRun(ms int64) string {
 	return time.UnixMilli(ms).UTC().Format(time.RFC3339)
 }
 
-// setupOutbox reads local metadata only. Never include paths, filenames or raw errors
-// in the response. The oldest timestamp shows how long a pending file has waited.
+// setupOutbox says whether a backup is waiting to go to Drive, or nothing when none is. It reads
+// local metadata only: never include paths, filenames or raw errors in the response. The oldest
+// timestamp shows how long a pending file has waited.
 func setupOutbox(dir string, schedule backupcadence.Drive) string {
 	entries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
-		return "Outbox exists: false"
+		return ""
 	}
 	if err != nil {
-		return "Outbox exists: true ; Outbox readable: false"
+		return " ; Backups waiting to upload can't be read"
 	}
 	var oldest time.Time
 	for _, entry := range entries {
@@ -259,14 +260,14 @@ func setupOutbox(dir string, schedule backupcadence.Drive) string {
 			continue // The uploader may have just removed a verified snapshot.
 		}
 		if err != nil {
-			return "Outbox exists: true ; Outbox readable: false"
+			return " ; Backups waiting to upload can't be read"
 		}
 		if oldest.IsZero() || info.ModTime().Before(oldest) {
 			oldest = info.ModTime()
 		}
 	}
 	if oldest.IsZero() {
-		return "Outbox exists: true ; Pending files: false"
+		return ""
 	}
-	return "Outbox exists: true ; Pending files: true ; Oldest pending file: " + oldest.UTC().Format(time.RFC3339)
+	return " ; A backup has been waiting to upload since " + oldest.UTC().Format(time.RFC3339)
 }

@@ -49,8 +49,8 @@ agent ── POST /mcp  Authorization: Bearer … ─▶ tools
   `agent.revoked_with_user` with the count). The operator CLI's owner provisioning and
   owner bootstrap sign the person out the same way and note `agentsDisconnected` in their
   audit entry. Owner, team and team-permission changes apply on the next call. Officers disconnect agents from Settings.
-  Anyone with `manage_connections` can revoke any user's agent from Settings › All agent
-  connections; that is logged as `agent.revoked`, naming the actor and the target user.
+  Anyone with `manage_connections` can revoke any user's agent from Settings ›
+  Connections; that is logged as `agent.revoked`, naming the actor and the target user.
 - **Storage.** Only SHA-256 hashes of codes and tokens are stored (`oauth_clients`,
   `oauth_codes`, `oauth_grants`). Codes are single use (burned even by a failed attempt) and
   live 2 minutes. A redeemed code presented again revokes the grant it produced

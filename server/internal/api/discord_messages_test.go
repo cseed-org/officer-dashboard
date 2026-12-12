@@ -120,6 +120,9 @@ func TestDiscordSettingsRejectMalformedChangesAtomically(t *testing.T) {
 		AND json_extract(before_json,'$.enabled')=1 AND json_extract(after_json,'$.enabled')=0`); n != int64(2) {
 		t.Fatalf("expected two changed settings audited by the owner, got %v", n)
 	}
+	if name := e.scalar(`SELECT json_extract(after_json,'$.name') FROM audit_log WHERE entity_type='discord_message' AND entity_id='request.held'`); name != "Purchase held" {
+		t.Fatalf("the audit entry names the message %v", name)
+	}
 }
 
 func TestDiscordChannelTestSendsOneLabeledSample(t *testing.T) {
@@ -187,7 +190,7 @@ func TestDiscordOptionalPurchaseAndTeamDMs(t *testing.T) {
 		t.Fatal("turning on approved also enabled declined")
 	}
 	setTeam("team-events", "team-design")
-	checkDM(1, "added to Design", "handle design requests", "/settings#teams")
+	checkDM(1, "added to Design", "handle design requests", "/settings#profile")
 	setTeam("team-events", "team-design")
 	if len(dm.sent) != 2 {
 		t.Fatal("unchanged team sent another message")
@@ -202,7 +205,7 @@ func TestDiscordOptionalPurchaseAndTeamDMs(t *testing.T) {
 	checkDM(2, "was declined", requestPage(declined))
 	setTeam("team-events", "team-design")
 	setTeam("team-events")
-	checkDM(4, "removed from Design", "handle design requests", "/settings#teams")
+	checkDM(4, "removed from Design", "handle design requests", "/settings#profile")
 	// Declining your own request is allowed, but it is not news to you.
 	own := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.director())).str("request", "id")
 	e.mustOK(e.post("/api/requests/"+own+"/deny", map[string]any{"comment": "withdrawn"}, e.director()))

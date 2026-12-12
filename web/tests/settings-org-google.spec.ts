@@ -1,9 +1,10 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { openSection, settingsDialog, settingsPanel } from './settings-helpers';
 import { devLogin, overflow, settle, useTheme, watchErrors, ownerLoginAvailable } from './helpers';
 
 /**
- * Settings › org Google Calendar (V0.15, plan decision 1): the owner connects the dedicated org
+ * Settings › Google accounts › Club calendar (V0.15, plan decision 1): the owner connects the dedicated org
  * Gmail once. Each state is driven by mocking GET /api/settings/org-google/status, because a dev
  * server has no real org account. Officers never see the card, and /calendar points each role at
  * the right next step. EVIDENCE=1 saves the card in each state to docs/evidence/org-calendar/.
@@ -28,7 +29,7 @@ async function evidence(page: Page, name: string, project: string) {
   const dir = '../docs/evidence/org-calendar';
   mkdirSync(dir, { recursive: true });
   // A viewport shot centred on the card, so the phone's sticky top bar never covers its heading.
-  await page.locator('h2#org-google').evaluate((h) => h.closest('section')!.scrollIntoView({ block: 'center' }));
+  await card(page).evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await page.screenshot({ path: `${dir}/settings-org-google-${name}-${project === 'phone' ? 390 : 1440}-light.png` });
 }
 
@@ -42,10 +43,14 @@ test('org Google card: every state, as the owner', async ({ page }, info) => {
   await mockStatus(page, STATES['not-configured']!);
   await page.goto('/settings#org-google');
   await settle(page);
-  await expect(page.getByRole('heading', { name: 'org Google Calendar' })).toBeVisible();
-  await expect(card(page).locator('[data-org-google="not-configured"]')).toContainText('GOOGLE_OAUTH_CLIENT_ID');
-  await expect(card(page)).toContainText('GOOGLE_OAUTH_CLIENT_SECRET');
-  await expect(card(page)).toContainText('/auth/org-google/callback');
+  await expect(settingsPanel(page, 'google-accounts').getByRole('heading', { name: 'Club calendar' })).toBeVisible();
+  const missing = card(page).locator('[data-org-google="not-configured"]');
+  await expect(missing).toContainText('Add the Google OAuth client in Connections first');
+  // The server's names for it and the redirect address are a step away, in Setup details.
+  await expect(missing).not.toContainText('GOOGLE_OAUTH');
+  await openSection(page, 'Setup details');
+  const setup = page.locator('[data-google-setup]');
+  for (const text of ['GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET', '/auth/org-google/callback']) await expect(setup).toContainText(text);
   await expect(card(page).locator('[data-org-google-connect]')).toHaveCount(0);
   expect(await overflow(page)).toEqual([]);
   await evidence(page, 'not-configured', info.project.name);
@@ -56,7 +61,7 @@ test('org Google card: every state, as the owner', async ({ page }, info) => {
   await page.reload();
   await settle(page);
   const connect = card(page).locator('[data-org-google-connect]');
-  await expect(connect).toHaveText('Connect org Google account');
+  await expect(connect).toHaveText('Connect');
   await expect(connect).toHaveAttribute('href', '/api/settings/org-google/connect');
   await expect(card(page).locator('[data-org-google-disconnect]')).toHaveCount(0);
   await evidence(page, 'not-connected', info.project.name);
@@ -99,7 +104,7 @@ test('org Google card: every state, as the owner', async ({ page }, info) => {
     const warning = card(page).locator('[data-org-google-warning]');
     await expect(warning).toContainText(name === 'needs-reconnect' ? 'revoked' : 'The last sync with Google failed.');
     await expect(warning).toContainText(STATES[name]!.lastSyncError!);
-    await expect(card(page).locator('[data-org-google-connect]')).toHaveText('Reconnect Google');
+    await expect(card(page).locator('[data-org-google-connect]')).toHaveText('Reconnect');
     await expect(card(page).locator('[data-org-google-connect]')).toHaveAttribute('href', '/api/settings/org-google/connect');
     await expect(card(page).locator('[data-org-google-disconnect]')).toBeVisible();
     expect(await overflow(page)).toEqual([]);
@@ -111,16 +116,17 @@ test('org Google card: every state, as the owner', async ({ page }, info) => {
   await mockStatus(page, STATES['not-configured-connected']!);
   await page.reload();
   await settle(page);
-  await expect(card(page).locator('[data-org-google="not-configured"]')).toContainText('no longer configured');
+  await expect(card(page).locator('[data-org-google="not-configured"]')).toContainText('isn’t configured any more');
   await expect(card(page).locator('[data-org-google-email]')).toHaveText('calendar@cseed.example.org');
   await expect(card(page).locator('[data-org-google-disconnect]')).toBeVisible();
   await expect(card(page).locator('[data-org-google-connect]')).toHaveCount(0);
 
   // The result Google consent returns with is shown once: the parameter leaves the URL.
-  await page.goto('/settings?orgGoogle=scope_required#org-google');
+  await page.goto('about:blank');
+  await page.goto('/settings?orgGoogle=scope_required');
   await settle(page);
   await expect(card(page).locator('[data-org-google-note]')).toContainText('didn’t grant calendar access');
-  await expect(page).toHaveURL(/\/settings#org-google$/);
+  await expect(page).toHaveURL(/\/settings#org-calendar$/);
   await page.reload();
   await settle(page);
   await expect(card(page).locator('[data-org-google]')).toBeVisible();
@@ -132,7 +138,7 @@ test('org Google card: the real status loads without errors', async ({ page }) =
   const errors = watchErrors(page);
   test.skip(!ownerLoginAvailable, 'Requires local owner sign-in');
   await devLogin(page, 'owner');
-  await page.goto('/settings#advanced');
+  await page.goto('/settings#google-accounts');
   await settle(page);
   // A dev server usually has no Google OAuth client (not configured); any real state is fine.
   await expect(card(page).locator('[data-org-google]')).toBeVisible();
@@ -152,9 +158,10 @@ async function mockSync(page: Page, googleConnected: boolean, syncProblem: boole
 test('org Google card: officers do not see it; /calendar tells every role when sync is off', async ({ page }) => {
   const errors = watchErrors(page);
   await devLogin(page, 'officer');
-  await page.goto('/settings#advanced');
+  await page.goto('/settings#org-calendar');
   await settle(page);
-  await expect(page.locator('h2#org-google')).toHaveCount(0);
+  await expect(settingsDialog(page).locator('[data-settings-missing="google-accounts"]')).toBeVisible();
+  await expect(settingsDialog(page).locator('.st-list [data-panel="google-accounts"]')).toHaveCount(0);
   await expect(card(page)).toHaveCount(0);
 
   // A dev server has no org account: the real flags say not connected, for officers too.
@@ -189,7 +196,7 @@ test('org Google card: officers do not see it; /calendar tells every role when s
   await settle(page);
   await expect(notice).toHaveCount(0);
 
-  // Manage connections (the owner here) gets a link to the Setup card instead. Drop the mocks (and any fetch still in
+  // Manage connections (the owner here) gets a link to the card in Settings instead. Drop the mocks (and any fetch still in
   // flight) first: on keyed runs the skip below ends the test here.
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   test.skip(!ownerLoginAvailable, 'Requires local owner sign-in');
@@ -199,16 +206,17 @@ test('org Google card: officers do not see it; /calendar tells every role when s
   await page.goto('/calendar');
   await settle(page);
   const link = page.locator('[data-google-settings]');
-  await expect(link).toHaveText('Connect it in Advanced settings →');
+  await expect(link).toHaveText('Connect it in Google accounts →');
   await expect(link).toHaveAttribute('href', '/settings#org-calendar');
+  // It opens Settings at the card, over the calendar. On small screens the notice is in the Calendars panel, which starts closed.
+  if (!(await link.isVisible())) await page.locator('.oc-sheet-btn, .oc-rail [data-panel-toggle]').filter({ visible: true }).click();
   await link.click();
-  await expect(page).toHaveURL(/\/settings#org-calendar$/);
-  await settle(page);
   await expect(card(page).locator('[data-org-google="not-connected"]')).toBeVisible();
+  await expect(page).toHaveURL(/\/calendar$/);
   await mockSync(page, true, true);
   await page.goto('/calendar');
   await settle(page);
   await expect(notice).toHaveAttribute('data-google', 'sync-problem');
-  await expect(link).toHaveText('Check it in Advanced settings →');
+  await expect(link).toHaveText('Check it in Google accounts →');
   expect(errors).toEqual([]);
 });

@@ -202,7 +202,7 @@ func (c *Ctx) discordMessagesPut() error {
 				return err
 			}
 			if err := c.audit(ctx, q, "discord_message.updated", "discord_message", m.ID,
-				map[string]bool{"enabled": m.Enabled}, map[string]bool{"enabled": *next}); err != nil {
+				map[string]any{"name": m.Label, "enabled": m.Enabled}, map[string]any{"name": m.Label, "enabled": *next}); err != nil {
 				return err
 			}
 			out[i].Enabled = *next

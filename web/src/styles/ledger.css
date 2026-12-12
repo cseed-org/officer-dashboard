@@ -190,10 +190,6 @@ button.step-item:hover .step-name {text-decoration:underline;text-underline-offs
   .conn-table td[data-label="Source"] {white-space:normal;}
 }
 
-/* The Setup page: the same ledger, as ruled sections instead of framed cards. */
-.settings--ledger {max-width:960px;gap:32px;}
-.settings--ledger > .section {padding:20px 0 0;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;box-shadow:none;}
-@media (max-width:767px) {.settings--ledger > .section {padding:20px 0 0;}}
 
 /* A read-only field (a sign-in email that only an admin changes) looks different from one you can type in. */
 .onb .input[readonly], .invite-form .input[readonly] {background:var(--sunken);color:var(--muted);cursor:default;}

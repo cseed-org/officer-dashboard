@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { mockAdvanced } from './advanced-fixtures';
+import { openSection } from './settings-helpers';
 
 for (const configured of [false, true]) {
   test(`Google setup uses server redirects and copies them (configured=${configured})`, async ({ page }) => {
@@ -12,20 +13,30 @@ for (const configured of [false, true]) {
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { (window as any).copiedURI = text; } } });
     });
     await page.goto('/settings#drive');
-    for (const [selector, callback] of [['[data-drive-panel]', 'drive-google'], ['[data-org-google-panel]', 'org-google']]) {
-      const panel = page.locator(selector!);
+    const setup = page.locator('[data-google-setup]');
+    // Closed until asked for: the two accounts are what people come for.
+    await expect(setup.locator('.fold-btn')).toHaveAttribute('aria-expanded', 'false');
+    await openSection(page, 'Setup details');
+    for (const [key, callback, what] of [['drive', 'drive-google', 'Google Drive'], ['org-calendar', 'org-google', 'club calendar']]) {
       const uri = `https://backend.example.org/auth/${callback}/callback`;
-      const setup = panel.locator('[data-google-redirect]');
-      await expect(setup.locator('code')).toHaveText(uri);
-      await setup.getByRole('button', { name: 'Copy redirect URI' }).click();
+      const line = setup.locator('.scode').filter({ has: page.locator(`[data-google-redirect="${key}"]`) });
+      await expect(line.locator('code')).toHaveText(uri);
+      await line.getByRole('button', { name: `Copy the ${what} redirect address` }).click();
       await expect.poll(() => page.evaluate(() => (window as any).copiedURI)).toBe(uri);
-      await expect(setup.getByRole('status')).toHaveText('Redirect URI copied.');
-      await expect(setup.getByRole('link', { name: 'Google setup guide' })).toHaveAttribute('href', 'https://github.com/cseed-org/officer-dashboard/blob/main/docs/deploy/google.md');
+      await expect(line.getByRole('status')).toHaveText('Copied');
     }
+    await expect(setup.getByRole('link', { name: 'Google setup guide' })).toHaveAttribute('href', 'https://github.com/cseed-org/officer-dashboard/blob/main/docs/deploy/google.md');
+    await expect(setup).toContainText('GOOGLE_OAUTH_CLIENT_ID');
     await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('denied'); } } }); });
-    const drive = page.locator('[data-drive-panel] [data-google-redirect]');
-    await drive.getByRole('button', { name: 'Copy redirect URI' }).click();
-    await expect(drive.getByRole('status')).toContainText('Could not copy');
+    const drive = setup.locator('.scode').first();
+    await drive.getByRole('button').click();
+    await expect(drive.getByRole('status')).toContainText('Select it to copy');
+    // One row each, with its one action, and nothing of the setup outside the section.
+    for (const panel of ['[data-drive-panel]', '[data-org-google-panel]']) {
+      await expect(page.locator(panel).locator('.sr')).toHaveCount(1);
+      await expect(page.locator(panel).locator('.btn')).toHaveCount(configured ? 1 : 0);
+      await expect(page.locator(panel)).not.toContainText(/GOOGLE_OAUTH|callback/);
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 }
