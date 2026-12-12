@@ -345,6 +345,67 @@ func TestAnalyticsLeavesOutOfficers(t *testing.T) {
 	wantJSON(t, e.mustOK(e.get("/api/analytics/attendance?officers=out", plain)), "scope.officersLeftOut", 0)
 }
 
+// Removing a member turns their account off and keeps its name. Such a host stays unnamed, by the
+// account, by their address on Luma, and as an attendee with that address.
+func TestAnalyticsLeavesAFormerHostUnnamed(t *testing.T) {
+	e, owner, plain := analyticsClub(t)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := e.db.W.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The account is off and gus is still a member: he is named, once.
+	exec(`UPDATE users SET active = 0 WHERE id = 'u-gus'`)
+	r := e.mustOK(e.get("/api/analytics/events", plain))
+	wantJSON(t, r, "events.0.hosts.0.id", "m-gus")
+	if n := len(r.list("events", 0, "hosts")); n != 3 {
+		t.Fatalf("hosts %v", r.at("events", 0, "hosts"))
+	}
+	// Removed, and back at an event as a guest.
+	if err := e.db.Write(context.Background(), func(q *store.Queries) error { return q.DeleteMember(context.Background(), "m-gus") }); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO attendees(id,email,name,first_seen_at,created_at) VALUES('a-gus','gus@uw.example','Gus Again',1,1)`)
+	hosts := func(want ...string) {
+		t.Helper()
+		r := e.mustOK(e.get("/api/analytics/events", plain))
+		got := []string{}
+		for i := range r.list("events", 0, "hosts") {
+			got = append(got, r.str("events", 0, "hosts", i, "name"))
+		}
+		if strings.Join(got, ", ") != strings.Join(want, ", ") {
+			t.Errorf("hosts %v, want %v", got, want)
+		}
+		for _, private := range []string{"Gus", "m-gus", "a-gus", "u-gus"} {
+			if strings.Contains(string(r.Raw), private) {
+				t.Errorf("the answer has %q: %s", private, r.Raw)
+			}
+		}
+	}
+	hosts("Plain Officer", "Xan Guest", "A former officer")
+	// Listed only on Luma it is the same. Two of them are counted.
+	exec(`DELETE FROM event_host_officers WHERE user_id = 'u-gus'`)
+	hosts("Plain Officer", "Xan Guest", "A former officer")
+	exec(`UPDATE users SET active = 0 WHERE id = 'u-plain'`)
+	exec(`INSERT INTO event_host_officers(event_id,user_id,position) VALUES('hack','u-gus',3)`)
+	plain = owner
+	hosts("Xan Guest", "2 former officers")
+}
+
+// An officer who is a member by one address and an attendee by another is left out as both, and
+// the note counts one officer.
+func TestAnalyticsCountsOfficersNotAddresses(t *testing.T) {
+	e, _, plain := analyticsClub(t)
+	if _, err := e.db.W.Exec(`UPDATE users SET personal_email = 'zoe@mail.example' WHERE id = 'u-gus'`); err != nil {
+		t.Fatal(err)
+	}
+	r := e.mustOK(e.get("/api/analytics/attendance?officers=out", plain))
+	wantJSON(t, r, "scope.officersLeftOut", 1)
+	wantJSON(t, r, "active.members", 3)   // ana, ben, dan
+	wantJSON(t, r, "active.attendees", 0) // zoe is gus's other address
+}
+
 // Every number opens the people behind it, and the list is as long as the number.
 func TestAnalyticsPeopleBehindEachNumber(t *testing.T) {
 	e, owner, plain := analyticsClub(t)

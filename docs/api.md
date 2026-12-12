@@ -1187,7 +1187,8 @@ nothing runs per person.
 What can't be known is `null`, never 0%: the rate of fewer than 10 people
 (`MinForRate`; the counts are still there), and every share of an event without a recorded check-in. Removed members are in no growth figure and no lapsed list;
 their earlier check-ins still count as a member's, and lists report them as `removed` without a
-name. Deleted people are only anonymous visits in event totals (`erased`). Paging through a list
+name. Deleted people are only anonymous visits in event totals (`erased`). A host whose officer
+account is off and who is no current member is "A former officer", without a name or an id. Paging through a list
 of people writes `members.paged`, as on Members.
 
 With 2,000 members, 3,000 attendees, 300 events and 30,000 guests (`BenchmarkAnalytics`, SQLite

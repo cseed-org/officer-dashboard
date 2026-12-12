@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -27,7 +28,7 @@ type AnalyticsScopeDTO struct {
 	CurrentTerm string `json:"currentTerm"`
 	// MinPeople is the fewest people a percentage is given for.
 	MinPeople int `json:"minPeople"`
-	// OfficersLeftOut is how many people the switch left out; null while it is off.
+	// OfficersLeftOut is how many officers the switch left out; null while it is off.
 	OfficersLeftOut *int `json:"officersLeftOut"`
 	// Events are the period's past events, and CheckedIn those with a check-in.
 	Events    int `json:"events"`
@@ -108,16 +109,21 @@ func (c *Ctx) analyticsView(f analyticsQuery, fn func(v *analyticsView) (any, er
 	}
 	if f.officers {
 		in.LeaveOut = map[analytics.PersonID]bool{}
+		// An officer can be two people here, a member and an attendee by another address.
+		n := 0
 		for i := range v.users {
 			if u := &v.users[i]; u.Active {
+				found := false
 				for _, e := range officerEmails(u) {
 					if p, ok := v.emails[e]; ok {
-						in.LeaveOut[p] = true
+						in.LeaveOut[p], found = true, true
 					}
+				}
+				if found {
+					n++
 				}
 			}
 		}
-		n := len(in.LeaveOut)
 		v.left = &n
 	}
 	if v.pending, err = v.q.PendingMatches(ctx); err != nil {
@@ -375,7 +381,9 @@ func (c *Ctx) analyticsEvents() error {
 }
 
 // hosts are each event's host officers and Luma hosts, each person once. A Luma host who is no
-// member and no attendee is nobody the dashboard knows, as in the person_events view.
+// member and no attendee is nobody the dashboard knows, as in the person_events view. Removing or
+// deleting a member turns their account off and keeps its name, so a host whose account is off is
+// named only while they are a current member, whichever way they are listed.
 func (v *analyticsView) hosts(ctx context.Context, ids []string) (map[string][]AnalyticsHostDTO, error) {
 	officers, err := v.q.EventHostsFor(ctx, ids)
 	if err != nil {
@@ -424,24 +432,53 @@ func (v *analyticsView) hosts(ctx context.Context, ids []string) (map[string][]A
 		out[event] = append(out[event], d)
 	}
 	users := map[string]*store.User{}
+	former := map[string]string{} // the addresses of former officers, by account
 	for i := range v.users {
-		users[v.users[i].ID] = &v.users[i]
+		u := &v.users[i]
+		users[u.ID] = u
+		if !u.Active && !v.personOfUser(u, current).Member {
+			for _, e := range officerEmails(u) {
+				former[e] = u.ID
+			}
+		}
+	}
+	unnamed := map[string]map[string]bool{}
+	addFormer := func(event, user string) {
+		if unnamed[event] == nil {
+			unnamed[event] = map[string]bool{}
+		}
+		unnamed[event][user] = true
 	}
 	for _, id := range ids {
 		if h := officers[id]; h != nil {
 			for _, u := range h.Officers {
 				if user := users[u]; user != nil {
-					add(id, user.Name, v.personOfUser(user, current))
+					if p := v.personOfUser(user, current); user.Active || p.Member {
+						add(id, user.Name, p)
+					} else {
+						addFormer(id, user.ID)
+					}
 				}
 			}
 		}
 	}
 	for _, h := range luma {
+		if user, ok := former[h.Email]; ok && current[byEmail[h.Email].ID] == "" {
+			addFormer(h.EventID, user)
+			continue
+		}
 		if p, ok := byEmail[h.Email]; ok {
 			if name := cmp.Or(current[p.ID], names[p.ID]); name != "" {
 				add(h.EventID, name, p)
 			}
 		}
+	}
+	for event, who := range unnamed {
+		name := "A former officer"
+		if len(who) > 1 {
+			name = fmt.Sprintf("%d former officers", len(who))
+		}
+		add(event, name, analytics.PersonID{})
 	}
 	return out, nil
 }
