@@ -1,7 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { AuditLogEntry } from '../src/lib/contracts';
 import { auditSentence } from '../src/ui/views/auditSentence';
-import { auditSummary } from '../src/ui/widgets/activity/audit';
 
 /** What the Audit log says for each action (ui/views/auditSentence.ts). No browser. */
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'unit tests run once'));
@@ -24,15 +23,40 @@ test('plain sentences, with the name the entry recorded', () => {
   expect(says('event.deleted')).toBe('deleted an event');
 });
 
-test('an action without a sentence keeps Home’s wording', () => {
-  for (const action of ['job.held_for_review', 'something.new', 'constructor']) {
-    const e = entry(action, { entityType: 'fulfillment_job' });
-    expect(auditSentence(e)).toEqual(auditSummary(e));
+test('an action without a sentence shows its own name, never the kind of record', () => {
+  for (const action of ['calendar.something_new', 'constructor']) {
+    expect(auditSentence(entry(action, { actor: null, entityType: 'user' }))).toEqual({ who: 'The dashboard', actor: 'The dashboard', what: `made a change: ${action}` });
   }
+});
+
+test('an officer’s calendar is not the officer', () => {
+  const about = { actor: null, entityType: 'user', entityId: 'u2' };
+  expect(says('calendar.deleted', about)).toBe('deleted an officer’s club calendar');
+  expect(says('calendar.created', about)).toBe('made an officer’s club calendar');
+  expect(says('owner.bootstrap', { ...about, after: { name: 'Sam Rivera' } })).toBe('made Sam Rivera the first owner');
+});
+
+test('an account someone made by accepting their invite says they joined', () => {
+  const made = { entityType: 'user', after: { name: 'Priya Shah' } };
+  expect(says('user.created', { ...made, entityId: 'u1' })).toBe('joined');
+  expect(says('user.created', { ...made, entityId: 'u2', after: { name: 'Alex Kim' } })).toBe('added an account for Alex Kim');
+});
+
+test('the words follow what the entry says happened', () => {
+  expect(says('invite.dm', { after: { status: 'sent' } })).toBe('sent an invite on Discord');
+  expect(says('invite.dm', { after: { status: 'failed' } })).toBe('could not send an invite on Discord');
+  expect(says('request.approved', { before: { title: 'Lanyards', status: 'fulfilling' }, after: { title: 'Lanyards', status: 'approved' } })).toBe('stopped buying Lanyards');
+  expect(says('fiscal_period.closed', { before: { Name: 'October 2026' } })).toBe('closed October 2026');
+  expect(says('event.import_held', { after: { name: 'Pitch night' } })).toBe('held the import of Pitch night for review');
+  expect(says('attendee.merged', { before: { name: 'Sam Rivera' } })).toBe('matched guest Sam Rivera to a member');
+  expect(says('agent.revoked', { before: { client: 'Claude Code', userName: 'Sam Rivera' } })).toBe('revoked agent Claude Code for Sam Rivera');
 });
 
 test('who: an officer’s agent, a token, and the dashboard itself', () => {
   expect(auditSentence(entry('prefs.updated', { actorAgentName: 'Claude Code' }))).toMatchObject({ who: 'Priya Shah via Claude Code', actor: 'Priya Shah' });
   expect(auditSentence(entry('event.updated', { actor: null, actorTokenName: 'Luma reader' })).who).toBe('token “Luma reader”');
   expect(auditSentence(entry('access.added', { actor: null })).who).toBe('The dashboard');
+  // A builder or mentor on the Launchpad portal: the entry names their account, and no officer.
+  const portal = { actor: null, entityType: 'buildspace_launchpad_project', after: { accountId: 'a1', value: { name: 'Solar kiosk' } } };
+  expect(auditSentence(entry('buildspace_launchpad.portal.project_saved', portal))).toEqual({ who: 'A Launchpad portal account', actor: 'A Launchpad portal account', what: 'changed Solar kiosk' });
 });
