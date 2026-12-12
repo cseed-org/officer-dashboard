@@ -589,6 +589,7 @@ async function sweep(api: APIRequestContext, token: string, role: string, offere
   const members = await call('list_members', { limit: 2 });
   const mid = members.json?.items?.[0]?.id ?? 'no-such-member';
   await call('get_member', { id: mid }, /not found|D1 is not connected/i);
+  await call('get_person', { id: mid }, /not_found/);
   await call('update_member', { id: mid, body: { pronouns: 'they/them', auditNote: 'sweep' } }, /not found|D1 is not connected/i);
   await call('export_members_csv', { limit: 2 });
   await call('list_officers');
