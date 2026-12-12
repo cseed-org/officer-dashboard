@@ -192,6 +192,65 @@ func TestAPictureThatWouldFillTheMemoryIsRefusedUnread(t *testing.T) {
 	}
 }
 
+// progressive is a grey progressive JPG, side by side pixels, with extra bytes before the marker that says
+// it is progressive. The decoder skips them.
+func progressive(side int, extra ...byte) []byte {
+	part := func(marker byte, p ...byte) []byte {
+		return append([]byte{0xff, marker, byte((len(p) + 2) >> 8), byte(len(p) + 2)}, p...)
+	}
+	b := append([]byte{0xff, 0xd8}, part(0xdb, append([]byte{0}, bytes.Repeat([]byte{1}, 64)...)...)...)
+	b = append(b, extra...)
+	b = append(b, part(0xc2, 8, byte(side>>8), byte(side), byte(side>>8), byte(side), 3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0)...)
+	b = append(b, part(0xc4, append([]byte{0, 1}, make([]byte, 16)...)...)...) // one code: no change
+	b = append(b, part(0xda, 3, 1, 0, 2, 0, 3, 0, 0, 0, 0)...)
+	blocks := (side + 7) / 8
+	b = append(b, make([]byte, (blocks*blocks*3+7)/8)...)
+	return append(b, 0xff, 0xd9)
+}
+
+// A progressive JPG takes four times the memory of another, and can't hide that it is one.
+func TestAProgressiveJPGIsCountedAsOneWhateverIsBeforeItsMarker(t *testing.T) {
+	for name, extra := range map[string][]byte{"nothing": nil, "a stray byte": {0}, "stray bytes": {1, 2, 0xff, 0, 3}, "padding": {0xff, 0xff}} {
+		if p, err := Photo("image/jpeg", progressive(64, extra...), 1920); err != nil || p.Width != 64 {
+			t.Errorf("%s: a small one is not read: %v", name, err)
+		}
+		if _, err := Photo("image/jpeg", progressive(7200, extra...), 1920); !errors.Is(err, errPixels) {
+			t.Errorf("%s: a large one says %v, not that it is too large", name, err)
+		}
+	}
+}
+
+func TestWhatTakesMoreMemoryMayHaveFewerPixels(t *testing.T) {
+	interlaced := func(depth byte) []byte {
+		b := claims(6000, 5000, depth, 6)
+		b[28] = 1
+		binary.BigEndian.PutUint32(b[29:], crc32.ChecksumIEEE(b[12:29]))
+		return b
+	}
+	// 6000 by 5000, and a lossless picture may follow whether or not it says it is see-through.
+	webp := func(flags byte) []byte {
+		return append([]byte("RIFF\x16\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00"), flags, 0, 0, 0, 0x6f, 0x17, 0, 0x87, 0x13, 0)
+	}
+	// Four colours, 6000 by 5000, up to the start of its picture.
+	cmyk := []byte{0xff, 0xd8, 0xff, 0xc0, 0, 20, 8, 0x13, 0x88, 0x17, 0x70, 4, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0, 4, 0x11, 0, 0xff, 0xda, 0, 2}
+	for name, c := range map[string]struct {
+		mime string
+		body []byte
+		want error
+	}{
+		// This one has room, so it is read, and found to have nothing after its header.
+		"a PNG":                 {"image/png", claims(6000, 5000, 8, 6), errUnread},
+		"an interlaced PNG":     {"image/png", interlaced(8), errPixels},
+		"a see-through WebP":    {"image/webp", webp(0x10), errPixels},
+		"a WebP that says less": {"image/webp", webp(0), errPixels},
+		"a JPG in CMYK":         {"image/jpeg", cmyk, errPixels},
+	} {
+		if _, err := Photo(c.mime, c.body, 1920); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", name, err, c.want)
+		}
+	}
+}
+
 func TestABrokenFileIsRefused(t *testing.T) {
 	whole := pngOf(t, halves(50, 50))
 	photo := exifJPG(t, 6, binary.BigEndian)
@@ -210,7 +269,7 @@ func TestABrokenFileIsRefused(t *testing.T) {
 	}
 	// Wherever a photo is cut, reading its header never goes past the end.
 	for n := range photo {
-		_, _ = jpegHeader(photo[:n])
+		_ = jpegTurn(photo[:n])
 	}
 }
 

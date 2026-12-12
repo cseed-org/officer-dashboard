@@ -19,8 +19,8 @@ import (
 // MaxBytes is the largest file taken. What is stored is far smaller.
 const MaxBytes = 5 * 1024 * 1024
 
-// maxDecoded is the most memory one picture may take while it is read. The dashboard may have 512 MB
-// in all, and a file of a few kilobytes can claim to be any size. A 24-megapixel photo fits.
+// maxDecoded is about the most memory one picture may take while it is read. The dashboard may have
+// 512 MB in all, and a file of a few kilobytes can claim to be any size. A 24-megapixel photo fits.
 const maxDecoded = 200 << 20
 
 // Error says, for the person who uploaded it, why a file can't be used.
@@ -84,19 +84,20 @@ func decode(mime string, body []byte) (img image.Image, turn int, err error) {
 		image  func() (image.Image, error)
 	}
 	src := func() *bytes.Reader { return bytes.NewReader(body) }
-	perPixel := 4
+	// What the decoder holds at once, at worst: the picture as it is read and the one it returns.
+	perPixel := 8
 	turn = 1
 	var r reader
+	var progressive bool
 	switch mime {
 	case "image/png":
 		r = reader{func() (image.Config, error) { return png.DecodeConfig(src()) }, func() (image.Image, error) { return png.Decode(src()) }}
 	case "image/jpeg":
 		r = reader{func() (image.Config, error) { return jpeg.DecodeConfig(src()) }, func() (image.Image, error) { return jpeg.Decode(src()) }}
-		var progressive bool
-		turn, progressive = jpegHeader(body)
-		if progressive {
-			perPixel = 15 // all its coefficients are held until the end
-		}
+		turn = jpegTurn(body)
+		// A progressive one also holds its coefficients until the end. The decoder finds that marker
+		// past stray bytes and padding, so the file counts as one wherever the two bytes are.
+		progressive = bytes.Contains(body, []byte{0xff, 0xc2})
 	case "image/webp":
 		r = reader{func() (image.Config, error) { return webp.DecodeConfig(src()) }, func() (image.Image, error) { return webp.Decode(src()) }}
 	default:
@@ -106,9 +107,22 @@ func decode(mime string, body []byte) (img image.Image, turn int, err error) {
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
 		return nil, 1, errUnread
 	}
-	switch cfg.ColorModel {
-	case color.RGBA64Model, color.NRGBA64Model, color.Gray16Model:
-		perPixel = 8
+	switch {
+	case progressive && (cfg.ColorModel == color.CMYKModel || cfg.ColorModel == color.RGBAModel):
+		perPixel = 24
+	case progressive:
+		perPixel = 15
+	case mime == "image/png":
+		perPixel = 4
+		switch cfg.ColorModel {
+		case color.RGBA64Model, color.NRGBA64Model, color.Gray16Model:
+			perPixel = 8
+		}
+		// An interlaced one is put together from seven smaller pictures. The header comes first in
+		// every PNG, and this is its last byte.
+		if body[28] != 0 {
+			perPixel *= 2
+		}
 	}
 	if int64(cfg.Width)*int64(cfg.Height) > int64(maxDecoded/perPixel) {
 		return nil, 1, errPixels
@@ -212,10 +226,8 @@ func turned(src *image.RGBA, turn int) *image.RGBA {
 	return out
 }
 
-// jpegHeader reads what comes before the picture itself: the EXIF orientation (1 when there is none)
-// and whether the file is progressive.
-func jpegHeader(b []byte) (turn int, progressive bool) {
-	turn = 1
+// jpegTurn reads the EXIF orientation from what comes before the picture itself, 1 when there is none.
+func jpegTurn(b []byte) int {
 	for i := 2; i+4 <= len(b) && b[i] == 0xff; {
 		marker := b[i+1]
 		if marker == 0xff { // padding
@@ -223,24 +235,20 @@ func jpegHeader(b []byte) (turn int, progressive bool) {
 			continue
 		}
 		if marker == 0xda || marker == 0xd9 {
-			return turn, progressive
+			break
 		}
 		n := int(binary.BigEndian.Uint16(b[i+2:]))
 		if n < 2 || i+2+n > len(b) {
-			return turn, progressive
+			break
 		}
-		part := b[i+4 : i+2+n]
-		switch marker {
-		case 0xe1:
-			if t := exifTurn(part); t != 0 {
-				turn = t
+		if marker == 0xe1 {
+			if t := exifTurn(b[i+4 : i+2+n]); t != 0 {
+				return t
 			}
-		case 0xc2, 0xc6, 0xca, 0xce:
-			progressive = true
 		}
 		i += 2 + n
 	}
-	return turn, progressive
+	return 1
 }
 
 func exifTurn(b []byte) int {

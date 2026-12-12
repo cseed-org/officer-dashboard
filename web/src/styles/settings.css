@@ -237,7 +237,6 @@
 .st-list[data-above] { --above: 40px; }
 .st-list[data-more] { --below: 40px; }
 
-/* ---------- Tablet ---------- */
 /* ---------- The icon of a club link (views/LinkIconPicker.tsx) ---------- */
 .lip-row { display: flex; gap: 8px; }
 .lip-row > .input { flex: 1; min-width: 0; }
@@ -278,6 +277,7 @@
 .st .form > .notice { scroll-margin-bottom: 84px; }
 .st .notice > p { margin: 0; overflow-wrap: anywhere; }
 
+/* ---------- Tablet ---------- */
 @media (max-width: 860px) and (min-width: 768px) {
   .st[open] { grid-template-columns: 204px minmax(0, 1fr); }
   .st-h { padding-left: 24px; }
