@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSEED V1, round 2</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="shell.css">
+</head>
+<body>
+<header class="top">
+  <h1>V1, round 2</h1>
+  <div class="ctl">
+    <div class="seg seg--v" role="group" aria-label="Version" data-set="v"><button data-v="0">Today</button><button data-v="1"><b>1</b> Tidy</button><button data-v="2"><b>2</b> Like Home</button><button data-v="3"><b>3</b> Like Calendar</button></div>
+    <div class="seg" role="group" aria-label="Screen" data-set="screen"><button data-v="members">Members</button><button data-v="event">New event</button><button data-v="finance">Requests &amp; Finance</button><button data-v="calendar">Calendar</button><button data-v="home">Home</button></div>
+    <div class="seg" role="group" aria-label="Device" data-set="device"><button data-v="desktop">Desktop</button><button data-v="phone">Phone</button></div>
+    <div class="seg" role="group" aria-label="Theme" data-set="theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></div>
+  </div>
+  <button class="fbt" id="vs" aria-pressed="false" title="Show today's page next to this version">Beside today</button>
+  <button class="fbt" id="fbt" aria-expanded="true" aria-controls="fb">Feedback</button>
+</header>
+<div class="body">
+  <main class="stage" id="stage"></main>
+  <aside class="fb" id="fb" aria-label="Feedback">
+    <div class="fb-s">
+      <section>
+        <h2>What works, what doesn't</h2>
+        <table class="mx"><thead><tr><th><span class="vh">Part</span></th><th scope="col">1</th><th scope="col">2</th><th scope="col">3</th></tr></thead><tbody id="votes"></tbody></table>
+      </section>
+      <section>
+        <h2><label for="note">Notes</label></h2>
+        <textarea id="note" rows="6" placeholder="Anything to keep, change or drop"></textarea>
+      </section>
+    </div>
+    <div class="fb-x"><button class="pri" id="copy">Copy my feedback</button><button class="sec" id="reset">Clear</button><p id="said" role="status"></p><textarea id="out" hidden readonly aria-label="Your feedback as text"></textarea></div>
+  </aside>
+</div>
+<script src="shell.js"></script>
+</body>
+</html>
