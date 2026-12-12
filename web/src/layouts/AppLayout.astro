@@ -19,7 +19,7 @@ import SidebarResizer from '../ui/shell/SidebarResizer';
 import { helloMedia } from '../ui/onboarding/helloMedia';
 import { EARLY_PAGE, EARLY_SHARED, earlyScript } from '../lib/early';
 
-export type PageKey = 'buildspace' | 'home' | 'events' | 'calendar' | 'finance' | 'admin' | 'settings' | 'setup' | 'officers' | 'members' | 'contacts' | 'design';
+export type PageKey = 'buildspace' | 'home' | 'events' | 'calendar' | 'finance' | 'admin' | 'settings' | 'setup' | 'officers' | 'members' | 'analytics' | 'contacts' | 'design';
 interface Props {
   title: string;
   customHeader?: boolean;
@@ -46,6 +46,7 @@ const NAV: NavItem[] = [
 const PEOPLE: NavItem[] = [
   { key: 'officers', label: 'Board/Officers', href: '/officers', icon: 'badge' },
   { key: 'members', label: 'Members', href: '/members', icon: 'users' },
+  { key: 'analytics', label: 'Analytics', href: '/analytics', icon: 'chart' },
   { key: 'contacts', label: 'External Contacts', href: '/contacts', icon: 'contact' },
 ];
 const peopleCurrent = PEOPLE.find((n) => n.key === page);

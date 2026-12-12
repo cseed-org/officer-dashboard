@@ -29,6 +29,7 @@ const pages = (accessTab: AdminTab | null): Item[] => [
   { kind: 'page', id: 'finance', title: 'Requests & finance', subtitle: 'requests, budgets, reports', href: href.finance() },
   { kind: 'page', id: 'reports', title: 'Finance reports', subtitle: 'statements and CSV export', href: href.finance('reports') },
   ...(accessTab ? [{ kind: 'page' as const, id: 'access', title: 'Officer access', subtitle: 'permissions, ownership, tokens, audit log', href: href.admin(accessTab) }] : []),
+  { kind: 'page', id: 'analytics', title: 'Analytics', subtitle: 'attendance, growth and events', href: '/analytics' },
   { kind: 'page', id: 'contacts', title: 'External Contacts', subtitle: 'speakers, mentors and outreach', href: '/contacts' },
   { kind: 'page', id: 'settings', title: 'Settings', subtitle: 'theme, density, sign out', href: href.settings },
 ];
