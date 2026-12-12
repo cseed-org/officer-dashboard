@@ -232,6 +232,8 @@ dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
 
   /* One full-screen sheet, whichever view was chosen. */
   dialog.drawer.is-popup:not(.drawer--page) {width:100vw;height:100dvh;max-height:none;margin:0;border:0;border-radius:0;}
+  .drawer.is-popup:not(.drawer--page)[open], .drawer.is-popup.drawer--center:not(.drawer--page)[open] {animation:none;}
+  .drawer.is-popup:not(.drawer--page):not([open]), .drawer.is-popup.drawer--center:not(.drawer--page):not([open]) {transform:none;}
   .drawer-view {display:none;}
   .is-popup:not(.drawer--page) .drawer-head {padding:8px 6px 4px 16px;}
   .is-popup .drawer-tools .icon-btn {width:40px;height:40px;}
