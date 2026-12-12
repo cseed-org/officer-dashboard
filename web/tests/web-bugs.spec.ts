@@ -376,14 +376,21 @@ test('M-068 M-112: account writes disable other rows and Add officer retries fai
   const hold = gate(); let writes = 0;
   const deactivator = { ...me, isOwner: false, permissions: [...new Set([...(me.permissions ?? []), 'deactivate_accounts'])] };
   await page.route('**/api/admin/users/*', async (r) => { writes++; await hold.promise; return json(r, { user: data['/api/admin/users'].users[0] }); });
-  await mount(page, 'Admin', { me: deactivator, adding: false });
-  const rows = page.locator('tr[data-officer]').filter({ has: page.locator('[aria-haspopup=menu]') });
+  await mount(page, 'Admin', { me: deactivator });
+  const rows = page.locator('li[data-officer]').filter({ has: page.locator('[aria-haspopup=menu]') });
   await rows.first().locator('[aria-haspopup=menu]').click();
-  await page.getByRole('menuitem', { name: 'deactivate', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Deactivate', exact: true }).click();
   await expect.poll(() => writes).toBe(1);
-  await expect(rows).toHaveCount(0);
+  // While it runs no row offers a write; copying an ID isn't one.
+  const menus = rows.locator('[aria-haspopup=menu]');
+  expect(await menus.count()).toBeGreaterThan(1);
+  for (let i = 0; i < await menus.count(); i++) {
+    await menus.nth(i).click();
+    await expect(page.locator('[role=menuitem]:not([aria-disabled=true])')).toHaveText(['Copy Discord ID']);
+    await page.keyboard.press('Escape');
+  }
   hold.resolve();
-  let fail = true; await page.route('**/api/subteams', (r) => json(r, fail ? error : data['/api/subteams'], fail ? 500 : 200)); await mount(page, 'Admin', { me, adding: true });
+  let fail = true; await page.route('**/api/subteams', (r) => json(r, fail ? error : data['/api/subteams'], fail ? 500 : 200)); await mount(page, 'Admin', { me }); await page.getByRole('button', { name: 'Add officer', exact: true }).click();
   await expect(page.locator('dialog[open]')).toContainText('Temporary failure'); fail = false; await page.getByRole('button', { name: /try again/i }).click(); await expect(page.locator('dialog[open] [data-team-picker]')).toBeVisible();
 });
 test('M-073: renaming an explicitly selected cohort refreshes its unchanged query', async ({ page }) => {
@@ -406,11 +413,11 @@ test('M-102 M-124: palette page matches lead results and shortcuts track live pe
   let permissions: string[] = []; let version = 'initial'; let meReads = 0;
   await page.route('**/api/me', (r) => { meReads++; return r.fulfill({ json: { ...data['/api/me'], permissions }, headers: { 'x-perm-version': version } }); });
   await page.route('**/api/search?*', (r) => json(r, { results: [{ kind: 'request', id: 'unrelated', title: 'Design purchase', subtitle: 'Unrelated record', href: '/finance?id=unrelated' }] }));
-  await mount(page, 'Search'); await expect.poll(() => meReads).toBe(1); await page.keyboard.press('Control+k'); await expect(page.locator('[data-href="/officers?tab=access"]')).toHaveCount(0);
+  await mount(page, 'Search'); await expect.poll(() => meReads).toBe(1); await page.keyboard.press('Control+k'); await expect(page.locator('[data-href="/settings#accounts"]')).toHaveCount(0);
   for (const [term, path] of [['Design', '/design'], ['Board Members', '/officers'], ['Members', '/members']]) { await page.getByRole('combobox').fill(term!); await expect(page.locator('.palette-option').first()).toHaveAttribute('data-href', path!); }
-  permissions = ['edit_officers']; version = 'granted'; await page.evaluate(() => dispatchEvent(new Event('cseed-permissions'))); await page.getByRole('combobox').fill('Officer access'); await expect(page.getByRole('option', { name: /Officer access/ })).toHaveAttribute('data-href', '/officers?tab=access');
-  // Audit log and tokens alone: the entry lands on the first admin tab they can open, the Audit log.
-  permissions = ['audit_log_and_tokens']; version = 'audit'; await page.evaluate(() => dispatchEvent(new Event('cseed-permissions'))); await expect(page.getByRole('option', { name: /Officer access/ })).toHaveAttribute('data-href', '/officers?tab=audit');
+  permissions = ['edit_officers']; version = 'granted'; await page.evaluate(() => dispatchEvent(new Event('cseed-permissions'))); await page.getByRole('combobox').fill('Officer access'); await expect(page.getByRole('option', { name: /Officer access/ })).toHaveAttribute('data-href', '/settings#accounts');
+  // Audit log and tokens alone: the entry lands on the first Admin panel they can open, the Audit log.
+  permissions = ['audit_log_and_tokens']; version = 'audit'; await page.evaluate(() => dispatchEvent(new Event('cseed-permissions'))); await expect(page.getByRole('option', { name: /Officer access/ })).toHaveAttribute('data-href', '/settings#audit-log');
   permissions = []; version = 'revoked'; await page.evaluate(() => dispatchEvent(new Event('cseed-permissions'))); await expect(page.getByRole('option', { name: /Officer access/ })).toHaveCount(0);
 });
 test('M-117: mixed-offset events sort by instant in both calendars and Event health', async ({ page }) => {
@@ -419,7 +426,7 @@ test('M-117: mixed-offset events sort by instant in both calendars and Event hea
   await page.route('**/api/events?*', (r) => json(r, { items: [earlier, later], nextCursor: null })); await mount(page, 'Events'); await expect(page.locator('#health h2')).toContainText('Later instant');
 });
 test('M-128: Make co-owner confirmation says the promoted person stays signed in', async ({ page }) => {
-  let text = ''; page.on('dialog', (d) => { text = d.message(); }); await mount(page, 'Admin', { me: { ...me, isOwner: true }, adding: false });
+  let text = ''; page.on('dialog', (d) => { text = d.message(); }); await mount(page, 'Admin', { me: { ...me, isOwner: true } });
   const target = data['/api/admin/users'].users.find((u: { isOwner: boolean; active: boolean; id: string }) => u.active && !u.isOwner && u.id !== me.id);
   await page.getByRole('button', { name: `Actions for ${target.name}`, exact: true }).click();
   await page.getByRole('menuitem', { name: 'Make co-owner', exact: true }).click();
@@ -432,7 +439,7 @@ for (const field of ['mode', 'manual', 'clubZone', 'location'] as const) {
     let club = { ...data['/api/club/settings'], clubTimezone: 'America/Los_Angeles', location: 'First' };
     await page.route('**/api/me/prefs', (r) => json(r, prefs));
     await page.route('**/api/club/settings', (r) => json(r, club));
-    await mount(page, 'TimezonePanel', { me });
+    await mount(page, 'TimeSettings');
     await moduleCall(page, 'refreshTimezone');
     const selector = { mode: 'input[name=timezone-mode]:checked', manual: '#manual-timezone', clubZone: '#club-timezone', location: '#club-location-label' }[field];
     const input = page.locator(selector);

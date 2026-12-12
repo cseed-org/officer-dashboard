@@ -8,3 +8,9 @@ import '../styles/access-sync.css';
 <AppLayout title="Officers" page="officers">
   <OfficersPage client:load />
 </AppLayout>
+<script>
+  // Accounts, Service tokens and the Audit log moved to Settings: their old `?tab=` links open there.
+  import { normalizeHref } from '../lib/routes';
+  const to = normalizeHref(location.pathname + location.search + location.hash);
+  if (to.startsWith('/settings')) location.replace(to);
+</script>

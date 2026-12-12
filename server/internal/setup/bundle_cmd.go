@@ -563,7 +563,7 @@ func nextSteps(w io.Writer, host string, active *bundle.TunnelToken, wroteTunnel
 		"     not latest) into this host's data volume before anything starts. Do not run migrate: that starts an empty database.\n"+
 		"  3. Log in to the image registry (docker login; its credentials are not in the bundle), then start:\n"+
 		"       %s up -d\n"+
-		"  4. Check it: sign in at https://%s, open /setup as the owner, and check the Google connections.\n", oldHostUpdater, composeCmd, host)
+		"  4. Check it: sign in at https://%s, open Settings > Google accounts as the owner, and check the connections.\n", oldHostUpdater, composeCmd, host)
 	n := 5
 	if wroteTunnel && active != nil {
 		t := active

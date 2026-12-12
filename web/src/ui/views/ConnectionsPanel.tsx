@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { api, ApiCallError } from '../../lib/api/client';
 import type { Connection, ConnectionsResponse, ConnectionTest } from '../../lib/contracts';
 import { Drawer } from '../components/Drawer';
+import { SettingFold } from '../settings/parts';
 import { errorMessage } from '../components/states';
 import { fmtDate } from '../../lib/format';
 import type { SetupStatus } from '../../lib/contracts';
@@ -31,7 +32,7 @@ const reconnectNote = (n: number) =>
 const testNote = (t: ConnectionTest): Note => ({ tone: t.ok ? 'positive' : 'negative', text: `${t.ok ? 'Test passed' : 'Test failed'}. ${t.message}` });
 
 /**
- * One connection, as a row of the ledger table: what it is for, its status (a dot plus a
+ * One connection, as a row of organization setup's table or a section of Settings > Connections: what it is for, its status (a dot plus a
  * word), where its value comes from, when it last changed, and Replace / Test / Remove.
  * Replace opens a panel under the row. A secret is typed into a password field that is
  * never pre-filled, and is dropped from memory as soon as it is saved; the server never
@@ -39,7 +40,7 @@ const testNote = (t: ConnectionTest): Note => ({ tone: t.ok ? 'positive' : 'nega
  */
 export function ConnectionRow({ conn, writable, onChange, connectsTo }: {
   conn: Connection; writable: boolean; onChange: (c: Connection) => void;
-  /** Set in Settings › Advanced: the row of a connector table (Connection, Source, Status, Managed), `connectsTo` filling its Source column. */
+  /** Set in Settings > Connections, where each connection is a closed section and not a table row: what it connects to. */
   connectsTo?: string;
 }) {
   const connector = connectsTo !== undefined;
@@ -154,88 +155,200 @@ export function ConnectionRow({ conn, writable, onChange, connectsTo }: {
     <span>Never</span>
   );
   const what = conn.fields.length === 1 ? conn.fields[0]!.label : `${conn.label} values`;
+  const fields = (
+    <dl class="conn-fields">
+      {conn.fields.map((f) => (
+        <div key={f.name}>
+          <dt>{f.label}</dt>
+          <dd data-connection-field={f.name}>{f.secret ? (f.set ? 'Saved. Not shown.' : 'Not set') : f.value ? <span class="mono">{f.value}</span> : 'Not set'}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+  const buttons = (plain: string, danger: string) => (
+    <>
+      <button type="button" class={plain} onClick={editing ? close : open} disabled={!writable || !!busy} aria-expanded={editing} aria-label={`${adding ? 'Add' : 'Replace'} ${conn.label}`} data-connection-replace>
+        {adding ? 'Add' : 'Replace'}
+      </button>
+      <button type="button" class={plain} onClick={() => test(false)} disabled={conn.state !== 'active' || !!busy} aria-label={`Test ${conn.label}`} data-connection-test>
+        {busy === 'test' && !editing ? 'Testing…' : 'Test'}
+      </button>
+      <button type="button" class={danger} onClick={() => setRemoving(true)} disabled={!writable || conn.source !== 'dashboard' || !!busy} aria-label={`Remove ${conn.label}`} data-connection-remove>
+        Remove
+      </button>
+    </>
+  );
+  const removeDialog = (
+    <Drawer id={`${id}-remove`} kind="dialog" open={removing} onClose={closeRemove} title={`Remove the saved ${conn.label.toLowerCase()} key?`}>
+      <div class="stack">
+        <p>The value saved in the dashboard is deleted. The value in the server’s own file is used again if there is one; otherwise this connection is turned off.</p>
+        {removeRefused && (
+          <p class="notice notice--attention" role="status" data-connection-remove-refused>
+            {removeRefused}
+          </p>
+        )}
+        <div class="action-row">
+          {removeRefused ? (
+            <button type="button" class="btn btn--danger" onClick={() => void remove(true)} disabled={!!busy} data-confirm-connection-remove-reconnect>
+              {busy === 'remove' ? 'Removing…' : 'Remove and require reconnecting'}
+            </button>
+          ) : (
+            <button type="button" class="btn btn--danger" onClick={() => void remove(false)} disabled={!!busy} data-confirm-connection-remove>
+              {busy === 'remove' ? 'Removing…' : 'Remove'}
+            </button>
+          )}
+          <button type="button" class="btn" onClick={closeRemove} disabled={!!busy}>
+            Keep
+          </button>
+        </div>
+      </div>
+    </Drawer>
+  );
+  const replaceForm = (
+    <form
+      class="ledger-panel"
+      autocomplete="off"
+      data-connection-form
+      onSubmit={(e) => {
+        e.preventDefault();
+        save(false);
+      }}
+    >
+      <div>
+        {h(connector ? 'h5' : 'h3', null, `${adding ? 'Add' : 'Replace'}: ${what}`)}
+        <p class="field-hint">{adding ? 'The value is used only when you select Save.' : 'The current value is never shown. The new value replaces it only when you select Save.'}</p>
+      </div>
+      {conn.fields.map((f) => {
+        const input = {
+          class: f.secret ? 'input mono' : 'input',
+          name: `${conn.name}-${f.name}`,
+          autocomplete: 'off',
+          autocapitalize: 'off',
+          autocorrect: 'off',
+          spellcheck: false,
+          'data-1p-ignore': true,
+          'data-lpignore': 'true',
+          value: values[f.name] ?? '',
+          onInput: (e: Event) => {
+            const value = (e.target as HTMLInputElement).value;
+            setValues((v) => ({ ...v, [f.name]: value }));
+            setFailed(false);
+            setConfirmReconnect(false);
+          },
+          required: true,
+        } as const;
+        return (
+          <label class="field" key={f.name}>
+            <span class="field-label">
+              {f.label} <span class="field-req">(required)</span>
+            </span>
+            {f.secret ? <input type="password" {...input} /> : <input type="text" {...input} />}
+            {f.secret && <span class="field-hint">Paste the new value. It is saved on the server as a secret file and is not shown again.</span>}
+          </label>
+        );
+      })}
+      <p class="field-hint">{conn.testNote} Saving runs the same test first.</p>
+      <div class="conn-test">
+        <button type="button" class="btn" onClick={() => test(true)} disabled={!!busy || !complete} data-connection-test-candidate>
+          {busy === 'test' ? 'Testing…' : 'Test'}
+        </button>
+        <span class="field-hint">The test uses the value typed above, before it is saved.</span>
+      </div>
+      {note && (
+        <p class={`notice notice--${note.tone}`} role="status" data-connection-note>
+          {note.text}
+        </p>
+      )}
+      <div class="action-row">
+        <button type="submit" class="btn btn--primary" disabled={!!busy || !complete} data-connection-save>
+          {busy === 'save' ? 'Testing and saving…' : 'Save'}
+        </button>
+        <button type="button" class="btn btn--text" onClick={close} disabled={!!busy}>
+          Cancel
+        </button>
+        {failed && (
+          <button type="button" class="btn btn--danger" onClick={() => save(true)} disabled={!!busy || !complete} data-connection-force>
+            Save anyway
+          </button>
+        )}
+        {confirmReconnect && (
+          <button type="button" class="btn btn--danger" onClick={() => save(forced, true)} disabled={!!busy || !complete} data-connection-reconnect>
+            Save and require reconnecting
+          </button>
+        )}
+      </div>
+    </form>
+  );
+  const said = note && !editing && (
+    <p class={`notice notice--${note.tone}`} role="status" data-connection-note>
+      {note.text}
+    </p>
+  );
+  if (connector)
+    return (
+      <SettingFold
+        id={id}
+        title={conn.label}
+        sub={conn.purpose}
+        aside={<span class={`badge ${st.badge}`} role="status" data-connection-state>{st.word}</span>}
+        openOn={note}
+        data-connection={conn.name}
+        data-state={conn.state}
+        data-source={conn.source}
+      >
+        <dl class="st-facts">
+          <div><dt>Connects to</dt><dd data-connector-source>{connectsTo}</dd></div>
+          <div>
+            <dt>Changed</dt>
+            <dd>
+              <span data-managed-where="dashboard">Here, by an owner</span>
+            </dd>
+          </div>
+          <div>
+            <dt>Value</dt>
+            <dd>
+              {conn.source === 'none' ? <span data-connection-source>{SOURCE.none}</span> : (
+                <>
+                  <span data-connection-source>{SOURCE[conn.source]}</span>
+                  {conn.source === 'dashboard' && conn.updatedAt && <span data-connection-changed>, changed {fmtDate(conn.updatedAt)}{conn.updatedBy && <> by {conn.updatedBy}</>}</span>}
+                </>
+              )}
+            </dd>
+          </div>
+        </dl>
+        {fields}
+        {conn.note && <p class="field-hint">{conn.note}</p>}
+        <div class="sbtns">{buttons('btn btn--small', 'btn btn--small btn--danger')}</div>
+        {editing && replaceForm}
+        {said}
+        {removeDialog}
+      </SettingFold>
+    );
   return (
     <tbody id={id} data-connection={conn.name} data-state={conn.state} data-source={conn.source}>
       <tr class={editing || note || conn.note ? 'is-open' : undefined}>
         <th scope="row">
           <span class="cell-title">{conn.label}</span>
           <span class="cell-sub">{conn.purpose}</span>
-          <dl class="conn-fields">
-            {conn.fields.map((f) => (
-              <div key={f.name}>
-                <dt>{f.label}</dt>
-                <dd data-connection-field={f.name}>{f.secret ? (f.set ? 'Saved. Not shown.' : 'Not set') : f.value ? <span class="mono">{f.value}</span> : 'Not set'}</dd>
-              </div>
-            ))}
-          </dl>
+          {fields}
         </th>
-        {connector && (
-          <td data-label="Source">
-            <span data-connector-source>{connectsTo}</span>
-          </td>
-        )}
         <td data-label="Status">
           <span class={`badge ${st.badge}`} role="status" data-connection-state>
             {st.word}
           </span>
         </td>
-        {!connector && (
-          <td data-label="Source">
-            <span data-connection-source>{SOURCE[conn.source]}</span>
-          </td>
-        )}
-        {!connector && (
-          <td data-label="Last changed" data-connection-changed>
-            {changed}
-          </td>
-        )}
-        {connector && (
-          <td data-label="Managed">
-              <span class="managed-where" data-managed-where="dashboard">In the dashboard</span>
-              <span class="cell-sub">
-                <span data-connection-source>{SOURCE[conn.source]}</span>
-                {' · '}
-                <span data-connection-changed>{conn.updatedAt ? <>changed {fmtDate(conn.updatedAt)}{conn.updatedBy && <> by {conn.updatedBy}</>}</> : conn.source === 'host' ? 'value from the server file' : 'never changed'}</span>
-              </span>
-          </td>
-        )}
-        <td data-label={connector ? 'Action' : 'Actions'}>
+        <td data-label="Source">
+          <span data-connection-source>{SOURCE[conn.source]}</span>
+        </td>
+        <td data-label="Last changed" data-connection-changed>
+          {changed}
+        </td>
+        <td data-label="Actions">
           <span class="row-actions">
-            <button type="button" class="linkish" onClick={editing ? close : open} disabled={!writable || !!busy} aria-expanded={editing} aria-label={`${adding ? 'Add' : 'Replace'} ${conn.label}`} data-connection-replace>
-              {adding ? 'Add' : 'Replace'}
-            </button>
-            <button type="button" class="linkish" onClick={() => test(false)} disabled={conn.state !== 'active' || !!busy} aria-label={`Test ${conn.label}`} data-connection-test>
-              {busy === 'test' && !editing ? 'Testing…' : 'Test'}
-            </button>
-            <button type="button" class="linkish linkish--danger" onClick={() => setRemoving(true)} disabled={!writable || conn.source !== 'dashboard' || !!busy} aria-label={`Remove ${conn.label}`} data-connection-remove>
-              Remove
-            </button>
+            {buttons('linkish', 'linkish linkish--danger')}
           </span>
           {/* In the Actions cell, which always renders, so Remove opens it whatever the row shows. */}
-          <Drawer id={`${id}-remove`} kind="dialog" open={removing} onClose={closeRemove} title={`Remove the saved ${conn.label.toLowerCase()} key?`}>
-            <div class="stack">
-              <p>The value saved in the dashboard is deleted. The value in the server’s own file is used again if there is one; otherwise this connection is turned off.</p>
-              {removeRefused && (
-                <p class="notice notice--attention" role="status" data-connection-remove-refused>
-                  {removeRefused}
-                </p>
-              )}
-              <div class="action-row">
-                {removeRefused ? (
-                  <button type="button" class="btn btn--danger" onClick={() => void remove(true)} disabled={!!busy} data-confirm-connection-remove-reconnect>
-                    {busy === 'remove' ? 'Removing…' : 'Remove and require reconnecting'}
-                  </button>
-                ) : (
-                  <button type="button" class="btn btn--danger" onClick={() => void remove(false)} disabled={!!busy} data-confirm-connection-remove>
-                    {busy === 'remove' ? 'Removing…' : 'Remove'}
-                  </button>
-                )}
-                <button type="button" class="btn" onClick={closeRemove} disabled={!!busy}>
-                  Keep
-                </button>
-              </div>
-            </div>
-          </Drawer>
+          {removeDialog}
         </td>
       </tr>
       {(editing || note || conn.note) && (
@@ -243,86 +356,8 @@ export function ConnectionRow({ conn, writable, onChange, connectsTo }: {
           <td class="dt-panel" colSpan={5}>
             <div class="stack stack--tight">
               {conn.note && <p class="field-hint">{conn.note}</p>}
-              {editing && (
-                <form
-                  class="ledger-panel"
-                  autocomplete="off"
-                  data-connection-form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    save(false);
-                  }}
-                >
-                  <div>
-                    {h(connector ? 'h4' : 'h3', null, `${adding ? 'Add' : 'Replace'}: ${what}`)}
-                    <p class="field-hint">{adding ? 'The value is used only when you select Save.' : 'The current value is never shown. The new value replaces it only when you select Save.'}</p>
-                  </div>
-                  {conn.fields.map((f) => {
-                    const input = {
-                      class: f.secret ? 'input mono' : 'input',
-                      name: `${conn.name}-${f.name}`,
-                      autocomplete: 'off',
-                      autocapitalize: 'off',
-                      autocorrect: 'off',
-                      spellcheck: false,
-                      'data-1p-ignore': true,
-                      'data-lpignore': 'true',
-                      value: values[f.name] ?? '',
-                      onInput: (e: Event) => {
-                        const value = (e.target as HTMLInputElement).value;
-                        setValues((v) => ({ ...v, [f.name]: value }));
-                        setFailed(false);
-                        setConfirmReconnect(false);
-                      },
-                      required: true,
-                    } as const;
-                    return (
-                      <label class="field" key={f.name}>
-                        <span class="field-label">
-                          {f.label} <span class="field-req">(required)</span>
-                        </span>
-                        {f.secret ? <input type="password" {...input} /> : <input type="text" {...input} />}
-                        {f.secret && <span class="field-hint">Paste the new value. It is saved on the server as a secret file and is not shown again.</span>}
-                      </label>
-                    );
-                  })}
-                  <p class="field-hint">{conn.testNote} Saving runs the same test first.</p>
-                  <div class="conn-test">
-                    <button type="button" class="btn" onClick={() => test(true)} disabled={!!busy || !complete} data-connection-test-candidate>
-                      {busy === 'test' ? 'Testing…' : 'Test'}
-                    </button>
-                    <span class="field-hint">The test uses the value typed above, before it is saved.</span>
-                  </div>
-                  {note && (
-                    <p class={`notice notice--${note.tone}`} role="status" data-connection-note>
-                      {note.text}
-                    </p>
-                  )}
-                  <div class="action-row">
-                    <button type="submit" class="btn btn--primary" disabled={!!busy || !complete} data-connection-save>
-                      {busy === 'save' ? 'Testing and saving…' : 'Save'}
-                    </button>
-                    <button type="button" class="btn btn--text" onClick={close} disabled={!!busy}>
-                      Cancel
-                    </button>
-                    {failed && (
-                      <button type="button" class="btn btn--danger" onClick={() => save(true)} disabled={!!busy || !complete} data-connection-force>
-                        Save anyway
-                      </button>
-                    )}
-                    {confirmReconnect && (
-                      <button type="button" class="btn btn--danger" onClick={() => save(forced, true)} disabled={!!busy || !complete} data-connection-reconnect>
-                        Save and require reconnecting
-                      </button>
-                    )}
-                  </div>
-                </form>
-              )}
-              {note && !editing && (
-                <p class={`notice notice--${note.tone}`} role="status" data-connection-note>
-                  {note.text}
-                </p>
-              )}
+              {editing && replaceForm}
+              {said}
             </div>
           </td>
         </tr>

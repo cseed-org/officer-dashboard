@@ -1,11 +1,12 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { devLogin, devSignIn, openDialog, settle, watchErrors } from './helpers';
+import { devLogin, devSignIn, openDialog, popupsAtSide, settle, watchErrors } from './helpers';
 
 /**
  * Notion-style side panels (D-50, D-51): every right-hand panel resizes from its left edge
  * (drag or arrow keys, 380px to 85% of the window, remembered per panel), and a panel with a
  * record opens as a full page at the record's own link: the header button, Ctrl/Cmd+Enter, or
  * a drag past 85%. Back returns to the list with the panel open; the link loads directly.
+ * Record pop-ups (Events) open in the centre unless the side was chosen: record-popup.spec.ts.
  */
 
 const desktop = () => test.skip(test.info().project.name !== 'desktop', 'Drag and keyboard resizing are desktop checks.');
@@ -40,6 +41,7 @@ async function firstId(page: Page, path: string, key: string) {
 test('drag the left edge to resize; the width is remembered per panel; the arrow keys resize too', async ({ page }) => {
   desktop();
   const errors = watchErrors(page);
+  await popupsAtSide(page);
   await devLogin(page, 'coordinator');
   await page.goto('/events?id=event-hack-night');
   await settle(page);
@@ -103,6 +105,7 @@ test('drag the left edge to resize; the width is remembered per panel; the arrow
 test('dragging past 85% opens the full page; Back returns to the list with the panel open', async ({ page }) => {
   desktop();
   const errors = watchErrors(page);
+  await popupsAtSide(page);
   await devLogin(page, 'coordinator');
   await page.goto('/events');
   await settle(page);
@@ -172,6 +175,7 @@ test('the header button and Ctrl/Cmd+Enter open the full page; copy link and bac
 test('every record link loads directly as a page; panels without a record have no full page', async ({ page }) => {
   desktop();
   const errors = watchErrors(page);
+  await popupsAtSide(page);
   await devLogin(page, 'coordinator');
   const contact = await firstId(page, '/api/contacts', 'items');
   // The seed may have no programs: their link is checked when one exists.

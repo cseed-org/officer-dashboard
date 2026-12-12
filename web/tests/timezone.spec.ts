@@ -1,6 +1,11 @@
-import { expect, test } from '@playwright/test';
-import { settle, overflow, devSignIn } from './helpers';
+import { expect, test, type Page } from '@playwright/test';
+import { devSignIn, fillWhen, overflow, settle } from './helpers';
+import { openSettings, settingsDialog } from './settings-helpers';
 import { mkdirSync } from 'node:fs';
+
+const save = (page: Page) => page.locator('[data-settings-bar]').getByRole('button', { name: 'Save', exact: true }).click();
+/** The radio sits under its picture, so press the name as a person does. */
+const pickTheme = (page: Page, theme: 'light' | 'dark') => page.locator('label', { has: page.locator(`input[name=theme][value=${theme}]`) }).click();
 
 // Exercise the real preference API and browser detection; no mocked API responses.
 test('automatic follows device on focus; manual and club persist independently of widgets', async ({ page }) => {
@@ -9,7 +14,7 @@ test('automatic follows device on focus; manual and club persist independently o
   await page.goto('/settings#time-zone');
   await settle(page);
   await page.getByRole('radio', { name: 'Automatic' }).check();
-  await page.getByRole('button', { name: 'Save time zone', exact: true }).click();
+  await save(page);
   await expect.poll(async () => (await (await page.request.get('/api/me/prefs')).json()).timezone).toBe('America/Los_Angeles');
   await page.evaluate(() => {
     const original = Intl.DateTimeFormat.prototype.resolvedOptions;
@@ -18,54 +23,57 @@ test('automatic follows device on focus; manual and club persist independently o
   });
   await expect.poll(async () => (await (await page.request.get('/api/me/prefs')).json()).effectiveTimezone).toBe('Asia/Tokyo');
   await expect(page.locator('[data-timezone-preview]')).toContainText('Asia/Tokyo');
-  await page.getByRole('radio', { name: 'Choose manually' }).check();
-  const manual = page.getByLabel('Manual time zone', { exact: true });
+  await page.getByRole('radio', { name: 'Choose one' }).check();
+  const manual = page.getByRole('combobox', { name: 'Time zone', exact: true });
   await manual.fill('Mars/Base');
-  await page.getByRole('button', { name: 'Save time zone', exact: true }).click();
+  await save(page);
   await expect(manual).toHaveAttribute('aria-invalid', 'true');
   await expect(page.locator('#manual-timezone-error')).toHaveText('Choose an IANA time zone');
   await manual.fill('Europe/London');
-  await page.getByRole('button', { name: 'Save time zone', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Time zone saved' })).toBeVisible();
+  await save(page);
+  await expect(page.locator('[data-settings-saved]')).toBeVisible();
   await page.reload();
   await settle(page);
-  await expect(page.getByRole('radio', { name: 'Choose manually' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: 'Choose one' })).toBeChecked();
   await expect(page.locator('[data-timezone-preview]')).toContainText('Europe/London');
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   const before = await (await page.request.get('/api/me/prefs')).json();
   expect(before.timezone).toBe('Europe/London');
   await page.request.put('/api/me/prefs', { data: { widgetLayout: before.widgetLayout } });
   expect((await (await page.request.get('/api/me/prefs')).json()).effectiveTimezone).toBe('Europe/London');
-  await expect(page.getByRole('button', { name: 'Save club location' })).toHaveCount(0);
+  // No Organization settings permission, no Club details: not in the list, not by its address.
+  await expect(settingsDialog(page).locator('.st-list [data-panel="organization"]')).toHaveCount(0);
+  await expect(page.locator('#club-location-label')).toHaveCount(0);
   expect((await page.request.put('/api/club/settings', { data: { location: 'X', clubTimezone: 'UTC' } })).status()).toBe(403);
   await page.getByRole('radio', { name: 'Club default' }).check();
-  await page.getByRole('button', { name: 'Save time zone', exact: true }).click();
+  await save(page);
   await expect(page.locator('[data-timezone-preview]')).toContainText('America/Los_Angeles');
 });
 
 test('an officer with Organization settings manages club location; settings fit light and dark screens', async ({ page }, info) => {
   await devSignIn(page, { as: 'coordinator' });
   await page.request.put('/api/me/prefs', { data: { timezoneMode: 'club', timezone: '' } });
-  await page.goto('/settings#time-zone');
+  await page.goto('/settings#organization');
   await settle(page);
-  await page.locator('#organization button').click();
   await page.getByRole('textbox', { name: 'Club location', exact: true }).fill('University of Washington, Seattle');
-  await page.getByLabel('Club default time zone', { exact: true }).fill('Asia/Tokyo');
-  await page.getByRole('button', { name: 'Save club location', exact: true }).click();
+  await page.getByLabel('Club time zone', { exact: true }).fill('Asia/Tokyo');
+  await save(page);
+  await openSettings(page, 'time-zone');
   await expect(page.locator('[data-timezone-preview]')).toContainText('Asia/Tokyo');
-  await page.getByLabel('Club default time zone', { exact: true }).fill('America/Los_Angeles');
-  await page.getByRole('button', { name: 'Save club location', exact: true }).click();
+  await openSettings(page, 'organization');
+  await page.getByLabel('Club time zone', { exact: true }).fill('America/Los_Angeles');
+  await save(page);
+  await openSettings(page, 'time-zone');
   await expect(page.locator('[data-timezone-preview]')).toContainText('America/Los_Angeles');
   if (info.project.name === 'tablet') return;
-  await page.locator('#appearance button').click();
+  await openSettings(page, 'appearance');
   mkdirSync('design/shots/v04', { recursive: true });
   for (const theme of ['light', 'dark'] as const) {
-    await page.locator(`input[name=theme][value=${theme}]`).check();
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await pickTheme(page, theme);
     expect(await overflow(page)).toEqual([]);
     await page.screenshot({ path: `design/shots/v04/timezone-${info.project.name === 'phone' ? '390' : '1440'}-${theme}.png`, fullPage: true });
   }
-  await page.locator('input[name=theme][value=light]').check();
+  await pickTheme(page, 'light');
 });
 
 test('event wall time conversion handles selected zone, DST gaps, and date-only values', async ({ page }) => {
@@ -125,11 +133,11 @@ test('automatic zone changes preserve an unsaved event and apply after saving', 
   await page.goto('/events');
   await settle(page);
   await page.locator('[data-new-event]').click();
-  const editor = page.locator('dialog[open]');
+  const editor = page.locator('dialog#editor');
   const name = `Zone change draft ${Date.now()}`;
   await editor.getByLabel('Event name').fill(name);
   await editor.locator('#ev-teams').getByLabel('Events').check();
-  await editor.getByLabel(/^Starts/).fill('2026-11-20T18:00');
+  await fillWhen(editor, '2026-11-20', '18:00');
   await page.evaluate(() => {
     const original = Intl.DateTimeFormat.prototype.resolvedOptions;
     Intl.DateTimeFormat.prototype.resolvedOptions = function () { return { ...original.call(this), timeZone: 'America/New_York' }; };
@@ -140,13 +148,15 @@ test('automatic zone changes preserve an unsaved event and apply after saving', 
   await expect(editor.getByRole('status').filter({ hasText: 'Your time zone changed' })).toBeVisible();
   await expect(editor.getByRole('status').filter({ hasText: 'Your time zone changed' })).toContainText('America/New_York');
   await expect(editor.getByLabel('Event name')).toHaveValue(name);
-  await expect(editor.getByLabel(/^Starts/)).toHaveValue('2026-11-20T18:00');
+  await expect(editor.getByLabel('Date', { exact: true })).toHaveValue('2026-11-20');
+  await expect(editor.getByLabel('Starts', { exact: true })).toHaveValue('18:00');
   await editor.getByRole('button', { name: 'Save draft', exact: true }).click();
   await expect(page).toHaveURL(/[?&]edit=/);
   const id = new URL(page.url()).searchParams.get('edit')!;
   await expect(page.getByText('Your time zone changed', { exact: false })).toHaveCount(0);
   await expect(editor.getByLabel('Event name')).toHaveValue(name);
-  await expect(editor.getByLabel(/^Starts/)).toHaveValue('2026-11-20T21:00');
+  await expect(editor.getByLabel('Date', { exact: true })).toHaveValue('2026-11-20');
+  await expect(editor.getByLabel('Starts', { exact: true })).toHaveValue('21:00');
   const saved = await (await page.request.get(`/api/events/${id}`)).json();
   expect(new Date(saved.event.startsAt).toISOString()).toBe('2026-11-21T02:00:00.000Z');
   await page.request.delete(`/api/events/${id}`);
@@ -159,10 +169,10 @@ test('a failed save retains edits and the pending zone applies when the drawer c
   await page.goto('/events');
   await settle(page);
   await page.locator('[data-new-event]').click();
-  const editor = page.locator('dialog[open]');
+  const editor = page.locator('dialog#editor');
   await editor.getByLabel('Event name').fill('Keep this failed draft');
   await editor.locator('#ev-teams').getByLabel('Events').check();
-  await editor.getByLabel(/^Starts/).fill('2026-11-20T18:00');
+  await fillWhen(editor, '2026-11-20', '18:00');
   await page.evaluate(() => {
     const original = Intl.DateTimeFormat.prototype.resolvedOptions;
     Intl.DateTimeFormat.prototype.resolvedOptions = function () { return { ...original.call(this), timeZone: 'America/New_York' }; };
@@ -178,6 +188,8 @@ test('a failed save retains edits and the pending zone applies when the drawer c
   await expect(editor.getByLabel('Event name')).toHaveValue('Keep this failed draft');
   await expect(notice).toBeVisible();
   await editor.getByRole('button', { name: 'Close', exact: true }).click();
+  // The draft was not saved, so closing asks first.
+  await page.getByRole('alertdialog', { name: 'Leave without saving?' }).getByRole('button', { name: 'Discard changes' }).click();
   await expect(page.locator('dialog[open]')).toHaveCount(0);
   await expect(page.getByText('Your time zone changed', { exact: false })).toHaveCount(0);
   const zone = await page.evaluate(async () => { const path = '/src/lib/timezone.ts'; return (await import(path)).effectiveTimezone(); });
@@ -185,29 +197,30 @@ test('a failed save retains edits and the pending zone applies when the drawer c
   await page.request.put('/api/me/prefs', { data: { timezoneMode: 'club', timezone: '' } });
 });
 
-test('saving time zone settings keeps another dirty profile form intact', async ({ page }) => {
+test('a time zone change keeps a dirty profile form intact until it is saved', async ({ page }) => {
   await devSignIn(page, { as: 'officer' });
   await page.request.put('/api/me/prefs', { data: { timezoneMode: 'club', timezone: '' } });
-  await page.goto('/settings#time-zone');
+  await page.goto('/settings#profile');
   await settle(page);
-  await page.locator('#profile button').click();
   const phone = page.locator('#pf-phone');
   const before = await phone.inputValue();
   await phone.fill('2065550199');
-  await page.getByRole('radio', { name: 'Choose manually' }).check();
-  await page.getByLabel('Manual time zone', { exact: true }).fill('America/New_York');
-  await page.getByRole('button', { name: 'Save time zone', exact: true }).click();
+  // Settings holds one panel with unsaved changes at a time, so the zone changes in another tab
+  // and this one notices on focus.
+  expect((await page.request.put('/api/me/prefs', { data: { timezoneMode: 'manual', timezone: 'America/New_York' } })).ok()).toBe(true);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   const notice = page.getByRole('status').filter({ hasText: 'Your time zone changed' });
   await expect(notice).toContainText('America/New_York');
   await expect(phone).toHaveValue('2065550199');
-  await expect(page.locator('[data-timezone-preview]')).toContainText('America/Los_Angeles');
-  await page.getByRole('button', { name: 'Save profile', exact: true }).click();
+  await save(page);
   await expect(notice).toHaveCount(0);
-  await expect(page.locator('[data-timezone-preview]')).toContainText('America/New_York');
   await expect(phone).toHaveValue('2065550199');
+  await openSettings(page, 'time-zone');
+  await expect(page.locator('[data-timezone-preview]')).toContainText('America/New_York');
+  await openSettings(page, 'profile');
   await phone.fill(before);
-  await page.getByRole('button', { name: 'Save profile', exact: true }).click();
-  await expect(page.getByText('Saved ✓', { exact: true })).toBeVisible();
+  await save(page);
+  await expect(page.locator('[data-settings-saved]')).toBeVisible();
   await page.request.put('/api/me/prefs', { data: { timezoneMode: 'club', timezone: '' } });
 });
 

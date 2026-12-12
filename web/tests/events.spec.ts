@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { devLogin, openDialog, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { devLogin, fillWhen, openDialog, openFold, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
 
 /** YYYY-MM-DD n days from today (the browser runs in America/Los_Angeles). */
 const day = (n: number) => {
@@ -40,11 +40,11 @@ test('events: draft, handoff kit, Luma link, request design, delete', async ({ p
   await editor.getByRole('button', { name: 'Save draft' }).click();
   await expect(editor.getByText('Give the event a name.')).toBeVisible();
   await editor.getByLabel('Event name').fill(name);
-  await editor.getByLabel(/^Starts/).fill(`${day(7)}T18:00`);
-  await editor.getByLabel(/^Ends/).fill(`${day(7)}T20:00`);
+  await fillWhen(editor, day(7), '18:00', '20:00');
   await editor.getByLabel(/^Location/).fill('The Nest · Room 250');
   await editor.locator('#ev-teams').getByLabel('Events').check();
   await editor.getByLabel(/^Description/).fill('An honest conversation with founders.');
+  await openFold(editor, /^Details/);
   await editor.getByLabel(/^Capacity/).fill('100');
   await editor.getByRole('button', { name: 'Save draft' }).click();
   await expect(editor.locator('#ev-saved')).toContainText('Draft saved');
@@ -53,7 +53,8 @@ test('events: draft, handoff kit, Luma link, request design, delete', async ({ p
   expect(await overflow(page)).toEqual([]);
 
   // Handoff kit: copy a field, refuse a Luma page that is not an event, save a real one.
-  await editor.getByRole('button', { name: 'Open handoff kit' }).click();
+  await editor.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Open handoff kit' }).click();
   const kit = page.locator('dialog#handoff');
   await expect(kit).toBeVisible();
   await expect(kit.locator('[data-copy-field="time"] p')).toHaveText(`${new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${day(7)}T12:00:00Z`))} · 6–8 PM · America/Los_Angeles`);
@@ -78,12 +79,14 @@ test('events: draft, handoff kit, Luma link, request design, delete', async ({ p
   // The list shows it published and linked.
   const row = page.locator('tr', { has: page.locator(`[data-event-link="${id}"]`) });
   await expect(row.locator('[data-event-status]')).toHaveText('Published');
-  await expect(row.getByText('Luma linked')).toBeVisible();
+  // Lists under 1000px wide leave the handoff out: the event itself has the link at every width (below).
+  if (info.project.name === 'desktop') await expect(row.getByText('Luma linked')).toBeVisible();
 
   // Request design opens the Design board's new-request form for this event.
   await page.goto(`/events?id=${id}`);
   await settle(page);
   await expect(openDialog(page).locator('[data-request-design]')).toHaveAttribute('href', `/design?new=1&eventId=${id}`);
+  await expect(openDialog(page).getByRole('link', { name: /Luma page/ }).first()).toHaveAttribute('href', `https://lu.ma/${slug}`);
 
   // Delete with confirmation; the note repeats the separate Luma step.
   await page.goto(`/events?delete=${id}`);
@@ -104,6 +107,7 @@ test('events: a new event is led by its creator, who may then rule out design', 
   await page.locator('[data-new-event]').click();
   const editor = openDialog(page);
   await expect(editor.getByLabel(/^Lead/)).toHaveValue(me.user.id);
+  await openFold(editor, /^Design request/);
   await expect(editor.getByLabel('Needs design')).toBeEnabled();
   // Every event needs a lead, and only a director or the lead can rule out design.
   await editor.getByLabel(/^Lead/).selectOption('');
@@ -114,7 +118,7 @@ test('events: a new event is led by its creator, who may then rule out design', 
   expect(errors).toEqual([]);
 });
 
-test('events: host teams are required; host officers are an optional dropdown with the lead locked', async ({ page }, info) => {
+test('events: host teams are required; co-hosts are an optional dropdown with the lead locked', async ({ page }, info) => {
   const errors = watchErrors(page);
   await devLogin(page, 'officer');
   const me = (await page.request.get('/api/me').then((r) => r.json())).user;
@@ -124,7 +128,7 @@ test('events: host teams are required; host officers are an optional dropdown wi
   await page.locator('[data-new-event]').click();
   const editor = openDialog(page);
   await editor.getByLabel('Event name').fill(`Hosts check ${Date.now().toString(36)}`);
-  await editor.getByLabel(/^Starts/).fill(`${day(8)}T18:00`);
+  await fillWhen(editor, day(8), '18:00');
 
   // No team: the save is refused with an inline error on the teams.
   await editor.getByRole('button', { name: 'Save draft' }).click();
@@ -132,7 +136,8 @@ test('events: host teams are required; host officers are an optional dropdown wi
   await expect(editor.locator('#ev-teams').getByLabel('Events')).toHaveAttribute('aria-invalid', 'true');
   await editor.locator('#ev-teams').getByLabel('Events').check();
 
-  // Closed, the field says it is optional; open, the lead is listed first, checked and locked.
+  // Closed, the field offers to add officers; open, the lead is listed first, checked and locked.
+  await openFold(editor, /^Details/);
   const field = editor.locator('[data-officer-picker-btn]');
   await expect(field).toContainText('Add officers');
   await expect(field).toHaveAttribute('aria-expanded', 'false');
@@ -199,7 +204,7 @@ test('events: host teams are required; host officers are an optional dropdown wi
 
   // Closed, it shows the picked officers (not the lead) as avatars and names them to screen readers.
   await expect(field.locator('.officer-pick-faces .avatar')).toHaveCount(2);
-  await expect(field).toHaveAccessibleName(`Host officers (optional) 2 picked: ${others[1]}, ${others[2]}`);
+  await expect(field).toHaveAccessibleName(`Co-hosts 2 picked: ${others[1]}, ${others[2]}`);
   await page.keyboard.press('ArrowDown');
   await expect(search).toBeFocused();
   await page.keyboard.press('ArrowDown');
@@ -338,7 +343,7 @@ test('events: a tentative date range stands in for the date until it is set', as
     const again = openDialog(page);
     await expect(again.getByLabel('No set date yet')).toBeChecked();
     await again.getByLabel('No set date yet').uncheck();
-    await again.getByLabel(/^Starts/).fill(`${next.ym}-05T18:00`);
+    await fillWhen(again, `${next.ym}-05`, '18:00');
     await again.getByRole('button', { name: 'Save changes' }).click();
     await expect(again.locator('#ev-saved')).toContainText('Changes saved');
     const fixed = await page.request.get(`/api/events/${id}`).then((r) => r.json());

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { devLoginSkipTour, openDialog, settle } from './helpers';
+import { openSignOut } from './settings-helpers';
 
 test('P2-1: a 401 from any API call during a session goes to /login', async ({ page }) => {
   await devLoginSkipTour(page, 'coordinator');
@@ -26,7 +27,7 @@ test('P2-2: /login?next= never leaves the site', async ({ page }) => {
     expect(new URL(page.url()).origin).toBe(new URL(test.info().project.use.baseURL!).origin);
   }
   await page.goto('/login?next=%2Fsettings');
-  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page).toHaveURL(/\/settings(#[\w-]+)?$/);
 });
 
 test('P2-3: search results with off-site or script hrefs are dropped', async ({ page }, info) => {
@@ -76,6 +77,7 @@ test('P3-2: signing out forgets the cached role', async ({ page }) => {
   await settle(page);
   const { user } = await (await page.request.get('/api/me')).json();
   expect(await page.evaluate(() => localStorage.getItem('cseed-role'))).toBe(user.role);
+  await openSignOut(page);
   await page.locator('[data-sign-out]').click();
   await page.waitForURL((u) => !u.pathname.startsWith('/settings'));
   expect(await page.evaluate(() => localStorage.getItem('cseed-role'))).toBeNull();

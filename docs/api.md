@@ -46,7 +46,7 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | owner | Active dashboard owner (`isOwner=true`). Owner-only operations recheck authorization inside the transaction. No permission replaces it. |
 | officer | Any signed-in, active officer. |
 | `permission_key` | An officer who holds that permission through one of their teams, or an owner (owners hold every permission). Checked in the handler (`c.can`), and again inside the write transaction (`c.canIn`); others get 403. The twelve keys are in [Roles and permissions](roles-and-permissions.md#permissions). |
-| token:&lt;scope&gt; | `Authorization: Bearer <service token>` with that scope (issued on `/officers?tab=tokens`). No session. |
+| token:&lt;scope&gt; | `Authorization: Bearer <service token>` with that scope (issued on `/settings#service-tokens`). No session. |
 | portal / portal:builder / portal:mentor | A Launchpad portal session (`cseed_launchpad` cookie, `__Host-` over HTTPS) for any, a builder, or a mentor account. Never an officer session: officer cookies get 401 here, and portal cookies get 401 on every officer endpoint. |
 
 ## Endpoints
@@ -352,13 +352,13 @@ answer 404. Long text fields are Markdown under their existing names and limits.
 | `/officers` | officer | Officer directory; Invites need `invite_officers`, Access `edit_officers` or `deactivate_accounts`, Tokens and Audit `audit_log_and_tokens` |
 | `/contacts` | officer | External Contacts, speaking history and outreach |
 | `/design`, `/design?id=<id>`, `/design?new=1&eventId=<id>` | officer | Design needs and request board; query parameters select views, filters and the prefilled form |
-| `/settings` | officer | Profile, preferences, calendar, connected agents and sign out |
+| `/settings`, `/settings#<panel>` | officer | The Settings pop-up over an empty page (closing it goes to Home): profile, preferences, the club's settings, connections and the Admin panels (accounts, sign-in list, service tokens, audit log), each shown to those who can use it |
 | `/onboarding` | officer | Welcome and officer setup flow |
 | `/buildspace-launchpad` | officer | Builder register, projects, mentors, cohorts and accounts |
 | `/launchpad/` | portal | Builder/mentor portal; portal session |
 | `/launchpad/join` | public | Launchpad invite acceptance |
 | `/launchpad/login` | public | Launchpad portal sign-in |
-| `/admin`, `/admin/users`, `/admin/tokens`, `/admin/audit` | officer | Redirect to Officers; management tabs need the permissions above |
+| `/admin`, `/admin/users`, `/admin/tokens`, `/admin/audit` | officer | Redirect to `/settings#accounts`, `#service-tokens` and `#audit-log`; those panels need the permissions above |
 | `/speakers` | public | 308 redirect to `/contacts`, preserving the query string |
 | `/buildspace` | public | 301 redirect to `/buildspace-launchpad`, preserving the query string |
 
@@ -644,7 +644,7 @@ the organization calendar shares events with) are separate and are never used fo
   (`name+club@example.org` and `name@example.org` are two), because Cloudflare treats them
   as different people. A value the schema's CHECK refuses answers 400, not "already in use".
 - Never filled in automatically: not from the calendar `email`, the profile's personal or
-  school email, or Discord. The Access tab's "add officer" form offers a button that copies
+  school email, or Discord. The Accounts panel's "Add officer" form (Settings) offers a button that copies
   the calendar email on request.
 - Returned in `AdminUser` and `Invite` (both permission-gated routes) and, only for
   `edit_officers` in the browser, in `Officer` (`GET /api/officers`,
@@ -1071,7 +1071,7 @@ OrgCalendar*, OrgEvent*, Program* and OrgGoogleStatus in both contract files.
   /api/settings/org-google/status, navigation GET /api/settings/org-google/connect, OAuth
   callback /auth/org-google/callback, DELETE /api/settings/org-google. These recheck the
   permission from the DB; callback and disconnect recheck inside the write transaction.
-  Others receive 403. The sign-ins are managed in **Settings** → **Advanced** (`/settings#advanced`).
+  Others receive 403. The sign-ins are managed in **Settings** → **Google accounts** (`/settings#google-accounts`).
 - `manage_connections`, in the browser (Drive file storage, [Integrations](integrations.md#files-in-a-google-shared-drive)):
   GET /api/settings/drive/status (`DriveStatus`: account email, root folder, reachable,
   `canWrite`, usage with `measuredAt`; never tokens; usage comes from the daily check or the

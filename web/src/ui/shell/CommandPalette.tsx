@@ -5,6 +5,7 @@ import { fmtEventDate, formatCents, STATUS_LABEL } from '../../lib/format';
 import { navigate } from '../../lib/nav';
 import { href, type AdminTab } from '../../lib/routes';
 import { sanitizeResults } from '../../lib/search';
+import { leaveSettings, openSettings, settingsRequest } from '../../lib/settingsOpen';
 import { can, useMe, type CurrentUser } from '../../lib/session';
 import { Icon } from '../components/Icon';
 
@@ -32,7 +33,7 @@ const pages = (accessTab: AdminTab | null): Item[] => [
   { kind: 'page', id: 'settings', title: 'Settings', subtitle: 'theme, density, sign out', href: href.settings },
 ];
 
-/** The first Officers admin tab the viewer can open (OfficersPage's tab gates), or null for none. */
+/** The first of Settings' Accounts and Audit log panels the viewer has (settingsPanels.ts), or null for neither. */
 const accessTab = (me: CurrentUser | null): AdminTab | null =>
   can(me, 'edit_officers') || can(me, 'deactivate_accounts') || can(me, 'invite_officers') ? 'users' : can(me, 'audit_log_and_tokens') ? 'audit' : null;
 
@@ -145,7 +146,9 @@ export default function CommandPalette() {
   const go = (item: Item | undefined) => {
     if (!item) return;
     ref.current?.close();
-    navigate(item.href);
+    const settings = settingsRequest(item.href);
+    if (settings) openSettings(settings);
+    else leaveSettings(() => navigate(item.href)); // the result is on the page, so Settings closes over it
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.isComposing || e.keyCode === 229) return; // IME candidate selection, not a command

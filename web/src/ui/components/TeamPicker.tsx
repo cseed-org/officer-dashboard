@@ -27,6 +27,7 @@ export function TeamPicker<T extends TeamOption>({
   disabled,
   blockedReason,
   columns = false,
+  chips = false,
 }: {
   id: string;
   label?: ComponentChildren;
@@ -39,20 +40,22 @@ export function TeamPicker<T extends TeamOption>({
   blockedReason?: (team: T) => string | undefined;
   /** Compact two-column list for profile and officer editing. */
   columns?: boolean;
+  /** A wrapping row of toggle chips (the Tidy forms). Still checkboxes underneath. */
+  chips?: boolean;
 }) {
   const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
   return (
     <fieldset class={`fieldset team-picker${error ? ' field--error' : ''}`} id={id} aria-describedby={describedBy} data-team-picker>
       <legend class="field-label">{label}</legend>
       {teams.length === 0 && <p class="field-hint">No teams yet.</p>}
-      <div class={columns ? 'check-grid' : 'form-contents'}>
+      <div class={chips ? 'team-chips' : columns ? 'check-grid' : 'form-contents'}>
         {teams.map((t) => {
           const checked = value.includes(t.id);
           const reason = blockedReason?.(t);
           const labelId = [id, t.id, 'label'].join('-');
           const reasonId = reason ? [id, t.id, 'blocked'].join('-') : undefined;
           return (
-            <label class="check" key={t.id}>
+            <label class={chips ? 'team-chip' : 'check'} key={t.id}>
               <input
                 type="checkbox"
                 checked={checked}

@@ -16,7 +16,7 @@ warning. An ownership transfer therefore survives restarts even with the old env
 The deprecated `BOOTSTRAP_DIRECTOR_DISCORD_ID` remains an alias for the ID.
 
 Owners can add co-owners, remove owner access, or transfer their own ownership from
-Officers → Access, using each person's actions menu. Only an owner acts on an owner:
+Settings → Accounts, using each person's actions menu. Only an owner acts on an owner:
 editing, deactivating or removing one needs the owner flag, whatever permissions the
 caller holds. Every owner must be active, and the last owner cannot be removed.
 Transfer makes the successor an owner and removes the caller's owner flag; the caller's
@@ -36,7 +36,7 @@ account only for a pending, unexpired invite.
 
 ## Setup before access
 
-Everyone who joins through an invite, and every account added from Officers → Access,
+Everyone who joins through an invite, and every account added from Settings → Accounts,
 finishes the setup (welcome intro, then a five-stage intake) before the rest of the dashboard opens. Until then the server
 refuses every API call except their own account (`/api/me*`: profile, preferences,
 calendar, setup), the club time zone and health, with 403 `onboarding_required`, whatever
@@ -47,7 +47,7 @@ On a new install, the owner first completes **organization setup** (`/org-setup`
 organization's name, location and time zone, their own school email (their sign-in email), and its teams. Until it is finished nobody can
 be invited or added, and owners are sent there after sign-in. Setup can be left at any step:
 the furthest step reached is kept on the server, so it resumes there after signing out or on
-another device, and while it is unfinished the owner can still sign out and open **Settings** → **Advanced**. An install that was already
+another device, and while it is unfinished the owner can still sign out and open the panels of **Settings** that setup needs (Sign-in list, Connections, Google accounts, Backups, Install steps). An install that was already
 in use is never sent through it. The same settings stay editable in Settings afterwards.
 A new install has no teams; the owner creates them. A person may be on several teams.
 The inviter picks an invitee's teams; someone with **Edit officers** changes anyone's later.
@@ -85,13 +85,13 @@ own purchase requests, profile and calendar); the permissions add the rest.
 | `approve_purchases` | Approve purchases | Approve, deny and settle purchase requests; budgets, fiscal periods, the chart of accounts and every finance report; other officers' purchase drafts and receipts |
 | `manage_launchpad` | Manage Launchpad | Cohorts, mentor invites, portal accounts (resend, disable, enable, revoke), deleting projects and builders |
 | `audit_log_and_tokens` | Audit log and tokens | The audit history and service tokens |
-| `manage_connections` | Manage connections | **Settings** → **Advanced** (connections and install checks), organization setup, Discord message settings, the Drive and organization Google accounts. Pasted keys stay owner-only |
+| `manage_connections` | Manage connections | **Settings**: Connections, Google accounts, Officer calendars, Backups, Install steps and Luma, organization setup, Discord message settings, the Drive and organization Google accounts. Pasted keys stay owner-only |
 | `approve_sign_in_changes` | Approve sign-in changes | The Cloudflare access sync: see it, start it, approve held changes, pause, resume, Restore access; the list of people with no usable sign-in email |
 | `admin` | Admin: grant permissions | Change which permissions each team has |
 | `handles_design` | Handles design requests | Design-desk work: assign and move design requests, add review and final files, mark an event as not needing design. Before 0.18.0 this was the team's **Handles design requests** switch |
 
 What stays with **owners** only, whatever the teams: adding, removing and transferring
-ownership; acting on an owner's account; keys pasted in **Settings** → **Advanced** → **Connections**; changing
+ownership; acting on an owner's account; keys pasted in **Settings** → **Connections**; changing
 your own sign-in address; taking over and releasing Cloudflare emails the dashboard has no
 record of; settling a purchase above the approved estimate plus the agent tolerance; and a
 design delivery override.
@@ -108,7 +108,7 @@ and [Route authorization](security/route-authorization.md) for every route. Sour
 
 ### Granting permissions
 
-In the dashboard: **Settings** → **Teams**. Every officer can read it; each team's row
+In the dashboard: **Settings** → **Teams**, for those with **Admin** or **Manage teams**; each team's row
 summarizes its permissions ("No permissions granted" when none), and opening
 **<team> permissions** shows all twelve, each with what it allows and a switch
 (**Granted** or **Off**). A switch you may not change is disabled and says why: "Requires
@@ -195,14 +195,15 @@ Cloudflare verification on: only to the address they are signed in with).
 
 ## Officers page
 
-Officers is the single people-management page. Its Directory is available to all officers;
-Invites, and **add officer** on Access, need **Invite and add officers**; Access needs **Edit
-officers** or **Deactivate accounts**; Service tokens and Audit log need **Audit log and tokens**, and the
-Cloudflare access card needs **Approve sign-in changes** (taking over and releasing emails
+Officers is the people page. Its Directory is available to all officers; Invites needs **Invite
+and add officers**. Accounts, the sign-in list, service tokens and the audit log are in
+**Settings**, under Admin: Accounts needs **Edit officers** or **Deactivate accounts** (or **Invite
+and add officers**, for **Add officer**); Service tokens and Audit log need **Audit log and tokens**, and the
+Sign-in list needs **Approve sign-in changes** (taking over and releasing emails
 there stays with owners). Owner targets require an owner.
 
 A person's drawer has a **What this person can do** section: each permission they hold with
 the teams that grant it, "No team permissions" when none, or "Owner: every permission". Someone
 who is not an owner opening an owner's drawer reads "Only an owner can manage another owner."
-The old `/admin` page redirects to Officers Access; `?tab=tokens`, `?tab=audit` and
-`#audit` links open the matching tab.
+The old `/admin` page and `/officers?tab=access`, `?tab=tokens`, `?tab=audit` and `#audit` links
+open the matching Settings panel.

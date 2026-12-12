@@ -11,10 +11,11 @@ const PAGES: { path: string; heading: string | RegExp }[] = [
   { path: '/finance?tab=budgets', heading: 'Requests & Finance' },
   { path: '/finance?tab=reports', heading: 'Requests & Finance' },
   { path: '/finance?tab=periods', heading: 'Requests & Finance' },
-  { path: '/officers?tab=access', heading: 'Officers' },
-  { path: '/officers?tab=tokens', heading: 'Officers' },
-  { path: '/officers?tab=audit', heading: 'Officers' },
+  { path: '/officers', heading: 'Officers' },
   { path: '/settings', heading: 'Settings' },
+  { path: '/settings#accounts', heading: 'Settings' },
+  { path: '/settings#service-tokens', heading: 'Settings' },
+  { path: '/settings#audit-log', heading: 'Settings' },
 ];
 
 for (const theme of THEMES) {
@@ -27,9 +28,9 @@ for (const theme of THEMES) {
         await page.goto(p.path);
         await settle(page);
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-        await expect(page.getByRole('heading', { level: 1 })).toHaveText(p.heading);
+        await expect(page.locator('h1')).toHaveText(p.heading);
         if (p.path === '/') await expect(page.locator('h1.home-heading')).toBeVisible();
-        await expect(page.locator('main [data-state="error"]'), `${p.path} shows an error`).toHaveCount(0);
+        await expect(page.locator(':is(main, dialog[data-settings]) [data-state="error"]'), `${p.path} shows an error`).toHaveCount(0);
         expect(await overflow(page), `${p.path} overflows`).toEqual([]);
       }
       expect(errors).toEqual([]);

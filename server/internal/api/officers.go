@@ -615,7 +615,7 @@ func (c *Ctx) profilePut() error {
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
-		// A director may have titled the account (Officers → Access) before the person ever
+		// A director may have titled the account (Settings → Accounts) before the person ever
 		// saved a profile. Setup's first stage doesn't show the title field, so a new profile
 		// without one keeps that title instead of erasing it.
 		if before == nil && p.Title == nil {

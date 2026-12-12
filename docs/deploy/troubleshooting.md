@@ -83,7 +83,7 @@ agent bypass rules must not expose it.
 
 For all Google connections, use [Google setup](google.md), including its [troubleshooting table](google.md#troubleshooting).
 
-An owner or someone with **Manage connections** can inspect the connection in **Settings** → **Advanced** (`/settings#advanced`).
+An owner or someone with **Manage connections** can inspect the connection in **Settings** → **Google accounts** (`/settings#google-accounts`).
 
 | You see | What to check |
 | --- | --- |

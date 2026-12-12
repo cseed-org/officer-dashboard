@@ -187,7 +187,7 @@ func TestDiscordOptionalPurchaseAndTeamDMs(t *testing.T) {
 		t.Fatal("turning on approved also enabled declined")
 	}
 	setTeam("team-events", "team-design")
-	checkDM(1, "added to Design", "handle design requests", "/settings#teams")
+	checkDM(1, "added to Design", "handle design requests", "/settings#profile")
 	setTeam("team-events", "team-design")
 	if len(dm.sent) != 2 {
 		t.Fatal("unchanged team sent another message")
@@ -202,7 +202,7 @@ func TestDiscordOptionalPurchaseAndTeamDMs(t *testing.T) {
 	checkDM(2, "was declined", requestPage(declined))
 	setTeam("team-events", "team-design")
 	setTeam("team-events")
-	checkDM(4, "removed from Design", "handle design requests", "/settings#teams")
+	checkDM(4, "removed from Design", "handle design requests", "/settings#profile")
 	// Declining your own request is allowed, but it is not news to you.
 	own := e.mustOK(e.post("/api/requests", with(purchase, "submit", true), e.director())).str("request", "id")
 	e.mustOK(e.post("/api/requests/"+own+"/deny", map[string]any{"comment": "withdrawn"}, e.director()))

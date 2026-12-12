@@ -8,6 +8,28 @@ import { useEffect, useState } from 'preact/hooks';
 import { listUrl, pageOf, recordAt, recordHref } from './records';
 
 const EVT = 'cseed:locationchange';
+/** Back or Forward changed the address, and nothing held the page (holdHistory). */
+const MOVED = 'cseed:historymoved';
+
+let hold: (() => boolean) | null = null;
+/**
+ * While a form has unsaved changes: `stay` runs when Back or Forward has left the form's
+ * address, before the page follows. It returns true to keep the page as it is (having put the
+ * address back). Returns the release.
+ */
+export function holdHistory(stay: () => boolean): () => void {
+  hold = stay;
+  return () => {
+    if (hold === stay) hold = null;
+  };
+}
+// One listener for the page: popstate reaches window's listeners in the order they were added,
+// so a later one could not stop the earlier ones.
+if (typeof window !== 'undefined') {
+  window.addEventListener('popstate', () => {
+    if (!hold?.()) dispatchEvent(new Event(MOVED));
+  });
+}
 
 export function navigate(url: string, opts: { replace?: boolean } = {}) {
   const next = new URL(url, location.href);
@@ -47,11 +69,11 @@ export function useSearch(): URLSearchParams {
   const [search, setSearch] = useState(() => (typeof location === 'undefined' ? '?' : here()));
   useEffect(() => {
     const on = () => setSearch(here());
-    addEventListener('popstate', on);
+    addEventListener(MOVED, on);
     addEventListener(EVT, on);
     on();
     return () => {
-      removeEventListener('popstate', on);
+      removeEventListener(MOVED, on);
       removeEventListener(EVT, on);
     };
   }, []);

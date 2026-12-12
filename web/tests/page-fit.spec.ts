@@ -37,7 +37,7 @@ for (const path of PAGES) {
   });
 }
 
-test('StatRow tiles are styled like a Home widget card', async ({ page }) => {
+test('StatRow tiles are styled like a Home widget card', async ({ page }, info) => {
   await devSignIn(page, { as: 'coordinator' }, '/');
   await settle(page);
   const card = page.locator('[data-block].wc').first();
@@ -47,7 +47,7 @@ test('StatRow tiles are styled like a Home widget card', async ({ page }) => {
     return { radius: cs.borderRadius, border: cs.borderTopWidth + cs.borderTopStyle + cs.borderTopColor, shadow: cs.boxShadow, padding: cs.padding, title: getComputedStyle(el.querySelector('.wc-title')!).fontSize };
   });
   const home = await style(card);
-  for (const path of ['/events', '/finance', '/buildspace-launchpad', '/settings']) {
+  for (const path of ['/finance', '/buildspace-launchpad']) {
     await page.goto(path);
     await settle(page);
     const tiles = page.locator('[data-stat-row] .stat-tile');
@@ -58,4 +58,29 @@ test('StatRow tiles are styled like a Home widget card', async ({ page }) => {
       expect(await style(tile), `${path} tile ${i}`).toEqual(home);
     }
   }
+  // Tidy pages use the compact row: the same card with 12px corners, 56px or so high, and no chip on phones.
+  await page.goto('/events');
+  await settle(page);
+  const compact = page.locator('[data-stat-row].stat-tiles--compact .stat-tile');
+  expect(await compact.count()).toBeGreaterThanOrEqual(4);
+  for (let i = 0; i < (await compact.count()); i++) {
+    const tile = compact.nth(i);
+    const { padding: _, ...look } = await style(tile);
+    expect(look, `/events tile ${i}`).toEqual({ border: home.border, shadow: home.shadow, title: home.title, radius: '12px' });
+    expect((await tile.boundingBox())!.height, `/events tile ${i}`).toBeLessThanOrEqual(60);
+    await (info.project.name === 'phone' ? expect(tile.locator('.wc-chip')).toBeHidden() : expect(tile.locator('.wc-chip svg')).toBeVisible());
+  }
+});
+
+test('compact tables: 38px rows, 42px for lists of people; two-line rows of 56 and 60px on phones', async ({ page }, info) => {
+  await devSignIn(page, { as: 'coordinator' }, '/');
+  await page.goto('/events');
+  await settle(page);
+  const table = page.locator('#view-list .tt');
+  const heights = () => table.locator('tbody tr').evaluateAll((rows) => [...new Set(rows.map((r) => Math.round(r.getBoundingClientRect().height)))]);
+  const [list, people] = info.project.name === 'phone' ? [56, 60] : [38, 42];
+  expect(await heights()).toEqual([list]);
+  // The variant DataTable compact="people" adds, for the people pages to pick up.
+  await table.evaluate((t) => t.classList.add('tt--people'));
+  expect(await heights()).toEqual([people]);
 });

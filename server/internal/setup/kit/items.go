@@ -180,11 +180,11 @@ func Read(dir string, values bool) []Item {
 // files are named, never read: the kit lists where they are and that no backup has them.
 func managedItem(dir string) Item {
 	it := Item{
-		Title: "Keys saved in the dashboard (Settings > Advanced)",
+		Title: "Keys saved in the dashboard (Settings > Connections)",
 		Where: hostfiles.ManagedDir.Path + "/ on this host",
 		For: "the Discord bot token, the notification webhook and the Google keys an owner pasted into the dashboard. " +
 			"They are files on this host, not rows in the database, so no backup holds them: after a restore on a new machine, " +
-			"bring them with `scripts/setup export` and `scripts/setup import`, or paste them again in Settings > Advanced",
+			"bring them with `scripts/setup export` and `scripts/setup import`, or paste them again in Settings > Connections",
 	}
 	var saved []string
 	for _, name := range managed.FileNames() {

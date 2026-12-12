@@ -1,0 +1,474 @@
+import { expect, test, type Page } from '@playwright/test';
+import { devLoginSkipTour, ownerLoginAvailable, settle } from './helpers';
+import { openSettings, settingsDialog, settingsPanel } from './settings-helpers';
+
+/**
+ * Leaving the Settings pop-up (ui/settings/SettingsDialog.tsx, ui/shell/SettingsHost.tsx): while a
+ * save runs, with something unsaved, and with the browser's Back and Forward.
+ */
+const phone = (page: Page) => page.viewportSize()!.width < 768;
+const item = (page: Page, id: string) => settingsDialog(page).locator(`.st-list [data-panel="${id}"]`);
+const bar = (page: Page) => settingsDialog(page).locator('[data-settings-bar]');
+const close = (page: Page) => settingsDialog(page).getByRole('button', { name: 'Close settings' }).filter({ visible: true }).click();
+async function gear(page: Page) {
+  if (phone(page)) await page.locator('[data-nav-toggle]').click();
+  await page.locator('[data-nav="settings"]').click();
+  await expect(settingsDialog(page)).toBeVisible();
+}
+/** Home, then Members: somewhere for Back to go wrong. */
+async function members(page: Page, as: 'officer' | 'coordinator' | 'owner' = 'officer') {
+  await devLoginSkipTour(page, as);
+  await page.goto('/');
+  await page.goto('/members');
+  await settle(page);
+}
+/** Club settings that take a while to fail. Nothing is written. */
+const failingSave = (page: Page, after = 1200) =>
+  page.route('**/api/club/settings', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    await new Promise((r) => setTimeout(r, after));
+    await route.fulfill({ status: 500, json: { error: 'internal' } });
+  });
+/** Whether "Saved" shows from now on, however briefly: it goes away by itself. */
+async function watchSaved(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { saved: boolean };
+    const look = () => { if (document.querySelector('[data-settings-saved]')) w.saved = true; };
+    w.saved = false;
+    look();
+    new MutationObserver(look).observe(document.body, { childList: true, subtree: true });
+  });
+  return async () => {
+    await page.waitForTimeout(400);
+    return page.evaluate(() => (window as unknown as { saved: boolean }).saved);
+  };
+}
+
+test.describe('while saving', () => {
+  test('Escape keeps Settings open, and a save that fails is seen', async ({ page }) => {
+    await members(page, 'coordinator');
+    await failingSave(page);
+    await openSettings(page, 'organization');
+    const dialog = settingsDialog(page);
+    await dialog.getByLabel('Club location').fill('Somewhere else');
+    const button = bar(page).getByRole('button', { name: 'Save' });
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(bar(page)).toContainText('Saving…');
+    // Save is off while it runs, so the focus it had moves to the panel's title.
+    await expect(dialog.locator('#st-title')).toBeFocused();
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(100);
+    }
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('alert').first()).toContainText('Request failed');
+    await expect(dialog.getByLabel('Club location')).toHaveValue('Somewhere else');
+    await expect(bar(page)).toBeVisible();
+  });
+
+  test('Escape is heard when the focus is on nothing', async ({ page }) => {
+    await members(page, 'coordinator');
+    await openSettings(page, 'organization');
+    await settingsDialog(page).getByLabel('Club location').fill('Somewhere else');
+    for (let i = 0; i < 3; i++) {
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await page.keyboard.press('Escape');
+    }
+    await expect(settingsDialog(page)).toBeVisible();
+    await expect(bar(page)).toContainText('Save or discard these first');
+  });
+
+  for (const how of ['discarded', 'typed back'] as const) {
+    test(`a save that failed and was ${how} never says Saved`, async ({ page }) => {
+      await members(page, 'coordinator');
+      await failingSave(page, 50);
+      await openSettings(page, 'organization');
+      const dialog = settingsDialog(page);
+      const field = dialog.getByLabel('Club location');
+      const was = await field.inputValue();
+      const saidSaved = await watchSaved(page);
+      await field.fill('Somewhere else');
+      await bar(page).getByRole('button', { name: 'Save' }).click();
+      await expect(dialog.getByRole('alert').first()).toContainText('Request failed');
+      if (how === 'discarded') await bar(page).getByRole('button', { name: 'Discard' }).click();
+      else await field.fill(was);
+      await expect(bar(page)).toHaveCount(0);
+      expect(await saidSaved()).toBe(false);
+    });
+  }
+
+  test('a value the page itself refuses, typed back, never says Saved', async ({ page }) => {
+    await members(page, 'coordinator');
+    await openSettings(page, 'organization');
+    const dialog = settingsDialog(page);
+    const field = dialog.getByLabel('Organization name');
+    const was = await field.inputValue();
+    const saidSaved = await watchSaved(page);
+    await field.fill('');
+    await bar(page).getByRole('button', { name: 'Save' }).click();
+    await field.fill(was);
+    await expect(bar(page)).toHaveCount(0);
+    expect(await saidSaved()).toBe(false);
+  });
+});
+
+test.describe('Back and Forward', () => {
+  test('Back closes Settings and stays on the page; Forward opens it again', async ({ page }) => {
+    await members(page);
+    await gear(page);
+    if (phone(page)) {
+      await item(page, 'time-zone').click();
+      await expect(settingsPanel(page, 'time-zone')).toBeVisible();
+      await page.goBack();
+      await expect(settingsPanel(page, 'time-zone')).toBeHidden();
+      await expect(item(page, 'time-zone')).toBeFocused();
+    }
+    await page.goBack();
+    await expect(settingsDialog(page)).toHaveCount(0);
+    await expect(page).toHaveURL(/\/members$/);
+    await page.goForward();
+    await expect(settingsDialog(page)).toBeVisible();
+    await page.goBack();
+    await expect(settingsDialog(page)).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL((u) => u.pathname === '/');
+  });
+
+  for (const how of ['the close button', 'Escape', 'a click outside'] as const) {
+    test(`${how} leaves no entry behind`, async ({ page }) => {
+      test.skip(how === 'a click outside' && phone(page), 'It covers a phone');
+      await members(page);
+      await gear(page);
+      if (phone(page)) await item(page, 'time-zone').click();
+      if (how === 'the close button') await close(page);
+      else if (how === 'Escape') {
+        await page.keyboard.press('Escape');
+        if (phone(page)) await page.keyboard.press('Escape');
+      } else await page.mouse.click(5, 5);
+      await expect(settingsDialog(page)).toHaveCount(0);
+      // Straight away again: the entry of the first time is gone before the next one is made.
+      await gear(page);
+      await close(page);
+      await expect(settingsDialog(page)).toHaveCount(0);
+      await expect(page).toHaveURL(/\/members$/);
+      await page.goBack();
+      await expect(page).toHaveURL((u) => u.pathname === '/');
+      await expect(settingsDialog(page)).toHaveCount(0);
+    });
+  }
+
+  test('unsaved changes hold Back at the bar, every time', async ({ page }) => {
+    await members(page, 'coordinator');
+    await openSettings(page, 'organization');
+    const field = settingsDialog(page).getByLabel('Club location');
+    const was = await field.inputValue();
+    await field.fill('Somewhere else');
+    for (let i = 0; i < 2; i++) {
+      await page.goBack();
+      await expect(bar(page)).toContainText('Save or discard these first');
+      await expect(page).toHaveURL(/\/members$/);
+      await expect(field).toHaveValue('Somewhere else');
+    }
+    await bar(page).getByRole('button', { name: 'Discard' }).click();
+    await expect(field).toHaveValue(was);
+    await page.goBack();
+    if (phone(page)) {
+      await expect(item(page, 'organization')).toBeFocused();
+      await page.goBack();
+    }
+    await expect(settingsDialog(page)).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL((u) => u.pathname === '/');
+  });
+
+  test('at /settings an address typed over an open panel opens its panel, and Back still works', async ({ page }) => {
+    await devLoginSkipTour(page, 'officer');
+    await page.goto('/settings#profile');
+    await settle(page);
+    await openSettings(page, 'appearance');
+    await page.evaluate(() => { location.hash = 'time-zone'; });
+    await expect(settingsPanel(page, 'time-zone')).toBeVisible();
+    await page.goBack();
+    if (phone(page)) {
+      await expect(item(page, 'time-zone')).toBeVisible();
+      await page.goBack();
+    }
+    await expect(settingsPanel(page, 'appearance')).toBeVisible();
+    await expect(page).toHaveURL(/#appearance$/);
+  });
+
+  test('on a phone a link to a panel has the list under it', async ({ page }) => {
+    test.skip(!phone(page), 'Two screens only on a phone');
+    await members(page);
+    await openSettings(page, 'time-zone');
+    await page.goBack();
+    await expect(item(page, 'time-zone')).toBeFocused();
+    await item(page, 'appearance').click();
+    await close(page);
+    await expect(settingsDialog(page)).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL((u) => u.pathname === '/');
+  });
+
+  test('a reload, and coming back from another page, find Settings as the entry left it', async ({ page }) => {
+    await members(page);
+    await openSettings(page, 'time-zone');
+    await page.reload();
+    await expect(settingsPanel(page, 'time-zone')).toBeVisible();
+    await page.goto('/events');
+    await page.goBack();
+    await expect(settingsPanel(page, 'time-zone')).toBeVisible();
+    await close(page);
+    await expect(settingsDialog(page)).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL((u) => u.pathname === '/');
+  });
+});
+
+test('closing Settings opened by its address goes to Home', async ({ page }) => {
+  await devLoginSkipTour(page, 'officer');
+  await page.goto('/settings#time-zone');
+  await expect(settingsPanel(page, 'time-zone')).toBeVisible();
+  // Behind it there is nothing to read.
+  await expect(page.locator('main a')).toHaveCount(0);
+  await close(page);
+  await expect(page).toHaveURL((u) => u.pathname === '/' && !u.hash);
+  await expect(page.locator('[data-home], main').first()).toBeVisible();
+  await expect(settingsDialog(page)).toHaveCount(0);
+});
+
+test.describe('where the sign-ins return to', () => {
+  // The addresses the server really sends (drive.go, orgcal_oauth.go, calendar.go): no fragment.
+  const cases: [address: string, panel: string, says: string | RegExp][] = [
+    ['/settings?drive=connected', 'google-accounts', 'Google account connected'],
+    ['/settings?drive=failed', 'google-accounts', 'Google sign-in was cancelled or failed'],
+    ['/settings?orgGoogle=connected', 'google-accounts', /connected/i],
+    ['/settings?orgGoogle=scope_required', 'google-accounts', 'didn’t grant calendar access'],
+    ['/settings?google=retired', 'calendar', 'Personal Google Calendar sync has been replaced'],
+  ];
+  for (const [address, panel, says] of cases) {
+    test(`${address} says what happened, once`, async ({ page }) => {
+      const owner = panel === 'google-accounts';
+      test.skip(owner && !ownerLoginAvailable, 'Requires local owner sign-in');
+      await devLoginSkipTour(page, owner ? 'owner' : 'officer');
+      await page.goto(address);
+      await expect(settingsPanel(page, panel)).toBeVisible();
+      const note = settingsPanel(page, panel).getByRole('status').filter({ hasText: says });
+      await expect(note.first()).toBeVisible();
+      await expect.poll(() => new URL(page.url()).search).toBe('');
+      await page.reload();
+      await expect(settingsPanel(page, panel)).toBeVisible();
+      await expect(settingsPanel(page, panel).locator('[aria-busy="true"]')).toHaveCount(0);
+      await expect(note).toHaveCount(0);
+    });
+  }
+});
+
+test('a new service token holds Settings until Done', async ({ page }) => {
+  await members(page, 'coordinator');
+  // The secret is made up, and nothing is created on the server.
+  await page.route('**/api/admin/tokens', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const now = new Date().toISOString();
+    await route.fulfill({ status: 201, json: { plaintext: 'cseed_sample_not_a_real_token', token: { id: 'tk-sample', name: 'Sample script', prefix: 'cseed_sam', scopes: ['calendar:read'], createdBy: { id: 'user-jordan', name: 'Jordan Lee', avatarUrl: null }, createdAt: now, lastUsedAt: null, expiresAt: null, revokedAt: null } } });
+  });
+  await openSettings(page, 'service-tokens');
+  const dialog = settingsDialog(page);
+  await dialog.locator('[data-admin-create]').click();
+  await dialog.getByLabel('Name').fill('Sample script');
+  await dialog.getByRole('checkbox').first().check();
+  await dialog.locator('dialog').getByRole('button', { name: 'Create token' }).click();
+  const secret = dialog.locator('[data-secret]');
+  await expect(secret).toBeVisible();
+  await expect(bar(page)).toHaveCount(0);
+
+  const held = async (how: string, go: () => Promise<unknown>) => {
+    await go();
+    await expect(bar(page), how).toContainText('Copy the new token first');
+    await expect(secret, how).toBeVisible();
+  };
+  await held('Escape', () => page.keyboard.press('Escape'));
+  await held('the close button', () => close(page));
+  await held('Back', () => page.goBack());
+  if (!phone(page)) {
+    await held('another panel', () => item(page, 'profile').click());
+    await held('a click outside', () => page.mouse.click(5, 5));
+  }
+  await expect(bar(page).getByRole('button')).toHaveText(['Done']);
+  await bar(page).getByRole('button', { name: 'Done' }).click();
+  await expect(secret).toHaveCount(0);
+  await expect(bar(page)).toHaveCount(0);
+  await close(page);
+  await expect(dialog).toHaveCount(0);
+});
+
+test.describe('the last panel', () => {
+  const lastWas = (page: Page, id: string) => page.evaluate((panel) => localStorage.setItem('cseed-settings-panel', panel), id);
+
+  test('one the person doesn’t have is passed over without a word; an address still says why', async ({ page }) => {
+    await members(page);
+    await lastWas(page, 'audit-log');
+    await gear(page);
+    await expect(item(page, 'profile')).toHaveAttribute('aria-current', 'page');
+    await expect(settingsDialog(page).locator('[data-settings-missing]')).toHaveCount(0);
+    await close(page);
+    await page.goto('about:blank');
+    await page.goto('/settings#audit-log');
+    await expect(settingsDialog(page).locator('[data-settings-missing="audit-log"]')).toContainText('needs the Audit log and tokens permission');
+  });
+
+  for (const offered of [true, false]) {
+    test(`Officer calendars waits for the calendar status (offered=${offered})`, async ({ page }) => {
+      test.skip(!ownerLoginAvailable, 'Requires local owner sign-in');
+      await members(page, 'owner');
+      await page.route('**/api/me/calendar', async (route) => {
+        const real = await (await route.fetch()).json();
+        await new Promise((r) => setTimeout(r, 600));
+        await route.fulfill({ json: { ...real, calendarModeAvailable: offered } });
+      });
+      await page.route('**/api/settings/officer-calendars', (route) => route.fulfill({ json: { officers: [] } }));
+      await lastWas(page, 'officer-calendars');
+      const answered = page.waitForResponse('**/api/me/calendar');
+      await gear(page);
+      await answered;
+      await expect(item(page, offered ? 'officer-calendars' : 'profile')).toHaveAttribute('aria-current', 'page');
+      await expect(settingsDialog(page).locator('[data-settings-missing]')).toHaveCount(0);
+      if (offered) expect(await page.evaluate(() => localStorage.getItem('cseed-settings-panel'))).toBe('officer-calendars');
+    });
+  }
+});
+
+test.describe('a Ctrl+K result on the page underneath', () => {
+  const choose = async (page: Page, words: string, href: string) => {
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox', { name: 'Search requests, events and pages' }).fill(words);
+    await page.locator(`[role="option"][data-href^="${href}"]`).first().click();
+  };
+  test('closes Settings first', async ({ page }, info) => {
+    test.skip(info.project.name !== 'desktop', 'Same palette at every size');
+    await devLoginSkipTour(page, 'coordinator');
+    await page.goto('/');
+    await page.goto('/events');
+    await settle(page);
+    await openSettings(page, 'organization');
+    const location = settingsDialog(page).getByLabel('Club location');
+    await location.fill('Somewhere else');
+    await choose(page, 'hack night', '/events');
+    await expect(bar(page)).toContainText('Save or discard these first');
+    await expect(page).toHaveURL(/\/events$/);
+    await bar(page).getByRole('button', { name: 'Discard' }).click();
+    await choose(page, 'hack night', '/events');
+    await expect(settingsDialog(page)).toHaveCount(0);
+    await expect(page.locator('dialog[open]:not([data-settings])').first()).toBeVisible();
+    await expect(page).toHaveURL(/\/events[/?].+/);
+    // The result is one step from the page, with nothing of Settings between them.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/events$/);
+    await expect(settingsDialog(page)).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL((u) => u.pathname === '/');
+  });
+});
+
+test('permissions changed while typing: after Save the panel is checked again', async ({ page }) => {
+  await members(page, 'coordinator');
+  let allowed = true;
+  await page.route((url) => url.pathname === '/api/me', async (route) => {
+    const response = await route.fetch();
+    const real = await response.json();
+    if (allowed) return route.fulfill({ response });
+    real.permissions = real.permissions.filter((p: string) => p !== 'organization_settings');
+    await route.fulfill({ response, json: real, headers: { ...response.headers(), 'x-perm-version': 'without-organization' } });
+  });
+  await page.route('**/api/club/settings', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    await route.fulfill({ json: { ...(await (await page.request.get('/api/club/settings')).json()), ...route.request().postDataJSON() } });
+  });
+  await openSettings(page, 'organization');
+  await settingsDialog(page).getByLabel('Club location').fill('Somewhere else');
+  allowed = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('cseed-permissions')));
+  const notice = settingsDialog(page).locator('[data-permissions-changed]');
+  await expect(notice).toContainText('Save or discard your edits');
+  await expect(settingsPanel(page, 'organization')).toBeVisible();
+  await bar(page).getByRole('button', { name: 'Save' }).click();
+  await expect(settingsPanel(page, 'organization')).toHaveCount(0);
+  await expect(notice).toContainText('Settings now shows what you can use');
+});
+
+test('after a click outside the focus is back on the gear', async ({ page }) => {
+  test.skip(phone(page), 'It covers a phone');
+  await members(page);
+  await page.locator('[data-nav="settings"]').click();
+  await expect(settingsDialog(page)).toBeVisible();
+  await page.mouse.click(5, 5);
+  await expect(settingsDialog(page)).toHaveCount(0);
+  await page.waitForTimeout(100);
+  await expect(page.locator('[data-nav="settings"]')).toBeFocused();
+});
+
+test('opened by an address, reading starts at the panel’s title', async ({ page }) => {
+  await devLoginSkipTour(page, 'officer');
+  await page.goto('/settings#time-zone');
+  const title = settingsDialog(page).locator('#st-title');
+  await expect(title).toBeFocused();
+  expect(await title.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
+});
+
+test('the calendar address has one set of save buttons', async ({ page }) => {
+  await members(page);
+  const puts: unknown[] = [];
+  await page.route('**/api/me/calendar', async (route) => {
+    const real = await (await route.fetch({ method: 'GET' })).json();
+    if (route.request().method() !== 'PUT') return route.fulfill({ json: real });
+    const body = route.request().postDataJSON();
+    puts.push(body);
+    await route.fulfill({ json: { ...real, ...body, effectiveEmail: body.calendarEmail } });
+  });
+  const panel = await openSettings(page, 'calendar');
+  await panel.getByRole('button', { name: 'Use a different address' }).click();
+  // Nothing typed yet: only a way back.
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+  await panel.getByRole('button', { name: 'Use a different address' }).click();
+  await panel.getByLabel('Send invitations to').fill('sample@example.org');
+  await expect(bar(page)).toBeVisible();
+  await expect(panel.getByRole('button', { name: /^(Save|Save address|Cancel|Discard)$/ })).toHaveText(['Discard', 'Save']);
+  await bar(page).getByRole('button', { name: 'Save' }).click();
+  await expect(panel.locator('[data-calendar-effective]')).toContainText('sample@example.org');
+  await expect(bar(page)).toHaveCount(0);
+  await expect(settingsDialog(page).locator('[data-settings-saved]')).toBeVisible();
+  expect(puts).toEqual([{ calendarEmail: 'sample@example.org' }]);
+});
+
+test('an item that joins the list late doesn’t push the open panel’s into the fade', async ({ page }) => {
+  test.skip(phone(page) || !ownerLoginAvailable, 'The list is its own screen on a phone; requires local owner sign-in');
+  await members(page, 'owner');
+  let answer = () => {};
+  const asked = new Promise<void>((r) => { answer = r; });
+  await page.route('**/api/me/calendar', async (route) => {
+    const real = await (await route.fetch()).json();
+    await asked;
+    await route.fulfill({ json: { ...real, calendarModeAvailable: true } });
+  });
+  await page.goto('/settings#audit-log');
+  await expect(item(page, 'audit-log')).toBeVisible();
+  await expect(item(page, 'officer-calendars')).toHaveCount(0);
+  answer();
+  await expect(item(page, 'officer-calendars')).toHaveCount(1);
+  // The fade is the last 40px.
+  const clear = await item(page, 'audit-log').evaluate((el) => el.closest('.st-list')!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom);
+  expect(clear).toBeGreaterThanOrEqual(40);
+});
+
+test('the list shows there is more below, until its end', async ({ page }) => {
+  test.skip(!ownerLoginAvailable, 'Requires local owner sign-in');
+  await members(page, 'owner');
+  await gear(page);
+  const box = settingsDialog(page).locator('.st-list');
+  await expect(box).toHaveAttribute('data-more', '');
+  await box.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect(box).not.toHaveAttribute('data-more');
+  await settingsDialog(page).getByLabel('Search settings').fill('smtp');
+  await expect(box).not.toHaveAttribute('data-more');
+});
