@@ -189,6 +189,18 @@ test('closing the tab with unsaved changes asks in the browser’s own words', a
   await expect(name).toHaveValue('Not saved yet');
 });
 
+test('the first change is guarded before the next paint', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await openNew(page);
+  const asks = await popup(page).getByLabel('Event name').evaluate(async (el: HTMLInputElement) => {
+    el.value = 'N';
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    for (let i = 0; i < 20; i++) await null; // the form renders, and nothing is painted yet
+    return !dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  });
+  expect(asks).toBe(true);
+});
+
 test('typing a change and undoing it leaves nothing to ask about', async ({ page }) => {
   await devLogin(page, 'coordinator');
   await page.goto('/events?edit=event-hack-night');

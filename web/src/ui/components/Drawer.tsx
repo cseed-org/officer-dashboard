@@ -272,7 +272,8 @@ export function Drawer({
     }),
     [tools],
   );
-  useEffect(() => {
+  // A layout effect: one that waits for a paint leaves the first change unguarded for a moment.
+  useLayoutEffect(() => {
     if (!open || !(guarded || held)) return;
     const onUnload = (e: BeforeUnloadEvent) => {
       if (dirty.current) e.preventDefault();
