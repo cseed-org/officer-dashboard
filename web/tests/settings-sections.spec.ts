@@ -1,4 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openSettings, settingsDialog, settingsPanel } from './settings-helpers';
+
+/**
+ * What Settings shows for someone who may or may not manage the server, with the API answered in
+ * the page: which panels they have, what is asked of the server, and the Backups panel.
+ */
 
 type Access = 'owner' | 'manager' | 'officer';
 
@@ -37,29 +43,42 @@ async function mockSettings(page: Page, access: Access, unfinished = false) {
   return requests;
 }
 
-test('settings starts collapsed and works with keyboard, fragments and narrow screens', async ({ page }) => {
+const listed = (page: Page, id: string) => settingsDialog(page).locator(`.st-list [data-panel="${id}"]`);
+const bar = (page: Page) => settingsDialog(page).locator('[data-settings-bar]');
+const signedInChecks = (requests: string[]) => requests.filter((path) => path === '/api/me').length;
+
+test('on a phone Settings starts at the list and works with the keyboard, addresses and a narrow screen', async ({ page }) => {
   await mockSettings(page, 'owner');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/settings');
-  const teams = page.locator('#teams button');
-  await expect(teams).toContainText('1 team');
-  await expect(page.locator('.settings-toggle[aria-expanded=true]')).toHaveCount(0);
-  await expect(page.locator('#discord button')).toContainText('1 channel message off · 1 of 2 DMs on');
+  const teams = listed(page, 'teams');
+  await expect(teams).toBeVisible();
+  await expect(settingsDialog(page)).toHaveAttribute('data-at', 'list');
   await teams.focus();
   await teams.press('Enter');
-  await expect(page.locator('#teams-panel')).toBeVisible();
-  await teams.press('Space');
-  await expect(teams).toHaveAttribute('aria-expanded', 'false');
+  await expect(settingsPanel(page, 'teams')).toBeVisible();
+  await expect(settingsPanel(page, 'teams')).toContainText('2 people');
+  await page.keyboard.press('Escape');
+  await expect(settingsPanel(page, 'teams')).toBeHidden();
   await expect(teams).toBeFocused();
+  // How many messages are on is said beside each topic.
+  const discord = await openSettings(page, 'discord');
+  await expect(discord.locator('[data-discord-topic="Purchases"] .fold-summary')).toHaveText('0 of 1 on');
+  await discord.getByRole('button', { name: 'Direct messages' }).click();
+  await expect(discord.locator('[data-discord-topic] .fold-summary')).toHaveText('1 of 2 on');
+
+  await page.goto('about:blank');
   await page.goto('/settings#teams');
-  await expect(teams).toHaveAttribute('aria-expanded', 'true');
+  await expect(settingsPanel(page, 'teams')).toBeVisible();
   await page.goto('/setup#drive');
   await expect(page).toHaveURL(/\/settings\/?#drive$/);
   await expect(page.getByRole('heading', { name: 'Google Drive' })).toBeVisible();
-  await expect(page.locator('#advanced button')).toContainText('install step');
-  await expect(page.locator('#discord-connectors')).toBeVisible();
-  for (const button of await page.locator('.settings-toggle').all()) {
-    if (await button.getAttribute('aria-expanded') === 'false') await button.click();
+  await settingsDialog(page).getByRole('button', { name: 'All settings' }).click();
+  await expect(listed(page, 'install-steps')).toContainText('install step');
+  for (const id of await settingsDialog(page).locator('.st-list [data-panel]').evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.panel!))) {
+    const panel = await openSettings(page, id);
+    for (const fold of await panel.locator('.fold-btn').all()) if ((await fold.getAttribute('aria-expanded')) === 'false') await fold.click();
+    expect(await panel.locator('.st-b').evaluate((el) => el.scrollWidth <= el.clientWidth), id).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   }
 });
@@ -69,17 +88,19 @@ for (const access of ['manager', 'officer'] as const) {
     const requests = await mockSettings(page, access);
     await page.goto('/setup');
     await expect(page).toHaveURL(/\/settings\/?#advanced$/);
-    await expect(page.locator('#advanced button')).toHaveAttribute('aria-expanded', 'true');
-    if (access === 'manager') await expect(page.locator('#install-steps')).toBeVisible();
-    else {
-      await expect(page.locator('#install-steps')).toHaveCount(0);
+    if (access === 'manager') {
+      await expect(settingsPanel(page, 'connections').locator('#discord-connectors')).toBeVisible();
+      await openSettings(page, 'install-steps');
+      await expect(page.locator('[data-install-steps]')).toBeVisible();
+    } else {
+      // Nothing of the server's is theirs; the old page left them the tour and the intro.
+      await expect(settingsPanel(page, 'tour')).toBeVisible();
+      for (const id of ['connections', 'google-accounts', 'backups', 'install-steps', 'discord', 'luma', 'teams']) await expect(listed(page, id)).toHaveCount(0);
       expect(requests).not.toContain('/api/setup/status');
       expect(requests).not.toContain('/api/settings/backups');
       expect(requests).not.toContain('/api/settings/discord-messages');
-      await expect(page.getByRole('region', { name: 'Discord', exact: true })).toHaveCount(0);
-      await expect(page.getByLabel('Cloudflare D1 backups')).toHaveCount(0);
     }
-    await expect(page.locator('#connections, [data-nav="setup"]')).toHaveCount(0);
+    await expect(page.locator('[data-nav="setup"]')).toHaveCount(0);
     expect(requests).not.toContain('/api/settings/connections');
   });
 }
@@ -87,15 +108,16 @@ for (const access of ['manager', 'officer'] as const) {
 test('an unfinished install can reach the checks and return to its wizard', async ({ page }) => {
   await mockSettings(page, 'owner', true);
   await page.goto('/setup#install-steps');
-  await expect(page.locator('#install-steps')).toBeVisible();
+  await expect(page.locator('[data-install-steps]')).toBeVisible();
   await expect(page.locator('[data-org-setup-unfinished] a')).toHaveAttribute('href', '/org-setup');
-  await expect(page.locator('#profile')).toHaveCount(0);
+  await expect(listed(page, 'profile')).toHaveCount(0);
 });
 
 test('a connection manager can retry and save backup schedules without changing the configured UTC hour', async ({ page }) => {
   await mockSettings(page, 'manager');
   let saved = { d1Schedule: 'daily', d1UtcHour: 17, driveSchedule: 'monthly' };
   let rejectSave = true;
+  let reads = 0;
   await page.route('**/api/settings/backups', async route => {
     if (route.request().method() === 'PUT') {
       const body = route.request().postDataJSON();
@@ -106,18 +128,19 @@ test('a connection manager can retry and save backup schedules without changing 
         return;
       }
       saved = { ...saved, ...body };
-    }
+    } else reads++;
     await route.fulfill({ json: saved });
   });
   await page.goto('/settings#backups');
   const d1 = page.getByLabel('Cloudflare D1 backups');
   const drive = page.getByLabel('Google Drive copies');
-  const save = page.getByRole('button', { name: 'Save backup schedule' });
+  const save = bar(page).getByRole('button', { name: 'Save' });
   await expect(d1).toHaveValue('daily');
   await expect(drive).toHaveValue('monthly');
-  await expect(save).toBeDisabled();
+  // Nothing changed, nothing to save.
+  await expect(bar(page)).toHaveCount(0);
   await expect(d1).toHaveAccessibleDescription(/24 hours/);
-  await expect(page.locator('#backups').locator('xpath=ancestor::section[1]')).toContainText('2026-12-02 03:00 UTC');
+  await expect(page.locator('[data-last-backup]')).toContainText('2026-12-02 03:00 UTC');
   await d1.selectOption('hourly');
   await expect(d1).toHaveAccessibleDescription(/1 hour of changes/);
   await drive.selectOption('off');
@@ -126,70 +149,65 @@ test('a connection manager can retry and save backup schedules without changing 
   await expect(d1).toHaveAccessibleDescription(/6 hours/);
   await drive.selectOption('weekly');
   await save.click();
-  await expect(save.locator('xpath=ancestor::form').getByRole('alert')).toBeVisible();
-  await expect(page.locator('#advanced button')).toContainText('D1 backups daily');
+  await expect(page.locator('[data-backups]').getByRole('alert')).toBeVisible();
+  await expect(bar(page)).toBeVisible();
+  expect(saved.d1Schedule).toBe('daily');
   await save.click();
-  await expect(page.getByText('Backup schedule saved.')).toBeVisible();
-  await expect(save).toBeDisabled();
-  await expect(page.locator('#advanced button')).toContainText('D1 backups every 6 hours');
+  await expect(settingsDialog(page).locator('[data-settings-saved]')).toHaveText('Saved');
+  await expect(bar(page)).toHaveCount(0);
+  expect(saved).toEqual({ d1Schedule: '6h', d1UtcHour: 17, driveSchedule: 'weekly' });
   await page.reload();
   await expect(d1).toHaveValue('6h');
   await expect(drive).toHaveValue('weekly');
+  expect(reads).toBe(2);
 });
 
-test('every section is a named region and sign-out shows without expanding anything', async ({ page }) => {
+test('the pop-up, its groups and its panel are named, and sign-out is always in the list', async ({ page }) => {
   await mockSettings(page, 'officer');
   await page.goto('/settings');
-  await expect(page.locator('.settings-toggle[aria-expanded=true]')).toHaveCount(0);
-  for (const name of ['Your profile', 'Appearance', 'Time zone', 'Organization', 'Teams', 'Club links', 'Calendar', 'Connected agents', 'Advanced']) {
-    // Named by the title alone: the summary and any badge stay out of the region's name.
+  await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible();
+  const list = settingsDialog(page).getByRole('navigation', { name: 'Settings', exact: true });
+  if ((await settingsDialog(page).getAttribute('data-at')) === 'panel' && page.viewportSize()!.width < 768) await settingsDialog(page).getByRole('button', { name: 'All settings' }).click();
+  for (const name of ['My account', 'Appearance', 'Notifications']) await expect(list.getByRole('list', { name, exact: true })).toBeVisible();
+  for (const name of ['Organization', 'Admin']) await expect(list.getByRole('list', { name, exact: true })).toHaveCount(0);
+  for (const name of ['Profile', 'Time zone', 'Connected agents', 'Tour and intro', 'Theme and spacing', 'Calendar invitations']) {
+    // Named by the title alone: any count stays out of the region's name.
+    const panel = await openSettings(page, (await list.getByRole('button', { name, exact: true }).getAttribute('data-panel'))!);
     await expect(page.getByRole('region', { name, exact: true })).toBeVisible();
+    await expect(panel.getByRole('heading', { name, exact: true, level: 2 })).toBeVisible();
   }
-  for (const section of await page.locator('section.settings-section').all()) {
-    const labelledBy = await section.getAttribute('aria-labelledby');
-    expect(labelledBy).toBeTruthy();
-    await expect(section.locator(`h2 #${labelledBy}`)).toHaveCount(1);
-  }
-  // A summary that failed to load is flagged like the other sections.
-  await expect(page.locator('#calendar .badge--attention')).toHaveText('Calendar settings unavailable');
+  // A panel that failed to load says so, with a way to try again.
+  const calendar = settingsPanel(page, 'calendar');
+  await expect(calendar.locator('.st-b').getByRole('button', { name: /try again/i })).toBeVisible();
+  if (page.viewportSize()!.width < 768) await settingsDialog(page).getByRole('button', { name: 'All settings' }).click();
   const signOut = page.locator('[data-sign-out]');
   await expect(signOut).toBeVisible();
   await expect(signOut).toHaveText('Sign out');
-  await expect(signOut.locator('xpath=ancestor::section')).toHaveCount(0);
   await expect(signOut.locator('xpath=ancestor::form')).toHaveAttribute('action', '/auth/logout');
 });
 
-test('a section body mounts the first time it opens and keeps deep links working', async ({ page }) => {
+test('a panel asks the server only once it is opened, and an address in the page opens another', async ({ page }) => {
   const requests = await mockSettings(page, 'owner');
-  await page.goto('/settings');
-  const advanced = page.locator('#advanced button');
-  // The collapsed summaries come from their own requests: no section body is mounted yet.
-  await expect(page.locator('#teams button')).toContainText('1 team');
-  await expect(advanced).toContainText('install step');
-  await expect(page.locator('#teams-panel > *, #advanced-panel > *')).toHaveCount(0);
+  await page.goto('/settings#profile');
+  await expect(settingsPanel(page, 'profile')).toBeVisible();
+  await expect(listed(page, 'install-steps')).toContainText('install step');
   expect(requests).not.toContain('/api/settings/connections');
   expect(requests).not.toContain('/api/settings/drive/status');
-  await advanced.click();
-  await expect(page.locator('#install-steps')).toBeVisible();
+  expect(requests).not.toContain('/api/settings/backups');
+  await openSettings(page, 'connections');
   await expect.poll(() => requests.includes('/api/settings/connections')).toBe(true);
+  await openSettings(page, 'google-accounts');
   await expect.poll(() => requests.includes('/api/settings/drive/status')).toBe(true);
-  // Closing keeps what was mounted; an in-page link reopens the section at its target.
-  await advanced.click();
-  await expect(page.locator('#advanced-panel')).toBeHidden();
-  await expect(page.locator('#install-steps')).toHaveCount(1);
   await page.evaluate(() => { location.hash = 'install-steps'; });
-  await expect(advanced).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.locator('#install-steps')).toBeInViewport();
+  await expect(settingsPanel(page, 'install-steps').locator('[data-install-steps]')).toBeInViewport();
 });
 
-test('the Advanced summary and the backup form use plain words, the daily hour and a Drive warning', async ({ page }) => {
+test('the backup form uses plain words, the daily hour and a Drive warning', async ({ page }) => {
   await mockSettings(page, 'owner');
   await page.goto('/settings#backups');
-  const advanced = page.locator('#advanced button');
-  await expect(advanced).toContainText('Drive not set up');
-  await expect(advanced).toContainText('D1 backups daily');
-  await expect(advanced).toContainText('Drive copies monthly');
-  await expect(advanced).not.toContainText('missing');
+  const panel = settingsPanel(page, 'backups');
+  await expect(page.getByLabel('Google Drive copies')).toHaveValue('monthly');
+  await expect(panel).not.toContainText('missing');
   const d1 = page.getByLabel('Cloudflare D1 backups');
   await expect(d1.locator('option[value=daily]')).toHaveText('Daily at 17:00 UTC');
   await expect(d1).toHaveAccessibleDescription(/daily backup runs at 17:00 UTC/);
@@ -211,46 +229,34 @@ test('a backup schedule that fails to load offers a retry', async ({ page }) => 
   });
   await page.goto('/settings#backups');
   await expect(page.getByLabel('Cloudflare D1 backups')).toHaveCount(0);
-  const retry = page.locator('#backups').locator('xpath=ancestor::section[1]').getByRole('button', { name: 'try again' });
+  const retry = page.locator('[data-backups]').getByRole('button', { name: 'try again' });
   await expect(retry).toBeVisible();
   failing = false;
   await retry.click();
   await expect(page.getByLabel('Cloudflare D1 backups')).toHaveValue('hourly');
   await expect(page.getByLabel('Google Drive copies')).toHaveValue('off');
-  await expect(page.locator('#advanced button')).toContainText('D1 backups hourly · Drive copies off');
 });
 
-test('the club links count reads in the singular for one link', async ({ page }) => {
-  await mockSettings(page, 'officer');
-  await page.route('**/api/club/settings', (route) =>
-    route.fulfill({ json: { orgName: 'Sample club', clubTimezone: 'UTC', location: 'Seattle', websiteUrl: 'https://example.org', notionUrl: '', driveUrl: '' } }));
-  await page.goto('/settings');
-  await expect(page.locator('#club-links .settings-summary')).toHaveText('1 club link');
-});
-
-test('during organization setup the owner keeps Advanced open and is not sent away', async ({ page }) => {
+test('during organization setup the owner keeps the server panels and is not sent away', async ({ page }) => {
   const requests = await mockSettings(page, 'owner', true);
-  await page.goto('/settings#advanced');
-  await expect(page.getByRole('region', { name: /^Advanced/ })).toBeVisible();
-  // Pinned open: no toggle that could close it and drop the fragment.
-  await expect(page.locator('.settings-toggle')).toHaveCount(1);
-  await expect(page.locator('#advanced button, #advanced [aria-expanded]')).toHaveCount(0);
-  await expect(page.locator('#advanced-panel')).toBeVisible();
-  await expect(page.locator('#install-steps')).toBeVisible();
+  await page.goto('/settings#install-steps');
+  await expect(page.locator('[data-install-steps]')).toBeVisible();
   await expect(page.locator('[data-org-setup-unfinished] a')).toHaveAttribute('href', '/org-setup');
+  const ids = () => settingsDialog(page).locator('.st-list [data-panel]').evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.panel));
+  expect(await ids()).toEqual(['sign-in-list', 'connections', 'google-accounts', 'backups', 'install-steps']);
   // The periodic session check runs again and leaves the owner here.
-  const meCalls = () => requests.filter((path) => path === '/api/me').length;
-  const before = meCalls();
+  const before = signedInChecks(requests);
   await page.evaluate(() => window.dispatchEvent(new Event('cseed-permissions')));
-  await expect.poll(meCalls).toBeGreaterThan(before);
+  await expect.poll(() => signedInChecks(requests)).toBeGreaterThan(before);
   await page.waitForTimeout(500);
-  await expect(page).toHaveURL(/\/settings\/?#advanced$/);
-  await expect(page.locator('#install-steps')).toBeVisible();
-  // Any other Settings address shows the same pinned Advanced; other pages go back to the wizard.
+  await expect(page).toHaveURL(/\/settings\/?#install-steps$/);
+  await expect(page.locator('[data-install-steps]')).toBeVisible();
+  // Any other Settings address opens one of the same panels; other pages go back to the wizard.
   await page.goto('about:blank');
   await page.goto('/settings#teams');
-  await expect(page.locator('#install-steps')).toBeVisible();
-  await expect(page.locator('#teams')).toHaveCount(0);
+  await expect(page.locator('[data-org-setup-unfinished]')).toBeVisible();
+  expect(await ids()).toEqual(['sign-in-list', 'connections', 'google-accounts', 'backups', 'install-steps']);
+  await expect(settingsPanel(page, 'teams')).toHaveCount(0);
   await page.goto('/officers');
   await expect(page).toHaveURL(/\/org-setup/);
 });
@@ -259,56 +265,53 @@ for (const query of ['drive=connected', 'orgGoogle=connected']) {
   test(`during organization setup the owner stays on Settings after the ${query.split('=')[0]} sign-in returns`, async ({ page }) => {
     const requests = await mockSettings(page, 'owner', true);
     await page.goto('/settings?' + query);
-    await expect(page.locator('#install-steps')).toBeVisible();
+    await expect(settingsPanel(page, 'google-accounts')).toBeVisible();
     // The panel drops the query, leaving plain /settings.
     await expect(page).toHaveURL(/\/settings\/?(#[\w-]*)?$/);
     expect(new URL(page.url()).search).toBe('');
-    const meCalls = () => requests.filter((path) => path === '/api/me').length;
-    const before = meCalls();
+    const before = signedInChecks(requests);
     await page.evaluate(() => window.dispatchEvent(new Event('cseed-permissions')));
-    await expect.poll(meCalls).toBeGreaterThan(before);
+    await expect.poll(() => signedInChecks(requests)).toBeGreaterThan(before);
     await page.waitForTimeout(500);
     await expect(page).toHaveURL(/\/settings/);
-    await expect(page.locator('#install-steps')).toBeVisible();
+    await expect(settingsPanel(page, 'google-accounts')).toBeVisible();
   });
 }
 
 test('the unfinished-setup notice is for the owner only', async ({ page }) => {
   await mockSettings(page, 'manager', true);
   await page.goto('/settings#install-steps');
-  await expect(page.locator('#install-steps')).toBeVisible();
+  await expect(page.locator('[data-install-steps]')).toBeVisible();
   await expect(page.locator('[data-org-setup-unfinished]')).toHaveCount(0);
 });
 
-test('the five Advanced sections use h3 under its h2', async ({ page }) => {
+test('headings go down one level at a time in every server panel', async ({ page }) => {
   await mockSettings(page, 'owner');
-  await page.goto('/settings#install-steps');
-  await expect(page.locator('#install-steps')).toBeVisible();
-  for (const id of ['backups', 'discord-connectors', 'google-connectors', 'cloudflare-connectors', 'install-steps']) {
-    await expect(page.locator(`h3#${id}`)).toHaveCount(1);
+  await page.goto('/settings#connections');
+  for (const id of ['discord-connectors', 'google-connectors', 'cloudflare-connectors']) await expect(page.locator(`h3#${id}`)).toHaveCount(1);
+  for (const id of ['connections', 'google-accounts', 'backups', 'install-steps']) {
+    const panel = await openSettings(page, id);
+    await expect(panel.locator('[aria-busy="true"]')).toHaveCount(0);
+    if (id === 'google-accounts') for (const part of ['drive', 'org-calendar']) await expect(panel.locator(`h3#${part}`)).toHaveCount(1);
+    // Dialogs (drawers) start their own outline; the panel's title is its only h2.
+    const levels = await panel.evaluate((el) =>
+      [...el.querySelectorAll('h2, h3, h4, h5, h6')].filter((h) => h.closest('dialog') === el.closest('dialog')).map((h) => Number(h.tagName[1])));
+    expect(levels[0]).toBe(2);
+    expect(levels.filter((n) => n === 2)).toHaveLength(1);
+    for (let i = 1; i < levels.length; i++) expect(levels[i]! - levels[i - 1]!, `${id}: ${levels.join(',')}`).toBeLessThanOrEqual(1);
   }
-  // Drive and the organization calendar are controls inside Google connectors.
-  for (const id of ['drive', 'org-calendar']) await expect(page.locator(`[data-advanced-group="google-connectors"] h4#${id}`)).toHaveCount(1);
-  // Dialogs (drawers) start their own outline; nothing else in Advanced is an h2.
-  expect(await page.locator('#advanced-panel h2').evaluateAll((hs) => hs.filter((h) => !h.closest('dialog')).length)).toBe(0);
 });
 
-test('a link keeps open sections open and a fragment wins over a Google sign-in return', async ({ page }) => {
+test('a link in a panel opens the panel it names, and a fragment wins over a Google sign-in return', async ({ page }) => {
   await mockSettings(page, 'owner');
-  await page.goto('/settings?google=connected#advanced');
-  const advanced = page.locator('#advanced button');
-  const calendar = page.locator('#calendar button');
-  const teams = page.locator('#teams button');
-  await expect(advanced).toHaveAttribute('aria-expanded', 'true');
-  await expect(calendar).toHaveAttribute('aria-expanded', 'false');
-  await teams.click();
+  await page.goto('/settings?google=connected#backups');
+  await expect(settingsPanel(page, 'backups')).toBeVisible();
+  await expect(settingsPanel(page, 'calendar')).toHaveCount(0);
   await page.locator('[data-backup-drive-missing] a').click();
   await expect(page).toHaveURL(/#drive$/);
-  await expect(advanced).toHaveAttribute('aria-expanded', 'true');
-  await expect(teams).toHaveAttribute('aria-expanded', 'true');
-  await expect(calendar).toHaveAttribute('aria-expanded', 'false');
+  await expect(settingsPanel(page, 'google-accounts').locator('#drive')).toBeInViewport();
   await page.goto('/settings?reload=1#discord-webhook');
-  await expect(advanced).toHaveAttribute('aria-expanded', 'true');
+  await expect(settingsPanel(page, 'connections')).toBeVisible();
 });
 
 test('a backup schedule save refreshes the install status', async ({ page }) => {
@@ -318,8 +321,8 @@ test('a backup schedule save refreshes the install status', async ({ page }) => 
   await page.goto('/settings#backups');
   await page.getByLabel('Cloudflare D1 backups').selectOption('hourly');
   const before = requests.filter((path) => path === '/api/setup/status').length;
-  await page.getByRole('button', { name: 'Save backup schedule' }).click();
-  await expect(page.getByText('Backup schedule saved.')).toBeVisible();
+  await bar(page).getByRole('button', { name: 'Save' }).click();
+  await expect(settingsDialog(page).locator('[data-settings-saved]')).toBeVisible();
   await expect.poll(() => requests.filter((path) => path === '/api/setup/status').length).toBeGreaterThan(before);
 });
 
@@ -331,10 +334,11 @@ test('a Drive that needs attention is not reported as missing', async ({ page })
   await expect(page.locator('[data-backup-drive-missing]')).toContainText('Google Drive needs attention');
 });
 
-test('an Advanced link tells someone without Manage connections why it shows nothing more', async ({ page }) => {
+test('a link to a server panel tells someone without Manage connections why it isn’t there', async ({ page }) => {
   await mockSettings(page, 'officer');
   await page.goto('/setup#org-calendar');
-  await expect(page.locator('[data-advanced-needs-permission]')).toContainText('require Manage connections');
+  await expect(page.locator('[data-settings-missing]')).toContainText('needs the Manage connections permission');
   await page.goto('/settings?reload=1#advanced');
-  await expect(page.locator('[data-advanced-needs-permission]')).toHaveCount(0);
+  await expect(settingsPanel(page, 'tour')).toBeVisible();
+  await expect(page.locator('[data-settings-missing]')).toHaveCount(0);
 });

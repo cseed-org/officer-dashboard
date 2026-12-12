@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { devLogin, devSignIn, openDialog, ownerLoginAvailable, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { openSection, openSettings, settingsDialog } from './settings-helpers';
 import { columnOverflow, expectStep, ORG, OWNER_EMAIL, restoreInstall, type ClubBefore } from './org-setup-helpers';
 
 /**
@@ -193,8 +194,8 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       await expect(page.locator('[data-install-steps]')).toBeVisible();
       await expect(page.locator('[data-sign-in-list="off"]')).toContainText('isn’t managing the Cloudflare sign-in list');
       await expect(next(page)).toHaveText('Finish setup');
-      // Before Finish the owner can open Advanced settings from here, and the checklist reads in sentence case.
-      await expect(page.locator('[data-org-setup-link]')).toHaveAttribute('href', '/settings#advanced');
+      // Before Finish the owner can open the install steps in Settings from here, and the checklist reads in sentence case.
+      await expect(page.locator('[data-org-setup-link]')).toHaveAttribute('href', '/settings#install-steps');
       await expect(page.locator('[data-install-steps] [role=status]').first()).toHaveText(/^(Looks done|To do|Not known here|Off)$/);
       expect(await columnOverflow(page)).toEqual([]);
       await shot('4-review');
@@ -307,15 +308,17 @@ for (const theme of process.env.SHOTS ? THEMES : (['light'] as const)) {
       // asks where its people and invites go.
       await page.goto('/settings#teams');
       await settle(page);
+      await openSettings(page, 'organization');
       await expect(page.locator('#club-org-name')).toHaveValue(ORG);
+      await openSettings(page, 'teams');
       const panel = page.locator('[data-teams]');
+      await openSection(page, TEAM_RENAMED);
       await panel.getByRole('button', { name: `Remove ${TEAM_RENAMED}` }).click();
       await panel.locator('[data-team-remove-confirm]').click();
       await expect(panel.getByText(`${TEAM_RENAMED} still has 1 invite.`, { exact: false })).toBeVisible();
       await panel.getByLabel('Move them to').selectOption({ label: 'Operations' });
-      await page.locator('#teams').scrollIntoViewIfNeeded();
       expect(await columnOverflow(page)).toEqual([]);
-      if (process.env.SHOTS) await page.locator('section[aria-labelledby="teams"]').screenshot({ path: `tmp/shots/org-setup-${info.project.name}-${theme}-6-settings-teams.png` });
+      if (process.env.SHOTS) await settingsDialog(page).screenshot({ path: `tmp/shots/org-setup-${info.project.name}-${theme}-6-settings-teams.png` });
       await panel.locator('[data-team-remove-confirm]').click();
       await expect(panel.locator('[data-teams-note]')).toHaveText(`Removed ${TEAM_RENAMED}. Its events, and anyone with no other team, moved to Operations.`);
       await expect(panel.locator(`[data-team="${TEAM_RENAMED}"]`)).toHaveCount(0);
@@ -353,17 +356,22 @@ test('an owner who leaves at any step lands back on it in a new browser, with ev
       await expectStepLoaded(p, 'Organization');
       await expect(p.locator('#org-orgName')).toHaveValue('');
     });
-    // With setup unfinished the owner can still sign out, and still reach Advanced settings
+    // With setup unfinished the owner can still sign out, and still reach what setup needs
     // (Connections, install steps), which says so and links back. Other pages return to setup.
     await page.goto('/setup#connections');
     await settle(page);
-    await expect(page).toHaveURL(/\/settings#discord-connectors$/);
+    await expect(page).toHaveURL(/\/settings#connections$/);
     await expect(page.locator('[data-connection]')).toHaveCount(4);
+    await openSettings(page, 'install-steps');
     await expect(page.locator('[data-install-steps]')).toBeVisible();
     await page.locator('[data-org-setup-unfinished] a').click();
     await expect(page).toHaveURL(/\/org-setup/);
     await settle(page);
-    for (const path of ['/', '/settings', '/officers', '/onboarding']) {
+    // Settings itself stays open to the owner, with only what setup needs and the same link back.
+    await page.goto('/settings');
+    await expect(page.locator('[data-org-setup-unfinished] a')).toBeVisible();
+    await expect(settingsDialog(page).locator('.st-list [data-panel]')).toHaveCount(5);
+    for (const path of ['/', '/officers', '/onboarding']) {
       await page.goto(path);
       await expect(page, path).toHaveURL(/\/org-setup/);
     }
@@ -457,10 +465,14 @@ test('officers and directors are not sent to organization setup and cannot manag
   await expect(page).toHaveURL(/\/$/);
   await page.goto('/settings');
   await settle(page);
-  await expect(page.locator('#organization button')).toBeVisible();
-  await page.locator('#teams button').click();
-  // Everyone reads the teams and their permissions; only Manage teams adds, renames or removes them.
-  await expect(page.locator('[data-teams]')).toBeVisible();
+  // Club details needs Organization settings and Teams needs Manage teams: neither is listed, nor opens by its address.
+  for (const id of ['organization', 'teams']) await expect(settingsDialog(page).locator(`.st-list [data-panel="${id}"]`)).toHaveCount(0);
+  await page.goto('/settings#organization');
+  await expect(settingsDialog(page).locator('[data-settings-missing="organization"]')).toBeVisible();
+  // An old Teams address shows them the teams they are on, in their profile.
+  await page.goto('/settings#teams');
+  await expect(settingsDialog(page).locator('[data-settings-panel="profile"] #profile-teams')).toBeVisible();
+  await expect(page.locator('[data-teams]')).toHaveCount(0);
   await expect(page.locator('[data-team-add], [data-teams] button[aria-label^="Rename "]')).toHaveCount(0);
   for (const as of ['officer', 'coordinator'] as const) {
     await devLogin(page, as);

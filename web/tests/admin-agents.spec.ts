@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { test, expect, request } from '@playwright/test';
+import { openSettings } from './settings-helpers';
 import { devSignIn, overflow, useTheme, ownerLoginAvailable } from './helpers';
 
 async function connect(baseURL: string, name: string) {
@@ -34,12 +35,12 @@ for (const theme of ['light', 'dark'] as const) {
     await devSignIn(page, { as: 'officer' }, '/settings#agents');
     await expect(page.getByRole('heading', { name: 'Your agents', exact: true })).toBeVisible();
     await expect(page.locator('[data-agents-list]')).toContainText(name);
-    await expect(page.locator('[data-admin-agents]')).toHaveCount(0);
+    await expect(page.locator('[data-admin-agents], .st-list [data-panel="connections"]')).toHaveCount(0);
 
-    await devSignIn(page, { as: 'owner' }, '/settings#agents');
+    await devSignIn(page, { as: 'owner' }, '/settings#connections');
     const all = page.locator('[data-admin-agents]');
-    await expect(all.getByRole('heading', { name: 'All agent connections' })).toBeVisible();
-    const row = all.getByRole('row').filter({ hasText: name });
+    await expect(all.getByRole('heading', { name: 'Agents officers connected' })).toBeVisible();
+    const row = all.getByRole('listitem').filter({ hasText: name });
     await expect(row).toContainText('Priya Shah');
     await expect(row).toContainText('dashboard');
     expect(await overflow(page)).toEqual([]);
@@ -64,7 +65,7 @@ for (const theme of ['light', 'dark'] as const) {
     await row.getByRole('button', { name: /Revoke/ }).click();
     await expect(row).toHaveCount(0);
     await expect(all.getByRole('status')).toContainText('was revoked');
-    await page.goto('/officers?tab=audit');
+    await openSettings(page, 'audit-log');
     const audit = page.locator('.audit-row').filter({ hasText: `revoked agent ${name} for Priya Shah` });
     await expect(audit).toHaveCount(1);
     await expect(audit).toContainText('Sam Rivera');

@@ -13,7 +13,7 @@ for (const width of [1440, 390]) for (const theme of ['light', 'dark'] as const)
     await useTheme(page, theme);
     await mockAdvanced(page, 'owner');
     await page.goto('/settings#drive');
-    const panel = page.locator('[data-drive-panel]').locator('..');
+    const panel = page.locator('[data-drive-panel]');
     await expect(panel.locator('[data-google-redirect] code')).toHaveText('https://officers.cseed.co/auth/drive-google/callback');
     await panel.scrollIntoViewIfNeeded();
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);

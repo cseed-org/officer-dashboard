@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { devLogin, devLoginOwner, openDialog, overflow, ownerLoginAvailable, settle, watchErrors } from './helpers';
+import { devLogin, devLoginOwner, overflow, ownerLoginAvailable, settle, watchErrors } from './helpers';
 
 /** Admin flows (adopted from the integration QA run). Each run adds an officer and a revoked token. */
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'creates records; one viewport is enough'));
@@ -10,12 +10,12 @@ test('admin: add an officer in the drawer, deactivate and reactivate them', asyn
   // The owner sees the full menu (co-owner first); keyed test servers use the coordinator.
   if (ownerLoginAvailable) await devLoginOwner(page);
   else await devLogin(page, 'coordinator');
-  await page.goto('/officers?tab=access');
+  await page.goto('/settings#accounts');
   await settle(page);
   await expect(page.locator('[data-officer-count]')).toContainText(/active officers?/);
 
   await page.locator('[data-admin-create]').click();
-  const drawer = openDialog(page);
+  const drawer = page.locator('#add-officer[open]');
   await expect(drawer.getByRole('heading', { name: 'add an officer' })).toBeVisible();
   const name = `agent-e2e officer ${stamp()}`;
   const discordId = `9${Date.now()}${Math.floor(1000 + Math.random() * 9000)}`; // 18 digits
@@ -23,7 +23,7 @@ test('admin: add an officer in the drawer, deactivate and reactivate them', asyn
   await drawer.getByRole('button', { name: 'add officer' }).click();
   await expect(drawer.getByLabel('Discord user id')).toBeFocused();
   await drawer.getByLabel('Discord user id').fill(discordId);
-  await drawer.getByLabel('name', { exact: true }).fill(name);
+  await drawer.getByLabel('Name', { exact: true }).fill(name);
   // A team is required: the new account goes through setup like an invitee.
   await drawer.getByRole('button', { name: 'add officer' }).click();
   await expect(drawer.locator('#au-subteam input[type=checkbox]').first()).toBeFocused();
@@ -34,11 +34,11 @@ test('admin: add an officer in the drawer, deactivate and reactivate them', asyn
   const heights = await drawer.locator('.input').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)));
   expect(new Set(heights)).toEqual(new Set([36]));
   await drawer.getByRole('button', { name: 'add officer' }).click();
-  await expect(openDialog(page)).toHaveCount(0);
+  await expect(drawer).toHaveCount(0);
   await expect(page.getByText(`${name} can now sign in with Discord.`)).toBeVisible();
 
-  const row = page.locator(`tr[data-officer="${name}"]`);
-  await expect(page.getByRole('columnheader', { name: 'Role', exact: true })).toHaveCount(0);
+  const row = page.locator(`li[data-officer="${name}"]`);
+  await expect(row).toBeVisible();
 
   // Deactivate from the ⋯ menu (keyboard), then it is hidden until "show deactivated".
   await row.getByRole('button', { name: `Actions for ${name}` }).click();
@@ -59,28 +59,27 @@ test('admin: add an officer in the drawer, deactivate and reactivate them', asyn
   expect(errors).toEqual([]);
 });
 
-test('admin: create a service token in the drawer, see the secret once, revoke it from the menu', async ({ page }) => {
+test('admin: create a service token in the drawer, see the secret once, revoke it from its row', async ({ page }) => {
   const errors = watchErrors(page);
   await devLogin(page, 'coordinator');
-  await page.goto('/officers?tab=tokens');
+  await page.goto('/settings#service-tokens');
   await settle(page);
   await page.locator('[data-admin-create]').click();
-  const drawer = openDialog(page);
+  const drawer = page.locator('#create-token[open]');
   const name = `agent-e2e token ${stamp()}`;
-  await drawer.getByLabel('name', { exact: true }).fill(name);
+  await drawer.getByLabel('Name', { exact: true }).fill(name);
   await drawer.getByRole('checkbox', { name: /ingest:luma/ }).check();
   await drawer.getByRole('button', { name: 'create token' }).click();
-  await expect(openDialog(page)).toHaveCount(0);
+  await expect(drawer).toHaveCount(0);
   const secret = page.locator('[data-secret]');
   await expect(secret).toBeVisible();
   expect(((await secret.textContent()) ?? '').trim().length).toBeGreaterThan(20);
   await expect(page.getByRole('heading', { name: `copy “${name}” now` })).toBeFocused();
-  const row = page.locator(`tr[data-token="${name}"]`);
+  const row = page.locator(`li[data-token="${name}"]`);
   await expect(row.locator('.dot-label')).toContainText('ingest:luma');
-  await row.getByRole('button', { name: `Actions for ${name}` }).click();
   page.once('dialog', (d) => void d.accept());
-  await page.getByRole('menuitem', { name: 'revoke' }).click();
-  await expect(row.getByText('revoked')).toBeVisible();
+  await row.getByRole('button', { name: `Revoke ${name}` }).click();
+  await expect(row.getByText('Revoked')).toBeVisible();
   // A revoked token's secret leaves the screen.
   await expect(page.locator('[data-secret]')).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -88,7 +87,7 @@ test('admin: create a service token in the drawer, see the secret once, revoke i
 
 test('admin: audit log rows filter by actor, action and date', async ({ page }) => {
   await devLogin(page, 'coordinator');
-  await page.goto('/officers?tab=audit');
+  await page.goto('/settings#audit-log');
   await settle(page);
   const rows = page.locator('.audit-row');
   await expect(rows.first()).toBeVisible();
@@ -98,9 +97,9 @@ test('admin: audit log rows filter by actor, action and date', async ({ page }) 
   const actor = (await page.locator('#audit-actor option').nth(1).textContent())!.trim();
   await page.locator('#audit-actor').selectOption(actor);
   await expect(page.locator('[data-audit-count]')).toContainText(`of ${total} loaded`);
-  for (const t of await rows.locator('strong').allTextContents()) expect(t).toBe(actor);
+  for (const t of await rows.locator('.sl-l > b').allTextContents()) expect(t).toBe(actor);
   await page.locator('#audit-since').fill('2099-01-01');
   await expect(page.getByText('No entries match')).toBeVisible();
-  await page.getByRole('button', { name: 'clear' }).click();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
   await expect(rows).toHaveCount(total);
 });

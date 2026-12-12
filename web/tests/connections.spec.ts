@@ -2,10 +2,11 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { settingsDialog } from './settings-helpers';
 import { devSignIn, ownerLoginAvailable, THEMES, useTheme } from './helpers';
 
 /**
- * Setup › Connections: an owner replaces the Discord bot token, the notification webhook
+ * Settings › Connections: an owner replaces the Discord bot token, the notification webhook
  * and the Google keys. The server saves each as a secret file and never returns one.
  *
  * The first test runs against the real server, which is read-only unless it was started
@@ -22,22 +23,29 @@ const row = (page: Page, name: string) => page.locator(`[data-connection="${name
 
 async function openConnections(page: Page) {
   await devSignIn(page, { as: 'owner' }, '/setup#connections');
-  // The keys are rows of the Discord and Google connector tables in Settings › Advanced.
-  await expect(page.getByRole('heading', { name: 'Discord connectors', exact: true })).toBeVisible();
+  await openRows(page);
+}
+/** The keys are closed sections under Discord and Google in Settings › Connections: open each. */
+async function openRows(page: Page) {
+  await expect(page.getByRole('heading', { name: 'Discord', exact: true })).toBeVisible();
   await expect(page.locator('[data-connection]')).toHaveCount(4);
+  for (const name of ['discord-bot', 'discord-webhook', 'google-oauth', 'google-service-account']) {
+    const toggle = row(page, name).locator('.fold-btn');
+    if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+  }
 }
 
 test('an owner manages a key on the Connections section; other officers cannot', async ({ page }) => {
   test.skip(!ownerLoginAvailable, 'owner dev login requires an unkeyed loopback server');
   await openConnections(page);
   for (const [name, label] of [['discord-bot', 'Discord bot'], ['discord-webhook', 'Discord notifications'], ['google-oauth', 'Google OAuth client'], ['google-service-account', 'Google service account']] as const) {
-    await expect(row(page, name).getByRole('rowheader')).toContainText(label);
+    await expect(row(page, name).locator('.fold-title')).toHaveText(label);
     // Status is a dot plus a written word.
     await expect(row(page, name).locator('[data-connection-state]')).toHaveText(/^(Active|Incomplete|Not set)$/);
     await expect(row(page, name).locator('[data-connection-source]')).toHaveText(/^(Saved in dashboard|Server file|None)$/);
   }
   // The bot and the webhook are rows here, no longer status blocks of their own.
-  await expect(page.getByRole('rowheader').filter({ hasText: 'Discord bot' })).toHaveCount(1);
+  await expect(page.locator('.fold-title').filter({ hasText: 'Discord bot' })).toHaveCount(1);
   await expect(page.locator('[data-managed="discord-login"]')).toBeVisible();
   await expect(page.locator('[data-managed="discord-bot"], [data-managed="discord-webhook"]')).toHaveCount(0);
   // The webhook row says what it does not change, with the host commands.
@@ -92,6 +100,7 @@ test('an owner manages a key on the Connections section; other officers cannot',
       // The secret is nowhere in the page, and no route returns it, now or after a reload.
       expect(await page.content()).not.toContain(CLIENT_SECRET);
       await page.reload();
+      await openRows(page);
       await expect(row(page, 'google-oauth').locator('[data-connection-source]')).toHaveText('Saved in dashboard');
       expect(await page.content()).not.toContain(CLIENT_SECRET);
       for (const path of ['/api/settings/connections', '/api/setup/status', '/api/admin/audit?limit=100']) {
@@ -111,12 +120,12 @@ test('an owner manages a key on the Connections section; other officers cannot',
     }
   }
 
-  // Advanced settings shows the editable key rows to owners only.
-  await page.goto('/settings');
-  await page.locator('#advanced button').click();
+  // Connections shows the editable key rows to owners only.
+  await page.goto('/settings#connections');
   await expect(page.locator('[data-connection]')).toHaveCount(4);
 
-  await devSignIn(page, { as: 'coordinator' }, '/settings');
+  await devSignIn(page, { as: 'coordinator' }, '/settings#connections');
+  await expect(settingsDialog(page).locator('[data-settings-missing="connections"]')).toBeVisible();
   await expect(page.locator('[data-connection], [data-connection-replace]')).toHaveCount(0);
   for (const [method, path] of [['GET', '/api/settings/connections'], ['PUT', '/api/settings/connections/discord-bot'], ['DELETE', '/api/settings/connections/discord-bot'], ['POST', '/api/settings/connections/discord-bot/test']] as const) {
     const res = await page.request.fetch(path, { method, data: method === 'GET' || method === 'DELETE' ? undefined : { values: { token: 'x' } } });
@@ -191,7 +200,7 @@ test('a failed test refuses the save until the owner chooses Save anyway', async
   await expect(bot.locator('[data-connection-form]')).toHaveCount(0);
   expect(bodies).toEqual([{ values: { token } }, { values: { token }, force: true }]);
   expect(await page.content()).not.toContain(token);
-  // Remove asks first, on a row with nothing open under it too (the dialog lives in the Actions cell).
+  // Remove asks first, on a row with nothing open under it too (the dialog lives beside the buttons).
   await bot.locator('[data-connection-remove]').click();
   await expect(page.locator(`#connection-discord-bot-remove[open]`)).toBeVisible();
   await page.locator('#connection-discord-bot-remove').getByRole('button', { name: 'Keep' }).click();
@@ -257,7 +266,7 @@ for (const theme of THEMES) {
     mkdirSync(out, { recursive: true });
     const shot = async (name: string) => {
       await page.locator('#discord-connectors').scrollIntoViewIfNeeded();
-      await page.locator('#advanced-panel').screenshot({ path: resolve(out, `${width}-${theme}-${name}.png`) });
+      await settingsDialog(page).screenshot({ path: resolve(out, `${width}-${theme}-${name}.png`) });
     };
     await useTheme(page, theme);
     await mockConnections(page, {

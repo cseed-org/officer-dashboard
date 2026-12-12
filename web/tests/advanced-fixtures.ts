@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 
 /**
- * A complete Settings › Advanced in the page, for the mocked tests and screenshots: all ten
+ * Everything Settings' server panels read, in the page, for the mocked tests and screenshots: all ten
  * integrations and six install steps a real server reports (server/internal/api/setup.go),
  * the four dashboard-held connections and a configured sign-in list sync.
  */

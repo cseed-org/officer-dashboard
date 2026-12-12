@@ -274,7 +274,8 @@ test('an existing officer sees the intro and intake once, with their details fil
 
 test('start term: officers cannot edit it, admins can', async ({ page }) => {
   await devLogin(page, 'officer');
-  await page.goto('/settings');
+  await page.goto('/settings#profile');
+  await expect(page.locator('[data-profile-form]')).toBeVisible();
   await expect(page.locator('#pf-startTerm')).toHaveCount(0);
   const me = await (await page.request.get('/api/me')).json();
   const own = await page.request.patch(`/api/officers/${me.user.id}`, { data: { startTerm: 'Fall 2020' } });
@@ -305,9 +306,9 @@ test('the tour opens once, can be skipped (Escape too), and replays from Setting
   await page.goto('/?tutorial=onboarding');
   await expect(tour(page)).toHaveCount(0); // seen: the landing doesn't force it again
 
-  // Replay from Settings (the link there goes to ?tutorial=1) …
-  await page.goto('/settings#advanced');
-  await page.getByRole('link', { name: /Replay dashboard tutorial|Replay dashboard tour/ }).click();
+  // Replay from Settings (it goes to ?tutorial=1) …
+  await page.goto('/settings#tour');
+  await page.getByRole('button', { name: /Replay dashboard tutorial|Replay dashboard tour/ }).click();
   await expect(tour(page)).toBeVisible();
   await tour(page).getByRole('button', { name: 'Skip tour' }).click();
   await expect(tour(page)).toHaveCount(0);
