@@ -267,6 +267,13 @@ export function Drawer({
       history.pushState(null, '', here);
       close();
       return true;
+    }, (to, go) => {
+      // A link that keeps what the form's own address says (its record, opened as a page, or a
+      // panel over it) leaves the form where it is.
+      const kept = listUrl(to).searchParams;
+      if (!dirty.current || [...listUrl(new URL(here)).searchParams].every(([k, v]) => kept.get(k) === v)) return false;
+      leave(go);
+      return true;
     });
     addEventListener('beforeunload', onUnload);
     return () => {

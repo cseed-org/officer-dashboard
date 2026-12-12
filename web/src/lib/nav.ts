@@ -11,32 +11,43 @@ const EVT = 'cseed:locationchange';
 /** Back or Forward changed the address, and nothing held the page (holdHistory). */
 const MOVED = 'cseed:historymoved';
 
-let hold: (() => boolean) | null = null;
+interface Hold {
+  stay: () => boolean;
+  link?: (to: URL, go: () => void) => boolean;
+}
+let hold: Hold | null = null;
 /**
  * While a form has unsaved changes: `stay` runs when Back or Forward has left the form's
  * address, before the page follows. It returns true to keep the page as it is (having put the
- * address back). Returns the release.
+ * address back). `link` runs before navigate() follows a link or a search result on this page;
+ * it returns true when it takes over, and calls `go` if the person leaves after all. setParams()
+ * does not ask: that is the page's own code, such as a form moving on once it is saved. Returns
+ * the release.
  */
-export function holdHistory(stay: () => boolean): () => void {
-  hold = stay;
+export function holdHistory(stay: Hold['stay'], link?: Hold['link']): () => void {
+  const mine = { stay, link };
+  hold = mine;
   return () => {
-    if (hold === stay) hold = null;
+    if (hold === mine) hold = null;
   };
 }
 // One listener for the page: popstate reaches window's listeners in the order they were added,
 // so a later one could not stop the earlier ones.
 if (typeof window !== 'undefined') {
   window.addEventListener('popstate', () => {
-    if (!hold?.()) dispatchEvent(new Event(MOVED));
+    if (!hold?.stay()) dispatchEvent(new Event(MOVED));
   });
 }
 
+/** Follow a link. On this page a form with unsaved changes asks first (holdHistory). */
 export function navigate(url: string, opts: { replace?: boolean } = {}) {
   const next = new URL(url, location.href);
-  if (pageOf(next.pathname) !== pageOf(location.pathname)) {
-    location.assign(next.href);
-    return;
-  }
+  const go = () => move(next, opts);
+  if (pageOf(next.pathname) !== pageOf(location.pathname)) location.assign(next.href);
+  else if (!hold?.link?.(next, go)) go();
+}
+
+function move(next: URL, opts: { replace?: boolean }) {
   history[opts.replace ? 'replaceState' : 'pushState'](null, '', next.pathname + next.search + next.hash);
   dispatchEvent(new Event(EVT));
 }
@@ -58,7 +69,7 @@ export function setParams(patch: Record<string, string | number | null | undefin
   }
   const route = recordAt(location.pathname)?.route;
   const id = route && url.searchParams.get(route.param);
-  navigate(route && id ? recordHref(route, id, url.searchParams) : url.pathname + url.search, opts);
+  move(new URL(route && id ? recordHref(route, id, url.searchParams) : url.pathname + url.search, location.href), opts);
 }
 
 /** Path and parameters: a record's page and its panel differ only in the path. */
