@@ -308,6 +308,20 @@ test('an unsent request is kept until it is dropped or sent, whatever else is op
   await expect(form(page).getByLabel('Title')).toHaveValue('');
 });
 
+test('an unsent request is still there after the page replaces the form with an error', async ({ page }) => {
+  await open(page, 'user-priya', '/design?new=1');
+  const title = `Tidy replaced ${Date.now()}`;
+  await form(page).getByLabel('Title').fill(title);
+  await expect.poll(() => keptDraft(page)).toContain(title);
+  // What the page does when a late answer doesn't fit the contract (Gate.tsx).
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('cseed-contract-error', { detail: new Error('Made up for this test') })));
+  await expect(form(page)).toHaveCount(0);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50))));
+  expect(await keptDraft(page)).toContain(title);
+  await page.goto('/design?new=1');
+  await expect(form(page).getByLabel('Title')).toHaveValue(title);
+});
+
 test('a reload while files upload does not bring a sent request back', async ({ page }) => {
   await open(page, 'user-priya', '/design?new=1');
   const title = `Tidy uploading ${Date.now()}`;

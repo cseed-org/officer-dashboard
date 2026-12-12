@@ -34,7 +34,7 @@ import { Board, type Menu, type Viewer } from './design/Board';
 import { Due, forText, requestLink, TypeChip } from './design/parts';
 import { List, MyWork, UpcomingEvents } from './design/Tables';
 import DesignRequestDetail, { type Flash } from './DesignRequestDetail';
-import DesignRequestForm, { type Created } from './DesignRequestForm';
+import DesignRequestForm, { type Created, dropDraft } from './DesignRequestForm';
 
 type View = 'board' | 'list' | 'mine';
 const VIEW_LABEL: Record<View, string> = {
@@ -261,7 +261,12 @@ export default function DesignView({ me }: { me: CurrentUser }) {
     // The form's own address is done with: Back goes to where it was opened from.
     setParams({ ...PANELS, id: request.id }, { replace: true });
   };
+  // Closing the form drops its text, after asking. Only here: the form can also leave the page
+  // with nobody closing it (a reload, an error page), and then the draft must still be there.
+  const drafting = useRef(false);
   const closeForm = () => {
+    if (drafting.current) dropDraft(me.id);
+    drafting.current = false;
     if (editId) setParams({ ...PANELS, id: editId }, { replace: true });
     else if (creating) setParams({ new: null, eventId: null });
   };
@@ -406,7 +411,7 @@ export default function DesignView({ me }: { me: CurrentUser }) {
       </p>
 
       <Drawer id="design-form" popup flush open={creating || !!editId} onClose={closeForm} title={editId ? 'Edit design request' : 'New design request'}>
-        {(creating || editId) && <DesignRequestForm key={editId ?? 'new'} userId={me.id} eventId={editId ? undefined : eventId} editId={editId} onDone={onSaved} />}
+        {(creating || editId) && <DesignRequestForm key={editId ?? 'new'} userId={me.id} eventId={editId ? undefined : eventId} editId={editId} onDraft={() => (drafting.current = true)} onDone={onSaved} />}
       </Drawer>
 
       <Drawer

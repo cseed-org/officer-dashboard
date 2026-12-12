@@ -94,19 +94,28 @@ export interface Created {
   storageOff: boolean;
 }
 
+/** A new request's text, kept across reloads and lost connections until it is sent or dropped. */
+export const dropDraft = (userId: string) => writeDraft(userId, null);
+
 type FormProps = { lookups: LookupsResponse; initial: FormState; editing?: DesignRequestDetail | undefined; note?: string; onDone: (r: Created) => void };
 
 /**
  * A new request (optionally prefilled from an event) or, with `editId`, an existing one. Both
  * live in the page's address (`?new=1`, `?edit=<id>`), so leaving always asks about unsaved text.
  */
-export default function DesignRequestForm({ eventId, editId, userId, onDone }: { userId: string; eventId?: string | undefined; editId?: string | null; onDone: (r: Created) => void }) {
+export default function DesignRequestForm({ eventId, editId, userId, onDraft, onDone }: {
+  userId: string;
+  eventId?: string | undefined;
+  editId?: string | null;
+  /** The form now shows the kept draft: closing it drops that text. */
+  onDraft: () => void;
+  onDone: (r: Created) => void;
+}) {
   const lookups = useApi('lookups');
-  // Closing the form or following a link out of it drops the text, after asking. A reload or
-  // another page doesn't run this, so there the draft is kept; so is one the form couldn't show.
-  const shown = useRef('');
-  if (lookups.status === 'ready' && !editId && !eventId) shown.current = userId;
-  useEffect(() => () => void (shown.current && writeDraft(shown.current, null)), []);
+  const drafting = lookups.status === 'ready' && !editId && !eventId;
+  useLayoutEffect(() => {
+    if (drafting) onDraft();
+  }, [drafting]);
   if (lookups.status === 'loading') return <Waiting label="Loading the form" />;
   if (lookups.status === 'error') return <Failed error={lookups.error} onRetry={lookups.reload} />;
   const common = { lookups: lookups.data, onDone };
