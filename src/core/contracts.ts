@@ -532,6 +532,8 @@ export const MatchReview = z.object({
   /** Events in the attendee's history, which move to the member on a yes. */
   events: z.number().int().nonnegative(),
   member: z.object({ id: Id, name: z.string(), email: z.string().nullable(), joinDate: z.string() }),
+  /** Opens the guest's own page; null in a preview. */
+  attendeeId: Id.nullable().default(null),
 });
 export type MatchReview = z.infer<typeof MatchReview>;
 
@@ -1926,6 +1928,34 @@ export const MemberAlumResponse = z.object({potentialAlum:MemberAlum.nullable()}
 /** eventsMoved: events whose attendance went to or from this member because an email changed. eventsKept: events recorded under an email this edit took out, which stay with them. emailsShared: emails this edit added that another member's record has too, with that member's name. */
 export const MemberUpdateResponse = z.object({member:Member,eventsMoved:z.number().int().nonnegative(),eventsKept:z.number().int().nonnegative(),emailsShared:z.array(z.object({email:z.string(),member:z.string()}))});
 export const MemberUpdateRequest = z.object({first_name:z.string().trim().min(1).max(254).optional(),last_name:z.string().trim().min(1).max(254).optional(),preferred_name:z.string().max(254).nullable().optional(),uw_email:z.email().max(254).nullable().optional(),cs_email:z.email().max(254).nullable().optional(),personal_email:z.email().max(254).nullable().optional(),major:z.string().max(254).nullable().optional(),grad_year:z.string().max(254).nullable().optional(),campus:z.string().max(254).nullable().optional(),pronouns:z.string().max(254).nullable().optional(),auditNote:z.string().trim().min(1).max(2000)}).strict();
+/** A dashboard account of someone on a profile. */
+export const PersonOfficer = z.object({ id: Id, name: z.string(), title: z.string().nullable() });
+/** `uw`, `cs`, `personal`: from the member record. `confirmed`: an officer said a guest with it is them. `luma`: from an event registration. */
+export const PersonEmail = z.object({ email: z.string(), source: z.enum(['uw', 'cs', 'personal', 'confirmed', 'luma']), confirmedBy: z.string().nullable(), confirmedAt: IsoDateTime.nullable() });
+export type PersonEmail = z.infer<typeof PersonEmail>;
+/** One event of one person. `noShow`: registered, not checked in, and someone else was. `beforeJoining`: before a member's join date. */
+export const PersonEvent = z.object({ id: Id, name: z.string(), startsAt: IsoDateTime, location: z.string().nullable(), term: z.string(), cancelled: z.boolean(), upcoming: z.boolean(), rsvp: z.boolean(), attended: z.boolean(), hosted: z.boolean(), noShow: z.boolean(), beforeJoining: z.boolean() });
+export type PersonEvent = z.infer<typeof PersonEvent>;
+/** A guest who became part of this member. `answer`: an officer said "It's them" (else a member record had the email). `blocked`: why it can't be undone now. */
+export const PersonMerge = z.object({ id: Id, email: z.string(), name: z.string().nullable(), by: z.string().nullable(), at: IsoDateTime, answer: z.boolean(), events: z.number().int().nonnegative(), blocked: z.string().nullable() });
+export type PersonMerge = z.infer<typeof PersonMerge>;
+/**
+ * GET /api/people/:id: a member, a removed member (Edit officers or Admin, while their name is
+ * known) or an attendee. The id of an attendee who became a member answers with that member.
+ * Figures leave out cancelled events; `rate` counts events that have started, as Home does.
+ * `past`: a removal whose 30 days are over, with a name only a potential alum mark kept (Admin).
+ */
+export const PersonProfile = z.object({
+  id: z.string(), kind: z.enum(['member', 'removed', 'attendee']), name: z.string(),
+  member: Member.nullable(), joinedTerm: z.string().nullable(), firstSeenAt: IsoDateTime.nullable(),
+  removal: MemberRemoval.nullable(), past: PastRemoval.nullable(), potentialAlum: MemberAlum.nullable(), accounts: z.array(MemberAccount),
+  officer: PersonOfficer.nullable(),
+  figures: z.object({ rsvp: z.number().int(), attended: z.number().int(), hosted: z.number().int(), rate: z.object({ attended: z.number().int(), of: z.number().int() }) }),
+  emails: z.array(PersonEmail), events: z.array(PersonEvent), merges: z.array(PersonMerge),
+});
+export type PersonProfile = z.infer<typeof PersonProfile>;
+/** POST /api/people/merges/:id/undo. `events` moved to `personId`: the guest again, or the member named in `member` who has the email by now. 409 says why it can't be done. */
+export const MergeUndoneResponse = z.object({ ok: z.literal(true), events: z.number().int().nonnegative(), personId: z.string().nullable(), member: z.string().nullable() });
 export const CloudflareSyncResponse = z.object({ok:z.literal(true),connected:z.boolean()});
 /** Traffic security: available counts, confirmed dataset unavailable, or optional-query error. Older snapshots omit the flag. */
 export const CloudflareWidget = z.object({id:z.string(),connected:z.boolean(),lastSync:z.number().nullable(),error:z.string(),data:z.object({securityEvents:z.enum(['available','unavailable','error']).optional()}).passthrough().nullable()});
@@ -2409,6 +2439,8 @@ export const ENDPOINTS = {
   eventsImport: { method: 'POST', path: '/api/events/import', auth: 'officer', body: 'multipart', response: CsvImportResponse },
   peopleReviews: { method: 'GET', path: '/api/people/reviews', auth: 'officer', response: PeopleReviewsResponse },
   matchReviewDecide: { method: 'POST', path: '/api/people/reviews/:id', auth: 'officer', body: MatchReviewDecision, response: OkResponse },
+  personProfile: { method: 'GET', path: '/api/people/:id', auth: 'officer', response: PersonProfile },
+  mergeUndo: { method: 'POST', path: '/api/people/merges/:id/undo', auth: 'edit_officers', response: MergeUndoneResponse },
   eventHoldResolve: { method: 'POST', path: '/api/people/holds/:id', auth: 'officer', body: EventHoldDecision, response: CsvImportResponse },
   ingestLuma: { method: 'POST', path: '/api/ingest/luma', auth: 'token:ingest:luma', body: LumaIngestRequest, response: LumaIngestResponse },
 

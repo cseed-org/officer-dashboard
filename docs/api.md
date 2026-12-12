@@ -122,6 +122,8 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | POST | `/api/events/import` | officer | — | multipart: `CsvImportFields` + `file` | `CsvImportResponse` |
 | GET | `/api/people/reviews` | officer | — | — | `PeopleReviewsResponse` |
 | POST | `/api/people/reviews/:id` | officer; `confirm` needs `edit_officers` | — | `MatchReviewDecision` | `OkResponse` |
+| GET | `/api/people/:id` | officer; a removed member needs `edit_officers` or `admin`, the potential alum mark `admin` | — | — | `PersonProfile` |
+| POST | `/api/people/merges/:id/undo` | `edit_officers`; never an agent | — | — | `MergeUndoneResponse` |
 | POST | `/api/people/holds/:id` | officer | — | `EventHoldDecision` | `CsvImportResponse` |
 | POST | `/api/ingest/luma` | token:ingest:luma | — | `LumaIngestRequest` | `LumaIngestResponse` |
 | GET | `/api/requests` | officer | `PurchaseRequestsListQuery` | — | `PurchaseRequestsListResponse` |

@@ -519,6 +519,14 @@ await call('matchReviewDecide', { who: directorA, params: { id: waiting.json.mat
 await call('matchReviewDecide', { who: officer, params: { id: waiting.json.matches[0].id }, body: { decision: 'reject' }, expect: 409 });
 const separate = await call('eventHoldResolve', { who: officer, params: { id: waiting.json.holds[0].id }, body: { decision: 'different' } });
 must(separate.json.status === 'imported' && separate.json.eventId !== imported.json.eventId && separate.json.people.members === 2, 'a different event imports into its own', separate.json);
+const merged = db.prepare("SELECT id, entity_id FROM audit_log WHERE action = 'attendee.merged' ORDER BY created_at DESC LIMIT 1").get();
+await call('mergeUndo', { who: officer, params: { id: merged.id }, expect: 403 });
+const unmerged = await call('mergeUndo', { who: directorA, params: { id: merged.id } });
+must(unmerged.json.events === 2 && unmerged.json.personId === merged.entity_id, 'Undo gives the guest their events back', unmerged.json);
+await call('mergeUndo', { who: directorA, params: { id: merged.id }, expect: 409 });
+const guestPage = await call('personProfile', { who: officer, params: { id: merged.entity_id } });
+must(guestPage.json.kind === 'attendee' && guestPage.json.events.length === 2, 'an attendee has a page', guestPage.json);
+await call('personProfile', { who: officer, params: { id: 'nobody' }, expect: 404 });
 await call('eventHoldResolve', { who: officer, params: { id: waiting.json.holds[0].id }, body: { decision: 'same', eventId: imported.json.eventId }, expect: 409 });
 // Another Luma event's file goes into the event on an officer's word, which can be taken back.
 const choice = { lumaEventId: 'contract-csv-choice', eventName: 'Renamed event', eventStartsAt: '2026-12-10T18:00:00-08:00' };
@@ -834,6 +842,7 @@ const member = {person_id:'contract-member',first_name:'Ada',last_name:'Member',
 db.prepare('INSERT INTO members_mirror(person_id,first_name,last_name,uw_email,major,grad_year,campus,join_date,has_been_officer,record_json) VALUES(?,?,?,?,?,?,?,?,?,?)').run(member.person_id,member.first_name,member.last_name,member.uw_email,member.major,member.grad_year,member.campus,member.join_date,0,JSON.stringify(member));
 await call('membersList',{who:officer,query:{q:'Ada',limit:'50',offset:'0'}});
 await call('memberDetail',{who:officer,params:{id:member.person_id}});
+await call('personProfile',{who:officer,params:{id:member.person_id}});
 await call('memberUpdate',{who:directorA,params:{id:member.person_id},body:{major:'Math',auditNote:'Correction'},expect:503});
 await call('memberUpdate',{who:officer,params:{id:member.person_id},body:{major:'Math',auditNote:'Correction'},expect:403});
 await call('membersExport',{who:directorA,csv:true});
@@ -852,6 +861,9 @@ must(removedList.json.items.length === 1 && removedList.json.removals[0]?.person
 const removedDetail = await call('memberDetail',{who:syncOwner,params:{id:'contract-removed'}});
 must(removedDetail.json.removal?.access.state === 'none', 'a member with no officer account has no access to revoke', removedDetail.json);
 await call('memberDetail',{who:officer,params:{id:'contract-removed'},expect:404});
+const removedPage = await call('personProfile',{who:syncOwner,params:{id:'contract-removed'}});
+must(removedPage.json.kind === 'removed', 'a removed member has a page', removedPage.json);
+await call('personProfile',{who:officer,params:{id:'contract-removed'},expect:404});
 must(Array.isArray(removedDetail.json.removal.accounts) && removedDetail.json.removal.registeredAgainOn === null && removedDetail.json.removal.mismatch === null, 'a removal names its accounts and any newer registration', removedDetail.json);
 // Past the 30 days only the ID is left, and one that Cloudflare never confirmed is pointed out.
 db.prepare('INSERT INTO member_status(person_id,state,removed_at,removed_by,undo_until,snapshot_json) VALUES(?,?,?,?,?,?)').run('contract-expired','expired',Date.now()-31*864e5,null,Date.now()-864e5,'{}');

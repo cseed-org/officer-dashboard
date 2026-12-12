@@ -795,6 +795,10 @@ func currentTerm(t time.Time) string {
 
 // clubTerm is the current term by the club's calendar, not UTC's.
 func (s *Server) clubTerm(ctx context.Context, q *store.Queries) string {
+	return currentTerm(s.now().In(clubZone(ctx, q)))
+}
+
+func clubZone(ctx context.Context, q *store.Queries) *time.Location {
 	loc, _ := time.LoadLocation(store.DefaultTimezone)
 	if cs, err := q.ClubSettings(ctx); err == nil {
 		if l, err := time.LoadLocation(cs.ClubTimezone); err == nil {
@@ -804,7 +808,7 @@ func (s *Server) clubTerm(ctx context.Context, q *store.Queries) string {
 	if loc == nil {
 		loc = time.UTC
 	}
-	return currentTerm(s.now().In(loc))
+	return loc
 }
 
 // OnboardingState is present on /api/me while the account still has the intro + intake ahead.
