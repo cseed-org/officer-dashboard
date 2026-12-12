@@ -75,7 +75,7 @@ test.describe('in Settings and on Home', () => {
     await expect(button(page, 'drive')).toBeFocused();
     await save(page).click();
     await expect(settingsDialog(page).locator('[data-settings-bar]')).toHaveCount(0);
-    await page.keyboard.press('Escape');
+    await settingsDialog(page).getByRole('button', { name: 'Close settings' }).filter({ visible: true }).click();
     await expect(settingsDialog(page)).toHaveCount(0);
     // Home under the pop-up shows it without a reload.
     await expect(card(page).locator('[data-link-icon="google-drive"]')).toBeVisible();
@@ -128,6 +128,8 @@ test.describe('in Settings and on Home', () => {
     await page.goto('/');
     await openSettings(page, 'club-links');
     await button(page, 'drive').click();
+    // On a phone it slides up first.
+    await pop(page).evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)));
     const box = (await pop(page).boundingBox())!;
     const { width, height } = page.viewportSize()!;
     expect(box.x).toBeGreaterThanOrEqual(0);
