@@ -416,7 +416,7 @@ function Members({ me }: { me: CurrentUser }) {
                   </button>
                 </div>
               </nav>
-              <PastRemovals items={data.pastRemovals} menu={admin.pastItems} />
+              <PastRemovals items={data.pastRemovals ?? []} menu={admin.pastItems} />
             </>
           )
         )}
