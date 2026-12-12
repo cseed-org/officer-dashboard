@@ -248,3 +248,53 @@ for (const theme of THEMES) {
     }
   });
 }
+
+test("Members: removing an email says which events stay with the member", async ({ page }) => {
+  const member = { ...makeMember(1), first_name: "Ann", personal_email: "wrong@mail.example" as string | null };
+  await devLogin(page, "coordinator");
+  await page.route("**/api/members?*", (route) =>
+    route.fulfill({ json: { officers: [], officerRows: [], items: [member], total: 1, limit: 25, offset: 0, connected: true, lastSync: Date.now(), syncError: "", facets: { campus: [], grad_year: [] } } }),
+  );
+  await page.route("**/api/members/person-1", (route) => {
+    if (route.request().method() !== "PATCH") return route.fulfill({ json: { member } });
+    expect(route.request().postDataJSON().personal_email).toBeNull();
+    member.personal_email = null;
+    return route.fulfill({ json: { member, eventsMoved: 0, eventsKept: 2, emailsShared: [] } });
+  });
+  await page.goto("/members");
+  await page.getByRole("button", { name: "Ann Seed" }).click();
+  const drawer = page.locator("#member-detail[open]");
+  await drawer.getByRole("tab", { name: "Manage", exact: true }).click();
+  await drawer.getByLabel("Personal email", { exact: true }).fill("");
+  await drawer.getByLabel("Audit note").fill("Not theirs");
+  await drawer.getByRole("button", { name: "Review changes" }).click();
+  await drawer.getByRole("button", { name: "Confirm and write to D1" }).click();
+  // In the drawer, which covers the page's own status line.
+  const saved = drawer.getByText("2 events under the removed email stay with Ann, and will move only if that email is added to another member.");
+  await expect(saved).toBeVisible();
+  await expect(saved).toBeInViewport({ ratio: 1 });
+});
+
+test("Members: a corrected email that another member has too is named", async ({ page }) => {
+  const member = { ...makeMember(1), first_name: "Ann", personal_email: "old@mail.example" };
+  await devLogin(page, "coordinator");
+  await page.route("**/api/members?*", (route) =>
+    route.fulfill({ json: { officers: [], officerRows: [], items: [member], total: 1, limit: 25, offset: 0, connected: true, lastSync: Date.now(), syncError: "", facets: { campus: [], grad_year: [] } } }),
+  );
+  await page.route("**/api/members/person-1", (route) => {
+    if (route.request().method() !== "PATCH") return route.fulfill({ json: { member } });
+    member.personal_email = route.request().postDataJSON().personal_email;
+    return route.fulfill({ json: { member, eventsMoved: 0, eventsKept: 0, emailsShared: [{ email: "ben@mail.example", member: "Ben Ray" }] } });
+  });
+  await page.goto("/members");
+  await page.getByRole("button", { name: "Ann Seed" }).click();
+  const drawer = page.locator("#member-detail[open]");
+  await drawer.getByRole("tab", { name: "Manage", exact: true }).click();
+  await drawer.getByLabel("Personal email", { exact: true }).fill("ben@mail.example");
+  await drawer.getByLabel("Audit note").fill("Swapped");
+  await drawer.getByRole("button", { name: "Review changes" }).click();
+  await drawer.getByRole("button", { name: "Confirm and write to D1" }).click();
+  const saved = drawer.getByText("ben@mail.example is also on Ben Ray's record. Until only one of them has it, its events may show under the wrong member.");
+  await expect(saved).toBeVisible();
+  await expect(saved).toBeInViewport({ ratio: 1 });
+});

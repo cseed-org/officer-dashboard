@@ -13,6 +13,9 @@
 .members-notice {
   margin: 0 0 16px;
 }
+.members-page .needs-review {
+  margin-bottom: 16px;
+}
 .people-card .members-notice {
   margin: 12px 16px;
 }

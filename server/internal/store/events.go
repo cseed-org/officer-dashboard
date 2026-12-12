@@ -217,10 +217,17 @@ func (q *Queries) EventRequestCount(ctx context.Context, id string) (int, error)
 	return n, err
 }
 
-// DeleteEvent removes an event; guests, reflections and the cover cascade.
+// DeleteEvent removes an event; guests, reflections and the cover cascade. Attendees it was
+// the last event of go too, with the questions about them.
 func (q *Queries) DeleteEvent(ctx context.Context, id string) error {
-	_, err := q.q.ExecContext(ctx, `DELETE FROM events WHERE id = ?`, id)
-	return err
+	attendees, err := q.attendeesAt(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := q.Exec(ctx, `DELETE FROM events WHERE id = ?`, id); err != nil {
+		return err
+	}
+	return q.dropUnseenAttendees(ctx, attendees)
 }
 
 // Cover is an event's cover image.
@@ -296,8 +303,9 @@ type Counts struct {
 }
 
 // EventCounts computes counts for one event, or for every event when eventID is "".
-// Registered follows Luma's approval states; a reflection is matched when its email
-// belongs to a checked-in guest of the same event.
+// Registered follows Luma's approval states; a reflection is matched when its email, or
+// another address the guest used at the event, belongs to a checked-in guest. A guest who
+// answered from two addresses counts once. An address two guests replaced is neither's.
 func (q *Queries) EventCounts(ctx context.Context, eventID string, onlyIDs ...[]string) (map[string]*Counts, error) {
 	out := map[string]*Counts{}
 	get := func(id string) *Counts {
@@ -343,8 +351,11 @@ func (q *Queries) EventCounts(ctx context.Context, eventID string, onlyIDs ...[]
 	if err := closeRows(rows); err != nil {
 		return nil, err
 	}
-	rrows, err := q.q.QueryContext(ctx, `SELECT r.event_id, count(*), coalesce(sum(EXISTS (SELECT 1 FROM event_guests g WHERE g.event_id = r.event_id AND g.email = r.email AND g.checked_in_at IS NOT NULL)), 0)
-		FROM reflections r`+strings.Replace(where, "event_id", "r.event_id", 1)+` GROUP BY r.event_id`, args...)
+	rrows, err := q.q.QueryContext(ctx, `SELECT event_id, count(DISTINCT coalesce(guest, id)), count(DISTINCT CASE WHEN (SELECT checked_in_at FROM event_guests WHERE id = guest) IS NOT NULL THEN guest END) FROM (
+		SELECT r.event_id, r.id, coalesce((SELECT g.id FROM event_guests g WHERE g.event_id = r.event_id AND g.email = r.email),
+			(SELECT min(a.guest_row_id) FROM event_guest_addresses a WHERE a.event_id = r.event_id AND a.email = r.email AND a.former = 0),
+			(SELECT CASE WHEN count(*) = 1 THEN min(a.guest_row_id) END FROM event_guest_addresses a WHERE a.event_id = r.event_id AND a.email = r.email)) AS guest
+		FROM reflections r`+strings.Replace(where, "event_id", "r.event_id", 1)+`) GROUP BY event_id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -409,24 +420,6 @@ func (q *Queries) ReflectionTimes(ctx context.Context, eventID string) ([]int64,
 	return out, rows.Err()
 }
 
-// GuestIn is one guest to upsert. Nil fields keep the stored value; names in Clear are set
-// to NULL (an explicit JSON null from the ingest API).
-type GuestIn struct {
-	ID             string
-	Email          string
-	Name           *string
-	LumaGuestID    *string
-	ApprovalStatus *string
-	RegisteredAt   *int64
-	CheckedInAt    *int64
-	Clear          []string // name | lumaGuestId | approvalStatus | registeredAt | checkedInAt
-}
-
-// ExistingGuests maps email → id for an event's guests.
-func (q *Queries) ExistingGuests(ctx context.Context, eventID string) (map[string]string, error) {
-	return q.emailIDs(ctx, `SELECT email, id FROM event_guests WHERE event_id = ?`, eventID)
-}
-
 // ExistingReflections maps email → id for an event's reflections.
 func (q *Queries) ExistingReflections(ctx context.Context, eventID string) (map[string]string, error) {
 	return q.emailIDs(ctx, `SELECT email, id FROM reflections WHERE event_id = ?`, eventID)
@@ -447,40 +440,6 @@ func (q *Queries) emailIDs(ctx context.Context, query, eventID string) (map[stri
 		out[email] = id
 	}
 	return out, rows.Err()
-}
-
-var clearCols = map[string]string{"name": "name", "lumaGuestId": "luma_guest_id", "approvalStatus": "approval_status", "registeredAt": "registered_at", "checkedInAt": "checked_in_at"}
-
-// UpsertGuests inserts or merges guests by (event, email): new non-null values win, absent
-// ones keep what is stored, explicit clears null the field.
-func (q *Queries) UpsertGuests(ctx context.Context, eventID string, guests []GuestIn, now int64) error {
-	st, err := q.q.PrepareContext(ctx, `INSERT INTO event_guests (id, event_id, email, name, luma_guest_id, approval_status, registered_at, checked_in_at, created_at)
-		VALUES (?,?,?,?,?,?,?,?,?)
-		ON CONFLICT (event_id, email) DO UPDATE SET
-		  name = coalesce(excluded.name, name),
-		  luma_guest_id = coalesce(excluded.luma_guest_id, luma_guest_id),
-		  approval_status = coalesce(excluded.approval_status, approval_status),
-		  registered_at = coalesce(excluded.registered_at, registered_at),
-		  checked_in_at = coalesce(excluded.checked_in_at, checked_in_at)`)
-	if err != nil {
-		return err
-	}
-	defer st.Close()
-	for _, g := range guests {
-		if _, err := st.ExecContext(ctx, g.ID, eventID, g.Email, g.Name, g.LumaGuestID, g.ApprovalStatus, g.RegisteredAt, g.CheckedInAt, now); err != nil {
-			return err
-		}
-		for _, field := range g.Clear {
-			col, ok := clearCols[field]
-			if !ok {
-				continue
-			}
-			if _, err := q.q.ExecContext(ctx, `UPDATE event_guests SET `+col+` = NULL WHERE event_id = ? AND email = ?`, eventID, g.Email); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }
 
 // ReflectionIn is one survey response to upsert.

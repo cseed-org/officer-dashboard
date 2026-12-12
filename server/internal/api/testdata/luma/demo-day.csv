@@ -1,0 +1,4 @@
+api_id,name,first_name,last_name,email,created_at,approval_status,checked_in_at
+gst-dd-01,Lena Torres,Lena,Torres,lena.torres@mail.example,2026-10-26T17:00:00Z,approved,2026-10-30T01:05:00Z
+gst-dd-02,Lena Torres,Lena,Torres,ltorres@uw.example,2026-10-25T17:00:00Z,approved,
+gst-dd-03,Jordan Lee,Jordan,Lee,jlee.dev@mail.example,2026-10-26T18:00:00Z,approved,2026-10-30T01:10:00Z

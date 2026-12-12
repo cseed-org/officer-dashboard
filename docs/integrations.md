@@ -18,8 +18,149 @@ Pending approval, invited, waitlisted, declined and cancelled guests do not coun
 registrations unless they checked in. Reflection rates count distinct respondents
 matched to checked-in guests. Bad rows are reported by physical source row and skipped;
 `dryRun=true` previews the merged metrics without writes, including for a new event.
-Files are limited to 5 MB; JSON
-ingest is limited to 5,000 guests by contract.
+Files are limited to 5 MB and 5,000 rows; JSON ingest is limited to 5,000 guests by contract.
+A file that is not valid UTF-8 (Excel's plain *CSV*, or *Unicode Text*) is refused, since its
+accented names would be stored wrong: save it as *CSV UTF-8 (Comma delimited)*. A file with no
+row to import, or that is not a CSV at all, is refused and saves nothing.
+
+### Who each guest is
+
+Every guest row belongs to a member or an **attendee** (a non-member with their own event
+history). CSV import, `/api/ingest/luma` and Luma Plus share one matcher
+(`server/internal/store/people.go`):
+
+1. The email is one member's in D1, or an address an officer confirmed (`member_emails`): the
+   row is the member's. When several members list an address, a UW email beats a CS one and a
+   CS one a personal one; two equal claims make it nobody's, and the guest stays an attendee
+   until the member records are corrected or an officer confirms the address. The view
+   `member_email` is the one place this rule lives. D1 wins over a confirmed address, which
+   says nothing while its member is not in D1.
+2. No email match, but the full name is exactly one member's (case, accents and punctuation
+   ignored): the guest counts as an attendee and the pair waits in **Members** → **Needs
+   review**. *It's them* records the address and moves the history, so it needs the **Edit
+   officers** permission, like adding an email to a member; *Not them* is open to every officer
+   and is never asked again. A question closes by itself when the guest's name changes or a
+   second member has the same name.
+3. Anyone else is an attendee.
+
+When an attendee's email becomes a member's (member sync, a member edit, or *It's them*),
+their rows move to the member and the attendee is deleted in the same transaction, with an
+`attendee.merged` audit entry. When an address kept under one member becomes another's (a
+corrected record, or a person who registered again under a new id), its visits move too
+(`attendance.moved`), and a confirmed address that D1 contradicts is dropped
+(`member_email.removed`). Both run after every member sync and edit. An address that becomes
+nobody's leaves its visits where they are: a member who drops an old address keeps their
+history. So taking a mistyped address out of a record does not give its events back, and the
+edit's answer says how many stay (`eventsKept`), and which new address another member's record
+has too (`emailsShared`).
+
+When a guest changes their address on Luma (the same guest ID under another email), a member's
+visit stays with them, also when no member has the new address. Only when it is another
+member's does the visit move, with an `attendance.moved` entry. When one guest list
+shows that an address went from one guest to another, each keeps their own check-in. In any other
+case an address that comes with another guest ID is treated as the same person, and the check-in
+stays: a second Luma event for the same evening gives everyone a new ID. Guests stored before
+1.0.0 were sorted once, by the newest address only: one who had already changed from a member's
+address to nobody's became an attendee, and an officer is asked when the name is that member's.
+
+Two registrations of one person at one event become one row with the earliest registration, any
+check-in, and a status that counts as registered if either does. Each registration, and any
+address the guest replaced on Luma, is kept in `event_guest_addresses`, so the row can be split
+again and survey answers match any address the guest used. An attendee whose last event is
+deleted goes with it. The view `person_events` has one row per person
+and event: registered, attended, hosted (dashboard host officers and, on Plus, Luma's hosts).
+
+`dryRun=true` sorts guests into members, name matches, attendees (new or known) and already
+imported. The same file uploaded to an event twice changes nothing and says who imported it
+and when; "the same file" includes what it was imported as and the club zone, so a file can be
+imported again after the zone is corrected. A CSV, guests or survey, that would create an event
+with the title and club-zone day of ones already here (cancelled events aside), without a shared
+Luma ID, is **held**: nothing is imported until an officer picks which event it is, *Different
+event*, or *Discard file*. The answer settles every file waiting for that Luma event. The ingest
+API is never held: the event it makes is listed under **Needs review** with the ones it
+resembles, until an officer says it is different or one of them is deleted or cancelled.
+
+When no title matches but another event that day has at least half of the file's people (by
+email), the preview only says so (`similarEvent`) and offers *Import into that event*. Sending
+its `eventId` together with a `lumaEventId` nobody knows yet is remembered, like answering *same
+event*: later imports of that Luma event go there too, and files waiting for an answer about it
+are imported with it. The preview then says where the file goes and since when (`event`,
+`chosen`) and offers *Different event* (`POST /api/people/holds/:id` with `forget` and
+`chosen.id`), which takes the choice back; what was imported stays. The ingest API only adds
+guests to an event found this way: it does not change its name, time or place. A `checkedInAt`
+of null from such a Luma event does not clear a check-in. From the event's own it does, also one
+that only the other Luma event had: leave the field out unless the check-in was taken back.
+
+Two Luma events imported into one add up. A guest whom one of them has checked in has come, and a
+guest whom one approved stays registered when the other has them on the waitlist or declined,
+until the one that approved them says otherwise. One guest ID is stored per address, which leaves
+a limit: if both approved someone and the one imported last declines, they stop counting until the
+other is imported again.
+
+An event keeps one Luma ID, its own or the one Luma Plus links. A guest whose name two members
+have is listed in `sharedNames`: nobody is asked, and they stay an attendee.
+
+#### What an Undo merge needs
+
+There is no button yet. Attendance changes hands in two ways, and each audit entry holds all that
+taking it back needs. `rows` is the same in both, one per event: `eventId`, `guestRow` (the row
+the visit went into), `was` (the row it came from as it was, with every registration) and `kept`
+(the receiving member's own row as it was, when the two were combined).
+
+**`attendee.merged`**: an attendee became a member. `entity_id` is the attendee's id; `before` has
+their `email`, `name`, `firstSeenAt` and `createdAt`; `after` has `memberId`, `via`, `reviewId`
+(when an answer caused it) and `rows`.
+
+- `via: "alias"`: an officer said *It's them*. Offer Undo.
+- `via: "email"`: the member's record had the address. Offer Undo only once `member_email` no
+  longer gives it to that member, so after the record is corrected. Until then the next sync
+  would merge it again.
+
+To undo one, in one transaction:
+
+1. Insert the attendee again with the same id, or use the attendee who has that email by now. If
+   the address is another member's by now, the visits are theirs: skip this step and give the
+   registrations to that member.
+2. For each of `rows`, find the registration of that address at that event in the member's row:
+   `event_guests.email`, or `event_guest_addresses` for a combined row. Skip events where the
+   member no longer has it. If it is the whole row, set `attendee_id`, `member_id` null and
+   `match` `none`. If not, take it out into a row of its own and work the member's row out again
+   from the rest, as `giveToMember` does. Splitting what is stored now keeps check-ins that
+   arrived since; `was` and `kept` are the values to compare with or fall back to. Events after
+   the merge under the same address, not in `rows`, move the same way.
+3. Delete the address from `member_emails`, or give it back to the holder in the `before` of the
+   `match_review.confirmed` entry.
+4. Set the review (`reviewId`, if there is one) to `rejected`, or the next sync asks again.
+5. Set `luma_guests.member_id` to null for the address.
+6. Audit it.
+
+**`attendance.moved`**: visits went from one member to another. `entity_id` and `before.memberId`
+are the member who had them; `after` has `memberId` (who has them now), `emails` (the addresses
+the visits are under), `rows` and `cause`:
+
+- `member_record`: an address of one member was another's in D1, for example because a signup or
+  an officer mistyped it.
+- `luma`: the guest changed their address on Luma to the other member's. `was` has the address
+  they had before.
+
+Offer Undo only while `member_email` gives none of `emails` to `after.memberId`, for the same
+reason as above. In one transaction:
+
+1. For each of `emails`, find its registrations in the rows of `after.memberId`, at the events in
+   `rows` and at later ones, and give them back to `before.memberId`, splitting and combining
+   rows as `giveToMember` does. Going by address, not by `guestRow`, makes the order of several
+   undos irrelevant and survives a row that was joined to another since. With `cause: "luma"`,
+   and `kept` already holding the address, the two registrations were folded into one: put back
+   the values in `was` and `kept`.
+2. If the same change also took a confirmed address away, there is a `member_email.removed`
+   entry for the same actor and time (`entity_id` is the earlier holder; `before` has `email`,
+   `memberId`, `confirmedBy` and `confirmedAt`). Insert that row into `member_emails` again, or
+   the next visit under the address starts a new attendee.
+3. Set `luma_guests.member_id` to `before.memberId` for the addresses.
+4. Audit it.
+
+The same entries are what a member's removal has to anonymise, along with the `match_review.*`
+entries and `event_guest_addresses`. An `attendance.moved` entry is about two members.
 
 The club zone applies to both Luma guests and reflection CSV timestamps. Explicit
 offsets and Z retain their instant. `/api/ingest/luma` accepts JSON with explicit

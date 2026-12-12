@@ -345,9 +345,14 @@ func (c *Ctx) memberUpdate() error {
 	ctx := c.R.Context()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
+	var change memberChange
 	err = c.S.db.Write(ctx, func(q *store.Queries) error {
 		if remoteErr == nil {
 			if e := q.SaveMember(ctx, after); e != nil {
+				return e
+			}
+			var e error
+			if change, e = c.memberChanged(ctx, q, before, after); e != nil {
 				return e
 			}
 		}
@@ -363,7 +368,7 @@ func (c *Ctx) memberUpdate() error {
 		return fail(502, "internal", "D1 did not confirm the update. Your edits are kept. Sync before retrying.")
 	}
 	after.Demographics = nil
-	writeJSON(c.W, 200, map[string]any{"member": after})
+	writeJSON(c.W, 200, map[string]any{"member": after, "eventsMoved": change.moved, "eventsKept": change.kept, "emailsShared": change.shared})
 	return nil
 }
 

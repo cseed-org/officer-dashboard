@@ -73,6 +73,7 @@ type Snapshot struct {
 	Registration     string
 	ApprovalRequired *bool
 	StartsAt, EndsAt time.Time
+	Hosts            []store.LumaHost // nil when the source does not list hosts (Free)
 }
 
 // Guest is one guest on a Plus event.

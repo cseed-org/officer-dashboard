@@ -1,0 +1,7 @@
+api_id,name,first_name,last_name,email,created_at,approval_status,checked_in_at
+gst-hn-01,Maya Osei,Maya,Osei,maya.osei@uw.example,2026-10-20T17:00:00Z,approved,2026-10-24T01:05:00Z
+gst-hn-02,JORDAN  LÉE,Jordan,Lee,jlee.dev@mail.example,2026-10-20T18:00:00Z,approved,2026-10-24T01:10:00Z
+gst-hn-03,Lena Torres,Lena,Torres,lena.torres@mail.example,2026-10-21T17:00:00Z,approved,2026-10-24T01:15:00Z
+gst-hn-04,Sam Kim,Sam,Kim,samk@mail.example,2026-10-21T18:00:00Z,approved,
+gst-hn-05,Noor Haddad,Noor,Haddad,noor@mail.example,2026-10-21T19:00:00Z,waitlist,
+,Broken Row,Broken,Row,not-an-email,2026-10-21T19:30:00Z,approved,
