@@ -1,0 +1,275 @@
+/*
+ * Tidy (web/design/spec.md § Tidy): the shared pieces for pages that list records and the forms
+ * that edit them. Loaded on every page after the older styles, so nothing here may match a page
+ * that has not opted in: every rule hangs on a class only these pieces use.
+ *   .tidy            the page: header, figures row, toolbar, list
+ *   .stat-tiles--compact, .tools, .tt, .list-foot
+ *   .is-popup        the record pop-up (Drawer popup)
+ *   .fields, .folds  forms
+ */
+
+/* ---------- Page header ---------- */
+.page-header.page-header--tidy {margin-bottom:16px;}
+.page-actions {display:flex;align-items:center;gap:8px;}
+.tidy {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;}
+.tidy-list {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0;}
+
+/* A heading and a line of text within the page. */
+.tidy-h {margin:0;font-size:14px;font-weight:600;}
+.tidy-note {margin:0;font-size:12px;color:var(--muted);}
+
+/* ---------- Figures row (StatRow compact) ---------- */
+.stat-tiles.stat-tiles--compact {gap:12px;}
+.stat-tiles--compact .stat-tile {display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:0 10px;min-height:56px;padding:10px 14px;border-radius:var(--radius-card);}
+.stat-tiles--compact :is(.wc-head,.stat-tile-body) {display:contents;}
+.stat-tiles--compact .wc-chip {grid-row:1 / 3;}
+.stat-tiles--compact .stat-tile .stat-tile-label {display:block;min-height:0;grid-column:2;grid-row:1;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.stat-tiles--compact .stat-tile-sub {grid-column:2;grid-row:2;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.stat-tiles--compact .stat-tile-value {grid-column:3;grid-row:1 / 3;font-size:22px;line-height:1;letter-spacing:-.03em;}
+.stat-tiles--compact .skel--kpi {grid-column:3;grid-row:1 / 3;width:36px;height:22px;margin:0;}
+/* Narrower screens: the small print runs under the number, so it is never cut off. */
+@media (max-width:1400px) {
+  .stat-tiles--compact .stat-tile-value {grid-row:1;line-height:18px;}
+  .stat-tiles--compact .skel--kpi {grid-row:1;height:18px;}
+  .stat-tiles--compact .stat-tile-sub {grid-column:2 / -1;}
+}
+
+/* ---------- Toolbar ---------- */
+.tools {display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;}
+.tools :is(.input,.select) {height:var(--ctl-tool);min-height:var(--ctl-tool);padding-block:0;font-size:13px;border-color:var(--line);}
+.tools :is(.input,.select):hover {border-color:var(--control);}
+.tools-search {position:relative;display:flex;flex:0 1 240px;min-width:0;}
+.tools-search .input {width:100%;padding-left:30px;}
+.tools-search > .icon {position:absolute;z-index:1;left:10px;top:calc(50% - 7px);color:var(--muted);pointer-events:none;}
+.tools-select {position:relative;min-width:0;max-width:100%;}
+.tools-select > .select {appearance:none;padding-inline-end:30px;}
+.tools-select > .icon {position:absolute;inset-inline-end:10px;top:calc(50% - 6px);color:var(--muted);pointer-events:none;}
+.tools .segmented {height:var(--ctl-tool);}
+.tools .segment {min-height:0;padding:0 12px;font-size:13px;white-space:nowrap;}
+.tools-note {margin-left:auto;font-size:12px;color:var(--muted);white-space:nowrap;}
+.tools-filters {display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;}
+.tools .tools-filter-toggle {display:none;}
+.tools .select[data-filter-set] {font-weight:500;border-color:var(--text);}
+/* The heading for what a month or week shows; the list's own count sits under the table. */
+.tools-title {margin:0 0 0 8px;font-size:16px;font-weight:500;outline:none;}
+.tools-zone {font-size:12px;color:var(--muted);}
+/* A month or week inside a tidy list: its arrows sit at the end of the toolbar's row, which
+   already names the period. */
+.tidy-list .cal:has(.cal-head) {margin-top:-10px;}
+.tidy-list .cal-head {align-self:start;justify-self:end;margin-top:calc(-1 * var(--ctl-tool));}
+.tidy-list .cal-head .btn {min-height:var(--ctl-tool);}
+.tidy-list .cal-title {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+
+/* ---------- Compact table (DataTable compact) ---------- */
+.tt-wrap {position:relative;container-type:inline-size;min-width:0;}
+.tt {--tt-row:var(--row-h);width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:13px;}
+.tt th {position:sticky;top:0;z-index:1;height:var(--row-head-h);padding:0 10px;text-align:left;font-size:12px;font-weight:500;color:var(--muted);background:var(--surface);border-bottom:1px solid var(--line);white-space:nowrap;}
+.tt--people {--tt-row:var(--row-h-people);}
+.tt td {height:var(--tt-row);padding:0 10px;border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.tt tbody tr {transition:background-color var(--dur-1) ease;}
+.tt tbody tr:hover {background:var(--sunken);}
+.tt--opens tbody tr {cursor:pointer;}
+.tt .tt-group, .tt .tt-group-empty {cursor:auto;}
+.tt .tt-group > * {height:36px;background:var(--sunken);}
+.tt .tt-group > th {position:static;}
+.tt-group button {display:inline-flex;align-items:center;gap:6px;height:36px;padding:0;border:0;background:transparent;color:var(--text);font:inherit;font-weight:600;cursor:pointer;white-space:nowrap;}
+.tt-group button[aria-expanded="false"] .icon {transform:rotate(-90deg);}
+.tt .tt-group-empty td {white-space:normal;color:var(--muted);}
+.tt :is(th,td).num {padding-right:16px;text-align:right;font-variant-numeric:tabular-nums;}
+.tt .cell-title {display:inline-block;max-width:100%;padding:4px 0;overflow:hidden;font-weight:500;color:var(--text);text-decoration:none;text-overflow:ellipsis;vertical-align:middle;}
+.tt .cell-title:hover {text-decoration:underline;text-underline-offset:3px;}
+.tt .badge {display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;}
+.tt .tt-quiet, .tt .tt-quiet a {color:var(--muted);}
+.tt .tt-quiet a {text-decoration:none;}
+.tt .tt-quiet a:hover {color:var(--text);text-decoration:underline;}
+.tt .tt-warn {color:var(--attention);}
+.tt-line {display:none;}
+@container (max-width:1000px) {.tt .tt-under-1000 {display:none;} .tt :is(th,td) {padding-inline:8px;} .tt :is(th,td).num {padding-right:14px;}}
+@container (max-width:760px) {.tt .tt-under-760 {display:none;}}
+@container (max-width:620px) {.tt .tt-under-620 {display:none;}}
+.list-foot {display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;margin:0;padding:0 10px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;}
+
+/* ---------- The record pop-up (Drawer popup) ---------- */
+/* Inside: the same header, body and buttons in the centre and at the side. */
+.is-popup:not(.drawer--page) .drawer-head {align-items:center;padding:12px 12px 8px 20px;}
+.is-popup:not(.drawer--page) .drawer-heading {min-width:0;}
+.is-popup .drawer-tools .icon-btn {width:32px;height:32px;min-height:0;color:var(--muted);}
+.is-popup .drawer-tools .icon-btn:hover {color:var(--text);}
+.is-popup .drawer-tools .row-menu {display:block;}
+/* The actions menu opens over the form. */
+.is-popup .drawer-head {position:relative;z-index:3;}
+.drawer-slot {display:contents;}
+.drawer-view {display:flex;gap:2px;margin:0 6px 0 2px;padding-right:8px;border-right:1px solid var(--line);}
+.drawer-view .icon-btn[aria-pressed="true"] {background:var(--sunken);color:var(--text);}
+.is-popup:not(.drawer--page) .drawer-body {padding:4px 20px 16px;}
+.drawer-form {display:flex;flex-direction:column;flex:1;min-height:0;}
+.drawer-foot {flex:none;display:flex;align-items:center;gap:8px;padding:10px 20px;border-top:1px solid var(--line);background:var(--surface);}
+.drawer-foot .btn {min-height:34px;}
+.drawer-foot-note {flex:1;min-width:0;margin:0;font-size:12px;color:var(--muted);}
+/* The form's result takes the note's place; the words carry the meaning, the dot the tone. */
+.drawer-foot .notice {padding:0 0 0 14px;border:0;border-radius:0;background:radial-gradient(circle at 3px 9px, var(--tone, var(--positive)) 3px, transparent 3.5px) no-repeat;color:var(--text);font-size:12px;line-height:18px;}
+.drawer-foot .notice--negative {--tone:var(--negative);}
+
+.drawer.drawer--center[open] {display:flex;flex-direction:column;}
+dialog.drawer.drawer--center {width:min(680px, 100vw);height:fit-content;max-height:min(860px, calc(100dvh - 48px));margin:auto;border:1px solid var(--line);border-radius:var(--radius-overlay);box-shadow:0 12px 40px rgb(0 0 0 / .16);overflow:hidden;}
+dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
+.drawer--center > .drawer-inner {flex:1;min-height:0;height:auto;max-height:none;}
+@keyframes popup-in {from {opacity:0;transform:translateY(6px);} to {opacity:1;transform:none;}}
+@keyframes popup-side-in {from {opacity:0;transform:translateX(24px);} to {opacity:1;transform:none;}}
+.drawer.is-popup:not(.drawer--page)[open] {animation:popup-side-in var(--dur-2) var(--ease-out);}
+.drawer.is-popup:not(.drawer--page):not([open]) {transform:translateX(24px);}
+.drawer.drawer--center[open] {animation-name:popup-in;}
+.drawer.is-popup.drawer--center:not([open]) {transform:translateY(6px);}
+
+/* Headings and figures of a record shown in the pop-up. */
+.is-popup .event-detail {gap:16px;}
+.is-popup .section-head h2, .is-popup .event-description > h2 {font-size:14px;font-weight:600;}
+.is-popup .stat-tiles--compact {grid-template-columns:repeat(auto-fit, minmax(150px, 1fr));gap:8px;}
+@media (min-width:768px) {
+  .is-popup .stat-tiles--compact .stat-tile {padding:10px 12px;}
+  .is-popup .stat-tiles--compact .stat-tile-value {grid-row:1;font-size:18px;line-height:18px;}
+  .is-popup .stat-tiles--compact .stat-tile-sub {grid-column:2 / -1;}
+}
+
+/* "Leave without saving?" */
+.leave-question {width:min(360px, calc(100vw - 32px));margin:auto;padding:0;border:1px solid var(--line);border-radius:var(--radius-overlay);background:var(--surface);color:var(--text);box-shadow:0 12px 40px rgb(0 0 0 / .16);animation:pop-in var(--dur-2) var(--ease-out);}
+.leave-question::backdrop {background:rgb(0 0 0 / .35);}
+.leave-question-inner {display:grid;gap:8px;padding:20px;}
+.leave-question :is(h2,p) {margin:0;}
+.leave-question h2 {font-size:16px;}
+.leave-question p {color:var(--muted);}
+.leave-question-actions {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:8px;}
+
+/* ---------- Fields ---------- */
+.fields {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;}
+.fields .field-label {font-weight:500;}
+.fields :is(.input,.select) {height:var(--ctl-form);min-height:var(--ctl-form);padding-block:0;}
+.fields .select {appearance:none;padding-right:30px;text-overflow:ellipsis;background-image:linear-gradient(45deg, transparent 43%, var(--muted) 43% 60%, transparent 60%), linear-gradient(-45deg, transparent 43%, var(--muted) 43% 60%, transparent 60%);background-position:right 15px center, right 10px center;background-size:5px 5px;background-repeat:no-repeat;}
+.fields :is(.input,.select)[aria-invalid="true"] {border-color:var(--negative);}
+.fields .check {align-items:center;width:fit-content;padding:0;font-size:13px;cursor:pointer;}
+.fields .check input {flex:none;width:14px;height:14px;margin:0;}
+.fields .check:has(:disabled) {cursor:not-allowed;}
+.fields .check-sub {margin:2px 0 0 22px;}
+.fields-2 {display:grid;grid-template-columns:repeat(2, minmax(0,1fr));align-items:start;gap:12px;}
+/* Date, start and end on one line; with an end on another day, its date joins them. */
+.fields-when {display:grid;grid-template-columns:2fr 1fr 1fr;align-items:start;gap:12px;}
+.fields-when.is-long {grid-template-columns:1.35fr 1fr 1.35fr 1fr;}
+.fields-when.is-range {grid-template-columns:1fr 1fr;}
+/* The line under the dates: its choices, and the time zone at the end. */
+.fields-under {display:flex;flex-wrap:wrap;align-items:center;gap:4px 20px;margin-top:-4px;}
+.fields-zone {display:flex;flex-wrap:wrap;gap:2px 12px;margin-left:auto;font-size:12px;color:var(--muted);}
+
+/* Host teams: checkboxes drawn as chips. */
+.fields .team-picker {gap:4px;}
+.fields .team-picker > legend {margin:0 0 4px;font-weight:500;}
+.team-chips {display:flex;flex-wrap:wrap;gap:6px;}
+.team-chip {position:relative;display:inline-flex;align-items:center;min-height:30px;padding:0 12px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface);font-size:13px;cursor:pointer;transition:background-color var(--dur-1) ease,border-color var(--dur-1) ease;}
+.team-chip:hover {background:var(--hover);}
+.team-chip:has(:checked) {background:var(--accent);border-color:var(--accent);color:var(--accent-ink);}
+.team-chip input {position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:inherit;}
+.team-chip:has(:focus-visible) {outline:2px solid var(--text);outline-offset:2px;}
+.team-picker.field--error .team-chip {border-color:var(--negative);}
+
+/* A file field: one button that names the file once there is one. */
+.file-pick {position:relative;display:flex;align-items:center;gap:8px;min-height:var(--ctl-form);padding:0 12px;border:1px solid var(--control);border-radius:var(--radius-control);background:var(--surface);cursor:pointer;overflow:hidden;}
+.file-pick:hover {background:var(--hover);}
+.file-pick > span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.file-pick > .icon {flex:none;color:var(--muted);}
+.file-pick input {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:inherit;}
+.file-pick:has(:focus-visible) {outline:2px solid var(--text);outline-offset:2px;}
+.field--error .file-pick {border-color:var(--negative);}
+
+/* ---------- Fold-away sections (Fold) ---------- */
+.folds {border-top:1px solid var(--line);}
+.fold {border-bottom:1px solid var(--line);}
+.fold-head {margin:0;font-size:13px;}
+.fold-btn {display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:0;border:0;background:none;color:var(--text);font:inherit;font-weight:600;text-align:left;cursor:pointer;}
+/* The hover reaches past the text, not past the row's neighbours. */
+.fold-btn:hover {background:linear-gradient(var(--sunken), var(--sunken)) -8px 0 / calc(100% + 16px) 100%;}
+.fold-btn > .icon {flex:none;color:var(--muted);transition:transform var(--dur-2) var(--ease-out);}
+.fold.is-open .fold-btn > .icon {transform:rotate(90deg);}
+.fold-btn:focus-visible {outline-offset:-2px;border-radius:var(--radius-control);box-shadow:none;}
+.fold-title {flex:none;}
+.fold-summary {margin-left:auto;min-width:0;overflow:hidden;font-size:12px;font-weight:400;color:var(--muted);white-space:nowrap;text-overflow:ellipsis;}
+.fold-wrap {display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows var(--dur-2) var(--ease-out), visibility 0s var(--dur-2);}
+.fold.is-open .fold-wrap {grid-template-rows:1fr;visibility:visible;transition-delay:0s;}
+.fold-body {min-width:0;min-height:0;overflow:hidden;}
+/* Open, a menu inside may reach past the section; clipped only while it unfolds. */
+.fold.is-open .fold-body {overflow:visible;animation:fold-clip var(--dur-2);}
+@keyframes fold-clip {from, to {overflow:hidden;}}
+.fold-content {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:2px 0 14px 22px;}
+.fold-content > :is(p,ul) {margin:0;}
+/* A short list inside a section: what it is at the left, its state and figure at the right. */
+.fold-rows {display:grid;padding:0;list-style:none;font-size:13px;}
+.fold-row {display:flex;align-items:center;gap:12px;min-height:32px;border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);}
+.fold-row > :first-child {flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.fold-row > .num {min-width:72px;text-align:right;font-variant-numeric:tabular-nums;}
+.fold-row.is-total {border-bottom:0;font-weight:600;}
+
+/* ---------- Phones ---------- */
+@media (max-width:767px) {
+  .page-header.page-header--tidy {align-items:center;margin-bottom:12px;}
+  .page-actions .btn {min-height:40px;padding-inline:12px;}
+  .page-actions .btn--icon-phone {width:40px;padding:0;}
+  .page-actions .btn--icon-phone > span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+  .tidy {gap:12px;}
+  .stat-tiles.stat-tiles--compact {gap:8px;}
+  .stat-tiles--compact .stat-tile {grid-template-columns:minmax(0,1fr) auto;column-gap:8px;padding:9px 12px;}
+  .stat-tiles--compact .wc-chip {display:none;}
+  .stat-tiles--compact .stat-tile .stat-tile-label {grid-column:1;}
+  .stat-tiles--compact .stat-tile-sub {grid-column:1 / -1;}
+  .stat-tiles--compact :is(.stat-tile-value,.skel--kpi) {grid-column:2;font-size:20px;line-height:22px;}
+  .tools-search {flex:1 1 120px;}
+  .tools-search .input {font-size:16px;}
+  .tools .segment {padding:0 10px;}
+  .tools-title {order:1;flex:0 0 100%;margin-left:0;line-height:var(--ctl-tool);}
+  .tools-zone {margin-left:auto;}
+  .tools-note {display:none;}
+  .tools .tools-filter-toggle {display:inline-flex;min-height:var(--ctl-tool);}
+  .tools-filters {display:none;flex:0 0 100%;}
+  .tools-filters[data-expanded="true"] {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));}
+  .tools-filters .select {width:100%;min-width:0;}
+  .tools-filters .linkish {justify-self:start;}
+
+  /* A row becomes two lines: its name over the rest, with the figure and status at the right. */
+  .tt, .tt tbody {display:block;}
+  .tt thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+  .tt tr {display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:center;gap:1px 12px;min-height:var(--tt-row);padding:7px 0;border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);}
+  .tt td {height:auto;padding:0;border:0;}
+  .tt td.num {padding:0;}
+  .tt td.tt-wide {display:none;}
+  .tt td.tt-name {display:grid;grid-row:1 / 3;align-content:center;}
+  .tt td:is(.tt-phone-figure,.tt-phone-status) {display:block;grid-column:2;text-align:right;}
+  .tt td.tt-phone-figure {grid-row:1;align-self:center;}
+  .tt td.tt-phone-status {grid-row:2;font-size:12px;}
+  .tt .cell-title {padding:0;font-size:14px;}
+  .tt .tt-group {min-height:40px;padding-block:0;background:var(--sunken);}
+  .tt .tt-group > * {height:auto;}
+  .tt .tt-group button {height:40px;}
+  .tt .tt-group td {display:none;}
+  .tt .tt-group-empty {grid-template-columns:minmax(0,1fr);}
+  .tt-line {display:block;overflow:hidden;font-size:12px;color:var(--muted);text-overflow:ellipsis;}
+  .list-foot {min-height:48px;padding:0;}
+
+  /* One full-screen sheet, whichever view was chosen. */
+  dialog.drawer.is-popup:not(.drawer--page) {width:100vw;height:100dvh;max-height:none;margin:0;border:0;border-radius:0;}
+  .drawer-view {display:none;}
+  .is-popup:not(.drawer--page) .drawer-head {padding:8px 6px 4px 16px;}
+  .is-popup .drawer-tools .icon-btn {width:40px;height:40px;}
+  .is-popup:not(.drawer--page) .drawer-body {padding:4px 16px 16px;}
+  .drawer-foot {flex-wrap:wrap;padding:10px 16px calc(10px + env(safe-area-inset-bottom));}
+  .drawer-foot .btn {flex:1;min-height:44px;}
+  .drawer-foot-note, .drawer-foot .notice {flex:1 0 100%;}
+  .drawer-foot-note.is-draft {display:none;}
+
+  .fields :is(.input,.select) {font-size:16px;}
+  .fields-when:not(.is-range) {grid-template-columns:1fr 1fr;}
+  .fields-when:not(.is-range,.is-long) > :first-child {grid-column:1 / -1;}
+  .fields-2.is-place {grid-template-columns:3fr 2fr;}
+  .fields-under {min-height:28px;}
+  .fields .check {min-height:28px;}
+  .team-chip {min-height:38px;}
+  .file-pick {font-size:16px;}
+  .fold-btn {min-height:48px;}
+  .fold-row {min-height:40px;}
+}

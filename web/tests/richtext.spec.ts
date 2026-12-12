@@ -3,6 +3,7 @@ import type { VNode } from 'preact';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import { __test } from '../src/lib/live';
 import { lengthCap } from '../src/ui/richtext/editor';
+import { deleteLine, duplicateLine, lineCount, moveLine, stepLine, turnLine } from '../src/ui/richtext/lines';
 import { parseMarkdown, safeHref, schema, toMarkdown } from '../src/ui/richtext/markdown';
 import { renderMarkdown } from '../src/ui/richtext/render';
 import { typeInto } from '../src/ui/richtext/shortcuts';
@@ -428,5 +429,45 @@ test.describe('Live client', () => {
     } finally {
       globalThis.fetch = realFetch;
     }
+  });
+});
+
+test.describe('Lines (the tidy handle)', () => {
+  const after = (tr: ReturnType<typeof moveLine>) => (tr ? toMarkdown(tr.doc) : null);
+  const move = (md: string, k: number, gap: number) => after(moveLine(fresh(md), k, gap));
+
+  test('a line moves to a gap; its own gaps change nothing', () => {
+    expect(lineCount(parseMarkdown('A\n\n- one\n- two\n\nB'))).toBe(4);
+    expect(move('A\n\nB\n\nC', 0, 3)).toBe('B\n\nC\n\nA');
+    expect(move('A\n\nB\n\nC', 2, 0)).toBe('C\n\nA\n\nB');
+    for (const gap of [1, 2]) expect(move('A\n\nB\n\nC', 1, gap)).toBeNull();
+    for (const gap of [-1, 4]) expect(move('A\n\nB\n\nC', 1, gap)).toBeNull();
+  });
+
+  test('list items stay in lists, and other lines never split one', () => {
+    expect(move('- one\n- two\n- three', 2, 0)).toBe('- three\n- one\n- two');
+    expect(move('- one\n- two\n\nA', 1, 3)).toBe('- one\n\nA\n\n- two'); // out of its list: a list of its own
+    expect(move('A\n\n- one\n- two', 0, 2)).toBeNull(); // not between two items
+    expect(move('- [x] done\n\nA\n\n- one', 0, 3)).toContain('[x] done'); // the tick goes with it
+    expect(move('- one\n\nA\n\n- two', 0, 3)).toBe('A\n\n- two\n- one'); // an only item joins the other list and leaves no empty one
+  });
+
+  test('one step passes a whole list, and stops at the ends', () => {
+    const s = fresh('A\n\n- one\n- two\n\nB');
+    expect(after(stepLine(s, 0, 1))).toBe('- one\n- two\n\nA\n\nB');
+    expect(after(stepLine(s, 3, -1))).toBe('A\n\nB\n\n- one\n- two');
+    expect(stepLine(s, 0, -1)).toBeNull();
+    expect(stepLine(s, 3, 1)).toBeNull();
+  });
+
+  test('duplicate, delete and turn into', () => {
+    const s = fresh('A\n\n- one\n- two');
+    expect(after(duplicateLine(s, 1))).toBe('A\n\n- one\n- one\n- two');
+    expect(after(deleteLine(s, 0))).toBe('- one\n- two');
+    expect(after(deleteLine(fresh('only'), 0))).toBe('');
+    expect(after(deleteLine(fresh('A\n\n- one'), 1))).toBe('A');
+    const into = (id: string) => SLASH_ITEMS.find((i) => i.id === id)!;
+    expect(after(turnLine(s, 1, into('text')))).toBe('A\n\none\n\n- two');
+    for (const i of SLASH_ITEMS) expect(() => turnLine(fresh('A\n\n---\n\n> q'), 1, i).doc.check(), i.id).not.toThrow();
   });
 });

@@ -19,10 +19,18 @@ const entry = (page: Page, name: string) =>
   page.locator('main [data-contact-row]').filter({ visible: true, hasText: name });
 
 /** The page's Add contact button (the Add drawer's submit button has the same name). */
-const addButton = (page: Page) => page.locator('[data-people-card="contacts"]').getByRole('button', { name: 'Add contact', exact: true });
+const addButton = (page: Page) => page.locator('.page-actions').getByRole('button', { name: 'Add contact', exact: true });
 
 /** Switch the open contact drawer to one of its tabs. */
-const tab = (page: Page, name: 'Overview' | 'Activity' | 'Manage') => openDialog(page).getByRole('tab', { name, exact: true }).click();
+const tab = (page: Page, name: 'Overview' | 'Outreach' | 'Edit') =>
+  openDialog(page).getByRole('tab', { name: new RegExp('^' + name) }).click();
+const history = (page: Page) => openDialog(page).getByRole('button', { name: /^History with us/ }).click();
+
+async function editContact(page: Page) {
+  await tab(page, 'Edit');
+  await openDialog(page).getByRole('button', { name: 'Edit contact', exact: true }).click();
+  await expect(openDialog(page).getByRole('heading', { name: 'Edit contact', exact: true })).toBeFocused();
+}
 
 async function addContact(page: Page, c: { name: string; org?: string; type?: string; topics?: string; email?: string; spoken?: boolean }) {
   await addButton(page).click();
@@ -33,7 +41,10 @@ async function addContact(page: Page, c: { name: string; org?: string; type?: st
   if (c.type) await d.getByLabel('Type', { exact: true }).selectOption(c.type);
   if (c.topics) await d.getByLabel('Topics').fill(c.topics);
   if (c.email) await d.getByLabel('Email').fill(c.email);
-  if (c.spoken) await d.getByLabel('Has spoken for CSEED before').check();
+  if (c.spoken) {
+    await d.getByRole('button', { name: /^History with us/ }).click();
+    await d.getByLabel('Has spoken for CSEED before').check();
+  }
   await d.getByRole('button', { name: 'Add contact' }).click();
   await expect(page).toHaveURL(/\/contacts\?person=/);
   await expect(openDialog(page).getByRole('heading', { level: 2, name: c.name })).toBeVisible();
@@ -63,7 +74,7 @@ test('M-141: contacts loads the event picker only when an editor opens', async (
     await settle(page);
     expect(eventReads, 'read-only deep link').toBe(0);
     const manageRead = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/events');
-    await tab(page, 'Manage');
+    await editContact(page);
     expect((await manageRead).ok()).toBe(true);
     expect(eventReads).toBe(1);
   } finally {
@@ -78,7 +89,7 @@ test('contacts: field-named validation error, error styling, add draft kept on c
   await page.goto('/contacts');
   await settle(page);
 
-  // A whitespace-only name passes `required` but the API rejects it: the alert names the field.
+  // The form rejects a whitespace-only name: the alert names the field.
   await addButton(page).click();
   let d = openDialog(page);
   await d.getByLabel('Name').fill('   ');
@@ -94,10 +105,14 @@ test('contacts: field-named validation error, error styling, add draft kept on c
   ]);
   expect(alertColor).not.toBe(bodyColor);
 
-  // Closing the Add drawer by accident keeps the draft for the next "Add contact".
+  // Escape checks before discarding. Keep draft closes the editor and preserves the fields.
   await d.getByLabel('Name').fill(name);
   await d.getByLabel('Organization').fill('Draft Org');
   await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Keep editing' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(d.getByLabel('Organization')).toHaveValue('Draft Org');
+  await d.getByRole('button', { name: 'Keep draft' }).click();
   await expect(openDialog(page)).toHaveCount(0);
   await addButton(page).click();
   d = openDialog(page);
@@ -119,7 +134,7 @@ test('contacts: field-named validation error, error styling, add draft kept on c
   const row = entry(page, name);
   await row.getByRole('button', { name, exact: true }).click();
   d = openDialog(page);
-  await tab(page, 'Manage');
+  await tab(page, 'Edit');
   await d.getByRole('button', { name: 'Delete contact' }).click();
   await d.getByRole('button', { name: 'Confirm delete contact and outreach history' }).click();
   await expect(row).toHaveCount(0);
@@ -131,13 +146,25 @@ for (const theme of THEMES) {
     const errors = watchErrors(page);
     const m = `qa${Date.now().toString(36)}${theme[0]}`;
     const name = `Priya ${m}`;
+    await page.clock.setFixedTime(new Date('2026-12-09T18:00:00Z'));
     await useTheme(page, theme);
     await devLogin(page, 'officer');
+    const { user } = await (await page.request.get('/api/me')).json();
+    const [firstName, ...surname] = (user.name as string).split(' ');
+    if (theme === 'light') {
+      await page.route('**/api/officers', async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        const original = data.officers.find((officer: { name: string }) => officer.name === user.name);
+        data.officers.push({ ...original, id: 'duplicate-first-name', name: `${firstName} Example` });
+        await route.fulfill({ response, json: data });
+      });
+    }
     await page.goto('/contacts');
     await settle(page);
     expect(await overflow(page)).toEqual([]);
 
-    // Add: name is required (native validation keeps the drawer open).
+    // The required name stays focused until the form can save.
     await addButton(page).click();
     let d = openDialog(page);
     await d.getByRole('button', { name: 'Add contact' }).click();
@@ -149,9 +176,10 @@ for (const theme of THEMES) {
     await expect(page.getByRole('status').filter({ hasText: 'Contact added.' })).toBeAttached();
     d = openDialog(page);
     await expect(d.locator('[data-person-stats]')).toContainText('Outreach logged');
-    await tab(page, 'Activity');
+    await tab(page, 'Outreach');
     await expect(d.getByText('No outreach yet.')).toBeVisible();
-    await tab(page, 'Manage');
+    await editContact(page);
+    await d.getByRole('button', { name: /^History with us/ }).click();
     await expect(d.getByLabel('Has spoken for CSEED before')).toBeChecked();
     await shot(page, 'detail', info.project.name, theme);
 
@@ -183,7 +211,7 @@ for (const theme of THEMES) {
     await shot(page, 'outreach', info.project.name, theme);
     await page.keyboard.press('Escape');
     d = openDialog(page);
-    await expect(d.getByRole('heading', { level: 2, name })).toBeVisible();
+    await expect(d.getByRole('heading', { level: 2, name: 'Edit contact' })).toBeVisible();
     await expect(d.getByRole('button', { name: 'Log outreach' })).toBeFocused();
     await expect(d.getByLabel('Organization')).toHaveValue('North Shore Ventures');
 
@@ -193,7 +221,7 @@ for (const theme of THEMES) {
     await expect(page.locator('#outreach-title')).toBeFocused();
     await openDialog(page).getByRole('button', { name: 'Close' }).click();
     d = openDialog(page);
-    await expect(d.getByRole('heading', { level: 2, name })).toBeVisible();
+    await expect(d.getByRole('heading', { level: 2, name: 'Edit contact' })).toBeVisible();
     await expect(d.getByRole('button', { name: 'Log outreach' })).toBeFocused();
 
     // Outreach save fails: the error shows inside the outreach dialog and the note is kept.
@@ -212,12 +240,8 @@ for (const theme of THEMES) {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await d.getByRole('button', { name: 'Save outreach' }).click();
     d = openDialog(page);
-    await expect(d.getByRole('heading', { level: 2, name })).toBeVisible();
+    await expect(d.getByRole('heading', { level: 2, name: 'Edit contact' })).toBeVisible();
     await expect(d.getByRole('button', { name: 'Log outreach' })).toBeFocused();
-    await tab(page, 'Activity');
-    await expect(d.locator('.timeline li')).toHaveCount(1);
-    await expect(d.locator('.timeline')).toContainText('LinkedIn · Interested');
-    await tab(page, 'Manage');
     await expect(d.getByLabel('Organization')).toHaveValue('North Shore Ventures');
 
     // An older entry logged later does not replace "Last reached out by".
@@ -228,21 +252,24 @@ for (const theme of THEMES) {
     await d.getByLabel('Outcome', { exact: true }).selectOption('awaiting_reply');
     await d.getByRole('button', { name: 'Save outreach' }).click();
     d = openDialog(page);
-    await tab(page, 'Activity');
-    await expect(d.locator('.timeline li')).toHaveCount(2);
-    await tab(page, 'Manage');
     await d.getByRole('button', { name: 'Save contact' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
+    await page.keyboard.press('Escape');
+    await expect(d.getByRole('heading', { level: 2, name })).toBeVisible();
+    await tab(page, 'Outreach');
+    await expect(d.locator('.timeline li')).toHaveCount(2);
+    await expect(d.locator('.timeline')).toContainText('LinkedIn · Interested');
     await shot(page, 'detail-with-outreach', info.project.name, theme);
     await page.keyboard.press('Escape');
     await expect(openDialog(page)).toHaveCount(0);
     await expect(page).toHaveURL(/\/contacts$/);
     const row = entry(page, name);
-    await expect(row).toContainText('Ava Romero · Oct 30, 2026');
-    await expect(row).toContainText('LinkedIn · Interested');
+    const expectedName = theme === 'light' ? `${firstName} ${surname.at(-1)![0]}.` : firstName!;
+    if (theme === 'light') await expect(row).toContainText(`${expectedName}, Oct 30 · Interested`);
+    else await expect(row).toContainText(new RegExp(`${expectedName}(?: \\p{L}\\.)?, Oct 30 · Interested`, 'u'));
+    await expect(row.locator('td[title*="LinkedIn · Interested"]')).toBeAttached();
     await expect(row).toContainText('North Shore Ventures');
 
-    await expect(row).toContainText('Has spoken');
 
     // Filters: a mentor with another topic, then type/topic/search narrowing.
     const mentor = `Sofia ${m}`;
@@ -251,17 +278,18 @@ for (const theme of THEMES) {
     await page.getByLabel('Find a contact').fill(m);
     await expect(entry(page, name)).toHaveCount(1);
     await expect(entry(page, mentor)).toHaveCount(1);
+    if (info.project.name === 'phone') await page.getByRole('button', { name: 'Filters', exact: true }).click();
     await page.getByLabel('Speaking history').selectOption('true');
     await expect(entry(page, name)).toHaveCount(1);
     await expect(entry(page, mentor)).toHaveCount(0);
     await page.getByLabel('Speaking history').selectOption('false');
     await expect(entry(page, name)).toHaveCount(0);
-    await expect(entry(page, mentor)).toContainText('Not yet');
+    await expect(entry(page, mentor)).toHaveCount(1);
     await page.getByLabel('Speaking history').selectOption('');
-    await page.getByLabel('Type', { exact: true }).selectOption('speaker');
+    await page.getByRole('tab', { name: /^Speakers/ }).click();
     await expect(entry(page, name)).toHaveCount(1); // "both" counts as a speaker
     await expect(entry(page, mentor)).toHaveCount(0);
-    await page.getByLabel('Type', { exact: true }).selectOption('');
+    await page.getByRole('tab', { name: /^Everyone/ }).click();
     await page.getByLabel('Topic', { exact: true }).selectOption(`Climate ${m}`);
     await expect(entry(page, name)).toHaveCount(0);
     await expect(entry(page, mentor)).toHaveCount(1);
@@ -269,7 +297,7 @@ for (const theme of THEMES) {
     await shot(page, 'filtered', info.project.name, theme);
     await page.getByLabel('Find a contact').fill(`${m}-nobody`);
     await expect(page.getByText('No matching contacts')).toBeVisible();
-    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await page.locator('#contact-filters').getByRole('button', { name: 'Clear filters' }).click();
     await expect(page.getByLabel('Find a contact')).toHaveValue('');
     await expect(entry(page, name)).toHaveCount(1);
     await page.getByLabel('Find a contact').fill(m);
@@ -280,7 +308,7 @@ for (const theme of THEMES) {
       await entry(page, n).getByRole('button', { name: n, exact: true }).click();
       d = openDialog(page);
       await expect(d.getByRole('heading', { level: 2, name: n })).toBeVisible();
-      await tab(page, 'Manage');
+      await tab(page, 'Edit');
       await d.getByRole('button', { name: 'Delete contact' }).click();
       await d.getByRole('button', { name: 'Confirm delete contact and outreach history' }).click();
       await expect(openDialog(page)).toHaveCount(0);
@@ -297,21 +325,24 @@ test('legacy Speakers deep link redirects to External Contacts', async ({ page }
   const { contact } = await response.json();
   await page.goto(`/speakers?id=${contact.id}`);
   // The old detail link lands on the person drawer.
-  await expect(page).toHaveURL(`/contacts?person=${contact.id}`);
+  await expect(page).toHaveURL(`/contacts?tab=speakers&person=${contact.id}`);
   await expect(page.getByRole('heading', { level: 1, name: 'External Contacts' })).toBeVisible();
-  await tab(page, 'Manage');
+  await editContact(page);
+  await history(page);
   await expect(openDialog(page).getByLabel('Has spoken for CSEED before')).not.toBeChecked();
   await openDialog(page).getByLabel('Has spoken for CSEED before').check();
   await openDialog(page).getByRole('button', { name: 'Save contact', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
   await page.reload();
-  await tab(page, 'Manage');
+  await editContact(page);
+  await history(page);
   await expect(openDialog(page).getByLabel('Has spoken for CSEED before')).toBeChecked();
   await openDialog(page).getByLabel('Has spoken for CSEED before').uncheck();
   await openDialog(page).getByRole('button', { name: 'Save contact', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
   await page.reload();
-  await tab(page, 'Manage');
+  await editContact(page);
+  await history(page);
   await expect(openDialog(page).getByLabel('Has spoken for CSEED before')).not.toBeChecked();
   await page.request.delete(`/api/contacts/${contact.id}`);
 });
@@ -324,15 +355,17 @@ test('contacts: marking a contact as club support tags it, filters it and lists 
   await addButton(page).click();
   let d = openDialog(page);
   await d.getByLabel('Name').fill(name);
-  await d.getByLabel('Club support contact (shown under Board Members)').check();
+  await history(page);
+  await d.getByLabel('Club support contact (shown under Officers)').check();
   await d.getByRole('button', { name: 'Add contact' }).click();
   await expect(page).toHaveURL(/\/contacts\?person=/);
   const id = new URL(page.url()).searchParams.get('person')!;
   try {
     await page.keyboard.press('Escape');
-    await expect(entry(page, name).locator('[data-club-support]')).toBeVisible();
-    // The "Club support only" filter hides everyone else.
-    await page.getByLabel('Club support only').check();
+    await entry(page, name).getByRole('button', { name, exact: true }).click();
+    await expect(openDialog(page).getByText('Club support', { exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.getByRole('tab', { name: /^Club support/ }).click();
     await expect(entry(page, name)).toHaveCount(1);
     await expect(page.locator('main [data-contact-row]').filter({ visible: true })).not.toHaveCount(0);
     await page.goto('/officers');
@@ -341,10 +374,11 @@ test('contacts: marking a contact as club support tags it, filters it and lists 
     // Un-tagging removes it from Board Members.
     await page.goto(`/contacts?id=${id}`);
     d = openDialog(page);
-    await tab(page, 'Manage');
-    await d.getByLabel('Club support contact (shown under Board Members)').uncheck();
+    await editContact(page);
+    await history(page);
+    await d.getByLabel('Club support contact (shown under Officers)').uncheck();
     await d.getByRole('button', { name: 'Save contact' }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Contact saved.' })).toBeAttached();
     await page.goto('/officers');
     await settle(page);
     await expect(page.locator('[data-section="club-support"]')).not.toContainText(name);

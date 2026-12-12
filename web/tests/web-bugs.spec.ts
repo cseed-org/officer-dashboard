@@ -122,9 +122,9 @@ test('M-014: Events summary follows a second page for attendance and current-mon
 });
 test('M-011: My profile recovers after a failed load, close and reopen', async ({ page }) => {
   let n = 0; await page.route('**/api/me/profile', (r) => ++n === 1 ? json(r, error, 503) : json(r, data['/api/me/profile']));
-  await mount(page, 'Officers', { me }); await page.getByRole('button', { name: 'My profile', exact: true }).click();
+  await mount(page, 'Officers', { me }); await page.locator(`[data-officer="${me.id}"] .person-name`).click(); await page.getByRole('button', { name: 'Edit my profile', exact: true }).click();
   const drawer = page.locator('#own-profile'); await expect(drawer).toContainText('Temporary failure');
-  await drawer.getByRole('button', { name: 'Close', exact: true }).click(); await page.getByRole('button', { name: 'My profile', exact: true }).click();
+  await drawer.getByRole('button', { name: 'Close', exact: true }).click(); await page.getByRole('button', { name: 'Edit my profile', exact: true }).click();
   await expect(drawer.locator('#pf-phone')).toBeVisible(); await expect(drawer).not.toContainText('Temporary failure');
 });
 test('M-016: invite and support failures show retry, never false empty data or Discord configuration', async ({ page }) => {
@@ -370,7 +370,7 @@ test('M-067: an invite reissue disables every action for that invite until compl
   const hold = gate(); let writes = 0;
   await page.route('**/api/invites', async (r) => { if (r.request().method() === 'GET') return json(r, { invites: [invite], dmConfigured: true }); writes++; await hold.promise; return json(r, { invite, token: 'new', link: base + '/login?invite=new', reinvited: true, dm: { status: 'skipped', sentAt: null, message: null } }); });
   await mount(page, 'Officers', { me, section: 'invites' }); const row = page.locator('[data-invite="900000000000000001"]'); await row.getByRole('button', { name: 'Copy link', exact: true }).click();
-  await expect(row.getByRole('button', { name: 'Copy link', exact: true })).toBeDisabled(); await expect(row.getByRole('button', { name: 'Resend DM', exact: true })).toBeDisabled(); expect(writes).toBe(1); hold.resolve();
+  await expect(row.getByRole('button', { name: 'Copy link', exact: true })).toBeDisabled(); await row.getByRole('button', { name: /^More for/ }).click(); await expect(page.getByRole('menuitem', { name: 'Resend DM', exact: true })).toBeDisabled(); expect(writes).toBe(1); hold.resolve();
 });
 test('M-068 M-112: account writes disable other rows and Add officer retries failed teams', async ({ page }) => {
   const hold = gate(); let writes = 0;
@@ -490,7 +490,7 @@ test('PR-150 F3: an invite name fix and a reissue send no teams, so a stale view
   await page.route('**/api/invites', (r) => { if (r.request().method() === 'GET') return json(r, { invites: [invite], dmConfigured: true, accessSync: false }); bodies.push(r.request().postDataJSON()); return json(r, { invite, token: 'new', link: base + '/login?invite=new', reinvited: true, dm: { status: 'skipped', sentAt: null, message: null } }); });
   await page.route('**/api/invites/i', (r) => { bodies.push(r.request().postDataJSON()); return json(r, { invite: { ...invite, name: 'Invitee Fixed' } }); });
   await mount(page, 'Officers', { me, section: 'invites' }); const row = page.locator('[data-invite="900000000000000001"]');
-  await row.locator('[data-invite-edit]').click(); await page.locator('#inv-edit-name').fill('Invitee Fixed'); await page.locator('[data-invite-edit-save]').click(); await expect.poll(() => bodies.length).toBe(1);
+  await row.getByRole('button', { name: /^More for/ }).click(); await page.getByRole('menuitem', { name: 'Edit details' }).click(); await page.locator('#inv-edit-name').fill('Invitee Fixed'); await page.locator('[data-invite-edit-save]').click(); await expect.poll(() => bodies.length).toBe(1);
   expect(bodies[0]).toMatchObject({ name: 'Invitee Fixed' }); expect(bodies[0]).not.toHaveProperty('subteamIds');
   await expect(page.locator('#invite-edit[open]')).toHaveCount(0);
   await row.getByRole('button', { name: 'Copy link', exact: true }).click(); await expect.poll(() => bodies.length).toBe(2);

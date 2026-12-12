@@ -12,7 +12,7 @@ for (const theme of THEMES) {
     await expect(page.locator('#sidebar [data-nav="admin"]')).toHaveCount(0);
     if (process.env.SHOTS) await page.screenshot({ path: `design/shots/v04/officers-directory-${info.project.name}-${theme}.png`, fullPage: true });
     for (const tab of ['Invites', 'Access', 'Service tokens', 'Audit log']) {
-      await page.getByRole('tab', { name: tab, exact: true }).click();
+      await page.getByRole('tab', { name: tab === 'Invites' ? /^Invites/ : tab, exact: true }).click();
       await settle(page);
       expect(await overflow(page)).toEqual([]);
       if (process.env.SHOTS) await page.screenshot({ path: `design/shots/v04/officers-${tab.toLowerCase().replaceAll(' ', '-')}-${info.project.name}-${theme}.png`, fullPage: true });

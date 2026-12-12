@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devLogin, openDialog, settle, THEMES, useTheme, type Theme } from './helpers';
+import { devLogin, openDialog, popupsAtSide, settle, THEMES, useTheme, type Theme } from './helpers';
 
 /**
  * PR screenshots for resizable side panels and full-page records (SHOTS=1), at 1440 and 390,
@@ -19,6 +19,7 @@ const shot = async (page: Page, name: string, theme: Theme) => {
 for (const theme of THEMES) {
   test(`side panel, handle, wide and full page (${theme})`, async ({ page }) => {
     await useTheme(page, theme);
+    await popupsAtSide(page);
     await devLogin(page, 'coordinator');
     await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true } });
     await page.goto('/events?id=event-hack-night');
