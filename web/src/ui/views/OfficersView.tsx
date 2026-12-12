@@ -22,7 +22,7 @@ import { AccessChip, AccessSyncAttentionLine } from './AccessSyncPanel';
 import type { Hue } from '../../lib/colors';
 import { can, type CurrentUser } from '../../lib/session';
 import { TEAM_PERMISSIONS, TEAM_PERMISSION_KEYS, teamAssignmentReason } from '../../lib/teamPermissions';
-import { setParams } from '../../lib/nav';
+import { setParams, useSearch } from '../../lib/nav';
 import { ActivityList, PersonDrawer, PersonFacts, PersonSection, useCopied, usePersonParam, type PersonTab } from '../components/PersonDrawer';
 import { ContactLinks, PeopleChip, PersonCell, nextSort, sortBy, type Sort } from '../components/PeopleTable';
 import { fmtDate, fmtDateTime, fmtShort, safeUrl } from '../../lib/format';
@@ -72,7 +72,7 @@ const directorySummary = (row: DirectoryPerson) => [
   row.officer && row.officer.active && !row.officer.profileComplete ? statusOf(row.officer)[0] : null,
 ].filter(Boolean).join(' · ');
 const directoryEmail = (row: DirectoryPerson) => row.officer ? row.officer.schoolEmail || row.officer.personalEmail : row.contact.email;
-const needsAccessChip = (o: Officer) => o.access && !['has_access', 'sync_off', 'no_email'].includes(o.access.state);
+const needsAccessChip = (o: Officer) => o.access && !['has_access', 'none', 'sync_off', 'no_email'].includes(o.access.state);
 
 function DirectorySignIn({ row }: { row: DirectoryPerson }) {
   const o = row.officer;
@@ -89,50 +89,67 @@ function DirectorySignIn({ row }: { row: DirectoryPerson }) {
 }
 
 /**
- * The short list of active people who cannot be sent a sign-in code: no sign-in
- * email, a conflicting address, or a manual removal. Each name opens the person to fix it.
+ * Active people whose sign-in email needs someone. "blocked" ones get no code at all: there is
+ * no address to send it to, or Cloudflare no longer lets that address in. The rest may well be
+ * signing in (a conflict is often found because they did), so the notice must not say they can't.
  */
 type SignInIssue = SignInAttention | { kind: 'removed'; userId: string; name: string };
-const signInReasons = {
-  missing: 'No sign-in email',
-  conflict: 'Email conflict',
-  unconfirmed: 'Confirm sign-in email',
-  removed: 'Removed in Cloudflare',
-} satisfies Record<SignInIssue['kind'], string>;
+const SIGN_IN_GROUPS: { key: 'blocked' | 'check'; title: (n: number) => string; reasons: [SignInIssue['kind'], string][] }[] = [
+  {
+    key: 'blocked',
+    title: (n) => `${n} ${n === 1 ? 'officer' : 'officers'} can't get a sign-in code.`,
+    reasons: [['missing', 'No sign-in email'], ['removed', 'Removed in Cloudflare']],
+  },
+  {
+    key: 'check',
+    title: (n) => (n === 1 ? "1 officer's sign-in email needs a look." : `${n} officers' sign-in emails need a look.`),
+    reasons: [['conflict', 'Email conflict'], ['unconfirmed', 'Not confirmed yet']],
+  },
+];
 
-function signInIssueDetail(issue: SignInIssue) {
-  if (issue.kind === 'unconfirmed') return `${issue.email} needs confirmation.`;
-  if (issue.kind !== 'conflict') return undefined;
-  const source = issue.source === 'migration' ? 'has the school email' : 'signed in to Cloudflare as';
-  const holder = issue.heldBy === 'invite' ? 'on the open invite for ' : 'of ';
-  return `${source} ${issue.email}${issue.heldBy ? ', already the sign-in email ' + holder + issue.heldByName : ', which needs confirmation'}.`;
+/** What is wrong, who else has the address, and what to do about it. */
+function signInIssueText(issue: SignInIssue): { problem: string; fix: string } {
+  if (issue.kind === 'missing') return { problem: 'No sign-in email, so they get no sign-in code.', fix: 'Add their school email under Manage.' };
+  if (issue.kind === 'removed') return { problem: 'Someone removed this person’s sign-in email in Cloudflare by hand, so they get no sign-in code.', fix: 'Restore access under Manage.' };
+  if (issue.kind === 'unconfirmed')
+    return { problem: `Typed ${issue.email} themself and has no sign-in email yet. It’s confirmed when they sign in with it.`, fix: 'Or confirm it under Manage.' };
+  const holder = issue.heldBy && `already the sign-in email ${issue.heldBy === 'invite' ? 'on the open invite for' : 'of'} ${issue.heldByName}`;
+  const problem = issue.source === 'migration'
+    ? `Their school email, ${issue.email}, is ${holder || 'not their sign-in email'}.`
+    : `Signed in to Cloudflare as ${issue.email}, ${holder || 'which is not their sign-in email'}.`;
+  return { problem, fix: holder ? 'Give one of them a different address under Manage.' : 'If it’s right, set it under Manage.' };
 }
 
 function SignInAttentionList({ items, onOpen }: { items: SignInIssue[]; onOpen: (id: string) => void }) {
   if (!items.length) return null;
-  const groups = Object.entries(signInReasons).map(([kind, reason]) => ({
-    kind,
-    reason,
-    people: items.filter((item) => item.kind === kind),
-  })).filter((group) => group.people.length);
   return (
-    <p class="notice notice--attention officer-sign-in-notice" role="status" data-sign-in-attention>
+    <div class="notice notice--attention officer-sign-in-notice" role="status" data-sign-in-attention>
       <Icon name="flag" size={16} />
-      <span>
-        <strong>{items.length} {items.length === 1 ? 'officer' : 'officers'} can't get a sign-in code.</strong>{' '}
-        {groups.map(({ kind, reason, people }, groupIndex) => (
-          <span key={kind} data-sign-in-attention-item={kind}>
-            {groupIndex > 0 && ' '}{reason}{': '}
-            {people.map((person, index) => (
-              <span key={person.userId}>
-                {index > 0 && ', '}
-                <button type="button" class="linkish" title={signInIssueDetail(person)} onClick={() => onOpen(person.userId)}>{person.name}</button>
-              </span>
-            ))}.
-          </span>
-        ))}
-      </span>
-    </p>
+      <div>
+        {SIGN_IN_GROUPS.map(({ key, title, reasons }) => {
+          const count = items.filter((item) => reasons.some(([kind]) => kind === item.kind)).length;
+          return count > 0 && (
+            <p key={key} data-sign-in-group={key}>
+              <strong>{title(count)}</strong>
+              {reasons.map(([kind, reason]) => {
+                const people = items.filter((item) => item.kind === kind);
+                return people.length > 0 && (
+                  <span key={kind} data-sign-in-attention-item={kind}>
+                    {' '}{reason}{': '}
+                    {people.map((person, index) => (
+                      <span key={person.userId}>
+                        {index > 0 && ', '}
+                        <button type="button" class="linkish" title={signInIssueText(person).problem} onClick={() => onOpen(person.userId)}>{person.name}</button>
+                      </span>
+                    ))}.
+                  </span>
+                );
+              })}
+            </p>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -231,6 +248,15 @@ function InviteLink({ link }: { link: string }) {
   );
 }
 
+interface InvitePrefill {
+  id: string;
+  name: string;
+  discordId: string;
+  subteamIds: string[];
+  schoolEmail: string | null;
+  personalEmail: string | null;
+}
+
 export function InviteDialog({
   open,
   onClose,
@@ -245,7 +271,7 @@ export function InviteDialog({
   me: CurrentUser;
   subteams: Team[];
   dmConfigured: boolean | null;
-  prefill: { name: string; discordId: string; subteamIds: string[]; schoolEmail: string | null; personalEmail: string | null } | null;
+  prefill: InvitePrefill | null;
   onSent: () => void;
 }) {
   const [name, setName] = useState('');
@@ -259,6 +285,9 @@ export function InviteDialog({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<InviteResponse | null>(null);
+  /** The form as it opened: anything else is unsaved. */
+  const [start, setStart] = useState('');
+  const now = JSON.stringify([name, discordId, [...subteamIds].sort(), schoolEmail, personalEmail, dm, link]);
 
   useEffect(() => {
     if (!open) return;
@@ -266,7 +295,8 @@ export function InviteDialog({
     setDiscordId(prefill?.discordId ?? '');
     const assignable = subteams.filter((team) => !teamAssignmentReason(me, team));
     const defaults = prefill?.subteamIds ?? (subteams.length === 1 ? [subteams[0]!.id] : []);
-    setSubteamIds(defaults.filter((id) => assignable.some((team) => team.id === id)));
+    const teams = defaults.filter((id) => assignable.some((team) => team.id === id));
+    setSubteamIds(teams);
     setSchoolEmail(prefill?.schoolEmail ?? '');
     setPersonalEmail(prefill?.personalEmail ?? '');
     setDm(!!dmConfigured);
@@ -274,15 +304,10 @@ export function InviteDialog({
     setErrors({});
     setError(null);
     setResult(null);
+    setStart(JSON.stringify([prefill?.name ?? '', prefill?.discordId ?? '', [...teams].sort(), prefill?.schoolEmail ?? '', prefill?.personalEmail ?? '', !!dmConfigured, true]));
   }, [open]);
 
-  const defaults = prefill?.subteamIds ?? (subteams.length === 1 ? [subteams[0]!.id] : []);
-  const initialTeams = defaults.filter((id) => subteams.some((team) => team.id === id && !teamAssignmentReason(me, team)));
-  const dirty = open && !result && (
-    name !== (prefill?.name ?? '') || discordId !== (prefill?.discordId ?? '') ||
-    !sameTeamIds(subteamIds, initialTeams) || schoolEmail !== (prefill?.schoolEmail ?? '') ||
-    personalEmail !== (prefill?.personalEmail ?? '') || dm !== !!dmConfigured || !link
-  );
+  const dirty = open && !result && !!start && now !== start;
   const method = dm && link ? 'both' : dm ? 'dm' : 'link';
 
   const send = async (e: Event) => {
@@ -341,7 +366,7 @@ export function InviteDialog({
   return (
     <Drawer open={open} onClose={onClose} id="invite" popup flush dismissible={!busy} title={prefill ? 'Resend invitation' : 'Invite an officer'}>
       <form class="drawer-form" onSubmit={send} noValidate data-invite-form>
-        <DrawerBody>
+        <DrawerBody inert={busy}>
           <div class="fields">
             <div class="fields-2">
               <div class="field">
@@ -427,7 +452,6 @@ export function InviteDialog({
               disabled={!!result}
               blockedReason={(team) => teamAssignmentReason(me, team)}
               error={errors.subteamIds ?? errors.subteamId}
-              hint="Select every team this officer belongs to. At least one team is required."
               onChange={setSubteamIds}
             />
             <fieldset class="fieldset" disabled={!!result} aria-describedby="inv-method-hint">
@@ -492,7 +516,7 @@ export function InviteDialog({
 }
 
 function InviteFooter({ dirty, busy, submitted, children }: { dirty: boolean; busy: boolean; submitted: boolean; children: ComponentChildren }) {
-  const { close } = useDrawerForm(dirty);
+  const { close } = useDrawerForm(dirty, busy);
   return <DrawerFoot>
     <p class="drawer-foot-note">The link works for 7 days.</p>
     <button class="btn" type="button" disabled={busy} onClick={close}>{submitted ? 'Done' : 'Cancel'}</button>
@@ -769,7 +793,7 @@ function InvitesSection({
     { key: 'how', label: 'How', width: '14%', hideUnder: 1000, title: (i) => i.dmError || undefined, render: (i) => (
       i.dmSentAt ? 'Discord message' : i.dmError ? <span class="badge badge--negative">DM failed</span> : 'Link'
     ) },
-    { key: 'status', label: 'Status', width: '17%', phone: 'status', render: (i) => <>{inviteStatus(i)} {i.expiresAt && !i.acceptedAt && <span class="muted small invite-expires">{fmtShort(i.expiresAt)}</span>}</> },
+    { key: 'status', label: 'Status', width: '17%', phone: 'status', render: (i) => <>{inviteStatus(i)} {i.expiresAt && !i.acceptedAt && <span class="muted small invite-expires">{i.status === 'expired' ? 'on' : 'until'} {fmtShort(i.expiresAt)}</span>}</> },
     {
       key: 'actions', label: 'Actions', width: '16%', phone: 'figure', render: (i) => {
         const pending = i.status === 'pending';
@@ -852,8 +876,11 @@ function OfficerDrawer({
   onEditMine,
   syncOn,
   syncPhase,
+  issues,
 }: {
   officer: Officer | null;
+  /** What the sign-in notice says about this person, in full. */
+  issues: SignInIssue[];
   me: CurrentUser;
   subteams: Team[];
   onClose: () => void;
@@ -1019,6 +1046,17 @@ function OfficerDrawer({
   const email = o.schoolEmail || o.personalEmail;
   const [statusText, statusHue] = statusOf(o);
   const linkedin = safeUrl(o.linkedin);
+  const issueNotice = issues.length > 0 && (
+    <div class="notice notice--attention officer-sign-in-notice" data-sign-in-issue>
+      <Icon name="flag" size={16} />
+      <div>
+        {issues.map((issue) => {
+          const { problem, fix } = signInIssueText(issue);
+          return <p key={issue.kind}>{problem} {canEditAccess ? fix : ownerLocked ? 'Only an owner can change it.' : 'Someone with Edit officers can change it.'}</p>;
+        })}
+      </div>
+    </div>
+  );
   const num = (n: number | undefined) => (activity ? n : activityError ? '—' : '…');
   type Tab = 'overview' | 'activity' | 'manage';
   const tabs: PersonTab<Tab>[] = [
@@ -1027,6 +1065,7 @@ function OfficerDrawer({
       label: 'Overview',
       render: () => (
         <div class="stack" data-officer-profile={o.id}>
+          {issueNotice}
           {!o.profileComplete && <p class="notice">{o.onboarding === 'pending' ? `${o.name} is still going through setup.` : `${o.name} hasn’t filled in their profile yet.`}</p>}
           <PersonSection title="Contact">
             <PersonFacts
@@ -1095,6 +1134,7 @@ function OfficerDrawer({
             label: 'Manage',
             render: () => (
               <div class="stack" data-officer-manage>
+                {issueNotice}
           {canEditTeam && o.profileComplete && (
             <section class="stack" data-officer-edit>
               <h3>Teams, title and start term</h3>
@@ -1422,7 +1462,12 @@ function MyProfileDrawer({ open, onClose, onSaved }: { open: boolean; onClose: (
 
 // ─────────────────────────── page ───────────────────────────
 
-export default function OfficersView({ me, section = 'directory' }: { me: CurrentUser; section?: 'directory' | 'invites' }) {
+export default function OfficersView({ me, section = 'directory', onInviteCount }: {
+  me: CurrentUser;
+  section?: 'directory' | 'invites';
+  /** How many invites the Invites tab lists, for the tab's count. */
+  onInviteCount?: (count: number) => void;
+}) {
   const list = useApi('officersList');
   const teams = useApi('subteamsList');
   const canInvite = can(me, 'invite_officers');
@@ -1432,12 +1477,28 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
   const sync = syncState.status === 'ready' ? syncState.data : null;
   const invites = invitesState.status === 'ready' ? invitesState.data : null;
   const loadInvites = invitesState.reload;
+  useEffect(() => {
+    if (invites) onInviteCount?.(recentInvites(invites.invites).length);
+  }, [invites]);
   const [q, setQ] = useState('');
   const [team, setTeam] = useState('');
   const [sort, setSort] = useState<Sort<OfficerSort> | null>({ key: 'name', dir: 'asc' });
   const person = usePersonParam();
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [prefill, setPrefill] = useState<{ name: string; discordId: string; subteamIds: string[]; schoolEmail: string | null; personalEmail: string | null } | null>(null);
+  // `?invite=new`, or the id of an invite to send again: in the address, so a search result, a
+  // link or Back asks before it takes the form away.
+  const inviting = useSearch().get('invite');
+  const [prefill, setPrefill] = useState<InvitePrefill | null>(null);
+  useEffect(() => {
+    if (!inviting || inviting === 'new') return setPrefill(null);
+    if (prefill?.id === inviting) return; // sending it changes the list, not the form
+    const i = invites?.invites.find((invite) => invite.id === inviting);
+    if (i) setPrefill({ id: i.id, name: i.name, discordId: i.discordId, subteamIds: i.subteams.map((t) => t.id), schoolEmail: i.schoolEmail, personalEmail: i.personalEmail });
+  }, [inviting, invites]);
+  // After a reload on the form, it waits to hear whether the Discord bot is set up: it ticks that
+  // way of sending when it opens.
+  const invitesAsked = useRef(false);
+  if (invitesState.status !== 'loading') invitesAsked.current = true;
+  const inviteOpen = inviting === 'new' ? !prefill && invitesAsked.current : !!inviting && prefill?.id === inviting;
   const [mine, setMine] = useState(() => typeof location !== 'undefined' && new URLSearchParams(location.search).get('profile') === 'me');
   const [confirm, setConfirm] = useState<Confirm | null>(null);
 
@@ -1469,7 +1530,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
   const signInIssues: SignInIssue[] = [...signInAttention];
   if (canSync) {
     for (const officer of officers) {
-      if (officer.active && officer.access?.state === 'removed_by_hand' && !signInAttention.some((issue) => issue.userId === officer.id)) {
+      if (officer.active && officer.access?.state === 'removed_by_hand') {
         signInIssues.push({ kind: 'removed', userId: officer.id, name: officer.name });
       }
     }
@@ -1493,10 +1554,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
     if (canSync) syncState.reload();
   };
   const openMine = () => setMine(true);
-  const openInvite = () => {
-    setPrefill(null);
-    setInviteOpen(true);
-  };
+  const openInvite = () => setParams({ invite: 'new' });
   const clearFilters = () => {
     setQ('');
     setTeam('');
@@ -1512,7 +1570,6 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
       <span class="tidy-person-name">
         <PersonCell id={directoryId(row)} name={directoryName(row)} avatarUrl={row.officer?.avatarUrl} sub={directorySummary(row)} onOpen={() => person.open(directoryId(row))} />
         {row.officer?.isOwner ? <span class="muted small">Owner</span> : row.officer?.id === me.id && <span class="muted small">You</span>}
-        {!canManage && row.officer && needsAccessChip(row.officer) && <AccessChip access={row.officer.access} />}
       </span>
     ) },
     { key: 'title', label: 'Title', width: '14%', title: (row) => directoryTitle(row) ?? undefined, render: (row) => directoryTitle(row) || '—' },
@@ -1539,7 +1596,6 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
     ...(canManage || ex.length ? [{ id: 'ex-officers', label: 'Former officers', rows: ex.map((officer) => ({ officer })), empty: filtering ? 'No former officers match.' : 'No former officers.' }] : []),
   ];
   const actionSlot = typeof document === 'undefined' ? null : document.getElementById('officers-page-actions');
-  const inviteTab = typeof document === 'undefined' ? null : document.getElementById('people-tab-invites');
   const inviteButton = canInvite && (
     <button type="button" class="btn btn--primary" data-open-invite onClick={openInvite}>
       <Icon name="plus" size={16} /><span>Invite officer</span>
@@ -1549,7 +1605,6 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
   return (
     <div class="tidy tidy-people" data-officers>
       {actionSlot ? createPortal(inviteButton, actionSlot) : inviteButton}
-      {inviteTab && invites && createPortal(<span class="tab-count">{' '}{recentInvites(invites.invites).length}</span>, inviteTab)}
       {section === 'directory' && <SignInAttentionList items={signInIssues} onOpen={person.open} />}
       {canSync && section === 'directory' && <AccessSyncAttentionLine s={sync} />}
       {section === 'directory' && (
@@ -1586,10 +1641,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
           onChanged={refresh}
           confirm={setConfirm}
           subteams={subteams}
-          onResend={(i) => {
-            setPrefill({ name: i.name, discordId: i.discordId, subteamIds: i.subteams.map((t) => t.id), schoolEmail: i.schoolEmail, personalEmail: i.personalEmail });
-            setInviteOpen(true);
-          }}
+          onResend={(i) => setParams({ invite: i.id })}
         />
       )}
 
@@ -1598,6 +1650,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
       ) : (
         <OfficerDrawer
           officer={section === 'directory' ? current : null}
+          issues={signInIssues.filter((issue) => issue.userId === current?.id)}
           me={me}
           subteams={subteams}
           onClose={person.close}
@@ -1612,7 +1665,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
         <InviteDialog
           me={me}
           open={inviteOpen}
-          onClose={() => setInviteOpen(false)}
+          onClose={() => inviting && setParams({ invite: null }, { replace: true })}
           subteams={subteams}
           dmConfigured={invites?.dmConfigured ?? null}
           prefill={prefill}

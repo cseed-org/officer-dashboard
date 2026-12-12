@@ -359,7 +359,7 @@ answer 404. Long text fields are Markdown under their existing names and limits.
 | `/launchpad/join` | public | Launchpad invite acceptance |
 | `/launchpad/login` | public | Launchpad portal sign-in |
 | `/admin`, `/admin/users`, `/admin/tokens`, `/admin/audit` | officer | Redirect to `/settings#accounts`, `#service-tokens` and `#audit-log`; those panels need the permissions above |
-| `/speakers` | public | 308 redirect to `/contacts`, preserving the query string |
+| `/speakers` | public | 308 redirect to `/contacts?tab=speakers`, keeping the rest of the query string |
 | `/buildspace` | public | 301 redirect to `/buildspace-launchpad`, preserving the query string |
 
 Legacy `/requests`, `/requests/new` and similar v1 links are mapped to current pages only when
@@ -1019,7 +1019,7 @@ General contact edits never change the derived last outreach. Outreach is append
 
 `GET /api/search` also returns `kind: "contact"` for all officers, linking to `/contacts?id=…`.
 
-External Contacts lives at `/contacts`; `/speakers` permanently redirects there, preserving query parameters. Existing `/api/contacts` endpoints remain unchanged. Migration 0011 initializes `has_spoken_for_us` from linked events whose start time is before migration time. Later event-link edits do not override this manually maintained field. Create/PATCH accepts optional `hasSpokenForUs`; omission on PATCH preserves the value, and changes appear in contact audit before/after records. Types remain `speaker`, `mentor`, and `both`; adding `other` is deferred because the existing database CHECK constraint requires a table rebuild.
+External Contacts lives at `/contacts`; `/speakers` permanently redirects to its Speakers tab, keeping the other query parameters. Existing `/api/contacts` endpoints remain unchanged. Migration 0011 initializes `has_spoken_for_us` from linked events whose start time is before migration time. Later event-link edits do not override this manually maintained field. Create/PATCH accepts optional `hasSpokenForUs`; omission on PATCH preserves the value, and changes appear in contact audit before/after records. Types remain `speaker`, `mentor`, and `both`; adding `other` is deferred because the existing database CHECK constraint requires a table rebuild.
 
 ### Club location and time zone
 

@@ -1,6 +1,7 @@
+import type { ComponentChildren } from "preact";
 import { fromLocalInput, toLocalInput } from '../../lib/calendar';
 import { effectiveTimezone } from '../../lib/timezone';
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Contact, CurrentUser, EventListItem } from "../../lib/contracts";
 import { api, fieldErrors, type BodyOf } from "../../lib/api/client";
 import { useApi } from "../../lib/api/useApi";
@@ -9,7 +10,7 @@ import { ContactLinks, PeopleChip, PersonCell, nextSort, sortBy, type Sort } fro
 import { DataTable, Tabs, type Column } from "../components/kit";
 import { Icon } from "../components/Icon";
 import { Toolbar, ToolbarSearch, ToolbarSelect } from "../components/Toolbar";
-import { setParams, useSearch } from "../../lib/nav";
+import { holdHistory, navigate, setParams, useSearch } from "../../lib/nav";
 import type { Hue } from "../../lib/colors";
 import { safeUrl, fmtDate, fmtShort, fmtDateTime, fmtEventDate, eventIsPast, todayPacific } from "../../lib/format";
 import { Fold, Folds } from "../components/Fold";
@@ -20,6 +21,8 @@ import { usePeers, usePresence } from "../../lib/live";
 import { RichText } from "../richtext/RichText";
 import { RichTextView } from "../richtext/RichTextView";
 
+/** As drawn: "Awaiting reply", "Follow up". */
+const outcomeLabel = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).replaceAll("_", " ");
 const label = (s: string) =>
   s === "linkedin" ? "LinkedIn" : s
     .split("_")
@@ -57,9 +60,33 @@ const draftOf = (c: Contact): Draft => ({
   eventIds: c.events.map((e) => e.id),
 });
 
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** A new contact set aside with Keep draft: in this tab only, per person, as design requests do. */
+const DRAFT_KEY = "cseed-contact-draft";
+const readDraft = (userId: string): Draft | null => {
+  try {
+    const raw = sessionStorage.getItem(`${DRAFT_KEY}:${userId}`);
+    return raw ? { ...blank, ...(JSON.parse(raw) as Partial<Draft>) } : null;
+  } catch {
+    return null;
+  }
+};
+const writeDraft = (userId: string, draft: Draft | null) => {
+  try {
+    if (draft) sessionStorage.setItem(`${DRAFT_KEY}:${userId}`, JSON.stringify(draft));
+    else sessionStorage.removeItem(`${DRAFT_KEY}:${userId}`);
+  } catch {
+    /* storage blocked: the draft lasts until this page is left */
+  }
+};
+
 export default function ExternalContactsPage() {
   return <Gate label="external contacts">{(me) => <ExternalContacts me={me} />}</Gate>;
 }
+type OutreachDraft = Omit<BodyOf<"contactOutreachCreate">, "note"> & { note: string };
+const blankOutreach: OutreachDraft = { date: "", channel: "email", outcome: "awaiting_reply", note: "" };
+
 const CONTACT_TABS = [
   { key: "all", label: "Everyone" },
   { key: "speakers", label: "Speakers" },
@@ -114,23 +141,26 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   const search = useSearch();
   const active = CONTACT_TABS.find(({ key }) => key === search.get("tab"))?.key ?? "all";
   const [topic, setTopic] = useState("");
-  const [adding, setAdding] = useState(false);
+  // In the address, so a search result, a link or Back asks before it takes the form away.
+  const adding = search.get("new") === "1";
   const [editing, setEditing] = useState(false);
   const [validation, setValidation] = useState<Record<string, string>>({});
-  const [draft, setDraft] = useState<Draft>({ ...blank });
-  const addDraft = useRef<Draft | null>(null);
+  // A new contact and the open one never share a draft: opening a contact loads only its own.
+  const [newDraft, setNewDraft] = useState<Draft>(() => readDraft(me.id) ?? { ...blank });
+  const [openDraft, setOpenDraft] = useState<Draft>({ ...blank });
+  const draft = adding ? newDraft : openDraft;
+  const setDraft = adding ? setNewDraft : setOpenDraft;
+  const [saved, setSaved] = useState(false);
   const [contact, setContact] = useState<Contact | null>(null);
   const [detailError, setDetailError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [outreach, setOutreach] = useState(false);
-  const [outDraft, setOutDraft] = useState({
-    date: "",
-    channel: "email" as BodyOf<"contactOutreachCreate">["channel"],
-    outcome: "awaiting_reply" as BodyOf<"contactOutreachCreate">["outcome"],
-    note: "",
-  });
+  const [outDraft, setOutDraft] = useState<OutreachDraft>(blankOutreach);
+  const [outStart, setOutStart] = useState<OutreachDraft>(blankOutreach);
+  /** Where a link was going when it met an unsaved edit under the outreach form. */
+  const [leaveTo, setLeaveTo] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const returnToLog = useRef(false);
   const notesLive = usePresence(!adding && contact ? `contact:${contact.id}` : null, "notes");
@@ -142,6 +172,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
     setConfirmDelete(false);
     setEditing(false);
     setOutreach(false);
+    returnToLog.current = false;
     setContact(null);
     setDetailError(null);
     if (!openId) return;
@@ -150,7 +181,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
       .then((d) => {
         if (!ctrl.signal.aborted) {
           setContact(d.contact);
-          setDraft(draftOf(d.contact));
+          setOpenDraft(draftOf(d.contact));
         }
       })
       .catch((e) => {
@@ -176,37 +207,72 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
       });
     }
   }, [adding, editing, contact?.id]);
-  // The Add drawer's close event also fires after a successful create (adding is already
-  // false and ?person= points at the new contact), so it acts only while still adding.
+  // Opening the form starts clean or from the kept draft; leaving it any way but Keep draft
+  // (saved, cancelled, discarded on the way to a link) ends what was typed.
+  const keeping = useRef(false);
+  useEffect(() => {
+    if (!adding) return;
+    setError("");
+    setValidation({});
+    return () => {
+      if (!keeping.current) {
+        writeDraft(me.id, null);
+        setNewDraft({ ...blank });
+      }
+      keeping.current = false;
+    };
+  }, [adding]);
   const addingNow = useRef(adding);
   addingNow.current = adding;
+  /** Also runs when the form closes because the address moved on: then there is nothing to do. */
   function closeAdd() {
-    if (busy || !addingNow.current) return;
-    addDraft.current = null;
-    setAdding(false);
-    setError("");
+    if (!busy && addingNow.current) setParams({ new: null }, { replace: true });
   }
   function keepAddDraft() {
-    addDraft.current = draft;
-    setAdding(false);
-    setError("");
+    keeping.current = true;
+    writeDraft(me.id, newDraft);
+    closeAdd();
+    setNotice("Draft kept. Add contact opens it again.");
   }
   function closeContact() {
     if (busy) return;
     person.close();
     setError("");
   }
-  function add() {
-    setDraft(addDraft.current ?? { ...blank, eventIds: [] });
-    setError("");
-    setValidation({});
-    setAdding(true);
-  }
+  const add = () => setParams({ new: 1, person: null });
   function edit() {
     setError("");
     setValidation({});
+    setSaved(false);
     setEditing(true);
   }
+  const editDirty = editing && !!contact && !same(openDraft, draftOf(contact));
+  const outDirty = outreach && !same(outDraft, outStart);
+  // Logging outreach from the edit form puts that form away, unsaved changes and all. Until
+  // something is typed here too, leaving goes back to it, and it asks.
+  useLayoutEffect(() => {
+    if (!outreach || busy || outDirty || !editDirty) return;
+    const here = location.href;
+    const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    const release = holdHistory(
+      () => {
+        if (location.href === here) return false;
+        history.pushState(null, "", here);
+        setOutreach(false);
+        return true;
+      },
+      (to) => {
+        setLeaveTo(to.href);
+        setOutreach(false);
+        return true;
+      },
+    );
+    addEventListener("beforeunload", onUnload);
+    return () => {
+      release();
+      removeEventListener("beforeunload", onUnload);
+    };
+  }, [outreach, busy, outDirty, editDirty]);
   async function save(e: SubmitEvent) {
     e.preventDefault();
     if (busy) return;
@@ -236,15 +302,15 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
       const d = adding
         ? await api("contactCreate", { body })
         : await api("contactUpdate", { params: { id: openId! }, body });
-      setContact(d.contact);
-      setDraft(draftOf(d.contact));
-      notesLive?.saved(d.contact.notes ?? "");
       list.reload();
-      setNotice(adding ? "Contact added." : "Contact saved.");
       if (adding) {
-        addDraft.current = null;
-        setAdding(false);
-        person.open(d.contact.id);
+        setNotice("Contact added.");
+        setParams({ new: null, person: d.contact.id }, { replace: true });
+      } else {
+        setContact(d.contact);
+        setOpenDraft(draftOf(d.contact));
+        notesLive?.saved(d.contact.notes ?? "");
+        setSaved(true);
       }
     } catch (e) {
       const fields = fieldErrors(e);
@@ -377,13 +443,9 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   );
   const openLog = () => {
     setError("");
-    const now = new Date();
-    setOutDraft({
-      date: toLocalInput(now.toISOString()),
-      channel: "email",
-      outcome: "awaiting_reply",
-      note: "",
-    });
+    const start = { ...blankOutreach, date: toLocalInput(new Date().toISOString()) };
+    setOutStart(start);
+    setOutDraft(start);
     returnToLog.current = true;
     setOutreach(true);
   };
@@ -437,7 +499,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
                         {o.officerName} · {fmtDateTime(o.date)}
                       </strong>
                       <p>
-                        {label(o.channel)} · {label(o.outcome)}
+                        {label(o.channel)} · {outcomeLabel(o.outcome)}
                       </p>
                       <RichTextView value={o.note} />
                     </li>
@@ -505,16 +567,16 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
     const initial = rest.at(-1)?.[0];
     const name = initial && (namesByFirst.get(first!.toLowerCase())?.size ?? 0) > 1 ? first + " " + initial + "." : first;
     const date = todayPacific(new Date(outreach.date)).slice(0, 4) === year ? fmtShort(outreach.date) : fmtDate(outreach.date);
-    return <span class="contact-last-outreach"><span>{name}, {date}</span>{' '}<span class="muted">· {label(outreach.outcome)}</span></span>;
+    return <span class="contact-last-outreach"><span>{name}, {date}</span>{' '}<span class="muted">· {outcomeLabel(outreach.outcome)}</span></span>;
   };
-  const lastReached = (c: Contact) => c.lastOutreach ? [c.lastOutreach.officerName, fmtDate(c.lastOutreach.date), label(c.lastOutreach.channel), label(c.lastOutreach.outcome)].join(" · ") : undefined;
+  const lastReached = (c: Contact) => c.lastOutreach ? [c.lastOutreach.officerName, fmtDate(c.lastOutreach.date), label(c.lastOutreach.channel), outcomeLabel(c.lastOutreach.outcome)].join(" · ") : undefined;
   const columns: Column<Contact>[] = [
     { key: "name", ...sortHeader("name", "Name"), primary: true, width: active === "speakers" ? "16%" : "15%", title: (c) => c.name, render: (c) => <PersonCell id={c.id} name={c.name} sub={c.org || c.role} onOpen={() => person.open(c.id)} /> },
     { key: "organization", label: "Organization", width: active === "speakers" ? "19%" : "18%", title: organization, render: (c) => <>{c.org} {c.role && <span class="muted">{c.role}</span>}</> },
-    { key: "type", label: "Type", width: "12%", hideUnder: 1000, render: (c) => <PeopleChip hue={TYPE_HUE[c.type]}>{label(c.type)}</PeopleChip> },
+    { key: "type", label: "Type", width: "11%", hideUnder: 1000, render: (c) => <PeopleChip hue={TYPE_HUE[c.type]}>{label(c.type)}</PeopleChip> },
     { key: "topics", label: "Topics", width: active === "speakers" ? "20%" : "17%", hideUnder: 620, title: (c) => c.topics.join(", "), render: (c) => c.topics.join(", ") },
     { key: "events", label: active === "speakers" ? "Spoke at" : "Events with us", width: active === "speakers" ? "18%" : "13%", hideUnder: 760, title: pastEvents, render: (c) => pastEvents(c) || <span class="muted">None yet</span> },
-    { key: "last", ...sortHeader("last", "Last reached out"), width: active === "speakers" ? "19%" : "17%", phone: "status", title: lastReached, render: outreachSummary },
+    { key: "last", ...sortHeader("last", "Last reached out"), width: active === "speakers" ? "19%" : "18%", phone: "status", title: lastReached, render: outreachSummary },
     { key: "contact", label: "Contact", width: "8%", render: (c) => <ContactLinks email={c.email} linkedin={safeUrl(c.linkedin)} /> },
   ];
   return (
@@ -557,33 +619,37 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
               />
             ) : (
               <div class="state people-empty">
-                <p class="state-title">{items.length ? "No matching contacts" : "No contacts yet"}</p>
+                <p class="state-title">{hasFilters ? "No matching contacts" : items.length ? active === "support" ? "No club support contacts yet" : `No ${active} yet` : "No contacts yet"}</p>
                 {hasFilters && <button type="button" class="btn" onClick={clearFilters}>Clear filters</button>}
                 {!items.length && <button type="button" class="btn btn--primary" onClick={add}>Add your first contact</button>}
               </div>
             )}
           </Async>
         </section>
-      {(adding || editing) && <Drawer
+      <Drawer popup flush dismissible={!busy} id="contact-new" open={adding} title="Add contact" onClose={closeAdd}>
+        <ContactEditor dirty={!same(newDraft, blank)} busy={busy} onSubmit={save} submit="Add contact" onKeepDraft={keepAddDraft}
+          note={<p class="drawer-foot-note">Everyone on the board can see contacts.</p>}
+        >{fields}</ContactEditor>
+      </Drawer>
+      <Drawer
         popup flush dismissible={!busy}
-        id={editorId}
-        open={!outreach}
-        title={adding ? "Add contact" : "Edit contact"}
+        id="contact-edit"
+        open={!adding && editing && !outreach}
+        title="Edit contact"
         onClose={() => {
           if (outreach || busy) return;
-          if (adding) closeAdd();
-          else {
-            if (contact) setDraft(draftOf(contact));
-            setEditing(false);
-            setError("");
-          }
+          if (contact) setOpenDraft(draftOf(contact));
+          setEditing(false);
+          setError("");
         }}
       >
-        {!outreach && <ContactEditor
-          dirty={JSON.stringify(draft) !== JSON.stringify(adding ? blank : contact && draftOf(contact))}
-          busy={busy} adding={adding} onSubmit={save} onLog={adding ? undefined : openLog} onKeepDraft={adding ? keepAddDraft : undefined}
-        >{fields}</ContactEditor>}
-      </Drawer>}
+        <ContactEditor dirty={editDirty} busy={busy} onSubmit={save} submit="Save contact" leaveTo={leaveTo} onAsked={() => setLeaveTo(null)}
+          note={<>
+            <button type="button" class="btn" data-person-action="log-outreach" disabled={busy} onClick={openLog}>Log outreach</button>
+            <p class="drawer-foot-note" role="status">{saved && !editDirty ? "Contact saved." : ""}</p>
+          </>}
+        >{fields}</ContactEditor>
+      </Drawer>
       <PersonDrawer
         dismissible={!busy}
         id="contact"
@@ -630,8 +696,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
           }
         }}
       >
-        <form class="drawer-form" onSubmit={log}>
-          <DrawerBody>
+        <OutreachForm dirty={outDirty} busy={busy} onSubmit={log} note={<p class="drawer-foot-note">Reached out by {me.name} (you)</p>}>
             <fieldset class="speakers-fieldset fields" disabled={busy}>
               <p>
                 <strong>{contact?.name}</strong>
@@ -688,7 +753,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
                     "declined",
                     "follow_up",
                   ].map((x) => (
-                    <option value={x}>{label(x)}</option>
+                    <option value={x}>{outcomeLabel(x)}</option>
                   ))}
                 </select>
               </label>
@@ -707,38 +772,56 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
               </p>
               {error && <p class="field-error" role="alert">{error}</p>}
             </fieldset>
-          </DrawerBody>
-          <DrawerFoot>
-            <p class="drawer-foot-note">Reached out by {me.name} (you)</p>
-            <button type="button" class="btn" disabled={busy} onClick={() => { setOutreach(false); setError(""); }}>Cancel</button>
-            <button class="btn btn--primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Save outreach"}</button>
-          </DrawerFoot>
-        </form>
+        </OutreachForm>
       </Drawer>
       </div>
     </>
   );
 }
-function ContactEditor({ dirty, busy, adding, onSubmit, onLog, onKeepDraft, children }: {
+interface FormProps {
   dirty: boolean;
   busy: boolean;
-  adding: boolean;
   onSubmit: (event: SubmitEvent) => void;
-  onLog?: () => void;
+  /** The left of the footer. */
+  note: ComponentChildren;
+  children: ComponentChildren;
+}
+
+function ContactEditor({ dirty, busy, onSubmit, note, children, submit, onKeepDraft, leaveTo, onAsked }: FormProps & {
+  submit: string;
   onKeepDraft?: () => void;
-  children: import("preact").ComponentChildren;
+  /** A link followed while this form was put away: ask about it now. */
+  leaveTo?: string | null;
+  onAsked?: () => void;
 }) {
-  const { close } = useDrawerForm(dirty);
+  const { close, leave } = useDrawerForm(dirty, busy);
+  useEffect(() => {
+    if (!leaveTo) return;
+    onAsked?.();
+    leave(() => navigate(leaveTo));
+  }, [leaveTo]);
   return (
     <form class="drawer-form" onSubmit={onSubmit} noValidate>
-      <DrawerBody>{children}</DrawerBody>
+      <DrawerBody inert={busy}>{children}</DrawerBody>
       <DrawerFoot>
-        {onLog ? <button type="button" class="btn" data-person-action="log-outreach" disabled={busy} onClick={onLog}>Log outreach</button>
-          : <p class="drawer-foot-note">Everyone on the board can see contacts.</p>}
-        {onLog && <span class="drawer-foot-note" />}
-        {onKeepDraft && dirty && <button type="button" class="btn" disabled={busy} onClick={onKeepDraft}>Keep draft</button>}
+        {note}
+        {onKeepDraft && dirty && <button type="button" class="btn" disabled={busy} title="Close this and go on with it later" onClick={onKeepDraft}>Keep draft</button>}
         <button type="button" class="btn" disabled={busy} onClick={close}>Cancel</button>
-        <button type="submit" class="btn btn--primary" disabled={busy}>{busy ? "Saving…" : adding ? "Add contact" : "Save contact"}</button>
+        <button type="submit" class="btn btn--primary" disabled={busy}>{busy ? "Saving…" : submit}</button>
+      </DrawerFoot>
+    </form>
+  );
+}
+
+function OutreachForm({ dirty, busy, onSubmit, note, children }: FormProps) {
+  const { close } = useDrawerForm(dirty, busy);
+  return (
+    <form class="drawer-form" onSubmit={onSubmit}>
+      <DrawerBody inert={busy}>{children}</DrawerBody>
+      <DrawerFoot>
+        {note}
+        <button type="button" class="btn" disabled={busy} onClick={close}>Cancel</button>
+        <button class="btn btn--primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Save outreach"}</button>
       </DrawerFoot>
     </form>
   );

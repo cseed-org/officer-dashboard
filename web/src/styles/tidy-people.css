@@ -14,6 +14,7 @@
 .tidy-people .list-foot {padding-inline:12px;}
 .officer-sign-in-notice {display:flex;align-items:flex-start;gap:10px;padding:8px 14px;font-size:13px;line-height:20px;border:1px solid color-mix(in srgb,var(--c-amber) 45%,var(--line));background:color-mix(in srgb,var(--c-amber) 7%,var(--surface));}
 .officer-sign-in-notice > .icon {flex:none;margin-top:2px;color:var(--c-amber);}
+.officer-sign-in-notice p {margin:0;}
 .officer-sign-in-notice .linkish {min-height:0;padding:0;font-size:inherit;white-space:nowrap;}
 .officers-page:has([data-officers]) {gap:16px;}
 .officers-page:has([data-officers]) > .toolbar > .tabs {width:100%;}
@@ -36,6 +37,11 @@
 .person-drawer--tidy .person-stats {display:flex;flex-wrap:wrap;gap:6px 12px;padding-block:8px;border-bottom:1px solid var(--line);}
 .person-drawer--tidy .person-stats > div {display:flex;flex-direction:row-reverse;align-items:baseline;gap:4px;min-width:0;margin:0;padding:0;border:0;background:transparent;}
 .person-drawer--tidy .person-stats dd {font-size:13px;font-weight:600;}
+/* With no toolbar above it, the header's own background would cover the card's round corners. */
+[data-invites] .tt th:first-child {border-top-left-radius:calc(var(--radius-card) - 1px);}
+[data-invites] .tt th:last-child {border-top-right-radius:calc(var(--radius-card) - 1px);}
+#invite .team-chip:has(.check-sub) {padding-block:6px;}
+#invite .team-chip .check-sub {margin-left:0;}
 .tidy-invite-actions {display:flex;align-items:center;justify-content:flex-end;gap:4px;}
 .tidy-invite-actions .btn {white-space:nowrap;}
 .tidy-invite-actions .row-menu-btn {width:32px;height:32px;min-height:32px;}

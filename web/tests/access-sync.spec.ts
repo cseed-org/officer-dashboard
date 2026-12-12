@@ -286,9 +286,11 @@ test('the officers table says in words where each sign-in email stands; approval
   await expect(overview.locator('[data-sign-in-status]')).toHaveText('Not on the list: no sign-in email');
   await page.keyboard.press('Escape');
   const list = page.locator('[data-sign-in-attention]');
-  await expect(list).toContainText("3 officers can't get a sign-in code.");
+  await expect(list).toContainText("2 officers can't get a sign-in code.");
+  // They signed in to Cloudflare, so a conflict never says they can't.
+  await expect(list).toContainText("1 officer's sign-in email needs a look. Email conflict: Jordan Lee.");
   await expect(list.locator('[data-sign-in-attention-item="missing"]')).toContainText('No sign-in email: Riley Park');
-  await expect(list.getByRole('button', { name: 'Jordan Lee' })).toHaveAttribute('title', /signed in to Cloudflare as shared@example.org, already the sign-in email of Priya Shah/);
+  await expect(list.getByRole('button', { name: 'Jordan Lee' })).toHaveAttribute('title', /Signed in to Cloudflare as shared@example.org, already the sign-in email of Priya Shah/);
   await expect(list.locator('[data-sign-in-attention-item="removed"]')).toContainText('Removed in Cloudflare: Ava Romero');
   expect(await overflow(page)).toEqual([]);
   await list.getByRole('button', { name: 'Riley Park' }).click();

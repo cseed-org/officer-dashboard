@@ -69,7 +69,7 @@ for (const theme of ['light', 'dark'] as const) {
 
     await page.locator('[data-open-invite]').click();
     const invite = page.locator('[data-invite-form]');
-    await check(page, invite, 'invite', theme);
+    await check(page, invite, 'invite', theme, 36); // a Tidy form
     const id = `9${Date.now()}${Math.floor(Math.random() * 10000).toString().padStart(4, '0')}`;
     await invite.locator('#inv-name').fill('Layout review');
     await invite.locator('#inv-discord').fill(id);
