@@ -183,7 +183,7 @@ test('events: files with nothing to import are refused, and a held one can be di
 
 test('members: a name match and duplicate events wait under Needs review until an officer answers', async ({ page }) => {
   // The seed has no members (no D1), so the list is answered here.
-  const match = { id: 'review-1', email: 'jlee.dev@mail.example', guestName: 'Jordan Lee', events: 2, member: { id: 'm-1', name: 'Jordan Lee', email: 'jordan@uw.example', joinDate: '2025-10-01' } };
+  const match = { id: 'review-1', email: 'jlee.dev@mail.example', guestName: 'Jordan Lee', attendeeId: 'a-jordan', events: 2, member: { id: 'm-1', name: 'Jordan Lee', email: 'jordan@uw.example', joinDate: '2025-10-01' } };
   const hold = {
     id: 'hold-1', kind: 'luma_guests', fileName: '', rows: 0, name: 'Workshop', startsAt: '2026-10-20T18:00:00-07:00', eventId: 'ev-made',
     candidates: [{ id: 'ev-1', name: 'Workshop', startsAt: '2026-10-20T10:00:00-07:00' }, { id: 'ev-2', name: 'Workshop!', startsAt: '2026-10-20T14:00:00-07:00' }],
@@ -228,6 +228,8 @@ test('members: a name match and duplicate events wait under Needs review until a
   await review.getByRole('button', { name: "It's them" }).click();
   expect(asked).toContain('Guest: Jordan Lee, jlee.dev@mail.example\nMember: Jordan Lee, jordan@uw.example');
   expect(asked).toContain('2 events will move to Jordan Lee');
+  expect(asked).toContain("You can undo this on Jordan Lee's profile.");
+  await expect(review.getByRole('link', { name: 'Jordan Lee', exact: true })).toHaveAttribute('href', '/members/a-jordan');
   expect(sent).toEqual([]);
   answer(true);
   await review.getByRole('button', { name: "It's them" }).click();

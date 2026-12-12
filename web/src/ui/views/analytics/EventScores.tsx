@@ -151,7 +151,7 @@ function Hosts({ hosts }: { hosts: AnalyticsEvent['hosts'] }) {
   return (
     <>
       {hosts.map((h, i) => {
-        const page = h.kind && h.id ? href.person(h.kind, h.id) : null;
+        const page = h.kind && h.id ? href.person(h.id) : null;
         return (
           <span key={`${h.id ?? ''}${h.name}`}>
             {i > 0 && ', '}

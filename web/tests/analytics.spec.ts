@@ -88,9 +88,8 @@ test('attendance: the figures, and the people behind a column', async ({ page },
   await expect(page).toHaveURL(/list=active&in=spring-2026/);
   await expect(popup(page).getByRole('heading', { name: 'Came in Spring 2026' })).toBeVisible();
   await expect(popup(page).getByRole('link', { name: 'Theo Nguyen' })).toHaveAttribute('href', '/members/m-theo');
-  // No page for attendees yet, so no link; and those who can't be named are counted.
-  await expect(popup(page).getByText('Lena Torres')).toBeVisible();
-  await expect(popup(page).getByRole('link', { name: 'Lena Torres' })).toHaveCount(0);
+  // Attendees have a profile too; and those who can't be named are counted.
+  await expect(popup(page).getByRole('link', { name: 'Lena Torres' })).toHaveAttribute('href', '/members/a-lena');
   await expect(popup(page).getByText("4 people, with 1 removed member and 1 deleted person who can't be named")).toBeVisible();
   expect(asked.filter((u) => u.pathname.endsWith('/people')).map((u) => Object.fromEntries(u.searchParams))).toEqual([{ list: 'active', term: 'spring-2026', months: '12', limit: '50', offset: '0' }]);
   // The list's own count comes first: 2 in the term, 7 ever.
@@ -308,7 +307,10 @@ test('Admin marks a potential alum from a row, and a failed save is seen', async
   await expect(popup(page).getByText('Potential alum', { exact: true })).toBeVisible();
   expect(new Set(sent)).toEqual(new Set(['PUT /api/members/m-theo/potential-alum']));
   // An attendee can't be marked. The list on the page shows the mark too.
-  await expect(popup(page).getByRole('button', { name: 'Actions for Lena Torres' })).toHaveCount(0);
+  await popup(page).getByRole('button', { name: 'Actions for Lena Torres' }).click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Open profile']);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitem')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(card(page, 'Lapsed regulars').getByText('Potential alum', { exact: true })).toBeVisible();
 });

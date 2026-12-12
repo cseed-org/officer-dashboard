@@ -30,7 +30,7 @@ const out = join(root, 'server/internal/api/mcp_tools.json');
  * credential), the service-token APIs (/api/ingest, /api/agent), the builder/mentor portal
  * (/api/portal/*: portal accounts, never an officer; refused below),
  * removing, restoring and deleting members and the potential alum mark (a person decides these),
- * answers to people reviews (who a guest is and whether an event is a duplicate are an
+ * answers to people reviews and the Undo of one (who a guest is and whether an event is a duplicate are an
  * officer's call), club settings, preferences/widget layout, Cloudflare sync and the owner's connection keys
  * (/api/settings/connections: a key is pasted by a person; the handlers refuse agents too).
  */
@@ -107,6 +107,7 @@ const TOOLS = {
   // ── members ──
   membersList: { name: 'list_members', title: 'List members', hint: 'read', omit: ['removed'], description: 'Search club members (the D1 mirror).' },
   memberDetail: { name: 'get_member', title: 'Get member', hint: 'read', description: 'One member record.' },
+  personProfile: { name: 'get_person', title: 'Get person', hint: 'read', description: "One person's page: a member or an attendee who isn't one, with the events they registered for, attended and hosted, and their emails." },
   memberUpdate: { name: 'update_member', title: 'Update member', description: 'Edit a member record.' },
   membersExport: { name: 'export_members_csv', title: 'Export members CSV', hint: 'read', description: 'Members as CSV text, with the same filters as list_members.' },
 

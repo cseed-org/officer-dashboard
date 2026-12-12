@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { devLogin, useTheme, overflow, THEMES } from "./helpers";
+import { devLogin, openFilters, useTheme, overflow, THEMES } from "./helpers";
 import { defaultWidgetLayout } from "../src/ui/widgets/catalog";
 
 const makeMember = (n: number) => ({
@@ -71,7 +71,7 @@ for (const theme of THEMES) {
     );
     await page.goto("/members");
     await expect(
-      page.getByRole("heading", { name: "1,001 members", exact: true }),
+      page.getByRole("status").filter({ hasText: "1–25 of 1,001" }),
     ).toBeVisible();
     await expect(page.locator("tbody tr")).toHaveCount(25);
     const visibleName = await page
@@ -107,12 +107,15 @@ for (const theme of THEMES) {
     await expect(drawer.getByRole("tab", { name: "Manage" })).toHaveCount(0);
     await expect(drawer.getByLabel("Audit note")).toHaveCount(0);
     await page.keyboard.press("Escape");
+    await openFilters(page);
     await page.getByRole("button", { name: "Clear filters" }).click();
+    // Only there while something is set.
+    await expect(page.getByRole("button", { name: "Clear filters" })).toHaveCount(0);
     await page
       .getByRole("combobox", { name: "Campus", exact: true })
       .selectOption("Seattle");
     await expect(
-      page.getByRole("heading", { name: "500 members", exact: true }),
+      page.getByRole("status").filter({ hasText: "1–25 of 500" }),
     ).toBeVisible();
     expect(await overflow(page)).toEqual([]);
   });
@@ -212,7 +215,7 @@ for (const theme of THEMES) {
     await page.goto("/members");
     // 2 member rows + 1 officer without a member row; the matched officer is not repeated.
     await expect(page.locator("tbody tr")).toHaveCount(3);
-    await expect(page.getByRole("heading", { name: "3 members", exact: true })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "1–3 of 3" })).toBeVisible();
     await expect(page.locator("[data-officer-row]")).toHaveCount(1);
     await expect(page.locator("[data-officer-row]")).toContainText("Sam Rivera");
     await expect(page.locator("[data-officer-row] [data-officer-badge]")).toHaveText("Officer");
@@ -220,6 +223,7 @@ for (const theme of THEMES) {
     await expect(page.locator("tbody tr", { hasText: "Member 0001" }).locator("[data-officer-badge]")).toHaveText("Officer");
     await expect(page.locator("tbody tr", { hasText: "Member 0002" }).locator("[data-officer-badge]")).toHaveCount(0);
     // Narrowing by a member-only field drops the officer-only line.
+    await openFilters(page);
     await page.getByRole("combobox", { name: "Campus", exact: true }).selectOption("Seattle");
     await expect(page.locator("[data-officer-row]")).toHaveCount(0);
     expect(await overflow(page)).toEqual([]);
@@ -297,4 +301,36 @@ test("Members: a corrected email that another member has too is named", async ({
   const saved = drawer.getByText("ben@mail.example is also on Ben Ray's record. Until only one of them has it, its events may show under the wrong member.");
   await expect(saved).toBeVisible();
   await expect(saved).toBeInViewport({ ratio: 1 });
+});
+
+test("Members: sync problems keep their full notice, and nothing found offers Clear filters", async ({ page }, info) => {
+  await devLogin(page, "officer");
+  let more: object = { lastSync: new Date("2026-12-09T14:00:00Z").getTime(), syncError: "D1 did not answer" };
+  await page.route("**/api/members?*", (route) => {
+    const q = new URL(route.request().url()).searchParams.get("q");
+    return route.fulfill({
+      json: { officers: [], officerRows: [], items: q ? [] : [makeMember(1)], total: q ? 0 : 1, limit: 25, offset: 0, connected: true, lastSync: Date.now(), syncError: "", facets: { campus: [], grad_year: [] }, ...more },
+    });
+  });
+  const notice = page.locator("[data-sync-notice]");
+  await page.goto("/members");
+  await expect(notice).toContainText("The latest sync failed. Showing the last successful mirror, from Dec 9");
+  more = { lastSync: Date.now() - 3 * 86_400_000 };
+  await page.reload();
+  await expect(notice).toContainText("It should run every day, so this list may be out of date.");
+  more = { connected: false, lastSync: null };
+  await page.reload();
+  await expect(notice).toContainText("Not connected.");
+  more = {};
+  await page.reload();
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await expect(notice).toHaveCount(0);
+  // The sync time is in the toolbar, and under the list on phones.
+  await expect(info.project.name === "phone" ? page.locator(".members-synced") : page.locator("[data-members-sync]")).toHaveText(/^Synced /);
+  expect(Math.round((await page.locator("tbody tr").boundingBox())!.height)).toBe(info.project.name === "phone" ? 60 : 42);
+  await page.getByLabel("Search members").fill("nobody");
+  await expect(page.getByText("No members match.")).toBeVisible();
+  await page.locator(".people-empty").getByRole("button", { name: "Clear filters" }).click();
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await expect(page.getByLabel("Search members")).toHaveValue("");
 });

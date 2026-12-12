@@ -55,12 +55,11 @@ export function useAlumMarks(me: CurrentUser, marks: Marks) {
   }
 
   const menu = (p: AnalyticsPerson) => {
-    const page = href.person(p.kind, p.id);
     const items = [
-      ...(page ? [{ label: 'Open profile', onSelect: () => location.assign(page) }] : []),
+      { label: 'Open profile', onSelect: () => location.assign(href.person(p.id)) },
       ...(admin && p.potentialAlum !== null ? [{ label: marked(p) ? 'Clear potential alum' : 'Mark as potential alum', onSelect: () => void toggle(p) }] : []),
     ];
-    return items.length > 0 && <RowMenu label={`Actions for ${p.name}`} floating items={items} />;
+    return <RowMenu label={`Actions for ${p.name}`} floating items={items} />;
   };
   const notice = outcome && (
     <div ref={ref} tabIndex={-1} role={outcome.failed ? 'alert' : 'status'} class={`notice notice--${outcome.failed ? 'negative' : 'positive'} ana-outcome`}>
@@ -74,11 +73,10 @@ export function useAlumMarks(me: CurrentUser, marks: Marks) {
 }
 
 export function PersonName({ p, marked }: { p: AnalyticsPerson; marked: boolean }) {
-  const page = href.person(p.kind, p.id);
   return (
     <span class="ana-person">
       <Avatar name={p.name} id={p.id} size="sm" />
-      {page ? <a class="cell-title" href={page}>{p.name}</a> : <span class="cell-title">{p.name}</span>}
+      <a class="cell-title" href={href.person(p.id)}>{p.name}</a>
       {p.kind === 'attendee' && <PeopleChip hue="amber">{p.mayBeMember ? 'May be a member' : 'Attendee'}</PeopleChip>}
       {marked && <PeopleChip hue="violet">Potential alum</PeopleChip>}
     </span>

@@ -183,6 +183,43 @@ func TestMemberDeleteConfirmedAddressAfterThirtyDays(t *testing.T) {
 	}
 }
 
+// Somebody took another Zelda for her, and it was undone. Whatever happens to her afterwards, the
+// other one keeps their visits.
+func TestMemberDeleteAfterUndoItsThem(t *testing.T) {
+	for _, mode := range []string{"a member", "removed", "30 days"} {
+		t.Run(mode, func(t *testing.T) {
+			e := newEnv(t)
+			zeldaEnv(t, e)
+			e.lumaEvent(10, "gst-1,Zelda Quillfeather,zal@mail.example,approved,2026-10-11T02:00:00Z\n")
+			e.lumaEvent(11, "gst-2,Zelda Quillfeather,zelda@uw.example,approved,2026-10-12T02:00:00Z\n")
+			review := e.scalar(`SELECT id FROM match_reviews WHERE email='zal@mail.example'`).(string)
+			e.mustOK(e.post("/api/people/reviews/"+review, map[string]any{"decision": "confirm"}, e.owner()))
+			merge := e.mustOK(e.get("/api/people/m-zelda", e.owner())).str("merges", 0, "id")
+			e.mustOK(e.post("/api/people/merges/"+merge+"/undo", map[string]any{}, e.owner()))
+			confirm := "Zelda Quillfeather"
+			switch mode {
+			case "removed":
+				removeZelda(t, e, 0)
+			case "30 days":
+				removeZelda(t, e, 31)
+				confirm = "m-zelda"
+			}
+			r := e.preview("m-zelda")
+			wantSaid(t, r, "zal@mail.example")
+			wantSaid(t, r, "zelda@uw.example", "erased")
+			e.mustOK(e.deleteMember("m-zelda", map[string]any{"confirmName": confirm}, e.owner()))
+			// The next list has them again, under the same guest id.
+			e.lumaEvent(10, "gst-1,Zelda Quillfeather,zal@mail.example,approved,2026-10-11T02:00:00Z\n")
+			if n := e.scalar(`SELECT count(*) FROM event_guests g JOIN attendees a ON a.id=g.attendee_id WHERE g.email='zal@mail.example' AND g.name='Zelda Quillfeather' AND g.checked_in_at IS NOT NULL AND a.name='Zelda Quillfeather'`); n != int64(1) {
+				t.Errorf("the other Zelda's visits: %v of 1", n)
+			}
+			if n := e.scalar(`SELECT count(*) FROM event_guests WHERE email='zelda@uw.example'`); n != int64(0) {
+				t.Error("hers is still here")
+			}
+		})
+	}
+}
+
 // Their record has no name, so no name on a row can be called a different one.
 func TestMemberDeleteMarksNoNameWithoutOneToCompare(t *testing.T) {
 	e := newEnv(t)

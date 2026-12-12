@@ -157,8 +157,9 @@ test('Members commits connection notices with the initial directory', async ({ p
   release();
   const directory = page.getByRole('region', { name: 'Member directory' });
   await expect(directory).toBeVisible();
-  await expect(directory.locator('.members-sync strong')).not.toHaveText(/Loading connection/);
-  await expect(directory.locator('.members-sync strong')).toBeVisible();
+  // The notice above the list and the toolbar's sync note come with it, so nothing moves the table later.
+  await expect(directory.locator('[data-members-sync]')).toHaveText(/^(Not connected|Not synced yet|Synced )/);
+  if (await directory.getByText('Not connected').count()) await expect(page.locator('[data-sync-notice]')).toBeVisible();
   await settle(page);
 });
 

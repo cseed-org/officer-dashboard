@@ -455,7 +455,11 @@ func (c *Ctx) memberDelete() error {
 	}
 	if slices.ContainsFunc(got.people, func(p cloudflare.Person) bool { return !history.knows(p) }) {
 		// Their record changed between the list and the delete: look under the new details too.
-		if history, err = c.attendanceOf(d1, id, got.people, undo, t.gone()); err != nil {
+		now := []cloudflare.Person{got.people[len(got.people)-1]} // as D1 just gave it up
+		if t.status != nil {
+			now = append(now, t.person)
+		}
+		if history, err = c.attendanceOf(d1, id, now, got.people, undo, t.gone()); err != nil {
 			return c.unfinished("deletion", err)
 		}
 	}

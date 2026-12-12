@@ -170,6 +170,8 @@ const ENDPOINTS: Record<EndpointName, { method: 'GET' | 'POST' | 'PUT' | 'PATCH'
   analyticsPeople: { method: 'GET', path: '/api/analytics/people' },
   peopleReviews: { method: 'GET', path: '/api/people/reviews' },
   matchReviewDecide: { method: 'POST', path: '/api/people/reviews/:id' },
+  personProfile: { method: 'GET', path: '/api/people/:id' },
+  mergeUndo: { method: 'POST', path: '/api/people/merges/:id/undo' },
   eventHoldResolve: { method: 'POST', path: '/api/people/holds/:id' },
   ingestLuma: { method: 'POST', path: '/api/ingest/luma' },
   requestsList: { method: 'GET', path: '/api/requests' },
