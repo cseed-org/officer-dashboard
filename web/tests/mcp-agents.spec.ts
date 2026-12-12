@@ -527,6 +527,7 @@ async function sweep(api: APIRequestContext, token: string, role: string, offere
   await call('update_event', { id: evId, body: { location: 'Room 2' } });
   await call('get_event_metrics', { id: 'event-kickoff' });
   await call('import_event_csv', { kind: 'luma_guests', eventId: evId, dryRun: 'true', filename: 'g.csv', content: 'name,email,approval_status,checked_in_at\nAda,ada@example.org,approved,\n' });
+  await call('list_people_reviews');
   await call('set_event_design_need', { id: evId, body: { designNeed: 'needed' } });
   await call('draft_design_request_for_event', { id: evId });
   const dfe = await call('create_design_request_for_event', { id: evId, body: {} });
