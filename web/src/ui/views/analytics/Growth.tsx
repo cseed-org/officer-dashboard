@@ -48,7 +48,7 @@ export function Growth({ d, search }: { d: AnalyticsGrowthResponse; search: URLS
           series={[{ hue: 'blue' }]}
           points={months.map((m) => ({ key: m.from, label: tick(m.to), title: `By ${fmtDate(m.to)}`, detail: plural(m.members, 'member'), values: [m.members], href: m.members ? to({ list: 'members', to: m.to }) : null }))}
         />
-        <p class="ana-sub">New members, by the month that starts {months.length > 11 ? 'then' : 'on the date'}</p>
+        <p class="ana-sub">{months.length > 11 ? 'New members per month' : 'New members, by the month that starts on the date'}</p>
         <Columns
           low
           label="New members per month"

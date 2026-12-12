@@ -120,6 +120,8 @@ a.ana-col:hover {background:var(--sunken);}
   .ana-header {align-items:stretch;}
   .ana-header .page-actions {flex:1 0 100%;min-height:var(--ctl-tool);}
   .ana-controls {flex:1;}
+  /* Three figures and two words need a second line here. */
+  .ana .stat-tiles--compact .stat-tile-sub {white-space:normal;}
   .ana-period {flex:1 0 100%;}
   .ana-period .select {flex:1;min-width:0;font-size:16px;}
   .ana-dates {order:1;margin-left:auto;}

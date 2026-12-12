@@ -63,7 +63,7 @@ const tile = (page: Page, name: string) => page.locator(`[data-stat="${name}"]`)
 const card = (page: Page, title: string) => page.getByRole('region', { name: title, exact: true });
 const popup = (page: Page) => page.getByRole('dialog');
 
-test('attendance: the figures, and the people behind a column', async ({ page }) => {
+test('attendance: the figures, and the people behind a column', async ({ page }, info) => {
   const errors = watchErrors(page);
   const asked = await mock(page);
   await devLoginSkipTour(page, 'officer');
@@ -86,6 +86,9 @@ test('attendance: the figures, and the people behind a column', async ({ page })
   await expect(popup(page).getByRole('link', { name: 'Lena Torres' })).toHaveCount(0);
   await expect(popup(page).getByText("4 people, with 1 removed member and 1 deleted person who can't be named")).toBeVisible();
   expect(asked.filter((u) => u.pathname.endsWith('/people')).map((u) => Object.fromEntries(u.searchParams))).toEqual([{ list: 'active', term: 'spring-2026', months: '12', limit: '50', offset: '0' }]);
+  // The list's own count comes first: 2 in the term, 7 ever.
+  if (info.project.name === 'phone') await expect(popup(page).getByText('2 visits, 7 ever · last Sep 18')).toBeVisible();
+  else await expect(popup(page).getByRole('row', { name: /Theo Nguyen/ }).getByRole('cell', { name: /^[27]$/ })).toHaveText(['2', '7']);
   await popup(page).getByRole('button', { name: 'Attendees' }).click();
   await expect(page).toHaveURL(/kind=attendee/);
   await expect(popup(page).getByText('Attendees are counted by what they were at the end of the term.')).toBeVisible();

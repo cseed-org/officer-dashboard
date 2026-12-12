@@ -85,6 +85,8 @@ export function PersonName({ p, marked }: { p: AnalyticsPerson; marked: boolean 
   );
 }
 
+/** On a phone, where the list's own count has no column: "9 visits, 13 ever · last Sep 5". */
+const seenThen = (p: AnalyticsPerson) => (p.visits > p.visitsThen ? `${plural(p.visitsThen, 'visit')}, ${p.visits} ever · last ${day(p.lastVisit!)}` : seen(p));
 export const seen = (p: AnalyticsPerson) => (p.lastVisit ? `${plural(p.visits, 'visit')} · last ${day(p.lastVisit)}` : 'No check-ins');
 
 const VISITS = { '1': '1 check-in', '2': '2 check-ins', '3-5': '3 to 5 check-ins', '6+': '6 or more check-ins' } as const;
@@ -219,7 +221,7 @@ function Listed({ me, query: q, months, officers, events, marks, onEvent }: List
                 rows={d.items}
                 columns={columns}
                 rowKey={(p) => `${p.kind}:${p.id}`}
-                phoneLine={(p) => (growth ? (p.joinedOn ? `Joined ${fmtDate(p.joinedOn)}` : 'Join date not known') : seen(p))}
+                phoneLine={(p) => (growth ? (p.joinedOn ? `Joined ${fmtDate(p.joinedOn)}` : 'Join date not known') : counted ? seenThen(p) : seen(p))}
               />
             ) : (
               <Empty title={d.total ? 'Nobody here can be named' : 'Nobody here'} />
