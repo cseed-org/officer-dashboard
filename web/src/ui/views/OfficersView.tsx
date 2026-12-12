@@ -30,7 +30,7 @@ import { Fold, Folds } from '../components/Fold';
 import { RowMenu } from '../components/people';
 import { Icon } from '../components/Icon';
 import { DataTable, type Column } from '../components/kit';
-import { Toolbar, ToolbarSearch } from '../components/Toolbar';
+import { Toolbar, ToolbarSearch, ToolbarSelect } from '../components/Toolbar';
 import { Drawer, DrawerBody, DrawerFoot, useDrawerForm } from '../components/Drawer';
 import { ErrorState, Loading } from '../components/states';
 import { CalendarInvitesPanel } from './CalendarInvitesPanel';
@@ -93,22 +93,42 @@ function DirectorySignIn({ row }: { row: DirectoryPerson }) {
  * email, a conflicting address, or a manual removal. Each name opens the person to fix it.
  */
 type SignInIssue = SignInAttention | { kind: 'removed'; userId: string; name: string };
+const signInReasons = {
+  missing: 'No sign-in email',
+  conflict: 'Email conflict',
+  unconfirmed: 'Confirm sign-in email',
+  removed: 'Removed in Cloudflare',
+} satisfies Record<SignInIssue['kind'], string>;
+
+function signInIssueDetail(issue: SignInIssue) {
+  if (issue.kind === 'unconfirmed') return `${issue.email} needs confirmation.`;
+  if (issue.kind !== 'conflict') return undefined;
+  const source = issue.source === 'migration' ? 'has the school email' : 'signed in to Cloudflare as';
+  const holder = issue.heldBy === 'invite' ? 'on the open invite for ' : 'of ';
+  return `${source} ${issue.email}${issue.heldBy ? ', already the sign-in email ' + holder + issue.heldByName : ', which needs confirmation'}.`;
+}
+
 function SignInAttentionList({ items, onOpen }: { items: SignInIssue[]; onOpen: (id: string) => void }) {
   if (!items.length) return null;
+  const groups = Object.entries(signInReasons).map(([kind, reason]) => ({
+    kind,
+    reason,
+    people: items.filter((item) => item.kind === kind),
+  })).filter((group) => group.people.length);
   return (
     <p class="notice notice--attention officer-sign-in-notice" role="status" data-sign-in-attention>
       <Icon name="flag" size={16} />
       <span>
-        <strong>{items.length} {items.length === 1 ? 'officer needs' : 'officers need'} a sign-in email check.</strong>{' '}
-        {items.map((a, index) => (
-          <span key={a.userId} data-sign-in-attention-item={a.kind}>
-            <button type="button" class="linkish" onClick={() => onOpen(a.userId)}>{a.name}</button>
-            {a.kind === 'conflict' ? <>
-              {' '}{a.source === 'migration' ? 'has the school email' : 'signed in to Cloudflare as'} <span class="mono">{a.email}</span>
-              {a.heldBy ? ', already the sign-in email ' + (a.heldBy === 'invite' ? 'on the open invite for ' : 'of ') + a.heldByName : ', which needs confirmation'}
-            </> : a.kind === 'unconfirmed' ? <> entered <span class="mono">{a.email}</span>, which needs confirmation</>
-              : a.kind === 'removed' ? ' was removed in Cloudflare' : ' has no sign-in email'}
-            {index < items.length - 1 ? '. ' : '.'}
+        <strong>{items.length} {items.length === 1 ? 'officer' : 'officers'} can't get a sign-in code.</strong>{' '}
+        {groups.map(({ kind, reason, people }, groupIndex) => (
+          <span key={kind} data-sign-in-attention-item={kind}>
+            {groupIndex > 0 && ' '}{reason}{': '}
+            {people.map((person, index) => (
+              <span key={person.userId}>
+                {index > 0 && ', '}
+                <button type="button" class="linkish" title={signInIssueDetail(person)} onClick={() => onOpen(person.userId)}>{person.name}</button>
+              </span>
+            ))}.
           </span>
         ))}
       </span>
@@ -1491,7 +1511,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
     { key: 'name', ...sortHeader('name', 'Name'), width: '18%', primary: true, title: directoryName, render: (row) => (
       <span class="tidy-person-name">
         <PersonCell id={directoryId(row)} name={directoryName(row)} avatarUrl={row.officer?.avatarUrl} sub={directorySummary(row)} onOpen={() => person.open(directoryId(row))} />
-        {row.officer?.isOwner ? <PeopleChip ghost>Owner</PeopleChip> : row.officer?.id === me.id && <span class="muted small">You</span>}
+        {row.officer?.isOwner ? <span class="muted small">Owner</span> : row.officer?.id === me.id && <span class="muted small">You</span>}
         {!canManage && row.officer && needsAccessChip(row.officer) && <AccessChip access={row.officer.access} />}
       </span>
     ) },
@@ -1500,7 +1520,7 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
     ...(canManage ? [
       { key: 'email', label: 'Email', width: '21%', hideUnder: 620 as const, title: (row: DirectoryPerson) => directoryEmail(row) || undefined, render: (row: DirectoryPerson) => {
         const email = directoryEmail(row);
-        return email ? <a href={'mailto:' + email}>{email}</a> : <span class="muted">{row.officer ? 'No school email' : '—'}</span>;
+        return email ? <a class="tt-email" href={'mailto:' + email}>{email}</a> : <span class="muted">{row.officer ? 'No school email' : '—'}</span>;
       } },
       { key: 'sign-in', label: 'Sign-in', width: '11%', phone: 'status' as const, render: (row: DirectoryPerson) => <DirectorySignIn row={row} /> },
     ] : []),
@@ -1537,10 +1557,10 @@ export default function OfficersView({ me, section = 'directory' }: { me: Curren
           <div class="tidy-people-tools">
             <Toolbar>
               <ToolbarSearch id="officer-search" label="Find a person" value={q} placeholder="Name, title or email" onInput={setQ} data={{ 'data-officer-search': '' }} />
-              <select class="select" aria-label="Team" data-filter-set={team || undefined} value={team} onChange={(e) => setTeam(e.currentTarget.value)}>
+              <ToolbarSelect aria-label="Team" data-filter-set={team || undefined} value={team} onChange={(e) => setTeam(e.currentTarget.value)}>
                 <option value="">All teams</option>
                 {subteams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-              </select>
+              </ToolbarSelect>
               {filtering && <button type="button" class="linkish" onClick={clearFilters}>Clear filters</button>}
             </Toolbar>
           </div>

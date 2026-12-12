@@ -338,8 +338,8 @@ test('an unconfirmed school email is listed and an admin confirms it in the draw
   await page.goto('/officers');
   await settle(page);
   const item = page.locator('[data-sign-in-attention-item="unconfirmed"]');
-  await expect(item).toContainText('riley@school.example');
-  await expect(item).toContainText('needs confirmation');
+  await expect(item).toContainText('Confirm sign-in email');
+  await expect(item.getByRole('button', { name: 'Riley Park' })).toHaveAttribute('title', 'riley@school.example needs confirmation.');
   await item.getByRole('button', { name: 'Riley Park' }).click();
   await openDialog(page).getByRole('tab', { name: 'Manage', exact: true }).click();
   const confirm = openDialog(page).locator('[data-access-email-confirm]');
