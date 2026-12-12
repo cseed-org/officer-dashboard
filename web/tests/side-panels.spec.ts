@@ -13,7 +13,7 @@ const desktop = () => test.skip(test.info().project.name !== 'desktop', 'Drag an
 const handle = (page: Page) => openDialog(page).locator('.drawer-resize');
 const width = async (page: Page) => Math.round((await openDialog(page).boundingBox())!.width);
 /** The seed has no membership rows: Members opens an officer as a summary after this 404. */
-const expected = (errors: string[]) => errors.filter((e) => !e.endsWith('/api/members/user-solo → 404'));
+const expected = (errors: string[]) => errors.filter((e) => !/\/api\/(members|people)\/user-solo → 404$/.test(e));
 /** The record's dialog shown in the page (non-modal), with the list hidden. */
 const pageDialog = (page: Page) => page.locator('dialog.drawer--page[open]');
 const isModal = (page: Page) => openDialog(page).first().evaluate((d) => d.matches(':modal'));

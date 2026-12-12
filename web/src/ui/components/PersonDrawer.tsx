@@ -249,6 +249,8 @@ export function PersonDrawer<K extends string>({
   status,
   dismissible = true,
   record = 'person',
+  ownPage,
+  startTab,
   compact = false,
   dirty = false,
   saving = false,
@@ -274,14 +276,18 @@ export function PersonDrawer<K extends string>({
   dismissible?: boolean;
   /** The query parameter naming the person, for the full page (Drawer `record`). */
   record?: string;
+  /** The full page is the person's profile, not this drawer laid out as a page. */
+  ownPage?: boolean;
+  /** The tab to open on, instead of the first. */
+  startTab?: K;
   compact?: boolean;
   /** Unsaved changes on any tab: leaving asks first. While `saving`, leaving waits. */
   dirty?: boolean;
   saving?: boolean;
 }) {
-  const [tab, setTab] = useState<K | null>(null);
+  const [tab, setTab] = useState<K | null>(startTab ?? null);
   const body = useRef<HTMLDivElement>(null);
-  useEffect(() => setTab(null), [personKey]);
+  useEffect(() => setTab(startTab ?? null), [personKey]);
   const active = tabs.find((t) => t.key === tab) ?? tabs[0];
   const change = (k: K) => {
     const opens = tabs.find((t) => t.key === k)?.onSelect;
@@ -291,7 +297,7 @@ export function PersonDrawer<K extends string>({
   };
 
   return (
-    <Drawer open={open} onClose={onClose} id={id} title={name} bare className={compact ? 'person-drawer person-drawer--tidy' : 'person-drawer'} dismissible={dismissible} record={record}>
+    <Drawer open={open} onClose={onClose} id={id} title={name} bare className={compact ? 'person-drawer person-drawer--tidy' : 'person-drawer'} dismissible={dismissible} record={record} ownPage={ownPage}>
       <div class="person-scroll" ref={body} data-person={personKey}>
         <div class="person-band" data-hue={personHue(personKey)} aria-hidden="true" />
         <div class="person-tools">

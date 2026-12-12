@@ -47,6 +47,9 @@ export const href = {
   /** Accounts, service tokens and the audit log are panels of the Settings pop-up (lib/settingsPanels.ts). */
   admin: (tab?: AdminTab, o: { new?: 1 } = {}) => `/settings${qs(o)}#${ADMIN_PANEL[tab ?? 'users']}`,
 
+  /** A person's profile: a member, a removed member or an attendee. */
+  person: (id: string) => `/members/${enc(id)}`,
+
   /** Programs live on a tab of the Buildspace + Launchpad page; the org calendar links here. */
   program: (id: string) => `/buildspace-launchpad${qs({ tab: 'programs', program: id })}`,
 };
