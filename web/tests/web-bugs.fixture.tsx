@@ -15,7 +15,7 @@ import DesignForm from '../src/ui/views/DesignRequestForm';
 import DesignDetail from '../src/ui/views/DesignRequestDetail';
 import { ProfileForm } from '../src/ui/views/ProfileForm';
 import { CalendarInvitesPanel } from '../src/ui/views/CalendarInvitesPanel';
-import { TimezonePanel } from '../src/ui/views/TimezonePanel';
+import { ClubDetailsPanel, TimezonePanel } from '../src/ui/views/TimezonePanel';
 import Calendar from '../src/ui/widgets/calendar/CalendarWidget';
 import Budget from '../src/ui/widgets/budget/BudgetWidget';
 import Links from '../src/ui/widgets/links/LinksWidget';
@@ -44,7 +44,9 @@ import '../src/ui/widgets/budget/budget.css';
 import '../src/ui/widgets/calendar/calendar.css';
 
 const noop = () => {};
-function Settings(props: any) { return <><TimezonePanel {...props} /><Links {...props} /></>; }
+/** Settings' two panels over the time zone snapshot, side by side. */
+function TimeSettings() { return <><TimezonePanel /><ClubDetailsPanel /></>; }
+function Settings(props: any) { return <><TimeSettings /><Links {...props} /></>; }
 function Hook() {
   const [id, setId] = useState('a');
   const [enabled, setEnabled] = useState(true);
@@ -67,7 +69,7 @@ const components: Record<string, ComponentType<any>> = {
   Hook, Drawers, Sidebar, Write, Finance, Events, Officers, Admin, Buildspace, Request,
   RequestForm, DesignForm, DesignDetail, ProfileForm, CalendarInvitesPanel, TimezonePanel,
   Calendar, Budget, Links, MyAction, CalendarChip, Tour, Search, BuilderHome, MentorHome,
-  ProjectForm, PersonForm, CohortBar, MentorRoster, PersonCard, ProjectCard, Settings, MonthView, WeekView, Report,
+  ProjectForm, PersonForm, CohortBar, MentorRoster, PersonCard, ProjectCard, Settings, TimeSettings, MonthView, WeekView, Report,
 };
 export { applyTimezone, refreshTimezone };
 export function mount(kind: string, props: Record<string, unknown>) {

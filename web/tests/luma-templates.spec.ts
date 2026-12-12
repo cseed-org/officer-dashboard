@@ -130,9 +130,9 @@ test('templates: Free needs the Luma link unless the event is No Luma; Plus says
       expect(plusSettings.planReason).toBe('no_key');
       await page.goto('/settings#luma');
       await settle(page);
-      await expect(page.locator('[data-luma-plan-in-use]')).toContainText("In use: Luma Free · Luma Plus isn't connected yet");
+      await expect(page.locator('[data-luma-plan-in-use]')).toContainText('In use: Luma Free');
+      await expect(page.locator('[data-luma-plan-in-use]')).toContainText("Luma Plus isn't connected yet");
       await expect(page.locator('[data-luma-no-key]')).toContainText('Luma Plus is chosen but not connected, so events use Luma Free');
-      await expect(page.locator('#luma')).toContainText('Luma Free (Plus not connected) · integration');
       // The notice points to where the key can be added: here, or on the host.
       const here = 'Add the Plus API key below to switch.';
       const host = 'Set LUMA_API_KEY_FILE on the host to switch to Luma Plus.';

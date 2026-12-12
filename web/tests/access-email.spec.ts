@@ -216,10 +216,10 @@ for (const theme of THEMES) {
 
 test('add account asks for a school email (required) and a personal email (optional)', async ({ page }) => {
   await devLogin(page, 'coordinator');
-  await page.goto('/officers?tab=access');
+  await page.goto('/settings#accounts');
   await settle(page);
   await page.locator('[data-admin-create]').click();
-  const d = openDialog(page);
+  const d = page.locator('#add-officer[open]');
   await expect(d.locator('#au-school-hint')).toHaveText(HELP);
   await expect(d.locator('label[for="au-school"]')).toContainText('(required)');
   await expect(d.locator('[data-personal-email]')).toBeVisible();
@@ -275,12 +275,12 @@ test('add account over an expired invite says where the carried-over email came 
     await route.fulfill({ response: res, json });
   });
   await devLogin(page, 'coordinator');
-  await page.goto('/officers?tab=access');
+  await page.goto('/settings#accounts');
   await settle(page);
   await page.locator('[data-admin-create]').click();
-  const d = openDialog(page);
+  const d = page.locator('#add-officer[open]');
   await d.getByLabel('Discord user id').fill(`9${Date.now()}${Math.floor(1000 + Math.random() * 9000)}`);
-  await d.getByLabel('name', { exact: true }).fill(`Carried ${stamp()}`);
+  await d.getByLabel('Name', { exact: true }).fill(`Carried ${stamp()}`);
   await d.locator('#au-subteam').getByLabel('Events', { exact: true }).check();
   await d.getByRole('button', { name: 'add officer' }).click();
   await expect(page.locator('[data-access-email-carried]')).toContainText('carried@example.org');

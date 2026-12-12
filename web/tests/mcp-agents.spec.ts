@@ -251,7 +251,7 @@ for (const theme of ['light', 'dark'] as Theme[]) {
     // Copy the URL.
     await page.locator('[data-agents-connect] button').first().click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(new URL('/mcp', page.url()).href);
-    await expect(page.locator('[data-agents-connect] button').first()).toHaveText('copied ✓');
+    await expect(page.locator('[data-agents-connect]').getByText('Copied', { exact: true })).toBeVisible();
 
     // Cancelling the confirm keeps the agent; accepting removes it.
     const target = rows.filter({ hasText: `Claude Code ${stamp}` });
@@ -273,7 +273,7 @@ test('audit log: agent actions read "Name via Agent", the who filter keeps them,
   const created = await tool(a.browser, a.access, 'create_contact', { body: { name: `Audit contact ${Date.now()}`, type: 'speaker' } });
   expect(created.isError, created.text).toBe(false);
   const who = await tool(a.browser, a.access, 'whoami');
-  await devSignIn(page, { as: 'coordinator' }, '/officers?tab=audit');
+  await devSignIn(page, { as: 'coordinator' }, '/settings#audit-log');
   await settle(page);
   const row = page.locator('.audit-row').filter({ hasText: 'via Audit Agent' }).filter({ hasText: 'created contact' });
   await expect(row.first()).toBeVisible();

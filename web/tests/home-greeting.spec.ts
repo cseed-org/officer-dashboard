@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { devLogin, settle } from './helpers';
+import { openSignOut } from './settings-helpers';
 
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-11-11T10:00:00-08:00'));
@@ -26,6 +27,7 @@ test('sign out and sign back in welcomes the officer back', async ({ page }) => 
   await expect(page.locator('h1')).toContainText('Good morning,');
   await page.goto('/settings');
   await settle(page);
+  await openSignOut(page);
   await page.locator('[data-sign-out]').click();
   await expect(page).toHaveURL(/\/login/);
   await devLogin(page, 'coordinator');
@@ -66,6 +68,7 @@ for (const both of [false, true]) {
     await expect(page.locator('h1')).toHaveText('Home');
     await page.goto('/settings');
     await settle(page);
+    await openSignOut(page);
     await page.locator('[data-sign-out]').click();
     await expect(page).toHaveURL(/\/login/);
     expect(errors).toEqual([]);
