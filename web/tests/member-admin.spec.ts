@@ -12,14 +12,29 @@ const person = (id: string, first: string, email: string) => ({
   agreed_to_membership_agreement: 1, has_been_cseed_officer: 0,
 });
 
-async function standIn(page: Page, opts: { refuse?: string } = {}) {
+interface StandInOptions {
+  refuse?: string;
+  /** Bo registered again after being removed. */
+  again?: boolean;
+  past?: object[];
+  unfinished?: number;
+}
+
+async function standIn(page: Page, opts: StandInOptions = {}) {
   const members = [person('m-ada', 'Ada', 'ada.seed@uw.example'), person('m-bo', 'Bo', 'bo.seed@uw.example')];
-  const removed = new Set<string>();
+  const removed = new Set<string>(opts.again ? ['m-bo'] : []);
   const alums = new Set<string>();
   const calls: string[] = [];
+  const bodies: unknown[] = [];
   const state = { refuse: opts.refuse ?? '' };
+  let past = opts.past ?? [];
+  // Ada is an officer; Bo's account stays on, because another member record has the same email.
+  const accounts = (id: string) =>
+    id === 'm-ada'
+      ? [{ id: 'u-ada', name: 'Ada Officer', email: 'ada.seed@uw.example', state: removed.has(id) ? 'off' : 'on' }]
+      : [{ id: 'u-bo', name: 'Bo Officer', email: 'bo.seed@uw.example', state: 'shared' }];
   const access = { state: 'queued', message: 'Cloudflare: queued. The Access sync removes them on its next run.' };
-  const removal = (id: string) => ({ personId: id, state: 'removed', removedAt: '2026-12-11T20:00:00.000Z', removedBy: 'Seed Owner', undoUntil: '2027-01-10T20:00:00.000Z', access });
+  const removal = (id: string) => ({ personId: id, state: 'removed', removedAt: '2026-12-11T20:00:00.000Z', removedBy: 'Seed Owner', undoUntil: '2027-01-10T20:00:00.000Z', access, accounts: accounts(id), registeredAgainOn: opts.again ? '2026-12-12T08:00:00Z' : null });
   const alum = (id: string) => (alums.has(id) ? { markedAt: '2026-12-11T20:00:00.000Z', markedBy: 'Seed Owner', note: null } : null);
   await page.route(/\/api\/members(\/|\?|$)/, async (route) => {
     const url = new URL(route.request().url());
@@ -32,11 +47,15 @@ async function standIn(page: Page, opts: { refuse?: string } = {}) {
         json: {
           officers: [], officerRows: [], items, total: items.length, offset: 0, limit: 25, connected: true, lastSync: Date.now(), syncError: '',
           facets: { campus: ['Seattle'], grad_year: ['2028'] }, removals: showRemoved ? items.map((m) => removal(m.person_id)) : [], potentialAlums: [...alums],
+          pastRemovals: showRemoved ? past : [], unfinishedRemovals: opts.unfinished ?? 0,
         },
       });
     }
     const i = members.findIndex((m) => m.person_id === id);
-    if (method !== 'GET') calls.push(`${method} ${action}`);
+    if (method !== 'GET') {
+      calls.push(`${method} ${action}`);
+      bodies.push(route.request().postDataJSON());
+    }
     if (state.refuse && method === 'POST') return route.fulfill({ status: 502, json: { error: { code: 'internal', message: state.refuse } } });
     if (action === 'remove') {
       removed.add(id);
@@ -47,18 +66,19 @@ async function standIn(page: Page, opts: { refuse?: string } = {}) {
       return route.fulfill({ json: { member: members[i] } });
     }
     if (action === 'delete') {
-      expect(route.request().postDataJSON()).toEqual({ confirmName: `${members[i]!.first_name} Seed` });
-      members.splice(i, 1);
-      return route.fulfill({ json: { ok: true, access: { state: 'none', message: 'No Cloudflare access to revoke.' } } });
+      const off = i >= 0 ? accounts(id).map((a) => (a.state === 'on' ? { ...a, state: 'off' } : a)) : [];
+      if (i >= 0) members.splice(i, 1);
+      else past = [];
+      return route.fulfill({ json: { ok: true, accounts: off, access: { state: 'none', message: 'No Cloudflare access to revoke.' } } });
     }
     if (action === 'potential-alum') {
       if (method === 'PUT') alums.add(id);
       else alums.delete(id);
       return route.fulfill({ json: { potentialAlum: alum(id) } });
     }
-    return route.fulfill({ json: { member: members[i], removal: removed.has(id) ? removal(id) : null, potentialAlum: alum(id) } });
+    return route.fulfill({ json: { member: members[i], removal: removed.has(id) ? removal(id) : null, potentialAlum: alum(id), accounts: accounts(id) } });
   });
-  return { calls, state };
+  return { calls, bodies, state };
 }
 
 const row = (page: Page, id: string) => page.locator(`[data-person-row="${id}"]`);
@@ -98,10 +118,14 @@ for (const theme of THEMES) {
     await expect(dialog).toHaveCount(0);
     expect(api.calls).toEqual([]);
     await menu(page, 'Ada Seed', 'Remove…');
+    // It says which Ada this is and whose account goes off, before anything happens.
+    await expect(dialog.locator('[data-member-who]')).toContainText('ada.seed@uw.example');
+    await expect(dialog.locator('[data-member-who]')).toContainText('Joined 2026-10-31');
+    await expect(dialog.locator('[data-account="on"]')).toContainText('Ada Officer’s officer account (ada.seed@uw.example) is turned off');
     await shot('remove');
     await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
     const result = page.locator('[data-member-outcome]');
-    await expect(result).toContainText('Ada Seed is removed. Cloudflare: queued.');
+    await expect(result).toContainText('Ada Seed is removed. Ada Officer’s officer account is off. Cloudflare: queued.');
     await expect(result).toBeFocused();
     await expect(row(page, 'm-ada')).toHaveCount(0);
     await shot('removed-notice');
@@ -136,12 +160,14 @@ for (const theme of THEMES) {
     await dialog.getByLabel('Type “Ada Seed” to confirm').fill('ada seed');
     await expect(go).toBeDisabled();
     await dialog.getByLabel('Type “Ada Seed” to confirm').fill('Ada Seed');
+    await expect(dialog).toContainText('What stays: an officer account and its history, backups until they expire');
     await shot('delete');
     await go.click();
-    await expect(result).toContainText('Ada Seed is permanently deleted. No Cloudflare access to revoke.');
+    await expect(result).toContainText('Ada Seed is permanently deleted. Ada Officer’s officer account is off. No Cloudflare access to revoke.');
     await expect(result.getByRole('button', { name: 'Undo' })).toHaveCount(0);
     await expect(row(page, 'm-ada')).toHaveCount(0);
     expect(api.calls).toEqual(['POST remove', 'POST restore', 'POST delete']);
+    expect(api.bodies.slice(1)).toEqual([{}, { confirmName: 'Ada Seed' }]);
     expect(await overflow(page)).toEqual([]);
   });
 }
@@ -164,6 +190,75 @@ test('A refusal from Cloudflare is shown and nothing is removed', async ({ page 
   await expect(page.locator('[data-member-outcome]')).toContainText('is a member again');
   await expect(row(page, 'm-ada')).toBeVisible();
 });
+
+test('An account that stays on is said before removing', async ({ page }) => {
+  test.skip(!ownerLoginAvailable, 'needs the owner sign-in');
+  await devLoginOwner(page);
+  await standIn(page);
+  await page.goto('/members');
+  await menu(page, 'Bo Seed', 'Remove…');
+  const dialog = page.getByRole('dialog', { name: 'Remove Bo Seed' });
+  await expect(dialog.locator('[data-account="shared"]')).toContainText('stays on: another member record uses the same email');
+  await expect(dialog).not.toContainText('is turned off');
+});
+
+for (const theme of THEMES) {
+  test(`Undo and Delete ask about a newer registration · ${theme}`, async ({ page }, info) => {
+    test.skip(!ownerLoginAvailable, 'needs the owner sign-in');
+    await useTheme(page, theme);
+    await devLoginOwner(page);
+    const api = await standIn(page, { again: true });
+    await page.goto('/members');
+    await page.getByLabel('Show removed').check();
+    await expect(row(page, 'm-bo')).toContainText('Registered again on 2026-12-12 · Undo until Jan 10, 2027');
+    await menu(page, 'Bo Seed', 'Delete permanently…');
+    const del = page.getByRole('dialog', { name: 'Permanently delete Bo Seed' });
+    await del.getByLabel('Type “Bo Seed” to confirm').fill('Bo Seed');
+    // The name alone isn't enough: the new registration goes too, and that has its own box.
+    const both = del.getByLabel('They registered again on 2026-12-12. Delete that new registration too.');
+    await expect(both).not.toBeChecked();
+    await expect(del.getByRole('button', { name: 'Delete permanently' })).toBeDisabled();
+    await both.check();
+    await expect(del.getByRole('button', { name: 'Delete permanently' })).toBeEnabled();
+    await page.screenshot({ path: info.outputPath(`delete-again-${theme}.png`), animations: 'disabled' });
+    expect(await overflow(page)).toEqual([]);
+    await del.getByRole('button', { name: 'Cancel' }).click();
+    await menu(page, 'Bo Seed', 'Undo removal…');
+    const undo = page.getByRole('dialog', { name: 'Undo removing Bo Seed' });
+    await expect(undo).toContainText('The details from their new registration are kept.');
+    await page.screenshot({ path: info.outputPath(`undo-again-${theme}.png`), animations: 'disabled' });
+    expect(api.calls).toEqual([]);
+    await undo.getByRole('button', { name: 'Undo and keep the new details' }).click();
+    await expect(page.locator('[data-member-outcome]')).toContainText('is a member again, with the details from their new registration.');
+    expect(api.bodies).toEqual([{ registeredAgain: true }]);
+  });
+
+  test(`A removal past its 30 days can still be deleted · ${theme}`, async ({ page }, info) => {
+    test.skip(!ownerLoginAvailable, 'needs the owner sign-in');
+    await useTheme(page, theme);
+    await devLoginOwner(page);
+    const past = { personId: 'm-old', name: null, removedAt: '2026-10-01T20:00:00.000Z', undoEndedAt: '2026-10-31T20:00:00.000Z', potentialAlum: false };
+    const api = await standIn(page, { past: [past], unfinished: 1 });
+    await page.goto('/members');
+    // An unfinished removal is pointed out on the directory, with the way to it.
+    const reminder = page.locator('[data-unfinished-removals]');
+    await expect(reminder).toContainText('A removal was never confirmed by Cloudflare');
+    await reminder.getByRole('button', { name: 'Show removed' }).click();
+    const old = page.locator('[data-past-removal="m-old"]');
+    await expect(old).toContainText('Name erased');
+    await expect(old).toContainText('Undo ended Oct 31, 2026');
+    await old.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath(`past-${theme}.png`), animations: 'disabled' });
+    expect(await overflow(page)).toEqual([]);
+    await menu(page, 'm-old', 'Delete permanently…');
+    const dialog = page.getByRole('dialog', { name: 'Permanently delete m-old' });
+    await dialog.getByLabel('Type “m-old” to confirm').fill('m-old');
+    await dialog.getByRole('button', { name: 'Delete permanently' }).click();
+    await expect(page.locator('[data-member-outcome]')).toContainText('m-old is permanently deleted.');
+    await expect(old).toHaveCount(0);
+    expect(api.bodies).toEqual([{ confirmName: 'm-old' }]);
+  });
+}
 
 test('Potential alum is marked and cleared from the row and the drawer', async ({ page }) => {
   test.skip(!ownerLoginAvailable, 'needs the owner sign-in');

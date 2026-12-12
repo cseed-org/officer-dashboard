@@ -73,6 +73,51 @@
   display: grid;
   gap: 6px;
 }
+.members-who {
+  margin: 0;
+  display: grid;
+  overflow-wrap: anywhere;
+}
+.members-consequences li {
+  overflow-wrap: anywhere;
+}
+.members-again {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.members-again input {
+  margin-top: 4px;
+}
+.members-past {
+  padding: 16px;
+  border-top: 1px solid var(--line);
+}
+.members-past h2 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+.members-past p {
+  margin: 0 0 8px;
+  max-width: 70ch;
+}
+.members-past ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.members-past li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+}
+.members-past li > span {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 @media (max-width: 600px) {
   .people-table td[data-cell="menu"] {
     padding: 0;

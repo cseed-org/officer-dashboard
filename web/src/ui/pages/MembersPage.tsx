@@ -9,7 +9,7 @@ import type { BodyOf, ResponseOf } from "../../lib/api/client";
 import type { CurrentUser, OfficerActivityResponse, Member } from "../../lib/contracts";
 import { ErrorState, Loading } from "../components/states";
 import { RowMenu } from "../components/people";
-import { ConfirmDialog, removalLine, RemovalFacts, useMemberAdmin } from "../views/MemberAdmin";
+import { ConfirmDialog, PastRemovals, removalLine, RemovalFacts, useMemberAdmin } from "../views/MemberAdmin";
 import "../../styles/members.css";
 import { usePresence } from "../../lib/live";
 import { RichText } from "../richtext/RichText";
@@ -178,7 +178,7 @@ function Members({ me }: { me: CurrentUser }) {
                 <a
                   class="btn"
                   href={endpointUrl("membersExport", {
-                    query: { ...filters, officer: filters.officer || undefined, removed: undefined },
+                    query: { q: filters.q, campus: filters.campus, gradYear: filters.gradYear, officer: filters.officer || undefined },
                   })}
                 >
                   Export CSV
@@ -197,6 +197,19 @@ function Members({ me }: { me: CurrentUser }) {
         </p>
       )}
       {admin.notice}
+      {!!data?.unfinishedRemovals && !admin.notice && (
+        <div class="notice notice--attention members-notice members-outcome" data-unfinished-removals>
+          <span>
+            {data.unfinishedRemovals === 1 ? "A removal was" : `${data.unfinishedRemovals} removals were`} never confirmed by Cloudflare, so an officer account may still be on.
+            Remove them again to finish.
+          </span>
+          {!showingRemoved && (
+            <button type="button" class="btn btn--small" onClick={() => change("removed", "yes")}>
+              Show removed
+            </button>
+          )}
+        </div>
+      )}
       <PeopleCard label="Member directory" busy={loading} data="members">
         <div class="people-status members-sync">
           <strong>
@@ -403,6 +416,7 @@ function Members({ me }: { me: CurrentUser }) {
                   </button>
                 </div>
               </nav>
+              <PastRemovals items={data.pastRemovals} menu={admin.pastItems} />
             </>
           )
         )}
