@@ -86,8 +86,11 @@ test('clicking a card navigates to its page; a row opens its own item', async ({
   await expect(page).toHaveURL(new RegExp(href!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 });
 
-test('Links: rows open the club links; no card link for directors', async ({ page }) => {
-  await devLogin(page, 'coordinator');
+test('Links rows open in a new tab and the card has no link without Organization settings', async ({ page }) => {
+  await devLogin(page, 'officer');
+  const prefs = await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: true, widgetLayout: defaultWidgetLayout } });
+  await expect(prefs).toBeOK();
+  await page.reload();
   await settle(page);
   const links = page.locator('section[data-block="links"]');
   await expect(links).toHaveClass(/wc--nolink/);

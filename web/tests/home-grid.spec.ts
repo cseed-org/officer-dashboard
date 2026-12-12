@@ -111,6 +111,8 @@ for (const theme of THEMES) {
 }
 
 test('Links defaults to a compact card with accessible edit controls', async ({ page }) => {
+  // Officers without Organization settings see only configured links.
+  await devLogin(page, 'officer');
   await openHome(page);
   const links = widget(page, 'links');
   await expect(links).toHaveAttribute('data-size', '2x1');
