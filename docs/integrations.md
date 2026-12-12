@@ -138,6 +138,10 @@ To undo one, in one transaction:
 6. Audit it: `attendee.unmerged`, with ids only, because Delete can't blank this entry. Visits that
    went to another member (step 1) also get an `attendance.moved` entry with the cause `merge_undone`.
 
+The pair's `rejected` answer also holds for Delete: the guest stays, with name, email, check-ins and
+survey answers, although the log still has the address under the member. Only an address that is on
+the member's record now is theirs all the same (`PlanErase` in `store/member_erase.go`).
+
 When it can't be undone, the page says why: the address is on the member's record, the member was
 removed, or none of their events is under the address any more.
 

@@ -49,9 +49,10 @@ type attendance struct {
 
 // attendanceOf collects that before anything is deleted. It asks D1 who else has these emails:
 // the directory can be a day old. Without an answer, or without a plan, there is no Delete.
-// settled means their removal's 30 days are over (store.SettleAttendance).
-func (c *Ctx) attendanceOf(d1 *cloudflare.Client, id string, people []cloudflare.Person, undo memberUndo, settled bool) (attendance, error) {
-	a := attendance{trace: store.MemberTrace{PersonID: id, Settled: settled}}
+// now is their record as it is, people every version of it. settled means their removal's 30 days
+// are over (store.SettleAttendance).
+func (c *Ctx) attendanceOf(d1 *cloudflare.Client, id string, now, people []cloudflare.Person, undo memberUndo, settled bool) (attendance, error) {
+	a := attendance{trace: store.MemberTrace{PersonID: id, Record: personEmails(now...), Settled: settled}}
 	t := &a.trace
 	ctx, q := c.Context(), c.S.db.Read()
 	attended, err := q.AttendanceEmails(ctx, undo.Attendance)
@@ -204,7 +205,7 @@ func (t memberTarget) removalUndo() (undo memberUndo, err error) {
 // historyOf collects what Delete goes by, for the list and for Delete alike. unread starts the
 // message for when D1 can't be read.
 func (c *Ctx) historyOf(d1 *cloudflare.Client, t memberTarget, undo memberUndo, unread string) (attendance, error) {
-	people := append([]cloudflare.Person{t.person}, undo.Versions...)
+	now, people := []cloudflare.Person{t.person}, append([]cloudflare.Person{t.person}, undo.Versions...)
 	if !t.gone() {
 		// Delete goes by what D1 has now, which can be newer than the directory.
 		d1ctx, cancel := freshContext(c.Context(), memberEmailsTimeout)
@@ -218,10 +219,13 @@ func (c *Ctx) historyOf(d1 *cloudflare.Client, t memberTarget, undo memberUndo, 
 			if err != nil {
 				return attendance{}, err
 			}
-			people = append(people, p)
+			if t.status == nil {
+				now = nil // what the directory has can be a day old
+			}
+			now, people = append(now, p), append(people, p)
 		}
 	}
-	return c.attendanceOf(d1, t.person.ID, people, undo, t.gone())
+	return c.attendanceOf(d1, t.person.ID, now, people, undo, t.gone())
 }
 
 // knows says that a version of the person has nothing this wasn't worked out with.

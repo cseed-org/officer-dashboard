@@ -247,3 +247,71 @@ func TestMergedAttendeesForwardToTheirMember(t *testing.T) {
 		t.Errorf("nobody: %v", err)
 	}
 }
+
+// After an Undo the guest is somebody else, with the member's name: Delete leaves them alone, as
+// after a plain "Not them".
+func TestDeleteAfterUndoLeavesTheGuest(t *testing.T) {
+	guests := []string{"ev-1|jlee@mail.example|Jordan Lee|50", "ev-2|jlee@mail.example|Jordan Lee|60"}
+	const theirs = `SELECT event_id, email, name, checked_in_at FROM event_guests WHERE attendee_id IS NOT NULL ORDER BY event_id`
+	former := func(e *peopleEnv) []string {
+		out, err := e.db.Read().MemberAuditEmails(e.ctx, "m-jo")
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		return out
+	}
+	check := func(t *testing.T, e *peopleEnv, p *ErasePlan) {
+		t.Helper()
+		if len(p.Visits) != 1 || len(p.Kept) != 0 {
+			t.Errorf("plan: %+v %+v", p.Visits, p.Kept)
+		}
+		e.want("the guest", guests, theirs)
+		e.want("the attendee", []string{"jlee@mail.example|Jordan Lee"}, `SELECT email, name FROM attendees`)
+		e.want("only the member is never imported again", []string{"g1"}, `SELECT luma_guest_id FROM erased_guests`)
+		e.want("the survey answer", []string{"jlee@mail.example"}, `SELECT email FROM reflections`)
+	}
+	trace := MemberTrace{PersonID: "m-jo", Own: []string{"jordan@uw.example"}, Record: []string{"jordan@uw.example"}, Names: []string{"Jordan Lee"}}
+
+	t.Run("a member", func(t *testing.T) {
+		e := wrongYes(t)
+		e.mustUndo("m-jo")
+		tr := trace
+		if tr.Former = former(e); len(tr.Former) != 1 {
+			t.Fatalf("former %v", tr.Former)
+		}
+		check(t, e, e.erase(tr))
+	})
+	t.Run("once on their record", func(t *testing.T) {
+		e := wrongYes(t)
+		e.mustUndo("m-jo")
+		// A version that an undone removal took still has it.
+		tr := trace
+		tr.Own, tr.Former = []string{"jordan@uw.example", "jlee@mail.example"}, former(e)
+		check(t, e, e.erase(tr))
+	})
+	t.Run("30 days", func(t *testing.T) {
+		e := wrongYes(t)
+		e.mustUndo("m-jo")
+		tr := trace
+		tr.Former = former(e)
+		e.write(func(q *Queries) error {
+			if err := q.DeleteMember(e.ctx, "m-jo"); err != nil {
+				return err
+			}
+			return q.SettleAttendance(e.ctx, tr, 2500)
+		})
+		e.want("after the 30 days", guests, theirs)
+		check(t, e, e.erase(MemberTrace{PersonID: "m-jo", Former: former(e), Settled: true}))
+	})
+	t.Run("on their record again", func(t *testing.T) {
+		e := wrongYes(t)
+		e.mustUndo("m-jo")
+		e.memberCS("m-jo", "Jordan", "Lee", "jordan@uw.example", "", "jlee@mail.example", "2025-01-01")
+		e.merge()
+		tr := trace
+		tr.Own = []string{"jordan@uw.example", "jlee@mail.example"}
+		tr.Record = tr.Own
+		e.erase(tr)
+		e.want("it was theirs after all", []string{"0|0"}, `SELECT (SELECT count(*) FROM event_guests WHERE name IS NOT NULL), (SELECT count(*) FROM attendees)`)
+	})
+}
