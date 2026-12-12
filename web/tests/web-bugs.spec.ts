@@ -139,7 +139,7 @@ test('M-016: invite and support failures show retry, never false empty data or D
 test('M-017: request pagination appends 101 rows and labels partial money as shown', async ({ page }) => {
   const sample = data['/api/requests'].items[0]; const rows = Array.from({ length: 101 }, (_, i) => ({ ...sample, id: `r-${i}`, number: `2027-${i}`, title: `Purchase ${i}` }));
   await page.route('**/api/requests?*', (r) => json(r, { items: new URL(r.request().url()).searchParams.has('cursor') ? rows.slice(100) : rows.slice(0, 100), nextCursor: new URL(r.request().url()).searchParams.has('cursor') ? null : 'second', counts: { submitted: 101 } }));
-  await mount(page, 'Finance', { me }); await expect(page.getByText(/first 100 of 101 requests.*shown/)).toBeVisible();
+  await mount(page, 'Finance', { me }); await expect(page.getByText(/First 100 of 101 requests.*shown/)).toBeVisible();
   await page.getByRole('button', { name: 'Show more', exact: true }).click(); await expect(page.getByText('Purchase 100', { exact: true })).toBeVisible(); await expect(page.getByText(/101 requests.*total/)).toBeVisible();
 });
 
@@ -214,16 +214,16 @@ test('M-063 M-080 M-114: budget overlap validation, canonical saved drafts and r
     if (r.request().method() === 'PUT') { writes++; saved = true; const body = r.request().postDataJSON(); return json(r, { ...budget, lines: [{ ...budget.lines[0], amountCents: body.lines[0].amountCents, notes: body.lines[0].notes }] }); }
     return json(r, budget);
   });
-  await mount(page, 'Finance', { me }, '?tab=budgets'); await page.getByLabel('Amount, line 1', { exact: true }).fill('600');
-  await page.getByRole('button', { name: 'save budget', exact: true }).click(); await expect(page.getByRole('button', { name: 'save budget', exact: true })).toBeDisabled(); await expect(page.getByText('discard changes', { exact: true })).toHaveCount(0);
+  await mount(page, 'Finance', { me }, '?tab=budgets&edit=budget'); await page.getByLabel('Amount, line 1', { exact: true }).fill('600');
+  await page.getByRole('button', { name: 'Save budget', exact: true }).click(); await expect(page.getByRole('button', { name: 'Save budget', exact: true })).toBeDisabled(); await expect(page.getByRole('button', { name: 'Undo changes', exact: true })).toHaveCount(0);
   await expect.poll(() => summaryReads).toBe(2); expect(writes).toBe(1);
   await page.getByRole('button', { name: 'add line', exact: false }).click(); await page.getByLabel('Category, line 2', { exact: true }).selectOption(budget.lines[0].account.id);
   await page.getByLabel('Fund, line 1', { exact: true }).selectOption(''); await page.getByLabel('Fund, line 2', { exact: true }).selectOption(lookups.funds[0].id);
-  await page.getByRole('button', { name: 'save budget', exact: true }).click(); await expect(page.locator('.field-error').first()).toContainText('all-funds'); expect(writes).toBe(1);
+  await page.getByRole('button', { name: 'Save budget', exact: true }).click(); await expect(page.locator('.field-error').first()).toContainText('all-funds'); expect(writes).toBe(1);
 });
 test('M-002: changing fiscal year removes the previous budget editor until new data arrives', async ({ page }) => {
   const hold = gate(); await page.route('**/api/finance/budgets?fiscalYear=2026', async (r) => { await hold.promise; await json(r, { ...data['/api/finance/budgets'], fiscalYear: 2026 }); });
-  await mount(page, 'Finance', { me }, '?tab=budgets'); await expect(page.locator('[data-budget-editor]')).toBeVisible();
+  await mount(page, 'Finance', { me }, '?tab=budgets&edit=budget'); await expect(page.locator('[data-budget-editor]')).toBeVisible();
   await page.locator('#fin-fy').selectOption('2026'); await expect(page.locator('[data-budget-editor]')).toHaveCount(0); hold.resolve(); await expect(page.locator('[data-budget-editor]')).toBeVisible();
 });
 test('M-010 M-035 M-119: uploads preserve a newer approval, reject overlapping batches, and settle at most 20 receipts', async ({ page }) => {
@@ -234,12 +234,12 @@ test('M-010 M-035 M-119: uploads preserve a newer approval, reject overlapping b
   await page.route(/\/api\/requests\/[^/]+\/(?:transition|approve)$/, (route) => { sent = route.request().postDataJSON(); return json(route, { request: { ...r, status: 'approved', allowedTransitions: ['reimbursed'], attachments: r.attachments } }); });
   await mount(page, 'Request', { id: r.id, meId: me.id, canApprove: true });
   await page.locator('#att-files').setInputFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: Buffer.from('a') });
-  await page.locator('.dropzone').evaluate((el) => { const dt = new DataTransfer(); dt.items.add(new File(['b'], 'second.png', { type: 'image/png' })); el.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: dt })); });
-  await page.getByRole('button', { name: /^approve \$/ }).click(); await expect(page.locator('[data-request-detail]')).toContainText('approved'); hold.resolve();
-  await expect(page.getByText('receipt.png', { exact: true })).toBeVisible(); await expect(page.getByRole('button', { name: /^approve \$/ })).toHaveCount(0); expect(uploads).toBe(1);
+  await page.locator('[data-dropzone]').evaluate((el) => { const dt = new DataTransfer(); dt.items.add(new File(['b'], 'second.png', { type: 'image/png' })); el.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: dt })); });
+  await page.getByRole('button', { name: /^Approve \$/ }).click(); await expect(page.locator('[data-request-detail]')).toContainText('Approved.'); hold.resolve();
+  await expect(page.getByText('receipt.png', { exact: true })).toBeVisible(); await expect(page.getByRole('button', { name: /^Approve \$/ })).toHaveCount(0); expect(uploads).toBe(1);
   const lots = clone(r); lots.status = 'approved'; lots.allowedTransitions = ['reimbursed']; lots.attachments = Array.from({ length: 21 }, (_, i) => ({ id: 'att-' + i, kind: 'receipt', filename: 'file-' + i, mimeType: 'image/png', sizeBytes: 1, storage: 'local', url: null, uploadedBy: r.requester, createdAt: new Date().toISOString() }));
   await page.route('**/api/requests/' + r.id, (route) => json(route, { request: lots })); await mount(page, 'Request', { id: r.id, meId: me.id, canApprove: true });
-  await page.getByRole('button', { name: 'approve payout', exact: true }).click(); await expect.poll(() => sent.attachmentIds?.length).toBe(20);
+  await page.getByRole('button', { name: 'Approve payout', exact: true }).click(); await expect.poll(() => sent.attachmentIds?.length).toBe(20);
 });
 for (const [own, canApprove, permitted] of [[true, false, true], [false, false, false], [false, true, true]]) test(`M-119: upload permission own=${own} canApprove=${canApprove}`, async ({ page }) => {
   await mount(page, 'Request', { id: request.id, meId: own ? request.requester.id : 'other-officer', canApprove });
@@ -262,7 +262,7 @@ test('M-061: a committed write succeeds when its contract module cannot load', a
   expect(result).toBe('saved'); expect(writes).toBe(1);
 });
 test('M-078: design comment and upload mutations share the stage-action busy state', async ({ page }) => {
-  const d = clone(design); d.request.stage = 'in-review'; d.request.permissions.canApprove = true;
+  const d = clone(design); d.request.stage = 'in-review'; d.request.permissions.canApprove = true; d.request.permissions.uploadKinds = ['review'];
   const hold = gate(); await page.route('**/api/design-requests/' + d.request.id, (r) => json(r, d));
   await page.route('**/api/design-requests/*/comments', async (r) => { await hold.promise; await json(r, d); });
   await mount(page, 'DesignDetail', { id: d.request.id, me }); await page.getByLabel('Add a comment', { exact: true }).fill('Review note'); await page.getByRole('button', { name: 'Post comment', exact: true }).click();
@@ -354,15 +354,38 @@ test('M-048: failed auto-zone save still applies loaded preferences and is attem
   await mount(page, 'TimezonePanel', { me }); await moduleCall(page, 'refreshTimezone'); await expect(page.locator('[data-timezone-preview]')).toContainText('UTC'); await expect(page.locator('html')).toHaveAttribute('style', /280px/);
   await moduleCall(page, 'refreshTimezone'); await moduleCall(page, 'refreshTimezone'); expect(puts).toBe(1);
 });
-test('M-065: closing a pending purchase form with Cancel or Escape never reopens its detail', async ({ page }) => {
+test('M-065: a purchase form that is saving cannot be closed, and then shows the request it created', async ({ page }) => {
   for (const close of ['cancel', 'escape']) {
     const hold = gate(); let started = false;
     await page.route('**/api/requests', async (r) => { started = true; await hold.promise; await json(r, { request }); });
     await mount(page, 'Finance', { me }, '?new=1');
     await page.locator('#rq-title').fill('Pending creation'); await page.locator('#rq-vendor').fill('Vendor'); await page.locator('#rq-unit').fill('10'); await page.locator('#rq-account').selectOption(lookups.expenseAccounts[0].id); await page.locator('#rq-why').fill('Club supplies needed for our event.');
-    await page.getByRole('button', { name: 'save as draft', exact: true }).click(); await expect.poll(() => started).toBe(true);
-    if (close === 'cancel') await page.getByRole('button', { name: 'cancel', exact: true }).click(); else await page.keyboard.press('Escape');
-    hold.resolve(); await expect(page.locator('#new-request[open], #request-panel[open]')).toHaveCount(0); await expect(page).not.toHaveURL(/[?&]id=/);
+    await page.getByRole('button', { name: 'Save as draft', exact: true }).click(); await expect.poll(() => started).toBe(true);
+    if (close === 'cancel') await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeDisabled(); else { await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); }
+    await expect(page.locator('#new-request[open]')).toHaveCount(1); await expect(page).not.toHaveURL(/[?&]id=/);
+    hold.resolve(); await expect(page.locator('#new-request[open]')).toHaveCount(0); await expect(page.locator('#request-panel[open]')).toHaveCount(1); await expect(page).toHaveURL(new RegExp(`[?&]id=${request.id}`));
+  }
+});
+test('M-065: a form that is gone never reopens its request when a late save returns', async ({ page }) => {
+  for (const kind of ['RequestForm', 'DesignForm']) {
+    const hold = gate(); let started = false; let answered = false;
+    const create = kind === 'RequestForm' ? '**/api/requests' : '**/api/design-requests';
+    await page.route(create, async (r) => { started = true; await hold.promise; await json(r, kind === 'RequestForm' ? { request } : design); answered = true; });
+    await mount(page, kind, kind === 'DesignForm' ? { userId: 'a' } : {});
+    if (kind === 'RequestForm') {
+      await page.locator('#rq-title').fill('Pending creation'); await page.locator('#rq-vendor').fill('Vendor'); await page.locator('#rq-unit').fill('10'); await page.locator('#rq-account').selectOption(lookups.expenseAccounts[0].id); await page.locator('#rq-why').fill('Reason');
+      await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
+    } else {
+      await page.locator('#dr-title').fill('Pending creation'); await page.locator('#dr-brief').fill('Reason');
+      await page.getByRole('button', { name: 'Send request', exact: true }).click();
+    }
+    await expect.poll(() => started).toBe(true);
+    await rerender(page, 'Hook'); await expect(page.locator('[data-hook]')).toBeVisible();
+    hold.resolve(); await expect.poll(() => answered).toBe(true);
+    // Long enough for the form to have handled the answer, had it still been there.
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => [document.body.dataset.created, document.body.dataset.done])).toEqual([undefined, undefined]);
+    await page.unroute(create);
   }
 });
 test('M-067: an invite reissue disables every action for that invite until completion', async ({ page }) => {

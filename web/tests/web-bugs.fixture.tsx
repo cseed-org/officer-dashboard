@@ -27,7 +27,7 @@ import { BuilderHome } from '../src/ui/portal/Builder';
 import { MentorHome } from '../src/ui/portal/Mentor';
 import { ProjectForm, PersonForm } from '../src/ui/views/buildspace/Forms';
 import { MonthView, WeekView } from '../src/ui/views/events/EventCalendar';
-import { Report } from '../src/ui/views/finance-parts';
+import { Report } from '../src/ui/views/finance/Reports';
 import { CohortBar } from '../src/ui/views/buildspace/Cohorts';
 import { MentorRoster } from '../src/ui/views/buildspace/Mentors';
 import { PersonCard, ProjectCard } from '../src/ui/views/buildspace/Cards';
@@ -74,5 +74,5 @@ const components: Record<string, ComponentType<any>> = {
 export { applyTimezone, refreshTimezone };
 export function mount(kind: string, props: Record<string, unknown>) {
   const el = document.getElementById('fixture')!;
-  render(h(components[kind]!, { onDone: noop, onSaved: noop, onCreated: () => document.body.dataset.created = 'yes', onCancel: noop, onTitle: noop, onChanged: noop, onDeleted: noop, refreshMe: noop, onPreview: noop, onPerson: noop, onOpen: noop, onMonth: noop, onWeek: noop, saved: noop, changed: noop, reload: noop, setNotice: noop, ...props }), el);
+  render(h(components[kind]!, { onDone: () => document.body.dataset.done = 'yes', onSaved: noop, onCreated: () => document.body.dataset.created = 'yes', onCancel: noop, onTitle: noop, onChanged: noop, onDeleted: noop, refreshMe: noop, onPreview: noop, onPerson: noop, onOpen: noop, onMonth: noop, onWeek: noop, saved: noop, changed: noop, reload: noop, setNotice: noop, ...props }), el);
 }

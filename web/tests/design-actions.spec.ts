@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { overflow, settle, THEMES, useTheme, watchErrors, devSignIn, ownerLoginAvailable } from './helpers';
+import { overflow, railMore, railRow, settle, THEMES, useTheme, watchErrors, devSignIn, ownerLoginAvailable } from './helpers';
 
 async function login(page: Page, account: string) {
   test.skip(account === 'owner' && !ownerLoginAvailable, 'Requires local owner sign-in');
@@ -28,8 +28,8 @@ for (const account of ['owner', 'user-riley']) {
       await page.goto('/design?view=board');
       await settle(page);
       const card = page.locator(`[data-request="${id}"]`);
-      // New sits in To do with the "Needs approval" chip; accepting it keeps it in To do.
-      await expect(card.locator('.approval-chip')).toHaveText('Needs approval');
+      // New sits in To do with the "New" mark; accepting it keeps it in To do.
+      await expect(card.locator('.approval-chip')).toHaveText('New, needs approval');
       await card.getByRole('button', { name: `Actions for ${title}` }).click();
       await page.getByRole('menuitem', { name: 'Move to Accepted', exact: true }).click();
       await expect(lane(page, 'todo')).toContainText(title);
@@ -121,18 +121,18 @@ for (const theme of THEMES) {
       await page.goto('/design?new=1');
       await settle(page);
       const form = page.locator('[data-design-form]');
-      const heights = await form.locator('#dr-type, #dr-link, #dr-due').evaluateAll(els => els.map(el => el.getBoundingClientRect().height));
+      const heights = await form.locator('#dr-title, #dr-link, #dr-due, #dr-formats').evaluateAll(els => els.map(el => el.getBoundingClientRect().height));
       expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(1);
       await form.getByLabel('Title', { exact: true }).fill(title);
       await form.getByLabel('Brief', { exact: true }).fill('Include date, place and RSVP.');
       await page.screenshot({ path: `test-results/design-form-${who}-${info.project.name}-${theme}.png`, fullPage: true });
-      await form.getByRole('button', { name: 'Submit design request' }).click();
+      await form.getByRole('button', { name: 'Send request' }).click();
       const detail = page.locator('[data-design-detail]');
       await expect(detail).toBeVisible();
       const id = await detail.getAttribute('data-design-detail');
       expect(id).toBeTruthy();
       await detail.getByRole('button', { name: 'Edit request', exact: true }).click();
-      await form.getByLabel('Sizes / formats').fill('A3 PDF');
+      await form.getByLabel('Sizes').fill('A3 PDF');
       await form.getByRole('button', { name: 'Save changes' }).click();
       await expect(detail).toContainText('A3 PDF');
       await detail.getByLabel('Add a comment').fill('Please use our logo.');
@@ -146,18 +146,18 @@ for (const theme of THEMES) {
       if (who === 'owner' || who === 'user-riley') {
         const actions = detail.locator('[data-designer-actions]');
         if (who === 'owner') {
-          await actions.getByLabel('Move to', { exact: true }).selectOption('accepted');
+          await actions.getByLabel('Stage', { exact: true }).selectOption('accepted');
           await actions.getByRole('button', { name: 'Update request' }).click();
           await expect(detail).toHaveAttribute('data-stage', 'accepted');
-          await expect(actions.getByLabel('Assignee', { exact: true })).toHaveValue('');
-          await actions.getByLabel('Move to', { exact: true }).selectOption('new');
+          await expect(actions.getByLabel('Designer', { exact: true })).toHaveValue('');
+          await actions.getByLabel('Stage', { exact: true }).selectOption('new');
           await actions.getByRole('button', { name: 'Update request' }).click();
           await expect(detail).toHaveAttribute('data-stage', 'new');
         }
-        await actions.getByLabel('Assignee', { exact: true }).selectOption('user-riley');
+        await actions.getByLabel('Designer', { exact: true }).selectOption('user-riley');
         await actions.getByRole('button', { name: 'Update request' }).click();
         await expect(detail).toContainText('Riley Park');
-        await actions.getByLabel('Move to', { exact: true }).selectOption('in-review');
+        await actions.getByLabel('Stage', { exact: true }).selectOption('in-review');
         await actions.getByRole('button', { name: 'Update request' }).click();
         await expect(detail).toHaveAttribute('data-stage', 'in-review');
         await detail.locator('#dr-upload-kind').selectOption('review');
@@ -165,15 +165,15 @@ for (const theme of THEMES) {
         await expect(detail.getByRole('link', { name: 'review.png' })).toBeVisible();
         await detail.getByRole('button', { name: 'Request changes', exact: true }).click();
         await expect(detail).toHaveAttribute('data-stage', 'in-progress');
-        await actions.getByLabel('Move to', { exact: true }).selectOption('in-review');
+        await actions.getByLabel('Stage', { exact: true }).selectOption('in-review');
         await actions.getByRole('button', { name: 'Update request' }).click();
         await detail.getByRole('button', { name: 'Approve this version', exact: true }).click();
         await expect(detail).toHaveAttribute('data-stage', 'delivered');
         await detail.locator('#dr-upload-file').setInputFiles({ name: 'final.png', mimeType: 'image/png', buffer: png });
         await expect(detail.getByRole('link', { name: 'final.png' })).toBeVisible();
-        await actions.getByLabel('Move to', { exact: true }).selectOption('in-progress');
+        await actions.getByLabel('Stage', { exact: true }).selectOption('in-progress');
         await actions.getByRole('button', { name: 'Update request' }).click();
-        await actions.getByLabel('Move to', { exact: true }).selectOption('new');
+        await actions.getByLabel('Stage', { exact: true }).selectOption('new');
         await actions.getByRole('button', { name: 'Update request' }).click();
         await expect(detail).toHaveAttribute('data-stage', 'new');
       }
@@ -187,18 +187,18 @@ for (const theme of THEMES) {
       const eventId = (await eventResponse.json()).event.id;
       await page.goto('/design?view=board');
       await settle(page);
-      const tile = page.locator(`[data-rail-event="${eventId}"]`);
-      await tile.getByRole('button', { name: 'Mark not needed' }).click();
+      const tile = railRow(page, eventId);
+      await railMore(page, tile, 'Mark not needed');
       await expect(tile.locator('[data-indicator]')).toHaveText('Not needed');
-      await tile.getByRole('button', { name: 'Needs design after all' }).click();
+      await tile.getByRole('button', { name: 'Needs design' }).click();
       await tile.getByRole('button', { name: 'Request design' }).click();
       await expect(form.getByLabel('Title', { exact: true })).toHaveValue(`${title} event promo`);
-      await form.getByRole('button', { name: 'Submit design request' }).click();
+      await form.getByRole('button', { name: 'Send request' }).click();
       await expect(detail).toBeVisible();
       const linkedId = await detail.getAttribute('data-design-detail');
       await page.keyboard.press('Escape');
-      await tile.getByRole('button', { name: 'Request another' }).click();
-      await expect(form.getByLabel('Linked event or program')).toHaveValue(eventId);
+      await railMore(page, tile, 'Request another');
+      await expect(form.getByLabel('Event or program')).toHaveValue(eventId);
       await page.keyboard.press('Escape');
       await page.request.delete(`/api/design-requests/${linkedId}`);
       await page.request.delete(`/api/events/${eventId}`);

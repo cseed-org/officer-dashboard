@@ -584,7 +584,7 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
         {requests.length === 0 ? (
           <Empty title="No purchase requests">Requests linked to this event show here.</Empty>
         ) : (
-          <DataTable rows={requests} columns={requestColumns({ compact: true })} rowKey={(r) => r.id} caption={`Requests for ${e.name}`} />
+          <DataTable rows={requests} columns={requestColumns} rowKey={(r) => r.id} caption={`Requests for ${e.name}`} />
         )}
       </Section>
 
