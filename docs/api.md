@@ -57,8 +57,9 @@ these schemas; `gen-mcp-tools --check` and `TestMCPToolsMatchRoutes` fail if `EN
 | GET | `/api/members/export` | `edit_officers` | `MembersQuery` | — | CSV |
 | GET | `/api/members/:id` | officer | — | — | `MemberDetailResponse` |
 | PATCH | `/api/members/:id` | `edit_officers` | — | `MemberUpdateRequest` | `MemberResponse` |
-| POST | `/api/members/:id/remove` | `edit_officers` | — | — | `MemberRemovedResponse` |
-| POST | `/api/members/:id/restore` | `edit_officers` | — | — | `MemberResponse` |
+| POST | `/api/members/:id/remove` | `edit_officers` | — | `MemberRemoveRequest` | `MemberRemovedResponse` |
+| POST | `/api/members/:id/restore` | `edit_officers` | — | `MemberRestoreRequest` | `MemberResponse` |
+| GET | `/api/members/:id/delete-preview` | `edit_officers` | — | — | `MemberDeletePreviewResponse` |
 | POST | `/api/members/:id/delete` | `edit_officers` | — | `MemberDeleteRequest` | `MemberDeletedResponse` |
 | PUT | `/api/members/:id/potential-alum` | `admin` | — | `MemberAlumRequest` | `MemberAlumResponse` |
 | DELETE | `/api/members/:id/potential-alum` | `admin` | — | — | `MemberAlumResponse` |
@@ -969,6 +970,7 @@ can't be removed. A linked account is an active one that shares an email with th
 with no other member's, so removing a duplicate record never locks anyone out. `accounts` names
 each account with one of their emails: `on` (Remove and Delete turn it off), `shared` (stays
 on, because another member record has the same email) or `off` (this removal turned it off).
+`access` says whether the account has Cloudflare access that the dashboard can end.
 Nobody can remove or delete the record their own account belongs to.
 
 | Action | Cloudflare D1 | Dashboard |
@@ -1035,28 +1037,48 @@ answer counts as registering again, because members can edit their own details o
 **Whose attendance.** `GET /api/members/:id/delete-preview` lists what Delete would erase on past
 events, with the names and emails on each, and what it would leave; the page shows it before
 Delete. It changes nothing, needs `edit_officers`, refuses connected agents, and answers 502 when
-D1 can't say who else has the emails. Delete works the list out again in the transaction that
-erases. If it finds an address D1 wasn't asked about by then, it erases nothing in the dashboard
-and answers 502, so Delete has to be tried again from **Show removed**. It goes registration by
-registration, also in a row that combines several:
+D1 can't say who else has the emails.
+
+**Delete erases only the list that was approved.** The preview has a `fingerprint`, and
+`POST /api/members/:id/delete` must send it back (400 without one, for the API too). Delete makes
+the list again before it asks D1 to delete anything, and answers 409 with nothing changed when it
+differs. It compares once more in the transaction that erases. If the list changed in those
+seconds, D1 no longer has their record, nothing in the dashboard is erased, and the 409 says so:
+read the preview again and repeat the Delete. A fingerprint is never stored or logged.
+
+The rule is that in doubt a row stays and is listed. It goes registration by registration, also in
+a row that combines several:
 
 - Under an email on their record, or one an officer confirmed, that nobody else has: theirs,
-  whatever the name says. The list marks a name their record never had (`otherName`).
+  unless the name on it is exactly another current member's. The list marks any other name their
+  record never had (`otherName`). If such a row is someone else's, cancel, take that email off the
+  record first, then delete.
 - Under an email someone else has (in the directory, in the copy of another removed member, on
-  another officer account, or in D1 at that moment): it stays, unless the row is filed under them
-  with their name and that isn't the other person's name too.
+  another officer account, or in D1 at that moment): theirs only with exactly their name, when the
+  email is one they are known to have and the other person's name is known and different. Anything
+  else there stays. A guest who stays with a name that isn't the other member's is not filed under
+  that member, now or at a later sync (`guests_apart`).
 - Under an email their record only had before: theirs with their name, or without a name when
   nobody else's name turns up under that email.
-- A row of another member always stays. Only an address of the deleted member that Luma had on it
-  earlier is replaced.
+- Under an email that isn't known to be theirs: it stays, also with their name.
 
 A registration that stays but was filed under them goes to the member whose email it is, or to an
 attendee. `attendanceKept` in the answer (`kept` in the preview) lists each email it left, the
-number of rows and why: `in_use`; `other_name`; `earlier_removal` when another removed member has
-the email, who can be the same person under an older ID (deleting that one too erases the rows);
-or `unanswered`, a guest with their name under an email nobody has said is or isn't theirs. Answer
-that one in Needs review before Delete. An email that was taken off their record in D1 directly,
-not here, is known to be theirs only if visits under it were filed under them.
+number of rows and why. It covers guest rows and their earlier addresses, hosts, the Luma guest
+list, files that wait for an answer, and audit entries:
+
+| `reason` | Why it stays | Before Delete |
+| --- | --- | --- |
+| `in_use` | someone else has that email | |
+| `earlier_removal` | another removed member has it, who can be the same person under an older ID | delete that one too |
+| `other_name` | another person's name is on it | |
+| `unanswered` | a guest with their name, and nobody said if it is them | answer it in Needs review |
+| `same_name` | their name, under an email that isn't known to be theirs | if it is, put the email on their record |
+| `audit_log` | their name in entries about someone else | |
+
+A guest somebody already said isn't them in Needs review is another person and isn't listed. An
+email that was taken off their record in D1 directly, not here, is known to be theirs only if
+visits under it were filed under them.
 
 A survey answer keeps its link to the guest row, so the event's figures stay. Audit entries about
 two people, such as a visit that moved from one member to another (`attendance.moved`), are
@@ -1070,9 +1092,12 @@ attendee's, and Undo gives it to them.
 **After 30 days** the private copy is erased within minutes and Undo ends. Nothing else is
 erased by itself. `pastRemovals` (with `removed=yes`) lists the ID, so Delete still works: type
 the ID, or the name of a potential alum, whose mark keeps it for `admin`. Someone who is in D1
-again then syncs as any other member. Nothing about their emails is kept, so guest rows imported
-after the 30 days are found by a later Delete only if the same email already had a row then; the
-page says this.
+again then syncs as any other member. At that moment, only rows with their name or no name stay
+filed under the ID. Nothing about their emails is kept, so from then on no address counts as
+theirs by itself: a later Delete takes their names from the rows still filed under them, and erases
+rows with those names, or no name, under the addresses on those rows. Guest rows imported after
+the 30 days are found only if the same email already had a row then, and a guest, host or audit
+entry with their name that isn't filed under them can't be found or listed. The page says this.
 
 - `access` says where revoking Cloudflare Access stands: `removed`, `queued`, `held` (waits for
   approval on the Officers page), `by_hand`, `kept` (their account stays on), or `none` when
@@ -1083,8 +1108,8 @@ page says this.
   the accounts turned off, but no snapshot. The schema allows blanking only for a member with a
   `member.deleted` entry and the entries that one lists, of the five kinds that name two people,
   and nothing else on an entry can change.
-- Delete leaves the officer account itself and its history, and any external contact, donor or
-  Launchpad account with the same email. Backups keep their copies until they expire (see
+- Delete leaves the officer account itself and its history, calendar invitations that were already
+  sent, and any external contact, donor or Launchpad account with the same email. Backups keep their copies until they expire (see
   [configuration.md](configuration.md)). Member searches in audit entries from before this
   feature keep their text; newer ones record only that there was a search.
 - Reading an event's guests from Luma again, which Luma Plus does by itself, doesn't bring a
