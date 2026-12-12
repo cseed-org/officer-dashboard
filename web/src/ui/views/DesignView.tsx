@@ -12,6 +12,7 @@ import {
   FILTER_LABEL,
   fmtDue,
   LANE_LABEL,
+  placeLabel,
   laneOf,
   matchesFilter,
   matchesSearch,
@@ -170,12 +171,13 @@ export default function DesignView({ me }: { me: CurrentUser }) {
         params: { id: item.id },
         body: { stage: to, confirmDeliveryOverride: to === 'delivered' },
       });
+      const place = placeLabel(to);
       setLive(`${item.title} moved to ${LANE_LABEL[laneOf(to)]} (${STAGE_LABEL[to]}).`);
       if (to === 'delivered') setParty(Date.now());
       // Undo puts it back where it was, when the same rules allow that move (Review → Done → Review included).
       const back = !opts.undoing && designMoveTargets({ ...item, stage: to }, v).includes(item.stage);
       setToast({
-        text: to === 'delivered' ? `“${item.title}” delivered` : opts.undoing ? `“${item.title}” moved back to ${LANE_LABEL[laneOf(to)]}` : `“${item.title}” moved to ${LANE_LABEL[laneOf(to)]}`,
+        text: to === 'delivered' ? `“${item.title}” delivered` : opts.undoing ? `“${item.title}” moved back to ${place}` : `“${item.title}” moved to ${place}`,
         undo: back ? () => void move({ ...item, stage: to }, item.stage, { undoing: true }) : undefined,
       });
       state.reload();

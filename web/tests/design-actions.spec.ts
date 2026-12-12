@@ -32,6 +32,7 @@ for (const account of ['owner', 'user-riley']) {
       await expect(card.locator('.approval-chip')).toHaveText('New, needs approval');
       await card.getByRole('button', { name: `Actions for ${title}` }).click();
       await page.getByRole('menuitem', { name: 'Move to Accepted', exact: true }).click();
+      await expect(page.locator('.design-toast')).toContainText(`“${title}” moved to Accepted`);
       await expect(lane(page, 'todo')).toContainText(title);
       await expect(card.locator('.approval-chip')).toHaveCount(0);
       await expect(page.locator('[data-board]')).toHaveAttribute('aria-busy', 'false');

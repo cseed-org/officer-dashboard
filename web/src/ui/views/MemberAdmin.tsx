@@ -666,7 +666,7 @@ function DeleteDialog({ who, onClose, onUnsure, onDone }: ActionProps<ResponseOf
       >
         <DrawerBody>
           <ul class="members-consequences">
-            <li>Erased: {who.member ? 'their membership record, their form answers and everything listed below' : 'everything listed below'}.</li>
+            <li>Erased: {who.member && 'their membership record, their form answers and '}the past events listed under Erased.</li>
             <li>Past attendance stays in the totals, without their name.</li>
             {fresh.state?.accounts.map((a) => (
               <li key={a.id} data-account={a.state}>

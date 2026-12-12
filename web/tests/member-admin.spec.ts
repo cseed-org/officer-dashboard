@@ -228,7 +228,7 @@ for (const theme of THEMES) {
     await dialog.getByLabel('Type “Ada Seed” to confirm').fill('Ada Seed');
     // Two short lines and the account, which needs an action. The full text is folded away.
     await expect(dialog.locator('.members-consequences').getByRole('listitem')).toHaveText([
-      'Erased: their membership record, their form answers and everything listed below.',
+      'Erased: their membership record, their form answers and the past events listed under Erased.',
       'Past attendance stays in the totals, without their name.',
       'Ada Officer’s officer account (ada.seed@uw.example) is turned off and its Cloudflare access is revoked.',
     ]);

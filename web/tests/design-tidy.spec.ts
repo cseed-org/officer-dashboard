@@ -445,7 +445,24 @@ test('a search that hides everything says so, in My work and on the board', asyn
     await search.fill(title);
     await expect(page.locator(`[data-request="${id}"]`)).toBeVisible();
     for (const l of ['doing', 'review', 'done'] as Lane[]) await expect(lane(page, l).locator('.lane-empty')).toHaveText('No matches');
+
+    // Older delivered work that isn't loaded may match, so Done only speaks for what is here.
+    await page.route('**/api/design-requests?*', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), deliveredNextCursor: 'more' } });
+    });
+    await page.route('**/api/design-requests', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), deliveredNextCursor: 'more' } });
+    });
+    await page.reload();
+    await settle(page);
+    await search.fill(title);
+    await expect(lane(page, 'done').locator('.lane-empty')).toHaveText('No matches in the work loaded so far');
+    await expect(lane(page, 'review').locator('.lane-empty')).toHaveText('No matches');
+    await expect(page.getByRole('button', { name: 'Load more delivered work' })).toBeVisible();
   } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await remove(page, id);
   }
 });
