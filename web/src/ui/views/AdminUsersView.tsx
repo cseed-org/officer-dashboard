@@ -266,7 +266,7 @@ function AddUser({ me, onAdded }: { me: CurrentUser; onAdded: (u: AdminUser, typ
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: Exclude<keyof typeof f, 'subteamIds'>, v: string) => setF((s) => ({ ...s, [k]: v }));
-  const { close } = useDrawerForm(Object.values(f).some((v) => v.length > 0));
+  const { close } = useDrawerForm(Object.values(f).some((v) => v.length > 0), busy);
   if (lookups.status === 'error') return <ErrorState error={lookups.error} onRetry={lookups.reload} />;
   if (lookups.status === 'loading') return <Loading label="Loading teams" />;
 
@@ -353,7 +353,7 @@ function AddUser({ me, onAdded }: { me: CurrentUser; onAdded: (u: AdminUser, typ
         <button type="submit" class="btn btn--primary" disabled={busy}>
           {busy ? 'Adding…' : 'Add officer'}
         </button>
-        <button type="button" class="btn btn--text" onClick={close}>
+        <button type="button" class="btn btn--text" onClick={close} disabled={busy}>
           Cancel
         </button>
       </div>

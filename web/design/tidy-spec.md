@@ -261,7 +261,9 @@ Opens over the page you are on; the page stays where it was.
   it has no page under it: closing goes to Home, and Back to where the person came from.
 - A pop-up open inside Settings (Add officer, Create token, a question before removing something) comes first: Back
   closes only that one, and Settings stays where it was. With something typed in it, every way out of it asks
-  "Leave without saving?" there.
+  "Leave without saving?" there. While an account or a token is being created there is no way out until the answer.
+- A form with unsaved changes under another keeps its own protection: the one on top is asked first, then the one
+  under it.
 - Switches, theme and spacing save at once. Text fields show one bar, "You have unsaved changes", Discard and
   Save. Leaving a changed panel, Back included, keeps you there and points at the bar; nothing is lost or saved
   silently. A new service token, shown once, holds the pop-up the same way until Done.

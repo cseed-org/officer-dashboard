@@ -173,7 +173,7 @@ function CreateToken({ onCreated }: { onCreated: (t: ServiceToken, plaintext: st
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const { close } = useDrawerForm(name !== '' || scopes.length > 0 || expires !== '90');
+  const { close } = useDrawerForm(name !== '' || scopes.length > 0 || expires !== '90', busy);
   return (
     <form
       class="form form--stack"
@@ -240,7 +240,7 @@ function CreateToken({ onCreated }: { onCreated: (t: ServiceToken, plaintext: st
         <button type="submit" class="btn btn--primary" disabled={busy}>
           {busy ? 'Creating…' : 'Create token'}
         </button>
-        <button type="button" class="btn btn--text" onClick={close}>
+        <button type="button" class="btn btn--text" onClick={close} disabled={busy}>
           Cancel
         </button>
       </div>

@@ -517,6 +517,8 @@ test.describe('Back with a pop-up open inside Settings', () => {
       await openSettings(page, p.panel);
       await settingsPanel(page, p.panel).getByRole('button', { name: p.open }).click();
       const field = inner(page).getByLabel(p.field, { exact: true });
+      // It opens with the focus on its title, a frame later.
+      await expect(inner(page).getByRole('heading', { level: 2 })).toBeFocused();
       await field.fill('Sample name');
       for (let i = 0; i < 2; i++) {
         await page.goBack();
@@ -527,6 +529,7 @@ test.describe('Back with a pop-up open inside Settings', () => {
         await expect(question(page)).toBeVisible();
         await question(page).getByRole('button', { name: 'Keep editing' }).click();
         await expect(question(page)).toHaveCount(0);
+        await expect(field).toBeFocused();
         await expect(field).toHaveValue('Sample name');
       }
       // Its other ways out ask too.
@@ -575,4 +578,154 @@ test('going back two entries at once, the page keeps its own address after Disca
   await close(page);
   await expect(settingsDialog(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/finance\?tab=reports$/);
+});
+
+test.describe('while it is being created', () => {
+  // The answers are made up, and nothing is created on the server.
+  const token = { plaintext: 'cseed_sample_not_a_real_token', token: { id: 'tk-sample', name: 'Sample script', prefix: 'cseed_sam', scopes: ['calendar:read'], createdBy: { id: 'user-jordan', name: 'Jordan Lee', avatarUrl: null }, createdAt: '2026-12-12T18:00:00.000Z', lastUsedAt: null, expiresAt: null, revokedAt: null } };
+  const inner = (page: Page) => settingsDialog(page).locator('dialog[open]:not(.leave-question)');
+  /** The answer waits until `answer` is called. */
+  async function slow(page: Page, url: string, fulfil: Parameters<import('@playwright/test').Route['fulfill']>[0]) {
+    let answer = () => {};
+    const asked = new Promise<void>((r) => { answer = r; });
+    await page.route(url, async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      await asked;
+      await route.fulfill(fulfil);
+    });
+    return () => answer();
+  }
+  /** None of the ways out does anything, and none asks: it is being saved. */
+  async function stays(page: Page) {
+    await expect(inner(page).getByRole('button', { name: 'Close', exact: true })).toBeDisabled();
+    await expect(inner(page).getByRole('button', { name: 'Cancel', exact: true })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.goBack();
+    if (!phone(page)) await page.mouse.click(5, 5);
+    await page.waitForTimeout(200);
+    await expect(inner(page)).toBeVisible();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/members$/);
+  }
+
+  test('a service token: no way out until its secret is shown', async ({ page }) => {
+    await members(page, 'coordinator');
+    const answer = await slow(page, '**/api/admin/tokens', { status: 201, json: token });
+    await openSettings(page, 'service-tokens');
+    await settingsDialog(page).locator('[data-admin-create]').click();
+    await inner(page).getByLabel('Name', { exact: true }).fill('Sample script');
+    await inner(page).getByRole('checkbox').first().check();
+    await inner(page).getByRole('button', { name: 'Create token' }).click();
+    await expect(inner(page).getByRole('button', { name: 'Creating…' })).toBeVisible();
+    await stays(page);
+    answer();
+    await expect(inner(page)).toHaveCount(0);
+    await expect(settingsDialog(page).locator('[data-secret]')).toHaveText(token.plaintext);
+    // Straight away: the secret holds Settings from here.
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(bar(page)).toContainText('Copy the new token first');
+    await expect(settingsDialog(page).locator('[data-secret]')).toBeVisible();
+  });
+
+  test('an officer: no way out until the answer, and a refusal keeps what was typed', async ({ page }) => {
+    await members(page, 'coordinator');
+    const answer = await slow(page, '**/api/admin/users', { status: 409, json: { error: { code: 'conflict', message: 'That Discord ID has an account.' } } });
+    await openSettings(page, 'accounts');
+    await settingsDialog(page).locator('[data-admin-create]').click();
+    const form = inner(page);
+    await form.getByLabel('Discord user ID').fill('912345678901234567');
+    await form.getByLabel('Name', { exact: true }).fill('Sample Officer');
+    await form.locator('#au-subteam').getByLabel('Events', { exact: true }).check();
+    await form.locator('#au-school').fill('sample@uw.edu');
+    await form.getByRole('button', { name: 'Add officer' }).click();
+    await expect(form.getByRole('button', { name: 'Adding…' })).toBeVisible();
+    await stays(page);
+    answer();
+    await expect(form).toContainText('That Discord ID has an account.');
+    await expect(form.getByLabel('Name', { exact: true })).toHaveValue('Sample Officer');
+    // Nothing is being saved now, so leaving asks again.
+    await page.goBack();
+    await expect(page.getByRole('alertdialog', { name: 'Leave without saving?' })).toBeVisible();
+  });
+});
+
+test.describe('over an unsaved event', () => {
+  const event = (page: Page) => page.locator('dialog#editor');
+  const name = (page: Page) => event(page).getByLabel('Event name');
+  const question = (page: Page) => page.getByRole('alertdialog', { name: 'Leave without saving?' });
+  const pick = async (page: Page, words: string, href: string) => {
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox', { name: 'Search requests, events and pages' }).fill(words);
+    await page.locator(`[role="option"][data-href^="${href}"]`).first().click();
+  };
+  async function unsavedEvent(page: Page) {
+    await devLoginSkipTour(page, 'coordinator');
+    await page.goto('/');
+    await page.goto('/events');
+    await settle(page);
+    await page.locator('[data-new-event]').click();
+    await name(page).fill('Not saved yet');
+  }
+  /** It asks, in the event's own pop-up, and keeps the text. */
+  const asks = async (page: Page, how: string, go: () => Promise<unknown>) => {
+    await go();
+    await expect(event(page).getByRole('alertdialog'), how).toBeVisible();
+    await question(page).getByRole('button', { name: 'Keep editing' }).click();
+    await expect(question(page), how).toHaveCount(0);
+    await expect(name(page), how).toHaveValue('Not saved yet');
+    await expect(page, how).toHaveURL(/[?&]new=1/);
+  };
+  const closingTheTabAsks = async (page: Page) => {
+    const asked = page.waitForEvent('dialog');
+    await page.close({ runBeforeUnload: true });
+    const d = await asked;
+    expect(d.type()).toBe('beforeunload');
+    await d.dismiss();
+    await expect(name(page)).toHaveValue('Not saved yet');
+  };
+
+  test('Ctrl+K to Settings, Back, and Ctrl+K to another event: the text stays and it asks', async ({ page }) => {
+    await unsavedEvent(page);
+    await pick(page, 'settings', '/settings');
+    await expect(settingsDialog(page)).toBeVisible();
+    await page.goBack();
+    await expect(settingsDialog(page)).toHaveCount(0);
+    await expect(name(page)).toHaveValue('Not saved yet');
+    await asks(page, 'another event', () => pick(page, 'hack night', '/events'));
+    // The same straight from Settings, which closes first.
+    await pick(page, 'settings', '/settings');
+    await expect(settingsDialog(page)).toBeVisible();
+    await asks(page, 'another event, from Settings', () => pick(page, 'hack night', '/events'));
+    await expect(settingsDialog(page)).toHaveCount(0);
+    // Discard goes on to what was picked.
+    await pick(page, 'hack night', '/events');
+    await question(page).getByRole('button', { name: 'Discard changes' }).click();
+    await expect(event(page)).toBeHidden();
+    await expect(page.locator('dialog#event-panel')).toBeVisible();
+  });
+
+  for (const p of [{ what: 'Create token', panel: 'service-tokens' }, { what: 'Add officer', panel: 'accounts' }]) {
+    for (const end of ['discarded', 'emptied'] as const) {
+      test(`${p.what} typed in and ${end}: the event still asks on Back, a link and closing the tab`, async ({ page }) => {
+        await unsavedEvent(page);
+        await pick(page, 'settings', '/settings');
+        await expect(settingsDialog(page)).toBeVisible();
+        await openSettings(page, p.panel);
+        await settingsDialog(page).locator('[data-admin-create]').click();
+        const inner = settingsDialog(page).locator('dialog[open]:not(.leave-question)');
+        await inner.getByLabel('Name', { exact: true }).fill('Sample');
+        if (end === 'emptied') await inner.getByLabel('Name', { exact: true }).fill('');
+        await inner.getByRole('button', { name: 'Close', exact: true }).click();
+        if (end === 'discarded') await question(page).getByRole('button', { name: 'Discard changes' }).click();
+        await expect(inner).toHaveCount(0);
+        await close(page);
+        await expect(settingsDialog(page)).toHaveCount(0);
+        await asks(page, 'Back', () => page.goBack());
+        await asks(page, 'a link', () => pick(page, 'hack night', '/events'));
+        await closingTheTabAsks(page);
+      });
+    }
+  }
 });
