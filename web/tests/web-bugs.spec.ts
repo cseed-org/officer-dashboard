@@ -386,8 +386,12 @@ test('M-068 M-112: account writes disable other rows and Add officer retries fai
   expect(await menus.count()).toBeGreaterThan(1);
   for (let i = 0; i < await menus.count(); i++) {
     await menus.nth(i).click();
-    await expect(page.locator('[role=menuitem]:not([aria-disabled=true])')).toHaveText(['Copy Discord ID']);
+    const offered = page.locator('[role=menuitem]:not([aria-disabled=true])');
+    await expect(offered).toHaveText(['Copy Discord ID']);
+    // The menu takes the focus just after it shows, and hears Escape from then on.
+    await expect(offered).toBeFocused();
     await page.keyboard.press('Escape');
+    await expect(offered).toHaveCount(0);
   }
   hold.resolve();
   let fail = true; await page.route('**/api/subteams', (r) => json(r, fail ? error : data['/api/subteams'], fail ? 500 : 200)); await mount(page, 'Admin', { me }); await page.getByRole('button', { name: 'Add officer', exact: true }).click();
