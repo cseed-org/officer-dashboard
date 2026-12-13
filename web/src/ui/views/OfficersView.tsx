@@ -1,5 +1,4 @@
 import type { ComponentChildren } from 'preact';
-import { createPortal } from 'preact/compat';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
@@ -31,7 +30,7 @@ import { Fold, Folds } from '../components/Fold';
 import { FootError, SaveNote } from '../components/FormNote';
 import { RowMenu } from '../components/people';
 import { Icon } from '../components/Icon';
-import { DataTable, type Column } from '../components/kit';
+import { DataTable, PageActions, type Column } from '../components/kit';
 import { Toolbar, ToolbarSearch, ToolbarSelect } from '../components/Toolbar';
 import { Drawer, DrawerBody, DrawerFoot, useDrawerForm } from '../components/Drawer';
 import { ErrorState, Loading } from '../components/states';
@@ -1661,16 +1660,16 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
     { id: 'officers', label: 'Officers', rows: activeRows, empty: filtering ? 'No officers match.' : 'No officers yet.' },
     ...(canManage || ex.length ? [{ id: 'ex-officers', label: 'Former officers', rows: ex, empty: filtering ? 'No former officers match.' : 'No former officers.' }] : []),
   ];
-  const actionSlot = typeof document === 'undefined' ? null : document.getElementById('officers-page-actions');
-  const inviteButton = canInvite && (
-    <button type="button" class="btn btn--primary" data-open-invite onClick={openInvite}>
-      <Icon name="plus" size={16} /><span>Invite officer</span>
-    </button>
-  );
 
   return (
     <div class="tidy tidy-people" data-officers>
-      {actionSlot ? createPortal(inviteButton, actionSlot) : inviteButton}
+      <PageActions>
+        {canInvite && (
+          <button type="button" class="btn btn--primary" data-open-invite onClick={openInvite}>
+            <Icon name="plus" size={16} /><span>Invite officer</span>
+          </button>
+        )}
+      </PageActions>
       {section === 'directory' && <SignInAttentionList items={signInIssues} onOpen={person.open} />}
       {canSync && section === 'directory' && <AccessSyncAttentionLine s={sync} />}
       {section === 'directory' && (

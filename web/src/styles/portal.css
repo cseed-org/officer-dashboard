@@ -48,7 +48,6 @@ body.portal {background: var(--bg); color: var(--text);}
 .portal-block {border-radius: var(--radius-card); gap: 14px;}
 .portal-block-head {display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;}
 .portal-block-head h2 {font-size: 16px; margin: 0;}
-.portal-pre {white-space: pre-line;}
 .portal-links {list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px;}
 .portal-links a {overflow-wrap: anywhere;}
 .portal-people {list-style: none; margin: 0; padding: 0; display: grid;}

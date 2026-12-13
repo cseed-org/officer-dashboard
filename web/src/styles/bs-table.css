@@ -21,7 +21,7 @@
   top: 0;
   z-index: 1;
   background: var(--surface);
-  font-size: 11px;
+  font-size: var(--fs-12);
   color: var(--muted);
   font-weight: 500;
   text-align: left;
@@ -116,7 +116,7 @@
   .bs-table td:not(:first-child):before {
     content: attr(data-label);
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--fs-12);
     text-align: left;
     flex-shrink: 0;
   }

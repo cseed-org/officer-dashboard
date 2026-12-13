@@ -7,7 +7,7 @@ import { api, fieldErrors, type BodyOf } from "../../lib/api/client";
 import { useApi } from "../../lib/api/useApi";
 import { usePersonParam, PersonDrawer, PersonFacts, PersonSection, type PersonTab } from "../components/PersonDrawer";
 import { ContactLinks, PeopleChip, PersonCell, nextSort, sortBy, type Sort } from "../components/PeopleTable";
-import { DataTable, Tabs, type Column } from "../components/kit";
+import { DataTable, PageActions, Tabs, type Column } from "../components/kit";
 import { EmailInUse } from "../components/EmailInUse";
 import { Icon } from "../components/Icon";
 import { Toolbar, ToolbarSearch, ToolbarSelect } from "../components/Toolbar";
@@ -583,12 +583,9 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   ];
   return (
     <>
-      <header class="page-header page-header--tidy">
-        <h1>External Contacts</h1>
-        <div class="page-actions">
-          <button type="button" class="btn btn--primary" onClick={add}><Icon name="plus" size={16} /><span>Add contact</span></button>
-        </div>
-      </header>
+      <PageActions>
+        <button type="button" class="btn btn--primary" onClick={add}><Icon name="plus" size={16} /><span>Add contact</span></button>
+      </PageActions>
       <div class="tidy speakers-page tidy-people">
         <p role="status" class="visually-hidden">{notice}</p>
         <Tabs label="Contacts" idPrefix="contacts" active={active}

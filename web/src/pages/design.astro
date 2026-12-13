@@ -6,14 +6,11 @@ import { Icon } from '../ui/components/Icon';
 import { href } from '../lib/routes';
 ---
 
-<AppLayout title="Design" page="design" customHeader>
-  <header class="page-header page-header--tidy">
-    <h1>Design</h1>
-    <div class="page-actions">
-      <a class="btn btn--primary" href={href.newDesignRequest()} data-new-design>
-        <Icon name="plus" size={16} /> New request
-      </a>
-    </div>
-  </header>
+<AppLayout title="Design" page="design">
+  <Fragment slot="actions">
+    <a class="btn btn--primary" href={href.newDesignRequest()} data-new-design>
+      <Icon name="plus" size={16} /> New request
+    </a>
+  </Fragment>
   <DesignPage client:load />
 </AppLayout>

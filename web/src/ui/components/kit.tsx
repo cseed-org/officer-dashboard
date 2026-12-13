@@ -1,9 +1,10 @@
 import type { ComponentChildren, TargetedKeyboardEvent } from 'preact';
+import { createPortal } from 'preact/compat';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { categoryHue, STATUS_HUE, type Hue } from '../../lib/colors';
 import type { PurchaseStatus } from '../../lib/domain';
 import { pct, STATUS_LABEL, STATUS_TONE, type Tone } from '../../lib/format';
-import { Icon, type IconName } from './Icon';
+import { Icon } from './Icon';
 import '../../styles/bs-table.css';
 
 /** A status: a coloured dot plus a written label (never colour alone). `hue` overrides the tone's dot. */
@@ -94,55 +95,6 @@ export function Progress({ value, hue, label }: { value: number | null; hue: Hue
     <span class="progress" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value === null ? undefined : Math.round(value * 100)} aria-valuetext={value === null ? 'no budget' : pct(value)}>
       <span class="progress-fill" data-hue={hue} style={{ width: `${v * 100}%` }} />
     </span>
-  );
-}
-
-export function Kpi({
-  label,
-  value,
-  sub,
-  tone,
-  href,
-  icon,
-  hue,
-  trend,
-  tile,
-}: {
-  label: string;
-  value: ComponentChildren;
-  sub?: ComponentChildren;
-  tone?: Tone;
-  href?: string;
-  /** Tinted icon chip. */
-  icon?: IconName;
-  hue?: Hue;
-  /** Sparkline, progress bar or delta under the figure. */
-  trend?: ComponentChildren;
-  /** Render as a Home block-grid stat tile (`.tile.tile--stat`). */
-  tile?: boolean;
-}) {
-  const extra = tile ? ' tile tile--stat' : '';
-  const body = (
-    <>
-      <span class="kpi-head">
-        {icon && (
-          <span class="kpi-chip" data-hue={hue ?? 'blue'} aria-hidden="true">
-            <Icon name={icon} size={16} />
-          </span>
-        )}
-        <span class="kpi-label">{label}</span>
-      </span>
-      <span class={`kpi-value${tone ? ` kpi-value--${tone}` : ''}`}>{typeof value === 'string' || typeof value === 'number' ? <CountUp value={value} /> : value}</span>
-      {trend && <span class="kpi-trend">{trend}</span>}
-      {sub && <span class="kpi-sub">{sub}</span>}
-    </>
-  );
-  return href ? (
-    <a class={`kpi kpi--link${extra}`} href={href}>
-      {body}
-    </a>
-  ) : (
-    <div class={`kpi${extra}`}>{body}</div>
   );
 }
 
@@ -440,15 +392,6 @@ export const describe = (id: string, error?: string, hint?: boolean) => ({
   'aria-describedby': error ? `${id}-error` : hint ? `${id}-hint` : undefined,
 });
 
-export function PageHead({ children, actions }: { children?: ComponentChildren; actions?: ComponentChildren }) {
-  return (
-    <div class="page-tools">
-      <div class="page-tools-main">{children}</div>
-      {actions && <div class="page-tools-actions">{actions}</div>}
-    </div>
-  );
-}
-
 /** `level` 3: a section nested under another heading, such as a Settings section. */
 export function Section({ title, children, actions, id, level = 2 }: { title: ComponentChildren; children: ComponentChildren; actions?: ComponentChildren; id?: string; level?: 2 | 3 }) {
   const Heading = level === 3 ? 'h3' : 'h2';
@@ -461,4 +404,13 @@ export function Section({ title, children, actions, id, level = 2 }: { title: Co
       {children}
     </section>
   );
+}
+
+/**
+ * Buttons that depend on who is signed in, put in the page's header (AppLayout draws it and its title
+ * with the page). Without that header, as when a test mounts the island alone, they stay in place.
+ */
+export function PageActions({ children }: { children: ComponentChildren }) {
+  const slot = typeof document === 'undefined' ? null : document.getElementById('page-actions');
+  return slot ? createPortal(children, slot) : <div class="page-actions">{children}</div>;
 }

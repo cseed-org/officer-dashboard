@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Gate } from "../shell/Gate";
 import { PERSON_MARK, PersonDrawer, PersonFacts, PersonSection, usePersonParam } from "../components/PersonDrawer";
 import { PeopleChip, PersonCell } from "../components/PeopleTable";
-import { DataTable, type Column } from "../components/kit";
+import { DataTable, PageActions, type Column } from "../components/kit";
 import { Toolbar, ToolbarSearch, ToolbarSelect } from "../components/Toolbar";
 import { api, endpointUrl, fieldErrors } from "../../lib/api/client";
 import type { BodyOf, ResponseOf } from "../../lib/api/client";
@@ -331,28 +331,25 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
   const officerOfOpen = member ? officerOf.get(member.person_id) : undefined;
   return (
     <>
-      <header class="page-header page-header--tidy">
-        <h1>Members</h1>
-        <div class="page-actions">
-          {canEditMembers && (
-            <>
-              {!showingRemoved && (
-                <a
-                  class="btn"
-                  href={endpointUrl("membersExport", {
-                    query: { q: filters.q, campus: filters.campus, gradYear: filters.gradYear, officer: filters.officer || undefined },
-                  })}
-                >
-                  Export CSV
-                </a>
-              )}
-              <button class="btn" disabled={syncing} onClick={sync}>
-                {syncing ? "Syncing…" : "Sync now"}
-              </button>
-            </>
-          )}
-        </div>
-      </header>
+      <PageActions>
+        {canEditMembers && (
+          <>
+            {!showingRemoved && (
+              <a
+                class="btn"
+                href={endpointUrl("membersExport", {
+                  query: { q: filters.q, campus: filters.campus, gradYear: filters.gradYear, officer: filters.officer || undefined },
+                })}
+              >
+                Export CSV
+              </a>
+            )}
+            <button class="btn" disabled={syncing} onClick={sync}>
+              {syncing ? "Syncing…" : "Sync now"}
+            </button>
+          </>
+        )}
+      </PageActions>
       <div class="members-page tidy tidy-people">
       <Figures officers={data ? data.officers.length : null} version={tick} />
       {status && (

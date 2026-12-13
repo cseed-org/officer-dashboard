@@ -9,7 +9,7 @@ import { Tabs } from '../components/kit';
 import { ErrorState, Loading } from '../components/states';
 import { BudgetForm, Budgets } from './finance/Budgets';
 import { Periods } from './finance/Periods';
-import type { Q } from './finance/pieces';
+import { AboveTabs, AboveTabsSlot, type Q } from './finance/pieces';
 import { Reports } from './finance/Reports';
 import { Requests } from './finance/Requests';
 import RequestDetail, { type Flash } from './RequestDetail';
@@ -37,6 +37,8 @@ export default function FinanceView({ me }: { me: CurrentUser }) {
   const creating = search.get('new') === '1';
   const openId = creating ? null : search.get('id');
   const budgeting = !creating && !openId && tab === 'budgets' && canApprove && search.get('edit') === 'budget';
+  /** Where the open tab's figures go: above the tabs, as on every page (AboveTabs, finance/pieces.tsx). */
+  const [above, setAbove] = useState<HTMLElement | null>(null);
   const [flash, setFlash] = useState<Flash>({});
   const [title, setTitle] = useState('Request');
   const [listTick, setListTick] = useState(0);
@@ -56,24 +58,30 @@ export default function FinanceView({ me }: { me: CurrentUser }) {
 
   return (
     <div class="tidy finance-page">
+      <div class="fin-figures" ref={setAbove} />
       <Tabs label="Finance" idPrefix="fin" active={tab} onChange={(k) => setParams({ tab: k === 'requests' ? null : k, report: null, edit: null }, { replace: true })} tabs={tabs.map((k) => ({ key: k, label: TAB_LABEL[k] }))} />
 
-      <div key={tab} id="fin-panel" role="tabpanel" aria-labelledby={`fin-tab-${tab}`} class="tab-panel">
-        {tab === 'requests' ? (
-          <Requests canApprove={canApprove} tick={listTick} fy={fy} fyFailed={lookups.status === 'error'} onRetryFy={lookups.reload} />
-        ) : lookups.status === 'error' && !query ? (
-          // Without lookups there is no current fiscal year to report on: say so and offer a retry.
-          <ErrorState error={lookups.error} onRetry={lookups.reload} title="Couldn't load the fiscal year" />
-        ) : !query ? (
-          <Loading tiles={4} rows={6} label="Loading" />
-        ) : tab === 'budgets' ? (
-          <Budgets query={query} canApprove={canApprove} lookups={known} tick={budgetTick} />
-        ) : tab === 'reports' ? (
-          <Reports query={query} canApprove={canApprove} active={search.get('report')} lookups={known} />
-        ) : (
-          <Periods fiscalYear={query.fiscalYear} />
-        )}
-      </div>
+      <AboveTabsSlot.Provider value={above}>
+        <div key={tab} id="fin-panel" role="tabpanel" aria-labelledby={`fin-tab-${tab}`} class="tab-panel">
+          {tab === 'requests' ? (
+            <Requests canApprove={canApprove} tick={listTick} fy={fy} fyFailed={lookups.status === 'error'} onRetryFy={lookups.reload} />
+          ) : lookups.status === 'error' && !query ? (
+            // Without lookups there is no current fiscal year to report on: say so and offer a retry.
+            <ErrorState error={lookups.error} onRetry={lookups.reload} title="Couldn't load the fiscal year" />
+          ) : !query ? (
+            <>
+              <AboveTabs><Loading tiles={4} rows={0} label="Loading the figures" /></AboveTabs>
+              <Loading rows={6} label="Loading" />
+            </>
+          ) : tab === 'budgets' ? (
+            <Budgets query={query} canApprove={canApprove} lookups={known} tick={budgetTick} />
+          ) : tab === 'reports' ? (
+            <Reports query={query} canApprove={canApprove} active={search.get('report')} lookups={known} />
+          ) : (
+            <Periods fiscalYear={query.fiscalYear} />
+          )}
+        </div>
+      </AboveTabsSlot.Provider>
 
       <Drawer
         id="request-panel"

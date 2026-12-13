@@ -3,7 +3,6 @@
  * definitions are the server's (docs/api.md, People analytics). The part, the period, the officers
  * switch and the open list are all in the address. Every number is a link to its people.
  */
-import { createPortal } from 'preact/compat';
 import { useState } from 'preact/hooks';
 import { useApi } from '../../lib/api/useApi';
 import type { AnalyticsAttendanceResponse, AnalyticsEventsResponse, AnalyticsGrowthResponse, AnalyticsScope } from '../../lib/contracts';
@@ -11,7 +10,7 @@ import { fmtDate, pct, plural } from '../../lib/format';
 import { setParams, useSearch } from '../../lib/nav';
 import type { CurrentUser } from '../../lib/session';
 import { Icon } from '../components/Icon';
-import { Tabs } from '../components/kit';
+import { PageActions, Tabs } from '../components/kit';
 import { Async, Loading } from '../components/states';
 import { StatRow, type StatTileData } from '../components/StatRow';
 import { Attendance } from './analytics/Attendance';
@@ -43,13 +42,11 @@ export default function AnalyticsView({ me }: { me: CurrentUser }) {
   const [known, setKnown] = useState<Marks['known']>({});
   const marks: Marks = { known, set: (id, marked) => setKnown((k) => ({ ...k, [id]: marked })) };
 
-  const slot = typeof document === 'undefined' ? null : document.getElementById('analytics-page-actions');
-  const controls = <Controls scope={scope} months={months} officers={officers} />;
   const state = { attendance, growth, events }[part];
   const loading = <Loading rows={6} label="Loading analytics" />;
   return (
     <div class="tidy ana" data-analytics={part}>
-      {slot ? createPortal(controls, slot) : controls}
+      <PageActions><Controls scope={scope} months={months} officers={officers} /></PageActions>
       <StatRow label="Summary" tiles={tiles(search, a, g, e, { a: attendance.status, g: growth.status, e: events.status })} />
       <Tabs
         label="Analytics"

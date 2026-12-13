@@ -23,13 +23,14 @@ import { EARLY_PAGE, EARLY_SHARED, earlyScript } from '../lib/early';
 export type PageKey = 'buildspace' | 'home' | 'events' | 'calendar' | 'finance' | 'admin' | 'settings' | 'setup' | 'officers' | 'members' | 'analytics' | 'contacts' | 'design';
 interface Props {
   title: string;
-  customHeader?: boolean;
   page?: PageKey;
+  /** The page draws its own title (Calendar's is the month). */
+  ownHeader?: boolean;
   /** No shell (login, 404). */
   bare?: boolean;
   description?: string;
 }
-const { title, page, bare = false, customHeader = false, description = 'CSEED officer dashboard' } = Astro.props;
+const { title, page, bare = false, ownHeader = false, description = 'CSEED officer dashboard' } = Astro.props;
 
 // Signed-in pages start their first API reads while the HTML parses (lib/early.ts).
 const EARLY = bare ? null : earlyScript([...EARLY_SHARED, ...((page && EARLY_PAGE[page]) ?? [])]);
@@ -196,11 +197,13 @@ const NAVSCRIPT = `(function () {
             </div>
           </nav>
           <SidebarResizer client:load />
-          <main id="main" class="main" tabindex="-1">
-            {!customHeader && <header class="page-header">
+          <main id="main" class="main" data-page={page} tabindex="-1">
+            {/* Every page's header: its title paints with the page, before sign-in or any data. The buttons are
+                markup in the `actions` slot, or come from the page's island (PageActions, kit.tsx). */}
+            {!ownHeader && <header class="page-header">
               <h1 class={page === 'home' ? 'home-heading' : undefined}>{title}</h1>
               {page === 'home' && <span class="visually-hidden" aria-live="polite" aria-atomic="true" data-home-greeting-announcement></span>}
-              <slot name="header" />
+              <div class="page-actions" id="page-actions"><slot name="actions" /></div>
             </header>}
             <slot />
           </main>

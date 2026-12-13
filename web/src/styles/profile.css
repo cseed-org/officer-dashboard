@@ -1,4 +1,6 @@
 /* A person's profile (/members/<id>): one column, figures, then a timeline. */
+/* The profile has its own title, so the page's steps aside. */
+.main:has(.profile) > .page-header {display:none;}
 .profile {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;width:100%;max-width:760px;margin:0 auto;}
 .profile .record-bar {margin:0;}
 .profile :is(h1,h2,h3,p,ul) {margin:0;}

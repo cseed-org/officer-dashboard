@@ -7,7 +7,7 @@ import { Badge, DataTable } from '../../components/kit';
 import { Failed } from '../../components/panel';
 import { StatRow } from '../../components/StatRow';
 import { Async, Empty, errorMessage, Loading, Notice } from '../../components/states';
-import { cap, Head } from './pieces';
+import { AboveTabs, cap, Head } from './pieces';
 
 const TONE = { open: 'positive', closed: 'neutral', locked: 'attention' } as const;
 
@@ -62,15 +62,17 @@ export function Periods({ fiscalYear }: { fiscalYear: number }) {
   return (
     <div class="tidy">
       {state.status !== 'error' && (
-        <StatRow
-          label="Fiscal periods summary"
-          tiles={[
-            { label: 'This month', icon: 'calendar', hue: 'blue', value: now?.name.split(' ')[0] ?? '—', plain: true, sub: now ? `${now.name}, ${now.status}` : 'No period yet', alert: !!now && now.status !== 'open', loading },
-            { label: 'Open', icon: 'pen', hue: 'green', value: count('open'), sub: 'Take new entries', loading },
-            { label: 'Closed', icon: 'check', hue: 'amber', value: count('closed'), sub: 'No new entries', loading },
-            { label: 'Locked', icon: 'lock', hue: 'violet', value: count('locked'), sub: 'Final', loading },
-          ]}
-        />
+        <AboveTabs>
+          <StatRow
+            label="Fiscal periods summary"
+            tiles={[
+              { label: 'This month', icon: 'calendar', hue: 'blue', value: now?.name.split(' ')[0] ?? '—', plain: true, sub: now ? `${now.name}, ${now.status}` : 'No period yet', alert: !!now && now.status !== 'open', loading },
+              { label: 'Open', icon: 'pen', hue: 'green', value: count('open'), sub: 'Take new entries', loading },
+              { label: 'Closed', icon: 'check', hue: 'amber', value: count('closed'), sub: 'No new entries', loading },
+              { label: 'Locked', icon: 'lock', hue: 'violet', value: count('locked'), sub: 'Final', loading },
+            ]}
+          />
+        </AboveTabs>
       )}
       {notice && <Notice tone="positive">{notice}</Notice>}
       <Async state={state} loading={<Loading rows={6} label="Loading fiscal periods" />}>

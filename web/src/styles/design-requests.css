@@ -1,32 +1,5 @@
-/* The Design page: its board, cards and request panel, and the brand empty state with the
-   tokens it needs. Imported by that page alone. */
-
-@font-face {font-family:'Playfair Display';src:url('/fonts/playfair-display.woff2') format('woff2');font-weight:400 900;font-style:normal;font-display:swap;}
-
-:root {
-  --font-display: 'Playfair Display', ui-serif, Georgia, 'Times New Roman', serif;
-  --paper: #e4e3e1;
-  --paper-raised: #f4f4f4;
-  --brand-ink: #141414;
-  --brand-ink-soft: #3d3d3d;
-  --brand-control: #76756f;
-  --overlay-shadow: 0 18px 40px -18px rgb(0 0 0 / .22), 0 2px 6px rgb(0 0 0 / .06);
-}
-:root[data-theme="dark"] {
-  --paper: #1a1916; --paper-raised: #24231f; --brand-ink: #f1efe8; --brand-ink-soft: #c4c1b8; --brand-control: #87847c;
-  --overlay-shadow: 0 18px 40px -16px rgb(0 0 0 / .6), 0 2px 6px rgb(0 0 0 / .3);
-}
-@media (prefers-color-scheme: dark) {
-  :root[data-theme="system"] {
-    --paper: #1a1916; --paper-raised: #24231f; --brand-ink: #f1efe8; --brand-ink-soft: #c4c1b8; --brand-control: #87847c;
-    --overlay-shadow: 0 18px 40px -16px rgb(0 0 0 / .6), 0 2px 6px rgb(0 0 0 / .3);
-  }
-}
-
-/* ───────────── Brand empty state (first-run only) ───────────── */
-.state--brand {padding:40px 24px;border:0;border-radius:var(--radius-card);background:var(--paper);color:var(--brand-ink);gap:12px;}
-.state--brand .state-title {font-family:var(--font-display);font-weight:400;font-size:24px;letter-spacing:-.01em;}
-.state--brand .state-body {color:var(--brand-ink-soft);}
+/* The Design page: its board, cards and request panel. Imported by that page alone. The brand empty
+   state it opens with is in v03.css. */
 
 /* ───────────── The Tidy Design page (tidy-spec.md § 14) ─────────────
    The page, figures, toolbar, tables and pop-up come from tidy.css; here is what only Design has:
@@ -45,24 +18,23 @@
 .design-due.is-soon {color:var(--attention);}
 .design-due.is-overdue {color:var(--negative);}
 .design-due.is-quiet {color:var(--muted);}
-.design-high {flex:none;font-size:12px;color:var(--negative);}
+.design-high {flex:none;font-size:var(--fs-12);color:var(--negative);}
 .avatar-empty {flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border:1px dashed var(--control);border-radius:50%;font-size:11px;color:var(--muted);}
 .design-who {flex:none;display:inline-flex;margin-left:auto;}
 
 /* Due this week: one row of up to four */
 .thisweek {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 16px;min-width:0;}
-.thisweek-head {margin:0;font-size:13px;font-weight:500;}
+.thisweek-head {margin:0;font-size:var(--fs-13);font-weight:500;}
 .thisweek-toggle {display:none;}
 .thisweek-list {position:relative;list-style:none;display:grid;grid-template-columns:repeat(4, minmax(0,1fr));gap:8px;min-width:0;margin:0;padding:0;}
-.thisweek-item {display:flex;align-items:center;gap:8px;height:36px;padding:0 12px 0 5px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface);color:inherit;font-size:13px;text-decoration:none;transition:border-color var(--dur-1) ease;}
+.thisweek-item {display:flex;align-items:center;gap:8px;height:36px;padding:0 12px 0 5px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface);color:inherit;font-size:var(--fs-13);text-decoration:none;transition:border-color var(--dur-1) ease;}
 .thisweek-item:hover {border-color:var(--control);}
 .thisweek-title {flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
-.thisweek-item .design-due {flex:none;font-size:12px;}
+.thisweek-item .design-due {flex:none;font-size:var(--fs-12);}
 @media (max-width:1340px) {.thisweek {grid-template-columns:minmax(0,1fr);}}
 
 /* Toolbar: the filters stay together; the view switch sits at the right. */
 .tools .tools-pick {width:auto;max-width:190px;}
-.tools .tools-pick, .design-detail :is(.design-worker,.design-upload) .select {appearance:none;padding:0 28px 0 10px;text-overflow:ellipsis;background-image:linear-gradient(45deg, transparent 43%, var(--muted) 43% 60%, transparent 60%), linear-gradient(-45deg, transparent 43%, var(--muted) 43% 60%, transparent 60%);background-position:right 14px center, right 9px center;background-size:5px 5px;background-repeat:no-repeat;}
 .tools .tools-pick[data-filter-set] {border-color:var(--text);font-weight:500;}
 .design-views {margin-left:auto;}
 /* With less room the filters take their own row, under the search and the view switch. */
@@ -79,13 +51,13 @@
   transition:opacity var(--dur-2) ease, background-color var(--dur-1) ease;}
 .lane-head {position:relative;display:flex;align-items:center;gap:8px;height:32px;padding:0 4px;}
 .lane-dot {flex:none;width:7px;height:7px;border-radius:50%;background:var(--lane);}
-.lane-name {flex:1;margin:0;font-size:13px;font-weight:600;}
-.lane-count {font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;}
+.lane-name {flex:1;margin:0;font-size:var(--fs-13);font-weight:600;}
+.lane-count {font-size:var(--fs-12);color:var(--muted);font-variant-numeric:tabular-nums;}
 .lane.is-target {outline-color:color-mix(in srgb, var(--lane) 60%, var(--line));background:color-mix(in srgb, var(--lane) 6%, var(--sunken));}
 .lane.is-over {background:color-mix(in srgb, var(--lane) 12%, var(--sunken));}
 .lane.is-unavailable {opacity:.5;}
-.lane-refusal, .lane-empty {margin:0;padding:8px 4px;font-size:12px;color:var(--muted);}
-.lane-more {justify-self:center;align-self:center;margin-top:8px;font-size:12px;color:var(--muted);}
+.lane-refusal, .lane-empty {margin:0;padding:8px 4px;font-size:var(--fs-12);color:var(--muted);}
+.lane-more {justify-self:center;align-self:center;margin-top:8px;font-size:var(--fs-12);color:var(--muted);}
 .kanban-list {list-style:none;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:0;padding:0;}
 /* Four lanes get too narrow to read, so they go two by two and every lane stays on screen. Keyed
    to the board, not the window, as the sidebar's width varies. */
@@ -98,20 +70,20 @@
 .kanban-card:focus-visible {outline:2px solid var(--text);outline-offset:2px;}
 .kanban-card.is-dragging {cursor:grabbing;transform:rotate(-1.5deg) scale(1.02);box-shadow:var(--overlay-shadow);border-color:var(--control);z-index:2;}
 .kanban-card-top {position:relative;display:flex;align-items:center;gap:8px;min-height:24px;}
-.kanban-card-title {flex:1;min-width:0;margin:0;overflow:hidden;font-size:13px;font-weight:500;white-space:nowrap;text-overflow:ellipsis;}
+.kanban-card-title {flex:1;min-width:0;margin:0;overflow:hidden;font-size:var(--fs-13);font-weight:500;white-space:nowrap;text-overflow:ellipsis;}
 .kanban-card-title a {color:inherit;text-decoration:none;}
 .kanban-card-title a:hover {text-decoration:underline;text-underline-offset:3px;}
-.kanban-card .row-menu-btn {width:24px;height:24px;font-size:16px;}
-.kanban-event {margin:0;overflow:hidden;font-size:12px;line-height:18px;white-space:nowrap;text-overflow:ellipsis;}
+.kanban-card .row-menu-btn {width:24px;height:24px;font-size:var(--fs-16);}
+.kanban-event {margin:0;overflow:hidden;font-size:var(--fs-12);line-height:18px;white-space:nowrap;text-overflow:ellipsis;}
 .kanban-event a {color:inherit;text-decoration:none;}
 .kanban-event a:hover {text-decoration:underline;text-underline-offset:3px;}
 .kanban-from {color:var(--muted);}
-.kanban-card-foot {display:flex;align-items:center;gap:8px;min-height:24px;font-size:12px;}
+.kanban-card-foot {display:flex;align-items:center;gap:8px;min-height:24px;font-size:var(--fs-12);}
 .kanban-card-meta {display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden;white-space:nowrap;}
 .approval-chip {color:var(--muted);}
 .kanban-comments + .design-who {margin-left:0;}
 .kanban-comments {flex:none;margin-left:auto;display:inline-flex;align-items:center;gap:3px;color:var(--muted);font-variant-numeric:tabular-nums;}
-.kanban-trouble {margin:0;font-size:12px;color:var(--attention);}
+.kanban-trouble {margin:0;font-size:var(--fs-12);color:var(--attention);}
 .lane[data-lane="done"] .design-due {color:var(--muted);}
 /* The drag handle: always there for touch. A mouse drags the whole card, so it shows on hover. */
 .design-drag-handle {flex:none;display:inline-grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:var(--radius-control);background:var(--surface);color:var(--muted);cursor:grab;}
@@ -125,24 +97,24 @@
 .design-name {display:flex;align-items:center;gap:8px;min-width:0;}
 .design-name .cell-title {min-width:0;}
 .design-name-text {min-width:0;overflow:hidden;text-overflow:ellipsis;}
-.design-page .tt .row-menu-btn {width:28px;height:28px;}
+.design-page .tt .row-menu-btn {width:var(--btn-h-small);height:var(--btn-h-small);}
 .design-page .tt td:has(> .row-menu) {overflow:visible;padding-inline:8px;text-align:right;}
 /* My work: the column names once, then each group under its heading. */
 .design-mine .tt th {border-bottom:0;}
 .design-group .tt thead th {height:0;padding-block:0;font-size:0;line-height:0;}
-.design-group-head {margin:0;font-size:13px;}
+.design-group-head {margin:0;font-size:var(--fs-13);}
 .design-group-head button {display:flex;align-items:center;gap:8px;width:100%;height:36px;padding:0 10px;border:0;border-bottom:1px solid var(--line);background:var(--sunken);color:var(--text);font:inherit;font-weight:500;text-align:left;cursor:pointer;}
 .design-group-head .icon {flex:none;color:var(--muted);transition:transform var(--dur-2) var(--ease-out);}
 .design-group-head [aria-expanded="false"] .icon {transform:rotate(-90deg);}
 .design-group-head button:focus-visible {outline-offset:-2px;}
 .design-group-n {font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums;}
-.design-group-empty {margin:0;padding:10px;font-size:13px;color:var(--muted);border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);}
+.design-group-empty {margin:0;padding:10px;font-size:var(--fs-13);color:var(--muted);border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);}
 
 /* Upcoming events */
 .design-up {gap:4px;margin-top:8px;}
 .design-up .tidy-h {padding:0 10px;}
 .design-up > .tidy-note {padding:0 10px;}
-.design-up-note {margin-left:8px;font-size:12px;font-weight:400;color:var(--muted);}
+.design-up-note {margin-left:8px;font-size:var(--fs-12);font-weight:400;color:var(--muted);}
 .design-up-do {display:inline-flex;align-items:center;justify-content:flex-end;gap:4px;}
 .design-up-do .btn--small {min-height:26px;padding-block:0;}
 .design-up-gap {width:28px;}
@@ -167,7 +139,7 @@
 
 /* Design-file buttons (DesignLinks), in the request panel */
 .dlinks {display:inline-flex;flex:none;flex-wrap:wrap;gap:8px;}
-.dlink {display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--text);font:inherit;font-size:13px;font-weight:500;white-space:nowrap;text-decoration:none;cursor:pointer;
+.dlink {display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--text);font:inherit;font-size:var(--fs-13);font-weight:500;white-space:nowrap;text-decoration:none;cursor:pointer;
   transition:transform var(--dur-1) var(--ease-out), background-color var(--dur-1) ease, border-color var(--dur-1) ease, box-shadow var(--dur-1) ease;}
 .dlink.is-off {color:var(--muted);cursor:not-allowed;}
 .dlink.is-off:hover {border-color:var(--control);}
@@ -177,45 +149,44 @@
 .dlink.is-linked[data-kind="folder"] {--hue:var(--c-amber);}
 .dlink.is-linked:hover {transform:translateY(-1px);box-shadow:var(--block-shadow);}
 .dlink:active {transform:scale(.94);}
-.dlink:focus-visible {outline:2px solid var(--c-blue);outline-offset:2px;}
-.dlink-sub {font-size:12px;font-weight:400;color:var(--muted);}
+.dlink-sub {font-size:var(--fs-12);font-weight:400;color:var(--muted);}
 
 /* The request panel */
 .design-title {display:flex;align-items:center;gap:12px;min-width:0;}
 .design-title > .type-chip {width:32px;height:32px;}
 .design-title > :last-child {min-width:0;overflow-wrap:anywhere;}
-.design-title-sub {display:block;font-size:13px;font-weight:400;letter-spacing:0;color:var(--muted);}
+.design-title-sub {display:block;font-size:var(--fs-13);font-weight:400;letter-spacing:0;color:var(--muted);}
 .design-detail {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;}
 .design-detail > section {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;}
 .lane-steps {display:grid;grid-template-columns:repeat(4, 1fr);gap:4px;}
-.lane-step {display:grid;gap:8px;font-size:12px;color:var(--muted);}
+.lane-step {display:grid;gap:8px;font-size:var(--fs-12);color:var(--muted);}
 .lane-step i {display:block;height:3px;background:var(--line);}
 .lane-step.is-done i {background:var(--lane);}
 .lane-step.is-current {color:var(--text);font-weight:500;}
 .design-next-row {display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
-.design-approval {margin:0;font-size:13px;}
+.design-approval {margin:0;font-size:var(--fs-13);}
 .design-approval.is-approved {color:var(--muted);}
 .design-worker {display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 12px;}
 .design-worker-fields {display:grid;grid-template-columns:repeat(auto-fit, minmax(0,1fr));grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:12px;flex:1 1 380px;min-width:0;}
 .design-worker > :not(.design-worker-fields, .btn) {flex:0 0 100%;}
-.design-detail :is(.design-worker,.design-upload) :is(.input,.select) {height:var(--ctl-form);min-height:var(--ctl-form);padding-block:0;font-size:13px;}
+.design-detail :is(.design-worker,.design-upload) :is(.input,.select) {height:var(--ctl-form);min-height:var(--ctl-form);padding-block:0;font-size:var(--fs-13);}
 .design-worker .field-label {font-weight:500;}
-.design-facts {display:grid;margin:0;font-size:13px;}
+.design-facts {display:grid;margin:0;font-size:var(--fs-13);}
 .design-facts > div {display:grid;grid-template-columns:132px minmax(0,1fr);align-items:baseline;gap:12px;padding:8px 0;border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);}
 .design-facts dt {color:var(--muted);}
 .design-facts dd {margin:0;overflow-wrap:anywhere;}
 .design-facts .design-high {margin-left:6px;}
 .design-trouble {color:var(--attention);}
 .design-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:-4px;}
-.design-files {display:grid;margin:0;padding:0;list-style:none;font-size:13px;}
+.design-files {display:grid;margin:0;padding:0;list-style:none;font-size:var(--fs-13);}
 .design-files li {display:flex;align-items:center;gap:8px;min-height:36px;border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);}
 .design-files .icon {flex:none;color:var(--muted);}
 .design-files .file-name {flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
-.design-files .file-meta {flex:none;max-width:60%;overflow:hidden;font-size:12px;color:var(--muted);white-space:nowrap;text-overflow:ellipsis;}
+.design-files .file-meta {flex:none;max-width:60%;overflow:hidden;font-size:var(--fs-12);color:var(--muted);white-space:nowrap;text-overflow:ellipsis;}
 .design-upload {display:grid;gap:6px;}
 .design-upload-row {display:flex;flex-wrap:wrap;gap:8px;}
 .design-upload .select {width:auto;}
-.design-upload .file-pick {font-size:13px;}
+.design-upload .file-pick {font-size:var(--fs-13);}
 .design-comment {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px;}
 
 @media (max-width:767px) {
@@ -229,15 +200,15 @@
   .thisweek-item {height:44px;padding-left:8px;}
   .design-page .tools-filters .segmented {display:flex;grid-column:1 / -1;}
   .design-page .tools-filters .segment {flex:1;padding:0 4px;}
-  .tools .tools-pick {max-width:none;font-size:16px;}
+  .tools .tools-pick {max-width:none;font-size:var(--fs-16);}
   .design-views {display:flex;flex:1 0 100%;margin-left:0;}
   .design-views .segment {flex:1;}
 
   /* One lane at a time. Its switch stays under the top bar, so the next lane is in reach (and a
      drop target for the drag handle) however far the cards have scrolled. */
   .board-tabs {position:sticky;top:60px;z-index:20;display:grid;grid-template-columns:repeat(4, 1fr);gap:2px;margin-bottom:8px;padding:2px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--sunken);}
-  .board-tab {position:relative;min-height:40px;padding:0 4px;border:0;border-radius:6px;background:none;font:inherit;font-size:13px;color:var(--muted);cursor:pointer;}
-  .board-tab-n {margin-left:3px;font-size:12px;font-variant-numeric:tabular-nums;}
+  .board-tab {position:relative;min-height:40px;padding:0 4px;border:0;border-radius:6px;background:none;font:inherit;font-size:var(--fs-13);color:var(--muted);cursor:pointer;}
+  .board-tab-n {margin-left:3px;font-size:var(--fs-12);font-variant-numeric:tabular-nums;}
   .board-tab[aria-selected="true"] {background:var(--surface);color:var(--text);font-weight:600;}
   .board-tab.is-target {outline:2px dashed color-mix(in srgb, var(--lane) 60%, var(--line));outline-offset:-2px;}
   .board-tab.is-over {background:color-mix(in srgb, var(--lane) 14%, var(--surface));}
@@ -249,7 +220,7 @@
   .lane-head {display:none;}
   /* Scrolled to, a card stops below the top bar and the switch. */
   .kanban-card {padding:10px 4px 10px 12px;scroll-margin-top:120px;}
-  .kanban-card-title {font-size:14px;}
+  .kanban-card-title {font-size:var(--fs-14);}
   .kanban-card .row-menu-btn, .design-drag-handle {width:40px;height:40px;margin-block:-8px;}
   .kanban-card-foot {padding-right:8px;}
 
@@ -262,7 +233,7 @@
   .design-page .tt .tt-name:has(.type-chip) .design-name > :not(.type-chip) {transform:translateY(-7px);}
   .design-up .tidy-h, .design-up > .tidy-note {padding:0;}
   .design-up .tt td.tt-phone-figure {grid-row:1 / 3;}
-  .design-up-do .btn--small, .design-up-do .linkish {min-height:36px;}
+  .design-up-do .btn--small, .design-up-do .linkish {min-height:var(--btn-h);}
   .design-up .tt .row-menu-btn {width:40px;height:40px;}
   .design-up-gap {display:none;}
 
@@ -270,7 +241,7 @@
   .dlinks {flex:1 0 100%;}
   .dlink {flex:1 1 0;min-width:0;min-height:44px;justify-content:center;}
   .dlink-sub {display:none;}
-  .design-detail :is(.design-worker,.design-upload) :is(.input,.select) {font-size:16px;}
+  .design-detail :is(.design-worker,.design-upload) :is(.input,.select) {font-size:var(--fs-16);}
   .design-worker-fields {grid-auto-flow:row;grid-template-columns:1fr 1fr;}
   .design-worker-fields > :nth-child(3) {grid-column:1 / -1;}
   .design-worker > .btn {width:100%;min-height:44px;}

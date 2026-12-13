@@ -75,7 +75,7 @@ for (const both of [false, true]) {
   });
 }
 
-test('reduced motion has no heading fade and long names do not move the grid', async ({ page }) => {
+test('reduced motion has no heading fade and long names do not move the grid', async ({ page }, info) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/api/me', async route => {
     const response = await route.fetch();
@@ -97,7 +97,9 @@ test('reduced motion has no heading fade and long names do not move the grid', a
   await page.reload();
   await settle(page);
   const after = await page.locator('.page-header').boundingBox();
-  expect(before!.height).toBeGreaterThan(after!.height);
+  // On phones the greeting fits in the header's least height, so nothing moves at all.
+  if (info.project.name === 'phone') expect(before!.height).toBe(after!.height);
+  else expect(before!.height).toBeGreaterThan(after!.height);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -118,7 +120,8 @@ test('greeting glides to its height and normal visits match the main header', as
   expect(largerSize / baseSize).toBeCloseTo(info.project.name === 'phone' ? 1.3 : 1.6, 2);
   await expect.poll(() => page.locator('.page-header').evaluate(el => el.getAnimations().length)).toBe(0);
   const headerAfter = (await page.locator('.page-header').boundingBox())!;
-  expect(headerAfter.height).toBeGreaterThan(headerBefore.height);
+  if (info.project.name === 'phone') expect(headerAfter.height).toBe(headerBefore.height);
+  else expect(headerAfter.height).toBeGreaterThan(headerBefore.height);
   await page.reload();
   await settle(page);
   await expect(heading).toHaveText('Home');

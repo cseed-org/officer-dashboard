@@ -9,7 +9,7 @@ import { useApi } from "../../lib/api/useApi";
 import { fmtDate, fmtShort } from "../../lib/format";
 import { currentParams, setParams, useSearch } from "../../lib/nav";
 import { Async, Empty, Notice } from "../components/states";
-import { Badge, Tabs } from "../components/kit";
+import { Badge, PageActions, Tabs } from "../components/kit";
 import { plural } from "../../lib/format";
 import { StatRow } from "../components/StatRow";
 import { Icon } from "../components/Icon";
@@ -134,10 +134,30 @@ export default function BuildspaceView({ me }: { me: CurrentUser }) {
     const more = await api("buildspaceList", {query: {...query, activityCursor: previous.activityNextCursor!}, signal});
     state.set({...more, activity: mergeActivity(previous.activity, more.activity)});
   };
-  // The intro (the page's LCP text) and its actions need no register data, so they
-  // paint as soon as sign-in resolves instead of waiting for /api/buildspace.
+  // The actions need no register data, so they paint as soon as sign-in resolves instead of
+  // waiting for /api/buildspace.
   return (
     <div class="buildspace">
+      {!onPrograms && <PageActions>
+        <ScheduleMenu
+          schedule={state.status === "ready" ? state.data.schedule : null}
+          canEdit={can(me, 'organization_settings')}
+          saved={() => {
+            state.reload();
+            setNotice("Check-in schedule saved.");
+          }}
+        />
+        <button class="btn" disabled={!canAdd} onClick={() => pushEntry({ new: "person" })}>
+          Add builder
+        </button>
+        <button
+          class="btn btn--primary"
+          disabled={!canAdd}
+          onClick={() => pushEntry({ new: "project" })}
+        >
+          New project
+        </button>
+      </PageActions>}
       {!onPrograms && <div class="bs-intro">
         {data && (
           <CohortBar
@@ -151,26 +171,6 @@ export default function BuildspaceView({ me }: { me: CurrentUser }) {
             }}
           />
         )}
-        <div class="action-row">
-          <ScheduleMenu
-            schedule={state.status === "ready" ? state.data.schedule : null}
-            canEdit={can(me, 'organization_settings')}
-            saved={() => {
-              state.reload();
-              setNotice("Check-in schedule saved.");
-            }}
-          />
-          <button class="btn" disabled={!canAdd} onClick={() => pushEntry({ new: "person" })}>
-            Add builder
-          </button>
-          <button
-            class="btn btn--primary"
-            disabled={!canAdd}
-            onClick={() => pushEntry({ new: "project" })}
-          >
-            New project
-          </button>
-        </div>
       </div>}
       {!onPrograms && (!data || data.cohortId !== null) && <CohortSummary b={data} />}
       {!onPrograms && readOnly && (
