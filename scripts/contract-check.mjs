@@ -330,6 +330,8 @@ const me = await call('me', { who: officer });
 must(me.json?.user?.id === 'user-priya', 'me returns the signed-in user');
 const lookups = await call('lookups', { who: officer });
 await call('overview', { who: officer });
+// The seed's events have fixed dates and analytics looks back 24 months at most: hold one yesterday.
+await call('eventUpdate', { who: officer, params: { id: 'event-founder-talk' }, body: { startsAt: new Date(Date.now() - 864e5).toISOString(), endsAt: new Date(Date.now() - 828e5).toISOString() } });
 for (const name of ['analyticsAttendance', 'analyticsGrowth', 'analyticsEvents']) {
   await call(name, { who: officer });
   await call(name, { who: officer, query: { months: '24', officers: 'out' } });
@@ -986,6 +988,8 @@ await call('launchpadInvite', {who: directorA, params: {id: lpCohortId}, body: {
 const lpToken = new URL(lpInvites.json.links[0].url).searchParams.get('token');
 const lpPreview = await call('portalInvitePreview', {query: {token: lpToken}});
 must(lpPreview.json.valid === true && lpPreview.json.cohortName === 'Contract cohort (winter)', 'invite preview');
+// The seed's invite expires on a fixed date (a year after the sample data's), so renew it first.
+db.prepare("UPDATE buildspace_launchpad_accounts SET invite_expires_at=? WHERE id='lp-invite-sky'").run(Date.now() + 864e5);
 const lpSeeded = await call('portalInvitePreview', {query: {token: 'demo-launchpad-invite-sky'}});
 must(lpSeeded.json.valid === true && lpSeeded.json.kind === 'builder', 'seeded demo invite is valid');
 await call('portalInvitePreview', {query: {token: 'no-such-token'}});
