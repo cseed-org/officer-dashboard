@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { z } from 'zod';
-import { droppedKeys, executableName, neededByDate, spawnFailure } from './contract-helpers.mjs';
+import { droppedKeys, executableName, missingFiscalYears, neededByDate, pacificDate, spawnFailure, unusedFiscalYear } from './contract-helpers.mjs';
 import { compareEndpoints } from './contract-parity.mjs';
 
 test('M-033: Windows executable names and actual spawn errors survive diagnostics', () => {
@@ -64,4 +64,31 @@ test('the "needed by" date is ahead of today on any clock, in every time zone', 
     assert.match(neededBy, /^\d{4}-\d{2}-\d{2}$/);
     assert.ok(neededBy > latestToday, `${neededBy} is after ${latestToday}`);
   }
+});
+
+// The 12 monthly periods the server creates for a fiscal year, July to June.
+const fiscalYear = (year, status = 'open') => Array.from({ length: 12 }, (_, i) => {
+  const day = (month, d) => new Date(Date.UTC(year - 1, month, d)).toISOString().slice(0, 10);
+  return { fiscalYear: year, startDate: day(6 + i, 1), endDate: day(7 + i, 0), status };
+});
+
+test('the contract check opens the fiscal year the server posts into, by the Pacific date', (t) => {
+  for (const [now, date, years] of [
+    ['2027-06-30T12:00:00Z', '2027-06-30', []], // the sample books still cover it
+    ['2027-07-01T06:59:00Z', '2027-06-30', [2028]], // only the far side of midnight is missing
+    ['2028-07-01T03:00:00Z', '2028-06-30', [2028]], // UTC is already in FY2029
+    ['2028-07-01T06:59:00Z', '2028-06-30', [2028, 2029]], // the run can pass midnight
+    ['2028-07-01T07:00:00Z', '2028-07-01', [2029]],
+    ['2028-12-13T20:00:00Z', '2028-12-13', [2029]], // both dates in one year: created once
+  ]) {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date(now) });
+    const got = [pacificDate(), missingFiscalYears(fiscalYear(2027))];
+    t.mock.timers.reset();
+    assert.deepEqual(got, [date, years], now);
+  }
+});
+
+test('the contract check creates a spare fiscal year that has no periods yet', () => {
+  assert.equal(unusedFiscalYear(fiscalYear(2027)), 2100);
+  assert.equal(unusedFiscalYear([...fiscalYear(2027), ...fiscalYear(2099), ...fiscalYear(2100)]), 2098);
 });
