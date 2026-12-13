@@ -1,6 +1,6 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { devLogin, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
-import { defaultWidgetLayout, widgetDef } from '../src/ui/widgets/registry';
+import { defaultWidgetLayout, widgetCatalog, widgetDef } from '../src/ui/widgets/registry';
 
 /** V0.7 widget cards (web/design/mockups/home-v07-notes.md): icon chips, whole-card links, rows, calendar. */
 test.beforeEach(async ({ page }) => {
@@ -153,3 +153,64 @@ for (const role of ['coordinator', 'officer'] as const) {
     expect(errors).toEqual([]);
   });
 }
+
+/** Each tile's title: cut off, wrapped past two lines, or under the remove button. Also its tile's height. */
+const titleFaults = (page: Page) => page.locator('li[data-widget]').evaluateAll((tiles) => tiles.flatMap((li) => {
+  const title = li.querySelector<HTMLElement>('.wc-title')!;
+  const range = document.createRange();
+  range.selectNodeContents(title.querySelector('a')?.firstChild ?? title);
+  const text = range.getBoundingClientRect();
+  const box = title.getBoundingClientRect();
+  const card = li.querySelector('.wc')!.getBoundingClientRect();
+  const beside = [...li.querySelectorAll('.wc-aside, .blk-remove')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0);
+  const faults = [
+    title.scrollWidth > title.clientWidth && 'cut',
+    text.right > box.right + 1 && 'spills',
+    new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 2 && 'over two lines',
+    (text.top < card.top || text.right > card.right) && 'outside its tile',
+    text.bottom > li.querySelector('.wc-body')!.getBoundingClientRect().top && 'over the figure',
+    beside.some((r) => text.right > r.left && text.left < r.right && text.bottom > r.top && text.top < r.bottom) && 'covered',
+  ].filter(Boolean);
+  return faults.length ? [`${li.getAttribute('data-widget')} ${li.getAttribute('data-size')} "${title.textContent}": ${faults.join(', ')}`] : [];
+}));
+
+for (const theme of THEMES) {
+  for (const width of [390, 360]) {
+    test(`phone tiles show every title whole and stay level · ${width}px · ${theme}`, async ({ page }, info) => {
+      test.skip(info.project.name !== 'phone', 'phone widths run once');
+      await page.setViewportSize({ width, height: 844 });
+      await useTheme(page, theme);
+      // Every widget at its smallest size, then at its largest, where a note can sit beside the title.
+      for (const pick of [0, -1]) {
+        const widgetLayout = widgetCatalog.map((w) => ({ id: w.id, size: w.sizes.at(pick)! }));
+        expect((await page.request.put('/api/me/prefs', { data: { widgetLayout } })).ok()).toBe(true);
+        await page.goto('/');
+        await settle(page);
+        await expect(page.locator('li[data-widget] .wc-title')).toHaveCount(widgetCatalog.length);
+        expect(await titleFaults(page)).toEqual([]);
+        const small = await page.locator('li[data-size="1x1"]').evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().height)))]);
+        expect(small.length, `1×1 tile heights ${small}`).toBeLessThanOrEqual(1);
+        expect(await overflow(page)).toEqual([]);
+        await page.getByRole('button', { name: 'Edit home' }).click();
+        await expect(page.locator('.blk-remove')).toHaveCount(widgetCatalog.length);
+        expect(await titleFaults(page)).toEqual([]);
+        await page.getByRole('button', { name: 'Cancel' }).click();
+      }
+    });
+  }
+}
+
+test('phone tiles show the whole title beside “Stale”', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone', 'phone widths run once');
+  const ids = ['web-analytics', 'traffic-security', 'performance', 'workers-d1', 'member-signups'];
+  const data = { members: 12, last7Days: 2 };
+  await page.route('**/api/cloudflare/widgets', (route) => route.fulfill({ json: { widgets: ids.map((id) => ({ id, connected: true, lastSync: Date.now() - 72 * 60 * 60 * 1000, error: '', data })) } }));
+  await page.request.put('/api/me/prefs', { data: { widgetLayout: ids.map((id) => ({ id, size: '1x1' })) } });
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/');
+    await settle(page);
+    await expect(page.locator('.wc-aside', { hasText: 'Stale' })).toHaveCount(ids.length);
+    expect(await titleFaults(page), `${width}px`).toEqual([]);
+  }
+});
