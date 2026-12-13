@@ -468,17 +468,116 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(self.db, 'before')
         self.assertEqual(self.recovery_marker()['phase'], 'rolling-back')
 
-    def test_recovery_steps_cover_every_phase_before_the_image_pin(self):
+    def recovery_steps(self):
         steps = (ROOT / 'docs/deploy/upgrade-existing.md').read_text(encoding='utf-8')
-        rows = [line for line in steps[steps.index('## Interrupted update recovery'):].splitlines() if line.lstrip().startswith('| ')]
-        row = lambda text: next((n for n, line in enumerate(rows) if text in line.split('|')[1]), None)
+        return steps[steps.index('## Interrupted update recovery'):steps.index('Complete the [live Free-plan CPU')]
+
+    def recovery_decision(self, phase, pin):
+        """What the table tells an operator to do: the first row whose condition holds."""
+        for line in self.recovery_steps().splitlines():
+            cells = [cell.strip() for cell in line.split('|')]
+            if len(cells) != 4 or cells[1].startswith(('What you find', '---')):
+                continue
+            condition = cells[1]
+            named = re.search(r'`phase` is `([a-z-]+)`', condition)
+            pinned = re.search(r'pins the (candidate|previous image)', condition)
+            if 'no `phase`' in condition and phase is not None:
+                continue
+            if named and named[1] != phase:
+                continue
+            if pinned and pinned[1].split()[0] != pin:
+                continue
+            return cells[2]
+        self.fail(f'the recovery steps do not cover phase {phase} with the {pin} image pinned')
+
+    def test_recovery_table_decides_correctly_for_every_phase_and_pin(self):
         source = (ROOT / 'scripts/update').read_text(encoding='utf-8')
-        phases = set(re.findall(r"enter\('([a-z-]+)'\)", source))
-        self.assertEqual(phases, {'started', 'candidate-started', 'rolling-back', 'original-ready'})
-        for phase in phases:
-            self.assertIsNotNone(row('`' + phase + '`'), phase)
-        for phase in ('original-ready', 'rolling-back'):
-            self.assertLess(row('`' + phase + '`'), row('pins the candidate'), phase)
+        self.assertEqual(set(re.findall(r"enter\('([a-z-]+)'\)", source)),
+                         {'started', 'candidate-started', 'rolling-back', 'original-ready'})
+        for pin in ('previous', 'candidate'):
+            # 1.0.0 could pin the candidate and still put the original database back.
+            self.assertIn('#markers-from-100-and-older', self.recovery_decision(None, pin))
+            self.assertIn('Do not restore', self.recovery_decision('original-ready', pin))
+            self.assertIn('previous image', self.recovery_decision('original-ready', pin))
+            self.assertIn('Run the rollback', self.recovery_decision('rolling-back', pin))
+            self.assertIn('previous image', self.recovery_decision('started', pin))
+            self.assertIn('Do not restore', self.recovery_decision('started', pin))
+        self.assertIn('Run the rollback', self.recovery_decision('candidate-started', 'previous'))
+        self.assertIn('keep the candidate', self.recovery_decision('candidate-started', 'candidate'))
+
+    def operator(self, *arguments):
+        """Runs scripts/update as an operator does; returns its exit status and output."""
+        out, err, status = io.StringIO(), io.StringIO(), 0
+        with patch.object(update, 'run', self.run_command), patch.object(update, 'notify') as notify, patch(
+                'sys.argv', ['update', '--deploy-dir', str(self.deploy), *arguments]), contextlib.chdir(
+                self.deploy), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                update.main()
+            except SystemExit as stopped:
+                status = stopped.code
+        notify.assert_not_called()
+        return status, out.getvalue() + err.getvalue()
+
+    def test_manual_restore_is_recorded_before_the_previous_app_can_write(self):
+        marker = self.deploy / 'update-recovery-required.json'
+        for phase in ('candidate-started', 'rolling-back', None):
+            with self.subTest(phase=phase):
+                before = {'previous': OLD, 'candidate': NEW, 'transaction': 'c' * 32, 'maintenance': NEW}
+                if phase is None:  # as 1.0.0 wrote it
+                    before = {'previous': OLD, 'candidate': NEW}
+                marker.write_text(json.dumps(dict(before, phase=phase) if phase else before) + '\n')
+                self.assertEqual(self.operator('--mark-original-ready')[0], 0)
+                self.assertEqual(self.recovery_marker(), dict(before, phase='original-ready'))
+                # Interrupted after cleanup removed the checkpoint, with new writes in the live
+                # database: the steps must not lead back to a restore.
+                self.assertIn('Do not restore', self.recovery_decision(self.recovery_marker()['phase'], 'previous'))
+                self.assertEqual(self.operator('--mark-original-ready')[0], 0, 'safe to repeat')
+        self.assertEqual(self.calls, [], 'the command only writes the marker')
+
+    def test_marking_the_original_database_is_refused_when_it_cannot_be_true(self):
+        marker = self.deploy / 'update-recovery-required.json'
+        status, output = self.operator('--mark-original-ready')
+        self.assertNotEqual(status, 0)
+        self.assertIn('no interrupted update', output)
+        self.assertFalse(marker.exists())
+        committed = json.dumps({'previous': OLD, 'candidate': NEW, 'transaction': 'c' * 32, 'phase': 'candidate-started'})
+        marker.write_text(committed)
+        self.state.write_text('DASHBOARD_IMAGE=' + NEW + '\n')
+        status, output = self.operator('--mark-original-ready')
+        self.assertNotEqual(status, 0)
+        self.assertIn('was committed', output)
+        self.assertEqual(marker.read_text(), committed)
+
+    def test_marking_the_original_database_fails_when_it_is_not_on_disk(self):
+        marker = self.deploy / 'update-recovery-required.json'
+        marker.write_text(json.dumps({'previous': OLD, 'candidate': NEW, 'phase': 'rolling-back'}))
+        with patch.object(update.persist.__globals__['os'], 'fsync', side_effect=OSError('disk failure')), self.assertRaises(OSError):
+            self.operator('--mark-original-ready')
+
+    def test_operator_can_check_an_image_exactly_as_the_updater_does(self):
+        self.assertEqual(self.operator('--check-image', NEW)[0], 0)
+        probe, = self.probes
+        self.assertEqual(probe[-2:], [NEW, 'checkpoint-version'])
+        self.assertEqual(probe[probe.index('--network') + 1], 'none')
+        for label, answer, reason in (('1', None, 'does not match its label'), ('', '1', 'no safe backup tool'), (None, '1', 'could not be inspected')):
+            with self.subTest(reason=reason):
+                self.safe_checkpoint[NEW], self.checkpoint_version[NEW] = label, answer
+                status, output = self.operator('--check-image', NEW)
+                self.assertNotEqual(status, 0)
+                self.assertIn(reason, output)
+        status, output = self.operator('--check-image', 'example/dashboard:latest')
+        self.assertNotEqual(status, 0)
+        self.assertIn('digest', output)
+        self.assertEqual(self.calls, [], 'the data volume is never mounted')
+
+    def test_recovery_steps_use_the_commands_that_make_them_safe(self):
+        steps = self.recovery_steps()
+        current, legacy = steps.split('### Markers from 1.0.0 and older')
+        self.assertLess(current.index('backup rollback --transaction'), current.index('--mark-original-ready'))
+        self.assertLess(current.index('--mark-original-ready'), current.index('**Start** the chosen'))
+        self.assertIn("--check-image '<image@sha256:digest>'", legacy)
+        self.assertIn('--mark-original-ready', legacy)
+        self.assertNotIn('docker image inspect', legacy, 'a label alone proves nothing')
 
     def test_unreadable_installed_image_is_not_taken_for_an_old_one(self):
         self.safe_checkpoint[OLD] = None
