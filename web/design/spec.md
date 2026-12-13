@@ -61,7 +61,7 @@ Officers: Directory (default), Invites, Access, Service tokens, Audit log tabs. 
 
 ## Responsive layouts
 
-- 1440px: 232px sidebar; 48px main gutters; five KPI columns where content allows; paired overview blocks. Drawer is 560px (760px for a complex detail). Tables stay tabular and scroll vertically with sticky headers.
+- 1440px and wider: 232px sidebar; 48px main gutters, and the page fills the rest of the window; five KPI columns where content allows; paired overview blocks. Drawer is 560px (760px for a complex detail). Tables stay tabular and scroll with the page.
 - 820px: 64px icon rail, 24px main gutters. Collapse sidebar labels, preserve accessible names. Overview blocks become one column, KPI grid auto-fits. Wide statements use labelled rows before ordinary tables do.
 - 390px: sticky 52px top bar, menu sheet up to 300px with scrim, 16px main gutters. Two KPI columns; stacked blocks; 44px minimum principal controls. Below 640px table rows become labelled records, with the primary cell first. Important financial values remain visible; only explicitly secondary columns may hide. Drawers occupy the viewport. No page-level horizontal scroll; long identifiers wrap. Tabs may scroll locally.
 
@@ -342,6 +342,7 @@ Rules live in `src/styles/tidy.css`, which loads last on every page. Every rule 
 | Piece | Use and contract |
 |---|---|
 | Page header | `header.page-header.page-header--tidy` > `h1` + `.page-actions` of `.btn`. A button that is only an icon on phones is `.btn--icon-phone` with its words in a `span`. |
+| Page width | Every page fills the window beside the sidebar: `.main` has the `--page-px`, `--page-pt` and `--page-pb` margins and no cap (`--page-max: none`, `tokens.css`). What is read rather than scanned keeps a column in the middle: a member's profile 760px, a record's own page 880px. On a wide screen no column of a compact table takes more than about 480px (`--col-max`) while the others have room to grow. Lists are as long as their rows and scroll with the page. |
 | Page | `.tidy` stacks the figures row and the list 16px apart (12px on phones). `.tidy-list` holds a toolbar with its list, 10px apart. `.tidy-h` is a heading inside the page, `.tidy-note` a line of small print. |
 | Figures row | `<StatRow compact>`: 56px tiles with the figure at the right of its label. At 1400px and below the small print runs under the figure. Phones: two columns, no chip. |
 | Toolbar | `<Toolbar note>` with `<ToolbarSearch id label placeholder value onInput>` first, then `.segmented` or selects. Controls are 32px (40px on phones) with a `--line` border. The search label is visually hidden; the placeholder says what it searches. `.tools-title` names the period a month or week shows. `filters={{id, on, controls}}` puts the filters behind one "Filters" button on phones: it shows how many are on, Escape folds them and the focus goes back to it. `end` holds what stays in view on the right, such as the Board / List / My work switch. In Finance the report is picked from a list on phones, and from chips on wider screens. |

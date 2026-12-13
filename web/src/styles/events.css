@@ -10,7 +10,7 @@
 @media(max-width:767px) {.event-copy {flex-direction:column;gap:8px;} }
 
 /* With Place and Host hidden, their room goes to the event's name. */
-@container (max-width:760px) {#view-list .tt th:first-child {width:auto !important;}}
+@container (max-width:760px) {#view-list .tt th:first-child {width:auto;}}
 .import-form > p {margin:0;}
 @media (max-width:767px) {.import-form .fields-2 {grid-template-columns:minmax(0,1fr);}}
 

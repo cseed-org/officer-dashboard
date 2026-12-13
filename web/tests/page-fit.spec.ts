@@ -37,6 +37,34 @@ for (const path of PAGES) {
   });
 }
 
+test('pages fill the width of a 1920 screen, and a record to read keeps its column in the middle', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'one browser covers the wide screen');
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await devSignIn(page, { as: 'coordinator' }, '/');
+  const column = () => page.evaluate(() => {
+    const main = document.getElementById('main')!;
+    const { paddingLeft, paddingRight } = getComputedStyle(main);
+    const { left, right } = main.getBoundingClientRect();
+    return { left: left + parseFloat(paddingLeft), right: right - parseFloat(paddingRight), window: document.documentElement.clientWidth, sidebar: document.getElementById('sidebar')!.getBoundingClientRect().right };
+  });
+  for (const path of ['/events', '/design', '/finance', '/members', '/officers', '/contacts', '/analytics', '/buildspace-launchpad']) {
+    await page.goto(path);
+    await settle(page);
+    const c = await column();
+    // 48px of margin on each side of the space beside the sidebar, whatever is in it.
+    expect({ left: c.left - c.sidebar, right: c.window - c.right }, path).toEqual({ left: 48, right: 48 });
+    const header = (await page.locator('#main .page-header').boundingBox())!;
+    expect([Math.round(header.x), Math.round(header.x + header.width)], `${path}: header`).toEqual([c.left, c.right]);
+  }
+  const { items } = await (await page.request.get('/api/events?when=all&limit=1')).json();
+  await page.goto(`/events/${items[0].id}`);
+  await settle(page);
+  const record = (await page.locator('.drawer--page').boundingBox())!;
+  const c = await column();
+  expect(record.width).toBe(880);
+  expect(Math.abs(record.x + record.width / 2 - (c.left + c.right) / 2)).toBeLessThanOrEqual(1);
+});
+
 test('StatRow tiles are styled like a Home widget card', async ({ page }, info) => {
   await devSignIn(page, { as: 'coordinator' }, '/');
   await settle(page);

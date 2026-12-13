@@ -65,7 +65,7 @@
 /* ---------- Compact table (DataTable compact) ---------- */
 .tt-wrap {position:relative;container-type:inline-size;min-width:0;}
 .tt {--tt-row:var(--row-h);width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:13px;}
-.tt th {position:sticky;top:0;z-index:1;height:var(--row-head-h);padding:0 10px;text-align:left;font-size:12px;font-weight:500;color:var(--muted);background:var(--surface);border-bottom:1px solid var(--line);white-space:nowrap;}
+.tt th {position:sticky;top:0;z-index:1;width:var(--w);height:var(--row-head-h);padding:0 10px;text-align:left;font-size:12px;font-weight:500;color:var(--muted);background:var(--surface);border-bottom:1px solid var(--line);white-space:nowrap;}
 .tt--people {--tt-row:var(--row-h-people);}
 .tt td {height:var(--tt-row);padding:0 10px;border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .tt tbody tr {transition:background-color var(--dur-1) ease;}
@@ -86,6 +86,8 @@
 .tt .tt-quiet a:hover {color:var(--text);text-decoration:underline;}
 .tt .tt-warn {color:var(--attention);}
 .tt-line {display:none;}
+/* On a wide screen one column doesn't take it all: past --col-max its room goes to the others. */
+@container (min-width:1600px) {.tt {--col-max:480px;} .tt th {width:var(--w-wide);}}
 @container (max-width:1000px) {.tt .tt-under-1000 {display:none;} .tt :is(th,td) {padding-inline:8px;} .tt :is(th,td).num {padding-right:14px;}}
 @container (max-width:760px) {.tt .tt-under-760 {display:none;}}
 @container (max-width:620px) {.tt .tt-under-620 {display:none;}}

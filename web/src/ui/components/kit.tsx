@@ -181,6 +181,9 @@ export interface Column<T> {
   sortDirection?: 'ascending' | 'descending' | 'none';
 }
 
+/** A column's share of the table, and what it is at most on a wide screen (tidy.css, .tt th). A share there is in `cqi`, as a share in % can't be capped in a fixed table. */
+const colWidth = (w?: string) => ({ ...(w && { '--w': w }), '--w-wide': !w ? 'var(--col-max)' : w.endsWith('%') ? `min(${parseFloat(w)}cqi, var(--col-max))` : w });
+
 /**
  * Hairline table on tablet/desktop; under 640px each row becomes a stacked card where
  * cells show their column label (data-label).
@@ -255,7 +258,7 @@ export function DataTable<T>({
           <thead>
             <tr>
               {columns.map((c) => (
-                <th key={c.key} scope="col" aria-sort={c.sortDirection} class={cell(c)} style={c.width ? { width: c.width } : undefined}>
+                <th key={c.key} scope="col" aria-sort={c.sortDirection} class={cell(c)} style={colWidth(c.width)}>
                   {c.label}
                 </th>
               ))}

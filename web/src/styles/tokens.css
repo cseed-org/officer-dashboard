@@ -122,6 +122,16 @@
 @media (max-width: 767px) { :root { --ctl-tool: 40px; --ctl-form: 44px; --row-h: 56px; --row-h-people: 60px; } }
 :root[data-density="compact"] { --pad: 16px; --gap: 16px; --row: 8px; }
 
+/* The page column (.main, components.css): it fills the window beside the sidebar. Pages to read
+   (a member's profile, a record's own page) centre a narrower column inside it. */
+:root { --page-max: none; --page-px: 48px; --page-pt: 40px; --page-pb: 64px; }
+@media (min-width: 768px) {
+  html[data-sidebar="rail"] { --page-px: 24px; }
+  html[data-sidebar="wide"] { --page-px: clamp(24px, 4vw, 48px); }
+}
+@media (min-width: 768px) and (max-width: 1099px) { :root { --page-px: 24px; --page-pt: 24px; --page-pb: 24px; } }
+@media (max-width: 767px) { :root { --page-px: 16px; --page-pt: 24px; --page-pb: 48px; } }
+
 /* Card surface shared by Home widgets and the stat tiles on every other page. */
 :root { --block-radius: var(--radius-widget, 16px); --block-shadow: 0 1px 2px rgb(20 20 20 / .04), 0 1px 1px rgb(20 20 20 / .03); }
 :root[data-theme="dark"] { --block-shadow: 0 1px 2px rgb(0 0 0 / .4); }

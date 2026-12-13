@@ -81,7 +81,7 @@ a.ana-col:hover {background:var(--sunken);}
 .ana-behind {border-top:1px solid color-mix(in srgb, var(--line) 70%, transparent);font-size:13px;}
 .ana-behind > summary {width:fit-content;padding:8px 4px 4px 0;font-size:12px;color:var(--muted);cursor:pointer;}
 .ana-behind > summary:hover {color:var(--text);}
-.ana-scroll {max-height:320px;overflow:auto;}
+.ana-scroll {overflow-x:auto;}
 .ana-table {width:100%;border-collapse:separate;border-spacing:0;font-size:13px;font-variant-numeric:tabular-nums;}
 .ana-table :is(th,td) {height:32px;padding:0 10px;border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);font-weight:400;text-align:right;white-space:nowrap;}
 .ana-table :is(th,td):first-child {padding-left:0;text-align:left;}
