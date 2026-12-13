@@ -498,6 +498,9 @@ Keep this marker, `/data/.update-before.db` and `/data/.update-before.json` unti
 is verified. Never delete the marker just to make another poll proceed.
 
 1. **Stop.** Disable the update timer and stop both the dashboard and backup services.
+   If this host still has the scripts of 1.0.0 or older, refresh them now
+   ([step 5 of the update guide](updating.md#5-refresh-the-scripts-on-the-host)): the
+   commands below need them. While the marker exists, no update can start.
 2. **Read** the marker and the image pinned in `prod-image.env`. In the marker, `previous`
    and `candidate` are the two images, `maintenance` is the image to run
    `dashboard-backup` from, `transaction` identifies the update and `phase` says how far
@@ -506,12 +509,12 @@ is verified. Never delete the marker just to make another poll proceed.
 
    | What you find | What to do with the database |
    | --- | --- |
+   | There is no `phase` | An updater from 1.0.0 or older wrote the marker, and the image pin proves nothing. Follow [Markers from 1.0.0 and older](#markers-from-100-and-older) |
    | `phase` is `original-ready` | The original database is already back, and the previous version may have saved changes since. **Do not restore.** Use the previous image |
    | `phase` is `rolling-back` | The update failed and the restore may not have finished. Run the rollback in step 4, then use the previous image, even if `prod-image.env` pins the candidate |
-   | `prod-image.env` pins the candidate | The update was committed. **Do not restore.** Check the database and health, then keep the candidate |
-   | `phase` is `candidate-started` | The candidate may have changed the live database. Run the rollback in step 4, then use the previous image |
+   | `phase` is `candidate-started` and `prod-image.env` pins the candidate | The update was committed. **Do not restore.** Check the database and health, then keep the candidate |
+   | `phase` is `candidate-started` and `prod-image.env` pins the previous image | The candidate may have changed the live database. Run the rollback in step 4, then use the previous image |
    | `phase` is `started` | The candidate never opened the live database. **Do not restore.** Use the previous image |
-   | There is no `phase` | An updater from 1.0.0 or older wrote the marker. Follow [Markers from 1.0.0 and older](#markers-from-100-and-older) |
 
 4. **Restore**, only if step 3 says so. The restore discards whatever was saved in the
    candidate since it started, so first copy `/data/dashboard.db` and its `-wal` file
@@ -534,6 +537,17 @@ is verified. Never delete the marker just to make another poll proceed.
      previous version on it. With the copy you made above kept safe, restore the verified D1
      ciphertext off-box.
 
+   Once the restore has succeeded, from the checkpoint or off-box, record that **before**
+   you start the previous image:
+
+   ```sh
+   <install-dir>/scripts/update --mark-original-ready
+   ```
+
+   The previous version may save changes as soon as it runs. If this recovery is
+   interrupted later, even after the checkpoint is gone, step 3 then says not to restore
+   again.
+
 5. **Start** the chosen image's services, check health and data, and make sure
    `prod-image.env` pins that image.
 6. **Finish.** Only after recovery is verified, run the command from step 4 with
@@ -547,26 +561,58 @@ migration/startup failures are rejected after successful rollback.
 ### Markers from 1.0.0 and older
 
 This marker does not say whether the original database was already restored, or whether
-the checkpoint belongs to this update. Never run `rollback` from a 1.0.0 or older image:
-it can replace the database with an incomplete copy.
+the checkpoint belongs to this update. The pin in `prod-image.env` does not settle it
+either: it can name the candidate although the original database is back. So decide by
+what is in the databases. Never run `rollback` from a 1.0.0 or older image: it can replace
+the database with an incomplete copy.
 
 1. Copy `/data/dashboard.db`, its `-wal` file if there is one, and
-   `/data/.update-before.db` somewhere safe before you change anything.
-2. Keep the live database if any of these is true: the checkpoint is missing or empty, it
-   is older than the marker, or the previous version ran after the interruption
-   (`docker compose logs dashboard`). In the last case it may hold changes the checkpoint
-   does not.
-3. Otherwise compare the two copies, and note changes that are only in the live database.
-   To restore the checkpoint, use an image that checks it first: the candidate or any
-   other release for which this prints `1`:
+   `/data/.update-before.db` into an empty folder outside `/data` before you change
+   anything. Keep the names.
+2. In that folder, list the database changes that each copy has:
+
+   ```sh
+   python3 - <<'PY'
+   import sqlite3
+   for name in ('dashboard.db', '.update-before.db'):
+       try:
+           db = sqlite3.connect(name)
+           if db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+               raise ValueError('it is damaged')
+           rows = db.execute('SELECT name FROM schema_migrations ORDER BY name').fetchall()
+           print(name, len(rows), 'last:', rows[-1][0])
+       except Exception as error:
+           print(name, 'is not usable:', error)
+   PY
+   ```
+
+   A checkpoint older than the marker is from an earlier update. Treat it as not usable.
+3. Take the first row that matches:
+
+   | What you find | What to do |
+   | --- | --- |
+   | `dashboard.db` is not usable | Restore the verified D1 ciphertext off-box, then use the previous image |
+   | The checkpoint is not usable | Keep the live database. If `docker compose logs dashboard` shows that the candidate started, it may have changed that database: use the candidate if it is healthy, else restore the D1 ciphertext off-box. If it never started, use the previous image |
+   | Both list the same changes | The live database is the original, or fits it. Keep it, with whatever was saved since, and use the previous image |
+   | `dashboard.db` lists more changes | The candidate changed it, and the previous image may not understand it. If the candidate is healthy, keep both: pin the candidate in `prod-image.env`. Otherwise note what was saved since the checkpoint, then restore the checkpoint (step 4) and use the previous image |
+
+4. To restore the checkpoint, use the exact digest of an approved release that checks it
+   first: the marker's candidate, or any release newer than 1.0.0. Check that image's tool
+   before it gets the data. This asks what the updater asks:
 
    ```sh
    docker pull '<image@sha256:digest>'
-   docker image inspect --format '{{index .Config.Labels "officerdashboard.checkpoint"}}' '<image@sha256:digest>'
+   <install-dir>/scripts/update --check-image '<image@sha256:digest>'
    ```
 
-   Run step 4 above with that image and without `--transaction '<transaction>'`.
-4. Continue with step 5 above. Run `cleanup` from the same image, also without
+   Only if it says the image can be used, run the rollback command from step 4 of
+   [Interrupted update recovery](#interrupted-update-recovery) with that same digest and
+   without `--transaction '<transaction>'`. If it refuses, do not use that image.
+5. If you will use the previous image, run
+   `<install-dir>/scripts/update --mark-original-ready` before you start it, also when you
+   kept the live database: nothing may be restored over it later.
+6. Continue with step 5 of [Interrupted update recovery](#interrupted-update-recovery). Run
+   `cleanup` from an image that `--check-image` accepts, also without
    `--transaction '<transaction>'`.
 
 Complete the [live Free-plan CPU and usage rehearsal](../deployment.md#live-free-plan-rehearsal)
