@@ -154,9 +154,11 @@ The checkpoint is written as `.update-before.db.partial` and gets its final name
 `.update-before.db`, only after it passes an integrity check, is confirmed to be a
 dashboard database and is on disk. `.update-before.json` records its checksum and the ID
 of the update it belongs to. Rollback checks all of this before it changes anything, reads
-only the file the checksum covers, and restores in one SQLite transaction: if it refuses
-or is interrupted, the live database stays as it was. Files left by an earlier update are
-never reused: each update removes them before it stops the app.
+only the file the checksum covers, and restores in one SQLite transaction. If it refuses,
+the live database stays as it was. If it is interrupted, the live database is either as it
+was or the complete restored copy: keep the services stopped and run the rollback again
+before anything may write. Files left by an earlier update are never reused: each update
+removes them before it stops the app.
 
 The installed image's `dashboard-backup` does this work. Version 1.0.0 and older do not
 make these checks, so on the first update from one of them the updater uses the approved

@@ -616,8 +616,8 @@ func publishCheckpoint(transaction string) error {
 
 // restoreCheckpoint puts .update-before.db back as the live database. Nothing live changes
 // until the checkpoint is known to be usable. SQLite then writes the copy as one transaction
-// through the live WAL, so an interrupted restore leaves the live database as it was. Call it
-// with the backup lock held.
+// through the live WAL, so an interrupted restore leaves either the live database as it was or
+// the complete copy, and can be repeated. Call it with the backup lock held.
 func restoreCheckpoint(transaction string) error {
 	if _, err := os.Stat(checkpointPath()); os.IsNotExist(err) {
 		return diagnostic("there is no .update-before.db checkpoint; the live database was not touched")
