@@ -150,6 +150,12 @@ checkpoint. A host/disk loss still requires the off-box restore. The checkpoint 
 migration copy have the data volume's existing access controls and are removed after
 success; these are temporary local working databases, not unencrypted remote backups.
 
+The checkpoint is written as `.update-before.db.partial` and gets its final name,
+`.update-before.db`, only after it passes an integrity check, is confirmed to be a
+dashboard database and is on disk. Rollback makes the same checks before it changes
+anything, and leaves the live database alone if one fails. Files left by an earlier
+update are never reused: each update removes them before it stops the app.
+
 Discord receives success, rollback or rollback-failed status without credentials or
 subprocess logs. After successful rollback the rejected digest is recorded; the timer
 skips it until `:prod` changes, protecting scheduled backups from repeated failed-update
@@ -480,12 +486,31 @@ line before you go on.
 If the host or rollback fails, every later poll refuses to update, including `--retry`.
 Keep this marker and `/data/.update-before.db`; checkpoint refuses to overwrite an
 existing checkpoint and rollback preserves it until successful recovery or commit.
+The updater removes leftovers of earlier updates before it writes the marker, so a
+checkpoint found beside the marker belongs to the interrupted update. (The updater in
+1.0.0 and older did not: there, a checkpoint older than the marker is a leftover. Do not
+restore it; treat it as missing.)
 
 Disable the update timer and stop both dashboard and backup services. Read the marker's
 previous/candidate pins and the actual `prod-image.env`. If the candidate pin was committed,
 verify its DB and health before deciding to retain it. Otherwise restore the original
 checkpoint using the previous image's `dashboard-backup rollback` with both services
-stopped, or restore the verified D1 ciphertext off-box if the checkpoint is unavailable.
+stopped. Images up to 1.0.0 restore without checking the checkpoint first: if the previous
+image is one of those and the candidate is newer than 1.0.0, run `rollback` from the
+candidate image instead.
+
+If there is no usable checkpoint:
+
+- **`.update-before.db` is missing.** The candidate starts only after the checkpoint is
+  complete, so the live database is the original, or the updater had already restored
+  it. Keep that database and start the previous image on it. A leftover
+  `.update-before.db.partial` is an unfinished copy: never rename or restore it;
+  `cleanup` removes it.
+- **Rollback says it could not verify `.update-before.db`.** The live database was not
+  touched. If `/data/.migration-check.db` is missing too, the copy was interrupted before
+  the candidate could start, so keep the live database as above. Otherwise the candidate
+  may have changed it: restore the verified D1 ciphertext off-box.
+
 Start the chosen pinned services, check health and data, and persist the matching
 `prod-image.env`. Only after recovery is verified, run `dashboard-backup cleanup` against
 the stopped maintenance files, remove `update-recovery-required.json`, then re-enable

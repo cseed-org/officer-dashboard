@@ -162,7 +162,7 @@ Installed from a release package instead of git? See
 The updater is built to leave you where you were:
 
 - **Before switching,** it takes an encrypted backup and keeps a local copy of the
-  database.
+  database. It checks that the copy is complete before it goes on.
 - **If the new version does not become healthy,** it stops it, puts the database copy
   back, starts the previous version, and sends "Production update to <version>
   failed. Previous image <version> is running. Pre-update database restored." to
