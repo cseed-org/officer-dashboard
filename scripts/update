@@ -260,8 +260,9 @@ def main():
         # The previous image must include the backup client; bootstrap upgrades are manual.
         stopped = swapped = checkpoint = candidate_owned = False
         # The recovery marker. The checkpoint records the same ID, so recovery can tell that
-        # the two belong together.
-        transaction = {'previous': previous, 'candidate': candidate, 'transaction': secrets.token_hex(16)}
+        # the two belong together. Phase "original-ready" means the live database is the original
+        # one and the previous app may be writing to it: nothing may be restored after that.
+        transaction = {'previous': previous, 'candidate': candidate, 'transaction': secrets.token_hex(16), 'phase': 'started'}
         owner = '--transaction=' + transaction['transaction']
         snapshot = ''
         candidate_version = 'unknown version'
@@ -320,6 +321,14 @@ def main():
                     compose('stop', 'dashboard', 'backup', image=candidate)
                     if checkpoint and swapped:
                         backup_tool('rollback', owner)
+                    persist(marker, json.dumps(dict(transaction, phase='original-ready')) + '\n')
+                    if not swapped:
+                        # The candidate never opened the live database, so its checkpoint has no
+                        # use left. The cleanup below reports a failure; do not delay the restart.
+                        try:
+                            backup_tool('cleanup')
+                        except Exception:
+                            pass
                     compose('up', '-d', '--no-deps', 'dashboard', 'backup')
                     health(previous)
                     persist(state, 'DASHBOARD_IMAGE=' + previous + '\n')

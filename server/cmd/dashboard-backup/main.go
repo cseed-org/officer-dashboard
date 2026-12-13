@@ -401,10 +401,13 @@ const partialSuffix = ".partial"
 func checkpointPath() string { return filepath.Join(filepath.Dir(dbPath()), ".update-before.db") }
 
 // checkpointRecord says which update .update-before.db belongs to and what its bytes are, so
-// the file of an earlier update is never taken for this one's.
+// the file of an earlier update is never taken for this one's. Restored is set once the live
+// database is that checkpoint again: the previous app may have written to it since, so it must
+// not be restored a second time.
 type checkpointRecord struct {
 	Transaction string `json:"transaction"`
 	SHA256      string `json:"sha256"`
+	Restored    bool   `json:"restored"`
 }
 
 func checkpointRecordPath() string {
@@ -570,6 +573,10 @@ func restoreCheckpoint(transaction string) error {
 		if record.Transaction != transaction {
 			return diagnostic(".update-before.db belongs to another update than --transaction names; the live database was not touched")
 		}
+		if record.Restored {
+			fmt.Println("The original database was already restored; the live database was not touched.")
+			return nil
+		}
 		sha, _, err := digest(checkpointPath())
 		if err != nil {
 			return err
@@ -581,7 +588,24 @@ func restoreCheckpoint(transaction string) error {
 	if err := verifyCheckpoint(checkpointPath()); err != nil {
 		return diagnostic(".update-before.db could not be verified as a complete dashboard database; the live database was not touched")
 	}
-	return copyDatabase(checkpointPath(), dbPath())
+	if record == nil {
+		sha, _, err := digest(checkpointPath())
+		if err != nil {
+			return err
+		}
+		record = &checkpointRecord{SHA256: sha}
+	}
+	if err := copyDatabase(checkpointPath(), dbPath()); err != nil {
+		return err
+	}
+	// The restored database must be on disk before the record says that it is.
+	for _, path := range []string{dbPath(), dbPath() + "-wal", filepath.Dir(dbPath())} {
+		if err := syncPath(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	record.Restored = true
+	return writeCheckpointRecord(*record)
 }
 
 func syncPath(path string) error {
