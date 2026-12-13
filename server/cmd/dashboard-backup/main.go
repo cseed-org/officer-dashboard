@@ -494,7 +494,7 @@ func cleanupCheckpoint(args []string) error {
 	waited := lockTaken()
 	return locked(func() error {
 		record := current()
-		if leftover && waited && record.Transaction != "" {
+		if leftover && waited && record != (checkpointRecord{}) {
 			return diagnostic("another backup command was running, so the checkpoint may be in use; nothing was removed")
 		}
 		if record.Transaction != before.Transaction || record.SHA256 != before.SHA256 {
