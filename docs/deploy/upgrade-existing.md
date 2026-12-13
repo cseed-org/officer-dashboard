@@ -555,7 +555,7 @@ is verified. Never delete the marker just to make another poll proceed.
 6. **Finish.** Only after recovery is verified, run the command from step 4 with
    `cleanup` in place of `rollback`, remove `update-recovery-required.json`, then re-enable
    the timer. A marker without `maintenance` is from 1.0.0 or older: run `cleanup` as in
-   step 6 of [Markers from 1.0.0 and older](#markers-from-100-and-older). A leftover
+   step 7 of [Markers from 1.0.0 and older](#markers-from-100-and-older). A leftover
    `.update-before.db.partial` is an unfinished copy: never rename or restore it; `cleanup`
    removes it.
 
@@ -573,30 +573,46 @@ the database with an incomplete copy.
 1. Copy `/data/dashboard.db`, its `-wal` file if there is one, and
    `/data/.update-before.db` into an empty folder outside `/data` before you change
    anything. Keep the names.
-2. In that folder, compare the two copies. The audit log only ever grows, so an entry that
-   one copy lacks shows that it lacks other changes too:
+2. In that folder, compare everything in the two databases, including the `-wal` file:
 
    ```sh
    python3 - <<'PY'
-   import sqlite3
+   import sqlite3, sys
+   from collections import Counter
    live, saved = 'dashboard.db', '.update-before.db'
    found = {}
    for name in (live, saved):
        try:
            db = sqlite3.connect(name)
+           db.text_factory = lambda text: text.decode('utf-8', 'surrogateescape')
            if db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
                raise ValueError('it is damaged')
-           migrations = {row[0] for row in db.execute('SELECT name FROM schema_migrations')}
-           entries = {row[0] for row in db.execute('SELECT id FROM audit_log')}
-           if not migrations:
+           if not db.execute('SELECT count(*) FROM schema_migrations').fetchone()[0]:
                raise ValueError('it is empty')
-           found[name] = {'migrations': migrations, 'audit entries': entries}
+           tables = {}
+           for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").fetchall():
+               rows = db.execute(f'SELECT * FROM "{table}"')
+               tables[table] = [column[0] for column in rows.description], rows.fetchall()
+           found[name] = tables
        except Exception as error:
            print(name, 'is not usable:', error)
    if len(found) == 2:
-       for what in ('migrations', 'audit entries'):
-           a, b = found[live][what], found[saved][what]
-           print(f'{what}: {len(a - b)} only in {live}, {len(b - a)} only in {saved}')
+       same = True
+       for table in sorted(set(found[live]) | set(found[saved])):
+           (a, a_rows), (b, b_rows) = (found[name].get(table, ([], [])) for name in (live, saved))
+           columns = [column for column in a or b if column in (b or a)]
+           a_rows = Counter(tuple(row[a.index(column)] for column in columns) for row in a_rows)
+           b_rows = Counter(tuple(row[b.index(column)] for column in columns) for row in b_rows)
+           only = {live: a_rows - b_rows, saved: b_rows - a_rows}
+           if any(only.values()):
+               same = False
+               print(f'{table}: {sum(only[live].values())} only in {live}, {sum(only[saved].values())} only in {saved}')
+               if table in sys.argv:
+                   for name, rows in only.items():
+                       for row in rows.elements():
+                           print(f'  only in {name}:', dict(zip(columns, row)))
+       if same:
+           print('The two databases hold the same data.')
    PY
    ```
 
@@ -606,12 +622,31 @@ the database with an incomplete copy.
    | What you find | What to do |
    | --- | --- |
    | `dashboard.db` is not usable | Restore the verified D1 ciphertext off-box, then use the previous image |
-   | The checkpoint is not usable | Keep the live database. If `docker compose logs dashboard` shows that the candidate started, it may have changed that database: use the candidate if it is healthy, else restore the D1 ciphertext off-box. If it never started, use the previous image |
-   | Anything is only in `.update-before.db` | The live database lacks changes saved before the update: an interrupted 1.0.0 rollback can lose its `-wal` file. Note what is only in `dashboard.db`, then restore the checkpoint (step 4) and use the previous image |
-   | Migrations are only in `dashboard.db` | The candidate changed it, and the previous image may not understand it. If the candidate is healthy, keep both: pin the candidate in `prod-image.env`. Otherwise note what was saved since the checkpoint, then restore the checkpoint (step 4) and use the previous image |
-   | No migrations are only in one of them | The live database is the original, or fits it. Keep it, with whatever was saved since, and use the previous image |
+   | The checkpoint is not usable | Nothing shows yet whether the live database is complete. Restore the newest D1 snapshot off-box, put it in the folder as `.update-before.db`, and run step 2 again |
+   | The two databases hold the same data | The live database is the original. Keep it and use the previous image |
+   | Any table is listed | **Do not start any version yet.** Keep both copies and reconcile them in step 4 |
 
-4. To restore the checkpoint, use the exact digest of an approved release that checks it
+4. **Reconcile**, only if a table is listed. A difference can be a change that the live
+   database lost with its `-wal` file, one that the candidate made, or one that was saved
+   after a finished restore. The counts cannot tell these apart, and neither can the audit
+   log: a sign-out, for example, is not in it. To see the rows of a table, run the script
+   again with its name, such as `python3 - sessions <<'PY'`. They are private data: do not
+   paste them anywhere.
+
+   Account for every row, then choose:
+
+   - **Every difference was saved after the copy in `.update-before.db`:** keep the live
+     database. If `schema_migrations` is listed, the previous image may not understand it:
+     pin the candidate in `prod-image.env` if it is healthy, else restore the copy.
+   - **The live database lacks anything the copy has, or has anything the copy shows as
+     removed or changed before the update:** restore the copy and use the previous image.
+     The copy is the checkpoint (step 5), or the D1 ciphertext if you compared with that.
+   - **You cannot account for a row:** keep the services stopped and both copies safe until
+     you can.
+
+   Before you start anything, write down every later change that the database you chose
+   lacks, including removed access. Make those changes again as soon as it runs.
+5. To restore the checkpoint, use the exact digest of an approved release that checks it
    first: the marker's candidate, or any release newer than 1.0.0. Check that image's tool
    before it gets the data. This asks what the updater asks:
 
@@ -623,10 +658,10 @@ the database with an incomplete copy.
    Only if it says the image can be used, run the rollback command from step 4 of
    [Interrupted update recovery](#interrupted-update-recovery) with that same digest and
    without `--transaction '<transaction>'`. If it refuses, do not use that image.
-5. If you will use the previous image, run
+6. If you will use the previous image, run
    `<install-dir>/scripts/update --mark-original-ready` before you start it, also when you
    kept the live database: nothing may be restored over it later.
-6. Continue with step 5 of [Interrupted update recovery](#interrupted-update-recovery). Run
+7. Continue with step 5 of [Interrupted update recovery](#interrupted-update-recovery). Run
    `cleanup` from an image that `--check-image` accepts, also without
    `--transaction '<transaction>'`.
 
