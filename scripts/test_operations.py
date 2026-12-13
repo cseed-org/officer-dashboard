@@ -113,7 +113,7 @@ class UpdateTests(unittest.TestCase):
         self.calls.append((args, env['DASHBOARD_IMAGE']))
         if args[0] == 'config':
             return self.compose_config()
-        command = args[-1]
+        command = next(arg for arg in reversed(args) if not arg.startswith('--transaction='))
         if args[0] == 'stop' and self.failure == 'partial-stop':
             self.failure = None
             raise RuntimeError('dashboard stopped; backup stop failed')
@@ -307,6 +307,57 @@ class UpdateTests(unittest.TestCase):
         self.assertNotIn('stop', [args[0] for args, _ in self.calls])
         self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
         self.assertIn('before stopping the application', notify.call_args.args[0])
+
+    def recovery_marker(self):
+        return json.loads((self.deploy / 'update-recovery-required.json').read_text())
+
+    def test_checkpoint_and_rollback_belong_to_the_transaction_in_the_marker(self):
+        seen = []
+        def command(args, env=None):
+            for name in ('checkpoint', 'rollback'):
+                if name in args[8:]:
+                    option = [arg for arg in args if arg.startswith('--transaction=')]
+                    self.assertEqual(option, ['--transaction=' + self.recovery_marker()['transaction']], name)
+                    seen.append((name, option[0]))
+            return self.run_command(args, env)
+        for _ in range(2):
+            self.failure = 'startup'
+            with patch.object(update, 'run', command), patch.object(update, 'notify'), patch(
+                    'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW, '--retry']), contextlib.chdir(
+                    self.deploy), self.assertRaisesRegex(RuntimeError, 'candidate startup failed'):
+                update.main()
+        self.assertEqual([name for name, _ in seen], ['checkpoint', 'rollback'] * 2)
+        self.assertRegex(seen[0][1], r'^--transaction=[a-f0-9]{32}$')
+        self.assertNotEqual(seen[0][1], seen[2][1])
+
+    def lose_power(self, at):
+        def command(args, env=None):
+            if at(args[8:], env):
+                raise KeyboardInterrupt  # not an Exception: the script gets no chance to recover
+            return self.run_command(args, env)
+        with patch.object(update, 'run', command), patch.object(update, 'notify'), patch(
+                'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW]), contextlib.chdir(
+                self.deploy), self.assertRaises(KeyboardInterrupt):
+            update.main()
+
+    def test_marker_says_the_original_database_is_ready_before_the_previous_app_restarts(self):
+        # From here on the previous app accepts writes that a second restore would discard.
+        for failure in ('backup', 'migrate', 'startup'):
+            with self.subTest(failure=failure):
+                self.db, self.checkpoint, self.failure = 'before', None, failure
+                self.lose_power(lambda args, env: args[0] == 'up' and env['DASHBOARD_IMAGE'] == OLD)
+                self.assertEqual(self.db, 'before')
+                self.assertEqual(self.recovery_marker()['phase'], 'original-ready')
+                if failure != 'startup':
+                    self.assertIsNone(self.checkpoint, 'a checkpoint nobody needs can still be restored')
+                (self.deploy / 'update-recovery-required.json').unlink()
+
+    def test_marker_does_not_claim_the_original_database_before_it_is_restored(self):
+        self.failure = 'startup'
+        self.lose_power(lambda args, env: 'rollback' in args)
+        self.assertEqual(self.db, 'migrated')
+        self.assertEqual(self.checkpoint, 'before')
+        self.assertEqual(self.recovery_marker()['phase'], 'started')
 
     def test_partial_stop_reconciles_previous_services(self):
         self.failure = 'partial-stop'

@@ -9,46 +9,84 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
+
+	"officerdashboard/internal/store"
 )
 
-// createDashboard creates a closed database that holds one migration, value and
-// enough filler pages that copying it takes several backup steps.
+const (
+	thisUpdate  = "0123456789abcdef0123456789abcdef"
+	otherUpdate = "fedcba9876543210fedcba9876543210"
+)
+
+// createDashboard creates a closed database with the dashboard's real schema, a records
+// table that holds value, and enough filler pages that copying it takes several steps.
 func createDashboard(t *testing.T, path, value string, fillerRows int) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
+	db, err := store.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	db.SetMaxOpenConns(1)
-	if _, err = db.Exec(`PRAGMA journal_mode=WAL;
-		CREATE TABLE schema_migrations(name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL);
-		INSERT INTO schema_migrations VALUES('0001_test.sql', 1);
-		CREATE TABLE filler(value BLOB);
-		CREATE TABLE records(value TEXT);`); err != nil {
+	if _, err = db.W.Exec("CREATE TABLE filler(value BLOB); CREATE TABLE records(value TEXT)"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<?)
+	if _, err = db.W.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<?)
 		INSERT INTO filler SELECT zeroblob(4000) FROM n`, fillerRows); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec("INSERT INTO records VALUES(?)", value); err != nil {
+	if _, err = db.W.Exec("INSERT INTO records VALUES(?)", value); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// createLive puts a stopped database at path whose last committed change, "live", is only
+// in its WAL, as after a crash. It returns the bytes of both files.
+func createLive(t *testing.T, path string, fillerRows int) map[string][]byte {
+	t.Helper()
+	origin := filepath.Join(t.TempDir(), "dashboard.db")
+	createDashboard(t, origin, "old", fillerRows)
+	db, err := sql.Open("sqlite3", origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.Exec("UPDATE records SET value='live'"); err != nil {
+		t.Fatal(err)
+	}
+	live := map[string][]byte{}
+	for _, suffix := range []string{"", "-wal"} {
+		data, err := os.ReadFile(origin + suffix)
+		if err != nil || len(data) == 0 {
+			t.Fatalf("live database%s: %d bytes, %v", suffix, len(data), err)
+		}
+		if err = os.WriteFile(path+suffix, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		live[suffix] = data
+	}
+	return live
+}
+
+// wantRefused runs a rollback that must fail and leave every byte of the live files alone.
+func wantRefused(t *testing.T, path string, live map[string][]byte, args ...string) {
+	t.Helper()
+	if err := run(append([]string{"rollback"}, args...)); err == nil {
+		t.Error("rollback accepted the checkpoint")
+	}
+	for suffix, want := range live {
+		if got, err := os.ReadFile(path + suffix); err != nil || !bytes.Equal(got, want) {
+			t.Errorf("rollback changed dashboard.db%s before refusing (%v)", suffix, err)
+		}
 	}
 }
 
 func setRecord(t *testing.T, path, value string) {
 	t.Helper()
-	db, err := sql.Open("sqlite3", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err = db.Exec("UPDATE records SET value=?", value); err != nil {
-		t.Fatal(err)
-	}
+	execute(t, path, "UPDATE records SET value='"+value+"'")
 }
 
 func wantRecord(t *testing.T, path, want string) {
@@ -64,6 +102,18 @@ func wantRecord(t *testing.T, path, want string) {
 	}
 }
 
+func execute(t *testing.T, path, statement string) {
+	t.Helper()
+	db, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.Exec(statement); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func wantNoFiles(t *testing.T, pattern string) {
 	t.Helper()
 	if files, err := filepath.Glob(pattern); err != nil || len(files) != 0 {
@@ -72,11 +122,33 @@ func wantNoFiles(t *testing.T, pattern string) {
 }
 
 func TestCheckpointProcessHelper(t *testing.T) {
-	if os.Getenv("CHECKPOINT_PROCESS_HELPER") != "1" {
+	command := os.Getenv("CHECKPOINT_PROCESS_HELPER")
+	if command == "" {
 		return
 	}
-	os.Args = []string{"dashboard-backup", "checkpoint"}
+	os.Args = append([]string{"dashboard-backup"}, strings.Fields(command)...)
 	main()
+}
+
+// killDuring runs command in its own process and kills it once started reports true.
+func killDuring(t *testing.T, command string, started func() bool) {
+	t.Helper()
+	process := exec.Command(os.Args[0], "-test.run=^TestCheckpointProcessHelper$")
+	process.Env = append(os.Environ(), "CHECKPOINT_PROCESS_HELPER="+command)
+	if err := process.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(20 * time.Second); !started(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			process.Process.Kill()
+			process.Wait()
+			t.Fatalf("%s did not start copying", command)
+		}
+	}
+	process.Process.Kill()
+	if err := process.Wait(); err == nil {
+		t.Fatalf("%s finished before it was killed", command)
+	}
 }
 
 // A host crash or kill in the middle of the copy must not leave anything that rollback
@@ -88,25 +160,10 @@ func TestKilledCheckpointIsNotARollbackSource(t *testing.T) {
 	t.Setenv("DB_PATH", path)
 	createDashboard(t, path, "live", 10000)
 
-	process := exec.Command(os.Args[0], "-test.run=^TestCheckpointProcessHelper$")
-	process.Env = append(os.Environ(), "CHECKPOINT_PROCESS_HELPER=1")
-	if err := process.Start(); err != nil {
-		t.Fatal(err)
-	}
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
-		if files, _ := filepath.Glob(checkpoint + "*"); len(files) != 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			process.Process.Kill()
-			process.Wait()
-			t.Fatal("checkpoint did not start copying")
-		}
-	}
-	process.Process.Kill()
-	if err := process.Wait(); err == nil {
-		t.Fatal("checkpoint finished before it was killed")
-	}
+	killDuring(t, "checkpoint", func() bool {
+		files, _ := filepath.Glob(checkpoint + "*")
+		return len(files) != 0
+	})
 
 	if _, err := os.Lstat(checkpoint); !os.IsNotExist(err) {
 		t.Errorf("an unfinished checkpoint was published: %v", err)
@@ -128,7 +185,7 @@ func TestKilledCheckpointIsNotARollbackSource(t *testing.T) {
 	if err := run([]string{"cleanup"}); err != nil {
 		t.Fatal(err)
 	}
-	wantNoFiles(t, checkpoint+"*")
+	wantNoFiles(t, filepath.Join(dir, ".update-before*"))
 	wantNoFiles(t, filepath.Join(dir, ".migration-check.db*"))
 }
 
@@ -164,18 +221,14 @@ func TestCheckpointRefusesADatabaseThatIsNotTheDashboard(t *testing.T) {
 // Rollback must decide from the checkpoint alone, before it touches the live database or
 // the committed changes that are still only in its WAL.
 func TestRollbackRefusesUnusableCheckpointBeforeTouchingLiveData(t *testing.T) {
-	execute := func(statement string) func(*testing.T, string) {
+	dashboardThen := func(statement string) func(*testing.T, string) {
 		return func(t *testing.T, checkpoint string) {
 			createDashboard(t, checkpoint, "before", 10)
-			db, err := sql.Open("sqlite3", checkpoint)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer db.Close()
-			if _, err = db.Exec(statement); err != nil {
-				t.Fatal(err)
-			}
+			execute(t, checkpoint, statement)
 		}
+	}
+	otherDatabase := func(statement string) func(*testing.T, string) {
+		return func(t *testing.T, checkpoint string) { execute(t, checkpoint, statement) }
 	}
 	for name, prepare := range map[string]func(*testing.T, string){
 		"missing": func(*testing.T, string) {},
@@ -186,50 +239,150 @@ func TestRollbackRefusesUnusableCheckpointBeforeTouchingLiveData(t *testing.T) {
 		},
 		"truncated": func(t *testing.T, checkpoint string) {
 			createDashboard(t, checkpoint, "before", 100)
-			if err := os.Truncate(checkpoint, 50*4096); err != nil {
-				t.Fatal(err)
-			}
-		},
-		"other schema":  execute("DROP TABLE schema_migrations"),
-		"no migrations": execute("DELETE FROM schema_migrations"),
-	} {
-		t.Run(name, func(t *testing.T) {
-			// Copy the files while a connection is open, so the last change is only in the WAL.
-			origin := filepath.Join(t.TempDir(), "dashboard.db")
-			createDashboard(t, origin, "old", 10)
-			db, err := sql.Open("sqlite3", origin)
+			info, err := os.Stat(checkpoint)
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer db.Close()
-			if _, err = db.Exec("UPDATE records SET value='live'"); err != nil {
+			if err = os.Truncate(checkpoint, info.Size()/8192*4096); err != nil {
 				t.Fatal(err)
 			}
+		},
+		"no migration table": dashboardThen("DROP TABLE schema_migrations"),
+		"no migrations":      dashboardThen("DELETE FROM schema_migrations"),
+		"another program's migration table": otherDatabase(
+			"CREATE TABLE schema_migrations(version INTEGER); INSERT INTO schema_migrations VALUES(1)"),
+		"another program's named migrations": otherDatabase(
+			"CREATE TABLE schema_migrations(name TEXT); INSERT INTO schema_migrations VALUES('0001_create_posts.sql'); CREATE TABLE users(id)"),
+		"migration recorded but tables missing": otherDatabase(
+			"CREATE TABLE schema_migrations(name TEXT); INSERT INTO schema_migrations VALUES('0000_init.sql'); CREATE TABLE users(id)"),
+	} {
+		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "dashboard.db")
 			t.Setenv("DB_PATH", path)
-			live := map[string][]byte{}
-			for _, suffix := range []string{"", "-wal"} {
-				data, err := os.ReadFile(origin + suffix)
-				if err != nil || len(data) == 0 {
-					t.Fatalf("live database%s: %d bytes, %v", suffix, len(data), err)
-				}
-				if err = os.WriteFile(path+suffix, data, 0600); err != nil {
-					t.Fatal(err)
-				}
-				live[suffix] = data
-			}
+			live := createLive(t, path, 10)
 			prepare(t, filepath.Join(dir, ".update-before.db"))
-
-			if err := run([]string{"rollback"}); err == nil {
-				t.Error("rollback accepted the checkpoint")
-			}
-			for suffix, want := range live {
-				if got, err := os.ReadFile(path + suffix); err != nil || !bytes.Equal(got, want) {
-					t.Errorf("rollback changed dashboard.db%s before refusing (%v)", suffix, err)
-				}
-			}
+			wantRefused(t, path, live)
 			wantRecord(t, path, "live")
 		})
+	}
+}
+
+// A checkpoint belongs to one update. Power loss can bring back the file of an earlier one.
+func TestRollbackRefusesTheCheckpointOfAnotherUpdate(t *testing.T) {
+	for name, test := range map[string]struct {
+		prepare func(t *testing.T, checkpoint string)
+		args    []string
+	}{
+		"other transaction": {args: []string{"--transaction=" + otherUpdate}},
+		"no transaction":    {},
+		"invalid options":   {args: []string{"--transaction"}},
+		"replaced file": {args: []string{"--transaction=" + thisUpdate}, prepare: func(t *testing.T, checkpoint string) {
+			if err := os.Remove(checkpoint); err != nil {
+				t.Fatal(err)
+			}
+			createDashboard(t, checkpoint, "stale", 10)
+		}},
+		"no record": {args: []string{"--transaction=" + thisUpdate}, prepare: func(t *testing.T, checkpoint string) {
+			if err := run([]string{"cleanup"}); err != nil {
+				t.Fatal(err)
+			}
+			createDashboard(t, checkpoint, "stale", 10)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "dashboard.db")
+			t.Setenv("DB_PATH", path)
+			createDashboard(t, path, "before", 10)
+			if err := run([]string{"checkpoint", "--transaction=" + thisUpdate}); err != nil {
+				t.Fatal(err)
+			}
+			if test.prepare != nil {
+				test.prepare(t, filepath.Join(dir, ".update-before.db"))
+			}
+			live := createLive(t, path, 10)
+			wantRefused(t, path, live, test.args...)
+			wantRecord(t, path, "live")
+		})
+	}
+}
+
+// Once the original database is back the previous app may run again, so restoring a second
+// time would discard what it has written since.
+func TestRepeatedRollbackKeepsWritesMadeSinceTheFirst(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "dashboard.db")
+	t.Setenv("DB_PATH", path)
+	createDashboard(t, path, "before", 10)
+	if err := run([]string{"checkpoint", "--transaction=" + thisUpdate}); err != nil {
+		t.Fatal(err)
+	}
+	setRecord(t, path, "migrated")
+	if err := run([]string{"rollback", "--transaction=" + thisUpdate}); err != nil {
+		t.Fatal(err)
+	}
+	wantRecord(t, path, "before")
+	setRecord(t, path, "written after the restore")
+	if err := run([]string{"rollback", "--transaction=" + thisUpdate}); err != nil {
+		t.Fatalf("a finished rollback must be safe to repeat: %v", err)
+	}
+	wantRecord(t, path, "written after the restore")
+}
+
+// A kill during the restore must leave the database as it was, including changes that are
+// only in its WAL, and the restore must work when it is run again.
+func TestKilledRollbackKeepsTheLiveDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "dashboard.db")
+	t.Setenv("DB_PATH", path)
+	createDashboard(t, path, "before", 10000)
+	if err := run([]string{"checkpoint"}); err != nil {
+		t.Fatal(err)
+	}
+	live := createLive(t, path, 10000)
+	killDuring(t, "rollback", func() bool {
+		info, err := os.Stat(path + "-wal")
+		return err == nil && info.Size() > int64(len(live["-wal"]))
+	})
+	wantRecord(t, path, "live")
+	if err := integrity(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"rollback"}); err != nil {
+		t.Fatal(err)
+	}
+	wantRecord(t, path, "before")
+}
+
+func TestRollbackAndCleanupWaitForTheBackupLock(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "dashboard.db")
+	t.Setenv("DB_PATH", path)
+	createDashboard(t, path, "before", 10)
+	if err := run([]string{"checkpoint"}); err != nil {
+		t.Fatal(err)
+	}
+	setRecord(t, path, "migrated")
+	lock, err := os.OpenFile(filepath.Join(dir, ".backup.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range []string{"rollback", "cleanup"} {
+		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		previous := operationContext
+		operationContext = ctx
+		err := run([]string{command})
+		operationContext = previous
+		cancel()
+		if err == nil {
+			t.Errorf("%s ran while another command held the lock", command)
+		}
+	}
+	wantRecord(t, path, "migrated")
+	if _, err = os.Stat(filepath.Join(dir, ".update-before.db")); err != nil {
+		t.Errorf("cleanup removed the checkpoint of a running command: %v", err)
 	}
 }

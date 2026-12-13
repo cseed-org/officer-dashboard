@@ -150,11 +150,13 @@ func TestLocalSinkRoundTrip(t *testing.T) {
 func TestStoppedCheckpointRestoresPreMigrationDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "dashboard.db")
 	t.Setenv("DB_PATH", path)
+	createDashboard(t, path, "other", 1)
+	execute(t, path, "DROP TABLE records")
 	db, err := sql.Open("sqlite3", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec("CREATE TABLE schema_migrations(name TEXT, applied_at INTEGER); INSERT INTO schema_migrations VALUES('0001_test.sql', 1); CREATE TABLE records(value TEXT); INSERT INTO records VALUES('before')"); err != nil {
+	if _, err = db.Exec("CREATE TABLE records(value TEXT); INSERT INTO records VALUES('before')"); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
