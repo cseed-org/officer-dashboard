@@ -192,6 +192,8 @@ def restore_local(source, target, identity):
         raise RestoreError('destination already exists')
     if not identity:
         raise RestoreError('restore from an input file needs the off-box age identity')
+    if not source.exists():
+        raise RestoreError(f'input file not found: {source}')
     with tempfile.TemporaryDirectory(prefix='restore-', dir=target.parent) as work:
         work = Path(work)
         staged = work / 'snapshot.age'
@@ -308,7 +310,8 @@ def failure_reason(error):
 def report_failure(error):
     alert('Backup operation failed: ' + type(error).__name__)
     # Only here, not in the alert: the reason can name local files, and the alert also goes to Discord.
-    if reason := failure_reason(error):
+    reason = failure_reason(error)
+    if reason:
         print('Reason: ' + reason, file=sys.stderr)
 
 

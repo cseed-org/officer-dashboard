@@ -1,4 +1,5 @@
 """Recovery workstation checks, including platforms without fcntl."""
+import ast
 import contextlib
 import gzip
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -35,6 +36,10 @@ class RecoveryClientTests(unittest.TestCase):
                     with patch('sys.argv', ['backup.py', command, '--output', 'new-file']):
                         backup.main()
                     restore.assert_called_once_with('latest', 'new-file', None, command == 'download')
+
+    def test_client_parses_on_python_3_7(self):
+        # The runbooks ask a recovery workstation only for Python 3, so it may be an old one.
+        ast.parse(BACKUP.read_text(encoding='utf8'), feature_version=(3, 7))
 
     def test_user_agent_applies_to_json_and_raw_sink_requests(self):
         backup = load_backup()
@@ -105,7 +110,7 @@ class RecoveryCommandTests(unittest.TestCase):
             ((*saved, '--output', 'new.db'), 'needs the off-box age identity'),
             ((*saved, '--identity', 'id.key'), 'restore needs --output'),
             (('restore', '--input', 'gone.age', '--identity', 'id.key', '--output', 'new.db'),
-             'cannot find the file' if os.name == 'nt' else 'gone.age'),
+             'Reason: input file not found: gone.age'),
             (('download', '--input', 'saved.age', '--output', 'new.age'), '--input belongs to restore'),
             (('restore', '--identity', 'id.key', '--output', 'new.db'), 'BACKUP_SINK_URL is not set'),
         ]:
