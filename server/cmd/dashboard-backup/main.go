@@ -479,12 +479,15 @@ func cleanupCheckpoint(args []string) error {
 			return err
 		}
 	}
-	// An unreadable record can still be removed, but it names no update.
 	current := func() checkpointRecord {
-		if record, err := readCheckpointRecord(); err == nil && record != nil {
-			return *record
+		record, err := readCheckpointRecord()
+		if err != nil {
+			return checkpointRecord{Transaction: "unreadable"} // never equals an ID: only leftover removes it
 		}
-		return checkpointRecord{}
+		if record == nil {
+			return checkpointRecord{}
+		}
+		return *record
 	}
 	before := current()
 	return locked(func() error {

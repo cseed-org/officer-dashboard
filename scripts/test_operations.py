@@ -473,7 +473,7 @@ class UpdateTests(unittest.TestCase):
         rows = [line for line in steps[steps.index('## Interrupted update recovery'):].splitlines() if line.lstrip().startswith('| ')]
         row = lambda text: next((n for n, line in enumerate(rows) if text in line.split('|')[1]), None)
         source = (ROOT / 'scripts/update').read_text(encoding='utf-8')
-        phases = set(re.findall(r"""phase(?:'\]?:? ?=? ?|=)'([a-z-]+)'""", source))
+        phases = set(re.findall(r"enter\('([a-z-]+)'\)", source))
         self.assertEqual(phases, {'started', 'candidate-started', 'rolling-back', 'original-ready'})
         for phase in phases:
             self.assertIsNotNone(row('`' + phase + '`'), phase)
