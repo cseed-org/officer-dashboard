@@ -192,12 +192,12 @@ On Docker Desktop, `node scripts/update-rehearsal.mjs` is enough. It takes a few
 ends with `rejected C is skipped on subsequent polls`.
 
 The script starts its own backup Worker from a copy of `server/deploy/backup-sink`, with a
-new, empty D1 database and a random bearer. It does not use your local D1 data or
-`.dev.vars`. The Worker listens on port 8791 of Docker's bridge address, or of loopback
+new, empty D1 database and a random bearer. It does not use your local D1 data,
+`.dev.vars` or exported settings such as a webhook. The Worker listens on port 8791 of Docker's bridge address, or of loopback
 with Docker Desktop, and stops when the run ends.
 
-Every run has its own Compose project, `p3-rehearsal-<number>`, whatever
-`COMPOSE_PROJECT_NAME` is set to. The script asks Compose which project, volumes and
+Every run has its own Compose project, `p3-rehearsal-<number>`. Exported deployment
+settings, such as `COMPOSE_PROJECT_NAME` and `DASHBOARD_IMAGE`, are ignored. The script asks Compose which project, volumes and
 networks it would act on twice: before it starts the Compose services, and before
 `down -v` removes them. If any is not that run's own, it does not start or remove them. The
 registry and the two volumes with synthetic secrets are outside the Compose project. They
