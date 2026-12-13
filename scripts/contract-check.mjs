@@ -21,7 +21,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { droppedKeys, executableName, spawnFailure } from './contract-helpers.mjs';
+import { droppedKeys, executableName, neededByDate, spawnFailure } from './contract-helpers.mjs';
 import { checkContractParity } from './contract-parity.mjs';
 import { withContractWorkspace } from './contract-workspace.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -410,7 +410,7 @@ await call('adminUserUpdate', { who: directorA, params: { id: createdB.json.user
 const account = lookups.json.expenseAccounts.find((a) => a.code === '5100').id;
 const generalFund = lookups.json.funds.find((f) => f.code === 'GEN').id;
 const grantFund = lookups.json.funds.find((f) => f.code === 'GR-BUILDSPACE').id;
-const fields = { title: 'Contract check kits', vendor: 'Adafruit', quantity: 2, unitCostCents: 5000, taxShipCents: 0, expenseAccountId: account, fundId: generalFund, functionalClass: 'program', justification: 'Exercise every endpoint', itemUrl: 'https://www.adafruit.com/', neededBy: '2027-01-15', eventId };
+const fields = { title: 'Contract check kits', vendor: 'Adafruit', quantity: 2, unitCostCents: 5000, taxShipCents: 0, expenseAccountId: account, fundId: generalFund, functionalClass: 'program', justification: 'Exercise every endpoint', itemUrl: 'https://www.adafruit.com/', neededBy: neededByDate(), eventId };
 
 const draft = await call('requestCreate', { who: directorA, body: { ...fields, type: 'club_purchase', submit: false } });
 const id = draft.json.request.id;
