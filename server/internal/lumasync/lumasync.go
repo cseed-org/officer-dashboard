@@ -23,7 +23,6 @@ import (
 	"officerdashboard/internal/store"
 )
 
-// The plans.
 const (
 	PlanNone = "none"
 	PlanFree = "free"
