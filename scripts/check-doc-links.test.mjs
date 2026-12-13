@@ -1,4 +1,3 @@
-// npm run test:scripts (node --test "scripts/*.test.mjs")
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

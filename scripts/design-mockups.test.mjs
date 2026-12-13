@@ -1,4 +1,3 @@
-// npm run test:scripts (node --test "scripts/*.test.mjs")
 // Static checks on the design fixtures in web/design: they are not built or served by CI, so these
 // guard the problems a browser run would only show on someone's machine.
 import assert from "node:assert/strict";
