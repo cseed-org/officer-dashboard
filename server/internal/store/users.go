@@ -172,8 +172,6 @@ func (q *Queries) SetAvatar(ctx context.Context, id string, avatar *string) erro
 	return err
 }
 
-// ─── sessions ───
-
 // Session is a sessions row joined to its active user.
 type Session struct {
 	ID        string

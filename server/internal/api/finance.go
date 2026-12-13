@@ -219,8 +219,6 @@ func (c *Ctx) readFinanceQuery(extra func(r *validate.Reader)) (financeParams, *
 	return p, rd, err
 }
 
-// ─── summary ───
-
 type summaryTotals struct {
 	BudgetCents    int64 `json:"budgetCents"`
 	SpentCents     int64 `json:"spentCents"`
@@ -356,8 +354,6 @@ func (c *Ctx) financeReport() error {
 	writeJSON(c.W, 200, report)
 	return nil
 }
-
-// ─── budgets ───
 
 type budgetLine struct {
 	ID          string       `json:"id"`
@@ -522,8 +518,6 @@ func lines2json(r []store.BudgetRow) []map[string]any {
 	return out
 }
 
-// ─── periods ───
-
 type periodDTO struct {
 	ID         string `json:"id"`
 	FiscalYear int    `json:"fiscalYear"`
@@ -649,8 +643,6 @@ func (c *Ctx) periodClose() error {
 	writeJSON(c.W, 200, v)
 	return nil
 }
-
-// ─── chart of accounts, lookups, overview ───
 
 func (c *Ctx) accounts() error {
 	if _, err := c.can(auth.ApprovePurchases); err != nil {

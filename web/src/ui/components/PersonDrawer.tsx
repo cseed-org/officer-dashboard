@@ -21,8 +21,6 @@ import { Avatar, RowMenu, type MenuItem } from './people';
 import { TimezonePendingNotice } from './TimezonePendingNotice';
 import '../../styles/people.css';
 
-// ─────────────────────────── URL state ───────────────────────────
-
 const MARK = 'cseedPersonDrawer';
 /** The history-state key on entries usePersonParam pushed (Buildspace counts them). */
 export const PERSON_MARK = MARK;
@@ -54,8 +52,6 @@ export function usePersonParam(legacy?: string) {
   };
   return { personId, open, close };
 }
-
-// ─────────────────────────── pieces ───────────────────────────
 
 export interface PersonAction {
   label: string;
@@ -229,8 +225,6 @@ function CloseButton({ dirty, saving, disabled }: { dirty: boolean; saving: bool
     </button>
   );
 }
-
-// ─────────────────────────── drawer ───────────────────────────
 
 export function PersonDrawer<K extends string>({
   open,

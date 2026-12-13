@@ -145,8 +145,6 @@ func (c *Ctx) portalAudit(ctx context.Context, q *store.Queries, accountID, acti
 	return q.InsertAudit(ctx, a)
 }
 
-// ── sign-in ──
-
 // portalRedirect sends the browser to a portal page after Discord sign-in.
 func (c *Ctx) portalRedirect(target string) error {
 	http.Redirect(c.W, c.R, target, http.StatusFound)
@@ -297,8 +295,6 @@ func (c *Ctx) portalSignIn(discordID string) (bool, error) {
 	}
 	return true, c.portalRedirect("/launchpad")
 }
-
-// ── endpoints ──
 
 // launchpadID is a short random ID for portal-created rows, so derived IDs (calendar items
 // "buildspace-weekly-<person>-<date>") stay within the 64-character ID contract.

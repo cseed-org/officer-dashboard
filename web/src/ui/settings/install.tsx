@@ -69,8 +69,6 @@ function pendingSetup(status: Setup) {
   return null;
 }
 
-// ---------- Connections ----------
-
 /** One connection: closed, its name, what it is for and its state; open, where it is changed and how. */
 function Connector({ id, data, managed, label, purpose, source, status, setting, command, detail, children }: {
   id: string; data: string; managed?: string; label: string; purpose: string; source: string; status: Status;
@@ -278,8 +276,6 @@ export function ConnectionsSettings({ me, status, sync, attention }: { me: Curre
   );
 }
 
-// ---------- Google accounts ----------
-
 const GOOGLE_GUIDE = 'https://github.com/cseed-org/officer-dashboard/blob/main/docs/deploy/google.md';
 
 /** One row and one action for each account. What only the person setting up Google needs is in Setup details. */
@@ -352,8 +348,6 @@ export function GoogleAccountsSettings({ status }: { status: Setup }) {
   );
 }
 
-// ---------- Backups ----------
-
 export function BackupsSettings({ status }: { status: Setup }) {
   const backups = useApi('backupSettingsGet');
   const step = status.data?.steps.find((s) => s.key === 'backups');
@@ -381,8 +375,6 @@ export function BackupsSettings({ status }: { status: Setup }) {
     </div>
   );
 }
-
-// ---------- Install steps ----------
 
 /** Where each install step's state comes from. */
 const STEP_SOURCE: Record<string, string> = {

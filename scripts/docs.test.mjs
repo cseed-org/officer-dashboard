@@ -1,4 +1,3 @@
-// npm run test:scripts (node --test "scripts/*.test.mjs")
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
