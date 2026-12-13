@@ -11,8 +11,12 @@ const scratch=process.env.PANE_SCRATCH_DIR || resolve(root,'.pane/scratch');
 mkdirSync(scratch,{recursive:true});
 const work=mkdtempSync(resolve(scratch,'update-rehearsal-'));
 const id='p3-rehearsal-'+Date.now();
-// An inherited COMPOSE_PROJECT_NAME wins over the compose file and the env files, so set it here too.
-const env={...process.env,COMPOSE_PROJECT_NAME:id};
+const composeSource=readFileSync(resolve(root,'server/deploy/compose.cloudflare.yml'),'utf8').replaceAll('\r\n','\n');
+// Inherited variables win over the env files: drop every one the compose file reads, and Compose's
+// own settings, so that only this run's files decide the project, the image and the network.
+const composeInputs=new Set([...composeSource.matchAll(/\$\{(\w+)/g)].map(([,name])=>name));
+const env=Object.fromEntries(Object.entries(process.env).filter(([name])=>!composeInputs.has(name.toUpperCase()) && !/^COMPOSE_/i.test(name)));
+env.COMPOSE_PROJECT_NAME=id;
 const docker=(...args)=>execFileSync('docker',args,{encoding:'utf8',env,stdio:['ignore','pipe','pipe']}).trim();
 const save=(name,body)=>writeFileSync(resolve(work,name),body);
 const registry=id+'-registry';
@@ -27,6 +31,12 @@ const verifiedConfig=()=>{
  }
  return rendered;
 };
+// What Node and Wrangler need to run. The Worker must see nothing else from this shell: Wrangler
+// can be told to bind the whole environment, and an exported webhook would then get its alerts.
+const workerEnv={CLOUDFLARE_INCLUDE_PROCESS_ENV:'false'};
+for(const name of ['PATH','HOME','TMPDIR','SystemRoot','USERPROFILE','APPDATA','LOCALAPPDATA','TEMP','TMP']) {
+ if(process.env[name]!==undefined) workerEnv[name]=process.env[name];
+}
 const bearer=randomBytes(32).toString('hex');
 let worker;
 // Local Wrangler, run from a copy of the Worker with its own new D1 state: the checkout's
@@ -36,7 +46,7 @@ const startWorker=async()=>{
  const wrangler=resolve(source,'node_modules/wrangler/bin/wrangler.js');
  for(const name of ['wrangler.toml','migrations','src']) cpSync(resolve(source,name),resolve(sink,name),{recursive:true});
  const state=['--local','--persist-to',resolve(work,'d1')];
- execFileSync(process.execPath,[wrangler,'d1','migrations','apply','BACKUPS',...state],{cwd:sink,stdio:'pipe'});
+ execFileSync(process.execPath,[wrangler,'d1','migrations','apply','BACKUPS',...state],{cwd:sink,env:workerEnv,stdio:'pipe'});
  // Listen only where containers reach this host: the Docker bridge address when the host has
  // it, else loopback, which Docker Desktop forwards to. Bind to find out: os.networkInterfaces()
  // leaves the bridge out until a container runs on it.
@@ -47,7 +57,7 @@ const startWorker=async()=>{
   probe.listen(0,gateway,()=>probe.close(()=>done(true)));
  });
  const address=bindable?gateway:'127.0.0.1';
- worker=spawn(process.execPath,[wrangler,'dev',...state,'--ip',address,'--port','8791','--var',`BACKUP_BEARER_SECRET:${bearer}`],{cwd:sink,stdio:['ignore',openSync(log,'w'),'ignore']});
+ worker=spawn(process.execPath,[wrangler,'dev',...state,'--ip',address,'--port','8791','--var',`BACKUP_BEARER_SECRET:${bearer}`],{cwd:sink,env:workerEnv,stdio:['ignore',openSync(log,'w'),'ignore']});
  // Only this run's Worker accepts this bearer, so another one on the port is not taken for it.
  for(let n=0;n<120 && worker.exitCode===null;n++) {
   try { if((await fetch(`http://${address}:8791/snapshots`,{headers:{Authorization:`Bearer ${bearer}`}})).status===200) return; } catch {}
@@ -112,7 +122,7 @@ BACKUP_AGE_RECIPIENT=${recipient}
   docker('volume','create',volume);
   docker('run','--rm','--user','0','--entrypoint','sh','-v',`${volume}:/secret`, 'dashboard-backup-qa','-c',`printf '%s' '${value}' > /secret/${name}; chown 10001:10001 /secret/${name}; chmod 400 /secret/${name}`);
  }
- let config=readFileSync(resolve(root,'server/deploy/compose.cloudflare.yml'),'utf8').replaceAll('\r\n','\n');
+ let config=composeSource;
  const edit=(from,to)=>{
   const edited=config.replaceAll(from,to);
   assert.notEqual(edited,config,`compose.cloudflare.yml no longer contains ${from}`);
@@ -165,8 +175,8 @@ COMPOSE_PROJECT_NAME=${id}
  assert.match(readFileSync(resolve(work,'prod-image.env'),'utf8'),new RegExp(images.B.split('@')[1]));
  const probe=()=>compose('exec','-T','-e','BACKUP_REHEARSAL_MODE=probe','dashboard','/app/backup-test','-test.run=^TestRehearsalHelper$').split('\n')[0];
  assert.equal(probe(),'B');
- const appId=compose('ps','-q','dashboard');
- const inspect=JSON.parse(docker('inspect',appId))[0];
+ const running=()=>JSON.parse(docker('inspect',compose('ps','-q','dashboard')))[0];
+ const inspect=running();
  assert.equal(inspect.HostConfig.ReadonlyRootfs,true);
  assert.ok(inspect.HostConfig.CapDrop.includes('ALL'));
  assert.equal(inspect.HostConfig.Memory,512*1024*1024);
@@ -182,8 +192,9 @@ COMPOSE_PROJECT_NAME=${id}
  assert.match(result.output,/Previous image .+ is running\. Pre-update database restored\./);
  compose('exec','-T','dashboard','test','-f','/data/rehearsal-c-served'); // C did overwrite the live data
  assert.equal(probe(),marker,'the rollback did not restore the data from before C');
+ assert.equal(running().Image,inspect.Image,'the rollback did not start image B again');
  assert.match(readFileSync(resolve(work,'prod-image.env'),'utf8'),new RegExp(images.B.split('@')[1]));
- console.log('broken C -> B: automatic rollback, pre-update data and digest intact');
+ console.log('broken C -> B: automatic rollback, image B running, pre-update data and digest intact');
  result=await update(images.C);
  assert.equal(result.code,0,result.output);
  assert.equal(probe(),marker);

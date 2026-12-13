@@ -13,7 +13,7 @@ import { dirname, resolve } from 'node:path';
 import { parse } from 'yaml';
 
 const { FAKE_DOCKER_LOG, FAKE_FOREIGN_FROM_CONFIG, FAKE_FOREIGN_VOLUME, FAKE_DRIVER_FAILS,
-  FAKE_RESTORES_NOTHING, FAKE_C_NEVER_SERVES, FAKE_WORKER_EXITS, FAKE_BRIDGE } = process.env;
+  FAKE_RESTORES_NOTHING, FAKE_C_NEVER_SERVES, FAKE_ROLLBACK_STARTS_A, FAKE_WORKER_EXITS, FAKE_BRIDGE } = process.env;
 const log = (entry) => appendFileSync(FAKE_DOCKER_LOG, JSON.stringify(entry) + '\n');
 const digest = (version) => `localhost:5003/dashboard@sha256:${version.toLowerCase().repeat(64)}`;
 const versionOf = (image) => image.at(-1).toUpperCase();
@@ -22,6 +22,7 @@ const live = `${data}/dashboard.db`;
 mkdirSync(data);
 const wrappers = {};
 let configCalls = 0;
+let running;
 
 const { execFileSync, spawnSync } = childProcess;
 // Git for Windows does not put its sh on PATH.
@@ -40,6 +41,7 @@ ${wrappers[versionOf(image)].replaceAll('/app/dashboard-real', 'true').replaceAl
   const { status, stderr, error } = spawnSync(sh, ['-c', program, 'dashboard', command],
     { encoding: 'utf8', env: { ...process.env, DATABASE: database, DATA: data } });
   if (error || stderr) throw error ?? new Error(stderr);
+  if (command === 'serve') running = image;
   return status === 0;
 }
 
@@ -79,7 +81,7 @@ function compose(args, env) {
     else throw new Error(`fake docker: unexpected compose option ${option}`);
   }
   const resolved = project(files, envFiles, env, flag);
-  log({ compose: args[0], project: resolved.name, args });
+  log({ compose: args[0], project: resolved.name, image: resolved.image, networks: resolved.config.networks, args });
   if (args[0] === 'config') {
     configCalls++;
     return JSON.stringify(render(resolved));
@@ -104,6 +106,7 @@ function docker(args, env) {
   if (args[0] === 'image') return JSON.stringify([{ RepoDigests: [digest(args[2].split(':').at(-1))] }]);
   if (args[0] === 'inspect') {
     return JSON.stringify([{
+      Image: `sha256:${running.split(':').at(-1)}`,
       HostConfig: { ReadonlyRootfs: true, CapDrop: ['ALL'], Memory: 512 * 1024 * 1024, PidsLimit: 128 },
       Config: { Env: [] },
     }]);
@@ -117,8 +120,8 @@ function driver(args) {
   const work = args.find((arg) => arg.endsWith(':/rehearsal')).slice(0, -':/rehearsal'.length);
   const image = args.at(-1);
   const state = resolve(work, 'prod-image.env');
-  const { name, image: previous } = project([resolve(work, 'compose.cloudflare.yml')], [resolve(work, '.env'), state], env);
-  log({ compose: 'update', project: name, args });
+  const { config, name, image: previous } = project([resolve(work, 'compose.cloudflare.yml')], [resolve(work, '.env'), state], env);
+  log({ compose: 'update', project: name, image: previous, networks: config.networks, args });
   if (FAKE_DRIVER_FAILS) return [1, 'Update failed: CalledProcessError'];
   for (const [, module] of readFileSync(resolve(work, 'update.py'), 'utf8').matchAll(/^from (\w+) import/gm)) {
     const ours = existsSync(resolve(import.meta.dirname, `${module}.py`));
@@ -136,15 +139,15 @@ function driver(args) {
     return [0, 'Production update succeeded: unknown version'];
   }
   if (!FAKE_RESTORES_NOTHING) copyFileSync(checkpoint, live);
-  dashboard(previous, 'serve');
+  dashboard(FAKE_ROLLBACK_STARTS_A ? digest('A') : previous, 'serve');
   writeFileSync(rejected, image);
   return [1, 'Production update to unknown version failed. Previous image unknown version is running. Pre-update database restored.\nUpdate failed: RuntimeError'];
 }
 
 // `wrangler d1 migrations apply`, then `wrangler dev`.
-function wrangler(args, { cwd }) {
+function wrangler(args, { cwd, env = process.env }) {
   if (!args[0].endsWith('wrangler.js')) throw new Error(`fake docker: unexpected script ${args[0]}`);
-  log({ wrangler: args[1], args, cwd });
+  log({ wrangler: args[1], args, cwd, variables: Object.keys(env), processEnvBindings: env.CLOUDFLARE_INCLUDE_PROCESS_ENV });
   return Object.assign(new EventEmitter(), { pid: 0, exitCode: FAKE_WORKER_EXITS ? 1 : null, kill: () => log({ stopped: true }) });
 }
 

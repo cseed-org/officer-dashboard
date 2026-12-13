@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { parse } from 'yaml';
 
 const script = new URL('./update-rehearsal.mjs', import.meta.url);
 const fake = new URL('./fake-docker.mjs', import.meta.url);
@@ -89,6 +90,13 @@ test('a rollback that restores nothing fails the rehearsal', (t) => {
   assert.equal(run.commands.at(-1), 'down');
 });
 
+test('a rollback that starts A while B is pinned fails the rehearsal', (t) => {
+  const run = rehearse(t, { FAKE_ROLLBACK_STARTS_A: '1' });
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, /the rollback did not start image B again/);
+  assert.equal(run.commands.at(-1), 'down');
+});
+
 test('the rollback check fails when C never touched the live data', (t) => {
   const run = rehearse(t, { FAKE_C_NEVER_SERVES: '1' });
   assert.notEqual(run.status, 0);
@@ -118,4 +126,37 @@ test('a backup Worker that never becomes ready stops the rehearsal before anythi
   assert.match(run.stderr, /The backup Worker did not become ready on 127\.0\.0\.1:8791/);
   assert.deepEqual(run.commands, []);
   assert.ok(!run.calls.some((call) => call.docker === 'build' || call.args?.includes('-d')));
+});
+
+test('the backup Worker gets nothing from the shell environment', (t) => {
+  const run = rehearse(t, {
+    CLOUDFLARE_INCLUDE_PROCESS_ENV: 'true', DISCORD_WEBHOOK_URL: 'https://discord.invalid/synthetic', SOME_OTHER_SETTING: '1',
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const calls = run.calls.filter((call) => call.wrangler);
+  assert.equal(calls.length, 2);
+  for (const { variables, processEnvBindings } of calls) {
+    assert.ok(variables.includes('PATH'));
+    assert.ok(!variables.includes('DISCORD_WEBHOOK_URL') && !variables.includes('SOME_OTHER_SETTING'));
+    assert.equal(processEnvBindings, 'false');
+  }
+});
+
+test('inherited deployment settings do not replace the rehearsal\'s own', (t) => {
+  const run = rehearse(t, {
+    DASHBOARD_IMAGE: 'ghcr.io/example/dashboard:prod', TUNNEL_NET: '10.250.89',
+    APP_URL: 'https://inherited.example.org', TUNNEL_TOKEN_FILE: '/inherited', COMPOSE_PROFILES: 'inherited',
+  });
+  assert.equal(run.status, 0, run.stderr);
+  for (const { image, networks } of run.compose) {
+    assert.match(image, /^localhost:5003\/dashboard@sha256:/);
+    assert.equal(networks.tunnel.ipam.config[0].subnet, '10.251.243.0/28', 'host and updater use the same settings');
+  }
+});
+
+test('the real rehearsal runs on pull requests that change what it is built from', () => {
+  const workflow = parse(readFileSync(new URL('../.github/workflows/update-rehearsal.yml', import.meta.url), 'utf8'));
+  for (const path of ['scripts/update*', 'scripts/hostlib.py', 'server/Dockerfile', 'server/cmd/dashboard-backup/**', 'server/deploy/**']) {
+    assert.ok(workflow.on.pull_request.paths.includes(path), path);
+  }
 });

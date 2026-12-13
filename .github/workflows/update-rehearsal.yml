@@ -11,6 +11,7 @@ on:
       - scripts/update*
       - scripts/hostlib.py
       - scripts/fake-docker.mjs
+      - server/Dockerfile
       - server/cmd/dashboard-backup/**
       - server/deploy/**
       - .github/workflows/update-rehearsal.yml
