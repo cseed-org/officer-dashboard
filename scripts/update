@@ -275,6 +275,9 @@ def main():
         try:
             compose('pull', 'dashboard', image=candidate)
             candidate_version = image_version(candidate)
+            # No marker means the last update is closed, so any checkpoint still in the data volume
+            # is a leftover. Remove it first: one found beside the marker is then always this update's.
+            backup_tool('cleanup')
             persist(marker, json.dumps({'previous': previous, 'candidate': candidate}) + '\n')
             stopped = True  # stop can partially succeed before reporting failure
             compose('stop', 'dashboard', 'backup')
