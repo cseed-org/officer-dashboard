@@ -153,15 +153,17 @@ success; these are temporary local working databases, not unencrypted remote bac
 The checkpoint is written as `.update-before.db.partial` and gets its final name,
 `.update-before.db`, only after it passes an integrity check, is confirmed to be a
 dashboard database and is on disk. `.update-before.json` records its checksum and the ID
-of the update it belongs to. Rollback checks all of this before it changes anything, and
-restores in one SQLite transaction: if it refuses or is interrupted, the live database
+of the update it belongs to. Rollback checks all of this before it changes anything, reads
+only the file the checksum covers, and restores in one SQLite transaction: if it refuses or is interrupted, the live database
 stays as it was. Files left by an earlier update are never reused: each update removes
 them before it stops the app.
 
 The installed image's `dashboard-backup` does this work. Version 1.0.0 and older do not
 make these checks, so on the first update from one of them the updater uses the approved
-image's `dashboard-backup` instead. It only copies and checks the old database. If neither
-image can do it safely, the update ends before anything is stopped.
+image's `dashboard-backup` instead. It only copies and checks the old database. A label on
+the image says whether its tool is safe, and the updater asks the tool itself before it
+relies on that. If neither image can do it safely, or an image cannot be checked, the
+update ends before anything is stopped.
 
 Discord receives success, rollback or rollback-failed status without credentials or
 subprocess logs. After successful rollback the rejected digest is recorded; the timer
@@ -503,13 +505,15 @@ is verified. Never delete the marker just to make another poll proceed.
    | What you find | What to do with the database |
    | --- | --- |
    | `phase` is `original-ready` | The original database is already back, and the previous version may have saved changes since. **Do not restore.** Use the previous image |
+   | `phase` is `rolling-back` | The update failed and the restore may not have finished. Run the rollback in step 4, then use the previous image, even if `prod-image.env` pins the candidate |
    | `prod-image.env` pins the candidate | The update was committed. **Do not restore.** Check the database and health, then keep the candidate |
-   | `phase` is `started` | Run the rollback in step 4, then use the previous image |
+   | `phase` is `candidate-started` | The candidate may have changed the live database. Run the rollback in step 4, then use the previous image |
+   | `phase` is `started` | The candidate never opened the live database. **Do not restore.** Use the previous image |
    | There is no `phase` | An updater from 1.0.0 or older wrote the marker. Follow [Markers from 1.0.0 and older](#markers-from-100-and-older) |
 
-4. **Restore**, only if step 3 says so. If the candidate had already started, the restore
-   discards whatever was saved in it since, so first copy `/data/dashboard.db` and its
-   `-wal` file somewhere safe. Then, from `server/deploy`, with the values from the marker:
+4. **Restore**, only if step 3 says so. The restore discards whatever was saved in the
+   candidate since it started, so first copy `/data/dashboard.db` and its `-wal` file
+   somewhere safe. Then, from `server/deploy`, with the values from the marker:
 
    ```sh
    DASHBOARD_IMAGE='<maintenance>' docker compose --env-file .env --env-file prod-image.env \
@@ -519,18 +523,21 @@ is verified. Never delete the marker just to make another poll proceed.
    It is safe to run again if it was interrupted. Once it has finished, running it again
    changes nothing. If it fails, its message says why:
 
-   - **There is no checkpoint.** The candidate starts only after the checkpoint is
-     complete, so the live database is still the original. Keep it. A leftover
-     `.update-before.db.partial` is an unfinished copy: never rename or restore it.
-   - **The checkpoint belongs to another update, is not the file this update saved, or
-     could not be verified.** Do not work around this. Copy `/data/dashboard.db` and its
-     `-wal` file somewhere safe, then restore the verified D1 ciphertext off-box.
+   - **There is an unexpected `-wal` or `-journal` file beside the checkpoint.** It is not
+     part of the saved copy. Move that one file out of `/data` and run the rollback again;
+     the checksum still protects the copy itself.
+   - **There is no checkpoint, it belongs to another update, it is not the file this update
+     saved, or it could not be verified.** The recovery has failed: the candidate may have
+     changed the live database, and the copy from before is not usable. Do not start the
+     previous version on it. With the copy you made above kept safe, restore the verified D1
+     ciphertext off-box.
 
 5. **Start** the chosen image's services, check health and data, and make sure
    `prod-image.env` pins that image.
 6. **Finish.** Only after recovery is verified, run the command from step 4 with
-   `cleanup` in place of `rollback --transaction '<transaction>'`, remove
-   `update-recovery-required.json`, then re-enable the timer.
+   `cleanup` in place of `rollback`, remove `update-recovery-required.json`, then re-enable
+   the timer. A leftover `.update-before.db.partial` is an unfinished copy: never rename or
+   restore it; `cleanup` removes it.
 
 A pre-swap sink outage that recovers normally is retried automatically; candidate
 migration/startup failures are rejected after successful rollback.
@@ -557,7 +564,8 @@ it can replace the database with an incomplete copy.
    ```
 
    Run step 4 above with that image and without `--transaction '<transaction>'`.
-4. Continue with step 5 above. Run `cleanup` from the same image.
+4. Continue with step 5 above. Run `cleanup` from the same image, also without
+   `--transaction '<transaction>'`.
 
 Complete the [live Free-plan CPU and usage rehearsal](../deployment.md#live-free-plan-rehearsal)
 before enabling unattended backups and updates.
