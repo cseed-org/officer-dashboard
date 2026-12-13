@@ -173,7 +173,8 @@ Run checks from the directory shown. Each command assumes you start there.
 | `web/` | Frontend build and types | `npm ci && npm run build && npm run check` |
 
 The contract checker builds its own Go server and seeds a temporary database.
-It requires the native Go and C compiler prerequisites.
+It requires the native Go and C compiler prerequisites. The server runs on the real clock, so a
+date the server compares with today must be computed from today, never written as a fixed date.
 
 ### Browser checks
 
