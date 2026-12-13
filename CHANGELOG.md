@@ -1,5 +1,37 @@
 # Changelog
 
+## [1.0.0](https://github.com/cseed-org/officer-dashboard/compare/v0.24.1...v1.0.0) (2026-12-13)
+
+
+### Features
+
+* a six-stop dashboard tour, once for everyone ([#256](https://github.com/cseed-org/officer-dashboard/issues/256)) ([69e5b61](https://github.com/cseed-org/officer-dashboard/commit/69e5b616b4152354aeac3ba82eef732e9368f89c))
+* **calendar:** headline month, pill view switch, thin scrollbars and Create → Event / Deadline ([#241](https://github.com/cseed-org/officer-dashboard/issues/241)) ([5728710](https://github.com/cseed-org/officer-dashboard/commit/572871030fa60142d6f7d6bb64e956f2bbc90823))
+* **design,finance:** the Tidy Design and Requests & Finance pages ([#251](https://github.com/cseed-org/officer-dashboard/issues/251)) ([0c80e3f](https://github.com/cseed-org/officer-dashboard/commit/0c80e3fe3dbe9d6855affc0e0bc77fafe3ff8336))
+* **events:** the Tidy Events page, event form and shared pieces ([#248](https://github.com/cseed-org/officer-dashboard/issues/248)) ([604fee5](https://github.com/cseed-org/officer-dashboard/commit/604fee5a77f1e965cf6301a5ded671306c407799))
+* **members:** Remove, Undo and Delete take rows in linked tables along ([#261](https://github.com/cseed-org/officer-dashboard/issues/261)) ([2de7947](https://github.com/cseed-org/officer-dashboard/commit/2de79472a2c59ee7ce3045fde580e5316483b4f6))
+* **members:** remove, undo, delete and mark potential alums ([#245](https://github.com/cseed-org/officer-dashboard/issues/245)) ([391d519](https://github.com/cseed-org/officer-dashboard/commit/391d5197d1658eecdc0538805a3750cf3173ab9b))
+* **members:** the Members page in Tidy, and a profile page for every person ([#253](https://github.com/cseed-org/officer-dashboard/issues/253)) ([fffb2d5](https://github.com/cseed-org/officer-dashboard/commit/fffb2d5a51f31a8ff572b4b9b6958597d783118b))
+* **people:** match event guests to members and attendees ([#244](https://github.com/cseed-org/officer-dashboard/issues/244)) ([d0140ff](https://github.com/cseed-org/officer-dashboard/commit/d0140ff40e41d6c9be18e85e9a55be002aeaee0a))
+* **people:** the Analytics tab ([#252](https://github.com/cseed-org/officer-dashboard/issues/252)) ([604a9f3](https://github.com/cseed-org/officer-dashboard/commit/604a9f3724e0c4ea1391883d7d615ced335212a9))
+* **settings:** club link icons and welcome pictures ([#255](https://github.com/cseed-org/officer-dashboard/issues/255)) ([2171cc5](https://github.com/cseed-org/officer-dashboard/commit/2171cc5493ead17dfc5e5c2e9da9ca070ce8110b))
+* **settings:** open Settings as a pop-up from a gear by your name ([#250](https://github.com/cseed-org/officer-dashboard/issues/250)) ([6fc16d8](https://github.com/cseed-org/officer-dashboard/commit/6fc16d8092d081757e132324d7519ea4ad6009d1))
+* **settings:** tint the club link icons in their brand colour ([#257](https://github.com/cseed-org/officer-dashboard/issues/257)) ([7f9e321](https://github.com/cseed-org/officer-dashboard/commit/7f9e321da0be34018ea6c3ac47e250f74356a1c6))
+* tidy Officers and External Contacts ([#249](https://github.com/cseed-org/officer-dashboard/issues/249)) ([dd31447](https://github.com/cseed-org/officer-dashboard/commit/dd314476982351881e3498bd345641fb32c38cf3))
+
+
+### Bug Fixes
+
+* **deps:** clear the Go, css-what and age 1.4 CI failures ([#242](https://github.com/cseed-org/officer-dashboard/issues/242)) ([efddd3e](https://github.com/cseed-org/officer-dashboard/commit/efddd3e537dd2a251032db81a1ab5c1f91129c88))
+* **home:** show whole tile titles on phones ([#258](https://github.com/cseed-org/officer-dashboard/issues/258)) ([973c72a](https://github.com/cseed-org/officer-dashboard/commit/973c72a20f204a5624a4081ef161dbc28069558e))
+* **settings:** Escape closes an open row menu; run the tour tests in CI ([#259](https://github.com/cseed-org/officer-dashboard/issues/259)) ([0999379](https://github.com/cseed-org/officer-dashboard/commit/099937911db7176a5f0aa3c543e68a0456c0196f))
+* small faults and phone layouts before 1.0.0 ([#254](https://github.com/cseed-org/officer-dashboard/issues/254)) ([5037c3b](https://github.com/cseed-org/officer-dashboard/commit/5037c3bfed24d1186edd44c8b5f2194e0945898c))
+
+
+### Documentation
+
+* say why 1.0.0 follows 0.24.1 ([#260](https://github.com/cseed-org/officer-dashboard/issues/260)) ([fe113bd](https://github.com/cseed-org/officer-dashboard/commit/fe113bd56537a6aba198efdff00eb5c9cbcd4a72))
+
 ## [0.24.1](https://github.com/cseed-org/officer-dashboard/compare/v0.24.0...v0.24.1) (2026-12-08)
 
 
