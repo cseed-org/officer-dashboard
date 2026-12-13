@@ -394,6 +394,90 @@ func copyDatabase(source, target string) error {
 	return integrity(target)
 }
 
+// partialSuffix marks a checkpoint that is still being written. Rollback never reads it, and
+// the next checkpoint or cleanup removes one that a crash left behind.
+const partialSuffix = ".partial"
+
+func checkpointPath() string { return filepath.Join(filepath.Dir(dbPath()), ".update-before.db") }
+
+// removeDatabase removes a closed temporary database and the files SQLite keeps beside it. A
+// journal or WAL left behind would be applied to the next database of the same name.
+func removeDatabase(path string) error {
+	for _, suffix := range []string{"", "-journal", "-wal", "-shm"} {
+		if err := os.Remove(path + suffix); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+// verifyCheckpoint accepts only a complete dashboard database. The integrity check alone is
+// not enough: an empty file passes it.
+func verifyCheckpoint(path string) error {
+	if err := integrity(path); err != nil {
+		return err
+	}
+	db, err := openDB(path, "ro")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	var migrations int
+	if err = db.QueryRow("SELECT count(*) FROM schema_migrations").Scan(&migrations); err != nil {
+		return err
+	}
+	if migrations == 0 {
+		return diagnostic("not a dashboard database")
+	}
+	return nil
+}
+
+// publishCheckpoint copies the stopped database to .update-before.db. That name only ever
+// holds a verified copy that is on disk, and an existing checkpoint is never replaced. Call
+// it with the backup lock held: the temporary name is fixed.
+func publishCheckpoint() error {
+	checkpoint, partial := checkpointPath(), checkpointPath()+partialSuffix
+	if _, err := os.Lstat(checkpoint); err == nil {
+		return diagnostic("a .update-before.db checkpoint already exists and was kept")
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	for _, path := range []string{checkpoint, partial} {
+		if err := removeDatabase(path); err != nil {
+			return err
+		}
+	}
+	defer removeDatabase(partial)
+	f, err := os.OpenFile(partial, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	f.Close()
+	if err = copyDatabase(dbPath(), partial); err != nil {
+		return err
+	}
+	if err = verifyCheckpoint(partial); err != nil {
+		return diagnostic("the live database could not be copied as a complete dashboard database")
+	}
+	if err = syncPath(partial); err != nil {
+		return err
+	}
+	// A hard link publishes the verified inode atomically without replacing a destination.
+	if err = os.Link(partial, checkpoint); err != nil {
+		return err
+	}
+	return syncPath(filepath.Dir(checkpoint))
+}
+
+func syncPath(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return f.Sync()
+}
+
 type cancelReader struct{ io.Reader }
 
 func (r cancelReader) Read(p []byte) (int, error) {
@@ -1103,26 +1187,31 @@ func run(args []string) error {
 			return diagnostic("no committed SQLite snapshot")
 		})
 	case "checkpoint":
-		checkpoint := filepath.Join(filepath.Dir(dbPath()), ".update-before.db")
-		guard, err := os.OpenFile(checkpoint, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if err != nil {
-			return err
-		}
-		guard.Close()
-		if err := copyDatabase(dbPath(), checkpoint); err != nil {
-			return err
-		}
-		return copyDatabase(dbPath(), filepath.Join(filepath.Dir(dbPath()), ".migration-check.db"))
+		return locked(func() error {
+			if err := publishCheckpoint(); err != nil {
+				return err
+			}
+			return copyDatabase(dbPath(), filepath.Join(filepath.Dir(dbPath()), ".migration-check.db"))
+		})
 	case "rollback":
+		// Nothing live may change until the checkpoint is known to be usable.
+		if _, err := os.Stat(checkpointPath()); os.IsNotExist(err) {
+			return diagnostic("there is no .update-before.db checkpoint; the live database was not touched")
+		} else if err != nil {
+			return err
+		}
+		if err := verifyCheckpoint(checkpointPath()); err != nil {
+			return diagnostic(".update-before.db could not be verified as a complete dashboard database; the live database was not touched")
+		}
 		for _, suffix := range []string{"-wal", "-shm"} {
 			if err := os.Remove(dbPath() + suffix); err != nil && !os.IsNotExist(err) {
 				return err
 			}
 		}
-		return copyDatabase(filepath.Join(filepath.Dir(dbPath()), ".update-before.db"), dbPath())
+		return copyDatabase(checkpointPath(), dbPath())
 	case "cleanup":
-		for _, name := range []string{".update-before.db", ".migration-check.db", ".migration-check.db-wal", ".migration-check.db-shm"} {
-			if err := os.Remove(filepath.Join(filepath.Dir(dbPath()), name)); err != nil && !os.IsNotExist(err) {
+		for _, path := range []string{checkpointPath(), checkpointPath() + partialSuffix, filepath.Join(filepath.Dir(dbPath()), ".migration-check.db")} {
+			if err := removeDatabase(path); err != nil {
 				return err
 			}
 		}

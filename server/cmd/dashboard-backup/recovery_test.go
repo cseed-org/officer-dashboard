@@ -109,7 +109,7 @@ func TestRelativeDatabasePathsAndCheckpointPreservation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec("CREATE TABLE proof(value); INSERT INTO proof VALUES('before')"); err != nil {
+	if _, err = db.Exec("CREATE TABLE schema_migrations(name TEXT, applied_at INTEGER); INSERT INTO schema_migrations VALUES('0001_test.sql', 1); CREATE TABLE proof(value); INSERT INTO proof VALUES('before')"); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()

@@ -154,7 +154,7 @@ func TestStoppedCheckpointRestoresPreMigrationDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec("CREATE TABLE records(value TEXT); INSERT INTO records VALUES('before')"); err != nil {
+	if _, err = db.Exec("CREATE TABLE schema_migrations(name TEXT, applied_at INTEGER); INSERT INTO schema_migrations VALUES('0001_test.sql', 1); CREATE TABLE records(value TEXT); INSERT INTO records VALUES('before')"); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
