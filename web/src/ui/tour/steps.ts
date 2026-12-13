@@ -46,7 +46,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     id: 'people',
     path: '/members',
     title: 'People',
-    text: () => 'Board/Officers, Members, Analytics and External Contacts live under People. Search members here and open one to see their profile.',
+    text: () => 'Board/Officers, Members and External Contacts live under People. Search members here and open one to see their profile.',
     targets: ['.tools-search:has(#member-search)'],
   },
   {

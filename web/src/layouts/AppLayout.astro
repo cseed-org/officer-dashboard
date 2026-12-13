@@ -42,12 +42,12 @@ const NAV: NavItem[] = [
   { key: 'calendar', label: 'Calendar', href: '/calendar', icon: 'calendarDays' },
   { key: 'finance', label: 'Requests & Finance', href: '/finance', icon: 'wallet' },
   { key: 'design', label: 'Design', href: '/design', icon: 'inbox' },
+  { key: 'analytics', label: 'Analytics', href: '/analytics', icon: 'chart' },
 ];
-/** The collapsible People folder, directly under Design. */
+/** The collapsible People folder, directly under Analytics. */
 const PEOPLE: NavItem[] = [
   { key: 'officers', label: 'Board/Officers', href: '/officers', icon: 'badge' },
   { key: 'members', label: 'Members', href: '/members', icon: 'users' },
-  { key: 'analytics', label: 'Analytics', href: '/analytics', icon: 'chart' },
   { key: 'contacts', label: 'External Contacts', href: '/contacts', icon: 'contact' },
 ];
 const peopleCurrent = PEOPLE.find((n) => n.key === page);

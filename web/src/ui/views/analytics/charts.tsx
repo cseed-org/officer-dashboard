@@ -1,5 +1,5 @@
 /**
- * The charts of People > Analytics, drawn by hand like the others (components/charts.tsx). Every
+ * The charts of Analytics, drawn by hand like the others (components/charts.tsx). Every
  * mark is a link to the people it counts, with one Tab stop for a chart and the arrow keys between
  * its marks; the same words show in a tooltip on hover and focus. A table with the same numbers
  * folds out under each.

@@ -1189,8 +1189,8 @@ Cloudflare references: [D1 query API](https://developers.cloudflare.com/api/reso
 
 ### People analytics
 
-`GET /api/analytics/attendance`, `/growth` and `/events` each answer one part of People →
-Analytics, and `/people` lists who is behind a number. Every officer may read them; they are
+`GET /api/analytics/attendance`, `/growth` and `/events` each answer one part of the
+Analytics page, and `/people` lists who is behind a number. Every officer may read them; they are
 read-only and not MCP tools. `months=3` is the period: the last 1 to 24 months up to and with
 today, 3 by default. `officers=out` leaves out the people with an active officer account. The
 definitions live in `internal/analytics`, which works on what a few whole-set queries read;

@@ -3,7 +3,7 @@ import { devLoginSkipTour, watchErrors } from './helpers';
 import { maya, profiles } from './person-fixture';
 
 /**
- * People > Analytics. The arithmetic is tested in Go (TestAnalytics…, counted by hand); here the
+ * Analytics. The arithmetic is tested in Go (TestAnalytics…, counted by hand); here the
  * page gets made-up answers, so that each figure on it is known. The last test uses the real API.
  */
 const share = (n: number, of: number) => ({ n, of, rate: of < 10 ? null : n / of });

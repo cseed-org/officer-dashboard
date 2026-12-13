@@ -1,5 +1,5 @@
 /**
- * People > Analytics: attendance and retention, growth, and events, over the last months. The
+ * Analytics: attendance and retention, growth, and events, over the last months. The
  * definitions are the server's (docs/api.md, People analytics). The part, the period, the officers
  * switch and the open list are all in the address. Every number is a link to its people.
  */

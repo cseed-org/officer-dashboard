@@ -783,7 +783,7 @@ html[data-people='closed'] .nav-folder:not([data-current]):not([data-state]) .na
 /* The current page's folder shows it as current even when collapsed. */
 .nav-folder[data-current] > .nav-folder-toggle {font-weight:600;}
 
-/* Icons-only rail: the folder stays inline. People is one icon; its four pages stack under it as a
+/* Icons-only rail: the folder stays inline. People is one icon; its three pages stack under it as a
    grouped, centred column of icons (labels hidden, tooltips from the title attribute). */
 @media (min-width:768px) {
   html[data-sidebar='rail'] .nav-chevron {display:none;}
