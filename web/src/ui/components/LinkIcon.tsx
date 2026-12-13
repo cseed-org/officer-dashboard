@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import type { ClubLinkName, LinkIconName } from '../../core/constants';
-import { hasDarkIcon, isBrandIcon, isLinkIcon, uploadedIconUrl } from '../../lib/linkIcons';
+import { hasDarkIcon, isBrandIcon, isLinkIcon, needsPlate, uploadedIconUrl } from '../../lib/linkIcons';
 import './link-icon.css';
 
 /**
@@ -21,10 +21,10 @@ export function LinkIcon({ link, icon = '', children }: { link: ClubLinkName; ic
 export function BuiltInIcon({ name }: { name: LinkIconName }) {
   const file = `/link-icons/${name}.svg`;
   if (!isBrandIcon(name)) return <span class="link-icon link-icon--drawn" aria-hidden="true" style={{ '--icon': `url("${file}")` }} data-link-icon={name} />;
-  if (!hasDarkIcon(name)) return <img class="link-icon link-icon--brand" src={file} alt="" width={18} height={18} data-link-icon={name} />;
+  if (!hasDarkIcon(name)) return <img class={`link-icon${needsPlate(name) ? ' link-icon--plate' : ''}`} src={file} alt="" width={18} height={18} data-link-icon={name} />;
   // Both are in the page and link-icon.css shows the theme's own; a lazy image that isn't shown is never fetched.
   return (
-    <span class="link-icon link-icon--brand link-icon--themed" data-link-icon={name}>
+    <span class="link-icon link-icon--themed" data-link-icon={name}>
       <img src={file} alt="" width={18} height={18} loading="lazy" data-icon-for="light" />
       <img src={`/link-icons/${name}-dark.svg`} alt="" width={18} height={18} loading="lazy" data-icon-for="dark" />
     </span>

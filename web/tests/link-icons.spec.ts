@@ -63,6 +63,9 @@ test.describe('in Settings and on Home', () => {
   test.afterEach(async ({ page }) => clear(page));
 
   test('an icon is found by typing, picked with the keyboard, saved, and shows on Home', async ({ page }) => {
+    const { location, clubTimezone, websiteUrl, notionUrl, driveUrl } = await (await page.request.get('/api/club/settings')).json();
+    const drive = (url: string) => page.request.put('/api/club/settings', { data: { location, clubTimezone, websiteUrl, notionUrl, driveUrl: url } });
+    expect((await drive('https://drive.example/files')).ok()).toBe(true);
     await page.goto('/');
     // As it has always been: the sapling and two letters.
     await expect(card(page).locator('.link-chip').first().locator('.sapling')).toBeVisible();
@@ -93,6 +96,7 @@ test.describe('in Settings and on Home', () => {
     // Home under the pop-up shows it without a reload.
     await expect(card(page).locator('[data-link-icon="google-drive"]')).toBeVisible();
     await expect(card(page).locator('.link-chip').nth(1)).toHaveText('N');
+    await drive(driveUrl);
   });
 
   test('a brand icon is its own logo in the list, on the button and on Home, in light and dark', async ({ page }) => {
@@ -121,11 +125,62 @@ test.describe('in Settings and on Home', () => {
         else await expect.poll(() => shown(icon), `${n}, ${theme}`).toEqual([`/link-icons/${n}${theme === 'dark' && hasDarkIcon(n) ? '-dark' : ''}.svg`]);
       }
     }
-    // A link with no address is grey, as its words are.
-    expect((await put({ driveUrl: '' })).ok()).toBe(true);
+    // A link with no address has the plain link icon, in its words' grey: a brand's logo is never recoloured.
+    expect((await put({ driveUrl: '', driveIcon: 'google-sheets' })).ok()).toBe(true);
     await page.goto('/');
-    await expect(card(page).locator('.link-unset [data-link-icon="google-sheets"]')).toHaveCSS('filter', 'grayscale(1)');
+    const unset = card(page).locator('.link-unset', { hasText: 'Google Drive' });
+    await expect(unset.locator('[data-link-icon]')).toHaveAttribute('data-link-icon', 'link');
+    await expect(card(page).locator('[data-link-icon="google-sheets"]')).toHaveCount(0);
     await put({ driveUrl });
+  });
+
+  test('every logo stands out in the dark theme: at least half of it has 3:1, on the list and under the pointer', async ({ page }, info) => {
+    test.skip(info.project.name !== 'desktop', 'colours are the same at every size');
+    await page.addInitScript(() => localStorage.setItem('cseed-theme', 'dark'));
+    await page.goto('/');
+    await openSettings(page, 'club-links');
+    await button(page, 'drive').click();
+    for (const n of LINK_ICONS.filter(isBrandIcon)) {
+      const icon = pop(page).locator(`[data-link-icon="${n}"]`);
+      await icon.scrollIntoViewIfNeeded();
+      const share = await icon.evaluate(async (el) => {
+        const img = (el instanceof HTMLImageElement ? el : [...el.querySelectorAll('img')].find((i) => i.getClientRects().length))!;
+        await img.decode();
+        const canvas = Object.assign(document.createElement('canvas'), { width: 72, height: 72 });
+        const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+        const pixels = () => ctx.getImageData(0, 0, 72, 72).data;
+        const light = (d: ArrayLike<number>, i = 0) => [0.2126, 0.7152, 0.0722].reduce((sum, w, k) => {
+          const v = d[i + k]! / 255;
+          return sum + w * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+        }, 0);
+        const colour = (css: string) => {
+          ctx.clearRect(0, 0, 72, 72);
+          ctx.fillStyle = css;
+          ctx.fillRect(0, 0, 72, 72);
+          return pixels().slice(0, 4);
+        };
+        const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        const root = getComputedStyle(document.documentElement);
+        const plate = colour(getComputedStyle(img).backgroundColor);
+        return ['--surface', '--hover'].map((name) => {
+          const under = light(colour(root.getPropertyValue(name)));
+          // On a plate, the plate has to stand out from the page, and the logo from the plate.
+          if (plate[3] && ratio(light(plate), under) < 3) return 0;
+          const behind = plate[3] ? light(plate) : under;
+          ctx.clearRect(0, 0, 72, 72);
+          ctx.drawImage(img, 0, 0, 72, 72);
+          const d = pixels();
+          let drawn = 0, clear = 0;
+          for (let i = 0; i < d.length; i += 4) {
+            if (d[i + 3]! < 200) continue;
+            drawn++;
+            if (ratio(light(d, i), behind) >= 3) clear++;
+          }
+          return clear / drawn;
+        });
+      });
+      for (const s of share) expect(s, `${n}: share of the logo with 3:1 on the card and under the pointer (${share.map((x) => x.toFixed(2))})`).toBeGreaterThanOrEqual(0.5);
+    }
   });
 
   test('a picture of your own: a wrong file is said, a failed save keeps it, and the next one works', async ({ page }) => {

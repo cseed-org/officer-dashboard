@@ -38,6 +38,9 @@ export const isBrandIcon = (name: LinkIconName) => !PLAIN.includes(name);
 /** The black logos: each has a second file, `<name>-dark.svg`, for the dark theme. */
 const WITH_DARK: readonly LinkIconName[] = ['notion', 'github'];
 export const hasDarkIcon = (name: LinkIconName) => WITH_DARK.includes(name);
+/** The logos of one deep blue: too dark for the dark theme (under 3:1), so they stand on a white plate there. */
+const ON_PLATE: readonly LinkIconName[] = ['linkedin', 'dropbox', 'discord'];
+export const needsPlate = (name: LinkIconName) => ON_PLATE.includes(name);
 
 export const linkIconLabel = (name: LinkIconName) => NAMES[name][0];
 export const isLinkIcon = (icon: string): icon is LinkIconName => (LINK_ICONS as readonly string[]).includes(icon);
