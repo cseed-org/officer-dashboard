@@ -134,8 +134,9 @@ node scripts/release-package.mjs build --ref HEAD --out /tmp/package --snapshot
 
 ## How the number is chosen
 
-Nobody types a version number. Release-please reads the commit titles merged
-since the last release and proposes the next one in the release PR:
+Nobody types a version number; [1.0.0](#why-100-follows-0241) is the exception.
+Release-please reads the commit titles merged since the last release and proposes
+the next one in the release PR:
 
 | Merged since the last release | Next number |
 | --- | --- |
@@ -202,6 +203,25 @@ and GitHub Releases trigger CI; the default `GITHUB_TOKEN` would suppress those 
 Missing App secrets fail explicitly. Repository settings, secrets, rulesets and
 the protected `production` environment require maintainer setup; workflows do not
 create them.
+
+### Why 1.0.0 follows 0.24.1
+
+The maintainers chose `1.0.0`; the commits since `0.24.1` would have made it
+`0.25.0`. One commit on `main` carries this footer at the end of its message:
+
+```text
+Release-As: 1.0.0
+```
+
+Release-please reads the footer only while that commit is newer than the last
+release. Once `v1.0.0` is out, the table above decides again: the next `fix` makes
+`1.0.1` and the next `feat` makes `1.1.0`. There is nothing to remove afterwards,
+which is why this is a footer and not a `release-as` key in
+`release-please-config.json`: that key would force the same number on every later
+release until someone deleted it.
+
+The footer doesn't open a release PR on its own. The gate still needs a `feat`,
+`fix`, `perf` or `deps` commit since the last release.
 
 ## One-time release App setup
 
