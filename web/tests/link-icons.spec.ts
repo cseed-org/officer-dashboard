@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { LINK_ICONS } from '../src/core/constants';
-import { findLinkIcons, linkIconColors } from '../src/lib/linkIcons';
+import { findLinkIcons, hasDarkIcon, isBrandIcon } from '../src/lib/linkIcons';
 import { pictureProblem } from '../src/lib/pictures';
 import { devLoginSkipTour, THEMES } from './helpers';
 import { picture } from './picture-files';
@@ -13,16 +13,6 @@ const pop = (page: Page) => page.locator('[data-icon-picker-pop]');
 const save = (page: Page) => settingsDialog(page).locator('[data-settings-bar]').getByRole('button', { name: 'Save' });
 const card = (page: Page) => page.locator('li[data-widget="links"]');
 const PLAIN = ['link', 'website', 'folder', 'document', 'form', 'calendar', 'event', 'people', 'video'];
-const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-const css = (hex: string) => `rgb(${rgb(hex).join(', ')})`;
-/** WCAG contrast of two #rrggbb colours. */
-const contrast = (a: string, b: string) => {
-  const [x, y] = [a, b].map((hex) => {
-    const [r, g, bl] = rgb(hex).map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
-    return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl! + 0.05;
-  }) as [number, number];
-  return Math.max(x, y) / Math.min(x, y);
-};
 const clear = async (page: Page) => {
   const { location, clubTimezone } = await (await page.request.get('/api/club/settings')).json();
   expect((await page.request.put('/api/club/settings', { data: { location, clubTimezone, websiteIcon: '', notionIcon: '', driveIcon: '' } })).ok()).toBe(true);
@@ -30,27 +20,22 @@ const clear = async (page: Page) => {
 
 test.describe('without a browser', () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'unit tests run once'));
-  test('every built-in icon has a file, and no file is left over', () => {
-    const dir = existsSync('public/link-icons') ? 'public/link-icons' : 'web/public/link-icons';
-    expect(readdirSync(dir).filter((f) => f.endsWith('.svg')).sort()).toEqual(LINK_ICONS.map((n) => `${n}.svg`).sort());
-    for (const n of LINK_ICONS) expect(readFileSync(`${dir}/${n}.svg`, 'utf8'), n).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 \d+ \d+"[^>]*>(<path [^>]*\/>)+<\/svg>\r?\n$/);
-  });
-  test('every icon has 3:1 in light and dark, on the card and under the pointer', () => {
-    const dir = existsSync('src/styles') ? 'src/styles' : 'web/src/styles';
-    const tokens = readFileSync(`${dir}/tokens.css`, 'utf8');
-    const blocks = { light: /^:root \{([^}]*)\}/m, dark: /^:root\[data-theme="dark"\] \{([^}]*)\}/m };
-    for (const theme of THEMES) {
-      const token = (name: string) => tokens.match(blocks[theme])![1]!.match(new RegExp(`--${name}: (#[0-9a-f]{6});`))![1]!;
-      for (const n of LINK_ICONS) for (const under of ['surface', 'hover']) {
-        expect(contrast(linkIconColors(n)[theme] ?? token('text'), token(under)), `${n} on --${under}, ${theme}`).toBeGreaterThanOrEqual(3);
-      }
+  const dir = existsSync('public/link-icons') ? 'public/link-icons' : 'web/public/link-icons';
+  test('every built-in icon has a file, the black logos a second one, and no file is left over', () => {
+    const files = LINK_ICONS.flatMap((n) => [`${n}.svg`, ...(hasDarkIcon(n) ? [`${n}-dark.svg`] : [])]);
+    expect(readdirSync(dir).filter((f) => f.endsWith('.svg')).sort()).toEqual(files.sort());
+    expect(LINK_ICONS.filter(hasDarkIcon)).toEqual(['notion', 'github']);
+    expect(LINK_ICONS.filter((n) => !isBrandIcon(n))).toEqual(PLAIN);
+    for (const f of files) {
+      const svg = readFileSync(`${dir}/${f}`, 'utf8');
+      expect(svg, f).toMatch(/^<svg [^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"[^>]*>[\s\S]+<\/svg>\r?\n$/);
+      // Drawings only: nothing that runs, and nothing fetched from elsewhere.
+      expect(svg, f).not.toMatch(/<script|<foreignObject|<image|\son\w+=|href="(?!#)|url\((?!#)/i);
     }
   });
-  test('brand icons have a colour, plain ones the text’s, and the Google files four different ones', () => {
-    expect(LINK_ICONS.filter((n) => !linkIconColors(n).light)).toEqual(PLAIN);
-    expect(LINK_ICONS.filter((n) => !linkIconColors(n).dark && !PLAIN.includes(n))).toEqual(['notion', 'github']);
-    const files = ['google-docs', 'google-sheets', 'google-slides', 'google-forms'] as const;
-    for (const theme of THEMES) expect(new Set(files.map((n) => linkIconColors(n)[theme])).size, theme).toBe(4);
+  test('the licence file says where every logo comes from', () => {
+    const text = readFileSync(`${dir}/LICENSES.txt`, 'utf8');
+    for (const n of LINK_ICONS) expect(text, n).toMatch(new RegExp(`(^|[\\s,])${n}([\\s,]|$)`, 'm'));
   });
   test('the search finds an icon by its name or another word for it', () => {
     expect(findLinkIcons('')).toEqual([...LINK_ICONS]);
@@ -110,28 +95,36 @@ test.describe('in Settings and on Home', () => {
     await expect(card(page).locator('.link-chip').nth(1)).toHaveText('N');
   });
 
-  test('a brand icon has its colour in the list, on the button and on Home, in light and dark', async ({ page }) => {
+  test('a brand icon is its own logo in the list, on the button and on Home, in light and dark', async ({ page }) => {
     const { location, clubTimezone, websiteUrl, notionUrl, driveUrl } = await (await page.request.get('/api/club/settings')).json();
     const keep = { location, clubTimezone, websiteUrl, notionUrl };
     const put = (data: object) => page.request.put('/api/club/settings', { data: { ...keep, ...data } });
     expect((await put({ driveUrl: 'https://drive.example/sheets', driveIcon: 'google-sheets', websiteIcon: 'calendar' })).ok()).toBe(true);
-    const color = (theme: 'light' | 'dark', n: (typeof LINK_ICONS)[number], text: string) => { const c = linkIconColors(n)[theme]; return c ? css(c) : text; };
-    const text = { light: css('#202320'), dark: css('#eeefeb') };
+    const text = { light: 'rgb(32, 35, 32)', dark: 'rgb(238, 239, 235)' };
+    /** The files an icon shows: one, and it has loaded. */
+    const shown = (icon: Locator) => icon.evaluate((el) => (el instanceof HTMLImageElement ? [el] : [...el.querySelectorAll('img')]).filter((i) => i.getClientRects().length && i.naturalWidth).map((i) => new URL(i.src).pathname));
     for (const theme of THEMES) {
       await page.goto('/');
       await page.evaluate((t) => localStorage.setItem('cseed-theme', t), theme);
       await page.goto('/');
-      await expect(card(page).locator('[data-link-icon="google-sheets"]')).toHaveCSS('background-color', color(theme, 'google-sheets', text[theme]));
+      const sheets = card(page).locator('[data-link-icon="google-sheets"]');
+      await expect.poll(() => shown(sheets)).toEqual(['/link-icons/google-sheets.svg']);
+      await expect(sheets).toHaveCSS('filter', 'none');
       await expect(card(page).locator('[data-link-icon="calendar"]')).toHaveCSS('background-color', text[theme]);
       await openSettings(page, 'club-links');
-      await expect(button(page, 'drive').locator('[data-link-icon]')).toHaveCSS('background-color', color(theme, 'google-sheets', text[theme]));
+      await expect.poll(() => shown(button(page, 'drive').locator('[data-link-icon]'))).toEqual(['/link-icons/google-sheets.svg']);
       await button(page, 'drive').click();
-      for (const n of LINK_ICONS) await expect(pop(page).locator(`[data-link-icon="${n}"]`), `${n}, ${theme}`).toHaveCSS('background-color', color(theme, n, text[theme]));
+      for (const n of LINK_ICONS) {
+        const icon = pop(page).locator(`[data-link-icon="${n}"]`);
+        await icon.scrollIntoViewIfNeeded();
+        if (PLAIN.includes(n)) await expect(icon, `${n}, ${theme}`).toHaveCSS('background-color', text[theme]);
+        else await expect.poll(() => shown(icon), `${n}, ${theme}`).toEqual([`/link-icons/${n}${theme === 'dark' && hasDarkIcon(n) ? '-dark' : ''}.svg`]);
+      }
     }
-    // A link with no address is grey, as it was.
+    // A link with no address is grey, as its words are.
     expect((await put({ driveUrl: '' })).ok()).toBe(true);
     await page.goto('/');
-    await expect(card(page).locator('.link-unset [data-link-icon="google-sheets"]')).toHaveCSS('background-color', css('#a8aea5'));
+    await expect(card(page).locator('.link-unset [data-link-icon="google-sheets"]')).toHaveCSS('filter', 'grayscale(1)');
     await put({ driveUrl });
   });
 
@@ -170,7 +163,8 @@ test.describe('in Settings and on Home', () => {
     await page.goto('/');
     const shown = card(page).locator('img[data-link-icon="upload"]');
     await expect(shown).toBeVisible();
-    expect(await shown.evaluate((i: HTMLImageElement) => [i.naturalWidth, i.naturalHeight])).toEqual([128, 64]);
+    // decode() waits for the picture, and fails if it never comes.
+    expect(await shown.evaluate(async (i: HTMLImageElement) => { await i.decode(); return [i.naturalWidth, i.naturalHeight]; })).toEqual([128, 64]);
 
     // Back to how it was.
     await openSettings(page, 'club-links');

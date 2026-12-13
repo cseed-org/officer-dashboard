@@ -1,13 +1,18 @@
-/* The icon of a club link (LinkIcon.tsx). A drawn one is a mask over its brand's colour for the
-   theme (linkIconColors), or over the text's colour when it has none. */
+/* The icon of a club link (LinkIcon.tsx): a picture of the club's own, a brand's logo as it is, or a
+   plain icon, which is a mask over the text's colour. */
 .link-icon {display:block;flex:none;width:18px;height:18px;object-fit:contain;}
-.link-icon--drawn {--icon-color:var(--icon-light);background:var(--icon-color, currentColor);-webkit-mask:var(--icon) center / contain no-repeat;mask:var(--icon) center / contain no-repeat;}
-:where(:root[data-theme="dark"]) .link-icon--drawn {--icon-color:var(--icon-dark);}
+.link-icon--drawn {background:currentColor;-webkit-mask:var(--icon) center / contain no-repeat;mask:var(--icon) center / contain no-repeat;}
+/* The black logos have a light one for the dark theme. */
+.link-icon--themed > img {display:block;width:100%;height:100%;object-fit:contain;}
+.link-icon--themed > [data-icon-for="dark"] {display:none;}
+:root[data-theme="dark"] .link-icon--themed > [data-icon-for="light"] {display:none;}
+:root[data-theme="dark"] .link-icon--themed > [data-icon-for="dark"] {display:block;}
 @media (prefers-color-scheme: dark) {
-  :where(:root[data-theme="system"]) .link-icon--drawn {--icon-color:var(--icon-dark);}
+  :root[data-theme="system"] .link-icon--themed > [data-icon-for="light"] {display:none;}
+  :root[data-theme="system"] .link-icon--themed > [data-icon-for="dark"] {display:block;}
 }
 /* A link with no address yet stays grey, as its words are. */
-.link-unset .link-icon--drawn {--icon-color:initial;}
+.link-unset .link-icon--brand {filter:grayscale(1);opacity:.55;}
 @media (forced-colors: active) {
   .link-icon--drawn {forced-color-adjust:none;background:CanvasText;}
 }
