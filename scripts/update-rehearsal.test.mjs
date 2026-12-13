@@ -1,0 +1,82 @@
+// Runs scripts/update-rehearsal.mjs against fake-docker.mjs. No Docker daemon is contacted.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+
+const script = new URL('./update-rehearsal.mjs', import.meta.url);
+const fake = new URL('./fake-docker.mjs', import.meta.url);
+
+function rehearse(t, env = {}) {
+  const scratch = mkdtempSync(join(process.env.PANE_SCRATCH_DIR ?? tmpdir(), 'update-rehearsal-test-'));
+  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const log = join(scratch, 'docker.log');
+  const inherited = { ...process.env };
+  delete inherited.COMPOSE_PROJECT_NAME;
+  const { status, stdout, stderr } = spawnSync(process.execPath, ['--import', fake.href, script.pathname.replace(/^\/(?=[A-Z]:)/, '')], {
+    encoding: 'utf8', env: { ...inherited, PANE_SCRATCH_DIR: scratch, FAKE_DOCKER_LOG: log, ...env },
+  });
+  const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [];
+  const compose = calls.filter((call) => call.compose);
+  return { status, stdout, stderr, calls, compose, commands: compose.map((call) => call.compose) };
+}
+
+function assertIsolated({ compose, stderr }) {
+  assert.ok(compose.length, stderr);
+  const projects = [...new Set(compose.map((call) => call.project))];
+  assert.equal(projects.length, 1, `one project, not ${projects}`);
+  assert.match(projects[0], /^p3-rehearsal-\d+$/);
+}
+
+test('every Compose call, the updater and the teardown use the rehearsal project', (t) => {
+  const run = rehearse(t);
+  assertIsolated(run);
+  assert.equal(run.commands[0], 'config', 'the project is verified before anything is started');
+  assert.ok(run.commands.includes('update'));
+  assert.deepEqual(run.compose.at(-1).args, ['down', '-v']);
+});
+
+test('an inherited COMPOSE_PROJECT_NAME does not redirect the rehearsal', (t) => {
+  const run = rehearse(t, { COMPOSE_PROJECT_NAME: 'officer-dashboard' });
+  assertIsolated(run);
+  assert.equal(run.commands.at(-1), 'down');
+});
+
+test('a rehearsal that fails part-way removes only its own project', (t) => {
+  const run = rehearse(t, { FAKE_DRIVER_FAILS: '1' });
+  assert.notEqual(run.status, 0);
+  assertIsolated(run);
+  assert.equal(run.commands.at(-1), 'down');
+});
+
+test('nothing is started or removed when Compose resolves another project', (t) => {
+  const run = rehearse(t, { FAKE_FOREIGN_FROM_CONFIG: '1' });
+  assert.notEqual(run.status, 0);
+  assert.deepEqual([...new Set(run.commands)], ['config']);
+});
+
+test('nothing is started or removed when a volume belongs to another project', (t) => {
+  const run = rehearse(t, { FAKE_FOREIGN_VOLUME: '1' });
+  assert.notEqual(run.status, 0);
+  assert.deepEqual([...new Set(run.commands)], ['config']);
+});
+
+test('the teardown is refused when the project is no longer the rehearsal\'s own', (t) => {
+  const run = rehearse(t, { FAKE_FOREIGN_FROM_CONFIG: '2' });
+  assert.notEqual(run.status, 0);
+  assert.ok(run.commands.includes('update'), run.stderr);
+  assert.ok(!run.commands.includes('down'));
+  assert.match(run.stderr, /Teardown of p3-rehearsal-\d+ did not finish/);
+});
+
+test('the rehearsal passes with the updater in this checkout', (t) => {
+  const run = rehearse(t);
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /rejected C is skipped on subsequent polls/);
+  // The fake answers the rejected update with this text; keep it the updater's own.
+  const updater = readFileSync(new URL('./update', import.meta.url), 'utf8');
+  assert.match(updater, /failed\. Previous image \{image_version\(previous\)\} is running\. \{database\}/);
+  assert.match(updater, /'Pre-update database restored\.'/);
+});
