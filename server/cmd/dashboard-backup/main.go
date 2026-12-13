@@ -400,6 +400,78 @@ const partialSuffix = ".partial"
 
 func checkpointPath() string { return filepath.Join(filepath.Dir(dbPath()), ".update-before.db") }
 
+// checkpointRecord says which update .update-before.db belongs to and what its bytes are, so
+// the file of an earlier update is never taken for this one's.
+type checkpointRecord struct {
+	Transaction string `json:"transaction"`
+	SHA256      string `json:"sha256"`
+}
+
+func checkpointRecordPath() string {
+	return filepath.Join(filepath.Dir(dbPath()), ".update-before.json")
+}
+
+func writeCheckpointRecord(record checkpointRecord) error {
+	data, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
+	next := checkpointRecordPath() + ".next"
+	if err = os.WriteFile(next, data, 0600); err != nil {
+		return err
+	}
+	if err = syncPath(next); err != nil {
+		return err
+	}
+	if err = os.Rename(next, checkpointRecordPath()); err != nil {
+		return err
+	}
+	return syncPath(filepath.Dir(checkpointRecordPath()))
+}
+
+// readCheckpointRecord returns nil when there is no record: dashboard 1.0.0 and older did
+// not write one.
+func readCheckpointRecord() (*checkpointRecord, error) {
+	data, err := os.ReadFile(checkpointRecordPath())
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	record := new(checkpointRecord)
+	if err = json.Unmarshal(data, record); err != nil {
+		return nil, diagnostic(".update-before.json is not readable; the live database was not touched")
+	}
+	return record, nil
+}
+
+// transactionOption reads the optional --transaction ID that scripts/update keeps in its
+// recovery marker.
+func transactionOption(args []string) (string, error) {
+	flags := flag.NewFlagSet("maintenance", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	transaction := flags.String("transaction", "", "update transaction from the recovery marker")
+	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
+		return "", diagnostic("invalid options; use --transaction with the ID in update-recovery-required.json")
+	}
+	if *transaction != "" && !regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString(*transaction) {
+		return "", diagnostic("invalid transaction; use the ID in update-recovery-required.json")
+	}
+	return *transaction, nil
+}
+
+// removeCheckpoint removes every trace of a checkpoint and returns once that is on disk, so
+// that power loss cannot bring an old checkpoint back beside a newer update's marker.
+func removeCheckpoint() error {
+	for _, path := range []string{checkpointPath(), checkpointPath() + partialSuffix, checkpointRecordPath(), checkpointRecordPath() + ".next"} {
+		if err := removeDatabase(path); err != nil {
+			return err
+		}
+	}
+	return syncPath(filepath.Dir(checkpointPath()))
+}
+
 // removeDatabase removes a closed temporary database and the files SQLite keeps beside it. A
 // journal or WAL left behind would be applied to the next database of the same name.
 func removeDatabase(path string) error {
@@ -438,17 +510,15 @@ func verifyCheckpoint(path string) error {
 // publishCheckpoint copies the stopped database to .update-before.db. That name only ever
 // holds a verified copy that is on disk, and an existing checkpoint is never replaced. Call
 // it with the backup lock held: the temporary name is fixed.
-func publishCheckpoint() error {
+func publishCheckpoint(transaction string) error {
 	checkpoint, partial := checkpointPath(), checkpointPath()+partialSuffix
 	if _, err := os.Lstat(checkpoint); err == nil {
 		return diagnostic("a .update-before.db checkpoint already exists and was kept")
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	for _, path := range []string{checkpoint, partial} {
-		if err := removeDatabase(path); err != nil {
-			return err
-		}
+	if err := removeCheckpoint(); err != nil {
+		return err
 	}
 	defer removeDatabase(partial)
 	f, err := os.OpenFile(partial, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -465,6 +535,13 @@ func publishCheckpoint() error {
 	if err = syncPath(partial); err != nil {
 		return err
 	}
+	sha, _, err := digest(partial)
+	if err != nil {
+		return err
+	}
+	if err = writeCheckpointRecord(checkpointRecord{Transaction: transaction, SHA256: sha}); err != nil {
+		return err
+	}
 	// A hard link publishes the verified inode atomically without replacing a destination.
 	if err = os.Link(partial, checkpoint); err != nil {
 		return err
@@ -476,11 +553,30 @@ func publishCheckpoint() error {
 // until the checkpoint is known to be usable. SQLite then writes the copy as one transaction
 // through the live WAL, so an interrupted restore leaves the live database as it was. Call it
 // with the backup lock held.
-func restoreCheckpoint() error {
+func restoreCheckpoint(transaction string) error {
 	if _, err := os.Stat(checkpointPath()); os.IsNotExist(err) {
 		return diagnostic("there is no .update-before.db checkpoint; the live database was not touched")
 	} else if err != nil {
 		return err
+	}
+	record, err := readCheckpointRecord()
+	if err != nil {
+		return err
+	}
+	if record == nil && transaction != "" {
+		return diagnostic(".update-before.db has no record of this update; the live database was not touched")
+	}
+	if record != nil {
+		if record.Transaction != transaction {
+			return diagnostic(".update-before.db belongs to another update than --transaction names; the live database was not touched")
+		}
+		sha, _, err := digest(checkpointPath())
+		if err != nil {
+			return err
+		}
+		if sha != record.SHA256 {
+			return diagnostic(".update-before.db is not the file this update saved; the live database was not touched")
+		}
 	}
 	if err := verifyCheckpoint(checkpointPath()); err != nil {
 		return diagnostic(".update-before.db could not be verified as a complete dashboard database; the live database was not touched")
@@ -1206,22 +1302,28 @@ func run(args []string) error {
 			return diagnostic("no committed SQLite snapshot")
 		})
 	case "checkpoint":
+		transaction, err := transactionOption(args[1:])
+		if err != nil {
+			return err
+		}
 		return locked(func() error {
-			if err := publishCheckpoint(); err != nil {
+			if err := publishCheckpoint(transaction); err != nil {
 				return err
 			}
 			return copyDatabase(dbPath(), filepath.Join(filepath.Dir(dbPath()), ".migration-check.db"))
 		})
 	case "rollback":
-		return locked(restoreCheckpoint)
+		transaction, err := transactionOption(args[1:])
+		if err != nil {
+			return err
+		}
+		return locked(func() error { return restoreCheckpoint(transaction) })
 	case "cleanup":
 		return locked(func() error {
-			for _, path := range []string{checkpointPath(), checkpointPath() + partialSuffix, filepath.Join(filepath.Dir(dbPath()), ".migration-check.db")} {
-				if err := removeDatabase(path); err != nil {
-					return err
-				}
+			if err := removeDatabase(filepath.Join(filepath.Dir(dbPath()), ".migration-check.db")); err != nil {
+				return err
 			}
-			return nil
+			return removeCheckpoint()
 		})
 	}
 	return diagnostic("unknown backup command")

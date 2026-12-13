@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import stat
 import subprocess
 import sys
@@ -246,8 +247,8 @@ def main():
         def compose(*arguments, image=None):
             env = dict(os.environ, DASHBOARD_IMAGE=image or previous)
             return run(base + list(arguments), env)
-        def backup_tool(command, image=None):
-            return compose('run', '--rm', '--no-deps', '--entrypoint', '/app/dashboard-backup', 'backup', command, image=image)
+        def backup_tool(*command, image=None):
+            return compose('run', '--rm', '--no-deps', '--entrypoint', '/app/dashboard-backup', 'backup', *command, image=image)
         def health(image):
             for _ in range(30):
                 try:
@@ -258,6 +259,10 @@ def main():
             raise RuntimeError('health check failed')
         # The previous image must include the backup client; bootstrap upgrades are manual.
         stopped = swapped = checkpoint = candidate_owned = False
+        # The recovery marker. The checkpoint records the same ID, so recovery can tell that
+        # the two belong together.
+        transaction = {'previous': previous, 'candidate': candidate, 'transaction': secrets.token_hex(16)}
+        owner = '--transaction=' + transaction['transaction']
         snapshot = ''
         candidate_version = 'unknown version'
         print(f'Production update from {previous} to {candidate}', file=sys.stderr)
@@ -278,13 +283,13 @@ def main():
             # No marker means the last update is closed, so any checkpoint still in the data volume
             # is a leftover. Remove it first: one found beside the marker is then always this update's.
             backup_tool('cleanup')
-            persist(marker, json.dumps({'previous': previous, 'candidate': candidate}) + '\n')
+            persist(marker, json.dumps(transaction) + '\n')
             stopped = True  # stop can partially succeed before reporting failure
             compose('stop', 'dashboard', 'backup')
             snapshot = backup_tool('backup')
             # Preserve the stopped original until success. Temporary copies stay in the data
             # volume, with its normal SQLite access controls; no decryption key is on the host.
-            backup_tool('checkpoint')
+            backup_tool('checkpoint', owner)
             checkpoint = True
             try:
                 compose('run', '--rm', '--no-deps', '-e', 'DB_PATH=/data/.migration-check.db', '--entrypoint', '/app/dashboard', 'dashboard', 'migrate', image=candidate)
@@ -314,7 +319,7 @@ def main():
                 try:
                     compose('stop', 'dashboard', 'backup', image=candidate)
                     if checkpoint and swapped:
-                        backup_tool('rollback')
+                        backup_tool('rollback', owner)
                     compose('up', '-d', '--no-deps', 'dashboard', 'backup')
                     health(previous)
                     persist(state, 'DASHBOARD_IMAGE=' + previous + '\n')
