@@ -48,6 +48,15 @@
 .person-drawer--tidy :is(.person-chips,.person-actions) {grid-column:1 / -1;}
 .person-drawer--tidy .person-actions .btn {min-height:32px;}
 .person-drawer--tidy .person-tools {z-index:2;}
+/* As the record pop-up: its buttons sit where every other pop-up's header has them. */
+.is-popup .person-tools {top:12px;right:44px;align-items:center;}
+.is-popup .person-close {top:12px;right:12px;}
+.is-popup .person-id .person-sub {margin:0;}
+.is-popup :is(.person-tools,.person-close).icon-btn, .is-popup .person-tools .icon-btn {width:var(--btn-h-tool);height:var(--btn-h-tool);min-height:0;color:var(--muted);}
+.is-popup .person-tools .icon-btn[aria-pressed="true"] {color:var(--text);}
+.person-drawer--tidy.is-popup:not(.drawer--page) .person-id {padding-right:168px;}
+.person-drawer--tidy.is-popup:not(.drawer--page) :is(.person-hero,.person-body,.person-tabs) {padding-inline:20px;}
+.person-drawer--tidy.is-popup:not(.drawer--page) .person-tabs::after {left:20px;right:20px;}
 .person-drawer--tidy .person-facts {display:block;}
 .person-drawer--tidy .person-facts > div {display:grid;grid-template-columns:minmax(90px,30%) minmax(0,1fr);align-items:baseline;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);}
 .person-drawer--tidy .person-facts dd {min-width:0;overflow-wrap:anywhere;}
@@ -98,6 +107,12 @@
   .person-drawer--tidy.drawer:not(.drawer--page) {width:100vw;height:100dvh;border:0;border-radius:0;}
   .person-drawer--tidy .drawer-resize {display:none;}
   .person-drawer--tidy .person-hero {padding-inline:16px;}
+  .is-popup .person-tools {top:8px;right:52px;}
+  .is-popup .person-close {top:8px;right:8px;}
+  .is-popup .person-close.icon-btn, .is-popup .person-tools .icon-btn {width:40px;height:40px;}
+  .person-drawer--tidy.is-popup:not(.drawer--page) .person-id {padding-right:88px;}
+  .person-drawer--tidy.is-popup:not(.drawer--page) :is(.person-hero,.person-body,.person-tabs) {padding-inline:16px;}
+  .person-drawer--tidy.is-popup:not(.drawer--page) .person-tabs::after {left:16px;right:16px;}
   .person-drawer--tidy .person-actions .btn {min-height:40px;}
 }
 

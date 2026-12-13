@@ -1,6 +1,6 @@
 /**
- * PersonDrawer (V0.10): the one side drawer every people list opens: Board Members, Members,
- * External Contacts (and, later, Buildspace). It sits on Drawer (native modal <dialog>: focus
+ * PersonDrawer (V0.10): the one panel every people list opens: Board Members, Members and
+ * External Contacts at the side, Buildspace as the record pop-up (`popup`). It sits on Drawer (native modal <dialog>: focus
  * trapped, Esc and the backdrop close it, focus returns to the opener) and adds the profile
  * hero: a band in the person's colour, a large avatar, name, chips, quick actions and up to
  * three stats, then tabs (Overview / Activity / Manage, whichever the caller passes).
@@ -14,7 +14,7 @@ import { personHue } from '../../lib/colors';
 import { fmtDate, fmtRange } from '../../lib/format';
 import { currentParams, setParams, useSearch } from '../../lib/nav';
 import type { PersonActivityItem } from '../../lib/contracts';
-import { Drawer, DrawerPageButtons, useDrawerForm } from './Drawer';
+import { Drawer, DrawerPageButtons, DrawerViewButtons, useDrawerForm } from './Drawer';
 import { Icon, type IconName } from './Icon';
 import { Tabs } from './kit';
 import { Avatar, RowMenu, type MenuItem } from './people';
@@ -168,7 +168,7 @@ export function ActivityList({ items, empty = 'No recent activity.' }: { items: 
  * scroll sideways; a fade and an arrow at each clipped edge say there is more, the arrows page
  * the strip for pointer users, and the selected tab always scrolls into view (R-6).
  */
-function DrawerTabs<K extends string>({ id, name, tabs, active, onChange }: { id: string; name: string; tabs: PersonTab<K>[]; active: K; onChange: (k: K) => void }) {
+export function DrawerTabs<K extends string>({ id, name, tabs, active, onChange }: { id: string; name: string; tabs: Omit<PersonTab<K>, 'render'>[]; active: K; onChange: (k: K) => void }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ start: false, end: false });
   const strip = () => wrap.current?.querySelector<HTMLElement>('.tabs') ?? null;
@@ -246,6 +246,7 @@ export function PersonDrawer<K extends string>({
   ownPage,
   startTab,
   compact = false,
+  popup = false,
   dirty = false,
   saving = false,
 }: {
@@ -275,6 +276,8 @@ export function PersonDrawer<K extends string>({
   /** The tab to open on, instead of the first. */
   startTab?: K;
   compact?: boolean;
+  /** Open as the record pop-up, in the centre or at the side (Drawer `popup`). */
+  popup?: boolean;
   /** Unsaved changes on any tab: leaving asks first. While `saving`, leaving waits. */
   dirty?: boolean;
   saving?: boolean;
@@ -291,11 +294,12 @@ export function PersonDrawer<K extends string>({
   };
 
   return (
-    <Drawer open={open} onClose={onClose} id={id} title={name} bare className={compact ? 'person-drawer person-drawer--tidy' : 'person-drawer'} dismissible={dismissible} record={record} ownPage={ownPage}>
+    <Drawer open={open} onClose={onClose} id={id} title={name} bare className={compact ? 'person-drawer person-drawer--tidy' : 'person-drawer'} dismissible={dismissible} record={record} ownPage={ownPage} popup={popup} size={popup ? 'lg' : 'md'}>
       <div class="person-scroll" ref={body} data-person={personKey}>
         <div class="person-band" data-hue={personHue(personKey)} aria-hidden="true" />
         <div class="person-tools">
           <DrawerPageButtons />
+          <DrawerViewButtons />
         </div>
         <CloseButton dirty={dirty} saving={saving} disabled={!dismissible} />
         <header class="person-hero">

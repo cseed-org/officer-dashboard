@@ -98,6 +98,25 @@ export function DrawerFoot({ children }: { children: ComponentChildren }) {
 /** A drawer's full-page link and its controls; null outside a drawer or without a record. */
 const PageContext = createContext<{ href: string; page: boolean; expand: () => void; collapse: () => void } | null>(null);
 
+/** Where a pop-up is, and its two buttons' action; null for a panel that is not one. */
+const ViewContext = createContext<{ view: RecordView; choose: (v: RecordView) => void } | null>(null);
+
+/** In the centre or at the side. Drawer's header has them; a `bare` pop-up's own header places them (PersonDrawer). */
+export function DrawerViewButtons() {
+  const c = useContext(ViewContext);
+  if (!c) return null;
+  return (
+    <div class="drawer-view" role="group" aria-label="View">
+      <button type="button" class="icon-btn" aria-label="In the centre" title="In the centre" aria-pressed={c.view === 'center'} onClick={() => c.choose('center')}>
+        <Icon name="panel-center" size={16} />
+      </button>
+      <button type="button" class="icon-btn" aria-label="At the side" title="At the side" aria-pressed={c.view === 'side'} onClick={() => c.choose('side')}>
+        <Icon name="panel-right" size={16} />
+      </button>
+    </div>
+  );
+}
+
 /** The labelled page buttons (the label hides below 640px; the accessible name stays). */
 function PageButton({ icon, label, data, onClick }: { icon: 'check' | 'link' | 'panel-right'; label: string; data: string; onClick: () => void }) {
   return (
@@ -488,21 +507,12 @@ export function Drawer({
         </div>
       </nav>
     ) : null;
-  const viewButtons = popup && (
-    <div class="drawer-view" role="group" aria-label="View">
-      <button type="button" class="icon-btn" aria-label="In the centre" title="In the centre" aria-pressed={view === 'center'} onClick={() => chooseView('center')}>
-        <Icon name="panel-center" size={16} />
-      </button>
-      <button type="button" class="icon-btn" aria-label="At the side" title="At the side" aria-pressed={view === 'side'} onClick={() => chooseView('side')}>
-        <Icon name="panel-right" size={16} />
-      </button>
-    </div>
-  );
   const ctx = href && route && recordId ? { href, page, expand, collapse } : null;
 
   return (
     <ControlContext.Provider value={control}>
     <PageContext.Provider value={ctx}>
+    <ViewContext.Provider value={popup ? { view, choose: chooseView } : null}>
       <dialog
         ref={ref}
         id={id}
@@ -565,7 +575,7 @@ export function Drawer({
                 <div class="drawer-tools">
                   {popup && <span class="drawer-slot" ref={setTools} />}
                   <DrawerPageButtons />
-                  {viewButtons}
+                  <DrawerViewButtons />
                   {closeButton}
                 </div>
               ) : (
@@ -607,6 +617,7 @@ export function Drawer({
         )}
         {asking && <LeaveQuestion onStay={() => setAsking(null)} onLeave={discard} />}
       </dialog>
+    </ViewContext.Provider>
     </PageContext.Provider>
     </ControlContext.Provider>
   );
