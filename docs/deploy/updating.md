@@ -216,6 +216,9 @@ DB_PATH=./drill-lock.db python3 server/deploy/backup.py download --snapshot <ID>
   --output ./before-update.db.gz.age
 ```
 
+`DB_PATH` is there for a recovery checkout of 1.0.0 or older, whose `download` stops without it
+on a machine that has no `/data` folder. Later versions ignore it.
+
 The command checks the file's size and SHA-256 and needs no age identity. Store the file with
 your other long-term copies, and keep it until officers have checked the attendance of past
 events. To open it later, use `scripts/restore-from-d1 --input <file>` with `--identity` and `--output`.

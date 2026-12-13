@@ -244,7 +244,7 @@ must point to protected files on the recovery workstation, not the container pat
 from production `backup.env`. Obtain the offline age identity. Run:
 
 ```sh
-DB_PATH=./drill-lock.db scripts/restore-from-d1 --snapshot latest \
+scripts/restore-from-d1 --snapshot latest \
   --identity /offline/dashboard.agekey --output ./restored.db
 ```
 
