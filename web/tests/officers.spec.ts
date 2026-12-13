@@ -50,6 +50,7 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   await page.getByRole('button', { name: 'Discard changes' }).click();
 
   // Sign in as the invitee: their account is created and onboarding starts.
+  await page.goto('about:blank'); // leave first: a late 401 would send the next page to sign-in
   await page.context().clearCookies();
   await devSignIn(page, { discord: id });
   await expect(page).toHaveURL(/\/onboarding$/);
@@ -98,6 +99,7 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   await settle(page);
 
   // The coordinator (Edit officers) sees them as an officer with a phone; officers don't see phones.
+  await page.goto('about:blank'); // leave first: a late 401 would send the next page to sign-in
   await page.context().clearCookies();
   await devLogin(page, 'coordinator');
   await page.goto('/officers');
@@ -118,6 +120,7 @@ test('invite → sign in as the invitee → onboarding → home', async ({ page 
   await expect(openDialog(page).getByRole('tab', { name: 'Manage', exact: true })).toHaveCount(0);
   await expect(openDialog(page).getByRole('button', { name: 'Deactivate officer' })).toHaveCount(0);
   await page.keyboard.press('Escape');
+  await page.goto('about:blank'); // leave first: a late 401 would send the next page to sign-in
   await page.context().clearCookies();
   await devLogin(page, 'officer');
   await page.goto('/officers');

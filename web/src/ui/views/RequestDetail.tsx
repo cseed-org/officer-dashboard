@@ -8,7 +8,7 @@ import { useApi } from '../../lib/api/useApi';
 import { useDrawerForm } from '../components/Drawer';
 import { Icon } from '../components/Icon';
 import { describe, Field } from '../components/kit';
-import { Failed, useSeen, useTell } from '../components/panel';
+import { Failed, useFieldBack, useSeen, useTell } from '../components/panel';
 import { ErrorState, errorMessage, Loading, Notice } from '../components/states';
 import { bytes, safeUrl, dollarsToCents, fmtDate, fmtDateTime, formatCents, FUNCTIONAL_LABEL, TYPE_LABEL } from '../../lib/format';
 import { cap, Status } from './finance/pieces';
@@ -215,6 +215,7 @@ function NeededBy({ r, onSaved, onTyped, onSaving }: { r: PurchaseRequestDetail;
   useTell(editing && value !== (r.neededBy ?? ''), onTyped);
   useTell(busy, onSaving);
   useSeen('rq-needed-edit-error', error);
+  useFieldBack('rq-needed-edit', !!error && !busy);
   useEffect(() => {
     if (editing) input.current?.focus();
   }, [editing]);
@@ -399,6 +400,7 @@ function Actions({
   // Leaving asks about these. Only fields still on screen count; deciding removes their panel.
   useTell((canDecide && comment.trim() !== '') || (!!settleTo && (orderRef.trim() !== '' || actual !== (r.totalCents / 100).toFixed(2))), onTyped);
   useTell(!!busy, onSaving);
+  useFieldBack('decision-comment', !busy && comment.trim() !== '' && (failed?.label === 'approve' || failed?.label === 'deny'));
   const place = !failed ? null : failed.label === 'approve' || failed.label === 'deny' ? 'decide' : failed.label === 'settle' ? 'settle' : 'other';
   const failedAt = (at: 'decide' | 'settle' | 'other') => place === at && <Failed>{failed!.text}</Failed>;
 

@@ -4,6 +4,8 @@
  * Every action the server writes has one (scripts/audit-actions.test.mjs); another shows its name.
  */
 import type { AuditLogEntry } from '../../lib/contracts';
+import { fmtDate } from '../../lib/format';
+import { TEAM_PERMISSIONS } from '../../lib/teamPermissions';
 import { auditSummary } from '../widgets/activity/audit';
 
 type Entry = Pick<AuditLogEntry, 'action' | 'actor' | 'actorTokenName' | 'actorAgentName' | 'entityType' | 'entityId' | 'before' | 'after'>;
@@ -116,7 +118,14 @@ const SENTENCES: Record<string, Sentence> = {
   'orgcal.deleted': about('deleted', 'a meeting'),
   'program.saved': about('saved', 'a program'),
   'program.deleted': about('deleted', 'a program'),
-  'program.exception': 'changed one date of a program',
+  'program.exception': (a) => {
+    const day = text(a.after.onDate);
+    const session = `${day ? `the ${fmtDate(day)} session` : 'a session'} of ${a.or('a program')}`;
+    const to = text(a.after.newStartsAt);
+    if (a.after.kind === 'skip') return `skipped ${session}`;
+    if (a.after.kind === 'move') return `moved ${session}${to ? ` to ${fmtDate(to)}` : ''}`;
+    return `put ${session} back as planned`;
+  },
   'program_track.created': (a) => `added ${a.name ? `the ${a.name} track` : 'a track'}`,
 
   'design_request.created': about('asked for', 'a design'),
@@ -266,13 +275,40 @@ export function auditSentence(e: Entry): { who: string; actor: string; what: str
 }
 
 /** What an entry names its subject by. The rest (a status, on or off) says what happened. */
-const NAMING = new Set(['name', 'title', 'Name', 'client', 'userName', 'email', 'fiscalYear']);
+const NAMING = new Set(['name', 'title', 'Name', 'client', 'userName', 'email', 'fiscalYear', 'onDate', 'newStartsAt']);
 const unnamed = (v: unknown): Fields =>
   Object.fromEntries(Object.entries(fields(v)).filter(([k]) => !NAMING.has(k)).map(([k, x]) => [k, k === 'value' ? unnamed(x) : x]));
 
 /** The sentence without names, "approved a purchase request": what the Action filter lists. */
 export const auditKind = (e: Entry): string =>
   auditSentence({ ...e, entityId: e.actor && e.actor.id === e.entityId ? e.entityId : null, before: unnamed(e.before), after: unnamed(e.after) }).what;
+
+/** What officers call the fields that a change may touch. One that isn't here goes unsaid: never its code name. */
+const FIELDS: Record<string, string> = {
+  name: 'name', title: 'title', status: 'status', stage: 'stage', role: 'role', startTerm: 'start term', subteamIds: 'teams',
+  startsAt: 'start', endsAt: 'end', tentativeFrom: 'dates', tentativeTo: 'dates', location: 'place', capacity: 'capacity', description: 'description',
+  hostUserId: 'host', hostSubteamId: 'team', hostTeamIds: 'teams', hostOfficerIds: 'hosts', designNeed: 'design need',
+  vendor: 'vendor', quantity: 'quantity', unitCostCents: 'cost', taxShipCents: 'tax and shipping', neededBy: 'needed-by date', justification: 'reason',
+  expenseAccountId: 'kind of cost', fundId: 'fund', eventId: 'event', itemUrl: 'link',
+  type: 'type', brief: 'brief', dueDate: 'due date', assigneeId: 'designer', formats: 'formats', references: 'references', program: 'program', urgency: 'urgency',
+  org: 'organization', topics: 'topics', email: 'email', linkedin: 'LinkedIn', notes: 'notes',
+  timezone: 'time zone', widgetLayout: 'Home layout', weekday: 'day', startsOn: 'first date', endsOn: 'last date',
+};
+
+/** What one of several same-worded entries changed ("turned off", "place, start"), or null when it doesn't say. */
+export function auditChange(e: Entry): string | null {
+  const before = fields(e.before);
+  const after = fields(e.after);
+  if (e.action === 'discord_message.updated' && typeof after.enabled === 'boolean') return after.enabled ? 'turned on' : 'turned off';
+  if (e.action === 'subteam.permissions_updated') {
+    const list = (v: unknown) => (Array.isArray(v) ? v.filter((p): p is keyof typeof TEAM_PERMISSIONS => typeof p === 'string' && Object.hasOwn(TEAM_PERMISSIONS, p)) : []);
+    const [had, has] = [list(before.permissions), list(after.permissions)];
+    const say = (word: string, keys: typeof had) => (keys.length ? `${word} ${keys.map((p) => TEAM_PERMISSIONS[p][0]).join(', ')}` : '');
+    return [say('added', has.filter((p) => !had.includes(p))), say('removed', had.filter((p) => !has.includes(p)))].filter(Boolean).join('; ') || null;
+  }
+  const changed = Object.keys(after).filter((k) => Object.hasOwn(before, k) && Object.hasOwn(FIELDS, k) && JSON.stringify(before[k]) !== JSON.stringify(after[k]));
+  return [...new Set(changed.map((k) => FIELDS[k]!))].join(', ') || null;
+}
 
 /**
  * Entries that follow each other are one line when the same person did the same thing to the same

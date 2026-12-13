@@ -143,6 +143,19 @@ test('an empty tab is the card itself: no box inside it, and no blank band under
   })).toBe(true);
 });
 
+test('a phone shows all four tabs of External Contacts', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone');
+  await devLogin(page, 'officer');
+  await page.goto('/contacts');
+  const tabs = page.getByRole('tablist', { name: 'Contacts' }).getByRole('tab');
+  await expect(tabs).toHaveText([/^Everyone/, /^Speakers/, /^Mentors/, /^Club support\s*\d/]);
+  for (const tab of await tabs.all()) {
+    const box = (await tab.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  }
+});
+
 test('Contacts reveals toolbar filters on a phone and Escape restores focus', async ({ page }, info) => {
   test.skip(info.project.name !== 'phone');
   await devLogin(page, 'officer');

@@ -240,7 +240,7 @@ func (c *Ctx) mcpPost() error {
 func (c *Ctx) mcpPostLarge(g *store.OAuthGrant, u *store.User) error {
 	// Reserve memory before reading any large or unknown request bytes.
 	if !c.S.acquireMCPInFlight(g.ID) {
-		c.mcpRateLimited(nil, false, 1)
+		c.mcpBusy(nil, false)
 		return nil
 	}
 	defer c.S.releaseMCPInFlight(g.ID)
@@ -306,7 +306,7 @@ func (c *Ctx) mcpPostBody(g *store.OAuthGrant, u *store.User, smallBody bool) er
 // admitted before reading in mcpPostLarge instead.
 func (c *Ctx) mcpPostCapped(p principal, grant string, msgs []rpcMessage, batch bool) error {
 	if !c.S.acquireMCPInFlight(grant) {
-		c.mcpRateLimited(nil, false, 1)
+		c.mcpBusy(msgs, batch)
 		return nil
 	}
 	defer c.S.releaseMCPInFlight(grant)
@@ -333,14 +333,23 @@ func (c *Ctx) mcpPostDispatch(p principal, msgs []rpcMessage, batch bool) error 
 	return nil
 }
 
-// mcpRateLimited answers 429 with Retry-After and a JSON-RPC error for each request in the
-// message (or one with a null id when it held only notifications), so a client can show it.
+// mcpBusy refuses a call while too many are running: this connection's or everyone's.
+func (c *Ctx) mcpBusy(msgs []rpcMessage, batch bool) {
+	c.mcpRefuse(msgs, batch, 1, fmt.Sprintf("Too many calls at once: an agent connection may run %d at a time; wait for one to finish, then try again in 1 second", mcpPerGrantInFlight))
+}
+
 func (c *Ctx) mcpRateLimited(msgs []rpcMessage, batch bool, secs int) {
 	unit := "seconds"
 	if secs == 1 {
 		unit = "second"
 	}
-	e := &rpcError{-32000, fmt.Sprintf("Rate limited: an agent connection may make %d calls a minute; try again in %d %s", int(c.S.mcpLimit.perMinute), secs, unit)}
+	c.mcpRefuse(msgs, batch, secs, fmt.Sprintf("Rate limited: an agent connection may make %d calls a minute; try again in %d %s", int(c.S.mcpLimit.perMinute), secs, unit))
+}
+
+// mcpRefuse answers 429 with Retry-After and a JSON-RPC error for each request in the
+// message (or one with a null id when it held only notifications), so a client can show it.
+func (c *Ctx) mcpRefuse(msgs []rpcMessage, batch bool, secs int, why string) {
+	e := &rpcError{-32000, why}
 	var out []rpcResponse
 	for _, m := range msgs {
 		if m.Method != "" && len(m.ID) > 0 && string(m.ID) != "null" {

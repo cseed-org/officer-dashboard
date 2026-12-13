@@ -23,7 +23,7 @@ import { DesignLinks } from '../components/DesignLinks';
 import { useDrawerForm } from '../components/Drawer';
 import { Icon } from '../components/Icon';
 import { describe, Field } from '../components/kit';
-import { Failed, useSeen, useTell } from '../components/panel';
+import { Failed, useFieldBack, useSeen, useTell } from '../components/panel';
 import { errorMessage, ErrorState, Loading, Notice } from '../components/states';
 import { Due, eventDay, High, trouble } from './design/parts';
 import { usePresence } from '../../lib/live';
@@ -386,6 +386,7 @@ function DesignerActions({
   if (r.assignee && !options.some((d) => d.id === r.assignee!.id)) options.unshift(r.assignee);
   const changed = assignee !== (r.assignee?.id ?? '') || stage !== r.stage || due !== (r.dueDate ?? '');
   useTell(changed, onChosen);
+  useFieldBack(due !== (r.dueDate ?? '') ? 'dr-due-now' : stage !== r.stage ? 'dr-stage' : 'dr-assignee', !!failed && !busy);
   const meDesigner = designers.some((d) => d.id === me.id);
   const current = r.assignee?.id ?? '';
   // Past New a card keeps its designer, so "Unassigned + New" moves first, then unassigns.
@@ -554,6 +555,7 @@ function Comments({ r, me, body, setBody, onUpdate, mutation }: { mutation: Muta
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   useSeen('dr-comment-error', error);
+  useFieldBack('dr-comment', !!error && !busy);
   return (
     <section aria-labelledby="dr-comments-h">
       <h3 class="tidy-h" id="dr-comments-h">

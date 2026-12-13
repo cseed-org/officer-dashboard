@@ -53,6 +53,8 @@ export interface MoneyColumn<T> {
   render: (row: T) => ComponentChildren;
   /** Not a figure: aligned at the left. */
   text?: boolean;
+  /** On phones it has a line of its own, without its label: say nothing a label is needed for. */
+  line?: boolean;
   width?: string;
 }
 export interface MoneyTotal {
@@ -66,8 +68,8 @@ export interface MoneyTotal {
 
 /**
  * A compact table of amounts: 38px rows, figures at the right, totals at the foot. With little
- * room every row becomes two lines, its name and last figure over the other figures, each with
- * its label, so no amount is ever left out.
+ * room a row is its name and main figure, over the other figures in even columns, each under its
+ * label, so no amount is ever left out. A table of one or two figures stays a table.
  */
 export function MoneyTable<T>({ caption, name, columns, rows, rowKey, totals = [], lead }: {
   caption: string;
@@ -81,17 +83,18 @@ export function MoneyTable<T>({ caption, name, columns, rows, rowKey, totals = [
   lead?: string;
 }) {
   const main = lead ?? columns[columns.length - 1]!.key;
-  const cell = (c: MoneyColumn<T>) => [c.text ? '' : 'num', c.key === main ? 'is-lead' : ''].filter(Boolean).join(' ') || undefined;
+  const cell = (c: MoneyColumn<T>) => [c.text ? '' : 'num', c.key === main ? 'is-lead' : '', c.line ? 'is-line' : ''].filter(Boolean).join(' ') || undefined;
   const figures = columns.filter((c) => !c.text).length;
+  const under = columns.filter((c) => c.key !== main && !c.line).length;
   return (
-    <div class={`fin-wrap${figures <= 2 && columns.length === figures ? ' is-narrow' : ''}${columns.length > 5 ? ' is-wide' : ''}`}>
+    <div class={`fin-wrap${figures <= 2 && columns.length === figures ? ' is-narrow' : ' is-rows'}${columns.length > 5 ? ' is-wide' : ''}`} data-under={under}>
       <table class="fin-table">
         <caption class="visually-hidden">{caption}</caption>
         <thead>
           <tr>
             <th scope="col">{name.label}</th>
             {columns.map((c) => (
-              <th scope="col" key={c.key} class={c.text ? undefined : 'num'} style={c.width ? { width: c.width } : undefined}>
+              <th scope="col" key={c.key} class={cell(c)} style={c.width ? { '--w': c.width } : undefined}>
                 {c.label}
               </th>
             ))}
@@ -151,8 +154,17 @@ export function BudgetFigures({ state }: { state: Loadable<FinanceSummaryRespons
   );
 }
 
-/** A toolbar's fiscal year and fund. */
-export function YearFund({ lookups, fy, fundId }: { lookups: LookupsResponse | null; fy: number | null; fundId: string }) {
+/** A toolbar's fiscal year and fund, for its `filters`. */
+export const yearFund = (lookups: LookupsResponse | null, query: Q) => {
+  const on = Number(!!lookups && query.fiscalYear !== lookups.currentFiscalYear) + Number(!!query.fundId);
+  return {
+    id: 'fin-filters',
+    on,
+    clear: on ? () => setParams({ fy: null, fund: null }, { replace: true }) : undefined,
+    controls: <YearFund lookups={lookups} fy={query.fiscalYear} fundId={query.fundId ?? ''} />,
+  };
+};
+function YearFund({ lookups, fy, fundId }: { lookups: LookupsResponse | null; fy: number | null; fundId: string }) {
   const current = lookups?.currentFiscalYear;
   return (
     <>

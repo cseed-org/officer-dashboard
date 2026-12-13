@@ -1,6 +1,7 @@
 package api
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -65,6 +66,10 @@ func TestOrgCalendarProgramsExceptionsAndDST(t *testing.T) {
 		t.Fatal(r.Status)
 	}
 	e.mustOK(e.do("DELETE", "/api/programs/"+id+"/exceptions?onDate=2026-11-08", nil, who))
+	// The audit log can name the program and the date, whatever becomes of the program.
+	if after := e.scalar(`SELECT after_json FROM audit_log WHERE action='program.exception' ORDER BY created_at, rowid LIMIT 1`).(string); !strings.Contains(after, `"name":"Weekly"`) || !strings.Contains(after, `"onDate":"2026-11-01"`) {
+		t.Fatal(after)
+	}
 	e.mustOK(e.do("DELETE", "/api/programs/"+id, nil, who))
 }
 func TestOrgCalendarServiceTokenScopesAndAudit(t *testing.T) {

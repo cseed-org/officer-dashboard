@@ -112,9 +112,10 @@ test.afterEach(async ({ page }) => {
 test('with the sync not configured, a coordinator sees it off and nothing claims to change Cloudflare', async ({ page }) => {
   const errors = watchErrors(page);
   await devLogin(page, 'coordinator');
-  const status = page.waitForResponse((r) => r.url().endsWith('/api/admin/access-sync'));
+  // Read at once: the browser drops a response's text when the page moves on.
+  const status = page.waitForResponse((r) => r.url().endsWith('/api/admin/access-sync')).then((r) => r.json());
   await page.goto('/officers');
-  const body = AccessSyncStatus.parse(await (await status).json());
+  const body = AccessSyncStatus.parse(await status);
   expect(body.configured).toBe(false);
   await settle(page);
   // Officers keeps no panel, and nothing needs anyone.
@@ -128,6 +129,7 @@ test('with the sync not configured, a coordinator sees it off and nothing claims
   await expect(page.locator('[data-access-sync]')).toHaveCount(0);
   expect(errors).toEqual([]);
 
+  await page.goto('about:blank'); // leave first: a late 401 would send the next page to sign-in
   await page.context().clearCookies();
   await devLogin(page, 'officer');
   const calls: string[] = [];
@@ -299,6 +301,7 @@ test('the officers table says in words where each sign-in email stands; approval
   // A second account without Approve sign-in changes (user-priya, on Events only): the server
   // sends her no attention list, so the patch above, which only rewrites a list the server
   // sent, has nothing to show.
+  await page.goto('about:blank'); // leave first: a late 401 would send the next page to sign-in
   await page.context().clearCookies();
   await devSignIn(page, { user: 'user-priya' });
   await page.goto('/officers');

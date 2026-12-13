@@ -19,6 +19,7 @@ import { EventScores } from './analytics/EventScores';
 import { Growth } from './analytics/Growth';
 import { dates, DEFAULT_MONTHS, lastMonths, listHref, MAX_MONTHS, monthsOf, readList, shareText, termShort } from './analytics/lists';
 import { PeopleList, type Marks } from './analytics/People';
+import { PersonPanel } from './analytics/PersonPanel';
 
 const PARTS = ['attendance', 'growth', 'events'] as const;
 type Part = (typeof PARTS)[number];
@@ -68,6 +69,7 @@ export default function AnalyticsView({ me }: { me: CurrentUser }) {
         {state.status === 'ready' && scope && <Unknown scope={state.data.scope} growth={part === 'growth' ? g : null} />}
       </div>
       <PeopleList me={me} query={readList(search)} scope={scope} months={months} officers={officers} events={e} marks={marks} />
+      <PersonPanel />
     </div>
   );
 }

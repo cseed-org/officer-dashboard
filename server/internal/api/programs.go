@@ -245,7 +245,9 @@ func (c *Ctx) programExceptionWrite() error {
 		if err = c.S.projectProgram(c.Context(), q, *p); err != nil {
 			return err
 		}
-		if err = c.audit(c.Context(), q, "program.exception", "program", id, nil, v); err != nil {
+		if err = c.audit(c.Context(), q, "program.exception", "program", id, nil, map[string]any{
+			"name": p.Name, "onDate": v.OnDate, "kind": v.Kind, "newStartsAt": v.NewStartsAt, "newEndsAt": v.NewEndsAt, "newLocation": v.NewLocation,
+		}); err != nil {
 			return err
 		}
 		out = p

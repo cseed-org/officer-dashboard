@@ -195,6 +195,8 @@ export const LANE_STAGES: Record<DesignLane, DesignStage[]> = {
 };
 export const laneOf = (stage: DesignStage): DesignLane =>
   stage === 'new' || stage === 'accepted' ? 'todo' : stage === 'in-progress' ? 'doing' : stage === 'in-review' ? 'review' : 'done';
+/** Where a move went: its lane, or the stage where a lane holds two ("Move to Accepted" stays in To do). */
+export const placeLabel = (stage: DesignStage): string => (LANE_STAGES[laneOf(stage)].length > 1 ? STAGE_LABEL[stage] : LANE_LABEL[laneOf(stage)]);
 
 type Viewer = Parameters<typeof designMoveTargets>[1];
 /** The stage a drop on `lane` sets, or null when the viewer may not move the card there (or it is already there). */

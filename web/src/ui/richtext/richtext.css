@@ -89,6 +89,10 @@
   .rt-editor.is-hovering > .rt-line {opacity:0;}
   .rt-editor.has-caret > .rt-line, .rt-line[aria-expanded="true"], .rt-line:focus {opacity:1;}
   .rt-line-item {min-height:42px;}
+  /* Wide enough for two kinds side by side, so the whole menu fits without scrolling. */
+  .rt-line-menu {width:min(300px, calc(100vw - 16px));max-height:calc(100dvh - 16px);}
+  .rt-line-group {grid-template-columns:1fr 1fr;}
+  .rt-line-label {grid-column:1 / -1;}
 }
 
 /* The / menu. */

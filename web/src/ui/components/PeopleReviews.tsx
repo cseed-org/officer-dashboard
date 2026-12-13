@@ -149,11 +149,15 @@ export function HoldQuestion({ hold, onResolved }: { hold: EventHold; onResolved
   );
 }
 
+/** What arrived with this file: others that waited for the same answer. */
+export const waitingText = (w: NonNullable<CsvImportResponse['waiting']>) =>
+  `${w.files === 1 ? 'A file that waited for this answer' : `${w.files} files that waited for this answer`} came in too: ${plural(w.guests, 'new guest')}.`;
+
 function holdMessage(h: EventHold, r: CsvImportResponse) {
   if (r.status === 'discarded') return `Discarded ${h.fileName}. Nothing was imported.`;
   if (r.status === 'separate') return `“${h.name}” stays its own event.`;
   const into = h.candidates.find((c) => c.id === r.eventId)?.name;
-  return `Imported into ${into ? `“${into}”` : `a new event, “${h.name}”`}: ${r.created} new, ${r.updated} updated.`;
+  return `Imported into ${into ? `“${into}”` : `a new event, “${h.name}”`}: ${r.created} new, ${r.updated} updated.${r.waiting ? ` ${waitingText(r.waiting)}` : ''}`;
 }
 
 /** Members → Needs review. Nothing shows while nothing waits. A new `version` reads it again. */

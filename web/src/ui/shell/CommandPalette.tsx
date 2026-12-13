@@ -77,6 +77,8 @@ export default function CommandPalette() {
       setOpen(true);
     };
     const onKey = (e: KeyboardEvent) => {
+      // The notes editor uses the same keys to link the selected text.
+      if (e.defaultPrevented) return;
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         if (ref.current?.open) ref.current.close();
@@ -184,6 +186,11 @@ export default function CommandPalette() {
         setQ('');
         if (!document.querySelector('dialog[open]:not(.drawer--page)')) document.documentElement.classList.remove('has-modal');
         if (opener.current?.isConnected) opener.current.focus();
+      }}
+      // A press on a result or beside the box would take the cursor out of the field this was opened
+      // from, and closing gives back only the focus: the field would look ready and take no typing.
+      onMouseDown={(e) => {
+        if (e.target !== inputRef.current) e.preventDefault();
       }}
       onClick={(e) => {
         if (e.target === ref.current) ref.current?.close();

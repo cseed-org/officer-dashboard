@@ -814,9 +814,9 @@ func decodeOrdered(dec *json.Decoder) (any, error) {
 	}
 }
 
+// A cell with no value is empty: a JSON null, or a column that this row's section doesn't have.
 type cell struct {
-	null bool
-	v    any
+	v any
 }
 
 type record struct {
@@ -859,8 +859,6 @@ func flatten(v any, prefix string, out *record) {
 			}
 			flatten(e, p, out)
 		}
-	case nil:
-		out.set(prefix, cell{null: true})
 	default:
 		out.set(prefix, cell{v: t})
 	}
@@ -875,10 +873,9 @@ func isPrimitive(v any) bool {
 }
 
 func cellString(c cell) string {
-	if c.null {
-		return ""
-	}
 	switch t := c.v.(type) {
+	case nil:
+		return ""
 	case json.Number:
 		return t.String()
 	case bool:

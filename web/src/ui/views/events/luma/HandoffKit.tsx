@@ -83,6 +83,13 @@ function Kit({ event: e, onSaved }: { event: Detail; onSaved: () => void }) {
     }
   }
 
+  function unlink() {
+    // Luma Plus publishes a published event that has no Luma event (the server's UnlinkPublishes).
+    const publishes = e.luma?.plan === 'plus' && !e.luma.noLuma && !e.luma.lumaEventId && !e.lumaId && e.status === 'published' && !!e.startsAt;
+    if (publishes && !confirm('This will publish a new Luma event. Choose No Luma first to avoid that.')) return;
+    void patchLink(null);
+  }
+
   function submit(ev: Event) {
     ev.preventDefault();
     const p = url.trim() ? lumaEventUrlProblem(url) : 'Paste the Luma event URL first.';
@@ -158,7 +165,7 @@ function Kit({ event: e, onSaved }: { event: Detail; onSaved: () => void }) {
             {busy ? 'Saving…' : 'Save Luma link'}
           </button>
           {e.lumaUrl && (
-            <button class="btn" type="button" disabled={busy} onClick={() => void patchLink(null)}>
+            <button class="btn" type="button" disabled={busy} onClick={unlink}>
               Unlink
             </button>
           )}

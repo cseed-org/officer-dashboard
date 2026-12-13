@@ -8,6 +8,7 @@ import { nextSort, sortBy, type Sort } from '../../components/PeopleTable';
 import { Empty } from '../../components/states';
 import { Card, Figures, Legend, Num, Points } from './charts';
 import { lastMonths, listHref, shareText } from './lists';
+import { PersonLink } from './PersonPanel';
 
 /** The trend shows this many events, so that each has room; its table has every one. */
 const eventsShown = () => (matchMedia('(max-width: 767px)').matches ? 14 : 30);
@@ -150,15 +151,12 @@ function Hosts({ hosts }: { hosts: AnalyticsEvent['hosts'] }) {
   if (!hosts.length) return <span class="tt-quiet">None named</span>;
   return (
     <>
-      {hosts.map((h, i) => {
-        const page = h.kind && h.id ? href.person(h.id) : null;
-        return (
-          <span key={`${h.id ?? ''}${h.name}`}>
-            {i > 0 && ', '}
-            {page ? <a class="ana-num" href={page}>{h.name}</a> : h.name}
-          </span>
-        );
-      })}
+      {hosts.map((h, i) => (
+        <span key={`${h.id ?? ''}${h.name}`}>
+          {i > 0 && ', '}
+          {h.kind && h.id ? <PersonLink id={h.id} className="ana-num">{h.name}</PersonLink> : h.name}
+        </span>
+      ))}
     </>
   );
 }

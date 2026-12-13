@@ -85,6 +85,8 @@ func TestMCPInFlightBodyCap(t *testing.T) {
 	}
 	if r := mcpRPC(e, token, "tools/call", map[string]any{"name": "whoami", "arguments": map[string]any{}}); r.Status != 429 {
 		t.Fatalf("small tools/call bypassed the busy grant cap: %d %s", r.Status, r.Raw)
+	} else if !strings.Contains(string(r.Raw), "Too many calls at once") || strings.Contains(string(r.Raw), "calls a minute") || strings.Contains(string(r.Raw), `"id":null`) {
+		t.Fatalf("the refusal must say what it is and keep the call's id: %s", r.Raw)
 	}
 	for _, method := range []string{"ping", "tools/list"} {
 		if r := mcpRPC(e, token, method, nil); r.Status != 200 {

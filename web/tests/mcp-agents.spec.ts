@@ -589,6 +589,10 @@ async function sweep(api: APIRequestContext, token: string, role: string, offere
   const members = await call('list_members', { limit: 2 });
   const mid = members.json?.items?.[0]?.id ?? 'no-such-member';
   await call('get_member', { id: mid }, /not found|D1 is not connected/i);
+  // The seed has no members; its guests are people too.
+  const guest = (await (await api.get('/api/analytics/people?list=active&months=24&limit=1')).json()).items[0];
+  const person = await call('get_person', { id: guest.id });
+  expect(person.json).toMatchObject({ id: guest.id, name: guest.name, kind: 'attendee' });
   await call('update_member', { id: mid, body: { pronouns: 'they/them', auditNote: 'sweep' } }, /not found|D1 is not connected/i);
   await call('export_members_csv', { limit: 2 });
   await call('list_officers');
@@ -742,6 +746,7 @@ test('concurrency and rate limit: four in flight and a separate budget per agent
 
     // Go sends 100 Continue when it starts reading an admitted large body. Hold all four
     // bodies back until a fifth call has received its refusal, then let the four finish.
+    // WEB_ORIGIN must be the Go server itself: the `astro dev` proxy answers 100 Continue on its own.
     const url = new URL('/mcp', baseURL);
     const send = url.protocol === 'https:' ? httpsRequest : httpRequest;
     const body = JSON.stringify(whoami).padEnd(1024 * 1024 + 1, ' ');
@@ -768,7 +773,7 @@ test('concurrency and rate limit: four in flight and a separate budget per agent
       const refused = await rpc(other.browser, other.access, whoami);
       ev.step({ label: 'fifth in-flight call', request: 'tools/call whoami', status: refused.status, body: refused.json });
       ev.check(refused.status === 429 && refused.headers['retry-after'] === '1' &&
-        refused.json?.error?.code === -32000 && /try again in 1 second$/.test(refused.json.error.message),
+        refused.json?.error?.code === -32000 && /^Too many calls at once.*try again in 1 second$/.test(refused.json.error.message),
       'a fifth in-flight call gets 429 and a one-second retry instruction');
       for (const req of held) req.end(body);
       const completed = await responses;
