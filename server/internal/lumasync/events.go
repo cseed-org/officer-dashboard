@@ -95,6 +95,17 @@ func (s *Service) Saved(ctx context.Context, w *store.Queries, eventID string, n
 	return nil
 }
 
+// UnlinkPublishes reports whether taking out the event's pasted link makes Luma Plus publish a new
+// Luma event: Saved queues a published event, and without a link or an id there is none to adopt.
+func (s *Service) UnlinkPublishes(ctx context.Context, q *store.Queries, e *store.Event) (bool, error) {
+	plan, err := s.planOf(ctx, q)
+	if err != nil || plan != PlanPlus || e.Status != "published" || e.StartsAt == "" || e.LumaID != nil {
+		return false, err
+	}
+	l, err := linkOf(ctx, q, e.ID)
+	return err == nil && !l.noLuma && l.lumaID == "", err
+}
+
 func checkSoon(ctx context.Context, w *store.Queries, eventID string, now int64) error {
 	_, err := w.Conn().ExecContext(ctx, `INSERT INTO luma_status(event_id, next_check_at) VALUES(?, ?)
 		ON CONFLICT(event_id) DO UPDATE SET next_check_at = excluded.next_check_at`, eventID, now)

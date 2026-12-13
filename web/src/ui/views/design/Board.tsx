@@ -319,7 +319,7 @@ export function Board({
                   {(l === 'done' && !allDone ? items.slice(0, DONE_SHOWN) : items).map(card)}
                 </ul>
               ) : (
-                <p class="lane-empty">{filtered ? 'No matches' : l === 'done' ? 'Nothing delivered yet' : l === 'review' ? 'Nothing waiting for review' : 'Nothing here'}</p>
+                <p class="lane-empty">{filtered ? (l === 'done' && data.deliveredNextCursor ? 'No matches in the work loaded so far' : 'No matches') : l === 'done' ? 'Nothing delivered yet' : l === 'review' ? 'Nothing waiting for review' : 'Nothing here'}</p>
               )}
               {l === 'done' && items.length > DONE_SHOWN && (
                 <button type="button" class="linkish lane-more" onClick={() => setAllDone((v) => !v)}>

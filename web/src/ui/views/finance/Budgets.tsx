@@ -11,7 +11,7 @@ import { Icon } from '../../components/Icon';
 import { CategoryDot } from '../../components/kit';
 import { Async, Empty, errorMessage, ErrorState, Loading, Notice } from '../../components/states';
 import { Toolbar } from '../../components/Toolbar';
-import { BudgetFigures, cap, Head, money, MoneyTable, type Q, YearFund } from './pieces';
+import { BudgetFigures, cap, Head, money, MoneyTable, type Q, yearFund } from './pieces';
 
 type Category = FinanceSummaryResponse['byCategory'][number];
 
@@ -58,9 +58,7 @@ export function Budgets({ query, canApprove, lookups, tick }: { query: Q; canApp
   return (
     <div class="tidy">
       <BudgetFigures state={summary} />
-      <Toolbar note={summary.status === 'ready' ? `As of ${fmtDate(summary.data.asOf)}` : undefined}>
-        <YearFund lookups={lookups} fy={query.fiscalYear} fundId={query.fundId ?? ''} />
-      </Toolbar>
+      <Toolbar filters={yearFund(lookups, query)} note={summary.status === 'ready' ? `As of ${fmtDate(summary.data.asOf)}` : undefined} />
       <Async state={summary} loading={<Loading rows={6} label="Loading the budget" />}>
         {(d) => (
           <div class="tidy">
@@ -103,7 +101,7 @@ export function Budgets({ query, canApprove, lookups, tick }: { query: Q; canApp
                   rowKey={(f) => f.id}
                   name={{ label: 'Fund', title: (f) => f.name, render: (f) => <span class="cell-title">{f.name}</span> }}
                   columns={[
-                    { key: 'k', label: 'Kind', text: true, width: '22%', render: (f) => `${cap(FUND_KIND_LABEL[f.kind])}, ${RESTRICTION_LABEL[f.restriction]}` },
+                    { key: 'k', label: 'Kind', text: true, line: true, width: '22%', render: (f) => `${cap(FUND_KIND_LABEL[f.kind])}, ${RESTRICTION_LABEL[f.restriction]}` },
                     { key: 'e', label: 'Ends', text: true, width: '16%', render: (f) => (f.endDate ? fmtDate(f.endDate) : <span class="muted">—</span>) },
                     { key: 'aw', label: 'Awarded', width: '12%', render: (f) => (f.awardedCents === null ? <span class="muted">—</span> : formatCents(f.awardedCents)) },
                     { key: 'b', label: 'Balance', width: '12%', render: (f) => money(f.balanceCents) },
@@ -141,8 +139,8 @@ export function Budgets({ query, canApprove, lookups, tick }: { query: Q; canApp
                 rowKey={(l) => l.id}
                 name={{ label: 'Category', title: (l) => `${l.account.code} ${l.account.name}`, render: (l) => <Account {...l.account} /> }}
                 columns={[
-                  { key: 'f', label: 'Fund', text: true, width: '26%', render: (l) => l.fund?.name ?? 'All funds' },
-                  { key: 'n', label: 'Notes', text: true, width: '30%', render: (l) => (l.notes ? <span title={l.notes}>{l.notes}</span> : <span class="muted">—</span>) },
+                  { key: 'f', label: 'Fund', text: true, line: true, width: '30%', render: (l) => <span title={l.fund?.name}>{l.fund?.name ?? 'All funds'}</span> },
+                  { key: 'n', label: 'Notes', text: true, line: true, width: '30%', render: (l) => l.notes && <span title={l.notes}>{l.notes}</span> },
                   { key: 'm', label: 'Amount', width: '15%', render: (l) => formatCents(l.amountCents) },
                 ]}
                 totals={[{ key: 't', label: 'Total', strong: true, cells: [null, null, formatCents(d.lines.reduce((s, l) => s + l.amountCents, 0))] }]}
@@ -296,7 +294,7 @@ function BudgetEditor({ data, lookups, onSaved }: { data: BudgetsResponse; looku
                       <label class="visually-hidden" for={`bl-f-${i}`}>
                         Fund, line {i + 1}
                       </label>
-                      <select id={`bl-f-${i}`} class="select" value={r.fundId} onChange={(e) => set(r.key, { fundId: e.currentTarget.value })}>
+                      <select id={`bl-f-${i}`} class="select" title={lookups.funds.find((f) => f.id === r.fundId)?.name} value={r.fundId} onChange={(e) => set(r.key, { fundId: e.currentTarget.value })}>
                         <option value="">All funds</option>
                         {lookups.funds.map((f) => (
                           <option value={f.id} key={f.id}>
@@ -317,7 +315,7 @@ function BudgetEditor({ data, lookups, onSaved }: { data: BudgetsResponse; looku
                       <label class="visually-hidden" for={`bl-n-${i}`}>
                         Notes, line {i + 1}
                       </label>
-                      <input id={`bl-n-${i}`} class="input" value={r.notes} maxLength={500} placeholder="Notes" onInput={(e) => set(r.key, { notes: e.currentTarget.value })} />
+                      <input id={`bl-n-${i}`} class="input" title={r.notes || undefined} value={r.notes} maxLength={500} placeholder="Notes" onInput={(e) => set(r.key, { notes: e.currentTarget.value })} />
                     </td>
                     <td class="is-remove">
                       <button type="button" class="icon-btn" aria-label={`Remove line ${i + 1}`} title="Remove" onClick={() => edit(rows.filter((x) => x.key !== r.key))}>

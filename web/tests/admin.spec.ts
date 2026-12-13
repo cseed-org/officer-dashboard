@@ -131,19 +131,20 @@ test('admin: the same change several times in a row is one line that opens', asy
     entityType: 'user', entityId: 'u1', before: null, after: null, createdAt: at(Number(id)), ...over,
   });
   const message = { action: 'discord_message.updated', entityType: 'discord_message', entityId: 'request.held', after: { name: 'Purchase held', enabled: false } };
-  await page.route('**/api/admin/audit?*', (r) => r.fulfill({ json: { items: [entry('1'), entry('2'), entry('3'), entry('4', message), entry('5')], nextCursor: null } }));
+  await page.route('**/api/admin/audit?*', (r) => r.fulfill({ json: { items: [entry('1', { before: { timezone: null }, after: { timezone: 'America/New_York' } }), entry('2'), entry('3'), entry('4', message), entry('5')], nextCursor: null } }));
   await page.goto('/settings#audit-log');
   await settle(page);
   const rows = page.locator('.audit-row');
   await expect(page.locator('[data-audit-count]')).toHaveText(/^5 most recent entries/);
-  await expect(rows.locator('.sl-l')).toHaveText([/^Priya Shah changed their preferences 3 times$/, /^Priya Shah changed the Discord message “Purchase held”$/, /^Priya Shah changed their preferences$/]);
+  await expect(rows.locator('.sl-l')).toHaveText([/^Priya Shah changed their preferences · 3 times$/, /^Priya Shah changed the Discord message “Purchase held”$/, /^Priya Shah changed their preferences$/]);
   const more = rows.first().getByRole('button', { name: '3 times' });
   await expect(more).toHaveAttribute('aria-expanded', 'false');
   await more.focus();
   await page.keyboard.press('Enter');
   await expect(more).toHaveAttribute('aria-expanded', 'true');
   const each = rows.first().getByRole('list').getByRole('listitem');
-  await expect(each).toHaveCount(3);
+  // Each line says what changed, when the entry holds it.
+  await expect(each.locator('span')).toHaveText(['Time zone', 'changed their preferences', 'changed their preferences']);
   for (const [i, e] of (await each.all()).entries()) await expect(e.locator('time')).toHaveAttribute('datetime', at(i + 1));
   // Under the sentence, not beside it. The count's own box has room to tap around it.
   const line = (await rows.first().locator('.sl-m').boundingBox())!;

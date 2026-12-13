@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devSignIn, openDialog, openFold, overflow, settle, watchErrors } from './helpers';
+import { devSignIn, openDialog, openFilters, openFold, overflow, settle, watchErrors } from './helpers';
 
 /**
  * The Tidy Design page (web/design/tidy-spec.md § 14): search and filters, compact cards, the
@@ -35,6 +35,7 @@ test('search, type and designer narrow the requests, and Clear filters brings th
     const all = await rows.count();
     await page.getByRole('searchbox', { name: 'Search requests' }).fill(stamp);
     await expect(rows).toHaveCount(2);
+    await openFilters(page);
     await page.getByLabel('Type', { exact: true }).selectOption('video');
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText('reel');
@@ -51,6 +52,45 @@ test('search, type and designer narrow the requests, and Clear filters brings th
   } finally {
     for (const id of ids) await remove(page, id);
   }
+});
+
+test('phones fold the filters and what is due, so a card shows in the first half of the screen', async ({ page }) => {
+  test.skip(!phone(), 'Wider screens show them all.');
+  await open(page, 'user-riley');
+  const card = page.locator('[data-board] .kanban-card:visible').first();
+  expect((await card.boundingBox())!.y).toBeLessThan(page.viewportSize()!.height * 0.6);
+
+  const filters = page.getByRole('button', { name: /^Filters/ });
+  await expect(page.getByLabel('Type', { exact: true })).toBeHidden();
+  await filters.click();
+  await page.getByLabel('Type', { exact: true }).selectOption('poster');
+  await page.locator('[data-filter="due"]').click();
+  await expect(filters).toHaveAccessibleName('Filters 2 on');
+  // Escape folds them, and the button still says what is on.
+  await page.keyboard.press('Escape');
+  await expect(page.getByLabel('Type', { exact: true })).toBeHidden();
+  await expect(filters).toBeFocused();
+  await expect(filters).toHaveAccessibleName('Filters 2 on');
+  await filters.click();
+  await page.locator('#design-filters').getByRole('button', { name: 'Clear filters' }).click();
+  await expect(filters).toHaveAccessibleName('Filters');
+  await expect(page.locator('#design-filters').getByRole('button', { name: 'Clear filters' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // Due this week is one line; opened, every request is as wide as the page and none is cut off.
+  const week = page.locator('[data-this-week]');
+  const due = week.getByRole('link');
+  await expect(due.first()).toBeHidden();
+  const toggle = week.getByRole('button', { name: /^Due this week/ });
+  await toggle.click();
+  await expect(toggle).toHaveAccessibleName(`Due this week ${await due.count()}`);
+  const width = page.viewportSize()!.width;
+  for (const link of await due.all()) {
+    const box = (await link.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+  }
+  expect(await overflow(page)).toEqual([]);
 });
 
 test('a card says its type, what it is for, who asked, the date, the stage and the designer, and opens on a click', async ({ page }) => {
@@ -303,9 +343,23 @@ test('an unsent request is kept until it is dropped or sent, whatever else is op
   await page.locator('.palette [data-href="/design"]').click();
   await leaving(page).getByRole('button', { name: 'Discard changes' }).click();
   await expect(openDialog(page)).toHaveCount(0);
-  expect(await keptDraft(page)).toBe('');
+  await expect.poll(() => keptDraft(page)).toBe(''); // the dialog's close event comes just after it is gone
   await page.locator('[data-new-design]').click();
   await expect(form(page).getByLabel('Title')).toHaveValue('');
+});
+
+test('an unsent request is still there after the page replaces the form with an error', async ({ page }) => {
+  await open(page, 'user-priya', '/design?new=1');
+  const title = `Tidy replaced ${Date.now()}`;
+  await form(page).getByLabel('Title').fill(title);
+  await expect.poll(() => keptDraft(page)).toContain(title);
+  // What the page does when a late answer doesn't fit the contract (Gate.tsx).
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('cseed-contract-error', { detail: new Error('Made up for this test') })));
+  await expect(form(page)).toHaveCount(0);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50))));
+  expect(await keptDraft(page)).toContain(title);
+  await page.goto('/design?new=1');
+  await expect(form(page).getByLabel('Title')).toHaveValue(title);
 });
 
 test('a reload while files upload does not bring a sent request back', async ({ page }) => {
@@ -396,7 +450,24 @@ test('a search that hides everything says so, in My work and on the board', asyn
     await search.fill(title);
     await expect(page.locator(`[data-request="${id}"]`)).toBeVisible();
     for (const l of ['doing', 'review', 'done'] as Lane[]) await expect(lane(page, l).locator('.lane-empty')).toHaveText('No matches');
+
+    // Older delivered work that isn't loaded may match, so Done only speaks for what is here.
+    await page.route('**/api/design-requests?*', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), deliveredNextCursor: 'more' } });
+    });
+    await page.route('**/api/design-requests', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), deliveredNextCursor: 'more' } });
+    });
+    await page.reload();
+    await settle(page);
+    await search.fill(title);
+    await expect(lane(page, 'done').locator('.lane-empty')).toHaveText('No matches in the work loaded so far');
+    await expect(lane(page, 'review').locator('.lane-empty')).toHaveText('No matches');
+    await expect(page.getByRole('button', { name: 'Load more delivered work' })).toBeVisible();
   } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await remove(page, id);
   }
 });
@@ -429,6 +500,7 @@ test('a failed save in the panel is said where it was pressed, in view', async (
     await said();
     await expect(panel.locator('[data-designer-actions] [data-failed]')).toBeVisible();
     await expect(due).toHaveValue('2027-06-02');
+    await expect(due).toBeFocused(); // ready for another try
     await due.fill('');
     await panel.getByRole('button', { name: 'Withdraw request' }).click();
     await said();
@@ -446,6 +518,7 @@ test('a failed save in the panel is said where it was pressed, in view', async (
     await expect(panel.locator('#dr-comment-error')).toContainText('The server said no');
     await expect(panel.locator('#dr-comment-error')).toBeInViewport({ ratio: 1 });
     await expect(panel.getByLabel('Add a comment')).toContainText('Please use our logo.');
+    await expect(panel.getByLabel('Add a comment')).toBeFocused();
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await remove(page, id);

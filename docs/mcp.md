@@ -86,6 +86,10 @@ agent ── POST /mcp  Authorization: Bearer … ─▶ tools
   Requests without a valid token get the usual 401 challenge before any budget is counted.
   POSTs to `/oauth/*` share the sign-in budget per IP; upload and import tools also draw on
   the same per-IP upload budget as the API routes.
+- **Calls at once.** One connection may have 4 calls running, all of them together 16. One more
+  gets 429 at once, with `Retry-After: 1` and an error that says "Too many calls at once" (same
+  code, ids echoed unless the body is over the small-message limit and was not read). `ping` and
+  `tools/list` in a small message are never refused for this.
 - **Housekeeping.** The hourly janitor (its own transaction, apart from the session purge)
   drops codes an hour past expiry and clients that never got a grant within a week.
 

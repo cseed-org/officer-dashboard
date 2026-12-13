@@ -170,13 +170,21 @@ func hostProfiles(ctx context.Context, q *store.Queries, cat *catalog, e *store.
 	if err != nil {
 		return nil, err
 	}
+	if err := cat.loadFormer(ctx, q); err != nil {
+		return nil, err
+	}
 	out := []HostProfile{}
 	for _, id := range leadFirst(h.Officers, e.HostUserID) {
 		u := cat.users[id]
 		if u == nil {
 			continue
 		}
-		p := HostProfile{UserSummary: userSummary(u), Title: u.Title, Teams: []string{}, Lead: e.HostUserID != nil && *e.HostUserID == id}
+		p := HostProfile{UserSummary: cat.host(u), Title: u.Title, Teams: []string{}, Lead: e.HostUserID != nil && *e.HostUserID == id}
+		if cat.former[id] {
+			p.Title = nil
+			out = append(out, p)
+			continue
+		}
 		for _, t := range teams[id] {
 			if team := cat.teamByID[t]; team != nil {
 				p.Teams = append(p.Teams, team.Name)

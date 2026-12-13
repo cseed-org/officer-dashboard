@@ -7,7 +7,7 @@ import { Avatar } from '../components/people';
 import { Async, Empty, errorMessage, Loading, Notice } from '../components/states';
 import { PanelHeading } from '../settings/parts';
 import { auditHref } from '../widgets/activity/audit';
-import { auditKind, auditSentence, foldRepeats } from './auditSentence';
+import { auditChange, auditKind, auditSentence, foldRepeats } from './auditSentence';
 
 const ENTITY_TYPES: [string, string][] = [
   ['', 'Everything'],
@@ -82,7 +82,7 @@ export default function AuditLog() {
           return (
             <>
               <p class="snote" data-audit-count>
-                {filtering ? `${filtered.length} of ${loaded.length} loaded entries` : `${loaded.length} most recent ${loaded.length === 1 ? 'entry' : 'entries'}`}
+                {filtering ? `${filtered.length.toLocaleString('en-US')} of ${loaded.length.toLocaleString('en-US')} loaded entries` : `${loaded.length.toLocaleString('en-US')} most recent ${loaded.length === 1 ? 'entry' : 'entries'}`}
                 {next ? ', older ones not loaded yet' : ''}{' '}
                 {filtering && (
                   <button type="button" class="linkish" onClick={() => { setActor(''); setAction(''); setSince(''); }}>
@@ -133,9 +133,9 @@ export default function AuditLog() {
 }
 
 const onHover = (e: AuditLogEntry) => [e.action, e.entityId].filter(Boolean).join(' ');
-const What = ({ entry }: { entry: AuditLogEntry }) => {
+const What = ({ entry, change }: { entry: AuditLogEntry; change?: string | null }) => {
   const link = auditHref(entry);
-  const { what } = auditSentence(entry);
+  const what = change ? change[0]!.toUpperCase() + change.slice(1) : auditSentence(entry).what;
   return link ? <a href={link} class="audit-entity">{what}</a> : <>{what}</>;
 };
 const Clock = ({ at }: { at: string }) => (
@@ -144,13 +144,13 @@ const Clock = ({ at }: { at: string }) => (
   </time>
 );
 
-/** One line: an entry, or the same thing several times, whose count opens each of them. */
+/** One line: an entry, or the same thing several times, whose count opens what each of them changed. */
 function Line({ same }: { same: AuditLogEntry[] }) {
   const [open, setOpen] = useState(false);
   const each = useId();
   const e = same[0]!;
   const s = auditSentence(e);
-  const times = same.length === 2 ? 'twice' : `${same.length} times`;
+  const times = same.length === 2 ? 'twice' : `${same.length.toLocaleString('en-US')} times`;
   return (
     <li class="audit-row" title={same.length === 1 ? onHover(e) : e.action} data-action={e.action} data-audit-times={same.length}>
       <Avatar name={e.actor?.name ?? e.actorTokenName ?? 'system'} id={e.actor?.id ?? e.actorTokenName} size="sm" />
@@ -159,7 +159,7 @@ function Line({ same }: { same: AuditLogEntry[] }) {
           <b>{s.who}</b>{' '}
           {same.length === 1 ? <What entry={e} /> : (
             <>
-              {s.what}{' '}
+              {s.what}{' · '}
               <button type="button" class="linkish" aria-expanded={open} aria-controls={open ? each : undefined} onClick={() => setOpen(!open)}>{times}</button>
             </>
           )}
@@ -170,7 +170,7 @@ function Line({ same }: { same: AuditLogEntry[] }) {
         <ol class="audit-each" id={each} aria-label={`${s.who} ${s.what}, ${times}`}>
           {same.map((x) => (
             <li key={x.id} title={onHover(x)}>
-              <span><What entry={x} /></span>
+              <span><What entry={x} change={auditChange(x)} /></span>
               <Clock at={x.createdAt} />
             </li>
           ))}

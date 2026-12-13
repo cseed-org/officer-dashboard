@@ -569,6 +569,8 @@ export const CsvImportResponse = z.object({
   similarEvent: z.object({ id: Id, name: z.string(), startsAt: z.string(), shared: z.number().int().positive(), people: z.number().int().positive() }).nullable(),
   hold: EventHold.nullable(),
   previousImport: z.object({ at: IsoDateTime, by: z.string().nullable() }).nullable(),
+  /** Files that waited for the same answer and came in too, with how many new guests they had. Absent when none. */
+  waiting: z.object({ files: z.number().int().positive(), guests: z.number().int().nonnegative() }).optional(),
 });
 export type CsvImportResponse = z.infer<typeof CsvImportResponse>;
 
@@ -596,7 +598,7 @@ export const LumaIngestRequest = z.object({
     .max(5000),
 });
 export type LumaIngestRequest = z.infer<typeof LumaIngestRequest>;
-export const LumaIngestResponse = CsvImportResponse.omit({ event: true, chosen: true, kind: true, dryRun: true, status: true, people: true, nameMatches: true, sharedNames: true, similarEvent: true, hold: true, previousImport: true }).extend({ eventId: Id });
+export const LumaIngestResponse = CsvImportResponse.omit({ event: true, chosen: true, kind: true, dryRun: true, status: true, people: true, nameMatches: true, sharedNames: true, similarEvent: true, hold: true, previousImport: true, waiting: true }).extend({ eventId: Id });
 export type LumaIngestResponse = z.infer<typeof LumaIngestResponse>;
 
 // ───────────────────────────── People > Analytics ─────────────────────────────

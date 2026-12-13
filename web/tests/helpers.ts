@@ -138,9 +138,9 @@ export async function railMore(page: Page, row: Locator, item: string) {
   await page.getByRole('menuitem', { name: item, exact: true }).click();
 }
 
-/** On phones a toolbar's filters fold behind one button. */
+/** On phones a toolbar's filters fold behind one button, which also says how many are on. */
 export async function openFilters(page: Page) {
   await page.locator('.tools').first().waitFor();
-  const toggle = page.getByRole('button', { name: 'Filters', exact: true, expanded: false });
+  const toggle = page.getByRole('button', { name: /^Filters( \d+ on)?$/, expanded: false });
   if (await toggle.isVisible()) await toggle.click();
 }

@@ -13,9 +13,9 @@ test('events: a Luma guest CSV creates a new event with the right guest counts',
   await settle(page);
   const dialog = openDialog(page);
   await expect(dialog.getByRole('heading', { name: 'Import event data' })).toBeVisible();
-  await dialog.getByLabel('event', { exact: true }).selectOption('__new');
-  await dialog.getByLabel('event name').fill(name);
-  await dialog.getByLabel('Luma event id').fill(`evt-e2e${stamp}`);
+  await dialog.getByLabel('Event', { exact: true }).selectOption('__new');
+  await dialog.getByLabel('Event name').fill(name);
+  await dialog.getByLabel('Luma event ID').fill(`evt-e2e${stamp}`);
   await dialog.getByLabel('date').fill('2026-10-20');
   // Three registrations, two checked in.
   const csv = [
@@ -26,18 +26,18 @@ test('events: a Luma guest CSV creates a new event with the right guest counts',
   ].join('\r\n');
   await dialog.getByLabel('CSV file').setInputFiles({ name: 'guests.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
 
-  await dialog.getByRole('button', { name: 'check file' }).click();
+  await dialog.getByRole('button', { name: 'Check file' }).click();
   const result = dialog.locator('[data-import-result]');
   await expect(result).toContainText('Checked — nothing saved yet.');
   await expect(result).toContainText('3 registered, 2 checked in (67%)');
 
-  await dialog.getByRole('button', { name: 'import', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(result).toContainText(`Imported into “${name}”.`);
   await expect(result).toContainText('3 rows: 3 new, 0 updated, 0 skipped.');
   await expect(result).toContainText('3 registered, 2 checked in (67%)');
 
   // The new event opens with the same numbers.
-  await result.getByRole('link', { name: 'open the event →' }).click();
+  await result.getByRole('link', { name: 'Open the event' }).click();
   await expect(page).toHaveURL(/\/events\?id=/);
   await settle(page);
   const detail = openDialog(page);
@@ -58,9 +58,9 @@ test('events: an import says who each guest is, a repeat changes nothing and a c
     await page.goto('/events?import=1');
     await settle(page);
     const dialog = openDialog(page);
-    await dialog.getByLabel('event', { exact: true }).selectOption('__new');
-    await dialog.getByLabel('event name').fill(title);
-    await dialog.getByLabel('Luma event id').fill(lumaId);
+    await dialog.getByLabel('Event', { exact: true }).selectOption('__new');
+    await dialog.getByLabel('Event name').fill(title);
+    await dialog.getByLabel('Luma event ID').fill(lumaId);
     await dialog.getByLabel('date').fill('2026-10-21');
     const csv = `name,email,approval_status\nAda ${stamp},ada-${stamp}@example.org,approved\nGrace ${stamp},grace-${stamp}@example.org,approved\n`;
     await dialog.getByLabel('CSV file').setInputFiles({ name: 'people.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
@@ -69,28 +69,28 @@ test('events: an import says who each guest is, a repeat changes nothing and a c
   const press = (dialog: ReturnType<typeof openDialog>, label: string) => dialog.getByRole('button', { name: label, exact: true }).click();
 
   const first = await upload(`evt-people${stamp}`, name);
-  await press(first.dialog, 'check file');
+  await press(first.dialog, 'Check file');
   await expect(first.result.locator('[data-import-groups]')).toContainText('2 new · 0 known');
-  await press(first.dialog, 'import');
+  await press(first.dialog, 'Import');
   await expect(first.result).toContainText(`Imported into “${name}”.`);
 
   const again = await upload(`evt-people${stamp}`, name);
-  await press(again.dialog, 'import');
+  await press(again.dialog, 'Import');
   await expect(again.result).toContainText(/Nothing changed\. Already imported into “agent-e2e people .+” on .+ by .+: 2 rows were in that import\./);
   await expect(again.result.locator('[data-import-groups]')).toHaveCount(0);
 
   // The same title and day under another Luma id: the preview warns, the import waits.
   const copy = await upload(`evt-peoplecopy${stamp}`, `${name.toUpperCase()}!`);
-  await press(copy.dialog, 'check file');
+  await press(copy.dialog, 'Check file');
   await expect(copy.result.locator('[data-event-hold]')).toContainText(`“${name}” on Oct 21, 2026 already exists`);
   await expect(copy.result.getByRole('button')).toHaveCount(0);
-  await press(copy.dialog, 'import');
+  await press(copy.dialog, 'Import');
   await expect(copy.result).toContainText('The import waits until you choose.');
 
   // Another title, the same day and people: only a notice. The choice is asked twice, because
   // it holds for later imports.
   const renamed = await upload(`evt-peoplerenamed${stamp}`, `agent-e2e renamed ${stamp}`);
-  await press(renamed.dialog, 'check file');
+  await press(renamed.dialog, 'Check file');
   const similar = renamed.result.locator('[data-similar-event]');
   await expect(similar).toContainText(`2 of 2 people in this file are already at “${name}” on Oct 21, 2026.`);
   let asked = '';
@@ -111,7 +111,7 @@ test('events: an import says who each guest is, a repeat changes nothing and a c
 
   // The next file says where it goes and why, and the choice can be taken back there.
   const later = await upload(`evt-peoplerenamed${stamp}`, `agent-e2e renamed ${stamp}`);
-  await press(later.dialog, 'check file');
+  await press(later.dialog, 'Check file');
   const chosen = later.result.locator('[data-chosen-event]');
   await expect(chosen).toContainText(new RegExp(`Goes into “${name}”, as chosen on .+ by .+\\.`));
   answer(true);
@@ -122,7 +122,7 @@ test('events: an import says who each guest is, a repeat changes nothing and a c
   await expect(later.result).toContainText('2 new, 0 updated');
   const removed = later.dialog.getByText(`Choice removed. Later imports for this Luma event no longer go into “${name}”.`);
   await expect(removed).toBeVisible();
-  await press(later.dialog, 'check file');
+  await press(later.dialog, 'Check file');
   await expect(removed).toHaveCount(0);
 
   await page.goto('/members');
@@ -137,6 +137,138 @@ test('events: an import says who each guest is, a repeat changes nothing and a c
   expect(errors).toEqual([]);
 });
 
+// "Different event" is refused while the event has that Luma event's page as its link. The refusal
+// says how to take the link out, and this follows it on the screen. Plus needs a Luma key, so the
+// page is told the plan is Plus; the server answers for real.
+for (const [plan, noLuma] of [['free', false], ['plus', true]] as const) {
+  test(`events: what the refusal of "Different event" says can be done on Luma ${plan === 'plus' ? 'Plus, with No Luma on' : 'Free'}`, async ({ page }) => {
+    const stamp = Date.now().toString(36);
+    const [name, lumaId] = [`agent-e2e unlink ${plan} ${stamp}`, `evt-unlink${plan}${stamp}`];
+    await devLogin(page, 'coordinator');
+    await page.route('**/api/lookups', async (route) => {
+      const r = await route.fetch();
+      await route.fulfill({ response: r, json: { ...(await r.json()), lumaPlan: plan } });
+    });
+    await page.route(/\/api\/events\/[^/?]+$/, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const r = await route.fetch();
+      const body = await r.json();
+      if (body.event?.luma) body.event.luma.plan = plan;
+      await route.fulfill({ response: r, json: body });
+    });
+    const made = await page.request.post('/api/events', { data: { name, hostTeamIds: ['team-events'], startsAt: '2026-10-22T18:00:00-07:00', endsAt: '2026-10-22T20:00:00-07:00', noLuma: true } });
+    expect(made.ok(), await made.text()).toBe(true);
+    const id = (await made.json()).event.id as string;
+    const check = async (into?: string) => {
+      await page.goto('/events?import=1');
+      await settle(page);
+      const dialog = openDialog(page);
+      await dialog.getByLabel('Event', { exact: true }).selectOption('__new');
+      await dialog.getByLabel('Event name').fill(into ?? `agent-e2e other ${stamp}`);
+      await dialog.getByLabel('Luma event ID').fill(lumaId);
+      await dialog.getByLabel('date').fill('2026-10-22');
+      await dialog.getByLabel('CSV file').setInputFiles({ name: 'people.csv', mimeType: 'text/csv', buffer: Buffer.from(`name,email,approval_status\nAda ${stamp},ada-${stamp}@example.org,approved\n`) });
+      await dialog.getByRole('button', { name: 'Check file', exact: true }).click();
+      return dialog;
+    };
+    page.on('dialog', (d) => void d.accept());
+    try {
+      // The choice, as an officer makes it: the same title and day, then "Same event".
+      const held = await check(name);
+      await expect(held.locator('[data-event-hold]')).toContainText(`“${name}”`);
+      await held.getByRole('button', { name: 'Import', exact: true }).click();
+      await held.locator('[data-event-hold]').getByRole('button', { name: /^Same event/ }).click();
+      await expect(held).toContainText(/Imported into|The choice is saved/);
+      // Then somebody pasted that Luma event's page.
+      const linked = await page.request.patch(`/api/events/${id}`, { data: { lumaUrl: `https://lu.ma/event/${lumaId}`, noLuma } });
+      expect(linked.ok(), await linked.text()).toBe(true);
+
+      let dialog = await check();
+      const different = () => dialog.locator('[data-chosen-event]').getByRole('button', { name: 'Different event' }).click();
+      await different();
+      await expect(dialog.locator('[data-chosen-event]')).toContainText(`“${name}” is linked to this event on Luma, so its imports still go there. First open its handoff kit and choose Unlink.`);
+
+      // Both menus have the kit: the editor's and the event's own.
+      await page.goto(`/events?edit=${id}`);
+      await settle(page);
+      if (plan === 'plus') await expect(openDialog(page).getByLabel('Luma link')).toHaveCount(0);
+      await openDialog(page).getByRole('button', { name: 'More actions' }).click();
+      await expect(page.getByRole('menuitem', { name: 'Open handoff kit' })).toBeVisible();
+      await page.goto(`/events?id=${id}`);
+      await settle(page);
+      await openDialog(page).getByRole('button', { name: 'More actions' }).click();
+      await page.getByRole('menuitem', { name: 'Open handoff kit' }).click();
+      const kit = page.locator('dialog#handoff');
+      await kit.getByRole('button', { name: 'Unlink', exact: true }).click();
+      await expect(kit.locator('#link-state')).toContainText('Unlinked.');
+
+      dialog = await check();
+      await different();
+      await expect(dialog).toContainText(`Choice removed. Later imports for this Luma event no longer go into “${name}”.`);
+      // Without a link, a No Luma event on Plus has nothing to hand off.
+      if (plan === 'plus') {
+        await page.goto(`/events?id=${id}`);
+        await settle(page);
+        await openDialog(page).getByRole('button', { name: 'More actions' }).click();
+        await expect(page.getByRole('menuitem', { name: 'Delete event' })).toBeVisible();
+        await expect(page.getByRole('menuitem', { name: 'Open handoff kit' })).toHaveCount(0);
+      }
+    } finally {
+      await page.request.delete(`/api/events/${id}`);
+    }
+  });
+}
+
+// On Luma Plus, Unlink alone makes a published event publish a new Luma event, so the kit asks.
+test('events: Unlink asks first when Luma Plus would publish a new Luma event', async ({ page }) => {
+  const stamp = Date.now().toString(36);
+  await devLogin(page, 'coordinator');
+  let noLuma = false;
+  await page.route(/\/api\/events\/[^/?]+$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const r = await route.fetch();
+    const body = await r.json();
+    if (body.event?.luma) Object.assign(body.event.luma, { plan: 'plus', noLuma });
+    await route.fulfill({ response: r, json: body });
+  });
+  const lumaUrl = `https://lu.ma/event/evt-ask${stamp}`;
+  const made = await page.request.post('/api/events', { data: { name: `agent-e2e ask ${stamp}`, hostTeamIds: ['team-events'], startsAt: '2026-10-23T18:00:00-07:00', endsAt: '2026-10-23T20:00:00-07:00', status: 'published', lumaUrl } });
+  expect(made.ok(), await made.text()).toBe(true);
+  const id = (await made.json()).event.id as string;
+  const asked: string[] = [];
+  let accept = false;
+  page.on('dialog', (d) => {
+    asked.push(d.message());
+    void (accept ? d.accept() : d.dismiss());
+  });
+  const kit = page.locator('dialog#handoff');
+  const unlink = kit.getByRole('button', { name: 'Unlink', exact: true });
+  const open = async () => {
+    await page.goto(`/events?kit=${id}`);
+    await settle(page);
+    await expect(unlink).toBeVisible();
+  };
+  try {
+    await open();
+    await unlink.click();
+    expect(asked).toEqual(['This will publish a new Luma event. Choose No Luma first to avoid that.']);
+    expect((await (await page.request.get(`/api/events/${id}`)).json()).event.lumaUrl).toBe(lumaUrl);
+    accept = true;
+    await unlink.click();
+    await expect(kit.locator('#link-state')).toContainText('Unlinked.');
+    expect(asked).toHaveLength(2);
+    // With No Luma on nothing is published, so nothing is asked.
+    expect((await page.request.patch(`/api/events/${id}`, { data: { lumaUrl } })).ok()).toBe(true);
+    noLuma = true;
+    await open();
+    await unlink.click();
+    await expect(kit.locator('#link-state')).toContainText('Unlinked.');
+    expect(asked).toHaveLength(2);
+  } finally {
+    await page.request.delete(`/api/events/${id}`);
+  }
+});
+
 test('events: files with nothing to import are refused, and a held one can be discarded', async ({ page }) => {
   const stamp = Date.now().toString(36);
   const name = `agent-e2e refuse ${stamp}`;
@@ -144,13 +276,13 @@ test('events: files with nothing to import are refused, and a held one can be di
   await page.goto('/events?import=1');
   await settle(page);
   const dialog = openDialog(page);
-  await dialog.getByLabel('event', { exact: true }).selectOption('__new');
-  await dialog.getByLabel('event name').fill(name);
-  await dialog.getByLabel('Luma event id').fill(`evt-refuse${stamp}`);
+  await dialog.getByLabel('Event', { exact: true }).selectOption('__new');
+  await dialog.getByLabel('Event name').fill(name);
+  await dialog.getByLabel('Luma event ID').fill(`evt-refuse${stamp}`);
   await dialog.getByLabel('date').fill('2026-10-22');
   const send = async (body: Buffer) => {
     await dialog.getByLabel('CSV file').setInputFiles({ name: 'people.csv', mimeType: 'text/csv', buffer: body });
-    await dialog.getByRole('button', { name: 'import', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Import', exact: true }).click();
   };
   const events = () => page.request.get(`/api/events?q=${encodeURIComponent(name)}`).then(async (r) => (await r.json()).items as { id: string }[]);
   await send(Buffer.from('name,email\n'));
@@ -167,7 +299,7 @@ test('events: files with nothing to import are refused, and a held one can be di
   await expect(result).toContainText('2 rows: 1 new, 0 updated, 1 skipped.');
   await expect(result).toHaveClass(/notice--info/);
 
-  await dialog.getByLabel('Luma event id').fill(`evt-refusecopy${stamp}`);
+  await dialog.getByLabel('Luma event ID').fill(`evt-refusecopy${stamp}`);
   await send(Buffer.from(`name,email\nAda,ada-${stamp}@example.org\n`));
   await expect(result).toContainText('The import waits until you choose.');
   page.once('dialog', (d) => {

@@ -61,7 +61,8 @@ shows that an address went from one guest to another, each keeps their own check
 case an address that comes with another guest ID is treated as the same person, and the check-in
 stays: a second Luma event for the same evening gives everyone a new ID. Guests stored before
 1.0.0 were sorted once, by the newest address only: one who had already changed from a member's
-address to nobody's became an attendee, and an officer is asked when the name is that member's.
+address to nobody's became an attendee, and an officer is asked when the name is that member's. Nobody is asked when it
+differs ("Annie" for Ann Lee): add the address to the member's record, and the visit moves.
 
 Two registrations of one person at one event become one row with the earliest registration, any
 check-in, and a status that counts as registered if either does. Each registration, and any
@@ -84,9 +85,15 @@ When no title matches but another event that day has at least half of the file's
 email), the preview only says so (`similarEvent`) and offers *Import into that event*. Sending
 its `eventId` together with a `lumaEventId` nobody knows yet is remembered, like answering *same
 event*: later imports of that Luma event go there too, and files waiting for an answer about it
-are imported with it. The preview then says where the file goes and since when (`event`,
+are imported with it (`waiting` says how many, and their new guests). The preview then says where the file goes and since when (`event`,
 `chosen`) and offers *Different event* (`POST /api/people/holds/:id` with `forget` and
-`chosen.id`), which takes the choice back; what was imported stays. The ingest API only adds
+`chosen.id`), which takes the choice back; what was imported stays. It is refused (409) while the event is linked
+to that Luma event, by Luma Plus or by a pasted page, because imports would go there anyway. The
+answer says what to do first: for a pasted page, open the event's handoff kit and choose *Unlink*
+(choosing No Luma keeps the link); for Luma Plus, choose No Luma. On Luma Plus a published event
+with only a pasted link needs No Luma first: *Unlink* alone publishes a new Luma event, so the kit
+asks before it does. An event with a pasted link has
+*Open handoff kit* in its menu on every plan. The ingest API only adds
 guests to an event found this way: it does not change its name, time or place. A `checkedInAt`
 of null from such a Luma event does not clear a check-in. From the event's own it does, also one
 that only the other Luma event had: leave the field out unless the check-in was taken back.
@@ -96,6 +103,18 @@ guest whom one approved stays registered when the other has them on the waitlist
 until the one that approved them says otherwise. One guest ID is stored per address, which leaves
 a limit: if both approved someone and the one imported last declines, they stop counting until the
 other is imported again.
+
+Other limits, for the registration count and who has a visit:
+
+- A guest who cancels and registers again on the same Luma event gets a new guest ID, which reads
+  as a second listing. If that registration is waitlisted or declined, they go on counting as
+  registered. Check-ins are not affected.
+- When one guest takes over another's address and Luma reports it one change at a time (webhooks,
+  not a full check or a CSV), a visit can go to an attendee, or leave a member without an
+  `attendance.moved` entry, and a check-in can be wrong. The visit itself is kept. A waitlisted
+  guest can be missing until the next full check.
+- An address twice in one CSV is one guest, with the last row's name and status. A check-in on
+  either row counts.
 
 An event keeps one Luma ID, its own or the one Luma Plus links. A guest whose name two members
 have is listed in `sharedNames`: nobody is asked, and they stay an attendee.

@@ -68,15 +68,15 @@ test('P2-4: finance shows the lookups error with a retry instead of loading fore
   await page.unroute(/\/api\/lookups$/);
   await page.getByRole('button', { name: 'try again' }).click();
   await settle(page);
-  await expect(page.getByRole('button', { name: 'budget vs actual' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Budget vs actual' })).toBeVisible();
 });
 
-test('P3-2: signing out forgets the cached role', async ({ page }) => {
+test('P3-2: no role is kept in the browser, and one an earlier version kept is removed', async ({ page }) => {
   await devLoginSkipTour(page, 'coordinator');
+  await page.evaluate(() => localStorage.setItem('cseed-role', 'director'));
   await page.goto('/settings');
   await settle(page);
-  const { user } = await (await page.request.get('/api/me')).json();
-  expect(await page.evaluate(() => localStorage.getItem('cseed-role'))).toBe(user.role);
+  expect(await page.evaluate(() => localStorage.getItem('cseed-role'))).toBeNull();
   await openSignOut(page);
   await page.locator('[data-sign-out]').click();
   await page.waitForURL((u) => !u.pathname.startsWith('/settings'));

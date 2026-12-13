@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { AuditLogEntry } from '../src/lib/contracts';
-import { auditKind, auditSentence, foldRepeats } from '../src/ui/views/auditSentence';
+import { auditChange, auditKind, auditSentence, foldRepeats } from '../src/ui/views/auditSentence';
 
 /** What the Audit log says for each action (ui/views/auditSentence.ts). No browser. */
 test.beforeEach(({}, info) => test.skip(info.project.name !== 'desktop', 'unit tests run once'));
@@ -65,6 +65,28 @@ test('the Action filter’s words are the line’s, without the names', () => {
   expect(kind('invite.dm', { after: { status: 'sent' } })).toBe('sent an invite on Discord');
   const portal = { actor: null, entityType: 'buildspace_launchpad_project', after: { accountId: 'a1', value: { name: 'Solar kiosk' } } };
   expect(kind('buildspace_launchpad.portal.project_saved', portal)).toBe('changed their project');
+});
+
+test('a program’s date is named, with what was done to it', () => {
+  const on = { entityType: 'program', entityId: 'p1' };
+  const after = { name: 'BuildHer', onDate: '2026-11-18', kind: 'skip', newStartsAt: null, newEndsAt: null, newLocation: null };
+  expect(says('program.exception', { ...on, after })).toBe('skipped the Nov 18, 2026 session of BuildHer');
+  expect(says('program.exception', { ...on, after: { ...after, kind: 'move', newStartsAt: '2026-11-21T18:00:00Z' } })).toBe('moved the Nov 18, 2026 session of BuildHer to Nov 21, 2026');
+  expect(says('program.exception', { ...on, after: { ...after, kind: '' } })).toBe('put the Nov 18, 2026 session of BuildHer back as planned');
+  // Entries from before the name was recorded, and the Action filter, which names nothing.
+  expect(says('program.exception', { ...on, after: { onDate: '2026-11-18', kind: 'skip' } })).toBe('skipped the Nov 18, 2026 session of a program');
+  expect(auditKind(entry('program.exception', { ...on, after }))).toBe('skipped a session of a program');
+});
+
+test('a line of an opened group says what that entry changed', () => {
+  const change = (action: string, before: object | null, after: object | null) => auditChange(entry(action, { before, after }));
+  expect(change('discord_message.updated', { name: 'Purchase held', enabled: true }, { name: 'Purchase held', enabled: false })).toBe('turned off');
+  expect(change('subteam.permissions_updated', { name: 'Design', permissions: ['manage_teams'] }, { name: 'Design', permissions: ['admin', 'edit_officers'] }))
+    .toBe('added Admin, Edit officers; removed Manage teams');
+  expect(change('event.updated', { name: 'Pitch night', location: null, startsAt: 'a', updatedAt: '1' }, { name: 'Pitch night', location: 'HUB 250', startsAt: 'b', updatedAt: '2' })).toBe('place, start');
+  // A field without a plain name is left out, and nothing is made up.
+  expect(change('event.updated', { updatedAt: '1', notionUrl: 'a' }, { updatedAt: '2', notionUrl: 'b' })).toBeNull();
+  expect(change('prefs.updated', null, null)).toBeNull();
 });
 
 test('the same thing by the same person, several times in a row, is one line', () => {

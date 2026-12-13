@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { devLogin, devSignIn, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { devLogin, devSignIn, openFilters, overflow, settle, THEMES, useTheme, watchErrors } from './helpers';
 import { defaultWidgetLayout } from '../src/ui/widgets/catalog';
 
 /**
@@ -51,6 +51,7 @@ test('Finance lists due hints, sorts by deadline, and the requester edits a draf
     await page.goto('/finance?scope=mine');
     const row = page.locator('tr, li').filter({ hasText: soon.number }).first();
     await expect(row).toContainText('in 3 days');
+    await openFilters(page);
     await page.getByLabel('sort').selectOption('deadline');
     await expect(page).toHaveURL(/sort=deadline/);
     const numbers = await page.locator('[data-request-link]').evaluateAll((els) => els.map((e) => e.getAttribute('data-request-link')));

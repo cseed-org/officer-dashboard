@@ -12,6 +12,7 @@ import {
   FILTER_LABEL,
   fmtDue,
   LANE_LABEL,
+  placeLabel,
   laneOf,
   matchesFilter,
   matchesSearch,
@@ -34,7 +35,7 @@ import { Board, type Menu, type Viewer } from './design/Board';
 import { Due, forText, requestLink, TypeChip } from './design/parts';
 import { List, MyWork, UpcomingEvents } from './design/Tables';
 import DesignRequestDetail, { type Flash } from './DesignRequestDetail';
-import DesignRequestForm, { type Created } from './DesignRequestForm';
+import DesignRequestForm, { type Created, dropDraft } from './DesignRequestForm';
 
 type View = 'board' | 'list' | 'mine';
 const VIEW_LABEL: Record<View, string> = {
@@ -170,12 +171,13 @@ export default function DesignView({ me }: { me: CurrentUser }) {
         params: { id: item.id },
         body: { stage: to, confirmDeliveryOverride: to === 'delivered' },
       });
+      const place = placeLabel(to);
       setLive(`${item.title} moved to ${LANE_LABEL[laneOf(to)]} (${STAGE_LABEL[to]}).`);
       if (to === 'delivered') setParty(Date.now());
       // Undo puts it back where it was, when the same rules allow that move (Review → Done → Review included).
       const back = !opts.undoing && designMoveTargets({ ...item, stage: to }, v).includes(item.stage);
       setToast({
-        text: to === 'delivered' ? `“${item.title}” delivered` : opts.undoing ? `“${item.title}” moved back to ${LANE_LABEL[laneOf(to)]}` : `“${item.title}” moved to ${LANE_LABEL[laneOf(to)]}`,
+        text: to === 'delivered' ? `“${item.title}” delivered` : opts.undoing ? `“${item.title}” moved back to ${place}` : `“${item.title}” moved to ${place}`,
         undo: back ? () => void move({ ...item, stage: to }, item.stage, { undoing: true }) : undefined,
       });
       state.reload();
@@ -261,7 +263,12 @@ export default function DesignView({ me }: { me: CurrentUser }) {
     // The form's own address is done with: Back goes to where it was opened from.
     setParams({ ...PANELS, id: request.id }, { replace: true });
   };
+  // Closing the form drops its text, after asking. Only here: the form can also leave the page
+  // with nobody closing it (a reload, an error page), and then the draft must still be there.
+  const drafting = useRef(false);
   const closeForm = () => {
+    if (drafting.current) dropDraft(me.id);
+    drafting.current = false;
     if (editId) setParams({ ...PANELS, id: editId }, { replace: true });
     else if (creating) setParams({ new: null, eventId: null });
   };
@@ -311,16 +318,9 @@ export default function DesignView({ me }: { me: CurrentUser }) {
                   </div>
                 ) : (
                   <>
-                    <Toolbar>
-                      <ToolbarSearch id="design-search" label="Search requests" placeholder="Title, event or program" value={q} onInput={setQ} />
-                      {view === 'mine' ? (
-                        q.trim() && (
-                          <button type="button" class="linkish tools-clear" onClick={() => setQ('')}>
-                            Clear search
-                          </button>
-                        )
-                      ) : (
-                        <div class="design-filters">
+                    <Toolbar
+                      filters={view === 'mine' ? undefined : { id: 'design-filters', on: Number(filter !== 'all') + Number(!!type) + Number(!!designer), clear: narrowed || q ? clear : undefined, controls: (
+                        <>
                           <div class="segmented" role="group" aria-label="Show">
                             {DESIGN_FILTERS.map((k) => (
                               <button type="button" class="segment" key={k} aria-pressed={filter === k} data-filter={k} onClick={() => setParams({ filter: k === 'all' ? null : k }, { replace: true })}>
@@ -345,20 +345,24 @@ export default function DesignView({ me }: { me: CurrentUser }) {
                             ))}
                             <option value={NOBODY}>Nobody yet</option>
                           </select>
-                          {(narrowed || q) && shown.length > 0 && (
-                            <button type="button" class="linkish tools-clear" onClick={clear}>
-                              Clear filters
+                        </>
+                      ) }}
+                      end={
+                        <div class="segmented design-views" role="group" aria-label="View">
+                          {(['board', 'list', 'mine'] as const).map((k) => (
+                            <button type="button" class="segment" key={k} aria-pressed={view === k} data-view={k} onClick={() => setParams({ view: k }, { replace: true })}>
+                              {VIEW_LABEL[k]}
                             </button>
-                          )}
+                          ))}
                         </div>
+                      }
+                    >
+                      <ToolbarSearch id="design-search" label="Search requests" placeholder="Title, event or program" value={q} onInput={setQ} />
+                      {view === 'mine' && q.trim() && (
+                        <button type="button" class="linkish tools-clear" onClick={() => setQ('')}>
+                          Clear search
+                        </button>
                       )}
-                      <div class="segmented design-views" role="group" aria-label="View">
-                        {(['board', 'list', 'mine'] as const).map((k) => (
-                          <button type="button" class="segment" key={k} aria-pressed={view === k} data-view={k} onClick={() => setParams({ view: k }, { replace: true })}>
-                            {VIEW_LABEL[k]}
-                          </button>
-                        ))}
-                      </div>
                     </Toolbar>
                     {view === 'mine' ? (
                       <MyWork data={d} items={found} searching={!!q.trim()} me={me} menu={menu} onOpen={open} />
@@ -406,7 +410,7 @@ export default function DesignView({ me }: { me: CurrentUser }) {
       </p>
 
       <Drawer id="design-form" popup flush open={creating || !!editId} onClose={closeForm} title={editId ? 'Edit design request' : 'New design request'}>
-        {(creating || editId) && <DesignRequestForm key={editId ?? 'new'} userId={me.id} eventId={editId ? undefined : eventId} editId={editId} onDone={onSaved} />}
+        {(creating || editId) && <DesignRequestForm key={editId ?? 'new'} userId={me.id} eventId={editId ? undefined : eventId} editId={editId} onDraft={() => (drafting.current = true)} onDone={onSaved} />}
       </Drawer>
 
       <Drawer
@@ -476,16 +480,28 @@ export default function DesignView({ me }: { me: CurrentUser }) {
 
 /** The few requests that need attention this week: overdue, due within seven days, or waiting on my approval. */
 function ThisWeek({ items, today }: { items: DesignRequestItem[]; today: string }) {
+  const [shown, setShown] = useState(false);
   const inWeek = (i: DesignRequestItem) => !!i.dueDate && Date.parse(i.dueDate) - Date.parse(today) <= 7 * 86_400_000;
   return (
     <section class="thisweek" aria-labelledby="thisweek-h" data-this-week>
       <h2 class="thisweek-head" id="thisweek-h">
-        Due this week
+        {items.length === 0 ? (
+          'Due this week'
+        ) : (
+          <>
+            <span class="thisweek-name">Due this week</span>
+            {/* Phones: one line, and the requests under it when asked for. */}
+            <button type="button" class="thisweek-toggle" aria-expanded={shown} aria-controls="thisweek-list" onClick={() => setShown(!shown)}>
+              Due this week <span class="thisweek-n">{items.length}</span>
+              <Icon name="chevron-down" size={14} />
+            </button>
+          </>
+        )}
       </h2>
       {items.length === 0 ? (
         <p class="tidy-note">Nothing due this week.</p>
       ) : (
-        <ul class="thisweek-list">
+        <ul class="thisweek-list" id="thisweek-list" data-shown={shown}>
           {items.map((i) => (
             <li key={i.id}>
               <a class="thisweek-item" title={i.title} {...requestLink(i.id, open)}>

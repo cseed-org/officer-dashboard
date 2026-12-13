@@ -49,6 +49,8 @@
 .tools-note {margin-left:auto;font-size:12px;color:var(--muted);white-space:nowrap;}
 .tools-filters {display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;}
 .tools .tools-filter-toggle {display:none;}
+.tools-filter-n {min-width:18px;padding:0 5px;border-radius:9px;background:var(--text);color:var(--bg);font-size:12px;line-height:18px;text-align:center;font-variant-numeric:tabular-nums;}
+.tools-clear {font-size:13px;}
 .tools .select[data-filter-set] {font-weight:500;border-color:var(--text);}
 /* The heading for what a month or week shows; the list's own count sits under the table. */
 .tools-title {margin:0 0 0 8px;font-size:16px;font-weight:500;outline:none;}
@@ -156,6 +158,12 @@ dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
 .fields-when {display:grid;grid-template-columns:2fr 1fr 1fr;align-items:start;gap:12px;}
 .fields-when.is-long {grid-template-columns:1.35fr 1fr 1.35fr 1fr;}
 .fields-when.is-range {grid-template-columns:1fr 1fr;}
+/* A pop-up dragged narrow at the side: the date gets its own row, as on phones. */
+.fields-when-wrap {container-type:inline-size;min-width:0;}
+@container (max-width:479px) {
+  .fields-when:not(.is-range) {grid-template-columns:1fr 1fr;}
+  .fields-when:not(.is-range,.is-long) > :first-child {grid-column:1 / -1;}
+}
 /* The line under the dates: its choices, and the time zone at the end. */
 .fields-under {display:flex;flex-wrap:wrap;align-items:center;gap:4px 20px;margin-top:-4px;}
 .fields-zone {display:flex;flex-wrap:wrap;gap:2px 12px;margin-left:auto;font-size:12px;color:var(--muted);}
@@ -167,6 +175,7 @@ dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
 .team-chip {position:relative;display:inline-flex;align-items:center;min-height:30px;padding:0 12px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface);font-size:13px;cursor:pointer;transition:background-color var(--dur-1) ease,border-color var(--dur-1) ease;}
 .team-chip:hover {background:var(--hover);}
 .team-chip:has(:checked) {background:var(--accent);border-color:var(--accent);color:var(--accent-ink);}
+.team-chip:has(:disabled):not(:has(:checked)) {background:var(--sunken);color:var(--muted);cursor:not-allowed;}
 .team-chip input {position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:inherit;}
 .team-chip:has(:focus-visible) {outline:2px solid var(--text);outline-offset:2px;}
 .team-picker.field--error .team-chip {border-color:var(--negative);}
@@ -230,7 +239,7 @@ dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
   .tools-filters {display:none;flex:0 0 100%;}
   .tools-filters[data-expanded="true"] {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));}
   .tools-filters .select {width:100%;min-width:0;}
-  .tools-filters .linkish {justify-self:start;}
+  .tools-filters .linkish {justify-self:start;min-height:var(--ctl-tool);}
 
   /* A row becomes two lines: its name over the rest, with the figure and status at the right. */
   .tt, .tt tbody {display:block;}

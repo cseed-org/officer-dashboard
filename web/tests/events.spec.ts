@@ -85,14 +85,25 @@ test('events: draft, handoff kit, Luma link, request design, delete', async ({ p
   // Request design opens the Design board's new-request form for this event.
   await page.goto(`/events?id=${id}`);
   await settle(page);
-  await expect(openDialog(page).locator('[data-request-design]')).toHaveAttribute('href', `/design?new=1&eventId=${id}`);
   await expect(openDialog(page).getByRole('link', { name: /Luma page/ }).first()).toHaveAttribute('href', `https://lu.ma/${slug}`);
+  // Edit stays in view; the rest is in one menu.
+  await expect(openDialog(page).locator('[data-edit-event]')).toBeVisible();
+  const more = openDialog(page).getByRole('button', { name: 'More actions' });
+  await more.click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Open handoff kit', 'Request design', 'New purchase request', 'Import CSV', 'Delete event']);
+  await page.getByRole('menuitem', { name: 'Import CSV' }).click();
+  await expect(openDialog(page).getByRole('heading', { name: 'Import CSV' })).toBeFocused();
+  await expect(openDialog(page).getByRole('heading', { name: 'Import CSV' })).toBeInViewport();
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Request design' }).click();
+  await expect(page).toHaveURL(new RegExp(`/design\\?new=1&eventId=${id}$`));
 
   // Delete with confirmation; the note repeats the separate Luma step.
   await page.goto(`/events?delete=${id}`);
   await settle(page);
+  await expect(page.locator('[data-delete-dialog]')).toContainText('It stays on Luma: remove it there too.');
   await page.locator('[data-confirm-delete]').click();
-  await expect(page.locator('#delete-note')).toContainText('Remove any published Luma event separately');
+  await expect(page.locator('#delete-note')).toContainText('It is still on Luma: remove it there too.');
   await expect(page.locator('#period')).toBeFocused();
   await expect(page.locator(`[data-event-link="${id}"]`)).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -248,7 +259,8 @@ test('events: an event made by a Luma ingest with no host team is marked "Needs 
     await page.reload();
     await settle(page);
     await expect(openDialog(page).locator('[data-host-row]')).toBeVisible();
-    await expect(page.locator('[data-needs-team]')).toHaveCount(0);
+    await expect(openDialog(page).locator('[data-needs-team]')).toHaveCount(0);
+    await expect(row.locator('[data-needs-team]')).toHaveCount(0);
   } finally {
     await page.request.delete(`/api/events/${id}`);
     await page.request.delete(`/api/admin/tokens/${issued.token.id}`);
@@ -391,4 +403,65 @@ test('events: the line under the list names the time zone', async ({ page }) => 
   await page.goto('/events');
   await settle(page);
   await expect(page.locator('#view-list .list-foot')).toHaveText(/^\d+ events · \d+ upcoming · Times in America\/Los_Angeles$/);
+});
+
+test('events: between a phone and a desktop the list keeps every status whole', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'sets its own widths');
+  await devLogin(page, 'coordinator');
+  for (const width of [768, 800, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/events');
+    await settle(page);
+    const badges = page.locator('#view-list tbody .badge:has([data-event-status])');
+    expect(await badges.count()).toBeGreaterThan(0);
+    expect(await badges.evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth || el.getBoundingClientRect().right > el.closest('td')!.getBoundingClientRect().right).map((el) => el.textContent)), `${width}px`).toEqual([]);
+    // A date that doesn't fit is whole in its tooltip.
+    await expect(page.locator('#view-list tbody tr').first().locator('td').nth(1)).toHaveAttribute('title', /\w/);
+    expect(await overflow(page)).toEqual([]);
+  }
+});
+
+test('events: deleting an event that was put on Luma and later set to No Luma still says its page stays up', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const stamp = Date.now().toString(36);
+  const base = { hostTeamIds: ['team-events'], startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00' };
+  const make = async (data: object) => {
+    const r = await page.request.post('/api/events', { data: { ...base, ...data } });
+    expect(r.ok(), await r.text()).toBe(true);
+    return (await r.json()).event.id as string;
+  };
+  const was = await make({ name: `E2E was on Luma ${stamp}`, lumaUrl: `https://lu.ma/e2e-${stamp}` });
+  const never = await make({ name: `E2E never on Luma ${stamp}`, noLuma: true });
+  try {
+    expect((await page.request.patch(`/api/events/${was}`, { data: { noLuma: true } })).ok()).toBe(true);
+    const box = page.locator('dialog#delete');
+    await page.goto(`/events?delete=${never}`);
+    await expect(box.locator('[data-delete-dialog]')).toContainText('from the dashboard?');
+    await expect(box).not.toContainText('Luma:');
+    await page.goto(`/events?delete=${was}`);
+    await expect(box.locator('[data-delete-dialog]')).toContainText('It stays on Luma: remove it there too.');
+    await box.getByRole('button', { name: 'Delete draft' }).click();
+    await expect(page.locator('#delete-note')).toContainText('Luma');
+  } finally {
+    for (const id of [was, never]) await page.request.delete(`/api/events/${id}`);
+  }
+});
+
+test('events: a draft that is not on Luma is deleted without a word about Luma, in a small box', async ({ page }, info) => {
+  await devLogin(page, 'coordinator');
+  const r = await page.request.post('/api/events', { data: { name: `E2E delete ${Date.now().toString(36)}`, hostTeamIds: ['team-events'], startsAt: '2027-03-11T18:00:00-08:00', endsAt: '2027-03-11T20:00:00-08:00' } });
+  const id = (await r.json()).event.id as string;
+  try {
+    await page.goto(`/events?delete=${id}`);
+    await settle(page);
+    const box = page.locator('dialog#delete');
+    await expect(box.locator('[data-delete-dialog]')).toContainText('from the dashboard?');
+    await expect(box).not.toContainText('Luma');
+    expect((await box.boundingBox())!.height).toBeLessThan(page.viewportSize()!.height / (info.project.name === 'phone' ? 1.5 : 2));
+    await box.getByRole('button', { name: 'Delete draft' }).click();
+    await expect(page.locator('#delete-note')).toContainText('deleted.');
+    await expect(page.locator('#delete-note')).not.toContainText('Luma');
+  } finally {
+    await page.request.delete(`/api/events/${id}`);
+  }
 });

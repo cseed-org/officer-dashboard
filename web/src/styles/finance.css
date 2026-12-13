@@ -18,8 +18,14 @@
 /* Toolbar */
 .finance-page .tools .tools-pick {width:auto;max-width:260px;appearance:none;padding:0 28px 0 10px;text-overflow:ellipsis;background-image:linear-gradient(45deg, transparent 43%, var(--muted) 43% 60%, transparent 60%), linear-gradient(-45deg, transparent 43%, var(--muted) 43% 60%, transparent 60%);background-position:right 14px center, right 9px center;background-size:5px 5px;background-repeat:no-repeat;}
 .finance-page .tools .tools-pick[data-filter-set] {border-color:var(--text);font-weight:500;}
+/* Search, the filters and the sort at the right; the status chips on a row of their own. */
+.finance-page .tools-filters {display:contents;}
+.fin-report {display:none;}
 .fin-sort {margin-left:auto;}
+/* Clear filters stays on the first row, so the list below doesn't move. */
+@media (min-width:768px) {.fin-sort {order:1;} .finance-page .tools .fin-chips {order:2;}}
 .fin-sort .tools-pick {min-width:180px;}
+.tools .fin-chips {flex:1 0 100%;}
 .fin-chips .chip {min-height:28px;border-radius:var(--radius-control);white-space:nowrap;}
 .fin-none {display:grid;justify-items:center;gap:12px;padding:48px 16px;color:var(--muted);}
 .fin-none p {margin:0;}
@@ -44,16 +50,17 @@
 .fin-section > .tidy-note, .fin-check {margin:0;padding-left:10px;font-size:12px;}
 .fin-section .state {padding:24px 16px;}
 
-/* The money table: 38px rows, figures at the right, totals at the foot. */
+/* The money table: 38px rows, figures at the right, totals at the foot. A figure is never cut:
+   its column is as wide as its widest amount, and the names beside it give way. */
 .fin-wrap {min-width:0;container-type:inline-size;}
 .fin-wrap.is-narrow {max-width:720px;}
 .fin-wrap.is-narrow + .fin-part {margin-top:14px;}
-.fin-table {width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:13px;}
-.fin-table :is(th,td) {padding:0 10px;overflow:hidden;text-align:left;white-space:nowrap;text-overflow:ellipsis;}
-.fin-table th {height:var(--row-head-h);border-bottom:1px solid var(--line);font-size:12px;font-weight:500;color:var(--muted);}
+.fin-table {width:100%;border-collapse:separate;border-spacing:0;font-size:13px;}
+.fin-table :is(th,td) {max-width:0;padding:0 10px;overflow:hidden;text-align:left;white-space:nowrap;text-overflow:ellipsis;}
+.fin-table th {width:var(--w);height:var(--row-head-h);border-bottom:1px solid var(--line);font-size:12px;font-weight:500;color:var(--muted);}
 .fin-table td {height:var(--row-h);border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);}
 .fin-table tbody tr:hover {background:var(--sunken);}
-.fin-table .num {text-align:right;font-variant-numeric:tabular-nums;}
+.fin-table :is(th,td).num {max-width:none;text-align:right;font-variant-numeric:tabular-nums;}
 .fin-table .cell-title {display:inline;font-weight:500;}
 .fin-table tfoot .is-strong {background:var(--sunken);}
 .fin-table tfoot .is-strong td {font-weight:600;}
@@ -62,24 +69,37 @@
 .fin-used {display:flex;align-items:center;gap:10px;font-size:12px;font-variant-numeric:tabular-nums;}
 .fin-used .budget-track {flex:1;min-width:32px;max-width:120px;height:6px;}
 
-/* With little room a row is its name and main figure, over the other figures with their labels. */
+/* With little room a row is its name and main figure, over the other figures in even columns,
+   each under its label. The head names only the main figure. */
 @container (max-width:640px) {
-  .fin-table, .fin-table :is(tbody,tfoot) {display:block;}
-  .fin-table thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
-  .fin-table tr {display:flex;flex-wrap:wrap;align-items:baseline;gap:1px 12px;padding:8px 0;border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);}
-  .fin-table td {height:auto;padding:0;border:0;}
-  .fin-table td.fin-name {flex:1 1 0;min-width:55%;font-size:14px;white-space:normal;}
-  .fin-table td.is-lead {order:1;flex:none;}
-  .fin-table tr::after {content:'';order:2;flex:0 0 100%;}
-  .fin-table td:not(.fin-name,.is-lead) {order:3;max-width:100%;font-size:12px;color:var(--muted);text-align:left;}
-  .fin-table td:not(.fin-name,.is-lead)::before {content:attr(data-label) ' ';}
-  .fin-table td:not(.fin-name,.is-lead):empty {display:none;}
-  .fin-used {display:inline-flex;gap:6px;}
-  .fin-used .budget-track {flex:none;width:72px;}
+  .is-rows .fin-table, .is-rows .fin-table :is(thead,tbody,tfoot) {display:block;}
+  .is-rows .fin-table tr {display:grid;grid-template-columns:repeat(3, minmax(0,1fr));align-items:baseline;gap:2px 8px;padding:8px 0;border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);}
+  .is-rows .fin-table :is(th,td) {width:auto;max-width:none;height:auto;padding:0;border:0;}
+  .is-rows .fin-table thead tr {padding:4px 0;}
+  .is-rows .fin-table th:not(:first-child,.is-lead) {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+  .is-rows .fin-table :is(th:first-child,td.fin-name) {grid-column:1 / -2;grid-row:1;}
+  .is-rows .fin-table td.fin-name {font-size:14px;white-space:normal;}
+  .is-rows .fin-table .is-lead {grid-column:-2;grid-row:1;overflow:visible;}
+  .is-rows .fin-table td:not(.fin-name,.is-lead) {font-size:12px;text-align:left;}
+  .is-rows .fin-table td:not(.fin-name,.is-lead,.is-line)::before {content:attr(data-label);display:block;overflow:hidden;color:var(--muted);text-overflow:ellipsis;}
+  .is-rows .fin-table td.is-line {grid-column:1 / -1;color:var(--muted);}
+  .is-rows .fin-table td:not(.fin-name,.is-lead):empty {display:none;}
+  .fin-table .fin-kind {margin-left:0;}
+  .is-rows .fin-used {gap:6px;}
+  .is-rows .fin-used .budget-track {flex:0 1 40px;min-width:0;}
+  .is-rows[data-under="4"] .fin-table tr {grid-template-columns:repeat(4, minmax(0,1fr));}
+  /* One or two figures: still a table, with narrower columns and names that wrap. */
+  .is-narrow .fin-table :is(th,td) {padding-inline:0;}
+  .is-narrow .fin-table th.num {width:100px;}
+  .is-narrow .fin-table td {height:auto;padding-block:8px;vertical-align:baseline;}
+  .is-narrow .fin-table td.fin-name {font-size:14px;white-space:normal;}
 }
-/* Seven or eight columns, between the two. */
+/* Seven or eight columns, between the two: names wrap. */
 @container (min-width:641px) and (max-width:900px) {
   .is-wide .fin-table :is(th,td) {padding-inline:6px;font-size:12px;}
+  .is-wide .fin-table td {height:auto;min-height:var(--row-h);padding-block:8px;}
+  .is-wide .fin-table :is(th,td):not(.num) {max-width:none;white-space:normal;}
+  .is-wide .fin-table th.is-line {width:22%;}
 }
 
 /* The budget editor */
@@ -123,14 +143,19 @@
 @media (max-width:767px) {
   .finance-page > .tabs {width:auto;max-width:none;margin-inline:-16px;padding-inline:16px;justify-self:stretch;align-self:stretch;}
   .finance-page > .tabs .tab {min-height:44px;}
-  .finance-page .tools .tools-pick {flex:1 1 220px;min-width:0;max-width:100%;font-size:16px;}
-  .fin-sort {display:flex;flex:1 1 180px;margin-left:0;}
-  .finance-page .tools-note {display:block;margin-left:0;}
-  .finance-page .tools .segmented {flex:1 1 150px;display:flex;}
+  .finance-page .tools-filters {display:none;}
+  .finance-page .tools-filters[data-expanded="true"] {display:grid;grid-template-columns:minmax(0,1fr);}
+  .finance-page .tools .tools-pick {max-width:100%;font-size:16px;}
+  .fin-sort {display:flex;margin-left:0;}
+  .fin-sort .tools-pick {flex:1;}
+  .finance-page .tools-filters {order:1;}
+  .finance-page .tools-note {display:block;}
+  .finance-page .tools .segmented {display:flex;}
   .finance-page .tools .segment {flex:1;}
-  .finance-page .tools-search {flex:1 0 100%;}
-  .fin-chips {position:relative;flex-wrap:nowrap;margin:0 -16px;padding:0 16px;overflow-x:auto;scrollbar-width:none;}
-  .fin-chips .chip {flex:none;min-height:34px;}
+  .fin-chips .chip {min-height:var(--ctl-tool);}
+  .fin-reports {display:none;}
+  .fin-report {display:block;flex:1 1 160px;min-width:0;}
+  .fin-report .select {width:100%;font-size:16px;}
   .fin-head {display:grid;grid-template-columns:minmax(0,1fr) auto;}
   .fin-head > .tidy-note {grid-column:1;grid-row:2;margin:0;}
   .fin-head-do {grid-column:2;grid-row:1 / 3;}

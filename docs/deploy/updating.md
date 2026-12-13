@@ -208,11 +208,17 @@ docker compose --env-file .env --env-file prod-image.env -f compose.cloudflare.y
 ```
 
 It prints the snapshot ID. On the default schedule that snapshot is deleted after **48
-hours**. Before then, on the recovery workstation, restore it as in the
-[restore drill](upgrade-existing.md#monthly-restore-drill) with `--snapshot <ID>`, encrypt
-the result again with `age -r <your BACKUP_AGE_RECIPIENT>`, store the encrypted file with
-your other long-term copies, and delete the readable one. Keep it until officers have
-checked the attendance of past events.
+hours**. Before then, on the recovery workstation, set up as for the
+[restore drill](upgrade-existing.md#monthly-restore-drill), save it as it is, still encrypted:
+
+```sh
+DB_PATH=./drill-lock.db python3 server/deploy/backup.py download --snapshot <ID> \
+  --output ./before-update.db.gz.age
+```
+
+The command checks the file's size and SHA-256 and needs no age identity. Store the file with
+your other long-term copies, and keep it until officers have checked the attendance of past
+events. To open it later, use `scripts/restore-from-d1 --input <file>` with `--identity` and `--output`.
 
 ## One-time steps after updating to 0.19.0
 

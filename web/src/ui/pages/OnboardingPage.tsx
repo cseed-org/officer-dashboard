@@ -130,7 +130,6 @@ function Unavailable() {
 
 function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hideLogo: boolean; onIntroStart: (on: boolean, userId?: string) => void }) {
   const [calendarChoice,setCalendarChoice] = useState<CalendarSettings|null>(null);
-  useEffect(() => { void api('calendarGet').then(setCalendarChoice,()=>{}); }, []);
   const [unavailable, setUnavailable] = useState(false);
   const [data, setData] = useState<Loaded | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -223,8 +222,9 @@ function OnboardingFlow({ intro, hideLogo, onIntroStart }: { intro: boolean; hid
     if (new URLSearchParams(location.search).has('unavailable')) {
       setUnavailable(true);
       onIntroStart(false);
-      return;
+      return; // nobody is signed in, so a request here would go to sign-in instead of saying why
     }
+    void api('calendarGet').then(setCalendarChoice, () => {});
     load();
     const onPop = (e: PopStateEvent) => {
       // After setup is done, Back leaves for Home instead of replaying the steps.

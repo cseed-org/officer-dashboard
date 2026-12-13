@@ -26,6 +26,6 @@ test("an officer can't see Admin", async ({ page }, info) => {
   await settle(page);
   await expect(page.getByRole('tab', { name: 'fiscal periods' })).toHaveCount(0);
   await page.getByRole('tab', { name: 'reports' }).click();
-  await expect(page.getByRole('button', { name: 'trial balance' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'budget vs actual' })).toBeVisible();
+  for (const role of ['button', 'option'] as const) await expect(page.getByRole(role, { name: 'trial balance' })).toHaveCount(0); // a phone picks the report from a list
+  await expect(page.getByRole('region', { name: 'Budget vs actual' })).toBeVisible();
 });

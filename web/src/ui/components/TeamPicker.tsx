@@ -55,7 +55,7 @@ export function TeamPicker<T extends TeamOption>({
           const labelId = [id, t.id, 'label'].join('-');
           const reasonId = reason ? [id, t.id, 'blocked'].join('-') : undefined;
           return (
-            <label class={chips ? 'team-chip' : 'check'} key={t.id}>
+            <label class={chips ? 'team-chip' : 'check'} key={t.id} title={chips ? reason : undefined}>
               <input
                 type="checkbox"
                 checked={checked}
@@ -68,12 +68,21 @@ export function TeamPicker<T extends TeamOption>({
               />
               <span>
                 <span id={labelId}>{t.name}</span>
-                {reason && <span class="muted small check-sub" id={reasonId}>{reason}</span>}
+                {reason && !chips && <span class="muted small check-sub" id={reasonId}>{reason}</span>}
               </span>
             </label>
           );
         })}
       </div>
+      {/* Chips are all one height, so what stands in the way of a team is said under them. */}
+      {chips && teams.map((t) => {
+        const reason = blockedReason?.(t);
+        return reason && (
+          <p class="field-hint" key={t.id}>
+            {t.name}: <span id={[id, t.id, 'blocked'].join('-')}>{reason}</span>
+          </p>
+        );
+      })}
       {hint && !error && (
         <p class="field-hint" id={`${id}-hint`}>
           {hint}

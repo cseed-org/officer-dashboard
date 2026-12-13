@@ -1,6 +1,7 @@
 package accounting
 
 import (
+	"encoding/csv"
 	"strings"
 	"testing"
 )
@@ -229,9 +230,9 @@ func TestReversalOfOpeningBalanceIsBeginningNetAssets(t *testing.T) {
 }
 
 func TestReportCSVNeutralisesFormulasAndKeepsOrder(t *testing.T) {
-	csv := CSV(map[string]any{"vendor": "=1+1", "memo": `A,"B"`})
-	if !strings.Contains(csv, "'=1+1") || !strings.Contains(csv, `"A,""B"""`) {
-		t.Errorf("csv %q", csv)
+	made := CSV(map[string]any{"vendor": "=1+1", "memo": `A,"B"`})
+	if !strings.Contains(made, "'=1+1") || !strings.Contains(made, `"A,""B"""`) {
+		t.Errorf("csv %q", made)
 	}
 	d := baseData()
 	d.pair("2026-08-01", "contribution", "cash", "g", "rev", "g", 1000)
@@ -247,6 +248,29 @@ func TestReportCSVNeutralisesFormulasAndKeepsOrder(t *testing.T) {
 	}
 	if !strings.Contains(out, `"trial-balance","rows","cash","1000","Cash","asset","1","1000","0"`) {
 		t.Errorf("expected the cash row, got %s", out)
+	}
+}
+
+// Sections of one report have different columns: a row leaves the others' columns empty.
+func TestReportCSVLeavesEmptyCellsEmpty(t *testing.T) {
+	d := baseData()
+	d.pair("2026-08-01", "contribution", "cash", "g", "rev", "g", 1000)
+	for _, name := range []string{"form-990", "statement-of-financial-position", "statement-of-activities", "budget-vs-actual", "fund-balances", "statement-of-functional-expenses", "trial-balance"} {
+		report, err := Make(name, d, q)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		rows, err := csv.NewReader(strings.NewReader(CSV(report))).ReadAll()
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		for _, row := range rows {
+			for i, v := range row {
+				if strings.Contains(v, "nil") || v == "null" {
+					t.Errorf("%s: %s is %q", name, rows[0][i], v)
+				}
+			}
+		}
 	}
 }
 

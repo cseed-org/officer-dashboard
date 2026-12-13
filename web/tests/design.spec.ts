@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { devSignIn, openDialog, openFold, overflow, railMore, railRow, settle, THEMES, useTheme, watchErrors } from './helpers';
+import { devSignIn, openDialog, openFilters, openFold, overflow, railMore, railRow, settle, THEMES, useTheme, watchErrors } from './helpers';
 
 /**
  * Design requests against the seeded Go server (DEV_AUTH=1): Priya (officer) requests,
@@ -193,6 +193,7 @@ test('board filters, My work and an actions menu that is not clipped', async ({ 
   await page.goto('/design?view=board');
   await settle(page);
   const all = await page.locator('[data-board] .kanban-card:visible').count();
+  await openFilters(page);
   await page.locator('[data-filter="unassigned"]').click();
   await expect(page).toHaveURL(/filter=unassigned/);
   await expect(page.locator('[data-filter="unassigned"]')).toHaveAttribute('aria-pressed', 'true');

@@ -42,8 +42,6 @@
 /* With no toolbar above it, the header's own background would cover the card's round corners. */
 [data-invites] .tt th:first-child {border-top-left-radius:calc(var(--radius-card) - 1px);}
 [data-invites] .tt th:last-child {border-top-right-radius:calc(var(--radius-card) - 1px);}
-:is(#invite, #invite-edit, #profile, #own-profile) .team-chip:has(.check-sub) {padding-block:6px;}
-:is(#invite, #invite-edit, #profile, #own-profile) .team-chip .check-sub {margin-left:0;}
 .email-in-use {padding-left:8px;border-left:2px solid var(--c-amber);color:var(--text);}
 /* An empty tab: the card is the box, and only as tall as its words (Async holds the list's height). */
 .tidy-people-card .people-empty {border:0;border-radius:0;}
@@ -79,6 +77,9 @@
   .officer-sign-in-notice {padding:10px 12px;}
   .officers-page:has([data-officers]) {gap:12px;}
   .officers-page:has([data-officers]) > .toolbar > .tabs, .tidy-people > .tabs {overflow-x:auto;}
+  /* From edge to edge, so that External Contacts shows all four of its tabs. */
+  .tidy-people > .tabs {width:auto;max-width:none;margin-inline:-16px;padding-inline:8px;justify-self:stretch;}
+  .tidy-people > .tabs .tab {padding-inline:8px;font-size:13px;}
   .person-drawer--tidy.drawer:not(.drawer--page) {width:100vw;height:100dvh;border:0;border-radius:0;}
   .person-drawer--tidy .drawer-resize {display:none;}
   .person-drawer--tidy .person-hero {padding-inline:16px;}

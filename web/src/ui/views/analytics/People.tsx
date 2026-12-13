@@ -11,6 +11,7 @@ import { DataTable, type Column } from '../../components/kit';
 import { Avatar, RowMenu } from '../../components/people';
 import { PeopleChip } from '../../components/PeopleTable';
 import { Async, Empty, Loading } from '../../components/states';
+import { PersonLink } from './PersonPanel';
 import { dates, day, lastMonths, NO_LIST, shareText, termBefore, termLabel, type ListParams } from './lists';
 
 const PAGE = 50;
@@ -76,7 +77,7 @@ export function PersonName({ p, marked }: { p: AnalyticsPerson; marked: boolean 
   return (
     <span class="ana-person">
       <Avatar name={p.name} id={p.id} size="sm" />
-      <a class="cell-title" href={href.person(p.id)}>{p.name}</a>
+      <PersonLink id={p.id} className="cell-title">{p.name}</PersonLink>
       {p.kind === 'attendee' && <PeopleChip hue="amber">{p.mayBeMember ? 'May be a member' : 'Attendee'}</PeopleChip>}
       {marked && <PeopleChip hue="violet">Potential alum</PeopleChip>}
     </span>

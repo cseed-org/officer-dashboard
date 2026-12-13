@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -75,6 +76,140 @@ func TestImportIntoThatEventCanBeTakenBack(t *testing.T) {
 		if got := ingest("two@mail.example"); got != own.str("eventId") || got == hack {
 			t.Errorf("known %v: the next ingest went to %s", known, got)
 		}
+	}
+}
+
+// An event linked to the Luma event gets its imports with or without an answer, so taking the
+// answer back would change nothing: it is refused, and says what to do first.
+func TestAChoiceALinkAlsoMakesIsNotTakenBack(t *testing.T) {
+	const (
+		plus, paste   = `INSERT INTO luma_links(event_id, luma_event_id) VALUES(?, 'evt-robot')`, `UPDATE events SET luma_url = 'https://lu.ma/event/evt-robot' WHERE id = ?`
+		noLuma, unset = `INSERT INTO luma_links(event_id, no_luma) VALUES(?, 1) ON CONFLICT(event_id) DO UPDATE SET no_luma = 1`, `UPDATE events SET luma_url = NULL WHERE id = ?`
+	)
+	// Each refusal names what undoes that link, and doing so is enough.
+	for what, link := range map[string]struct {
+		made, undone []string
+		says         string
+	}{
+		"Luma Plus":                 {[]string{plus}, []string{noLuma}, "First edit the event and choose No Luma."},
+		"a pasted link":             {[]string{paste}, []string{unset}, "First open its handoff kit and choose Unlink."},
+		"a pasted link, No Luma on": {[]string{paste, noLuma}, []string{unset}, "First open its handoff kit and choose Unlink."},
+		"both":                      {[]string{plus, paste}, []string{unset, noLuma}, "First open its handoff kit and choose Unlink, then edit the event and choose No Luma."},
+	} {
+		e := newEnv(t)
+		hack := e.importCSV(lumaCSV(t, "hack-night.csv"), hackNight...).str("eventId")
+		e.mustOK(e.importCSV(robotCSV, and(robotNight, "eventId", hack)...))
+		for _, q := range link.made {
+			e.exec(q, hack)
+		}
+		more := robotCSV + "New Person,new@mail.example\n"
+		answer := "/api/people/holds/" + e.mustOK(e.importCSV(more, and(robotNight, "dryRun", "true")...)).str("chosen", "id")
+		r := e.post(answer, map[string]any{"decision": "forget"}, e.officer())
+		expectStatus(t, what, r, 409)
+		if got, want := r.str("error", "message"), "“Hack Night” is linked to this event on Luma, so its imports still go there. "+link.says; got != want {
+			t.Errorf("%s: the refusal says %q, want %q", what, got, want)
+		}
+		if p := e.mustOK(e.importCSV(more, and(robotNight, "dryRun", "true")...)); p.str("chosen", "id") == "" {
+			t.Errorf("%s: the choice is gone although it was refused: %s", what, p.Raw)
+		}
+		for i, q := range link.undone {
+			if i > 0 {
+				expectStatus(t, what+", half undone", e.post(answer, map[string]any{"decision": "forget"}, e.officer()), 409)
+			}
+			e.exec(q, hack)
+		}
+		e.mustOK(e.post(answer, map[string]any{"decision": "forget"}, e.officer()))
+		if p := e.mustOK(e.importCSV(more, and(robotNight, "dryRun", "true")...)); p.at("eventId") != nil {
+			t.Errorf("%s: still goes into Hack Night: %s", what, p.Raw)
+		}
+	}
+}
+
+// On Luma Plus, Unlink alone makes a published event publish a new Luma event. The refusal says to
+// choose No Luma first, and following it publishes none.
+func TestTakingAChoiceBackPublishesNothingOnLumaPlus(t *testing.T) {
+	for _, follow := range []bool{true, false} {
+		e, mock, _ := lumaEnv(t)
+		owner, officer := e.owner(), e.officer()
+		patch := func(id string, body map[string]any) {
+			t.Helper()
+			e.mustOK(e.do("PATCH", "/api/events/"+id, body, officer))
+			e.srv.luma.Pass(context.Background())
+		}
+		id := e.mustOK(e.post("/api/events", map[string]any{"hostTeamIds": []string{"team-events"}, "name": "Robot Social", "startsAt": "2026-10-23T18:00:00-07:00", "status": "published", "noLuma": true}, officer)).str("event", "id")
+		e.mustOK(e.importCSV(robotCSV, and(robotNight, "eventId", id)...))
+		e.exec(`UPDATE events SET luma_url = 'https://lu.ma/event/evt-robot' WHERE id = ?`, id)
+		e.exec(`UPDATE luma_links SET no_luma = 0 WHERE event_id = ?`, id)
+		e.mustOK(e.do("PUT", lumaSettingsPath+"/key", map[string]any{"apiKey": "secret-key-1"}, owner))
+		e.mustOK(e.do("PUT", lumaSettingsPath, map[string]any{"plan": "plus"}, owner))
+		e.srv.luma.Pass(context.Background())
+
+		more := robotCSV + "New Person,new@mail.example\n"
+		answer := "/api/people/holds/" + e.mustOK(e.importCSV(more, and(robotNight, "dryRun", "true")...)).str("chosen", "id")
+		r := e.post(answer, map[string]any{"decision": "forget"}, officer)
+		expectStatus(t, "linked", r, 409)
+		if got, want := r.str("error", "message"), "“Robot Social” is linked to this event on Luma, so its imports still go there. First edit the event, choose No Luma and save. Then open its handoff kit and choose Unlink."; got != want {
+			t.Errorf("the refusal says %q, want %q", got, want)
+		}
+		want := 1 // what the advice prevents
+		if follow {
+			want = 0
+			patch(id, map[string]any{"noLuma": true})
+		}
+		patch(id, map[string]any{"lumaUrl": nil})
+		if n := mock.Called("POST /v1/events/create"); n != want {
+			t.Errorf("No Luma first %v: %d Luma events created, want %d", follow, n, want)
+		}
+		if follow {
+			e.mustOK(e.post(answer, map[string]any{"decision": "forget"}, officer))
+		}
+	}
+}
+
+// The files that waited come in with the answer, so it says how many guests they brought.
+func TestAChoiceCountsTheGuestsThatWaited(t *testing.T) {
+	waits := []string{"lumaEventId", "evt-copy", "eventName", "Hack Night", "eventStartsAt", "2026-10-23T18:00:00-07:00"}
+	old, newer := "name,email\nOne,one@mail.example\nTwo,two@mail.example\n", "name,email\nTwo,two@mail.example\nThree,three@mail.example\n"
+	survey := "Email,Timestamp\none@mail.example,2026-10-24T09:00:00Z\n"
+	setup := func() (*testEnv, string) {
+		e := newEnv(t)
+		hack := e.importCSV(lumaCSV(t, "hack-night.csv"), hackNight...).str("eventId")
+		for _, r := range []reply{e.importCSV(old, waits...), e.importCSV(survey, and(waits, "kind", "reflections")...)} {
+			if r.str("status") != "held" {
+				t.Fatalf("held %s", r.Raw)
+			}
+		}
+		return e, hack
+	}
+	e, hack := setup()
+	into := e.mustOK(e.importCSV(newer, and([]string{"lumaEventId", "evt-copy", "eventName", "Autumn Hack", "eventStartsAt", "2026-10-23T18:00:00-07:00"}, "eventId", hack)...))
+	if into.num("created") != 1 || into.num("waiting", "files") != 2 || into.num("waiting", "guests") != 2 {
+		t.Errorf("import into: %s", into.Raw)
+	}
+	// Answered from the survey's question, the guest file that waited counts as well.
+	e, hack = setup()
+	id := ""
+	for _, h := range e.get("/api/people/reviews", e.officer()).list("holds") {
+		if h := h.(map[string]any); h["kind"] == "reflections" {
+			id = h["id"].(string)
+		}
+	}
+	r := e.mustOK(e.post("/api/people/holds/"+id, map[string]any{"decision": "same", "eventId": hack}, e.officer()))
+	if r.num("waiting", "files") != 1 || r.num("waiting", "guests") != 2 {
+		t.Errorf("answer: %s", r.Raw)
+	}
+	// Nothing waited: nothing is said.
+	if r := e.mustOK(e.importCSV(newer, robotNight...)); r.at("waiting") != nil {
+		t.Errorf("alone: %s", r.Raw)
+	}
+}
+
+// Someone twice in a file, checked in under one row only, has come.
+func TestAnAddressTwiceInAFileKeepsItsCheckIn(t *testing.T) {
+	e := newEnv(t)
+	id := e.mustOK(e.importCSV("name,email,approval_status,checked_in_at\nSam,sam@mail.example,approved,2026-10-24T01:00:00Z\nSam Lee,sam@mail.example,approved,\n", robotNight...)).str("eventId")
+	if got := e.scalar(`SELECT name || '|' || (checked_in_at IS NOT NULL) FROM event_guests WHERE event_id = ?`, id); got != "Sam Lee|1" {
+		t.Errorf("got %v", got)
 	}
 }
 

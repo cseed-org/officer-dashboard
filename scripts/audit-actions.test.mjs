@@ -123,11 +123,21 @@ function serverActions() {
   return { actions: [...actions].sort(), unread };
 }
 
+// The sentences format dates in the officer's time zone, whose module also has Preact hooks. None
+// runs here, and CI runs this without web/node_modules.
+const noPreact = {
+  name: 'no-preact',
+  setup(b) {
+    b.onResolve({ filter: /^preact/ }, (a) => ({ path: a.path, namespace: 'no-preact' }));
+    b.onLoad({ filter: /.*/, namespace: 'no-preact' }, () => ({ contents: 'module.exports = {};' }));
+  },
+};
+
 async function sentences() {
   const work = mkdtempSync(join(process.env.PANE_SCRATCH_DIR ?? tmpdir(), 'audit-actions-'));
   try {
     const bundle = join(work, 'sentence.mjs');
-    await build({ entryPoints: [join(root, 'web/src/ui/views/auditSentence.ts')], bundle: true, format: 'esm', platform: 'node', outfile: bundle, logLevel: 'error' });
+    await build({ entryPoints: [join(root, 'web/src/ui/views/auditSentence.ts')], bundle: true, format: 'esm', platform: 'node', outfile: bundle, logLevel: 'error', plugins: [noPreact] });
     return await import(pathToFileURL(bundle).href);
   } finally {
     rmSync(work, { recursive: true, force: true });
