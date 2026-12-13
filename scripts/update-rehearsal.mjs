@@ -78,6 +78,8 @@ try {
  const recipient=docker('run','--rm','--entrypoint','/app/backup-test','-e','BACKUP_REHEARSAL_MODE=recipient','dashboard-backup-test','-test.run=^TestRehearsalHelper$').split('\n')[0];
 
  const images={};
+ // A stands in for 1.0.0, whose image has no label for a safe checkpoint tool: A -> B must use
+ // B's tool for the checkpoint, and B -> C the installed B's.
  for(const version of ['A','B','C']) {
   // B writes its version only over A's: restarted after C it must leave the data as it finds
   // it, or a rollback that restored nothing would look like one that worked.
@@ -101,11 +103,13 @@ COPY --from=dashboard-backup-test /app/backup-test /app/backup-test
 RUN chmod 755 /app/dashboard
 USER dashboard
 LABEL rehearsal="${version}"
-`);
+${version==='A'?'LABEL officerdashboard.checkpoint=""\n':''}`);
   const tag=`localhost:5003/dashboard:${version}`;
   docker('build','-t',tag,work);
   docker('push',tag);
-  images[version]=JSON.parse(docker('image','inspect',tag))[0].RepoDigests.find(s=>s.startsWith('localhost:5003/dashboard@'));
+  const [image]=JSON.parse(docker('image','inspect',tag));
+  assert.equal(image.Config.Labels['officerdashboard.checkpoint'],version==='A'?'':'1');
+  images[version]=image.RepoDigests.find(s=>s.startsWith('localhost:5003/dashboard@'));
  }
  save('Dockerfile.driver','FROM docker:27-cli@sha256:851f91d241214e7c6db86513b270d58776379aacc5eb9c4a87e5b47115e3065c\nRUN apk add --no-cache python3\n');
  docker('build','-f',resolve(work,'Dockerfile.driver'),'-t',id+'-driver',work);
@@ -175,6 +179,9 @@ COMPOSE_PROJECT_NAME=${id}
  assert.match(readFileSync(resolve(work,'prod-image.env'),'utf8'),new RegExp(images.B.split('@')[1]));
  const probe=()=>compose('exec','-T','-e','BACKUP_REHEARSAL_MODE=probe','dashboard','/app/backup-test','-test.run=^TestRehearsalHelper$').split('\n')[0];
  assert.equal(probe(),'B');
+ // Every checkpoint file of a finished update is gone, also after a rollback.
+ const assertNoCheckpoint=()=>assert.equal(compose('exec','-T','dashboard','sh','-c','ls -A /data | grep -E "^[.](update-before|migration-check)" || true'),'');
+ assertNoCheckpoint();
  const running=()=>JSON.parse(docker('inspect',compose('ps','-q','dashboard')))[0];
  const inspect=running();
  assert.equal(inspect.HostConfig.ReadonlyRootfs,true);
@@ -194,6 +201,7 @@ COMPOSE_PROJECT_NAME=${id}
  assert.equal(probe(),marker,'the rollback did not restore the data from before C');
  assert.equal(running().Image,inspect.Image,'the rollback did not start image B again');
  assert.match(readFileSync(resolve(work,'prod-image.env'),'utf8'),new RegExp(images.B.split('@')[1]));
+ assertNoCheckpoint();
  console.log('broken C -> B: automatic rollback, image B running, pre-update data and digest intact');
  result=await update(images.C);
  assert.equal(result.code,0,result.output);

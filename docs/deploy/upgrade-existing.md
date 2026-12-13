@@ -154,9 +154,9 @@ The checkpoint is written as `.update-before.db.partial` and gets its final name
 `.update-before.db`, only after it passes an integrity check, is confirmed to be a
 dashboard database and is on disk. `.update-before.json` records its checksum and the ID
 of the update it belongs to. Rollback checks all of this before it changes anything, reads
-only the file the checksum covers, and restores in one SQLite transaction: if it refuses or is interrupted, the live database
-stays as it was. Files left by an earlier update are never reused: each update removes
-them before it stops the app.
+only the file the checksum covers, and restores in one SQLite transaction: if it refuses
+or is interrupted, the live database stays as it was. Files left by an earlier update are
+never reused: each update removes them before it stops the app.
 
 The installed image's `dashboard-backup` does this work. Version 1.0.0 and older do not
 make these checks, so on the first update from one of them the updater uses the approved
@@ -171,7 +171,8 @@ skips it until `:prod` changes, protecting scheduled backups from repeated faile
 snapshots. Use `scripts/update --retry` only after resolving the cause. A failed rollback
 retains the checkpoint for operator recovery. A host
 crash halfway through an update needs operator inspection before restarting the timer:
-follow [Interrupted update recovery](#interrupted-update-recovery). The updater takes an exclusive host lock to prevent overlap.
+follow [Interrupted update recovery](#interrupted-update-recovery). The updater takes an
+exclusive host lock to prevent overlap.
 
 Never push a deliberately broken image to production's `:prod` tag. Rehearse instead.
 
@@ -179,7 +180,8 @@ Never push a deliberately broken image to production's `:prod` tag. Rehearse ins
 
 `scripts/update-rehearsal.mjs` runs this checkout's updater against real containers and
 synthetic data. It builds images A, B and a deliberately unhealthy C, pushes them to a
-throwaway registry on `127.0.0.1:5003`, and updates A to B and then B to C. B must become
+throwaway registry on `127.0.0.1:5003`, and updates A to B and then B to C. A has no label
+for a safe checkpoint tool, like 1.0.0, so the first update uses B's. B must become
 healthy. C overwrites the data before it fails, and must be rejected: B runs again, with
 the data from before C and the image pin intact. CI runs the rehearsal every week, and on
 pull requests that change the update, backup or deploy files
