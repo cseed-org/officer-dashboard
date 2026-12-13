@@ -63,7 +63,7 @@ python3 -m unittest discover -s scripts -p "test_*.py" -v
 
 Follow the [design specification](web/design/spec.md). Include screenshots at desktop 1440px and phone 390px in both light and dark themes.
 
-Playwright lives in `web/tests/`. CI runs browser-independent unit/security-link tests and selected Compose unit/Home speed tests; run the full suite locally. After following the development guide to start a seeded backend and configure the frontend proxy, run from `web/`:
+Playwright lives in `web/tests/`. CI runs browser-independent unit/security-link tests and selected Compose tests (shared contracts, Home speed, officer calendars, the dashboard tour, Member Delete and profiles); run the full suite locally. After following the development guide to start a seeded backend and configure the frontend proxy, run from `web/`:
 
 ```sh
 npm ci --prefix ..
