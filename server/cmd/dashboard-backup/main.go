@@ -472,6 +472,22 @@ func publishCheckpoint() error {
 	return syncPath(filepath.Dir(checkpoint))
 }
 
+// restoreCheckpoint puts .update-before.db back as the live database. Nothing live changes
+// until the checkpoint is known to be usable. SQLite then writes the copy as one transaction
+// through the live WAL, so an interrupted restore leaves the live database as it was. Call it
+// with the backup lock held.
+func restoreCheckpoint() error {
+	if _, err := os.Stat(checkpointPath()); os.IsNotExist(err) {
+		return diagnostic("there is no .update-before.db checkpoint; the live database was not touched")
+	} else if err != nil {
+		return err
+	}
+	if err := verifyCheckpoint(checkpointPath()); err != nil {
+		return diagnostic(".update-before.db could not be verified as a complete dashboard database; the live database was not touched")
+	}
+	return copyDatabase(checkpointPath(), dbPath())
+}
+
 func syncPath(path string) error {
 	f, err := os.Open(path)
 	if err != nil {
@@ -1197,28 +1213,16 @@ func run(args []string) error {
 			return copyDatabase(dbPath(), filepath.Join(filepath.Dir(dbPath()), ".migration-check.db"))
 		})
 	case "rollback":
-		// Nothing live may change until the checkpoint is known to be usable.
-		if _, err := os.Stat(checkpointPath()); os.IsNotExist(err) {
-			return diagnostic("there is no .update-before.db checkpoint; the live database was not touched")
-		} else if err != nil {
-			return err
-		}
-		if err := verifyCheckpoint(checkpointPath()); err != nil {
-			return diagnostic(".update-before.db could not be verified as a complete dashboard database; the live database was not touched")
-		}
-		for _, suffix := range []string{"-wal", "-shm"} {
-			if err := os.Remove(dbPath() + suffix); err != nil && !os.IsNotExist(err) {
-				return err
-			}
-		}
-		return copyDatabase(checkpointPath(), dbPath())
+		return locked(restoreCheckpoint)
 	case "cleanup":
-		for _, path := range []string{checkpointPath(), checkpointPath() + partialSuffix, filepath.Join(filepath.Dir(dbPath()), ".migration-check.db")} {
-			if err := removeDatabase(path); err != nil {
-				return err
+		return locked(func() error {
+			for _, path := range []string{checkpointPath(), checkpointPath() + partialSuffix, filepath.Join(filepath.Dir(dbPath()), ".migration-check.db")} {
+				if err := removeDatabase(path); err != nil {
+					return err
+				}
 			}
-		}
-		return nil
+			return nil
+		})
 	}
 	return diagnostic("unknown backup command")
 }
