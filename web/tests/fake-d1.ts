@@ -3,14 +3,21 @@ import type { AddressInfo } from 'node:net';
 import { DatabaseSync } from 'node:sqlite';
 
 /**
- * A stand-in for Cloudflare D1's query API, with the two membership tables, for a dev build started
- * with CLOUDFLARE_API_URL. The Go tests use the same idea (newFakeD1 in member_admin_test.go).
+ * A stand-in for Cloudflare D1's query API, with the two membership tables and made-up ones around
+ * them, for a dev build started with CLOUDFLARE_API_URL. It is SQLite, so it enforces foreign keys
+ * and runs triggers as D1 does. The Go tests use the same idea (newFakeD1 in member_admin_test.go,
+ * linkTables in member_linked_test.go).
  */
 export async function fakeD1(port: number) {
   const db = new DatabaseSync(':memory:');
   db.exec(`
-    CREATE TABLE People(person_id TEXT PRIMARY KEY, uw_email TEXT UNIQUE, first_name TEXT NOT NULL, last_name TEXT NOT NULL, preferred_name TEXT, major TEXT, grad_year TEXT, pronouns TEXT, demographics TEXT, cs_email TEXT, join_date TEXT NOT NULL, campus TEXT, personal_email TEXT, agreed_to_membership_agreement INTEGER NOT NULL, has_been_cseed_officer INTEGER NOT NULL DEFAULT 0);
-    CREATE TABLE Membership_submissions(submission_id TEXT PRIMARY KEY, person_id TEXT NOT NULL REFERENCES People(person_id), payload_json TEXT NOT NULL, received_at TEXT NOT NULL);`);
+    CREATE TABLE People(person_id TEXT PRIMARY KEY, uw_email TEXT UNIQUE, first_name TEXT NOT NULL, last_name TEXT NOT NULL, preferred_name TEXT, major TEXT, grad_year TEXT, pronouns TEXT, demographics TEXT, cs_email TEXT, join_date TEXT NOT NULL, campus TEXT, personal_email TEXT, agreed_to_membership_agreement INTEGER NOT NULL, has_been_cseed_officer INTEGER NOT NULL DEFAULT 0, duplicate_person TEXT REFERENCES People(person_id));
+    CREATE TABLE Membership_submissions(submission_id TEXT PRIMARY KEY, person_id TEXT NOT NULL REFERENCES People(person_id), payload_json TEXT NOT NULL, received_at TEXT NOT NULL);
+    CREATE TABLE Alt_contacts(contact TEXT PRIMARY KEY NOT NULL, person_id TEXT NOT NULL REFERENCES People(person_id));
+    CREATE TABLE Badge_counter(one INTEGER PRIMARY KEY CHECK(one = 1), wanted INTEGER NOT NULL DEFAULT 0);
+    INSERT INTO Badge_counter DEFAULT VALUES;
+    CREATE TRIGGER badge_insert AFTER INSERT ON People BEGIN UPDATE Badge_counter SET wanted = wanted + 1 WHERE one = 1; END;
+    CREATE TRIGGER badge_delete AFTER DELETE ON People BEGIN UPDATE Badge_counter SET wanted = wanted + 1 WHERE one = 1; END;`);
   /** Statements containing this text are refused, as D1 does. */
   const state = { refuse: '', deletes: 0 };
   const server = createServer((req, res) => {
@@ -40,7 +47,12 @@ export async function fakeD1(port: number) {
       db.prepare(`INSERT INTO People(person_id, uw_email, first_name, last_name, join_date, agreed_to_membership_agreement) VALUES(?,?,?,?,'2026-01-02',1)`).run(id, email, first, last);
       db.prepare(`INSERT INTO Membership_submissions VALUES(?,?,'{}','2026-01-02')`).run(`s-${id}`, id);
     },
-    /** How many rows D1 has of a person. */
+    /** Gives a person another email, in a table of its own. */
+    contact: (id: string, email: string) => void db.prepare(`INSERT INTO Alt_contacts VALUES(?,?)`).run(email, id),
+    contacts: (id: string) => db.prepare(`SELECT contact FROM Alt_contacts WHERE person_id = ? ORDER BY contact`).all(id).map((r) => String(r.contact)),
+    /** Marks a person as a duplicate of another. */
+    duplicate: (id: string, of: string) => void db.prepare(`UPDATE People SET duplicate_person = ? WHERE person_id = ?`).run(of, id),
+    /** How many rows D1 has of a person in the two membership tables. */
     rows: (id: string) =>
       Number(db.prepare(`SELECT (SELECT count(*) FROM People WHERE person_id = ?1) + (SELECT count(*) FROM Membership_submissions WHERE person_id = ?1) AS n`).get(id)!.n),
     async close() {

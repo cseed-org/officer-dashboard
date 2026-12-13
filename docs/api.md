@@ -992,7 +992,7 @@ Nobody can remove or delete the record their own account belongs to.
 
 | Action | Cloudflare D1 | Dashboard |
 | --- | --- | --- |
-| **Remove** | Deletes the `People` row and its `Membership_submissions` | Keeps a private copy for 30 days, hides the member, turns the linked officer account off |
+| **Remove** | Deletes the `People` row, its `Membership_submissions` and the member's rows in linked tables | Keeps a private copy for 30 days, hides the member, turns the linked officer account off |
 | **Undo** (30 days) | Puts back every saved row D1 doesn't have | Puts the member and the officer account back (ownership too); they sign in again |
 | **Delete** (type their name) | Deletes the rows, if Remove hasn't | Erases the local rows, the private copy and the potential alum mark; turns the linked account off; replaces their name and email on past guest, survey and Luma rows with a random address, so event totals don't move (but see **Whose attendance** below); takes them off Luma host lists, out of files that wait for an answer and out of Needs review; blanks their older audit snapshots |
 
@@ -1010,8 +1010,8 @@ Nobody can remove or delete the record their own account belongs to.
   least 15 minutes later, if D1 then holds every saved row.
 - A delete D1 never answered can still run after an Undo. The Undo isn't held up for it: the
   member is back at once, and the copy stays (`restored`) until a sync 15 minutes after that
-  delete finds them in D1 with the same join date and every saved submission. Details they edited
-  since are accepted. The dashboard runs one member sync for this 15 to 20 minutes after the
+  delete finds them in D1 with the same join date, every saved submission and every linked row.
+  Details they edited since are accepted. The dashboard runs one member sync for this 15 to 20 minutes after the
   delete; if that fails, the daily sync does it. If the rows go missing before that, the sync puts
   the member on the removed list with `mismatch: "gone"`, and Undo works again.
 - An edit of a member whose copy is kept updates the copy too, but only when D1's row is the saved
@@ -1029,14 +1029,21 @@ Nobody can remove or delete the record their own account belongs to.
 - `unfinishedRemovals` in `GET /api/members` counts all of these that need a person, for
   `edit_officers` and `admin`, and the Discord message `member-removal-unfinished` goes out once
   a day.
-- Remove checks first that Undo could work, and changes nothing (409) when it couldn't: `People`
-  or `Membership_submissions` has a generated or hidden column or a trigger that could change
-  something, or another table would lose or change rows along with them (a foreign key with
-  `ON DELETE CASCADE`, `SET NULL` or `SET DEFAULT`). Delete refuses for such a trigger or table
-  too, and the answer names it. Triggers on `UPDATE` are allowed, and triggers on `INSERT` that
-  only check; a trigger on `DELETE`, one on `INSERT` that writes anything, or one whose text can't
-  be read for certain is not. See
-  [the release check](releases.md#before-releasing-member-removal).
+- Before every Remove and Delete of a member D1 has, the dashboard reads D1's tables, foreign keys
+  and triggers. A **linked table** is any other table with a plain foreign key to
+  `People(person_id)`. The member's rows there are deleted first, in the same batch, and are in the
+  copy like the rest. They are never in an API answer or the audit log.
+- It changes nothing (409) and says what is in the way when it can't undo what D1 would do: a
+  foreign key with `ON DELETE CASCADE`, `SET NULL` or `SET DEFAULT`, a linked table it can't take
+  apart (no primary key, two columns that name a member, a table under it), or a trigger that does
+  more than check a new row or count in a table of its own. Remove also refuses when a table has a
+  generated or hidden column. See [the release check](releases.md#before-releasing-member-removal)
+  for the exact rules.
+- It also answers 409 while other records point at this one, for example as its duplicates, and
+  names them: D1 would refuse. They have to be removed first.
+- Undo looks before it writes. If the record this one points at is gone, or one of its rows in a
+  linked table belongs to another member now, it answers 409, says which, and nothing is written.
+  It never empties the column instead: then D1 wouldn't hold the saved record.
 
 One thing can still be missed. When D1's answer to a delete is lost, a row that reached D1
 after the dashboard read the record, a second or more earlier, is deleted and not in the copy; the

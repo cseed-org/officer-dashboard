@@ -515,7 +515,7 @@ func TestMemberRemoveAllowsOnlyCountingTriggers(t *testing.T) {
 func TestMemberRemoveOnTheRealStructure(t *testing.T) {
 	raw, err := os.ReadFile("../../../.pane/prompts/d1-structure.txt")
 	if err != nil {
-		t.Skip("no structure file here")
+		t.Skip("no structure file here: see docs/releases.md")
 	}
 	var answer struct {
 		Result []struct {
@@ -551,13 +551,12 @@ func TestMemberRemoveOnTheRealStructure(t *testing.T) {
 		if err != nil || structure.Blocked != "" {
 			t.Fatalf("blocked: %q %v", structure.Blocked, err)
 		}
-		if len(structure.Linked) != 2 || len(structure.Self) != 1 {
-			t.Fatalf("linked %v, self %v", structure.Linked, structure.Self)
-		}
 		own := []string{"People", "Membership_submissions"}
 		d1.exec(`INSERT INTO People(person_id,uw_email,cs_email,personal_email,first_name,last_name,join_date,agreed_to_membership_agreement) VALUES
  ('m-priya','priya@uw.edu','priya@cs.washington.edu','priya@home.example','Priya','Member','2026-01-02',1),('m-plain','plain@uw.edu',NULL,NULL,'Plain','Member','2026-01-03',1)`)
-		d1.exec(`UPDATE People SET "` + structure.Self[0] + `"='m-plain' WHERE person_id='m-priya'`)
+		for _, column := range structure.Self {
+			d1.exec(`UPDATE People SET "` + column + `"='m-plain' WHERE person_id='m-priya'`)
+		}
 		d1.exec(`INSERT INTO Membership_submissions VALUES('s1','m-priya','{}','2026-01-02'),('s2','m-plain','{}','2026-01-03')`)
 		for _, l := range structure.Linked {
 			own = append(own, l.Table)
@@ -583,7 +582,7 @@ func TestMemberRemoveOnTheRealStructure(t *testing.T) {
 				others[name] = d1.rows(`SELECT * FROM "` + name + `"`)
 			}
 		}
-		// counted checks that the other tables only differ by one number that went up this much.
+		// counted checks that the other tables only differ by numbers that went up this much.
 		counted := func(when string, want int64) {
 			t.Helper()
 			var up []int64
@@ -602,8 +601,8 @@ func TestMemberRemoveOnTheRealStructure(t *testing.T) {
 					}
 				}
 			}
-			if !slices.Equal(up, []int64{want}) {
-				t.Errorf("%s: the counter went up %v, want %d", when, up, want)
+			if counters := len(d1.rows(`SELECT 1 FROM sqlite_master WHERE type='trigger' AND tbl_name='People' AND sql LIKE '%AFTER DELETE%'`)); len(up) != counters || slices.ContainsFunc(up, func(n int64) bool { return n != want }) {
+				t.Errorf("%s: the counters went up %v, want %d times %d", when, up, counters, want)
 			}
 		}
 		apart := []string{"sqlite_sequence"}
@@ -616,12 +615,14 @@ func TestMemberRemoveOnTheRealStructure(t *testing.T) {
 		owner := e.owner()
 		before := d1.dump(apart...)
 		rest := without(before, "m-priya")
-		if n := len(strings.Split(before, "\n")) - len(strings.Split(rest, "\n")); n != 6 {
-			t.Fatalf("setup: %d rows, want 6", n)
+		if n := len(strings.Split(before, "\n")) - len(strings.Split(rest, "\n")); n != 2+2*len(structure.Linked) {
+			t.Fatalf("setup: %d rows with %d linked tables", n, len(structure.Linked))
 		}
-		// m-priya is the duplicate here, so m-plain can't go first.
-		if r := e.post("/api/members/m-plain/remove", map[string]any{}, owner); r.Status != 409 || !strings.Contains(r.str("error", "message"), "1 other record is marked as a duplicate of this member (Priya Member, ID m-priya)") {
-			t.Errorf("with a duplicate: %d %s", r.Status, r.Raw)
+		// m-priya points at m-plain, who can't go first.
+		if len(structure.Self) > 0 {
+			if r := e.post("/api/members/m-plain/remove", map[string]any{}, owner); r.Status != 409 || !strings.Contains(r.str("error", "message"), "Priya Member, ID m-priya") {
+				t.Errorf("pointed at: %d %s", r.Status, r.Raw)
+			}
 		}
 		gone := func(when string) {
 			t.Helper()
