@@ -35,6 +35,9 @@ const set = (key: string, value: string | null) => {
 
 export const saveRun = (run: TourRun | null) => set(RUN, run && JSON.stringify(run));
 
+/** The stops this run can show: the count and the dots leave out those passed over. */
+export const stopsOf = (run: TourRun) => TOUR_STOPS.map((_, i) => i).filter((i) => !run.missing.includes(i));
+
 /** The next stop that way, or null past either end. */
 export function nextStop(run: TourRun, dir: 1 | -1): number | null {
   for (let i = run.at + dir; i >= 0 && i < TOUR_STOPS.length; i += dir) if (!run.missing.includes(i)) return i;

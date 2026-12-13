@@ -298,16 +298,42 @@ test('a page that fails and a control that is missing are passed over, never und
   await expect(tour(page)).toContainText('Opening this page…');
   await expect(tour(page).locator('.tour-shade')).toHaveCount(0);
   await atStop(page, 4);
+  // The count is of the stops they get.
+  await expect(card(page)).toContainText('2 of 4');
+  await expect(card(page).locator('.tour-dots li')).toHaveCount(4);
   // Back passes over both as well, without trying them again.
   await button(page, 'Back').click();
   await atStop(page, 1);
+  await expect(card(page)).toContainText('1 of 4');
   // Every other page is down: the tour is over, and the officer is still on Home.
   await page.route(/\/(members|finance)$/, (r) => r.abort());
   await button(page, 'Next').click();
   await atStop(page, 6);
+  await expect(card(page)).toContainText('2 of 2');
   await button(page, 'Finish').click();
   await expect(tour(page)).toHaveCount(0);
   await expect.poll(() => seen(page)).toBe(true);
+});
+
+test('a later stop waits for what is in the way, but not for ever, and nothing typed is lost', async ({ page }) => {
+  await openTour(page);
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+    if (location.pathname !== '/calendar') return;
+    const d = document.createElement('dialog');
+    d.id = 'in-the-way';
+    d.innerHTML = '<input aria-label="In the way">';
+    document.body.append(d);
+    d.show();
+    d.querySelector('input')!.value = 'half a sentence';
+  }));
+  await button(page, 'Next').click();
+  await expect(page).toHaveURL(/\/calendar$/);
+  await settle(page);
+  await stillNothing(page);
+  await atStop(page, 2);
+  await button(page, 'Skip tour').click();
+  await expect(tour(page)).toHaveCount(0);
+  await expect(page.getByLabel('In the way')).toHaveValue('half a sentence');
 });
 
 test('Skip works while the next page is slow to answer', async ({ page }) => {

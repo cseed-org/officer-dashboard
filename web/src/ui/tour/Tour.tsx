@@ -12,6 +12,8 @@ const QUICK_MS = 500;
 
 interface Props {
   at: number;
+  /** The stops this tour can show, `at` among them. */
+  stops: number[];
   viewer: TourViewer;
   hasBack: boolean;
   hasNext: boolean;
@@ -30,7 +32,7 @@ interface Props {
  * dimmed. While the control is still loading the page isn't dimmed, and the card says what it is
  * waiting for. Arrow keys move, Escape leaves, and the focus stays in the card until the tour ends.
  */
-export default function Tour({ at, viewer, hasBack, hasNext, moving, patience, onMove, onMissing, onEnd }: Props) {
+export default function Tour({ at, stops, viewer, hasBack, hasNext, moving, patience, onMove, onMissing, onEnd }: Props) {
   const stop = TOUR_STOPS[at]!;
   const dialog = useRef<HTMLDialogElement>(null);
   const card = useRef<HTMLDivElement>(null);
@@ -185,15 +187,15 @@ export default function Tour({ at, viewer, hasBack, hasNext, moving, patience, o
         data-tour-ready={found ? '' : undefined}
       >
         <p class="tour-count small">
-          {at + 1} of {TOUR_STOPS.length}
+          {stops.indexOf(at) + 1} of {stops.length}
         </p>
         <h2 ref={heading} tabIndex={-1} id="tour-title">
           {stop.title}
         </h2>
         <p id="tour-text">{found ? stop.text(viewer) : 'Opening this page…'}</p>
         <ol class="tour-dots" aria-hidden="true">
-          {TOUR_STOPS.map((t, i) => (
-            <li key={t.id} class={i < at ? 'is-done' : ''} aria-current={i === at ? 'step' : undefined} />
+          {stops.map((i) => (
+            <li key={i} class={i < at ? 'is-done' : ''} aria-current={i === at ? 'step' : undefined} />
           ))}
         </ol>
         <div class="tour-actions">

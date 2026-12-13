@@ -4,7 +4,7 @@ import { api } from '../../lib/api/client';
 import { can, useMe } from '../../lib/session';
 import { timezoneSnapshot } from '../../lib/timezone';
 import { calm } from './calm';
-import { endedUnsaved, nextStop, runHere, saveRun, setEndedUnsaved, type TourRun } from './run';
+import { endedUnsaved, nextStop, runHere, saveRun, setEndedUnsaved, stopsOf, type TourRun } from './run';
 import { onHome, TOUR_EVENT } from './startTour';
 import { TOUR_STOPS } from './steps';
 import { findTarget } from './target';
@@ -15,6 +15,8 @@ const loadTour = () => import('./Tour').then((m) => m.default);
 const CHECK_MS = 300;
 /** How long a stop's control, or the next page, may take before the tour passes it over. */
 const PATIENCE_MS = 8000;
+/** How long a later stop waits for something in its way, before it shows over it. */
+const HOLD_MS = 4000;
 
 /**
  * Runs the dashboard tour (steps.ts), one per page (AppLayout). It starts by itself on Home, once
@@ -33,13 +35,15 @@ export default function TourHost() {
   const turn = useRef(0);
   const waiting = useRef(0);
 
-  const open = (next: TourRun) => {
+  /** Show this stop; unless `sure`, only once nothing is in the way. */
+  const open = (next: TourRun, sure = false) => {
     const mine = ++turn.current;
     loadTour().then(
       (Tour) => {
         if (mine !== turn.current) return;
-        // Something may have opened while the code loaded.
-        if (!calm()) return whenCalm(() => true, () => open(next));
+        // The first stop waits as long as it takes. A tour under way shows its stop in the end: that
+        // loses nothing typed, and the tour never stops without a word.
+        if (!sure && !calm()) return whenCalm(() => true, () => open(next, next.at > 0), next.at > 0 ? HOLD_MS : Infinity);
         setView({ Tour });
         setMoving(false);
         setRun(next);
@@ -48,13 +52,15 @@ export default function TourHost() {
     );
   };
 
-  /** Wait until nothing is in the way and `ready`, twice in a row, then go on. */
-  const whenCalm = (ready: () => boolean, then: () => void) => {
+  /** Wait until nothing is in the way and `ready`, twice in a row, or for `limit` ms in view, then go on. */
+  const whenCalm = (ready: () => boolean, then: () => void, limit = Infinity) => {
     clearInterval(waiting.current);
     let before = false;
+    let waited = 0;
     waiting.current = window.setInterval(() => {
       const now = calm() && ready();
-      if (now && before) {
+      if (!document.hidden) waited += CHECK_MS;
+      if ((now && before) || waited >= limit) {
         clearInterval(waiting.current);
         then();
       }
@@ -105,8 +111,7 @@ export default function TourHost() {
       // Finished or skipped elsewhere since.
       if (here && !here.replay && timezoneSnapshot().prefs?.dashboardTutorialSeen) here = null;
       saveRun(here);
-      if (here && calm()) open(here);
-      else if (here) whenCalm(() => true, () => open(here));
+      if (here) open(here);
       return !!here;
     };
     const replay = () => begin(id, true);
@@ -183,7 +188,7 @@ export default function TourHost() {
         if (mine !== turn.current) return;
         const to = { ...next, at };
         saveRun(to);
-        if (here) return open(to);
+        if (here) return open(to, true);
         location.assign(path);
         // Still here much later: the browser didn't go. Let them try again, or skip.
         setTimeout(() => mine === turn.current && setMoving(false), PATIENCE_MS);
@@ -199,6 +204,7 @@ export default function TourHost() {
       {run && view && user && h(view.Tour, {
         key: run.at,
         at: run.at,
+        stops: stopsOf(run),
         viewer: { approves: can(user, 'approve_purchases'), organizes: can(user, 'organization_settings'), phone: matchMedia('(max-width: 767px)').matches },
         hasBack: nextStop(run, -1) !== null,
         hasNext: nextStop(run, 1) !== null,
