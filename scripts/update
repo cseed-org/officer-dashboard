@@ -71,6 +71,28 @@ DELIVERY_FAILURES = {
 }
 
 
+SAFE_CHECKPOINT = 'officerdashboard.checkpoint'  # server/Dockerfile: 1.0.0 and older lack this label
+
+
+class NoSafeCheckpointError(RuntimeError):
+    """Neither image can save and restore the database safely. Raised before anything is
+    stopped; its message names the fix."""
+
+
+def maintenance_image(previous, candidate):
+    """The image whose dashboard-backup saves, restores and cleans up the checkpoint: the
+    installed one when it does that safely, and the approved candidate only when the
+    installed one does not (the first update from 1.0.0 or older)."""
+    for image in (previous, candidate):
+        try:
+            if run(['docker', 'image', 'inspect', image, '--format', '{{index .Config.Labels "' + SAFE_CHECKPOINT + '"}}']) == '1':
+                return image
+        except (OSError, subprocess.CalledProcessError):
+            pass
+    raise NoSafeCheckpointError('neither the installed nor the approved image can save the database safely during an update. '
+                                'Approve a release newer than 1.0.0. Nothing was stopped.')
+
+
 def image_version(image):
     def label(key):
         template = '{{index .Config.Labels "org.opencontainers.image.' + key + '"}}'
@@ -259,8 +281,8 @@ def main():
             raise RuntimeError('health check failed')
         # The previous image must include the backup client; bootstrap upgrades are manual.
         stopped = swapped = checkpoint = candidate_owned = False
-        # The recovery marker. The checkpoint records the same ID, so recovery can tell that
-        # the two belong together. Phase "original-ready" means the live database is the original
+        # The recovery marker, completed with the maintenance image below. The checkpoint records
+        # the same ID, so recovery can tell that the two belong together. Phase "original-ready" means the live database is the original
         # one and the previous app may be writing to it: nothing may be restored after that.
         transaction = {'previous': previous, 'candidate': candidate, 'transaction': secrets.token_hex(16), 'phase': 'started'}
         owner = '--transaction=' + transaction['transaction']
@@ -281,16 +303,17 @@ def main():
         try:
             compose('pull', 'dashboard', image=candidate)
             candidate_version = image_version(candidate)
+            maintenance = transaction['maintenance'] = maintenance_image(previous, candidate)
             # No marker means the last update is closed, so any checkpoint still in the data volume
             # is a leftover. Remove it first: one found beside the marker is then always this update's.
-            backup_tool('cleanup')
+            backup_tool('cleanup', image=maintenance)
             persist(marker, json.dumps(transaction) + '\n')
             stopped = True  # stop can partially succeed before reporting failure
             compose('stop', 'dashboard', 'backup')
             snapshot = backup_tool('backup')
             # Preserve the stopped original until success. Temporary copies stay in the data
             # volume, with its normal SQLite access controls; no decryption key is on the host.
-            backup_tool('checkpoint', owner)
+            backup_tool('checkpoint', owner, image=maintenance)
             checkpoint = True
             try:
                 compose('run', '--rm', '--no-deps', '-e', 'DB_PATH=/data/.migration-check.db', '--entrypoint', '/app/dashboard', 'dashboard', 'migrate', image=candidate)
@@ -311,22 +334,22 @@ def main():
             try:
                 clear_transaction(marker)
                 rejected.unlink(missing_ok=True)
-                backup_tool('cleanup', image=candidate)
+                backup_tool('cleanup', image=maintenance)
             except Exception:
                 notify('Production is healthy; temporary update file cleanup needs attention.', settings, 'host.update.cleanup')
             notify('Production update succeeded: ' + candidate_version, settings, 'host.update.success')
-        except Exception:
+        except Exception as error:
             if stopped:
                 try:
                     compose('stop', 'dashboard', 'backup', image=candidate)
                     if checkpoint and swapped:
-                        backup_tool('rollback', owner)
+                        backup_tool('rollback', owner, image=maintenance)
                     persist(marker, json.dumps(dict(transaction, phase='original-ready')) + '\n')
                     if not swapped:
                         # The candidate never opened the live database, so its checkpoint has no
                         # use left. The cleanup below reports a failure; do not delay the restart.
                         try:
-                            backup_tool('cleanup')
+                            backup_tool('cleanup', image=maintenance)
                         except Exception:
                             pass
                     compose('up', '-d', '--no-deps', 'dashboard', 'backup')
@@ -334,7 +357,7 @@ def main():
                     persist(state, 'DASHBOARD_IMAGE=' + previous + '\n')
                     if candidate_owned:
                         persist(rejected, candidate + '\n')
-                    backup_tool('cleanup')
+                    backup_tool('cleanup', image=maintenance)
                     clear_transaction(marker)
                     database = 'Pre-update database restored.' if checkpoint and swapped else 'Original database retained.'
                     snapshot_note = f' Snapshot: {snapshot}.' if re.fullmatch(r'[a-f0-9]{32}', snapshot) else ''
@@ -342,6 +365,8 @@ def main():
                 except Exception:
                     notify(f'Production rollback FAILED after updating to {candidate_version}. Operator recovery required. Retain /data/.update-before.db and the D1 snapshot.', settings, 'host.update.rollback-failed')
                     raise
+            elif isinstance(error, NoSafeCheckpointError):
+                notify('Production update not started: ' + str(error), settings, 'host.update.preflight')
             else:
                 notify(f'Production update to {candidate_version} failed before stopping the application.', settings, 'host.update.failed')
             raise

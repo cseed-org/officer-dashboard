@@ -59,6 +59,7 @@ class UpdateTests(unittest.TestCase):
         self.alerts = []
         self.new_version = '0.18.0'
         self.revision = '86b8600' + 'a' * 33
+        self.safe_checkpoint = {OLD: '1', NEW: '1'}  # the image label, '' on 1.0.0 and older
         self.managed_source = None  # the managed bind source `docker compose config` reports
 
     def test_discord_check_only_executes_delivery_commands(self):
@@ -106,6 +107,8 @@ class UpdateTests(unittest.TestCase):
     def run_command(self, args, env=None):
         if args[:3] == ['docker', 'image', 'inspect']:
             self.assertEqual(args[4], '--format')
+            if 'officerdashboard.checkpoint' in args[5]:
+                return self.safe_checkpoint[args[3]]
             if 'org.opencontainers.image.version' in args[5]:
                 return self.new_version if args[3] == NEW else '0.17.0'
             return self.revision
@@ -192,7 +195,7 @@ class UpdateTests(unittest.TestCase):
                 self.assertEqual(args[4], 'registry.example.org/club/dashboard:prod')
                 return '{"digest":"sha256:' + 'b' * 64 + '"}'
             if args[:3] == ['docker', 'image', 'inspect']:
-                return '0.18.0'
+                return '1' if 'officerdashboard.checkpoint' in args[5] else '0.18.0'
             if args[8:9] == ['config']:
                 return self.compose_config()
             self.assertEqual(args[2:8], ['--env-file', str(self.deploy / '.env'), '--env-file', str(self.state), '-f', str(self.deploy / 'compose.cloudflare.yml')])
@@ -235,6 +238,8 @@ class UpdateTests(unittest.TestCase):
                         return '{"digest":"sha256:' + 'b' * 64 + '"}'
                     if args[8:9] == ['config']:
                         return self.compose_config()
+                    if 'officerdashboard.checkpoint' in args[-1]:
+                        return '1'
                     return ''
                 cwd = Path.cwd()
                 try:
@@ -329,6 +334,55 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual([name for name, _ in seen], ['checkpoint', 'rollback'] * 2)
         self.assertRegex(seen[0][1], r'^--transaction=[a-f0-9]{32}$')
         self.assertNotEqual(seen[0][1], seen[2][1])
+
+    def maintenance_images(self):
+        """The image each backup-tool command ran with, in order."""
+        return [(next(arg for arg in reversed(args) if not arg.startswith('--transaction=')), image)
+                for args, image in self.calls if args[0] == 'run' and '/app/dashboard-backup' in args]
+
+    def test_first_update_from_an_unsafe_image_uses_the_candidates_checkpoint_tool(self):
+        self.safe_checkpoint[OLD] = ''
+        self.checkpoint = 'stale'
+        self.failure = 'startup'
+        with self.assertRaisesRegex(RuntimeError, 'candidate startup failed'):
+            self.poll()
+        self.assertEqual(self.maintenance_images(), [
+            ('cleanup', NEW), ('backup', OLD), ('checkpoint', NEW), ('rollback', NEW), ('cleanup', NEW)])
+        self.assertEqual(self.db, 'before')
+
+    def test_installed_image_with_the_fix_keeps_its_own_checkpoint_tool(self):
+        for candidate in ('1', ''):  # '' is an older release approved on purpose
+            with self.subTest(candidate=candidate):
+                self.safe_checkpoint[NEW] = candidate
+                self.state.write_text('DASHBOARD_IMAGE=' + OLD + '\n')
+                self.calls.clear()
+                self.poll()
+                self.assertEqual(self.maintenance_images(), [
+                    ('cleanup', OLD), ('backup', OLD), ('checkpoint', OLD), ('cleanup', OLD)])
+
+    def test_marker_names_the_image_to_recover_with(self):
+        for previous, expected in (('', NEW), ('1', OLD)):
+            with self.subTest(previous=previous):
+                self.safe_checkpoint[OLD] = previous
+                self.lose_power(lambda args, env: args[:1] == ['stop'])
+                self.assertEqual(self.recovery_marker()['maintenance'], expected)
+                (self.deploy / 'update-recovery-required.json').unlink()
+
+    def test_update_stops_nothing_when_neither_image_has_a_safe_checkpoint(self):
+        self.safe_checkpoint = {OLD: '', NEW: '<no value>'}
+        with self.assertRaisesRegex(RuntimeError, 'Nothing was stopped'):
+            self.poll()
+        self.assertEqual([args[0] for args, _ in self.calls], ['config', 'pull'])
+        self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
+        self.assertIn(OLD, self.state.read_text())
+        message, = self.alerts
+        self.assertIn('not started', message)
+        self.assertIn('newer than 1.0.0', message)
+
+    def test_release_image_carries_the_label_the_updater_looks_for(self):
+        dockerfile = (ROOT / 'server/Dockerfile').read_text()
+        runtime = dockerfile[dockerfile.index(' AS runtime\n'):]
+        self.assertIn('LABEL ' + update.SAFE_CHECKPOINT + '="1"\n', runtime)
 
     def lose_power(self, at):
         def command(args, env=None):
