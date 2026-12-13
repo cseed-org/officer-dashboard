@@ -1,9 +1,8 @@
 /**
- * People > Analytics: attendance and retention, growth, and events, over the last months. The
+ * Analytics: attendance and retention, growth, and events, over the last months. The
  * definitions are the server's (docs/api.md, People analytics). The part, the period, the officers
  * switch and the open list are all in the address. Every number is a link to its people.
  */
-import { createPortal } from 'preact/compat';
 import { useState } from 'preact/hooks';
 import { useApi } from '../../lib/api/useApi';
 import type { AnalyticsAttendanceResponse, AnalyticsEventsResponse, AnalyticsGrowthResponse, AnalyticsScope } from '../../lib/contracts';
@@ -11,7 +10,7 @@ import { fmtDate, pct, plural } from '../../lib/format';
 import { setParams, useSearch } from '../../lib/nav';
 import type { CurrentUser } from '../../lib/session';
 import { Icon } from '../components/Icon';
-import { Tabs } from '../components/kit';
+import { PageActions, Tabs } from '../components/kit';
 import { Async, Loading } from '../components/states';
 import { StatRow, type StatTileData } from '../components/StatRow';
 import { Attendance } from './analytics/Attendance';
@@ -43,14 +42,12 @@ export default function AnalyticsView({ me }: { me: CurrentUser }) {
   const [known, setKnown] = useState<Marks['known']>({});
   const marks: Marks = { known, set: (id, marked) => setKnown((k) => ({ ...k, [id]: marked })) };
 
-  const slot = typeof document === 'undefined' ? null : document.getElementById('analytics-page-actions');
-  const controls = <Controls scope={scope} months={months} officers={officers} />;
   const state = { attendance, growth, events }[part];
   const loading = <Loading rows={6} label="Loading analytics" />;
   return (
     <div class="tidy ana" data-analytics={part}>
-      {slot ? createPortal(controls, slot) : controls}
-      <StatRow compact label="Summary" tiles={tiles(search, a, g, e, { a: attendance.status, g: growth.status, e: events.status })} />
+      <PageActions><Controls scope={scope} months={months} officers={officers} /></PageActions>
+      <StatRow label="Summary" tiles={tiles(search, a, g, e, { a: attendance.status, g: growth.status, e: events.status })} />
       <Tabs
         label="Analytics"
         idPrefix="ana"
@@ -113,7 +110,7 @@ function tiles(search: URLSearchParams, a: AnalyticsAttendanceResponse | null, g
   return [
     {
       label: 'Active people', icon: 'users', hue: 'blue', loading: s.a === 'loading',
-      ...(a ? { value: active || '–', sub: active ? `${plural(a.active.members, 'member')} · ${plural(a.active.attendees, 'attendee')}` : 'no check-ins in the period', href: active ? listHref(search, { list: 'active' }) : undefined } : failed(s.a)),
+      ...(a ? { value: active || '–', sub: active ? `${plural(a.active.members, 'member')}, ${plural(a.active.attendees, 'attendee')}` : 'no check-ins in the period', href: active ? listHref(search, { list: 'active' }) : undefined } : failed(s.a)),
     },
     {
       label: 'Came back', icon: 'repeat', hue: 'teal', loading: s.a === 'loading',

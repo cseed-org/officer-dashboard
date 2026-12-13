@@ -1,11 +1,11 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import type { ClubLinkName, LinkIconName } from '../../core/constants';
-import { isLinkIcon, linkIconColors, uploadedIconUrl } from '../../lib/linkIcons';
+import { hasDarkIcon, isBrandIcon, isLinkIcon, needsPlate, uploadedIconUrl } from '../../lib/linkIcons';
 import './link-icon.css';
 
 /**
- * The icon of a club link: a built-in one in its brand's colour, or the club's own picture. `children`
+ * The icon of a club link: a built-in one, or the club's own picture. `children`
  * show for a link without one, and when its picture can't be loaded. Decoration: the link says its name.
  */
 export function LinkIcon({ link, icon = '', children }: { link: ClubLinkName; icon?: string; children: ComponentChildren }) {
@@ -17,8 +17,16 @@ export function LinkIcon({ link, icon = '', children }: { link: ClubLinkName; ic
   return <>{children}</>;
 }
 
+/** A brand's logo as its owner draws it, or a plain icon in the text's colour. */
 export function BuiltInIcon({ name }: { name: LinkIconName }) {
-  const { light, dark } = linkIconColors(name);
-  const style = { '--icon': `url("/link-icons/${name}.svg")`, ...(light && { '--icon-light': light }), ...(dark && { '--icon-dark': dark }) };
-  return <span class="link-icon link-icon--drawn" aria-hidden="true" style={style} data-link-icon={name} />;
+  const file = `/link-icons/${name}.svg`;
+  if (!isBrandIcon(name)) return <span class="link-icon link-icon--drawn" aria-hidden="true" style={{ '--icon': `url("${file}")` }} data-link-icon={name} />;
+  if (!hasDarkIcon(name)) return <img class={`link-icon${needsPlate(name) ? ' link-icon--plate' : ''}`} src={file} alt="" width={18} height={18} data-link-icon={name} />;
+  // Both are in the page and link-icon.css shows the theme's own; a lazy image that isn't shown is never fetched.
+  return (
+    <span class="link-icon link-icon--themed" data-link-icon={name}>
+      <img src={file} alt="" width={18} height={18} loading="lazy" data-icon-for="light" />
+      <img src={`/link-icons/${name}-dark.svg`} alt="" width={18} height={18} loading="lazy" data-icon-for="dark" />
+    </span>
+  );
 }

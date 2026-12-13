@@ -145,7 +145,6 @@ function EventHealth({ e }: { e: EventListItem }) {
         Event health · {e.name}
       </h2>
       <StatRow
-        compact
         label={`Turnout for ${e.name}`}
         tiles={[
           { label: 'Registered', icon: 'user', hue: 'blue', value: m.registered, sub: `${fmtDate(e.startsAt)} · from CSV` },
@@ -278,7 +277,6 @@ export default function EventsView() {
     <div class="tidy events-page">
       {summary?.first === first && summary?.error != null ? <ErrorState error={summary.error} onRetry={() => setSummaryTick((n) => n + 1)} /> : all.status !== 'error' && (
         <StatRow
-          compact
           label="Events summary"
           tiles={[
             { label: 'Upcoming', icon: 'clock', hue: 'blue', value: stats ? stats.upcoming : 0, sub: 'on the calendar', loading: loadingStats },
@@ -501,7 +499,6 @@ export function EventDetail({ id, onChanged, onTitle }: { id: string; onChanged?
       <LumaSlot where="event" event={e} />
 
       <StatRow
-        compact
         label="Turnout figures"
         tiles={[
           // With a Luma plan the tile shows the status card's figure (guests holding a spot).

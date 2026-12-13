@@ -6,6 +6,7 @@ import type { Loadable } from '../../../lib/api/useApi';
 import { can } from '../../../lib/session';
 import { timezoneSnapshot } from '../../../lib/timezone';
 import { LinkIcon } from '../../components/LinkIcon';
+import { isBrandIcon, isLinkIcon } from '../../../lib/linkIcons';
 import WidgetCard, { WidgetEmpty, WidgetState } from '../shell/WidgetCard';
 import type { WidgetProps } from '../registry';
 
@@ -39,9 +40,10 @@ export default function LinksWidget({ me, size }: WidgetProps) {
       .filter(([, , , url]) => url || canEditLinks);
     if (!links.length) return <WidgetEmpty icon="link" size={size}>No club links yet</WidgetEmpty>;
     return <ul class={`links links--${layout} club-links`}>
+      {/* A brand's logo stands for a link that works. Until it has an address, it is the plain link icon. */}
       {links.map(([link, chip, label, url, icon]) => <li key={label}>
         <a class={`link-row${url ? '' : ' link-unset'}`} href={url || '/settings#club-links'} {...(url ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
-          <span class="link-chip" aria-hidden="true"><LinkIcon link={link} icon={icon}>{chip === 'C' ? <Sapling /> : chip}</LinkIcon></span>
+          <span class="link-chip" aria-hidden="true"><LinkIcon link={link} icon={!url && isLinkIcon(icon) && isBrandIcon(icon) ? 'link' : icon}>{chip === 'C' ? <Sapling /> : chip}</LinkIcon></span>
           <span class="row-main"><span class="row-title">{label}{url && <span class="visually-hidden"> (opens in a new tab)</span>}</span>
             {layout !== 'row' && <span class="row-meta">{url ? domain(url) : layout === 'grid' ? 'Not set · add in Settings' : 'Add link'}</span>}</span>
         </a>

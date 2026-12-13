@@ -11,7 +11,7 @@
 .cal-chip {display: block; min-width: 0; padding: 2px 5px; border-radius: 5px; border-left: 2px solid var(--hue); background: color-mix(in srgb, var(--hue) var(--tint), var(--surface)); color: var(--text); text-decoration: none; font-size: 11px; line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
 .cal-chip time {font-variant-numeric: tabular-nums; color: var(--muted); margin-right: 4px; font-size: 10px;}
 a.cal-chip:hover, a.cal-chip:focus-visible {background: color-mix(in srgb, var(--hue) calc(var(--tint) * 2), var(--surface));}
-a.cal-chip:focus-visible {outline: 2px solid var(--c-blue); outline-offset: 1px;}
+a.cal-chip:focus-visible {outline: 2px solid var(--text); outline-offset: 1px;}
 .cal-chip--2 {display: grid; height: 30px; padding: 2px 5px;}
 .cal-chip--2 time {margin: 0; line-height: 12px;}
 .cal-chip--2 span {overflow: hidden; text-overflow: ellipsis;}
@@ -39,7 +39,7 @@ a.cal-chip:focus-visible {outline: 2px solid var(--c-blue); outline-offset: 1px;
 }
 
 /* Details card on chip hover or focus (portalled to <body>). */
-.cw-item-popover {position: fixed; z-index: 100; width: min(280px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto; display: grid; gap: 7px; padding: 14px; border: 1px solid var(--control); border-top: 3px solid var(--hue, var(--c-blue)); border-radius: var(--radius-overlay); background: var(--surface); color: var(--text); box-shadow: var(--block-lift); font-size: 12px; animation: pop-in var(--dur-2) var(--ease-out) backwards;}
+.cw-item-popover {position: fixed; z-index: 100; width: min(280px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto; display: grid; gap: 7px; padding: 14px; border: 1px solid var(--control); border-top: 3px solid var(--hue, var(--c-blue)); border-radius: var(--radius-overlay); background: var(--surface); color: var(--text); box-shadow: var(--overlay-shadow); font-size: 12px; animation: pop-in var(--dur-2) var(--ease-out) backwards;}
 .cw-item-popover strong {font-size: 14px;}
-.cw-item-popover a:focus-visible {outline: 2px solid var(--c-blue); outline-offset: 2px;}
+.cw-item-popover a:focus-visible {outline: 2px solid var(--text); outline-offset: 2px;}
 .cw-popover-source {display: flex; align-items: center; gap: 5px; color: var(--muted);}

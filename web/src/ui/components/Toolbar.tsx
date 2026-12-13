@@ -61,7 +61,6 @@ export function ToolbarSelect({ children, ...props }: JSX.IntrinsicElements['sel
   return (
     <div class="tools-select">
       <select {...props} class="select">{children}</select>
-      <Icon name="chevron-down" size={12} />
     </div>
   );
 }

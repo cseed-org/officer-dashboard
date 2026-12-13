@@ -6,7 +6,7 @@
  */
 /* The page sits a little closer to the navigation than other pages, so the panel hugs the
  * edge (:root outweighs the sidebar's own .main padding rules). */
-:root .main:has(.orgcal) {--page-t:20px;--page-b:16px;max-width:none;padding:var(--page-t) 28px var(--page-b) 14px;}
+:root .main:has(.orgcal) {--page-t:20px;--page-b:16px;padding:var(--page-t) 28px var(--page-b) 14px;}
 .orgcal {
   --grid:color-mix(in srgb, var(--line) 75%, transparent);
   --grid-soft:color-mix(in srgb, var(--line) 45%, transparent);

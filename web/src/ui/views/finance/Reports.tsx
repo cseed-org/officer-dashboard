@@ -1,4 +1,5 @@
 /** The finance reports: one at a time, each with its own table, totals and CSV. */
+import type { ComponentChildren } from 'preact';
 import type { FinanceReportResponse, LookupsResponse } from '../../../lib/contracts';
 import { FINANCE_REPORTS, OFFICER_FINANCE_REPORTS, type FinanceReport } from '../../../core/constants';
 import { endpointUrl } from '../../../lib/api/client';
@@ -88,8 +89,13 @@ const account = <T extends { account: AccountRef }>(label: string, dot = false) 
 const byAccount = (x: { account: { id: string } }) => x.account.id;
 
 const Check = ({ ok, yes, no }: { ok: boolean; yes: string; no: string }) => <p class={`fin-check ${ok ? 'check-ok' : 'check-bad'}`}>{ok ? `✓ ${yes}` : `✗ ${no}`}</p>;
-/** A statement's own heading, when a report has more than one table. */
-const Part = ({ children }: { children: string }) => <h3 class="fin-part">{children}</h3>;
+/** One table of a report that has two, under its own heading. `.fin-split` puts them side by side on wide screens. */
+const Part = ({ title, children }: { title: string; children: ComponentChildren }) => (
+  <div class="fin-half">
+    <h3 class="fin-part">{title}</h3>
+    {children}
+  </div>
+);
 
 type Form990 = Extract<FinanceReportResponse, { report: 'form-990' }>;
 type Form990Row = Form990['rows'][number];
@@ -119,33 +125,37 @@ function Form990Body({ r }: { r: Form990 }) {
           . Map them in the chart of accounts.
         </div>
       )}
-      <Part>Part VIII revenue</Part>
-      <MoneyTable
-        caption="Part VIII revenue"
-        rows={viii}
-        rowKey={(x) => `VIII-${x.line}`}
-        name={{ label: 'Part VIII line', render: (x) => <span class="mono">VIII {x.line}</span> }}
-        columns={[{ key: 't', label: 'Total revenue', width: '140px', render: (x) => money(x.totalCents) }]}
-        totals={[
-          { key: '1g', line: '1g', label: <><span class="mono">VIII 1g</span> Noncash contributions <span class="muted">(memo, included in 1a–1f)</span></>, cells: [money(line1gNoncashCents)] },
-          { key: '12', line: '12', strong: true, label: <><span class="mono">VIII 12</span> Total revenue</>, cells: [money(totals.partVIIILine12Cents)] },
-        ]}
-      />
-      <Part>Part IX functional expenses</Part>
-      <MoneyTable
-        caption="Part IX functional expenses"
-        rows={ix}
-        rowKey={(x) => `IX-${x.line}`}
-        lead="t"
-        name={{ label: 'Part IX line', render: (x) => <span class="mono">IX {x.line}</span> }}
-        columns={[
-          { key: 't', label: '(A) Total', width: '15%', render: (x) => money(x.totalCents) },
-          { key: 'p', label: '(B) Program', width: '15%', render: (x) => money(x.programCents) },
-          { key: 'm', label: '(C) Management & general', short: '(C) Mgmt & general', width: '20%', render: (x) => money(x.mgmtGeneralCents) },
-          { key: 'f', label: '(D) Fundraising', width: '15%', render: (x) => money(x.fundraisingCents) },
-        ]}
-        totals={[{ key: '25', line: '25', strong: true, label: <><span class="mono">IX 25</span> Total functional expenses</>, cells: [money(l25.totalCents), money(l25.programCents), money(l25.mgmtGeneralCents), money(l25.fundraisingCents)] }]}
-      />
+      <div class="fin-split">
+        <Part title="Part VIII revenue">
+          <MoneyTable
+            caption="Part VIII revenue"
+            rows={viii}
+            rowKey={(x) => `VIII-${x.line}`}
+            name={{ label: 'Part VIII line', render: (x) => <span class="mono">VIII {x.line}</span> }}
+            columns={[{ key: 't', label: 'Total revenue', width: '140px', render: (x) => money(x.totalCents) }]}
+            totals={[
+              { key: '1g', line: '1g', label: <><span class="mono">VIII 1g</span> Noncash contributions <span class="muted">(memo, included in 1a–1f)</span></>, cells: [money(line1gNoncashCents)] },
+              { key: '12', line: '12', strong: true, label: <><span class="mono">VIII 12</span> Total revenue</>, cells: [money(totals.partVIIILine12Cents)] },
+            ]}
+          />
+        </Part>
+        <Part title="Part IX functional expenses">
+          <MoneyTable
+            caption="Part IX functional expenses"
+            rows={ix}
+            rowKey={(x) => `IX-${x.line}`}
+            lead="t"
+            name={{ label: 'Part IX line', render: (x) => <span class="mono">IX {x.line}</span> }}
+            columns={[
+              { key: 't', label: '(A) Total', width: '15%', render: (x) => money(x.totalCents) },
+              { key: 'p', label: '(B) Program', width: '15%', render: (x) => money(x.programCents) },
+              { key: 'm', label: '(C) Management & general', short: '(C) Mgmt & general', width: '20%', render: (x) => money(x.mgmtGeneralCents) },
+              { key: 'f', label: '(D) Fundraising', width: '15%', render: (x) => money(x.fundraisingCents) },
+            ]}
+            totals={[{ key: '25', line: '25', strong: true, label: <><span class="mono">IX 25</span> Total functional expenses</>, cells: [money(l25.totalCents), money(l25.programCents), money(l25.mgmtGeneralCents), money(l25.fundraisingCents)] }]}
+          />
+        </Part>
+      </div>
     </>
   );
 }
@@ -235,24 +245,26 @@ function ReportBody({ r }: { r: FinanceReportResponse }) {
       const line = (label: string, v: { withoutDonorCents: number; withDonorCents: number; totalCents: number }): MoneyTotal => ({ key: label, label, strong: true, cells: [money(v.withoutDonorCents), money(v.withDonorCents), money(v.totalCents)] });
       if (!r.revenue.length && !r.expenses.length) return <Empty title="No activity">No revenue or expenses posted for this period.</Empty>;
       return (
-        <>
-          <Part>Revenue and support</Part>
-          <MoneyTable caption="Revenue and support" rows={r.revenue} rowKey={byAccount} name={account('Account')} columns={columns} />
-          <Part>Expenses</Part>
-          <MoneyTable
-            caption="Expenses"
-            rows={r.expenses}
-            rowKey={byAccount}
-            name={account('Account')}
-            columns={columns}
-            totals={[
-              { key: 'released', label: 'Net assets released from restriction', cells: [money(r.releasesCents), money(-r.releasesCents), money(0)] },
-              line('Change in net assets', r.changeInNetAssets),
-              line('Net assets, beginning', r.netAssetsBeginning),
-              line('Net assets, ending', r.netAssetsEnding),
-            ]}
-          />
-        </>
+        <div class="fin-split">
+          <Part title="Revenue and support">
+            <MoneyTable caption="Revenue and support" rows={r.revenue} rowKey={byAccount} name={account('Account')} columns={columns} />
+          </Part>
+          <Part title="Expenses">
+            <MoneyTable
+              caption="Expenses"
+              rows={r.expenses}
+              rowKey={byAccount}
+              name={account('Account')}
+              columns={columns}
+              totals={[
+                { key: 'released', label: 'Net assets released from restriction', cells: [money(r.releasesCents), money(-r.releasesCents), money(0)] },
+                line('Change in net assets', r.changeInNetAssets),
+                line('Net assets, beginning', r.netAssetsBeginning),
+                line('Net assets, ending', r.netAssetsEnding),
+              ]}
+            />
+          </Part>
+        </div>
       );
     }
     case 'statement-of-financial-position': {
@@ -263,22 +275,26 @@ function ReportBody({ r }: { r: FinanceReportResponse }) {
       return (
         <>
           <Check ok={t.balanced} yes="Assets = liabilities + net assets" no="Out of balance: tell the treasurer" />
-          <Part>Assets</Part>
-          <MoneyTable caption="Assets" rows={r.assets} rowKey={byAccount} name={account('Account')} columns={columns} totals={[{ key: 't', label: 'Total assets', strong: true, cells: [money(t.assetsCents)] }]} />
-          <Part>Liabilities and net assets</Part>
-          <MoneyTable
-            caption="Liabilities and net assets"
-            rows={r.liabilities}
-            rowKey={byAccount}
-            name={account('Account')}
-            columns={columns}
-            totals={[
-              { key: 'l', label: 'Total liabilities', strong: true, cells: [money(t.liabilitiesCents)] },
-              { key: 'w', label: 'Net assets without donor restrictions', cells: [money(r.netAssets.withoutDonorCents)] },
-              { key: 'r', label: 'Net assets with donor restrictions', cells: [money(r.netAssets.withDonorCents)] },
-              { key: 't', label: 'Total liabilities and net assets', strong: true, cells: [money(t.liabilitiesCents + t.netAssetsCents)] },
-            ]}
-          />
+          <div class="fin-split">
+            <Part title="Assets">
+              <MoneyTable caption="Assets" rows={r.assets} rowKey={byAccount} name={account('Account')} columns={columns} totals={[{ key: 't', label: 'Total assets', strong: true, cells: [money(t.assetsCents)] }]} />
+            </Part>
+            <Part title="Liabilities and net assets">
+              <MoneyTable
+                caption="Liabilities and net assets"
+                rows={r.liabilities}
+                rowKey={byAccount}
+                name={account('Account')}
+                columns={columns}
+                totals={[
+                  { key: 'l', label: 'Total liabilities', strong: true, cells: [money(t.liabilitiesCents)] },
+                  { key: 'w', label: 'Net assets without donor restrictions', cells: [money(r.netAssets.withoutDonorCents)] },
+                  { key: 'r', label: 'Net assets with donor restrictions', cells: [money(r.netAssets.withDonorCents)] },
+                  { key: 't', label: 'Total liabilities and net assets', strong: true, cells: [money(t.liabilitiesCents + t.netAssetsCents)] },
+                ]}
+              />
+            </Part>
+          </div>
         </>
       );
     }

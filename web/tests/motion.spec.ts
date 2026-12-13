@@ -160,6 +160,13 @@ test('Members commits connection notices with the initial directory', async ({ p
   await page.goto('/members');
   await expect(page.getByRole('status').filter({ hasText: 'Loading members' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Member directory' })).toHaveCount(0);
+  // The info boxes are there from the start, at their place and size, and only the count of officers waits for the list.
+  const boxes = page.getByRole('region', { name: 'Members summary' });
+  await expect(boxes.locator('.stat-tile')).toHaveCount(4);
+  await expect(boxes.locator('[aria-busy="true"]')).toHaveCount(1);
+  // To the pixel: the page's entrance may still be ending.
+  const place = async () => Object.values((await boxes.boundingBox())!).map(Math.round);
+  const before = await place();
   release();
   const directory = page.getByRole('region', { name: 'Member directory' });
   await expect(directory).toBeVisible();
@@ -167,6 +174,45 @@ test('Members commits connection notices with the initial directory', async ({ p
   await expect(directory.locator('[data-members-sync]')).toHaveText(/^(Not connected|Not synced yet|Synced )/);
   if (await directory.getByText('Not connected').count()) await expect(page.locator('[data-sync-notice]')).toBeVisible();
   await settle(page);
+  expect(await place()).toEqual(before);
+});
+
+test("a member's profile doesn't start with the Members page's boxes", async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/me', async route => { await gate; await route.continue(); });
+  const waiting = page.locator('#main astro-island > .state--loading');
+  await page.goto('/members/m-unknown', { waitUntil: 'commit' });
+  await expect(waiting).toBeVisible();
+  await expect(page.locator('#main .stat-tile:visible')).toHaveCount(0);
+  expect((await waiting.boundingBox())!.width).toBeLessThanOrEqual(760);
+  // The list's own address still has them.
+  await page.goto('/members', { waitUntil: 'commit' });
+  await expect(waiting).toBeVisible();
+  await expect(page.locator('#main .stat-tile:visible')).toHaveCount(4);
+  release();
+});
+
+test('Members keeps room for its figures while they load', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/analytics/*', async route => {
+    const response = await route.fetch();
+    await gate;
+    await route.fulfill({ response });
+  });
+  await page.goto('/members');
+  const figures = page.locator('[data-stat-row]');
+  await expect(page.getByRole('region', { name: 'Member directory' })).toBeVisible();
+  await expect(figures.locator('[aria-busy="true"]')).toHaveCount(3);
+  // Their own height: people waiting under Needs review come in above them.
+  const room = () => figures.evaluate((el) => (el as HTMLElement).offsetHeight);
+  const first = await room();
+  release();
+  await expect(figures.locator('[aria-busy="true"]')).toHaveCount(0);
+  expect(await room()).toBe(first);
 });
 
 /** Record whether the Home grid ever carried `.is-entering`, and any count-up text frames. */

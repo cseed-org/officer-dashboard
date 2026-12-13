@@ -106,8 +106,11 @@ test('Officers opens and closes whole groups from one directory table', async ({
   await expect(person).toBeVisible();
   const row = table.getByRole('row').filter({ has: page.getByRole('button', { name: 'Jordan Lee', exact: true }) });
   const height = (await row.boundingBox())!.height;
-  if (page.viewportSize()!.width < 768) expect(height).toBeGreaterThanOrEqual(60);
-  else expect(height).toBe(42);
+  if (page.viewportSize()!.width < 768) expect(height).toBeGreaterThanOrEqual(64);
+  else expect(height).toBe(48);
+  const avatar = (await row.locator('.avatar').boundingBox())!;
+  expect(Math.round(avatar.width)).toBe(page.viewportSize()!.width < 768 ? 36 : 32);
+  await expect(row.locator('.person-name')).toHaveCSS('font-size', '14px');
   await officers.focus();
   await page.keyboard.press('Enter');
   await expect(officers).toHaveAttribute('aria-expanded', 'false');

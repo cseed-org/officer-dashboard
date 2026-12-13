@@ -118,9 +118,34 @@
 }
 /* Tidy (spec.md § Tidy): control and row heights. Lists of people get a little more room. On
    phones a row has two lines and these are its least height. */
-:root { --ctl-tool: 32px; --ctl-form: 36px; --row-h: 38px; --row-h-people: 42px; --row-head-h: 32px; }
-@media (max-width: 767px) { :root { --ctl-tool: 40px; --ctl-form: 44px; --row-h: 56px; --row-h-people: 60px; } }
+:root { --ctl-tool: 32px; --ctl-form: 36px; --row-h: 38px; --row-h-people: 48px; --row-head-h: 32px; }
+@media (max-width: 767px) { :root { --ctl-tool: 40px; --ctl-form: 44px; --row-h: 56px; --row-h-people: 64px; } }
 :root[data-density="compact"] { --pad: 16px; --gap: 16px; --row: 8px; }
+
+/* The page column (.main, components.css): it fills the window beside the sidebar. Pages to read
+   (a member's profile, a record's own page) centre a narrower column inside it. */
+:root { --page-max: none; --page-px: 48px; --page-pt: 40px; --page-pb: 64px; }
+@media (min-width: 768px) {
+  html[data-sidebar="rail"] { --page-px: 24px; }
+  html[data-sidebar="wide"] { --page-px: clamp(24px, 4vw, 48px); }
+}
+@media (min-width: 768px) and (max-width: 1099px) { :root { --page-px: 24px; --page-pt: 24px; --page-pb: 24px; } }
+@media (max-width: 767px) { :root { --page-px: 16px; --page-pt: 24px; --page-pb: 48px; } }
+
+/* Type: the sizes work pages use. Nothing there to be read is smaller than 12px. */
+:root { --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px; --fs-28: 28px; }
+/* Button heights: a form's own button, one in a toolbar or a row of actions, one inside a list. */
+:root { --btn-h: 36px; --btn-h-tool: 32px; --btn-h-small: 28px; }
+
+/* Every menu, popover and pop-up floats on --overlay-shadow; something held by the pointer is on --block-lift. */
+:root { --overlay-shadow: 0 18px 40px -18px rgb(0 0 0 / .22), 0 2px 6px rgb(0 0 0 / .06); --block-lift: 0 18px 40px -18px rgb(0 0 0 / .32), 0 2px 6px rgb(0 0 0 / .08); }
+:root[data-theme="dark"] { --overlay-shadow: 0 18px 40px -16px rgb(0 0 0 / .6), 0 2px 6px rgb(0 0 0 / .3); }
+@media (prefers-color-scheme: dark) { :root[data-theme="system"] { --overlay-shadow: 0 18px 40px -16px rgb(0 0 0 / .6), 0 2px 6px rgb(0 0 0 / .3); } }
+
+/* The arrow of every select (.select, components.css): Icon.tsx's chevron-down in --muted, which a background image can't read. */
+:root { --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23646963' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
+:root[data-theme="dark"] { --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a8aea5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
+@media (prefers-color-scheme: dark) { :root[data-theme="system"] { --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a8aea5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); } }
 
 /* Card surface shared by Home widgets and the stat tiles on every other page. */
 :root { --block-radius: var(--radius-widget, 16px); --block-shadow: 0 1px 2px rgb(20 20 20 / .04), 0 1px 1px rgb(20 20 20 / .03); }

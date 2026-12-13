@@ -33,15 +33,15 @@ test.describe('sidebar People folder', () => {
   });
   test.afterEach(async ({ page }) => { await resetWidth(page).catch(() => {}); });
 
-  test('order: Design sits directly above People, which holds the four pages', async ({ page }, info) => {
+  test('order: Analytics sits between Design and People, which holds the three pages', async ({ page }, info) => {
     const errors = watchErrors(page);
     await reset(page);
     if (info.project.name === 'phone') await openMenu(page);
     // Wide sidebar: top-level entries in order. Rail/phone expose the same DOM order.
     const top = await page.locator('#sidebar .nav-list > li > .nav-link').evaluateAll((els) => els.map((e) => e.getAttribute('data-nav')));
-    expect(top).toEqual(['home', 'buildspace', 'events', 'calendar', 'finance', 'design', 'people']);
+    expect(top).toEqual(['home', 'buildspace', 'events', 'calendar', 'finance', 'design', 'analytics', 'people']);
     const subs = await panel(page).locator('a').evaluateAll((els) => els.map((e) => [e.getAttribute('data-nav'), e.getAttribute('href')]));
-    expect(subs).toEqual([['officers', '/officers'], ['members', '/members'], ['analytics', '/analytics'], ['contacts', '/contacts']]);
+    expect(subs).toEqual([['officers', '/officers'], ['members', '/members'], ['contacts', '/contacts']]);
     await expect(panel(page).locator('a').first()).toContainText('Board/Officers');
     expect(errors.filter((e) => !/\b(40[134])\b/.test(e))).toEqual([]);
   });
@@ -90,7 +90,7 @@ test.describe('sidebar People folder', () => {
     await expect(page.locator(info.project.name === 'phone' ? menu! : gear!)).toBeVisible();
   });
 
-  test('icons-only rail: the four pages stack inline under the People icon', async ({ page }, info) => {
+  test('icons-only rail: the three pages stack inline under the People icon', async ({ page }, info) => {
     test.skip(info.project.name === 'phone', 'no rail on phones');
     await reset(page);
     await setRail(page);
@@ -101,9 +101,9 @@ test.describe('sidebar People folder', () => {
     const sb = (await page.locator('#sidebar').boundingBox())!;
     const t = (await toggle(page).boundingBox())!;
     const subs = panel(page).locator('a');
-    await expect(subs).toHaveCount(4);
+    await expect(subs).toHaveCount(3);
     let prev = t.y;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 3; i++) {
       await expect(subs.nth(i)).toBeVisible();
       const b = (await subs.nth(i).boundingBox())!;
       expect(b.x).toBeGreaterThanOrEqual(sb.x);
@@ -118,7 +118,7 @@ test.describe('sidebar People folder', () => {
     await expect(subs.first()).toBeHidden();
     await toggle(page).click();
     await expect(subs.first()).toBeVisible();
-    await subs.nth(3).click();
+    await subs.nth(2).click();
     await expect(page).toHaveURL(/\/contacts/);
     await expect(page.locator('.nav-folder')).toHaveAttribute('data-current', '');
   });
@@ -130,7 +130,7 @@ test.describe('sidebar People folder', () => {
     await setRail(page);
     await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false');
     // Tab to the button by keyboard (focus-visible), then Enter.
-    await page.locator('a[data-nav="design"]').focus();
+    await page.locator('a[data-nav="analytics"]').focus();
     await page.keyboard.press('Tab');
     await expect(toggle(page)).toBeFocused();
     await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false'); // focus alone changes nothing
@@ -181,7 +181,7 @@ test.describe('sidebar People folder', () => {
       const links = panel(page).locator('a');
       await expect(links.first()).toBeVisible();
       const s = (await page.locator('#sidebar').boundingBox())!;
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 3; i++) {
         const b = (await links.nth(i).boundingBox())!;
         expect(b.x + b.width).toBeLessThanOrEqual(s.x + s.width + 0.5);
       }

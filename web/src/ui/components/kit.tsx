@@ -1,9 +1,10 @@
 import type { ComponentChildren, TargetedKeyboardEvent } from 'preact';
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { createPortal } from 'preact/compat';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { categoryHue, STATUS_HUE, type Hue } from '../../lib/colors';
 import type { PurchaseStatus } from '../../lib/domain';
 import { pct, STATUS_LABEL, STATUS_TONE, type Tone } from '../../lib/format';
-import { Icon, type IconName } from './Icon';
+import { Icon } from './Icon';
 import '../../styles/bs-table.css';
 
 /** A status: a coloured dot plus a written label (never colour alone). `hue` overrides the tone's dot. */
@@ -97,55 +98,6 @@ export function Progress({ value, hue, label }: { value: number | null; hue: Hue
   );
 }
 
-export function Kpi({
-  label,
-  value,
-  sub,
-  tone,
-  href,
-  icon,
-  hue,
-  trend,
-  tile,
-}: {
-  label: string;
-  value: ComponentChildren;
-  sub?: ComponentChildren;
-  tone?: Tone;
-  href?: string;
-  /** Tinted icon chip. */
-  icon?: IconName;
-  hue?: Hue;
-  /** Sparkline, progress bar or delta under the figure. */
-  trend?: ComponentChildren;
-  /** Render as a Home block-grid stat tile (`.tile.tile--stat`). */
-  tile?: boolean;
-}) {
-  const extra = tile ? ' tile tile--stat' : '';
-  const body = (
-    <>
-      <span class="kpi-head">
-        {icon && (
-          <span class="kpi-chip" data-hue={hue ?? 'blue'} aria-hidden="true">
-            <Icon name={icon} size={16} />
-          </span>
-        )}
-        <span class="kpi-label">{label}</span>
-      </span>
-      <span class={`kpi-value${tone ? ` kpi-value--${tone}` : ''}`}>{typeof value === 'string' || typeof value === 'number' ? <CountUp value={value} /> : value}</span>
-      {trend && <span class="kpi-trend">{trend}</span>}
-      {sub && <span class="kpi-sub">{sub}</span>}
-    </>
-  );
-  return href ? (
-    <a class={`kpi kpi--link${extra}`} href={href}>
-      {body}
-    </a>
-  ) : (
-    <div class={`kpi${extra}`}>{body}</div>
-  );
-}
-
 /** A thin rate meter: 0..1 (values above 1 are drawn full and toned negative). */
 export function Meter({ value, label, tone = 'info', max = 1, hue }: { value: number | null; label: string; tone?: Tone; max?: number; hue?: Hue }) {
   const v = value === null ? 0 : Math.max(0, Math.min(value / max, 1));
@@ -170,7 +122,7 @@ export interface Column<T> {
   hideOnTablet?: boolean;
   /** Plain-text label for the phone card (defaults to label when it is a string). */
   cardLabel?: string;
-  /** Compact tables: the column's share of the width (`27%`, `96px`). */
+  /** Compact tables: the column's share of the width (`27%`), or its width (`96px`). */
   width?: string;
   /** Compact tables: the full text, for a cell that may be cut short. */
   title?: (row: T) => string | undefined;
@@ -181,13 +133,71 @@ export interface Column<T> {
   sortDirection?: 'ascending' | 'descending' | 'none';
 }
 
+/** The widest a compact table's column gets, and the width of table its shares are written for (a 1440 screen). */
+const COL_MAX = 480;
+const COL_REF = 1112;
+
+/**
+ * The widths of a table's columns, as CSS that always adds up to the table. Columns in px keep them; the
+ * rest share what is left by weight, each up to COL_MAX, and what one can't take goes to the others.
+ * `--room` is the width per unit of weight: the largest of "the k heaviest are full, the others share the
+ * rest". Once those are all full the columns in px grow too, also up to COL_MAX: `--grow` is how many
+ * times. There is one of each for every set of columns `hideUnder` leaves (tidy.css picks it). Room that
+ * no column can take stays empty after the last one, so the rows still end at the edge of the page.
+ */
+export function columnWidths(columns: Pick<Column<unknown>, 'width' | 'hideUnder'>[]) {
+  type C = (typeof columns)[number];
+  const px = (c: C) => (c.width?.endsWith('px') ? parseFloat(c.width) : 0);
+  const sum = (ns: number[]) => ns.reduce((a, b) => a + b, 0);
+  const share = (c: C) => (c.width?.endsWith('%') ? (parseFloat(c.width) / 100) * COL_REF : 0);
+  const open = columns.filter((c) => !c.width).length;
+  const rest = Math.max(COL_REF - sum(columns.map(px)) - sum(columns.map(share)), 80 * open) / (open || 1);
+  const weight = (c: C) => Math.round(px(c) ? 0 : share(c) || rest);
+  const room = (shown: C[]) => {
+    const fixed = sum(shown.map(px)) + 1; // a pixel to spare for rounding
+    const weights = shown.map(weight).filter(Boolean).sort((a, b) => b - a);
+    return `max(${weights.map((_, k) => `(100cqi - ${fixed + k * COL_MAX}px) / ${sum(weights.slice(k))}`).join(', ') || '0px'})`;
+  };
+  const grow = (shown: C[]) => `(100cqi - ${shown.filter(weight).length * COL_MAX + 1}px) / ${sum(shown.map(px)) || 1}`;
+  const under = (n: number) => columns.filter((c) => !c.hideUnder || c.hideUnder < n);
+  return {
+    table: {
+      '--room-all': room(columns), '--room-1000': room(under(1000)), '--room-760': room(under(760)), '--room-620': room(under(620)),
+      '--grow-all': grow(columns), '--grow-1000': grow(under(1000)), '--grow-760': grow(under(760)), '--grow-620': grow(under(620)),
+    },
+    column: (c: C) => (px(c) ? `clamp(${px(c)}px, ${px(c)} * var(--grow), ${COL_MAX}px)` : `min(${COL_MAX}px, ${weight(c)} * var(--room))`),
+  };
+}
+
+/**
+ * The box of a Buildspace-style table. It scrolls sideways only when the table is wider than it
+ * (`data-scrolls`): a box that scrolls would keep the headings from staying at the top of the window.
+ */
+export function TableBox({ label, region = true, children }: { label: string; region?: boolean; children: ComponentChildren }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = ref.current!;
+    const table = box.firstElementChild as HTMLElement;
+    const fit = () => box.toggleAttribute('data-scrolls', table.offsetWidth > box.clientWidth + 1);
+    const seen = new ResizeObserver(fit);
+    seen.observe(box);
+    seen.observe(table);
+    return () => seen.disconnect();
+  }, []);
+  return (
+    <div ref={ref} class="table-wrap bs-wrap" tabIndex={0} role={region ? 'region' : undefined} aria-label={label}>
+      {children}
+    </div>
+  );
+}
+
 /**
  * Hairline table on tablet/desktop; under 640px each row becomes a stacked card where
  * cells show their column label (data-label).
  *
  * `compact` is the Tidy table (spec.md § Tidy): 38px rows of one line each, columns with fixed
  * shares of the width. On phones a row is two lines: the name over `phoneLine`, and at the
- * right the columns marked `phone`. `compact="people"` is the same table with 42px rows, for
+ * right the columns marked `phone`. `compact="people"` is the same table with 48px rows, for
  * lists of people.
  */
 export function DataTable<T>({
@@ -229,6 +239,7 @@ export function DataTable<T>({
 }) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   if (compact) {
+    const widths = columnWidths(columns);
     const cell = (c: Column<T>) =>
       [c.num ? 'num' : '', c.hideUnder ? `tt-under-${c.hideUnder}` : '', c.primary ? 'tt-name' : c.phone ? `tt-phone-${c.phone}` : 'tt-wide'].filter(Boolean).join(' ') || undefined;
     const renderRows = (items: T[]) => items.map((row) => (
@@ -250,12 +261,12 @@ export function DataTable<T>({
     ));
     return (
       <div class="tt-wrap">
-        <table class={`tt${compact === 'people' ? ' tt--people' : ''}${onOpen ? ' tt--opens' : ''}`}>
+        <table class={`tt${compact === 'people' ? ' tt--people' : ''}${onOpen ? ' tt--opens' : ''}`} style={widths.table}>
           {caption && <caption class="visually-hidden">{caption}</caption>}
           <thead>
             <tr>
               {columns.map((c) => (
-                <th key={c.key} scope="col" aria-sort={c.sortDirection} class={cell(c)} style={c.width ? { width: c.width } : undefined}>
+                <th key={c.key} scope="col" aria-sort={c.sortDirection} class={cell(c)} style={{ width: widths.column(c) }}>
                   {c.label}
                 </th>
               ))}
@@ -274,7 +285,10 @@ export function DataTable<T>({
                   </th>
                   {columns.slice(1).map((c) => <td key={c.key} class={cell(c)} />)}
                 </tr>
-                {open && (group.rows.length ? renderRows(group.rows) : group.empty && <tr class="tt-group-empty"><td colSpan={columns.length}>{group.empty}</td></tr>)}
+                {open && (group.rows.length ? renderRows(group.rows) : group.empty && (
+                  // It spans the columns that always show. The others keep a cell each, or a hidden one would still take up room.
+                  <tr class="tt-group-empty"><td colSpan={columns.filter((c) => !c.hideUnder).length}>{group.empty}</td>{columns.filter((c) => c.hideUnder).map((c) => <td key={c.key} class={cell(c)} />)}</tr>
+                ))}
               </tbody>
             );
           }) : <tbody class="motion-list">{renderRows(rows)}</tbody>}
@@ -282,8 +296,7 @@ export function DataTable<T>({
       </div>
     );
   }
-  return (
-    <div class={bs ? 'table-wrap bs-wrap' : 'table-wrap'} {...(bs ? { tabIndex: 0, role: 'region', 'aria-label': caption ?? 'Table' } : {})}>
+  const table = (
       <table class={bs ? 'bs-table' : `dt${dense ? ' dt--dense' : ''}${wide ? ' dt--wide' : ''}`}>
         {caption && <caption class={showCaption ? 'dt-caption' : 'visually-hidden'}>{caption}</caption>}
         <thead>
@@ -312,8 +325,8 @@ export function DataTable<T>({
         </tbody>
         {foot && <tfoot>{foot}</tfoot>}
       </table>
-    </div>
   );
+  return bs ? <TableBox label={caption ?? 'Table'}>{table}</TableBox> : <div class="table-wrap">{table}</div>;
 }
 
 /** Accessible tabs (roving tabindex, arrow keys). Panels are rendered by the caller. */
@@ -434,15 +447,6 @@ export const describe = (id: string, error?: string, hint?: boolean) => ({
   'aria-describedby': error ? `${id}-error` : hint ? `${id}-hint` : undefined,
 });
 
-export function PageHead({ children, actions }: { children?: ComponentChildren; actions?: ComponentChildren }) {
-  return (
-    <div class="page-tools">
-      <div class="page-tools-main">{children}</div>
-      {actions && <div class="page-tools-actions">{actions}</div>}
-    </div>
-  );
-}
-
 /** `level` 3: a section nested under another heading, such as a Settings section. */
 export function Section({ title, children, actions, id, level = 2 }: { title: ComponentChildren; children: ComponentChildren; actions?: ComponentChildren; id?: string; level?: 2 | 3 }) {
   const Heading = level === 3 ? 'h3' : 'h2';
@@ -455,4 +459,13 @@ export function Section({ title, children, actions, id, level = 2 }: { title: Co
       {children}
     </section>
   );
+}
+
+/**
+ * Buttons that depend on who is signed in, put in the page's header (AppLayout draws it and its title
+ * with the page). Without that header, as when a test mounts the island alone, they stay in place.
+ */
+export function PageActions({ children }: { children: ComponentChildren }) {
+  const slot = typeof document === 'undefined' ? null : document.getElementById('page-actions');
+  return slot ? createPortal(children, slot) : <div class="page-actions">{children}</div>;
 }

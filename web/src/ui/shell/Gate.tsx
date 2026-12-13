@@ -13,7 +13,7 @@ import { ErrorState, Loading } from '../components/states';
  * (lib/session.ts), the page remounts so every view reloads its data for the new permissions;
  * with unsaved edits it only re-renders and offers a reload, so no draft is lost.
  */
-export function Gate({ children, label }: { children: (me: CurrentUser) => ComponentChildren; label: string }) {
+export function Gate({ children, label, tiles }: { children: (me: CurrentUser) => ComponentChildren; label: string; /** Info boxes at the top of the page, to keep their room. */ tiles?: number }) {
   const me = useMe();
   const [zoneVersion, setZoneVersion] = useState(0);
   useEffect(() => {
@@ -43,7 +43,7 @@ export function Gate({ children, label }: { children: (me: CurrentUser) => Compo
     }
   }, [epoch]);
   if (contractError) return <ErrorState error={contractError} onRetry={() => location.reload()} />;
-  if (me.status === 'loading') return <Loading rows={6} label={`Loading ${label}`} />;
+  if (me.status === 'loading') return <Loading rows={6} tiles={tiles} label={`Loading ${label}`} />;
   if (me.status === 'error') return <ErrorState error={me.error} onRetry={me.retry} />;
   const key = `${label === 'settings' ? 0 : zoneVersion}-${mount}`;
   return (

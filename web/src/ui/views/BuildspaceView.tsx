@@ -9,7 +9,7 @@ import { useApi } from "../../lib/api/useApi";
 import { fmtDate, fmtShort } from "../../lib/format";
 import { currentParams, setParams, useSearch } from "../../lib/nav";
 import { Async, Empty, Notice } from "../components/states";
-import { Badge, Tabs } from "../components/kit";
+import { Badge, PageActions, TableBox, Tabs } from "../components/kit";
 import { plural } from "../../lib/format";
 import { StatRow } from "../components/StatRow";
 import { Icon } from "../components/Icon";
@@ -100,7 +100,7 @@ function CohortSummary({ b }: { b: BuildspaceData | null }) {
       tiles={[
         { label: "Builders", icon: "users", hue: "violet", value: sums?.live.length ?? 0, sub: plural(sums?.liveProjects.length ?? 0, "project"), loading },
         { label: "Awaiting this week", icon: "clock", hue: "amber", value: sums?.awaiting ?? 0, sub: "no check-in yet", alert: (sums?.awaiting ?? 0) > 0, href: flagHref("missed"), pressed: flag === "missed", loading },
-        { label: "Open requests", icon: "inbox", hue: "teal", value: sums?.openRequestBuilders ?? 0, sub: "builders with open requests", href: flagHref("requests"), pressed: flag === "requests", loading },
+        { label: "Open requests", icon: "inbox", hue: "teal", value: sums?.openRequestBuilders ?? 0, sub: "builders with a request", href: flagHref("requests"), pressed: flag === "requests", loading },
         { label: "Unmentored", icon: "flag", hue: "coral", value: sums?.unmentored ?? 0, sub: "builders without a mentor", alert: (sums?.unmentored ?? 0) > 0, href: flagHref("unmentored"), pressed: flag === "unmentored", loading },
       ]}
     />
@@ -134,10 +134,30 @@ export default function BuildspaceView({ me }: { me: CurrentUser }) {
     const more = await api("buildspaceList", {query: {...query, activityCursor: previous.activityNextCursor!}, signal});
     state.set({...more, activity: mergeActivity(previous.activity, more.activity)});
   };
-  // The intro (the page's LCP text) and its actions need no register data, so they
-  // paint as soon as sign-in resolves instead of waiting for /api/buildspace.
+  // The actions need no register data, so they paint as soon as sign-in resolves instead of
+  // waiting for /api/buildspace.
   return (
     <div class="buildspace">
+      {!onPrograms && <PageActions>
+        <ScheduleMenu
+          schedule={state.status === "ready" ? state.data.schedule : null}
+          canEdit={can(me, 'organization_settings')}
+          saved={() => {
+            state.reload();
+            setNotice("Check-in schedule saved.");
+          }}
+        />
+        <button class="btn" disabled={!canAdd} onClick={() => pushEntry({ new: "person" })}>
+          Add builder
+        </button>
+        <button
+          class="btn btn--primary"
+          disabled={!canAdd}
+          onClick={() => pushEntry({ new: "project" })}
+        >
+          New project
+        </button>
+      </PageActions>}
       {!onPrograms && <div class="bs-intro">
         {data && (
           <CohortBar
@@ -151,26 +171,6 @@ export default function BuildspaceView({ me }: { me: CurrentUser }) {
             }}
           />
         )}
-        <div class="action-row">
-          <ScheduleMenu
-            schedule={state.status === "ready" ? state.data.schedule : null}
-            canEdit={can(me, 'organization_settings')}
-            saved={() => {
-              state.reload();
-              setNotice("Check-in schedule saved.");
-            }}
-          />
-          <button class="btn" disabled={!canAdd} onClick={() => pushEntry({ new: "person" })}>
-            Add builder
-          </button>
-          <button
-            class="btn btn--primary"
-            disabled={!canAdd}
-            onClick={() => pushEntry({ new: "project" })}
-          >
-            New project
-          </button>
-        </div>
       </div>}
       {!onPrograms && (!data || data.cohortId !== null) && <CohortSummary b={data} />}
       {!onPrograms && readOnly && (
@@ -624,11 +624,7 @@ function BuildspaceContent({
           ) : tab === "mentors" ? (
             <MentorRoster b={b} mentors={mentors} canManageLaunchpad={canManageLaunchpad} readOnly={readOnly} reload={reload} setNotice={setNotice} />
           ) : (
-            <div
-              class="table-wrap bs-wrap"
-              tabIndex={0}
-              aria-label="Buildspace + Launchpad directory"
-            >
+            <TableBox label="Buildspace + Launchpad directory" region={false}>
               <table class="bs-table">
                 <thead>
                   <tr>
@@ -772,7 +768,7 @@ function BuildspaceContent({
                         })}
                 </tbody>
               </table>
-            </div>
+            </TableBox>
           )}
         </div>
         <div ref={outRef} class="bs-view-out" />

@@ -4,17 +4,20 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Gate } from "../shell/Gate";
 import { PERSON_MARK, PersonDrawer, PersonFacts, PersonSection, usePersonParam } from "../components/PersonDrawer";
 import { PeopleChip, PersonCell } from "../components/PeopleTable";
-import { DataTable, type Column } from "../components/kit";
+import { DataTable, PageActions, type Column } from "../components/kit";
 import { Toolbar, ToolbarSearch, ToolbarSelect } from "../components/Toolbar";
 import { api, endpointUrl, fieldErrors } from "../../lib/api/client";
 import type { BodyOf, ResponseOf } from "../../lib/api/client";
+import { useApi } from "../../lib/api/useApi";
 import type { CurrentUser, Member } from "../../lib/contracts";
 import { navigate, useSearch } from "../../lib/nav";
 import { recordAt } from "../../lib/records";
 import { href } from "../../lib/routes";
 import { ErrorState, Loading } from "../components/states";
+import { StatRow } from "../components/StatRow";
 import { RowMenu } from "../components/people";
 import { ConfirmDialog, PastRemovals, removalLine, RemovalFacts, useMemberAdmin } from "../views/MemberAdmin";
+import { listHref, termLabel, termOf } from "../views/analytics/lists";
 import { MemberProfile } from "../views/MemberProfile";
 import { OfficerSummaryDrawer } from "../views/OfficerSummary";
 import { NeedsReview } from "../components/PeopleReviews";
@@ -53,7 +56,8 @@ const stamp = (n: number) => {
 /** Synced daily: past this, the list may be out of date. */
 const STALE = 36 * 3600_000;
 export default function MembersPage() {
-  return <Gate label="members">{(me) => <Members me={me} />}</Gate>;
+  // The list's four boxes. A profile's address hides them (members.css).
+  return <Gate label="members" tiles={4}>{(me) => <Members me={me} />}</Gate>;
 }
 const fullName = (m: Pick<Member, "first_name" | "last_name">) => `${m.first_name} ${m.last_name}`;
 
@@ -96,6 +100,34 @@ interface MemberEdit {
   note: string;
 }
 const changedFields = (draft: Member, member: Member) => fields.filter(([key]) => (draft[key] || null) !== (member[key] || null));
+
+/** The four figures above the list: the club's, whatever the list is filtered to. Each counts by itself, so one that fails leaves the others. `officers` comes with the list: undefined until then, null when it failed. */
+function Figures({ officers, version }: { officers: number | null | undefined; version: number }) {
+  const today = todayPacific();
+  const { key, from } = termOf(today);
+  const growth = useApi("analyticsGrowth", { query: { months: 1 } });
+  const joined = useApi("analyticsPeople", { query: { list: "joined", from, to: today, limit: 1 } });
+  const attendance = useApi("analyticsAttendance", { query: { months: 1 } });
+  // After a sync, a removal or an undo.
+  useEffect(() => {
+    if (version) for (const s of [growth, joined, attendance]) s.reload();
+  }, [version]);
+  const term = termLabel(key);
+  const tile = (state: { status: string }, value: number | undefined, sub: string, to?: string) =>
+    state.status === "loading" ? { value: "", loading: true } : value === undefined ? { value: "–", sub: "couldn't load" } : { value, sub, href: value ? to : undefined };
+  const list = (params: Parameters<typeof listHref>[1]) => listHref(new URLSearchParams(), params);
+  return (
+    <StatRow
+      label="Members summary"
+      tiles={[
+        { label: "Members", icon: "users", hue: "blue", ...tile(growth, growth.data?.members, "in the club today") },
+        { label: "New this term", icon: "user", hue: "violet", ...tile(joined, joined.data?.total, `joined in ${term}`, list({ list: "joined", from, to: today })) },
+        { label: "Active this term", icon: "check", hue: "green", ...tile(attendance, attendance.data?.terms.find((t) => t.term === key)?.members ?? (attendance.data && 0), "came to an event", list({ list: "active", in: key, kind: "member" })) },
+        { label: "Officers", icon: "badge", hue: "amber", ...(officers === undefined ? { value: "", loading: true } : officers === null ? { value: "–", sub: "couldn't load" } : { value: officers, sub: "on the board now", href: "/officers" }) },
+      ]}
+    />
+  );
+}
 
 function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser; list: ListState; onList: (l: ListState) => void; managing: string | null; onManaged: () => void }) {
   const canEditMembers = can(me, 'edit_officers');
@@ -229,7 +261,7 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
           onOpen={() => person.open(id)}
           sub={
             officer ? (
-              <span class="members-phone">{[officer.title, officer.subteams.join(", ")].filter(Boolean).join(" · ") || "Officer"}</span>
+              <span class="members-phone members-major">{[officer.title, officer.subteams.join(", ")].filter(Boolean).join(" · ") || "Officer"}</span>
             ) : (
               m && (
                 <>
@@ -255,7 +287,7 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
       ? [{ key: "removal", label: "Removed", width: "40%", title: removal, render: removal } satisfies Column<Row>]
       : ([
           { key: "major", label: "Major", width: "19%", title: (r) => r.member?.major || undefined, render: (r) => r.member?.major || <span class="muted">—</span> },
-          { key: "year", label: "Grad year", width: "9%", num: true, render: (r) => r.member?.grad_year || <span class="muted">—</span> },
+          { key: "year", label: "Grad year", width: "9%", render: (r) => r.member?.grad_year || <span class="muted">—</span> },
           { key: "campus", label: "Campus", width: "9%", hideUnder: 760, title: (r) => r.member?.campus || undefined, render: (r) => r.member?.campus || <span class="muted">—</span> },
           { key: "joined", label: "Joined", width: "11%", hideUnder: 1000, render: (r) => (r.member ? fmtDate(r.member.join_date.slice(0, 10)) : <span class="muted">—</span>) },
         ] satisfies Column<Row>[])),
@@ -296,33 +328,33 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
   }
   // Connection state can insert a notice and change the status width. Commit the
   // initial directory with that state known, rather than moving a painted table.
-  if (!data && loading) return <Loading rows={6} label="Loading members" />;
+  // The boxes are there from the first paint: the same <Figures> in both, so it isn't made twice.
+  const waiting = !data && loading;
   const officerOfOpen = member ? officerOf.get(member.person_id) : undefined;
   return (
     <>
-      <header class="page-header page-header--tidy">
-        <h1>Members</h1>
-        <div class="page-actions">
-          {canEditMembers && (
-            <>
-              {!showingRemoved && (
-                <a
-                  class="btn"
-                  href={endpointUrl("membersExport", {
-                    query: { q: filters.q, campus: filters.campus, gradYear: filters.gradYear, officer: filters.officer || undefined },
-                  })}
-                >
-                  Export CSV
-                </a>
-              )}
-              <button class="btn" disabled={syncing} onClick={sync}>
-                {syncing ? "Syncing…" : "Sync now"}
-              </button>
-            </>
-          )}
-        </div>
-      </header>
+      <PageActions>
+        {canEditMembers && !waiting && (
+          <>
+            {!showingRemoved && (
+              <a
+                class="btn"
+                href={endpointUrl("membersExport", {
+                  query: { q: filters.q, campus: filters.campus, gradYear: filters.gradYear, officer: filters.officer || undefined },
+                })}
+              >
+                Export CSV
+              </a>
+            )}
+            <button class="btn" disabled={syncing} onClick={sync}>
+              {syncing ? "Syncing…" : "Sync now"}
+            </button>
+          </>
+        )}
+      </PageActions>
       <div class="members-page tidy tidy-people">
+      <Figures officers={data ? data.officers.length : waiting ? undefined : null} version={tick} />
+      {waiting ? <Loading rows={6} label="Loading members" /> : <>
       {status && (
         <p role="status" class="notice members-notice">
           {status}
@@ -463,8 +495,9 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
             </>
         )}
       </section>
+      </>}
       </div>
-      {openOfficer ? (
+      {waiting ? null : openOfficer ? (
         <OfficerSummaryDrawer officer={openOfficer} onClose={person.close} />
       ) : (
       <PersonDrawer

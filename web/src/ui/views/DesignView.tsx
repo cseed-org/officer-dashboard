@@ -283,7 +283,6 @@ export default function DesignView({ me }: { me: CurrentUser }) {
     <div class="tidy design-page">
       {state.status !== 'error' && (
         <StatRow
-          compact
           label="Design requests summary"
           tiles={[
             { label: 'Open', icon: 'inbox', hue: 'blue', value: stats ? stats.open : 0, sub: 'Not delivered yet', loading: !stats },

@@ -183,7 +183,7 @@ test('Board Members shows Officers, Club Support Contacts and Ex-Officers', asyn
     await expect(officers.getByRole('button', { name: /^Officers/ })).toBeVisible();
     await expect(officers).toContainText('Sam Rivera');
     await expect(officers).not.toContainText('Priya Shah');
-    await expect(support.getByRole('button', { name: /^Club support contacts/ })).toBeVisible();
+    await expect(support.getByRole('heading', { name: /^Club support contacts \d+$/ })).toBeVisible();
     await expect(support).toContainText(name);
     await expect(support).not.toContainText('Plain ');
     // The contact links sit in a column that phones fold into the drawer, so check presence.
@@ -216,6 +216,48 @@ test('a single officer account still shows its Club Support Contacts', async ({ 
     await settle(page);
     await expect(page.locator('[data-section="officers"] [data-officer]')).toHaveCount(1);
     await expect(page.locator('[data-section="club-support"]')).toContainText(name);
+  } finally {
+    await page.request.delete(`/api/contacts/${id}`);
+  }
+});
+
+test('support contacts sit beside the officers at 1920, and under them at 1280', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'one browser covers both widths');
+  await devLogin(page, 'coordinator');
+  const name = `Beside ${Date.now()}`;
+  const made = await page.request.post('/api/contacts', { data: { name, org: 'Dept. of Things', role: 'Advisor', type: 'mentor', email: 'adviser@example.org', clubSupport: true } });
+  const id = (await made.json()).contact.id as string;
+  try {
+    // Still boxes: without this the first reading is taken while the page slides in.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.goto('/officers');
+    await settle(page);
+    const officers = page.locator('[data-people-card="officers"]');
+    const support = page.locator('[data-people-card="support"]');
+    const box = async (l: typeof officers) => (await l.boundingBox())!;
+    const heads = () => officers.locator('thead th').evaluateAll((els) => els.filter((e) => e.getClientRects().length).map((e) => e.textContent!.trim()));
+    let [o, s] = [await box(officers), await box(support)];
+    expect(s.y).toBe(o.y);
+    expect(Math.round(s.x - (o.x + o.width))).toBe(16);
+    expect(s.width).toBeGreaterThanOrEqual(300);
+    expect(s.width).toBeLessThanOrEqual(380);
+    // Nothing is given up for it: the officers keep every column, and the contact's role and organization are under the name.
+    expect(await heads()).toEqual(['Name', 'Title', 'Teams', 'Email', 'Sign-in', 'Since', 'Contact']);
+    await expect(support.locator(`[data-support="${id}"] .person-sub`)).toBeVisible();
+    await expect(support.locator(`[data-support="${id}"]`)).toContainText('Advisor · Dept. of Things');
+    expect(await overflow(page)).toEqual([]);
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    [o, s] = [await box(officers), await box(support)];
+    expect(s.x).toBe(o.x);
+    expect(s.width).toBe(o.width);
+    expect(Math.round(s.y - (o.y + o.height))).toBe(16);
+    await expect(support.getByRole('columnheader', { name: 'Organization' })).toBeVisible();
+    // The columns that are left fill the card: a hidden one leaves no gap at the end.
+    const edge = async (l: typeof officers) => { const b = await box(l); return b.x + b.width; };
+    expect((await edge(officers)) - (await edge(officers.locator('thead th').last()))).toBeLessThanOrEqual(2);
+    expect(await overflow(page)).toEqual([]);
   } finally {
     await page.request.delete(`/api/contacts/${id}`);
   }

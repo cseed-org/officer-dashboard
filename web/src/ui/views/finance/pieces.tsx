@@ -1,11 +1,14 @@
 /** What every Requests & Finance tab shares: the money table, headings, filters and labels. */
-import type { ComponentChildren } from 'preact';
+import { createContext, type ComponentChildren } from 'preact';
+import { createPortal } from 'preact/compat';
+import { useContext } from 'preact/hooks';
 import type { FinanceSummaryResponse, LookupsResponse } from '../../../lib/contracts';
 import type { PurchaseStatus } from '../../../lib/domain';
 import { STATUS_HUE, usageHue } from '../../../lib/colors';
 import { dollars, formatCents, pct, STATUS_LABEL, STATUS_TONE } from '../../../lib/format';
 import type { Loadable } from '../../../lib/api/useApi';
 import { setParams } from '../../../lib/nav';
+import { columnWidths } from '../../components/kit';
 import { StatRow } from '../../components/StatRow';
 
 export type Q = { fiscalYear: number; fundId?: string };
@@ -86,15 +89,16 @@ export function MoneyTable<T>({ caption, name, columns, rows, rowKey, totals = [
   const cell = (c: MoneyColumn<T>) => [c.text ? '' : 'num', c.key === main ? 'is-lead' : '', c.line ? 'is-line' : ''].filter(Boolean).join(' ') || undefined;
   const figures = columns.filter((c) => !c.text).length;
   const under = columns.filter((c) => c.key !== main && !c.line).length;
+  const widths = columnWidths([{}, ...columns]);
   return (
     <div class={`fin-wrap${figures <= 2 && columns.length === figures ? ' is-narrow' : ' is-rows'}${columns.length > 5 ? ' is-wide' : ''}`} data-under={under}>
-      <table class="fin-table">
+      <table class="fin-table" style={widths.table}>
         <caption class="visually-hidden">{caption}</caption>
         <thead>
           <tr>
-            <th scope="col">{name.label}</th>
+            <th scope="col" style={{ '--w': widths.column({}) }}>{name.label}</th>
             {columns.map((c) => (
-              <th scope="col" key={c.key} class={cell(c)} style={c.width ? { '--w': c.width } : undefined}>
+              <th scope="col" key={c.key} class={cell(c)} style={{ '--w': widths.column(c) }}>
                 {c.label}
               </th>
             ))}
@@ -133,6 +137,13 @@ export function MoneyTable<T>({ caption, name, columns, rows, rowKey, totals = [
   );
 }
 
+/** FinanceView's place for the open tab's figures. */
+export const AboveTabsSlot = createContext<HTMLElement | null>(null);
+export function AboveTabs({ children }: { children: ComponentChildren }) {
+  const slot = useContext(AboveTabsSlot);
+  return slot && createPortal(children, slot);
+}
+
 /** The year's budget in four figures: the same row on Budgets and Reports. */
 export function BudgetFigures({ state }: { state: Loadable<FinanceSummaryResponse> }) {
   if (state.status === 'error') return null;
@@ -141,16 +152,17 @@ export function BudgetFigures({ state }: { state: Loadable<FinanceSummaryRespons
   const used = t?.budgetCents ? (t.spentCents + t.committedCents) / t.budgetCents : null;
   const loading = !t;
   return (
-    <StatRow
-      compact
-      label="Budget summary"
-      tiles={[
-        { label: 'Budget', icon: 'ledger', hue: 'blue', value: dollars(t?.budgetCents ?? 0), sub: d ? `FY${d.fiscalYear}, all year` : undefined, loading },
-        { label: 'Spent', icon: 'wallet', hue: 'teal', value: dollars(t?.spentCents ?? 0), sub: 'Posted to the ledger', loading },
-        { label: 'Committed', icon: 'file', hue: 'violet', value: dollars(t?.committedCents ?? 0), sub: 'Approved, not yet paid', loading },
-        { label: 'Remaining', icon: 'check', hue: usageHue(used), value: dollars(t?.remainingCents ?? 0), alert: (t?.remainingCents ?? 0) < 0, sub: t?.budgetCents ? `${pct(Math.max(0, 1 - (used ?? 0)))} left` : 'No budget yet', loading },
-      ]}
-    />
+    <AboveTabs>
+      <StatRow
+        label="Budget summary"
+        tiles={[
+          { label: 'Budget', icon: 'ledger', hue: 'blue', value: dollars(t?.budgetCents ?? 0), sub: d ? `FY${d.fiscalYear}, all year` : undefined, loading },
+          { label: 'Spent', icon: 'wallet', hue: 'teal', value: dollars(t?.spentCents ?? 0), sub: 'Posted to the ledger', loading },
+          { label: 'Committed', icon: 'file', hue: 'violet', value: dollars(t?.committedCents ?? 0), sub: 'Approved, not yet paid', loading },
+          { label: 'Remaining', icon: 'check', hue: usageHue(used), value: dollars(t?.remainingCents ?? 0), alert: (t?.remainingCents ?? 0) < 0, sub: t?.budgetCents ? `${pct(Math.max(0, 1 - (used ?? 0)))} left` : 'No budget yet', loading },
+        ]}
+      />
+    </AboveTabs>
   );
 }
 

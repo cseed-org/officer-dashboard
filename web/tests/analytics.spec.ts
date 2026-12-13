@@ -3,7 +3,7 @@ import { devLoginSkipTour, watchErrors } from './helpers';
 import { maya, profiles } from './person-fixture';
 
 /**
- * People > Analytics. The arithmetic is tested in Go (TestAnalytics…, counted by hand); here the
+ * Analytics. The arithmetic is tested in Go (TestAnalytics…, counted by hand); here the
  * page gets made-up answers, so that each figure on it is known. The last test uses the real API.
  */
 const share = (n: number, of: number) => ({ n, of, rate: of < 10 ? null : n / of });
@@ -77,7 +77,7 @@ test('attendance: the figures, and the people behind a column', async ({ page },
   await devLoginSkipTour(page, 'officer');
   await page.goto('/analytics?months=12');
   await expect(tile(page, 'active-people')).toContainText('142');
-  await expect(tile(page, 'active-people')).toContainText('96 members · 46 attendees');
+  await expect(tile(page, 'active-people')).toContainText('96 members, 46 attendees');
   // Four people came last term: too few for a percentage, so the count shows.
   await expect(tile(page, 'came-back')).toContainText('2 of 4');
   await expect(tile(page, 'show-up-rate')).toContainText('66%');
@@ -169,7 +169,9 @@ test('columns keep their proportions: the tallest fills the plot, half as many i
   await devLoginSkipTour(page, 'officer');
   await page.goto('/analytics?months=12');
   // Measured in one go: the page still moves while its other parts load.
-  const bars = await card(page, 'Active people per term').locator('.ana-col').evaluateAll((els) => els.map((e) => {
+  const columns = card(page, 'Active people per term').locator('.ana-col');
+  await expect(columns.nth(3)).toBeVisible();
+  const bars = await columns.evaluateAll((els) => els.map((e) => {
     const r = e.querySelector('.ana-col-bar')!.getBoundingClientRect();
     return { height: r.height, bottom: r.bottom, parts: [...e.querySelectorAll('.ana-col-bar > span')].map((p) => p.getBoundingClientRect().height) };
   }));

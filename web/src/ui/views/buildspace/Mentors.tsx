@@ -8,6 +8,7 @@ import { useEffect, useState } from "preact/hooks";
 import type { BuildspaceData, BuildspaceProject, LaunchpadMentor } from "../../../lib/contracts";
 import { api, ApiCallError, type ResponseOf } from "../../../lib/api/client";
 import { Drawer } from "../../components/Drawer";
+import { TableBox } from "../../components/kit";
 import { PeopleChip } from "../../components/PeopleTable";
 import { Empty, errorMessage, Loading, Notice } from "../../components/states";
 import { pushEntry } from "./history";
@@ -63,7 +64,7 @@ export function MentorRoster({
   return (
     <>
       {error && <Notice tone="negative">{error}</Notice>}
-      <div class="table-wrap bs-wrap" tabIndex={0} role="region" aria-label="Mentor roster">
+      <TableBox label="Mentor roster">
         <table class="bs-table" data-mentor-roster>
           <thead>
             <tr>
@@ -157,7 +158,7 @@ export function MentorRoster({
             })}
           </tbody>
         </table>
-      </div>
+      </TableBox>
       <Drawer open={!!inviting} onClose={() => setInviting(null)} id="lp-mentor-invite" kind="dialog" title={inviting ? `Invite ${inviting.name} to the mentor portal` : "Invite mentor"} eyebrow="Buildspace + Launchpad">
         {inviting && (
           <MentorInviteForm

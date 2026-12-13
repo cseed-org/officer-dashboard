@@ -1,43 +1,29 @@
 The built-in icons for club links (LINK_ICONS in src/core/constants.ts).
 
-The shapes of the brand icons are copied unchanged from these sets. The names and logos are trademarks
-of their owners; an icon here only says what a link leads to, and means no endorsement. The files have
-no colour: the brand colours, and where each is published, are in web/src/lib/linkIcons.ts.
+The brand icons are the brands' own logos in full colour, copied unchanged from the places below on
+December 13, 2026. The names and logos are trademarks of their owners, whose brand rules apply whatever
+the licence of the set a file came from. An icon here only says what a link leads to, and means no
+endorsement. The two files ending in -dark are for the dark theme.
 
-Simple Icons 16.40.0, CC0 1.0 Universal, https://simpleicons.org
-  google-drive, google-docs, google-sheets, google-slides, google-forms, notion, dropbox, figma,
-  github, discord, instagram, youtube, zoom
-Simple Icons 13.0.0, CC0 1.0 Universal (the last version with it)
-  canva
-Bootstrap Icons 1.13.1, MIT License, https://icons.getbootstrap.com (licence below)
-  slack, linkedin
-Material Design Icons, as packaged in @iconify-json/mdi 1.2.3, Apache License 2.0,
-https://github.com/Templarian/MaterialDesign (https://www.apache.org/licenses/LICENSE-2.0)
-  onedrive
+Google, the product logos it serves on workspace.google.com (no open licence; Google's trademarks,
+https://about.google/brand-resource-center/)
+  google-drive   https://www.gstatic.com/images/branding/productlogos/drive_2026/v2/web/192px.svg
+  google-docs    https://www.gstatic.com/images/branding/productlogos/docs_2026/v2/web/192px.svg
+  google-sheets  https://www.gstatic.com/images/branding/productlogos/sheets_2026q3/v1/web/192px.svg
+  google-slides  https://www.gstatic.com/images/branding/productlogos/slides_2026/v2/web/192px.svg
+  google-forms   https://www.gstatic.com/images/branding/productlogos/forms_2026q3/v1/web/192px.svg
+Canva, "Canva Icon logo.svg", its logo for sizes under 50px (no open licence; Canva's trademark,
+https://www.canva.dev/docs/connect/guidelines/brand/)
+  canva          https://www.canva.dev/assets/connect/Canva-logos.zip
+SVG Logos by Gil Barbara, as packaged in @iconify-json/logos 1.2.21, CC0 1.0 Universal,
+https://github.com/gilbarbara/logos
+  dropbox, figma, discord, slack, linkedin, youtube
+Dashboard Icons by Homarr Labs, Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0),
+https://github.com/homarr-labs/dashboard-icons at a3b1928ca23eb004d33577c7473474aeb0d58bef
+  notion, notion-dark (notion-light there), github, github-dark (github-light there),
+  onedrive (microsoft-onedrive there), instagram, zoom
+  Zoom's is the camera it used before 2022: it asks to be written to before its current icon is used.
 This project (Apache License 2.0), the same line drawings as web/src/ui/components/Icon.tsx
   link, website, folder, document, form, calendar, event, people, video
 
 Luma has no icon here: the one called "Luma" in the open sets is Luma AI's, not the events site's.
-
-
-Bootstrap Icons: The MIT License (MIT)
-
-Copyright (c) 2019-2024 The Bootstrap Authors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.

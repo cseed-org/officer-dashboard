@@ -29,7 +29,6 @@ button.cal-date {cursor:pointer;}
 .cal-dots {display:none;}
 /* Week: 30-minute rows; blocks are placed with --start (row from the first hour) and --len (rows). */
 .cal-week {display:grid;grid-template-columns:52px repeat(7, minmax(0, 1fr));border:1px solid var(--line);border-radius:var(--radius-control);overflow:hidden;--slot:22px;}
-.cal-week-head {display:contents;}
 .cal-week-day {padding:8px;font-size:12px;color:var(--muted);background:var(--sunken);border-left:1px solid var(--line);border-bottom:1px solid var(--line);}
 .cal-week-day strong {display:block;font-size:16px;font-weight:500;color:var(--text);font-variant-numeric:tabular-nums;}
 .cal-week-day.is-today strong {display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--text);color:var(--bg);}

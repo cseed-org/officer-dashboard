@@ -53,6 +53,8 @@ for (const account of ['owner', 'user-riley']) {
       await expect(lane(page, 'todo')).toContainText(title);
       await expect(page.locator('[data-board]')).toHaveAttribute('aria-busy', 'false');
       // Pointer capture on the grip supports touch too (and drops on a phone's lane tab).
+      // On a phone the message about the last move covers the third card until it goes.
+      await expect(page.locator('.design-toast')).toHaveCount(0);
       await showLane(page, 'todo');
       const grip = card.getByRole('button', { name: `Drag ${title}`, exact: true });
       await expect(grip).toBeEnabled();

@@ -11,7 +11,7 @@ import { type Column, CategoryDot, DataTable } from '../../components/kit';
 import { StatRow } from '../../components/StatRow';
 import { Async, Empty, ErrorState, Loading } from '../../components/states';
 import { Toolbar, ToolbarSearch } from '../../components/Toolbar';
-import { cap, Status, statusText } from './pieces';
+import { AboveTabs, cap, Status, statusText } from './pieces';
 
 type Scope = 'mine' | 'all';
 type StatusFilter = NonNullable<PurchaseRequestsListQuery['status']> | 'any';
@@ -57,16 +57,17 @@ function StatRowFor({ pending, approved, awaiting, canApprove, loading, budget }
         ? { value: t.budgetCents ? `${Math.round((used ?? 0) * 100)}%` : '—', sub: t.budgetCents ? `${formatCents(t.spentCents + t.committedCents)} of ${formatCents(t.budgetCents)}` : 'No budget set' }
         : { value: 0, sub: undefined };
   return (
-    <StatRow
-      compact
-      label="Requests summary"
-      tiles={[
-        { label: 'Pending', icon: 'inbox', hue: 'amber', value: pending, sub: 'Awaiting approval', alert: pending > 0 && canApprove, loading, href: '/finance?status=pending' },
-        { label: 'Approved', icon: 'check', hue: 'green', value: approved, sub: 'Being bought or delivered', loading },
-        { label: 'Awaiting payment', icon: 'wallet', hue: 'teal', value: awaiting, sub: 'Reimbursement due', loading },
-        { label: 'Spend vs budget', icon: 'pie', hue: 'green', ...spend, alert: used !== null && used > 1, loading: budget.kind === 'loading' },
-      ]}
-    />
+    <AboveTabs>
+      <StatRow
+        label="Requests summary"
+        tiles={[
+          { label: 'Pending', icon: 'inbox', hue: 'amber', value: pending, sub: 'Awaiting approval', alert: pending > 0 && canApprove, loading, href: '/finance?status=pending' },
+          { label: 'Approved', icon: 'check', hue: 'green', value: approved, sub: 'Being bought or delivered', loading },
+          { label: 'Awaiting payment', icon: 'wallet', hue: 'teal', value: awaiting, sub: 'Reimbursement due', loading },
+          { label: 'Spend vs budget', icon: 'pie', hue: 'green', ...spend, alert: used !== null && used > 1, loading: budget.kind === 'loading' },
+        ]}
+      />
+    </AboveTabs>
   );
 }
 

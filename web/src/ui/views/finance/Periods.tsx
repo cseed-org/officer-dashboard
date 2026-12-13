@@ -7,7 +7,7 @@ import { Badge, DataTable } from '../../components/kit';
 import { Failed } from '../../components/panel';
 import { StatRow } from '../../components/StatRow';
 import { Async, Empty, errorMessage, Loading, Notice } from '../../components/states';
-import { cap, Head } from './pieces';
+import { AboveTabs, cap, Head } from './pieces';
 
 const TONE = { open: 'positive', closed: 'neutral', locked: 'attention' } as const;
 
@@ -62,16 +62,17 @@ export function Periods({ fiscalYear }: { fiscalYear: number }) {
   return (
     <div class="tidy">
       {state.status !== 'error' && (
-        <StatRow
-          compact
-          label="Fiscal periods summary"
-          tiles={[
-            { label: 'This month', icon: 'calendar', hue: 'blue', value: now?.name.split(' ')[0] ?? '—', plain: true, sub: now ? `${now.name}, ${now.status}` : 'No period yet', alert: !!now && now.status !== 'open', loading },
-            { label: 'Open', icon: 'pen', hue: 'green', value: count('open'), sub: 'Take new entries', loading },
-            { label: 'Closed', icon: 'check', hue: 'amber', value: count('closed'), sub: 'No new entries', loading },
-            { label: 'Locked', icon: 'lock', hue: 'violet', value: count('locked'), sub: 'Final', loading },
-          ]}
-        />
+        <AboveTabs>
+          <StatRow
+            label="Fiscal periods summary"
+            tiles={[
+              { label: 'This month', icon: 'calendar', hue: 'blue', value: now?.name.split(' ')[0] ?? '—', plain: true, sub: now ? `${now.name}, ${now.status}` : 'No period yet', alert: !!now && now.status !== 'open', loading },
+              { label: 'Open', icon: 'pen', hue: 'green', value: count('open'), sub: 'Take new entries', loading },
+              { label: 'Closed', icon: 'check', hue: 'amber', value: count('closed'), sub: 'No new entries', loading },
+              { label: 'Locked', icon: 'lock', hue: 'violet', value: count('locked'), sub: 'Final', loading },
+            ]}
+          />
+        </AboveTabs>
       )}
       {notice && <Notice tone="positive">{notice}</Notice>}
       <Async state={state} loading={<Loading rows={6} label="Loading fiscal periods" />}>
@@ -99,32 +100,34 @@ export function Periods({ fiscalYear }: { fiscalYear: number }) {
                 </div>
               </div>
               {failed?.key === 'create' && <Failed>{failed.text}</Failed>}
-              {fys.map((fy) => {
-                const rows = d.periods.filter((p) => p.fiscalYear === fy);
-                return (
-                  <section class="fin-section" key={fy} aria-labelledby={`fy-${fy}`}>
-                    <Head id={`fy-${fy}`} title={`FY${fy}`} note={`Jul ${fy - 1} – Jun ${fy}`} />
-                    {failed && rows.some((p) => p.id === failed.key) && <Failed>{failed.text}</Failed>}
-                    {rows.length === 0 ? (
-                      <Empty title={`No periods for FY${fy}`}>Nothing can post to this year until its periods exist.</Empty>
-                    ) : (
-                      <DataTable
-                        compact
-                        caption={`FY${fy} periods`}
-                        rows={rows}
-                        rowKey={(p) => p.id}
-                        phoneLine={(p) => `${cap(p.status)} · ${fmtDate(p.startDate)} – ${fmtDate(p.endDate)}`}
-                        columns={[
-                          { key: 'n', label: 'Period', primary: true, width: '24%', render: (p) => <span class="cell-title">{p.name}</span> },
-                          { key: 'd', label: 'Dates', width: '36%', render: (p) => `${fmtDate(p.startDate)} – ${fmtDate(p.endDate)}` },
-                          { key: 's', label: 'Status', width: '20%', render: (p) => <Badge tone={TONE[p.status]}>{cap(p.status)}</Badge> },
-                          { key: 'a', label: 'Action', width: '20%', phone: 'figure', render: action },
-                        ]}
-                      />
-                    )}
-                  </section>
-                );
-              })}
+              <div class="fin-split">
+                {fys.map((fy) => {
+                  const rows = d.periods.filter((p) => p.fiscalYear === fy);
+                  return (
+                    <section class="fin-section" key={fy} aria-labelledby={`fy-${fy}`}>
+                      <Head id={`fy-${fy}`} title={`FY${fy}`} note={`Jul ${fy - 1} – Jun ${fy}`} />
+                      {failed && rows.some((p) => p.id === failed.key) && <Failed>{failed.text}</Failed>}
+                      {rows.length === 0 ? (
+                        <Empty title={`No periods for FY${fy}`}>Nothing can post to this year until its periods exist.</Empty>
+                      ) : (
+                        <DataTable
+                          compact
+                          caption={`FY${fy} periods`}
+                          rows={rows}
+                          rowKey={(p) => p.id}
+                          phoneLine={(p) => `${cap(p.status)} · ${fmtDate(p.startDate)} – ${fmtDate(p.endDate)}`}
+                          columns={[
+                            { key: 'n', label: 'Period', primary: true, width: '24%', render: (p) => <span class="cell-title">{p.name}</span> },
+                            { key: 'd', label: 'Dates', width: '36%', render: (p) => `${fmtDate(p.startDate)} – ${fmtDate(p.endDate)}` },
+                            { key: 's', label: 'Status', width: '20%', render: (p) => <Badge tone={TONE[p.status]}>{cap(p.status)}</Badge> },
+                            { key: 'a', label: 'Action', width: '20%', phone: 'figure', render: action },
+                          ]}
+                        />
+                      )}
+                    </section>
+                  );
+                })}
+              </div>
             </div>
           );
         }}

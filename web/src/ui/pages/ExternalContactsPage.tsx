@@ -7,7 +7,7 @@ import { api, fieldErrors, type BodyOf } from "../../lib/api/client";
 import { useApi } from "../../lib/api/useApi";
 import { usePersonParam, PersonDrawer, PersonFacts, PersonSection, type PersonTab } from "../components/PersonDrawer";
 import { ContactLinks, PeopleChip, PersonCell, nextSort, sortBy, type Sort } from "../components/PeopleTable";
-import { DataTable, Tabs, type Column } from "../components/kit";
+import { DataTable, PageActions, Tabs, type Column } from "../components/kit";
 import { EmailInUse } from "../components/EmailInUse";
 import { Icon } from "../components/Icon";
 import { Toolbar, ToolbarSearch, ToolbarSelect } from "../components/Toolbar";
@@ -573,7 +573,7 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   };
   const lastReached = (c: Contact) => c.lastOutreach ? [c.lastOutreach.officerName, fmtDate(c.lastOutreach.date), label(c.lastOutreach.channel), outcomeLabel(c.lastOutreach.outcome)].join(" · ") : undefined;
   const columns: Column<Contact>[] = [
-    { key: "name", ...sortHeader("name", "Name"), primary: true, width: active === "speakers" ? "16%" : "15%", title: (c) => c.name, render: (c) => <PersonCell id={c.id} name={c.name} sub={c.org || c.role} onOpen={() => person.open(c.id)} /> },
+    { key: "name", ...sortHeader("name", "Name"), primary: true, width: "20%", title: (c) => c.name, render: (c) => <PersonCell id={c.id} name={c.name} sub={c.org || c.role} onOpen={() => person.open(c.id)} /> },
     { key: "organization", label: "Organization", width: active === "speakers" ? "19%" : "18%", title: organization, render: (c) => <>{c.org} {c.role && <span class="muted">{c.role}</span>}</> },
     { key: "type", label: "Type", width: "11%", hideUnder: 1000, render: (c) => <PeopleChip hue={TYPE_HUE[c.type]}>{label(c.type)}</PeopleChip> },
     { key: "topics", label: "Topics", width: active === "speakers" ? "20%" : "17%", hideUnder: 620, title: (c) => c.topics.join(", "), render: (c) => c.topics.join(", ") },
@@ -583,12 +583,9 @@ function ExternalContacts({ me }: { me: CurrentUser }) {
   ];
   return (
     <>
-      <header class="page-header page-header--tidy">
-        <h1>External Contacts</h1>
-        <div class="page-actions">
-          <button type="button" class="btn btn--primary" onClick={add}><Icon name="plus" size={16} /><span>Add contact</span></button>
-        </div>
-      </header>
+      <PageActions>
+        <button type="button" class="btn btn--primary" onClick={add}><Icon name="plus" size={16} /><span>Add contact</span></button>
+      </PageActions>
       <div class="tidy speakers-page tidy-people">
         <p role="status" class="visually-hidden">{notice}</p>
         <Tabs label="Contacts" idPrefix="contacts" active={active}

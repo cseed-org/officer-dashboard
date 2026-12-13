@@ -1,5 +1,4 @@
 import type { ComponentChildren } from 'preact';
-import { createPortal } from 'preact/compat';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, ApiCallError, fieldErrors } from '../../lib/api/client';
 import { useApi } from '../../lib/api/useApi';
@@ -31,7 +30,7 @@ import { Fold, Folds } from '../components/Fold';
 import { FootError, SaveNote } from '../components/FormNote';
 import { RowMenu } from '../components/people';
 import { Icon } from '../components/Icon';
-import { DataTable, type Column } from '../components/kit';
+import { DataTable, PageActions, type Column } from '../components/kit';
 import { Toolbar, ToolbarSearch, ToolbarSelect } from '../components/Toolbar';
 import { Drawer, DrawerBody, DrawerFoot, useDrawerForm } from '../components/Drawer';
 import { ErrorState, Loading } from '../components/states';
@@ -63,22 +62,11 @@ const termValue = (t: string | null) => {
 const sortOfficers = (rows: Officer[], sort: Sort<OfficerSort> | null) =>
   sortBy(rows, sort, (o, k) => (k === 'name' ? o.name : termValue(o.startTerm)));
 
-type DirectoryPerson = { officer: Officer; contact?: never } | { officer?: never; contact: Contact };
-const directoryId = (row: DirectoryPerson) => (row.officer ?? row.contact).id;
-const directoryName = (row: DirectoryPerson) => row.officer ? displayName(row.officer) : row.contact.name;
-const directoryTitle = (row: DirectoryPerson) => row.officer ? row.officer.title : row.contact.role;
-const directoryTeam = (row: DirectoryPerson) => row.officer ? teamNames(row.officer.subteams) : row.contact.org;
-const directorySummary = (row: DirectoryPerson) => [
-  directoryTitle(row),
-  directoryTeam(row),
-  row.officer && row.officer.active && !row.officer.profileComplete ? statusOf(row.officer)[0] : null,
-].filter(Boolean).join(' · ');
-const directoryEmail = (row: DirectoryPerson) => row.officer ? row.officer.schoolEmail || row.officer.personalEmail : row.contact.email;
+const officerEmail = (o: Officer) => o.schoolEmail || o.personalEmail;
+const officerSummary = (o: Officer) => [o.title, teamNames(o.subteams), o.active && !o.profileComplete ? statusOf(o)[0] : null].filter(Boolean).join(' · ');
 const needsAccessChip = (o: Officer) => o.access && !['has_access', 'none', 'sync_off', 'no_email'].includes(o.access.state);
 
-function DirectorySignIn({ row }: { row: DirectoryPerson }) {
-  const o = row.officer;
-  if (!o) return <span class="muted">Not an officer</span>;
+function DirectorySignIn({ o }: { o: Officer }) {
   const status = signInStatus(o.access, !!o.accessEmail);
   return (
     <span data-cell="sign-in" data-sign-in={status.kind} title={status.text}>
@@ -1456,6 +1444,14 @@ function OfficerDrawer({
   );
 }
 
+/** Beside the officers only the name and the contact links have a column; the role and organization then sit under the name. */
+const supportColumns = (open: (id: string) => void): Column<Contact>[] => [
+  { key: 'name', label: 'Name', primary: true, title: (c) => c.name, render: (c) => <PersonCell id={c.id} name={c.name} sub={[c.role, c.org].filter(Boolean).join(' · ')} onOpen={() => open(c.id)} /> },
+  { key: 'role', label: 'Role', width: '24%', hideUnder: 620, title: (c) => c.role || undefined, render: (c) => c.role || '—' },
+  { key: 'org', label: 'Organization', width: '28%', hideUnder: 620, title: (c) => c.org || undefined, render: (c) => c.org || '—' },
+  { key: 'contact', label: 'Contact', width: '92px', render: (c) => <ContactLinks email={c.email} linkedin={safeUrl(c.linkedin)} /> },
+];
+
 /** A Club Support Contact opened from Board Members: read-only here, edited on Contacts. */
 function SupportDrawer({ contact, onClose }: { contact: Contact | null; onClose: () => void }) {
   if (!contact) return <PersonDrawer open={false} onClose={onClose} personKey="" name="" tabs={[]} />;
@@ -1616,7 +1612,6 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
   const activeRows = sortOfficers(filtered.filter((o) => o.active), sort);
   const ex = sortOfficers(filtered.filter((o) => !o.active), sort);
   const active = officers.filter((o) => o.active).length;
-  const supportLoaded = supportList.status === 'ready';
   const current = officers.find((o) => o.id === person.personId) ?? null;
   const accessState = current?.access?.state;
   const syncOn = sync?.configured ?? (!!accessState && accessState !== 'sync_off');
@@ -1642,71 +1637,79 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
       {title}<Icon name={sort?.key === key ? 'chevron-down' : 'chevrons-up-down'} size={12} />
     </button>,
   });
-  const columns: Column<DirectoryPerson>[] = [
-    { key: 'name', ...sortHeader('name', 'Name'), width: '18%', primary: true, title: directoryName, render: (row) => (
+  const columns: Column<Officer>[] = [
+    { key: 'name', ...sortHeader('name', 'Name'), width: '22%', primary: true, title: displayName, render: (o) => (
       <span class="tidy-person-name">
-        <PersonCell id={directoryId(row)} name={directoryName(row)} avatarUrl={row.officer?.avatarUrl} sub={directorySummary(row)} onOpen={() => person.open(directoryId(row))} />
-        {row.officer?.isOwner ? <span class="muted small">Owner</span> : row.officer?.id === me.id && <span class="muted small">You</span>}
+        <PersonCell id={o.id} name={displayName(o)} avatarUrl={o.avatarUrl} sub={officerSummary(o)} onOpen={() => person.open(o.id)} />
+        {o.isOwner ? <span class="muted small">Owner</span> : o.id === me.id && <span class="muted small">You</span>}
       </span>
     ) },
-    { key: 'title', label: 'Title', width: '13%', title: (row) => directoryTitle(row) ?? undefined, render: (row) => directoryTitle(row) || '—' },
-    { key: 'teams', label: 'Teams', width: '14%', hideUnder: 760, title: directoryTeam, render: (row) => <span data-cell="teams">{directoryTeam(row) || '—'}</span> },
+    { key: 'title', label: 'Title', width: '13%', title: (o) => o.title ?? undefined, render: (o) => o.title || '—' },
+    { key: 'teams', label: 'Teams', width: '14%', hideUnder: 760, title: (o) => teamNames(o.subteams), render: (o) => <span data-cell="teams">{teamNames(o.subteams, '—')}</span> },
     ...(canManage ? [
-      { key: 'email', label: 'Email', width: '18%', hideUnder: 620 as const, title: (row: DirectoryPerson) => directoryEmail(row) || undefined, render: (row: DirectoryPerson) => {
-        const email = directoryEmail(row);
-        return email ? <a class="tt-email" href={'mailto:' + email}>{email}</a> : <span class="muted">{row.officer ? 'No school email' : '—'}</span>;
+      { key: 'email', label: 'Email', width: '18%', hideUnder: 620 as const, title: (o: Officer) => officerEmail(o) || undefined, render: (o: Officer) => {
+        const email = officerEmail(o);
+        return email ? <a class="tt-email" href={'mailto:' + email}>{email}</a> : <span class="muted">No school email</span>;
       } },
-      { key: 'sign-in', label: 'Sign-in', width: '146px', phone: 'status' as const, render: (row: DirectoryPerson) => <DirectorySignIn row={row} /> },
+      { key: 'sign-in', label: 'Sign-in', width: '146px', phone: 'status' as const, render: (o: Officer) => <DirectorySignIn o={o} /> },
     ] : []),
-    { key: 'since', ...sortHeader('since', 'Since'), width: '9%', hideUnder: 1000, render: (row) => row.officer?.startTerm ?? '—' },
-    { key: 'contact', label: 'Contact', width: '12%', render: (row) => <ContactLinks email={directoryEmail(row)} discordId={row.officer?.discordId} linkedin={safeUrl((row.officer ?? row.contact).linkedin)} /> },
+    { key: 'since', ...sortHeader('since', 'Since'), width: '9%', hideUnder: 1000, render: (o) => o.startTerm ?? '—' },
+    { key: 'contact', label: 'Contact', width: '12%', render: (o) => <ContactLinks email={officerEmail(o)} discordId={o.discordId} linkedin={safeUrl(o.linkedin)} /> },
   ];
   const groups = [
-    { id: 'officers', label: 'Officers', rows: activeRows.map((officer) => ({ officer })), empty: filtering ? 'No officers match.' : 'No officers yet.' },
-    {
-      id: 'club-support', label: 'Club support contacts', rows: support.map((contact) => ({ contact })),
-      empty: supportList.status === 'loading' ? <Loading label="Loading support contacts" />
-        : supportList.status === 'error' ? <ErrorState error={supportList.error} onRetry={supportList.reload} />
-        : supportLoaded && !filtering ? <>Mark a club support contact in <a href="/contacts?tab=support">External Contacts</a>.</>
-        : 'No club support contacts match.',
-    },
-    ...(canManage || ex.length ? [{ id: 'ex-officers', label: 'Former officers', rows: ex.map((officer) => ({ officer })), empty: filtering ? 'No former officers match.' : 'No former officers.' }] : []),
+    { id: 'officers', label: 'Officers', rows: activeRows, empty: filtering ? 'No officers match.' : 'No officers yet.' },
+    ...(canManage || ex.length ? [{ id: 'ex-officers', label: 'Former officers', rows: ex, empty: filtering ? 'No former officers match.' : 'No former officers.' }] : []),
   ];
-  const actionSlot = typeof document === 'undefined' ? null : document.getElementById('officers-page-actions');
-  const inviteButton = canInvite && (
-    <button type="button" class="btn btn--primary" data-open-invite onClick={openInvite}>
-      <Icon name="plus" size={16} /><span>Invite officer</span>
-    </button>
-  );
 
   return (
     <div class="tidy tidy-people" data-officers>
-      {actionSlot ? createPortal(inviteButton, actionSlot) : inviteButton}
+      <PageActions>
+        {canInvite && (
+          <button type="button" class="btn btn--primary" data-open-invite onClick={openInvite}>
+            <Icon name="plus" size={16} /><span>Invite officer</span>
+          </button>
+        )}
+      </PageActions>
       {section === 'directory' && <SignInAttentionList items={signInIssues} onOpen={person.open} />}
       {canSync && section === 'directory' && <AccessSyncAttentionLine s={sync} />}
       {section === 'directory' && (
-        <section class="tidy-people-card" data-people-card="officers" data-directory aria-label="Directory">
-          <div class="tidy-people-tools">
-            <Toolbar filters={{ id: 'officer-filters', controls: <>
-              <ToolbarSelect aria-label="Team" data-filter-set={team || undefined} value={team} onChange={(e) => setTeam(e.currentTarget.value)}>
-                <option value="">All teams</option>
-                {subteams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-              </ToolbarSelect>
-              {filtering && <button type="button" class="linkish" onClick={clearFilters}>Clear filters</button>}
-            </> }}>
-              <ToolbarSearch id="officer-search" label="Find a person" value={q} placeholder="Name, title or email" onInput={setQ} data={{ 'data-officer-search': '' }} />
-            </Toolbar>
+        <div class="officers-split-wrap">
+          <div class="officers-split">
+            <section class="tidy-people-card" data-people-card="officers" data-directory aria-label="Directory">
+              <div class="tidy-people-tools">
+                <Toolbar filters={{ id: 'officer-filters', controls: <>
+                  <ToolbarSelect aria-label="Team" data-filter-set={team || undefined} value={team} onChange={(e) => setTeam(e.currentTarget.value)}>
+                    <option value="">All teams</option>
+                    {subteams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </ToolbarSelect>
+                  {filtering && <button type="button" class="linkish" onClick={clearFilters}>Clear filters</button>}
+                </> }}>
+                  <ToolbarSearch id="officer-search" label="Find a person" value={q} placeholder="Name, title or email" onInput={setQ} data={{ 'data-officer-search': '' }} />
+                </Toolbar>
+              </div>
+              <DataTable<Officer> compact="people" caption="Board Members directory" rows={[]} groups={groups}
+                columns={columns} rowKey={(o) => o.id}
+                rowData={(o) => ({ 'data-person-row': o.id, 'data-officer': o.id })}
+                onOpen={(o) => person.open(o.id)}
+              />
+              <p class="list-foot" data-officer-count>
+                <span>{active} active {active === 1 ? 'officer' : 'officers'} · {subteams.length} {subteams.length === 1 ? 'team' : 'teams'}</span>
+              </p>
+            </section>
+            <section class="tidy-people-card" data-people-card="support" data-section="club-support" aria-labelledby="support-title">
+              <div class="support-head">
+                <h2 id="support-title">Club support contacts <span class="tab-count">{support.length}</span></h2>
+                <a href="/contacts?tab=support">Manage in Contacts</a>
+              </div>
+              {support.length ? (
+                <DataTable<Contact> compact="people" caption="Club support contacts" rows={support} columns={supportColumns(person.open)} rowKey={(c) => c.id}
+                  rowData={(c) => ({ 'data-person-row': c.id, 'data-support': c.id })} onOpen={(c) => person.open(c.id)} />
+              ) : supportList.status === 'loading' ? <Loading label="Loading support contacts" />
+                : supportList.status === 'error' ? <ErrorState error={supportList.error} onRetry={supportList.reload} />
+                : <p class="support-none">{filtering ? 'No club support contacts match.' : <>Mark a club support contact in <a href="/contacts?tab=support">External Contacts</a>.</>}</p>}
+            </section>
           </div>
-          <DataTable<DirectoryPerson> compact="people" caption="Board Members directory" rows={[]} groups={groups}
-            columns={columns} rowKey={directoryId}
-            rowData={(row) => ({ 'data-person-row': directoryId(row), ...(row.officer ? { 'data-officer': row.officer.id } : { 'data-support': row.contact.id }) })}
-            onOpen={(row) => person.open(directoryId(row))}
-          />
-          <p class="list-foot" data-officer-count>
-            <span>{active} active {active === 1 ? 'officer' : 'officers'} · {subteams.length} {subteams.length === 1 ? 'team' : 'teams'}</span>
-            <a href="/contacts?tab=support">Manage in Contacts</a>
-          </p>
-        </section>
+        </div>
       )}
 
       {section === 'invites' && canInvite && invitesState.status === 'loading' && <Loading label="Loading invites" />}

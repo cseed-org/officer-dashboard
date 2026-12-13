@@ -59,96 +59,98 @@ export function Budgets({ query, canApprove, lookups, tick }: { query: Q; canApp
     <div class="tidy">
       <BudgetFigures state={summary} />
       <Toolbar filters={yearFund(lookups, query)} note={summary.status === 'ready' ? `As of ${fmtDate(summary.data.asOf)}` : undefined} />
-      <Async state={summary} loading={<Loading rows={6} label="Loading the budget" />}>
-        {(d) => (
-          <div class="tidy">
-            <section class="fin-section" aria-labelledby="by-category">
-              <Head id="by-category" title="By category" note={d.byCategory.length > 0 && <Legend />}>
-                <a class="data-link" href={href.finance('reports', { report: 'budget-vs-actual' })} onClick={(e) => openReport(e, 'budget-vs-actual')}>
-                  Full report
-                </a>
-              </Head>
-              {d.byCategory.length === 0 ? (
-                <Empty title="No budget set">Spending will appear against the annual budget once it is set.</Empty>
-              ) : (
-                <MoneyTable
-                  caption="Budget by category"
-                  rows={d.byCategory}
-                  rowKey={(c) => c.account.id}
-                  name={{ label: 'Category', title: (c) => `${c.account.code} ${c.account.name}`, render: (c) => <Account {...c.account} /> }}
-                  columns={[
-                    { key: 'u', label: 'Used', text: true, width: '20%', render: (c) => <Used c={c} /> },
-                    { key: 'b', label: 'Budget', width: '12%', render: (c) => formatCents(c.budgetCents) },
-                    { key: 's', label: 'Spent', width: '12%', render: (c) => money(c.spentCents) },
-                    { key: 'c', label: 'Committed', width: '12%', render: (c) => formatCents(c.committedCents) },
-                    { key: 'r', label: 'Remaining', width: '12%', render: (c) => money(c.remainingCents) },
-                  ]}
-                />
-              )}
-            </section>
-            <section class="fin-section" aria-labelledby="funds">
-              <Head id="funds" title="Funds">
-                <a class="data-link" href={href.finance('reports', { report: 'fund-balances' })} onClick={(e) => openReport(e, 'fund-balances')}>
-                  Fund balances
-                </a>
-              </Head>
-              {d.funds.length === 0 ? (
-                <Empty title="No funds">Funds appear once they are set up.</Empty>
-              ) : (
-                <MoneyTable
-                  caption="Fund balances"
-                  rows={d.funds}
-                  rowKey={(f) => f.id}
-                  name={{ label: 'Fund', title: (f) => f.name, render: (f) => <span class="cell-title">{f.name}</span> }}
-                  columns={[
-                    { key: 'k', label: 'Kind', text: true, line: true, width: '22%', render: (f) => `${cap(FUND_KIND_LABEL[f.kind])}, ${RESTRICTION_LABEL[f.restriction]}` },
-                    { key: 'e', label: 'Ends', text: true, width: '16%', render: (f) => (f.endDate ? fmtDate(f.endDate) : <span class="muted">—</span>) },
-                    { key: 'aw', label: 'Awarded', width: '12%', render: (f) => (f.awardedCents === null ? <span class="muted">—</span> : formatCents(f.awardedCents)) },
-                    { key: 'b', label: 'Balance', width: '12%', render: (f) => money(f.balanceCents) },
-                  ]}
-                />
-              )}
-            </section>
-          </div>
-        )}
-      </Async>
-      <section class="fin-section" id="budget-lines" aria-labelledby="budget-lines-h">
-        <Head id="budget-lines-h" title="Budget lines" note={`FY${query.fiscalYear}, every fund`}>
-          {canApprove && (
-            <a
-              class="btn btn--small"
-              href={href.finance('budgets', { edit: 'budget' })}
-              onClick={(e) => {
-                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                e.preventDefault();
-                setParams({ edit: 'budget', id: null, new: null, eventId: null });
-              }}
-            >
-              Edit budget
-            </a>
+      <div class="fin-split">
+        <Async state={summary} loading={<Loading rows={6} label="Loading the budget" />}>
+          {(d) => (
+            <div class="tidy">
+              <section class="fin-section" aria-labelledby="by-category">
+                <Head id="by-category" title="By category" note={d.byCategory.length > 0 && <Legend />}>
+                  <a class="data-link" href={href.finance('reports', { report: 'budget-vs-actual' })} onClick={(e) => openReport(e, 'budget-vs-actual')}>
+                    Full report
+                  </a>
+                </Head>
+                {d.byCategory.length === 0 ? (
+                  <Empty title="No budget set">Spending will appear against the annual budget once it is set.</Empty>
+                ) : (
+                  <MoneyTable
+                    caption="Budget by category"
+                    rows={d.byCategory}
+                    rowKey={(c) => c.account.id}
+                    name={{ label: 'Category', title: (c) => `${c.account.code} ${c.account.name}`, render: (c) => <Account {...c.account} /> }}
+                    columns={[
+                      { key: 'u', label: 'Used', text: true, width: '20%', render: (c) => <Used c={c} /> },
+                      { key: 'b', label: 'Budget', width: '12%', render: (c) => formatCents(c.budgetCents) },
+                      { key: 's', label: 'Spent', width: '12%', render: (c) => money(c.spentCents) },
+                      { key: 'c', label: 'Committed', width: '12%', render: (c) => formatCents(c.committedCents) },
+                      { key: 'r', label: 'Remaining', width: '12%', render: (c) => money(c.remainingCents) },
+                    ]}
+                  />
+                )}
+              </section>
+              <section class="fin-section" aria-labelledby="funds">
+                <Head id="funds" title="Funds">
+                  <a class="data-link" href={href.finance('reports', { report: 'fund-balances' })} onClick={(e) => openReport(e, 'fund-balances')}>
+                    Fund balances
+                  </a>
+                </Head>
+                {d.funds.length === 0 ? (
+                  <Empty title="No funds">Funds appear once they are set up.</Empty>
+                ) : (
+                  <MoneyTable
+                    caption="Fund balances"
+                    rows={d.funds}
+                    rowKey={(f) => f.id}
+                    name={{ label: 'Fund', title: (f) => f.name, render: (f) => <span class="cell-title">{f.name}</span> }}
+                    columns={[
+                      { key: 'k', label: 'Kind', text: true, line: true, width: '22%', render: (f) => `${cap(FUND_KIND_LABEL[f.kind])}, ${RESTRICTION_LABEL[f.restriction]}` },
+                      { key: 'e', label: 'Ends', text: true, width: '16%', render: (f) => (f.endDate ? fmtDate(f.endDate) : <span class="muted">—</span>) },
+                      { key: 'aw', label: 'Awarded', width: '12%', render: (f) => (f.awardedCents === null ? <span class="muted">—</span> : formatCents(f.awardedCents)) },
+                      { key: 'b', label: 'Balance', width: '12%', render: (f) => money(f.balanceCents) },
+                    ]}
+                  />
+                )}
+              </section>
+            </div>
           )}
-        </Head>
-        <Async state={lines} loading={<Loading rows={5} label="Loading budget lines" />}>
-          {(d) =>
-            d.lines.length === 0 ? (
-              <Empty title="No budget set">{canApprove ? 'Add a line per category to set the year’s budget.' : 'Setting the annual budget requires Approve purchases.'}</Empty>
-            ) : (
-              <MoneyTable
-                caption="Budget lines"
-                rows={d.lines}
-                rowKey={(l) => l.id}
-                name={{ label: 'Category', title: (l) => `${l.account.code} ${l.account.name}`, render: (l) => <Account {...l.account} /> }}
-                columns={[
-                  { key: 'f', label: 'Fund', text: true, line: true, width: '30%', render: (l) => <span title={l.fund?.name}>{l.fund?.name ?? 'All funds'}</span> },
-                  { key: 'n', label: 'Notes', text: true, line: true, width: '30%', render: (l) => l.notes && <span title={l.notes}>{l.notes}</span> },
-                  { key: 'm', label: 'Amount', width: '15%', render: (l) => formatCents(l.amountCents) },
-                ]}
-                totals={[{ key: 't', label: 'Total', strong: true, cells: [null, null, formatCents(d.lines.reduce((s, l) => s + l.amountCents, 0))] }]}
-              />
-            )
-          }
         </Async>
-      </section>
+        <section class="fin-section" id="budget-lines" aria-labelledby="budget-lines-h">
+          <Head id="budget-lines-h" title="Budget lines" note={`FY${query.fiscalYear}, every fund`}>
+            {canApprove && (
+              <a
+                class="btn btn--small"
+                href={href.finance('budgets', { edit: 'budget' })}
+                onClick={(e) => {
+                  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                  e.preventDefault();
+                  setParams({ edit: 'budget', id: null, new: null, eventId: null });
+                }}
+              >
+                Edit budget
+              </a>
+            )}
+          </Head>
+          <Async state={lines} loading={<Loading rows={5} label="Loading budget lines" />}>
+            {(d) =>
+              d.lines.length === 0 ? (
+                <Empty title="No budget set">{canApprove ? 'Add a line per category to set the year’s budget.' : 'Setting the annual budget requires Approve purchases.'}</Empty>
+              ) : (
+                <MoneyTable
+                  caption="Budget lines"
+                  rows={d.lines}
+                  rowKey={(l) => l.id}
+                  name={{ label: 'Category', title: (l) => `${l.account.code} ${l.account.name}`, render: (l) => <Account {...l.account} /> }}
+                  columns={[
+                    { key: 'f', label: 'Fund', text: true, line: true, width: '35%', render: (l) => <span title={l.fund?.name}>{l.fund?.name ?? 'All funds'}</span> },
+                    { key: 'n', label: 'Notes', text: true, line: true, width: '25%', render: (l) => l.notes && <span title={l.notes}>{l.notes}</span> },
+                    { key: 'm', label: 'Amount', width: '15%', render: (l) => formatCents(l.amountCents) },
+                  ]}
+                  totals={[{ key: 't', label: 'Total', strong: true, cells: [null, null, formatCents(d.lines.reduce((s, l) => s + l.amountCents, 0))] }]}
+                />
+              )
+            }
+          </Async>
+        </section>
+      </div>
     </div>
   );
 }

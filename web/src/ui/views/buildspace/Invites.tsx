@@ -12,6 +12,7 @@ import { api } from "../../../lib/api/client";
 import type { ResponseOf } from "../../../lib/api/client";
 import { Drawer } from "../../components/Drawer";
 import { Empty, errorMessage, Notice } from "../../components/states";
+import { TableBox } from "../../components/kit";
 import { PeopleChip } from "../../components/PeopleTable";
 import { RowMenu, type MenuItem } from "../../components/people";
 import {
@@ -106,7 +107,7 @@ export function InvitesPanel({
       ) : !rows.length ? (
         <Empty title="No matches">Try a different search.</Empty>
       ) : (
-        <div class="table-wrap bs-wrap" tabIndex={0} role="region" aria-label="Builder invites">
+        <TableBox label="Builder invites">
           <table class="bs-table" data-invites-table>
             <thead>
               <tr>
@@ -191,7 +192,7 @@ export function InvitesPanel({
               })}
             </tbody>
           </table>
-        </div>
+        </TableBox>
       )}
       <Drawer open={open} onClose={() => setOpen(false)} id="lp-invite-dialog" kind="dialog" size="lg" title={`Invite builders to ${cohort?.name ?? "this cohort"}`} eyebrow="Buildspace + Launchpad">
         {open && cohort && (

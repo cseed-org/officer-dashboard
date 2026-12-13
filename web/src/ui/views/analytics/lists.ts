@@ -69,6 +69,14 @@ export const lastMonths = (n: number) => (n === 1 ? 'in the last month' : `in th
 export const termLabel = (key: string) => `${key[0]!.toUpperCase()}${key.slice(1).replace('-', ' ')}`;
 export const termShort = (key: string) => `${{ spring: 'Sp', summer: 'Su', fall: 'F' }[key.split('-')[0]!]}${key.slice(-2)}`;
 
+/** The term a date is in and its first day, as the server counts them (docs/api.md, People analytics). */
+export function termOf(date: string): { key: string; from: string } {
+  const year = date.slice(0, 4);
+  const month = Number(date.slice(5, 7));
+  const [season, start] = month <= 5 ? ['spring', '01'] : month <= 8 ? ['summer', '06'] : ['fall', '09'];
+  return { key: `${season}-${year}`, from: `${year}-${start}-01` };
+}
+
 /** The term before: Spring follows Fall. */
 export function termBefore(key: string): string {
   const [season, year] = key.split('-') as [string, string];

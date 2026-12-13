@@ -601,7 +601,7 @@ export type LumaIngestRequest = z.infer<typeof LumaIngestRequest>;
 export const LumaIngestResponse = CsvImportResponse.omit({ event: true, chosen: true, kind: true, dryRun: true, status: true, people: true, nameMatches: true, sharedNames: true, similarEvent: true, hold: true, previousImport: true, waiting: true }).extend({ eventId: Id });
 export type LumaIngestResponse = z.infer<typeof LumaIngestResponse>;
 
-// ───────────────────────────── People > Analytics ─────────────────────────────
+// ───────────────────────────── Analytics ─────────────────────────────
 // Read-only, for every officer. The definitions are in docs/api.md, People analytics.
 
 const AnalyticsTermKey = z.string().regex(/^(spring|summer|fall)-20\d\d$/);

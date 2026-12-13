@@ -10,11 +10,12 @@ export function Loading({ label = 'Loading', rows = 4, tiles = 0 }: { label?: st
     <div class="state state--loading" aria-busy="true" role="status" data-state="loading">
       <span class="visually-hidden">{label}…</span>
       {tiles > 0 && (
-        <div class="kpis">
+        // StatRow's own boxes, so the figures land where the skeleton was.
+        <div class="stat-tiles" data-count={tiles}>
           {Array.from({ length: tiles }, (_, i) => (
-            <div class="kpi" key={i}>
-              <span class="skel skel--label" />
-              <span class="skel skel--kpi" />
+            <div class="wc wc--nolink stat-tile" key={i}>
+              <div class="wc-head"><span class="wc-chip skel" /><span class="skel skel--label stat-tile-label" /></div>
+              <div class="stat-tile-body"><span class="skel skel--kpi" /></div>
             </div>
           ))}
         </div>
@@ -54,13 +55,13 @@ export function ErrorState({ error, onRetry, title }: { error: unknown; onRetry?
       <p class="state-body">{errorMessage(error)}</p>
       <div class="state-action">
         {status === 401 ? (
-          <a href={href.login(location.pathname + location.search)}>sign in again →</a>
+          <a href={href.login(location.pathname + location.search)}>Sign in again →</a>
         ) : status === 404 ? (
-          <a href={href.home}>back home →</a>
+          <a href={href.home}>Back home →</a>
         ) : (
           onRetry && (
             <button type="button" class="btn" onClick={onRetry}>
-              try again
+              Try again
             </button>
           )
         )}
