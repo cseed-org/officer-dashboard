@@ -345,10 +345,10 @@
 .bs-view-in {min-width: 0;}
 .bs-view-out .async-outgoing {z-index: 1;}
 .bs-view-out .async-outgoing * {animation: none !important;}
-/* Five tabs are wider than a phone: the toolbar may shrink so the tablist scrolls instead. */
 /* The cohort comes with the register; its row is there before. */
 .bs-intro {min-height: 36px;}
 @media (max-width: 767px) {.bs-intro {min-height: 44px;}}
+/* Five tabs are wider than a phone: the toolbar may shrink so the tablist scrolls instead. */
 .bs-toolbar {min-width: 0;}
 .bs-toolbar .tabs {border-bottom: 0; min-width: 0;}
 .bs-detail-panel {display: grid; gap: 24px; min-width: 0;}

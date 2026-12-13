@@ -120,7 +120,7 @@ export default function SettingsHost({ helloMedia }: { helloMedia?: HelloMedia }
       <p class="notice notice--negative settings-failed" role="alert">
         Settings couldn’t load. Check your connection and{' '}
         <button type="button" class="linkish" onClick={() => location.assign(`/settings${request.target ? `#${request.target}` : ''}`)}>
-          Try again
+          try again
         </button>
         .
       </p>

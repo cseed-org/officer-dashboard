@@ -160,6 +160,11 @@ test('Members commits connection notices with the initial directory', async ({ p
   await page.goto('/members');
   await expect(page.getByRole('status').filter({ hasText: 'Loading members' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Member directory' })).toHaveCount(0);
+  // The info boxes are there from the start, at their place and size, and only the count of officers waits for the list.
+  const boxes = page.getByRole('region', { name: 'Members summary' });
+  await expect(boxes.locator('.stat-tile')).toHaveCount(4);
+  await expect(boxes.locator('[aria-busy="true"]')).toHaveCount(1);
+  const before = await boxes.boundingBox();
   release();
   const directory = page.getByRole('region', { name: 'Member directory' });
   await expect(directory).toBeVisible();
@@ -167,6 +172,7 @@ test('Members commits connection notices with the initial directory', async ({ p
   await expect(directory.locator('[data-members-sync]')).toHaveText(/^(Not connected|Not synced yet|Synced )/);
   if (await directory.getByText('Not connected').count()) await expect(page.locator('[data-sync-notice]')).toBeVisible();
   await settle(page);
+  expect(await boxes.boundingBox()).toEqual(before);
 });
 
 test('Members keeps room for its figures while they load', async ({ page }) => {

@@ -56,7 +56,8 @@ const stamp = (n: number) => {
 /** Synced daily: past this, the list may be out of date. */
 const STALE = 36 * 3600_000;
 export default function MembersPage() {
-  return <Gate label="members">{(me) => <Members me={me} />}</Gate>;
+  // The list and a profile both start with four boxes.
+  return <Gate label="members" tiles={4}>{(me) => <Members me={me} />}</Gate>;
 }
 const fullName = (m: Pick<Member, "first_name" | "last_name">) => `${m.first_name} ${m.last_name}`;
 
@@ -100,8 +101,8 @@ interface MemberEdit {
 }
 const changedFields = (draft: Member, member: Member) => fields.filter(([key]) => (draft[key] || null) !== (member[key] || null));
 
-/** The four figures above the list: the club's, whatever the list is filtered to. Each counts by itself, so one that fails leaves the others. */
-function Figures({ officers, version }: { officers: number | null; version: number }) {
+/** The four figures above the list: the club's, whatever the list is filtered to. Each counts by itself, so one that fails leaves the others. `officers` comes with the list: undefined until then, null when it failed. */
+function Figures({ officers, version }: { officers: number | null | undefined; version: number }) {
   const today = todayPacific();
   const { key, from } = termOf(today);
   const growth = useApi("analyticsGrowth", { query: { months: 1 } });
@@ -122,7 +123,7 @@ function Figures({ officers, version }: { officers: number | null; version: numb
         { label: "Members", icon: "users", hue: "blue", ...tile(growth, growth.data?.members, "in the club today") },
         { label: "New this term", icon: "user", hue: "violet", ...tile(joined, joined.data?.total, `joined in ${term}`, list({ list: "joined", from, to: today })) },
         { label: "Active this term", icon: "check", hue: "green", ...tile(attendance, attendance.data?.terms.find((t) => t.term === key)?.members ?? (attendance.data && 0), "came to an event", list({ list: "active", in: key, kind: "member" })) },
-        { label: "Officers", icon: "badge", hue: "amber", ...(officers === null ? { value: "–", sub: "couldn't load" } : { value: officers, sub: "on the board now", href: "/officers" }) },
+        { label: "Officers", icon: "badge", hue: "amber", ...(officers === undefined ? { value: "", loading: true } : officers === null ? { value: "–", sub: "couldn't load" } : { value: officers, sub: "on the board now", href: "/officers" }) },
       ]}
     />
   );
@@ -286,7 +287,7 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
       ? [{ key: "removal", label: "Removed", width: "40%", title: removal, render: removal } satisfies Column<Row>]
       : ([
           { key: "major", label: "Major", width: "19%", title: (r) => r.member?.major || undefined, render: (r) => r.member?.major || <span class="muted">—</span> },
-          { key: "year", label: "Grad year", width: "9%", num: true, render: (r) => r.member?.grad_year || <span class="muted">—</span> },
+          { key: "year", label: "Grad year", width: "9%", render: (r) => r.member?.grad_year || <span class="muted">—</span> },
           { key: "campus", label: "Campus", width: "9%", hideUnder: 760, title: (r) => r.member?.campus || undefined, render: (r) => r.member?.campus || <span class="muted">—</span> },
           { key: "joined", label: "Joined", width: "11%", hideUnder: 1000, render: (r) => (r.member ? fmtDate(r.member.join_date.slice(0, 10)) : <span class="muted">—</span>) },
         ] satisfies Column<Row>[])),
@@ -327,12 +328,13 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
   }
   // Connection state can insert a notice and change the status width. Commit the
   // initial directory with that state known, rather than moving a painted table.
-  if (!data && loading) return <Loading rows={6} label="Loading members" />;
+  // The boxes are there from the first paint: the same <Figures> in both, so it isn't made twice.
+  const waiting = !data && loading;
   const officerOfOpen = member ? officerOf.get(member.person_id) : undefined;
   return (
     <>
       <PageActions>
-        {canEditMembers && (
+        {canEditMembers && !waiting && (
           <>
             {!showingRemoved && (
               <a
@@ -351,7 +353,8 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
         )}
       </PageActions>
       <div class="members-page tidy tidy-people">
-      <Figures officers={data ? data.officers.length : null} version={tick} />
+      <Figures officers={data ? data.officers.length : waiting ? undefined : null} version={tick} />
+      {waiting ? <Loading rows={6} label="Loading members" /> : <>
       {status && (
         <p role="status" class="notice members-notice">
           {status}
@@ -492,8 +495,9 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
             </>
         )}
       </section>
+      </>}
       </div>
-      {openOfficer ? (
+      {waiting ? null : openOfficer ? (
         <OfficerSummaryDrawer officer={openOfficer} onClose={person.close} />
       ) : (
       <PersonDrawer
