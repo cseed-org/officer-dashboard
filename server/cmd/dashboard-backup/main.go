@@ -314,6 +314,9 @@ func dbPath() string {
 	}
 	return "/data/dashboard.db"
 }
+
+// openDB opens a database as a SQLite URI with mode ro, rw or rwc, or as immutable: read
+// only the file itself, never a WAL or journal beside it, and create nothing.
 func openDB(path, mode string) (*sql.DB, error) {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
@@ -321,6 +324,10 @@ func openDB(path, mode string) (*sql.DB, error) {
 	}
 	u := url.URL{Scheme: "file", Path: absolute}
 	q := url.Values{"_busy_timeout": {"5000"}, "mode": {mode}}
+	if mode == "immutable" {
+		q.Set("mode", "ro")
+		q.Set("immutable", "1")
+	}
 	u.RawQuery = q.Encode()
 	return sql.Open("sqlite3", u.String())
 }
@@ -330,8 +337,12 @@ func integrity(path string) error {
 		return err
 	}
 	defer db.Close()
+	return checkIntegrity(db)
+}
+
+func checkIntegrity(db *sql.DB) error {
 	var result string
-	if err = db.QueryRow("PRAGMA integrity_check").Scan(&result); err != nil {
+	if err := db.QueryRow("PRAGMA integrity_check").Scan(&result); err != nil {
 		return err
 	}
 	if result != "ok" {
@@ -339,8 +350,10 @@ func integrity(path string) error {
 	}
 	return nil
 }
-func copyDatabase(source, target string) error {
-	src, err := openDB(source, "ro")
+func copyDatabase(source, target string) error { return copyDatabaseFrom(source, "ro", target) }
+
+func copyDatabaseFrom(source, mode, target string) error {
+	src, err := openDB(source, mode)
 	if err != nil {
 		return err
 	}
@@ -488,16 +501,17 @@ func removeDatabase(path string) error {
 
 // verifyCheckpoint accepts only a complete dashboard database. The integrity check alone is
 // not enough: an empty file passes it, and so does any other program's database. Every
-// dashboard version has the first migration and these tables.
+// dashboard version has the first migration and these tables. It reads only the bytes that the
+// checksum covers.
 func verifyCheckpoint(path string) error {
-	if err := integrity(path); err != nil {
-		return err
-	}
-	db, err := openDB(path, "ro")
+	db, err := openDB(path, "immutable")
 	if err != nil {
 		return err
 	}
 	defer db.Close()
+	if err = checkIntegrity(db); err != nil {
+		return err
+	}
 	var migrations, tables int
 	if err = db.QueryRow(`SELECT (SELECT count(*) FROM schema_migrations WHERE name = '0000_init.sql'),
 		(SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN
@@ -562,6 +576,15 @@ func restoreCheckpoint(transaction string) error {
 	} else if err != nil {
 		return err
 	}
+	// A checkpoint is one complete file. Anything beside it is from an unfinished copy or from
+	// elsewhere, and SQLite would take it for part of the database.
+	for _, suffix := range []string{"-journal", "-wal"} {
+		if info, err := os.Stat(checkpointPath() + suffix); err == nil && info.Size() > 0 {
+			return diagnostic("there is an unexpected .update-before.db" + suffix + " file beside the checkpoint; the live database was not touched")
+		} else if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
 	record, err := readCheckpointRecord()
 	if err != nil {
 		return err
@@ -595,7 +618,7 @@ func restoreCheckpoint(transaction string) error {
 		}
 		record = &checkpointRecord{SHA256: sha}
 	}
-	if err := copyDatabase(checkpointPath(), dbPath()); err != nil {
+	if err := copyDatabaseFrom(checkpointPath(), "immutable", dbPath()); err != nil {
 		return err
 	}
 	// The restored database must be on disk before the record says that it is.
