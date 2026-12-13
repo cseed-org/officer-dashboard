@@ -492,7 +492,7 @@ for (const role of ['owner', 'coordinator', 'officer'] as const) {
     try {
       const a = await connectAgent(baseURL!, role, `Sweep ${role}`);
       const offered: string[] = (await rpc(a.browser, a.access, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).json.result.tools.map((t: { name: string }) => t.name);
-      const results = await sweep(a.browser, a.access, role, new Set(offered));
+      const results = await sweep(baseURL!, a.browser, a.access, role, new Set(offered));
       const called = new Set(results.map((r) => r.name));
       for (const r of results) ev.step({ label: r.name, status: !r.isError ? 'OK' : r.allowed ? 'REFUSED ✓' : 'ERR', ok: !r.isError || r.allowed, request: r.args, body: r.isError ? r.text : undefined });
       ev.check(offered.every((n) => called.has(n)), `all ${offered.length} offered tools were called`);
@@ -505,7 +505,7 @@ for (const role of ['owner', 'coordinator', 'officer'] as const) {
 }
 
 /** Calls every tool with arguments that work on the seed data; `allowed` marks expected refusals. */
-async function sweep(api: APIRequestContext, token: string, role: string, offered: Set<string>) {
+async function sweep(baseURL: string, api: APIRequestContext, token: string, role: string, offered: Set<string>) {
   const out: { name: string; args: string; isError: boolean; text: string; allowed: boolean }[] = [];
   const fiscalYearOffset = ['officer', 'coordinator', 'owner'].indexOf(role);
   const call = async (name: string, args: Record<string, unknown> = {}, alsoRefused?: RegExp) => {
@@ -557,7 +557,13 @@ async function sweep(api: APIRequestContext, token: string, role: string, offere
   await call('submit_purchase_request', { id: prId });
   await call('approve_purchase_request', { id: prId, body: { comment: 'ok' } }, /own request|self|requester/i);
   await call('deny_purchase_request', { id: prId, body: { comment: 'no' } }, /own request|self|requester/i);
-  await call('transition_purchase_request', { id: 'req-0004', body: { to: 'fulfilling' } }, /transition|state/i);
+  // Someone else's request, filed for this: the seeded ones stay as other tests expect them.
+  const officer = await session(baseURL, 'officer');
+  const filed = await officer.post('/api/requests', { data: await purchaseBody(officer, `Sweep buy ${role} ${stamp}`, true) });
+  expect(filed.ok(), await filed.text()).toBe(true);
+  const theirs = (await filed.json()).request.id;
+  await call('approve_purchase_request', { id: theirs, body: { comment: 'ok' } }, role === 'officer' ? /own request|self|requester/i : undefined);
+  await call('transition_purchase_request', { id: theirs, body: { to: 'fulfilling' } }, /transition|state/i);
   const pr3 = await call('create_purchase_request', { body: await purchaseBody(api, `Sweep delete ${stamp}`) });
   await call('delete_purchase_request', { id: pr3.json?.request?.id });
   await call('finance_summary');
@@ -819,7 +825,9 @@ test('revocation: disconnect and deactivation cut the agent off at once', async 
       ev.step({ label: 'director deactivates Marcus', request: 'ping → PATCH /api/admin/users/user-marcus {active:false} → ping, refresh', status: `${before.status} → ${off.status()} → ${gone.status}, ${refresh.status()}` });
       ev.check(before.status === 200 && off.ok() && gone.status === 401 && refresh.status() === 400, "the deactivated officer's agent and refresh token stop at once");
     } finally {
-      await director.patch('/api/admin/users/user-marcus', { data: { active: true } });
+      // Nobody is turned back on without a school email, and Marcus is seeded without one.
+      const on = await director.patch('/api/admin/users/user-marcus', { data: { active: true, schoolEmail: 'marcus@school.example' } });
+      expect(on.ok(), await on.text()).toBe(true);
     }
   } finally {
     await ev.render(page);

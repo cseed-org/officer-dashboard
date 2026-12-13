@@ -33,6 +33,7 @@ test('Discord settings save a message switch and confirm sensitive host alerts b
     await expect(confirm).toBeVisible();
     await expect(confirm).toContainText('restore backup capacity');
     await confirm.getByRole('button', {name: 'Keep on'}).click();
+    await expect(confirm).not.toBeVisible(); // gone before the switch is pressed again
     await expect(blocked).toBeChecked();
     await blocked.press('Space');
     await confirm.getByRole('button', {name: 'Turn off alert', exact:true}).click();

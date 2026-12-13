@@ -64,6 +64,7 @@ test('a keyed deep link confirms, signs in and keeps the destination; nothing re
   expect(cookies.find((c) => c.name.endsWith('dev_key'))).toBeUndefined();
 
   // Signed out, the login page shows no panel without the key, and a post without it fails.
+  expect(errors).toEqual([]);
   await context.clearCookies();
   await page.goto('/events');
   await expect(page).toHaveURL(/\/login\?next=%2Fevents/);
@@ -72,5 +73,6 @@ test('a keyed deep link confirms, signs in and keeps the destination; nothing re
   const refused = await page.request.post('/auth/dev', { form: { as: 'coordinator' }, maxRedirects: 0 });
   expect(refused.status()).not.toBe(303);
   expect(await role(page)).toBeNull();
-  expect(errors).toEqual([]);
+  // The page asks for its data before it learns that nobody is signed in: those answers are 401, and nothing else fails.
+  expect(errors.filter((e) => !/^http: \/api\/(me\/prefs|club\/settings) → 401$/.test(e))).toEqual([]);
 });
