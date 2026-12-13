@@ -552,8 +552,10 @@ is verified. Never delete the marker just to make another poll proceed.
    `prod-image.env` pins that image.
 6. **Finish.** Only after recovery is verified, run the command from step 4 with
    `cleanup` in place of `rollback`, remove `update-recovery-required.json`, then re-enable
-   the timer. A leftover `.update-before.db.partial` is an unfinished copy: never rename or
-   restore it; `cleanup` removes it.
+   the timer. A marker without `maintenance` is from 1.0.0 or older: run `cleanup` as in
+   step 6 of [Markers from 1.0.0 and older](#markers-from-100-and-older). A leftover
+   `.update-before.db.partial` is an unfinished copy: never rename or restore it; `cleanup`
+   removes it.
 
 A pre-swap sink outage that recovers normally is retried automatically; candidate
 migration/startup failures are rejected after successful rollback.
@@ -569,20 +571,30 @@ the database with an incomplete copy.
 1. Copy `/data/dashboard.db`, its `-wal` file if there is one, and
    `/data/.update-before.db` into an empty folder outside `/data` before you change
    anything. Keep the names.
-2. In that folder, list the database changes that each copy has:
+2. In that folder, compare the two copies. The audit log only ever grows, so an entry that
+   one copy lacks shows that it lacks other changes too:
 
    ```sh
    python3 - <<'PY'
    import sqlite3
-   for name in ('dashboard.db', '.update-before.db'):
+   live, saved = 'dashboard.db', '.update-before.db'
+   found = {}
+   for name in (live, saved):
        try:
            db = sqlite3.connect(name)
            if db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
                raise ValueError('it is damaged')
-           rows = db.execute('SELECT name FROM schema_migrations ORDER BY name').fetchall()
-           print(name, len(rows), 'last:', rows[-1][0])
+           migrations = {row[0] for row in db.execute('SELECT name FROM schema_migrations')}
+           entries = {row[0] for row in db.execute('SELECT id FROM audit_log')}
+           if not migrations:
+               raise ValueError('it is empty')
+           found[name] = {'migrations': migrations, 'audit entries': entries}
        except Exception as error:
            print(name, 'is not usable:', error)
+   if len(found) == 2:
+       for what in ('migrations', 'audit entries'):
+           a, b = found[live][what], found[saved][what]
+           print(f'{what}: {len(a - b)} only in {live}, {len(b - a)} only in {saved}')
    PY
    ```
 
@@ -593,8 +605,9 @@ the database with an incomplete copy.
    | --- | --- |
    | `dashboard.db` is not usable | Restore the verified D1 ciphertext off-box, then use the previous image |
    | The checkpoint is not usable | Keep the live database. If `docker compose logs dashboard` shows that the candidate started, it may have changed that database: use the candidate if it is healthy, else restore the D1 ciphertext off-box. If it never started, use the previous image |
-   | Both list the same changes | The live database is the original, or fits it. Keep it, with whatever was saved since, and use the previous image |
-   | `dashboard.db` lists more changes | The candidate changed it, and the previous image may not understand it. If the candidate is healthy, keep both: pin the candidate in `prod-image.env`. Otherwise note what was saved since the checkpoint, then restore the checkpoint (step 4) and use the previous image |
+   | Anything is only in `.update-before.db` | The live database lacks changes saved before the update: an interrupted 1.0.0 rollback can lose its `-wal` file. Note what is only in `dashboard.db`, then restore the checkpoint (step 4) and use the previous image |
+   | Migrations are only in `dashboard.db` | The candidate changed it, and the previous image may not understand it. If the candidate is healthy, keep both: pin the candidate in `prod-image.env`. Otherwise note what was saved since the checkpoint, then restore the checkpoint (step 4) and use the previous image |
+   | No migrations are only in one of them | The live database is the original, or fits it. Keep it, with whatever was saved since, and use the previous image |
 
 4. To restore the checkpoint, use the exact digest of an approved release that checks it
    first: the marker's candidate, or any release newer than 1.0.0. Check that image's tool
