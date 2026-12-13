@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -284,7 +285,7 @@ func TestRollbackRefusesTheCheckpointOfAnotherUpdate(t *testing.T) {
 			createDashboard(t, checkpoint, "stale", 10)
 		}},
 		"no record": {args: []string{"--transaction=" + thisUpdate}, prepare: func(t *testing.T, checkpoint string) {
-			if err := run([]string{"cleanup"}); err != nil {
+			if err := run([]string{"cleanup", "--transaction=" + thisUpdate}); err != nil {
 				t.Fatal(err)
 			}
 			createDashboard(t, checkpoint, "stale", 10)
@@ -385,4 +386,153 @@ func TestRollbackAndCleanupWaitForTheBackupLock(t *testing.T) {
 	if _, err = os.Stat(filepath.Join(dir, ".update-before.db")); err != nil {
 		t.Errorf("cleanup removed the checkpoint of a running command: %v", err)
 	}
+}
+
+// The recorded checksum covers one file, but SQLite would also read a WAL or journal beside it.
+func TestRollbackReadsNothingBesideTheRecordedCheckpoint(t *testing.T) {
+	for _, suffix := range []string{"-wal", "-journal"} {
+		t.Run(suffix, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "dashboard.db")
+			checkpoint := filepath.Join(dir, ".update-before.db")
+			t.Setenv("DB_PATH", path)
+			createDashboard(t, path, "before", 10)
+			if err := run([]string{"checkpoint", "--transaction=" + thisUpdate}); err != nil {
+				t.Fatal(err)
+			}
+			stray := []byte("not empty")
+			if suffix == "-wal" {
+				// A WAL that fits: it was written for a copy of this very checkpoint.
+				saved, err := os.ReadFile(checkpoint)
+				if err != nil {
+					t.Fatal(err)
+				}
+				twin := filepath.Join(t.TempDir(), "twin.db")
+				if err = os.WriteFile(twin, saved, 0600); err != nil {
+					t.Fatal(err)
+				}
+				db, err := sql.Open("sqlite3", twin)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer db.Close()
+				if _, err = db.Exec("UPDATE records SET value='foreign'"); err != nil {
+					t.Fatal(err)
+				}
+				if stray, err = os.ReadFile(twin + suffix); err != nil || len(stray) == 0 {
+					t.Fatalf("no WAL to place beside the checkpoint: %v", err)
+				}
+			}
+			if err := os.WriteFile(checkpoint+suffix, stray, 0600); err != nil {
+				t.Fatal(err)
+			}
+			live := createLive(t, path, 10)
+			wantRefused(t, path, live, "--transaction="+thisUpdate)
+			wantRecord(t, path, "live")
+
+			if err := removeDatabase(checkpoint + suffix); err != nil {
+				t.Fatal(err)
+			}
+			if err := run([]string{"rollback", "--transaction=" + thisUpdate}); err != nil {
+				t.Fatalf("the checkpoint itself is still good: %v", err)
+			}
+			wantRecord(t, path, "before")
+			wantNoFiles(t, checkpoint+"-*")
+		})
+	}
+}
+
+func TestCleanupKeepsTheCheckpointOfAnActiveUpdate(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "dashboard.db")
+	t.Setenv("DB_PATH", path)
+	createDashboard(t, path, "before", 10)
+	for _, remove := range []string{"--transaction=" + thisUpdate, "--leftover"} {
+		if err := run([]string{"checkpoint", "--transaction=" + thisUpdate}); err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{{"cleanup"}, {"cleanup", "--transaction=" + otherUpdate}} {
+			if err := run(args); err == nil {
+				t.Errorf("%v removed the checkpoint of another update", args)
+			}
+		}
+		for _, name := range []string{".update-before.db", ".update-before.json", ".migration-check.db"} {
+			if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := run([]string{"cleanup", remove}); err != nil {
+			t.Fatal(err)
+		}
+		wantNoFiles(t, filepath.Join(dir, ".update-before*"))
+	}
+}
+
+// A cleanup can wait for the lock while checkpoint runs. What checkpoint publishes meanwhile
+// is not what that cleanup was asked to remove.
+func TestQueuedCleanupKeepsACheckpointPublishedWhileItWaited(t *testing.T) {
+	published := t.TempDir()
+	t.Setenv("DB_PATH", filepath.Join(published, "dashboard.db"))
+	createDashboard(t, dbPath(), "before", 10)
+	if err := run([]string{"checkpoint", "--transaction=" + thisUpdate}); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	t.Setenv("DB_PATH", filepath.Join(dir, "dashboard.db"))
+	lock, err := os.OpenFile(filepath.Join(dir, ".backup.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- run([]string{"cleanup", "--leftover"}) }()
+	time.Sleep(time.Second)
+	for _, name := range []string{".update-before.db", ".update-before.json"} {
+		data, err := os.ReadFile(filepath.Join(published, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	if err = <-done; err == nil {
+		t.Error("a queued cleanup removed a newer checkpoint")
+	}
+	for _, name := range []string{".update-before.db", ".update-before.json"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// scripts/update asks this before it stops anything, so it must touch nothing.
+func TestCheckpointVersionHasNoSideEffects(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("DB_PATH", filepath.Join(dir, "dashboard.db"))
+	t.Setenv("BACKUP_BEARER_SECRET", "direct-value")
+	t.Setenv("BACKUP_BEARER_SECRET_FILE", filepath.Join(dir, "missing"))
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = write
+	err = run([]string{"checkpoint-version"})
+	os.Stdout = stdout
+	write.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if output, err := io.ReadAll(read); err != nil || string(output) != "1\n" {
+		t.Fatalf("checkpoint-version printed %q (%v)", output, err)
+	}
+	wantNoFiles(t, filepath.Join(dir, "*"))
+	wantNoFiles(t, filepath.Join(dir, ".*"))
 }
