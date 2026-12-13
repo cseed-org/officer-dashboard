@@ -124,6 +124,8 @@ test('show archived toggles the query and archived rows are muted', async ({ pag
   await devLogin(page, 'coordinator');
   await open(page, '/buildspace-launchpad?tab=projects');
   const toggle = page.locator('[data-show-archived]');
+  // On phones it is one of the filters behind the button.
+  if (!(await toggle.isVisible())) await page.getByRole('button', { name: /^Filters/ }).click();
   await toggle.check();
   await expect(page).toHaveURL(/archived=1/);
   await settle(page);
