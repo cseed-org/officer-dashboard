@@ -179,15 +179,15 @@ test('Members keeps room for its figures while they load', async ({ page }) => {
     await route.fulfill({ response });
   });
   await page.goto('/members');
-  const directory = page.getByRole('region', { name: 'Member directory' });
   const figures = page.locator('[data-stat-row]');
-  await expect(directory).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Member directory' })).toBeVisible();
   await expect(figures.locator('[aria-busy="true"]')).toHaveCount(3);
-  const top = () => directory.evaluate((el) => (el as HTMLElement).offsetTop);
-  const first = await top();
+  // Their own height: people waiting under Needs review come in above them.
+  const room = () => figures.evaluate((el) => (el as HTMLElement).offsetHeight);
+  const first = await room();
   release();
   await expect(figures.locator('[aria-busy="true"]')).toHaveCount(0);
-  expect(await top()).toBe(first);
+  expect(await room()).toBe(first);
 });
 
 /** Record whether the Home grid ever carried `.is-entering`, and any count-up text frames. */

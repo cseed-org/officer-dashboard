@@ -260,7 +260,7 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
           onOpen={() => person.open(id)}
           sub={
             officer ? (
-              <span class="members-phone">{[officer.title, officer.subteams.join(", ")].filter(Boolean).join(" · ") || "Officer"}</span>
+              <span class="members-phone members-major">{[officer.title, officer.subteams.join(", ")].filter(Boolean).join(" · ") || "Officer"}</span>
             ) : (
               m && (
                 <>

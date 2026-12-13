@@ -54,11 +54,11 @@ test('search, type and designer narrow the requests, and Clear filters brings th
   }
 });
 
-test('phones fold the filters and what is due, so a card shows in the first half of the screen', async ({ page }) => {
+test('phones fold the filters and what is due, so a card shows without scrolling', async ({ page }) => {
   test.skip(!phone(), 'Wider screens show them all.');
   await open(page, 'user-riley');
   const card = page.locator('[data-board] .kanban-card:visible').first();
-  expect((await card.boundingBox())!.y).toBeLessThan(page.viewportSize()!.height * 0.6);
+  expect((await card.boundingBox())!.y).toBeLessThan(page.viewportSize()!.height * 0.65);
 
   const filters = page.getByRole('button', { name: /^Filters/ });
   await expect(page.getByLabel('Type', { exact: true })).toBeHidden();

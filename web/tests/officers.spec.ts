@@ -228,6 +228,8 @@ test('support contacts sit beside the officers at 1920, and under them at 1280',
   const made = await page.request.post('/api/contacts', { data: { name, org: 'Dept. of Things', role: 'Advisor', type: 'mentor', email: 'adviser@example.org', clubSupport: true } });
   const id = (await made.json()).contact.id as string;
   try {
+    // Still boxes: without this the first reading is taken while the page slides in.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.goto('/officers');
     await settle(page);

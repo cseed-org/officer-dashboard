@@ -65,6 +65,16 @@ test('pages fill the width of a 1920 screen, and a record to read keeps its colu
   expect(Math.abs(record.x + record.width / 2 - (c.left + c.right) / 2)).toBeLessThanOrEqual(1);
 });
 
+test('an officer with many teams has them cut short with an ellipsis in Members on phones', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone', 'the line under a name is for phones');
+  await devSignIn(page, { as: 'coordinator' }, '/members');
+  await settle(page);
+  const lines = page.locator('.tt .members-phone:visible');
+  await expect(lines.first()).toBeVisible();
+  const past = await lines.evaluateAll((els) => els.filter((el) => el.getBoundingClientRect().right > el.parentElement!.getBoundingClientRect().right + 1).map((el) => el.textContent));
+  expect(past).toEqual([]);
+});
+
 test('info boxes are one size on every page: a Home widget card, 96px high and 84px on phones', async ({ page }, info) => {
   const phone = info.project.name === 'phone';
   await devSignIn(page, { as: 'coordinator' }, '/');
@@ -90,7 +100,7 @@ test('info boxes are one size on every page: a Home widget card, 96px high and 8
       expect(await style(tile), at).toEqual(home);
       await expect(tile, at).toHaveCSS('border-radius', '12px');
       await expect(tile.locator('.stat-tile-value'), at).toHaveCSS('font-size', phone ? '22px' : '26px');
-      expect((await tile.boundingBox())!.height, at).toBe(phone ? 84 : 96);
+      expect(Math.round((await tile.boundingBox())!.height), at).toBe(phone ? 84 : 96);
       // The label and the note each keep to one line, whole.
       const cut = await tile.locator('.stat-tile-label, .stat-tile-sub').evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
       expect(cut, at).toEqual([]);
