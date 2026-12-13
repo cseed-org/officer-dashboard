@@ -75,11 +75,10 @@ func finishContext(ctx context.Context) (context.Context, context.CancelFunc) {
 }
 
 // deleteFromD1 deletes a member's rows, those in the linked tables too; live is what D1 held just
-// before (nil: nothing). With no
-// error D1 no longer has them, and the record returned is the saved one with anything newer that
-// was deleted. An ErrRejected error means D1 refused and holds every live row as before;
-// errD1Unconfirmed is everything else. answered is false when the delete may still run later,
-// even though they are gone now: another one may have done that.
+// before (nil: nothing). With no error D1 no longer has them, and the record returned is the saved
+// one with anything newer that was deleted. An ErrRejected error means D1 refused and holds every
+// live row as before; errD1Unconfirmed is everything else. answered is false when the delete may
+// still run later, even though they are gone now: another one may have done that.
 func deleteFromD1(ctx context.Context, d1 *cloudflare.Client, id string, linked []cloudflare.LinkedTable, saved cloudflare.MemberRecord, live *cloudflare.MemberRecord) (gone cloudflare.MemberRecord, answered bool, err error) {
 	deleted, err := d1.DeleteMember(ctx, id, linked...)
 	answered = err == nil || errors.Is(err, cloudflare.ErrRejected)
@@ -319,8 +318,8 @@ func undoPossible(ctx context.Context, d1 *cloudflare.Client, rec cloudflare.Mem
 }
 
 // registeredSince: D1 has another record than the saved one, so the officer has to choose between
-// them. A linked row with other values isn't a registration: D1's is the newer one. After an Undo the member can edit their own details again, so then only another join date,
-// or a changed form answer, counts.
+// them. After an Undo the member can edit their own details again, so then only another join date,
+// or a changed form answer, counts. A linked row with other values never does: D1's is the newer.
 func registeredSince(state string, lacks cloudflare.Comparison) bool {
 	if state == store.MemberRestored {
 		return lacks.JoinDiffers || lacks.Changed > 0
