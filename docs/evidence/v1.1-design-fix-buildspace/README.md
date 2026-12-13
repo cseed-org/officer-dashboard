@@ -3,7 +3,7 @@
 Dev app with made-up people, signed in as the sample coordinator. "Before" is `923cfcec` of the
 branch this one is stacked on; the only later change there to how this page looks is that table headings stay in
 view while scrolling. Computer pictures are 1440 × 900 or 1920 × 1080, phone pictures the first two
-screens at 390 CSS pixels. [overview.png](overview.png) is a drawing of what changed.
+screens at 390 CSS pixels. The programs were added for the pictures. [overview.png](overview.png) is a drawing of what changed.
 
 | View | 1440 light | 1440 dark | 390 light | 390 dark |
 | --- | --- | --- | --- | --- |
@@ -17,6 +17,8 @@ screens at 390 CSS pixels. [overview.png](overview.png) is a drawing of what cha
 | Cards, after | [light](cards-1440-light-after.png) | [dark](cards-1440-dark-after.png) | [light](cards-390-light-after.png) | [dark](cards-390-dark-after.png) |
 | Board, before | [light](board-1440-light-before.png) |  | [light](board-390-light-before.png) |  |
 | Board, after | [light](board-1440-light-after.png) | [dark](board-1440-dark-after.png) | [light](board-390-light-after.png) | [dark](board-390-dark-after.png) |
+| Programs, before | [light](programs-1440-light-before.png) |  | [light](programs-390-light-before.png) |  |
+| Programs, after | [light](programs-1440-light-after.png) | [dark](programs-1440-dark-after.png) | [light](programs-390-light-after.png) | [dark](programs-390-dark-after.png) |
 | Invites, before | [light](invites-1440-light-before.png) |  | [light](invites-390-light-before.png) |  |
 | Invites, after | [light](invites-1440-light-after.png) | [dark](invites-1440-dark-after.png) | [light](invites-390-light-after.png) | [dark](invites-390-dark-after.png) |
 | A builder, before | [light](builder-1440-light-before.png) |  | [light](builder-390-light-before.png) |  |
