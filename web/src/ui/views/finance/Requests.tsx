@@ -58,7 +58,6 @@ function StatRowFor({ pending, approved, awaiting, canApprove, loading, budget }
         : { value: 0, sub: undefined };
   return (
     <StatRow
-      compact
       label="Requests summary"
       tiles={[
         { label: 'Pending', icon: 'inbox', hue: 'amber', value: pending, sub: 'Awaiting approval', alert: pending > 0 && canApprove, loading, href: '/finance?status=pending' },

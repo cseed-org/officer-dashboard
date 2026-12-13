@@ -65,39 +65,36 @@ test('pages fill the width of a 1920 screen, and a record to read keeps its colu
   expect(Math.abs(record.x + record.width / 2 - (c.left + c.right) / 2)).toBeLessThanOrEqual(1);
 });
 
-test('StatRow tiles are styled like a Home widget card', async ({ page }, info) => {
+test('info boxes are one size on every page: a Home widget card, 96px high and 84px on phones', async ({ page }, info) => {
+  const phone = info.project.name === 'phone';
   await devSignIn(page, { as: 'coordinator' }, '/');
   await settle(page);
   const card = page.locator('[data-block].wc').first();
   await expect(card).toBeVisible();
   const style = (loc: typeof card) => loc.evaluate((el) => {
     const cs = getComputedStyle(el);
-    return { radius: cs.borderRadius, border: cs.borderTopWidth + cs.borderTopStyle + cs.borderTopColor, shadow: cs.boxShadow, padding: cs.padding, title: getComputedStyle(el.querySelector('.wc-title')!).fontSize };
+    return { border: cs.borderTopWidth + cs.borderTopStyle + cs.borderTopColor, shadow: cs.boxShadow, title: getComputedStyle(el.querySelector('.wc-title')!).fontSize };
   });
   const home = await style(card);
-  for (const path of ['/buildspace-launchpad']) {
+  for (const path of ['/buildspace-launchpad', '/events', '/design', '/finance', '/finance?tab=budgets', '/finance?tab=reports', '/finance?tab=periods', '/members', '/analytics']) {
     await page.goto(path);
     await settle(page);
-    const tiles = page.locator('[data-stat-row] .stat-tile');
-    expect(await tiles.count()).toBeGreaterThanOrEqual(3);
-    for (let i = 0; i < (await tiles.count()); i++) {
+    const row = page.locator('[data-stat-row]').first();
+    const tiles = row.locator('.stat-tile');
+    await expect(tiles, path).toHaveCount(4);
+    await expect(row.locator('[aria-busy="true"]'), path).toHaveCount(0);
+    expect(await row.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length), path).toBe(info.project.name === 'desktop' ? 4 : 2);
+    for (let i = 0; i < 4; i++) {
       const tile = tiles.nth(i);
-      await expect(tile.locator('.wc-chip svg')).toBeVisible();
-      expect(await style(tile), `${path} tile ${i}`).toEqual(home);
-    }
-  }
-  // Tidy pages use the compact row: the same card with 12px corners, 56px or so high, and no chip on phones.
-  for (const path of ['/events', '/design', '/finance', '/finance?tab=budgets', '/finance?tab=reports', '/finance?tab=periods']) {
-    await page.goto(path);
-    await settle(page);
-    const compact = page.locator('[data-stat-row].stat-tiles--compact .stat-tile');
-    expect(await compact.count(), path).toBeGreaterThanOrEqual(4);
-    for (let i = 0; i < (await compact.count()); i++) {
-      const tile = compact.nth(i);
-      const { padding: _, ...look } = await style(tile);
-      expect(look, `${path} tile ${i}`).toEqual({ border: home.border, shadow: home.shadow, title: home.title, radius: '12px' });
-      expect((await tile.boundingBox())!.height, `${path} tile ${i}`).toBeLessThanOrEqual(60);
-      await (info.project.name === 'phone' ? expect(tile.locator('.wc-chip')).toBeHidden() : expect(tile.locator('.wc-chip svg')).toBeVisible());
+      const at = `${path} tile ${i}`;
+      expect(await style(tile), at).toEqual(home);
+      await expect(tile, at).toHaveCSS('border-radius', '12px');
+      await expect(tile.locator('.stat-tile-value'), at).toHaveCSS('font-size', phone ? '22px' : '26px');
+      expect((await tile.boundingBox())!.height, at).toBe(phone ? 84 : 96);
+      // The label and the note each keep to one line, whole.
+      const cut = await tile.locator('.stat-tile-label, .stat-tile-sub').evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
+      expect(cut, at).toEqual([]);
+      await (phone ? expect(tile.locator('.wc-chip')).toBeHidden() : expect(tile.locator('.wc-chip svg')).toBeVisible());
     }
   }
 });

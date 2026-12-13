@@ -77,7 +77,7 @@ test('attendance: the figures, and the people behind a column', async ({ page },
   await devLoginSkipTour(page, 'officer');
   await page.goto('/analytics?months=12');
   await expect(tile(page, 'active-people')).toContainText('142');
-  await expect(tile(page, 'active-people')).toContainText('96 members · 46 attendees');
+  await expect(tile(page, 'active-people')).toContainText('96 members, 46 others');
   // Four people came last term: too few for a percentage, so the count shows.
   await expect(tile(page, 'came-back')).toContainText('2 of 4');
   await expect(tile(page, 'show-up-rate')).toContainText('66%');

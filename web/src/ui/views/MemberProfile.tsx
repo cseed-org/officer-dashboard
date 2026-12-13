@@ -189,7 +189,6 @@ function Profile({ me, p, titleRef, menu, onUndone, onFailed }: {
         </div>
       </header>
       <StatRow
-        compact
         label="Attendance"
         tiles={[
           { label: "RSVP'd", value: rsvp, sub: soon('rsvp') },

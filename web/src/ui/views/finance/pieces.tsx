@@ -142,7 +142,6 @@ export function BudgetFigures({ state }: { state: Loadable<FinanceSummaryRespons
   const loading = !t;
   return (
     <StatRow
-      compact
       label="Budget summary"
       tiles={[
         { label: 'Budget', icon: 'ledger', hue: 'blue', value: dollars(t?.budgetCents ?? 0), sub: d ? `FY${d.fiscalYear}, all year` : undefined, loading },

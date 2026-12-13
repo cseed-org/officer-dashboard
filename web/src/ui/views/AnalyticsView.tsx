@@ -50,7 +50,7 @@ export default function AnalyticsView({ me }: { me: CurrentUser }) {
   return (
     <div class="tidy ana" data-analytics={part}>
       {slot ? createPortal(controls, slot) : controls}
-      <StatRow compact label="Summary" tiles={tiles(search, a, g, e, { a: attendance.status, g: growth.status, e: events.status })} />
+      <StatRow label="Summary" tiles={tiles(search, a, g, e, { a: attendance.status, g: growth.status, e: events.status })} />
       <Tabs
         label="Analytics"
         idPrefix="ana"
@@ -113,7 +113,7 @@ function tiles(search: URLSearchParams, a: AnalyticsAttendanceResponse | null, g
   return [
     {
       label: 'Active people', icon: 'users', hue: 'blue', loading: s.a === 'loading',
-      ...(a ? { value: active || '–', sub: active ? `${plural(a.active.members, 'member')} · ${plural(a.active.attendees, 'attendee')}` : 'no check-ins in the period', href: active ? listHref(search, { list: 'active' }) : undefined } : failed(s.a)),
+      ...(a ? { value: active || '–', sub: active ? `${plural(a.active.members, 'member')}, ${plural(a.active.attendees, 'other')}` : 'no check-ins in the period', href: active ? listHref(search, { list: 'active' }) : undefined } : failed(s.a)),
     },
     {
       label: 'Came back', icon: 'repeat', hue: 'teal', loading: s.a === 'loading',

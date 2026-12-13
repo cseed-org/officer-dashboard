@@ -63,7 +63,6 @@ export function Periods({ fiscalYear }: { fiscalYear: number }) {
     <div class="tidy">
       {state.status !== 'error' && (
         <StatRow
-          compact
           label="Fiscal periods summary"
           tiles={[
             { label: 'This month', icon: 'calendar', hue: 'blue', value: now?.name.split(' ')[0] ?? '—', plain: true, sub: now ? `${now.name}, ${now.status}` : 'No period yet', alert: !!now && now.status !== 'open', loading },

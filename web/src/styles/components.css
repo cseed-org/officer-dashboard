@@ -674,24 +674,30 @@ td.people-who-cell {min-width:0;}
 .due-edit .input {width:auto;min-width:0;max-width:100%;}
 .due-edit .field-error {flex-basis:100%;}
 
-/* ───────────── StatRow: summary tiles at the top of list pages (same look as the Home stat widgets) ───────────── */
-/* Stat tiles are Home widget cards (.wc, widget.css): only the grid and the figure live here. */
-.stat-tiles {display:grid;grid-template-columns:repeat(auto-fit, minmax(170px, 1fr));gap:var(--gap);}
-.stat-tile {flex:none;justify-content:flex-start;color:var(--text);text-decoration:none;}
-a.stat-tile[data-pressed="true"] {border-color:var(--text);}
-.stat-tile-body {display:flex;flex-direction:column;gap:6px;min-width:0;}
-.stat-tile .stat-tile-label {color:var(--text);white-space:normal;text-overflow:clip;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow-wrap:anywhere;}
-/* Where tiles are narrow a title can wrap, so every row reserves two lines to keep the figures level. */
-@media (max-width:767px), (min-width:1100px) and (max-width:1279px) {.stat-tile .stat-tile-label {min-height:2.4em;display:-webkit-box;}}
-/* Four tiles are 4-across or 2x2, three are 3-across (the last spans a phone row), never 3 + 1. */
-.stat-tiles[data-count="4"] {grid-template-columns:repeat(2, minmax(0, 1fr));}
-@media (min-width:1100px) {.stat-tiles[data-count="4"] {grid-template-columns:repeat(4, minmax(0, 1fr));}}
+/* ───────────── StatRow: the info boxes at the top of a page ───────────── */
+/* One size on every page: a Home widget card (.wc, widget.css) 96px high, 84px on phones. A
+   member's profile and the event pop-up have a smaller one (tidy.css). */
+.stat-tiles {display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:16px;}
 .stat-tiles[data-count="3"] {grid-template-columns:repeat(3, minmax(0, 1fr));}
-.stat-tile-value {font-size:2rem;line-height:1.05;font-weight:500;letter-spacing:-.04em;font-variant-numeric:tabular-nums;}
+@media (min-width:1100px) {.stat-tiles[data-count="4"] {grid-template-columns:repeat(4, minmax(0, 1fr));}}
+.stat-tiles .stat-tile {gap:4px;min-height:96px;padding:12px 14px;border-radius:var(--radius-card);color:var(--text);text-decoration:none;}
+a.stat-tile[data-pressed="true"] {border-color:var(--text);}
+.stat-tiles .wc-head {height:22px;}
+.stat-tiles .wc-chip {width:22px;height:22px;}
+.stat-tile-body {display:grid;gap:2px;min-width:0;}
+.stat-tile-value {font-size:26px;line-height:26px;font-weight:500;letter-spacing:-.03em;font-variant-numeric:tabular-nums;}
 .stat-tile-value--alert {color:var(--negative);}
-.stat-tile-sub {font-size:12px;line-height:1.4;color:var(--muted);overflow-wrap:anywhere;}
-@media (max-width:599px) {.stat-tiles .stat-tile {padding:14px;}}
-@media (max-width:767px) {.stat-tiles, .stat-tiles[data-count="3"] {grid-template-columns:repeat(2, minmax(0, 1fr));} .stat-tiles[data-count="3"] .stat-tile:last-child {grid-column:span 2;} .stat-tile-value {font-size:1.5rem;}}
+.stat-tile-sub {font-size:12px;line-height:16px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.stat-tiles .skel--kpi {width:48px;height:22px;margin:2px 0;}
+@media (max-width:767px) {
+  .stat-tiles {gap:8px;}
+  .stat-tiles[data-count="3"] {grid-template-columns:repeat(2, minmax(0, 1fr));}
+  .stat-tiles[data-count="3"] .stat-tile:last-child {grid-column:span 2;}
+  .stat-tiles .stat-tile {gap:2px;min-height:84px;padding:10px 12px;}
+  .stat-tiles .wc-head {height:18px;}
+  .stat-tiles .wc-chip {display:none;}
+  .stat-tile-value {font-size:22px;line-height:24px;}
+}
 
 /* V0.9 resizable sidebar (desktop + tablet). --sidebar is set inline on <html> by the PREPAINT
    script / lib/sidebar.ts; data-sidebar="rail" is icons only, "wide" shows labels at that width. */

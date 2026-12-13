@@ -169,6 +169,27 @@ test('Members commits connection notices with the initial directory', async ({ p
   await settle(page);
 });
 
+test('Members keeps room for its figures while they load', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/analytics/*', async route => {
+    const response = await route.fetch();
+    await gate;
+    await route.fulfill({ response });
+  });
+  await page.goto('/members');
+  const directory = page.getByRole('region', { name: 'Member directory' });
+  const figures = page.locator('[data-stat-row]');
+  await expect(directory).toBeVisible();
+  await expect(figures.locator('[aria-busy="true"]')).toHaveCount(3);
+  const top = () => directory.evaluate((el) => (el as HTMLElement).offsetTop);
+  const first = await top();
+  release();
+  await expect(figures.locator('[aria-busy="true"]')).toHaveCount(0);
+  expect(await top()).toBe(first);
+});
+
 /** Record whether the Home grid ever carried `.is-entering`, and any count-up text frames. */
 async function watchEntrance(page: import('@playwright/test').Page) {
   await page.addInitScript(() => {

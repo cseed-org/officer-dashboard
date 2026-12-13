@@ -8,13 +8,16 @@ import { DataTable, type Column } from "../components/kit";
 import { Toolbar, ToolbarSearch, ToolbarSelect } from "../components/Toolbar";
 import { api, endpointUrl, fieldErrors } from "../../lib/api/client";
 import type { BodyOf, ResponseOf } from "../../lib/api/client";
+import { useApi } from "../../lib/api/useApi";
 import type { CurrentUser, Member } from "../../lib/contracts";
 import { navigate, useSearch } from "../../lib/nav";
 import { recordAt } from "../../lib/records";
 import { href } from "../../lib/routes";
 import { ErrorState, Loading } from "../components/states";
+import { StatRow } from "../components/StatRow";
 import { RowMenu } from "../components/people";
 import { ConfirmDialog, PastRemovals, removalLine, RemovalFacts, useMemberAdmin } from "../views/MemberAdmin";
+import { listHref, termLabel, termOf } from "../views/analytics/lists";
 import { MemberProfile } from "../views/MemberProfile";
 import { OfficerSummaryDrawer } from "../views/OfficerSummary";
 import { NeedsReview } from "../components/PeopleReviews";
@@ -96,6 +99,34 @@ interface MemberEdit {
   note: string;
 }
 const changedFields = (draft: Member, member: Member) => fields.filter(([key]) => (draft[key] || null) !== (member[key] || null));
+
+/** The four figures above the list: the club's, whatever the list is filtered to. Each counts by itself, so one that fails leaves the others. */
+function Figures({ officers, version }: { officers: number | null; version: number }) {
+  const today = todayPacific();
+  const { key, from } = termOf(today);
+  const growth = useApi("analyticsGrowth", { query: { months: 1 } });
+  const joined = useApi("analyticsPeople", { query: { list: "joined", from, to: today, limit: 1 } });
+  const attendance = useApi("analyticsAttendance", { query: { months: 1 } });
+  // After a sync, a removal or an undo.
+  useEffect(() => {
+    if (version) for (const s of [growth, joined, attendance]) s.reload();
+  }, [version]);
+  const term = termLabel(key);
+  const tile = (state: { status: string }, value: number | undefined, sub: string, to?: string) =>
+    state.status === "loading" ? { value: "", loading: true } : value === undefined ? { value: "–", sub: "couldn't load" } : { value, sub, href: value ? to : undefined };
+  const list = (params: Parameters<typeof listHref>[1]) => listHref(new URLSearchParams(), params);
+  return (
+    <StatRow
+      label="Members summary"
+      tiles={[
+        { label: "Members", icon: "users", hue: "blue", ...tile(growth, growth.data?.members, "in the club today") },
+        { label: "New this term", icon: "user", hue: "violet", ...tile(joined, joined.data?.total, `joined in ${term}`, list({ list: "joined", from, to: today })) },
+        { label: "Active this term", icon: "check", hue: "green", ...tile(attendance, attendance.data?.terms.find((t) => t.term === key)?.members ?? (attendance.data && 0), "came to an event", list({ list: "active", in: key, kind: "member" })) },
+        { label: "Officers", icon: "badge", hue: "amber", ...(officers === null ? { value: "–", sub: "couldn't load" } : { value: officers, sub: "on the board now", href: "/officers" }) },
+      ]}
+    />
+  );
+}
 
 function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser; list: ListState; onList: (l: ListState) => void; managing: string | null; onManaged: () => void }) {
   const canEditMembers = can(me, 'edit_officers');
@@ -323,6 +354,7 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
         </div>
       </header>
       <div class="members-page tidy tidy-people">
+      <Figures officers={data ? data.officers.length : null} version={tick} />
       {status && (
         <p role="status" class="notice members-notice">
           {status}

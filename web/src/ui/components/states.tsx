@@ -10,11 +10,12 @@ export function Loading({ label = 'Loading', rows = 4, tiles = 0 }: { label?: st
     <div class="state state--loading" aria-busy="true" role="status" data-state="loading">
       <span class="visually-hidden">{label}…</span>
       {tiles > 0 && (
-        <div class="kpis">
+        // StatRow's own boxes, so the figures land where the skeleton was.
+        <div class="stat-tiles" data-count={tiles}>
           {Array.from({ length: tiles }, (_, i) => (
-            <div class="kpi" key={i}>
-              <span class="skel skel--label" />
-              <span class="skel skel--kpi" />
+            <div class="wc wc--nolink stat-tile" key={i}>
+              <div class="wc-head"><span class="wc-chip skel" /><span class="skel skel--label stat-tile-label" /></div>
+              <div class="stat-tile-body"><span class="skel skel--kpi" /></div>
             </div>
           ))}
         </div>

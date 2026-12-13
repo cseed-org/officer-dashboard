@@ -8,13 +8,6 @@
 .finance-page > .tabs .tab {min-height:36px;font-size:13px;}
 .finance-page .tab-panel {gap:16px;}
 
-/* Four tiles of dollars beside the open sidebar: the label needs the chip's room. */
-@media (min-width:1000px) and (max-width:1280px) {
-  .finance-page .stat-tiles--compact .stat-tile {grid-template-columns:0 minmax(0,1fr) auto;column-gap:0;}
-  .finance-page .stat-tiles--compact .wc-chip {display:none;}
-  .finance-page .stat-tiles--compact .stat-tile-value {font-size:20px;}
-}
-
 /* Toolbar */
 .finance-page .tools .tools-pick {width:auto;max-width:260px;appearance:none;padding:0 28px 0 10px;text-overflow:ellipsis;background-image:linear-gradient(45deg, transparent 43%, var(--muted) 43% 60%, transparent 60%), linear-gradient(-45deg, transparent 43%, var(--muted) 43% 60%, transparent 60%);background-position:right 14px center, right 9px center;background-size:5px 5px;background-repeat:no-repeat;}
 .finance-page .tools .tools-pick[data-filter-set] {border-color:var(--text);font-weight:500;}

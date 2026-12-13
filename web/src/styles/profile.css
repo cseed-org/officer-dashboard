@@ -13,11 +13,12 @@
 .profile-actions .btn {display:inline-flex;align-items:center;gap:6px;min-height:32px;}
 
 /* The four figures: the number under its label, with "11 of 14" beside it. */
-.profile .stat-tiles--compact .stat-tile {grid-template-columns:auto minmax(0,1fr);gap:2px 8px;align-items:baseline;}
-.profile .stat-tiles--compact .wc-chip {display:none;}
-.profile .stat-tiles--compact .stat-tile .stat-tile-label {grid-column:1 / -1;grid-row:1;}
-.profile .stat-tiles--compact :is(.stat-tile-value,.skel--kpi) {grid-column:1;grid-row:2;font-size:22px;line-height:26px;}
-.profile .stat-tiles--compact .stat-tile-sub {grid-column:2;grid-row:2;}
+.profile .stat-tiles {gap:12px;}
+.profile .stat-tiles .stat-tile {grid-template-columns:auto minmax(0,1fr);gap:2px 8px;align-items:baseline;padding:10px 14px;}
+.profile .stat-tiles .wc-chip {display:none;}
+.profile .stat-tiles .stat-tile-label {grid-column:1 / -1;grid-row:1;}
+.profile .stat-tiles :is(.stat-tile-value,.skel--kpi) {grid-column:1;grid-row:2;font-size:22px;line-height:26px;}
+.profile .stat-tiles .stat-tile-sub {grid-column:2;grid-row:2;}
 
 .profile-timeline-head {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;}
 .profile-timeline-head h2 {font-size:16px;}
@@ -49,7 +50,8 @@
   .profile-actions {grid-column:1 / -1;}
   .profile-actions .btn {min-height:40px;}
   .profile-actions .row-menu-btn {width:40px;height:40px;border:1px solid var(--line);}
-  .profile .stat-tiles--compact {grid-template-columns:repeat(2,minmax(0,1fr));}
+  .profile .stat-tiles {gap:8px;}
+  .profile .stat-tiles .stat-tile {padding:9px 12px;}
   .profile-timeline .segmented {display:flex;width:100%;}
   .profile-timeline .segment {flex:1;min-height:36px;padding:0 6px;}
   .profile-timeline li {grid-template-columns:minmax(0,1fr) auto;}
