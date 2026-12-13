@@ -19,7 +19,8 @@
    (it needs 1000px), and under them until then. */
 .officers-split-wrap {container-type:inline-size;min-width:0;}
 .officers-split {display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:16px;}
-@container (min-width:1400px) {.officers-split {grid-template-columns:minmax(0,1fr) minmax(300px,380px);}}
+@container (min-width:1400px) {.officers-split {grid-template-columns:minmax(0,1fr) 380px;}}
+@container (min-width:1860px) {.officers-split {grid-template-columns:minmax(0,1fr) 480px;}}
 .support-head {display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:53px;padding:0 12px;border-bottom:1px solid var(--line);font-size:13px;}
 .support-head h2 {margin:0;font-size:13px;font-weight:600;}
 .support-head .tab-count {font-weight:400;}

@@ -122,7 +122,7 @@ export interface Column<T> {
   hideOnTablet?: boolean;
   /** Plain-text label for the phone card (defaults to label when it is a string). */
   cardLabel?: string;
-  /** Compact tables: the column's share of the width (`27%`, `96px`). */
+  /** Compact tables: the column's share of the width (`27%`), or its width (`96px`). */
   width?: string;
   /** Compact tables: the full text, for a cell that may be cut short. */
   title?: (row: T) => string | undefined;
@@ -133,8 +133,37 @@ export interface Column<T> {
   sortDirection?: 'ascending' | 'descending' | 'none';
 }
 
-/** A column's share of the table, and what it is at most on a wide screen (tidy.css, .tt th). A share there is in `cqi`, as a share in % can't be capped in a fixed table. */
-const colWidth = (w?: string) => ({ ...(w && { '--w': w }), '--w-wide': !w ? 'var(--col-max)' : w.endsWith('%') ? `min(${parseFloat(w)}cqi, var(--col-max))` : w });
+/** The widest a compact table's column gets, and the width of table its shares are written for (a 1440 screen). */
+const COL_MAX = 480;
+const COL_REF = 1112;
+
+/**
+ * The widths of a compact table's columns, as CSS that always adds up to the table. Columns in px keep
+ * them; the rest share what is left by weight, each up to COL_MAX, and what one can't take goes to the
+ * others. `--room` is the width per unit of weight: the largest of "the k heaviest are full, the others
+ * share the rest". There is one for each set of columns `hideUnder` leaves (tidy.css picks it).
+ */
+function columnWidths<T>(columns: Column<T>[]) {
+  const px = (c: Column<T>) => (c.width?.endsWith('px') ? parseFloat(c.width) : 0);
+  const sum = (ns: number[]) => ns.reduce((a, b) => a + b, 0);
+  const share = (c: Column<T>) => (c.width?.endsWith('%') ? (parseFloat(c.width) / 100) * COL_REF : 0);
+  const open = columns.filter((c) => !c.width).length;
+  const rest = Math.max(COL_REF - sum(columns.map(px)) - sum(columns.map(share)), 80 * open) / (open || 1);
+  const weight = (c: Column<T>) => Math.round(px(c) ? 0 : share(c) || rest);
+  const room = (shown: Column<T>[]) => {
+    const fixed = sum(shown.map(px)) + 1; // a pixel to spare for rounding
+    const weights = shown.map(weight).filter(Boolean).sort((a, b) => b - a);
+    return `max(${weights.map((_, k) => `(100cqi - ${fixed + k * COL_MAX}px) / ${sum(weights.slice(k))}`).join(', ') || '0px'})`;
+  };
+  const under = (n: number) => room(columns.filter((c) => !c.hideUnder || c.hideUnder < n));
+  return {
+    table: {
+      '--room-all': room(columns), '--room-1000': under(1000), '--room-760': under(760), '--room-620': under(620),
+      maxWidth: `${sum(columns.map(px)) + columns.filter(weight).length * COL_MAX}px`,
+    },
+    column: (c: Column<T>) => ({ width: px(c) ? c.width : `min(${COL_MAX}px, ${weight(c)} * var(--room))` }),
+  };
+}
 
 /**
  * Hairline table on tablet/desktop; under 640px each row becomes a stacked card where
@@ -184,6 +213,7 @@ export function DataTable<T>({
 }) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   if (compact) {
+    const widths = columnWidths(columns);
     const cell = (c: Column<T>) =>
       [c.num ? 'num' : '', c.hideUnder ? `tt-under-${c.hideUnder}` : '', c.primary ? 'tt-name' : c.phone ? `tt-phone-${c.phone}` : 'tt-wide'].filter(Boolean).join(' ') || undefined;
     const renderRows = (items: T[]) => items.map((row) => (
@@ -205,12 +235,12 @@ export function DataTable<T>({
     ));
     return (
       <div class="tt-wrap">
-        <table class={`tt${compact === 'people' ? ' tt--people' : ''}${onOpen ? ' tt--opens' : ''}`}>
+        <table class={`tt${compact === 'people' ? ' tt--people' : ''}${onOpen ? ' tt--opens' : ''}`} style={widths.table}>
           {caption && <caption class="visually-hidden">{caption}</caption>}
           <thead>
             <tr>
               {columns.map((c) => (
-                <th key={c.key} scope="col" aria-sort={c.sortDirection} class={cell(c)} style={colWidth(c.width)}>
+                <th key={c.key} scope="col" aria-sort={c.sortDirection} class={cell(c)} style={widths.column(c)}>
                   {c.label}
                 </th>
               ))}

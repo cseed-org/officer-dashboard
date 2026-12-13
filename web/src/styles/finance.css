@@ -37,6 +37,8 @@
 @container (max-width:1000px) {.fin-title .fin-kind {display:none;}}
 
 /* A section: its heading, a note and one action over a table. */
+/* A table of amounts stops growing, so a name stays near its figures. */
+.fin-section, .fin-wrap {max-width:1440px;}
 .fin-section {display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0;}
 .fin-head {display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:32px;padding-left:10px;}
 .fin-head .legend {gap:12px;}

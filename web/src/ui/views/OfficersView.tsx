@@ -1638,7 +1638,7 @@ export default function OfficersView({ me, section = 'directory', onInviteCount 
     </button>,
   });
   const columns: Column<Officer>[] = [
-    { key: 'name', ...sortHeader('name', 'Name'), width: '18%', primary: true, title: displayName, render: (o) => (
+    { key: 'name', ...sortHeader('name', 'Name'), width: '22%', primary: true, title: displayName, render: (o) => (
       <span class="tidy-person-name">
         <PersonCell id={o.id} name={displayName(o)} avatarUrl={o.avatarUrl} sub={officerSummary(o)} onOpen={() => person.open(o.id)} />
         {o.isOwner ? <span class="muted small">Owner</span> : o.id === me.id && <span class="muted small">You</span>}

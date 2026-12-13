@@ -65,6 +65,61 @@ test('pages fill the width of a 1920 screen, and a record to read keeps its colu
   expect(Math.abs(record.x + record.width / 2 - (c.left + c.right) / 2)).toBeLessThanOrEqual(1);
 });
 
+test('no page scrolls sideways on a wide screen, whatever the sidebar, and no column is wider than 480px', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'one browser covers the wide screens');
+  test.setTimeout(240_000);
+  await devSignIn(page, { as: 'coordinator' }, '/');
+  const WIDTHS = [1280, 1440, 1600, 1920, 1960, 2048, 2200, 2360, 2560, 2920, 3840];
+  const tables = ['/events', '/members', '/analytics?tab=events', '/officers', '/contacts', '/finance', '/finance?tab=periods', '/finance?tab=budgets', '/finance?tab=reports', '/design?view=list', '/design?view=mine'];
+  for (const path of [...tables, '/analytics', '/design', '/buildspace-launchpad']) {
+    await page.goto(path);
+    await settle(page);
+    if (tables.includes(path)) await expect(page.locator('#main :is(.tt, .fin-table):visible').first(), path).toBeVisible();
+    for (const sidebar of ['open', 'collapsed']) {
+      await page.evaluate((s) => (document.documentElement.dataset.sidebar = s), sidebar);
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: 900 });
+        const at = `${path} at ${width}, sidebar ${sidebar}`;
+        // The grid's columns may still be moving to their new width.
+        const measure = () => page.evaluate(() => {
+          const shown = [...document.querySelectorAll<HTMLElement>('#main :is(.tt, .fin-table)')].filter((t) => t.offsetWidth);
+          return {
+            scroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            past: shown.some((t) => t.getBoundingClientRect().right > t.parentElement!.getBoundingClientRect().right + 1),
+            wide: shown.filter((t) => t.matches('.tt')).some((t) => [...t.querySelectorAll('thead th')].some((th) => th.getBoundingClientRect().width > 481)),
+            amounts: shown.filter((t) => t.matches('.fin-table')).some((t) => t.offsetWidth > 1440),
+          };
+        });
+        await expect.poll(measure, at).toEqual({ scroll: 0, past: false, wide: false, amounts: false });
+      }
+    }
+  }
+});
+
+test('names in the officers and contacts lists have the room they need at every width', async ({ page }, info) => {
+  test.skip(info.project.name === 'phone', 'a phone has no columns');
+  await devSignIn(page, { as: 'coordinator' }, '/');
+  for (const path of ['/officers', '/contacts']) {
+    await page.goto(path);
+    await settle(page);
+    const names = page.locator('.tt tbody tr:not(.tt-group) td.tt-name:visible');
+    await expect(names.first()).toBeVisible();
+    const widths = await names.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
+    expect(Math.min(...widths), path).toBeGreaterThanOrEqual(info.project.name === 'tablet' ? 165 : 200);
+  }
+});
+
+test('the headings of the Buildspace roster stay at the top of the window', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'on smaller screens the table scrolls sideways in its box');
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await devSignIn(page, { as: 'coordinator' }, '/buildspace-launchpad?tab=people');
+  await settle(page);
+  const heading = page.getByRole('columnheader', { name: 'Builder / project' });
+  await expect(heading).toBeVisible();
+  await page.locator('.bs-table tbody tr').nth(8).evaluate((row) => row.scrollIntoView());
+  await expect.poll(async () => Math.round((await heading.boundingBox())!.y)).toBe(0);
+});
+
 test('an officer with many teams has them cut short with an ellipsis in Members on phones', async ({ page }, info) => {
   test.skip(info.project.name !== 'phone', 'the line under a name is for phones');
   await devSignIn(page, { as: 'coordinator' }, '/members');
