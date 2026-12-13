@@ -276,6 +276,38 @@ class UpdateTests(unittest.TestCase):
         self.poll()
         self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
 
+    def test_leftover_checkpoint_of_a_closed_update_is_removed_first(self):
+        # A failed cleanup after an earlier, committed update leaves its checkpoint behind.
+        self.checkpoint = 'stale'
+        self.poll()
+        self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
+
+    def test_interrupted_update_never_leaves_an_earlier_checkpoint_to_restore(self):
+        self.checkpoint = 'stale'
+        def power_loss(args, env=None):
+            if args[8:9] == ['stop']:
+                raise KeyboardInterrupt  # not an Exception: the script gets no chance to recover
+            return self.run_command(args, env)
+        with patch.object(update, 'run', power_loss), patch.object(update, 'notify'), patch(
+                'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW]), contextlib.chdir(
+                self.deploy), self.assertRaises(KeyboardInterrupt):
+            update.main()
+        self.assertTrue((self.deploy / 'update-recovery-required.json').exists())
+        self.assertIsNone(self.checkpoint)
+
+    def test_failed_leftover_cleanup_stops_nothing(self):
+        def command(args, env=None):
+            if args[-1] == 'cleanup':
+                raise RuntimeError('data volume is read-only')
+            return self.run_command(args, env)
+        with patch.object(update, 'run', command), patch.object(update, 'notify') as notify, patch(
+                'sys.argv', ['update', '--deploy-dir', str(self.deploy), '--image', NEW]), contextlib.chdir(
+                self.deploy), self.assertRaises(RuntimeError):
+            update.main()
+        self.assertNotIn('stop', [args[0] for args, _ in self.calls])
+        self.assertFalse((self.deploy / 'update-recovery-required.json').exists())
+        self.assertIn('before stopping the application', notify.call_args.args[0])
+
     def test_partial_stop_reconciles_previous_services(self):
         self.failure = 'partial-stop'
         with self.assertRaises(RuntimeError):
