@@ -161,6 +161,8 @@ export default function BuildspaceView({ me }: { me: CurrentUser }) {
     archived: params.get("archived") === "1" ? ("1" as const) : undefined,
   };
   const state = useApi("buildspaceList", { query });
+  // Kept here because "Show archived" reloads the list, and the toolbar with it.
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [links, setLinks] = useState<InviteLinks>({});
   const [autoAssign, setAutoAssign] = useState(false);
@@ -244,6 +246,7 @@ export default function BuildspaceView({ me }: { me: CurrentUser }) {
             </Empty>
           ) : (
             <BuildspaceContent
+              filtersFold={{ open: filtersOpen, set: setFiltersOpen }}
               key={b.cohortId}
               b={b}
               reload={state.reload}
@@ -274,6 +277,7 @@ function BuildspaceContent({
   readOnly,
   links,
   addLinks,
+  filtersFold,
 }: {
   b: BuildspaceData;
   reload: () => void;
@@ -285,6 +289,7 @@ function BuildspaceContent({
   readOnly: boolean;
   links: InviteLinks;
   addLinks: (l: InviteLinks) => void;
+  filtersFold: { open: boolean; set: (open: boolean) => void };
 }) {
   const qs = useSearch();
   const personDrawer = usePersonParam();
@@ -576,6 +581,7 @@ function BuildspaceContent({
       <Toolbar
         filters={{
           id: "bs-filters",
+          fold: filtersFold,
           on: [...FILTERS, "archived"].filter((k) => qs.get(k)).length,
           clear: ["q", ...FILTERS].some((k) => qs.get(k)) ? reset : undefined,
           controls: (
