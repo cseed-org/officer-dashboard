@@ -169,7 +169,9 @@ test('columns keep their proportions: the tallest fills the plot, half as many i
   await devLoginSkipTour(page, 'officer');
   await page.goto('/analytics?months=12');
   // Measured in one go: the page still moves while its other parts load.
-  const bars = await card(page, 'Active people per term').locator('.ana-col').evaluateAll((els) => els.map((e) => {
+  const columns = card(page, 'Active people per term').locator('.ana-col');
+  await expect(columns.nth(3)).toBeVisible();
+  const bars = await columns.evaluateAll((els) => els.map((e) => {
     const r = e.querySelector('.ana-col-bar')!.getBoundingClientRect();
     return { height: r.height, bottom: r.bottom, parts: [...e.querySelectorAll('.ana-col-bar > span')].map((p) => p.getBoundingClientRect().height) };
   }));

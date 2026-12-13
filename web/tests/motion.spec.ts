@@ -164,7 +164,9 @@ test('Members commits connection notices with the initial directory', async ({ p
   const boxes = page.getByRole('region', { name: 'Members summary' });
   await expect(boxes.locator('.stat-tile')).toHaveCount(4);
   await expect(boxes.locator('[aria-busy="true"]')).toHaveCount(1);
-  const before = await boxes.boundingBox();
+  // To the pixel: the page's entrance may still be ending.
+  const place = async () => Object.values((await boxes.boundingBox())!).map(Math.round);
+  const before = await place();
   release();
   const directory = page.getByRole('region', { name: 'Member directory' });
   await expect(directory).toBeVisible();
@@ -172,7 +174,24 @@ test('Members commits connection notices with the initial directory', async ({ p
   await expect(directory.locator('[data-members-sync]')).toHaveText(/^(Not connected|Not synced yet|Synced )/);
   if (await directory.getByText('Not connected').count()) await expect(page.locator('[data-sync-notice]')).toBeVisible();
   await settle(page);
-  expect(await boxes.boundingBox()).toEqual(before);
+  expect(await place()).toEqual(before);
+});
+
+test("a member's profile doesn't start with the Members page's boxes", async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/me', async route => { await gate; await route.continue(); });
+  const waiting = page.locator('#main astro-island > .state--loading');
+  await page.goto('/members/m-unknown', { waitUntil: 'commit' });
+  await expect(waiting).toBeVisible();
+  await expect(page.locator('#main .stat-tile:visible')).toHaveCount(0);
+  expect((await waiting.boundingBox())!.width).toBeLessThanOrEqual(760);
+  // The list's own address still has them.
+  await page.goto('/members', { waitUntil: 'commit' });
+  await expect(waiting).toBeVisible();
+  await expect(page.locator('#main .stat-tile:visible')).toHaveCount(4);
+  release();
 });
 
 test('Members keeps room for its figures while they load', async ({ page }) => {

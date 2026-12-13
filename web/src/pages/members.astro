@@ -3,5 +3,7 @@ import MembersPage from '../ui/pages/MembersPage';
 import AppLayout from '../layouts/AppLayout.astro';
 ---
 <AppLayout title="Members" page="members">
+  {/* One page serves the list and every profile: a profile's address is marked before anything is drawn (members.css). */}
+  <script is:inline>if (/^\/members\/[^/]/.test(location.pathname)) document.documentElement.dataset.memberPage = '';</script>
   <MembersPage client:load />
 </AppLayout>

@@ -251,3 +251,13 @@
     grid-column: auto;
   }
 }
+
+/* A profile's address, until the sign-in check answers: a profile's column, without the list's boxes. */
+[data-member-page] astro-island > .state--loading {
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
+}
+[data-member-page] astro-island > .state--loading > .stat-tiles {
+  display: none;
+}

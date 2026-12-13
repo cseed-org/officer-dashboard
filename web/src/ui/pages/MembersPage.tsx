@@ -56,7 +56,7 @@ const stamp = (n: number) => {
 /** Synced daily: past this, the list may be out of date. */
 const STALE = 36 * 3600_000;
 export default function MembersPage() {
-  // The list and a profile both start with four boxes.
+  // The list's four boxes. A profile's address hides them (members.css).
   return <Gate label="members" tiles={4}>{(me) => <Members me={me} />}</Gate>;
 }
 const fullName = (m: Pick<Member, "first_name" | "last_name">) => `${m.first_name} ${m.last_name}`;
