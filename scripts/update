@@ -282,10 +282,17 @@ def main():
         # The previous image must include the backup client; bootstrap upgrades are manual.
         stopped = swapped = checkpoint = candidate_owned = False
         # The recovery marker, completed with the maintenance image below. The checkpoint records
-        # the same ID, so recovery can tell that the two belong together. Phase "original-ready" means the live database is the original
-        # one and the previous app may be writing to it: nothing may be restored after that.
-        transaction = {'previous': previous, 'candidate': candidate, 'transaction': secrets.token_hex(16), 'phase': 'started'}
+        # the same ID, so recovery can tell that the two belong together. Each phase is on disk
+        # before what it allows:
+        #   started            the candidate has not opened the live database
+        #   candidate-started  it may have changed it, so a missing checkpoint is a failure
+        #   rolling-back       the original must be put back, whatever prod-image.env says
+        #   original-ready     it is back and the previous app may write: never restore again
+        transaction = {'previous': previous, 'candidate': candidate, 'transaction': secrets.token_hex(16)}
         owner = '--transaction=' + transaction['transaction']
+        def enter(phase):
+            transaction['phase'] = phase
+            persist(marker, json.dumps(transaction) + '\n')
         snapshot = ''
         candidate_version = 'unknown version'
         print(f'Production update from {previous} to {candidate}', file=sys.stderr)
@@ -306,8 +313,8 @@ def main():
             maintenance = transaction['maintenance'] = maintenance_image(previous, candidate)
             # No marker means the last update is closed, so any checkpoint still in the data volume
             # is a leftover. Remove it first: one found beside the marker is then always this update's.
-            backup_tool('cleanup', image=maintenance)
-            persist(marker, json.dumps(transaction) + '\n')
+            backup_tool('cleanup', '--leftover', image=maintenance)
+            enter('started')
             stopped = True  # stop can partially succeed before reporting failure
             compose('stop', 'dashboard', 'backup')
             snapshot = backup_tool('backup')
@@ -320,6 +327,7 @@ def main():
             except Exception:
                 candidate_owned = True
                 raise
+            enter('candidate-started')
             swapped = True  # app startup can migrate even when compose up fails
             try:
                 compose('up', '-d', '--no-deps', 'dashboard', image=candidate)
@@ -334,7 +342,7 @@ def main():
             try:
                 clear_transaction(marker)
                 rejected.unlink(missing_ok=True)
-                backup_tool('cleanup', image=maintenance)
+                backup_tool('cleanup', owner, image=maintenance)
             except Exception:
                 notify('Production is healthy; temporary update file cleanup needs attention.', settings, 'host.update.cleanup')
             notify('Production update succeeded: ' + candidate_version, settings, 'host.update.success')
@@ -343,13 +351,14 @@ def main():
                 try:
                     compose('stop', 'dashboard', 'backup', image=candidate)
                     if checkpoint and swapped:
+                        enter('rolling-back')
                         backup_tool('rollback', owner, image=maintenance)
-                    persist(marker, json.dumps(dict(transaction, phase='original-ready')) + '\n')
+                    enter('original-ready')
                     if not swapped:
                         # The candidate never opened the live database, so its checkpoint has no
                         # use left. The cleanup below reports a failure; do not delay the restart.
                         try:
-                            backup_tool('cleanup', image=maintenance)
+                            backup_tool('cleanup', owner, image=maintenance)
                         except Exception:
                             pass
                     compose('up', '-d', '--no-deps', 'dashboard', 'backup')
@@ -357,7 +366,7 @@ def main():
                     persist(state, 'DASHBOARD_IMAGE=' + previous + '\n')
                     if candidate_owned:
                         persist(rejected, candidate + '\n')
-                    backup_tool('cleanup', image=maintenance)
+                    backup_tool('cleanup', owner, image=maintenance)
                     clear_transaction(marker)
                     database = 'Pre-update database restored.' if checkpoint and swapped else 'Original database retained.'
                     snapshot_note = f' Snapshot: {snapshot}.' if re.fullmatch(r'[a-f0-9]{32}', snapshot) else ''

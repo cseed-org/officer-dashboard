@@ -462,6 +462,42 @@ func readCheckpointRecord() (*checkpointRecord, error) {
 	return record, nil
 }
 
+// cleanupCheckpoint removes the checkpoint of the named update, or with leftover that of any
+// earlier one; scripts/update uses leftover only while no update is open. Without either it
+// leaves a recorded update's checkpoint alone. It removes only what was there when it was
+// started: a checkpoint published while it waited for the lock belongs to a newer command.
+func cleanupCheckpoint(args []string) error {
+	leftover := len(args) == 1 && args[0] == "--leftover"
+	transaction := ""
+	if !leftover {
+		var err error
+		if transaction, err = transactionOption(args); err != nil {
+			return err
+		}
+	}
+	// An unreadable record can still be removed, but it names no update.
+	current := func() checkpointRecord {
+		if record, err := readCheckpointRecord(); err == nil && record != nil {
+			return *record
+		}
+		return checkpointRecord{}
+	}
+	before := current()
+	return locked(func() error {
+		record := current()
+		if record.Transaction != before.Transaction || record.SHA256 != before.SHA256 {
+			return diagnostic("a newer checkpoint was saved while cleanup waited; nothing was removed")
+		}
+		if !leftover && record.Transaction != "" && record.Transaction != transaction {
+			return diagnostic("the checkpoint belongs to an update; pass --transaction with the ID in update-recovery-required.json; nothing was removed")
+		}
+		if err := removeDatabase(filepath.Join(filepath.Dir(dbPath()), ".migration-check.db")); err != nil {
+			return err
+		}
+		return removeCheckpoint()
+	})
+}
+
 // transactionOption reads the optional --transaction ID that scripts/update keeps in its
 // recovery marker.
 func transactionOption(args []string) (string, error) {
@@ -1366,12 +1402,7 @@ func run(args []string) error {
 		}
 		return locked(func() error { return restoreCheckpoint(transaction) })
 	case "cleanup":
-		return locked(func() error {
-			if err := removeDatabase(filepath.Join(filepath.Dir(dbPath()), ".migration-check.db")); err != nil {
-				return err
-			}
-			return removeCheckpoint()
-		})
+		return cleanupCheckpoint(args[1:])
 	}
 	return diagnostic("unknown backup command")
 }
