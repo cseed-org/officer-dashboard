@@ -72,7 +72,7 @@ test('no page scrolls sideways on a wide screen, whatever the sidebar, and no co
   const WIDTHS = [1280, 1440, 1600, 1920, 1960, 2048, 2200, 2360, 2560, 2920, 3840];
   const tables = ['/events', '/members', '/analytics?tab=events', '/officers', '/contacts', '/finance', '/finance?tab=periods', '/finance?tab=budgets', '/finance?tab=reports', '/design?view=list', '/design?view=mine',
     '/buildspace-launchpad', '/buildspace-launchpad?tab=projects', '/buildspace-launchpad?tab=mentors', '/buildspace-launchpad?tab=invites'];
-  for (const path of [...tables, '/analytics', '/design', '/buildspace-launchpad?view=cards', '/buildspace-launchpad?tab=projects&view=board']) {
+  for (const path of [...tables, '/analytics', '/design', '/buildspace-launchpad?view=cards', '/buildspace-launchpad?tab=projects&view=cards', '/buildspace-launchpad?tab=projects&view=board', '/buildspace-launchpad?tab=programs']) {
     await page.goto(path);
     await settle(page);
     if (tables.includes(path)) await expect(page.locator('#main :is(.tt, .fin-table):visible').first(), path).toBeVisible();

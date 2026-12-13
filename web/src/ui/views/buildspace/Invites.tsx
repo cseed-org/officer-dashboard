@@ -112,15 +112,16 @@ export function InvitesPanel({
   const nameOf = (a: LaunchpadAccount) => a.name || person(a.personId)?.name || a.email;
   /** How the invite went out and when it ends, in one line. */
   const inviteText = (a: LaunchpadAccount) =>
-    a.inviteError
-      ? `Email failed: ${a.inviteError}`
-      : [
-          a.inviteSentAt ? `Emailed ${msDate(a.inviteSentAt)}` : a.status === "invited" ? "Link only" : "",
-          a.status === "invited" && a.inviteExpiresAt ? `${a.inviteExpired ? "expired" : "expires"} ${msDate(a.inviteExpiresAt)}` : "",
-        ]
-          .filter(Boolean)
-          .join(", ");
+    [
+      a.inviteError ? `Email failed: ${a.inviteError}` : a.inviteSentAt ? `Emailed ${msDate(a.inviteSentAt)}` : a.status === "invited" ? "Link only" : "",
+      a.status === "invited" && a.inviteExpiresAt ? `${a.inviteExpired ? "expired" : "expires"} ${msDate(a.inviteExpiresAt)}` : "",
+    ]
+      .filter(Boolean)
+      .join(", ");
   const joinedText = (a: LaunchpadAccount) => (a.acceptedAt ? [msDate(a.acceptedAt), a.lastLoginAt && `last seen ${msDate(a.lastLoginAt)}`].filter(Boolean).join(", ") : "");
+  /** Phones have no columns for these, and an invite opens nothing, so the row says them all. */
+  const phoneText = (a: LaunchpadAccount) =>
+    [inviteText(a), a.acceptedAt && `Joined ${joinedText(a)}`, person(a.personId)?.designation ?? (a.status === "active" && "Setting up")].filter(Boolean).join(" · ");
   const dash = <span class="muted">—</span>;
   const columns: Column<LaunchpadAccount>[] = [
     {
@@ -203,7 +204,7 @@ export function InvitesPanel({
         <Empty title="No matches">Try a different search.</Empty>
       ) : (
         <div data-invites-table>
-          <DataTable compact="people" caption="Builder invites" rows={rows} columns={columns} rowKey={(a) => a.id} rowData={(a) => ({ "data-account": a.id, "data-status": a.status })} />
+          <DataTable compact="people" caption="Builder invites" rows={rows} columns={columns} rowKey={(a) => a.id} phoneLine={(a) => <span class={a.inviteError ? "tt-warn" : undefined}>{phoneText(a)}</span>} rowData={(a) => ({ "data-account": a.id, "data-status": a.status })} />
         </div>
       )}
       <p class="list-foot">

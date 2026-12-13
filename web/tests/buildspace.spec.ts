@@ -211,7 +211,7 @@ test('the coordinator sets the due day and an officer without the permission can
   const next = (original.schedule.current.dueWeekday + 3) % 7;
   const names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   await page.getByLabel('Due day').selectOption(String(next));
-  await page.getByLabel('Due time · optional').fill('18:00');
+  await page.getByLabel('Due time').fill('18:00');
   await page.getByRole('button', { name: 'Save schedule' }).click();
   await expect(page.getByText('Check-in schedule saved.')).toBeVisible();
   // The current week keeps its deadline; the change is pending (checked in the panel below).
@@ -222,7 +222,7 @@ test('the coordinator sets the due day and an officer without the permission can
   await expect(panel.locator('.bs-schedule-pending')).toContainText(`${names[next]}s, 6:00 PM`);
   // Choosing the current setting again cancels the pending change.
   await page.getByLabel('Due day').selectOption(String(original.schedule.current.dueWeekday));
-  await page.getByLabel('Due time · optional').fill(original.schedule.current.dueTime ?? '');
+  await page.getByLabel('Due time').fill(original.schedule.current.dueTime ?? '');
   await page.getByRole('button', { name: 'Save schedule' }).click();
   await expect.poll(() => page.request.get('/api/buildspace-launchpad').then((r) => r.json()).then((b) => b.schedule.pending)).toBeNull();
   expect(errors).toEqual([]);
@@ -589,4 +589,19 @@ test('a mentor opens in the centred pop-up, from the table and from a link', asy
   await page.keyboard.press('Escape');
   await expect(page).not.toHaveURL(/contact=/);
   await expect(page.locator('dialog[open]')).toHaveCount(0);
+});
+
+test('an invite says how it went out, when it ends and why it failed, on phones too', async ({ page }) => {
+  await page.route(/\/api\/buildspace-launchpad(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const [failed, sent] = body.accounts;
+    Object.assign(failed, { status: 'invited', inviteSentAt: null, inviteError: 'The mailbox is full', acceptedAt: null });
+    Object.assign(sent, { status: 'invited', inviteSentAt: null, inviteError: null, acceptedAt: null, inviteExpired: false, inviteExpiresAt: Date.UTC(2030, 4, 6, 19) });
+    await route.fulfill({ response, json: body });
+  });
+  await devLogin(page, 'coordinator');
+  await open(page, '/buildspace-launchpad?tab=invites');
+  await expect(page.getByText('Email failed: The mailbox is full').filter({ visible: true })).toHaveCount(1);
+  await expect(page.getByText(/^Link only, expires May 6/).filter({ visible: true })).toHaveCount(1);
 });

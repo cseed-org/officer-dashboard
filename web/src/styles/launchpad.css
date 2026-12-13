@@ -50,6 +50,8 @@
   /* An invite's row ends in its status, over what can be done about it. */
   .tidy-people [data-invites-table] > .tt-wrap .tt td.tt-phone-status {grid-row: 1; align-self: end;}
   [data-invites-table] .tt td.tt-phone-figure {grid-row: 2;}
+  /* Under the name, past the avatar. It wraps: an error is read whole. */
+  [data-invites-table] .tt .tt-line {padding-left: 46px; white-space: normal; overflow-wrap: anywhere;}
   .lp-cohort-bar {width: 100%;}
   .lp-cohort-select {flex: 1 1 auto;}
   .lp-cohort-select .select {width: 100%;}

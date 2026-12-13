@@ -316,7 +316,7 @@ export function BuildspaceDetail({
               </select>
             </label>
             <label>
-              Builder {kind !== "weekly" && "· optional"}
+              Builder
               <select
                 class="select"
                 aria-label="Builder"
@@ -401,7 +401,7 @@ export function BuildspaceDetail({
             {kind === "purchase" && (
               <>
                 <label>
-                  Finance request ID · optional
+                  Finance request ID
                   <input class="input" name="purchaseId" maxLength={64} />
                 </label>
                 <p class="bs-muted">
