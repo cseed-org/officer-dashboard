@@ -159,9 +159,51 @@ crash halfway through an update needs operator inspection before restarting the 
 keep the original pin and `.update-before.db`, compare the running digest, then restore
 or complete the operation. The updater takes an exclusive host lock to prevent overlap.
 
-Rehearse updates in an isolated compose project first. Approve A, then a good B, then a
-deliberately unhealthy C. B must become healthy; C must return to B with the pre-C data
-and pin intact. Never push a deliberately broken image to production's `:prod` tag.
+Never push a deliberately broken image to production's `:prod` tag. Rehearse instead.
+
+### Rehearse an update
+
+`scripts/update-rehearsal.mjs` runs this checkout's updater against real containers and
+synthetic data. It builds images A, B and a deliberately unhealthy C, pushes them to a
+throwaway registry on `127.0.0.1:5003`, and updates A to B and then B to C. B must become
+healthy; C must be rejected, with B running again and the image pin intact. CI runs it in
+the `backup-sink` job of `.github/workflows/security.yml`.
+
+Use a development machine, not the production host: the updater's container gets the Docker
+socket. You need Docker with Compose, Node 24, and ports 5003 and 8791 free. From the
+repository root, build the two images it needs:
+
+```sh
+docker build -f server/Dockerfile -t dashboard-backup-qa .
+docker build -f server/Dockerfile --target backup-test-image -t dashboard-backup-test .
+```
+
+In a second terminal, start a local backup Worker and leave it running:
+
+```sh
+cd server/deploy/backup-sink
+npm ci
+npx wrangler d1 migrations apply BACKUPS --local
+npx wrangler dev --local --ip 0.0.0.0 --port 8791 --var BACKUP_BEARER_SECRET:local-rehearsal-test-secret-32-bytes-long
+```
+
+Then run the rehearsal from the repository root. On Linux run it as root, because the
+updater's container writes root-only files that the script reads back:
+
+```sh
+sudo "$(command -v node)" scripts/update-rehearsal.mjs
+```
+
+On Docker Desktop, `node scripts/update-rehearsal.mjs` is enough. It takes a few minutes and
+ends with `rejected C is skipped on subsequent polls`. Stop the Worker with Ctrl+C.
+
+Every run has its own Compose project, `p3-rehearsal-<number>`, whatever
+`COMPOSE_PROJECT_NAME` is set to. Before it starts anything, and again before it removes
+anything, the script asks Compose which project, volumes and networks it would act on, and
+stops if any is not that run's own. If it prints `Teardown of p3-rehearsal-… did not
+finish`, check what is left with `docker compose ls -a` and
+`docker volume ls --filter name=p3-rehearsal-`, and remove only those names. The images it
+builds stay until you remove them.
 
 ## What to keep, and where
 
