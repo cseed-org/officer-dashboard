@@ -38,6 +38,8 @@ export default function TourHost() {
     loadTour().then(
       (Tour) => {
         if (mine !== turn.current) return;
+        // Something may have opened while the code loaded.
+        if (!calm()) return whenCalm(() => true, () => open(next));
         setView({ Tour });
         setMoving(false);
         setRun(next);
@@ -139,6 +141,9 @@ export default function TourHost() {
       live = false;
       ++turn.current;
       clearInterval(waiting.current);
+      // Another officer signed in, in a second tab: this tour was not theirs.
+      setRun(null);
+      setUnsaved(false);
       removeEventListener(TOUR_EVENT, replay);
       removeEventListener('pageshow', back);
     };
@@ -147,6 +152,7 @@ export default function TourHost() {
   const end = () => {
     if (!run) return;
     ++turn.current;
+    clearInterval(waiting.current);
     saveRun(null);
     setRun(null);
     const url = new URL(location.href);

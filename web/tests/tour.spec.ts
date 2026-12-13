@@ -50,11 +50,20 @@ for (const theme of THEMES) {
     for (let n = 1; n <= 6; n++) {
       await atStop(page, n);
       await expect(card(page)).toContainText(`${n} of 6`);
+      const vp = page.viewportSize()!;
+      // The hole is the control and 8px around it on all four sides, kept 4px inside the screen.
+      await expect(async () => {
+        const t = (await page.locator('.is-tour-target').boundingBox())!;
+        const hole = await tour(page).locator('[data-tour-hole]').evaluate((e) => {
+          const at = (name: string) => Number(e.getAttribute(name));
+          return { left: at('x'), top: at('y'), right: at('x') + at('width'), bottom: at('y') + at('height') };
+        });
+        const around = { left: Math.max(4, t.x - 8), top: Math.max(4, t.y - 8), right: Math.min(vp.width - 4, t.x + t.width + 8), bottom: Math.min(vp.height - 4, t.y + t.height + 8) };
+        for (const side of ['left', 'top', 'right', 'bottom'] as const) expect(Math.abs(hole[side] - around[side]), `stop ${n}: ${side} of the hole`).toBeLessThan(1.5);
+      }).toPass({ timeout: 10_000 });
       const target = (await page.locator('.is-tour-target').boundingBox())!;
       const c = (await card(page).boundingBox())!;
-      const vp = page.viewportSize()!;
-      // The hole is around the control, and the card is on the screen without covering it.
-      await expect.poll(() => tour(page).locator('[data-tour-hole]').evaluate((e) => Math.round(Number(e.getAttribute('x')) + Number(e.getAttribute('width')) / 2))).toBeGreaterThan(target.x);
+      // The card is on the screen without covering the control.
       expect(c.x).toBeGreaterThanOrEqual(0);
       expect(c.y).toBeGreaterThanOrEqual(0);
       expect(c.x + c.width).toBeLessThanOrEqual(vp.width);
@@ -142,6 +151,38 @@ test('finished on another device, it neither goes on nor starts here', async ({ 
   await setSeen(page, true);
   await page.locator('#in-the-way').evaluate((d: HTMLDialogElement) => d.close());
   await stillNothing(page);
+});
+
+test('another officer signing in, in a second tab, ends the tour here and is not marked as having had it', async ({ page }) => {
+  const signIn = (as: string) => page.request.post('/auth/dev', { form: { as, ...(process.env.E2E_DEV_AUTH_KEY ? { key: process.env.E2E_DEV_AUTH_KEY } : {}) }, maxRedirects: 0 });
+  await openTour(page);
+  await button(page, 'Next').click();
+  await atStop(page, 2);
+  await signIn('coordinator');
+  await setSeen(page, false);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus'))); // back to this tab
+  await expect(tour(page)).toHaveCount(0);
+  await stillNothing(page);
+  expect(await seen(page)).toBe(false);
+  await signIn('officer');
+  expect(await seen(page)).toBe(false);
+});
+
+test('a pop-up opened while the tour’s code loads is not covered', async ({ page }) => {
+  await devLoginSkipTour(page, 'officer');
+  await setSeen(page, false);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(/\/Tour(\.[\w-]+)?\.(js|tsx)(\?.*)?$/, async (route) => { await held; await route.continue(); });
+  await page.goto('/');
+  // Home was calm and the tour is on its way; only its code is missing.
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('cseed-tour'))).not.toBeNull();
+  await page.keyboard.press('Control+k');
+  await expect(page.locator('.palette[open]')).toBeVisible();
+  release();
+  await stillNothing(page);
+  await page.keyboard.press('Escape');
+  await atStop(page, 1);
 });
 
 test('it starts on Home only, and waits there for an officer who came by a link', async ({ page }) => {
