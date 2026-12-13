@@ -419,6 +419,9 @@ func (c *Ctx) memberDelete() error {
 	if !slices.ContainsFunc(names, func(n string) bool { return squash(n) == squash(confirm) }) {
 		return fieldIssue("confirmName", "Type it exactly as it is shown")
 	}
+	if err := c.neededForUndo(id); err != nil {
+		return err
+	}
 	// An Undo D1 never answered can still run, and would put them back after this.
 	lost, err := c.S.db.Read().LostUndo(c.Context(), id, c.S.nowMs()-store.RemovalSettles.Milliseconds())
 	if err != nil {

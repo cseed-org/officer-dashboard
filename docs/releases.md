@@ -56,7 +56,8 @@ Check each of these, and don't release until it is settled:
 2. **Records that point at another record.** When a column of `People` has a foreign key to
    `People`, such as a mark for duplicates, a member whom others point at can't be removed before
    those are. The refusal counts and names them. Undo refuses while the record this one points at
-   is gone, so that one has to come back first.
+   is gone, so that one has to come back first. For the same reason Delete refuses, and names them,
+   while the saved copy of another removed member points at this one: undo or delete those first.
 3. **Triggers on `People`, `Membership_submissions` and the tables in step 1.** The dashboard
    allows:
 
@@ -74,14 +75,20 @@ Check each of these, and don't release until it is settled:
 
    For each check on `INSERT`, count the records it would refuse today. They were added before
    the check or changed since, and **Undo could never put them back**: the copy stays, but D1
-   refuses it. Use the check's own condition with the column in place of `NEW.column`. For a
-   check that only allows `@uw.edu` emails:
+   refuses it. Remove doesn't warn about them. Use the check's whole `WHEN`, exactly as the first
+   query returned it, with every `NEW.` taken out. Don't shorten it to one column or to the ending:
+   a check can cover both email columns, and more than the domain, such as a missing name or a
+   space. For a made-up check on both:
 
    ```sql
-   SELECT count(*) FROM People WHERE uw_email NOT LIKE '%@uw.edu';
+   -- WHEN (NEW.uw_email IS NOT NULL AND (NEW.uw_email NOT LIKE '_%@uw.edu' OR instr(NEW.uw_email, ' ') > 0))
+   --   OR (NEW.cs_email IS NOT NULL AND (NEW.cs_email NOT LIKE '_%@cs.example' OR instr(NEW.cs_email, ' ') > 0))
+   SELECT count(*) FROM People
+   WHERE (uw_email IS NOT NULL AND (uw_email NOT LIKE '_%@uw.edu' OR instr(uw_email, ' ') > 0))
+      OR (cs_email IS NOT NULL AND (cs_email NOT LIKE '_%@cs.example' OR instr(cs_email, ' ') > 0));
    ```
 
-   If the count isn't 0, settle those records or the check before the release.
+   Run one count for each check. If a count isn't 0, settle those records or the check before the release.
 4. **Other tables about the same people.** Look for tables with a person ID, name or email and
    no foreign key. Delete leaves their rows, so someone has to decide what happens to them.
 5. **Columns.** None of these tables has a generated column. The dashboard refuses Remove if the

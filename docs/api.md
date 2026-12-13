@@ -1041,6 +1041,10 @@ Nobody can remove or delete the record their own account belongs to.
   for the exact rules.
 - It also answers 409 while other records point at this one, for example as its duplicates, and
   names them: D1 would refuse. They have to be removed first.
+- Delete also answers 409, and sends nothing, while the kept copy of another removed member points at
+  this one, and names them. D1 would never take that copy back, so its Undo would be lost. Undo
+  those removals or delete them permanently first. A copy whose 30 days are over doesn't count, and
+  Remove is allowed, because it can be undone first.
 - Undo looks before it writes. If the record this one points at is gone, or one of its rows in a
   linked table belongs to another member now, it answers 409, says which, and nothing is written.
   It never empties the column instead: then D1 wouldn't hold the saved record.
@@ -1086,6 +1090,10 @@ a row that combines several:
 - Under an email their record only had before: theirs with their name, or without a name when
   nobody else's name turns up under that email.
 - Under an email that isn't known to be theirs: it stays, also with their name.
+- Under an email that only a **linked table** has for them: it stays too, like any other email that
+  isn't on their record. The dashboard does hold such an email while it keeps the saved copy, for
+  Undo alone: Delete doesn't look for it on past events, and erases it with the copy. To have those
+  rows erased, put the email on their record before Delete.
 
 A registration that stays but was filed under them goes to the member whose email it is, or to an
 attendee. `attendanceKept` in the answer (`kept` in the preview) lists each email it left, the

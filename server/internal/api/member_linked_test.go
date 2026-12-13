@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"officerdashboard/internal/cloudflare"
 )
@@ -393,13 +394,35 @@ func TestMemberRemoveWithDuplicates(t *testing.T) {
 	if got := d1.dump(badgeCounter); got != before {
 		t.Errorf("after every Undo:\n%s\nwant\n%s", got, before)
 	}
-	// With the target permanently deleted the copy stays until its 30 days are over, or Delete.
+	// The target can't be deleted for good while a copy needs it, whether or not it is removed too.
 	for _, id := range []string{"m-twin", "m-trio"} {
 		e.mustOK(e.post("/api/members/"+id+"/remove", map[string]any{}, owner))
 	}
-	e.mustOK(e.deleteMember("m-priya", map[string]any{"confirmName": "Priya Member"}, owner))
-	expectStatus(t, "target deleted", e.post("/api/members/m-twin/restore", map[string]any{}, owner), 409)
-	e.mustOK(e.deleteMember("m-twin", map[string]any{"confirmName": "Pat Twin"}, owner))
+	confirm := map[string]any{"confirmName": "Priya Member"}
+	rows, copies := d1.dump(), savedCopies(e)
+	r = e.deleteMember("m-priya", confirm, owner)
+	if msg := r.str("error", "message"); r.Status != 409 || !strings.Contains(msg, "the saved copies of 2 other removed members are each marked as a duplicate of this one (") || !strings.Contains(msg, "Pat Twin, ID m-twin") || !strings.Contains(msg, "Tri O, ID m-trio") || !strings.Contains(msg, "Undo those removals or delete them permanently first.") {
+		t.Errorf("needed by two copies: %d %s", r.Status, r.Raw)
+	}
+	if d1.dump() != rows || savedCopies(e) != copies {
+		t.Error("a refused Delete changed something")
+	}
+	e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, owner))
+	e.mustOK(e.deleteMember("m-trio", map[string]any{"confirmName": "Tri O"}, owner))
+	r = e.deleteMember("m-priya", confirm, owner)
+	if msg := r.str("error", "message"); r.Status != 409 || !strings.Contains(msg, "the saved copy of another removed member is marked as a duplicate of this one (Pat Twin, ID m-twin)") {
+		t.Errorf("removed, and needed by one copy: %d %s", r.Status, r.Raw)
+	}
+	// So the promised Undo works, in order; and once the copy is gone, so does Delete.
+	e.mustOK(e.post("/api/members/m-priya/restore", map[string]any{}, owner))
+	e.mustOK(e.post("/api/members/m-twin/restore", map[string]any{}, owner))
+	e.mustOK(e.post("/api/members/m-twin/remove", map[string]any{}, owner))
+	e.clock = e.clock.Add(31 * 24 * time.Hour)
+	owner = e.owner()
+	e.mustOK(e.deleteMember("m-priya", confirm, owner))
+	if d1.person("m-priya") != 0 {
+		t.Error("an expired copy is still in the way")
+	}
 	// Someone who is their own duplicate, as SQLite allows, goes and comes back too.
 	e.mustOK(e.post("/api/members/m-plain/remove", map[string]any{}, owner))
 	e.mustOK(e.post("/api/members/m-plain/restore", map[string]any{}, owner))
@@ -433,10 +456,11 @@ func TestMemberRemoveRefusesOtherStructures(t *testing.T) {
 		"by email":                    {[]string{`CREATE TABLE Letters(id TEXT PRIMARY KEY, email TEXT REFERENCES People(uw_email))`}, []string{"“Letters”", "other than their ID"}},
 		"by two columns": {[]string{`CREATE UNIQUE INDEX both ON People(person_id, uw_email)`,
 			`CREATE TABLE Letters(id TEXT PRIMARY KEY, p TEXT, e TEXT, FOREIGN KEY(p,e) REFERENCES People(person_id,uw_email))`}, []string{"“Letters”", "other than their ID"}},
-		"no key":            {[]string{`CREATE TABLE Notes(person_id TEXT REFERENCES People, note TEXT)`}, []string{"“Notes”", "no primary key"}},
-		"a row without ID":  {[]string{`CREATE TABLE Notes(id TEXT PRIMARY KEY, person_id TEXT REFERENCES People)`, `INSERT INTO Notes VALUES(NULL,'m-priya')`}, []string{"Notes", "no ID"}},
-		"cascade":           {[]string{`CREATE TABLE Rsvps(id TEXT PRIMARY KEY, person_id TEXT REFERENCES People ON DELETE CASCADE)`}, []string{"“Rsvps”", "ON DELETE CASCADE"}},
-		"set null, on self": {[]string{`ALTER TABLE People ADD COLUMN invited_by TEXT REFERENCES People ON DELETE SET NULL`}, []string{"“People”", "ON DELETE SET NULL"}},
+		"no key":                      {[]string{`CREATE TABLE Notes(person_id TEXT REFERENCES People, note TEXT)`}, []string{"“Notes”", "no primary key"}},
+		"a row without ID":            {[]string{`CREATE TABLE Notes(id TEXT PRIMARY KEY, person_id TEXT REFERENCES People)`, `INSERT INTO Notes VALUES(NULL,'m-priya')`}, []string{"Notes", "no ID"}},
+		"cascade":                     {[]string{`CREATE TABLE Rsvps(id TEXT PRIMARY KEY, person_id TEXT REFERENCES People ON DELETE CASCADE)`}, []string{"“Rsvps”", "ON DELETE CASCADE"}},
+		"another key of a submission": {[]string{`ALTER TABLE Membership_submissions ADD COLUMN reviewed_by TEXT REFERENCES People ON DELETE SET NULL`}, []string{"“Membership_submissions”", "ON DELETE SET NULL"}},
+		"set null, on self":           {[]string{`ALTER TABLE People ADD COLUMN invited_by TEXT REFERENCES People ON DELETE SET NULL`}, []string{"“People”", "ON DELETE SET NULL"}},
 	} {
 		for _, action := range []string{"remove", "delete"} {
 			e := newEnv(t)
@@ -455,9 +479,16 @@ func TestMemberRemoveRefusesOtherStructures(t *testing.T) {
 			}
 		}
 	}
-	// Computed columns can't be written back, so Remove refuses, and Delete doesn't need to.
+	// Another plain key of a submission isn't in the way of a member whom no row names there.
 	e := newEnv(t)
 	d1 := withLinkedD1(t, e)
+	d1.exec(`ALTER TABLE Membership_submissions ADD COLUMN reviewed_by TEXT REFERENCES People`)
+	d1.exec(`UPDATE Membership_submissions SET reviewed_by='m-plain' WHERE person_id='m-priya'`)
+	e.mustOK(e.post("/api/members/m-priya/remove", map[string]any{}, e.owner()))
+	e.mustOK(e.post("/api/members/m-priya/restore", map[string]any{}, e.owner()))
+	// Computed columns can't be written back, so Remove refuses, and Delete doesn't need to.
+	e = newEnv(t)
+	d1 = withLinkedD1(t, e)
 	d1.exec(`ALTER TABLE Alt_contacts ADD COLUMN lowered TEXT GENERATED ALWAYS AS (lower(contact)) VIRTUAL`)
 	if r := e.post("/api/members/m-priya/remove", map[string]any{}, e.owner()); r.Status != 409 || !strings.Contains(r.str("error", "message"), "Alt_contacts.lowered is a computed column") {
 		t.Errorf("computed: %d %s", r.Status, r.Raw)

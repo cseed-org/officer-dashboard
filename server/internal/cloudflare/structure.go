@@ -92,12 +92,16 @@ func (c *Client) Structure(ctx context.Context) (Structure, error) {
 	is := strings.EqualFold
 	const people, submissions = "People", "Membership_submissions"
 	for _, k := range keys {
-		if !is(k.Parent, people) || is(k.child, submissions) {
+		// Submissions go by person_id, whatever that key's action: their rows are deleted first.
+		if !is(k.Parent, people) || is(k.child, submissions) && is(k.From, "person_id") {
 			continue
 		}
 		if acts(k.OnDelete) {
 			out.Blocked = "Deleting them would also change rows in the table “" + k.child + "” (ON DELETE " + strings.ToUpper(k.OnDelete) + "), and Undo couldn't put those back." + siteOwner
 			return out, nil
+		}
+		if is(k.child, submissions) {
+			continue // another plain key there: D1 itself refuses while a row uses it
 		}
 		composite := slices.ContainsFunc(keys, func(o foreignKey) bool { return o.child == k.child && o.ID == k.ID && o.Seq != k.Seq })
 		if composite || k.To != nil && !is(*k.To, "person_id") {

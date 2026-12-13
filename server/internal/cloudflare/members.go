@@ -55,6 +55,23 @@ func (r MemberRecord) linkedIn(table string) []json.RawMessage {
 	return nil
 }
 
+// PointsAt is the Self column in which this record names that member, "" when none does.
+func (r MemberRecord) PointsAt(personID string) (string, error) {
+	if len(r.Self) == 0 {
+		return "", nil
+	}
+	columns, err := columnsOf(r.Person)
+	if err != nil {
+		return "", err
+	}
+	for _, name := range r.Self {
+		if columns[name] == personID {
+			return name, nil
+		}
+	}
+	return "", nil
+}
+
 // SavedRow is one row of a saved record: table and key say which it is.
 type SavedRow struct {
 	LinkedTable

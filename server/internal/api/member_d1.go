@@ -15,8 +15,9 @@ import (
 // The Cloudflare D1 half of Remove, Undo and Delete (member_admin.go has the rest).
 //
 // One rule: the saved copy is never dropped until D1 is shown to hold every row in it. "Shown"
-// means D1 answered, and a read-back matched each saved row by ID and value. Whenever that is in
-// doubt the copy stays and the officer is told the change is unconfirmed.
+// means D1 answered, and a read-back found each saved row by ID, with the saved values or ones the
+// site wrote since (restoreToD1 says which rows may be newer). Whenever that is in doubt the copy
+// stays and the officer is told the change is unconfirmed.
 
 const (
 	// With the read-back, the D1 calls of one action stay under the server's 60-second limit.
@@ -122,9 +123,11 @@ func deleteFromD1(ctx context.Context, d1 *cloudflare.Client, id string, linked 
 }
 
 // restoreToD1 writes back what D1 lacks of a saved record and returns what D1 then holds. With
-// no error every saved row is there, value for value; with keepNewer, the rows D1 has a newer
-// version of stay as D1 has them. Without it such a row is errRegisteredAgain, and nothing is
-// written; nor when another record is in the way (errInTheWay). state is the removal's: see
+// no error every saved row is there. A linked row is only looked up by its key: when D1 still has it
+// under this member with other values, the site changed it since, and D1's version stays. The
+// person and the submissions have the saved values too, except with keepNewer, when the rows D1 has
+// a newer version of stay as D1 has them. Without it such a row is errRegisteredAgain, and nothing
+// is written; nor when another record is in the way (errInTheWay). state is the removal's: see
 // registeredSince.
 func restoreToD1(ctx context.Context, d1 *cloudflare.Client, id, state string, saved cloudflare.MemberRecord, keepNewer bool) (*cloudflare.MemberRecord, error) {
 	now, err := d1.ReadMember(ctx, id, saved.Tables()...)
@@ -291,15 +294,58 @@ func pointing(column string, others []cloudflare.Person) string {
 			what, first = "1 other record points at this member (“"+column+"”)", "Remove that one first, or ask whoever runs the membership site to change it."
 		}
 	}
+	return what + " (" + firstFew(others) + "). " + first
+}
+
+// firstFew names up to three members, and counts the rest.
+func firstFew(people []cloudflare.Person) string {
 	const most = 3
 	names := []string{}
-	for _, p := range others[:min(len(others), most)] {
+	for _, p := range people[:min(len(people), most)] {
 		names = append(names, memberName(p)+", ID "+p.ID)
 	}
-	if more := len(others) - most; more > 0 {
+	if more := len(people) - most; more > 0 {
 		names = append(names, fmt.Sprintf("%d more", more))
 	}
-	return what + " (" + strings.Join(names, "; ") + "). " + first
+	return strings.Join(names, "; ")
+}
+
+// neededForUndo refuses to delete a member whom another kept copy names: D1 would never take that
+// copy back, so its Undo would be lost without a word. D1 can't say so, because that other record
+// isn't there any more.
+func (c *Ctx) neededForUndo(id string) error {
+	statuses, err := c.S.db.Read().RemovedMembers(c.Context())
+	if err != nil {
+		return err
+	}
+	column, others := "", []cloudflare.Person{}
+	for _, st := range statuses {
+		if st.PersonID == id || !stillKept(st, c.S.nowMs()) {
+			continue
+		}
+		rec, p, err := snapshotOf(st)
+		if err != nil {
+			return err
+		}
+		name, err := rec.PointsAt(id)
+		if err != nil {
+			return err
+		}
+		if name != "" {
+			column, others = name, append(others, p)
+		}
+	}
+	if len(others) == 0 {
+		return nil
+	}
+	what, each := "points at this one", "each point at this one"
+	if marksDuplicate(column) {
+		what, each = "is marked as a duplicate of this one", "are each marked as a duplicate of this one"
+	}
+	if len(others) == 1 {
+		return conflict("Nothing was changed: the saved copy of another removed member " + what + " (" + firstFew(others) + "), and could never be put back without it. Undo that removal or delete them permanently first.")
+	}
+	return conflict(fmt.Sprintf("Nothing was changed: the saved copies of %d other removed members %s (%s), and could never be put back without it. Undo those removals or delete them permanently first.", len(others), each, firstFew(others)))
 }
 
 // undoPossible refuses a removal that Undo couldn't put back. It only reads.
