@@ -21,8 +21,6 @@ import (
 // launchpadInviteTTL is how long a builder or mentor invite link stays valid.
 const launchpadInviteTTL = 14 * 24 * time.Hour
 
-// ── cohorts ──
-
 func readCohortDates(r *validate.Reader, startReq bool) (name, starts validate.Field[string], ends validate.Field[string]) {
 	name = r.Str("name", validate.S{Req: startReq, Trim: true, Min: 1, Max: 100})
 	starts = r.Str("startsOn", validate.S{Req: startReq, Format: "date"})
@@ -176,8 +174,6 @@ func (c *Ctx) launchpadCohortDelete() error {
 	writeJSON(c.W, 200, map[string]any{"ok": true})
 	return nil
 }
-
-// ── invites and accounts ──
 
 type launchpadLink struct {
 	AccountID string `json:"accountId"`
@@ -521,8 +517,6 @@ func (c *Ctx) launchpadAccountRevoke() error {
 	return nil
 }
 
-// ── mentor roster ──
-
 func (c *Ctx) launchpadMentorInvite() error {
 	u, err := c.can(auth.ManageLaunchpad)
 	if err != nil {
@@ -647,8 +641,6 @@ func (c *Ctx) launchpadMentorSettings() error {
 	writeJSON(c.W, 200, map[string]any{"mentor": out})
 	return nil
 }
-
-// ── auto-assign ──
 
 type assignment struct {
 	ProjectID string `json:"projectId"`
@@ -845,8 +837,6 @@ func (c *Ctx) launchpadAutoAssign() error {
 	writeJSON(c.W, 200, map[string]any{"ok": true, "assigned": len(pairs)})
 	return nil
 }
-
-// ── archive, restore, delete ──
 
 // registerWrite runs fn with the whole register in a write transaction.
 func (c *Ctx) registerWrite(requiresManage bool, fn func(q *store.Queries, b *store.Buildspace) error) error {

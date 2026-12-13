@@ -160,8 +160,6 @@ function openReport(e: MouseEvent, report: string) {
   setParams({ tab: 'reports', report });
 }
 
-// ───────────────────────────── The editor ─────────────────────────────
-
 type Draft = { key: string; accountId: string; fundId: string; amount: string; notes: string };
 const toDraft = (l: BudgetLine, i: number): Draft => ({ key: `${l.id}-${i}`, accountId: l.account.id, fundId: l.fund?.id ?? '', amount: (l.amountCents / 100).toFixed(2), notes: l.notes ?? '' });
 const said = (rows: Draft[]) => JSON.stringify(rows.map(({ key: _k, ...r }) => r));

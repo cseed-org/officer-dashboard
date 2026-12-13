@@ -436,8 +436,6 @@ func (c *Ctx) requestDelete() error {
 	return nil
 }
 
-// ─── attachments ───
-
 func (c *Ctx) requestAttach() error {
 	u, err := c.officer()
 	if err != nil {
@@ -584,8 +582,6 @@ func encodeRFC5987(s string) string {
 	}
 	return b.String()
 }
-
-// ─── lifecycle ───
 
 // settlement is the body of a posting transition: what was actually paid.
 type settlement struct {

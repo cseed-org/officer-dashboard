@@ -221,8 +221,6 @@ type page[T any] struct {
 	NextCursor *string `json:"nextCursor"`
 }
 
-// ─── helpers ───
-
 // isoMs renders epoch milliseconds like JS toISOString.
 func isoMs(ms int64) string { return luma.ISO(time.UnixMilli(ms)) }
 

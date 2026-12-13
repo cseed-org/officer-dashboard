@@ -561,8 +561,6 @@ func (c *Ctx) eventDetail() error {
 	return nil
 }
 
-// ─── cover image ───
-
 const coverMaxBytes = 5 * 1024 * 1024
 
 var coverMIME = map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
@@ -776,8 +774,6 @@ func sortedKeys(m map[string]int) []string {
 	sort.Strings(keys)
 	return keys
 }
-
-// ─── imports ───
 
 // errRollback aborts a write transaction on purpose (dry runs) after the result is captured.
 var errRollback = errors.New("rollback")

@@ -18,7 +18,6 @@ type Account struct {
 	Active      bool
 }
 
-// Fund is a fund row.
 type Fund struct {
 	ID                 string
 	Code               string

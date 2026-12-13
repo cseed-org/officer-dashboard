@@ -27,7 +27,6 @@ type Settings struct {
 	UpdatedBy         *string `json:"updatedBy"`
 }
 
-// Settings reads the settings.
 func (s *Service) Settings(ctx context.Context, q *store.Queries) (Settings, error) {
 	var out Settings
 	var webhook *string

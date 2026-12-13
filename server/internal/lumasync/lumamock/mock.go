@@ -46,7 +46,6 @@ type Event struct {
 // Host is a mock event host.
 type Host struct{ ID, Email, Name string }
 
-// Guest is a mock guest.
 type Guest struct {
 	ID, Email, Name, Status, RegisteredAt, CheckedInAt string
 }
