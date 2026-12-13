@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Encrypted D1 snapshot client. Backup uses only the public age recipient."""
 import argparse
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 import datetime as dt
 import gzip
 import hashlib
@@ -230,15 +230,8 @@ def membership():
 
 
 @contextmanager
-def backup_lock(read_only=False):
-    try:
-        import fcntl
-    except ImportError:
-        if not read_only:
-            raise
-        # Restore and download publish verified files atomically without overwriting.
-        yield
-        return
+def backup_lock():
+    import fcntl
     lock = Path(os.environ.get('DB_PATH', '/data/dashboard.db')).parent / '.backup.lock'
     with lock.open('a') as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
@@ -275,7 +268,9 @@ def main():
     if args.command == 'loop':
         loop()
         return
-    with backup_lock(read_only=args.command in ('restore', 'download')):
+    # Restore and download run where DB_PATH's folder may not exist. They need no lock: they
+    # publish verified files atomically without overwriting.
+    with nullcontext() if args.command in ('restore', 'download') else backup_lock():
         if args.command == 'backup':
             backup()
         elif args.command == 'membership':

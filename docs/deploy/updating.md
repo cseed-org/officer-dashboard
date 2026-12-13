@@ -212,7 +212,7 @@ hours**. Before then, on the recovery workstation, set up as for the
 [restore drill](upgrade-existing.md#monthly-restore-drill), save it as it is, still encrypted:
 
 ```sh
-DB_PATH=./drill-lock.db python3 server/deploy/backup.py download --snapshot <ID> \
+python3 server/deploy/backup.py download --snapshot <ID> \
   --output ./before-update.db.gz.age
 ```
 

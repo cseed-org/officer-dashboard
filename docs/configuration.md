@@ -209,7 +209,8 @@ identity. The uploader reuses the Drive sign-in and `DB_PATH`.
 The image uses BusyBox musl with static dashboard and backup binaries. SQLite, gzip and age encryption are compiled into `dashboard-backup`; Python, an age executable and Debian packages are not shipped. The off-box restore workstation still needs Python 3 and age.
 See [fresh install](deploy/fresh-install.md) and [upgrade/restore](deploy/upgrade-existing.md).
 Missing DB with backups enabled stops startup after downloading ciphertext for off-box recovery.
-`DB_PATH` defaults to `/data/dashboard.db`. Restore refuses to overwrite an existing output.
+`DB_PATH` defaults to `/data/dashboard.db`; `backup.py restore` and `backup.py download` do not
+use it. Restore refuses to overwrite an existing output.
 Compose requires `DASHBOARD_IMAGE` pinned to an approved digest in `prod-image.env`; the host
 updater writes that pin after health succeeds. `DASHBOARD_TAG` is no longer consumed.
 ### Backups (systemd)
