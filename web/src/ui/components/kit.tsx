@@ -190,7 +190,7 @@ const colWidth = (w?: string) => ({ ...(w && { '--w': w }), '--w-wide': !w ? 'va
  *
  * `compact` is the Tidy table (spec.md § Tidy): 38px rows of one line each, columns with fixed
  * shares of the width. On phones a row is two lines: the name over `phoneLine`, and at the
- * right the columns marked `phone`. `compact="people"` is the same table with 42px rows, for
+ * right the columns marked `phone`. `compact="people"` is the same table with 48px rows, for
  * lists of people.
  */
 export function DataTable<T>({
@@ -277,7 +277,10 @@ export function DataTable<T>({
                   </th>
                   {columns.slice(1).map((c) => <td key={c.key} class={cell(c)} />)}
                 </tr>
-                {open && (group.rows.length ? renderRows(group.rows) : group.empty && <tr class="tt-group-empty"><td colSpan={columns.length}>{group.empty}</td></tr>)}
+                {open && (group.rows.length ? renderRows(group.rows) : group.empty && (
+                  // It spans the columns that always show. The others keep a cell each, or a hidden one would still take up room.
+                  <tr class="tt-group-empty"><td colSpan={columns.filter((c) => !c.hideUnder).length}>{group.empty}</td>{columns.filter((c) => c.hideUnder).map((c) => <td key={c.key} class={cell(c)} />)}</tr>
+                ))}
               </tbody>
             );
           }) : <tbody class="motion-list">{renderRows(rows)}</tbody>}

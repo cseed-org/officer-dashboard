@@ -247,6 +247,7 @@ dialog.drawer.drawer--lg.drawer--center {width:min(760px, 100vw);}
   .tt .tt-group button {height:40px;}
   .tt .tt-group td {display:none;}
   .tt .tt-group-empty {grid-template-columns:minmax(0,1fr);}
+  .tt .tt-group-empty td + td {display:none;}
   .tt-line {display:block;overflow:hidden;font-size:12px;color:var(--muted);text-overflow:ellipsis;}
   .list-foot {min-height:48px;padding:0;}
 

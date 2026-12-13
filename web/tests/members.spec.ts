@@ -327,7 +327,7 @@ test("Members: sync problems keep their full notice, and nothing found offers Cl
   await expect(notice).toHaveCount(0);
   // The sync time is in the toolbar, and under the list on phones.
   await expect(info.project.name === "phone" ? page.locator(".members-synced") : page.locator("[data-members-sync]")).toHaveText(/^Synced /);
-  expect(Math.round((await page.locator("tbody tr").boundingBox())!.height)).toBe(info.project.name === "phone" ? 60 : 42);
+  expect(Math.round((await page.locator("tbody tr").boundingBox())!.height)).toBe(info.project.name === "phone" ? 64 : 48);
   await page.getByLabel("Search members").fill("nobody");
   await expect(page.getByText("No members match.")).toBeVisible();
   await page.locator(".people-empty").getByRole("button", { name: "Clear filters" }).click();

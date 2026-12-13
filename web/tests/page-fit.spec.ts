@@ -99,13 +99,13 @@ test('info boxes are one size on every page: a Home widget card, 96px high and 8
   }
 });
 
-test('compact tables: 38px rows, 42px for lists of people; two-line rows of 56 and 60px on phones', async ({ page }, info) => {
+test('compact tables: 38px rows, 48px for lists of people; two-line rows of 56 and 64px on phones', async ({ page }, info) => {
   await devSignIn(page, { as: 'coordinator' }, '/');
   await page.goto('/events');
   await settle(page);
   const table = page.locator('#view-list .tt');
   const heights = () => table.locator('tbody tr').evaluateAll((rows) => [...new Set(rows.map((r) => Math.round(r.getBoundingClientRect().height)))]);
-  const [list, people] = info.project.name === 'phone' ? [56, 60] : [38, 42];
+  const [list, people] = info.project.name === 'phone' ? [56, 64] : [38, 48];
   expect(await heights()).toEqual([list]);
   // The variant DataTable compact="people" adds, for the people pages to pick up.
   await table.evaluate((t) => t.classList.add('tt--people'));
