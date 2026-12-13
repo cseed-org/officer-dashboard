@@ -2,32 +2,34 @@ import { PersonDrawer, usePersonParam } from "../components/PersonDrawer";
 import { can } from "../../lib/session";
 import { api } from "../../lib/api/client";
 import { LoadHistory, mergeActivity } from "../components/LoadHistory";
-import { useMemo, useRef, useState } from "preact/hooks";
+import type { ComponentChildren, TargetedEvent } from "preact";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { BUILDSPACE_STAGES, BUILDSPACE_TRACKS } from "../../core/constants";
 import type { BuildspaceData, BuildspaceProject } from "../../lib/contracts";
 import { useApi } from "../../lib/api/useApi";
 import { fmtDate, fmtShort } from "../../lib/format";
 import { currentParams, setParams, useSearch } from "../../lib/nav";
 import { Async, Empty, Notice } from "../components/states";
-import { Badge, PageActions, TableBox, Tabs } from "../components/kit";
+import { Badge, DataTable, PageActions, Tabs, type Column } from "../components/kit";
 import { plural } from "../../lib/format";
 import { StatRow } from "../components/StatRow";
 import { Icon } from "../components/Icon";
-import { Drawer } from "../components/Drawer";
+import { Drawer, DrawerBody } from "../components/Drawer";
+import { Toolbar, ToolbarSearch, ToolbarSelect } from "../components/Toolbar";
 import { useCrossfade, useFlip } from "../components/motion";
 import type { CurrentUser } from "../../lib/contracts";
 import { ScheduleMenu } from "./buildspace/Schedule";
 import { BuildspaceDetail } from "./buildspace/Detail";
 import { ProjectForm, PersonForm } from "./buildspace/Forms";
-import { CardGroup, MentorCard, PersonCard, ProjectCard, TRACK_HUE, STAGE_HUE, checkIn } from "./buildspace/Cards";
+import { CardGroup, MentorCard, NameLinks, PersonCard, ProjectCard, TRACK_HUE, STAGE_HUE, checkIn } from "./buildspace/Cards";
 import { closeAll, leaveEntry, pushEntry } from "./buildspace/history";
 import { CohortBar } from "./buildspace/Cohorts";
 import { InvitesPanel, type InviteLinks } from "./buildspace/Invites";
-import { AutoAssignDialog, MentorRoster } from "./buildspace/Mentors";
+import { AutoAssignDialog, MentorDrawer, MentorRoster } from "./buildspace/Mentors";
 import { ProgramsPanel } from "./buildspace/Programs";
 import { lifecycleActions } from "./buildspace/lifecycle";
 import { ACCOUNT_HUE, accountLabel } from "./buildspace/launchpad";
-import { PeopleChip } from "../components/PeopleTable";
+import { PeopleChip, PersonCell } from "../components/PeopleTable";
 import {
   absenceThisWeek,
   missed,
@@ -62,6 +64,45 @@ function DirectoryTabs({ active, b }: { active: DirectoryTab; b: BuildspaceData 
       onChange={(t) => setParams({ tab: t, program: null, pnew: null })}
       tabs={DIRECTORY_TABS.map((t) => ({ key: t, label: t[0]!.toUpperCase() + t.slice(1), count: count(t) }))}
     />
+  );
+}
+
+/** The list's filters, each one a URL parameter (the summary tiles set `flag`). */
+const FILTERS = ["track", "mentor", "stage", "flag"] as const;
+
+/** Projects by stage. The lanes reach the bottom of the window, however few cards they hold. */
+function StageBoard({ projects, card }: { projects: BuildspaceProject[]; card: (p: BuildspaceProject) => ComponentChildren }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const place = () => el.style.setProperty("--bs-board-top", `${Math.round(el.getBoundingClientRect().top + scrollY)}px`);
+    place();
+    // What is above the board can change height (a notice, a toolbar that wraps).
+    const ro = new ResizeObserver(place);
+    ro.observe(document.body);
+    addEventListener("resize", place);
+    return () => {
+      ro.disconnect();
+      removeEventListener("resize", place);
+    };
+  }, []);
+  return (
+    <div class="bs-board" ref={ref}>
+      {BUILDSPACE_STAGES.map((s) => {
+        const here = projects.filter((p) => p.stage === s);
+        return (
+          <section class="bs-lane motion-list" key={s}>
+            <h3>
+              {s}
+              <span>{here.length}</span>
+            </h3>
+            {here.map((p) => card(p))}
+            {!here.length && <p class="bs-muted">Nothing here yet.</p>}
+          </section>
+        );
+      })}
+    </div>
   );
 }
 
@@ -113,7 +154,6 @@ export default function BuildspaceView({ me }: { me: CurrentUser }) {
   // register or needs a cohort, and shows none of the cohort controls (review F-3).
   const tab = directoryTab(params);
   const onPrograms = tab === "programs";
-  const view = params.get("view") || "table";
   // The register is one cohort at a time (default: the newest active one); archived projects and
   // builders load only when asked for (docs/launchpad-cohorts.md).
   const query = {
@@ -123,6 +163,9 @@ export default function BuildspaceView({ me }: { me: CurrentUser }) {
   const state = useApi("buildspaceList", { query });
   const [notice, setNotice] = useState("");
   const [links, setLinks] = useState<InviteLinks>({});
+  const [autoAssign, setAutoAssign] = useState(false);
+  // Another cohort is another list of mentors: the dialog never carries over.
+  useEffect(() => setAutoAssign(false), [query.cohort]);
   const canManageLaunchpad = can(me, 'manage_launchpad');
   const data = state.status === "ready" ? state.data : null;
   const cohort = data?.cohorts.find((c) => c.id === data.cohortId) ?? null;
@@ -137,7 +180,7 @@ export default function BuildspaceView({ me }: { me: CurrentUser }) {
   // The actions need no register data, so they paint as soon as sign-in resolves instead of
   // waiting for /api/buildspace.
   return (
-    <div class="buildspace">
+    <div class="tidy tidy-people buildspace">
       {!onPrograms && <PageActions>
         <ScheduleMenu
           schedule={state.status === "ready" ? state.data.schedule : null}
@@ -147,6 +190,11 @@ export default function BuildspaceView({ me }: { me: CurrentUser }) {
             setNotice("Check-in schedule saved.");
           }}
         />
+        {(tab === "projects" || tab === "mentors") && (
+          <button type="button" class="btn" data-auto-assign-open disabled={!canAdd} onClick={() => setAutoAssign(true)}>
+            Auto-assign mentors
+          </button>
+        )}
         <button class="btn" disabled={!canAdd} onClick={() => pushEntry({ new: "person" })}>
           Add builder
         </button>
@@ -181,20 +229,7 @@ export default function BuildspaceView({ me }: { me: CurrentUser }) {
       {!onPrograms && notice && <Notice tone="positive">{notice}</Notice>}
       {/* One tab strip for every tab, above both branches: it stays mounted, so arrow-key focus
           survives moving onto or off Programs, which renders without the cohort register. */}
-      <div class="bs-toolbar">
-        <DirectoryTabs active={tab} b={data} />
-        {tab !== "invites" && tab !== "programs" && <div class="segmented" aria-label="Layout">
-          {["table", "cards", "board"].map((v) => (
-            <button
-              class="segment"
-              aria-pressed={view === v}
-              onClick={() => setParams({ view: v })}
-            >
-              {v[0]!.toUpperCase() + v.slice(1)}
-            </button>
-          ))}
-        </div>}
-      </div>
+      <DirectoryTabs active={tab} b={data} />
       {onPrograms ? (
         <div id="bs-panel" role="tabpanel" aria-labelledby="bs-tab-programs" class="tab-panel">
           <ProgramsPanel me={me} />
@@ -214,6 +249,8 @@ export default function BuildspaceView({ me }: { me: CurrentUser }) {
               reload={state.reload}
               loadOlder={loadOlder}
               setNotice={setNotice}
+              autoAssign={autoAssign}
+              setAutoAssign={setAutoAssign}
               canManageLaunchpad={canManageLaunchpad}
               readOnly={b.cohorts.find((c) => c.id === b.cohortId)?.status === "archived"}
               links={links}
@@ -231,6 +268,8 @@ function BuildspaceContent({
   reload,
   loadOlder,
   setNotice,
+  autoAssign,
+  setAutoAssign,
   canManageLaunchpad,
   readOnly,
   links,
@@ -240,6 +279,8 @@ function BuildspaceContent({
   reload: () => void;
   loadOlder: (signal: AbortSignal) => Promise<void>;
   setNotice: (s: string) => void;
+  autoAssign: boolean;
+  setAutoAssign: (open: boolean) => void;
   canManageLaunchpad: boolean;
   readOnly: boolean;
   links: InviteLinks;
@@ -247,7 +288,6 @@ function BuildspaceContent({
 }) {
   const qs = useSearch();
   const personDrawer = usePersonParam();
-  const [autoAssign, setAutoAssign] = useState(false);
   const [lifecycleError, setLifecycleError] = useState("");
   const showArchived = qs.get("archived") === "1";
   const lifecycleOpts = {
@@ -330,6 +370,12 @@ function BuildspaceContent({
   const form = qs.get("new") || edit;
   const reset = () =>
     setParams({ q: null, track: null, mentor: null, stage: null, flag: null });
+  /** A toolbar filter kept in the URL. */
+  const filter = (key: (typeof FILTERS)[number]) => ({
+    value: qs.get(key) || "",
+    "data-filter-set": qs.get(key) ? "" : undefined,
+    onChange: (e: TargetedEvent<HTMLSelectElement>) => setParams({ [key]: e.currentTarget.value }),
+  });
   const count =
     tab === "people"
       ? people.length
@@ -353,15 +399,6 @@ function BuildspaceContent({
     projectMentors(p, b)
       .map((m) => m.name)
       .join(", ") || "No mentor assigned";
-  const projectLink = (p: BuildspaceProject) => (
-    <button class="bs-title" onClick={() => pushEntry({ project: p.id })}>
-      {p.name}
-    </button>
-  );
-  const requestCount = (projectId: string) => {
-    const count = projectActivities(projectId, b).filter(openActivity).length;
-    return `${count} open ${count === 1 ? "request" : "requests"}`;
-  };
   const activityCounts = (projectId: string, personId: string) => {
     const activity = projectActivities(projectId, b, personId);
     const counts = [
@@ -406,6 +443,116 @@ function BuildspaceContent({
       </span>
     );
   };
+  const track = (p: BuildspaceProject) => (
+    <span class="bs-track" data-track={p.track}>
+      {trackShort(p.track)}
+    </span>
+  );
+  const mentorsCell = (p: BuildspaceProject) => <span class={!p.mentorIds.length ? "bs-alert" : undefined}>{mentorNames(p)}</span>;
+  const rowData = (r: { id: string; archivedAt: unknown }) => ({ "data-flip": r.id, ...(r.archivedAt !== null && { class: "lp-muted-row", "data-archived": "" }) });
+  const partnersOf = (p: BuildspaceData["people"][number]) => projectPeople(project(p.projectId), b).filter((x) => x.id !== p.id);
+  const peopleColumns: Column<BuildspaceData["people"][number]>[] = [
+    {
+      key: "name",
+      label: "Builder",
+      primary: true,
+      width: "15%",
+      title: (p) => p.name,
+      render: (p) => (
+        <PersonCell id={p.id} name={p.name} sub={[p.archivedAt !== null && "Archived", project(p.projectId).name, p.designation].filter(Boolean).join(" · ")} onOpen={() => personDrawer.open(p.id)} />
+      ),
+    },
+    {
+      key: "project",
+      label: "Project",
+      width: "10.5%",
+      hideUnder: 620,
+      title: (p) => [project(p.projectId).name, p.designation].filter(Boolean).join(" · "),
+      render: (p) => project(p.projectId).name,
+    },
+    { key: "track", label: "Track", width: "8.5%", hideUnder: 760, render: (p) => track(project(p.projectId)) },
+    {
+      key: "partners",
+      label: "Partners",
+      width: "9.5%",
+      hideUnder: 1000,
+      title: (p) => partnersOf(p).map((x) => x.name).join(", ") || undefined,
+      render: (p) => (
+        <NameLinks
+          items={partnersOf(p).map((x) => ({ id: x.id, name: x.name, label: `Open partner ${x.name}`, open: () => personDrawer.open(x.id) }))}
+          none={<span class="muted">Solo builder</span>}
+        />
+      ),
+    },
+    { key: "mentors", label: "Mentors", width: "12.5%", hideUnder: 760, title: (p) => mentorNames(project(p.projectId)), render: (p) => mentorsCell(project(p.projectId)) },
+    { key: "stage", label: "Stage", width: "10%", hideUnder: 620, render: (p) => stageBadge(project(p.projectId)) },
+    {
+      key: "week",
+      label: "This week",
+      width: "12%",
+      phone: "status",
+      title: (p) => (absenceThisWeek(p, b) ? "Absence logged" : undefined),
+      render: (p) => weekBadge(p),
+    },
+    { key: "activity", label: "Activity", width: "11.5%", hideUnder: 1000, render: (p) => activityCounts(p.projectId, p.id) },
+    {
+      key: "portal",
+      label: "Portal",
+      width: "10.5%",
+      hideUnder: 1000,
+      render: (p) =>
+        p.archivedAt !== null ? (
+          <Badge tone="neutral">Archived</Badge>
+        ) : p.accountStatus ? (
+          <PeopleChip hue={ACCOUNT_HUE[p.accountStatus]} data={{ "data-account-status": p.accountStatus }}>
+            {p.accountStatus === "active" ? "Portal active" : accountLabel({ status: p.accountStatus, inviteExpired: false })}
+          </PeopleChip>
+        ) : (
+          <span class="muted">—</span>
+        ),
+    },
+  ];
+  const buildersOf = (p: BuildspaceProject) => projectPeople(p, b).map((x) => x.name).join(", ") || "No builders";
+  const projectColumns: Column<BuildspaceProject>[] = [
+    {
+      key: "name",
+      label: "Project",
+      primary: true,
+      width: "24%",
+      title: (p) => p.name,
+      render: (p) => (
+        <button type="button" class="cell-title" onClick={() => pushEntry({ project: p.id })}>
+          {p.name}
+        </button>
+      ),
+    },
+    { key: "track", label: "Track", width: "12%", hideUnder: 620, render: track },
+    { key: "builders", label: "Builders", width: "24%", title: buildersOf, render: buildersOf },
+    { key: "mentors", label: "Mentors", width: "19%", hideUnder: 760, title: mentorNames, render: mentorsCell },
+    {
+      key: "stage",
+      label: "Stage",
+      width: "12%",
+      phone: "status",
+      render: (p) => (
+        <>
+          {stageBadge(p)}
+          {p.archivedAt !== null && <span class="muted"> · Archived</span>}
+        </>
+      ),
+    },
+    {
+      key: "requests",
+      label: "Open requests",
+      num: true,
+      width: "118px",
+      hideUnder: 760,
+      render: (p) => {
+        const n = projectActivities(p.id, b).filter(openActivity).length;
+        return <span class={n ? "bs-alert" : "muted"}>{n}</span>;
+      },
+    },
+  ];
   const card = (p: BuildspaceProject, scope = "") => (
     <ProjectCard readOnly={readOnly} key={p.id} p={p} b={b} scope={scope} onPerson={personDrawer.open} />
   );
@@ -419,120 +566,74 @@ function BuildspaceContent({
         ? projects.map((p) => ({ id: p.id, label: p.name }))
         : BUILDSPACE_TRACKS.map((t) => ({ id: t, label: t }));
   return (
-    <div class="buildspace">
+    <div class="tidy-list">
       {lifecycleError && <Notice tone="negative">{lifecycleError}</Notice>}
       {tab === "invites" ? (
         <div id="bs-panel" role="tabpanel" aria-labelledby="bs-tab-invites" class="tab-panel">
           <InvitesPanel b={b} canManageLaunchpad={canManageLaunchpad} readOnly={readOnly} links={links} addLinks={addLinks} reload={reload} setNotice={setNotice} />
         </div>
       ) : (<>
-      <div class="bs-filters">
-        <label class="bs-search">
-          <span class="visually-hidden">Search Buildspace + Launchpad</span>
-          <input
-            class="input"
-            type="search"
-            placeholder="Search builders, projects, mentors…"
-            value={qs.get("q") || ""}
-            onInput={(e) =>
-              setParams({ q: e.currentTarget.value }, { replace: true })
-            }
-          />
-        </label>
-        <label>
-          <span>Track</span>
-          <select
-            class="select"
-            value={qs.get("track") || ""}
-            onChange={(e) => setParams({ track: e.currentTarget.value })}
-          >
-            <option value="">All tracks</option>
-            {BUILDSPACE_TRACKS.map((t) => (
-              <option>{t}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span>Mentor</span>
-          <select
-            class="select"
-            value={qs.get("mentor") || ""}
-            onChange={(e) => setParams({ mentor: e.currentTarget.value })}
-          >
-            <option value="">All mentors</option>
-            {b.mentors.map((m) => (
-              <option value={m.id}>{m.name}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span>Stage</span>
-          <select
-            class="select"
-            value={qs.get("stage") || ""}
-            onChange={(e) => setParams({ stage: e.currentTarget.value })}
-          >
-            <option value="">All stages</option>
-            {BUILDSPACE_STAGES.map((s) => (
-              <option>{s}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span>Attention</span>
-          <select
-            class="select"
-            value={flag}
-            onChange={(e) => setParams({ flag: e.currentTarget.value })}
-          >
-            <option value="">Everything</option>
-            <option value="requests">Open requests / purchases</option>
-            <option value="purchases">Open purchases</option>
-            <option value="missed">Awaiting weekly check-in</option>
-            <option value="absences">Absences this week</option>
-            <option value="unmentored">No mentor assigned</option>
-          </select>
-        </label>
-        <label class="lp-archived-toggle">
-          <input
-            type="checkbox"
-            data-show-archived
-            checked={showArchived}
-            onChange={(e) => setParams({ archived: e.currentTarget.checked ? "1" : null })}
-          />
-          <span>Show archived</span>
-        </label>
-      </div>
-      <div class="bs-result">
-        <span role="status">
-          {count} {tab} · Week {fmtShort(b.weekStart)} – {fmtShort(b.weekDue)}
-        </span>
-        <div class="action-row">
-          {view === "cards" && (
-            <label>
-              Group by{" "}
-              <select
-                class="select"
-                aria-label="Group by"
-                value={group}
-                onChange={(e) => setParams({ group: e.currentTarget.value })}
-              >
-                <option value="track">Track</option>
-                <option value="mentor">Mentor</option>
-                <option value="project">Project</option>
-              </select>
-            </label>
-          )}
-          <button class="linkish" onClick={reset}>
-            Clear filters
-          </button>
-          {(tab === "projects" || tab === "mentors") && !readOnly && (
-            <button type="button" class="btn" data-auto-assign-open onClick={() => setAutoAssign(true)}>
-              Auto-assign mentors
-            </button>
-          )}
-        </div>
-      </div>
+      <Toolbar
+        filters={{
+          id: "bs-filters",
+          on: [...FILTERS, "archived"].filter((k) => qs.get(k)).length,
+          clear: ["q", ...FILTERS].some((k) => qs.get(k)) ? reset : undefined,
+          controls: (
+            <>
+              <ToolbarSelect aria-label="Filter by track" {...filter("track")}>
+                <option value="">All tracks</option>
+                {BUILDSPACE_TRACKS.map((t) => (
+                  <option>{t}</option>
+                ))}
+              </ToolbarSelect>
+              <ToolbarSelect aria-label="Filter by mentor" {...filter("mentor")}>
+                <option value="">All mentors</option>
+                {b.mentors.map((m) => (
+                  <option value={m.id}>{m.name}</option>
+                ))}
+              </ToolbarSelect>
+              <ToolbarSelect aria-label="Filter by stage" {...filter("stage")}>
+                <option value="">All stages</option>
+                {BUILDSPACE_STAGES.map((s) => (
+                  <option>{s}</option>
+                ))}
+              </ToolbarSelect>
+              <ToolbarSelect aria-label="Filter by attention" {...filter("flag")}>
+                <option value="">Any attention</option>
+                <option value="requests">Open requests / purchases</option>
+                <option value="purchases">Open purchases</option>
+                <option value="missed">Awaiting weekly check-in</option>
+                <option value="absences">Absences this week</option>
+                <option value="unmentored">No mentor assigned</option>
+              </ToolbarSelect>
+              <label class="tools-check">
+                <input type="checkbox" data-show-archived checked={showArchived} onChange={(e) => setParams({ archived: e.currentTarget.checked ? "1" : null })} />
+                <span>Show archived</span>
+              </label>
+            </>
+          ),
+        }}
+        end={
+          <div class="bs-tools-end">
+            {view === "cards" && (
+              <ToolbarSelect aria-label="Group by" value={group} onChange={(e) => setParams({ group: e.currentTarget.value })}>
+                <option value="track">By track</option>
+                <option value="mentor">By mentor</option>
+                <option value="project">By project</option>
+              </ToolbarSelect>
+            )}
+            <div class="segmented" role="group" aria-label="Layout">
+              {["table", "cards", "board"].map((v) => (
+                <button type="button" class="segment" key={v} aria-pressed={view === v} onClick={() => setParams({ view: v })}>
+                  {v[0]!.toUpperCase() + v.slice(1)}
+                </button>
+              ))}
+            </div>
+          </div>
+        }
+      >
+        <ToolbarSearch id="bs-search" label="Search Buildspace + Launchpad" placeholder="Builder, project or mentor" value={qs.get("q") || ""} onInput={(q) => setParams({ q }, { replace: true })} />
+      </Toolbar>
       <div
         class="bs-view"
         id="bs-panel"
@@ -545,24 +646,7 @@ function BuildspaceContent({
               Try a different filter, or clear your filters to see everyone.
             </Empty>
           ) : view === "board" ? (
-            <>
-              <div class="bs-board">
-                {BUILDSPACE_STAGES.map((s) => (
-                  <section class="bs-lane motion-list" key={s}>
-                    <h3>
-                      {s}
-                      <span>
-                        {projects.filter((p) => p.stage === s).length}
-                      </span>
-                    </h3>
-                    {projects.filter((p) => p.stage === s).map((p) => card(p))}
-                    {!projects.some((p) => p.stage === s) && (
-                      <p class="bs-muted">Nothing here yet.</p>
-                    )}
-                  </section>
-                ))}
-              </div>
-            </>
+            <StageBoard projects={projects} card={card} />
           ) : view === "cards" ? (
             <div class="bs-groups">
               {groups.map((g) => {
@@ -623,156 +707,19 @@ function BuildspaceContent({
             </div>
           ) : tab === "mentors" ? (
             <MentorRoster b={b} mentors={mentors} canManageLaunchpad={canManageLaunchpad} readOnly={readOnly} reload={reload} setNotice={setNotice} />
+          ) : tab === "people" ? (
+            <DataTable compact="people" caption="Builders" rows={people} columns={peopleColumns} rowKey={(p) => p.id} rowData={rowData} onOpen={(p) => personDrawer.open(p.id)} />
           ) : (
-            <TableBox label="Buildspace + Launchpad directory" region={false}>
-              <table class="bs-table">
-                <thead>
-                  <tr>
-                    {(tab === "people"
-                      ? [
-                          "Builder / project",
-                          "Track",
-                          "Partners",
-                          "Mentors",
-                          "Stage",
-                          "This week",
-                          "Activity",
-                        ]
-                      : tab === "projects"
-                        ? ["Project", "Track", "Builders", "Mentors", "Stage"]
-                        : ["Mentor", "Focus", "Projects", "Builders"]
-                    ).map((h) => (
-                      <th scope="col">{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody class="motion-list">
-                  {tab === "people"
-                    ? people.map((p) => {
-                        const pr = project(p.projectId);
-                        return (
-                          <tr key={p.id} data-flip={p.id} class={p.archivedAt !== null ? "lp-muted-row" : undefined} data-archived={p.archivedAt !== null ? "" : undefined}>
-                            <td data-label="Builder / project">
-                              <button
-                                class="bs-title"
-                                onClick={() => personDrawer.open(p.id)}
-                              >
-                                {p.name}
-                              </button>
-                              <span class="bs-sub">
-                                {pr.name}
-                                {p.designation && ` · ${p.designation}`}
-                              </span>
-                              {p.archivedAt !== null ? (
-                                <Badge tone="neutral">Archived</Badge>
-                              ) : p.accountStatus ? (
-                                <span class="lp-account-chip" data-account-status={p.accountStatus}>
-                                  <PeopleChip hue={ACCOUNT_HUE[p.accountStatus]}>
-                                    {p.accountStatus === "active" ? "Portal active" : accountLabel({ status: p.accountStatus, inviteExpired: false })}
-                                  </PeopleChip>
-                                </span>
-                              ) : null}
-                            </td>
-                            <td data-label="Track">
-                              <span class="bs-track" data-track={pr.track}>
-                                {trackShort(pr.track)}
-                              </span>
-                            </td>
-                            <td data-label="Partners">
-                              {projectPeople(pr, b)
-                                .filter((partner) => partner.id !== p.id)
-                                .map((partner) => (
-                                  <button
-                                    class="bs-partner"
-                                    aria-label={`Open partner ${partner.name}`}
-                                    onClick={() =>
-                                      personDrawer.open(partner.id)
-                                    }
-                                  >
-                                    {partner.name}
-                                  </button>
-                                ))}
-                              {projectPeople(pr, b).length === 1 && (
-                                <span class="bs-muted">Solo builder</span>
-                              )}
-                            </td>
-                            <td
-                              data-label="Mentors"
-                              class={!pr.mentorIds.length ? "bs-alert" : ""}
-                            >
-                              {mentorNames(pr)}
-                            </td>
-                            <td data-label="Stage">{stageBadge(pr)}</td>
-                            <td data-label="This week">
-                              {weekBadge(p)}
-                              {absenceThisWeek(p, b) && <span class="bs-sub">Absence logged</span>}
-                            </td>
-                            <td data-label="Activity">
-                              {activityCounts(pr.id, p.id)}
-                            </td>
-                          </tr>
-                        );
-                      })
-                    : tab === "projects"
-                      ? projects.map((p) => (
-                          <tr key={p.id} data-flip={p.id} class={p.archivedAt !== null ? "lp-muted-row" : undefined} data-archived={p.archivedAt !== null ? "" : undefined}>
-                            <td data-label="Project">
-                              {projectLink(p)}
-                              <span class="bs-sub">{requestCount(p.id)}</span>
-                              {p.archivedAt !== null && <Badge tone="neutral">Archived</Badge>}
-                            </td>
-                            <td data-label="Track">
-                              <span class="bs-track" data-track={p.track}>
-                                {trackShort(p.track)}
-                              </span>
-                            </td>
-                            <td data-label="Builders">
-                              {projectPeople(p, b)
-                                .map((x) => x.name)
-                                .join(", ") || "No builders"}
-                            </td>
-                            <td
-                              data-label="Mentors"
-                              class={!p.mentorIds.length ? "bs-alert" : ""}
-                            >
-                              {mentorNames(p)}
-                            </td>
-                            <td data-label="Stage">{stageBadge(p)}</td>
-                          </tr>
-                        ))
-                      : mentors.map((m) => {
-                          const ps = b.projects.filter((p) =>
-                            p.mentorIds.includes(m.id),
-                          );
-                          return (
-                            <tr key={m.id} data-flip={m.id}>
-                              <td data-label="Mentor">
-                                <strong>{m.name}</strong>
-                                <span class="bs-sub">{m.org}</span>
-                              </td>
-                              <td data-label="Focus">{m.topics.join(" · ")}</td>
-                              <td data-label="Projects">
-                                {ps.length
-                                  ? ps.map(projectLink)
-                                  : "No projects assigned"}
-                              </td>
-                              <td data-label="Builders">
-                                {
-                                  b.people.filter((p) =>
-                                    ps.some((pr) => pr.id === p.projectId),
-                                  ).length
-                                }
-                              </td>
-                            </tr>
-                          );
-                        })}
-                </tbody>
-              </table>
-            </TableBox>
+            <DataTable compact caption="Projects" rows={projects} columns={projectColumns} rowKey={(p) => p.id} rowData={rowData} phoneLine={buildersOf} onOpen={(p) => pushEntry({ project: p.id })} />
           )}
         </div>
         <div ref={outRef} class="bs-view-out" />
       </div>
+      <p class="list-foot">
+        <span role="status">
+          {count} {tab} · Week {fmtShort(b.weekStart)} – {fmtShort(b.weekDue)}
+        </span>
+      </p>
       </>)}
       <AutoAssignDialog
         b={b}
@@ -783,7 +730,18 @@ function BuildspaceContent({
           setNotice(message);
         }}
       />
+      <MentorDrawer
+        b={b}
+        id={qs.get("contact") || ""}
+        open={!!qs.get("contact") && !qs.get("person") && !qs.get("project") && !form}
+        canManageLaunchpad={canManageLaunchpad}
+        readOnly={readOnly}
+        reload={reload}
+        setNotice={setNotice}
+      />
       <PersonDrawer
+        compact
+        popup
         open={!!qs.get("person") && !form}
         onClose={() => {
           const current = currentParams();
@@ -846,6 +804,8 @@ function BuildspaceContent({
           else close();
         }}
         id="buildspace-detail"
+        popup
+        flush
         record={form ? undefined : "project"}
         size="lg"
         title={
@@ -854,13 +814,13 @@ function BuildspaceContent({
               (form === "person" ? "builder" : "project")
             : detailPerson?.name || detailProject?.name || "Record not found"
         }
-        eyebrow="Buildspace + Launchpad"
       >
         {form === "project" ? (
           <ProjectForm key={editingProject?.id ?? "new-project"} readOnly={readOnly} b={b} project={editingProject} saved={saved} />
         ) : form === "person" ? (
           <PersonForm key={editingPerson?.id ?? "new-person"} readOnly={readOnly} b={b} person={editingPerson} saved={saved} />
         ) : detailProject && !qs.get("person") ? (
+          <DrawerBody>
           <BuildspaceDetail
             key={detailProject.id}
             b={b}
@@ -871,8 +831,9 @@ function BuildspaceContent({
             readOnly={readOnly}
             lifecycle={lifecycleActions({ kind: "project", record: detailProject }, b, lifecycleOpts)}
           />
+          </DrawerBody>
         ) : (
-          <Empty title="This record could not be found" />
+          <DrawerBody><Empty title="This record could not be found" /></DrawerBody>
         )}
       </Drawer>
     </div>

@@ -4,7 +4,7 @@ import { devLogin, devSignIn, settle, watchErrors } from './helpers';
 // V0.9: Buildspace + Launchpad, Events, Design and Finance requests share one layout: a StatRow of
 // summary tiles on top, the list underneath.
 const PAGES = [
-  { path: '/buildspace-launchpad', label: 'Buildspace + Launchpad summary', tiles: ['Builders', 'Awaiting this week', 'Open requests', 'Unmentored'], list: '.bs-table, .bs-board, .bs-groups' },
+  { path: '/buildspace-launchpad', label: 'Buildspace + Launchpad summary', tiles: ['Builders', 'Awaiting this week', 'Open requests', 'Unmentored'], list: '.tt, .bs-board, .bs-groups' },
   { path: '/events', label: 'Events summary', tiles: ['Upcoming', 'This month', 'Check-ins', 'Drafts'], list: '#view-list' },
   { path: '/design', label: 'Design requests summary', tiles: ['Open', 'In progress', 'Waiting on me', 'Due soon'], list: '.kanban-card, .table-wrap, [data-state="empty"]' },
   { path: '/finance', label: 'Requests summary', tiles: ['Pending', 'Approved', 'Awaiting payment', 'Spend vs budget'], list: '#fin-panel table, #fin-panel [data-state="empty"]' },

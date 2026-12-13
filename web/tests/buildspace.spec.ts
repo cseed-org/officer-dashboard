@@ -35,7 +35,7 @@ const clearFlips = (page: Page) => page.evaluate(() => { (window as any).flips =
 async function open(page: Page, path = '/buildspace-launchpad') {
   await page.goto(path);
   await settle(page);
-  await expect(page.locator('.bs-table, .bs-board, .bs-groups').first()).toBeVisible();
+  await expect(page.locator('.tt, .bs-board, .bs-groups').first()).toBeVisible();
 }
 
 test.beforeEach(async ({ page }) => {
@@ -50,7 +50,7 @@ test('tabs slide one indicator and views crossfade without resizing the page', a
   const tabs = page.getByRole('tablist', { name: 'Buildspace + Launchpad directory' });
   await expect(tabs.getByRole('tab')).toHaveCount(5); // People, Projects, Mentors, Programs, Invites
   await expect(tabs.getByRole('tab', { name: /People/ })).toHaveAttribute('aria-selected', 'true');
-  const bar = page.locator('.bs-toolbar .tab-indicator');
+  const bar = page.locator('.buildspace > .tabs .tab-indicator');
   const before = await bar.evaluate((el) => getComputedStyle(el).transform);
   await watchCrossfade(page);
   await tabs.getByRole('tab', { name: /Projects/ }).click();
@@ -97,7 +97,7 @@ test('arrow keys keep focus on the tab strip across the Programs tab', async ({ 
   await expect(page.locator('#bs-tab-mentors')).toBeFocused();
   // The summary tiles stay above the tab strip on the register tabs.
   const tiles = await page.locator('.stat-tiles').first().boundingBox();
-  const strip = await page.locator('.bs-toolbar').boundingBox();
+  const strip = await page.locator('.buildspace > .tabs').boundingBox();
   expect(tiles!.y).toBeLessThan(strip!.y);
   expect(errors).toEqual([]);
 });
@@ -106,9 +106,9 @@ test('first frame is paintable and only the first eight rows stagger', async ({ 
   test.skip(info.project.name !== 'desktop', 'shared CSS contract');
   await devLogin(page, 'coordinator');
   await open(page);
-  await page.addStyleTag({ content: '.bs-table tbody tr {animation-play-state:paused!important;animation-delay:0s!important;}' });
+  await page.addStyleTag({ content: '.tt tbody tr {animation-play-state:paused!important;animation-delay:0s!important;}' });
   const r = await page.evaluate(() => {
-    const body = document.querySelector('.bs-table tbody')!;
+    const body = document.querySelector('.tt tbody')!;
     const rows = [...body.children] as HTMLElement[];
     rows.forEach((row) => { row.style.animation = 'none'; });
     void (body as HTMLElement).offsetWidth;
@@ -127,7 +127,7 @@ test('filters reflow with FLIP and board stage moves glide between lanes', async
   await open(page, '/buildspace-launchpad?tab=projects');
   await clearFlips(page);
   await page.getByLabel('Track').selectOption('Hardware');
-  await expect(page.locator('.bs-table tbody tr')).toHaveCount(1);
+  await expect(page.locator('.tt tbody tr')).toHaveCount(1);
   await expect.poll(() => flips(page)).toContain('bs-sprout');
 
   // Board: change a project's stage in the drawer; its card moves lanes with a FLIP.
@@ -137,7 +137,7 @@ test('filters reflow with FLIP and board stage moves glide between lanes', async
   await expect(lane('Building').getByRole('button', { name: 'Moss', exact: true })).toBeVisible();
   await lane('Building').getByRole('button', { name: 'Moss', exact: true }).click();
   await expect(page.locator('.drawer[open]')).toBeVisible();
-  expect(await page.locator('.drawer[open]').evaluate((el) => getComputedStyle(el).animationName)).toBe('drawer-in');
+  expect(await page.locator('.drawer[open]').evaluate((el) => getComputedStyle(el).animationName)).toBe('popup-in');
   await page.getByRole('button', { name: 'Edit project' }).click();
   await page.getByLabel('Stage', { exact: true }).selectOption('Demo-ready');
   await clearFlips(page);
@@ -162,9 +162,9 @@ test('reduced motion: no crossfade overlay, FLIP or entry animations', async ({ 
   await page.getByRole('tab', { name: /Projects/ }).click();
   await expect(page.locator('.bs-view-out .async-outgoing')).toHaveCount(0);
   await page.getByLabel('Track').selectOption('Hardware');
-  await expect(page.locator('.bs-table tbody tr')).toHaveCount(1);
+  await expect(page.locator('.tt tbody tr')).toHaveCount(1);
   expect(await flips(page)).toEqual([]);
-  const names = await page.evaluate(() => ['.bs-table tbody tr', '.page-enter', '.async-content'].map((s) => getComputedStyle(document.querySelector(s)!).animationName));
+  const names = await page.evaluate(() => ['.tt tbody tr', '.page-enter', '.async-content'].map((s) => getComputedStyle(document.querySelector(s)!).animationName));
   expect(names.every((n) => n === 'none')).toBe(true);
 });
 
@@ -172,7 +172,7 @@ test('manual entry form fields enter with the shared stagger and conditional fie
   test.skip(info.project.name !== 'desktop', 'one viewport is enough');
   await devLogin(page, 'coordinator');
   await open(page, '/buildspace-launchpad?project=bs-moss');
-  await page.getByRole('button', { name: 'Add entry' }).click();
+  await page.getByRole('tab', { name: 'Add entry' }).click();
   const form = page.locator('.drawer[open] form.bs-form');
   await expect(form).toHaveClass(/motion-list/);
   expect(await form.locator('> label').first().evaluate((el) => getComputedStyle(el).animationName)).toBe('item-enter');
@@ -264,7 +264,7 @@ test('builder opens the shared person drawer without navigating and keeps edit a
   await devLogin(page, 'coordinator');
   await open(page);
   await page.evaluate(() => { (window as any).drawerDocument = 'same-document'; });
-  await page.locator('.bs-table').getByRole('button', { name: 'Alex Kim', exact: true }).click();
+  await page.locator('.tt').getByRole('button', { name: 'Alex Kim', exact: true }).click();
   await expect(page).toHaveURL(/person=bs-person-01/);
   const drawer = page.locator('#buildspace-person');
   await expect(drawer).toBeVisible();
@@ -289,7 +289,7 @@ test('project check-in authors open the person drawer in place', async ({ page }
   expect(activity.ok()).toBe(true);
   await open(page, '/buildspace-launchpad?project=bs-moss');
   const project = page.locator('#buildspace-detail');
-  await project.getByRole('button', { name: 'Timeline', exact: true }).click();
+  await project.getByRole('tab', { name: 'Timeline', exact: true }).click();
   await project.getByRole('button', { name: 'Alex Kim', exact: true }).first().click();
   await expect(page.locator('#buildspace-person .person-hero')).toContainText('Alex Kim');
   await expect(page).toHaveURL(/person=bs-person-01/);
@@ -300,7 +300,7 @@ test('switching partners preserves the drawer history entry', async ({ page }) =
   await devLogin(page, 'coordinator');
   await page.goto('/events');
   await open(page);
-  await page.locator('.bs-table').getByRole('button', { name: 'Alex Kim', exact: true }).click();
+  await page.locator('.tt').getByRole('button', { name: 'Alex Kim', exact: true }).click();
   const drawer = page.locator('#buildspace-person');
   await drawer.locator('.bs-person-list button').first().click();
   await expect(page).not.toHaveURL(/person=bs-person-01/);
@@ -332,7 +332,7 @@ test('Back after closing the Edit builder form does not reopen the form (R-4)', 
   await devLogin(page, 'coordinator');
   await page.goto('/events');
   await open(page);
-  await page.locator('.bs-table').getByRole('button', { name: 'Alex Kim', exact: true }).click();
+  await page.locator('.tt').getByRole('button', { name: 'Alex Kim', exact: true }).click();
   const drawer = page.locator('#buildspace-person');
   const form = page.locator('#buildspace-detail');
   await expect(drawer).toBeVisible();
@@ -405,7 +405,7 @@ test('cards use the officer card style in every grouping, open the drawer, and f
     const cards = page.locator('.bs-groups [data-person-card]');
     expect(await cards.count()).toBeGreaterThan(0);
     const first = cards.first();
-    await expect(first.locator('.bs-card-band')).toBeAttached();
+    await expect(first).toHaveCSS('border-radius', '12px');
     await expect(first.locator('.avatar')).toBeVisible();
     await expect(first.locator('.people-chip').first()).toBeVisible();
     await expect(first.locator('[data-signal="mentor"], [data-signal="requests"], [data-signal="activity"]')).toHaveCount(3);
@@ -503,7 +503,7 @@ test('closing drawers and saving forms leave no dead history entry (F-2)', async
 
   // 3. Saving a builder edit opened from the profile closes both; one Back leaves the page.
   await start('/buildspace-launchpad');
-  await page.locator('.bs-table').getByRole('button', { name: 'Alex Kim', exact: true }).click();
+  await page.locator('.tt').getByRole('button', { name: 'Alex Kim', exact: true }).click();
   await person.getByRole('button', { name: 'Edit builder', exact: true }).click();
   await detail.getByRole('button', { name: 'Save builder' }).click();
   await expect(page.getByText('Saved to Buildspace + Launchpad.')).toBeVisible();
@@ -535,4 +535,58 @@ test('closing drawers and saving forms leave no dead history entry (F-2)', async
   await expect(page.locator('dialog[open]')).toHaveCount(0);
   await page.goBack();
   await expect(page).toHaveURL(/\/events$/);
+});
+
+// The sizes every list page shares (web/design/spec.md, Tidy).
+test('tables, toolbar, tabs and cards have the sizes of the other pages', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  const phone = page.viewportSize()!.width < 768;
+  const height = (selector: string) => page.locator(selector).first().evaluate((el) => Math.round(el.getBoundingClientRect().height));
+  await open(page, '/buildspace-launchpad');
+  if (!phone) {
+    expect(await height('.tt tbody tr')).toBeGreaterThanOrEqual(48);
+    expect(await height('.tt tbody tr')).toBeLessThanOrEqual(49);
+    await expect(page.locator('.tt tbody td').nth(1)).toHaveCSS('font-size', '13px');
+  }
+  expect(await height('.tools .tools-search')).toBe(phone ? 40 : 32);
+  const tab = await height('.buildspace > .tabs .tab');
+  await open(page, '/buildspace-launchpad?tab=projects');
+  if (!phone) {
+    expect(await height('.tt tbody tr')).toBeGreaterThanOrEqual(38);
+    expect(await height('.tt tbody tr')).toBeLessThanOrEqual(39);
+  }
+  await open(page, '/buildspace-launchpad?tab=projects&view=board');
+  await expect(page.locator('.bs-lane [data-project-card]').first()).toHaveCSS('border-radius', '12px');
+  await page.goto('/finance');
+  await settle(page);
+  expect(await height('.finance-page > .tabs .tab')).toBe(tab);
+});
+
+test('board lanes fill the window, however few cards they hold', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await page.setViewportSize({ width: 1920, height: 1600 });
+  await open(page, '/buildspace-launchpad?tab=projects&view=board');
+  // The count under the board and the page's own margin are all that is left below the lanes.
+  await expect.poll(() => page.locator('.bs-lane').evaluateAll((lanes) => lanes.map((l) => Math.round(innerHeight - l.getBoundingClientRect().bottom)))
+    .then((gaps) => gaps.length === 5 && gaps.every((g) => g > 0 && g < 140))).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
+});
+
+test('a mentor opens in the centred pop-up, from the table and from a link', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await open(page, '/buildspace-launchpad?tab=mentors');
+  await page.locator('[data-mentor-roster]').getByRole('button', { name: 'Maya Chen', exact: true }).click();
+  await expect(page).toHaveURL(/contact=/);
+  const panel = page.locator('#buildspace-mentor[open]');
+  await expect(panel.getByRole('heading', { name: 'Maya Chen' })).toBeVisible();
+  await expect(panel).toHaveClass(/is-popup/);
+  await panel.getByRole('tab', { name: /Projects/ }).click();
+  await panel.getByRole('button', { name: /^Moss/ }).click();
+  await expect(page).toHaveURL(/project=bs-moss/);
+  await expect(page).not.toHaveURL(/contact=/);
+  await page.goBack();
+  await expect(panel).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page).not.toHaveURL(/contact=/);
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
 });

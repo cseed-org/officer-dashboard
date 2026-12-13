@@ -40,7 +40,7 @@ test('programs: create, skip and move a session, edit, delete', async ({ page },
       .poll(() =>
         page.evaluate(() => {
           const tab = document.getElementById('bs-tab-programs');
-          const bar = document.querySelector<HTMLElement>('.bs-toolbar .tab-indicator');
+          const bar = document.querySelector<HTMLElement>('.buildspace > .tabs .tab-indicator');
           return !!tab && !!bar && bar.style.transform.startsWith(`translateX(${tab.offsetLeft}px)`);
         }),
       )

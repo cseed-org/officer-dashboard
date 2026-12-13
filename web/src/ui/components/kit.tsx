@@ -1,11 +1,10 @@
 import type { ComponentChildren, TargetedKeyboardEvent } from 'preact';
 import { createPortal } from 'preact/compat';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { categoryHue, STATUS_HUE, type Hue } from '../../lib/colors';
 import type { PurchaseStatus } from '../../lib/domain';
 import { pct, STATUS_LABEL, STATUS_TONE, type Tone } from '../../lib/format';
 import { Icon } from './Icon';
-import '../../styles/bs-table.css';
 
 /** A status: a coloured dot plus a written label (never colour alone). `hue` overrides the tone's dot. */
 export function Badge({ tone, hue, children }: { tone: Tone; hue?: Hue | null; children: ComponentChildren }) {
@@ -118,8 +117,6 @@ export interface Column<T> {
   primary?: boolean;
   /** Hide on phones. */
   hideOnPhone?: boolean;
-  /** Hide on tablets and phones (Buildspace-style tables only). */
-  hideOnTablet?: boolean;
   /** Plain-text label for the phone card (defaults to label when it is a string). */
   cardLabel?: string;
   /** Compact tables: the column's share of the width (`27%`), or its width (`96px`). */
@@ -170,28 +167,6 @@ export function columnWidths(columns: Pick<Column<unknown>, 'width' | 'hideUnder
 }
 
 /**
- * The box of a Buildspace-style table. It scrolls sideways only when the table is wider than it
- * (`data-scrolls`): a box that scrolls would keep the headings from staying at the top of the window.
- */
-export function TableBox({ label, region = true, children }: { label: string; region?: boolean; children: ComponentChildren }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const box = ref.current!;
-    const table = box.firstElementChild as HTMLElement;
-    const fit = () => box.toggleAttribute('data-scrolls', table.offsetWidth > box.clientWidth + 1);
-    const seen = new ResizeObserver(fit);
-    seen.observe(box);
-    seen.observe(table);
-    return () => seen.disconnect();
-  }, []);
-  return (
-    <div ref={ref} class="table-wrap bs-wrap" tabIndex={0} role={region ? 'region' : undefined} aria-label={label}>
-      {children}
-    </div>
-  );
-}
-
-/**
  * Hairline table on tablet/desktop; under 640px each row becomes a stacked card where
  * cells show their column label (data-label).
  *
@@ -209,7 +184,6 @@ export function DataTable<T>({
   dense,
   showCaption,
   wide,
-  bs,
   compact,
   phoneLine,
   onOpen,
@@ -226,8 +200,6 @@ export function DataTable<T>({
   showCaption?: boolean;
   /** Many columns: use stacked cards below desktop width, not only on phones. */
   wide?: boolean;
-  /** Buildspace-style table (bs-table.css) instead of the hairline one. */
-  bs?: boolean;
   compact?: boolean | 'people';
   /** Compact tables: the muted line under the name on phones. */
   phoneLine?: (row: T) => ComponentChildren;
@@ -235,6 +207,7 @@ export function DataTable<T>({
   onOpen?: (row: T) => void;
   /** Compact tables can share one set of columns across collapsible groups. */
   groups?: { id: string; label: string; rows: T[]; empty?: ComponentChildren }[];
+  /** Attributes for the row: hooks for tests, `data-flip` for motion, a `class`. */
   rowData?: (row: T) => Record<string, string>;
 }) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -296,25 +269,26 @@ export function DataTable<T>({
       </div>
     );
   }
-  const table = (
-      <table class={bs ? 'bs-table' : `dt${dense ? ' dt--dense' : ''}${wide ? ' dt--wide' : ''}`}>
+  return (
+    <div class="table-wrap">
+      <table class={`dt${dense ? ' dt--dense' : ''}${wide ? ' dt--wide' : ''}`}>
         {caption && <caption class={showCaption ? 'dt-caption' : 'visually-hidden'}>{caption}</caption>}
         <thead>
           <tr>
             {columns.map((c) => (
-              <th key={c.key} scope="col" class={[c.num ? 'num' : '', bs && c.hideOnTablet ? 'bs-hide-tablet' : ''].filter(Boolean).join(' ') || undefined}>
+              <th key={c.key} scope="col" class={c.num ? 'num' : undefined}>
                 {c.label}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody class={bs ? 'motion-list' : undefined}>
+        <tbody>
           {rows.map((row) => (
             <tr key={rowKey(row)}>
               {columns.map((c) => (
                 <td
                   key={c.key}
-                  class={[c.num ? 'num' : '', c.primary ? 'dt-primary' : '', c.hideOnPhone ? (bs ? 'bs-hide-phone' : 'dt-hide-phone') : '', bs && c.hideOnTablet ? 'bs-hide-tablet' : ''].filter(Boolean).join(' ') || undefined}
+                  class={[c.num ? 'num' : '', c.primary ? 'dt-primary' : '', c.hideOnPhone ? 'dt-hide-phone' : ''].filter(Boolean).join(' ') || undefined}
                   data-label={c.cardLabel ?? (typeof c.label === 'string' ? c.label : '')}
                 >
                   {c.render(row)}
@@ -325,8 +299,8 @@ export function DataTable<T>({
         </tbody>
         {foot && <tfoot>{foot}</tfoot>}
       </table>
+    </div>
   );
-  return bs ? <TableBox label={caption ?? 'Table'}>{table}</TableBox> : <div class="table-wrap">{table}</div>;
 }
 
 /** Accessible tabs (roving tabindex, arrow keys). Panels are rendered by the caller. */

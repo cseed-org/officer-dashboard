@@ -12,9 +12,10 @@ import { api } from "../../../lib/api/client";
 import type { ResponseOf } from "../../../lib/api/client";
 import { Drawer } from "../../components/Drawer";
 import { Empty, errorMessage, Notice } from "../../components/states";
-import { TableBox } from "../../components/kit";
+import { DataTable, type Column } from "../../components/kit";
 import { PeopleChip } from "../../components/PeopleTable";
-import { RowMenu, type MenuItem } from "../../components/people";
+import { Avatar, RowMenu, type MenuItem } from "../../components/people";
+import { Toolbar, ToolbarSearch } from "../../components/Toolbar";
 import {
   ACCOUNT_HUE,
   accountLabel,
@@ -81,119 +82,135 @@ export function InvitesPanel({
     active: b.accounts.filter((a) => a.status === "active").length,
     onboarded: b.accounts.filter((a) => a.onboardedAt !== null).length,
   };
-  return (
-    <div class="lp-invites stack" data-invites-panel>
-      <div class="bs-result">
-        <span role="status">
-          {counts.invited} pending · {counts.active} joined · {counts.onboarded} onboarded
+  const copy = (a: LaunchpadAccount) => void copyText(links[a.id]!).then((ok) => setNotice(ok ? "Invite link copied." : links[a.id]!));
+  const actions = (a: LaunchpadAccount) => {
+    const items: MenuItem[] = [];
+    if (!readOnly && a.status === "invited") items.push({ label: "Resend invite (new link)", onSelect: () => void resend(a) });
+    if (links[a.id]) items.push({ label: "Copy invite link", onSelect: () => copy(a) });
+    if (!readOnly && a.status === "invited")
+      items.push({
+        label: "Revoke invite",
+        danger: true,
+        onSelect: () => {
+          if (!confirm(`Revoke the invite for ${a.email}? Their link stops working.`)) return;
+          void act(() => api("launchpadAccountRevoke", { params: { id: a.id } }), `Invite for ${a.email} revoked.`);
+        },
+      });
+    if (canManageLaunchpad && a.status === "active")
+      items.push({
+        label: "Disable portal access",
+        danger: true,
+        onSelect: () => {
+          if (!confirm(`Disable ${a.name || a.email}'s portal access? They are signed out at once. Their builder record and history stay.`)) return;
+          void act(() => api("launchpadAccountDisable", { params: { id: a.id } }), `${a.email} disabled.`);
+        },
+      });
+    if (canManageLaunchpad && a.status === "disabled")
+      items.push({ label: "Enable portal access", onSelect: () => void act(() => api("launchpadAccountEnable", { params: { id: a.id } }), `${a.email} enabled.`) });
+    return items;
+  };
+  const nameOf = (a: LaunchpadAccount) => a.name || person(a.personId)?.name || a.email;
+  /** How the invite went out and when it ends, in one line. */
+  const inviteText = (a: LaunchpadAccount) =>
+    a.inviteError
+      ? `Email failed: ${a.inviteError}`
+      : [
+          a.inviteSentAt ? `Emailed ${msDate(a.inviteSentAt)}` : a.status === "invited" ? "Link only" : "",
+          a.status === "invited" && a.inviteExpiresAt ? `${a.inviteExpired ? "expired" : "expires"} ${msDate(a.inviteExpiresAt)}` : "",
+        ]
+          .filter(Boolean)
+          .join(", ");
+  const joinedText = (a: LaunchpadAccount) => (a.acceptedAt ? [msDate(a.acceptedAt), a.lastLoginAt && `last seen ${msDate(a.lastLoginAt)}`].filter(Boolean).join(", ") : "");
+  const dash = <span class="muted">—</span>;
+  const columns: Column<LaunchpadAccount>[] = [
+    {
+      key: "name",
+      label: "Builder",
+      primary: true,
+      width: "16%",
+      title: nameOf,
+      render: (a) => (
+        <span class="person-cell">
+          <Avatar name={nameOf(a)} id={a.personId ?? a.id} />
+          <span class="person-cell-text">
+            <strong class="lp-invite-name">{nameOf(a)}</strong>
+            <span class="person-sub">{a.email}</span>
+          </span>
         </span>
-        <div class="action-row">
-          <label class="bs-search">
-            <span class="visually-hidden">Search invites</span>
-            <input class="input" type="search" placeholder="Search email or name…" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
-          </label>
-          {!readOnly && cohort && (
-            <button type="button" class="btn btn--primary" data-invite-builders onClick={() => setOpen(true)}>
+      ),
+    },
+    { key: "email", label: "Email", width: "16%", hideUnder: 760, title: (a) => a.email, render: (a) => a.email },
+    {
+      key: "status",
+      label: "Status",
+      width: "10%",
+      phone: "status",
+      render: (a) => <PeopleChip hue={a.status === "invited" && a.inviteExpired ? "coral" : ACCOUNT_HUE[a.status]}>{accountLabel(a)}</PeopleChip>,
+    },
+    { key: "invite", label: "Invite", width: "23%", hideUnder: 620, title: (a) => inviteText(a) || undefined, render: (a) => (inviteText(a) ? <span class={a.inviteError ? "tt-warn" : undefined}>{inviteText(a)}</span> : dash) },
+    { key: "joined", label: "Joined", width: "11%", hideUnder: 1000, title: (a) => joinedText(a) || undefined, render: (a) => joinedText(a) || <span class="muted">Not yet</span> },
+    {
+      key: "record",
+      label: "Builder record",
+      width: "13%",
+      hideUnder: 1000,
+      title: (a) => [person(a.personId)?.name, person(a.personId)?.designation].filter(Boolean).join(" · ") || undefined,
+      render: (a) => {
+        const p = person(a.personId);
+        return p ? [p.name, p.designation].filter(Boolean).join(" · ") : a.status === "active" ? <span class="muted">Setting up</span> : dash;
+      },
+    },
+    {
+      key: "actions",
+      label: <span class="visually-hidden">Actions</span>,
+      width: "124px",
+      phone: "figure",
+      render: (a) => {
+        const items = actions(a);
+        return (
+          <span class="tidy-invite-actions">
+            {links[a.id] && (
+              <button type="button" class="btn btn--small" data-copy-link onClick={() => copy(a)}>
+                Copy link
+              </button>
+            )}
+            {items.length > 0 && <RowMenu floating label={`Actions for ${a.email}`} items={items} />}
+          </span>
+        );
+      },
+    },
+  ];
+  const canInvite = !readOnly && !!cohort;
+  return (
+    <div class="tidy-list" data-invites-panel>
+      {(b.accounts.length > 0 || canInvite) && (
+        <Toolbar
+          end={canInvite && (
+            <button type="button" class="btn btn--primary bs-tools-end" data-invite-builders onClick={() => setOpen(true)}>
               Invite builders
             </button>
           )}
-        </div>
-      </div>
+        >
+          <ToolbarSearch id="bs-invite-search" label="Search invites" placeholder="Email or name" value={q} onInput={setQ} />
+        </Toolbar>
+      )}
       {error && <Notice tone="negative">{error}</Notice>}
       {!b.accounts.length ? (
-        <Empty title="No one invited yet" action={!readOnly && cohort ? <button class="btn" onClick={() => setOpen(true)}>Invite builders</button> : undefined}>
+        <Empty title="No one invited yet" action={canInvite ? <button class="btn" onClick={() => setOpen(true)}>Invite builders</button> : undefined}>
           Paste a list of emails and each builder gets a link to sign in with Discord and set up their profile and project.
         </Empty>
       ) : !rows.length ? (
         <Empty title="No matches">Try a different search.</Empty>
       ) : (
-        <TableBox label="Builder invites">
-          <table class="bs-table" data-invites-table>
-            <thead>
-              <tr>
-                {["Builder", "Status", "Invite", "Joined", "Builder record", ""].map((h) => (
-                  <th scope="col">{h ? h : <span class="visually-hidden">Actions</span>}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody class="motion-list">
-              {rows.map((a) => {
-                const p = person(a.personId);
-                const items: MenuItem[] = [];
-                if (!readOnly && a.status === "invited") items.push({ label: "Resend invite (new link)", onSelect: () => void resend(a) });
-                if (links[a.id]) items.push({ label: "Copy invite link", onSelect: () => void copyText(links[a.id]!).then((ok) => setNotice(ok ? "Invite link copied." : links[a.id]!)) });
-                if (!readOnly && a.status === "invited")
-                  items.push({
-                    label: "Revoke invite",
-                    danger: true,
-                    onSelect: () => {
-                      if (!confirm(`Revoke the invite for ${a.email}? Their link stops working.`)) return;
-                      void act(() => api("launchpadAccountRevoke", { params: { id: a.id } }), `Invite for ${a.email} revoked.`);
-                    },
-                  });
-                if (canManageLaunchpad && a.status === "active")
-                  items.push({
-                    label: "Disable portal access",
-                    danger: true,
-                    onSelect: () => {
-                      if (!confirm(`Disable ${a.name || a.email}'s portal access? They are signed out at once. Their builder record and history stay.`)) return;
-                      void act(() => api("launchpadAccountDisable", { params: { id: a.id } }), `${a.email} disabled.`);
-                    },
-                  });
-                if (canManageLaunchpad && a.status === "disabled")
-                  items.push({ label: "Enable portal access", onSelect: () => void act(() => api("launchpadAccountEnable", { params: { id: a.id } }), `${a.email} enabled.`) });
-                return (
-                  <tr key={a.id} data-account={a.id} data-status={a.status}>
-                    <td data-label="Builder">
-                      <strong>{a.name || p?.name || a.email}</strong>
-                      <span class="bs-sub">{a.email}</span>
-                    </td>
-                    <td data-label="Status">
-                      <PeopleChip hue={a.status === "invited" && a.inviteExpired ? "coral" : ACCOUNT_HUE[a.status]}>{accountLabel(a)}</PeopleChip>
-                    </td>
-                    <td data-label="Invite">
-                      {a.inviteError ? (
-                        <span class="bs-alert" title={a.inviteError}>
-                          Email failed
-                          <span class="bs-sub">{a.inviteError}</span>
-                        </span>
-                      ) : a.inviteSentAt ? (
-                        <span>Emailed {msDate(a.inviteSentAt)}</span>
-                      ) : a.status === "invited" ? (
-                        <span class="bs-muted">Link only (not emailed)</span>
-                      ) : (
-                        <span class="bs-muted">—</span>
-                      )}
-                      {a.status === "invited" && a.inviteExpiresAt && (
-                        <span class="bs-sub">{a.inviteExpired ? "Expired" : "Expires"} {msDate(a.inviteExpiresAt)}</span>
-                      )}
-                      {links[a.id] && (
-                        <button type="button" class="linkish lp-copy" data-copy-link onClick={() => void copyText(links[a.id]!).then((ok) => setNotice(ok ? "Invite link copied." : links[a.id]!))}>
-                          Copy link
-                        </button>
-                      )}
-                    </td>
-                    <td data-label="Joined">
-                      {a.acceptedAt ? (
-                        <>
-                          {msDate(a.acceptedAt)}
-                          {a.lastLoginAt && <span class="bs-sub">Last seen {msDate(a.lastLoginAt)}</span>}
-                        </>
-                      ) : (
-                        <span class="bs-muted">Not yet</span>
-                      )}
-                    </td>
-                    <td data-label="Builder record">
-                      {p ? <span>{p.name}{p.designation && <span class="bs-sub">{p.designation}</span>}</span> : a.status === "active" ? <span class="bs-muted">Setting up</span> : <span class="bs-muted">—</span>}
-                    </td>
-                    <td data-label="Actions">{items.length > 0 && <RowMenu label={`Actions for ${a.email}`} items={items} />}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </TableBox>
+        <div data-invites-table>
+          <DataTable compact="people" caption="Builder invites" rows={rows} columns={columns} rowKey={(a) => a.id} rowData={(a) => ({ "data-account": a.id, "data-status": a.status })} />
+        </div>
       )}
+      <p class="list-foot">
+        <span role="status">
+          {counts.invited} pending · {counts.active} joined · {counts.onboarded} onboarded
+        </span>
+      </p>
       <Drawer open={open} onClose={() => setOpen(false)} id="lp-invite-dialog" kind="dialog" size="lg" title={`Invite builders to ${cohort?.name ?? "this cohort"}`} eyebrow="Buildspace + Launchpad">
         {open && cohort && (
           <InviteForm

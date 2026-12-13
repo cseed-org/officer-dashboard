@@ -1,10 +1,14 @@
-.buildspace {
-  display: grid;
-  gap: 24px;
-  min-width: 0;
-}
-.bs-intro,
-.bs-toolbar,
+/*
+ * Buildspace + Launchpad. The page is built from the shared parts (tidy.css, tidy-people.css):
+ * info boxes, tabs, toolbar, compact tables and the record pop-up. Here is only what they don't
+ * have: the cards, the stage board, a record's timeline, and the check-in schedule.
+ * The Launchpad portal loads this file too, for .bs-form, .bs-check, .bs-title, .bs-timeline,
+ * .bs-activity-meta and .bs-card-chips.
+ */
+
+/* ---------- The page ---------- */
+/* The cohort comes with the register; its row is there before. */
+.bs-intro {min-height: var(--ctl-tool);}
 .bs-result,
 .bs-detail-meta,
 .bs-timeline-head,
@@ -15,6 +19,18 @@
   gap: 12px;
   flex-wrap: wrap;
 }
+/* The tab strip of Finance and Analytics. */
+.buildspace > .tabs .tab {min-height: 36px; font-size: var(--fs-13);}
+/* The end of the toolbar: what groups the cards, and how the list is laid out. */
+.bs-tools-end {margin-left: auto; display: flex; align-items: center; gap: 8px;}
+.bs-tools-end.btn {min-height: var(--ctl-tool);}
+/* Every control on one row at 1440: the search gives way first. */
+.buildspace .tools-search {flex: 1 1 140px; max-width: 240px;}
+.buildspace .tools-search input {text-overflow: ellipsis;}
+.buildspace .list-foot > :first-child {flex: none;}
+.buildspace .tools-select {max-width: 140px;}
+.buildspace .tt :is(.bs-activity-counts, .bs-track, .lp-switch, .lp-portal, .lp-cap) {vertical-align: middle;}
+.buildspace .tools-select > .select {width: 100%; text-overflow: ellipsis;}
 .bs-alert {
   color: var(--attention);
 }
@@ -28,42 +44,10 @@
   margin-top: 5px;
 }
 .bs-count {
-  font-family: var(--mono);
   font-size: var(--fs-12);
+  font-weight: 400;
   color: var(--muted);
   margin-left: 6px;
-}
-.bs-filters {
-  display: flex;
-  align-items: end;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.bs-filters label {
-  display: grid;
-  gap: 5px;
-  flex: 1;
-  min-width: 125px;
-  font-size: var(--fs-12);
-  color: var(--muted);
-}
-.bs-filters .bs-search {
-  flex: 2;
-  min-width: 230px;
-}
-.bs-filters input,
-.bs-filters select {
-  width: 100%;
-  min-width: 0;
-  font-size: 12px;
-}
-.bs-result {
-  font-size: 12px;
-  color: var(--muted);
-}
-.bs-result select {
-  font-size: 12px;
-  min-height: 34px;
 }
 .bs-title {
   border: 0;
@@ -80,6 +64,8 @@
   text-decoration: underline;
   text-underline-offset: 4px;
 }
+.bs-link {padding: 0; border: 0; background: none; font: inherit; color: var(--text); cursor: pointer; text-align: left;}
+.bs-link:hover {text-decoration: underline; text-underline-offset: 3px;}
 .bs-track {
   display: inline-flex;
   align-items: center;
@@ -103,77 +89,80 @@
 .bs-track[data-track^="Extended"]:before {
   background: var(--c-violet);
 }
-.bs-lane > h3 {
-  font-size: 13px;
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
+.bs-activity-counts {
+  display: inline-flex;
+  gap: 10px;
+  white-space: nowrap;
 }
-.bs-lane > h3 span {
+.bs-activity-counts > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   color: var(--muted);
-  font-family: var(--mono);
-  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
-.bs-board {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(240px, 1fr));
-  gap: 16px;
-  overflow-x: auto;
-  padding-bottom: 12px;
+.bs-activity-counts > .has-activity {
+  color: var(--attention);
 }
-.bs-lane {
-  padding: 14px;
-  background: var(--sunken);
-  border-radius: var(--radius-card);
-  align-self: start;
-}
+
+/* ---------- A record ---------- */
 .bs-detail {
   display: grid;
-  gap: 24px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
 }
 .bs-detail p {
   font-size: 13px;
-  line-height: 1.7;
+  line-height: 1.6;
   margin: 0;
 }
 .bs-detail h3 {
   font-size: 14px;
-  margin: 0 0 12px;
+  margin: 0 0 8px;
 }
-.bs-detail section {
+.bs-detail section:not(:last-child) {
   border-bottom: 1px solid var(--line);
-  padding-bottom: 22px;
+  padding-bottom: 16px;
+}
+.bs-detail a {
+  overflow-wrap: anywhere;
 }
 .bs-detail-meta {
   justify-content: start;
 }
-.bs-detail-meta .btn {
+.bs-detail-meta .action-row {
   margin-left: auto;
 }
-.bs-detail-tabs {
-  display: flex;
-  flex-wrap: wrap;
-}
-.bs-detail-tabs button {
-  font-size: var(--fs-12);
-}
+.bs-detail-panel {display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0;}
+/* The same strip as a person's, in a panel that has its own gutter. */
+.bs-detail > .person-tabs {margin-inline: -20px; padding: 0 20px;}
+.bs-detail > .person-tabs::after {left: 20px; right: 20px;}
+.drawer--page .bs-detail > .person-tabs {margin-inline: 0; padding: 0;}
+.drawer--page .bs-detail > .person-tabs::after {left: 0; right: 0;}
 .bs-person-list {
   display: grid;
   gap: 6px;
 }
 .bs-person-list button {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  text-align: left;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--radius-control);
   background: var(--sunken);
   color: var(--text);
-  border: 0;
-  padding: 12px;
-  border-radius: var(--radius);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
   cursor: pointer;
-  font-size: 12px;
 }
+.bs-person-list button:hover {background: var(--hover);}
+.bs-mentor-pick {margin: 0; padding: 0; border: 0;}
+.bs-mentor-pick > legend {margin-bottom: 4px; padding: 0;}
+
 .bs-form {
   display: grid;
   gap: 18px;
@@ -247,83 +236,6 @@
 .bs-timeline a {
   font-size: 12px;
 }
-.bs-detail a {
-  overflow-wrap: anywhere;
-}
-@media (max-width: 1100px) {
-  .bs-filters .bs-search {
-    flex-basis: 100%;
-  }
-}
-@media (max-width: 600px) {
-  .buildspace {
-    gap: 20px;
-  }
-  .bs-toolbar {
-    gap: 14px;
-  }
-  .bs-filters label {
-    flex-basis: calc(50% - 10px);
-  }
-  .bs-result {
-    align-items: start;
-  }
-  .bs-result > .action-row {
-    flex-wrap: wrap;
-  }
-  .bs-board {
-    grid-template-columns: repeat(5, 280px);
-  }
-  .bs-detail-tabs button {
-    min-height: 44px;
-  }
-  .bs-detail-meta {
-    gap: 10px;
-  }
-  .bs-detail-meta .btn {
-    margin-left: 0;
-  }
-  .bs-person-list button {
-    min-height: 44px;
-  }
-  .bs-title {
-    min-height: 36px;
-  }
-}
-
-.bs-activity-counts {
-  display: inline-flex;
-  gap: 10px;
-  white-space: nowrap;
-}
-.bs-activity-counts > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.bs-activity-counts > .has-activity {
-  color: var(--attention);
-}
-.bs-partner {
-  display: block;
-  padding: 3px 0;
-  background: none;
-  border: 0;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.bs-partner:hover {
-  text-decoration: underline;
-}
-@media (max-width: 600px) {
-  .bs-partner {
-    min-height: 44px;
-  }
-}
 
 /* Continue the shell background below the sticky sidebar on tall pages. */
 @media (min-width: 768px) {
@@ -345,13 +257,6 @@
 .bs-view-in {min-width: 0;}
 .bs-view-out .async-outgoing {z-index: 1;}
 .bs-view-out .async-outgoing * {animation: none !important;}
-/* The cohort comes with the register; its row is there before. */
-.bs-intro {min-height: 36px;}
-@media (max-width: 767px) {.bs-intro {min-height: 44px;}}
-/* Five tabs are wider than a phone: the toolbar may shrink so the tablist scrolls instead. */
-.bs-toolbar {min-width: 0;}
-.bs-toolbar .tabs {border-bottom: 0; min-width: 0;}
-.bs-detail-panel {display: grid; gap: 24px; min-width: 0;}
 
 /* Check-in schedule popover (same pattern as the calendar Options popover). */
 .bs-schedule {position: relative;}
@@ -364,89 +269,101 @@
 .bs-schedule-pending {padding: 8px 10px; border-radius: var(--radius-control); background: var(--sunken);}
 .bs-schedule-form {gap: 12px;}
 .bs-schedule-form .action-row {justify-content: flex-end;}
-/* Phones: the panel opens in flow under its button, so it can never leave the gutter. */
-@media (max-width: 600px) {
-  .bs-schedule[open] {flex: 1 1 100%;}
-  .bs-schedule-panel {position: static; width: auto; margin-top: 8px;}
-}
-.bs-toolbar .tab-count {margin-left: 6px;}
 
-/* ───────────── V0.11 cards in the officer card style (people.css) ─────────────
-   Groups use the People group heading (chevron, title, count); each card has the Home widget
-   radius, border and shadow, a band in the record's colour, an avatar, tinted chips and a few
-   signals with icons. Quick actions show on hover or focus (always on touch). */
+/* ---------- Cards ---------- */
+/* Groups use the People group heading (chevron, title, count). A card is the shared card: its
+   corners, border and shadow. Its menu shows on hover or focus (always on touch). */
 .bs-groups {display: grid; gap: 8px; min-width: 0;}
 .bs-group {min-width: 0;}
-.bs-group-head {padding: 4px 0 10px; margin-left: -6px;}
-.bs-group-head h3 {font-size: 13px; font-weight: 650; margin: 0;}
-.bs-group + .bs-group {padding-top: 12px; border-top: 1px solid var(--people-sep);}
-.bs-cards {display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 16px; align-items: stretch; padding-bottom: 8px;}
+.bs-group-head {padding: 4px 0 8px; margin-left: -6px;}
+.bs-group-head h3 {font-size: 13px; font-weight: 600; margin: 0;}
+.bs-group + .bs-group {padding-top: 8px; border-top: 1px solid var(--line);}
+.bs-cards {display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px; align-items: stretch; padding-bottom: 8px;}
 .bs-cards[hidden] {display: none;}
 
 .bs-card {
-  position: relative; display: flex; flex-direction: column; gap: 12px; min-width: 0;
-  padding: 0 16px 16px; overflow: clip;
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--block-radius, 16px);
-  box-shadow: var(--block-shadow);
-  transition: border-color var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out);
+  position: relative; display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--block-shadow);
+  transition: border-color var(--dur-1) var(--ease-out);
 }
 .bs-card.is-openable {cursor: pointer;}
-.bs-card:hover, .bs-card:focus-within {border-color: color-mix(in srgb, var(--control) 55%, var(--line)); box-shadow: 0 6px 18px -8px rgb(0 0 0 / .18), var(--block-shadow);}
-.bs-card-band {
-  display: block; height: 40px; margin: 0 -16px -28px;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--hue) 24%, var(--surface)), color-mix(in srgb, var(--hue) 6%, var(--surface)));
-}
-.bs-card-id {position: relative; display: flex; align-items: flex-end; gap: 12px; min-width: 0; padding-right: 36px;}
-.bs-card-id .avatar, .bs-mark {
-  flex: none; width: 52px; height: 52px; font-size: 17px; border: 3px solid var(--surface); box-sizing: content-box; margin-left: -3px;
-}
-.bs-mark {display: inline-grid; place-items: center; border-radius: 14px; color: var(--hue); background: color-mix(in srgb, var(--hue) var(--tint), var(--surface));}
-.bs-card-name {display: flex; flex-direction: column; min-width: 0; padding-bottom: 2px;}
-.bs-card-name h3 {margin: 0; font-size: 15px; line-height: 1.3; letter-spacing: -0.2px; min-width: 0;}
-.bs-card-name .person-name {min-height: 0; padding: 0; font-weight: 650; white-space: normal; overflow-wrap: break-word;}
-.bs-card-name .person-sub {font-size: 12.5px;}
+.bs-card:hover, .bs-card:focus-within {border-color: var(--control);}
+.bs-card-id {display: flex; align-items: center; gap: 10px; min-width: 0; padding-right: 32px;}
+.bs-card-id .avatar, .bs-mark {flex: none; width: 36px; height: 36px; font-size: 13px;}
+.bs-mark {display: inline-grid; place-items: center; border-radius: var(--radius-control); color: var(--hue); background: color-mix(in srgb, var(--hue) var(--tint), var(--surface));}
+.bs-mark .icon {width: 18px; height: 18px;}
+.bs-card-name {display: flex; flex-direction: column; min-width: 0;}
+.bs-card-name h3 {margin: 0; font-size: 14px; line-height: 1.3; min-width: 0;}
+.bs-card-name .person-name {white-space: normal; overflow-wrap: anywhere;}
+.bs-card-name .person-sub {font-size: 12px;}
 .bs-card-desc {
   margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted);
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .bs-card-chips {display: flex; flex-wrap: wrap; gap: 6px;}
 .bs-card-chips .people-chip {max-width: 100%; overflow: hidden; text-overflow: ellipsis;}
-/* A chip without its own hue stays neutral instead of inheriting the card band's colour. */
+/* A chip without its own hue stays neutral instead of inheriting the card's colour. */
 .bs-card .people-chip:not([data-hue]) {--hue: var(--control);}
 
-.bs-signals {display: grid; gap: 8px; margin: 0; padding-top: 12px; border-top: 1px solid var(--people-sep); font-size: 13px;}
+.bs-signals {display: grid; gap: 4px; margin: 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px;}
 .bs-signal {display: flex; align-items: flex-start; gap: 8px; min-width: 0;}
 .bs-signal dt {flex: none; display: inline-grid; place-items: center; width: 22px; height: 20px; color: var(--muted);}
 .bs-signal dd {margin: 0; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; overflow-wrap: anywhere; line-height: 20px;}
 .bs-signal.is-alert dt, .bs-signal.is-alert dd {color: var(--attention);}
 .bs-signal-note {color: var(--muted);}
 .bs-signal-list {min-width: 0;}
-.bs-link {padding: 0; border: 0; background: none; font: inherit; color: var(--text); cursor: pointer; text-align: left;}
-.bs-link:hover {text-decoration: underline; text-underline-offset: 3px;}
 .bs-faces {display: inline-flex; flex: none;}
 .bs-faces .avatar {width: 22px; height: 22px; font-size: 9px; border: 2px solid var(--surface); box-sizing: content-box;}
 .bs-faces .avatar + .avatar, .bs-faces-more {margin-left: -6px;}
 .bs-faces-more {display: inline-grid; place-items: center; height: 22px; padding: 0 5px; border-radius: 999px; border: 2px solid var(--surface); background: var(--hover); font-size: var(--fs-12); font-weight: 600; color: var(--muted);}
 
-.bs-card-actions {position: absolute; top: 6px; right: 6px; z-index: 1;}
-.bs-card-actions .row-menu-btn {background: color-mix(in srgb, var(--surface) 72%, transparent); border-radius: 8px;}
+.bs-card-actions {position: absolute; top: 8px; right: 8px; z-index: 1;}
+.bs-card-actions .row-menu-btn {width: 32px; height: 32px; min-height: 0; border-radius: var(--radius-control);}
 @media (hover: hover) and (pointer: fine) {
   .bs-card-actions {opacity: 0; transition: opacity var(--dur-1) var(--ease-out);}
   .bs-card:hover .bs-card-actions, .bs-card:focus-within .bs-card-actions, .bs-card-actions:has([aria-expanded="true"]) {opacity: 1;}
 }
 
-/* Board lanes: the same card, a little tighter. */
-.bs-lane > .bs-card {margin-top: 12px;}
-.bs-lane .bs-card {padding: 0 14px 14px;}
-.bs-lane .bs-card-band {margin: 0 -14px -24px;}
-.bs-lane .bs-card-id .avatar, .bs-lane .bs-mark {width: 40px; height: 40px; font-size: 14px; border-radius: 12px;}
-.bs-lane .bs-card-id {flex-direction: column; align-items: flex-start; gap: 8px; padding-right: 0;}
-.bs-lane .bs-card-desc {-webkit-line-clamp: 3;}
+/* ---------- Board ---------- */
+/* Lanes as on Design. They reach the bottom of the window (StageBoard measures where they start):
+   under them are the list's count, its gap and the page's own padding. */
+.bs-board {
+  display: grid; grid-template-columns: repeat(5, minmax(200px, 1fr)); align-items: stretch; gap: 12px; overflow-x: auto;
+  min-height: max(320px, calc(100dvh - var(--bs-board-top, 0px) - 54px - var(--page-pb)));
+}
+.bs-lane {display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 4px 8px 8px; border-radius: var(--radius-card); background: var(--sunken);}
+.bs-lane > h3 {display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; margin: 0 0 -4px; padding: 0 4px; font-size: var(--fs-13); font-weight: 600;}
+.bs-lane > h3 span {font-size: var(--fs-12); font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums;}
+.bs-lane > .bs-muted {margin: 0; padding: 4px;}
 
+@media (max-width: 1099px) {
+  .bs-board {grid-template-columns: repeat(5, minmax(240px, 1fr));}
+}
+@media (max-width: 767px) {
+  .bs-tools-end {flex: 1 0 100%; margin-left: 0;}
+  .bs-tools-end .segmented {flex: 1;}
+  .bs-tools-end .segment {flex: 1;}
+  .bs-tools-end.btn {flex: none;}
+  .buildspace > .tabs .tab {min-height: 44px;}
+  .buildspace .tools-search, .buildspace .tools-select {max-width: none;}
+  .buildspace .list-foot {padding-inline: 0;}
+  .buildspace .tt tr {padding-inline: 0;}
+  .buildspace .bs-title {min-height: 36px;}
+  .drawer:not(.drawer--page) .bs-detail > .person-tabs {margin-inline: -16px; padding-inline: 16px;}
+  .drawer:not(.drawer--page) .bs-detail > .person-tabs::after {left: 16px; right: 16px;}
+  .bs-detail-meta .action-row {margin-left: 0;}
+  .bs-detail-meta .btn {min-height: 40px;}
+  .bs-person-list button {min-height: 44px;}
+  .bs-board {grid-template-columns: repeat(5, 280px);}
+  .bs-cards {grid-template-columns: minmax(0, 1fr);}
+  .bs-card-name .person-name, .bs-card .bs-link {min-height: 32px;}
+  /* The schedule opens in flow under its button, so it can never leave the gutter. */
+  .bs-schedule[open] {flex: 1 1 100%;}
+  .bs-schedule-panel {position: static; width: auto; margin-top: 8px;}
+}
+/* The portal's own width for this one. */
 @media (max-width: 600px) {
-  .bs-cards {grid-template-columns: minmax(0, 1fr); gap: 12px;}
-  .bs-card-name .person-name {min-height: 32px;}
-  .bs-link {min-height: 32px;}
+  .bs-title {min-height: 36px;}
 }
 @media (prefers-reduced-motion: reduce) {
   .bs-card, .bs-card-actions {transition: none;}

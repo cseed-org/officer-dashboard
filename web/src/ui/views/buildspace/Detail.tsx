@@ -14,6 +14,7 @@ import { pushEntry } from "./history";
 import { href } from "../../../lib/routes";
 import { fmtDate, fmtShort } from "../../../lib/format";
 import { Badge } from "../../components/kit";
+import { DrawerTabs } from "../../components/PersonDrawer";
 import { Empty, errorMessage, Notice } from "../../components/states";
 import { usePresence } from "../../../lib/live";
 import { RichText } from "../../richtext/RichText";
@@ -29,6 +30,8 @@ import {
   projectMentors,
   projectPeople,
 } from "./model";
+const SECTIONS = ["overview", "timeline", "requests", "purchases", "absences", "add entry"] as const;
+
 export function BuildspaceDetail({
   b,
   person,
@@ -107,7 +110,8 @@ export function BuildspaceDetail({
         <span class="action-row">
           {!readOnly && !(person ? person.archivedAt : project.archivedAt) && (
             <button
-              class="btn"
+              type="button"
+              class="btn btn--small"
               onClick={() => pushEntry({ edit: person ? "person" : "project" })}
             >
               Edit {person ? "builder" : "project"}
@@ -117,7 +121,7 @@ export function BuildspaceDetail({
             <button
               key={l.data}
               type="button"
-              class={`btn${l.danger ? " btn--danger" : ""}`}
+              class={`btn btn--small${l.danger ? " btn--danger" : ""}`}
               data-lifecycle={l.data}
               disabled={l.disabled}
               title={l.reason}
@@ -166,27 +170,22 @@ export function BuildspaceDetail({
           No mentor assigned. Edit this project to assign one or two mentors.
         </Notice>
       )}
-      {!section && <div class="segmented bs-detail-tabs" aria-label="Record sections">
-        {[
-          "overview",
-          "timeline",
-          "requests",
-          "purchases",
-          "absences",
-          "add entry",
-        ].map((t) => (
-          <button
-            class="segment"
-            aria-pressed={tab === t}
-            onClick={() => setTab(t)}
-          >
-            {t[0]!.toUpperCase() + t.slice(1)}
-          </button>
-        ))}
-      </div>}
+      {!section && (
+        <DrawerTabs
+          id="bs-record"
+          name={person?.name ?? project.name}
+          active={tab}
+          onChange={setTab}
+          tabs={SECTIONS.map((t) => ({ key: t as string, label: t[0]!.toUpperCase() + t.slice(1) }))}
+        />
+      )}
       {error && <Notice tone="negative">{error}</Notice>}
       {message && <Notice tone="positive">{message}</Notice>}
-      <div class="bs-detail-panel tab-panel" key={tab}>
+      <div
+        class="bs-detail-panel tab-panel"
+        key={tab}
+        {...(!section && { id: "bs-record-t-panel", role: "tabpanel", "aria-labelledby": `bs-record-t-tab-${tab}` })}
+      >
         {tab === "overview" ? (
           <>
             <section>
