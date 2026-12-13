@@ -14,10 +14,15 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 import uuid
 
 CHUNK = 1_900_000
+
+
+class RestoreError(ValueError):
+    """A failure whose message is safe to print: it never holds a URL or a credential."""
 
 
 def setting(key):
@@ -25,11 +30,11 @@ def setting(key):
     if not path:
         return direct or ''
     if direct:
-        raise ValueError('set a credential or its _FILE, not both')
+        raise RestoreError('set a credential or its _FILE, not both')
     with open(path, encoding='utf8') as source:
         value = source.read(262145)
     if not value.strip() or len(value) > 262144:
-        raise ValueError('empty or oversized secret file')
+        raise RestoreError('empty or oversized secret file')
     return value.strip()
 
 
@@ -46,9 +51,11 @@ def alert(message):
 
 class Sink:
     def __init__(self):
+        if not os.environ.get('BACKUP_SINK_URL'):
+            raise RestoreError('BACKUP_SINK_URL is not set')
         self.url = os.environ['BACKUP_SINK_URL'].rstrip('/')
         if not self.url.startswith(('https://', 'http://127.0.0.1:', 'http://localhost:', 'http://host.docker.internal:')):
-            raise ValueError('sink requires HTTPS')
+            raise RestoreError('sink requires HTTPS')
         self.headers = {'User-Agent': 'dashboard-backup',
                         'Authorization': 'Bearer ' + setting('BACKUP_BEARER_SECRET'),
                        'CF-Access-Client-Id': setting('BACKUP_ACCESS_CLIENT_ID'),
@@ -113,13 +120,13 @@ class Sink:
                 output.write(data)
         if total != snapshot['size'] or digest.hexdigest() != snapshot['sha256']:
             target.unlink()
-            raise ValueError('ciphertext sha256/size mismatch')
+            raise RestoreError('ciphertext sha256/size mismatch')
 
 
 def integrity(path):
     with closing(sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True)) as db:
         if db.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
-            raise ValueError('SQLite integrity check failed')
+            raise RestoreError('SQLite integrity check failed')
 
 
 def copy_database(source, target):
@@ -149,13 +156,15 @@ def backup(kind='hourly'):
 
 
 def restore(snapshot_id, target, identity, encrypted_only=False):
+    if not target:
+        raise RestoreError(('download' if encrypted_only else 'restore') + ' needs --output')
     sink = Sink()
     snapshots = [s for s in sink.list() if s['kind'] != 'd1-weekly' and (snapshot_id == 'latest' or s['id'] == snapshot_id)]
     if not snapshots:
-        raise ValueError('no committed SQLite snapshot')
+        raise RestoreError('no committed SQLite snapshot')
     target = Path(target).resolve()
     if target.exists():
-        raise ValueError('destination already exists')
+        raise RestoreError('destination already exists')
     with tempfile.TemporaryDirectory(prefix='restore-', dir=target.parent) as work:
         work = Path(work)
         sink.download(snapshots[0], work / 'snapshot.age')
@@ -163,7 +172,7 @@ def restore(snapshot_id, target, identity, encrypted_only=False):
             os.link(work / 'snapshot.age', target)
             return
         if not identity:
-            raise ValueError('restore needs the off-box age identity')
+            raise RestoreError('restore needs the off-box age identity')
         subprocess.run(['age', '-d', '-i', identity, '-o', str(work / 'snapshot.gz'), str(work / 'snapshot.age')], check=True)
         with gzip.open(work / 'snapshot.gz', 'rb') as src, (work / 'snapshot.db').open('wb') as dst:
             shutil.copyfileobj(src, dst)
@@ -177,12 +186,12 @@ def restore_local(source, target, identity):
     saved from the Drive web UI. Runs decrypt -> gunzip -> integrity -> place."""
     source = Path(source)
     if not target:
-        raise ValueError('restore needs --output')
+        raise RestoreError('restore needs --output')
     target = Path(target).resolve()
     if target.exists():
-        raise ValueError('destination already exists')
+        raise RestoreError('destination already exists')
     if not identity:
-        raise ValueError('restore from an input file needs the off-box age identity')
+        raise RestoreError('restore from an input file needs the off-box age identity')
     with tempfile.TemporaryDirectory(prefix='restore-', dir=target.parent) as work:
         work = Path(work)
         staged = work / 'snapshot.age'
@@ -277,15 +286,35 @@ def main():
             membership()
         elif args.input:
             if args.command != 'restore':
-                raise ValueError('--input belongs to restore')
+                raise RestoreError('--input belongs to restore')
             restore_local(args.input, args.output, args.identity)
         else:
             restore(args.snapshot, args.output, args.identity, args.command == 'download')
+
+
+def failure_reason(error):
+    # Network errors and other ValueErrors can quote the sink URL or a credential.
+    if isinstance(error, urllib.error.HTTPError):
+        return f'the backup sink answered HTTP {error.code}'
+    if isinstance(error, urllib.error.URLError):
+        return 'the backup sink could not be reached'
+    if isinstance(error, subprocess.CalledProcessError):
+        return f'age stopped with exit status {error.returncode}'
+    if isinstance(error, (RestoreError, OSError, sqlite3.Error)):
+        return str(error)
+    return ''
+
+
+def report_failure(error):
+    alert('Backup operation failed: ' + type(error).__name__)
+    # Only here, not in the alert: the reason can name local files, and the alert also goes to Discord.
+    if reason := failure_reason(error):
+        print('Reason: ' + reason, file=sys.stderr)
 
 
 if __name__ == '__main__':
     try:
         main()
     except Exception as error:
-        alert('Backup operation failed: ' + type(error).__name__)
+        report_failure(error)
         sys.exit(1)

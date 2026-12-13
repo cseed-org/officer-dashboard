@@ -1,6 +1,7 @@
 """Recovery workstation checks, including platforms without fcntl."""
 import contextlib
 import gzip
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import importlib.util
 import io
 import os
@@ -9,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import types
 import unittest
 from unittest.mock import patch
@@ -94,3 +96,49 @@ class RecoveryCommandTests(unittest.TestCase):
                     patch('sys.argv', ['backup.py', command, '--output', 'new-file']):
                 backup.main()
                 self.assertEqual(len(locked), writes)
+
+    def test_failed_restore_says_why(self):
+        (self.root / 'taken.db').write_bytes(b'')
+        saved = ('restore', '--input', 'saved.age')
+        for args, reason in [
+            ((*saved, '--identity', 'id.key', '--output', 'taken.db'), 'destination already exists'),
+            ((*saved, '--output', 'new.db'), 'needs the off-box age identity'),
+            ((*saved, '--identity', 'id.key'), 'restore needs --output'),
+            (('restore', '--input', 'gone.age', '--identity', 'id.key', '--output', 'new.db'),
+             'cannot find the file' if os.name == 'nt' else 'gone.age'),
+            (('download', '--input', 'saved.age', '--output', 'new.age'), '--input belongs to restore'),
+            (('restore', '--identity', 'id.key', '--output', 'new.db'), 'BACKUP_SINK_URL is not set'),
+        ]:
+            with self.subTest(reason=reason):
+                result = self.run_client(*args)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn('Backup operation failed: ', result.stderr)
+                self.assertIn(reason, result.stderr)
+
+    def test_failed_restore_keeps_addresses_and_credentials_out(self):
+        class Refuse(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_error(403, 'private-detail')
+
+            def log_message(self, *args):
+                pass
+        server = HTTPServer(('127.0.0.1', 0), Refuse)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        url = f'http://127.0.0.1:{server.server_port}/private-path'
+        # http.client refuses the second bearer and quotes it in its error.
+        for bearer, reason in [('private-bearer', 'HTTP 403'), ('private\nbearer', 'ValueError')]:
+            with self.subTest(reason=reason):
+                result = self.run_client('download', '--output', 'new.age', BACKUP_SINK_URL=url, BACKUP_BEARER_SECRET=bearer)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(reason, result.stderr)
+                self.assertNotIn('private', result.stderr)
+
+    def test_reason_stays_out_of_discord(self):
+        backup = load_backup()
+        stderr = io.StringIO()
+        with patch.object(backup, 'alert') as alert, contextlib.redirect_stderr(stderr):
+            backup.report_failure(FileNotFoundError(2, 'No such file', '/home/someone/saved.age'))
+        alert.assert_called_once_with('Backup operation failed: FileNotFoundError')
+        self.assertIn('/home/someone/saved.age', stderr.getvalue())

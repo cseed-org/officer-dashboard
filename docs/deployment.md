@@ -167,7 +167,8 @@ needs Python 3 and the age CLI, but no `DB_PATH` and no `/data` folder:
       --identity <identity file> --output restored.db
 
 `--input` also works for a file downloaded by hand from the Drive web UI: it decrypts,
-gunzips, checks SQLite integrity, and only then places the database.
+gunzips, checks SQLite integrity, and only then places the database. When it fails, the
+`Reason:` line says why.
 
 For setup, reviewer settings, off-box recovery and the monthly drill, use the linked
 runbooks above. Automatic boot restore stages ciphertext and stops for off-box decryption,
