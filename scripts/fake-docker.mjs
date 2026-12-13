@@ -8,7 +8,7 @@ import childProcess from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import os from 'node:os';
+import net from 'node:net';
 import { dirname, resolve } from 'node:path';
 import { parse } from 'yaml';
 
@@ -162,7 +162,11 @@ childProcess.spawn = (command, args, options) => {
   setImmediate(() => { child.stdout.emit('data', output); child.emit('exit', code); });
   return child;
 };
-if (FAKE_BRIDGE) os.networkInterfaces = () => ({ docker0: [{ address: FAKE_BRIDGE }] });
+// The host has only the bridge address the test names.
+net.createServer = () => Object.assign(new EventEmitter(), {
+  listen(port, address, ready) { setImmediate(() => address === FAKE_BRIDGE ? ready() : this.emit('error', new Error('EADDRNOTAVAIL'))); },
+  close: (closed) => closed(),
+});
 globalThis.fetch = async (url, { headers }) => {
   log({ fetch: url, authorization: headers.Authorization });
   return { status: 200 };

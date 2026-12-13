@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, openSync, writeFileSync, readFileSync } from 'node:fs';
-import { networkInterfaces } from 'node:os';
+import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 const root=resolve(import.meta.dirname,'..');
 const scratch=process.env.PANE_SCRATCH_DIR || resolve(root,'.pane/scratch');
@@ -38,10 +38,15 @@ const startWorker=async()=>{
  const state=['--local','--persist-to',resolve(work,'d1')];
  execFileSync(process.execPath,[wrangler,'d1','migrations','apply','BACKUPS',...state],{cwd:sink,stdio:'pipe'});
  // Listen only where containers reach this host: the Docker bridge address when the host has
- // it, else loopback, which Docker Desktop forwards to.
+ // it, else loopback, which Docker Desktop forwards to. Bind to find out: os.networkInterfaces()
+ // leaves the bridge out until a container runs on it.
  const hosts=docker('run','--rm','--add-host','host.docker.internal:host-gateway','--entrypoint','cat','dashboard-backup-qa','/etc/hosts');
  const gateway=/^([\d.]+)\s+host\.docker\.internal/m.exec(hosts)?.[1];
- const address=Object.values(networkInterfaces()).flat().some(entry=>entry.address===gateway)?gateway:'127.0.0.1';
+ const bindable=Boolean(gateway) && await new Promise(done=>{
+  const probe=createServer().once('error',()=>done(false));
+  probe.listen(0,gateway,()=>probe.close(()=>done(true)));
+ });
+ const address=bindable?gateway:'127.0.0.1';
  worker=spawn(process.execPath,[wrangler,'dev',...state,'--ip',address,'--port','8791','--var',`BACKUP_BEARER_SECRET:${bearer}`],{cwd:sink,stdio:['ignore',openSync(log,'w'),'ignore']});
  // Only this run's Worker accepts this bearer, so another one on the port is not taken for it.
  for(let n=0;n<120 && worker.exitCode===null;n++) {
