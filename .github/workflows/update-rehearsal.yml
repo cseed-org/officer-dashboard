@@ -1,0 +1,41 @@
+name: Update rehearsal
+
+# Real containers, registry and Worker: weekly, and on pull requests that change what it
+# rehearses. Its fake-Docker tests (scripts/update-rehearsal.test.mjs) run on every one in CI.
+# Do not make this a required check: it does not report on other pull requests.
+on:
+  schedule:
+    - cron: '13 9 * * 1'
+  pull_request:
+    paths:
+      - scripts/update*
+      - scripts/hostlib.py
+      - scripts/fake-docker.mjs
+      - server/Dockerfile
+      - server/cmd/dashboard-backup/**
+      - server/deploy/**
+      - .github/workflows/update-rehearsal.yml
+
+permissions:
+  contents: read
+
+jobs:
+  update-rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+        working-directory: server/deploy/backup-sink
+      - name: Build the images
+        run: |
+          docker build -f server/Dockerfile -t dashboard-backup-qa .
+          docker build -f server/Dockerfile --target backup-test-image -t dashboard-backup-test .
+      - name: Rehearse an update and a rollback
+        # As root: the updater's container writes root-only files that the script reads back.
+        run: sudo "$(command -v node)" scripts/update-rehearsal.mjs

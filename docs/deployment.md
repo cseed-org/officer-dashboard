@@ -160,13 +160,16 @@ it is `off`); add `--kind weekly`, `--kind monthly` or `--kind daily` (the copie
 before 0.19.0) to look elsewhere, or `--kind all` to `list` every folder.
 `drive-backup restore` verifies the ciphertext against Drive's stored sha256 and never
 overwrites an existing file. Copy it off-box (or use the hand-downloaded file) and finish
-with the age identity:
+with the age identity, from `server/deploy` in a checkout on the recovery workstation. This
+needs Python 3 and the age CLI, but no `DB_PATH` and no `/data` folder:
 
     python3 backup.py restore --input drive-restore.db.gz.age \
       --identity <identity file> --output restored.db
 
 `--input` also works for a file downloaded by hand from the Drive web UI: it decrypts,
-gunzips, checks SQLite integrity, and only then places the database.
+gunzips, checks SQLite integrity, and only then places the database. When it fails, a
+`Reason:` line says why for the known causes; for an error that shows only its type, see
+[troubleshooting](deploy/troubleshooting.md#backups-or-recovery-fail).
 
 For setup, reviewer settings, off-box recovery and the monthly drill, use the linked
 runbooks above. Automatic boot restore stages ciphertext and stops for off-box decryption,

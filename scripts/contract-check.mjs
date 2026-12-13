@@ -21,7 +21,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { droppedKeys, executableName, spawnFailure } from './contract-helpers.mjs';
+import { droppedKeys, executableName, missingFiscalYears, neededByDate, pacificDate, spawnFailure, unusedFiscalYear } from './contract-helpers.mjs';
 import { checkContractParity } from './contract-parity.mjs';
 import { withContractWorkspace } from './contract-workspace.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -330,6 +330,8 @@ const me = await call('me', { who: officer });
 must(me.json?.user?.id === 'user-priya', 'me returns the signed-in user');
 const lookups = await call('lookups', { who: officer });
 await call('overview', { who: officer });
+// The seed's events have fixed dates and analytics looks back 24 months at most: hold one yesterday.
+await call('eventUpdate', { who: officer, params: { id: 'event-founder-talk' }, body: { startsAt: new Date(Date.now() - 864e5).toISOString(), endsAt: new Date(Date.now() - 828e5).toISOString() } });
 for (const name of ['analyticsAttendance', 'analyticsGrowth', 'analyticsEvents']) {
   await call(name, { who: officer });
   await call(name, { who: officer, query: { months: '24', officers: 'out' } });
@@ -387,11 +389,7 @@ await call('lookups', { expect: 401 });
 // ───────────── 2. make sure today has an open fiscal period to post into ─────────────
 {
   const periods = (await call('periods', { who: directorA })).json.periods;
-  if (!periods.some((p) => p.startDate <= today && today <= p.endDate && p.status === 'open')) {
-    const [y, m] = today.split('-').map(Number);
-    const fy = m >= 7 ? y + 1 : y;
-    await call('periodsCreate', { who: directorA, body: { fiscalYear: fy } });
-  }
+  for (const fiscalYear of missingFiscalYears(periods)) await call('periodsCreate', { who: directorA, body: { fiscalYear } });
 }
 
 // ───────────── 3. purchase lifecycle: club purchase settled below the estimate ─────────────
@@ -410,7 +408,7 @@ await call('adminUserUpdate', { who: directorA, params: { id: createdB.json.user
 const account = lookups.json.expenseAccounts.find((a) => a.code === '5100').id;
 const generalFund = lookups.json.funds.find((f) => f.code === 'GEN').id;
 const grantFund = lookups.json.funds.find((f) => f.code === 'GR-BUILDSPACE').id;
-const fields = { title: 'Contract check kits', vendor: 'Adafruit', quantity: 2, unitCostCents: 5000, taxShipCents: 0, expenseAccountId: account, fundId: generalFund, functionalClass: 'program', justification: 'Exercise every endpoint', itemUrl: 'https://www.adafruit.com/', neededBy: '2027-01-15', eventId };
+const fields = { title: 'Contract check kits', vendor: 'Adafruit', quantity: 2, unitCostCents: 5000, taxShipCents: 0, expenseAccountId: account, fundId: generalFund, functionalClass: 'program', justification: 'Exercise every endpoint', itemUrl: 'https://www.adafruit.com/', neededBy: neededByDate(), eventId };
 
 const draft = await call('requestCreate', { who: directorA, body: { ...fields, type: 'club_purchase', submit: false } });
 const id = draft.json.request.id;
@@ -446,7 +444,7 @@ must(closed.json.request.status === 'closed', 'closed');
 await call('requestUpdate', { who: directorA, params: { id }, body: { title: 'too late' }, expect: 409 });
 
 // Reimbursement against a restricted grant: expense + restriction release, then payout on close.
-const grantOpen = today >= '2026-08-01' && today <= '2027-06-30'; // the sample grant's spending window
+const grantOpen = pacificDate() >= '2026-08-01' && pacificDate() <= '2027-06-30'; // the sample grant's spending window
 const reimb = await call('requestCreate', { who: officer, body: { ...fields, title: 'Contract check pizza', vendor: 'Pagliacci', type: 'reimbursement', fundId: grantOpen ? grantFund : generalFund, expenseAccountId: lookups.json.expenseAccounts.find((a) => a.code === '5200').id, submit: true, eventId: undefined } });
 const rid = reimb.json.request.id;
 await call('requestApprove', { who: directorA, params: { id: rid }, body: {} });
@@ -601,11 +599,13 @@ await call('eventDetail', { who: officer, params: { id: draftId }, expect: 404 }
 // ───────────── 5. director-only finance and admin writes ─────────────
 const budgets = (await call('budgetsGet', { who: officer, query: { fiscalYear: '2027' } })).json;
 await call('budgetsPut', { who: directorA, body: { fiscalYear: 2027, lines: budgets.lines.map((l) => ({ accountId: l.account.id, fundId: l.fund?.id ?? null, amountCents: l.amountCents, notes: l.notes })) } });
-const julyOfFY2027 = (await call('periods', { who: directorA })).json.periods.find((p) => p.startDate === '2026-07-01');
+const allPeriods = (await call('periods', { who: directorA })).json.periods;
+const julyOfFY2027 = allPeriods.find((p) => p.startDate === '2026-07-01');
 await call('periodClose', { who: directorA, params: { id: julyOfFY2027.id }, body: { to: 'locked' } });
 await call('periodClose', { who: directorA, params: { id: julyOfFY2027.id }, body: { to: 'closed' }, expect: 409 });
-await call('periodsCreate', { who: directorA, body: { fiscalYear: 2099 } });
-await call('periodsCreate', { who: directorA, body: { fiscalYear: 2099 }, expect: 409 });
+const unusedYear = unusedFiscalYear(allPeriods);
+await call('periodsCreate', { who: directorA, body: { fiscalYear: unusedYear } });
+await call('periodsCreate', { who: directorA, body: { fiscalYear: unusedYear }, expect: 409 });
 await call('adminTokenRevoke', { who: directorA, params: { id: issued.json.token.id } });
 await call('agentJobs', { who: agent, expect: 401 });
 const audit = await call('adminAudit', { who: directorA, query: { entityType: 'purchase_request', entityId: id } });
@@ -986,6 +986,8 @@ await call('launchpadInvite', {who: directorA, params: {id: lpCohortId}, body: {
 const lpToken = new URL(lpInvites.json.links[0].url).searchParams.get('token');
 const lpPreview = await call('portalInvitePreview', {query: {token: lpToken}});
 must(lpPreview.json.valid === true && lpPreview.json.cohortName === 'Contract cohort (winter)', 'invite preview');
+// The seed's invite expires on a fixed date (a year after the sample data's), so renew it first.
+db.prepare("UPDATE buildspace_launchpad_accounts SET invite_expires_at=? WHERE id='lp-invite-sky'").run(Date.now() + 864e5);
 const lpSeeded = await call('portalInvitePreview', {query: {token: 'demo-launchpad-invite-sky'}});
 must(lpSeeded.json.valid === true && lpSeeded.json.kind === 'builder', 'seeded demo invite is valid');
 await call('portalInvitePreview', {query: {token: 'no-such-token'}});
