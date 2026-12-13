@@ -110,6 +110,21 @@ a.row:focus-visible {outline: 2px solid var(--c-blue); outline-offset: -2px;}
   .rows--2 {grid-template-columns: minmax(0, 1fr);}
 }
 
+/* Phone screens only: every title shows whole. This asks the viewport, not Home's width, because a
+   tablet with the sidebar open can also have under 600px of Home and must keep its look.
+   The hover arrow has no room here, so it gives its 24px to the title. A title that still doesn't fit
+   a 1×1 tile takes a second line inside the same 24px header, so tiles and their figures stay level. */
+@media (max-width: 599px) {
+  .blk .wc-go {display: none;}
+  /* Wider tiles have room for the title: the note beside it shortens first. */
+  .blk .wc-title {flex: none;}
+  .blk[data-size="1x1"] .wc-title {flex: 0 1 auto; line-height: 1.15; white-space: normal; overflow: visible;}
+  /* "Stale" beside the title: the icon makes way, so both stay readable. */
+  .blocks:not(.is-editing) .blk[data-size="1x1"] .wc-head:has(.wc-aside) .wc-chip {display: none;}
+  /* Clear of the remove button. */
+  .blocks.is-editing .blk[data-size="1x1"] .wc-head {padding-right: 24px;}
+}
+
 @media (prefers-reduced-motion: reduce) {
   .wc, .wc-go {transition: none;}
 }
