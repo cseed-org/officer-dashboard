@@ -505,8 +505,6 @@ func personKind(p analytics.PersonID) string {
 	return "attendee"
 }
 
-// ─── the people behind a number ───
-
 // The lists, by the figure they are behind. Those about one event name it.
 var analyticsLists = []string{"active", "returned", "not-returned", "visits", "lapsed", "joined", "members", "never-came",
 	"event-registered", "event-attended", "event-no-show", "event-first-timers", "event-reflected"}

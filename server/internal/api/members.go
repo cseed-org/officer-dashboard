@@ -439,7 +439,6 @@ func (c *Ctx) membersExport() error {
 		return err
 	}
 	defer tx.Rollback()
-	// Use the typed query method on a read transaction.
 	q := store.On(tx)
 	// The same officer filter as the directory (an active officer's mirrored member row
 	// counts as an officer); the CSV still holds only real member rows.

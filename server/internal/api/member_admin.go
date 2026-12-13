@@ -176,8 +176,6 @@ func userName(ctx context.Context, q *store.Queries, id *string) (*string, error
 	return &u.Name, nil
 }
 
-// ─── Remove, Undo, Delete ───
-
 func (c *Ctx) memberRemove() error {
 	if _, err := c.can(auth.EditOfficers); err != nil {
 		return err
@@ -535,8 +533,6 @@ func (c *Ctx) memberDelete() error {
 	return nil
 }
 
-// ─── potential alum ───
-
 func (c *Ctx) memberAlumMark() error  { return c.memberAlumChange(true) }
 func (c *Ctx) memberAlumClear() error { return c.memberAlumChange(false) }
 
@@ -606,8 +602,6 @@ func alumDTO(ctx context.Context, q *store.Queries, f store.MemberFlag) (*Member
 	by, err := userName(ctx, q, f.PotentialAlumBy)
 	return &MemberAlumDTO{MarkedAt: isoMs(*f.PotentialAlumAt), MarkedBy: by, Note: f.Note}, err
 }
-
-// ─── what the directory and the drawer add ───
 
 // canSeeRemoved: a removed member's record is a private copy, so only the people who can act on
 // it (Edit officers to undo or delete, Admin to mark a potential alum) may open it, and an agent
@@ -754,8 +748,6 @@ func (c *Ctx) memberAdminDetail(ctx context.Context, q *store.Queries, t memberT
 	alum, err := alumDTO(ctx, q, flags[t.person.ID])
 	return removal, alum, accounts, err
 }
-
-// ─── upkeep ───
 
 func (s *Server) expireRemovedMembers(ctx context.Context) error {
 	return s.db.Write(ctx, func(w *store.Queries) error {

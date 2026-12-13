@@ -376,8 +376,6 @@ func (c *Ctx) officerUpdate() error {
 	return nil
 }
 
-// ─── my profile ───
-
 // MyProfile is the signed-in officer's own profile, phone included.
 type MyProfile struct {
 	Subteams      []SubteamDTO `json:"subteams"`
@@ -775,8 +773,6 @@ func redactProfile(p *store.Profile) any {
 	}
 	return cp
 }
-
-// ─── onboarding ───
 
 // OnboardingVersion is the current intro + intake flow (see store.OnboardingVersion).
 const OnboardingVersion = store.OnboardingVersion
