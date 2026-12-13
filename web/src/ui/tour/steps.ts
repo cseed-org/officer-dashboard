@@ -25,7 +25,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     id: 'home',
     path: '/',
     title: 'Home',
-    text: () => 'What is coming up and what needs you, on one page. Press Edit home to choose your cards and move them around.',
+    text: () => 'What is coming up and what needs you, on one page. Press Edit home to choose your widgets and move them around.',
     targets: ['[data-tour="edit"]:not(:disabled)'],
   },
   {
@@ -39,14 +39,14 @@ export const TOUR_STOPS: readonly TourStop[] = [
     id: 'events',
     path: '/events',
     title: 'Events',
-    text: () => 'Press New event to plan one, and follow it here from draft to attendance. Posters and other artwork are asked for under Design.',
+    text: () => 'Press New event to plan one, and follow it here from draft to attendance. Ask for posters and other artwork on the Design page.',
     targets: ['[data-new-event]'],
   },
   {
     id: 'people',
     path: '/members',
     title: 'People',
-    text: () => 'Officers, Members, Analytics and External Contacts. Search for a member here, then open their name to see their profile.',
+    text: () => 'Board/Officers, Members, Analytics and External Contacts live under People. Search members here and open one to see their profile.',
     targets: ['.tools-search:has(#member-search)'],
   },
   {
