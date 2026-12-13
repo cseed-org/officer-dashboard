@@ -565,60 +565,76 @@ class UpdateTests(unittest.TestCase):
                     self.poll()
                 (self.deploy / 'update-recovery-required.json').unlink()
 
-    def legacy_decision(self, live, saved):
-        """What the steps for a 1.0.0 marker say about these two databases: runs the script in
-        them on copies, then takes the first row that matches what it prints."""
+    def legacy_comparison(self, live, saved, *tables):
+        """Runs the comparison script of the steps for a 1.0.0 marker on copies of two databases."""
         legacy = self.recovery_steps().split('### Markers from 1.0.0 and older')[1]
         script = textwrap.dedent(re.search(r"python3 - <<'PY'\n(.*?)\n *PY\n", legacy, re.S)[1])
         with tempfile.TemporaryDirectory(dir=os.environ.get('PANE_SCRATCH_DIR')) as folder:
             for name, files in (('dashboard.db', live), ('.update-before.db', saved)):
                 for suffix, data in files.items():
                     Path(folder, name + suffix).write_bytes(data)
-            printed = subprocess.run([sys.executable, '-c', script], cwd=folder, check=True, text=True, capture_output=True).stdout
-        extra = {(what, name): int(count) for what, counts in re.findall(r'^(migrations|audit entries): (.*)$', printed, re.M)
-                 for count, name in re.findall(r'(\d+) only in (\S+?)(?:,|$)', counts)}
+            return subprocess.run([sys.executable, '-', *tables], input=script, cwd=folder, check=True, text=True, capture_output=True).stdout
+
+    def legacy_decision(self, live, saved):
+        """The first row that matches what the comparison prints."""
+        printed = self.legacy_comparison(live, saved)
         holds = {
             '`dashboard.db` is not usable': 'dashboard.db is not usable' in printed,
             'The checkpoint is not usable': '.update-before.db is not usable' in printed,
-            'Anything is only in `.update-before.db`': any(count for (_, name), count in extra.items() if name == '.update-before.db'),
-            'Migrations are only in `dashboard.db`': extra.get(('migrations', 'dashboard.db'), 0) > 0,
-            'No migrations are only in one of them': bool(extra) and not any(count for (what, _), count in extra.items() if what == 'migrations'),
+            'The two databases hold the same data': 'The two databases hold the same data' in printed,
+            'Any table is listed': bool(re.search(r'^\w+: \d+ only in dashboard.db, \d+ only in .update-before.db$', printed, re.M)),
         }
+        legacy = self.recovery_steps().split('### Markers from 1.0.0 and older')[1]
         rows = [[cell.strip() for cell in line.split('|')] for line in legacy.splitlines() if line.lstrip().startswith('| ')]
         rows = [row for row in rows if not row[1].startswith(('What you find', '---'))]
         self.assertEqual({row[1] for row in rows}, set(holds))
         return next(row[2] for row in rows if holds[row[1]])
 
-    def test_legacy_steps_find_writes_that_only_the_checkpoint_has(self):
+    def test_legacy_steps_keep_the_live_database_only_when_nothing_differs(self):
         path = self.deploy / 'source.db'
         db = sqlite3.connect(path, isolation_level=None)
         self.addCleanup(db.close)
         db.execute('PRAGMA journal_mode=WAL')
-        db.execute('CREATE TABLE schema_migrations (name TEXT)')
-        db.execute('CREATE TABLE audit_log (id TEXT)')
+        for table in ('schema_migrations (name TEXT)', 'audit_log (id TEXT)', 'sessions (id TEXT PRIMARY KEY, user_id TEXT)', 'users (id TEXT)'):
+            db.execute('CREATE TABLE ' + table)
         db.execute("INSERT INTO schema_migrations VALUES ('0000_init.sql')")
         db.execute("INSERT INTO audit_log VALUES ('old')")
+        db.execute("INSERT INTO users VALUES ('member')")
+        db.execute("INSERT INTO sessions VALUES ('signed-out', 'member')")
         db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
 
         def files():
-            wal = Path(str(path) + '-wal')
-            return {'': path.read_bytes(), '-wal': wal.read_bytes()}
+            return {'': path.read_bytes(), '-wal': Path(str(path) + '-wal').read_bytes()}
 
-        db.execute("INSERT INTO audit_log VALUES ('saved just before the update')")
+        # A sign-out leaves no audit entry, and here only the WAL has it.
+        db.execute("DELETE FROM sessions WHERE id = 'signed-out'")
         live = files()
         with contextlib.closing(sqlite3.connect(self.deploy / 'saved.db')) as copy:
             db.backup(copy)
         saved = {'': (self.deploy / 'saved.db').read_bytes()}
         self.assertIn('Keep it', self.legacy_decision(live, saved))
-        # 1.0.0 removes the live WAL before it copies the checkpoint back; interrupted there, the
-        # main file is intact and lists the same migrations, but misses the last writes.
-        self.assertIn('restore the checkpoint', self.legacy_decision({'': live['']}, saved))
-        db.execute("INSERT INTO audit_log VALUES ('saved by the previous version after the restore')")
-        self.assertIn('Keep it', self.legacy_decision(files(), saved))
+
+        # 1.0.0 removes the live WAL before it copies the checkpoint back. Interrupted there, the
+        # live database is intact, but the session that was signed out works again.
+        lost = {'': live['']}
+        self.assertIn('Do not start', self.legacy_decision(lost, saved))
+        self.assertEqual(self.legacy_comparison(lost, saved), 'sessions: 1 only in dashboard.db, 0 only in .update-before.db\n')
+        self.assertIn("only in dashboard.db: {'id': 'signed-out', 'user_id': 'member'}", self.legacy_comparison(lost, saved, 'sessions'))
+
+        # Writes since the checkpoint are not proof that nothing before it was lost.
+        db.execute("INSERT INTO sessions VALUES ('newer', 'member')")
+        self.assertIn('Do not start', self.legacy_decision(files(), saved))
+        db.execute("INSERT INTO audit_log VALUES ('newer')")
+        self.assertIn('Do not start', self.legacy_decision(files(), saved))
+
+        # A candidate's new column does not make every row of its table differ.
         db.execute("INSERT INTO schema_migrations VALUES ('0001_next.sql')")
-        self.assertIn('pin the candidate', self.legacy_decision(files(), saved))
+        db.execute('ALTER TABLE users ADD COLUMN pronouns TEXT')
+        self.assertIn('Do not start', self.legacy_decision(files(), saved))
+        self.assertNotIn('users:', self.legacy_comparison(files(), saved))
+
         for unusable in ({}, {'': b''}, {'': b'not a database' * 100}):
-            self.assertIn('Keep the live database', self.legacy_decision(live, unusable))
+            self.assertIn('newest D1 snapshot', self.legacy_decision(live, unusable))
             self.assertIn('off-box', self.legacy_decision(unusable, saved))
 
     def test_marking_the_original_database_is_refused_when_it_cannot_be_true(self):
