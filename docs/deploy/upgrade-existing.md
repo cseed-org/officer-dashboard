@@ -142,8 +142,8 @@ copy, starts the candidate, and checks the real `/api/health` via `dashboard hea
 The backup service starts on the candidate only after app health succeeds, then the persistent image pin changes. Neither the tunnel nor
 cloudflared is replaced by this command.
 
-If startup or health fails after migrations could run, it stops the candidate, removes
-the stopped database's WAL/SHM, restores the pre-update local checkpoint, starts the
+If startup or health fails after migrations could run, it stops the candidate, restores
+the pre-update local checkpoint, starts the
 previous digest and checks health. Keeping the decryption key off-host prevents decrypting a D1
 snapshot automatically on the host, so immediate rollback uses the stopped local
 checkpoint. A host/disk loss still requires the off-box restore. The checkpoint and
@@ -152,9 +152,16 @@ success; these are temporary local working databases, not unencrypted remote bac
 
 The checkpoint is written as `.update-before.db.partial` and gets its final name,
 `.update-before.db`, only after it passes an integrity check, is confirmed to be a
-dashboard database and is on disk. Rollback makes the same checks before it changes
-anything, and leaves the live database alone if one fails. Files left by an earlier
-update are never reused: each update removes them before it stops the app.
+dashboard database and is on disk. `.update-before.json` records its checksum and the ID
+of the update it belongs to. Rollback checks all of this before it changes anything, and
+restores in one SQLite transaction: if it refuses or is interrupted, the live database
+stays as it was. Files left by an earlier update are never reused: each update removes
+them before it stops the app.
+
+The installed image's `dashboard-backup` does this work. Version 1.0.0 and older do not
+make these checks, so on the first update from one of them the updater uses the approved
+image's `dashboard-backup` instead. It only copies and checks the old database. If neither
+image can do it safely, the update ends before anything is stopped.
 
 Discord receives success, rollback or rollback-failed status without credentials or
 subprocess logs. After successful rollback the rejected digest is recorded; the timer
@@ -162,8 +169,7 @@ skips it until `:prod` changes, protecting scheduled backups from repeated faile
 snapshots. Use `scripts/update --retry` only after resolving the cause. A failed rollback
 retains the checkpoint for operator recovery. A host
 crash halfway through an update needs operator inspection before restarting the timer:
-keep the original pin and `.update-before.db`, compare the running digest, then restore
-or complete the operation. The updater takes an exclusive host lock to prevent overlap.
+follow [Interrupted update recovery](#interrupted-update-recovery). The updater takes an exclusive host lock to prevent overlap.
 
 Never push a deliberately broken image to production's `:prod` tag. Rehearse instead.
 
@@ -484,39 +490,74 @@ line before you go on.
 
 `scripts/update` durably writes `update-recovery-required.json` before attempting a stop.
 If the host or rollback fails, every later poll refuses to update, including `--retry`.
-Keep this marker and `/data/.update-before.db`; checkpoint refuses to overwrite an
-existing checkpoint and rollback preserves it until successful recovery or commit.
-The updater removes leftovers of earlier updates before it writes the marker, so a
-checkpoint found beside the marker belongs to the interrupted update. (The updater in
-1.0.0 and older did not: there, a checkpoint older than the marker is a leftover. Do not
-restore it; treat it as missing.)
+Keep this marker, `/data/.update-before.db` and `/data/.update-before.json` until recovery
+is verified. Never delete the marker just to make another poll proceed.
 
-Disable the update timer and stop both dashboard and backup services. Read the marker's
-previous/candidate pins and the actual `prod-image.env`. If the candidate pin was committed,
-verify its DB and health before deciding to retain it. Otherwise restore the original
-checkpoint using the previous image's `dashboard-backup rollback` with both services
-stopped. Images up to 1.0.0 restore without checking the checkpoint first: if the previous
-image is one of those and the candidate is newer than 1.0.0, run `rollback` from the
-candidate image instead.
+1. **Stop.** Disable the update timer and stop both the dashboard and backup services.
+2. **Read** the marker and the image pinned in `prod-image.env`. In the marker, `previous`
+   and `candidate` are the two images, `maintenance` is the image to run
+   `dashboard-backup` from, `transaction` identifies the update and `phase` says how far
+   it got.
+3. **Decide whether to restore.** Take the first row that matches:
 
-If there is no usable checkpoint:
+   | What you find | What to do with the database |
+   | --- | --- |
+   | `phase` is `original-ready` | The original database is already back, and the previous version may have saved changes since. **Do not restore.** Use the previous image |
+   | `prod-image.env` pins the candidate | The update was committed. **Do not restore.** Check the database and health, then keep the candidate |
+   | `phase` is `started` | Run the rollback in step 4, then use the previous image |
+   | There is no `phase` | An updater from 1.0.0 or older wrote the marker. Follow [Markers from 1.0.0 and older](#markers-from-100-and-older) |
 
-- **`.update-before.db` is missing.** The candidate starts only after the checkpoint is
-  complete, so the live database is the original, or the updater had already restored
-  it. Keep that database and start the previous image on it. A leftover
-  `.update-before.db.partial` is an unfinished copy: never rename or restore it;
-  `cleanup` removes it.
-- **Rollback says it could not verify `.update-before.db`.** The live database was not
-  touched. If `/data/.migration-check.db` is missing too, the copy was interrupted before
-  the candidate could start, so keep the live database as above. Otherwise the candidate
-  may have changed it: restore the verified D1 ciphertext off-box.
+4. **Restore**, only if step 3 says so. If the candidate had already started, the restore
+   discards whatever was saved in it since, so first copy `/data/dashboard.db` and its
+   `-wal` file somewhere safe. Then, from `server/deploy`, with the values from the marker:
 
-Start the chosen pinned services, check health and data, and persist the matching
-`prod-image.env`. Only after recovery is verified, run `dashboard-backup cleanup` against
-the stopped maintenance files, remove `update-recovery-required.json`, then re-enable
-the timer. Never delete the marker just to make another poll proceed. A pre-swap sink
-outage that recovers normally is retried automatically; candidate migration/startup
-failures are rejected after successful rollback.
+   ```sh
+   DASHBOARD_IMAGE='<maintenance>' docker compose --env-file .env --env-file prod-image.env \
+     -f compose.cloudflare.yml run --rm --no-deps backup rollback --transaction '<transaction>'
+   ```
+
+   It is safe to run again if it was interrupted. Once it has finished, running it again
+   changes nothing. If it fails, its message says why:
+
+   - **There is no checkpoint.** The candidate starts only after the checkpoint is
+     complete, so the live database is still the original. Keep it. A leftover
+     `.update-before.db.partial` is an unfinished copy: never rename or restore it.
+   - **The checkpoint belongs to another update, is not the file this update saved, or
+     could not be verified.** Do not work around this. Copy `/data/dashboard.db` and its
+     `-wal` file somewhere safe, then restore the verified D1 ciphertext off-box.
+
+5. **Start** the chosen image's services, check health and data, and make sure
+   `prod-image.env` pins that image.
+6. **Finish.** Only after recovery is verified, run the command from step 4 with
+   `cleanup` in place of `rollback --transaction '<transaction>'`, remove
+   `update-recovery-required.json`, then re-enable the timer.
+
+A pre-swap sink outage that recovers normally is retried automatically; candidate
+migration/startup failures are rejected after successful rollback.
+
+### Markers from 1.0.0 and older
+
+This marker does not say whether the original database was already restored, or whether
+the checkpoint belongs to this update. Never run `rollback` from a 1.0.0 or older image:
+it can replace the database with an incomplete copy.
+
+1. Copy `/data/dashboard.db`, its `-wal` file if there is one, and
+   `/data/.update-before.db` somewhere safe before you change anything.
+2. Keep the live database if any of these is true: the checkpoint is missing or empty, it
+   is older than the marker, or the previous version ran after the interruption
+   (`docker compose logs dashboard`). In the last case it may hold changes the checkpoint
+   does not.
+3. Otherwise compare the two copies, and note changes that are only in the live database.
+   To restore the checkpoint, use an image that checks it first: the candidate or any
+   other release for which this prints `1`:
+
+   ```sh
+   docker pull '<image@sha256:digest>'
+   docker image inspect --format '{{index .Config.Labels "officerdashboard.checkpoint"}}' '<image@sha256:digest>'
+   ```
+
+   Run step 4 above with that image and without `--transaction '<transaction>'`.
+4. Continue with step 5 above. Run `cleanup` from the same image.
 
 Complete the [live Free-plan CPU and usage rehearsal](../deployment.md#live-free-plan-rehearsal)
 before enabling unattended backups and updates.
