@@ -469,7 +469,8 @@ func readCheckpointRecord() (*checkpointRecord, error) {
 // cleanupCheckpoint removes the checkpoint of the named update, or with leftover that of any
 // earlier one; scripts/update uses leftover only while no update is open. Without either it
 // leaves a recorded update's checkpoint alone. It removes only what was there when it was
-// started: a checkpoint published while it waited for the lock belongs to a newer command.
+// started: a checkpoint published while it waited for the lock belongs to a newer command. And
+// a leftover is not in use, so leftover keeps a recorded checkpoint if the lock was taken.
 func cleanupCheckpoint(args []string) error {
 	leftover := len(args) == 1 && args[0] == "--leftover"
 	transaction := ""
@@ -490,8 +491,12 @@ func cleanupCheckpoint(args []string) error {
 		return *record
 	}
 	before := current()
+	waited := lockTaken()
 	return locked(func() error {
 		record := current()
+		if leftover && waited && record.Transaction != "" {
+			return diagnostic("another backup command was running, so the checkpoint may be in use; nothing was removed")
+		}
 		if record.Transaction != before.Transaction || record.SHA256 != before.SHA256 {
 			return diagnostic("a newer checkpoint was saved while cleanup waited; nothing was removed")
 		}
@@ -1275,6 +1280,16 @@ func runBackupLoop(readSettings func() (backupcadence.Settings, bool, error), cl
 			return err
 		}
 	}
+}
+
+// lockTaken reports whether another command holds the backup lock right now.
+func lockTaken() bool {
+	f, err := os.OpenFile(filepath.Join(filepath.Dir(dbPath()), ".backup.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return false // locked reports it
+	}
+	defer f.Close()
+	return syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == syscall.EWOULDBLOCK
 }
 
 func locked(fn func() error) error {
