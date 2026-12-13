@@ -12,7 +12,8 @@ too: to check it, to fill a gap, or to get the recovery kit. To move it to anoth
 machine, follow [Move to another machine](#move-to-another-machine) below. Setup was built for
 this: it **adopts** what exists and changes none of it. Its Cloudflare and Discord
 steps have so far run only against simulations
-([What setup has and has not been tested against](setup-testing.md)), so on a live
+([What setup has and has not been tested against](https://github.com/cseed-org/officer-dashboard/blob/v1.0.0/docs/deploy/setup-testing.md),
+as of 1.0.0), so on a live
 install go one read-only step at a time.
 
 **Read first, in this order.** None of these writes anything:

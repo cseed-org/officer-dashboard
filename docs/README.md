@@ -22,7 +22,8 @@
 - [Configuration](configuration.md): settings, defaults, secret files, and owner setup.
 - [Deployment reference](deployment.md): release images, backup capacity, recovery, and Google Drive setup.
 - [Google setup](deploy/google.md): all OAuth callbacks, calendars, Drive and backup verification.
-- [Deployment guides](deploy/README.md): Cloudflare, Google services, and alternative hosting.
+- [Cloudflare setup](deploy/cloudflare.md): the manual reference for the tunnel, browser access, and agent or bot access.
+- [Other setups](deploy/other-setups.md): build your own image or run directly under systemd.
 - [Roles and permissions](roles-and-permissions.md): account access, ownership, and recovery.
 - [Route authorization](security/route-authorization.md): server access controls.
 - [Integrations](integrations.md): Discord, Cloudflare, Luma imports, Google Drive, and Calendar.

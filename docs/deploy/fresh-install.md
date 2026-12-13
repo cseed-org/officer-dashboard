@@ -47,9 +47,11 @@ Already installed and want a newer version? See [Update the dashboard](updating.
 
 > **Tested on one real install.** The whole route below ran on real Cloudflare,
 > Discord and GitHub accounts once, on a Raspberry Pi, in November 2026. What that
-> run covered, and what has still only run against simulations:
-> [What setup has and has not been tested against](setup-testing.md) and the run log
-> in [Real-world tests](real-world-tests.md).
+> run covered, and what has still only run against simulations, is recorded at tag
+> `v1.0.0`:
+> [What setup has and has not been tested against](https://github.com/cseed-org/officer-dashboard/blob/v1.0.0/docs/deploy/setup-testing.md)
+> and the run log in
+> [Real-world tests](https://github.com/cseed-org/officer-dashboard/blob/v1.0.0/docs/deploy/real-world-tests.md).
 
 ## Install with `scripts/setup`
 
