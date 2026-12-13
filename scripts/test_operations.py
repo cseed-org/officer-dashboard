@@ -10,7 +10,9 @@ from pathlib import Path
 import re
 import sqlite3
 import subprocess
+import sys
 import tempfile
+import textwrap
 import unittest
 from unittest.mock import patch
 
@@ -533,6 +535,91 @@ class UpdateTests(unittest.TestCase):
                 self.assertIn('Do not restore', self.recovery_decision(self.recovery_marker()['phase'], 'previous'))
                 self.assertEqual(self.operator('--mark-original-ready')[0], 0, 'safe to repeat')
         self.assertEqual(self.calls, [], 'the command only writes the marker')
+
+    def follow_recovery_steps(self):
+        """Steps 3 to 6 for a failed update, up to a crash just before the marker is removed."""
+        phase = self.recovery_marker().get('phase')
+        if 'Run the rollback' in self.recovery_decision(phase, 'previous'):
+            if self.checkpoint is None:
+                self.db = 'before'  # restored off-box
+            else:
+                self.run_command([''] * 8 + ['run', 'rollback'], {'DASHBOARD_IMAGE': OLD})
+            self.assertEqual(self.operator('--mark-original-ready')[0], 0)
+        self.db += ' + new write'  # the previous app runs
+        self.run_command([''] * 8 + ['run', 'cleanup'], {'DASHBOARD_IMAGE': OLD})
+
+    def test_recovery_interrupted_after_cleanup_keeps_new_writes(self):
+        for checkpoint in ('before', None):
+            with self.subTest(checkpoint=checkpoint):
+                self.db, self.checkpoint = 'before', None
+                self.failure, self.rollback_failure = 'startup', True
+                with self.assertRaises(RuntimeError):
+                    self.poll()
+                self.assertEqual((self.db, self.checkpoint), ('migrated', 'before'))
+                self.checkpoint = checkpoint
+                self.follow_recovery_steps()
+                self.assertIsNone(self.checkpoint)
+                self.follow_recovery_steps()
+                self.assertEqual(self.db, 'before + new write + new write')
+                with self.assertRaisesRegex(RuntimeError, 'operator recovery'):
+                    self.poll()
+                (self.deploy / 'update-recovery-required.json').unlink()
+
+    def legacy_decision(self, live, saved):
+        """What the steps for a 1.0.0 marker say about these two databases: runs the script in
+        them on copies, then takes the first row that matches what it prints."""
+        legacy = self.recovery_steps().split('### Markers from 1.0.0 and older')[1]
+        script = textwrap.dedent(re.search(r"python3 - <<'PY'\n(.*?)\n *PY\n", legacy, re.S)[1])
+        with tempfile.TemporaryDirectory(dir=os.environ.get('PANE_SCRATCH_DIR')) as folder:
+            for name, files in (('dashboard.db', live), ('.update-before.db', saved)):
+                for suffix, data in files.items():
+                    Path(folder, name + suffix).write_bytes(data)
+            printed = subprocess.run([sys.executable, '-c', script], cwd=folder, check=True, text=True, capture_output=True).stdout
+        extra = {(what, name): int(count) for what, counts in re.findall(r'^(migrations|audit entries): (.*)$', printed, re.M)
+                 for count, name in re.findall(r'(\d+) only in (\S+?)(?:,|$)', counts)}
+        holds = {
+            '`dashboard.db` is not usable': 'dashboard.db is not usable' in printed,
+            'The checkpoint is not usable': '.update-before.db is not usable' in printed,
+            'Anything is only in `.update-before.db`': any(count for (_, name), count in extra.items() if name == '.update-before.db'),
+            'Migrations are only in `dashboard.db`': extra.get(('migrations', 'dashboard.db'), 0) > 0,
+            'No migrations are only in one of them': bool(extra) and not any(count for (what, _), count in extra.items() if what == 'migrations'),
+        }
+        rows = [[cell.strip() for cell in line.split('|')] for line in legacy.splitlines() if line.lstrip().startswith('| ')]
+        rows = [row for row in rows if not row[1].startswith(('What you find', '---'))]
+        self.assertEqual({row[1] for row in rows}, set(holds))
+        return next(row[2] for row in rows if holds[row[1]])
+
+    def test_legacy_steps_find_writes_that_only_the_checkpoint_has(self):
+        path = self.deploy / 'source.db'
+        db = sqlite3.connect(path, isolation_level=None)
+        self.addCleanup(db.close)
+        db.execute('PRAGMA journal_mode=WAL')
+        db.execute('CREATE TABLE schema_migrations (name TEXT)')
+        db.execute('CREATE TABLE audit_log (id TEXT)')
+        db.execute("INSERT INTO schema_migrations VALUES ('0000_init.sql')")
+        db.execute("INSERT INTO audit_log VALUES ('old')")
+        db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+
+        def files():
+            wal = Path(str(path) + '-wal')
+            return {'': path.read_bytes(), '-wal': wal.read_bytes()}
+
+        db.execute("INSERT INTO audit_log VALUES ('saved just before the update')")
+        live = files()
+        with contextlib.closing(sqlite3.connect(self.deploy / 'saved.db')) as copy:
+            db.backup(copy)
+        saved = {'': (self.deploy / 'saved.db').read_bytes()}
+        self.assertIn('Keep it', self.legacy_decision(live, saved))
+        # 1.0.0 removes the live WAL before it copies the checkpoint back; interrupted there, the
+        # main file is intact and lists the same migrations, but misses the last writes.
+        self.assertIn('restore the checkpoint', self.legacy_decision({'': live['']}, saved))
+        db.execute("INSERT INTO audit_log VALUES ('saved by the previous version after the restore')")
+        self.assertIn('Keep it', self.legacy_decision(files(), saved))
+        db.execute("INSERT INTO schema_migrations VALUES ('0001_next.sql')")
+        self.assertIn('pin the candidate', self.legacy_decision(files(), saved))
+        for unusable in ({}, {'': b''}, {'': b'not a database' * 100}):
+            self.assertIn('Keep the live database', self.legacy_decision(live, unusable))
+            self.assertIn('off-box', self.legacy_decision(unusable, saved))
 
     def test_marking_the_original_database_is_refused_when_it_cannot_be_true(self):
         marker = self.deploy / 'update-recovery-required.json'

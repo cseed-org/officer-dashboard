@@ -515,40 +515,44 @@ func TestQueuedCleanupKeepsACheckpointPublishedWhileItWaited(t *testing.T) {
 // The checkpoint is published before the migration copy is made, under one lock. A cleanup that
 // arrives in between already sees the new record, so having waited must be reason enough.
 func TestLeftoverCleanupQueuedDuringTheMigrationCopyKeepsTheCheckpoint(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "dashboard.db")
-	t.Setenv("DB_PATH", path)
-	createDashboard(t, path, "before", 10)
-	if err := run([]string{"checkpoint", "--transaction=" + thisUpdate}); err != nil {
-		t.Fatal(err)
+	for name, transaction := range map[string][]string{"update": {"--transaction=" + thisUpdate}, "by hand": nil} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "dashboard.db")
+			t.Setenv("DB_PATH", path)
+			createDashboard(t, path, "before", 10)
+			if err := run(append([]string{"checkpoint"}, transaction...)); err != nil {
+				t.Fatal(err)
+			}
+			lock, err := os.OpenFile(filepath.Join(dir, ".backup.lock"), os.O_CREATE|os.O_RDWR, 0600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer lock.Close()
+			if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- run([]string{"cleanup", "--leftover"}) }()
+			time.Sleep(time.Second)
+			if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
+				t.Fatal(err)
+			}
+			if err = <-done; err == nil {
+				t.Error("a queued cleanup removed the checkpoint of a running command")
+			}
+			setRecord(t, path, "migrated")
+			if err = run(append([]string{"rollback"}, transaction...)); err != nil {
+				t.Fatal(err)
+			}
+			wantRecord(t, path, "before")
+			// The same cleanup works once nothing else is running.
+			if err = run([]string{"cleanup", "--leftover"}); err != nil {
+				t.Fatal(err)
+			}
+			wantNoFiles(t, filepath.Join(dir, ".update-before*"))
+		})
 	}
-	lock, err := os.OpenFile(filepath.Join(dir, ".backup.lock"), os.O_CREATE|os.O_RDWR, 0600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer lock.Close()
-	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- run([]string{"cleanup", "--leftover"}) }()
-	time.Sleep(time.Second)
-	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
-		t.Fatal(err)
-	}
-	if err = <-done; err == nil {
-		t.Error("a queued cleanup removed the checkpoint of a running command")
-	}
-	setRecord(t, path, "migrated")
-	if err = run([]string{"rollback", "--transaction=" + thisUpdate}); err != nil {
-		t.Fatal(err)
-	}
-	wantRecord(t, path, "before")
-	// The same cleanup works once nothing else is running.
-	if err = run([]string{"cleanup", "--leftover"}); err != nil {
-		t.Fatal(err)
-	}
-	wantNoFiles(t, filepath.Join(dir, ".update-before*"))
 }
 
 // scripts/update asks this before it stops anything, so it must touch nothing.
