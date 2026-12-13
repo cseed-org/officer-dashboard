@@ -24,6 +24,11 @@ async function expectFullScreenOnPhone(page: Page) {
 
 test('Board Members: open from the list, stats and activity, edit, Esc, Back and Forward', async ({ page }) => {
   const errors = watchErrors(page);
+  // Activity lists the newest eight, so look for one Priya has just made, not a seeded one.
+  const title = `Recap slides ${Date.now()}`;
+  await devLogin(page, 'officer');
+  const made = await page.request.post('/api/design-requests', { data: { title, type: 'slides', brief: 'Slides for the recap.' } });
+  expect(made.ok(), await made.text()).toBe(true);
   await devLogin(page, 'coordinator');
   const design = await page.request.get('/api/design-requests');
   await expect(design).toBeOK();
@@ -45,7 +50,7 @@ test('Board Members: open from the list, stats and activity, edit, Esc, Back and
   await expect(stats).toContainText('Open design requests');
   await expect(stats.locator('div', { hasText: 'Open design requests' }).locator('dd')).toHaveText(String(openDesign));
   await d.getByRole('tab', { name: 'Activity', exact: true }).click();
-  await expect(d.locator('[data-person-activity]')).toContainText('Fall Kickoff recap slides');
+  await expect(d.locator('[data-person-activity]')).toContainText(title);
 
   // Esc closes, drops ?person and gives focus back to the name in the row.
   await page.keyboard.press('Escape');
@@ -64,12 +69,12 @@ test('Board Members: open from the list, stats and activity, edit, Esc, Back and
 
   // Edit from the Manage tab (Edit officers changes teams, title, term).
   await openDialog(page).getByRole('tab', { name: 'Manage', exact: true }).click();
-  const title = openDialog(page).getByLabel('Title', { exact: true });
-  await title.fill('VP Events (acting)');
+  const role = openDialog(page).getByLabel('Title', { exact: true });
+  await role.fill('VP Events (acting)');
   await openDialog(page).getByRole('button', { name: 'Save changes' }).click();
   await expect(openDialog(page).getByRole('status')).toContainText('Saved');
   await expect(page.locator('[data-section="officers"]')).toContainText('VP Events (acting)');
-  await title.fill('VP Events');
+  await role.fill('VP Events');
   await openDialog(page).getByRole('button', { name: 'Save changes' }).click();
   await expect(openDialog(page).getByRole('status')).toContainText('Saved');
   expect(errors).toEqual([]);

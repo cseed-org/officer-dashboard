@@ -132,7 +132,13 @@ test('Home commits primary widgets together and reuses the auth preference read'
   await expect(widgets).toHaveCount(0);
   release();
   await expect(widgets).toBeVisible();
-  const positions = () => widgets.locator(':scope > li').evaluateAll(els => els.map(el => ({ top: (el as HTMLElement).offsetTop, height: (el as HTMLElement).offsetHeight })));
+  // Measured from the top of the document: an ancestor that is still animating is briefly the
+  // offsetParent, and offsetTop alone would then count from it.
+  const positions = () => widgets.locator(':scope > li').evaluateAll(els => els.map(el => {
+    let top = 0;
+    for (let e = el as HTMLElement | null; e; e = e.offsetParent as HTMLElement | null) top += e.offsetTop;
+    return { top, height: (el as HTMLElement).offsetHeight };
+  }));
   const first = await positions();
   await settle(page);
   await page.waitForLoadState('networkidle');

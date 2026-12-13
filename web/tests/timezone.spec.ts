@@ -4,6 +4,8 @@ import { openSettings, settingsDialog } from './settings-helpers';
 import { mkdirSync } from 'node:fs';
 
 const save = (page: Page) => page.locator('[data-settings-bar]').getByRole('button', { name: 'Save', exact: true }).click();
+/** Settings stays on a panel until its save is done. */
+const saved = (page: Page) => expect(page.locator('[data-settings-bar]')).toHaveCount(0);
 /** The radio sits under its picture, so press the name as a person does. */
 const pickTheme = (page: Page, theme: 'light' | 'dark') => page.locator('label', { has: page.locator(`input[name=theme][value=${theme}]`) }).click();
 
@@ -58,11 +60,13 @@ test('an officer with Organization settings manages club location; settings fit 
   await page.getByRole('textbox', { name: 'Club location', exact: true }).fill('University of Washington, Seattle');
   await page.getByLabel('Club time zone', { exact: true }).fill('Asia/Tokyo');
   await save(page);
+  await saved(page);
   await openSettings(page, 'time-zone');
   await expect(page.locator('[data-timezone-preview]')).toContainText('Asia/Tokyo');
   await openSettings(page, 'organization');
   await page.getByLabel('Club time zone', { exact: true }).fill('America/Los_Angeles');
   await save(page);
+  await saved(page);
   await openSettings(page, 'time-zone');
   await expect(page.locator('[data-timezone-preview]')).toContainText('America/Los_Angeles');
   if (info.project.name === 'tablet') return;
@@ -129,7 +133,7 @@ test('M-138: todayPacific follows zone changes and reuses its formatter', async 
 
 test('automatic zone changes preserve an unsaved event and apply after saving', async ({ page }) => {
   await devSignIn(page, { as: 'officer' });
-  await page.request.put('/api/me/prefs', { data: { timezoneMode: 'auto', timezone: 'America/Los_Angeles' } });
+  await page.request.put('/api/me/prefs', { data: { timezoneMode: 'auto', timezone: 'America/Los_Angeles', dashboardTutorialSeen: true } }); // the tour would cover Events
   await page.goto('/events');
   await settle(page);
   await page.locator('[data-new-event]').click();
@@ -165,7 +169,7 @@ test('automatic zone changes preserve an unsaved event and apply after saving', 
 
 test('a failed save retains edits and the pending zone applies when the drawer closes', async ({ page }) => {
   await devSignIn(page, { as: 'officer' });
-  await page.request.put('/api/me/prefs', { data: { timezoneMode: 'auto', timezone: 'America/Los_Angeles' } });
+  await page.request.put('/api/me/prefs', { data: { timezoneMode: 'auto', timezone: 'America/Los_Angeles', dashboardTutorialSeen: true } }); // the tour would cover Events
   await page.goto('/events');
   await settle(page);
   await page.locator('[data-new-event]').click();

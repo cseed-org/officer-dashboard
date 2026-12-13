@@ -173,6 +173,10 @@ for (const theme of THEMES) {
       const widget = page.locator('section[data-block="calendar"]');
       const grid = widget.locator(size === '4x2' ? '.calm' : '.hcal');
       await expect(grid).toBeVisible();
+      // The page and its tiles slide in. Measure once everything around the tile stands still; the feed is still held.
+      await widget.evaluate((tile) => Promise.all(document.getAnimations()
+        .filter((a) => ((a.effect as KeyframeEffect | null)?.target ?? null)?.contains(tile) && a.effect!.getComputedTiming().endTime !== Infinity)
+        .map((a) => a.finished.catch(() => {}))));
       const before = await widget.boundingBox();
       release();
       // Phone-width month cells show dots instead of chips.

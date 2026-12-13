@@ -44,6 +44,21 @@ for (const theme of THEMES) {
   });
 }
 
+test('Escape closes an open row menu before Settings, also with the focus still on its button', async ({ page }) => {
+  await devLogin(page, 'coordinator');
+  await openSettings(page, 'accounts');
+  await settle(page);
+  const button = page.locator('li[data-officer="Priya Shah"] .row-menu-btn');
+  await button.click();
+  await expect(page.getByRole('menuitem', { name: 'Copy Discord ID' })).toBeFocused();
+  // As in the moment after the menu opens, before it takes the focus.
+  await button.focus();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await expect(settingsDialog(page)).toBeVisible();
+});
+
 test('legacy Admin links, and the old Officers tabs, open their Settings panel', async ({ page }) => {
   await devLogin(page, 'coordinator');
   for (const [url, panel] of [['/admin', 'accounts'], ['/admin#users', 'accounts'], ['/admin#audit', 'audit-log'], ['/admin?tab=tokens', 'service-tokens'], ['/admin/tokens', 'service-tokens'], ['/admin/audit', 'audit-log'],

@@ -183,6 +183,10 @@ export function RowMenu({
           if (e.key === 'ArrowDown' && !open) {
             e.preventDefault();
             toggle();
+          } else if (e.key === 'Escape' && open) {
+            // The list takes the focus just after it opens. Until then Escape is still its own, not Settings'.
+            e.preventDefault();
+            close();
           }
         }}
       >
