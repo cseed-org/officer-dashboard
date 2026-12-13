@@ -72,23 +72,35 @@ DELIVERY_FAILURES = {
 
 
 SAFE_CHECKPOINT = 'officerdashboard.checkpoint'  # server/Dockerfile: 1.0.0 and older lack this label
+CHECKPOINT_VERSION = '1'  # checkpointVersion in server/cmd/dashboard-backup
 
 
 class NoSafeCheckpointError(RuntimeError):
-    """Neither image can save and restore the database safely. Raised before anything is
-    stopped; its message names the fix."""
+    """The database cannot be saved and restored safely during this update. Raised before
+    anything is stopped; its message names the fix."""
 
 
 def maintenance_image(previous, candidate):
     """The image whose dashboard-backup saves, restores and cleans up the checkpoint: the
     installed one when it does that safely, and the approved candidate only when the
     installed one does not (the first update from 1.0.0 or older)."""
-    for image in (previous, candidate):
+    for name, image in (('installed', previous), ('approved', candidate)):
         try:
-            if run(['docker', 'image', 'inspect', image, '--format', '{{index .Config.Labels "' + SAFE_CHECKPOINT + '"}}']) == '1':
-                return image
+            label = run(['docker', 'image', 'inspect', image, '--format', '{{index .Config.Labels "' + SAFE_CHECKPOINT + '"}}'])
         except (OSError, subprocess.CalledProcessError):
-            pass
+            raise NoSafeCheckpointError('the ' + name + ' image could not be inspected. Check Docker on the host. Nothing was stopped.') from None
+        if label != CHECKPOINT_VERSION:
+            continue
+        # A label can be inherited or stale, so ask the binary, without data, settings or network:
+        # a binary that does not know the question must not act on it or send an alert.
+        try:
+            answer = run(['docker', 'run', '--rm', '--pull=never', '--network', 'none', '--read-only', '--cap-drop', 'ALL',
+                          '--entrypoint', '/app/dashboard-backup', image, 'checkpoint-version'])
+        except (OSError, subprocess.CalledProcessError):
+            answer = ''
+        if answer != CHECKPOINT_VERSION:
+            raise NoSafeCheckpointError('the backup tool in the ' + name + ' image does not match its label, or could not be run. Nothing was stopped.')
+        return image
     raise NoSafeCheckpointError('neither the installed nor the approved image can save the database safely during an update. '
                                 'Approve a release newer than 1.0.0. Nothing was stopped.')
 

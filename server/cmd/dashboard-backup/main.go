@@ -407,6 +407,10 @@ func copyDatabaseFrom(source, mode, target string) error {
 	return integrity(target)
 }
 
+// checkpointVersion is what scripts/update requires of cleanup, checkpoint and rollback, and the
+// value of the officerdashboard.checkpoint label in server/Dockerfile.
+const checkpointVersion = "1"
+
 // partialSuffix marks a checkpoint that is still being written. Rollback never reads it, and
 // the next checkpoint or cleanup removes one that a crash left behind.
 const partialSuffix = ".partial"
@@ -1297,6 +1301,10 @@ func locked(fn func() error) error {
 func run(args []string) error {
 	if len(args) == 0 {
 		return diagnostic("usage: dashboard-backup backup|loop|download|checkpoint|rollback|cleanup|membership|schedule")
+	}
+	if args[0] == "checkpoint-version" {
+		fmt.Println(checkpointVersion)
+		return nil
 	}
 	if args[0] == "discord-setting" && len(args) == 2 {
 		return printDiscordSetting(args[1])

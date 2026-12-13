@@ -94,8 +94,8 @@ COPY --from=rootfs --chown=dashboard:dashboard /data /data
 COPY --from=build /out/dashboard /app/dashboard
 COPY --from=build /out/dashboard-backup /app/dashboard-backup
 COPY server/deploy/entrypoint.sh /app/entrypoint.sh
-# scripts/update reads this: dashboard-backup verifies a checkpoint before it publishes or
-# restores it, and binds it to one update (cleanup, checkpoint, rollback --transaction).
+# scripts/update reads this, then asks the binary itself (dashboard-backup checkpoint-version):
+# it verifies a checkpoint before it publishes or restores it, and binds it to one update.
 LABEL officerdashboard.checkpoint="1"
 USER dashboard
 # Listening on all interfaces, the server refuses to start without APP_URL (the public https

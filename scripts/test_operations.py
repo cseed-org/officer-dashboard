@@ -396,7 +396,9 @@ class UpdateTests(unittest.TestCase):
     def test_release_image_carries_the_label_the_updater_looks_for(self):
         dockerfile = (ROOT / 'server/Dockerfile').read_text()
         runtime = dockerfile[dockerfile.index(' AS runtime\n'):]
-        self.assertIn('LABEL ' + update.SAFE_CHECKPOINT + '="1"\n', runtime)
+        self.assertIn('LABEL ' + update.SAFE_CHECKPOINT + '="' + update.CHECKPOINT_VERSION + '"\n', runtime)
+        tool = (ROOT / 'server/cmd/dashboard-backup/main.go').read_text(encoding='utf-8')
+        self.assertIn('const checkpointVersion = "' + update.CHECKPOINT_VERSION + '"', tool)
 
     def lose_power(self, at):
         def command(args, env=None):
