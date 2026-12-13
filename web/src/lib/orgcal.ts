@@ -40,8 +40,6 @@ export const hueColor = (hue: string) => (hue === 'ink' ? 'var(--muted)' : `var(
 export type OverlayKey = (typeof OVERLAYS)[number]['key'];
 export const OVERLAY_SOURCES = OVERLAYS.flatMap((o) => o.sources as readonly string[]);
 
-// ───────────────────────────── Toggles ─────────────────────────────
-
 /** `mine`: only what invites me (My meetings). */
 export type Toggles = Record<OrgCalendarKey | OverlayKey | 'mine', boolean>;
 export const DEFAULT_TOGGLES: Toggles = { internal: true, external: true, programs: true, events: true, design: true, purchase: true, buildspace: true, mine: false };
@@ -92,8 +90,6 @@ export function zoneAbbr(tz: string): string {
   }
 }
 
-// ───────────────────────────── View and panel memory ─────────────────────────────
-
 export type View = 'week' | 'month' | 'agenda';
 export const VIEWS: View[] = ['week', 'month', 'agenda'];
 const VIEW_KEY = 'cseed-orgcal-view';
@@ -134,8 +130,6 @@ export function saveRailFolded(folded: boolean) {
     /* private mode */
   }
 }
-
-// ───────────────────────────── Ranges ─────────────────────────────
 
 /**
  * The [from, to) dates a view reads: the month's whole Monday-first weeks, or one week, plus a day
@@ -178,8 +172,6 @@ export function stepView(view: 'month' | 'week', month: string, monday: string, 
   const w = addDays(monday, 7 * n);
   return { m: monthOf(addDays(w, 3)), w };
 }
-
-// ───────────────────────────── Entries ─────────────────────────────
 
 /** One displayed occurrence. Recurring meetings repeat their master id, so key by id + start. */
 export const occurrenceKey = (e: Pick<OrgCalendarEvent, 'id' | 'startsAt' | 'tentativeFrom'>) => `${e.id}~${e.startsAt ?? e.tentativeFrom ?? ''}`;
@@ -255,8 +247,6 @@ const fmtShort = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeri
 const shortOf = (d: string) => fmtShort.format(new Date(`${d}T12:00:00Z`));
 /** "Nov 12" or "Nov 12 – Nov 20". */
 export const rangeText = (from: string, to: string) => (from === to ? shortOf(from) : `${shortOf(from)} – ${shortOf(to)}`);
-
-// ───────────────────────────── Recurrence ─────────────────────────────
 
 export type Repeat = 'none' | 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'custom';
 export const REPEAT_LABEL: Record<Repeat, string> = {
@@ -348,8 +338,6 @@ export function repeatText(rule: string | null | undefined, start?: string | nul
   return until ? `${label} until ${shortOf(until)}` : label;
 }
 
-// ───────────────────────────── Reminders ─────────────────────────────
-
 export const REMINDER_MINUTES = [0, 5, 10, 15, 30, 60, 120, 1440, 2880, 10080];
 export function reminderText(minutes: number): string {
   if (minutes === 0) return 'At start';
@@ -358,8 +346,6 @@ export function reminderText(minutes: number): string {
   if (minutes % 60 === 0) return `${minutes / 60} hour${minutes === 60 ? '' : 's'} before`;
   return `${minutes} minutes before`;
 }
-
-// ───────────────────────────── Create prefill ─────────────────────────────
 
 /**
  * `?new=` → the draft's starting date and time. `1` is blank (next whole hour today), a date

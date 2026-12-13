@@ -58,8 +58,6 @@ export function BuilderHome({ me, refreshMe }: { me: PortalMe; refreshMe: () => 
   );
 }
 
-// ───────────────────────────── onboarding ─────────────────────────────
-
 type Draft = {
   name: string;
   pronouns: string;
@@ -284,8 +282,6 @@ function Onboarding({ d, me, done }: { d: PortalBuilderResponse; me: PortalMe; d
     </div>
   );
 }
-
-// ───────────────────────────── dashboard ─────────────────────────────
 
 function Dashboard({ d, reload }: { d: PortalBuilderResponse; reload: () => void }) {
   const [notice, setNotice] = useState("");
