@@ -8,6 +8,7 @@ import { STATUS_HUE, usageHue } from '../../../lib/colors';
 import { dollars, formatCents, pct, STATUS_LABEL, STATUS_TONE } from '../../../lib/format';
 import type { Loadable } from '../../../lib/api/useApi';
 import { setParams } from '../../../lib/nav';
+import { columnWidths } from '../../components/kit';
 import { StatRow } from '../../components/StatRow';
 
 export type Q = { fiscalYear: number; fundId?: string };
@@ -88,15 +89,16 @@ export function MoneyTable<T>({ caption, name, columns, rows, rowKey, totals = [
   const cell = (c: MoneyColumn<T>) => [c.text ? '' : 'num', c.key === main ? 'is-lead' : '', c.line ? 'is-line' : ''].filter(Boolean).join(' ') || undefined;
   const figures = columns.filter((c) => !c.text).length;
   const under = columns.filter((c) => c.key !== main && !c.line).length;
+  const widths = columnWidths([{}, ...columns]);
   return (
     <div class={`fin-wrap${figures <= 2 && columns.length === figures ? ' is-narrow' : ' is-rows'}${columns.length > 5 ? ' is-wide' : ''}`} data-under={under}>
-      <table class="fin-table">
+      <table class="fin-table" style={widths.table}>
         <caption class="visually-hidden">{caption}</caption>
         <thead>
           <tr>
-            <th scope="col">{name.label}</th>
+            <th scope="col" style={{ '--w': widths.column({}) }}>{name.label}</th>
             {columns.map((c) => (
-              <th scope="col" key={c.key} class={cell(c)} style={c.width ? { '--w': c.width } : undefined}>
+              <th scope="col" key={c.key} class={cell(c)} style={{ '--w': widths.column(c) }}>
                 {c.label}
               </th>
             ))}

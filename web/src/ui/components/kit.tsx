@@ -1,6 +1,6 @@
 import type { ComponentChildren, TargetedKeyboardEvent } from 'preact';
 import { createPortal } from 'preact/compat';
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { categoryHue, STATUS_HUE, type Hue } from '../../lib/colors';
 import type { PurchaseStatus } from '../../lib/domain';
 import { pct, STATUS_LABEL, STATUS_TONE, type Tone } from '../../lib/format';
@@ -138,31 +138,57 @@ const COL_MAX = 480;
 const COL_REF = 1112;
 
 /**
- * The widths of a compact table's columns, as CSS that always adds up to the table. Columns in px keep
- * them; the rest share what is left by weight, each up to COL_MAX, and what one can't take goes to the
- * others. `--room` is the width per unit of weight: the largest of "the k heaviest are full, the others
- * share the rest". There is one for each set of columns `hideUnder` leaves (tidy.css picks it).
+ * The widths of a table's columns, as CSS that always adds up to the table. Columns in px keep them; the
+ * rest share what is left by weight, each up to COL_MAX, and what one can't take goes to the others.
+ * `--room` is the width per unit of weight: the largest of "the k heaviest are full, the others share the
+ * rest". Once those are all full the columns in px grow too, also up to COL_MAX: `--grow` is how many
+ * times. There is one of each for every set of columns `hideUnder` leaves (tidy.css picks it). Room that
+ * no column can take stays empty after the last one, so the rows still end at the edge of the page.
  */
-function columnWidths<T>(columns: Column<T>[]) {
-  const px = (c: Column<T>) => (c.width?.endsWith('px') ? parseFloat(c.width) : 0);
+export function columnWidths(columns: Pick<Column<unknown>, 'width' | 'hideUnder'>[]) {
+  type C = (typeof columns)[number];
+  const px = (c: C) => (c.width?.endsWith('px') ? parseFloat(c.width) : 0);
   const sum = (ns: number[]) => ns.reduce((a, b) => a + b, 0);
-  const share = (c: Column<T>) => (c.width?.endsWith('%') ? (parseFloat(c.width) / 100) * COL_REF : 0);
+  const share = (c: C) => (c.width?.endsWith('%') ? (parseFloat(c.width) / 100) * COL_REF : 0);
   const open = columns.filter((c) => !c.width).length;
   const rest = Math.max(COL_REF - sum(columns.map(px)) - sum(columns.map(share)), 80 * open) / (open || 1);
-  const weight = (c: Column<T>) => Math.round(px(c) ? 0 : share(c) || rest);
-  const room = (shown: Column<T>[]) => {
+  const weight = (c: C) => Math.round(px(c) ? 0 : share(c) || rest);
+  const room = (shown: C[]) => {
     const fixed = sum(shown.map(px)) + 1; // a pixel to spare for rounding
     const weights = shown.map(weight).filter(Boolean).sort((a, b) => b - a);
     return `max(${weights.map((_, k) => `(100cqi - ${fixed + k * COL_MAX}px) / ${sum(weights.slice(k))}`).join(', ') || '0px'})`;
   };
-  const under = (n: number) => room(columns.filter((c) => !c.hideUnder || c.hideUnder < n));
+  const grow = (shown: C[]) => `(100cqi - ${shown.filter(weight).length * COL_MAX + 1}px) / ${sum(shown.map(px)) || 1}`;
+  const under = (n: number) => columns.filter((c) => !c.hideUnder || c.hideUnder < n);
   return {
     table: {
-      '--room-all': room(columns), '--room-1000': under(1000), '--room-760': under(760), '--room-620': under(620),
-      maxWidth: `${sum(columns.map(px)) + columns.filter(weight).length * COL_MAX}px`,
+      '--room-all': room(columns), '--room-1000': room(under(1000)), '--room-760': room(under(760)), '--room-620': room(under(620)),
+      '--grow-all': grow(columns), '--grow-1000': grow(under(1000)), '--grow-760': grow(under(760)), '--grow-620': grow(under(620)),
     },
-    column: (c: Column<T>) => ({ width: px(c) ? c.width : `min(${COL_MAX}px, ${weight(c)} * var(--room))` }),
+    column: (c: C) => (px(c) ? `clamp(${px(c)}px, ${px(c)} * var(--grow), ${COL_MAX}px)` : `min(${COL_MAX}px, ${weight(c)} * var(--room))`),
   };
+}
+
+/**
+ * The box of a Buildspace-style table. It scrolls sideways only when the table is wider than it
+ * (`data-scrolls`): a box that scrolls would keep the headings from staying at the top of the window.
+ */
+export function TableBox({ label, region = true, children }: { label: string; region?: boolean; children: ComponentChildren }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = ref.current!;
+    const table = box.firstElementChild as HTMLElement;
+    const fit = () => box.toggleAttribute('data-scrolls', table.offsetWidth > box.clientWidth + 1);
+    const seen = new ResizeObserver(fit);
+    seen.observe(box);
+    seen.observe(table);
+    return () => seen.disconnect();
+  }, []);
+  return (
+    <div ref={ref} class="table-wrap bs-wrap" tabIndex={0} role={region ? 'region' : undefined} aria-label={label}>
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -240,7 +266,7 @@ export function DataTable<T>({
           <thead>
             <tr>
               {columns.map((c) => (
-                <th key={c.key} scope="col" aria-sort={c.sortDirection} class={cell(c)} style={widths.column(c)}>
+                <th key={c.key} scope="col" aria-sort={c.sortDirection} class={cell(c)} style={{ width: widths.column(c) }}>
                   {c.label}
                 </th>
               ))}
@@ -270,8 +296,7 @@ export function DataTable<T>({
       </div>
     );
   }
-  return (
-    <div class={bs ? 'table-wrap bs-wrap' : 'table-wrap'} {...(bs ? { tabIndex: 0, role: 'region', 'aria-label': caption ?? 'Table' } : {})}>
+  const table = (
       <table class={bs ? 'bs-table' : `dt${dense ? ' dt--dense' : ''}${wide ? ' dt--wide' : ''}`}>
         {caption && <caption class={showCaption ? 'dt-caption' : 'visually-hidden'}>{caption}</caption>}
         <thead>
@@ -300,8 +325,8 @@ export function DataTable<T>({
         </tbody>
         {foot && <tfoot>{foot}</tfoot>}
       </table>
-    </div>
   );
+  return bs ? <TableBox label={caption ?? 'Table'}>{table}</TableBox> : <div class="table-wrap">{table}</div>;
 }
 
 /** Accessible tabs (roving tabindex, arrow keys). Panels are rendered by the caller. */

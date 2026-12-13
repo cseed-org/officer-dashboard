@@ -54,7 +54,7 @@
 
 /* ---------- Compact table (DataTable compact) ---------- */
 .tt-wrap {position:relative;container-type:inline-size;min-width:0;}
-.tt {--tt-row:var(--row-h);--room:var(--room-all);width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:var(--fs-13);}
+.tt {--tt-row:var(--row-h);--room:var(--room-all);--grow:var(--grow-all);width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:var(--fs-13);}
 .tt th {position:sticky;top:0;z-index:1;height:var(--row-head-h);padding:0 10px;text-align:left;font-size:var(--fs-12);font-weight:500;color:var(--muted);background:var(--surface);border-bottom:1px solid var(--line);white-space:nowrap;}
 .tt--people {--tt-row:var(--row-h-people);}
 .tt td {height:var(--tt-row);padding:0 10px;border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -77,9 +77,16 @@
 .tt .tt-warn {color:var(--attention);}
 .tt-line {display:none;}
 /* What the columns share depends on which are there (columnWidths, kit.tsx). */
-@container (max-width:1000px) {.tt {--room:var(--room-1000);} .tt .tt-under-1000 {display:none;} .tt :is(th,td) {padding-inline:8px;} .tt :is(th,td).num {padding-right:14px;}}
-@container (max-width:760px) {.tt {--room:var(--room-760);} .tt .tt-under-760 {display:none;}}
-@container (max-width:620px) {.tt {--room:var(--room-620);} .tt .tt-under-620 {display:none;}}
+@container (max-width:1000px) {.tt {--room:var(--room-1000);--grow:var(--grow-1000);} .tt .tt-under-1000 {display:none;} .tt :is(th,td) {padding-inline:8px;} .tt :is(th,td).num {padding-right:14px;}}
+@container (max-width:760px) {.tt {--room:var(--room-760);--grow:var(--grow-760);} .tt .tt-under-760 {display:none;}}
+@container (max-width:620px) {.tt {--room:var(--room-620);--grow:var(--grow-620);} .tt .tt-under-620 {display:none;}}
+/* Columns stop at 480px. The rows don't: what is left over is an empty last cell. */
+@container (min-width:1001px) {
+  :is(.tt,.fin-table) tr::after {content:"";display:table-cell;border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);}
+  :is(.tt,.fin-table) thead tr::after {border-color:var(--line);}
+  .tt thead tr::after {position:sticky;top:0;z-index:1;background:var(--surface);}
+  .tt .tt-group::after, .fin-table tfoot .is-strong::after {background:var(--sunken);}
+}
 .list-foot {display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;margin:0;padding:0 10px;font-size:var(--fs-12);color:var(--muted);font-variant-numeric:tabular-nums;}
 
 /* ---------- The record pop-up (Drawer popup) ---------- */

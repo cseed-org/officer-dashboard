@@ -11,9 +11,10 @@
   overflow-x: auto;
   max-width: 100%;
 }
-/* Where every column fits, the wrapper doesn't scroll, so the headings stick to the top of the window. */
+/* Where every column fits, the wrapper doesn't scroll, so the headings stick to the top of the window.
+   `data-scrolls`: the table is wider than its box (TableBox, kit.tsx). */
 @media (min-width: 1280px) {
-  .bs-wrap:not(dialog .bs-wrap) {
+  .bs-wrap:not([data-scrolls], dialog .bs-wrap) {
     overflow-x: clip;
   }
 }

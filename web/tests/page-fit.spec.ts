@@ -75,23 +75,58 @@ test('no page scrolls sideways on a wide screen, whatever the sidebar, and no co
     await page.goto(path);
     await settle(page);
     if (tables.includes(path)) await expect(page.locator('#main :is(.tt, .fin-table):visible').first(), path).toBeVisible();
-    for (const sidebar of ['open', 'collapsed']) {
-      await page.evaluate((s) => (document.documentElement.dataset.sidebar = s), sidebar);
+    for (const sidebar of [232, 64]) {
+      await page.evaluate((px) => {
+        document.documentElement.dataset.sidebar = px <= 64 ? 'rail' : 'wide';
+        document.documentElement.style.setProperty('--sidebar', px + 'px');
+        window.dispatchEvent(new Event('cseed-sidebar'));
+      }, sidebar);
+      await expect.poll(async () => Math.round((await page.locator('#sidebar').boundingBox())!.width)).toBe(sidebar);
       for (const width of WIDTHS) {
         await page.setViewportSize({ width, height: 900 });
-        const at = `${path} at ${width}, sidebar ${sidebar}`;
+        const at = `${path} at ${width}, sidebar ${sidebar}px`;
         // The grid's columns may still be moving to their new width.
         const measure = () => page.evaluate(() => {
           const shown = [...document.querySelectorAll<HTMLElement>('#main :is(.tt, .fin-table)')].filter((t) => t.offsetWidth);
           return {
             scroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
             past: shown.some((t) => t.getBoundingClientRect().right > t.parentElement!.getBoundingClientRect().right + 1),
-            wide: shown.filter((t) => t.matches('.tt')).some((t) => [...t.querySelectorAll('thead th')].some((th) => th.getBoundingClientRect().width > 481)),
-            amounts: shown.filter((t) => t.matches('.fin-table')).some((t) => t.offsetWidth > 1440),
+            wide: shown.some((t) => [...t.querySelectorAll('thead th')].some((th) => th.getBoundingClientRect().width > 481)),
           };
         });
-        await expect.poll(measure, at).toEqual({ scroll: 0, past: false, wide: false, amounts: false });
+        await expect.poll(measure, at).toEqual({ scroll: 0, past: false, wide: false });
       }
+    }
+  }
+});
+
+test('every Requests & Finance tab and its buttons end at the right edge of the page', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'one browser covers the wide screens');
+  test.slow();
+  await devSignIn(page, { as: 'coordinator' }, '/');
+  const reports = ['budget-vs-actual', 'fund-balances', 'statement-of-activities', 'statement-of-financial-position', 'statement-of-functional-expenses', 'form-990', 'trial-balance'];
+  for (const path of ['/finance', '/finance?tab=budgets', '/finance?tab=periods', ...reports.map((r) => `/finance?tab=reports&report=${r}`)]) {
+    await page.goto(path);
+    await settle(page);
+    await expect(page.locator('#fin-panel :is(.tt, .fin-table)').first(), path).toBeVisible();
+    for (const width of [1440, 1920, 2560]) {
+      await page.setViewportSize({ width, height: 900 });
+      const measure = () => page.evaluate(() => {
+        const main = document.getElementById('main')!;
+        const edge = main.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingRight);
+        const off = (el: Element) => Math.round(edge - el.getBoundingClientRect().right);
+        const boxes = [...document.querySelectorAll('#fin-panel :is(.tt, .fin-table)')];
+        return {
+          tables: Math.min(...boxes.map(off)),
+          // A table that isn't at the edge has another one beside it.
+          alone: boxes.filter((b) => off(b) > 1 && !boxes.some((o) => o.getBoundingClientRect().left > b.getBoundingClientRect().right)).length,
+          buttons: [...document.querySelectorAll('#fin-panel .fin-head-do')].filter((b) => b.closest('section, .fin-head')!.getBoundingClientRect().right > edge - 2).map(off).filter((n) => n > 1),
+          names: boxes.every((b) => b.querySelector('thead th')!.getBoundingClientRect().width >= 150),
+          beside: boxes.length > 1 && new Set(boxes.map((b) => Math.round(b.getBoundingClientRect().left))).size > 1,
+        };
+      });
+      const two = width >= 1920 && (await page.locator('#fin-panel .fin-split > :nth-child(2)').count()) > 0;
+      await expect.poll(measure, `${path} at ${width}`).toEqual({ tables: 0, alone: 0, buttons: [], names: true, beside: two });
     }
   }
 });
@@ -118,6 +153,29 @@ test('the headings of the Buildspace roster stay at the top of the window', asyn
   await expect(heading).toBeVisible();
   await page.locator('.bs-table tbody tr').nth(8).evaluate((row) => row.scrollIntoView());
   await expect.poll(async () => Math.round((await heading.boundingBox())!.y)).toBe(0);
+});
+
+test('a Buildspace table that is too wide for its box scrolls in it', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'smaller screens always scroll it');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await devSignIn(page, { as: 'coordinator' }, '/buildspace-launchpad?tab=people');
+  await settle(page);
+  const box = page.locator('.bs-wrap').first();
+  const state = () => box.evaluate((el) => [getComputedStyle(el).overflowX, el.scrollWidth > el.clientWidth + 1]);
+  await expect.poll(state).toEqual(['clip', false]);
+  // Long names, in the widest sidebar.
+  await page.evaluate(() => {
+    document.documentElement.dataset.sidebar = 'wide';
+    document.documentElement.style.setProperty('--sidebar', '320px');
+    for (const el of document.querySelectorAll('.bs-table tbody tr:first-child :is(.bs-title, .bs-partner)')) el.textContent = 'Wolfeschlegelsteinhausen Featherstonehaugh';
+    for (const el of document.querySelectorAll<HTMLElement>('.bs-table tbody tr:first-child td')) el.style.whiteSpace = 'nowrap';
+  });
+  await expect.poll(state).toEqual(['auto', true]);
+  await box.evaluate((el) => el.scrollTo(el.scrollWidth, 0));
+  const edge = (await box.boundingBox())!;
+  const last = (await page.getByRole('columnheader', { name: 'Activity' }).boundingBox())!;
+  expect(last.x + last.width).toBeLessThanOrEqual(edge.x + edge.width + 1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
 });
 
 test('an officer with many teams has them cut short with an ellipsis in Members on phones', async ({ page }, info) => {

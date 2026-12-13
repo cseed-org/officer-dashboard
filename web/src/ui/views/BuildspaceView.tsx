@@ -9,7 +9,7 @@ import { useApi } from "../../lib/api/useApi";
 import { fmtDate, fmtShort } from "../../lib/format";
 import { currentParams, setParams, useSearch } from "../../lib/nav";
 import { Async, Empty, Notice } from "../components/states";
-import { Badge, PageActions, Tabs } from "../components/kit";
+import { Badge, PageActions, TableBox, Tabs } from "../components/kit";
 import { plural } from "../../lib/format";
 import { StatRow } from "../components/StatRow";
 import { Icon } from "../components/Icon";
@@ -624,11 +624,7 @@ function BuildspaceContent({
           ) : tab === "mentors" ? (
             <MentorRoster b={b} mentors={mentors} canManageLaunchpad={canManageLaunchpad} readOnly={readOnly} reload={reload} setNotice={setNotice} />
           ) : (
-            <div
-              class="table-wrap bs-wrap"
-              tabIndex={0}
-              aria-label="Buildspace + Launchpad directory"
-            >
+            <TableBox label="Buildspace + Launchpad directory" region={false}>
               <table class="bs-table">
                 <thead>
                   <tr>
@@ -772,7 +768,7 @@ function BuildspaceContent({
                         })}
                 </tbody>
               </table>
-            </div>
+            </TableBox>
           )}
         </div>
         <div ref={outRef} class="bs-view-out" />

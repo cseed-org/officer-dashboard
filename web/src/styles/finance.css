@@ -6,7 +6,11 @@
 .finance-page {gap:16px;}
 .finance-page > .tabs {margin-top:-8px;}
 .finance-page > .tabs .tab {min-height:36px;font-size:var(--fs-13);}
-.finance-page .tab-panel {gap:16px;}
+.finance-page .tab-panel {gap:16px;container-type:inline-size;}
+/* Two tables side by side on a wide screen, one under the other on the rest. */
+.fin-split {display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:16px 32px;}
+.fin-split > * {min-width:0;}
+@container (min-width:1400px) {.fin-split:has(> :nth-child(2)) {grid-template-columns:repeat(2, minmax(0,1fr));}}
 
 .fin-figures:empty {display:none;}
 
@@ -37,12 +41,11 @@
 @container (max-width:1000px) {.fin-title .fin-kind {display:none;}}
 
 /* A section: its heading, a note and one action over a table. */
-/* A table of amounts stops growing, so a name stays near its figures. */
-.fin-section, .fin-wrap {max-width:1440px;}
 .fin-section {display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0;}
 .fin-head {display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:32px;padding-left:10px;}
 .fin-head .legend {gap:12px;}
 .fin-head-do {margin-left:auto;font-size:var(--fs-13);}
+.fin-half {display:grid;grid-template-columns:minmax(0,1fr);gap:6px;}
 .fin-part {margin:10px 0 0;padding-left:10px;font-size:var(--fs-13);font-weight:500;}
 .fin-section > .tidy-note, .fin-check {margin:0;padding-left:10px;font-size:var(--fs-12);}
 .fin-section .state {padding:24px 16px;}
@@ -50,11 +53,10 @@
 /* The money table: 38px rows, figures at the right, totals at the foot. A figure is never cut:
    its column is as wide as its widest amount, and the names beside it give way. */
 .fin-wrap {min-width:0;container-type:inline-size;}
-.fin-wrap.is-narrow {max-width:720px;}
-.fin-wrap.is-narrow + .fin-part {margin-top:14px;}
-.fin-table {width:100%;border-collapse:separate;border-spacing:0;font-size:var(--fs-13);}
+.fin-table {--room:var(--room-all);--grow:var(--grow-all);width:100%;border-collapse:separate;border-spacing:0;font-size:var(--fs-13);}
 .fin-table :is(th,td) {max-width:0;padding:0 10px;overflow:hidden;text-align:left;white-space:nowrap;text-overflow:ellipsis;}
-.fin-table th {width:var(--w);height:var(--row-head-h);border-bottom:1px solid var(--line);font-size:var(--fs-12);font-weight:500;color:var(--muted);}
+/* The heading gives its column its width; the names under it are cut to that. */
+.fin-table th {width:var(--w);max-width:none;height:var(--row-head-h);border-bottom:1px solid var(--line);font-size:var(--fs-12);font-weight:500;color:var(--muted);}
 .fin-table td {height:var(--row-h);border-bottom:1px solid color-mix(in srgb, var(--line) 70%, transparent);}
 .fin-table tbody tr:hover {background:var(--sunken);}
 .fin-table :is(th,td).num {max-width:none;text-align:right;font-variant-numeric:tabular-nums;}
@@ -87,6 +89,7 @@
   .is-rows[data-under="4"] .fin-table tr {grid-template-columns:repeat(4, minmax(0,1fr));}
   /* One or two figures: still a table, with narrower columns and names that wrap. */
   .is-narrow .fin-table :is(th,td) {padding-inline:0;}
+  .is-narrow .fin-table th {width:auto;}
   .is-narrow .fin-table th.num {width:100px;}
   .is-narrow .fin-table td {height:auto;padding-block:8px;vertical-align:baseline;}
   .is-narrow .fin-table td.fin-name {font-size:var(--fs-14);white-space:normal;}
