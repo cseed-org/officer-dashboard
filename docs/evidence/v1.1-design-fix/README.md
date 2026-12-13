@@ -16,5 +16,6 @@ Dev app with made-up people, signed in as the sample coordinator. "Before" is ve
 | Officers, after | [light](officers-1440-light-after.png) | [dark](officers-1440-dark-after.png) | [light](officers-390-light-after.png) | [dark](officers-390-dark-after.png) |
 
 At 1920: Officers [before](officers-1920-light-before.png) and [after](officers-1920-light-after.png),
-Members [before](members-1920-light-before.png) and [after](members-1920-light-after.png).
+Members [before](members-1920-light-before.png) and [after](members-1920-light-after.png),
+Budgets [before](budgets-1920-light-before.png) and [after](budgets-1920-light-after.png).
 The link icons, in [light](icons-light-after.png) and [dark](icons-dark-after.png).
