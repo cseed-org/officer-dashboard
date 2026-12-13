@@ -159,9 +159,55 @@ crash halfway through an update needs operator inspection before restarting the 
 keep the original pin and `.update-before.db`, compare the running digest, then restore
 or complete the operation. The updater takes an exclusive host lock to prevent overlap.
 
-Rehearse updates in an isolated compose project first. Approve A, then a good B, then a
-deliberately unhealthy C. B must become healthy; C must return to B with the pre-C data
-and pin intact. Never push a deliberately broken image to production's `:prod` tag.
+Never push a deliberately broken image to production's `:prod` tag. Rehearse instead.
+
+### Rehearse an update
+
+`scripts/update-rehearsal.mjs` runs this checkout's updater against real containers and
+synthetic data. It builds images A, B and a deliberately unhealthy C, pushes them to a
+throwaway registry on `127.0.0.1:5003`, and updates A to B and then B to C. B must become
+healthy. C overwrites the data before it fails, and must be rejected: B runs again, with
+the data from before C and the image pin intact. CI runs the rehearsal every week, and on
+pull requests that change the update, backup or deploy files
+(`.github/workflows/update-rehearsal.yml`).
+
+Use a development machine, not the production host: the updater's container gets the Docker
+socket. You need Docker with Compose, Node 24, and ports 5003 and 8791 free. From the
+repository root, build the two images it needs and install the backup Worker's tools:
+
+```sh
+docker build -f server/Dockerfile -t dashboard-backup-qa .
+docker build -f server/Dockerfile --target backup-test-image -t dashboard-backup-test .
+npm ci --prefix server/deploy/backup-sink
+```
+
+Then run the rehearsal. On Linux run it as root, because the updater's container writes
+root-only files that the script reads back:
+
+```sh
+sudo "$(command -v node)" scripts/update-rehearsal.mjs
+```
+
+On Docker Desktop, `node scripts/update-rehearsal.mjs` is enough. It takes a few minutes and
+ends with `rejected C is skipped on subsequent polls`.
+
+The script starts its own backup Worker from a copy of `server/deploy/backup-sink`, with a
+new, empty D1 database and a random bearer. It does not use your local D1 data,
+`.dev.vars` or exported settings such as a webhook. The Worker listens on port 8791 of Docker's bridge address, or of loopback
+with Docker Desktop, and stops when the run ends.
+
+Every run has its own Compose project, `p3-rehearsal-<number>`. Exported deployment
+settings, such as `COMPOSE_PROJECT_NAME` and `DASHBOARD_IMAGE`, are ignored. The script asks Compose which project, volumes and
+networks it would act on twice: before it starts the Compose services, and before
+`down -v` removes them. If any is not that run's own, it does not start or remove them. The
+registry and the two volumes with synthetic secrets are outside the Compose project. They
+carry the same `p3-rehearsal-<number>` prefix, are created before the first check, and are
+removed at the end even when a check fails.
+
+If it prints `Teardown of p3-rehearsal-… did not finish`, check what is left with
+`docker compose ls -a` and `docker volume ls --filter name=p3-rehearsal-`, and remove only
+those names. The images it builds, and its folder under `.pane/scratch`, stay until you
+remove them.
 
 ## What to keep, and where
 
