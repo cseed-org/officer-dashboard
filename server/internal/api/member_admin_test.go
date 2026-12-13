@@ -26,6 +26,9 @@ type fakeD1 struct {
 	refuse, reason string
 	// lose runs a request containing this text and then drops the connection without an answer.
 	lose string
+	// atomic undoes a batch that fails half way, as D1 says it does. Without it what ran before the
+	// failed statement stays: the API doesn't promise it, so most tests take the harsher case.
+	atomic bool
 	// deaf drops every request unanswered and unrun.
 	deaf bool
 	// seen is every statement that arrived.
@@ -34,20 +37,25 @@ type fakeD1 struct {
 
 func newFakeD1(t *testing.T) *fakeD1 {
 	t.Helper()
+	return fakeD1With(t,
+		`CREATE TABLE People(person_id TEXT PRIMARY KEY, uw_email TEXT UNIQUE, first_name TEXT NOT NULL, last_name TEXT NOT NULL, preferred_name TEXT, major TEXT, grad_year TEXT, pronouns TEXT, demographics TEXT, cs_email TEXT, join_date TEXT NOT NULL, campus TEXT, personal_email TEXT, agreed_to_membership_agreement INTEGER NOT NULL, has_been_cseed_officer INTEGER NOT NULL DEFAULT 0, site_only TEXT)`,
+		`CREATE TABLE Membership_submissions(submission_id TEXT PRIMARY KEY, person_id TEXT NOT NULL REFERENCES People(person_id), payload_json TEXT NOT NULL, received_at TEXT NOT NULL)`,
+		`INSERT INTO People VALUES
+ ('m-priya','priya@uw.example','Priya','Member','Pri','Design','2027',NULL,'private','priya@cs.example','2026-01-02','Seattle','priya@home.example',1,0,'kept'),
+ ('m-plain','plain@uw.example','Plain','O''Member',NULL,NULL,NULL,NULL,NULL,NULL,'2026-01-03',NULL,NULL,1,0,NULL)`,
+		`INSERT INTO Membership_submissions VALUES('s1','m-priya','{"q":"why?"}','2026-01-02'),('s2','m-priya','{}','2026-02-02'),('s3','m-plain','{}','2026-01-03')`)
+}
+
+// fakeD1With is one whose database is made by these statements.
+func fakeD1With(t *testing.T, statements ...string) *fakeD1 {
+	t.Helper()
 	db, err := sql.Open("sqlite3", "file:"+t.TempDir()+"/d1.db?_foreign_keys=on")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 	db.SetMaxOpenConns(1)
-	for _, stmt := range []string{
-		`CREATE TABLE People(person_id TEXT PRIMARY KEY, uw_email TEXT UNIQUE, first_name TEXT NOT NULL, last_name TEXT NOT NULL, preferred_name TEXT, major TEXT, grad_year TEXT, pronouns TEXT, demographics TEXT, cs_email TEXT, join_date TEXT NOT NULL, campus TEXT, personal_email TEXT, agreed_to_membership_agreement INTEGER NOT NULL, has_been_cseed_officer INTEGER NOT NULL DEFAULT 0, site_only TEXT)`,
-		`CREATE TABLE Membership_submissions(submission_id TEXT PRIMARY KEY, person_id TEXT NOT NULL REFERENCES People(person_id), payload_json TEXT NOT NULL, received_at TEXT NOT NULL)`,
-		`INSERT INTO People VALUES
- ('m-priya','priya@uw.example','Priya','Member','Pri','Design','2027',NULL,'private','priya@cs.example','2026-01-02','Seattle','priya@home.example',1,0,'kept'),
- ('m-plain','plain@uw.example','Plain','O''Member',NULL,NULL,NULL,NULL,NULL,NULL,'2026-01-03',NULL,NULL,1,0,NULL)`,
-		`INSERT INTO Membership_submissions VALUES('s1','m-priya','{"q":"why?"}','2026-01-02'),('s2','m-priya','{}','2026-02-02'),('s3','m-plain','{}','2026-01-03')`,
-	} {
+	for _, stmt := range statements {
 		if _, err := db.Exec(stmt); err != nil {
 			t.Fatal(err)
 		}
@@ -69,6 +77,10 @@ func (f *fakeD1) serve(w http.ResponseWriter, r *http.Request) {
 		statements = []cloudflare.Statement{body.Statement}
 	}
 	lose := f.deaf
+	atomic := f.atomic && len(statements) > 1 && !f.deaf
+	if atomic {
+		f.exec("BEGIN")
+	}
 	results := []any{}
 	for _, s := range statements {
 		f.seen = append(f.seen, s.SQL)
@@ -86,11 +98,17 @@ func (f *fakeD1) serve(w http.ResponseWriter, r *http.Request) {
 			err = errString(f.reason)
 		}
 		if err != nil {
+			if atomic {
+				f.exec("ROLLBACK")
+			}
 			w.WriteHeader(400)
 			_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "result": nil, "errors": []any{map[string]any{"code": 7500, "message": err.Error()}}})
 			return
 		}
 		results = append(results, map[string]any{"success": true, "results": rows})
+	}
+	if atomic {
+		f.exec("COMMIT")
 	}
 	if lose {
 		panic(http.ErrAbortHandler)
@@ -102,8 +120,7 @@ type errString string
 
 func (e errString) Error() string { return string(e) }
 
-// run executes one statement on its own: the API doesn't promise a batch is one transaction, so
-// the fake is the harsher case, where statements before a failed one stay applied.
+// run executes one statement. The database enforces foreign keys and runs triggers, as D1 does.
 func (f *fakeD1) run(s cloudflare.Statement) ([]any, error) {
 	if f.refuse != "" && strings.Contains(s.SQL, f.refuse) {
 		return nil, nil
@@ -154,7 +171,11 @@ func (f *fakeD1) submissions(id string) int {
 // withD1 connects an environment to a fake D1 and runs the member sync once.
 func withD1(t *testing.T, e *testEnv) *fakeD1 {
 	t.Helper()
-	f := newFakeD1(t)
+	return connectD1(t, e, newFakeD1(t))
+}
+
+func connectD1(t *testing.T, e *testEnv, f *fakeD1) *fakeD1 {
+	t.Helper()
 	client := cloudflare.New(cloudflare.Config{Token: "secret", AccountID: "a", DatabaseID: "d"})
 	client.BaseURL = f.URL
 	e.srv.cfg.Cloudflare = &cfsync.Service{Client: client, DB: e.db, Now: func() time.Time { return e.clock }}

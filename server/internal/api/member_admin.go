@@ -292,8 +292,9 @@ func (c *Ctx) memberRestore() error {
 	defer cancel()
 	if remoteErr != nil {
 		refused, again, unread := errors.Is(remoteErr, cloudflare.ErrRejected), errors.Is(remoteErr, errRegisteredAgain), errors.Is(remoteErr, errD1Unread)
+		var blocked *errInTheWay
 		action := "member.restore_unconfirmed"
-		if refused || again || unread {
+		if refused || again || unread || errors.As(remoteErr, &blocked) {
 			action = "member.restore_failed"
 		}
 		if err := c.S.db.Write(ctx, func(w *store.Queries) error {
@@ -304,6 +305,8 @@ func (c *Ctx) memberRestore() error {
 		switch {
 		case again:
 			return c.registeredAgain(id, live)
+		case blocked != nil:
+			return conflict(blocked.reason)
 		case unread:
 			return fail(502, "internal", "Cloudflare D1 could not be read, so the Undo was not sent. They are still removed here: try Undo again."+d1Reason(remoteErr))
 		case refused && live != nil:

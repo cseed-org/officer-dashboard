@@ -171,7 +171,8 @@ func TestMemberRemoveAllowsHarmlessTriggers(t *testing.T) {
 		if err := d1.db.QueryRow(`SELECT name FROM sqlite_master WHERE type='trigger'`).Scan(&name); err != nil {
 			t.Fatal(err)
 		}
-		effect, err := e.srv.cfg.Cloudflare.Client.SideEffects(context.Background())
+		structure, err := e.srv.cfg.Cloudflare.Client.Structure(context.Background())
+		effect := structure.Blocked
 		if err != nil || (effect == "") != tc.ok || !tc.ok && !strings.Contains(effect, "“"+name+"”") {
 			t.Errorf("allowed should be %v, got %q %v: %s", tc.ok, effect, err, tc.ddl)
 		}

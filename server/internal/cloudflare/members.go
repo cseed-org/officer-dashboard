@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -18,7 +17,51 @@ import (
 type MemberRecord struct {
 	Person      json.RawMessage   `json:"person"`
 	Submissions []json.RawMessage `json:"submissions"`
+	// Linked are their rows in other tables with a foreign key to People (see Structure).
+	Linked []LinkedRows `json:"linked,omitempty"`
+	// Self are the People columns that name another member's record, as D1 had them.
+	Self []string `json:"self,omitempty"`
 }
+
+// LinkedTable is another table whose rows belong to one member.
+type LinkedTable struct {
+	Table string `json:"table"`
+	// Column holds the member's person_id; Key is the primary key.
+	Column string   `json:"column"`
+	Key    []string `json:"key"`
+}
+
+// LinkedRows are a member's rows in one of those tables.
+type LinkedRows struct {
+	LinkedTable
+	Rows []json.RawMessage `json:"rows"`
+}
+
+// Tables are the linked tables this record has rows of.
+func (r MemberRecord) Tables() []LinkedTable {
+	out := []LinkedTable{}
+	for _, l := range r.Linked {
+		out = append(out, l.LinkedTable)
+	}
+	return out
+}
+
+func (r MemberRecord) linkedIn(table string) []json.RawMessage {
+	for _, l := range r.Linked {
+		if strings.EqualFold(l.Table, table) {
+			return l.Rows
+		}
+	}
+	return nil
+}
+
+// SavedRow is one row of a saved record: table and key say which it is.
+type SavedRow struct {
+	LinkedTable
+	Row json.RawMessage
+}
+
+var submissionsTable = LinkedTable{Table: "Membership_submissions", Column: "person_id", Key: []string{"submission_id"}}
 
 // Member decodes the People row.
 func (r MemberRecord) Member() (Person, error) {
@@ -43,114 +86,162 @@ type Comparison struct {
 	// PersonGone: D1 has no such person. PersonDiffers: it has the ID with other values.
 	// JoinDiffers: one of those is the join date, so it is another registration.
 	PersonGone, PersonDiffers, JoinDiffers bool
-	// Missing are the saved submissions D1 doesn't have for this person.
-	Missing []json.RawMessage
-	// Changed counts the submissions D1 has under the same ID with other values.
-	Changed int
+	// Missing are the saved submissions and linked rows D1 doesn't have for this person.
+	Missing []SavedRow
+	// Changed counts the submissions D1 has under the same ID with other values, LinkedChanged the
+	// linked rows.
+	Changed, LinkedChanged int
 }
 
 // Complete means D1 holds every saved row, value for value.
 func (c Comparison) Complete() bool {
-	return !c.PersonGone && !c.PersonDiffers && len(c.Missing) == 0 && c.Changed == 0
+	return !c.PersonGone && !c.PersonDiffers && len(c.Missing) == 0 && c.Changed == 0 && c.LinkedChanged == 0
 }
 
-// SameMember means D1 holds the same registration with every saved submission. The person's own
-// details may be newer.
+// SameMember means D1 holds the same registration with every saved submission and linked row. The
+// person's own details, and what is in a linked row, may be newer.
 func (c Comparison) SameMember() bool {
 	return !c.PersonGone && !c.JoinDiffers && len(c.Missing) == 0 && c.Changed == 0
 }
 
-// Compare checks every saved row against what D1 holds now (nil: no such person), by ID and by
+// Compare checks every saved row against what D1 holds now (nil: no such person), by key and by
 // the value of each saved column. Rows and columns only D1 has don't count.
 func (r MemberRecord) Compare(now *MemberRecord) (Comparison, error) {
-	if now == nil {
-		return Comparison{PersonGone: true, Missing: r.Submissions}, nil
-	}
 	var c Comparison
-	same, err := Holds(now.Person, r.Person)
-	if err != nil {
-		return c, err
-	}
-	c.PersonDiffers = !same
-	saved, err := r.Member()
-	if err != nil {
-		return c, err
-	}
-	live, err := now.Member()
-	if err != nil {
-		return c, err
-	}
-	c.JoinDiffers = saved.JoinDate != live.JoinDate
-	current, err := byID(now.Submissions)
-	if err != nil {
-		return c, err
-	}
-	for _, raw := range r.Submissions {
-		id, err := submissionID(raw)
+	if now == nil {
+		c.PersonGone, now = true, &MemberRecord{}
+	} else {
+		same, err := Holds(now.Person, r.Person)
 		if err != nil {
 			return c, err
 		}
-		row, ok := current[id]
-		if !ok {
-			c.Missing = append(c.Missing, raw)
-			continue
-		}
-		if same, err = Holds(row, raw); err != nil {
+		c.PersonDiffers = !same
+		saved, err := r.Member()
+		if err != nil {
 			return c, err
 		}
-		if !same {
-			c.Changed++
+		live, err := now.Member()
+		if err != nil {
+			return c, err
 		}
+		c.JoinDiffers = saved.JoinDate != live.JoinDate
+	}
+	var err error
+	if c.Changed, err = c.compareRows(submissionsTable, r.Submissions, now.Submissions); err != nil {
+		return c, err
+	}
+	for _, l := range r.Linked {
+		changed, err := c.compareRows(l.LinkedTable, l.Rows, now.linkedIn(l.Table))
+		if err != nil {
+			return c, err
+		}
+		c.LinkedChanged += changed
 	}
 	return c, nil
+}
+
+// compareRows adds the saved rows D1 lacks to Missing and counts the ones it has with other values.
+func (c *Comparison) compareRows(t LinkedTable, saved, now []json.RawMessage) (changed int, err error) {
+	current, err := byKey(t, now)
+	if err != nil {
+		return 0, err
+	}
+	for _, raw := range saved {
+		key, err := keyOf(t, raw)
+		if err != nil {
+			return 0, err
+		}
+		row, ok := current[key]
+		if !ok {
+			c.Missing = append(c.Missing, SavedRow{t, raw})
+			continue
+		}
+		same, err := Holds(row, raw)
+		if err != nil {
+			return 0, err
+		}
+		if !same {
+			changed++
+		}
+	}
+	return changed, nil
 }
 
 // With adds newer rows to a saved record: a newer version of a row replaces the saved one, and
 // every saved row the newer ones don't include stays.
 func (r MemberRecord) With(newer MemberRecord) (MemberRecord, error) {
-	out := MemberRecord{Person: r.Person, Submissions: append([]json.RawMessage{}, newer.Submissions...)}
+	out := MemberRecord{Person: r.Person, Self: r.Self}
 	if len(newer.Person) > 0 {
 		out.Person = newer.Person
 	}
-	have, err := byID(newer.Submissions)
+	if newer.Self != nil {
+		out.Self = newer.Self
+	}
+	var err error
+	if out.Submissions, err = withRows(submissionsTable, newer.Submissions, r.Submissions); err != nil {
+		return out, err
+	}
+	for _, l := range newer.Linked {
+		if l.Rows, err = withRows(l.LinkedTable, l.Rows, r.linkedIn(l.Table)); err != nil {
+			return out, err
+		}
+		out.Linked = append(out.Linked, l)
+	}
+	for _, l := range r.Linked {
+		if out.linkedIn(l.Table) == nil {
+			out.Linked = append(out.Linked, l)
+		}
+	}
+	return out, nil
+}
+
+// withRows are the newer rows and every saved one they don't include.
+func withRows(t LinkedTable, newer, saved []json.RawMessage) ([]json.RawMessage, error) {
+	out := append([]json.RawMessage{}, newer...)
+	have, err := byKey(t, newer)
 	if err != nil {
 		return out, err
 	}
-	for _, raw := range r.Submissions {
-		id, err := submissionID(raw)
+	for _, raw := range saved {
+		key, err := keyOf(t, raw)
 		if err != nil {
 			return out, err
 		}
-		if _, ok := have[id]; !ok {
-			out.Submissions = append(out.Submissions, raw)
+		if _, ok := have[key]; !ok {
+			out = append(out, raw)
 		}
 	}
 	return out, nil
 }
 
-func byID(rows []json.RawMessage) (map[string]json.RawMessage, error) {
+func byKey(t LinkedTable, rows []json.RawMessage) (map[string]json.RawMessage, error) {
 	out := map[string]json.RawMessage{}
 	for _, raw := range rows {
-		id, err := submissionID(raw)
+		key, err := keyOf(t, raw)
 		if err != nil {
 			return nil, err
 		}
-		out[id] = raw
+		out[key] = raw
 	}
 	return out, nil
 }
 
-func submissionID(raw json.RawMessage) (string, error) {
-	var s struct {
-		ID string `json:"submission_id"`
-	}
-	if err := json.Unmarshal(raw, &s); err != nil {
+// keyOf is a row's primary key as text. SQLite lets a key be empty, and then two rows can't be
+// told apart, so that is an error.
+func keyOf(t LinkedTable, raw json.RawMessage) (string, error) {
+	columns, err := columnsOf(raw)
+	if err != nil {
 		return "", err
 	}
-	if s.ID == "" {
-		return "", errors.New("a D1 submission has no ID")
+	key := []any{}
+	for _, name := range t.Key {
+		if columns[name] == nil || columns[name] == "" {
+			return "", errors.New("a row in the table " + t.Table + " has no ID")
+		}
+		key = append(key, columns[name])
 	}
-	return s.ID, nil
+	text, err := json.Marshal(key)
+	return string(text), err
 }
 
 func columnsOf(row json.RawMessage) (map[string]any, error) {
@@ -179,8 +270,9 @@ func Holds(row, saved json.RawMessage, apart ...string) (bool, error) {
 	return true, nil
 }
 
-// ReadMember reads a member's People row and submissions from D1; nil when D1 has no such person.
-func (c *Client) ReadMember(ctx context.Context, personID string) (*MemberRecord, error) {
+// ReadMember reads a member's People row, submissions and rows in these linked tables from D1; nil
+// when D1 has no such person.
+func (c *Client) ReadMember(ctx context.Context, personID string, linked ...LinkedTable) (*MemberRecord, error) {
 	people, err := c.Query(ctx, "SELECT * FROM People WHERE person_id=?", personID)
 	if err != nil {
 		return nil, err
@@ -196,34 +288,61 @@ func (c *Client) ReadMember(ctx context.Context, personID string) (*MemberRecord
 	if p, err := rec.Member(); err != nil || p.ID != personID {
 		return nil, errors.New("D1 returned a mismatched member")
 	}
-	return rec, nil
+	rec.Linked, err = c.ReadLinked(ctx, personID, linked)
+	return rec, err
 }
 
-// DeleteMember deletes a member's submissions and People row and returns the rows as they were
+// ReadLinked reads a member's rows in the linked tables, leaving out the tables without any.
+func (c *Client) ReadLinked(ctx context.Context, personID string, linked []LinkedTable) ([]LinkedRows, error) {
+	var out []LinkedRows
+	for _, t := range linked {
+		res, err := c.Query(ctx, "SELECT * FROM "+quoteName(t.Table)+" WHERE "+quoteName(t.Column)+"=?", personID)
+		if err != nil {
+			return nil, err
+		}
+		if len(res[0].Results) > 0 {
+			out = append(out, LinkedRows{t, res[0].Results})
+		}
+	}
+	return out, nil
+}
+
+// DeleteMember deletes a member's rows in the linked tables, their submissions and their People
+// row, in that order because D1 enforces foreign keys. It returns the rows as they were
 // when they were deleted, which can be newer than what was read before. Deleting someone already
 // gone succeeds and returns nothing. After an error the rows may be partly gone, or go later:
 // read them back with ReadMember, and don't take "still there" as proof unless D1 refused.
-func (c *Client) DeleteMember(ctx context.Context, personID string) (MemberRecord, error) {
+func (c *Client) DeleteMember(ctx context.Context, personID string, linked ...LinkedTable) (MemberRecord, error) {
 	var deleted MemberRecord
-	results, err := c.Batch(ctx, []Statement{
-		{SQL: "DELETE FROM Membership_submissions WHERE person_id=? RETURNING *", Params: []any{personID}},
-		{SQL: "DELETE FROM People WHERE person_id=? RETURNING *", Params: []any{personID}},
-	})
+	statements := []Statement{}
+	for _, t := range linked {
+		statements = append(statements, Statement{SQL: "DELETE FROM " + quoteName(t.Table) + " WHERE " + quoteName(t.Column) + "=? RETURNING *", Params: []any{personID}})
+	}
+	results, err := c.Batch(ctx, append(statements,
+		Statement{SQL: "DELETE FROM Membership_submissions WHERE person_id=? RETURNING *", Params: []any{personID}},
+		Statement{SQL: "DELETE FROM People WHERE person_id=? RETURNING *", Params: []any{personID}},
+	))
 	if err != nil {
 		return deleted, err
 	}
-	if len(results) != 2 {
+	n := len(linked)
+	if len(results) != n+2 {
 		return deleted, errors.New("D1 answered only part of the batch")
 	}
-	deleted.Submissions = results[0].Results
-	if len(results[1].Results) > 0 {
-		deleted.Person = results[1].Results[0]
+	for i, t := range linked {
+		if len(results[i].Results) > 0 {
+			deleted.Linked = append(deleted.Linked, LinkedRows{t, results[i].Results})
+		}
+	}
+	deleted.Submissions = results[n].Results
+	if len(results[n+1].Results) > 0 {
+		deleted.Person = results[n+1].Results[0]
 	}
 	return deleted, nil
 }
 
-// InsertMember writes back what D1 lacks of a saved record: the People row when it is gone, and
-// the missing submissions.
+// InsertMember writes back what D1 lacks of a saved record: the People row when it is gone, then
+// the missing submissions and linked rows.
 func (c *Client) InsertMember(ctx context.Context, rec MemberRecord, lacks Comparison) error {
 	statements, err := insertStatements(rec, lacks)
 	if err != nil || len(statements) == 0 {
@@ -242,8 +361,12 @@ func insertStatements(rec MemberRecord, lacks Comparison) ([]Statement, error) {
 		}
 		out = append(out, s)
 	}
-	for _, raw := range lacks.Missing {
-		s, err := insertStatement("Membership_submissions", raw)
+	for _, m := range lacks.Missing {
+		table := m.Table
+		if table != submissionsTable.Table {
+			table = quoteName(table)
+		}
+		s, err := insertStatement(table, m.Row)
 		if err != nil {
 			return nil, err
 		}
@@ -272,48 +395,75 @@ func insertStatement(table string, row json.RawMessage) (Statement, error) {
 	quoted, values, params := make([]string, len(names)), make([]string, len(names)), []any{}
 	for i, name := range names {
 		quoted[i] = quoteName(name)
-		raw := strings.TrimSpace(string(columns[name]))
-		var text string
-		var number json.Number
-		switch {
-		case raw == "null":
-			values[i] = "NULL"
-		case strings.HasPrefix(raw, `"`):
-			if err := json.Unmarshal(columns[name], &text); err != nil {
-				return Statement{}, err
-			}
-			values[i] = "?"
-			params = append(params, text)
-		case json.Unmarshal(columns[name], &number) == nil:
-			values[i] = number.String()
-		default:
-			return Statement{}, fmt.Errorf("unexpected value in D1 column %q", name)
+		value, bound, err := sqlValue(name, columns[name])
+		if err != nil {
+			return Statement{}, err
 		}
+		values[i], params = value, append(params, bound...)
 	}
 	return Statement{SQL: "INSERT INTO " + table + "(" + strings.Join(quoted, ",") + ") VALUES(" + strings.Join(values, ",") + ")", Params: params}, nil
 }
 
+// sqlValue is how a value of a D1 row is written in a statement, with its bound parameter if any.
+func sqlValue(column string, value json.RawMessage) (string, []any, error) {
+	raw := strings.TrimSpace(string(value))
+	var text string
+	var number json.Number
+	switch {
+	case raw == "null":
+		return "NULL", nil, nil
+	case strings.HasPrefix(raw, `"`):
+		err := json.Unmarshal(value, &text)
+		return "?", []any{text}, err
+	case json.Unmarshal(value, &number) == nil:
+		return number.String(), nil, nil
+	}
+	return "", nil, fmt.Errorf("unexpected value in D1 column %q", column)
+}
+
+// column is one column of a table, as PRAGMA table_xinfo gives it.
+type column struct {
+	Name   string `json:"name"`
+	Key    int    `json:"pk"`     // its place in the primary key, from 1
+	Hidden int    `json:"hidden"` // 0 for an ordinary column
+}
+
+func (c *Client) columns(ctx context.Context, table string) ([]column, error) {
+	res, err := c.Query(ctx, "PRAGMA table_xinfo("+quoteName(table)+")")
+	if err != nil {
+		return nil, err
+	}
+	if len(res[0].Results) == 0 {
+		return nil, errors.New("D1 returned no columns for " + table)
+	}
+	out := make([]column, len(res[0].Results))
+	for i, raw := range res[0].Results {
+		if err := json.Unmarshal(raw, &out[i]); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 // UndoBlocker says why a member's rows couldn't be written back as they were, "" when they could.
 func (c *Client) UndoBlocker(ctx context.Context, rec MemberRecord) (string, error) {
-	if _, err := insertStatements(rec, Comparison{PersonGone: true, Missing: rec.Submissions}); err != nil {
+	lacks, err := rec.Compare(nil)
+	if err == nil {
+		_, err = insertStatements(rec, lacks)
+	}
+	if err != nil {
 		return "their record can't be written back (" + err.Error() + ")", nil
 	}
-	for _, table := range []string{"People", "Membership_submissions"} {
-		res, err := c.Query(ctx, "PRAGMA table_xinfo("+quoteName(table)+")")
+	tables := []string{"People", "Membership_submissions"}
+	for _, t := range rec.Tables() {
+		tables = append(tables, t.Table)
+	}
+	for _, table := range tables {
+		columns, err := c.columns(ctx, table)
 		if err != nil {
 			return "", err
 		}
-		if len(res[0].Results) == 0 {
-			return "", errors.New("D1 returned no columns for " + table)
-		}
-		for _, raw := range res[0].Results {
-			var column struct {
-				Name   string `json:"name"`
-				Hidden int    `json:"hidden"` // 0 for an ordinary column
-			}
-			if err := json.Unmarshal(raw, &column); err != nil {
-				return "", err
-			}
+		for _, column := range columns {
 			if column.Hidden != 0 {
 				return fmt.Sprintf("%s.%s is a computed column, which can't be written back", table, column.Name), nil
 			}
@@ -349,82 +499,114 @@ func (c *Client) PeopleWithEmails(ctx context.Context, exceptID string, emails [
 	return out, nil
 }
 
-// The start of a trigger as sqlite_master stores it: one name, an optional BEFORE or AFTER, and
-// the event. Nothing else may come between, because a name or a comment can contain another event.
-var (
-	triggerHead   = regexp.MustCompile(`(?is)^CREATE\s+TRIGGER\s+(?:"(?:[^"]|"")*"|\[[^\]]*\]|` + "`(?:[^`]|``)*`" + `|[\w$]+)\s+(?:(?:BEFORE|AFTER)\s+)?(DELETE|INSERT|UPDATE)\b(.*)$`)
-	triggerWrites = regexp.MustCompile(`(?i)\b(INSERT|UPDATE|DELETE|REPLACE)\b`)
-)
-
-// harmlessTrigger: it can't change anything when Remove, Undo and Delete send their DELETE and
-// INSERT. One on UPDATE never runs for those. One on INSERT may only check: if it refuses an Undo
-// the copy stays, and a row it skips is noticed. Anything else, or text that can't be read for
-// certain, isn't.
-func harmlessTrigger(sql string) bool {
-	m := triggerHead.FindStringSubmatch(sql)
-	if m == nil {
-		return false
-	}
-	switch strings.ToUpper(m[1]) {
-	case "UPDATE":
-		return true
-	case "INSERT":
-		return !triggerWrites.MatchString(m[2])
-	}
-	return false
+// Claim is another member that a saved row's key belongs to in D1 now.
+type Claim struct {
+	Table string
+	// Owner is nil when the row names nobody D1 knows.
+	Owner *Person
 }
 
-// SideEffects names what else D1 would do by itself when a member's rows are deleted or put back,
-// "" when nothing: a table of other software whose rows would be deleted or unlinked (they are in
-// no saved copy), or a trigger on the two tables that isn't harmless.
-func (c *Client) SideEffects(ctx context.Context) (string, error) {
-	res, err := c.Query(ctx, "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE type IN ('table','trigger')")
-	if err != nil {
-		return "", err
-	}
-	if len(res[0].Results) == 0 {
-		return "", errors.New("D1 returned no tables")
-	}
-	for _, raw := range res[0].Results {
-		var table struct {
-			Type string  `json:"type"`
-			Name string  `json:"name"`
-			On   string  `json:"tbl_name"`
-			SQL  *string `json:"sql"`
-		}
-		if err := json.Unmarshal(raw, &table); err != nil {
-			return "", err
-		}
-		if table.Type == "trigger" {
-			ours := strings.EqualFold(table.On, "People") || strings.EqualFold(table.On, "Membership_submissions")
-			if ours && (table.SQL == nil || !harmlessTrigger(*table.SQL)) {
-				return "the trigger “" + table.Name + "” on " + table.On, nil
+// Claimed finds the first of these linked rows whose key D1 has under another member, nil when
+// none is: D1 would refuse to write that row back.
+func (c *Client) Claimed(ctx context.Context, personID string, rows []SavedRow) (*Claim, error) {
+	const most = 50 // statements in one request
+	rows = slices.DeleteFunc(slices.Clone(rows), func(r SavedRow) bool { return r.Table == submissionsTable.Table })
+	for len(rows) > 0 {
+		some := rows[:min(len(rows), most)]
+		rows = rows[len(some):]
+		statements := []Statement{}
+		for _, r := range some {
+			var columns map[string]json.RawMessage
+			if err := json.Unmarshal(r.Row, &columns); err != nil {
+				return nil, err
 			}
-			continue
-		}
-		if table.SQL == nil || strings.EqualFold(table.Name, "Membership_submissions") || !strings.Contains(strings.ToLower(*table.SQL), "references") {
-			continue
-		}
-		keys, err := c.Query(ctx, "PRAGMA foreign_key_list("+quoteName(table.Name)+")")
-		if err != nil {
-			return "", err
-		}
-		for _, raw := range keys[0].Results {
-			var key struct {
-				Table    string `json:"table"`
-				OnDelete string `json:"on_delete"`
-			}
-			if err := json.Unmarshal(raw, &key); err != nil {
-				return "", err
-			}
-			ours := strings.EqualFold(key.Table, "People") || strings.EqualFold(key.Table, "Membership_submissions")
-			switch strings.ToUpper(key.OnDelete) {
-			case "CASCADE", "SET NULL", "SET DEFAULT":
-				if ours {
-					return "the table “" + table.Name + "”, whose rows would change too", nil
+			where, params := []string{}, []any{}
+			for _, name := range r.Key {
+				value, bound, err := sqlValue(name, columns[name])
+				if err != nil {
+					return nil, err
 				}
+				where, params = append(where, quoteName(name)+"="+value), append(params, bound...)
+			}
+			statements = append(statements, Statement{SQL: "SELECT " + quoteName(r.Column) + " AS owner FROM " + quoteName(r.Table) + " WHERE " + strings.Join(where, " AND "), Params: params})
+		}
+		results, err := c.Batch(ctx, statements)
+		if err != nil {
+			return nil, err
+		}
+		if len(results) != len(some) {
+			return nil, errors.New("D1 answered only part of the batch")
+		}
+		for i, res := range results {
+			for _, raw := range res.Results {
+				var row struct {
+					Owner *string `json:"owner"`
+				}
+				if err := json.Unmarshal(raw, &row); err != nil {
+					return nil, err
+				}
+				if row.Owner != nil && *row.Owner == personID {
+					continue
+				}
+				claim := &Claim{Table: some[i].Table}
+				if row.Owner != nil {
+					claim.Owner, err = c.person(ctx, *row.Owner)
+				}
+				return claim, err
 			}
 		}
 	}
-	return "", nil
+	return nil, nil
+}
+
+// person reads one People row; nil when D1 has no such person.
+func (c *Client) person(ctx context.Context, personID string) (*Person, error) {
+	res, err := c.Query(ctx, "SELECT * FROM People WHERE person_id=?", personID)
+	if err != nil || len(res[0].Results) == 0 {
+		return nil, err
+	}
+	var p Person
+	err = json.Unmarshal(res[0].Results[0], &p)
+	return &p, err
+}
+
+// GoneParent finds a member this record names in one of its Self columns whom D1 no longer has, ""
+// when there is none: D1 would refuse to write the record back.
+func (c *Client) GoneParent(ctx context.Context, rec MemberRecord) (column, personID string, err error) {
+	columns, err := columnsOf(rec.Person)
+	if err != nil {
+		return "", "", err
+	}
+	for _, name := range rec.Self {
+		id, _ := columns[name].(string)
+		if id == "" || id == columns["person_id"] {
+			continue
+		}
+		p, err := c.person(ctx, id)
+		if err != nil || p == nil {
+			return name, id, err
+		}
+	}
+	return "", "", nil
+}
+
+// PointingAt lists the other members whose record names this one in a Self column, with the first
+// such column. D1 refuses to delete a member while there are any.
+func (c *Client) PointingAt(ctx context.Context, personID string, self []string) (string, []Person, error) {
+	for _, name := range self {
+		res, err := c.Query(ctx, "SELECT * FROM People WHERE "+quoteName(name)+"=?1 AND person_id<>?1 ORDER BY person_id", personID)
+		if err != nil {
+			return "", nil, err
+		}
+		out := make([]Person, len(res[0].Results))
+		for i, raw := range res[0].Results {
+			if err := json.Unmarshal(raw, &out[i]); err != nil {
+				return "", nil, err
+			}
+		}
+		if len(out) > 0 {
+			return name, out, nil
+		}
+	}
+	return "", nil, nil
 }

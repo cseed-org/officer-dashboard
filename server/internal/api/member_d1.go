@@ -34,6 +34,12 @@ var (
 	errRegisteredAgain = errors.New("D1 has a different record under this ID")
 )
 
+// errInTheWay means D1 would refuse an Undo, so nothing was sent to it. It is the reason, for the
+// officer; the log gets only Error(), because a reason can name another member.
+type errInTheWay struct{ reason string }
+
+func (e *errInTheWay) Error() string { return "another record is in the way of the Undo" }
+
 // lockMembers checks D1 is connected and takes the lock the member sync and edits share. From here
 // on the request outlives the officer's browser: a cancelled call can still run in D1 with nobody
 // left to see its answer, and the local half (its permission checks too) has to follow D1's.
@@ -68,13 +74,14 @@ func finishContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return freshContext(ctx, 10*time.Second)
 }
 
-// deleteFromD1 deletes a member's rows; live is what D1 held just before (nil: nothing). With no
+// deleteFromD1 deletes a member's rows, those in the linked tables too; live is what D1 held just
+// before (nil: nothing). With no
 // error D1 no longer has them, and the record returned is the saved one with anything newer that
 // was deleted. An ErrRejected error means D1 refused and holds every live row as before;
 // errD1Unconfirmed is everything else. answered is false when the delete may still run later,
 // even though they are gone now: another one may have done that.
-func deleteFromD1(ctx context.Context, d1 *cloudflare.Client, id string, saved cloudflare.MemberRecord, live *cloudflare.MemberRecord) (gone cloudflare.MemberRecord, answered bool, err error) {
-	deleted, err := d1.DeleteMember(ctx, id)
+func deleteFromD1(ctx context.Context, d1 *cloudflare.Client, id string, linked []cloudflare.LinkedTable, saved cloudflare.MemberRecord, live *cloudflare.MemberRecord) (gone cloudflare.MemberRecord, answered bool, err error) {
+	deleted, err := d1.DeleteMember(ctx, id, linked...)
 	answered = err == nil || errors.Is(err, cloudflare.ErrRejected)
 	if err == nil && (live == nil || len(deleted.Person) > 0) {
 		// A row that arrived or changed since it was read was deleted too: keep that version.
@@ -85,7 +92,7 @@ func deleteFromD1(ctx context.Context, d1 *cloudflare.Client, id string, saved c
 	}
 	ctx, cancel := freshContext(ctx, memberReadBackTimeout)
 	defer cancel()
-	now, readErr := d1.ReadMember(ctx, id)
+	now, readErr := d1.ReadMember(ctx, id, linked...)
 	switch {
 	case readErr != nil:
 		return saved, answered, errD1Unconfirmed
@@ -104,7 +111,7 @@ func deleteFromD1(ctx context.Context, d1 *cloudflare.Client, id string, saved c
 		if d1.InsertMember(ctx, *live, lacks) != nil {
 			return saved, answered, errD1Unconfirmed
 		}
-		if now, readErr = d1.ReadMember(ctx, id); readErr != nil {
+		if now, readErr = d1.ReadMember(ctx, id, linked...); readErr != nil {
 			return saved, answered, errD1Unconfirmed
 		}
 		lacks, cmpErr = live.Compare(now)
@@ -118,9 +125,10 @@ func deleteFromD1(ctx context.Context, d1 *cloudflare.Client, id string, saved c
 // restoreToD1 writes back what D1 lacks of a saved record and returns what D1 then holds. With
 // no error every saved row is there, value for value; with keepNewer, the rows D1 has a newer
 // version of stay as D1 has them. Without it such a row is errRegisteredAgain, and nothing is
-// written. state is the removal's: see registeredSince.
+// written; nor when another record is in the way (errInTheWay). state is the removal's: see
+// registeredSince.
 func restoreToD1(ctx context.Context, d1 *cloudflare.Client, id, state string, saved cloudflare.MemberRecord, keepNewer bool) (*cloudflare.MemberRecord, error) {
-	now, err := d1.ReadMember(ctx, id)
+	now, err := d1.ReadMember(ctx, id, saved.Tables()...)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errD1Unread, err)
 	}
@@ -131,12 +139,18 @@ func restoreToD1(ctx context.Context, d1 *cloudflare.Client, id, state string, s
 	if registeredSince(state, lacks) && !keepNewer {
 		return now, errRegisteredAgain
 	}
+	if err := undoObstacle(ctx, d1, id, saved, lacks); err != nil {
+		return now, err
+	}
 	writeErr := d1.InsertMember(ctx, saved, lacks)
 	ctx, cancel := freshContext(ctx, memberReadBackTimeout)
 	defer cancel()
-	after, err := d1.ReadMember(ctx, id)
+	after, err := d1.ReadMember(ctx, id, saved.Tables()...)
 	if err != nil {
 		return nil, errD1Unconfirmed
+	}
+	if after != nil {
+		after.Self = saved.Self
 	}
 	left, err := saved.Compare(after)
 	if err != nil {
@@ -151,6 +165,46 @@ func restoreToD1(ctx context.Context, d1 *cloudflare.Client, id, state string, s
 		return after, errRegisteredAgain
 	}
 	return after, errD1Unconfirmed
+}
+
+// undoObstacle looks, before anything is written, for what would make D1 refuse the rows it lacks:
+// the record this one points at is gone, or one of its linked rows is another member's now. The
+// column isn't emptied instead: then D1 wouldn't hold the saved record, and the copy would go.
+func undoObstacle(ctx context.Context, d1 *cloudflare.Client, id string, saved cloudflare.MemberRecord, lacks cloudflare.Comparison) error {
+	if lacks.PersonGone {
+		column, target, err := d1.GoneParent(ctx, saved)
+		if err != nil {
+			return fmt.Errorf("%w: %w", errD1Unread, err)
+		}
+		if target != "" {
+			what := "points at another one"
+			if marksDuplicate(column) {
+				what = "is marked as a duplicate of another one"
+			}
+			return &errInTheWay{"Undo can't put them back yet: their record " + what + " (ID " + target + "), which is no longer in the membership database. If that member was removed here, undo that first. If they were permanently deleted, this record can't come back."}
+		}
+	}
+	claim, err := d1.Claimed(ctx, id, lacks.Missing)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errD1Unread, err)
+	}
+	if claim == nil {
+		return nil
+	}
+	if claim.Owner == nil {
+		return &errInTheWay{"Undo can't put them back: something else has taken the place of one of their rows in the table “" + claim.Table + "”. Whoever runs the membership site has to take it out first."}
+	}
+	return &errInTheWay{"Undo can't put them back: a row they had in the table “" + claim.Table + "” belongs to " + named(*claim.Owner) + " now. They may have registered again. If so, keep that record; if not, whoever runs the membership site has to take that row out first."}
+}
+
+// marksDuplicate: a column that names another record says that this one is its duplicate.
+func marksDuplicate(column string) bool {
+	return strings.Contains(strings.ToLower(column), "duplicate")
+}
+
+// named tells a member apart from others with the same name.
+func named(p cloudflare.Person) string {
+	return memberName(p) + "’s member record (ID " + p.ID + ", joined " + firstN(p.JoinDate, 10) + ")"
 }
 
 // mirrorRecord builds a member's record from the local copy, for when D1 no longer has them.
@@ -191,25 +245,72 @@ func (c *Ctx) registeredAgain(id string, now *cloudflare.MemberRecord) error {
 
 func firstN(s string, n int) string { return s[:min(len(s), n)] }
 
-// undoPossible refuses a removal that could do more than the saved copy can undo, or that Undo
-// couldn't put back. It only reads.
-func undoPossible(ctx context.Context, d1 *cloudflare.Client, rec cloudflare.MemberRecord, undo bool) error {
-	unread := func(err error) error {
-		return fail(502, "internal", "The membership database's tables could not be checked, so nothing was changed."+d1Reason(err))
-	}
-	effect, err := d1.SideEffects(ctx)
+func tablesUnread(err error) error {
+	return fail(502, "internal", "The membership database's tables could not be checked, so nothing was changed."+d1Reason(err))
+}
+
+// removable reads how the membership database hangs together and adds the member's rows in the
+// tables linked to them to live. It refuses a removal that could do more than the saved copy can
+// undo. It only reads.
+func removable(ctx context.Context, d1 *cloudflare.Client, live *cloudflare.MemberRecord, id string) ([]cloudflare.LinkedTable, error) {
+	structure, err := d1.Structure(ctx)
 	if err != nil {
-		return unread(err)
+		return nil, tablesUnread(err)
 	}
-	if effect != "" {
-		return conflict("Nothing was changed. Deleting them could do more than the dashboard can undo, because the membership database has " + effect + ". Whoever runs the membership site has to look at that first.")
+	if structure.Blocked != "" {
+		return nil, conflict("Nothing was changed. " + structure.Blocked)
 	}
+	column, others, err := d1.PointingAt(ctx, id, structure.Self)
+	if err != nil {
+		return nil, tablesUnread(err)
+	}
+	if len(others) > 0 {
+		return nil, conflict("Nothing was changed: " + pointing(column, others))
+	}
+	if live.Linked, err = d1.ReadLinked(ctx, id, structure.Linked); err != nil {
+		return nil, tablesUnread(err)
+	}
+	live.Self = structure.Self
+	if _, err := live.Compare(nil); err != nil {
+		return nil, conflict("Nothing was changed, because Undo would not work: " + err.Error() + ".")
+	}
+	return structure.Linked, nil
+}
+
+// pointing says which records name this member's and what to do about it.
+func pointing(column string, others []cloudflare.Person) string {
+	marked := marksDuplicate(column)
+	what := fmt.Sprintf("%d other records are marked as duplicates of this member", len(others))
+	first := "Remove those first, or ask whoever runs the membership site to take the marks off."
+	if !marked {
+		what = fmt.Sprintf("%d other records point at this member (“%s”)", len(others), column)
+		first = "Remove those first, or ask whoever runs the membership site to change them."
+	}
+	if len(others) == 1 {
+		what, first = "1 other record is marked as a duplicate of this member", "Remove that one first, or ask whoever runs the membership site to take the mark off."
+		if !marked {
+			what, first = "1 other record points at this member (“"+column+"”)", "Remove that one first, or ask whoever runs the membership site to change it."
+		}
+	}
+	const most = 3
+	names := []string{}
+	for _, p := range others[:min(len(others), most)] {
+		names = append(names, memberName(p)+", ID "+p.ID)
+	}
+	if more := len(others) - most; more > 0 {
+		names = append(names, fmt.Sprintf("%d more", more))
+	}
+	return what + " (" + strings.Join(names, "; ") + "). " + first
+}
+
+// undoPossible refuses a removal that Undo couldn't put back. It only reads.
+func undoPossible(ctx context.Context, d1 *cloudflare.Client, rec cloudflare.MemberRecord, undo bool) error {
 	if !undo {
 		return nil
 	}
 	reason, err := d1.UndoBlocker(ctx, rec)
 	if err != nil {
-		return unread(err)
+		return tablesUnread(err)
 	}
 	if reason != "" {
 		return conflict("Nothing was changed, because Undo would not work: " + reason + ".")
@@ -218,7 +319,7 @@ func undoPossible(ctx context.Context, d1 *cloudflare.Client, rec cloudflare.Mem
 }
 
 // registeredSince: D1 has another record than the saved one, so the officer has to choose between
-// them. After an Undo the member can edit their own details again, so then only another join date,
+// them. A linked row with other values isn't a registration: D1's is the newer one. After an Undo the member can edit their own details again, so then only another join date,
 // or a changed form answer, counts.
 func registeredSince(state string, lacks cloudflare.Comparison) bool {
 	if state == store.MemberRestored {
@@ -297,7 +398,11 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 	// keepPerson: the saved details are the ones Undo promises, so those of a different record
 	// that is taken along don't replace them. Its submissions are added either way.
 	rec, removed, keepPerson := saved, t.state() == store.MemberRemoved, before != nil && live == nil
+	var linked []cloudflare.LinkedTable
 	if live != nil {
+		if linked, err = removable(d1ctx, d1, live, id); err != nil {
+			return out, err
+		}
 		if before != nil {
 			lacks, err := saved.Compare(live)
 			if err != nil {
@@ -318,7 +423,7 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 	keep := func(rec cloudflare.MemberRecord) (string, error) {
 		if keepPerson {
 			var err error
-			if rec, err = saved.With(cloudflare.MemberRecord{Submissions: rec.Submissions}); err != nil {
+			if rec, err = saved.With(cloudflare.MemberRecord{Submissions: rec.Submissions, Linked: rec.Linked}); err != nil {
 				return "", err
 			}
 		}
@@ -375,7 +480,7 @@ func (c *Ctx) takeFromD1(d1 *cloudflare.Client, t memberTarget, verb, operation 
 	if err != nil {
 		return out, err
 	}
-	gone, answered, remoteErr := deleteFromD1(d1ctx, d1, id, rec, live)
+	gone, answered, remoteErr := deleteFromD1(d1ctx, d1, id, linked, rec, live)
 	done, cancelDone := finishContext(ctx)
 	defer cancelDone()
 	if remoteErr == nil {
@@ -460,6 +565,5 @@ func inTheWay(ctx context.Context, d1 *cloudflare.Client, id string, saved cloud
 	if err != nil || len(others) == 0 {
 		return nil
 	}
-	o := others[0]
-	return conflict("Undo can't put them back: " + memberName(o) + "’s member record (ID " + o.ID + ", joined " + firstN(o.JoinDate, 10) + ") has the same email now. They may have registered again. If so, keep that record; if not, change its email first.")
+	return conflict("Undo can't put them back: " + named(others[0]) + " has the same email now. They may have registered again. If so, keep that record; if not, change its email first.")
 }

@@ -164,7 +164,7 @@ func (s *Service) settleRemovals(ctx context.Context, actor *string) error {
 		if err := json.Unmarshal([]byte(st.Snapshot), &saved); err != nil {
 			return err
 		}
-		now, err := s.Client.ReadMember(ctx, st.PersonID)
+		now, err := s.Client.ReadMember(ctx, st.PersonID, saved.Tables()...)
 		if err != nil {
 			return err
 		}
