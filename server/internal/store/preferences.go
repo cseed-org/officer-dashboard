@@ -56,16 +56,24 @@ func (q *Queries) DeleteCalendarEmail(ctx context.Context, userID, id string) er
 	return q.Exec(ctx, `DELETE FROM calendar_emails WHERE user_id=? AND id=?`, userID, id)
 }
 
+// TourVersion is the current dashboard tour. Bump it to show everyone a new one, once.
+const TourVersion = 2
+
+// DashboardTutorialSeen says whether they finished or skipped the current tour; an older one doesn't count.
 func (q *Queries) DashboardTutorialSeen(ctx context.Context, userID string) (bool, error) {
-	var seen bool
-	err := q.q.QueryRowContext(ctx, `SELECT dashboard_tutorial_seen FROM user_prefs WHERE user_id=?`, userID).Scan(&seen)
+	var version int64
+	err := q.q.QueryRowContext(ctx, `SELECT tour_version FROM user_prefs WHERE user_id=?`, userID).Scan(&version)
 	if notFound(err) == ErrNotFound {
 		return false, nil
 	}
-	return seen, err
+	return version >= TourVersion, err
 }
 func (q *Queries) SaveDashboardTutorialSeen(ctx context.Context, userID string, seen bool) error {
-	return q.Exec(ctx, `UPDATE user_prefs SET dashboard_tutorial_seen=? WHERE user_id=?`, seen, userID)
+	version := 0
+	if seen {
+		version = TourVersion
+	}
+	return q.Exec(ctx, `UPDATE user_prefs SET tour_version=?,dashboard_tutorial_seen=? WHERE user_id=?`, version, seen, userID)
 }
 
 // SidebarWidth is the user's saved left-nav width in px; 0 means they never resized it.

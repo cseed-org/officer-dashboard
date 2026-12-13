@@ -119,7 +119,7 @@ export function TourPanel({ onReplayIntro, onLeave }: { onReplayIntro: () => Pro
   }, []);
   return (
     <>
-      <SettingRow title="Dashboard tour" sub="A short walk through the side menu and your home page.">
+      <SettingRow title="Dashboard tour" sub="Six short stops across the dashboard.">
         <button type="button" class="btn" aria-label="Replay dashboard tour" data-replay-tour onClick={() => onLeave(startTour)}>Play</button>
       </SettingRow>
       <SettingRow title="Welcome intro" sub="The hello screen from your first sign-in.">

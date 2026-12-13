@@ -128,7 +128,7 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   await next(page);
 
   await expect(page).toHaveURL(/\/\?tutorial=onboarding/);
-  await expect(page.locator('[data-home-tour]')).toBeVisible();
+  await expect(page.locator('[data-tour-dialog]')).toBeVisible();
   // Saved per stage, with the start term set for them.
   const p = await (await page.request.get('/api/me/profile')).json();
   expect(p.profile.team).toBeNull();
@@ -137,7 +137,7 @@ test('a new officer: intro, then the intake slides in under the same logo, then 
   expect(p.profile.birthday).toBe('04-21');
   expect(p.profile.startTerm).toMatch(TERM);
   await page.getByRole('button', { name: 'Skip tour' }).click();
-  await expect(page.locator('[data-home-tour]')).toHaveCount(0);
+  await expect(page.locator('[data-tour-dialog]')).toHaveCount(0);
   // Done for good: the flow no longer opens.
   await page.goto('/onboarding');
   await expect(page).toHaveURL(/\/$/);
@@ -262,7 +262,7 @@ test('an existing officer sees the intro and intake once, with their details fil
   await stage(page, 5);
   await next(page); // the review, then Finish setup
   await expect(page).toHaveURL(/\/\?tutorial=onboarding/);
-  await expect(page.locator('[data-home-tour]')).toBeVisible();
+  await expect(page.locator('[data-tour-dialog]')).toBeVisible();
   await page.getByRole('button', { name: 'Skip tour' }).click();
   expect((await (await page.request.get('/api/me/prefs')).json()).widgetLayout).toEqual(layout);
   // Their start term did not change, and the next sign-in goes straight to Home.
@@ -288,68 +288,7 @@ test('start term: officers cannot edit it, admins can', async ({ page }) => {
   expect((await ok.json()).officer.startTerm).toBe('Spring 2025');
 });
 
-async function openTour(page: Page, seen: boolean, url = '/?tutorial=onboarding') {
-  await devLogin(page, 'officer');
-  expect((await page.request.put('/api/me/prefs', { data: { dashboardTutorialSeen: seen } })).ok()).toBe(true);
-  await page.goto(url);
-}
-const tour = (page: Page) => page.locator('[data-home-tour]');
-const nextStop = (page: Page) => tour(page).getByRole('button', { name: 'Next', exact: true }).click();
-
-test('the tour opens once, can be skipped (Escape too), and replays from Settings and startTour()', async ({ page }) => {
-  await openTour(page, false);
-  await expect(tour(page)).toBeVisible();
-  await expect(tour(page).locator('h2')).toHaveText('This is Home');
-  await page.keyboard.press('Escape');
-  await expect(tour(page)).toHaveCount(0);
-  expect((await (await page.request.get('/api/me/prefs')).json()).dashboardTutorialSeen).toBe(true);
-  await page.goto('/?tutorial=onboarding');
-  await expect(tour(page)).toHaveCount(0); // seen: the landing doesn't force it again
-
-  // Replay from Settings (it goes to ?tutorial=1) …
-  await page.goto('/settings#tour');
-  await page.getByRole('button', { name: /Replay dashboard tutorial|Replay dashboard tour/ }).click();
-  await expect(tour(page)).toBeVisible();
-  await tour(page).getByRole('button', { name: 'Skip tour' }).click();
-  await expect(tour(page)).toHaveCount(0);
-  // … and startTour() on Home.
-  await page.evaluate(() => window.dispatchEvent(new Event('cseed:start-tour')));
-  await expect(tour(page)).toBeVisible();
-  await expect(tour(page).locator('h2')).toHaveText('This is Home');
-});
-
-test('the tour walks every stop, spotlighting its target and previewing edit mode', async ({ page }) => {
-  await openTour(page, false);
-  const phone = (page.viewportSize()?.width ?? 1440) <= 640;
-  const stops: [string, string | null][] = [
-    ['This is Home', '[data-tour="greeting"]'],
-    ['Your widgets', '[data-tour="grid"]'],
-    ['Make it yours', '[data-tour="edit"]'],
-    ['Drag to move', '[data-tour="drag"]'],
-    ['Resize from the corner', '[data-tour="resize"]'],
-    ['Add and remove', '[data-tour="add"]'],
-    ['Find your way', phone ? '[data-tour="nav-toggle"]' : '[data-tour="sidebar"]'],
-    // The resizable sidebar exists on wide screens only; the stop is skipped elsewhere.
-    ...((page.viewportSize()?.width ?? 1440) >= 768 ? ([['Resize the sidebar', '[data-tour="sidebar-resize"]']] as [string, string][]) : []),
-    ['Jump anywhere', null],
-  ];
-  for (const [i, [title, target]] of stops.entries()) {
-    await expect(tour(page).locator('h2')).toHaveText(title);
-    await expect(tour(page).locator('.home-tour-card')).toHaveAttribute('data-tour-step', String(i + 1));
-    if (target) await expect(page.locator(target).first()).toHaveClass(/is-tour-target/);
-    if (i < stops.length - 1) await nextStop(page);
-  }
-  await expect(page.locator('[data-tour="search"].is-tour-target')).toHaveCount(1);
-  await tour(page).getByRole('button', { name: 'Back' }).click();
-  await expect(tour(page).locator('h2')).toHaveText(stops[stops.length - 2]![0]);
-  await nextStop(page);
-  await tour(page).getByRole('button', { name: 'Finish' }).click();
-  await expect(tour(page)).toHaveCount(0);
-  // The edit preview is gone and nothing was saved: the grid is not in edit mode.
-  await expect(page.locator('.blocks.is-editing')).toHaveCount(0);
-});
-
-test('reduced motion: the intro just fades and the tour spotlight jumps in place', async ({ page }) => {
+test('reduced motion: the intro just fades', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await newInvitee(page);
   await expect(page.locator('.wi')).toBeVisible();
@@ -358,15 +297,4 @@ test('reduced motion: the intro just fades and the tour spotlight jumps in place
   await expect(page.locator('[data-wi-fruit], [data-wi-snake]')).toHaveCount(0);
   await expect(page.locator('.wi')).toHaveCount(0, { timeout: 5000 });
   await stage(page, 1);
-
-  await openTour(page, false);
-  await expect(tour(page)).toBeVisible();
-  await nextStop(page);
-  // No tween: the cutout is already on the grid.
-  const hole = await tour(page).locator('mask rect').nth(1).evaluate((e) => ({ x: +e.getAttribute('x')!, y: +e.getAttribute('y')!, w: +e.getAttribute('width')! }));
-  const grid = await page.locator('[data-tour="grid"]').boundingBox();
-  expect(hole.w).toBeGreaterThan(100);
-  expect(Math.abs(hole.x - (grid!.x - 8))).toBeLessThan(10);
-  const transition = await tour(page).locator('.home-tour-card').evaluate((e) => getComputedStyle(e).transitionDuration);
-  expect(transition === '0s' || transition === '').toBe(true);
 });

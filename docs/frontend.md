@@ -181,6 +181,18 @@ Specs:
 
 **The club's own pictures.** Settings › Welcome pictures (`WelcomePicturesPanel.tsx`) holds up to 12. `WelcomePictures.tsx` lays them over the stand-in or video and under the scrim and the words: the first fades in once it has loaded, and the next one every three languages, by opacity only, so reduced motion keeps it. A picture is shown only when it is decoded, and the next is fetched ahead. They are darkened evenly, because a club's photo can be any brightness. With none, with Save-Data, or when they can't be read, the screen is as described above. The picture on top has its alt text; everything else in the backdrop is hidden from screen readers.
 
+### Dashboard tour
+
+Six stops, each on its own page: Home, Calendar, Events, People (`/members`), Requests & Finance and Settings (the gear, back on Home). The words and the controls pointed at are in `src/ui/tour/steps.ts`.
+
+- **When.** Once for each officer, the next time they open Home. The server keeps the newest tour each officer finished or skipped (`user_prefs.tour_version`); bump `store.TourVersion` to show everyone a new one. Skip, Escape and Finish all end it for good, on every device. Leaving halfway for another page doesn't: Home offers it again. Settings › Tour and intro plays it again (`startTour()`, or `/?tutorial=1`). Finished on another device or in another tab, it neither goes on nor starts here.
+- **How.** `TourHost.tsx` is on every page with the side menu. It keeps the running tour in `sessionStorage` between pages, so the browser's Back works too, and loads `Tour.tsx` only when there is a stop to show.
+- **It waits** (`calm.ts`) while a pop-up, a menu, the hello screen or Home's editing is open, a text field has the focus or text in it, or the tab is in the background. The first stop waits as long as it takes; a later one shows after 4 seconds, over whatever is there, so a tour under way never just stops.
+- **What fails is passed over.** A page is asked for before the tour leaves for it, and a control gets 8 seconds to appear. Until it does, the page isn't dimmed and Skip works. The count and the dots leave out what was passed over.
+- **Permissions.** Every officer may use every control pointed at. Those with Approve purchases or Organization settings get other words at the last two stops.
+
+Tests: `tests/tour.spec.ts`.
+
 ### Hello screen video (drop-in file)
 
 Put `hello-loop.mp4` (one short, silent, landscape loop: H.264, under about 8 s and 3 MB) and its first frame as `hello-poster.webp` (or `.jpg`) in `web/public/media/`. `src/ui/onboarding/helloMedia.ts` looks for them when the site is built (for onboarding and the Settings replay), so they appear **after the next build or deploy**, and a missing file never costs a 404. The video is cropped to fill any screen (`object-fit: cover`, centred), muted, looped, inline and silent. It is only added for full motion (not with reduced motion or Save-Data) and shows once it is actually playing, over the poster or the stand-in, so there is never a black frame. If it fails to load or autoplay is refused, the poster or the stand-in (a calm drifting gradient in the same layer) simply stays. It pauses once the greeting has melted. The Go server serves `.mp4` as `video/mp4` with byte ranges.

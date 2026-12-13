@@ -199,7 +199,7 @@ a.club-link:hover, a.club-link:focus-visible {background: var(--hover); outline-
 .blocks.is-editing .tile--links .club-link {min-height: 36px;}
 /* Resize controls brighten on intent; coarse pointers always keep them visible. */
 .blk-resize--both {display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px 0 var(--block-radius) 0; background: var(--sunken); color: var(--muted); opacity: .65;}
-.blk:hover .blk-resize--both, .blk:focus-within .blk-resize--both, .blk-resize.is-tour-target, .blk.is-resizing .blk-resize--both {opacity: 1; color: var(--c-blue); background: var(--block-drop);}
+.blk:hover .blk-resize--both, .blk:focus-within .blk-resize--both, .blk.is-resizing .blk-resize--both {opacity: 1; color: var(--c-blue); background: var(--block-drop);}
 .blk-resize--x:hover, .blk-resize--x:focus-visible, .blk-resize--y:hover, .blk-resize--y:focus-visible {background: var(--block-ring); border-radius: 8px;}
 @media (pointer: coarse) {.blk-resize--both {opacity: 1;}}
 .blk.is-resizing::after {z-index: 3; font-weight: 600; box-shadow: var(--block-shadow); border: 1px solid var(--block-ring);}
@@ -216,7 +216,7 @@ html.is-dragging, html.is-dragging * {cursor: grabbing !important;}
 .blk-tools-top {justify-content: flex-end;}
 .blk-name {display: none;}
 .blk-handle {position: absolute; left: 8px; top: 8px; opacity: 0;}
-.blk-handle:focus-visible, .blk-handle.is-tour-target {opacity: 1; z-index: 3;}
+.blk-handle:focus-visible {opacity: 1; z-index: 3;}
 .blk-remove {width: 24px; height: 24px; margin: 4px;}
 .blk-resize--x {right: -6px; width: 12px;}
 .blk-resize--y {bottom: -6px; height: 12px;}

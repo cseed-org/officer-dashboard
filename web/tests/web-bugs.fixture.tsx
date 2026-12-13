@@ -21,7 +21,6 @@ import Budget from '../src/ui/widgets/budget/BudgetWidget';
 import Links from '../src/ui/widgets/links/LinksWidget';
 import MyAction from '../src/ui/widgets/my-action/MyActionWidget';
 import { CalendarChip } from '../src/ui/widgets/calendar/CalendarChip';
-import Tour from '../src/ui/tour/HomeTour';
 import Search from '../src/ui/shell/CommandPalette';
 import { BuilderHome } from '../src/ui/portal/Builder';
 import { MentorHome } from '../src/ui/portal/Mentor';
@@ -68,7 +67,7 @@ function Write() {
 const components: Record<string, ComponentType<any>> = {
   Hook, Drawers, Sidebar, Write, Finance, Events, Officers, Admin, Buildspace, Request,
   RequestForm, DesignForm, DesignDetail, ProfileForm, CalendarInvitesPanel, TimezonePanel,
-  Calendar, Budget, Links, MyAction, CalendarChip, Tour, Search, BuilderHome, MentorHome,
+  Calendar, Budget, Links, MyAction, CalendarChip, Search, BuilderHome, MentorHome,
   ProjectForm, PersonForm, CohortBar, MentorRoster, PersonCard, ProjectCard, Settings, TimeSettings, MonthView, WeekView, Report,
 };
 export { applyTimezone, refreshTimezone };

@@ -60,7 +60,7 @@ doing it does not hold (see [No escalation](#no-escalation)).
 `users.onboarding_version` records the newest first-login flow a person finished; the server's
 `OnboardingVersion` (9) is the current one. `/api/me` carries `onboarding` whenever the version
 is lower (or an invite is unfinished), so **every account, existing officers included, gets the
-intro and intake once**, with the profile they already filled in pre-populated, then the Home
+intro and intake once**, with the profile they already filled in pre-populated, then the dashboard
 tour. `POST /api/me/onboarding/complete` sets the version. A future flow bumps the constant.
 
 The **start term** is set automatically (e.g. `Fall 2026`) when a profile is first saved and

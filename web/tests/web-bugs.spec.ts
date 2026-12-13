@@ -269,10 +269,6 @@ test('M-078: design comment and upload mutations share the stage-action busy sta
   await expect(page.getByRole('button', { name: 'Approve this version', exact: true })).toBeDisabled(); await expect(page.locator('#dr-upload-file')).toBeDisabled(); hold.resolve();
   await expect(page.getByRole('button', { name: 'Approve this version', exact: true })).toBeEnabled();
 });
-test('M-081: a failed tour preference save never traps Home behind the dialog', async ({ page }) => {
-  await page.route('**/api/me/prefs', (r) => r.request().method() === 'PUT' ? json(r, error, 500) : json(r, data['/api/me/prefs']));
-  await mount(page, 'Tour', {}, '?tutorial=1'); await expect(page.locator('[data-home-tour]')).toBeVisible(); await page.keyboard.press('Escape'); await expect(page.locator('[data-home-tour]')).toHaveCount(0); await expect(page.getByRole('status')).toContainText('may show again');
-});
 test('M-066: Search close and drawer unmount retain scroll locking for the remaining dialog', async ({ page }) => {
   await mount(page, 'Drawers'); await expect(page.locator('#first[open]')).toBeVisible(); await expect(page.locator('#second[open]')).toBeVisible();
   await page.keyboard.press('Control+k'); await expect(page.locator('.palette[open]')).toBeVisible(); await page.keyboard.press('Escape'); await expect(page.locator('html')).toHaveClass(/has-modal/);
