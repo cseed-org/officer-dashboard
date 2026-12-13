@@ -345,7 +345,7 @@ class UpdateTests(unittest.TestCase):
         for failure in ('backup', 'migrate', 'startup'):
             with self.subTest(failure=failure):
                 self.db, self.checkpoint, self.failure = 'before', None, failure
-                self.lose_power(lambda args, env: args[0] == 'up' and env['DASHBOARD_IMAGE'] == OLD)
+                self.lose_power(lambda args, env: args[:1] == ['up'] and env['DASHBOARD_IMAGE'] == OLD)
                 self.assertEqual(self.db, 'before')
                 self.assertEqual(self.recovery_marker()['phase'], 'original-ready')
                 if failure != 'startup':
