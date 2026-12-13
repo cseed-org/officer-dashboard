@@ -424,8 +424,6 @@ func (q *Queries) PostedEntryIDs(ctx context.Context, requestID string) ([]strin
 	return out, rows.Err()
 }
 
-// ─── fulfilment jobs ───
-
 // Job is a fulfillment_jobs row.
 type Job struct {
 	ID               string

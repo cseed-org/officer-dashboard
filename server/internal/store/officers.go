@@ -165,8 +165,6 @@ func (q *Queries) SetDeliveryMode(ctx context.Context, userID, mode string) erro
 	return oneRow(res, err)
 }
 
-// ─── calendar delivery ───
-
 // CalendarRecipient is an active user with a profile, their mode and active address.
 type CalendarRecipient struct {
 	UserID      string
@@ -319,8 +317,6 @@ func (q *Queries) SaveDelivery(ctx context.Context, d Delivery) error {
 		sequence=excluded.sequence,status=excluded.status,attempt_sequence=excluded.attempt_sequence,attempt_hash=excluded.attempt_hash,cancelled=excluded.cancelled,error=excluded.error,content_hash=excluded.content_hash,updated_at=excluded.updated_at`,
 		d.EventID, d.UserID, d.Destination, d.Mode, d.Recipient, d.GoogleEventID, d.Sequence, d.Status, d.AttemptSeq, d.AttemptHash, d.Cancelled, d.Error, d.ContentHash, d.UpdatedAt)
 }
-
-// ─── Google tokens ───
 
 // GoogleToken is an officer's Google Calendar grant. AccountSub is the ID token's sub,
 // Google's stable id for the account; every grant since V0.14.1 has one. AccountEmail is

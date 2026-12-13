@@ -53,8 +53,6 @@ func (a *LaunchpadAccount) MarkExpired(now int64) {
 	a.InviteExpired = a.Status == "invited" && a.InviteExpiresAt != nil && *a.InviteExpiresAt <= now
 }
 
-// ── cohorts ──
-
 const cohortCols = `c.id,c.name,c.starts_on,c.ends_on,c.status,c.created_at,c.updated_at,
  (SELECT count(*) FROM buildspace_launchpad_projects p WHERE p.cohort_id=c.id AND p.archived_at IS NULL),
  (SELECT count(*) FROM buildspace_launchpad_people b WHERE b.cohort_id=c.id AND b.archived_at IS NULL),
@@ -104,8 +102,6 @@ func (q *Queries) LaunchpadCohortEmpty(ctx context.Context, id string) (bool, er
 func (q *Queries) DeleteLaunchpadCohort(ctx context.Context, id string) error {
 	return q.Exec(ctx, `DELETE FROM buildspace_launchpad_cohorts WHERE id=?`, id)
 }
-
-// ── accounts ──
 
 const accountCols = `id,kind,email,name,status,cohort_id,person_id,contact_id,discord_id,invite_token_hash,invite_expires_at,invite_sent_at,invite_error,invited_by,created_at,updated_at,accepted_at,onboarded_at,last_login_at`
 
@@ -168,8 +164,6 @@ func (q *Queries) DeleteLaunchpadAccount(ctx context.Context, id string) error {
 	return q.Exec(ctx, `DELETE FROM buildspace_launchpad_accounts WHERE id=?`, id)
 }
 
-// ── portal sessions ──
-
 type LaunchpadSession struct {
 	ID        string
 	ExpiresAt int64
@@ -218,8 +212,6 @@ func (q *Queries) DeleteLaunchpadSessionsForProject(ctx context.Context, project
 func (q *Queries) TouchLaunchpadLogin(ctx context.Context, accountID string, now int64) error {
 	return q.Exec(ctx, `UPDATE buildspace_launchpad_accounts SET last_login_at=? WHERE id=?`, now, accountID)
 }
-
-// ── mentor settings ──
 
 func (q *Queries) SaveLaunchpadMentorSettings(ctx context.Context, contactID string, available bool, maxProjects *int, now int64) error {
 	return q.Exec(ctx, `INSERT INTO buildspace_launchpad_mentor_settings(contact_id,available,max_projects,updated_at) VALUES(?,?,?,?)

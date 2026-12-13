@@ -102,8 +102,6 @@ func (q *Queries) TouchToken(ctx context.Context, id string, now int64) error {
 	return err
 }
 
-// ─── audit log ───
-
 // AuditEntry is an audit_log row.
 type AuditEntry struct {
 	ID          string
