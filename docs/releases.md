@@ -41,33 +41,63 @@ SELECT type, name, tbl_name, sql FROM sqlite_master;
 
 Check each of these, and don't release until it is settled:
 
-1. **Foreign keys with an action.** No table has a foreign key to `People` or
-   `Membership_submissions` with `ON DELETE CASCADE`, `SET NULL` or `SET DEFAULT`. The dashboard
-   checks this too and refuses, so one of these means Remove and Delete never work.
-2. **Plain foreign keys.** With one to either table, D1 refuses to delete anyone who has a row
-   in that other table. Nothing is lost, but Remove and Delete never work for those members.
-3. **Triggers on `People` and `Membership_submissions`.** The dashboard allows one on `UPDATE`,
-   and one on `INSERT` that only checks, such as a check of an email's domain. It refuses Remove
-   and Delete, and names the trigger, for one on `DELETE`, one on `INSERT` that writes anything
-   (the words `INSERT`, `UPDATE`, `DELETE` or `REPLACE` anywhere in it), and one whose text it
-   can't read for certain, such as a comment before the event. Read each refused one: does it
-   stop a delete, change other rows, or copy a deleted row to another table? A copy means Delete
-   wouldn't erase them. Changing the rule means changing `harmlessTrigger` in
-   `server/internal/cloudflare/members.go`.
+1. **Tables linked to `People`.** The dashboard finds every other table with a plain foreign key
+   to `People(person_id)` by itself. **Remove** deletes the member's rows there in the same batch,
+   **Undo** puts them back and **Delete** erases the copy. Read each such table: is every row that
+   names a member really *theirs*, and fine to delete with them? A table that only mentions a
+   member, such as who approved something, must not have this foreign key.
+
+   It refuses every Remove and Delete, and names the table, when:
+
+   - the foreign key has `ON DELETE CASCADE`, `SET NULL` or `SET DEFAULT`;
+   - the table points at members in more than one column, or by anything but `person_id`;
+   - the table has no primary key;
+   - yet another table has a foreign key to it, or to `Membership_submissions`.
+2. **Records that point at another record.** When a column of `People` has a foreign key to
+   `People`, such as a mark for duplicates, a member whom others point at can't be removed before
+   those are. The refusal counts and names them. Undo refuses while the record this one points at
+   is gone, so that one has to come back first. For the same reason Delete refuses, and names them,
+   while the saved copy of another removed member points at this one: undo or delete those first.
+3. **Triggers on `People`, `Membership_submissions` and the tables in step 1.** The dashboard
+   allows:
+
+   - one on `UPDATE`, because Remove, Undo and Delete never send one;
+   - one on `INSERT` that only checks, such as a check of an email's domain;
+   - one on `INSERT` or `DELETE` that only counts: nothing but `UPDATE other_table SET …` with that
+     table's own columns, numbers and texts, no `WHEN`, and nothing from `OLD` or `NEW`. The other
+     table can't hold members' rows (step 1) or have triggers of its own.
+
+   It refuses Remove and Delete, and names the trigger, for anything else, and for one whose text it
+   can't read for certain, such as one with a comment, a function or a subquery. Read each refused
+   one: does it stop a delete, change other rows, or copy a deleted row to another table? A copy
+   means Delete wouldn't erase them. Changing the rule means changing `harmlessTrigger` in
+   `server/internal/cloudflare/structure.go`.
 
    For each check on `INSERT`, count the records it would refuse today. They were added before
    the check or changed since, and **Undo could never put them back**: the copy stays, but D1
-   refuses it. Use the check's own condition with the column in place of `NEW.column`. For a
-   check that only allows `@uw.edu` emails:
+   refuses it. Remove doesn't warn about them. Use the check's whole `WHEN`, exactly as the first
+   query returned it, with every `NEW.` taken out. Don't shorten it to one column or to the ending:
+   a check can cover both email columns, and more than the domain, such as a missing name or a
+   space. For a made-up check on both:
 
    ```sql
-   SELECT count(*) FROM People WHERE uw_email NOT LIKE '%@uw.edu';
+   -- WHEN (NEW.uw_email IS NOT NULL AND (NEW.uw_email NOT LIKE '_%@uw.edu' OR instr(NEW.uw_email, ' ') > 0))
+   --   OR (NEW.cs_email IS NOT NULL AND (NEW.cs_email NOT LIKE '_%@cs.example' OR instr(NEW.cs_email, ' ') > 0))
+   SELECT count(*) FROM People
+   WHERE (uw_email IS NOT NULL AND (uw_email NOT LIKE '_%@uw.edu' OR instr(uw_email, ' ') > 0))
+      OR (cs_email IS NOT NULL AND (cs_email NOT LIKE '_%@cs.example' OR instr(cs_email, ' ') > 0));
    ```
 
-   If the count isn't 0, settle those records or the check before the release.
+   Run one count for each check. If a count isn't 0, settle those records or the check before the release.
 4. **Other tables about the same people.** Look for tables with a person ID, name or email and
    no foreign key. Delete leaves their rows, so someone has to decide what happens to them.
-5. **Columns.** Neither table has a generated column. The dashboard refuses Remove if one does.
+5. **Columns.** None of these tables has a generated column. The dashboard refuses Remove if the
+   member has rows in one that does.
+
+The structure can be tried out before the release. Save the answer of the first query, as the D1 API
+gives it on one line, in `.pane/prompts/d1-structure.txt`, which git must ignore because this
+repository is public. Then `go test ./internal/api -run TestMemberRemoveOnTheRealStructure` removes,
+restores and deletes a made-up member in a local copy of it. Without the file that test is skipped.
 
 Then check that the real D1 API answers the two reads the dashboard makes before every removal.
 If it refuses either, Remove refuses everyone:

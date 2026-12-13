@@ -144,7 +144,7 @@ func (s *Service) SettleRestored(ctx context.Context) error {
 
 // settleRemovals drops the saved copy of a removal D1 never confirmed, or of one that was undone,
 // once D1 is shown to hold every row in it and no unanswered delete can still run. For an undone
-// one the person's own details may be newer. Any other copy stays and waits for an officer; an
+// one the person's own details, and what is in a linked row, may be newer. Any other copy stays and waits for an officer; an
 // undone removal whose rows D1 lacks is flagged at once.
 func (s *Service) settleRemovals(ctx context.Context, actor *string) error {
 	clock := s.Now
@@ -164,7 +164,7 @@ func (s *Service) settleRemovals(ctx context.Context, actor *string) error {
 		if err := json.Unmarshal([]byte(st.Snapshot), &saved); err != nil {
 			return err
 		}
-		now, err := s.Client.ReadMember(ctx, st.PersonID)
+		now, err := s.Client.ReadMember(ctx, st.PersonID, saved.Tables()...)
 		if err != nil {
 			return err
 		}

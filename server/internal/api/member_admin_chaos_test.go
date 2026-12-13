@@ -15,24 +15,30 @@ import (
 // Random runs of officers, syncs and failing D1 calls: dropped, answered but lost, run late (up to
 // a quarter of an hour), half done, or refused. At every moment each original row is in D1 or in a
 // saved copy, unless a Delete said it worked; and no answer is wrong about D1. Every other seed
-// only has late writes between Remove and Undo, which is where the rare losses were.
+// only has late writes between Remove and Undo, which is where the rare losses were. Each seed runs
+// with the two membership tables alone, and with the tables around them (linkTables).
 func TestMemberRandomFailuresLoseNothing(t *testing.T) {
 	seeds := 60
 	if testing.Short() {
 		seeds = 10
 	}
 	for seed := 0; seed < seeds; seed++ {
-		t.Run(fmt.Sprint(seed), func(t *testing.T) { memberChaos(t, rand.New(rand.NewSource(int64(seed))), seed%2 == 1) })
+		t.Run(fmt.Sprint(seed), func(t *testing.T) { memberChaos(t, rand.New(rand.NewSource(int64(seed))), seed%2 == 1, false) })
+		t.Run(fmt.Sprintf("%d linked", seed), func(t *testing.T) { memberChaos(t, rand.New(rand.NewSource(int64(seed))), seed%2 == 1, true) })
 	}
 }
 
-func memberChaos(t *testing.T, rng *rand.Rand, onlyLate bool) {
+func memberChaos(t *testing.T, rng *rand.Rand, onlyLate, linked bool) {
 	ops := []string{"remove", "remove", "remove", "restore", "restore", "restore", "delete", "sync", "sync", "wait", "flush", "again"}
 	if onlyLate {
 		ops = []string{"remove", "remove", "restore", "restore", "sync", "flush"}
 	}
 	e := newEnv(t)
 	d1 := withD1(t, e)
+	if linked {
+		d1.linkTables()
+		d1.atomic = rng.Intn(2) == 0
+	}
 	p := proxyD1(t, e, d1)
 	owner := e.owner()
 	pending, trace := []string{}, []string{}
@@ -93,6 +99,13 @@ func memberChaos(t *testing.T, rng *rand.Rand, onlyLate bool) {
 				t.Fatalf("lost %s: %s", id, strings.Join(trace, " "))
 			}
 		}
+		if linked {
+			for _, row := range [][2]string{{"Alt_contacts WHERE contact", "priya.alt@mail.example"}, {"Alt_contacts WHERE contact", "priya.old@mail.example"}, {"Address_changes WHERE change_id", "c1"}} {
+				if d1.count(`SELECT count(*) FROM `+row[0]+`=?`, row[1]) == 0 && !strings.Contains(copies, `"`+row[1]+`"`) {
+					t.Fatalf("lost %s: %s", row[1], strings.Join(trace, " "))
+				}
+			}
+		}
 		if !again && d1.person("m-priya") == 0 && !strings.Contains(copies, "priya@uw.example") {
 			t.Fatalf("lost the person: %s", strings.Join(trace, " "))
 		}
@@ -108,6 +121,9 @@ func memberChaos(t *testing.T, rng *rand.Rand, onlyLate bool) {
 				t.Fatalf("%s said it worked and D1 disagrees: %s", op, strings.Join(trace, " "))
 			}
 			deleted = op == "delete" && r.Status == 200
+			if linked && deleted && d1.linked("m-priya") != 0 {
+				t.Fatalf("Delete left linked rows: %s", strings.Join(trace, " "))
+			}
 		case "sync":
 			_ = e.srv.cfg.Cloudflare.Run(context.Background(), nil)
 		case "wait":

@@ -292,8 +292,9 @@ func (c *Ctx) memberRestore() error {
 	defer cancel()
 	if remoteErr != nil {
 		refused, again, unread := errors.Is(remoteErr, cloudflare.ErrRejected), errors.Is(remoteErr, errRegisteredAgain), errors.Is(remoteErr, errD1Unread)
+		var blocked *errInTheWay
 		action := "member.restore_unconfirmed"
-		if refused || again || unread {
+		if refused || again || unread || errors.As(remoteErr, &blocked) {
 			action = "member.restore_failed"
 		}
 		if err := c.S.db.Write(ctx, func(w *store.Queries) error {
@@ -304,6 +305,8 @@ func (c *Ctx) memberRestore() error {
 		switch {
 		case again:
 			return c.registeredAgain(id, live)
+		case blocked != nil:
+			return conflict(blocked.reason)
 		case unread:
 			return fail(502, "internal", "Cloudflare D1 could not be read, so the Undo was not sent. They are still removed here: try Undo again."+d1Reason(remoteErr))
 		case refused && live != nil:
@@ -415,6 +418,9 @@ func (c *Ctx) memberDelete() error {
 	squash := func(s string) string { return strings.Join(strings.Fields(s), " ") }
 	if !slices.ContainsFunc(names, func(n string) bool { return squash(n) == squash(confirm) }) {
 		return fieldIssue("confirmName", "Type it exactly as it is shown")
+	}
+	if err := c.neededForUndo(id); err != nil {
+		return err
 	}
 	// An Undo D1 never answered can still run, and would put them back after this.
 	lost, err := c.S.db.Read().LostUndo(c.Context(), id, c.S.nowMs()-store.RemovalSettles.Milliseconds())

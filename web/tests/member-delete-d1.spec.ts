@@ -107,3 +107,46 @@ test('Delete erases the list the officer approved, and asks again when it change
   expect(reviews).not.toContain(mail);
   expect(await call(page, 'GET', `/api/members?removed=yes&q=${zelda}`)).not.toContain(zelda);
 });
+
+test('Remove names the duplicates that are in the way, then takes every row and puts each one back', async ({ page }, info) => {
+  const stamp = `${info.project.name}${Date.now().toString(36)}`;
+  const [nora, twin, trio, last] = [`e2e-n-${stamp}`, `e2e-t-${stamp}`, `e2e-u-${stamp}`, `Fern${stamp}`];
+  d1.add(nora, 'Nora', last, `nora-${stamp}@uw.example`);
+  d1.add(twin, 'Nora', `${last} Twin`, `twin-${stamp}@uw.example`);
+  d1.add(trio, 'Nora', `${last} Trio`, `trio-${stamp}@uw.example`);
+  d1.duplicate(twin, nora);
+  d1.duplicate(trio, nora);
+  const emails = [`nora.alt-${stamp}@mail.example`, `nora.old-${stamp}@mail.example`];
+  for (const email of emails) d1.contact(nora, email);
+  await devLoginOwner(page);
+  await sync(page, nora, true);
+
+  await page.goto('/members');
+  await page.getByLabel('Search members').fill(last);
+  await expect(page.locator(`[data-person-row="${nora}"]`)).toBeVisible();
+  await page.getByRole('button', { name: `Actions for Nora ${last}`, exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Remove…' }).click();
+  const dialog = page.getByRole('dialog', { name: `Remove Nora ${last}`, exact: true });
+  const go = dialog.getByRole('button', { name: 'Remove', exact: true });
+  await go.click();
+  await expect(dialog.getByRole('alert')).toHaveText(
+    `Nothing was changed: 2 other records are marked as duplicates of this member (Nora ${last} Twin, ID ${twin}; Nora ${last} Trio, ID ${trio}). Remove those first, or ask whoever runs the membership site to take the marks off.`,
+  );
+  await expect(dialog.getByRole('alert')).toBeInViewport({ ratio: 1 });
+  await expect(go).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath('duplicates.png'), animations: 'disabled' });
+  expect(await overflow(page)).toEqual([]);
+  expect([d1.rows(nora), d1.contacts(nora)]).toEqual([2, emails]);
+
+  // Once those are gone, the same dialog can try again, and the notice can undo it.
+  const remove = (id: string) =>
+    page.evaluate(async (id) => (await fetch(`/api/members/${id}/remove`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, id);
+  expect([await remove(twin), await remove(trio)]).toEqual([200, 200]);
+  await go.click();
+  const result = page.locator('[data-member-outcome]');
+  await expect(result).toContainText(`Nora ${last} is removed.`);
+  expect([d1.rows(nora), d1.contacts(nora)]).toEqual([0, []]);
+  await result.getByRole('button', { name: 'Undo' }).click();
+  await expect(result).toContainText('is a member again');
+  expect([d1.rows(nora), d1.contacts(nora)]).toEqual([2, emails]);
+});
