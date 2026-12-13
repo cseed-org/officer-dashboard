@@ -459,7 +459,7 @@ function BuildspaceContent({
       width: "15%",
       title: (p) => p.name,
       render: (p) => (
-        <PersonCell id={p.id} name={p.name} sub={[p.archivedAt !== null && "Archived", project(p.projectId).name, p.designation].filter(Boolean).join(" · ")} onOpen={() => personDrawer.open(p.id)} />
+        <PersonCell id={p.id} name={p.name} sub={[p.archivedAt !== null && "Archived", project(p.projectId).name, absenceThisWeek(p, b) ? "Absence logged" : p.designation].filter(Boolean).join(" · ")} onOpen={() => personDrawer.open(p.id)} />
       ),
     },
     {
