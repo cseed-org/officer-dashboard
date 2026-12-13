@@ -15,7 +15,7 @@ import urllib.parse
 
 sys.dont_write_bytecode = True  # never leave __pycache__ in the production checkout
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from hostlib import dotenv, persist, repository, run, sync_directory  # noqa: E402  (shared with scripts/setup)
+from hostlib import PINNED, dotenv, persist, repository, run, sync_directory  # noqa: E402  (shared with scripts/setup)
 
 
 def discord_enabled(message_id):
@@ -80,29 +80,65 @@ class NoSafeCheckpointError(RuntimeError):
     anything is stopped; its message names the fix."""
 
 
+def safe_backup_tool(name, image):
+    """Whether the image's dashboard-backup checks a checkpoint before it saves or restores
+    one. Raises when that cannot be told, or when the image says so and its tool does not."""
+    try:
+        label = run(['docker', 'image', 'inspect', image, '--format', '{{index .Config.Labels "' + SAFE_CHECKPOINT + '"}}'])
+    except (OSError, subprocess.CalledProcessError):
+        raise NoSafeCheckpointError('the ' + name + ' image could not be inspected. Check Docker on the host. Nothing was stopped.') from None
+    if label != CHECKPOINT_VERSION:
+        return False
+    # A label can be inherited or stale, so ask the binary, without data, settings or network:
+    # a binary that does not know the question must not act on it or send an alert.
+    try:
+        answer = run(['docker', 'run', '--rm', '--pull=never', '--network', 'none', '--read-only', '--cap-drop', 'ALL',
+                      '--entrypoint', '/app/dashboard-backup', image, 'checkpoint-version'])
+    except (OSError, subprocess.CalledProcessError):
+        answer = ''
+    if answer != CHECKPOINT_VERSION:
+        raise NoSafeCheckpointError('the backup tool in the ' + name + ' image does not match its label, or could not be run. Nothing was stopped.')
+    return True
+
+
 def maintenance_image(previous, candidate):
     """The image whose dashboard-backup saves, restores and cleans up the checkpoint: the
     installed one when it does that safely, and the approved candidate only when the
     installed one does not (the first update from 1.0.0 or older)."""
     for name, image in (('installed', previous), ('approved', candidate)):
-        try:
-            label = run(['docker', 'image', 'inspect', image, '--format', '{{index .Config.Labels "' + SAFE_CHECKPOINT + '"}}'])
-        except (OSError, subprocess.CalledProcessError):
-            raise NoSafeCheckpointError('the ' + name + ' image could not be inspected. Check Docker on the host. Nothing was stopped.') from None
-        if label != CHECKPOINT_VERSION:
-            continue
-        # A label can be inherited or stale, so ask the binary, without data, settings or network:
-        # a binary that does not know the question must not act on it or send an alert.
-        try:
-            answer = run(['docker', 'run', '--rm', '--pull=never', '--network', 'none', '--read-only', '--cap-drop', 'ALL',
-                          '--entrypoint', '/app/dashboard-backup', image, 'checkpoint-version'])
-        except (OSError, subprocess.CalledProcessError):
-            answer = ''
-        if answer != CHECKPOINT_VERSION:
-            raise NoSafeCheckpointError('the backup tool in the ' + name + ' image does not match its label, or could not be run. Nothing was stopped.')
-        return image
+        if safe_backup_tool(name, image):
+            return image
     raise NoSafeCheckpointError('neither the installed nor the approved image can save the database safely during an update. '
                                 'Approve a release newer than 1.0.0. Nothing was stopped.')
+
+
+def refuse(message):
+    """Ends an operator's command with its reason; nothing is sent to Discord."""
+    print(message, file=sys.stderr)
+    raise SystemExit(1)
+
+
+def check_image(image):
+    if not PINNED.fullmatch(image):
+        refuse('Name the exact image by digest: <image>@sha256:<digest>.')
+    try:
+        if not safe_backup_tool('given', image):
+            refuse('This image has no safe backup tool. Do not run its rollback.')
+    except NoSafeCheckpointError as error:
+        refuse('Do not run this image\'s rollback: ' + str(error))
+    print('This image can be used for recovery: its backup tool checks a checkpoint before it restores one.')
+
+
+def mark_original_ready(marker, state):
+    """After a manual restore, before the previous app starts: from then on it may write, so
+    an interrupted recovery must not restore again. Everything else in the marker stays."""
+    if not marker.exists():
+        refuse('There is no interrupted update: update-recovery-required.json does not exist.')
+    recovery = json.loads(marker.read_text())
+    if recovery.get('phase') == 'candidate-started' and dotenv(state).get('DASHBOARD_IMAGE') == recovery['candidate']:
+        refuse('This update was committed: prod-image.env pins the candidate. Keep its database; do not restore.')
+    persist(marker, json.dumps(dict(recovery, phase='original-ready')) + '\n')
+    print('Recorded: the original database is back. Do not restore again; start the previous image.')
 
 
 def image_version(image):
@@ -225,7 +261,11 @@ def main():
     parser.add_argument('--image', help='explicit immutable image for isolated rehearsal')
     parser.add_argument('--retry', action='store_true', help='retry a previously rolled-back digest')
     parser.add_argument('--verify-discord', action='store_true', help='send marked Discord tests from the updater, dashboard, backup service and Worker, then exit')
+    parser.add_argument('--check-image', metavar='IMAGE', help='for recovery: check that the backup tool of this image@sha256 digest is safe to restore with, then exit')
+    parser.add_argument('--mark-original-ready', action='store_true', help='for recovery: record that the original database is back, before the previous image starts, then exit')
     args = parser.parse_args()
+    if args.check_image is not None:
+        return check_image(args.check_image)
     deploy = Path(args.deploy_dir).resolve()
     os.chdir(deploy)
     os.umask(0o077)
@@ -253,8 +293,12 @@ def main():
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
+            if args.mark_original_ready:
+                refuse('An update is running. Nothing was recorded.')
             return
         marker = deploy / 'update-recovery-required.json'
+        if args.mark_original_ready:
+            return mark_original_ready(marker, deploy / 'prod-image.env')
         if marker.exists():
             notify('Production update blocked: recovery required. Preserve /data/.update-before.db; follow the update recovery runbook.', settings, 'host.update.blocked')
             raise RuntimeError('incomplete update requires operator recovery')
