@@ -1,8 +1,7 @@
 # Buildspace + Launchpad in the shared design (v1.1)
 
-Dev app with made-up people, signed in as the sample coordinator. "Before" is `923cfcec` of the
-branch this one is stacked on; the only later change there to how this page looks is that table headings stay in
-view while scrolling. Computer pictures are 1440 × 900 or 1920 × 1080, phone pictures the first two
+Dev app with made-up people, signed in as the sample coordinator. "Before" is #264 at
+`923cfcec`; its later commits only changed how this page's tables scroll. Computer pictures are 1440 × 900 or 1920 × 1080, phone pictures the first two
 screens at 390 CSS pixels. The programs were added for the pictures. [overview.png](overview.png) is a drawing of what changed.
 
 | View | 1440 light | 1440 dark | 390 light | 390 dark |
