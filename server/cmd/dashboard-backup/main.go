@@ -412,7 +412,8 @@ func removeDatabase(path string) error {
 }
 
 // verifyCheckpoint accepts only a complete dashboard database. The integrity check alone is
-// not enough: an empty file passes it.
+// not enough: an empty file passes it, and so does any other program's database. Every
+// dashboard version has the first migration and these tables.
 func verifyCheckpoint(path string) error {
 	if err := integrity(path); err != nil {
 		return err
@@ -422,11 +423,13 @@ func verifyCheckpoint(path string) error {
 		return err
 	}
 	defer db.Close()
-	var migrations int
-	if err = db.QueryRow("SELECT count(*) FROM schema_migrations").Scan(&migrations); err != nil {
+	var migrations, tables int
+	if err = db.QueryRow(`SELECT (SELECT count(*) FROM schema_migrations WHERE name = '0000_init.sql'),
+		(SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN
+			('accounts', 'audit_log', 'journal_entries', 'purchase_requests', 'service_tokens', 'users'))`).Scan(&migrations, &tables); err != nil {
 		return err
 	}
-	if migrations == 0 {
+	if migrations != 1 || tables != 6 {
 		return diagnostic("not a dashboard database")
 	}
 	return nil
