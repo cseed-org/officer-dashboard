@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 const script = new URL('./update-rehearsal.mjs', import.meta.url);
 const fake = new URL('./fake-docker.mjs', import.meta.url);
@@ -15,12 +16,12 @@ function rehearse(t, env = {}) {
   const log = join(scratch, 'docker.log');
   const inherited = { ...process.env };
   delete inherited.COMPOSE_PROJECT_NAME;
-  const { status, stdout, stderr } = spawnSync(process.execPath, ['--import', fake.href, script.pathname.replace(/^\/(?=[A-Z]:)/, '')], {
+  const { status, stdout, stderr } = spawnSync(process.execPath, ['--import', fake.href, fileURLToPath(script)], {
     encoding: 'utf8', env: { ...inherited, PANE_SCRATCH_DIR: scratch, FAKE_DOCKER_LOG: log, ...env },
   });
   const calls = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [];
   const compose = calls.filter((call) => call.compose);
-  return { status, stdout, stderr, calls, compose, commands: compose.map((call) => call.compose) };
+  return { scratch, status, stdout, stderr, calls, compose, commands: compose.map((call) => call.compose) };
 }
 
 function assertIsolated({ compose, stderr }) {
@@ -79,4 +80,42 @@ test('the rehearsal passes with the updater in this checkout', (t) => {
   const updater = readFileSync(new URL('./update', import.meta.url), 'utf8');
   assert.match(updater, /failed\. Previous image \{image_version\(previous\)\} is running\. \{database\}/);
   assert.match(updater, /'Pre-update database restored\.'/);
+});
+
+test('a rollback that restores nothing fails the rehearsal', (t) => {
+  const run = rehearse(t, { FAKE_RESTORES_NOTHING: '1' });
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, /the rollback did not restore the data from before C/);
+  assert.equal(run.commands.at(-1), 'down');
+});
+
+test('the rollback check fails when C never touched the live data', (t) => {
+  const run = rehearse(t, { FAKE_C_NEVER_SERVES: '1' });
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, /rehearsal-c-served is missing/);
+});
+
+test('the backup Worker gets its own new state and listens only where containers reach it', (t) => {
+  for (const [env, address] of [[{}, '127.0.0.1'], [{ FAKE_BRIDGE: '172.17.0.1' }, '172.17.0.1']]) {
+    const run = rehearse(t, env);
+    const [migrate, dev, ...rest] = run.calls.filter((call) => call.wrangler);
+    assert.deepEqual([migrate.wrangler, dev.wrangler, rest.length], ['d1', 'dev', 0]);
+    const option = (call, name) => call.args[call.args.indexOf(name) + 1];
+    for (const call of [migrate, dev]) {
+      assert.ok(call.args.includes('--persist-to'));
+      assert.ok(option(call, '--persist-to').startsWith(run.scratch), 'never the default local D1 state');
+      assert.ok(call.cwd.startsWith(run.scratch), 'a copy, without the checkout\'s .dev.vars');
+    }
+    assert.equal(option(migrate, '--persist-to'), option(dev, '--persist-to'));
+    assert.equal(option(dev, '--ip'), address);
+    assert.ok(run.calls.some((call) => call.stopped), 'the Worker is stopped');
+  }
+});
+
+test('a backup Worker that never becomes ready stops the rehearsal before anything is built or started', (t) => {
+  const run = rehearse(t, { FAKE_WORKER_EXITS: '1' });
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, /The backup Worker did not become ready on 127\.0\.0\.1:8791/);
+  assert.deepEqual(run.commands, []);
+  assert.ok(!run.calls.some((call) => call.docker === 'build' || call.args?.includes('-d')));
 });
