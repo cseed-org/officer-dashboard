@@ -199,7 +199,7 @@ export function InvitesPanel({
       {error && <Notice tone="negative">{error}</Notice>}
       {!b.accounts.length ? (
         <Empty title="No one invited yet" action={canInvite ? <button class="btn" onClick={() => setOpen(true)}>Invite builders</button> : undefined}>
-          Paste a list of emails and each builder gets a link to sign in with Discord and set up their profile and project.
+          {canInvite && "Paste a list of emails and each builder gets a link to sign in with Discord and set up their profile and project."}
         </Empty>
       ) : !rows.length ? (
         <Empty title="No matches">Try a different search.</Empty>

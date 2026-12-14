@@ -79,6 +79,11 @@ test('officers without Manage Launchpad see invites and mentors without the cont
   await expect(roster.getByText('Maya Chen').first()).toBeVisible();
   await expect(page.locator('[data-auto-assign-open]')).toHaveCount(0);
   await expect(roster.locator('input:enabled, [data-mentor-invite], [aria-haspopup="menu"]')).toHaveCount(0);
+  const register = await (await page.request.get('/api/buildspace-launchpad')).json();
+  await page.route(/\/api\/buildspace-launchpad(\?|$)/, (r) => r.fulfill({ json: { ...register, accounts: [] } }));
+  await open(page, '/buildspace-launchpad?tab=invites');
+  await expect(page.getByText('No one invited yet')).toBeVisible();
+  await expect(page.getByText('Paste a list of emails')).toHaveCount(0);
 });
 
 test('invite dialog previews pasted rows before sending', async ({ page }, info) => {
