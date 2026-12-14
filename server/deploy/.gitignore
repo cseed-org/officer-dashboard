@@ -5,3 +5,7 @@ backup.env
 # Local update transaction state; retain during recovery.
 update-recovery-required.json
 update-recovery-required.json.next
+
+# When scripts/update may try an image again after a failure that did not reject it.
+update-retry.json
+update-retry.json.next

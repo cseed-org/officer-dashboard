@@ -66,7 +66,7 @@ class UpdateTests(unittest.TestCase):
         self.revision = '86b8600' + 'a' * 33
         self.safe_checkpoint = {OLD: '1', NEW: '1', NEWER: '1'}  # the image label, '' on 1.0.0 and older
         self.checkpoint_version = {OLD: '1', NEW: '1', NEWER: '1'}  # what the binary itself answers
-        self.sink_check = {OLD: '1', NEW: '1', NEWER: '1'}  # the label of an image whose tool has sink-check
+        self.sink_check = {OLD: '', NEW: '', NEWER: ''}  # '1' is the label of an image whose tool has sink-check
         self.probes = []
         self.managed_source = None  # the managed bind source `docker compose config` reports
 
@@ -319,6 +319,7 @@ class UpdateTests(unittest.TestCase):
 
     def test_each_new_try_after_a_lasting_failure_waits_longer(self):
         # The timer polls every five minutes; the cause lasts all day.
+        self.sink_check[OLD] = '1'
         for failure in ('backup', 'sidecar', 'sink'):
             with self.subTest(failure=failure):
                 self.state.write_text('DASHBOARD_IMAGE=' + OLD + '\n')
@@ -359,6 +360,7 @@ class UpdateTests(unittest.TestCase):
                 self.assertTrue(self.poll_at(0))
 
     def test_unusable_sink_stops_nothing(self):
+        self.sink_check[OLD] = '1'
         self.failure = 'sink'
         with self.assertRaisesRegex(RuntimeError, 'sink offline'):
             self.poll()
