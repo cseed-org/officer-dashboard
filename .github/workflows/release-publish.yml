@@ -9,6 +9,7 @@ permissions:
 
 concurrency:
   group: release-image
+  queue: max
   cancel-in-progress: false
 
 jobs:

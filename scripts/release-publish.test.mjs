@@ -39,6 +39,10 @@ test('exact-version guard fails closed on unresolved registry errors', () => {
   assert.match(promote.run, /refusing to promote without knowing whether the tag already exists/, 'unresolved errors fail closed');
 });
 
+test('releases publish one at a time, and a waiting one is not replaced by the next', () => {
+  assert.deepEqual(publish.concurrency, { group: 'release-image', queue: 'max', 'cancel-in-progress': false });
+});
+
 test('release-image.mjs makes every promotion decision, and its failure stops the step', () => {
   for (const [step, calls] of [
     [gate, ['ci-run <<< "$runs")', 'publish-job <<< "$jobs"']],
