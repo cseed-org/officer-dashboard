@@ -307,7 +307,8 @@ class LiveClient {
 
   /**
    * Forget the stream's state: peers are gone until the next hello, and saves seen before the
-   * drop may be stale (the rejoin replays open drafts, not saves).
+   * drop may be stale (the rejoin replays open drafts, not saves), except one an editor still
+   * asks about.
    */
   private drop() {
     this.conn = null;

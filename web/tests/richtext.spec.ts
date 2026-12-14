@@ -475,6 +475,7 @@ test.describe('Live client', () => {
       await expect.poll(newest).toBe('v2');
       const asks = { name: 'ada', text: 'v2' };
       notes.lastSaved()!.asks = asks; // as the editor does
+      client['drop']();
       status = 503;
       notes.saved('v1');
       await expect.poll(() => reads).toBe(2);
