@@ -532,7 +532,11 @@ func (c *Ctx) requestAttach() error {
 	})
 	if err != nil {
 		// The row was not stored; do not leave the blob behind.
-		if derr := c.S.cfg.Files.Delete(context.WithoutCancel(ctx), stored.Key); derr != nil {
+		ctx, derr := context.WithoutCancel(ctx), error(files.ErrUnavailable)
+		if st := c.S.storeFor(ctx, stored.Storage); st != nil {
+			derr = st.Delete(ctx, stored.Key)
+		}
+		if derr != nil {
 			c.S.log.Error("could not remove an orphaned upload", "key", stored.Key, "error", derr)
 		}
 		return err
