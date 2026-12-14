@@ -242,7 +242,7 @@ jobs:
     # Tag revisions never authorize publication. Production promotion is a separate,
     # main-controlled workflow behind the protected production environment (PR #104).
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [web, go, contract, release, gitleaks]
+    needs: [web, go, contract, release, compose-e2e, gitleaks]
     # Runs on main overlap: publish one at a time and drop none.
     concurrency:
       group: publish-main

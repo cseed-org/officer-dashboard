@@ -58,6 +58,11 @@ test('every main push runs to the end, and an older one cannot take the main tag
   assert.match(steps.find((step) => step.id === 'meta').with.tags, /type=raw,value=main,enable=\$\{\{ steps\.version\.outputs\.newest \}\}/);
 });
 
+test('publish waits for every other job that runs on main', () => {
+  const others = Object.keys(ci.jobs).filter((name) => !['publish', 'image'].includes(name));
+  assert.deepEqual([...ci.jobs.publish.needs].sort(), others.sort());
+});
+
 test('failed, cancelled or skipped secret scanning blocks every publish step', () => {
   assert.ok(ci.jobs.publish.needs.includes('gitleaks'));
   assert.equal(ci.jobs.gitleaks.uses, './.github/workflows/gitleaks.yml');
