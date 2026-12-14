@@ -2416,7 +2416,7 @@ export type Program = z.infer<typeof Program>;
 export const ProgramsResponse = z.object({programs: z.array(Program)});
 export const ProgramResponse = z.object({program: Program});
 export const ProgramTracksResponse = z.object({tracks: z.array(ProgramTrack)});
-/** needsReconnect: the org refresh token was revoked, or was issued by an OAuth client the dashboard no longer uses. lastSyncError: the last failed pass (null when healthy). */
+/** needsReconnect: the org refresh token was revoked, or was issued by an OAuth client the dashboard no longer uses. lastSyncError: the last pass failed, or a meeting is waiting to be sent again (null when healthy). */
 export const OrgGooglePush = z.object({
   /** Push is on: APP_URL is a public https origin and ORG_CALENDAR_PUSH isn't off. */
   enabled: z.boolean(),
