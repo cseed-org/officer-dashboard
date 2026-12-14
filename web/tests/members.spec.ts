@@ -351,3 +351,20 @@ test("Members: a failed Sync now keeps its reason on screen", async ({ page }) =
   await expect(page.locator("[data-people-card='members']")).not.toHaveAttribute("aria-busy", "true");
   await expect(page.getByRole("alert")).toHaveText("A sync or member update is already running");
 });
+
+test("Members: a person link shows why the list failed, and tries again", async ({ page }) => {
+  await devLogin(page, "officer");
+  let fail = true;
+  await page.route("**/api/members?*", (route) =>
+    fail
+      ? route.fulfill({ status: 500, json: { error: { code: "internal", message: "The list failed." } } })
+      : route.fulfill({ json: { officers: [], officerRows: [], items: [makeMember(1)], total: 1, limit: 25, offset: 0, connected: true, lastSync: Date.now(), syncError: "", facets: { campus: [], grad_year: [] } } }),
+  );
+  await page.route("**/api/members/person-1", (route) => route.fulfill({ json: { member: makeMember(1) } }));
+  await page.goto("/members?person=person-1");
+  const drawer = page.locator("#member-detail[open]");
+  await expect(drawer.getByRole("alert")).toContainText("The list failed.");
+  fail = false;
+  await drawer.getByRole("button", { name: "Try again" }).click();
+  await expect(drawer.getByRole("heading", { level: 2, name: "Member 0001 Seed" })).toBeVisible();
+});

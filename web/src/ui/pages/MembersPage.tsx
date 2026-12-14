@@ -557,7 +557,7 @@ function Directory({ me, list, onList, managing, onManaged }: { me: CurrentUser;
               ]
             : []
         }
-        status={detailError ? <div class="person-body"><ErrorState error={detailError} /></div> : !member ? <div class="person-body"><Loading rows={6} /></div> : undefined}
+        status={detailError ? <div class="person-body"><ErrorState error={detailError} /></div> : error && !data ? <div class="person-body"><ErrorState error={new Error(error)} onRetry={() => setTick((t) => t + 1)} /></div> : !member ? <div class="person-body"><Loading rows={6} /></div> : undefined}
         tabs={
           member
             ? [
