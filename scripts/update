@@ -389,7 +389,8 @@ def main():
         if candidate == previous:
             return
         rejected = deploy / 'rejected-prod-image'
-        if not args.retry and rejected.exists() and rejected.read_text().strip() == candidate:
+        was_rejected = rejected.exists() and rejected.read_text().strip() == candidate
+        if was_rejected and not args.retry:
             return
         if left and not args.retry:
             print(f'The approved image failed to update {failures} times in a row. Next try in {left / 3600:.1f} h at the earliest; '
@@ -401,6 +402,10 @@ def main():
             return run(base + list(arguments), env)
         def backup_tool(*command, image=None):
             return compose('run', '--rm', '--no-deps', '--entrypoint', '/app/dashboard-backup', 'backup', *command, image=image)
+        def next_try():
+            if was_rejected:  # it still is: every poll returns above
+                return ' This version was rejected before, so it is not tried again automatically. Fix the cause, then run scripts/update --retry again.'
+            return record_failure(waiting, candidate, failures + 1)
         def health(image):
             for _ in range(30):
                 try:
@@ -507,10 +512,10 @@ def main():
                     clear_transaction(marker)
                     # The previous version is back. When the image is not to blame it is tried again,
                     # but not on every poll.
-                    next_try = '' if candidate_owned else record_failure(waiting, candidate, failures + 1)
+                    retry_note = '' if candidate_owned else next_try()
                     database = 'Pre-update database restored.' if checkpoint and swapped else 'Original database retained.'
                     snapshot_note = f' Snapshot: {snapshot}.' if re.fullmatch(r'[a-f0-9]{32}', snapshot) else ''
-                    notify(f'Production update to {candidate_version} failed. Previous image {image_version(previous)} is running. {database}{snapshot_note}{next_try}', settings, 'host.update.reverted')
+                    notify(f'Production update to {candidate_version} failed. Previous image {image_version(previous)} is running. {database}{snapshot_note}{retry_note}', settings, 'host.update.reverted')
                 except Exception:
                     notify(f'Production rollback FAILED after updating to {candidate_version}. Operator recovery required. Retain /data/.update-before.db and the D1 snapshot.', settings, 'host.update.rollback-failed')
                     raise
@@ -518,12 +523,11 @@ def main():
                 # A refused preflight costs production nothing and names its fix, so it does not wait.
                 notify('Production update not started: ' + str(error), settings, 'host.update.preflight')
             else:
-                next_try = record_failure(waiting, candidate, failures + 1)
                 kept = ''
                 if UNOWNED_CHECKPOINT in str(getattr(error, 'stderr', '')):
                     kept = (' /data/.update-before.db is a copy of the database of unknown origin and was kept. '
                             'See "A checkpoint of unknown origin" in the update recovery runbook.')
-                notify(f'Production update to {candidate_version} failed before stopping the application.{kept}{next_try}', settings, 'host.update.failed')
+                notify(f'Production update to {candidate_version} failed before stopping the application.{kept}{next_try()}', settings, 'host.update.failed')
             raise
 
 if __name__ == '__main__':

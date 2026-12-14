@@ -187,6 +187,7 @@ What to do:
 | What you see | What to do |
 | --- | --- |
 | Discord says the update failed and was rolled back | Nothing urgent: the old version is running. Get the problem fixed and a new version approved. To try the same version again after fixing a cause on the host: `python3 <install-dir>/scripts/update --retry` |
+| Discord says "This version was rejected before, so it is not tried again automatically" | A `--retry` failed because of the host, not the version. Fix the cause, then run `python3 <install-dir>/scripts/update --retry` again: the timer keeps skipping this version |
 | Discord says that `/data/.update-before.db` is of unknown origin | Nothing was stopped. Keep the file until you have copied it: [A checkpoint of unknown origin](upgrade-existing.md#a-checkpoint-of-unknown-origin) |
 | Discord says "Next try in … h at the earliest" | The backup or something else on the host keeps failing, and the old version is running. Fix the cause; the "Backup … failed" message just before it usually names it. Then wait for the next try, or start it: `python3 <install-dir>/scripts/update --retry` |
 | The journal says `Update failed: RuntimeError`, and Discord says "recovery required" or "rollback FAILED" | The update was interrupted halfway. **Do not delete any file to make it go again.** Follow [Interrupted update recovery](upgrade-existing.md#interrupted-update-recovery) |

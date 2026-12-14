@@ -182,7 +182,9 @@ of the new backup service, is tried again: at the next poll, then 1 hour after t
 failure in a row and 6 hours after each later one. `update-retry.json` in the deploy
 directory keeps the count; a newly approved image starts from zero. Use
 `scripts/update --retry` only after resolving the cause: it overrides both the rejection and
-the wait. A failed rollback
+the wait, for that one run. If a rejected image then fails for a reason that does not reject
+it, it stays rejected: no poll tries it again, and the alert asks for another `--retry`. A
+failed rollback
 retains the checkpoint for operator recovery. A host
 crash halfway through an update needs operator inspection before restarting the timer:
 follow [Interrupted update recovery](#interrupted-update-recovery). The updater takes an

@@ -374,6 +374,19 @@ class UpdateTests(unittest.TestCase):
                 self.assertTrue(self.poll_at(85, failure='backup'))
                 (self.deploy / 'update-retry.json').unlink()
 
+    def test_failed_retry_of_a_rejected_image_asks_for_another_retry(self):
+        # What rejected the image still holds, so no later poll tries it again by itself.
+        (self.deploy / 'rejected-prod-image').write_text(NEW + '\n')
+        for minute, failure in ((0, 'backup'), (5, 'sink'), (10, 'sidecar')):
+            with self.subTest(failure=failure):
+                self.assertTrue(self.poll_at(minute, '--retry', failure=failure))
+                self.assertIn('not tried again automatically', self.alerts[-1])
+                self.assertIn('--retry', self.alerts[-1])
+                self.assertNotIn('Next try', self.alerts[-1])
+        self.assertFalse(any(self.poll_at(minute) for minute in range(15, 48 * 60, 5)))
+        self.assertTrue(self.poll_at(48 * 60, '--retry'))
+        self.assertEqual(update.dotenv(self.state)['DASHBOARD_IMAGE'], NEW)
+
     def test_unusable_wait_record_never_blocks_an_update(self):
         for contents in ['', '[]', '{}', '{"candidate": "%s", "failures": "x", "failed_at": 0}' % NEW,
                          json.dumps({'candidate': NEW, 'failures': 3, 'failed_at': 1_900_000_000}),  # the clock was set back
